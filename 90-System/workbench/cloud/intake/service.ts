@@ -1,4 +1,5 @@
 import { intakeReviewReasons } from "../../lib/intake/review";
+import { measureIntake } from "./timing";
 import { z } from "zod";
 import { coursePreferenceCheck } from "../materials/course-preferences";
 import { createHash } from "node:crypto";
@@ -1527,14 +1528,14 @@ export class IntakeService implements IntakePort {
     const controller = new AbortController();
     this.controllers.set(job.intakeId, controller);
     try {
-      const bytes = await this.options.storage.get(
-        previous.original.privateStorageKey,
+      const bytes = await measureIntake("original_read", automaticChecks.length > 0, () =>
+        this.options.storage.get(previous!.original.privateStorageKey),
       );
       if (
         !bytes ||
         bytes.length !== previous.byteLength ||
         bytes.length > MAX_BYTES ||
-        (await bytesHash(bytes)) !== previous.original.serverSha256
+        (await measureIntake("original_hash", automaticChecks.length > 0, () => bytesHash(bytes))) !== previous.original.serverSha256
       )
         throw new IntakeError(
           "INVALID_INPUT",
@@ -1558,13 +1559,13 @@ export class IntakeService implements IntakePort {
       )
         return false;
       previous = parsing;
-      const document = await this.withTimeout(
-        this.options.parser.parse(bytes, previous.filename, {
+      const document = await measureIntake("parser", automaticChecks.length > 0, () => this.withTimeout(
+        this.options.parser.parse(bytes, previous!.filename, {
           signal: controller.signal,
-          allowEmptyPdf: Boolean(previous.images?.length),
+          allowEmptyPdf: Boolean(previous!.images?.length),
         }),
         controller,
-      );
+      ));
       if (
         !uploadMediaSchema.safeParse(document.mediaType).success ||
         document.mediaType !==
@@ -1659,12 +1660,12 @@ export class IntakeService implements IntakePort {
           revision: ready.status.revision,
           attempt: ready.status.attempt,
         };
-      return this.options.repository.change(
-        previous,
+      return measureIntake("parse_save", automaticChecks.length > 0, () => this.options.repository.change(
+        previous!,
         ready,
         undefined,
         automaticChecks,
-      );
+      ));
     } catch (error) {
       return this.fail(previous, error, automaticChecks);
     } finally {

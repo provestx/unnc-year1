@@ -17,6 +17,7 @@ import {
 import type { IntakeRepository } from "./repository";
 import type { IntakeService } from "./service";
 import type { IntakeRecord } from "./ports";
+import { measureIntake, observeIntakeQueue } from "./timing";
 
 // One opted-in upload per scheduled invocation. Legacy outboxes and every
 // sent/uncertain model job stay outside this executor, even after a lost worker.
@@ -124,19 +125,21 @@ export async function runAutomaticUploads(
       claimed.autoProcess!.stage = stage;
       if (!(await repository.compareAutomatic(record, claimed, checks))) break;
       ownedToken = claimed.autoProcess!.lease!.token;
+      if (stage === "parse" && record.status.state === "staged")
+        observeIntakeQueue(intent.requestedAt);
       if (!stage) {
         await finish(claimed, "needs_review", "MODEL_DISABLED");
         break;
       }
       const authority = await authorizeAutomaticIntake(repository, claimed);
-      if (stage === "parse") await service.parseAutomatic(authority, claimed);
+      if (stage === "parse") await measureIntake("parse_total", true, () => service.parseAutomatic(authority, claimed));
       else if (stage === "recognize") {
         if (resumableBatch)
-          await service.recoverAutomaticBatches(authority, claimed);
+          await measureIntake("recognize_total", true, () => service.recoverAutomaticBatches(authority, claimed));
         else if (claimed.visualBatches && claimed.status.modelJob?.state === "queued")
-          await service.continueAutomaticVisualBatches(authority, claimed);
-        else await service.recognizeAutomatic(authority, claimed);
-      } else await service.confirmAutomatic(authority, claimed);
+          await measureIntake("recognize_total", true, () => service.continueAutomaticVisualBatches(authority, claimed));
+        else await measureIntake("recognize_total", true, () => service.recognizeAutomatic(authority, claimed));
+      } else await measureIntake("archive_total", true, () => service.confirmAutomatic(authority, claimed));
       const latest = await repository.load(id);
       if (
         !latest ||
