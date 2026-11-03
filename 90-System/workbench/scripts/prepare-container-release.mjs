@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import { patchConfig } from "./patch-production-config.mjs";
 import { prepareLargeOfficeContext } from "./prepare-large-office-context.mjs";
 import { prepareLargeImageContext } from "./prepare-large-image-context.mjs";
+import { prepareRetainedAssets } from "./retain-production-assets.mjs";
 
 const names = ["LARGE_PDF_CONTAINER", "LARGE_OFFICE_CONTAINER", "LARGE_IMAGE_CONTAINER"];
 const classes = ["LargePdfContainer", "LargeOfficeContainer", "LargeImageContainer"];
@@ -47,6 +48,7 @@ export async function prepareContainerRelease({
   patch = patchConfig,
   office = prepareLargeOfficeContext,
   image = prepareLargeImageContext,
+  retain = prepareRetainedAssets,
 } = {}) {
   // The first patch is the existing release baseline; compare it separately to
   // observed production resources before considering any actual deployment.
@@ -58,8 +60,26 @@ export async function prepareContainerRelease({
     officeContext = await office();
     imageContext = await image();
     patch({ prepareLargePdfContainer: true, largeOfficeContext: officeContext, largeImageContext: imageContext });
-    verifyContainerPreparation(baseline, parse(file));
-    return { officeContext, imageContext, cleanup() { fs.rmSync(officeContext.directory, { recursive: true, force: true }); fs.rmSync(imageContext.directory, { recursive: true, force: true }); } };
+    const containerConfig = parse(file);
+    verifyContainerPreparation(baseline, containerConfig);
+    // The retained-asset wrapper uses Wrangler's Data module rules. Match the
+    // existing retained-version serializer so Wrangler does not rebundle it.
+    containerConfig.no_bundle = true;
+    containerConfig.find_additional_modules = true;
+    fs.writeFileSync(file, JSON.stringify(containerConfig, null, 2));
+    const retained = retain(file);
+    const ready = parse(file);
+    if (retained.keepAssets !== true || retained.assetsUpload !== false ||
+        ready.unsafe?.metadata?.keep_assets !== true ||
+        ready.unsafe?.metadata?.assets?.config?.run_worker_first !== true ||
+        !ready.unsafe?.bindings?.some((b) => b.name === "ASSETS" && b.type === "assets") ||
+        !isDeepStrictEqual(ready.durable_objects, containerConfig.durable_objects) ||
+        !isDeepStrictEqual(ready.migrations, containerConfig.migrations) ||
+        !isDeepStrictEqual(ready.containers, containerConfig.containers) ||
+        !isDeepStrictEqual(ready.d1_databases, containerConfig.d1_databases) ||
+        !isDeepStrictEqual(ready.r2_buckets, containerConfig.r2_buckets) ||
+        !isDeepStrictEqual(ready.vars, containerConfig.vars)) stop();
+    return { officeContext, imageContext, retained, cleanup() { fs.rmSync(officeContext.directory, { recursive: true, force: true }); fs.rmSync(imageContext.directory, { recursive: true, force: true }); } };
   } catch (error) {
     fs.writeFileSync(file, baselineText);
     if (officeContext?.directory) fs.rmSync(officeContext.directory, { recursive: true, force: true });
