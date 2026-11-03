@@ -640,3 +640,4 @@
 - 后续 run [41628514778](https://github.com/provestx/unnc-year1/actions/runs/41628514778)，checkout `c6915c8b0df8ea7e8b9da5709cdd3f5f26f7b3e5`：就绪检测修正后本地 Worker 接受了请求，但返回 503；现有日志未打印响应正文及代理容器状态，尚不能判断根因或宣称已到达解析器。下一候选补充合成测试响应和代理状态诊断，原断言与时限保持。
 - 诊断 run [41628736769](https://github.com/provestx/unnc-year1/actions/runs/41628736769)，checkout `6869bcc979522acf79b0ade351ca512cbaa95be0`：响应明确为本地 Worker 在 POST 期间重启，代理与解析器容器显示运行中；不能将 503 判为文件解析错误。下一候选先以无文件 GET 等待容器就绪，再单次发送合成文件，保留失败和未知结果，不自动重试 POST。
 - 预热 run [41628974633](https://github.com/provestx/unnc-year1/actions/runs/41628974633)，checkout `7f351c8628625763a1efc401851b1704fc06bf43`：GET 就绪请求返回 200，代理和解析容器运行中；随后合成 POST 返回 503，响应仍为本地 Worker 请求中重启，耗时约 8ms。没有解析结果，无法判定解析器运行失败；需查明本地 Worker 重启触发原因后再作针对性验证。
+- Wrangler 4.92.0 的本地代理代码仅在请求出错且下游 Worker 地址改变或代理处于切换时产生该 503；这不是内存耗尽的直接证据。本地同版本对照中，无容器的 Worker 及 Worker→Durable Object 均流式接收 100,000,000 合成字节并返回准确计数。下一候选增加独立 1 MB 容器链路对照，保留 100 MB 单次 POST 与原断言，进一步定位大小与容器路径。
