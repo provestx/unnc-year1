@@ -51,13 +51,13 @@ test("100 MB staging uploads bounded parts and verifies the complete stream", as
     const part = bytes.subarray(0, Math.min(bytes.length, total - offset));
     parts.push(await store.uploadPart(session, parts.length + 1, part, digest(part)));
   }
-  assert.equal(await store.verify(session), false);
+  assert.equal(await store.verify(session), null);
   await assert.rejects(store.complete(session, parts.slice(1)));
   await store.complete(session, parts);
-  assert.equal(await store.verify(session), true);
-  assert.equal(await store.verify({ ...session, ownerId: randomUUID() }), false);
-  assert.equal(await store.verify({ ...session, attemptId: randomUUID() }), false);
-  assert.equal(await store.verify({ ...session, originalSha256: "a".repeat(64) }), false);
+  assert.ok(await store.verify(session));
+  assert.equal(await store.verify({ ...session, ownerId: randomUUID() }), null);
+  assert.equal(await store.verify({ ...session, attemptId: randomUUID() }), null);
+  assert.equal(await store.verify({ ...session, originalSha256: "a".repeat(64) }), null);
 });
 
 test("invalid part lengths and mismatched hashes are rejected before R2 writes", async () => {
@@ -68,6 +68,6 @@ test("invalid part lengths and mismatched hashes are rejected before R2 writes",
   await assert.rejects(store.uploadPart(session, 1, bytes, "0".repeat(64)));
   const part = await store.uploadPart(session, 1, bytes, digest(bytes));
   await store.complete(session, [part]);
-  assert.equal(await store.verify(session), true);
+  assert.ok(await store.verify(session));
   await assert.rejects(store.begin({ ...session, byteLength: LARGE_UPLOAD_MAX_BYTES + 1 }));
 });

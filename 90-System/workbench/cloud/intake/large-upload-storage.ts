@@ -16,6 +16,17 @@ export type LargeUploadSession = {
   originalSha256: string;
 };
 export type LargeUploadPart = { partNumber: number; etag: string; sha256: string; byteLength: number };
+declare const verifiedBrand: unique symbol;
+export type VerifiedLargeUpload = { readonly [verifiedBrand]: true };
+const verifiedUploads = new WeakMap<object, string>();
+const verificationBinding = (session: LargeUploadSession) => JSON.stringify([
+  session.ownerId, session.operationId, session.attemptId, session.uploadId,
+  session.byteLength, session.originalSha256,
+]);
+export function verifiedLargeUploadMatches(proof: VerifiedLargeUpload, session: LargeUploadSession): boolean {
+  checkSession(session);
+  return typeof proof === "object" && proof !== null && verifiedUploads.get(proof) === verificationBinding(session);
+}
 
 function invalid(): never { throw new IntakeError("INVALID_INPUT", 422); }
 function objectKey(ownerId: string, operationId: string, attemptId: string): string {
@@ -69,9 +80,9 @@ export class R2LargeUploadStorage {
 
   // Verify a completed staging object with bounded memory before publishing it.
   // A missing object or failed verification must not be treated as completion.
-  async verify(session: LargeUploadSession): Promise<boolean> {
+  async verify(session: LargeUploadSession): Promise<VerifiedLargeUpload | null> {
     const object = await this.bucket.get(checkSession(session));
-    if (!object || object.size !== session.byteLength) return false;
+    if (!object || object.size !== session.byteLength) return null;
     const reader = object.body.getReader();
     const digest = newSha256.create();
     let count = 0;
@@ -80,10 +91,13 @@ export class R2LargeUploadStorage {
         const item = await reader.read();
         if (item.done) break;
         count += item.value.byteLength;
-        if (count > session.byteLength) { await reader.cancel(); return false; }
+        if (count > session.byteLength) { await reader.cancel(); return null; }
         digest.update(item.value);
       }
-      return count === session.byteLength && bytesToHex(digest.digest()) === session.originalSha256;
+      if (count !== session.byteLength || bytesToHex(digest.digest()) !== session.originalSha256) return null;
+      const proof = Object.freeze({}) as VerifiedLargeUpload;
+      verifiedUploads.set(proof, verificationBinding(session));
+      return proof;
     } finally { reader.releaseLock(); }
   }
 }
