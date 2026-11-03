@@ -54,7 +54,7 @@ export async function deployContainersOnce({
     if (!prepared || typeof prepared.cleanup !== "function") closed();
     // Full deploy can also change non-versioned routes, schedules and
     // settings. The trusted workflow must compare these to live metadata.
-    await assertOperationalConfiguration({ active, prepared });
+    await assertOperationalConfiguration({ active, prepared, phase: "before" });
     await assertLease(); await assertMain({ sha, tree }); await assertMaintenance();
     if ((await readActive()).id !== active.id || (await readLatest()) !== latest ||
         !isDeepStrictEqual(await inspectMigration(), migration)) closed();
@@ -77,6 +77,7 @@ export async function deployContainersOnce({
     if (!uuid.test(current?.id ?? "") || current.id === active.id ||
         current.version?.annotations?.["workers/message"] !== `UNNC Study 1.1 ${sha}`) closed();
     verifyContainerBindings(active.version, current.version);
+    await assertOperationalConfiguration({ active: current, prepared, phase: "after" });
     await checkpoint({ phase: "container-probe-requested", previousVersionId: active.id, candidateVersionId: current.id, sha, tree });
     // Platform deployment success alone does not establish image readiness.
     if ((await verifyImages({ active: current, prepared })) !== true) closed();

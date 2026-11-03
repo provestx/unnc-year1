@@ -470,7 +470,7 @@ export async function publishRelease({
   return result;
 }
 
-function assertBackup(directory, sha) {
+export function assertBackup(directory, sha) {
   const record = JSON.parse(
     fs.readFileSync(path.join(directory, "recovery.json"), "utf8"),
   );
