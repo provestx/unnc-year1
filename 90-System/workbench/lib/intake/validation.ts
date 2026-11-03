@@ -3,6 +3,7 @@ import {
   aiDraftSchema,
   CONTRACT_VERSION,
   classificationSchema,
+  recallSourceEvidence,
   taskDraftSchema,
   uuid,
   intakeDocumentSchema,
@@ -573,6 +574,59 @@ const recallQuestionEnvelopeSchema = z
     recallQuestions: z.array(z.unknown()).min(1).max(64),
   })
   .strict();
+// Accept a longer model quotation only when its entire literal source can be
+// retained in the existing four-source, 2,000-character storage contract.
+// This keeps older clients and saved snapshots compatible without truncation.
+const extendedRecallQuestionSchema =
+  recallQuestionsDraftSchema.shape.recallQuestions.element.extend({
+    sources: z
+      .array(recallSourceEvidence.extend({ excerpt: z.string().min(1).max(8000) }))
+      .min(1)
+      .max(4),
+  });
+function splitLongRecallEvidence(
+  raw: unknown,
+  input: DraftInput,
+  matchers: Map<number, ReturnType<typeof literalEvidenceMatcher>>,
+) {
+  const parsed = extendedRecallQuestionSchema.safeParse(raw);
+  if (!parsed.success) return raw;
+  const sources: z.infer<typeof recallSourceEvidence>[] = [];
+  for (const source of parsed.data.sources) {
+    if (source.excerpt.length <= 2000) {
+      sources.push(source);
+      continue;
+    }
+    const page = input.extractedPages.find((item) => item.page === source.page);
+    if (
+      !page ||
+      (source.unit ?? "page") !== (input.document?.sourceUnit ?? "page")
+    )
+      return raw;
+    let matcher = matchers.get(source.page);
+    if (!matcher) {
+      matcher = literalEvidenceMatcher(page.text);
+      matchers.set(source.page, matcher);
+    }
+    const literal = matcher(source.excerpt);
+    if (!literal || literal.length > 8000) return raw;
+    for (let start = 0; start < literal.length; ) {
+      let end = Math.min(start + 2000, literal.length);
+      if (
+        end < literal.length &&
+        /[\uD800-\uDBFF]/.test(literal[end - 1]) &&
+        /[\uDC00-\uDFFF]/.test(literal[end])
+      )
+        end--;
+      const excerpt = literal.slice(start, end);
+      if (!excerpt.trim()) return raw;
+      sources.push({ ...source, excerpt });
+      if (sources.length > 4) return raw;
+      start = end;
+    }
+  }
+  return { ...parsed.data, sources };
+}
 const trustedRecallCounts = new WeakMap<object, number>();
 const limitedRecallOutputs = new WeakSet<object>();
 export const MODEL_LENGTH_WARNING = "模型达到输出长度上限，结果可能未完整，请核对已生成内容。";
@@ -601,8 +655,14 @@ export async function validateRecallQuestionsDraft(
   if (!parsed.success)
     unsafeModelSchema("business_schema", parsed.error.issues);
   const schema = recallQuestionsDraftSchema.shape.recallQuestions.element;
+  const matchers = new Map<
+    number,
+    ReturnType<typeof literalEvidenceMatcher>
+  >();
   const candidates = parsed.data.recallQuestions.flatMap((item) => {
-    const question = schema.safeParse(item);
+    const question = schema.safeParse(
+      splitLongRecallEvidence(item, input, matchers),
+    );
     return question.success ? [question.data] : [];
   });
   if (!candidates.length) fail("UNSAFE_OUTPUT", "business_question");

@@ -12,8 +12,10 @@ import {
   COURSE_ID,
   syntheticProvider,
   textPdf,
+  officeSample,
 } from "./fixtures/stage2-dataset.mjs";
 import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
+import { unzipSync, zipSync, strToU8 } from "fflate";
 
 const op = () => crypto.randomUUID();
 async function fixture(t, runtime, mode = "synthetic") {
@@ -45,7 +47,7 @@ async function fixture(t, runtime, mode = "synthetic") {
                   sources: [
                     {
                       page: 1,
-                      unit: "page",
+                      unit: input.extractedPages[0].unit ?? "page",
                       excerpt:
                         control.questions === "invalid"
                           ? "Invented text"
@@ -120,6 +122,30 @@ async function fixture(t, runtime, mode = "synthetic") {
     });
   return { ...f, control, post, confirm, initial, regenerate };
 }
+
+test("SQLite: long exact evidence survives regeneration, replay, and question reading", async (t) => {
+  const f = await fixture(t, "SQLite");
+  const text = "SYNTHETIC_SOURCE_ONLY. " + "Literal source evidence. ".repeat(150);
+  const office = unzipSync(officeSample("docx"));
+  office["word/document.xml"] = strToU8(`<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:body></w:document>`);
+  const status = await f.upload(ALICE, zipSync(office, { level: 0 }), "synthetic.docx");
+  const receipt = await f.confirm(status);
+  const stored = JSON.parse((await f.DB.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(status.intakeId).first()).payload);
+  const expected = stored.pages[0].text;
+  assert.ok(expected.length > 2000 && expected.length <= 8000);
+  f.control.questions = true;
+  const operationId = op();
+  const response = await f.regenerate(receipt, operationId);
+  assert.equal(response.status, 200, await response.clone().text());
+  const completed = await response.json();
+  assert.equal(completed.modelJob.state, "complete");
+  assert.equal(completed.draft.value.recallQuestions[0].sources.map((part) => part.excerpt).join(""), expected);
+  assert.deepEqual(await (await f.regenerate(receipt, operationId)).json(), completed);
+  const initial = await f.initial(receipt);
+  assert.equal(initial.status, 200);
+  assert.equal((await initial.json()).questions[0].sourceText.map((part) => part.text).join(""), expected);
+  assert.equal(f.control.sends, 2);
+});
 
 test("extra valid questions are retained up to the limit with a visible notice", async (t) => {
   const f = await fixture(t, "SQLite");

@@ -15,7 +15,7 @@ import { unzipSync, zipSync, strToU8 } from "fflate";
 const apiFor = (t) =>
   stage2Api(t, {
     additionalExports:
-      'export * from "./cloud/access/site-maintenance.ts";export * from "./cloud/production-assembly.ts";export * from "./cloud/production-deepseek.ts";export * from "./cloud/model-request-proof.ts";export {hasNativeAccountPolicy} from "./cloud/accounts.ts";export {sessionRole} from "./cloud/handler.ts";',
+      'export * from "./cloud/access/site-maintenance.ts";export * from "./cloud/production-assembly.ts";export * from "./cloud/production-deepseek.ts";export * from "./cloud/model-request-proof.ts";export {hasNativeAccountPolicy} from "./cloud/accounts.ts";export {sessionRole} from "./cloud/handler.ts";export {temporaryQuotaActive} from "./cloud/intake/quota-window.ts";',
   });
 async function learningSchema(f) {
   for (const name of [
@@ -28,10 +28,9 @@ async function learningSchema(f) {
 }
 
 test("configured production regenerates missing questions from confirmed original pages with quota and unknown replay protection", async (t) => {
-  // The temporary quota window has ended. Use the same live clock as D1
-  // session fences; freezing only JavaScript would create sessions whose real
-  // SQL expiry exceeds the seven-day maximum. The cap assertions below still
-  // require the ordinary finite-budget path.
+  // Use the same live clock as D1 session fences. During the explicitly
+  // authorized temporary unlimited window, the finite-cap subcase is skipped;
+  // the remaining source, recovery and replay assertions still run.
   const api = await apiFor(t);
   const f = await runtimeFixture(t, {
     api,
@@ -277,22 +276,26 @@ test("configured production regenerates missing questions from confirmed origina
   assert.equal(sends.length, 1);
   // A failed quota attempt preserves the exact confirmed source and permits an
   // explicit new operation after the cap is cleared, without re-uploading.
-  await f.run(
-    "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,charged_cost_micros,state) VALUES(?,?,'legacy:admin','upload',?,0,10000000,10000000,'settled')",
-    capAttempt,
-    beijingDay,
-    "c".repeat(64),
-  );
-  const capped = await call(ALICE, "/materials/regenerate-questions", {
-    method: "POST",
-    input: regenerate,
-  });
-  assert.equal(capped.state, "committed");
-  assert.equal(capped.modelJob.state, "failed");
-  assert.equal(capped.failure.code, "USAGE_LIMIT");
-  assert.deepEqual(capped.draft, missing.draft.draft);
-  assert.equal(sends.length, 1);
-  await f.run("DELETE FROM ai_daily_usage WHERE attempt_id=?", capAttempt);
+  if (!api.temporaryQuotaActive(new Date())) {
+    await f.run(
+      "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,charged_cost_micros,state) VALUES(?,?,'legacy:admin','upload',?,0,10000000,10000000,'settled')",
+      capAttempt,
+      beijingDay,
+      "c".repeat(64),
+    );
+    const capped = await call(ALICE, "/materials/regenerate-questions", {
+      method: "POST",
+      input: regenerate,
+    });
+    assert.equal(capped.state, "committed");
+    assert.equal(capped.modelJob.state, "failed");
+    assert.equal(capped.failure.code, "USAGE_LIMIT");
+    assert.deepEqual(capped.draft, missing.draft.draft);
+    assert.equal(sends.length, 1);
+    await f.run("DELETE FROM ai_daily_usage WHERE attempt_id=?", capAttempt);
+  } else {
+    t.diagnostic("Skipped finite-quota subcase: authorized temporary unlimited window is active");
+  }
   const retryGeneration = { ...regenerate, operationId: crypto.randomUUID() };
   addUnrelatedCourse = true;
   includeInvalidQuestion = true;
