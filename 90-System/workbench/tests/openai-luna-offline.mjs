@@ -237,3 +237,25 @@ test("synthetic request proof binds provider, model and price revision", async (
   assert.equal(wire.max_completion_tokens, 32);
   assert.equal(api.quoteModelRequest(a, now).inputUpperTokens, 1000);
 });
+test("OpenAI rejection retains only allowlisted diagnostics without resending", async () => {
+  const request = JSON.stringify(api.prepareLunaTextRequest({
+    system: "fixture", user: JSON.stringify({source:"fixture",originalSha256:"a".repeat(64),upstreamOcrCaptureSha256:null}), maxOutputTokens:40, effort:"none",
+  }));
+  let sends=0;
+  const secret="private-fixture-must-not-escape";
+  const transport=api.createProductionOpenAITransport({OPENAI_API_KEY:"synthetic-key"},{fetch:async()=>{
+    sends++;
+    return new Response(JSON.stringify({error:{code:"model_not_found",message:secret}}),{status:403,headers:{"x-request-id":"req_1234567890abcdef"}});
+  }});
+  let observed;
+  try { await transport(request,new AbortController().signal,()=>{}); } catch(error) { observed=error; }
+  assert.equal(observed.status,403);
+  assert.equal(observed.providerCategory,"model_not_found");
+  assert.equal(observed.providerRequestId,"req_1234567890abcdef");
+  assert.doesNotMatch(JSON.stringify(observed),/private-fixture|synthetic-key/);
+  assert.equal(sends,1);
+  const untrusted=api.createProductionOpenAITransport({OPENAI_API_KEY:"synthetic-key"},{fetch:async()=>new Response(JSON.stringify({error:{code:secret,message:secret}}),{status:403,headers:{"x-request-id":secret}})});
+  await assert.rejects(()=>untrusted(request,new AbortController().signal,()=>{}),(error)=>error.status===403 && error.providerCategory==="other" && error.providerRequestId===undefined);
+  const oversized=api.createProductionOpenAITransport({OPENAI_API_KEY:"synthetic-key"},{fetch:async()=>new Response("x".repeat(8193),{status:403})});
+  await assert.rejects(()=>oversized(request,new AbortController().signal,()=>{}),(error)=>error.status===403 && error.providerCategory==="other");
+});

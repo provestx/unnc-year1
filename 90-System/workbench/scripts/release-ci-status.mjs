@@ -152,7 +152,7 @@ async function verifiedRunBuild(options, continuation) {
   const sha = identity.mainSha;
   const get = githubRead(options);
   const scope = process.env.RELEASE_VALIDATION_SCOPE || "targeted-main";
-  if (!["targeted-main", "repair-9faf-once", "email-6f-once", "openai-email-once", "invite-openai-once", "grade-fix-once", "learning-email-20261102-once", "tutorial-guide-20261102-once", "fixes-1-20-20261102-once", "recall-followup-20261102-once", "guided-valid-feedback-20261102-once", "learning-batch-20261102-once", "temporary-unlimited-20261102-once", "audit-fixes-20261102-once", "archived-ocr-20261102-once", "regeneration-denied-20261103-once"].includes(scope))
+  if (!["targeted-main", "repair-9faf-once", "email-6f-once", "openai-email-once", "invite-openai-once", "grade-fix-once", "learning-email-20261102-once", "tutorial-guide-20261102-once", "fixes-1-20-20261102-once", "recall-followup-20261102-once", "guided-valid-feedback-20261102-once", "learning-batch-20261102-once", "temporary-unlimited-20261102-once", "audit-fixes-20261102-once", "archived-ocr-20261102-once", "regeneration-denied-20261103-once", "provider-diagnostic-20261103-once"].includes(scope))
     throw new Error("Invalid release scope");
   if (scope === "repair-9faf-once") {
     const head = await get(`git/commits/${identity.prHeadSha}`);
@@ -194,6 +194,13 @@ async function verifiedRunBuild(options, continuation) {
     if (head.parents?.length !== 1 || head.parents[0]?.sha !== "ebe2916f752a5b04a96f2a2a9d6bb8f22f6816cd" ||
         merged.parents?.length !== 2 || merged.parents[0]?.sha !== "a0aa1d08b0d079f628795430f02846de6a271cb5" ||
         merged.parents[1]?.sha !== identity.prHeadSha) throw new Error("Learning batch merge identity mismatch");
+  }
+  if (scope === "provider-diagnostic-20261103-once") {
+    const head = await get(`git/commits/${identity.prHeadSha}`);
+    const merged = await get(`git/commits/${sha}`);
+    if (head.parents?.length !== 1 || head.parents[0]?.sha !== "6ec39fa9c2c2740d3eefade20677b877b6e24382" ||
+        merged.parents?.length !== 2 || merged.parents[0]?.sha !== "3c96461c867d44d2b7f912d76b68205c9593fde9" ||
+        merged.parents[1]?.sha !== identity.prHeadSha) throw new Error("Archived OCR merge identity mismatch");
   }
   if (scope === "regeneration-denied-20261103-once") {
     const head = await get(`git/commits/${identity.prHeadSha}`);

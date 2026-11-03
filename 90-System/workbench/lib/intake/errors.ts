@@ -65,8 +65,21 @@ export function uploadResourceErrorHeaders(
     "X-Workbench-Upload-Stage": safe.stage,
   };
 }
+export type ProviderErrorCategory =
+  | "model_not_found"
+  | "permission_denied"
+  | "unsupported_country_region_territory"
+  | "insufficient_quota"
+  | "invalid_api_key"
+  | "account_deactivated"
+  | "invalid_request_error"
+  | "other";
 export class ProviderHttpError extends IntakeError {
-  constructor(status: number) {
+  constructor(
+    status: number,
+    public readonly providerCategory?: ProviderErrorCategory,
+    public readonly providerRequestId?: string,
+  ) {
     super("UNAVAILABLE", status, status === 429 || status >= 500);
   }
 }

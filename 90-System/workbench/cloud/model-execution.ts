@@ -315,6 +315,7 @@ function logExecutionFailure(
   phase: ExecutionPhase,
   error: unknown,
   validationStage?: ValidationStage,
+  operationId?: string,
 ) {
   let code = "UNAVAILABLE",
     status: number | undefined;
@@ -335,6 +336,13 @@ function logExecutionFailure(
       phase,
       code,
       ...(status ? { status } : {}),
+      ...(error instanceof ProviderHttpError && error.providerCategory
+        ? { providerCategory: error.providerCategory }
+        : {}),
+      ...(error instanceof ProviderHttpError && error.providerRequestId
+        ? { providerRequestId: error.providerRequestId }
+        : {}),
+      ...(operationId && /^[a-f0-9-]{36}$/.test(operationId) ? { operationId } : {}),
       ...(phase === "response_validation" && validationStage
         ? { validationStage, ...modelOutputDiagnostic(error) }
         : {}),
@@ -1357,6 +1365,8 @@ function executor(
                 : { schemaIssue: diagnostic.schemaIssue }),
             };
         }
+        if (error instanceof ProviderHttpError && error.providerRequestId)
+          providerRequestId = error.providerRequestId;
         if (error instanceof LearningError)
           reportedFailure = { code: error.code, status: error.status };
         else if (error instanceof IntakeError && error.code === "UNSAFE_OUTPUT")
@@ -1365,7 +1375,7 @@ function executor(
           preflightPhase = "preflight_timeout";
         else if (error instanceof ModelPermitExpiredError)
           preflightPhase = "permit_expiry";
-        logExecutionFailure(preflightPhase, error, validationStage);
+        logExecutionFailure(preflightPhase, error, validationStage, state.operationId);
         if (!transportStarted) blocked = sessionFailure(error);
         const finishedAt = new Date(now()).toISOString();
         let notSent = false;
