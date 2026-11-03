@@ -696,7 +696,10 @@ test("Luna synthetic initial questions preserve literal source evidence", async 
     ...f.intake,
     generationIntent: "recall_questions",
   });
-  assert.equal(output.recallQuestions[0].sources.map((part) => part.excerpt).join(""), source.text.slice(0, 6000));
+  assert.equal(
+    output.recallQuestions[0].sources.map((part) => part.excerpt).join(""),
+    source.text.slice(0, 6000),
+  );
   assert.deepEqual(
     await pair.draftProvider.classify({
       ...f.intake,
@@ -1049,6 +1052,49 @@ test("model output without source hashes receives only verified question sources
   );
   assert.equal(sends, 1);
 });
+
+test("foreign question ID from provider stays ungraded despite a matching answer ID", async (t) => {
+  const f = await fixture(t);
+  let sends = 0;
+  const pair = f.bridge({
+    execution: {
+      ...f.options().execution,
+      transport: async (body) => {
+        sends++;
+        const input = JSON.parse(
+          JSON.parse(JSON.parse(body).messages[1].content).source,
+        );
+        assert.equal(input.answers[0].answerId, f.learning.answers[0].answerId);
+        assert.equal(
+          input.answers[0].questionId,
+          f.learning.answers[0].questionId,
+        );
+        assert.ok(
+          input.source.questions.some(
+            (q) => q.questionId === input.answers[0].questionId,
+          ),
+        );
+        const output = grade(input);
+        output.items[0].questionId = "SYNTHETIC-FOREIGN-QUESTION";
+        delete output.items[0].sources;
+        return envelope(output);
+      },
+    },
+  });
+  const result = await pair.learningModel.grade(
+    f.learning,
+    undefined,
+    async () => {},
+  );
+  assert.deepEqual(result.items, []);
+  assert.equal(result.failures[0].reason, "mismatch");
+  assert.equal(result.failures[0].answerId, f.learning.answers[0].answerId);
+  const raw = JSON.parse(result.formatUnmatched.raw);
+  assert.equal(raw[0].answerId, f.learning.answers[0].answerId);
+  assert.equal(raw[0].questionId, "SYNTHETIC-FOREIGN-QUESTION");
+  assert.equal(sends, 1);
+  assert.equal((await f.pool()).reservations.length, 1);
+});
 test("valid long answers exceeding the domain envelope persist failed/not_sent and permit an explicit new attempt", async (t) => {
   const f = await fixture(t);
   const local = await learningServiceFixture(t);
@@ -1158,11 +1204,18 @@ test("valid long answers exceeding the domain envelope persist failed/not_sent a
 test("complete intake JSON at length limit is retained with an incomplete-output warning and replays once", async (t) => {
   const f = await fixture(t);
   let calls = 0;
-  const pair = f.bridge({ execution: { ...f.options().execution, transport: async (body) => {
-    calls++;
-    const input = JSON.parse(JSON.parse(JSON.parse(body).messages[1].content).source);
-    return envelope(draft(input), "length");
-  } } });
+  const pair = f.bridge({
+    execution: {
+      ...f.options().execution,
+      transport: async (body) => {
+        calls++;
+        const input = JSON.parse(
+          JSON.parse(JSON.parse(body).messages[1].content).source,
+        );
+        return envelope(draft(input), "length");
+      },
+    },
+  });
   const result = await pair.draftProvider.classify(f.intake);
   assert.ok(result.warnings.some((warning) => /输出长度上限/.test(warning)));
   assert.deepEqual(await pair.draftProvider.classify(f.intake), result);
@@ -1171,26 +1224,91 @@ test("complete intake JSON at length limit is retained with an incomplete-output
 
 test("length-limited recall output keeps its warning marker across capture replay", async (t) => {
   const f = await fixture(t);
-  const questionTemplate = { id: "synthetic-length-questions", purpose: "intake_draft", text: "SYNTHETIC questions" };
-  const authority = api.createSyntheticModelProofAuthority(evidence, [...templates, questionTemplate]);
+  const questionTemplate = {
+    id: "synthetic-length-questions",
+    purpose: "intake_draft",
+    text: "SYNTHETIC questions",
+  };
+  const authority = api.createSyntheticModelProofAuthority(evidence, [
+    ...templates,
+    questionTemplate,
+  ]);
   const opts = f.options();
   const source = f.intake.extractedPages[0];
-  const output = { schemaVersion: "unnc-stage2-v1", recallQuestions: [{ prompt: "What is the synthetic concept?", sources: [{ page: source.page, excerpt: source.text, unit: source.unit }] }] };
+  const output = {
+    schemaVersion: "unnc-stage2-v1",
+    recallQuestions: [
+      {
+        prompt: "What is the synthetic concept?",
+        sources: [
+          { page: source.page, excerpt: source.text, unit: source.unit },
+        ],
+      },
+    ],
+  };
   let calls = 0;
-  const pair = f.bridge({ authority, templates: { ...opts.templates, intakeRecall: questionTemplate.id }, resolveIntake: async () => ({ ...f.resolved, committedQuestionGeneration: true }), execution: { ...opts.execution, transport: async () => { calls++; return envelope(output, "length"); } } });
+  const pair = f.bridge({
+    authority,
+    templates: { ...opts.templates, intakeRecall: questionTemplate.id },
+    resolveIntake: async () => ({
+      ...f.resolved,
+      committedQuestionGeneration: true,
+    }),
+    execution: {
+      ...opts.execution,
+      transport: async () => {
+        calls++;
+        return envelope(output, "length");
+      },
+    },
+  });
   const input = { ...f.intake, generationIntent: "recall_questions" };
-  assert.equal(api.isLimitedRecallOutput(await pair.draftProvider.classify(input)), true);
-  assert.equal(api.isLimitedRecallOutput(await pair.draftProvider.classify(input)), true);
+  assert.equal(
+    api.isLimitedRecallOutput(await pair.draftProvider.classify(input)),
+    true,
+  );
+  assert.equal(
+    api.isLimitedRecallOutput(await pair.draftProvider.classify(input)),
+    true,
+  );
   assert.equal(calls, 1);
 });
 test("extra recall questions keep their count through the verified capture replay", async (t) => {
   const f = await fixture(t);
-  const questionTemplate = { id: "synthetic-extra-questions", purpose: "intake_draft", text: "SYNTHETIC questions" };
-  const authority = api.createSyntheticModelProofAuthority(evidence, [...templates, questionTemplate]);
-  const opts = f.options(), source = f.intake.extractedPages[0];
-  const output = { schemaVersion: "unnc-stage2-v1", recallQuestions: Array.from({ length: 9 }, (_, index) => ({ prompt: `Question ${index + 1}?`, sources: [{ page: source.page, excerpt: source.text, unit: source.unit }] })) };
+  const questionTemplate = {
+    id: "synthetic-extra-questions",
+    purpose: "intake_draft",
+    text: "SYNTHETIC questions",
+  };
+  const authority = api.createSyntheticModelProofAuthority(evidence, [
+    ...templates,
+    questionTemplate,
+  ]);
+  const opts = f.options(),
+    source = f.intake.extractedPages[0];
+  const output = {
+    schemaVersion: "unnc-stage2-v1",
+    recallQuestions: Array.from({ length: 9 }, (_, index) => ({
+      prompt: `Question ${index + 1}?`,
+      sources: [{ page: source.page, excerpt: source.text, unit: source.unit }],
+    })),
+  };
   let calls = 0;
-  const pair = f.bridge({ authority, templates: { ...opts.templates, intakeRecall: questionTemplate.id }, resolveIntake: async () => ({ ...f.resolved, committedQuestionGeneration: true }), execution: { ...opts.execution, transport: async () => { calls++; return envelope(output); } } });
+  const pair = f.bridge({
+    authority,
+    templates: { ...opts.templates, intakeRecall: questionTemplate.id },
+    resolveIntake: async () => ({
+      ...f.resolved,
+      committedQuestionGeneration: true,
+    }),
+    execution: {
+      ...opts.execution,
+      transport: async () => {
+        calls++;
+        return envelope(output);
+      },
+    },
+  });
   const input = { ...f.intake, generationIntent: "recall_questions" };
   const first = await pair.draftProvider.classify(input);
   const replay = await pair.draftProvider.classify(input);
