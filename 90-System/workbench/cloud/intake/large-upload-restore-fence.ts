@@ -58,6 +58,13 @@ export async function createLargeUploadRestoreDbFence(input: {
     await assertRestoreFence();
     const current = await repository.read(expected.ownerId, expected.operationId);
     if (!current || JSON.stringify(current) !== JSON.stringify(expected)) throw new IntakeError("REVISION_CONFLICT", 409);
+    // A previous pass may have committed this quarantine before its response
+    // was lost. Keep the durable revision stable when the closed restore is
+    // resumed; generating a fresh revision would invalidate later evidence.
+    if (current.restartRequired) {
+      await assertRestoreFence();
+      return current;
+    }
     return repository.requireRestoredRestart(current);
   };
   const quarantineAllForClientRestart = async () => {

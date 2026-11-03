@@ -81,6 +81,23 @@ test("restore verifier rejects a forged exclusive session", async (t) => {
     { databaseResourceId: "fake-db", originals: { resourceId: "fake-bucket", namespace: null, bucket: {} } }), { code: "GATE_REVOKED" });
   assert.equal((await fence.repository.read(f.state.ownerId, f.state.operationId)).revision, f.state.revision);
 });
+test("interrupted quarantine resumes without rewriting already quarantined rows", async (t) => {
+  const f = await fixture(t), fence = await f.create();
+  const other = api.createLargeUploadState({ ...f.state, operationId: randomUUID() });
+  f.sql.prepare("INSERT INTO material_large_upload_operations VALUES(?,?,?,?,?,?)").run(other.ownerId, other.operationId,
+    other.requestHash, other.revision, other.state, JSON.stringify(other));
+  f.sabotage(() => f.sabotage(() => { throw Error("synthetic interruption before next batch"); }));
+  await assert.rejects(fence.quarantineAllForClientRestart(), /synthetic interruption/);
+  const states = await Promise.all([f.state, other].map((state) => fence.repository.read(state.ownerId, state.operationId)));
+  const first = states.find((state) => state.restartRequired);
+  assert.ok(first);
+  assert.equal(states.filter((state) => state.restartRequired).length, 1);
+  assert.deepEqual(await fence.quarantineAllForClientRestart(), { restartRequired: 2, grantsProductionAdmission: false });
+  const after = await fence.repository.read(first.ownerId, first.operationId);
+  assert.deepEqual(after, first);
+  assert.deepEqual(await fence.quarantineAllForClientRestart(), { restartRequired: 2, grantsProductionAdmission: false });
+  assert.deepEqual(await fence.repository.read(first.ownerId, first.operationId), first);
+});
 test("expired lease between precheck and transaction rolls back the D1 write", async (t) => {
   const f = await fixture(t), fence = await f.create();
   f.sabotage(() => f.sql.prepare("UPDATE study_writer_lease SET expires_at=0 WHERE id='study'").run());
