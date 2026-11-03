@@ -1,6 +1,7 @@
 "use client";
 import { z } from "zod";
 import { ownedMaterialSchema } from "@/lib/materials/display";
+import { PERSONAL_MATERIAL_FORMAT, PERSONAL_MATERIAL_FORMAT_HEADER } from "@/lib/materials/wire-format";
 import { boundedLearningJson } from "@/lib/learning/response-capacity";
 import { TaskMaterialLink } from "./task-material-link";
 import { TaskMaterialUnlink } from "./task-material-unlink";
@@ -322,7 +323,7 @@ export function TaskDetailView({
     async (signal) => {
       const response = await fetch("/api/local/v2/materials/mine", {
         credentials: "same-origin", cache: "no-store", signal,
-        headers: { "X-Workbench-Material-Course": "1", "X-Workbench-Material-Details": "1" },
+        headers: { "X-Workbench-Material-Course": "1", "X-Workbench-Material-Details": "1", [PERSONAL_MATERIAL_FORMAT_HEADER]: PERSONAL_MATERIAL_FORMAT },
       });
       if (!response.ok) throw new Error("资料暂时无法读取");
       return z.object({ contractVersion: z.literal("unnc-stage2-v1"), materials: ownedMaterialSchema.array().max(1000) }).strict().parse(await boundedLearningJson(response));
