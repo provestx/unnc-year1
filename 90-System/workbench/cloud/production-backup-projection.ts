@@ -46,6 +46,7 @@ import { validateStoredOcrRevision } from "./learning/ocr-revision";
 import { ocrResultSchema } from "./learning/ocr-source";
 import { verifyOcrVisualCheckpoint, ocrImageRef, type OcrVisualCheckpoint } from "./learning/ocr-visual-state";
 import { requestHash } from "../lib/intake/primitives";
+import { canRestartRestoredLargeUpload, validateLargeUploadState } from "./intake/large-upload-state";
 
 export type ApplicationSchemaProfile =
   | "stage8-6264621"
@@ -163,6 +164,15 @@ export type ApplicationBackupProjectionOptions = {
   // Explicitly extend the chosen frozen profile; the release integrator must
   // first add any intervening schema profile rather than bypassing its tables.
   archivedOcr?: true;
+  // Unfinished multipart uploads block capture: their parts cannot be read and
+  // an R2 multipart upload ID cannot be restored in another bucket.
+  largeUploads?: true;
+  // Candidate only: a restored target must remain closed until stale R2
+  // multipart IDs have been quarantined and mirrored parts reconstructed.
+  mirroredUploads?: true;
+  // Candidate: incomplete uploads are restored only as restart-required and
+  // require the original client file. Completed originals remain protected.
+  restartIncompleteUploads?: true;
   limits: ApplicationProjectionLimits;
   legacyAssets?: LegacyAssetCoveragePort;
   // Resolve from an independently captured scoped object inventory. For a
@@ -178,6 +188,9 @@ export type ApplicationBackupCoverage = {
   complete: boolean;
   schemaProfile: ApplicationSchemaProfile;
   archivedOcr?: true;
+  largeUploads?: true;
+  mirroredUploads?: true;
+  restartIncompleteUploads?: true;
   snapshotSha256: string;
   rows: number;
   jobs: number;
@@ -525,6 +538,10 @@ export function createApplicationBackupProjection(
       "course-preferences-v1",
     ].includes(options?.schemaProfile) ||
     (options.archivedOcr !== undefined && options.archivedOcr !== true) ||
+    (options.largeUploads !== undefined && options.largeUploads !== true) ||
+    (options.mirroredUploads !== undefined && (options.mirroredUploads !== true || options.largeUploads !== true)) ||
+    (options.restartIncompleteUploads !== undefined && (options.restartIncompleteUploads !== true || options.largeUploads !== true || options.mirroredUploads === true)) ||
+    (options.largeUploads === true && (options.archivedOcr !== true || options.schemaProfile !== "course-preferences-v1")) ||
     !options.limits ||
     Object.values(options.limits).some(
       (v) => !Number.isSafeInteger(v) || v < 1,
@@ -618,8 +635,8 @@ export function createApplicationBackupProjection(
                             );
   if (options.archivedOcr && !["material_intakes", "material_originals", "material_upload_receipts", "material_versions"].every((name) => Object.hasOwn(baseColumns, name)))
     throw new ProductionBackupError("INVALID_PORT");
-  const profileColumns = options.archivedOcr ? { ...baseColumns, ...archivedOcrColumns } : baseColumns;
-  const profileSchema = options.archivedOcr ? { ...baseSchema, ...archivedOcrSchema } : baseSchema;
+  const profileColumns = { ...baseColumns, ...(options.archivedOcr ? archivedOcrColumns : {}), ...(options.largeUploads ? largeUploadColumns : {}) };
+  const profileSchema = { ...baseSchema, ...(options.archivedOcr ? archivedOcrSchema : {}), ...(options.largeUploads ? largeUploadSchema : {}) };
   const profileJobTables = jobTables.filter((n) =>
     Object.hasOwn(profileColumns, n),
   );
@@ -912,7 +929,8 @@ export function createApplicationBackupProjection(
         if (
           !uuid.safeParse(owner).success ||
           !uuid.safeParse(id).success ||
-          value.privateStorageKey !== `original/${owner}/${id}` ||
+          (value.privateStorageKey !== `original/${owner}/${id}` &&
+            !(options.largeUploads && value.privateStorageKey === `original/large/${owner}/${id}`)) ||
           !exactKeys(value, [
             "originalId",
             "ownerId",
@@ -1077,7 +1095,8 @@ export function createApplicationBackupProjection(
             fail();
           if (
             (!visual &&
-              !/^original\/[a-f0-9-]{36}\/[a-f0-9-]{36}$/.test(key)) ||
+              !/^original\/[a-f0-9-]{36}\/[a-f0-9-]{36}$/.test(key) &&
+              !(options.largeUploads && /^original\/large\/[a-f0-9-]{36}\/[a-f0-9-]{36}$/.test(key))) ||
             !resolveHash
           )
             fail();
@@ -1096,7 +1115,18 @@ export function createApplicationBackupProjection(
       try {revision=validateStoredOcrRevision(json(row.payload));} catch {return fail();}
       match([revision.revisionId,revision.ownerId,revision.originalId,revision.originalSha256],
         [row.revision_id,row.owner_id,row.original_id,row.original_sha256]);
-      add("originals",`original/${revision.ownerId}/${revision.originalId}`,revision.originalSha256);
+      let originalKey = `original/${revision.ownerId}/${revision.originalId}`;
+      if (options.largeUploads && resolveHash) {
+        const isolatedKey = `original/large/${revision.ownerId}/${revision.originalId}`;
+        const [legacyHash, isolatedHash] = await Promise.all([
+          resolveHash({store:"originals",key:originalKey,rowSha256}),
+          resolveHash({store:"originals",key:isolatedKey,rowSha256}),
+        ]);
+        if (legacyHash !== null && isolatedHash !== null) fail();
+        if (isolatedHash !== null) originalKey = isolatedKey;
+        if ((isolatedHash ?? legacyHash) !== revision.originalSha256) fail();
+      }
+      add("originals",originalKey,revision.originalSha256);
       const checkpoint=revision.checkpoint as OcrVisualCheckpoint | null;
       if (checkpoint) {
         if (!(await verifyOcrVisualCheckpoint(revision,checkpoint))) fail();
@@ -1118,6 +1148,15 @@ export function createApplicationBackupProjection(
         if (observed!==null && observed!==hash) fail();
         if (observed!==null) add("originals",key,observed);
       } else add("originals",key,hash);
+    }
+    if (table === "material_large_upload_operations") {
+      let upload: ReturnType<typeof validateLargeUploadState>;
+      try { upload = validateLargeUploadState(json(row.payload)); } catch { return fail(); }
+      if (upload.state === "complete")
+        add("originals", `upload-staging/${upload.ownerId}/${upload.operationId}/${upload.attemptId}`, upload.originalSha256);
+      if (options.mirroredUploads && ["uploading", "writing", "completing", "verifying", "unknown"].includes(upload.state))
+        for (const part of [...upload.parts, ...(upload.pending ? [upload.pending] : [])])
+          add("originals", `upload-parts/${upload.ownerId}/${upload.operationId}/${upload.attemptId}/${part.partNumber}`, part.sha256);
     }
     return { refs: [...refs.values()], assetKeys: [...assetKeys], rowSha256 };
   }
@@ -2008,6 +2047,7 @@ export function createApplicationBackupProjection(
     const snapshot = structuredClone(raw),
       rows = await checkSnapshot(snapshot);
     if (options.archivedOcr) await checkArchivedOcrRows(snapshot);
+    if (options.largeUploads) checkLargeUploadRows(snapshot, options.mirroredUploads === true, options.restartIncompleteUploads === true);
     if (
       [
         "personal-0013-v1",
@@ -2100,6 +2140,9 @@ export function createApplicationBackupProjection(
       complete: legacyAssets.state === "covered",
       schemaProfile: options.schemaProfile,
       ...(options.archivedOcr ? {archivedOcr:true as const} : {}),
+      ...(options.largeUploads ? {largeUploads:true as const} : {}),
+      ...(options.mirroredUploads ? {mirroredUploads:true as const} : {}),
+      ...(options.restartIncompleteUploads ? {restartIncompleteUploads:true as const} : {}),
       snapshotSha256,
       rows,
       jobs,
@@ -3704,6 +3747,37 @@ const archivedOcrSchema: typeof frozenSchema = {
   material_ocr_artifacts:{type:"table",tableName:"material_ocr_artifacts",sha256:"3f6097f35c794ae905297c5bc3b93ed2eb35a3aa65e521fbc5053382b383bdc8"},
   material_ocr_artifacts_owner_day:{type:"index",tableName:"material_ocr_artifacts",sha256:"0b7b16e5e5ed6cdf977265698341ac00408bacd33c369452bae566b72cfbd82d"},
 };
+
+const largeUploadColumns: typeof frozenColumns = {
+  material_large_upload_operations: ["owner_id", "operation_id", "request_hash", "revision", "state", "payload"],
+};
+const largeUploadSchema: typeof frozenSchema = {
+  material_large_upload_operations: { type: "table", tableName: "material_large_upload_operations", sha256: "35bdcd0082eaa7bdda08b4b1dfb180cddb8b734a876fb70cf744713196e584e2" },
+};
+
+function checkLargeUploadRows(snapshot: D1ApplicationSnapshot, mirroredUploads: boolean, restartIncompleteUploads: boolean) {
+  const rows = snapshot.tables.find((table) => table.name === "material_large_upload_operations")?.rows ?? fail();
+  const intakes = snapshot.tables.find((table) => table.name === "material_intakes")?.rows ?? fail();
+  for (const row of rows) {
+    let state: ReturnType<typeof validateLargeUploadState>;
+    try { state = validateLargeUploadState(json(row.payload)); } catch { return fail(); }
+    match([state.ownerId, state.operationId, state.requestHash, state.revision, state.state],
+      [row.owner_id, row.operation_id, row.request_hash, row.revision, row.state]);
+    // A completed staging object is readable and is explicitly included in the
+    // protected object graph. Unfinished multipart parts are not readable.
+    if (!/\.(?:pdf|docx|pptx|png|jpe?g)$/i.test(state.filename)) fail();
+    if (state.state === "complete") continue;
+    if (restartIncompleteUploads && canRestartRestoredLargeUpload(state)) continue;
+    if (mirroredUploads && ["starting", "uploading", "writing", "completing", "verifying"].includes(state.state)) continue;
+    if (mirroredUploads && state.state === "unknown" && state.pending) continue;
+    if (state.state !== "published") fail();
+    const intake = intakes.find((item) => item.intake_id === state.publishedIntakeId && item.owner_id === state.ownerId);
+    if (!intake) fail();
+    const payload = json(intake!.payload), original = object(payload.original);
+    match([payload.ownerId, payload.byteLength, original.ownerId, original.serverSha256],
+      [state.ownerId, state.byteLength, state.ownerId, state.originalSha256]);
+  }
+}
 
 async function checkArchivedOcrRows(snapshot:D1ApplicationSnapshot) {
   const rows=(name:string)=>snapshot.tables.find((table)=>table.name===name)?.rows ?? fail();

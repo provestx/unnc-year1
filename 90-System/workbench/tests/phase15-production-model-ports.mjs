@@ -2169,3 +2169,54 @@ for (const boundary of [
     });
   }
 }
+
+for (const dimension of [1800, 2700]) test(`D1: ${dimension}px large image preview is bound to the verified owner original and sent only once`, async (t) => {
+  const { default: sharp } = await import("sharp"), f = await setup(t), input = await f.input();
+  const originalBytes = await sharp({ create: { width: dimension, height: dimension, channels: 3, background: "white" } }).png({ compressionLevel: 0 }).toBuffer();
+  assert.ok(originalBytes.length > 8 * 1024 * 1024);
+  const originalSha = Buffer.from(await crypto.subtle.digest("SHA-256", originalBytes)).toString("hex");
+  const preview = await sharp({ create: { width: 1, height: 1, channels: 3, background: "white" } }).jpeg().toBuffer();
+  input.document = { mediaType: "image/png", sourceUnit: "image", unitCount: 1 };
+  input.extractedPages = [{ page: 1, unit: "image", text: "" }];
+  await f.alter(input, (r) => {
+    r.filename = "synthetic.png"; r.byteLength = originalBytes.length; r.original.serverSha256 = originalSha;
+    r.pages = input.extractedPages; r.status.document = input.document;
+    r.status.receipt.serverSha256 = originalSha; r.status.receipt.byteLength = originalBytes.length;
+  });
+  const record = JSON.parse((await f.DB.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(input.intakeId).first()).payload);
+  const original = JSON.parse((await f.DB.prepare("SELECT payload FROM material_originals WHERE original_id=?").bind(record.original.originalId).first()).payload);
+  original.original = record.original; original.mediaType = "image/png";
+  await f.run("UPDATE material_originals SET payload=? WHERE original_id=?", JSON.stringify(original), record.original.originalId);
+  let stored = originalBytes, sends = 0, previews = 0;
+  const bucket = { async get(key, options) {
+    assert.equal(key, record.original.privateStorageKey);
+    const part = options?.range ? stored.subarray(options.range.offset, options.range.offset + options.range.length) : stored;
+    return { size: stored.length, version: "synthetic-version", body: new ReadableStream({ start(c) { c.enqueue(part); c.close(); } }) };
+  } };
+  const namespace = { idFromName(name) { assert.equal(name, "large-image-parser-v1"); return name; }, get() { return { async fetch(request) {
+    previews++; const bytes = new Uint8Array(await request.arrayBuffer());
+    assert.equal(Buffer.from(await crypto.subtle.digest("SHA-256", bytes)).toString("hex"), originalSha);
+    return Response.json({ format: "unnc-large-image-v1", sha256: originalSha, kind: "png", preview: {
+      inspection: { mediaType: "image/png", byteLength: originalBytes.length, width: dimension, height: dimension },
+      mediaType: "image/jpeg", width: 1, height: 1, base64: preview.toString("base64"),
+    } });
+  } }; } };
+  const visualPages = [{ page: 1, unit: "image", text: "Synthetic recognized text." }], value = draft({ ...input, extractedPages: visualPages });
+  value.classification.evidence.forEach((item) => item.unit = "image"); value.tasks.forEach((task) => task.evidence.forEach((item) => item.unit = "image"));
+  const policy = { ...f.options.policy, maxInputBytes: 11444908 }; await seedReviewedPool(f, { policy });
+  const pair = await f.api.createProductionModelDomainPorts({ ...f.env, MATERIAL_ORIGINALS: bucket, LARGE_UPLOADS_ENABLED: "true", LARGE_IMAGE_UPLOADS_ENABLED: "true", LARGE_IMAGE_CONTAINER: namespace },
+    { ...f.options, policy, fetch: async (_url, init) => {
+      sends++; const wire = JSON.parse(init.body);
+      assert.equal(wire.messages[1].content[1].image_url.url, `data:image/jpeg;base64,${preview.toString("base64")}`);
+      return Response.json({ model: "deepseek-flash", choices: [{ finish_reason: "stop", message: { role: "assistant", content: JSON.stringify({ visualPages, draft: value }) } }], usage: { prompt_tokens: 1000, completion_tokens: 10, total_tokens: 1010 } });
+    } });
+  const old = globalThis.FixedLengthStream; globalThis.FixedLengthStream = class extends TransformStream { constructor() { super(); } };
+  try {
+    assert.deepEqual(await pair.draftProvider.classify(input), { visualPages, draft: value });
+    assert.deepEqual(await pair.draftProvider.classify(input), { visualPages, draft: value });
+    assert.equal(sends, 1); assert.ok(previews >= 1);
+    stored = Buffer.from(originalBytes); stored[stored.length - 1] ^= 1;
+    await assert.rejects(pair.draftProvider.classify(input), (error) => error.code === "FORBIDDEN");
+    assert.equal(sends, 1);
+  } finally { globalThis.FixedLengthStream = old; }
+});

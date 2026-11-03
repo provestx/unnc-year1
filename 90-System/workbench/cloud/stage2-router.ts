@@ -1,4 +1,6 @@
 import { conditionalPrivateJson } from "./conditional-private-json";
+import { dispatchLargeUpload } from "./intake/large-upload-api";
+import type { LargeUploadService } from "./intake/large-upload-service";
 import { revalidatedPrivatePdf } from "./private-file-cache";
 import { projectCalendarActivity } from "../lib/learning/calendar-provenance";
 import { materialNameMutationSchema } from "../lib/materials/names";
@@ -82,6 +84,8 @@ import {
 // Integration-owned assembly only. Not imported by handler.ts or worker.ts.
 // No default identity, model, storage, audit, or mock implementation is supplied.
 export type Stage2Adapters = {
+  largeUpload?: (principal: TrustedPrincipal) => Promise<LargeUploadService>;
+  largeUploadDispatch?: (request: Request, principal: TrustedPrincipal) => Promise<unknown>;
   calendarProvenance?: (
     principal: TrustedPrincipal,
   ) => Promise<
@@ -190,6 +194,7 @@ const FILE_LIMIT = 20 * 1024 * 1024;
 const MULTIPART_LIMIT = 21 * 1024 * 1024;
 function requestLimit(request: Request) {
   const path = new URL(request.url).pathname;
+  if (path === "/api/local/v2/intake/large-part") return 5 * 1024 * 1024;
   return path === "/api/local/v2/intake/upload" || path === "/api/local/v2/intake/visual-batch" || path === "/api/local/v2/materials/archived-ocr-page"
     ? MULTIPART_LIMIT
     : path === "/api/local/v2/intake/confirm"
@@ -479,6 +484,8 @@ function adapterAvailable(route: RouteSpec, adapters: Stage2Adapters) {
     requireAdapter(
       route.method === "POST" ? adapters.createCourse : adapters.courses,
     );
+  else if (route.path.startsWith("/api/local/v2/intake/large-"))
+    requireAdapter(adapters.largeUploadDispatch ?? adapters.largeUpload);
   else if (route.path.startsWith("/api/local/v2/intake/"))
     requireAdapter(adapters.intake);
   else if (route.path.startsWith("/api/local/v2/learning/"))
@@ -508,6 +515,10 @@ async function dispatch(
   requestId: string,
 ) {
   const path = url.pathname;
+  if (path.startsWith("/api/local/v2/intake/large-"))
+    return json(adapters.largeUploadDispatch
+      ? await adapters.largeUploadDispatch(request, principal)
+      : await dispatchLargeUpload(request, principal, await requireAdapter(adapters.largeUpload)(principal)));
   if (path.startsWith("/api/local/v2/learning/")) {
     const learning = requireAdapter(adapters.learning);
     const learningJson = async (value: object) =>

@@ -79,6 +79,8 @@ import {
   INTAKE_RECALL_ONLY_SYSTEM_PROMPT,
 } from "./intake/deepseek";
 import { R2PrivateStorage } from "./intake/adapters";
+import { largeOriginalIsolation, R2LargeUploadStorage } from "./intake/large-upload-storage";
+import { readLargeImagePreview } from "./intake/large-image-parser";
 import { inspectDocument, inspectOriginalDocument, deriveAnimatedPngStill, deriveMotionJpegStill } from "../lib/intake/parsing";
 import { bindReviewedLegacyCompletion } from "./model-egress";
 import { bytesHash } from "../lib/intake/primitives";
@@ -230,6 +232,9 @@ export async function createProductionModelDomainPorts(
     OPENAI_API_KEY?: string;
     MODEL_PROVIDER?: string;
     MATERIAL_ORIGINALS?: R2Bucket;
+    LARGE_UPLOADS_ENABLED?: string;
+    LARGE_IMAGE_UPLOADS_ENABLED?: string;
+    LARGE_IMAGE_CONTAINER?: DurableObjectNamespace;
   },
   supplied: ProductionModelDomainOptions,
 ): Promise<ModelDomainPorts> {
@@ -419,11 +424,13 @@ export async function createProductionModelDomainPorts(
   async function resolveIntake(
     input: DraftInput,
     capturedOnly = false,
+    signal?: AbortSignal,
   ): Promise<IntakeModelContext> {
     await assertMaintenanceOpen(db);
     if (input.archivedOcrRevisionId) {
       if (!env.MATERIAL_ORIGINALS) return disabled();
-      const resolved = await resolveArchivedOcrModelSource({ db, storage: new R2PrivateStorage(env.MATERIAL_ORIGINALS), input, capturedOnly, now: now() });
+      const resolved = await resolveArchivedOcrModelSource({ db, storage: new R2PrivateStorage(env.MATERIAL_ORIGINALS),
+        largeOriginalStorage: new R2LargeUploadStorage(env.MATERIAL_ORIGINALS), input, capturedOnly, now: now() });
       intakeRequests.set(resolved.context.attemptId, input);
       generationChecks.set(resolved.context.attemptId, resolved.checks);
       return resolved.context;
@@ -621,15 +628,14 @@ export async function createProductionModelDomainPorts(
         snapshot.row.intakeRevision !== row.revision
       )
         return forbidden();
-      const bytes = await new R2PrivateStorage(env.MATERIAL_ORIGINALS).get(
-        snapshot.original.original.privateStorageKey,
-      );
-      if (
-        !bytes ||
-        bytes.byteLength !== snapshot.receipt.byteLength ||
-        (await bytesHash(bytes)) !== snapshot.receipt.serverSha256
-      )
-        return forbidden();
+      if (snapshot.receipt.byteLength > 20 * 1024 * 1024) {
+        const ref = snapshot.original.original;
+        if (!(await new R2LargeUploadStorage(env.MATERIAL_ORIGINALS).verifyOriginal({ ownerId: ref.ownerId, originalId: ref.originalId,
+          byteLength: snapshot.receipt.byteLength, serverSha256: snapshot.receipt.serverSha256, ...largeOriginalIsolation(ref) }))) return forbidden();
+      } else {
+        const bytes = await new R2PrivateStorage(env.MATERIAL_ORIGINALS).get(snapshot.original.original.privateStorageKey);
+        if (!bytes || bytes.byteLength !== snapshot.receipt.byteLength || (await bytesHash(bytes)) !== snapshot.receipt.serverSha256) return forbidden();
+      }
       checks = privateOriginalSnapshotChecks(snapshot, {
         materialLifecycle: true,
       });
@@ -643,6 +649,24 @@ export async function createProductionModelDomainPorts(
     ) {
       try {
         if (!env.MATERIAL_ORIGINALS) return disabled();
+        if (status.document?.sourceUnit === "image" && record.byteLength > 8 * 1024 * 1024) {
+          const namespace = env.LARGE_IMAGE_CONTAINER;
+          if (env.LARGE_UPLOADS_ENABLED !== "true" || env.LARGE_IMAGE_UPLOADS_ENABLED !== "true" ||
+              typeof namespace?.get !== "function" || typeof namespace.idFromName !== "function") return disabled();
+          const large = new R2LargeUploadStorage(env.MATERIAL_ORIGINALS), original = { ownerId: record.ownerId, originalId: record.original.originalId,
+            byteLength: record.byteLength, serverSha256: record.original.serverSha256, ...largeOriginalIsolation(record.original) };
+          const imageSignal = signal ?? new AbortController().signal;
+          const proof = await large.verifyOriginal(original, imageSignal);
+          if (!proof) return forbidden();
+          const source = { byteLength: original.byteLength, serverSha256: original.serverSha256,
+            read: (offset: number, length: number) => large.readOriginalRange(original, proof, offset, length, imageSignal) };
+          const fetcher = { fetch: (request: Request) => namespace.get(namespace.idFromName("large-image-parser-v1")).fetch(request) };
+          const preview = await readLargeImagePreview(source, record.filename, fetcher, imageSignal);
+          if (preview.sourceMediaType !== status.document.mediaType) return forbidden();
+          derivedStill = true;
+          images = [{ bytes: preview.bytes, mediaType: preview.mediaType }];
+          imagesSha256 = await requestHash([{ sha256: await bytesHash(preview.bytes), byteLength: preview.bytes.length, mediaType: preview.mediaType }]);
+        } else {
         const storage = new R2PrivateStorage(env.MATERIAL_ORIGINALS);
         const bytes = await storage.get(record.original.privateStorageKey);
         if (
@@ -719,6 +743,7 @@ export async function createProductionModelDomainPorts(
             bytes,
             mediaType: verified.mediaType as "image/png" | "image/jpeg",
           };
+        }
       } catch (error) {
         if (error instanceof IntakeError) throw error;
         throw new IntakeError("UNAVAILABLE", 503, true);

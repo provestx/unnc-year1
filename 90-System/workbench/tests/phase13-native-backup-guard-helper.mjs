@@ -182,6 +182,8 @@ export async function buildPhase13(t) {
         'export * from "./cloud/production-backup-projection.ts";',
         'export * from "./cloud/production-legacy-assets-producer.ts";',
         'export * from "./cloud/production-legacy-assets-providers.ts";',
+        'export * from "./cloud/production-backup-large.ts";',
+        'export * from "./cloud/intake/large-upload-storage.ts";',
       ].join("\n"),
       resolveDir: app,
       loader: "ts",
@@ -194,7 +196,10 @@ export async function buildPhase13(t) {
   const api = await import(pathToFileURL(path.join(temp, "api.mjs")));
   const worker = `
     import {createProductionBackupGuardClass,createProductionBackupGuardRpcClient,withProductionBackupGuardWriter} from "./cloud/production-backup-guard.ts";
+    import {withLargeUploadWriter,createGuardedLargeUploadDispatch} from "./cloud/intake/large-upload-writer-guard.ts";
     import {createProductionBackupD1Verifier} from "./cloud/production-backup-d1-verifier.ts";
+    import {createProductionBackupOriginalVerifier} from "./cloud/production-backup-original-verifier.ts";
+    import {createWebCryptoBackupSealer} from "./cloud/production-backup-adapters.ts";
     import {productionBackupCanonicalJson as canonical,productionBackupDigest as digest,ProductionBackupError} from "./cloud/production-backup.ts";
     const boundedR2Reader=${boundedR2Reader.toString()};
     const dto=${dto.toString()},undto=${undto.toString()};
@@ -203,7 +208,7 @@ export async function buildPhase13(t) {
       const c=JSON.parse(env.SERVER_CONFIG);
       const sourceAssets=boundedR2Reader(env.SOURCE,{resourceId:c.source.resourceId,handle:env.SOURCE,namespace:c.source.namespace},c.source.version,canonical,digest,ProductionBackupError);
       const epoch=async()=>{const o=await env.SOURCE.get("control/epoch.json");if(!o)throw new ProductionBackupError("OPEN_OR_CHANGED_EPOCH");return JSON.parse(await o.text());};
-      return {...c,sourceAssets,r2:c.r2.map(b=>({...b,bucket:env[b.bucket]})),epoch,...(c.enableD1?{createD1Verifier:gate=>createProductionBackupD1Verifier({
+      return {...c,sourceAssets,r2:c.r2.map(b=>({...b,bucket:env[b.bucket]})),epoch,...(c.originalVerifier?{createOriginalVerifier:gate=>createProductionBackupOriginalVerifier({target:{bucket:env.TARGET,resourceId:c.originalVerifier.resourceId,namespace:c.originalVerifier.namespace},epoch,gate,async resolve(){const key=await crypto.subtle.importKey("raw",new Uint8Array(c.originalVerifier.key),{name:"AES-GCM"},false,["encrypt","decrypt"]);const sealer=createWebCryptoBackupSealer({key,limits:{maxPlaintextBytes:2097152,maxCiphertextBytes:2098176,maxAadBytes:4096}});const repository={async read(ref){const o=await env.SOURCE.get(ref);if(!o)return null;const v=await o.json();return {metadata:v.metadata,ciphertext:new Uint8Array(v.ciphertext)}},async put(){throw Error("read only")}};return {original:c.originalVerifier.original,context:{scope:c.originalVerifier.scope,ref:c.originalVerifier.ref,repository,crypto:sealer}};}})}:{}),...(c.enableD1?{createD1Verifier:gate=>createProductionBackupD1Verifier({
         source:{db:env.SOURCE_DB,resourceId:c.sourceDatabaseId,limits:c.d1Limits},target:{db:env.TARGET_DB,resourceId:c.targetDatabaseId,limits:c.d1Limits},
         referenceProjector:d1Projector,epoch,gate})}:{})};
     });
@@ -214,6 +219,9 @@ export async function buildPhase13(t) {
       if(input.method==="inspectRecords")value=await stub.inspectRecords();
       else if(input.method==="rawRpc")value=await stub.rpc(args[0]);
       else if(input.method==="syntheticWriterFlow") {const client=createProductionBackupGuardRpcClient(stub),p=args[0];value=await withProductionBackupGuardWriter(client,p.admission,async gate=>{const pending=gate.run(()=>env.SOURCE_DB.prepare("INSERT INTO synthetic_only(id) VALUES(?)").bind(p.label).run());if(p.detached){pending.catch(()=>{});return "detached";}await pending;return "applied";});}
+      else if(input.method==="syntheticNoWriteFailure") {const client=createProductionBackupGuardRpcClient(stub),p=args[0];value=await withProductionBackupGuardWriter(client,p.admission,async gate=>{gate.allowNoWriteRelease();if(p.dispatched)gate.markExternalDispatch();throw Error("synthetic failure");});}
+      else if(input.method==="syntheticMultipartWriter") {const client=createProductionBackupGuardRpcClient(stub),p=args[0];value=await withLargeUploadWriter({guard:client,admission:p.admission,bucket:env.SOURCE,async beforeWrite(){},async work(storage){await env.SOURCE_DB.prepare("INSERT INTO synthetic_only(id) VALUES(?)").bind(p.admission.requestId).run();const bytes=new Uint8Array([1,2,3]),session=await storage.begin(p.session),part=await storage.uploadPart(session,1,bytes,p.session.originalSha256);if(p.interrupt)throw Error("synthetic interruption");await storage.complete(session,[part]);if(!await storage.verify(session))throw Error("missing completed object");return "verified";}});}
+      else if(input.method==="syntheticGuardedDispatch") {const client=createProductionBackupGuardRpcClient(stub),p=args[0];const dispatch=createGuardedLargeUploadDispatch({guard:client,bucket:env.SOURCE,async admission(){return p.admission},async beforeWrite(){},async service(_principal,storage){if(p.failFactory)throw Error("synthetic pre-admission rejection");return {async start(){await env.SOURCE_DB.prepare("INSERT INTO synthetic_only(id) VALUES(?)").bind(p.admission.requestId).run();await storage.begin(p.session);if(p.interrupt)throw Error("synthetic interruption");return {...p.session,revision:p.session.operationId,state:"starting",parts:[],filename:"synthetic.pdf",courseId:p.session.ownerId,generateExercises:false,reviewBeforeArchive:false}}}}});const payload={contractVersion:"unnc-stage2-v1",operationId:p.session.operationId,filename:"synthetic.pdf",byteLength:3,originalSha256:p.session.originalSha256,courseId:p.session.ownerId,generateExercises:false,reviewBeforeArchive:false};value=await dispatch(new Request("https://synthetic.invalid/api/local/v2/intake/large-start",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(payload)}),{});}
       else {const client=createProductionBackupGuardRpcClient(stub);if(typeof client[input.method]!=="function")throw new ProductionBackupError("INVALID_PORT");value=await client[input.method](...args);}
       return Response.json({ok:true,value:dto(value)});
     }catch(error){const known=${JSON.stringify(errors)}.find(code=>String(error.message).includes(code));return Response.json({ok:false,code:error.code??known??"PORT_FAILURE",nativeError:error instanceof ProductionBackupError,message:String(error.message)})}}};
@@ -567,6 +575,7 @@ export async function nativeFixture(t, built, overrides = {}) {
       "reconcileMutation",
       "release",
       "prepareD1Restore",
+      "prepareOriginalRestore",
       "readRelease",
     ].map((method) => [method, (input) => rpc(method, input)]),
   );

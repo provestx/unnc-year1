@@ -8,6 +8,7 @@ import {
 } from "../../lib/intake/validation";
 import { readAccountAuthority } from "../access/grants";
 import type { PrivateStorage } from "../intake/ports";
+import { largeOriginalIsolation, type R2LargeUploadStorage } from "../intake/large-upload-storage";
 import { IntakeRepository } from "../intake/repository";
 import { resolveVisualBatch } from "../intake/visual-batch-state";
 import type { IntakeModelContext } from "../model-domain-bridges";
@@ -30,6 +31,7 @@ const denied = (): never => {
 export async function resolveArchivedOcrModelSource(options: {
   db: D1Database;
   storage: PrivateStorage;
+  largeOriginalStorage?: R2LargeUploadStorage;
   input: DraftInput;
   capturedOnly: boolean;
   now: number;
@@ -110,15 +112,14 @@ export async function resolveArchivedOcrModelSource(options: {
     source.pages.some((page) => page.text.trim())
   )
     return denied();
-  const original = await storage.get(
-    source.original.original.privateStorageKey,
-  );
-  if (
-    !original ||
-    original.length !== revision.originalByteLength ||
-    (await bytesHash(original)) !== revision.originalSha256
-  )
-    return denied();
+  const ref = source.original.original;
+  if (revision.originalByteLength > 20 * 1024 * 1024) {
+    if (!options.largeOriginalStorage || !(await options.largeOriginalStorage.verifyOriginal({ ownerId: ref.ownerId, originalId: ref.originalId,
+      byteLength: revision.originalByteLength, serverSha256: revision.originalSha256, ...largeOriginalIsolation(ref) }))) return denied();
+  } else {
+    const original = await storage.get(ref.privateStorageKey);
+    if (!original || original.length !== revision.originalByteLength || (await bytesHash(original)) !== revision.originalSha256) return denied();
+  }
   const status = validatedStatus(
     JSON.parse(source.row.intakePayload).status,
     revision.ownerId,

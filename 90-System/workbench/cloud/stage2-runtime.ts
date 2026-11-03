@@ -63,6 +63,8 @@ import {
 } from "./production-owner-operations";
 
 export type Stage2Package = {
+  largeUpload?: import("./stage2-router").Stage2Adapters["largeUpload"];
+  largeUploadDispatch?: import("./stage2-router").Stage2Adapters["largeUploadDispatch"];
   calendarProvenance?: (
     principal: TrustedPrincipal,
   ) => Promise<

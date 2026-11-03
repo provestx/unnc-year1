@@ -31,6 +31,7 @@ import {
 import { initialSetSchema } from "../../lib/learning/domain";
 import type { AccessIdentityPort } from "../access/identity";
 import type { PrivateStorage } from "../intake/ports";
+import { largeOriginalIsolation, type R2LargeUploadStorage } from "../intake/large-upload-storage";
 
 type Statement = {
   sql: string;
@@ -50,7 +51,7 @@ const versionSchema = z
       .number()
       .int()
       .min(1)
-      .max(20 * 1024 * 1024),
+      .max(100_000_000),
     mediaType: uploadMediaSchema,
     sourceUnit: sourceUnitSchema.optional(),
     pageCount: z.number().int().min(1).max(2000),
@@ -67,7 +68,7 @@ const receiptSchema = z
       .number()
       .int()
       .min(1)
-      .max(20 * 1024 * 1024),
+      .max(100_000_000),
     originalId: uuid,
     verifiedAt: instant,
     materialVersionId: uuid,
@@ -189,6 +190,7 @@ export class MaterialLifecycleService implements MaterialLifecyclePort {
       db: D1Database;
       identity: Pick<AccessIdentityPort, "revalidate" | "transactionChecks">;
       storage: Pick<PrivateStorage, "get">;
+      largeOriginalStorage?: R2LargeUploadStorage;
       initialQuestions?: (
         principal: TrustedPrincipal,
         materialVersionId: string,
@@ -649,15 +651,15 @@ export class MaterialLifecycleService implements MaterialLifecyclePort {
             })
         )
           throw new IntakeError("REVISION_CONFLICT", 409);
-        const bytes = await this.options.storage.get(
-          verified.original.original.privateStorageKey,
-        );
-        if (
-          !(bytes instanceof Uint8Array) ||
-          bytes.byteLength !== snapshot.version.byteLength ||
-          (await bytesHash(bytes)) !== snapshot.version.serverSha256
-        )
-          throw new IntakeError("RECLAIMED", 410);
+        const ref = verified.original.original;
+        if (snapshot.version.byteLength > 20 * 1024 * 1024) {
+          if (!this.options.largeOriginalStorage || !(await this.options.largeOriginalStorage.verifyOriginal({ ownerId: ref.ownerId, originalId: ref.originalId,
+            byteLength: snapshot.version.byteLength, serverSha256: snapshot.version.serverSha256, ...largeOriginalIsolation(ref) }))) throw new IntakeError("RECLAIMED", 410);
+        } else {
+          const bytes = await this.options.storage.get(ref.privateStorageKey);
+          if (!(bytes instanceof Uint8Array) || bytes.byteLength !== snapshot.version.byteLength || (await bytesHash(bytes)) !== snapshot.version.serverSha256)
+            throw new IntakeError("RECLAIMED", 410);
+        }
         captured.push(saved);
       }
     }

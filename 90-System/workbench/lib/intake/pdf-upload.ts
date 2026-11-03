@@ -7,10 +7,12 @@ export function selectPreparedPdfImages(
   fileSize: number,
   pages: readonly { png: Blob; jpeg: Blob | null }[],
   firstPage = 1,
+  allowLarge = false,
 ): File[] {
   if (!Number.isSafeInteger(firstPage) || firstPage < 1 || firstPage > 2000)
     throw new IntakeError("INVALID_INPUT");
-  const available = Math.min(8 * 1024 * 1024, 20 * 1024 * 1024 - fileSize);
+  const available = Math.min(8 * 1024 * 1024, (allowLarge && fileSize > 20 * 1024 * 1024 ? 100 * 1024 * 1024 : 20 * 1024 * 1024) - fileSize);
+  if (fileSize > 100_000_000) throw new IntakeError("INVALID_INPUT", 413);
   if (!Number.isSafeInteger(fileSize) || fileSize < 1 || available < 1)
     throw new IntakeError("INVALID_INPUT", 413);
   const chosen = pages.map(({ png }) => png);
@@ -51,18 +53,20 @@ export async function fitPreparedPdfImages(
   ) => Promise<readonly { png: Blob; jpeg: Blob | null }[]>,
   signal: AbortSignal,
   firstPage = 1,
+  allowLarge = false,
 ): Promise<File[]> {
   if (
     !Number.isSafeInteger(fileSize) ||
     fileSize < 1 ||
-    fileSize >= 20 * 1024 * 1024
+    fileSize > 100_000_000 ||
+    (!allowLarge && fileSize >= 20 * 1024 * 1024)
   )
     throw new IntakeError("INVALID_INPUT", 413);
   for (const dimension of [1440, 1152, 922]) {
     if (signal.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
     const pages = await render(dimension);
     try {
-      return selectPreparedPdfImages(fileSize, pages, firstPage);
+      return selectPreparedPdfImages(fileSize, pages, firstPage, allowLarge);
     } catch (error) {
       if (
         !(error instanceof IntakeError) ||
@@ -125,7 +129,7 @@ export async function prepareArchivedPdfBatch(
   firstPage: number,
   signal?: AbortSignal,
 ): Promise<File[]> {
-  return (await preparePdfUploadDetails(file, firstPage, false, true, signal))
+  return (await preparePdfUploadDetails(file, firstPage, false, true, true, signal))
     .images;
 }
 async function preparePdfUploadDetails(
@@ -133,6 +137,7 @@ async function preparePdfUploadDetails(
   firstPage: number,
   probeAll: boolean,
   forceRender = false,
+  allowLarge = false,
   signal?: AbortSignal,
 ): Promise<{ images: File[]; totalPages: number }> {
   if (!Number.isSafeInteger(firstPage) || firstPage < 1 || firstPage > 2000)
@@ -195,8 +200,40 @@ async function preparePdfUploadDetails(
         },
         signal,
         firstPage,
+        allowLarge,
       );
     };
+    if (allowLarge && file.size > 20 * 1024 * 1024) {
+      if (file.size > 100_000_000) throw new IntakeError("INVALID_INPUT", 413);
+      // PDF.js may still allocate a buffer for its range cache in the browser;
+      // the server never buffers the original or trusts these screenshots as
+      // proof that the rendering was faithful.
+      // @ts-expect-error PDF.js side-effect worker does not ship declarations.
+      await import("pdfjs-dist/legacy/build/pdf.worker.mjs");
+      const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+      const transport = new pdfjs.PDFDataRangeTransport(file.size, null);
+      const controller = new AbortController();
+      let task: ReturnType<typeof pdfjs.getDocument> | undefined;
+      const abort = () => { controller.abort(); void task?.destroy(); };
+      if (signal?.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
+      signal?.addEventListener("abort", abort, { once: true });
+      transport.requestDataRange = (begin, end) => {
+        void file.slice(begin, end).arrayBuffer().then((buffer) => {
+          if (!controller.signal.aborted && buffer.byteLength === end - begin) transport.onDataRange(begin, new Uint8Array(buffer));
+          else throw new Error("incomplete range");
+        }).catch(() => { controller.abort(); void task?.destroy(); });
+      };
+      const timer = setTimeout(() => { controller.abort(); void task?.destroy(); }, 120_000);
+      try {
+        task = pdfjs.getDocument({ range: transport, rangeChunkSize: 1024 * 1024, disableAutoFetch: true, disableStream: true,
+          isEvalSupported: false, enableXfa: false, useWorkerFetch: false, useSystemFonts: false, disableFontFace: true,
+          stopAtErrors: true, maxImageSize: 40_000_000, verbosity: 0 } as Parameters<typeof pdfjs.getDocument>[0]);
+        const document = await task.promise;
+        if (!Number.isSafeInteger(document.numPages) || document.numPages < 1 || document.numPages > 2000) throw new IntakeError("INVALID_INPUT", 413);
+        await renderPages(document, controller.signal);
+        return { images, totalPages: document.numPages };
+      } finally { clearTimeout(timer); signal?.removeEventListener("abort", abort); controller.abort(); await task?.destroy(); }
+    }
     const parsed = await new PdfDocumentParser({
       signal,
       loadPdfJs: async () => {

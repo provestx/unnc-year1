@@ -24,6 +24,7 @@ import type {
   StoredReceipt,
   StoredVersion,
 } from "../intake/ports";
+import { largeOriginalIsolation, R2LargeUploadStorage } from "../intake/large-upload-storage";
 
 const revision = z.string().min(1).max(120);
 const instant = z.string().datetime({ offset: true });
@@ -38,7 +39,7 @@ const versionSchema = z
       .number()
       .int()
       .min(1)
-      .max(20 * 1024 * 1024),
+      .max(100_000_000),
     mediaType: uploadMediaSchema,
     sourceUnit: sourceUnitSchema.optional(),
     pageCount: z.number().int().min(1).max(2000),
@@ -70,7 +71,7 @@ const receiptSchema = z
       .number()
       .int()
       .min(1)
-      .max(20 * 1024 * 1024),
+      .max(100_000_000),
     originalId: uuid,
     verifiedAt: instant,
     materialVersionId: uuid.nullable(),
@@ -83,6 +84,7 @@ export class MaterialService {
   constructor(
     private readonly repository: MaterialReadRepository,
     private readonly storage: PrivateStorage,
+    private readonly largeStorage?: R2LargeUploadStorage,
   ) {
     this.bodyReader = {
       describe: (kind, id, page) => this.describe(kind, id, page),
@@ -218,6 +220,28 @@ export class MaterialService {
   }
 
   private async readOriginal(original: StoredOriginal): Promise<Response> {
+    if (this.largeStorage) {
+      const isolation = largeOriginalIsolation(original.original);
+      const length = await this.largeStorage.originalLength(original.original.ownerId, original.original.originalId, isolation.isolated);
+      if (length === null) throw new IntakeError("RECLAIMED", 410);
+      if (length > 20 * 1024 * 1024 ||
+          (length > 8 * 1024 * 1024 && ["image/png", "image/jpeg"].includes(original.mediaType))) {
+        const storage = this.largeStorage, source = { ownerId: original.original.ownerId, originalId: original.original.originalId,
+          byteLength: length, serverSha256: original.original.serverSha256, ...isolation };
+        const proof = await storage.verifyOriginal(source);
+        if (!proof) throw new IntakeError("UNAVAILABLE", 503);
+        let offset = 0; const abort = new AbortController();
+        const body = new ReadableStream<Uint8Array>({ async pull(controller) {
+          if (offset === length) return controller.close();
+          try { const bytes = await storage.readOriginalRange(source, proof, offset, Math.min(1024 * 1024, length - offset), abort.signal);
+            offset += bytes.length; controller.enqueue(bytes); }
+          catch (error) { controller.error(error); }
+        }, cancel() { abort.abort(); } });
+        return new Response(body, { headers: { "Content-Type": original.mediaType, "Content-Length": String(length),
+          "Cache-Control": "private, no-store", Vary: "Cookie", "X-Content-Type-Options": "nosniff",
+          "Content-Security-Policy": "sandbox; default-src 'none'", "Content-Disposition": "inline" } });
+      }
+    }
     const storedBytes = await this.storage.get(
       original.original.privateStorageKey,
     );

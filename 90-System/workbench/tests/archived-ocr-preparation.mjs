@@ -54,7 +54,7 @@ const png = Uint8Array.from(
     "base64",
   ),
 );
-async function fixture(checks = [], pageCount = 2) {
+async function fixture(checks = [], pageCount = 2, largeUploads = false, suppliedOriginal = null) {
   const db = sqliteD1();
   db.db.exec(fixtureSchema);
   db.db.exec("DROP TABLE material_ocr_artifacts");
@@ -73,7 +73,7 @@ async function fixture(checks = [], pageCount = 2) {
       "utf8",
     ),
   );
-  const originalBytes = new TextEncoder().encode("synthetic PDF");
+  const originalBytes = suppliedOriginal ?? new TextEncoder().encode("synthetic PDF");
   const hash = Buffer.from(
     await crypto.subtle.digest("SHA-256", originalBytes),
   ).toString("hex");
@@ -140,6 +140,7 @@ async function fixture(checks = [], pageCount = 2) {
     ownerId: aliceId,
     original: original.original,
     filename: "scan.pdf",
+    ...(suppliedOriginal ? { uploadedAt: stamp } : {}),
     byteLength: originalBytes.length,
     pages: Array.from({ length: pageCount }, (_, index) => ({
       page: index + 1,
@@ -211,9 +212,17 @@ async function fixture(checks = [], pageCount = 2) {
       throw Error("unexpected remove");
     },
   };
+  const largeOriginalStorage = suppliedOriginal ? { async verifyOriginal(value) {
+      const actual = objects.get(`original/${value.ownerId}/${value.originalId}`);
+      if (!actual || actual.length !== value.byteLength) return null;
+      const digest = Buffer.from(await crypto.subtle.digest("SHA-256", actual)).toString("hex");
+      return digest === value.serverSha256 ? {} : null;
+    } } : undefined;
   const service = new ArchivedOcrPreparation({
     db,
     storage,
+    largeUploads,
+    largeOriginalStorage,
     identityChecks: async () => checks,
     now: () => new Date(stamp),
   });
@@ -222,6 +231,7 @@ async function fixture(checks = [], pageCount = 2) {
     objects,
     service,
     storage,
+    largeOriginalStorage,
     versionId,
     intakeId,
     failNext: () => {
@@ -232,6 +242,53 @@ async function fixture(checks = [], pageCount = 2) {
     },
   };
 }
+
+test("large archived scan stages ordered pages within the existing daily upload quota", async () => {
+  const f = await fixture([], 2, true, new Uint8Array(21 * 1024 * 1024).fill(31));
+  try {
+    f.db.db.exec(fs.readFileSync(path.join(app, "cloud/migrations/stage2-drafts/0024-large-upload.sql"), "utf8"));
+    const start = await f.service.start(principal(), f.versionId, id(10));
+    const otherOperation = crypto.randomUUID(), otherRevision = crypto.randomUUID(), hash = "a".repeat(64);
+    const reserved = { ownerId: aliceId, operationId: otherOperation, requestHash: hash, revision: otherRevision, state: "uploading",
+      createdAt: "2026-10-12T10:00:00.000Z", byteLength: 100 * 1024 * 1024 - 21 * 1024 * 1024 };
+    f.db.db.prepare("INSERT INTO material_large_upload_operations(owner_id,operation_id,request_hash,revision,state,payload) VALUES(?,?,?,?,?,?)")
+      .run(aliceId, otherOperation, hash, otherRevision, reserved.state, JSON.stringify(reserved));
+    await assert.rejects(f.service.stagePage(principal(), start.revisionId, 1, png), { code: "USAGE_LIMIT" });
+    f.db.db.prepare("DELETE FROM material_large_upload_operations WHERE operation_id=?").run(otherOperation);
+    const first = await f.service.stagePage(principal(), start.revisionId, 1, png);
+    assert.equal((await f.service.stagePage(principal(), start.revisionId, 1, png)).rowRevision, first.rowRevision);
+    const second = await f.service.stagePage(principal(), start.revisionId, 2, png);
+    assert.equal(second.state, "queued");
+    await assert.rejects(f.service.stagePage(principal(bobId), start.revisionId, 1, png));
+    const captures = new Map();
+    const provider = { provider: "openai", mode: "synthetic", async classify(input) {
+      const pages = input.extractedPages.map(({ page }) => ({ page, unit: "page", text: `Synthetic scan page ${page}.` }));
+      const result = { visualPages: pages, draft: { schemaVersion: "unnc-stage2-v1",
+        classification: { courseId: null, academicYear: null, term: null, officialWeek: null, materialType: "lecture", title: "Synthetic", confidence: "low", evidence: [] },
+        tasks: [], warnings: [], recallQuestions: [{ prompt: "Explain the synthetic page.", sources: [{ page: 1, unit: "page", excerpt: pages[0].text }] }] } };
+      captures.set(input.operationId, result); return result;
+    } };
+    const runner = new ArchivedOcrRunner({ db: f.db, storage: f.storage, largeOriginalStorage: f.largeOriginalStorage, provider,
+      validator: draftValidator, identityChecks: async () => [], now: () => new Date("2026-10-12T12:00:00Z"),
+      recoverCapture: async (_provider, input) => captures.get(input.operationId) });
+    assert.equal((await runner.step(principal(), start.revisionId)).state, "queued");
+    const complete = await runner.step(principal(), start.revisionId);
+    assert.equal(complete.state, "complete");
+    assert.equal(complete.checkpoint.result.pages[1].text, "Synthetic scan page 2.");
+  } finally { f.db.db.close(); }
+});
+
+test("archived OCR screenshot staging respects large-upload reservations", async () => {
+  const f = await fixture([], 2, true);
+  f.db.db.exec(fs.readFileSync(path.join(app, "cloud/migrations/stage2-drafts/0024-large-upload.sql"), "utf8"));
+  const operationId = crypto.randomUUID(), revision = crypto.randomUUID(), hash = "a".repeat(64);
+  const payload = { ownerId: aliceId, operationId, requestHash: hash, revision, state: "uploading", createdAt: "2026-10-12T10:00:00.000Z", byteLength: 104_857_600 };
+  f.db.db.prepare("INSERT INTO material_large_upload_operations(owner_id,operation_id,request_hash,revision,state,payload) VALUES(?,?,?,?,?,?)").run(aliceId, operationId, hash, revision, payload.state, JSON.stringify(payload));
+  const start = await f.service.start(principal(), f.versionId, id(10));
+  await assert.rejects(f.service.stagePage(principal(), start.revisionId, 1, png));
+  assert.equal(f.db.db.prepare("SELECT count(*) AS n FROM material_ocr_artifacts").get().n, 0);
+  f.db.db.close();
+});
 
 test("prepares archived screenshots durably and retries the same page after a lost write", async () => {
   const f = await fixture();

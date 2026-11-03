@@ -13,6 +13,7 @@ import { pathToFileURL } from "node:url";
 import { Miniflare, NoOpLog } from "miniflare";
 import { personalReleaseFixture } from "./fixtures/personal-release.mjs";
 import { sqliteD1 } from "./stage2-intake-storage-helper.mjs";
+import { principal } from "./stage2-intake-storage-helper.mjs";
 
 const app = path.resolve(import.meta.dirname, ".."),
   temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-stage10-aggregate-"));
@@ -30,6 +31,12 @@ await build({
       'export * from "./cloud/production-authority.ts";',
       'export * from "./cloud/production-admission.ts";',
       'export * from "./cloud/access/release-maintenance.ts";',
+      'export * from "./cloud/intake/large-upload-storage.ts";',
+      'export * from "./cloud/intake/large-upload-state.ts";',
+      'export * from "./cloud/intake/large-upload-repository.ts";',
+      'export * from "./cloud/intake/large-upload-service.ts";',
+      'export * from "./cloud/intake/large-upload-mirror-recovery.ts";',
+      'export {requestHash} from "./lib/intake/primitives.ts";',
     ].join("\n"),
     resolveDir: app,
     loader: "ts",
@@ -758,4 +765,158 @@ test("aliased aggregate control or overlapping target namespaces and missing nat
       .get().n,
     0,
   );
+});
+
+for (const prefix of ["original/", "upload-staging/"]) test(`aggregate fences protected chunked ${prefix} restoration`, async (t) => {
+  const f = await fixture(t);
+  const key = prefix === "original/" ? `original/${crypto.randomUUID()}/${crypto.randomUUID()}`
+    : `upload-staging/${crypto.randomUUID()}/${crypto.randomUUID()}/${crypto.randomUUID()}`;
+  const content = new Uint8Array(512).fill(43);
+  await f.sourceBucket.put(key, content, privateMetadata);
+  const target = {
+    list: f.targetBucket.list.bind(f.targetBucket), get: f.targetBucket.get.bind(f.targetBucket),
+    head: f.targetBucket.head.bind(f.targetBucket), delete: f.targetBucket.delete.bind(f.targetBucket),
+    async put(name, data, options) { return f.targetBucket.put(name, data instanceof ReadableStream ? await new Response(data).arrayBuffer() : data, options); },
+  };
+  f.options.source.originals = api.createR2BackupStoragePort({ bucket: f.sourceBucket,
+    resourceId: f.options.source.originals.identity.resourceId, prefix, scope: "prefix", evidenceRef: `synthetic:source:${prefix}`, limits: r2Limits });
+  f.options.target.originals = api.createR2BackupStoragePort({ bucket: target,
+    resourceId: f.options.target.originals.identity.resourceId, prefix, scope: "prefix", evidenceRef: `synthetic:target:${prefix}`, limits: r2Limits });
+  f.options.artifact.limits = { maxObjectBytes: 128 };
+  f.options.artifact.largeOriginals = { source: f.sourceBucket, target, maxTotalBytes: 1024 };
+  const old = globalThis.FixedLengthStream;
+  globalThis.FixedLengthStream = class extends TransformStream { constructor() { super(); } };
+  try {
+    const aggregate = api.createProductionBackupAggregate(f.options);
+    const proof = await aggregate.captureAndRestore(f.input);
+    assert.equal(api.productionBackupAggregateProofSummary(proof).core.objectCount, prefix === "original/" ? 3 : 2);
+    assert.deepEqual(new Uint8Array(await (await f.targetBucket.get(key)).arrayBuffer()), content);
+    const receipts = f.control.prepare("SELECT key FROM records WHERE tenant='fence/receipts/'").all().map((row) => row.key);
+    assert.ok(receipts.some((id) => id.startsWith("restore-large-original:")));
+  } finally { globalThis.FixedLengthStream = old; }
+});
+
+for (const present of [true, false]) test(`aggregate ${present ? "restores" : "rejects missing"} completed large staging with its durable operation`, async (t) => {
+  const f = await fixture(t, { profile: "daily-0012-v1" });
+  for (const name of ["0013-personal-materials.sql", "0014-review-preferences.sql", "0015-task-manual-material.sql", "0016-email-verification.sql", "0017-invitation-verification.sql", "0018-tutorial-completion.sql", "0019-registration-email-verification.sql", "0020-scoped-shared-email.sql", "stage3-drafts/private-course-preferences.sql", "stage3-drafts/0021-learning-operation-and-lifecycle-indexes.sql", "stage3-drafts/0022-private-course-and-manual-unlinks.sql", "stage3-drafts/0023-archived-ocr-revisions.sql", "stage2-drafts/0024-large-upload.sql"])
+    f.sourceSql.exec(fs.readFileSync(path.join(app, "cloud/migrations", name), "utf8"));
+  const owner = crypto.randomUUID(), operation = crypto.randomUUID(), attempt = crypto.randomUUID(), revision = crypto.randomUUID(), course = crypto.randomUUID();
+  f.sourceSql.prepare("INSERT INTO auth_users(id,username,password_hash,role,created_at,student_email) VALUES(?,?,'SYNTHETIC','user',1,NULL)").run(owner, "large_backup_fixture");
+  const requestedBytes = present && process.env.LARGE_AGGREGATE_TEST_BYTES ? Number(process.env.LARGE_AGGREGATE_TEST_BYTES) : 512;
+  assert.ok(Number.isSafeInteger(requestedBytes) && requestedBytes > 0 && requestedBytes <= 100_000_000);
+  const content = new Uint8Array(requestedBytes).fill(72), originalSha256 = hash(content), requestHash = "a".repeat(64), key = `upload-staging/${owner}/${operation}/${attempt}`;
+  const kind = process.env.LARGE_AGGREGATE_TEST_KIND ?? "pdf";
+  assert.ok(["pdf", "docx", "pptx", "png", "jpeg"].includes(kind));
+  const partBytes = 5 * 1024 * 1024;
+  const parts = Array.from({ length: Math.ceil(content.length / partBytes) }, (_, index) => {
+    const bytes = content.subarray(index * partBytes, Math.min(content.length, (index + 1) * partBytes));
+    return { partNumber: index + 1, etag: `synthetic-${index + 1}`, sha256: hash(bytes), byteLength: bytes.length };
+  });
+  const state = { ownerId: owner, operationId: operation, requestHash, revision, originalSha256, filename: `synthetic.${kind}`, courseId: course,
+    generateExercises: false, reviewBeforeArchive: true, createdAt: "2026-10-13T12:00:00.000Z", byteLength: content.length,
+    attemptId: attempt, uploadId: "synthetic-upload", state: "complete", publishedIntakeId: null,
+    parts, pending: null };
+  f.sourceSql.prepare("INSERT INTO material_large_upload_operations VALUES(?,?,?,?,?,?)").run(owner, operation, requestHash, revision, "complete", canonical(state));
+  const unfinishedBytes = Uint8Array.of(1, 2, 3), unfinishedInput = { operationId: crypto.randomUUID(), filename: "unfinished.pdf", byteLength: 3,
+    originalSha256: hash(unfinishedBytes), courseId: course, generateExercises: false, reviewBeforeArchive: true };
+  const unfinishedHash = await api.requestHash({ domain: "large-intake-upload-v1", ownerId: owner, ...unfinishedInput });
+  const unfinished = { ...unfinishedInput, ownerId: owner, requestHash: unfinishedHash, revision: crypto.randomUUID(),
+    createdAt: "2026-10-13T12:00:00.000Z", attemptId: crypto.randomUUID(), uploadId: "old-upload",
+    state: "uploading", publishedIntakeId: null, parts: [], pending: null };
+  f.sourceSql.prepare("INSERT INTO material_large_upload_operations VALUES(?,?,?,?,?,?)").run(owner, unfinished.operationId, unfinishedHash,
+    unfinished.revision, unfinished.state, canonical(unfinished));
+  if (present) await f.sourceBucket.put(key, content, privateMetadata);
+  const target = { list: f.targetBucket.list.bind(f.targetBucket), get: f.targetBucket.get.bind(f.targetBucket),
+    head: f.targetBucket.head.bind(f.targetBucket), delete: f.targetBucket.delete.bind(f.targetBucket),
+    createMultipartUpload: f.targetBucket.createMultipartUpload.bind(f.targetBucket), resumeMultipartUpload: f.targetBucket.resumeMultipartUpload.bind(f.targetBucket),
+    async put(name, data, options) { return f.targetBucket.put(name, data instanceof ReadableStream ? await new Response(data).arrayBuffer() : data, options); } };
+  const port = (bucket, resourceId, side) => api.createR2BackupStoragePort({ bucket, resourceId, prefix: "upload-staging/", scope: "prefix", evidenceRef: `synthetic:${side}:staging`, limits: { ...r2Limits, maxObjectBytes: Math.max(r2Limits.maxObjectBytes, content.length), maxTotalBytes: Math.max(r2Limits.maxTotalBytes, content.length) } });
+  f.options.source.originals = port(f.sourceBucket, f.options.source.originals.identity.resourceId, "source");
+  f.options.target.originals = port(target, f.options.target.originals.identity.resourceId, "target");
+  f.options.projection = { ...f.options.projection, schemaProfile: "course-preferences-v1", archivedOcr: true, largeUploads: true, restartIncompleteUploads: true };
+  f.options.artifact.limits = { maxObjectBytes: 128 };
+  f.options.artifact.largeOriginals = { source: f.sourceBucket, target, maxTotalBytes: Math.max(1024, content.length) };
+  const old = globalThis.FixedLengthStream; globalThis.FixedLengthStream = class extends TransformStream { constructor() { super(); } };
+  try {
+    const aggregate = api.createProductionBackupAggregate(f.options);
+    if (!present) {
+      await assert.rejects(aggregate.captureAndRestore(f.input));
+      assert.equal(f.targetSql.prepare("SELECT COUNT(*) n FROM sqlite_schema WHERE type='table'").get().n, 0);
+    } else {
+      const proof = await aggregate.captureAndRestore(f.input);
+      assert.equal(api.productionBackupAggregateProofSummary(proof).application.largeUploads, true);
+      assert.deepEqual(new Uint8Array(await (await f.targetBucket.get(key)).arrayBuffer()), content);
+      const restored = f.targetSql.prepare("SELECT state,payload FROM material_large_upload_operations WHERE operation_id=?").get(operation);
+      assert.equal(restored.state, "complete");
+      assert.deepEqual(JSON.parse(restored.payload), state);
+      assert.equal(api.productionBackupAggregateProofSummary(proof).application.restartIncompleteUploads, true);
+      assert.equal((await f.targetBucket.list({ prefix: "upload-parts/" })).objects.length, 0);
+      // Synthetic repository transition only: the real closed D1 restore
+      // fence is independently covered by large-upload-restore-fence.mjs.
+      const repository = new api.D1LargeUploadRepository(f.options.target.database.db, async () => [{ sql: "SELECT 1", bindings: [] }]);
+      const saved = await repository.read(owner, unfinished.operationId);
+      const marked = await repository.requireRestoredRestart(saved);
+      assert.equal(marked.restartRequired, true);
+      const service = new api.LargeUploadService(repository, new api.R2LargeUploadStorage(target));
+      const resumed = await service.restart(principal(owner), unfinishedInput);
+      assert.notEqual(resumed.attemptId, unfinished.attemptId);
+      assert.notEqual(resumed.uploadId, unfinished.uploadId);
+      await service.part(principal(owner), unfinishedInput, 1, unfinishedInput.originalSha256, unfinishedBytes);
+      assert.equal((await service.finish(principal(owner), unfinishedInput)).state, "complete");
+    }
+  } finally { globalThis.FixedLengthStream = old; }
+});
+
+for (const present of [true, false]) test(`aggregate ${present ? "captures and rebuilds" : "rejects missing"} a mirrored in-flight upload`, async (t) => {
+  const f = await fixture(t, { profile: "daily-0012-v1" });
+  for (const name of ["0013-personal-materials.sql", "0014-review-preferences.sql", "0015-task-manual-material.sql", "0016-email-verification.sql", "0017-invitation-verification.sql", "0018-tutorial-completion.sql", "0019-registration-email-verification.sql", "0020-scoped-shared-email.sql", "stage3-drafts/private-course-preferences.sql", "stage3-drafts/0021-learning-operation-and-lifecycle-indexes.sql", "stage3-drafts/0022-private-course-and-manual-unlinks.sql", "stage3-drafts/0023-archived-ocr-revisions.sql", "stage2-drafts/0024-large-upload.sql"])
+    f.sourceSql.exec(fs.readFileSync(path.join(app, "cloud/migrations", name), "utf8"));
+  const owner = crypto.randomUUID(), operationId = crypto.randomUUID(), attemptId = crypto.randomUUID(), revision = crypto.randomUUID(), courseId = crypto.randomUUID();
+  f.sourceSql.prepare("INSERT INTO auth_users(id,username,password_hash,role,created_at,student_email) VALUES(?,?,'SYNTHETIC','user',1,NULL)").run(owner, "mirror_backup_fixture");
+  const full = process.env.LARGE_BACKUP_MIRROR_FULL === "1", count = full ? 19 : 1;
+  const first = new Uint8Array(5 * 1024 * 1024).fill(72), last = full ? new Uint8Array(100_000_000 - first.length * count).fill(3) : Uint8Array.of(1, 2, 3);
+  const whole = createHash("sha256"); for (let i = 0; i < count; i++) whole.update(first); const originalSha256 = whole.update(last).digest("hex");
+  const input = { operationId, filename: "synthetic.pdf", byteLength: first.length * count + last.length, originalSha256, courseId, generateExercises: false, reviewBeforeArchive: true };
+  const requestHash = await api.requestHash({ domain: "large-intake-upload-v1", ownerId: owner, ...input });
+  const state = { ownerId: owner, ...input, requestHash, revision, createdAt: "2026-10-13T12:00:00.000Z", attemptId,
+    uploadId: "synthetic-old-upload", state: present ? "uploading" : "writing", publishedIntakeId: null,
+    parts: present ? Array.from({ length: count }, (_, index) => ({ partNumber: index + 1, etag: `synthetic-${index + 1}`, sha256: hash(first), byteLength: first.length })) : [],
+    pending: present ? null : { partNumber: 1, sha256: hash(first), byteLength: first.length } };
+  const key = `upload-parts/${owner}/${operationId}/${attemptId}/1`;
+  f.sourceSql.prepare("INSERT INTO material_large_upload_operations VALUES(?,?,?,?,?,?)").run(owner, operationId, requestHash, revision, state.state, JSON.stringify(api.validateLargeUploadState(state)));
+  if (present) for (let number = 1; number <= count; number++) await f.sourceBucket.put(`upload-parts/${owner}/${operationId}/${attemptId}/${number}`, first, privateMetadata);
+  const target = { list: f.targetBucket.list.bind(f.targetBucket), get: f.targetBucket.get.bind(f.targetBucket), head: f.targetBucket.head.bind(f.targetBucket), delete: f.targetBucket.delete.bind(f.targetBucket),
+    createMultipartUpload: f.targetBucket.createMultipartUpload.bind(f.targetBucket), resumeMultipartUpload: f.targetBucket.resumeMultipartUpload.bind(f.targetBucket),
+    async put(name, data, options) { return f.targetBucket.put(name, data instanceof ReadableStream ? await new Response(data).arrayBuffer() : data, options); } };
+  const port = (bucket, resourceId, side) => api.createR2BackupStoragePort({ bucket, resourceId, prefix: "upload-parts/", scope: "prefix", evidenceRef: `synthetic:${side}:mirrors`,
+    limits: { ...r2Limits, maxObjectBytes: first.length, maxTotalBytes: first.length * count + 1024 } });
+  f.options.source.originals = port(f.sourceBucket, f.options.source.originals.identity.resourceId, "source");
+  f.options.target.originals = port(target, f.options.target.originals.identity.resourceId, "target");
+  f.options.projection = { ...f.options.projection, schemaProfile: "course-preferences-v1", archivedOcr: true, largeUploads: true, mirroredUploads: true };
+  f.options.artifact.limits = { maxObjectBytes: 128 };
+  f.options.artifact.largeOriginals = { source: f.sourceBucket, target, maxTotalBytes: first.length * count + 1024 };
+  const old = globalThis.FixedLengthStream; globalThis.FixedLengthStream = class extends TransformStream { constructor() { super(); } };
+  try {
+    const aggregate = api.createProductionBackupAggregate(f.options);
+    if (!present) {
+      await assert.rejects(aggregate.captureAndRestore(f.input));
+      assert.equal(f.targetSql.prepare("SELECT COUNT(*) n FROM sqlite_schema WHERE type='table'").get().n, 0);
+      return;
+    }
+    const proof = await aggregate.captureAndRestore(f.input), summary = api.productionBackupAggregateProofSummary(proof);
+    assert.equal(summary.application.mirroredUploads, true); assert.equal(summary.grantsProductionAdmission, false);
+    assert.deepEqual(new Uint8Array(await (await f.targetBucket.get(key)).arrayBuffer()), first);
+    const restoredRow = f.targetSql.prepare("SELECT payload FROM material_large_upload_operations WHERE operation_id=?").get(operationId);
+    assert.deepEqual(JSON.parse(restoredRow.payload), state);
+    // The restored target is still closed. Explicit recovery creates a new
+    // multipart upload and never uses the old ID from the backup.
+    const actor = principal(owner), db = f.options.target.database.db, auth = async () => [{ sql: "SELECT 1", bindings: [] }];
+    const repository = new api.D1LargeUploadRepository(db, auth), storage = new api.R2LargeUploadStorage(target), service = new api.LargeUploadService(repository, storage, undefined, false, false, true);
+    const recovered = await api.rebuildRestoredMirroredUpload({ principal: actor, snapshot: state, repository, storage, service, async assertRestoreFence() {} });
+    assert.equal(recovered.state, "uploading"); assert.notEqual(recovered.attemptId, attemptId); assert.notEqual(recovered.uploadId, state.uploadId);
+    assert.equal(recovered.parts.length, count);
+    await service.part(actor, input, count + 1, hash(last), last);
+    assert.equal((await service.finish(actor, input)).state, "complete");
+    assert.ok(await f.targetBucket.get(key));
+  } finally { globalThis.FixedLengthStream = old; }
 });
