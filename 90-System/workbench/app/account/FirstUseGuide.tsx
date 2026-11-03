@@ -12,7 +12,7 @@ import { useGuideAttention } from "../../hooks/use-guide-attention";
 import { guideControl, useGuideLocator } from "../../hooks/use-guide-locator";
 import "./guide-attention.css";
 import type { WorkbenchLocation } from "../../hooks/use-workbench-location";
-import { createLearningClient } from "../../lib/learning/client";
+import { readSharedLearningHistory } from "../../lib/learning/shared-history";
 import { uuid } from "../../lib/stage2-contracts";
 import { useFirstPracticeState } from "./first-practice-state";
 import "./first-use-guide.css";
@@ -429,11 +429,11 @@ export function FirstUseGuide({
       setHistoryState("failed");
     }, 12000);
     Promise.all([
-      createLearningClient({
+      readSharedLearningHistory({
         accountId,
         csrfToken,
         signal: controller.signal,
-      }).history(),
+      }),
       fetch("/api/local/v2/learning/tutorial-completion", {
         credentials: "same-origin",
         cache: "no-store",

@@ -482,6 +482,42 @@ test("calendar and review-plan route validate and enforce authenticated account 
     );
     assert.equal(unauthorized.status, 401);
   }
+  const source = await code.stage2Request(new Request(`${origin}/api/local/v2/learning/calendar-provenance`, { headers }), adapters);
+  assert.equal(source.status, 200);
+  assert.equal((await source.json()).provenance.ownerId, f.alice.accountId);
+  const deniedSource = await code.stage2Request(new Request(`${origin}/api/local/v2/learning/calendar-provenance`), adapters);
+  assert.equal(deniedSource.status, 401);
+  const separate = await code.stage2Request(new Request(`${origin}/api/local/v2/learning/calendar?from=2026-10-01&to=2026-10-31`, { headers: { ...headers, "X-Calendar-Activity": "separate-provenance-v1" } }), adapters);
+  assert.equal(separate.status, 200);
+  assert.equal((await separate.json()).calendar.provenance, undefined);
+});
+
+test("calendar activity and source provenance start independently", async (t) => {
+  const f = await setup(t);
+  let releaseActivity;
+  let provenanceStarted;
+  const gate = new Promise((resolve) => { releaseActivity = resolve; });
+  const started = new Promise((resolve) => { provenanceStarted = resolve; });
+  const learning = Object.create(f.service);
+  learning.readCalendarActivity = async (...args) => {
+    await gate;
+    return f.service.readCalendarActivity(...args);
+  };
+  const request = code.stage2Request(new Request(
+    "https://synthetic.invalid/api/local/v2/learning/calendar?from=2026-10-01&to=2026-10-31",
+    { headers: { Cookie: "__Host-workbench=v2." + "1".repeat(64) } },
+  ), {
+    identity: f.identity,
+    learning,
+    calendarProvenance: async (principal) => {
+      provenanceStarted();
+      return { ownerId: principal.accountId, materials: [], activeSessionIds: [], taskSources: [] };
+    },
+  });
+  try {
+    await Promise.race([started, new Promise((_, reject) => setTimeout(() => reject(new Error("provenance waited for activity")), 3000))]);
+  } finally { releaseActivity(); }
+  assert.equal((await request).status, 200);
 });
 
 test("repeated saves do not displace a different day from bounded calendar activity", async (t) => {

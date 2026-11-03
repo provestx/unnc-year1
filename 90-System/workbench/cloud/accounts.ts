@@ -655,10 +655,10 @@ async function identify(
       return null;
     if (
       options.touchSession !== false &&
+      row.last_seen_at < now - 60000 &&
       (await siteMaintenanceWriteAllowed(env.DB)) &&
       (!hasReleaseMaintenance(env.DB) ||
-        (await maintenanceSnapshot(env.DB)).state === "open") &&
-      row.last_seen_at < now - 60000
+        (await maintenanceSnapshot(env.DB)).state === "open")
     )
       await env.DB.prepare(
         "UPDATE auth_sessions SET last_seen_at=? WHERE token_hash=? AND expires_at>?",
@@ -1924,19 +1924,28 @@ export async function accountAuth(
       ].includes(path)
     )
       return { response: await adminResetRequest(env, request, identity) };
-    if (path === "/auth/me")
+    if (path === "/auth/me") {
+      if (request.method !== "GET")
+        return { response: accountJson({ error: "请求方法不允许" }, 405) };
+      const sender = !!emailSender(env, request);
+      const [resetAuthority, token, email, owner] = await Promise.all([
+        passwordResetAuthority(env.DB, identity).catch(() => null),
+        csrfToken(identity),
+        env.DB.prepare("SELECT email FROM verified_account_emails WHERE user_id=?")
+          .bind(identity.id).first<{ email: string }>()
+          .then((row) => row?.email ?? null).catch(() => undefined),
+        sender && identity.role === "user" && !identity.legacy
+          ? env.DB.prepare("SELECT 1 FROM platform_owner WHERE singleton=1 AND user_id=?")
+              .bind(identity.id).first()
+          : Promise.resolve(null),
+      ]);
       return {
-        response:
-          request.method === "GET"
-            ? accountJson({
+        response: accountJson({
                 account: {
                   id: identity.id,
                   username: identity.username,
                   role: identity.role,
-                  canResetPasswords: !!(await passwordResetAuthority(
-                    env.DB,
-                    identity,
-                  ).catch(() => null)),
+                  canResetPasswords: !!resetAuthority,
                   ...(env.STAGE2_ACCESS_ENABLED === "true"
                     ? {
                         usernameNormalized:
@@ -1945,29 +1954,15 @@ export async function accountAuth(
                       }
                     : {}),
                 },
-                csrfToken: await csrfToken(identity),
+                csrfToken: token,
                 accountPreview: identity.role === "user",
                 modelProvider: modelProviderName(env.MODEL_PROVIDER),
-                verifiedEmail: await env.DB.prepare(
-                  "SELECT email FROM verified_account_emails WHERE user_id=?",
-                )
-                  .bind(identity.id)
-                  .first<{ email: string }>()
-                  .then((row) => row?.email ?? null)
-                  .catch(() => undefined),
-                emailMockAvailable: !!emailSender(env, request),
-                emailInvitesAvailable:
-                  !!emailSender(env, request) &&
-                  identity.role === "user" &&
-                  !identity.legacy &&
-                  !!(await env.DB.prepare(
-                    "SELECT 1 FROM platform_owner WHERE singleton=1 AND user_id=?",
-                  )
-                    .bind(identity.id)
-                    .first()),
-              })
-            : accountJson({ error: "请求方法不允许" }, 405),
+                verifiedEmail: email,
+                emailMockAvailable: sender,
+                emailInvitesAvailable: Boolean(owner),
+              }),
       };
+    }
     if (path === "/auth/logout") {
       if (request.method !== "POST")
         return {

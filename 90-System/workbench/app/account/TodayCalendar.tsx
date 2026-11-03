@@ -49,6 +49,8 @@ export type CalendarData = {
   coverage: "complete" | "partial" | "unavailable" | "loading";
   reviews: ReviewItem[];
   reviewCoverage: "complete" | "partial" | "unavailable" | "loading";
+  reviewVerified?: boolean;
+  sourceUnavailable?: boolean;
 };
 export type CalendarView = {
   selected: string;
@@ -352,7 +354,9 @@ export function TodayCalendar({
   );
   const eligibleReviews = useMemo(
     () =>
-      provenance && calendar
+      calendar?.reviewVerified
+        ? calendar.reviews
+        : provenance && calendar
         ? calendar.reviews.filter(
             (item) =>
               sourceIndex.sessions.has(item.sessionId) &&
@@ -785,7 +789,9 @@ export function TodayCalendar({
             <p>
               {calendar?.provenance
                 ? "当天没有待办截止任务。"
-                : "正在核对任务来源…"}
+                : calendar?.sourceUnavailable
+                  ? "任务来源暂时无法核对，请稍后重试。"
+                  : "正在核对任务来源…"}
             </p>
           )}
           {carried.length > 0 && (

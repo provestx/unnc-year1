@@ -616,3 +616,29 @@ test("isolated local mode still skips all scheduled database and Notion work", a
     },
   });
 });
+
+test("only fingerprinted build JS and CSS receive shared immutable caching", async () => {
+  const env = {
+    DB: maintenanceDb(),
+    onCloudRequest: () => null,
+    ASSETS: { async fetch(request) {
+      const url = new URL(request.url);
+      return new Response("synthetic static", {
+        status: url.pathname.includes("missing") ? 404 : 200,
+        headers: { "Content-Type": url.pathname.endsWith(".css") ? "text/css" : "application/javascript", Vary: "Accept-Encoding, Cookie", ...(url.pathname.includes("cookie") ? { "Set-Cookie": "session=synthetic" } : {}), ...(url.pathname.includes("private") ? { "Cache-Control": "private, no-store" } : {}) },
+      });
+    } },
+  };
+  for (const pathname of ["/_next/static/chunks/page-C6iKWvVi.js", "/_next/static/css/page.Ce-m7d5q.css"]) {
+    const response = await worker.fetch(new Request("https://workbench.invalid" + pathname), env, {});
+    assert.equal(response.headers.get("Cache-Control"), "public, max-age=31536000, immutable");
+    assert.equal(response.headers.get("Vary"), "Accept-Encoding");
+  }
+  for (const pathname of ["/_next/static/chunks/page.js", "/_next/static/chunks/missing-C6iKWvVi.js", "/_next/static/chunks/cookie-C6iKWvVi.js", "/_next/static/chunks/private-C6iKWvVi.js", "/_next/static/chunks/page-C6iKWvVi.js?variant=1", "/auth/login"]) {
+    const response = await worker.fetch(new Request("https://workbench.invalid" + pathname), env, {});
+    assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+  }
+  const denied = await worker.fetch(new Request("https://workbench.invalid/_next/static/chunks/page-C6iKWvVi.js"), { ...env, onCloudRequest: () => new Response("denied", { status: 401, headers: { "Cache-Control": "private, no-store" } }) }, {});
+  assert.equal(denied.status, 401);
+  assert.equal(denied.headers.get("Cache-Control"), "private, no-store");
+});
