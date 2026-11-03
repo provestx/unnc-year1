@@ -459,6 +459,11 @@ export class IntakeService implements IntakePort {
       consentChecks,
     };
   }
+  // Reuse the existing account, course ownership and preference guards for
+  // every durable large-upload transition. This does not enable its routes.
+  async largeUploadConsentChecks(principal: TrustedPrincipal, courseId: string): Promise<readonly Statement[]> {
+    return (await this.backgroundConsent(principal, { courseId, generateExercises: false })).consentChecks;
+  }
   async upload(
     principal: TrustedPrincipal,
     raw: Parameters<IntakePort["upload"]>[1],

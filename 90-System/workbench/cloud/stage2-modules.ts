@@ -16,6 +16,9 @@ import { createD1PrivateLearningSource } from "./learning/private-source";
 import { ArchivedOcrPreparation } from "./learning/ocr-preparation";
 import { ArchivedOcrRunner } from "./learning/ocr-runner";
 import { IntakeRepository, type Statement } from "./intake/repository";
+import { D1LargeUploadRepository } from "./intake/large-upload-repository";
+import { R2LargeUploadStorage } from "./intake/large-upload-storage";
+import { LargeUploadService } from "./intake/large-upload-service";
 import { IntakeService } from "./intake/service";
 import { runAutomaticUploads } from "./intake/automatic-runner";
 import { MaterialService } from "./materials/service";
@@ -112,11 +115,13 @@ export function createStage2Modules(
     privateLearningSource?: PrivateLearningSource;
     materialLifecycle?: boolean | { now?: () => Date };
     largeUploads?: boolean;
+    largeUploadBucket?: R2Bucket;
     parseTimeoutMs?: number;
     requestDrivenIntake?: boolean;
     enqueueWork?: (job: Stage2WorkJob) => Promise<void>;
   },
 ): Stage2Package {
+  if (options.largeUploads && !options.largeUploadBucket) throw new IntakeError("UNAVAILABLE", 503);
   const repository = new IntakeRepository(db, {
     materialLifecycle: Boolean(options.materialLifecycle),
     largeUploads: options.largeUploads,
@@ -462,6 +467,21 @@ export function createStage2Modules(
         await ports.identity.revalidate(actor);
         return items;
       }),
+    ...(options.largeUploads && options.largeUploadBucket ? {
+      largeUpload: async (actor: import("../lib/stage2-contracts").TrustedPrincipal) => {
+        const fresh = await ports.identity.revalidate(actor);
+        if (fresh.kind !== "account" || fresh.dataOwner !== fresh.accountId) throw new AccessError("FORBIDDEN");
+        const largeRepository = new D1LargeUploadRepository(db, async (ownerId, courseId) => {
+          if (ownerId !== fresh.accountId) throw new IntakeError("FORBIDDEN", 403);
+          const current = await ports.identity.revalidate(fresh);
+          return intake.largeUploadConsentChecks(current, courseId);
+        });
+        return new LargeUploadService(largeRepository, new R2LargeUploadStorage(options.largeUploadBucket!, async () => {
+          await ports.identity.revalidate(fresh);
+          await assertMaintenanceOpen(db);
+        }));
+      },
+    } : {}),
     intake: {
       pdfAnnotations:(actor,id)=>safe(async()=>{const fresh=await ports.identity.revalidate(actor);const value=await intake.pdfAnnotations(fresh,id);await ports.identity.revalidate(actor);return value;}),
       materialPdfAnnotations:(actor,id)=>safe(async()=>{const fresh=await ports.identity.revalidate(actor);const value=await intake.materialPdfAnnotations(fresh,id);await ports.identity.revalidate(actor);return value;}),

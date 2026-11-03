@@ -47,12 +47,13 @@ function expectedPartLength(session: LargeUploadSession, number: number): number
 }
 
 export class R2LargeUploadStorage {
-  constructor(private readonly bucket: R2Bucket) {}
+  constructor(private readonly bucket: R2Bucket, private readonly beforeWrite?: () => Promise<void>) {}
 
   async begin(input: Omit<LargeUploadSession, "uploadId">): Promise<LargeUploadSession> {
     const key = objectKey(input.ownerId, input.operationId, input.attemptId);
     if (!Number.isSafeInteger(input.byteLength) || input.byteLength < 1 || input.byteLength > LARGE_UPLOAD_MAX_BYTES ||
         !sha256.safeParse(input.originalSha256).success) invalid();
+    await this.beforeWrite?.();
     const upload = await this.bucket.createMultipartUpload(key, { httpMetadata: { contentType: "application/octet-stream", cacheControl: "private, no-store" } });
     const session = { ...input, uploadId: upload.uploadId };
     checkSession(session);
@@ -63,6 +64,7 @@ export class R2LargeUploadStorage {
     const key = checkSession(session);
     if (!(bytes instanceof Uint8Array) || bytes.length !== expectedPartLength(session, partNumber) ||
         !sha256.safeParse(expectedSha256).success || bytesToHex(newSha256(bytes)) !== expectedSha256) invalid();
+    await this.beforeWrite?.();
     const part = await this.bucket.resumeMultipartUpload(key, session.uploadId).uploadPart(partNumber, bytes);
     if (part.partNumber !== partNumber || typeof part.etag !== "string" || !part.etag || part.etag.length > 1024)
       throw new IntakeError("UNAVAILABLE", 503, true);
@@ -75,6 +77,7 @@ export class R2LargeUploadStorage {
     if (parts.length !== count || parts.some((part, index) => part.partNumber !== index + 1 ||
       part.byteLength !== expectedPartLength(session, index + 1) || !sha256.safeParse(part.sha256).success ||
       typeof part.etag !== "string" || !part.etag || part.etag.length > 1024)) invalid();
+    await this.beforeWrite?.();
     await this.bucket.resumeMultipartUpload(key, session.uploadId).complete(parts.map(({ partNumber, etag }) => ({ partNumber, etag })));
   }
 

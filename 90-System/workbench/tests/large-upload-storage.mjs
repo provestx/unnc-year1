@@ -82,3 +82,11 @@ test("invalid part lengths and mismatched hashes are rejected before R2 writes",
   assert.ok(await store.verify(session));
   await assert.rejects(store.begin({ ...session, byteLength: LARGE_UPLOAD_MAX_BYTES + 1 }));
 });
+
+test("a revoked write guard prevents beginning an R2 upload", async () => {
+  let starts = 0;
+  const bucket = { async createMultipartUpload() { starts++; throw Error("must not run"); } };
+  const store = new R2LargeUploadStorage(bucket, async () => { throw Error("authorization revoked"); });
+  await assert.rejects(store.begin({ ownerId: randomUUID(), operationId: randomUUID(), attemptId: randomUUID(), byteLength: 3, originalSha256: "a".repeat(64) }));
+  assert.equal(starts, 0);
+});
