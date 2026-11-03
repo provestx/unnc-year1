@@ -4,6 +4,7 @@ import { IntakeError } from "../../lib/intake/errors";
 import type { Statement } from "./repository";
 
 const KEY = "automatic-upload-runner:v1";
+const SECOND_KEY = "automatic-upload-runner:v1:slot:1";
 const leaseSchema = z
   .object({
     schemaVersion: z.literal("automatic-upload-runner-v1"),
@@ -16,10 +17,12 @@ export type AutomaticRunnerLease = z.infer<typeof leaseSchema>;
 export async function acquireAutomaticRunner(
   db: D1Database,
   now = new Date(),
+  slot: 0 | 1 = 0,
 ): Promise<AutomaticRunnerLease | null> {
+  const key = slot === 0 ? KEY : SECOND_KEY;
   const row = await db
     .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
-    .bind(KEY)
+    .bind(key)
     .first<{ payload: string }>();
   if (row) {
     let current: AutomaticRunnerLease;
@@ -40,13 +43,13 @@ export async function acquireAutomaticRunner(
         .prepare(
           "UPDATE workbench_snapshot SET payload=? WHERE id=? AND payload=?",
         )
-        .bind(JSON.stringify(lease), KEY, row.payload)
+        .bind(JSON.stringify(lease), key, row.payload)
         .run()
     : await db
         .prepare(
           "INSERT INTO workbench_snapshot(id,payload) VALUES(?,?) ON CONFLICT(id) DO NOTHING",
         )
-        .bind(KEY, JSON.stringify(lease))
+        .bind(key, JSON.stringify(lease))
         .run();
   if (!result.success || !Number.isInteger(result.meta.changes))
     throw new IntakeError("UNAVAILABLE", 503);
@@ -58,22 +61,30 @@ export async function automaticRunnerChecks(
   token: string,
 ): Promise<readonly Statement[]> {
   if (!uuid.safeParse(token).success) throw new IntakeError("FORBIDDEN", 403);
-  const row = await db
-    .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
-    .bind(KEY)
-    .first<{ payload: string }>();
-  let lease: AutomaticRunnerLease;
+  const rows = await db
+    .prepare("SELECT id,payload FROM workbench_snapshot WHERE id IN (?,?)")
+    .bind(KEY, SECOND_KEY)
+    .all<{ id: string; payload: string }>();
+  if (!rows.success) throw new IntakeError("FORBIDDEN", 403);
+  const matches: {
+    id: string;
+    payload: string;
+    lease: AutomaticRunnerLease;
+  }[] = [];
   try {
-    lease = leaseSchema.parse(JSON.parse(row?.payload ?? "null"));
+    for (const row of rows.results) {
+      const lease = leaseSchema.parse(JSON.parse(row.payload));
+      if (lease.token === token) matches.push({ ...row, lease });
+    }
   } catch {
     throw new IntakeError("FORBIDDEN", 403);
   }
-  if (lease.token !== token || Date.parse(lease.until) <= Date.now())
+  if (matches.length !== 1 || Date.parse(matches[0].lease.until) <= Date.now())
     throw new IntakeError("FORBIDDEN", 403);
   return [
     {
       sql: "SELECT CASE WHEN EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=? AND julianday(json_extract(payload,'$.until'))>julianday('now')) THEN 1 ELSE 0 END",
-      bindings: [KEY, row!.payload],
+      bindings: [matches[0].id, matches[0].payload],
     },
   ];
 }
@@ -83,7 +94,7 @@ export async function releaseAutomaticRunner(
   lease: AutomaticRunnerLease,
 ): Promise<void> {
   await db
-    .prepare("DELETE FROM workbench_snapshot WHERE id=? AND payload=?")
-    .bind(KEY, JSON.stringify(leaseSchema.parse(lease)))
+    .prepare("DELETE FROM workbench_snapshot WHERE id IN (?,?) AND payload=?")
+    .bind(KEY, SECOND_KEY, JSON.stringify(leaseSchema.parse(lease)))
     .run();
 }

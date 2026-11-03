@@ -4,7 +4,11 @@ import fs from "node:fs";
 import path from "node:path";
 import assert from "node:assert/strict";
 import { stage2Api } from "./fixtures/stage2-api.mjs";
-import { runtimeFixture, ALICE } from "./fixtures/stage2-runtime-fixture.mjs";
+import {
+  runtimeFixture,
+  ALICE,
+  BOB,
+} from "./fixtures/stage2-runtime-fixture.mjs";
 import {
   COURSE,
   COURSE_ID,
@@ -63,16 +67,17 @@ async function setup(
     parser,
     runtimeOptions: { requestDrivenIntake: true },
     async beforeRuntime({ DB, run }) {
-      if (!withoutPreferences)
-        await DB.exec(
-          fs.readFileSync(
-            path.resolve(
-              import.meta.dirname,
-              "../cloud/migrations/stage3-drafts/private-course-preferences.sql",
-            ),
-            "utf8",
+      if (!withoutPreferences) {
+        const schema = fs.readFileSync(
+          path.resolve(
+            import.meta.dirname,
+            "../cloud/migrations/stage3-drafts/private-course-preferences.sql",
           ),
+          "utf8",
         );
+        for (const statement of schema.replace(/^--.*$/gm, "").split(";"))
+          if (statement.trim()) await DB.prepare(statement).run();
+      }
       for (const sql of stage3SchemaPlan("0010-owner-material-lifecycle.sql")
         .statements)
         await run(sql);
@@ -113,7 +118,11 @@ async function setup(
   const repository = new api.IntakeRepository(f.DB, {
     materialLifecycle: true,
   });
-  async function upload(generateExercises = false, courseOrReview = COURSE_ID) {
+  async function upload(
+    generateExercises = false,
+    courseOrReview = COURSE_ID,
+    actor = ALICE,
+  ) {
     const selectedCourse =
       typeof courseOrReview === "string" ? courseOrReview : COURSE_ID;
     const reviewBeforeArchive = courseOrReview === true;
@@ -126,7 +135,7 @@ async function setup(
     form.set("courseId", selectedCourse);
     form.set("generateExercises", String(generateExercises));
     if (reviewBeforeArchive) form.set("reviewBeforeArchive", "true");
-    const response = await f.call(ALICE, "/intake/upload", {
+    const response = await f.call(actor, "/intake/upload", {
       method: "POST",
       form,
     });
@@ -668,6 +677,231 @@ for (const runtime of ["SQLite", "D1"]) {
           "SELECT count(*) n FROM account_task_content",
         ).first()
       ).n,
+      1,
+    );
+  });
+
+  test(`${runtime}: two files recognize concurrently, third waits and each archives once`, async (t) => {
+    let release, bothStarted;
+    const gate = new Promise((resolve) => (release = resolve));
+    const ready = new Promise((resolve) => (bothStarted = resolve));
+    let active = 0,
+      maximum = 0,
+      started = 0;
+    const f = await setup(t, runtime, {
+      async classify(input) {
+        active++;
+        maximum = Math.max(maximum, active);
+        if (++started === 2) bothStarted();
+        await gate;
+        try {
+          return await trustedDraft(input);
+        } finally {
+          active--;
+        }
+      },
+    });
+    const entries = [
+      await f.upload(true),
+      await f.upload(true),
+      await f.upload(true),
+    ];
+    const running = f.runAutomatic();
+    try {
+      await Promise.race([
+        ready,
+        new Promise((_, reject) =>
+          setTimeout(
+            () => reject(new Error("two recognizers did not start")),
+            15000,
+          ).unref(),
+        ),
+      ]);
+      assert.equal(f.calls(), 2);
+      assert.deepEqual(await f.runAutomatic(), []);
+      assert.equal(f.calls(), 2);
+    } finally {
+      release();
+    }
+    await running;
+    for (let i = 0; i < 4; i++) await f.runAutomatic();
+    const records = await Promise.all(
+      entries.map((entry) => f.repository.load(entry.intakeId)),
+    );
+    assert.equal(maximum, 2);
+    assert.equal(f.calls(), 3);
+    assert.ok(records.every((record) => record.status.state === "committed"));
+    assert.equal(
+      new Set(records.map((record) => record.status.receipt.materialVersionId))
+        .size,
+      3,
+    );
+    assert.equal(
+      (await f.DB.prepare("SELECT count(*) n FROM material_versions").first())
+        .n,
+      3,
+    );
+  });
+
+  test(`${runtime}: an expired second slot cannot commit or resend while the first finishes`, async (t) => {
+    let release, bothStarted;
+    const gate = new Promise((resolve) => (release = resolve));
+    const ready = new Promise((resolve) => (bothStarted = resolve));
+    let started = 0;
+    const f = await setup(t, runtime, {
+      async classify(input) {
+        if (++started === 2) bothStarted();
+        await gate;
+        return trustedDraft(input);
+      },
+    });
+    const entries = [await f.upload(true), await f.upload(true)];
+    const running = f.runAutomatic();
+    let affected;
+    try {
+      await Promise.race([
+        ready,
+        new Promise((_, reject) =>
+          setTimeout(
+            () => reject(new Error("two recognizers did not start")),
+            15000,
+          ).unref(),
+        ),
+      ]);
+      const key = "automatic-upload-runner:v1:slot:1";
+      const row = await f.DB.prepare(
+        "SELECT payload FROM workbench_snapshot WHERE id=?",
+      )
+        .bind(key)
+        .first();
+      const lease = JSON.parse(row.payload);
+      const records = await Promise.all(
+        entries.map((entry) => f.repository.load(entry.intakeId)),
+      );
+      affected = records.find(
+        (record) => record.autoProcess.lease?.runnerToken === lease.token,
+      );
+      assert.ok(affected);
+      lease.until = new Date(Date.now() - 1000).toISOString();
+      await f.run(
+        "UPDATE workbench_snapshot SET payload=? WHERE id=?",
+        JSON.stringify(lease),
+        key,
+      );
+    } finally {
+      release();
+    }
+    await running;
+    const lost = await f.repository.load(affected.status.intakeId);
+    assert.notEqual(lost.status.state, "committed");
+    assert.equal(
+      f.api.automaticQueueItem(lost, new Date(Date.now() + 180000)).state,
+      "unknown",
+    );
+    await f.runAutomatic();
+    assert.equal(f.calls(), 2);
+    assert.equal(
+      (await f.DB.prepare("SELECT count(*) n FROM material_versions").first())
+        .n,
+      1,
+    );
+  });
+
+  test(`${runtime}: parallel uploads remain isolated across two accounts`, async (t) => {
+    let release, bothStarted;
+    const gate = new Promise((resolve) => (release = resolve));
+    const ready = new Promise((resolve) => (bothStarted = resolve));
+    let started = 0;
+    const f = await setup(t, runtime, {
+      async classify(input) {
+        if (++started === 2) bothStarted();
+        await gate;
+        return trustedDraft(input);
+      },
+    });
+    const a = await f.upload(true, COURSE_ID, ALICE);
+    const b = await f.upload(true, COURSE_ID, BOB);
+    const running = f.runAutomatic();
+    try {
+      await Promise.race([
+        ready,
+        new Promise((_, reject) =>
+          setTimeout(
+            () => reject(new Error("two recognizers did not start")),
+            15000,
+          ).unref(),
+        ),
+      ]);
+    } finally {
+      release();
+    }
+    await running;
+    await f.runAutomatic();
+    assert.equal(f.calls(), 2);
+    assert.equal((await f.repository.load(a.intakeId)).ownerId, ALICE);
+    assert.equal((await f.repository.load(b.intakeId)).ownerId, BOB);
+    const aliceItems = (await (await f.call(ALICE, "/intake/queue")).json())
+      .items;
+    const bobItems = (await (await f.call(BOB, "/intake/queue")).json()).items;
+    assert.ok(aliceItems.some((item) => item.intakeId === a.intakeId));
+    assert.ok(!aliceItems.some((item) => item.intakeId === b.intakeId));
+    assert.ok(bobItems.some((item) => item.intakeId === b.intakeId));
+    assert.ok(!bobItems.some((item) => item.intakeId === a.intakeId));
+  });
+
+  test(`${runtime}: cancelling one parallel upload does not cancel the other`, async (t) => {
+    let release, bothStarted;
+    const gate = new Promise((resolve) => (release = resolve));
+    const ready = new Promise((resolve) => (bothStarted = resolve));
+    let started = 0;
+    const f = await setup(t, runtime, {
+      async classify(input) {
+        if (++started === 2) bothStarted();
+        await gate;
+        return trustedDraft(input);
+      },
+    });
+    const a = await f.upload(true),
+      b = await f.upload(true);
+    const running = f.runAutomatic();
+    try {
+      await Promise.race([
+        ready,
+        new Promise((_, reject) =>
+          setTimeout(
+            () => reject(new Error("two recognizers did not start")),
+            15000,
+          ).unref(),
+        ),
+      ]);
+      const current = await f.repository.load(a.intakeId);
+      const cancelled = await f.call(ALICE, "/intake/cancel", {
+        method: "POST",
+        input: {
+          contractVersion: "unnc-stage2-v1",
+          operationId: crypto.randomUUID(),
+          intakeId: a.intakeId,
+          expectedRevision: current.status.revision,
+        },
+      });
+      assert.equal(cancelled.status, 200);
+    } finally {
+      release();
+    }
+    await running;
+    await f.runAutomatic();
+    assert.equal(
+      (await f.repository.load(a.intakeId)).status.state,
+      "cancelled",
+    );
+    assert.equal(
+      (await f.repository.load(b.intakeId)).status.state,
+      "committed",
+    );
+    assert.equal(f.calls(), 2);
+    assert.equal(
+      (await f.DB.prepare("SELECT count(*) n FROM material_versions").first())
+        .n,
       1,
     );
   });
