@@ -43,7 +43,11 @@ export class PdfContainer extends DurableObject {
         headers: request.headers,
         body: bridge.readable,
       });
-      if (!response.ok) abort.abort();
+      if (!response.ok) {
+        abort.abort();
+        await piping.catch(() => {});
+        return response;
+      }
       await piping;
       return response;
     } catch (error) {
