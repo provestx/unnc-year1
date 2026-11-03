@@ -6,7 +6,8 @@ on:
     paths:
       - "90-System/workbench/services/large-pdf/**"
       - "90-System/workbench/cloud/large-pdf-container.ts"
-      - "90-System/workbench/tests/container-smoke/**"
+      - "90-System/workbench/tests/container-smoke/worker.mjs"
+      - "90-System/workbench/tests/container-smoke/wrangler.json"
       - ".github/workflows/large-pdf-container-smoke.yml"
 
 permissions:
