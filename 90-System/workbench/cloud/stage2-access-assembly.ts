@@ -53,6 +53,7 @@ export function createStage2AccessAssembly(
     legacyBodyMaps?: LegacyBodyMapPort;
     materialBodyReader?: BodyReaderPort;
     intake?: IntakePort;
+    largeUpload?: Stage2Adapters["largeUpload"];
     materialLifecycle?: MaterialLifecyclePort;
     materialNames?: MaterialNamePort;
     projectConfirmation?: (
@@ -83,6 +84,7 @@ export function createStage2AccessAssembly(
       tasks: ReturnType<typeof createTaskConfirmationPort>;
     }) => {
       intake?: IntakePort;
+      largeUpload?: Stage2Adapters["largeUpload"];
       materialLifecycle?: MaterialLifecyclePort;
       materialNames?: MaterialNamePort;
       projectConfirmation?: (
@@ -232,6 +234,7 @@ export function createStage2AccessAssembly(
         );
       }),
     intake,
+    largeUpload: options.largeUpload ?? modules?.largeUpload,
     materialLifecycle: options.materialLifecycle ?? modules?.materialLifecycle,
     materialNames: options.materialNames ?? modules?.materialNames,
     projectConfirmation:

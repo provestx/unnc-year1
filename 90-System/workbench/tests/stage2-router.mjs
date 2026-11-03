@@ -234,6 +234,30 @@ const operation = {
   expectedRevision: "i1",
   intakeId,
 };
+test("large-upload entry stays disabled without an adapter and enforces CSRF before reading data", async () => {
+  const f = fixture(), path = "/api/local/v2/intake/large-start";
+  const input = { contractVersion: "unnc-stage2-v1", operationId: intakeId, filename: "synthetic.pdf", byteLength: 3,
+    originalSha256: "a".repeat(64), courseId: versionId, generateExercises: false, reviewBeforeArchive: true };
+  let response = await stage2Request(f.request(path, { body: JSON.stringify(input) }), f.adapters);
+  assert.equal(response.status, 503);
+  assert.equal(f.calls.body, 0);
+  f.adapters.largeUpload = async (principal) => ({ async start(_principal, value) {
+    f.calls.service++; assert.equal(principal.accountId, id);
+    return { ...value, revision: crypto.randomUUID(), state: "uploading", parts: [], uploadId: "private-id" };
+  } });
+  response = await stage2Request(f.request(path, { body: JSON.stringify(input), headers: { "X-Workbench-CSRF": "wrong" } }), f.adapters);
+  assert.equal(response.status, 403);
+  assert.equal(f.calls.body, 0);
+  const tooLarge = await stage2Request(f.request("/api/local/v2/intake/large-part", { body: "x", headers: { "Content-Length": String(5 * 1024 * 1024 + 1), "Content-Type": "application/octet-stream" } }), f.adapters);
+  assert.equal(tooLarge.status, 413);
+  assert.equal(f.calls.body, 0);
+  response = await stage2Request(f.request(path, { body: JSON.stringify(input) }), f.adapters);
+  assert.equal(response.status, 200);
+  const value = await response.json();
+  assert.equal(value.state, "uploading");
+  assert.equal(Object.hasOwn(value, "uploadId"), false);
+  assert.equal(f.calls.service, 1);
+});
 async function code(response, expectedStatus, expectedCode) {
   assert.equal(response.status, expectedStatus);
   assert.equal(response.headers.get("Cache-Control"), "private, no-store");
