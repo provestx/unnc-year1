@@ -221,6 +221,14 @@ function BoundQuestionRegeneration(props: Props) {
               throw failure;
             }
           });
+      if (status.providerRejection === "access_denied") {
+        setCanRecoverCaptured(false);
+        setPending(true);
+        setMessage(
+          "AI 服务商拒绝了这次请求。请联系管理员检查服务访问权限；费用状态仍待核对，系统不会自动重复发送。",
+        );
+        return;
+      }
       // Checking a previously unknown operation can also reconnect an already
       // captured response. This endpoint is capture-only and uses the same
       // operation; it never dispatches another model request. Keep the
@@ -290,8 +298,14 @@ function BoundQuestionRegeneration(props: Props) {
           failure.code === "SOURCE_UNAVAILABLE";
         if (sourceRejected) rememberOperation(null);
         if (sourceRejected) {
-          void archivedOcrStatus({materialVersionId,csrfToken,signal:controller.signal})
-            .then(() => { if (!controller.signal.aborted) setNeedsOcr(true); })
+          void archivedOcrStatus({
+            materialVersionId,
+            csrfToken,
+            signal: controller.signal,
+          })
+            .then(() => {
+              if (!controller.signal.aborted) setNeedsOcr(true);
+            })
             .catch(() => {});
         }
         setPending(!sourceRejected);
@@ -449,7 +463,14 @@ function BoundQuestionRegeneration(props: Props) {
           尝试接回已生成结果
         </Button>
       )}
-      {needsOcr && !pending && <ArchivedOcrControl accountId={accountId} csrfToken={csrfToken} materialVersionId={materialVersionId} onReady={onReady} />}
+      {needsOcr && !pending && (
+        <ArchivedOcrControl
+          accountId={accountId}
+          csrfToken={csrfToken}
+          materialVersionId={materialVersionId}
+          onReady={onReady}
+        />
+      )}
       {message && (
         <p className="learning-preparation-detail" role="status">
           {message}

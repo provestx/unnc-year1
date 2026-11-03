@@ -701,3 +701,17 @@ test("an actual initial-question response hides generation and sends no generati
   );
   assert.equal(requests.length, 0);
 });
+test("provider 403 is shown without attempting capture recovery or resending", async (t) => {
+  const { page, requests } = await open(
+    t,
+    (body) => ({ ...status(body.operationId, "unknown"), providerRejection: "access_denied" }),
+    { newLabels: true },
+  );
+  await page.getByRole("button", { name: "生成练习题", exact: true }).click();
+  await page.getByText(/AI 服务商拒绝了这次请求/).waitFor();
+  assert.equal(await page.getByRole("button", { name: /尝试接回/ }).count(), 0);
+  await page.getByRole("button", { name: "查看生成进度", exact: true }).click();
+  await page.getByText(/费用状态仍待核对/).waitFor();
+  assert.deepEqual(requests.map((request) => request.method), ["POST", "GET"]);
+  assert.equal(requests[0].body.operationId, requests[1].body.operationId);
+});

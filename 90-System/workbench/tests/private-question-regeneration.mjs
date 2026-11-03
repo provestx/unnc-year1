@@ -861,3 +861,30 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal((await (await f.initial(receipt)).json()).questions.length, 1);
   });
 }
+test("provider 403 diagnosis is owner-bound, optional, and hidden from older clients", async (t) => {
+  const f = await fixture(t, "SQLite");
+  const receipt = await f.confirm(await f.upload(ALICE));
+  f.control.failure = "UNAVAILABLE";
+  const operationId = op();
+  const generated = await f.regenerate(receipt, operationId);
+  assert.equal(generated.status, 200);
+  const done = await generated.json();
+  assert.equal(done.modelJob.state, "failed");
+  await f.run("UPDATE material_intakes SET payload=json_remove(json_set(payload,'$.status.modelJob.state','unknown'),'$.status.generatedQuestions') WHERE intake_id=?", receipt.intakeId);
+  await f.run("UPDATE material_intake_operations SET receipt=json_remove(json_set(receipt,'$.modelJob.state','unknown'),'$.generatedQuestions') WHERE intake_id=? AND operation_id=?", receipt.intakeId, operationId);
+  const key = `stage2-budget:execution.${ALICE}.${operationId}`;
+  const entry = { state: "unknown", failurePhase: "transport", result: { providerHttpStatus: 403, billing: "unknown" } };
+  await f.run("INSERT INTO workbench_snapshot(id,payload) VALUES(?,?)", key, JSON.stringify(entry));
+  const route = "/materials/regenerate-questions?" + new URLSearchParams({ contractVersion: "unnc-stage2-v1", operationId, materialVersionId: receipt.materialVersionId });
+  const checked = await f.call(ALICE, route, {headers:{"X-Workbench-Question-Status":"question-status-v4"}});
+  assert.equal(checked.status, 200, await checked.clone().text());
+  assert.equal((await checked.json()).providerRejection, "access_denied");
+  const legacy = await f.call(ALICE, route, {headers:{"X-Workbench-Question-Status":"question-status-v3"}});
+  assert.equal((await legacy.json()).providerRejection, undefined);
+  const foreign = await f.call(BOB, route, {headers:{"X-Workbench-Question-Status":"question-status-v4"}});
+  assert.notEqual(foreign.status, 200);
+  await f.run("UPDATE workbench_snapshot SET payload=? WHERE id=?", JSON.stringify({...entry, result:{providerHttpStatus:500,billing:"unknown"}}), key);
+  const other = await f.call(ALICE, route, {headers:{"X-Workbench-Question-Status":"question-status-v4"}});
+  assert.equal((await other.json()).providerRejection, undefined);
+  assert.equal(f.control.sends, 2);
+});

@@ -72,6 +72,7 @@ import {
 import {
   QUESTION_STATUS_FORMAT,
   QUESTION_STATUS_FORMAT_V2,
+  QUESTION_STATUS_FORMAT_V3,
   QUESTION_STATUS_FORMAT_HEADER,
   QUESTION_RECOVERY_HEADER,
   QUESTION_RECOVERY_FORMAT,
@@ -1114,22 +1115,28 @@ async function dispatch(
       QUESTION_STATUS_FORMAT
     )
       return json(status);
+    if (request.headers.get(QUESTION_STATUS_FORMAT_HEADER) === QUESTION_STATUS_FORMAT_V3) {
+      const { providerRejection: _rejection, ...v3 } = status;
+      return json(v3);
+    }
     if (
       request.headers.get(QUESTION_STATUS_FORMAT_HEADER) ===
       QUESTION_STATUS_FORMAT_V2
     ) {
-      if (!status.generatedQuestions) return json(status);
+      const { providerRejection: _rejection, ...v2Status } = status;
+      if (!v2Status.generatedQuestions) return json(v2Status);
       // V2 cannot represent this disclosure. Keep the captured result for a
       // refreshed client instead of presenting an unqualified completion.
-      if (status.generatedQuestions.batchNotice)
+      if (v2Status.generatedQuestions.batchNotice)
         throw new Stage2BoundaryError("UNAVAILABLE");
       const { batchNotice: _batchNotice, ...generatedQuestions } =
-        status.generatedQuestions;
-      return json({ ...status, generatedQuestions });
+        v2Status.generatedQuestions;
+      return json({ ...v2Status, generatedQuestions });
     }
     const {
       generatedQuestions: _questions,
       failureDiagnostic: _diagnostic,
+      providerRejection: _rejection,
       ...legacy
     } = status;
     return json(legacy);
