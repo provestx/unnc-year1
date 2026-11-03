@@ -79,6 +79,7 @@ import {
   INTAKE_RECALL_ONLY_SYSTEM_PROMPT,
 } from "./intake/deepseek";
 import { R2PrivateStorage } from "./intake/adapters";
+import { R2LargeUploadStorage } from "./intake/large-upload-storage";
 import { inspectDocument, inspectOriginalDocument, deriveAnimatedPngStill, deriveMotionJpegStill } from "../lib/intake/parsing";
 import { bindReviewedLegacyCompletion } from "./model-egress";
 import { bytesHash } from "../lib/intake/primitives";
@@ -621,15 +622,14 @@ export async function createProductionModelDomainPorts(
         snapshot.row.intakeRevision !== row.revision
       )
         return forbidden();
-      const bytes = await new R2PrivateStorage(env.MATERIAL_ORIGINALS).get(
-        snapshot.original.original.privateStorageKey,
-      );
-      if (
-        !bytes ||
-        bytes.byteLength !== snapshot.receipt.byteLength ||
-        (await bytesHash(bytes)) !== snapshot.receipt.serverSha256
-      )
-        return forbidden();
+      if (snapshot.receipt.byteLength > 20 * 1024 * 1024) {
+        const ref = snapshot.original.original;
+        if (!(await new R2LargeUploadStorage(env.MATERIAL_ORIGINALS).verifyOriginal({ ownerId: ref.ownerId, originalId: ref.originalId,
+          byteLength: snapshot.receipt.byteLength, serverSha256: snapshot.receipt.serverSha256 }))) return forbidden();
+      } else {
+        const bytes = await new R2PrivateStorage(env.MATERIAL_ORIGINALS).get(snapshot.original.original.privateStorageKey);
+        if (!bytes || bytes.byteLength !== snapshot.receipt.byteLength || (await bytesHash(bytes)) !== snapshot.receipt.serverSha256) return forbidden();
+      }
       checks = privateOriginalSnapshotChecks(snapshot, {
         materialLifecycle: true,
       });

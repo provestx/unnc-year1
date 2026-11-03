@@ -63,7 +63,7 @@ test("synthetic 100 MB PDF reaches real Poppler through staged intake and bounde
     put: async (key, stream, options) => r2.put(key, await new Response(stream).arrayBuffer(), options) };
   const nativeFetch = globalThis.fetch;
   const fetcher = { fetch: (request) => nativeFetch(`http://127.0.0.1:${server.address().port}/parse`, { method: "POST", headers: request.headers, body: request.body, duplex: "half", signal: request.signal }) };
-  const api = await stage2Api(t, { additionalExports: 'export {stageLargeUpload} from "./lib/intake/large-upload-client.ts";' });
+  const api = await stage2Api(t, { additionalExports: 'export {stageLargeUpload} from "./lib/intake/large-upload-client.ts"; export {createD1PrivateLearningSource} from "./cloud/learning/private-source.ts"; export {R2LargeUploadStorage} from "./cloud/intake/large-upload-storage.ts";' });
   const f = await runtimeFixture(t, { runtime: "SQLite", api,
     beforeRuntime: ({ DB }) => DB.exec(fs.readFileSync(new URL("../cloud/migrations/stage2-drafts/0024-large-upload.sql", import.meta.url), "utf8")),
     extendModules(ports, options, { api: assembly, DB }) { return assembly.createStage2Modules(DB, ports, { ...options, largeUploads: true, largeUploadBucket: bucket, largePdfParser: fetcher }); } });
@@ -91,7 +91,8 @@ test("synthetic 100 MB PDF reaches real Poppler through staged intake and bounde
         materialType: "lecture", title: "Synthetic material", confidence: "low", evidence: [] }, tasks: [],
     } });
     assert.equal(confirm.status, 200, await confirm.clone().text());
-    assert.equal((await confirm.json()).saved, true);
+    const confirmation = await confirm.json();
+    assert.equal(confirmation.saved, true);
     const originalId = ready.receipt.originalId;
     const blocked = await f.call(BOB, "/materials/original?originalId=" + originalId);
     assert.equal(blocked.status, 404);
@@ -100,5 +101,9 @@ test("synthetic 100 MB PDF reaches real Poppler through staged intake and bounde
     const digest = (await import("node:crypto")).createHash("sha256"), reader = original.body.getReader(); let count = 0;
     for (;;) { const part = await reader.read(); if (part.done) break; count += part.value.length; digest.update(part.value); }
     assert.equal(count, 100_000_000); assert.equal(digest.digest("hex"), staged.originalSha256);
+    const learning = api.createD1PrivateLearningSource(f.DB, f.storage, { largeOriginalStorage: new api.R2LargeUploadStorage(bucket) });
+    const actor = { kind: "account", accountId: ALICE, dataOwner: ALICE, capabilities: ["own:learning:read"] };
+    assert.equal((await learning.availability(actor, confirmation.materialVersionId)).available, true);
+    assert.equal(await learning.availability({ ...actor, accountId: BOB, dataOwner: BOB }, confirmation.materialVersionId), null);
   } finally { globalThis.fetch = nativeFetch; globalThis.FixedLengthStream = oldFixed; }
 });
