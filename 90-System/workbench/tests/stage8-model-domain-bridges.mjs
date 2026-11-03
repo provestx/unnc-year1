@@ -640,6 +640,11 @@ test("Luna synthetic initial questions preserve literal source evidence", async 
             excerpt: source.text.slice(0, 6000),
             ...(source.unit ? { unit: source.unit } : {}),
           },
+          ...[100, 200, 300].map((start) => ({
+            page: source.page,
+            excerpt: source.text.slice(start, start + 80),
+            ...(source.unit ? { unit: source.unit } : {}),
+          })),
         ],
       },
     ],

@@ -591,41 +591,91 @@ function splitLongRecallEvidence(
 ) {
   const parsed = extendedRecallQuestionSchema.safeParse(raw);
   if (!parsed.success) return raw;
-  const sources: z.infer<typeof recallSourceEvidence>[] = [];
-  for (const source of parsed.data.sources) {
-    if (source.excerpt.length <= 2000) {
-      sources.push(source);
-      continue;
-    }
+  type Source = z.infer<typeof recallSourceEvidence>;
+  const resolve = (source: Source): Source | null => {
     const page = input.extractedPages.find((item) => item.page === source.page);
     if (
       !page ||
       (source.unit ?? "page") !== (input.document?.sourceUnit ?? "page")
     )
-      return raw;
+      return null;
     let matcher = matchers.get(source.page);
     if (!matcher) {
       matcher = literalEvidenceMatcher(page.text);
       matchers.set(source.page, matcher);
     }
     const literal = matcher(source.excerpt);
-    if (!literal || literal.length > 8000) return raw;
-    for (let start = 0; start < literal.length; ) {
-      let end = Math.min(start + 2000, literal.length);
-      if (
-        end < literal.length &&
-        /[\uD800-\uDBFF]/.test(literal[end - 1]) &&
-        /[\uDC00-\uDFFF]/.test(literal[end])
-      )
-        end--;
-      const excerpt = literal.slice(start, end);
-      if (!excerpt.trim()) return raw;
-      sources.push({ ...source, excerpt });
-      if (sources.length > 4) return raw;
-      start = end;
+    return literal && literal.length <= 8000
+      ? { ...source, excerpt: literal }
+      : null;
+  };
+  const split = (items: Source[]): Source[] | null => {
+    const result: Source[] = [];
+    for (const source of items) {
+      for (let start = 0; start < source.excerpt.length; ) {
+        let end = Math.min(start + 2000, source.excerpt.length);
+        if (
+          end < source.excerpt.length &&
+          /[\uD800-\uDBFF]/.test(source.excerpt[end - 1]) &&
+          /[\uDC00-\uDFFF]/.test(source.excerpt[end])
+        )
+          end--;
+        const excerpt = source.excerpt.slice(start, end);
+        if (!excerpt.trim()) return null;
+        result.push({ ...source, excerpt });
+        start = end;
+      }
     }
+    return result;
+  };
+  const first = parsed.data.sources.map((source) =>
+    source.excerpt.length > 2000 ? resolve(source) : source,
+  );
+  if (first.some((source) => source === null)) return raw;
+  const expanded = split(first as Source[]);
+  if (!expanded) return raw;
+  if (expanded.length <= 4) return { ...parsed.data, sources: expanded };
+
+  // If citations overflow the legacy four slots, remove only a verified
+  // quotation wholly contained in another quotation from the same source.
+  // Every cited character remains in the retained literal evidence.
+  const checked = parsed.data.sources.map(resolve);
+  if (checked.some((source) => source === null)) return raw;
+  const verified = checked as Source[];
+  const compact = verified.filter(
+    (source, index) =>
+      !verified.some(
+        (other, otherIndex) =>
+          otherIndex !== index &&
+          source.page === other.page &&
+          (source.unit ?? "page") === (other.unit ?? "page") &&
+          other.excerpt.includes(source.excerpt) &&
+          (other.excerpt.length > source.excerpt.length || otherIndex < index),
+      ),
+  );
+  // Adjacent quotations from the same page can also share one slot, but only
+  // when their exact concatenation appears in that page. Never insert gaps or
+  // omit any quoted characters to make the legacy limit fit.
+  const joined: Source[] = [];
+  for (const source of compact) {
+    const previous = joined.at(-1);
+    const combined = previous && previous.excerpt + source.excerpt;
+    const page = input.extractedPages.find((item) => item.page === source.page);
+    if (
+      previous &&
+      combined &&
+      combined.length <= 8000 &&
+      previous.page === source.page &&
+      (previous.unit ?? "page") === (source.unit ?? "page") &&
+      page?.text.includes(combined)
+    ) {
+      joined[joined.length - 1] = { ...previous, excerpt: combined };
+    } else joined.push(source);
   }
-  return { ...parsed.data, sources };
+  const result = split(joined);
+  return result && result.length <= 4
+    ? { ...parsed.data, sources: result }
+    : raw;
 }
 const trustedRecallCounts = new WeakMap<object, number>();
 const limitedRecallOutputs = new WeakSet<object>();
