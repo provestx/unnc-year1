@@ -1,6 +1,7 @@
 "use client";
 import { z } from "zod";
 import { ownedMaterialSchema } from "@/lib/materials/display";
+import { PERSONAL_MATERIAL_FORMAT, PERSONAL_MATERIAL_FORMAT_HEADER } from "@/lib/materials/wire-format";
 import { boundedLearningJson } from "@/lib/learning/response-capacity";
 import { TaskMaterialLink } from "./task-material-link";
 import { TaskMaterialUnlink } from "./task-material-unlink";
@@ -327,6 +328,7 @@ export function TaskDetailView({
         headers: {
           "X-Workbench-Material-Course": "1",
           "X-Workbench-Material-Details": "1",
+          [PERSONAL_MATERIAL_FORMAT_HEADER]: PERSONAL_MATERIAL_FORMAT,
         },
       });
       if (!response.ok) throw new Error("资料暂时无法读取");
