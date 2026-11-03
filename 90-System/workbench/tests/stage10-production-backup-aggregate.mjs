@@ -795,22 +795,29 @@ for (const present of [true, false]) test(`aggregate ${present ? "restores" : "r
     f.sourceSql.exec(fs.readFileSync(path.join(app, "cloud/migrations", name), "utf8"));
   const owner = crypto.randomUUID(), operation = crypto.randomUUID(), attempt = crypto.randomUUID(), revision = crypto.randomUUID(), course = crypto.randomUUID();
   f.sourceSql.prepare("INSERT INTO auth_users(id,username,password_hash,role,created_at,student_email) VALUES(?,?,'SYNTHETIC','user',1,NULL)").run(owner, "large_backup_fixture");
-  const content = new Uint8Array(512).fill(72), originalSha256 = hash(content), requestHash = "a".repeat(64), key = `upload-staging/${owner}/${operation}/${attempt}`;
+  const requestedBytes = present && process.env.LARGE_AGGREGATE_TEST_BYTES ? Number(process.env.LARGE_AGGREGATE_TEST_BYTES) : 512;
+  assert.ok(Number.isSafeInteger(requestedBytes) && requestedBytes > 0 && requestedBytes <= 100_000_000);
+  const content = new Uint8Array(requestedBytes).fill(72), originalSha256 = hash(content), requestHash = "a".repeat(64), key = `upload-staging/${owner}/${operation}/${attempt}`;
+  const partBytes = 5 * 1024 * 1024;
+  const parts = Array.from({ length: Math.ceil(content.length / partBytes) }, (_, index) => {
+    const bytes = content.subarray(index * partBytes, Math.min(content.length, (index + 1) * partBytes));
+    return { partNumber: index + 1, etag: `synthetic-${index + 1}`, sha256: hash(bytes), byteLength: bytes.length };
+  });
   const state = { ownerId: owner, operationId: operation, requestHash, revision, originalSha256, filename: "synthetic.pdf", courseId: course,
     generateExercises: false, reviewBeforeArchive: true, createdAt: "2026-10-13T12:00:00.000Z", byteLength: content.length,
     attemptId: attempt, uploadId: "synthetic-upload", state: "complete", publishedIntakeId: null,
-    parts: [{ partNumber: 1, etag: "synthetic", sha256: originalSha256, byteLength: content.length }], pending: null };
+    parts, pending: null };
   f.sourceSql.prepare("INSERT INTO material_large_upload_operations VALUES(?,?,?,?,?,?)").run(owner, operation, requestHash, revision, "complete", canonical(state));
   if (present) await f.sourceBucket.put(key, content, privateMetadata);
   const target = { list: f.targetBucket.list.bind(f.targetBucket), get: f.targetBucket.get.bind(f.targetBucket),
     head: f.targetBucket.head.bind(f.targetBucket), delete: f.targetBucket.delete.bind(f.targetBucket),
     async put(name, data, options) { return f.targetBucket.put(name, data instanceof ReadableStream ? await new Response(data).arrayBuffer() : data, options); } };
-  const port = (bucket, resourceId, side) => api.createR2BackupStoragePort({ bucket, resourceId, prefix: "upload-staging/", scope: "prefix", evidenceRef: `synthetic:${side}:staging`, limits: r2Limits });
+  const port = (bucket, resourceId, side) => api.createR2BackupStoragePort({ bucket, resourceId, prefix: "upload-staging/", scope: "prefix", evidenceRef: `synthetic:${side}:staging`, limits: { ...r2Limits, maxObjectBytes: Math.max(r2Limits.maxObjectBytes, content.length), maxTotalBytes: Math.max(r2Limits.maxTotalBytes, content.length) } });
   f.options.source.originals = port(f.sourceBucket, f.options.source.originals.identity.resourceId, "source");
   f.options.target.originals = port(target, f.options.target.originals.identity.resourceId, "target");
   f.options.projection = { ...f.options.projection, schemaProfile: "course-preferences-v1", archivedOcr: true, largeUploads: true };
   f.options.artifact.limits = { maxObjectBytes: 128 };
-  f.options.artifact.largeOriginals = { source: f.sourceBucket, target, maxTotalBytes: 1024 };
+  f.options.artifact.largeOriginals = { source: f.sourceBucket, target, maxTotalBytes: Math.max(1024, content.length) };
   const old = globalThis.FixedLengthStream; globalThis.FixedLengthStream = class extends TransformStream { constructor() { super(); } };
   try {
     const aggregate = api.createProductionBackupAggregate(f.options);
@@ -821,7 +828,9 @@ for (const present of [true, false]) test(`aggregate ${present ? "restores" : "r
       const proof = await aggregate.captureAndRestore(f.input);
       assert.equal(api.productionBackupAggregateProofSummary(proof).application.largeUploads, true);
       assert.deepEqual(new Uint8Array(await (await f.targetBucket.get(key)).arrayBuffer()), content);
-      assert.equal(f.targetSql.prepare("SELECT state FROM material_large_upload_operations WHERE operation_id=?").get(operation).state, "complete");
+      const restored = f.targetSql.prepare("SELECT state,payload FROM material_large_upload_operations WHERE operation_id=?").get(operation);
+      assert.equal(restored.state, "complete");
+      assert.deepEqual(JSON.parse(restored.payload), state);
     }
   } finally { globalThis.FixedLengthStream = old; }
 });
