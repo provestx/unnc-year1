@@ -54,7 +54,7 @@ const png = Uint8Array.from(
     "base64",
   ),
 );
-async function fixture(checks = [], pageCount = 2) {
+async function fixture(checks = [], pageCount = 2, largeUploads = false) {
   const db = sqliteD1();
   db.db.exec(fixtureSchema);
   db.db.exec("DROP TABLE material_ocr_artifacts");
@@ -214,6 +214,7 @@ async function fixture(checks = [], pageCount = 2) {
   const service = new ArchivedOcrPreparation({
     db,
     storage,
+    largeUploads,
     identityChecks: async () => checks,
     now: () => new Date(stamp),
   });
@@ -232,6 +233,18 @@ async function fixture(checks = [], pageCount = 2) {
     },
   };
 }
+
+test("archived OCR screenshot staging respects large-upload reservations", async () => {
+  const f = await fixture([], 2, true);
+  f.db.db.exec(fs.readFileSync(path.join(app, "cloud/migrations/stage2-drafts/0024-large-upload.sql"), "utf8"));
+  const operationId = crypto.randomUUID(), revision = crypto.randomUUID(), hash = "a".repeat(64);
+  const payload = { ownerId: aliceId, operationId, requestHash: hash, revision, state: "uploading", createdAt: "2026-10-12T10:00:00.000Z", byteLength: 104_857_600 };
+  f.db.db.prepare("INSERT INTO material_large_upload_operations(owner_id,operation_id,request_hash,revision,state,payload) VALUES(?,?,?,?,?,?)").run(aliceId, operationId, hash, revision, payload.state, JSON.stringify(payload));
+  const start = await f.service.start(principal(), f.versionId, id(10));
+  await assert.rejects(f.service.stagePage(principal(), start.revisionId, 1, png));
+  assert.equal(f.db.db.prepare("SELECT count(*) AS n FROM material_ocr_artifacts").get().n, 0);
+  f.db.db.close();
+});
 
 test("prepares archived screenshots durably and retries the same page after a lost write", async () => {
   const f = await fixture();

@@ -7,6 +7,7 @@ import type {
   TaskGatePredicate,
 } from "../../lib/stage2-contracts";
 import { IntakeError } from "../../lib/intake/errors";
+import { largeUploadReservationSql } from "./large-upload-quota";
 import {
   coursePreferenceCheck,
   parseCoursePreference,
@@ -226,7 +227,7 @@ function capacityChangeCheckpoint(
 export class IntakeRepository implements MaterialReadRepository {
   constructor(
     readonly db: D1Database,
-    readonly options: { materialLifecycle?: boolean } = {},
+    readonly options: { materialLifecycle?: boolean; largeUploads?: boolean } = {},
   ) {}
   private statement(s: Statement) {
     return this.db.prepare(s.sql).bind(...s.bindings);
@@ -614,8 +615,8 @@ export class IntakeRepository implements MaterialReadRepository {
       },
       capacityChangeCheckpoint(null, record),
       checkpoint(
-        `(SELECT COALESCE(sum(CASE WHEN json_extract(payload,'$.uploadedAt')>=? THEN COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength')) ELSE 0 END + COALESCE((SELECT sum(json_extract(img.value,'$.byteLength')) FROM json_each(payload,'$.visualPreparation.images') img WHERE json_extract(img.value,'$.stagedAt')>=?),0)),0) FROM material_intakes WHERE owner_id=?)+(SELECT COALESCE(sum(byte_length),0) FROM material_ocr_artifacts WHERE owner_id=? AND created_at>=?)<=104857600`,
-        [record.uploadedAt.slice(0, 10) + "T00:00:00.000Z", record.uploadedAt.slice(0, 10) + "T00:00:00.000Z", record.ownerId, record.ownerId, record.uploadedAt.slice(0, 10) + "T00:00:00.000Z"],
+        `(SELECT COALESCE(sum(CASE WHEN json_extract(payload,'$.uploadedAt')>=? THEN COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength')) ELSE 0 END + COALESCE((SELECT sum(json_extract(img.value,'$.byteLength')) FROM json_each(payload,'$.visualPreparation.images') img WHERE json_extract(img.value,'$.stagedAt')>=?),0)),0) FROM material_intakes WHERE owner_id=?)+(SELECT COALESCE(sum(byte_length),0) FROM material_ocr_artifacts WHERE owner_id=? AND created_at>=?)${this.options.largeUploads ? `+${largeUploadReservationSql}` : ""}<=104857600`,
+        [record.uploadedAt.slice(0, 10) + "T00:00:00.000Z", record.uploadedAt.slice(0, 10) + "T00:00:00.000Z", record.ownerId, record.ownerId, record.uploadedAt.slice(0, 10) + "T00:00:00.000Z", ...(this.options.largeUploads ? [record.ownerId, record.uploadedAt.slice(0, 10) + "T00:00:00.000Z"] : [])],
       ),
       this.writeOperation(op),
       checkpoint(
@@ -1299,7 +1300,7 @@ export class IntakeRepository implements MaterialReadRepository {
     const writes: Statement[] = [
       ...checks.map((check) => checkpoint(`(${check.sql})=1`, check.bindings)),
       this.cas(previous, next), this.recordCheckpoint(next),
-      checkpoint(`(SELECT COALESCE(sum(CASE WHEN json_extract(payload,'$.uploadedAt')>=? THEN COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength')) ELSE 0 END + COALESCE((SELECT sum(json_extract(img.value,'$.byteLength')) FROM json_each(payload,'$.visualPreparation.images') img WHERE json_extract(img.value,'$.stagedAt')>=?),0)),0) FROM material_intakes WHERE owner_id=?)+(SELECT COALESCE(sum(byte_length),0) FROM material_ocr_artifacts WHERE owner_id=? AND created_at>=?)<=104857600`, [dayStart, dayStart, previous.ownerId, previous.ownerId, dayStart]),
+      checkpoint(`(SELECT COALESCE(sum(CASE WHEN json_extract(payload,'$.uploadedAt')>=? THEN COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength')) ELSE 0 END + COALESCE((SELECT sum(json_extract(img.value,'$.byteLength')) FROM json_each(payload,'$.visualPreparation.images') img WHERE json_extract(img.value,'$.stagedAt')>=?),0)),0) FROM material_intakes WHERE owner_id=?)+(SELECT COALESCE(sum(byte_length),0) FROM material_ocr_artifacts WHERE owner_id=? AND created_at>=?)${this.options.largeUploads ? `+${largeUploadReservationSql}` : ""}<=104857600`, [dayStart, dayStart, previous.ownerId, previous.ownerId, dayStart, ...(this.options.largeUploads ? [previous.ownerId, dayStart] : [])]),
       ...artifacts.flatMap((artifact): Statement[] => [
         {
           sql: "UPDATE material_intake_artifacts SET intake_id=?,state='temporary' WHERE artifact_id=? AND owner_id=? AND private_ref=? AND retention_until=? AND state='pending' AND intake_id IS NULL AND formal_ref IS NULL",
@@ -1400,9 +1401,9 @@ export class IntakeRepository implements MaterialReadRepository {
   ): Promise<{ active: number; executing: number; bytes: number }> {
     const row = await this.db
       .prepare(
-        `WITH intake_capacity AS (${capacityProjectionSql}) SELECT count(CASE WHEN pending THEN 1 END) active,count(CASE WHEN executing THEN 1 END) executing,COALESCE(sum(CASE WHEN json_extract(payload,'$.uploadedAt')>=? THEN COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength')) ELSE 0 END + COALESCE((SELECT sum(json_extract(img.value,'$.byteLength')) FROM json_each(payload,'$.visualPreparation.images') img WHERE json_extract(img.value,'$.stagedAt')>=?),0)),0)+(SELECT COALESCE(sum(byte_length),0) FROM material_ocr_artifacts WHERE owner_id=? AND created_at>=?) bytes FROM intake_capacity`,
+        `WITH intake_capacity AS (${capacityProjectionSql}) SELECT count(CASE WHEN pending THEN 1 END) active,count(CASE WHEN executing THEN 1 END) executing,COALESCE(sum(CASE WHEN json_extract(payload,'$.uploadedAt')>=? THEN COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength')) ELSE 0 END + COALESCE((SELECT sum(json_extract(img.value,'$.byteLength')) FROM json_each(payload,'$.visualPreparation.images') img WHERE json_extract(img.value,'$.stagedAt')>=?),0)),0)+(SELECT COALESCE(sum(byte_length),0) FROM material_ocr_artifacts WHERE owner_id=? AND created_at>=?)${this.options.largeUploads ? `+${largeUploadReservationSql}` : ""} bytes FROM intake_capacity`,
       )
-      .bind(now, ownerId, day + "T00:00:00.000Z", day + "T00:00:00.000Z", ownerId, day + "T00:00:00.000Z")
+      .bind(now, ownerId, day + "T00:00:00.000Z", day + "T00:00:00.000Z", ownerId, day + "T00:00:00.000Z", ...(this.options.largeUploads ? [ownerId, day + "T00:00:00.000Z"] : []))
       .first<{ active: number; executing: number; bytes: number }>();
     return row || { active: 0, executing: 0, bytes: 0 };
   }

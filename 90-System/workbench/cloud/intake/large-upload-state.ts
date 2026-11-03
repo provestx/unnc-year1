@@ -13,9 +13,11 @@ const schema = z.object({
   ownerId: uuid, operationId: uuid, requestHash: sha256, originalSha256: sha256,
   filename: z.string().min(1).max(200).regex(/^[^\x00-\x1f]+$/), courseId: uuid,
   generateExercises: z.boolean(), reviewBeforeArchive: z.boolean(),
+  createdAt: z.string().datetime({ offset: true }),
   byteLength: z.number().int().min(1).max(LARGE_UPLOAD_MAX_BYTES),
   attemptId: uuid, revision: uuid, uploadId: z.string().min(1).max(1024).nullable(),
-  state: z.enum(["starting", "uploading", "writing", "completing", "verifying", "complete", "unknown", "failed"]),
+  state: z.enum(["starting", "uploading", "writing", "completing", "verifying", "complete", "published", "unknown", "failed"]),
+  publishedIntakeId: uuid.nullable(),
   parts: z.array(partSchema).max(20),
   pending: z.object({ partNumber: z.number().int().positive(), sha256, byteLength: z.number().int().positive().max(LARGE_UPLOAD_PART_BYTES) }).strict().nullable(),
 }).strict();
@@ -31,16 +33,17 @@ export function validateLargeUploadState(value: unknown): LargeUploadState {
   if (s.parts.length > count || s.parts.some((part, index) => part.partNumber !== index + 1 || part.byteLength !== partLength(s, index + 1)) ||
       (s.pending && (s.pending.partNumber !== s.parts.length + 1 || s.pending.partNumber > count || s.pending.byteLength !== partLength(s, s.pending.partNumber))) ||
       (s.state === "starting" && (s.uploadId !== null || s.parts.length !== 0 || s.pending !== null)) ||
-      (["uploading", "writing", "completing", "verifying", "complete"].includes(s.state) && s.uploadId === null) ||
+      (["uploading", "writing", "completing", "verifying", "complete", "published"].includes(s.state) && s.uploadId === null) ||
+      (s.state === "published") !== (s.publishedIntakeId !== null) ||
       (s.state === "writing") !== (s.pending !== null) ||
-      (["completing", "verifying", "complete"].includes(s.state) && s.parts.length !== count)) invalid();
+      (["completing", "verifying", "complete", "published"].includes(s.state) && s.parts.length !== count)) invalid();
   return s;
 }
 function next(s: LargeUploadState, update: Partial<LargeUploadState>): LargeUploadState {
   return validateLargeUploadState({ ...s, ...update, revision: crypto.randomUUID() });
 }
-export function createLargeUploadState(input: Pick<LargeUploadState, "ownerId" | "operationId" | "requestHash" | "originalSha256" | "byteLength" | "filename" | "courseId" | "generateExercises" | "reviewBeforeArchive">): LargeUploadState {
-  return validateLargeUploadState({ ...input, attemptId: crypto.randomUUID(), revision: crypto.randomUUID(), uploadId: null, state: "starting", parts: [], pending: null });
+export function createLargeUploadState(input: Pick<LargeUploadState, "ownerId" | "operationId" | "requestHash" | "originalSha256" | "byteLength" | "filename" | "courseId" | "generateExercises" | "reviewBeforeArchive" | "createdAt">): LargeUploadState {
+  return validateLargeUploadState({ ...input, attemptId: crypto.randomUUID(), revision: crypto.randomUUID(), uploadId: null, state: "starting", parts: [], pending: null, publishedIntakeId: null });
 }
 export function recordMultipartStarted(raw: LargeUploadState, uploadId: string): LargeUploadState {
   const s = validateLargeUploadState(raw); if (s.state !== "starting") invalid();

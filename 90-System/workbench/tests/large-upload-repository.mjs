@@ -19,7 +19,7 @@ const hash = "a".repeat(64);
 test("durable multipart operations enforce owner, replay and atomic claim conflicts", async () => {
   const d1 = sqliteD1();
   try {
-    d1.db.exec("PRAGMA foreign_keys=ON; CREATE TABLE auth_users(id TEXT PRIMARY KEY)");
+    d1.db.exec("PRAGMA foreign_keys=ON; CREATE TABLE auth_users(id TEXT PRIMARY KEY); CREATE TABLE material_intakes(owner_id TEXT,payload TEXT); CREATE TABLE material_ocr_artifacts(owner_id TEXT,byte_length INTEGER,created_at TEXT)");
     d1.db.exec(fs.readFileSync(path.join(app, "cloud/migrations/stage2-drafts/0024-large-upload.sql"), "utf8"));
     const ownerId = randomUUID(), other = randomUUID(), operationId = randomUUID();
     d1.db.prepare("INSERT INTO auth_users(id) VALUES(?)").run(ownerId);
@@ -44,5 +44,23 @@ test("durable multipart operations enforce owner, replay and atomic claim confli
     assert.equal(restarted.operationId, created.operationId);
     assert.notEqual(restarted.attemptId, created.attemptId);
     assert.equal((await repo.read(ownerId, operationId)).revision, restarted.revision);
+  } finally { d1.db.close(); }
+});
+
+test("large upload reservations share the existing daily byte cap atomically", async () => {
+  const d1 = sqliteD1();
+  try {
+    d1.db.exec("CREATE TABLE auth_users(id TEXT PRIMARY KEY); CREATE TABLE material_intakes(owner_id TEXT,payload TEXT); CREATE TABLE material_ocr_artifacts(owner_id TEXT,byte_length INTEGER,created_at TEXT)");
+    d1.db.exec(fs.readFileSync(path.join(app, "cloud/migrations/stage2-drafts/0024-large-upload.sql"), "utf8"));
+    const ownerId = randomUUID(); d1.db.prepare("INSERT INTO auth_users(id) VALUES(?)").run(ownerId);
+    const repo = new D1LargeUploadRepository(d1, async () => [{ sql: "SELECT 1", bindings: [] }], () => new Date("2026-11-03T12:00:00.000Z"));
+    const base = { ownerId, requestHash: hash, originalSha256: hash, byteLength: 60_000_000, filename: "synthetic.pdf", courseId: randomUUID(), generateExercises: false, reviewBeforeArchive: true };
+    const results = await Promise.allSettled([repo.create({ ...base, operationId: randomUUID() }), repo.create({ ...base, operationId: randomUUID() })]);
+    assert.equal(results.filter((item) => item.status === "fulfilled").length, 1);
+    assert.equal(d1.db.prepare("SELECT count(*) AS n FROM material_large_upload_operations").get().n, 1);
+    const other = randomUUID(); d1.db.prepare("INSERT INTO auth_users(id) VALUES(?)").run(other);
+    d1.db.prepare("INSERT INTO material_intakes(owner_id,payload) VALUES(?,?)").run(other, JSON.stringify({ uploadedAt: "2026-11-03T10:00:00.000Z", byteLength: 5_000_000 }));
+    await assert.rejects(repo.create({ ...base, ownerId: other, operationId: randomUUID(), byteLength: 100_000_000 }));
+    assert.equal(d1.db.prepare("SELECT count(*) AS n FROM material_large_upload_operations WHERE owner_id=?").get(other).n, 0);
   } finally { d1.db.close(); }
 });

@@ -16,7 +16,7 @@ fs.writeFileSync(entry, `export * from ${JSON.stringify(path.join(app, "cloud/in
 await build({ entryPoints: [entry], outfile: path.join(temp, "state.mjs"), bundle: true, platform: "node", format: "esm" });
 const state = await import(pathToFileURL(path.join(temp, "state.mjs")));
 const hash = "a".repeat(64), wrong = "b".repeat(64);
-const metadata = () => ({ filename: "synthetic.pdf", courseId: randomUUID(), generateExercises: false, reviewBeforeArchive: true });
+const metadata = () => ({ filename: "synthetic.pdf", courseId: randomUUID(), generateExercises: false, reviewBeforeArchive: true, createdAt: new Date().toISOString() });
 const create = () => state.createLargeUploadState({ ownerId: randomUUID(), operationId: randomUUID(), requestHash: hash, originalSha256: hash, byteLength: 3, ...metadata() });
 
 test("multipart state requires a persisted claim and matching part before completion", async () => {

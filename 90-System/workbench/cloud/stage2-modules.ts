@@ -111,6 +111,7 @@ export function createStage2Modules(
     learning?: { model?: LearningModelPort };
     privateLearningSource?: PrivateLearningSource;
     materialLifecycle?: boolean | { now?: () => Date };
+    largeUploads?: boolean;
     parseTimeoutMs?: number;
     requestDrivenIntake?: boolean;
     enqueueWork?: (job: Stage2WorkJob) => Promise<void>;
@@ -118,6 +119,7 @@ export function createStage2Modules(
 ): Stage2Package {
   const repository = new IntakeRepository(db, {
     materialLifecycle: Boolean(options.materialLifecycle),
+    largeUploads: options.largeUploads,
   });
   const sourceProvider = options.provider ?? createDeepSeekDraftProvider();
   if (options.modelDomainPorts) {
@@ -220,6 +222,7 @@ export function createStage2Modules(
   });
   const archivedOcr = new ArchivedOcrPreparation({
     db, storage, materialLifecycle: Boolean(options.materialLifecycle),
+    largeUploads: options.largeUploads,
     identityChecks: (principal) => ports.identity.transactionChecks(principal),
   });
   const archivedOcrRunner = new ArchivedOcrRunner({db,storage,provider,validator:draftValidator,

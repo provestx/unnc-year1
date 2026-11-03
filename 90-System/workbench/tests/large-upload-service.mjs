@@ -21,7 +21,7 @@ const digest = (value) => createHash("sha256").update(value).digest("hex");
 test("authorized multipart staging persists claims, rejects cross-owner access, and verifies before completion", async () => {
   const d1 = sqliteD1(), sessions = new Map(), objects = new Map();
   try {
-    d1.db.exec("CREATE TABLE auth_users(id TEXT PRIMARY KEY)");
+    d1.db.exec("CREATE TABLE auth_users(id TEXT PRIMARY KEY); CREATE TABLE material_intakes(owner_id TEXT,payload TEXT); CREATE TABLE material_ocr_artifacts(owner_id TEXT,byte_length INTEGER,created_at TEXT)");
     d1.db.exec(fs.readFileSync(path.join(app, "cloud/migrations/stage2-drafts/0024-large-upload.sql"), "utf8"));
     const who = principal(), other = principal(randomUUID());
     d1.db.prepare("INSERT INTO auth_users(id) VALUES(?)").run(who.accountId);

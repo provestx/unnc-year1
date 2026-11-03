@@ -8,6 +8,7 @@ import {
 } from "../../lib/stage2-contracts";
 import type { PrivateStorage } from "../intake/ports";
 import type { Statement } from "../intake/repository";
+import { largeUploadReservationSql } from "../intake/large-upload-quota";
 import { D1OcrRevisionStore, type OcrRevision } from "./ocr-revision";
 import {
   createOcrVisualPlan,
@@ -30,6 +31,7 @@ export class ArchivedOcrPreparation {
       db: D1Database;
       storage: PrivateStorage;
       materialLifecycle?: boolean;
+      largeUploads?: boolean;
       identityChecks: (
         principal: TrustedPrincipal,
       ) => Promise<readonly Statement[]>;
@@ -345,7 +347,7 @@ export class ArchivedOcrPreparation {
           `INSERT INTO material_ocr_artifacts(revision_id,owner_id,page,sha256,byte_length,media_type,private_ref,state,created_at)
         SELECT ?,?,?,?,?,?,?,'pending',? WHERE
         (SELECT COALESCE(sum(CASE WHEN json_extract(payload,'$.uploadedAt')>=? THEN COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength')) ELSE 0 END + COALESCE((SELECT sum(json_extract(img.value,'$.byteLength')) FROM json_each(payload,'$.visualPreparation.images') img WHERE json_extract(img.value,'$.stagedAt')>=?),0)),0) FROM material_intakes WHERE owner_id=?)
-        +(SELECT COALESCE(sum(byte_length),0) FROM material_ocr_artifacts WHERE owner_id=? AND created_at>=?)+?<=104857600
+        +(SELECT COALESCE(sum(byte_length),0) FROM material_ocr_artifacts WHERE owner_id=? AND created_at>=?)${this.options.largeUploads ? `+${largeUploadReservationSql}` : ""}+?<=104857600
         ON CONFLICT(revision_id,page) DO NOTHING`,
         )
         .bind(
@@ -362,6 +364,7 @@ export class ArchivedOcrPreparation {
           owner,
           owner,
           day,
+          ...(this.options.largeUploads ? [owner, day] : []),
           image.byteLength,
         ),
     ]);
