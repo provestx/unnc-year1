@@ -17,6 +17,7 @@ jobs:
     env:
       UNNC_LEASE_OWNER: publish-${{ github.run_id }}-${{ github.run_attempt }}
       RELEASE_VALIDATION_SCOPE: archived-ocr-20261102-once
+      RELEASE_SOURCE_SHA: 91ab99eb6fe0c82d006f395764c4d64097f62314
       RELEASE_MAINTENANCE_ETA: '预计稍后恢复，具体以验证结果为准'
     steps:
       - uses: actions/checkout@v4
