@@ -34,6 +34,9 @@ jobs:
             if(!r.ok) throw Error('OBSERVABILITY_HTTP_'+r.status);
             const data=await r.json(); if(data?.success!==true) throw Error('OBSERVABILITY_QUERY_FAILED');
             const found=[]; function scan(v,depth=0){if(depth>15||v==null)return;if(typeof v==='string'){if(v.length<=4096&&v.includes('model_execution')&&v.includes(id)){try{scan(JSON.parse(v),depth+1)}catch{}}return;}if(typeof v!=='object')return;if(v.step==='model_execution'&&v.operationId===id&&v.phase==='transport'&&v.status===403){const allowed=['model_not_found','permission_denied','unsupported_country_region_territory','insufficient_quota','invalid_api_key','account_deactivated','invalid_request_error','other'];found.push({category:allowed.includes(v.providerCategory)?v.providerCategory:'unavailable',requestId:typeof v.providerRequestId==='string'&&/^req_[A-Za-z0-9]{10,80}$/.test(v.providerRequestId)?v.providerRequestId:null});}for(const x of Object.values(v))scan(x,depth+1)};scan(data.result);
-            console.log(JSON.stringify({state:found.length?'MATCHED':'NO_MATCH',matches:found}));
+            const locations=[];const events=Array.isArray(data?.result?.events)?data.result.events:[];
+            function locate(v,path='',depth=0){if(depth>12||!v||typeof v!=='object')return;for(const [k,x] of Object.entries(v)){const p=path?path+'.'+k:k;if(typeof x==='string'&&/(^|\.)(colo|country|region|regionCode|datacenter)$/i.test(p)&&/^[A-Za-z0-9_-]{2,24}$/.test(x))locations.push({field:p,value:x});else if(x&&typeof x==='object')locate(x,p,depth+1)}}
+            for(const event of events)if(JSON.stringify(event).includes(id))locate(event);
+            console.log(JSON.stringify({state:found.length?'MATCHED':'NO_MATCH',matches:found,locationMetadata:locations}));
           } catch(e) {console.log(JSON.stringify({state:'UNAVAILABLE',reason:/^(CONTEXT_UNAVAILABLE|D1_HTTP_[0-9]+|TARGET_UNCONFIRMED|TARGET_INVALID|OBSERVABILITY_HTTP_[0-9]+|OBSERVABILITY_QUERY_FAILED)$/.test(e.message)?e.message:'QUERY_FAILED'}));process.exitCode=1;}
           NODE
