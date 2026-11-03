@@ -1163,6 +1163,7 @@ function createBackupCoordinator(
       gate: BackupMutationGate,
       expected: ReleaseMaintenanceSnapshot,
       sourceRevision: string,
+      verifyAllLarge = true,
     ): Promise<{ graph: Graph; metadata: ProtectedArtifactMetadata }> {
       if (!artifact) return failure("INVALID_PORT");
       try {
@@ -1193,7 +1194,7 @@ function createBackupCoordinator(
         )
           return failure("ARTIFACT_MISMATCH");
         const graph = await unpackGraph(plain, artifact.limits);
-        await verifyLargeGraph(graph, expected, sourceRevision, gate);
+        if (verifyAllLarge) await verifyLargeGraph(graph, expected, sourceRevision, gate);
         return { graph, metadata };
       } catch (error) {
         if (error instanceof ProductionBackupError) throw error;
@@ -1274,7 +1275,7 @@ function createBackupCoordinator(
         return failure("ARTIFACT_MISMATCH");
       return opened;
     }
-    async function verifyPersisted(saved: SavedProof) {
+    async function verifyPersisted(saved: SavedProof, verifyAllLarge = true) {
       if (!artifact || !saved.summary.protectedArtifact)
         return failure("INVALID_PROOF");
       const { check, gate, revoke } = gates(saved.epoch);
@@ -1313,10 +1314,12 @@ function createBackupCoordinator(
           gate,
           saved.epoch,
           saved.summary.sourceRevision,
+          verifyAllLarge,
         );
         if ((await graphDigest(opened.graph)) !== saved.summary.contentSha256)
           return failure("ARTIFACT_MISMATCH");
         await check();
+        return opened.graph;
       } finally {
         revoke();
       }
@@ -1392,6 +1395,41 @@ function createBackupCoordinator(
       };
     }
     return Object.freeze({
+      // The encrypted graph, fixed resource identities and closed epoch are
+      // independently authenticated before selecting a single large original.
+      // This returns server ports only and grants neither write nor admission.
+      async resolveProtectedLargeOriginal(expectedSummary: ProductionBackupSummary, requestHash: string, snapshotSha256: string) {
+        if (!artifact?.largeOriginals || !/^[a-f0-9]{64}$/.test(requestHash ?? "") || !/^[a-f0-9]{64}$/.test(snapshotSha256 ?? "")) return failure("INVALID_PORT");
+        const expected = structuredClone(expectedSummary), closedEpoch = await epoch();
+        if (!expected || !/^[a-f0-9]{40}$/.test(expected.sourceRevision ?? "") || !/^[a-f0-9]{64}$/.test(expected.contentSha256 ?? "") ||
+            !expected.protectedArtifactPersisted || !expected.protectedArtifact || expected.protectedArtifact.ref !== artifact.ref ||
+            expected.protectedArtifact.repositoryResourceId !== artifact.repository.identity.resourceId || expected.closedRevision !== closedEpoch.revision ||
+            expected.manifestHash !== closedEpoch.manifestHash || expected.deploymentRevision !== closedEpoch.deploymentRevision ||
+            expected.grantsProductionAdmission !== false)
+          return failure("INVALID_PROOF");
+        const { proofSha256, ...summaryBody } = expected;
+        if (!/^[a-f0-9]{64}$/.test(proofSha256 ?? "") || await productionBackupDigest(encode(summaryBody)) !== proofSha256)
+          return failure("INVALID_PROOF");
+        const graph = await verifyPersisted({ owner, epoch: closedEpoch, summary: expected }, false);
+        const decodeSnapshot = (raw: Uint8Array) => JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(raw));
+        const application = { schema: decodeSnapshot(graph.database.schemaBytes), tables: graph.database.tables.map((table) => ({
+          name: table.name, columns: [...table.columns], rows: decodeSnapshot(table.rowsBytes),
+        })), foreignKeyViolations: graph.database.foreignKeyViolations };
+        if (await productionBackupDigest(encode(application)) !== snapshotSha256) return failure("ARTIFACT_MISMATCH");
+        if (graph.originals.state !== "present") return failure("CAPTURE_INCOMPLETE");
+        const matches = [];
+        for (const object of graph.originals.objects) if (object.content === null &&
+          await productionBackupDigest(encode({ key: object.key, sha256: object.sha256 })) === requestHash) matches.push(object);
+        if (matches.length !== 1 || matches[0].key.startsWith("upload-parts/")) return failure("CAPTURE_INCOMPLETE");
+        const guards = gates(closedEpoch);
+        try {
+          await guards.check();
+          const { original, context } = await largeContext(matches[0], closedEpoch, expected.sourceRevision, guards.gate);
+          const ports = { scope: context.scope, ref: context.ref, repository: context.repository, crypto: context.crypto };
+          await guards.check();
+          return { original, context: ports };
+        } finally { guards.revoke(); }
+      },
       async captureAndRestore(input: {
         sourceRevision: string;
         // Server-owned durable preparation journal. The summary is only an

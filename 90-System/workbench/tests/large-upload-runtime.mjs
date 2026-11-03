@@ -6,6 +6,28 @@ import { runtimeFixture, ALICE, BOB } from "./fixtures/stage2-runtime-fixture.mj
 import { COURSE, COURSE_ID, textPdf } from "./fixtures/stage2-dataset.mjs";
 import { stage2Api } from "./fixtures/stage2-api.mjs";
 
+test("large-upload runtime dispatches writes through its installed guard", async (t) => {
+  let active = false, admissions = 0, finishes = 0, starts = 0;
+  const bucket = { async createMultipartUpload() { assert.equal(active, true); starts++; return { uploadId: "synthetic-upload" }; } };
+  const guard = { async admitWriter() { assert.equal(active, false); active = true; admissions++; return {}; },
+    async checkWriter() { assert.equal(active, true); }, async finishWriter() { assert.equal(active, true); active = false; finishes++; } };
+  const api = await stage2Api(t, { additionalExports: 'export {createGuardedLargeUploadDispatch} from "./cloud/intake/large-upload-writer-guard.ts";' });
+  const f = await runtimeFixture(t, { runtime: "SQLite", api,
+    beforeRuntime: ({ DB }) => DB.exec(fs.readFileSync(new URL("../cloud/migrations/stage2-drafts/0024-large-upload.sql", import.meta.url), "utf8")),
+    extendModules(ports, options, { api: assembly, DB }) {
+      return assembly.createStage2Modules(DB, ports, { ...options, largeUploads: true, largeUploadBucket: bucket,
+        largeUploadGuard: { createDispatch(dependencies) { return api.createGuardedLargeUploadDispatch({ ...dependencies, guard,
+          async admission() { return { writerId: "synthetic", requestId: crypto.randomUUID(), resources: [{ role: "source-database" }, { role: "source-originals" }], epoch: {} }; } }); } } });
+    },
+  });
+  const input = { contractVersion: "unnc-stage2-v1", operationId: crypto.randomUUID(), filename: "synthetic.pdf", byteLength: 3,
+    originalSha256: "a".repeat(64), courseId: COURSE_ID, generateExercises: false, reviewBeforeArchive: true };
+  const response = await f.call(ALICE, "/intake/large-start", { method: "POST", input });
+  assert.equal(response.status, 200, await response.clone().text());
+  assert.equal((await response.json()).state, "uploading");
+  assert.equal(admissions, 1); assert.equal(finishes, 1); assert.equal(starts, 1); assert.equal(active, false);
+});
+
 test("large staging route enforces real account and private course checks", async (t) => {
   let starts = 0, writes = 0;
   const bucket = { async createMultipartUpload() { starts++; return { uploadId: "synthetic-upload-id" }; }, resumeMultipartUpload() { return { async uploadPart() { writes++; return { partNumber: 1, etag: "synthetic" }; } }; } };

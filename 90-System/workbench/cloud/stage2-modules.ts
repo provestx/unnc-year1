@@ -119,6 +119,13 @@ export function createStage2Modules(
     materialLifecycle?: boolean | { now?: () => Date };
     largeUploads?: boolean;
     largeUploadBucket?: R2Bucket;
+    largeUploadGuard?: {
+      createDispatch(input: {
+        bucket: R2Bucket;
+        beforeWrite(actor: import("../lib/stage2-contracts").TrustedPrincipal): Promise<void>;
+        service(actor: import("../lib/stage2-contracts").TrustedPrincipal, storage: R2LargeUploadStorage): Promise<LargeUploadService>;
+      }): NonNullable<import("./stage2-router").Stage2Adapters["largeUploadDispatch"]>;
+    };
     largePdfParser?: { fetch(request: Request): Promise<Response> };
     largeOfficeParser?: { fetch(request: Request): Promise<Response> };
     largeImageParser?: { fetch(request: Request): Promise<Response> };
@@ -128,6 +135,8 @@ export function createStage2Modules(
   },
 ): Stage2Package {
   if (options.largeUploads && !options.largeUploadBucket) throw new IntakeError("UNAVAILABLE", 503);
+  if (options.largeUploadGuard && (!options.largeUploads || !options.largeUploadBucket || typeof options.largeUploadGuard.createDispatch !== "function"))
+    throw new IntakeError("UNAVAILABLE", 503);
   const repository = new IntakeRepository(db, {
     materialLifecycle: Boolean(options.materialLifecycle),
     largeUploads: options.largeUploads,
@@ -334,6 +343,27 @@ export function createStage2Modules(
     }
   }
   const materialNames = new MaterialNameService(db, ports.identity);
+  const beforeLargeUploadWrite = async (actor: import("../lib/stage2-contracts").TrustedPrincipal) => {
+    await ports.identity.revalidate(actor);
+    await assertMaintenanceOpen(db);
+  };
+  const makeLargeUpload = async (actor: import("../lib/stage2-contracts").TrustedPrincipal, supplied?: R2LargeUploadStorage) => {
+    const fresh = await ports.identity.revalidate(actor);
+    if (fresh.kind !== "account" || fresh.dataOwner !== fresh.accountId || !options.largeUploadBucket) throw new AccessError("FORBIDDEN");
+    const largeRepository = new D1LargeUploadRepository(db, async (ownerId, courseId) => {
+      if (ownerId !== fresh.accountId) throw new IntakeError("FORBIDDEN", 403);
+      const current = await ports.identity.revalidate(fresh);
+      return intake.largeUploadConsentChecks(current, courseId);
+    });
+    const storage = supplied ?? new R2LargeUploadStorage(options.largeUploadBucket, () => beforeLargeUploadWrite(fresh));
+    return new LargeUploadService(largeRepository, storage,
+      (principal, state, largeStorage) => intake.adoptLargePdf(principal, state, largeStorage, Boolean(options.largeOfficeParser), Boolean(options.largeImageParser)),
+      Boolean(options.largeOfficeParser), Boolean(options.largeImageParser));
+  };
+  const guardedLargeUploadDispatch = options.largeUploadGuard && options.largeUploadBucket
+    ? options.largeUploadGuard.createDispatch({ bucket: options.largeUploadBucket, beforeWrite: beforeLargeUploadWrite, service: makeLargeUpload })
+    : undefined;
+  if (options.largeUploadGuard && typeof guardedLargeUploadDispatch !== "function") throw new IntakeError("UNAVAILABLE", 503);
   const modules: Stage2Package = {
     provider,
     materialNames,
@@ -483,19 +513,7 @@ export function createStage2Modules(
         return items;
       }),
     ...(options.largeUploads && options.largeUploadBucket ? {
-      largeUpload: async (actor: import("../lib/stage2-contracts").TrustedPrincipal) => {
-        const fresh = await ports.identity.revalidate(actor);
-        if (fresh.kind !== "account" || fresh.dataOwner !== fresh.accountId) throw new AccessError("FORBIDDEN");
-        const largeRepository = new D1LargeUploadRepository(db, async (ownerId, courseId) => {
-          if (ownerId !== fresh.accountId) throw new IntakeError("FORBIDDEN", 403);
-          const current = await ports.identity.revalidate(fresh);
-          return intake.largeUploadConsentChecks(current, courseId);
-        });
-        return new LargeUploadService(largeRepository, new R2LargeUploadStorage(options.largeUploadBucket!, async () => {
-          await ports.identity.revalidate(fresh);
-          await assertMaintenanceOpen(db);
-        }), (principal, state, largeStorage) => intake.adoptLargePdf(principal, state, largeStorage, Boolean(options.largeOfficeParser), Boolean(options.largeImageParser)), Boolean(options.largeOfficeParser), Boolean(options.largeImageParser));
-      },
+      ...(guardedLargeUploadDispatch ? { largeUploadDispatch: guardedLargeUploadDispatch } : { largeUpload: (actor: import("../lib/stage2-contracts").TrustedPrincipal) => makeLargeUpload(actor) }),
     } : {}),
     intake: {
       pdfAnnotations:(actor,id)=>safe(async()=>{const fresh=await ports.identity.revalidate(actor);const value=await intake.pdfAnnotations(fresh,id);await ports.identity.revalidate(actor);return value;}),
