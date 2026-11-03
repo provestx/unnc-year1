@@ -17,21 +17,26 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           node --input-type=module <<'NODE'
+          const allowed = new Set(['queue_wait','parse_total','original_read','original_hash','parser','parse_save','recognize_total','archive_total','guard_read','record_read']);
           try {
             if (!process.env.CLOUDFLARE_API_TOKEN) throw Error('missing');
-            const windows=[['before','2026-11-03T10:59:15Z','2026-11-03T11:01:26Z'],['export','2026-11-03T11:01:26Z','2026-11-03T11:03:37Z'],['after','2026-11-03T11:05:00Z','2026-11-03T11:07:11Z']];
-            async function count(from,to,status) {
-              const filters=[{key:'$metadata.service',operation:'eq',type:'string',value:'unncstudy-workbench'}, ...(status==='assembly'?[{key:'$metadata.message',operation:'includes',type:'string',value:'assembly'},{key:'$metadata.message',operation:'includes',type:'string',value:'UNAVAILABLE'}]:[{key:'$workers.event.response.status',operation:status===null?'exists':'eq',type:'number',...(status===null?{}:{value:status})}])];
-              const payload={queryId:'export-status-aggregate',dry:true,view:'calculations',chartType:'aggregate',timeframe:{from:Date.parse(from),to:Date.parse(to)},parameters:{calculations:[{operator:'count'}],filterCombination:'and',filters}};
-              const response=await fetch('https://api.cloudflare.com/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/workers/observability/telemetry/query',{method:'POST',headers:{Authorization:`Bearer ${process.env.CLOUDFLARE_API_TOKEN}`,'Content-Type':'application/json'},body:JSON.stringify(payload),redirect:'error',signal:AbortSignal.timeout(30000)});
-              if(!response.ok) return {httpStatus:response.status,count:null};
-              const data=await response.json();if(data?.success!==true||!Array.isArray(data.result?.calculations)) throw Error('bad');
-              const value=data.result.calculations[0]?.aggregates?.[0]?.value;
-              if(value!==undefined&&(!Number.isFinite(value)||value<0)) throw Error('bad count');
-              return {httpStatus:response.status,count:value??0};
+            const to=Date.now(), from=to-3600000;
+            const payload={queryId:'intake-timing-once',dry:true,view:'events',limit:200,timeframe:{from,to},parameters:{filterCombination:'and',filters:[{key:'$metadata.service',operation:'eq',type:'string',value:'unncstudy-workbench'},{key:'$metadata.message',operation:'includes',type:'string',value:'"step":"intake_timing"'}]}};
+            const response=await fetch('https://api.cloudflare.com/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/workers/observability/telemetry/query', {method:'POST',headers:{Authorization:`Bearer ${process.env.CLOUDFLARE_API_TOKEN}`,'Content-Type':'application/json'},body:JSON.stringify(payload),redirect:'error',signal:AbortSignal.timeout(30000)});
+            if (!response.ok) {console.log(JSON.stringify({status:'failed',httpStatus:response.status}));process.exitCode=1;} else {
+              const body=await response.json();
+              if (body?.success!==true || !Array.isArray(body.result?.events?.events)) throw Error('bad response');
+              const aggregates={};
+              for (const event of body.result.events.events) {
+                let value;
+                try {value=JSON.parse(event?.$metadata?.message ?? '');} catch {continue;}
+                if (value?.step!=='intake_timing' || !allowed.has(value.stage) || !Number.isSafeInteger(value.durationMs) || value.durationMs<0 || value.durationMs>86400000 || !['returned','error'].includes(value.outcome)) continue;
+                const sample=aggregates[value.stage] ?? {count:0,totalMs:0,maxMs:0,errors:0};
+                sample.count++; sample.totalMs+=value.durationMs; sample.maxMs=Math.max(sample.maxMs,value.durationMs); if(value.outcome==='error') sample.errors++;
+                aggregates[value.stage]=sample;
+              }
+              for (const sample of Object.values(aggregates)) {sample.averageMs=Math.round(sample.totalMs/sample.count);delete sample.totalMs;}
+              console.log(JSON.stringify({status:'ok',matchedEventCount:body.result.events.count ?? null,aggregates,meaning:'only fixed-label timing aggregates; no account, file or raw logs'}));
             }
-            const results=[];
-            for(const [window,from,to] of windows) results.push({window,requests:await count(from,to,null),server500:await count(from,to,500),maintenance503:await count(from,to,503),assemblyUnavailable:await count(from,to,'assembly')});
-            console.log(JSON.stringify({status:'ok',results,meaning:'fixed-window aggregate counts; no request paths, identifiers or log content'}));
-          } catch {console.log(JSON.stringify({status:'failed',code:'STATUS_QUERY_UNAVAILABLE'}));process.exitCode=1;}
+          } catch {console.log(JSON.stringify({status:'failed',code:'TIMING_QUERY_UNAVAILABLE'}));process.exitCode=1;}
           NODE
