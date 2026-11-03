@@ -294,9 +294,12 @@ test("configured production stages and publishes an isolated synthetic original"
   const namespace = { idFromName() { parserCalls++; return "synthetic"; }, get() { parserCalls++; throw Error("parser is not needed to start upload"); } };
   // Buffer only the disposable Node-to-Miniflare bridge; Worker code streams.
   const r2 = f.r2.MATERIAL_ORIGINALS;
+  const multipartEvents = [];
   const originals = { get: (...args) => r2.get(...args), head: (...args) => r2.head(...args),
     list: (...args) => r2.list(...args), delete: (...args) => r2.delete(...args),
-    createMultipartUpload: (...args) => r2.createMultipartUpload(...args), resumeMultipartUpload: (...args) => r2.resumeMultipartUpload(...args),
+    createMultipartUpload: async (...args) => { try { const result = await r2.createMultipartUpload(...args); multipartEvents.push("created"); return result; }
+      catch (error) { multipartEvents.push("failed:" + error.name); throw error; } },
+    resumeMultipartUpload: (...args) => r2.resumeMultipartUpload(...args),
     put: async (key, value, options) => r2.put(key, await new Response(value).arrayBuffer(), options) };
   Object.assign(f.env, { ACCOUNT_PREVIEW: undefined, ACCOUNT_PREVIEW_HTTP_ORIGIN: undefined,
     STAGE2_ACCESS_ENABLED: "true", MATERIAL_ORIGINALS: originals, MATERIAL_CLEAN: f.r2.MATERIAL_CLEAN,
@@ -337,6 +340,19 @@ test("configured production stages and publishes an isolated synthetic original"
   }
   assert.equal((await response.json()).state, "staged");
   assert.equal((await r2.list({ prefix: `original/large/${ALICE}/` })).objects.length, 1);
+  const pptxOperation = crypto.randomUUID();
+  const pptx = await f.request(ALICE, "/intake/large-start", { method: "POST", input: {
+    contractVersion: "unnc-stage2-v1", operationId: pptxOperation, filename: "synthetic.pptx", byteLength: 3,
+    originalSha256: fileHash, courseId: COURSE.courseId, generateExercises: false, reviewBeforeArchive: true,
+  } });
+  pptx.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(ALICE));
+  const started = await runtime.request(pptx);
+  if (started.status !== 200) {
+    const state = await f.DB.prepare("SELECT state FROM material_large_upload_operations WHERE operation_id=?").bind(pptxOperation).first();
+    assert.fail(`PPTX start ${started.status}, recorded state=${state?.state ?? "absent"}, multipart=${JSON.stringify(multipartEvents)}`);
+  }
+  assert.equal((await started.json()).state, "uploading");
+  assert.equal(parserCalls, 0);
 });
 
 test("configured OpenAI runtime without reviewed price binding fails closed before secret access", async (t) => {

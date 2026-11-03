@@ -88,8 +88,8 @@ test("private Office service rejects mismatched digest, type, and active content
   const macro = unzipSync(doc); macro["word/vbaProject.bin"] = new Uint8Array([1]);
   assert.equal((await send(zipSync(macro), "docx")).status, 422);
 });
-test("range adapter and durable object stream a verified Office source and reject a forged response", async () => {
-  const bytes = makeOffice("docx", process.env.LARGE_OFFICE_SERVICE_TEST_BYTES ? Number(process.env.LARGE_OFFICE_SERVICE_TEST_BYTES) : 0), sha = createHash("sha256").update(bytes).digest("hex");
+for (const kind of ["docx", "pptx"]) test(`range adapter and durable object stream a verified ${kind} source and reject a forged response`, async () => {
+  const bytes = makeOffice(kind, process.env.LARGE_OFFICE_SERVICE_TEST_BYTES ? Number(process.env.LARGE_OFFICE_SERVICE_TEST_BYTES) : 0), sha = createHash("sha256").update(bytes).digest("hex");
   const source = { byteLength: bytes.length, serverSha256: sha, async read(offset, length) { return bytes.slice(offset, offset + length); } };
   const old = globalThis.FixedLengthStream;
   globalThis.FixedLengthStream = class extends TransformStream { constructor() { super(); } };
@@ -106,15 +106,15 @@ test("range adapter and durable object stream a verified Office source and rejec
   const base = { async parse() { throw Error("unexpected"); } };
   try {
     const parser = withLargeOfficeParser(base, { fetch: forward });
-    const result = await parser.parseRange(source, "synthetic.docx", { signal: new AbortController().signal, allowEmptyPdf: false });
-    assert.equal(result.sourceUnit, "document"); assert.ok(result.pages[0].text.includes(SOURCE));
+    const result = await parser.parseRange(source, `synthetic.${kind}`, { signal: new AbortController().signal, allowEmptyPdf: false });
+    assert.equal(result.sourceUnit, kind === "docx" ? "document" : "slide"); assert.ok(result.pages[0].text.includes(SOURCE));
     assert.equal(starts, 1);
     assert.equal((await durable.fetch(new Request("https://internal/parse", { method: "POST", headers: { "Content-Length": "1", "X-Source-Sha256": sha, "X-Source-Kind": "pdf" }, body: "x" }))).status, 400);
     const forged = withLargeOfficeParser(base, { async fetch(request) {
       const response = await forward(request), payload = await response.json(); payload.sha256 = "0".repeat(64);
       return Response.json(payload);
     } });
-    await assert.rejects(forged.parseRange(source, "synthetic.docx", { signal: new AbortController().signal, allowEmptyPdf: false }), { code: "INVALID_INPUT" });
+    await assert.rejects(forged.parseRange(source, `synthetic.${kind}`, { signal: new AbortController().signal, allowEmptyPdf: false }), { code: "INVALID_INPUT" });
   } finally { globalThis.FixedLengthStream = old; }
 });
 
@@ -134,7 +134,7 @@ for (const kind of ["docx", "pptx"]) test(`synthetic large ${kind} upload reache
   const api = await stage2Api(t, { additionalExports: 'export {stageLargeUpload} from "./lib/intake/large-upload-client.ts";' });
   const f = await runtimeFixture(t, { runtime: "SQLite", api,
     beforeRuntime: ({ DB }) => DB.exec(fs.readFileSync(path.join(app, "cloud/migrations/stage2-drafts/0024-large-upload.sql"), "utf8")),
-    extendModules(ports, options, { api: assembly, DB }) { return assembly.createStage2Modules(DB, ports, { ...options, largeUploads: true, largeUploadBucket: bucket, largeOfficeParser: fetcher }); } });
+    extendModules(ports, options, { api: assembly, DB }) { return assembly.createStage2Modules(DB, ports, { ...options, largeUploads: true, largeUploadBucket: bucket, isolatedLargeOriginals: true, largeOfficeParser: fetcher }); } });
   const file = new File([bytes], `synthetic.${kind}`), operationId = crypto.randomUUID(), oldFixed = globalThis.FixedLengthStream;
   globalThis.FixedLengthStream = class extends TransformStream { constructor() { super(); } };
   try {

@@ -18,6 +18,31 @@ await build({ entryPoints: [entry], outfile: path.join(temp, "bundle.mjs"), bund
 const { LargeUploadService, R2LargeUploadStorage, D1LargeUploadRepository, dispatchLargeUpload, stageLargeUpload, inspectMirroredUploadSnapshot, rebuildRestoredMirroredUpload } = await import(pathToFileURL(path.join(temp, "bundle.mjs")));
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 
+test("start failure diagnostics identify the phase without exposing private input", async () => {
+  const who = principal(), input = { operationId: randomUUID(), filename: "PRIVATE_NAME.pptx", byteLength: 3,
+    originalSha256: digest(Uint8Array.of(1, 2, 3)), courseId: randomUUID(), generateExercises: false, reviewBeforeArchive: true };
+  const state = { ...input, ownerId: who.accountId, requestHash: "a".repeat(64), attemptId: randomUUID() };
+  const warnings = [], originalWarn = console.warn;
+  console.warn = (value) => warnings.push(JSON.parse(value));
+  try {
+    for (const phase of ["reservation", "multipart_begin", "started_receipt"]) {
+      let unknown = 0;
+      const failure = Error("PRIVATE_PROVIDER_MESSAGE");
+      const repository = {
+        async createOrRead() { if (phase === "reservation") throw failure; return { created: true, state }; },
+        async started() { if (phase === "started_receipt") throw failure; return state; },
+        async unknown() { unknown++; },
+      };
+      const storage = { async begin() { if (phase === "multipart_begin") throw failure; return { uploadId: "synthetic" }; } };
+      const service = new LargeUploadService(repository, storage, undefined, true);
+      await assert.rejects(service.start(who, input), (error) => error === failure);
+      assert.deepEqual(warnings.at(-1), { step: "large_upload_start", phase });
+      assert.equal(unknown, phase === "reservation" ? 0 : 1);
+    }
+    assert.doesNotMatch(JSON.stringify(warnings), /PRIVATE|pptx|[0-9a-f]{64}/);
+  } finally { console.warn = originalWarn; }
+});
+
 test("authorized multipart staging persists claims, rejects cross-owner access, and verifies before completion", async () => {
   const d1 = sqliteD1(), sessions = new Map(), objects = new Map();
   try {

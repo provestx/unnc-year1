@@ -15,8 +15,7 @@ const inputSchema = z.object({
 }).strict();
 export type LargeUploadInput = z.infer<typeof inputSchema>;
 
-// Internal staging service. Not registered as a route: publication, quota,
-// parsing and backup integration must be completed before exposing it.
+// Internal staging service. The route supplies authenticated principals.
 export class LargeUploadService {
   constructor(private readonly repository: D1LargeUploadRepository, private readonly storage: R2LargeUploadStorage,
     private readonly adopt?: (principal: TrustedPrincipal, state: LargeUploadState, storage: R2LargeUploadStorage) => Promise<IntakeStatus>,
@@ -75,18 +74,31 @@ export class LargeUploadService {
     // Existing states remain readable for recovery regardless of this gate.
     if (!/\.pdf$/i.test(input.filename) && !(this.allowOffice && /\.(?:docx|pptx)$/i.test(input.filename)) &&
         !(this.allowImages && /\.(?:png|jpe?g)$/i.test(input.filename))) throw new IntakeError("INVALID_INPUT", 422);
-    const acquired = await this.repository.createOrRead({ ownerId, operationId: input.operationId, requestHash: hash, originalSha256: input.originalSha256, byteLength: input.byteLength, filename: input.filename, courseId: input.courseId, generateExercises: input.generateExercises, reviewBeforeArchive: input.reviewBeforeArchive });
+    let acquired: Awaited<ReturnType<D1LargeUploadRepository["createOrRead"]>>;
+    try {
+      acquired = await this.repository.createOrRead({ ownerId, operationId: input.operationId, requestHash: hash, originalSha256: input.originalSha256, byteLength: input.byteLength, filename: input.filename, courseId: input.courseId, generateExercises: input.generateExercises, reviewBeforeArchive: input.reviewBeforeArchive });
+    } catch (error) {
+      if (!(error instanceof IntakeError) || error.code === "UNAVAILABLE") this.reportStartFailure("reservation");
+      throw error;
+    }
     if (!acquired.created) return acquired.state;
     return this.startAttempt(acquired.state);
   }
   private async startAttempt(state: LargeUploadState): Promise<LargeUploadState> {
+    let phase: "multipart_begin" | "started_receipt" = "multipart_begin";
     try {
       const session = await this.storage.begin({ ownerId: state.ownerId, operationId: state.operationId, attemptId: state.attemptId, byteLength: state.byteLength, originalSha256: state.originalSha256 });
+      phase = "started_receipt";
       return await this.repository.started(state, session.uploadId);
     } catch (error) {
+      if (!(error instanceof IntakeError) || error.code === "UNAVAILABLE") this.reportStartFailure(phase);
       try { await this.repository.unknown(state); } catch { /* A newer revision wins. */ }
       throw error;
     }
+  }
+  private reportStartFailure(phase: "reservation" | "multipart_begin" | "started_receipt") {
+    // Never log filenames, account IDs, hashes, provider errors or credentials.
+    try { console.warn(JSON.stringify({ step: "large_upload_start", phase })); } catch { /* Preserve the original error. */ }
   }
   async restart(principal: TrustedPrincipal, input: LargeUploadInput): Promise<LargeUploadState> {
     let state = await this.current(principal, input);
