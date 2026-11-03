@@ -31,7 +31,7 @@ export async function hashLargeUploadFile(file: File, signal: AbortSignal): Prom
 // recover a lost response. A verified result is staging only, not publication.
 export async function stageLargeUpload(file: File, options: Options): Promise<LargeUploadProgress> {
   if (!uuid.safeParse(options.operationId).success || !uuid.safeParse(options.courseId).success || !options.csrfToken ||
-      !file.name || file.name.length > 200 || !/^[^\x00-\x1f\x7f/\\]+$/.test(file.name) || !/\.(?:pdf|pptx|docx|png|jpe?g)$/i.test(file.name) || file.size < 1 || file.size > MAX_BYTES) throw new IntakeClientError("INVALID_INPUT");
+      !file.name || file.name.length > 200 || !/^[^\x00-\x1f\x7f/\\]+$/.test(file.name) || !/\.pdf$/i.test(file.name) || file.size < 1 || file.size > MAX_BYTES) throw new IntakeClientError("INVALID_INPUT");
   const checkAbort = () => { if (options.signal.aborted) throw new IntakeClientError("NETWORK_ERROR", true); };
   const read = async (offset: number) => {
     checkAbort();

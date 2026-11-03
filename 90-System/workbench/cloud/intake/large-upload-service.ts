@@ -62,6 +62,9 @@ export class LargeUploadService {
   }
   async start(principal: TrustedPrincipal, raw: LargeUploadInput): Promise<LargeUploadState> {
     const { ownerId, input, hash } = await this.bound(principal, raw);
+    // Only PDF has a bounded large-file parser. Keep reading older states for
+    // recovery, but do not reserve quota or start a multipart upload for other formats.
+    if (!/\.pdf$/i.test(input.filename)) throw new IntakeError("INVALID_INPUT", 422);
     const acquired = await this.repository.createOrRead({ ownerId, operationId: input.operationId, requestHash: hash, originalSha256: input.originalSha256, byteLength: input.byteLength, filename: input.filename, courseId: input.courseId, generateExercises: input.generateExercises, reviewBeforeArchive: input.reviewBeforeArchive });
     if (!acquired.created) return acquired.state;
     return this.startAttempt(acquired.state);

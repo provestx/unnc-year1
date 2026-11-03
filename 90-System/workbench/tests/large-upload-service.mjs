@@ -40,6 +40,11 @@ test("authorized multipart staging persists claims, rejects cross-owner access, 
     const service = new LargeUploadService(repo, new R2LargeUploadStorage(bucket));
     const data = Uint8Array.of(1, 2, 3), hash = digest(data);
     const input = { operationId: randomUUID(), filename: "synthetic.pdf", byteLength: data.length, originalSha256: hash, courseId, generateExercises: true, reviewBeforeArchive: true };
+    for (const filename of ["synthetic.docx", "synthetic.pptx", "synthetic.png"]) {
+      await assert.rejects(service.start(who, { ...input, operationId: randomUUID(), filename }), { code: "INVALID_INPUT" });
+    }
+    assert.equal(sessions.size, 0, "unsupported formats must not reserve or create multipart uploads");
+    assert.equal(d1.db.prepare("SELECT count(*) AS n FROM material_large_upload_operations").get().n, 0);
     await assert.rejects(service.start(who, { ...input, operationId: randomUUID(), courseId: randomUUID() }));
     const started = await service.start(who, input);
     assert.equal(started.state, "uploading");
