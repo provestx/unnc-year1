@@ -63,16 +63,17 @@ async function setup(
     parser,
     runtimeOptions: { requestDrivenIntake: true },
     async beforeRuntime({ DB, run }) {
-      if (!withoutPreferences)
-        await DB.exec(
-          fs.readFileSync(
+      if (!withoutPreferences) {
+        const sql = fs.readFileSync(
             path.resolve(
               import.meta.dirname,
               "../cloud/migrations/stage3-drafts/private-course-preferences.sql",
             ),
             "utf8",
-          ),
-        );
+          ).replace(/^--.*$/gm, "");
+        for (const statement of sql.split(";").map((part) => part.trim()).filter(Boolean))
+          await run(statement);
+      }
       for (const sql of stage3SchemaPlan("0010-owner-material-lifecycle.sql")
         .statements)
         await run(sql);
