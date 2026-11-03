@@ -73,6 +73,7 @@ import {
   QUESTION_STATUS_FORMAT,
   QUESTION_STATUS_FORMAT_V2,
   QUESTION_STATUS_FORMAT_V3,
+  QUESTION_STATUS_FORMAT_V4,
   QUESTION_STATUS_FORMAT_HEADER,
   QUESTION_RECOVERY_HEADER,
   QUESTION_RECOVERY_FORMAT,
@@ -1115,6 +1116,12 @@ async function dispatch(
       QUESTION_STATUS_FORMAT
     )
       return json(status);
+    if (request.headers.get(QUESTION_STATUS_FORMAT_HEADER) === QUESTION_STATUS_FORMAT_V4) {
+      if (status.providerRejection !== "access_denied_partial") return json(status);
+      const { providerRejection: _partial, ...v4 } = status;
+      void _partial;
+      return json(v4);
+    }
     if (request.headers.get(QUESTION_STATUS_FORMAT_HEADER) === QUESTION_STATUS_FORMAT_V3) {
       const { providerRejection: _rejection, ...v3 } = status;
       void _rejection;

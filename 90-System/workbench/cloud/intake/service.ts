@@ -1832,20 +1832,19 @@ export class IntakeService implements IntakePort {
     };
   }
 
-  private async singleRejectedQuestionChild(record: IntakeRecord): Promise<string | null> {
+  private async rejectedQuestionChild(record: IntakeRecord, singleOnly: boolean): Promise<string | null> {
     const state = record.textBatches;
     const marker = record.questionRecovery;
     const job = record.status.modelJob;
     if (
-      !state || !marker || !job || state.batches.length !== 1 ||
-      state.batches[0].state !== "unknown" ||
+      !state || !marker || !job || (singleOnly && state.batches.length !== 1) ||
       state.ownerId !== record.ownerId || state.intakeId !== record.status.intakeId ||
       state.parentOperationId !== job.operationId || marker.operationId !== job.operationId ||
       state.workingRevision !== marker.workingRevision || marker.attempt !== job.attempt ||
       state.originalSha256 !== record.original.serverSha256 ||
       !(await verifyTextBatchState(state, record.pages))
     ) return null;
-    return state.batches[0].operationId;
+    return state.batches.find((batch) => batch.state === "unknown")?.operationId ?? null;
   }
 
   async regenerateQuestionsStatus(
@@ -1890,7 +1889,7 @@ export class IntakeService implements IntakePort {
     this.validateOriginalLink({ ...current, status });
     // Read only bounded execution metadata for this already-authorized owner
     // and operation. A provider rejection is not evidence of zero billing.
-    let providerRejection: "access_denied" | undefined;
+    let providerRejection: "access_denied" | "access_denied_partial" | undefined;
     if (
       job.state === "unknown" &&
       current.status.modelJob?.operationId === input.operationId &&
@@ -1900,7 +1899,7 @@ export class IntakeService implements IntakePort {
     ) {
       try {
         const child = current.textBatches
-          ? await this.singleRejectedQuestionChild(current)
+          ? await this.rejectedQuestionChild(current, false)
           : undefined;
         if (current.textBatches && !child) return clone(status);
         const check = this.rejectedQuestionAttemptCheck(
@@ -1916,7 +1915,9 @@ export class IntakeService implements IntakePort {
           .bind(...check.bindings)
           .first<Record<string, number>>();
         if (result && Object.values(result)[0] === 1)
-          providerRejection = "access_denied";
+          providerRejection = current.textBatches && current.textBatches.batches.length > 1
+            ? "access_denied_partial"
+            : "access_denied";
       } catch {
         // An unavailable diagnostic never changes the underlying job state.
       }
@@ -3138,6 +3139,9 @@ export class IntakeService implements IntakePort {
           ? error
           : new IntakeError("UNAVAILABLE", 503, true);
       next.status.failure = { code: safe.code, retryable: safe.retryable };
+      if (regenerate && error instanceof ModelNotSentError &&
+          !current.textBatches?.batches.some((batch) => batch.state === "complete"))
+        next.failureDiagnostic = { revision: next.status.revision, reason: "model_not_sent" };
       next.status.modelJob = {
         ...current.status.modelJob!,
         state: current.textBatches?.batches.some(
@@ -3219,6 +3223,11 @@ export class IntakeService implements IntakePort {
     // A queued job has no lease yet; never replace it with a second request.
     if (regenerate && previous.status.modelJob?.intent === "recall_questions" && previous.status.modelJob.state === "queued")
       return clone(previous.status);
+    // A failed later batch may follow completed, paid children. Starting a
+    // fresh parent would throw away the plan and repeat those children.
+    if (regenerate && previous.status.modelJob?.state === "failed" &&
+        previous.textBatches?.batches.some((batch) => batch.state === "complete"))
+      return clone(previous.status);
     if (regenerate && previous.status.modelJob?.state === "unknown") {
       // Only a complete, single-call operation with a recorded provider 403
       // and no capture may be superseded. Keep its receipt and unknown charge.
@@ -3228,7 +3237,7 @@ export class IntakeService implements IntakePort {
       )
         return clone(previous.status);
       const child = previous.textBatches
-        ? await this.singleRejectedQuestionChild(previous)
+        ? await this.rejectedQuestionChild(previous, true)
         : undefined;
       if (previous.textBatches && !child) return clone(previous.status);
       const check = this.rejectedQuestionAttemptCheck(
@@ -3323,7 +3332,9 @@ export class IntakeService implements IntakePort {
     delete working.textBatches;
     const queueQuestion = Boolean(
       regenerate && this.options.requestDrivenIntake &&
-        hasReviewedIntakeRecovery(this.options.provider),
+        hasReviewedIntakeRecovery(this.options.provider) &&
+        working.status.document?.sourceUnit !== "image" &&
+        working.status.document?.visualPageCount === undefined,
     );
     if (
       queueQuestion &&
@@ -3391,9 +3402,8 @@ export class IntakeService implements IntakePort {
     }
     if (
       hasReviewedIntakeRecovery(this.options.provider) &&
-      (queueQuestion ||
-        (working.status.document?.sourceUnit !== "image" &&
-          working.status.document?.visualPageCount === undefined)) &&
+      working.status.document?.sourceUnit !== "image" &&
+      working.status.document?.visualPageCount === undefined &&
       (queueQuestion ||
         working.pages.reduce((sum, page) => sum + page.text.length, 0) > 10_000)
     ) {

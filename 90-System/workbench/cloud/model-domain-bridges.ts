@@ -856,9 +856,8 @@ export async function planIntakeTextBatches(
   if (
     !input.operationId ||
     !sha256.safeParse(originalSha256).success ||
-    (input.generationIntent !== "recall_questions" &&
-      (input.document?.visualPageCount !== undefined ||
-        input.document?.sourceUnit === "image"))
+    input.document?.visualPageCount !== undefined ||
+    input.document?.sourceUnit === "image"
   )
     throw new IntakeError("INVALID_INPUT", 422);
   const actorHash = await requestHash(actor);

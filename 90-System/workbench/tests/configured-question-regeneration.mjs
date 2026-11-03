@@ -189,6 +189,20 @@ test("configured production regenerates missing questions from confirmed origina
     const response = await runtime.request(request);
     const json = await response.json();
     assert.equal(response.status, 200, JSON.stringify(json));
+    // The request now admits a durable background job. Exercise the same
+    // fault-injection assertions after its scheduled step has run.
+    if (route === "/materials/regenerate-questions" && options?.method === "POST" &&
+        !options?.headers?.["X-Workbench-Question-Recovery"] && json.modelJob?.state === "queued") {
+      await runtime.automatic(false);
+      const statusRequest = await f.request(actor, route + "?" + new URLSearchParams(options.input), {
+        headers: options.headers,
+      });
+      statusRequest.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(actor));
+      const statusResponse = await runtime.request(statusRequest);
+      const status = await statusResponse.json();
+      assert.equal(statusResponse.status, 200, JSON.stringify(status));
+      return status;
+    }
     return json;
   };
   const prose =
@@ -299,8 +313,8 @@ test("configured production regenerates missing questions from confirmed origina
   const retryGeneration = { ...regenerate, operationId: crypto.randomUUID() };
   addUnrelatedCourse = true;
   includeInvalidQuestion = true;
-  // Fail initial settlement and immediate capture-only recovery, then recover
-  // the same persisted capture explicitly after the job becomes unknown.
+  // Fail background settlement once, then recover the same persisted capture
+  // explicitly after the job becomes unknown.
   const originalPrepare = f.DB.prepare;
   let injectedLedgerFailures = 0;
   f.DB.prepare = (sql) => {
@@ -312,7 +326,7 @@ test("configured production regenerates missing questions from confirmed origina
         const bound = statement.bind(...bindings);
         return {
           async run() {
-            if (injectedLedgerFailures < 2) {
+            if (injectedLedgerFailures < 1) {
               injectedLedgerFailures++;
               throw Error("SYNTHETIC_LEDGER_FINISH_FAILURE");
             }
@@ -331,7 +345,7 @@ test("configured production regenerates missing questions from confirmed origina
   } finally {
     f.DB.prepare = originalPrepare;
   }
-  assert.equal(injectedLedgerFailures, 2);
+  assert.equal(injectedLedgerFailures, 1);
   assert.equal(interruptedCapture.modelJob.state, "unknown");
   assert.equal(sends.length, 2);
   const foreign = await f.request(BOB, "/materials/regenerate-questions", {
@@ -381,7 +395,7 @@ test("configured production regenerates missing questions from confirmed origina
   assert.equal(generated.draft.value.recallQuestions.length, 5);
   assert.ok(
     generated.draft.value.warnings.some((warning) =>
-      /1 道题因核对或数量限制未保留/.test(warning),
+      /1 道练习因核对或数量限制未保留/.test(warning),
     ),
   );
   assert.deepEqual(
@@ -479,11 +493,13 @@ test("configured production regenerates missing questions from confirmed origina
     "Cookie",
     "__Host-workbench=" + f.tokens.get(ALICE),
   );
-  assert.notEqual((await runtime.request(missingCapture)).status, 200);
+  const missingCaptureResponse = await runtime.request(missingCapture);
+  assert.equal(missingCaptureResponse.status, 200);
+  assert.equal((await missingCaptureResponse.json()).modelJob.state, "unknown");
   assert.equal(sends.length, 4);
   assert.equal((await f.r2.MATERIAL_CLEAN.list()).objects.length, 0);
-  // The source can fail after the running job CAS but before provider entry.
-  // That server-known zero-send failure remains retryable with a new op.
+  // A source read can fail before the background job is claimed. The same
+  // queued operation remains available to the next scheduled step.
   const interrupted = await uploadWithoutQuestions(
     "Pre-provider source failure",
   );
@@ -521,11 +537,11 @@ test("configured production regenerates missing questions from confirmed origina
   }
   assert.ok(sourceReads >= 3);
   assert.equal(beforeProvider.state, "committed");
-  assert.equal(beforeProvider.modelJob.state, "failed");
+  assert.equal(beforeProvider.modelJob.state, "queued");
   assert.equal(
     sends.length,
     5,
-    "post-CAS source read failure invoked no transport",
+    "pre-claim source read failure invoked no transport",
   );
   const persisted = JSON.parse(
     (
@@ -538,16 +554,14 @@ test("configured production regenerates missing questions from confirmed origina
   );
   assert.equal(persisted.workDeadline, null);
   assert.deepEqual(beforeProvider.draft, interrupted.draft.draft);
-  const recovered = await call(ALICE, "/materials/regenerate-questions", {
-    method: "POST",
-    input: { ...interruptedInput, operationId: crypto.randomUUID() },
-  });
+  await runtime.automatic(false);
+  const recovered = await call(ALICE, "/materials/regenerate-questions?" + new URLSearchParams(interruptedInput), { headers: { "X-Workbench-Question-Status": "question-status-v3" } });
   assert.equal(recovered.modelJob.state, "complete");
   assert.equal(recovered.draft.value.recallQuestions.length, 5);
   assert.equal(
     sends.length,
     6,
-    "explicit new operation sends once after source recovery",
+    "the original queued operation sends once after source recovery",
   );
   // Historical OCR can have persisted an empty page snapshot. It remains a
   // retained own material, but cannot support question generation or a charge.

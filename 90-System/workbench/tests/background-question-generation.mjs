@@ -63,6 +63,7 @@ test("queued regeneration stays account-scoped and completes in background", asy
   let omitRecallQuestions = false,
     loseResponse = false,
     rejectRecall = false,
+    rejectRecallAt = 0,
     addUnrelatedCourse = false,
     includeInvalidQuestion = false;
   const previousFetch = globalThis.fetch;
@@ -79,6 +80,8 @@ test("queued regeneration stays account-scoped and completes in background", asy
     });
     assert.equal(body.reasoning_effort, recallOnly ? "low" : undefined);
     sends.push(input);
+    if (recallOnly && rejectRecallAt > 0 && --rejectRecallAt === 0)
+      return Response.json({ error: { code: "synthetic_rejection" } }, { status: 403 });
     if (recallOnly && rejectRecall)
       return Response.json({ error: { code: "synthetic_rejection" } }, { status: 403 });
     if (recallOnly && addUnrelatedCourse) {
@@ -296,6 +299,43 @@ test("queued regeneration stays account-scoped and completes in background", asy
   await runtime.automatic(false);
   const retried = await call(ALICE, "/materials/regenerate-questions?" + new URLSearchParams(retry), { headers: { "X-Workbench-Question-Status": "question-status-v4" } });
   assert.equal(retried.modelJob.state, "complete");
+
+  // A rejected later batch must not discard or repeat already paid work.
+  const longText = "Synthetic concept and evidence. ".repeat(10000);
+  const office = unzipSync(officeSample("docx"));
+  office["word/document.xml"] = strToU8(`<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${longText}</w:t></w:r></w:p></w:body></w:document>`);
+  omitRecallQuestions = true;
+  form.set("operationId", crypto.randomUUID());
+  form.set("filename", "synthetic-private.docx");
+  form.set("file", new Blob([zipSync(office, { level: 0 })]), "synthetic-private.docx");
+  const uploaded = await call(ALICE, "/intake/upload", { method: "POST", form });
+  const parsed = await call(ALICE, "/intake/draft", { method: "POST", input: { contractVersion: "unnc-stage2-v1", operationId: crypto.randomUUID(), intakeId: uploaded.intakeId, expectedRevision: uploaded.revision } });
+  const drafted = await call(ALICE, "/intake/draft", { method: "POST", input: { contractVersion: "unnc-stage2-v1", operationId: parsed.modelJob.operationId, intakeId: uploaded.intakeId, expectedRevision: parsed.revision } });
+  assert.equal(drafted.modelJob.state, "complete");
+  const longReceipt = await call(ALICE, "/intake/confirm", { method: "POST", input: f.confirmation(drafted) });
+  omitRecallQuestions = false;
+  const longInput = { ...input, operationId: crypto.randomUUID(), materialVersionId: longReceipt.materialVersionId };
+  const queuedLong = await call(ALICE, "/materials/regenerate-questions", { method: "POST", input: longInput });
+  assert.equal(queuedLong.modelJob.state, "queued");
+  rejectRecallAt = 2;
+  const beforeLong = sends.length;
+  await runtime.automatic(false);
+  const partial = await call(ALICE, "/materials/regenerate-questions?" + new URLSearchParams(longInput), { headers: { "X-Workbench-Question-Status": "question-status-v5" } });
+  assert.equal(partial.modelJob.state, "unknown");
+  assert.equal(partial.providerRejection, "access_denied_partial");
+  assert.equal(sends.length, beforeLong + 2);
+  const older = await call(ALICE, "/materials/regenerate-questions?" + new URLSearchParams(longInput), { headers: { "X-Workbench-Question-Status": "question-status-v4" } });
+  assert.equal(older.providerRejection, undefined);
+  const ledgerBeforeBlockedRetry = await f.DB.prepare("SELECT attempt_id,state,payload FROM material_model_calls WHERE intake_id=? ORDER BY attempt_id").bind(longReceipt.intakeId).all();
+  assert.ok(ledgerBeforeBlockedRetry.results.length >= 2);
+  const blockedLong = await call(ALICE, "/materials/regenerate-questions", { method: "POST", input: { ...longInput, operationId: crypto.randomUUID() } });
+  assert.equal(blockedLong.modelJob.operationId, longInput.operationId);
+  assert.equal(sends.length, beforeLong + 2);
+  const ledgerAfterBlockedRetry = await f.DB.prepare("SELECT attempt_id,state,payload FROM material_model_calls WHERE intake_id=? ORDER BY attempt_id").bind(longReceipt.intakeId).all();
+  assert.deepEqual(ledgerAfterBlockedRetry.results, ledgerBeforeBlockedRetry.results);
+  const saved = await f.DB.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(longReceipt.intakeId).first();
+  assert.equal(JSON.parse(saved.payload).textBatches.batches[0].state, "complete");
+  form.set("filename", "synthetic-private.pdf");
 
   const unknownSource = await uploadWithoutQuestions("Unknown background question generation");
   const unknownInput = { ...input, operationId: crypto.randomUUID(), materialVersionId: unknownSource.receipt.materialVersionId };
