@@ -1,5 +1,9 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import {
+  STORAGE_UNAVAILABLE,
+  useStorageSnapshot,
+} from "@/hooks/use-storage-snapshot";
 import { z } from "zod";
 import { invalidatePrivateReads } from "@/lib/device-result-cache";
 
@@ -31,23 +35,31 @@ export function TaskMaterialUnlink({
   onSaved,
 }: Props) {
   const storageKey = `task-material-unlink:v1:${accountId}:${taskId}`;
-  const [pending, setPending] = useState<Attempt | null>(null);
-  const [unavailable, setUnavailable] = useState(false);
-  const [loadedKey, setLoadedKey] = useState("");
+  const snapshot = useStorageSnapshot("local", storageKey);
+  let storedAttempt: Attempt | null = null;
+  let unavailable = snapshot === STORAGE_UNAVAILABLE;
+  if (typeof snapshot === "string" && snapshot) {
+    try {
+      storedAttempt = attemptSchema.parse(JSON.parse(snapshot));
+    } catch {
+      unavailable = true;
+    }
+  }
+  const [override, setOverride] = useState<{
+    key: string;
+    value: Attempt | null;
+  } | null>(null);
+  const pending = override?.key === storageKey ? override.value : storedAttempt;
+  const setPending = (value: Attempt | null) =>
+    setOverride({ key: storageKey, value });
+  const loadedKey = snapshot === undefined ? "" : storageKey;
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  useEffect(() => {
-    setPending(null);
-    setUnavailable(false);
+  const [messageKey, setMessageKey] = useState(storageKey);
+  if (messageKey !== storageKey) {
+    setMessageKey(storageKey);
     setMessage("");
-    try {
-      const raw = localStorage.getItem(storageKey);
-      if (raw) setPending(attemptSchema.parse(JSON.parse(raw)));
-    } catch {
-      setUnavailable(true);
-    }
-    setLoadedKey(storageKey);
-  }, [storageKey]);
+  }
   const run = async (materialVersionId: string) => {
     if (busy || unavailable || loadedKey !== storageKey) return;
     const attempt = pending ?? {

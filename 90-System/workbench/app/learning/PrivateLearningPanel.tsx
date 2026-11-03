@@ -248,14 +248,24 @@ function BoundPrivateLearningPanel({
   const [olderLoading, setOlderLoading] = useState(false);
   const [olderError, setOlderError] = useState("");
   const historyBaseRef = useRef(history);
-  historyBaseRef.current = history;
-  useEffect(() => {
+  useLayoutEffect(() => {
+    historyBaseRef.current = history;
+  }, [history]);
+  const [historyIdentity, setHistoryIdentity] = useState({
+    accountId,
+    history,
+  });
+  if (
+    historyIdentity.accountId !== accountId ||
+    historyIdentity.history !== history
+  ) {
+    setHistoryIdentity({ accountId, history });
     setOlderHistory([]);
     setOlderCursor(null);
     setOlderExhausted(false);
     setOlderLoading(false);
     setOlderError("");
-  }, [accountId, history]);
+  }
   const loadOlderHistory = async () => {
     const scope = scopeRef.current;
     if (!scope || olderLoading || olderExhausted) return;

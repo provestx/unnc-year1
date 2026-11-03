@@ -111,6 +111,13 @@ function BoundMaterialLifecyclePanel({
   const [trashStatus, setTrashStatus] = useState<"loading" | "ready" | "error">(
     "loading",
   );
+  const [previousCompact, setPreviousCompact] = useState(compact);
+  if (previousCompact !== compact) {
+    setPreviousCompact(compact);
+    setTrash([]);
+    setTrashCursor(null);
+    if (!compact) setTrashStatus("loading");
+  }
   const nameProtections = useRef(new Set<string>());
   const [namesLocked, setNamesLocked] = useState(false);
   const protectName = useCallback(
@@ -167,9 +174,6 @@ function BoundMaterialLifecyclePanel({
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    setTrash([]);
-    setTrashCursor(null);
-    if (!compact) setTrashStatus("loading");
     const client = createMaterialLifecycleClient({
       accountId,
       csrfToken,

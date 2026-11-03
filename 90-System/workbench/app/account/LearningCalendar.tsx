@@ -4,6 +4,7 @@ import {
   useCallback,
   useMemo,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
@@ -227,7 +228,9 @@ function OwnedLearningCalendar({
   } | null>(null);
   const calendarVisible = useRef(active);
   const refreshAfterFocus = useRef(false);
-  calendarVisible.current = active;
+  useLayoutEffect(() => {
+    calendarVisible.current = active;
+  }, [active]);
   const lastToday = useRef(today);
   useEffect(() => {
     if (lastToday.current === today) return;

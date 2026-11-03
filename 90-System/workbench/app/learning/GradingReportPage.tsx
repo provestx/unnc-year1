@@ -289,6 +289,22 @@ export function GradingReportPage({
   const [retry, setRetry] = useState(0);
   const [overviewQuestion, setOverviewQuestion] = useState<string | null>(null);
   const [needsReviewOnly, setNeedsReviewOnly] = useState(false);
+  const historicalRequestKey = JSON.stringify([
+    historicalKey,
+    csrfToken,
+    eligible,
+    state,
+    currentReport?.revision,
+    currentReport?.jobOperationId,
+    archive?.phase,
+  ]);
+  const [previousHistoricalRequest, setPreviousHistoricalRequest] =
+    useState(historicalRequestKey);
+  if (previousHistoricalRequest !== historicalRequestKey) {
+    setPreviousHistoricalRequest(historicalRequestKey);
+    setHistorical(null);
+    setHistoricalRead(null);
+  }
   useEffect(() => {
     if (
       !eligible ||
@@ -301,8 +317,6 @@ export function GradingReportPage({
     )
       return;
     const controller = new AbortController();
-    setHistorical(null);
-    setHistoricalRead({ key: historicalKey, phase: "loading" });
     void createLearningClient({
       accountId,
       csrfToken,
@@ -730,7 +744,13 @@ export function GradingReportPage({
                   historicalRead.phase === "failed") && (
                   <button
                     type="button"
-                    onClick={() => setHistoricalRetry((n) => n + 1)}
+                    onClick={() => {
+                      setHistoricalRead({
+                        key: historicalKey,
+                        phase: "loading",
+                      });
+                      setHistoricalRetry((n) => n + 1);
+                    }}
                   >
                     重试读取历史报告
                   </button>

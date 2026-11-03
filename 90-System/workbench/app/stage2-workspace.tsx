@@ -620,7 +620,9 @@ function WorkspaceSession({
     libraryRetry,
   ]);
   const libraryReadKeyRef = useRef(libraryReadKey);
-  libraryReadKeyRef.current = libraryReadKey;
+  useLayoutEffect(() => {
+    libraryReadKeyRef.current = libraryReadKey;
+  }, [libraryReadKey]);
   const [moreMaterialsBusy, setMoreMaterialsBusy] = useState(false);
   const [moreMaterialsError, setMoreMaterialsError] = useState("");
   const [hasMoreMaterials, setHasMoreMaterials] = useState(false);
