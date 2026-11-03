@@ -27,7 +27,7 @@ jobs:
               MAX(julianday(json_extract(payload,'$.finishedAt'))) AS last_finish
             FROM recent GROUP BY intake_id
           ), intervals AS (
-            SELECT (t.first_start-julianday(json_extract(i.payload,'$.uploadedAt')))*86400.0 AS before_model_s,
+            SELECT json_extract(i.payload,'$.autoProcess.reviewRequired') AS review_required, json_type(i.payload,'$.autoProcess') AS auto_type, (t.first_start-julianday(json_extract(i.payload,'$.uploadedAt')))*86400.0 AS before_model_s,
               (julianday(json_extract(i.payload,'$.status.receipt.committedAt'))-t.last_finish)*86400.0 AS after_model_s
             FROM tasks t JOIN material_intakes i ON i.intake_id=t.intake_id
           ) SELECT
@@ -37,7 +37,10 @@ jobs:
             (SELECT COUNT(*) FROM intervals WHERE before_model_s>=0 AND before_model_s<86400) AS before_count,
             (SELECT COALESCE(ROUND(AVG(before_model_s),1),0) FROM intervals WHERE before_model_s>=0 AND before_model_s<86400) AS before_average_seconds,
             (SELECT COUNT(*) FROM intervals WHERE after_model_s>=0 AND after_model_s<86400) AS after_count,
-            (SELECT COALESCE(ROUND(AVG(after_model_s),1),0) FROM intervals WHERE after_model_s>=0 AND after_model_s<86400) AS after_average_seconds
+            (SELECT COALESCE(ROUND(AVG(after_model_s),1),0) FROM intervals WHERE after_model_s>=0 AND after_model_s<86400) AS after_average_seconds,
+            (SELECT COUNT(*) FROM intervals WHERE auto_type='object' AND review_required=0 AND after_model_s>=0 AND after_model_s<86400) AS auto_after_count,
+            (SELECT COALESCE(ROUND(AVG(after_model_s),1),0) FROM intervals WHERE auto_type='object' AND review_required=0 AND after_model_s>=0 AND after_model_s<86400) AS auto_after_average_seconds,
+            (SELECT COUNT(*) FROM intervals WHERE (auto_type IS NULL OR review_required=1) AND after_model_s>=0 AND after_model_s<86400) AS reviewed_after_count
           `;
           try {
             if (!process.env.CLOUDFLARE_API_TOKEN) throw Error('missing credential');
@@ -51,7 +54,7 @@ jobs:
             const result = body?.result?.[0];
             if (body?.success !== true || body.result.length !== 1 || result?.success !== true || result.meta?.rows_written !== 0 || result.meta?.changed_db !== false || result.results?.length !== 1) throw Error('invalid result');
             const row = result.results[0];
-            const keys = ['calls_count','model_average_seconds','model_max_seconds','before_count','before_average_seconds','after_count','after_average_seconds'];
+            const keys = ['calls_count','model_average_seconds','model_max_seconds','before_count','before_average_seconds','after_count','after_average_seconds','auto_after_count','auto_after_average_seconds','reviewed_after_count'];
             if (Object.keys(row).length !== keys.length || !keys.every(k => typeof row[k] === "number" && Number.isFinite(row[k]) && row[k] >= 0)) throw Error('invalid counts');
             console.log(JSON.stringify({status:'ok',counts:row,meaning:'last 24h successful model call aggregates; before and after intervals include other phases and are not queue or save durations'}));
           } catch { console.log(JSON.stringify({status:'failed',code:'READ_ONLY_DIAGNOSTIC_UNAVAILABLE'})); process.exitCode=1; }
