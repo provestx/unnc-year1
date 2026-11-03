@@ -19,7 +19,7 @@ await build({
   stdin: {
     contents:
       fs.readFileSync(source, "utf8") +
-      "\nexport { BackgroundIntakeStore, IntakeClientError };",
+      "\nexport { BackgroundIntakeStore, IntakeClientError, selectedFile };",
     resolveDir: path.dirname(source),
     sourcefile: source,
     loader: "tsx",
@@ -45,7 +45,7 @@ await build({
     },
   ],
 });
-const { BackgroundIntakeStore, IntakeClientError } = await import(
+const { BackgroundIntakeStore, IntakeClientError, selectedFile } = await import(
   pathToFileURL(path.join(temp, "owner.mjs"))
 );
 const owner = "11111111-1111-4111-8111-111111111111",
@@ -64,6 +64,13 @@ const status = (intakeId) => ({
   retentionUntil: "2099-01-01T00:00:00Z",
 });
 const response = (id) => Response.json(status(id), { status: 202 });
+test("all supported formats accept 100 MB and reject one byte over", () => {
+  for (const extension of ["pdf", "docx", "pptx", "png", "jpeg"]) {
+    const input = { file: { name: `synthetic.${extension}`, size: 100_000_000 }, courseId: course, generateExercises: false };
+    assert.doesNotThrow(() => selectedFile(input));
+    assert.throws(() => selectedFile({ ...input, file: { ...input.file, size: 100_000_001 } }), { code: "INVALID_INPUT" });
+  }
+});
 const file = (name) =>
   new File(["SYNTHETIC_PRIVATE_BYTES_NOT_PERSISTED"], name, {
     lastModified: 7,
@@ -263,7 +270,7 @@ test("original-only PDF fallback remains bound to the same retry after reload", 
   await until(() => restored.get(id).phase === "accepted");
   assert.deepEqual(globalThis.pdfPrepareModes, [false, true]);
   assert.equal(ops[0], ops[1]);
-  assert.match(restored.get(id).message, /扫描页可能无法识别/);
+  assert.match(restored.get(id).message, /图片及排版可能无法完整识别/);
   restored.deactivate();
 });
 test("uncertain upload does not switch to original-only on retry", async (t) => {

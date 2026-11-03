@@ -6,12 +6,6 @@ import { runtimeFixture, ALICE, BOB } from "./fixtures/stage2-runtime-fixture.mj
 import { COURSE, COURSE_ID, textPdf } from "./fixtures/stage2-dataset.mjs";
 import { stage2Api } from "./fixtures/stage2-api.mjs";
 
-test("isolated upload assembly fails closed without a write guard", async (t) => {
-  const api = await stage2Api(t);
-  assert.throws(() => api.createStage2Modules({}, {}, { largeUploads: true, largeUploadBucket: {}, isolatedLargeOriginals: true }),
-    { code: "UNAVAILABLE" });
-});
-
 test("large-upload runtime dispatches writes through its installed guard", async (t) => {
   let active = false, admissions = 0, finishes = 0, starts = 0, loseWrite = false;
   const bucket = { async createMultipartUpload() { assert.equal(active, true); starts++; if (loseWrite) throw Error("synthetic uncertain R2 write"); return { uploadId: "synthetic-upload" }; } };

@@ -46,10 +46,8 @@ function progress(state: LargeUploadState) {
     totalParts: Math.ceil(state.byteLength / LARGE_UPLOAD_PART_BYTES) };
 }
 
-// Candidate dispatcher for Stage 2. The caller must resolve and authorize the
-// principal and run the normal same-origin/CSRF mutation guard before calling.
-// It is intentionally not registered in production until publication, parsing,
-// quota transfer and backup are ready.
+// The caller resolves and authorizes the principal and runs the normal
+// same-origin/CSRF mutation guard before invoking this dispatcher.
 export async function dispatchLargeUpload(request: Request, principal: TrustedPrincipal, service: LargeUploadService): Promise<unknown> {
   const url = new URL(request.url);
   if (url.pathname.endsWith("/large-status") && request.method === "GET") {

@@ -10,6 +10,7 @@ import {
   OWNER,
 } from "./fixtures/stage2-runtime-fixture.mjs";
 import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
+import { largeUploadSchemaPlan } from "../scripts/large-upload-schema-plan.mjs";
 import { COURSE, textPdf } from "./fixtures/stage2-dataset.mjs";
 
 const r2Buckets = ["MATERIAL_ORIGINALS", "MATERIAL_CLEAN"];
@@ -282,6 +283,60 @@ test("configured production runtime constructs without reading any R2 release re
     await f.DB.prepare("SELECT * FROM release_maintenance").first(),
     retainedMaintenance,
   );
+});
+
+test("configured production stages and publishes an isolated synthetic original", async (t) => {
+  const api = await apiFor(t);
+  const f = await runtimeFixture(t, { api, runtime: "D1", enabled: false, origin: "https://runtime.example.invalid", r2Buckets });
+  await learningSchema(f);
+  for (const sql of largeUploadSchemaPlan().statements) await f.run(sql);
+  let parserCalls = 0;
+  const namespace = { idFromName() { parserCalls++; return "synthetic"; }, get() { parserCalls++; throw Error("parser is not needed to start upload"); } };
+  // Buffer only the disposable Node-to-Miniflare bridge; Worker code streams.
+  const r2 = f.r2.MATERIAL_ORIGINALS;
+  const originals = { get: (...args) => r2.get(...args), head: (...args) => r2.head(...args),
+    list: (...args) => r2.list(...args), delete: (...args) => r2.delete(...args),
+    createMultipartUpload: (...args) => r2.createMultipartUpload(...args), resumeMultipartUpload: (...args) => r2.resumeMultipartUpload(...args),
+    put: async (key, value, options) => r2.put(key, await new Response(value).arrayBuffer(), options) };
+  Object.assign(f.env, { ACCOUNT_PREVIEW: undefined, ACCOUNT_PREVIEW_HTTP_ORIGIN: undefined,
+    STAGE2_ACCESS_ENABLED: "true", MATERIAL_ORIGINALS: originals, MATERIAL_CLEAN: f.r2.MATERIAL_CLEAN,
+    LARGE_UPLOADS_ENABLED: "true", LARGE_OFFICE_UPLOADS_ENABLED: "true", LARGE_IMAGE_UPLOADS_ENABLED: "true",
+    LARGE_PDF_CONTAINER: namespace, LARGE_OFFICE_CONTAINER: namespace, LARGE_IMAGE_CONTAINER: namespace });
+  const runtime = await api.ensureConfiguredProductionRuntime(f.env);
+  assert.ok(runtime);
+  const file = Uint8Array.of(1, 2, 3);
+  const fileHash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", file))].map((n) => n.toString(16).padStart(2, "0")).join("");
+  let pdfOperation;
+  for (const extension of ["pdf"]) {
+    const operationId = crypto.randomUUID();
+    if (extension === "pdf") pdfOperation = operationId;
+    const request = await f.request(ALICE, "/intake/large-start", { method: "POST", input: {
+      contractVersion: "unnc-stage2-v1", operationId, filename: `synthetic.${extension}`,
+      byteLength: 3, originalSha256: fileHash, courseId: COURSE.courseId,
+      generateExercises: false, reviewBeforeArchive: true,
+    } });
+    request.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(ALICE));
+    const response = await runtime.request(request);
+    assert.equal(response.status, 200, `${extension}: ${await response.clone().text()}`);
+    assert.equal((await response.json()).state, "uploading");
+  }
+  assert.equal(parserCalls, 0);
+  const part = await f.request(ALICE, "/intake/large-part", { method: "POST", form: file,
+    headers: { "Content-Type": "application/octet-stream", "X-Upload-Operation": pdfOperation,
+      "X-Upload-Part-Number": "1", "X-Upload-Part-Sha256": fileHash } });
+  part.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(ALICE));
+  let response = await runtime.request(part);
+  assert.equal(response.status, 200, await response.clone().text());
+  for (const route of ["large-finish", "large-publish"]) {
+    const request = await f.request(ALICE, `/intake/${route}`, { method: "POST", input: { contractVersion: "unnc-stage2-v1", operationId: pdfOperation } });
+    request.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(ALICE));
+    const old = globalThis.FixedLengthStream;
+    globalThis.FixedLengthStream = class extends TransformStream { constructor() { super(); } };
+    try { response = await runtime.request(request); } finally { globalThis.FixedLengthStream = old; }
+    assert.equal(response.status, 200, `${route}: ${await response.clone().text()}`);
+  }
+  assert.equal((await response.json()).state, "staged");
+  assert.equal((await r2.list({ prefix: `original/large/${ALICE}/` })).objects.length, 1);
 });
 
 test("configured OpenAI runtime without reviewed price binding fails closed before secret access", async (t) => {

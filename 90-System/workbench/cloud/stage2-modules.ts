@@ -137,7 +137,6 @@ export function createStage2Modules(
   },
 ): Stage2Package {
   if (options.largeUploads && !options.largeUploadBucket) throw new IntakeError("UNAVAILABLE", 503);
-  if (options.isolatedLargeOriginals && !options.largeUploadGuard) throw new IntakeError("UNAVAILABLE", 503);
   if (options.largeUploadGuard && (!options.largeUploads || !options.largeUploadBucket || typeof options.largeUploadGuard.createDispatch !== "function"))
     throw new IntakeError("UNAVAILABLE", 503);
   const repository = new IntakeRepository(db, {

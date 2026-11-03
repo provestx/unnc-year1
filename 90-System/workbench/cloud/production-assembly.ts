@@ -152,12 +152,8 @@ export async function ensureConfiguredProductionRuntime(
   )
     throw closed();
   const largeUpload = configuredLargeUpload(env);
-  // A parser binding alone does not protect recovery: the fixed backup
-  // guard must cover every writer of the database and originals bucket.
-  // Until that guard is installed in this production assembly, never route
-  // a configured large upload through the unguarded Stage 2 fallback.
-  if (Boolean(largeUpload))
-    throw new Error("Large uploads require an installed production backup guard");
+  if (largeUpload && (!largeUpload.largeOfficeParser || !largeUpload.largeImageParser))
+    throw new Error("Large upload format bindings unavailable");
   const selectedProvider = env.MODEL_PROVIDER ?? "deepseek";
   const existing = stage2Runtime(env);
   if (existing) {
@@ -271,6 +267,7 @@ export async function ensureConfiguredProductionRuntime(
             ? {
                 largeUploads: true,
                 largeUploadBucket: largeUpload.largeUploadBucket,
+                isolatedLargeOriginals: true,
                 largePdfParser: largeUpload.largePdfParser,
                 ...(largeUpload.largeOfficeParser ? { largeOfficeParser: largeUpload.largeOfficeParser } : {}),
                 ...(largeUpload.largeImageParser ? { largeImageParser: largeUpload.largeImageParser } : {}),

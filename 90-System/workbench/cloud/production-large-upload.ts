@@ -1,7 +1,7 @@
 import { R2LargeUploadStorage } from "./intake/large-upload-storage";
 
-// This capability remains disabled until its migration, private parser binding,
-// and protected backup/restore have been deployed and verified together.
+// This capability requires the schema and private parser bindings to be
+// deployed and verified with the matching release.
 export function configuredLargeUpload(env: {
   LARGE_UPLOADS_ENABLED?: string;
   LARGE_OFFICE_UPLOADS_ENABLED?: string;

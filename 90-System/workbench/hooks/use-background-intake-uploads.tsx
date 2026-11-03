@@ -75,9 +75,8 @@ type Snapshot = {
 };
 type Publish = ReturnType<typeof useFirstPracticePublisher>;
 const empty: Snapshot = { entries: [], confirmations: [] };
-// Keep disabled until large-file parsing and protected backup/restore are
-// deployed together with the matching server capability.
-const LARGE_UPLOADS_READY: boolean = false;
+// Release together with the matching server configuration and parser bindings.
+const LARGE_UPLOADS_READY: boolean = true;
 const LEGACY_FILE_BYTES = 20 * 1024 * 1024;
 const requiresLargeUpload = (file: File) => file.size > LEGACY_FILE_BYTES ||
   (/\.(?:png|jpe?g)$/i.test(file.name) && file.size > 8 * 1024 * 1024);

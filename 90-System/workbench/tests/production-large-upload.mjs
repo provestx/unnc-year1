@@ -81,7 +81,7 @@ test("production large uploads require explicit enablement and a private parser 
   assert.ok(calls.includes("large-image-parser-v1"));
 });
 
-test("configured production refuses large uploads when the backup guard is not installed", async (t) => {
+test("configured production refuses incomplete large upload format bindings", async (t) => {
   const api = await stage2Api(t, {
     additionalExports: 'export {ensureConfiguredProductionRuntime} from "./cloud/production-assembly.ts";',
   });
@@ -96,7 +96,7 @@ test("configured production refuses large uploads when the backup guard is not i
       get() { containerCalls++; throw Error("unexpected container access"); },
     },
   };
-  await assert.rejects(api.ensureConfiguredProductionRuntime(env), /installed production backup guard/);
+  await assert.rejects(api.ensureConfiguredProductionRuntime(env), /format bindings unavailable/);
   assert.equal(databaseCalls, 0);
   assert.equal(containerCalls, 0);
 });
