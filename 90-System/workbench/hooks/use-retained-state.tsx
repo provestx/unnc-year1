@@ -117,6 +117,7 @@ type MemoryRead = {
   controller?: AbortController;
   pending?: Promise<unknown>;
   lastUsed: number;
+  freshMs?: number;
   background?: () => void;
 };
 const MEMORY_FRESH_MS = 15_000;
@@ -245,6 +246,7 @@ export function useMemoryRead<T>(
       }
     }
     entry.lastUsed = Date.now();
+    entry.freshMs = options.freshMs ?? MEMORY_FRESH_MS;
     const selectedEntry = entry;
     const loadForKey = loader.current;
     const discardForKey = discard.current;
@@ -451,15 +453,20 @@ function BoundReadCache({
   children,
   accountId,
   sessionToken,
+  navigationKey,
 }: {
   children: ReactNode;
   accountId?: string;
   sessionToken?: string;
+  navigationKey?: string;
 }) {
   const [cache] = useState(() => new ViewReadCache(accountId, sessionToken));
+  const scheduleNavigationRead = useRef<() => void>(() => {});
   useEffect(() => {
     const epoch = cache.attach();
     let cancelIdle: (() => void) | undefined;
+    let cancelWarm: (() => void) | undefined;
+    let warmEntry: MemoryRead | undefined;
     let writeActive = Boolean(
       cache.accountId &&
       sessionToken &&
@@ -533,6 +540,8 @@ function BoundReadCache({
     const cancelBackground = () => {
       cancelIdle?.();
       cancelIdle = undefined;
+      cancelWarm?.();
+      cancelWarm = undefined;
       for (const [key, entry] of cache.memoryReads)
         if (
           entry.pending &&
@@ -545,6 +554,104 @@ function BoundReadCache({
           entry.controller?.abort();
           entry.pending = undefined;
         }
+    };
+    const cancelNavigationRead = () => {
+      cancelWarm?.();
+      cancelWarm = undefined;
+      const entry = warmEntry;
+      warmEntry = undefined;
+      if (entry?.pending && entry.readers === 0 && entry.listeners.size === 0) {
+        entry.version++;
+        entry.dirty = true;
+        entry.controller?.abort();
+        entry.pending = undefined;
+      }
+    };
+    scheduleNavigationRead.current = () => {
+      cancelNavigationRead();
+      // Give the newly selected page time to start its own reads first. A
+      // navigation starts at most one previously visited, bounded read.
+      const timer = window.setTimeout(() => {
+        const run = () => {
+          cancelWarm = undefined;
+          const focused = document.activeElement;
+          const connection = (
+            navigator as Navigator & {
+              connection?: { saveData?: boolean; effectiveType?: string };
+            }
+          ).connection;
+          if (
+            cache.disposed ||
+            !cache.accountId ||
+            !sessionToken ||
+            writeActive ||
+            document.visibilityState !== "visible" ||
+            connection?.saveData ||
+            [
+              "data-workbench-revalidating",
+              "data-workbench-session-hidden",
+              "data-workbench-maintenance",
+            ].some((attribute) =>
+              document.documentElement.hasAttribute(attribute),
+            ) ||
+            ["slow-2g", "2g"].includes(connection?.effectiveType ?? "") ||
+            (focused instanceof HTMLElement &&
+              (focused.isContentEditable ||
+                /^(INPUT|TEXTAREA|SELECT)$/.test(focused.tagName))) ||
+            [...cache.memoryReads.values()].some((entry) => entry.pending)
+          )
+            return;
+          const recent = [...cache.memoryReads.entries()]
+            .filter(
+              ([key, entry]) =>
+                /^(tasks:|learning:|materials:|courses:)/.test(key) &&
+                !cache.blocked(key) &&
+                entry.background &&
+                !entry.pending &&
+                (entry.freshMs ?? MEMORY_FRESH_MS) > 0 &&
+                entry.readers === 0 &&
+                entry.listeners.size === 0 &&
+                entry.value !== undefined &&
+                Date.now() - entry.savedAt < MEMORY_RETAIN_MS,
+            )
+            .sort((a, b) => b[1].lastUsed - a[1].lastUsed);
+          const candidate = recent.find(
+            ([, entry]) =>
+              Date.now() - entry.savedAt >= (entry.freshMs ?? MEMORY_FRESH_MS),
+          );
+          if (candidate) {
+            warmEntry = candidate[1];
+            candidate[1].background?.();
+            const started = candidate[1].pending;
+            void started
+              ?.finally(() => {
+                if (warmEntry === candidate[1]) warmEntry = undefined;
+              })
+              .catch(() => {});
+          } else if (recent.length) {
+            // Wait once for the newest eligible read to become stale. No
+            // recurring timer or network request runs while it remains fresh.
+            const delay = Math.max(
+              1,
+              (recent[0][1].freshMs ?? MEMORY_FRESH_MS) -
+                (Date.now() - recent[0][1].savedAt),
+            );
+            const id = window.setTimeout(idle, delay);
+            cancelWarm = () => window.clearTimeout(id);
+          }
+        };
+        const idle = () => {
+          if (typeof window.requestIdleCallback === "function") {
+            const id = window.requestIdleCallback((deadline) => {
+              if (deadline.timeRemaining() >= 1) run();
+              else cancelWarm = undefined;
+            });
+            cancelWarm = () => window.cancelIdleCallback(id);
+          } else run();
+        };
+        idle();
+      }, 1000);
+      cancelWarm = () => window.clearTimeout(timer);
     };
     const onVisibilityChange = () => {
       if (document.visibilityState !== "visible") cancelBackground();
@@ -646,7 +753,10 @@ function BoundReadCache({
     document.addEventListener("visibilitychange", onVisibilityChange);
     document.addEventListener("focusin", onFocus);
     document.addEventListener("focusout", onBlur);
+    document.addEventListener("pointerdown", cancelNavigationRead);
+    document.addEventListener("keydown", cancelNavigationRead);
     return () => {
+      scheduleNavigationRead.current = () => {};
       window.removeEventListener("workbench-private-write", invalidate);
       window.removeEventListener("workbench-private-write-start", invalidate);
       window.removeEventListener("workbench-result-updated", updated);
@@ -661,7 +771,10 @@ function BoundReadCache({
       document.removeEventListener("visibilitychange", onVisibilityChange);
       document.removeEventListener("focusin", onFocus);
       document.removeEventListener("focusout", onBlur);
+      document.removeEventListener("pointerdown", cancelNavigationRead);
+      document.removeEventListener("keydown", cancelNavigationRead);
       cancelIdle?.();
+      cancelWarm?.();
       // React StrictMode reattaches effects in the same turn. Abort retained
       // writes only when this identity provider was actually removed.
       queueMicrotask(() => {
@@ -669,6 +782,9 @@ function BoundReadCache({
       });
     };
   }, [cache, sessionToken]);
+  useEffect(() => {
+    if (navigationKey) scheduleNavigationRead.current();
+  }, [navigationKey, cache]);
   return <Context.Provider value={cache}>{children}</Context.Provider>;
 }
 export function ViewReadCacheProvider({
@@ -676,17 +792,20 @@ export function ViewReadCacheProvider({
   children,
   accountId,
   sessionToken,
+  navigationKey,
 }: {
   scope: string;
   children: ReactNode;
   accountId?: string;
   sessionToken?: string;
+  navigationKey?: string;
 }) {
   return (
     <BoundReadCache
       key={scope}
       accountId={accountId}
       sessionToken={sessionToken}
+      navigationKey={navigationKey}
     >
       {children}
     </BoundReadCache>
