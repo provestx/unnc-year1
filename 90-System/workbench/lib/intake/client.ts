@@ -342,6 +342,7 @@ export function createIntakeClient(
     path: string,
     body?: FormData | Record<string, unknown>,
     accepted = [200],
+    outerSignal?: AbortSignal,
   ): Promise<unknown> => {
     const headers = new Headers({ Accept: "application/json" });
     if (path.startsWith("queue?") || path.startsWith("status?"))
@@ -366,7 +367,9 @@ export function createIntakeClient(
             : body
               ? JSON.stringify(body)
               : undefined,
-        signal: AbortSignal.timeout(path === "draft" ? 150000 : 30000),
+        signal: outerSignal
+          ? AbortSignal.any([outerSignal, AbortSignal.timeout(30000)])
+          : AbortSignal.timeout(path === "draft" ? 150000 : 30000),
       });
     } catch {
       throw new IntakeClientError("NETWORK_ERROR", true);
@@ -497,12 +500,32 @@ export function createIntakeClient(
     async queue(cursor) {
       if (cursor !== undefined && (!cursor || cursor.length > 240))
         throw invalidInput();
-      const value = uploadQueuePageSchema.safeParse(
-        await request(
-          "queue?limit=20" +
-            (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""),
-        ),
-      );
+      // Bound the whole read, including response-body consumption, even if a
+      // stalled transport ignores abort. This GET never starts processing.
+      const controller = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const deadline = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          reject(new IntakeClientError("NETWORK_ERROR", true));
+        }, 15_000);
+      });
+      let raw: unknown;
+      try {
+        raw = await Promise.race([
+          request(
+            "queue?limit=20" +
+              (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""),
+            undefined,
+            [200],
+            controller.signal,
+          ),
+          deadline,
+        ]);
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
+      }
+      const value = uploadQueuePageSchema.safeParse(raw);
       if (
         !value.success ||
         new Set(value.data.items.map((item) => item.intakeId)).size !==
