@@ -25,9 +25,19 @@ export async function runAutomaticUploads(
   repository: IntakeRepository,
   service: IntakeService,
   dryRun = true,
+  stagedOnly = false,
 ): Promise<readonly string[]> {
   const [candidate] = await repository.automaticCandidates(new Date(), 1);
   if (!candidate) return [];
+  // A bounded follow-up may start only a fresh, explicitly queued upload.
+  // UNKNOWN or partially processed records never become new sends here.
+  if (
+    stagedOnly &&
+    (candidate.status.state !== "staged" ||
+      candidate.autoProcess?.state !== "queued" ||
+      candidate.status.modelJob != null)
+  )
+    return [];
   const id = candidate.status.intakeId;
   if (dryRun) return [id];
   await assertMaintenanceOpen(repository.db);
@@ -66,6 +76,13 @@ export async function runAutomaticUploads(
       const checks = await guards();
       const record = await repository.load(id);
       if (!record) break;
+      if (
+        phase === 0 && stagedOnly &&
+        (record.status.state !== "staged" ||
+          record.autoProcess?.state !== "queued" ||
+          record.status.modelJob != null)
+      )
+        break;
       const intent = automaticIntent(record),
         job = record.status.modelJob;
       const resumableBatch =

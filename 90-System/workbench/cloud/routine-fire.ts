@@ -49,7 +49,14 @@ export class RoutineFire extends DurableObject<CloudEnv> {
     await ensureConfiguredProductionRuntime(this.env, appCommit);
     // Same maintenance, account/course/source checks, global D1 runner lease,
     // atomic budget and sent/UNKNOWN guards as the unchanged minute fallback.
-    const processed = await reconcileScheduledStage2(this.env, "* * * * *", "automatic_upload");
+    let processed = await reconcileScheduledStage2(this.env, "* * * * *", "automatic_upload");
+    // One additional fresh upload runs strictly after the preceding work. It
+    // uses the same global runner lease and never retries an UNKNOWN result.
+    // This avoids leaving the next staged item idle until the minute cron.
+    if (Array.isArray(processed) && processed.length) {
+      const next = await reconcileScheduledStage2(this.env, "* * * * *", "automatic_upload_staged");
+      if (Array.isArray(next)) processed = [...processed, ...next];
+    }
     // Each visual batch releases its lease before the next one. Continue
     // queued work without relying solely on an optional minute cron. Unknown
     // outcomes are excluded: they must never trigger repeated blind sends.
