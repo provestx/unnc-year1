@@ -8,6 +8,10 @@ import { fixture } from "../fixtures/ordinary-maintenance-fixture.mjs";
 import { ALICE, OWNER } from "../fixtures/stage2-runtime-fixture.mjs";
 
 const password = "synthetic-login-only-2026";
+const loginEmails = {
+  alice_demo: "alice_demo@example.invalid",
+  provest: "owner_demo@example.invalid",
+};
 async function open(t, { maintenance = false } = {}) {
   let f;
   const calls = [],
@@ -69,6 +73,9 @@ async function open(t, { maintenance = false } = {}) {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const origin = "http://localhost:" + server.address().port;
   f = await fixture(t, { requestOrigin: origin });
+  await f.run(
+    "CREATE TABLE verified_account_emails (user_id TEXT PRIMARY KEY, email TEXT NOT NULL, revision TEXT NOT NULL, verified_at INTEGER NOT NULL)",
+  );
   const hash = await f.api.hashPassword(password);
   await f.run(
     "UPDATE auth_users SET password_hash=? WHERE id IN (?,?)",
@@ -116,7 +123,8 @@ async function open(t, { maintenance = false } = {}) {
   });
   const enter = async (username = "alice_demo") => {
     await page.goto(origin + "/auth/login?returnTo=%2Fcourses");
-    await page.locator('[name="username"]').fill(username);
+    assert.ok(loginEmails[username], "Known synthetic account required");
+    await page.getByLabel("邮箱", { exact: true }).fill(loginEmails[username]);
     await page.locator('[name="password"]').fill(password);
   };
   const posts = () =>
@@ -234,8 +242,8 @@ test("a challenge invalidated during submission refreshes without replaying the 
     .waitFor();
   assert.equal(x.posts().length, 1);
   assert.equal(
-    await x.page.locator('[name="username"]').inputValue(),
-    "alice_demo",
+    await x.page.getByLabel("邮箱", { exact: true }).inputValue(),
+    loginEmails.alice_demo,
   );
   assert.equal(
     await x.page.locator('[name="password"]').inputValue(),
@@ -268,7 +276,7 @@ test("back navigation and explicit challenge refresh preserve a valid return des
   await x.enter();
   await x.page.goto(x.origin + "/auth/register");
   await x.page.goBack();
-  await x.page.locator('[name="username"]').fill("alice_demo");
+  await x.page.getByLabel("邮箱", { exact: true }).fill(loginEmails.alice_demo);
   await x.page.locator('[name="password"]').fill(password);
   await x.click();
   await x.page
