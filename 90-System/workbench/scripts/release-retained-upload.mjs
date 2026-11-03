@@ -45,6 +45,7 @@ export async function serializeRetained({
   validation = false,
   addEmailBinding = false,
   emailRecipient,
+  activateLargeUploads = false,
 }) {
   if (!/^[a-f0-9]{40}$/.test(sha ?? "")) throw new Error("Missing release SHA");
   const input = JSON.parse(fs.readFileSync(configPath, "utf8"));
@@ -137,6 +138,7 @@ export async function serializeRetained({
     metadata.bindings = bindingDeclarations(active.version.resources.bindings, {
       addEmailBinding,
       emailRecipient,
+      activateLargeUploads,
     });
     metadata.keep_bindings = [
       "plain_text",
@@ -202,6 +204,7 @@ export async function uploadRetained({
   onUploadRejected = async () => {},
   addEmailBinding = false,
   emailRecipient,
+  activateLargeUploads = false,
 }) {
   const multipart = await serializeRetained({
     active,
@@ -210,6 +213,7 @@ export async function uploadRetained({
     run,
     addEmailBinding,
     emailRecipient,
+    activateLargeUploads,
   });
   await onUploadStarted();
   let result;
@@ -241,6 +245,7 @@ export async function uploadRetained({
     !candidateConfiguration(active.version, candidate, {
       addEmailBinding,
       emailRecipient,
+      activateLargeUploads,
     }).valid
   )
     throw new Error("Uploaded candidate configuration did not read back");

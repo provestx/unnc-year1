@@ -28,9 +28,11 @@ export const bindingStructure = (version) =>
   version.resources.bindings
     .map(({ name, type }) => ({ name, type }))
     .sort((a, b) => a.name.localeCompare(b.name));
-export const requiredFlags = (version) =>
+const largeUploadFlags = Object.freeze({ LARGE_UPLOADS_ENABLED: "true", LARGE_OFFICE_UPLOADS_ENABLED: "true", LARGE_IMAGE_UPLOADS_ENABLED: "true" });
+const selectedVariables = (activateLargeUploads) => ({ ...releaseVariables, ...(activateLargeUploads ? largeUploadFlags : {}) });
+export const requiredFlags = (version, activateLargeUploads = false) =>
   Object.fromEntries(
-    Object.entries(releaseVariables).map(([name, expected]) => {
+    Object.entries(selectedVariables(activateLargeUploads)).map(([name, expected]) => {
       const row = version.resources.bindings.find((item) => item.name === name);
       return [
         name,
@@ -45,13 +47,15 @@ export const requiredFlags = (version) =>
 const emailSender = "noreply@unncstudy.online";
 export function bindingDeclarations(
   structure,
-  { addEmailBinding = false, emailRecipient } = {},
+  { addEmailBinding = false, emailRecipient, activateLargeUploads = false } = {},
 ) {
+  if (typeof activateLargeUploads !== "boolean") throw new Error("Invalid large upload activation");
+  const variables = selectedVariables(activateLargeUploads);
   const declarations = [
     ...structure
-      .filter(({ name }) => !Object.hasOwn(releaseVariables, name) && !(publicEmailRelease && name === "EMAIL"))
+      .filter(({ name }) => !Object.hasOwn(variables, name) && !(publicEmailRelease && name === "EMAIL"))
       .map(({ name }) => ({ name, type: "inherit" })),
-    ...Object.entries(releaseVariables).map(([name, text]) => ({
+    ...Object.entries(variables).map(([name, text]) => ({
       name,
       type: "plain_text",
       text,
@@ -128,11 +132,13 @@ function resourceValues(version) {
 export function candidateConfiguration(
   before,
   candidate,
-  { addEmailBinding = false, emailRecipient } = {},
+  { addEmailBinding = false, emailRecipient, activateLargeUploads = false } = {},
 ) {
+  if (typeof activateLargeUploads !== "boolean") throw new Error("Invalid large upload activation");
+  const variables = selectedVariables(activateLargeUploads);
   const inherited = (version) =>
     bindingStructure(version).filter(
-      ({ name }) => !Object.hasOwn(releaseVariables, name),
+      ({ name }) => !Object.hasOwn(variables, name),
     );
   const assets = (version) => version.resources.script_runtime.assets;
   const retained = (version) =>
@@ -144,7 +150,7 @@ export function candidateConfiguration(
   const unique = (version) =>
     new Set(version.resources.bindings.map(({ name }) => name)).size ===
     version.resources.bindings.length;
-  const flags = requiredFlags(candidate);
+  const flags = requiredFlags(candidate, activateLargeUploads);
   if (addEmailBinding)
     bindingDeclarations(before.resources.bindings, {
       addEmailBinding,
@@ -218,12 +224,12 @@ export function candidateConfiguration(
       inheritedEmailUnchanged,
     intentionalAdded: bindingStructure(candidate).filter(
       ({ name }) =>
-        Object.hasOwn(releaseVariables, name) &&
+        Object.hasOwn(variables, name) &&
         !before.resources.bindings.some((row) => row.name === name),
     ),
     intentionalOverridden: bindingStructure(candidate).filter(
       ({ name }) =>
-        Object.hasOwn(releaseVariables, name) &&
+        Object.hasOwn(variables, name) &&
         before.resources.bindings.some((row) => row.name === name),
     ),
     retainedAssetSettingsPreserved:

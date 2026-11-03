@@ -21,8 +21,6 @@ export function inheritActiveBindings(config, active, latestVersionId) {
   if (!/^[a-f0-9-]{36}$/.test(active?.id ?? "") || active.id !== latestVersionId ||
       !Array.isArray(rows) || !rows.length || !config ||
       (config.unsafe?.bindings?.length ?? 0) !== 0 ||
-      (config.d1_databases?.length ?? 0) !== 0 || (config.r2_buckets?.length ?? 0) !== 0 ||
-      (config.durable_objects?.bindings?.length ?? 0) !== 0 ||
       ["send_email", "kv_namespaces", "services", "workflows", "vectorize", "analytics_engine_datasets"].some((key) => (config[key]?.length ?? 0) !== 0) ||
       (config.queues?.producers?.length ?? 0) !== 0 || (config.queues?.consumers?.length ?? 0) !== 0 ||
       config.ai || config.browser) stop();
@@ -40,7 +38,19 @@ export function inheritActiveBindings(config, active, latestVersionId) {
       ["LARGE_UPLOADS_ENABLED", "LARGE_OFFICE_UPLOADS_ENABLED", "LARGE_IMAGE_UPLOADS_ENABLED"].some((name) =>
         rows.some((r) => r.name === name && (r.type !== "plain_text" || r.text !== "false")))) stop();
   if (Object.keys(config.vars ?? {}).some((name) => name !== "ACCOUNTS_ENABLED")) stop();
-  config.unsafe = { ...config.unsafe, bindings: rows.filter((r) => !["ASSETS", "ACCOUNTS_ENABLED"].includes(r.name)).map((r) => ({ name: r.name, type: "inherit" })) };
+  const declared = new Set(["ASSETS", "ACCOUNTS_ENABLED"]);
+  const accept = (name, type, matches) => {
+    const row = rows.find((r) => r.name === name);
+    if (declared.has(name) || !row || row.type !== type || !matches(row)) stop();
+    declared.add(name);
+  };
+  for (const entry of config.d1_databases ?? [])
+    accept(entry.binding, "d1", (row) => typeof entry.database_id === "string" && entry.database_id === (row.database_id ?? row.id));
+  for (const entry of config.r2_buckets ?? [])
+    accept(entry.binding, "r2_bucket", (row) => typeof entry.bucket_name === "string" && entry.bucket_name === row.bucket_name && (entry.jurisdiction ?? null) === (row.jurisdiction ?? null));
+  for (const entry of config.durable_objects?.bindings ?? [])
+    accept(entry.name, "durable_object_namespace", (row) => typeof entry.class_name === "string" && entry.class_name === row.class_name && (entry.script_name ?? null) === (row.script_name ?? null));
+  config.unsafe = { ...config.unsafe, bindings: rows.filter((r) => !declared.has(r.name)).map((r) => ({ name: r.name, type: "inherit" })) };
   return config;
 }
 

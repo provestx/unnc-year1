@@ -47,6 +47,13 @@ try {
   const syntheticBaseline = { keep_vars: true, vars: { ACCOUNTS_ENABLED: "true" }, durable_objects: { bindings: [] } };
   assert.throws(() => inheritActiveBindings(structuredClone(syntheticBaseline), active, "00000000-0000-0000-0000-000000000002"));
   assert.throws(() => inheritActiveBindings(structuredClone(syntheticBaseline), { id, version: { resources: { bindings: [...bindings, { name: "LARGE_UPLOADS_ENABLED", type: "plain_text", text: "true" }] } } }, id));
+  const declaredBaseline = { ...structuredClone(syntheticBaseline),
+    d1_databases: [{ binding: "DB", database_id: "synthetic-db" }],
+    durable_objects: { bindings: [{ name: "ROUTINE_FIRE", class_name: "RoutineFire" }] } };
+  const declaredActive = { id, version: { resources: { bindings: bindings.map((row) => row.name === "DB" ? { ...row, id: "synthetic-db" } : row).concat([{ name: "ROUTINE_FIRE", type: "durable_object_namespace", class_name: "RoutineFire" }]) } } };
+  const inherited = inheritActiveBindings(declaredBaseline, declaredActive, id);
+  assert(!inherited.unsafe.bindings.some((row) => ["DB", "ROUTINE_FIRE"].includes(row.name)));
+  assert.throws(() => inheritActiveBindings({ ...structuredClone(syntheticBaseline), d1_databases: [{ binding: "DB", database_id: "wrong" }] }, declaredActive, id));
   process.chdir(root);
   prepared = await prepareContainerRelease({
     active, latestVersionId: id,
