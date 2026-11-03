@@ -1510,6 +1510,45 @@ export class D1LearningRepository implements LearningRepository {
       throw unavailable();
     }
     try {
+      if (plan.route === "save") {
+        // The write transaction has already asserted the exact operation and
+        // session rows. A single joined read observes both in one SQLite
+        // snapshot, retaining the same exact-byte and decoded-session checks
+        // without three sequential database round trips for every autosave.
+        const row = await timeLearning("db_read", () =>
+          this.db
+            .prepare(
+              `SELECT s.owner_id,s.session_id,s.revision,s.state,s.created_at,s.updated_at,s.payload,
+            o.receipt AS operation_receipt,o.evidence AS operation_evidence
+            FROM private_learning_operations o
+            JOIN private_learning_sessions s ON s.owner_id=o.owner_id AND s.session_id=o.session_id
+            WHERE o.owner_id=? AND o.route=? AND o.operation_id=? AND o.request_hash=?
+              AND o.session_id=? AND o.revision=? AND json_extract(s.payload,'$.erased') IS NOT 1`,
+            )
+            .bind(
+              plan.ownerId,
+              plan.route,
+              plan.operationId,
+              plan.requestHash,
+              session.sessionId,
+              session.revision,
+            )
+            .first<
+              SessionRow & {
+                operation_receipt: string;
+                operation_evidence: string;
+              }
+            >(),
+        );
+        if (
+          !row ||
+          row.operation_receipt !== receiptPayload ||
+          row.operation_evidence !== evidencePayload ||
+          json(this.decodeSession(row)) !== json(session)
+        )
+          throw unavailable();
+        return { receipt, applied: true };
+      }
       const saved = await this.storedOperation(
         plan.ownerId,
         plan.route,
