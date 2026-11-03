@@ -44,6 +44,9 @@ test("encrypted large-original backup restores bounded chunks and refuses tamper
   await verifyLargeOriginalBackup(context, original);
   const saved = records.get("synthetic/backup-1/chunk-1"); records.delete("synthetic/backup-1/chunk-1");
   await assert.rejects(verifyLargeOriginalBackup(context, original));
+  const altered = structuredClone(saved); altered.ciphertext[altered.ciphertext.length - 1] ^= 1;
+  records.set("synthetic/backup-1/chunk-1", altered);
+  await assert.rejects(verifyLargeOriginalBackup(context, original));
   records.set("synthetic/backup-1/chunk-1", saved);
   await assert.rejects(verifyLargeOriginalBackup({ ...context, scope: "other-epoch" }, original));
   const destination = new Map(), target = bucket(destination), old = globalThis.FixedLengthStream;
