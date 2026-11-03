@@ -520,6 +520,66 @@ test("save refuses confirmation if either persisted session or operation changes
   }
 });
 
+test("grading state writes confirm once and recover without reapplying after a lost confirmation", async (t) => {
+  for (const route of [
+    "grade",
+    "grade.claim",
+    "grade.validated",
+    "grade.complete",
+  ]) {
+    await t.test(route, async (t) => {
+      const f = setup(t),
+        opened = createPlan();
+      await f.repository.commit(opened);
+      const plan = nextPlan(opened.session, route);
+      let committed = false,
+        interrupted = false;
+      const reads = [];
+      const wrapped = {
+        ...f.d1,
+        prepare(sql) {
+          if (committed) reads.push(sql);
+          const statement = f.d1.prepare(sql);
+          if (!committed || !sql.includes("JOIN private_learning_sessions"))
+            return statement;
+          const bind = statement.bind.bind(statement);
+          statement.bind = (...args) => {
+            const bound = bind(...args);
+            bound.first = async () => {
+              interrupted = true;
+              throw new Error("SYNTHETIC_READBACK_INTERRUPTION");
+            };
+            return bound;
+          };
+          return statement;
+        },
+        async batch(statements) {
+          const result = await f.d1.batch(statements);
+          committed = true;
+          return result;
+        },
+      };
+      await rejects(
+        new D1LearningRepository(wrapped).commit(plan),
+        "UNAVAILABLE",
+      );
+      assert.equal(interrupted, true);
+      assert.equal(reads.length, 1);
+      const recovered = await f.repository.commit(plan);
+      assert.equal(recovered.applied, false);
+      assert.equal(recovered.receipt.revision, plan.session.revision);
+      assert.equal(
+        f.db
+          .prepare(
+            "SELECT count(*) n FROM private_learning_operations WHERE owner_id=? AND route=? AND operation_id=?",
+          )
+          .get(plan.ownerId, route, plan.operationId).n,
+        1,
+      );
+    });
+  }
+});
+
 test("lost batch response recovers its durable receipt and never reapplies a graded answer", async (t) => {
   const f = await seeded(t),
     plan = gradePlan(f.graded.session);
