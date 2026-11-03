@@ -80,3 +80,23 @@ test("production large uploads require explicit enablement and a private parser 
   assert.equal(await (await images.largeImageParser.fetch(new Request("https://large-image.internal/parse"))).text(), "ok");
   assert.ok(calls.includes("large-image-parser-v1"));
 });
+
+test("configured production refuses large uploads when the backup guard is not installed", async (t) => {
+  const api = await stage2Api(t, {
+    additionalExports: 'export {ensureConfiguredProductionRuntime} from "./cloud/production-assembly.ts";',
+  });
+  let databaseCalls = 0, containerCalls = 0;
+  const env = {
+    DB: { prepare() { databaseCalls++; throw Error("unexpected database access"); } },
+    MATERIAL_ORIGINALS: {}, MATERIAL_CLEAN: {},
+    ACCOUNTS_ENABLED: "true", STAGE2_ACCESS_ENABLED: "true",
+    LARGE_UPLOADS_ENABLED: "true",
+    LARGE_PDF_CONTAINER: {
+      idFromName() { containerCalls++; throw Error("unexpected container access"); },
+      get() { containerCalls++; throw Error("unexpected container access"); },
+    },
+  };
+  await assert.rejects(api.ensureConfiguredProductionRuntime(env), /installed production backup guard/);
+  assert.equal(databaseCalls, 0);
+  assert.equal(containerCalls, 0);
+});

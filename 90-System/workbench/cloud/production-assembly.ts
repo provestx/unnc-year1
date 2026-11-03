@@ -151,6 +151,13 @@ export async function ensureConfiguredProductionRuntime(
       env.OPENAI_REVIEW_SOURCE_REVISION !== buildCommit)
   )
     throw closed();
+  const largeUpload = configuredLargeUpload(env);
+  // A parser binding alone does not protect recovery: the fixed backup
+  // guard must cover every writer of the database and originals bucket.
+  // Until that guard is installed in this production assembly, never route
+  // a configured large upload through the unguarded Stage 2 fallback.
+  if (Boolean(largeUpload))
+    throw new Error("Large uploads require an installed production backup guard");
   const selectedProvider = env.MODEL_PROVIDER ?? "deepseek";
   const existing = stage2Runtime(env);
   if (existing) {
@@ -169,7 +176,6 @@ export async function ensureConfiguredProductionRuntime(
     return runtime;
   }
   const install = (async () => {
-    const largeUpload = configuredLargeUpload(env);
     bindSiteMaintenance(env.DB);
     bindAccountLifecycle(env.DB, []);
     let services: ProductionModelServices | undefined;
