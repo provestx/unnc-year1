@@ -17,21 +17,27 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           node --input-type=module <<'NODE'
-          const sql = `WITH target AS (
-            SELECT s.payload FROM private_learning_sessions s
-            WHERE EXISTS (SELECT 1 FROM json_each(s.payload,'$.answers') a WHERE json_extract(a.value,'$.answerId')='04d5ec19-55bb-462f-8704-f4f278fc200f')
+          const sql = `WITH recent AS (
+            SELECT intake_id,payload FROM material_model_calls
+            WHERE state='complete' AND json_extract(payload,'$.outcome')='succeeded'
+              AND json_type(payload,'$.durationMs')='integer'
+              AND julianday(json_extract(payload,'$.finishedAt'))>=julianday('now','-24 hours')
+          ), tasks AS (
+            SELECT intake_id,MIN(julianday(json_extract(payload,'$.startedAt'))) AS first_start,
+              MAX(julianday(json_extract(payload,'$.finishedAt'))) AS last_finish
+            FROM recent GROUP BY intake_id
+          ), intervals AS (
+            SELECT (t.first_start-julianday(json_extract(i.payload,'$.uploadedAt')))*86400.0 AS before_model_s,
+              (julianday(json_extract(i.payload,'$.status.receipt.committedAt'))-t.last_finish)*86400.0 AS after_model_s
+            FROM tasks t JOIN material_intakes i ON i.intake_id=t.intake_id
           ) SELECT
-            (SELECT COUNT(*) FROM target) AS session_count,
-            (SELECT COUNT(*) FROM target t, json_each(t.payload,'$.answers') a WHERE json_extract(a.value,'$.answerId')='04d5ec19-55bb-462f-8704-f4f278fc200f' AND json_extract(a.value,'$.questionId')='PRIVATE-58201ed512dfab-1') AS answer_question_match,
-            (SELECT COUNT(*) FROM target t, json_each(t.payload,'$.source.questions') q WHERE json_extract(q.value,'$.questionId')='PRIVATE-58201ed512dfab-1') AS source_question_match,
-            (SELECT COUNT(*) FROM target t, json_each(t.payload,'$.job.answerIds') a WHERE a.value='04d5ec19-55bb-462f-8704-f4f278fc200f') AS job_target_match,
-            (SELECT COUNT(*) FROM target t, json_each(t.payload,'$.job.validatedGrade.items') i WHERE json_extract(i.value,'$.answerId')='04d5ec19-55bb-462f-8704-f4f278fc200f' AND json_extract(i.value,'$.questionId')='PRIVATE-58201ed512dfab-1') AS validated_item_match,
-            (SELECT COUNT(*) FROM target t, json_each(t.payload,'$.answers') a WHERE json_extract(a.value,'$.answerId')='04d5ec19-55bb-462f-8704-f4f278fc200f' AND json_extract(a.value,'$.grade.questionId')='PRIVATE-58201ed512dfab-1' AND json_extract(a.value,'$.grade.answerId')='04d5ec19-55bb-462f-8704-f4f278fc200f') AS saved_grade_match,
-            (SELECT COUNT(*) FROM target t, json_each(t.payload,'$.job.validatedGrade.failures') f WHERE json_extract(f.value,'$.answerId')='04d5ec19-55bb-462f-8704-f4f278fc200f' AND json_extract(f.value,'$.questionId')='PRIVATE-58201ed512dfab-1') AS target_failure_match,
-            (SELECT COUNT(*) FROM target t WHERE json_type(t.payload,'$.job.validatedGrade.formatUnmatched.raw')='text' AND instr(json_extract(t.payload,'$.job.validatedGrade.formatUnmatched.raw'),'04d5ec19-55bb-462f-8704-f4f278fc200f')>0 AND instr(json_extract(t.payload,'$.job.validatedGrade.formatUnmatched.raw'),'PRIVATE-58201ed512dfab-1')>0) AS unmatched_raw_contains_both,
-            (SELECT COUNT(*) FROM target t, json_each(t.payload,'$.answers') a WHERE json_extract(a.value,'$.answerId')='04d5ec19-55bb-462f-8704-f4f278fc200f' AND EXISTS (SELECT 1 FROM json_each(t.payload,'$.source.questions') q WHERE json_extract(q.value,'$.questionId')=json_extract(a.value,'$.questionId'))) AS saved_answer_in_source,
-            (SELECT COUNT(*) FROM target t, json_each(t.payload,'$.job.validatedGrade.failures') f WHERE json_extract(f.value,'$.answerId')='04d5ec19-55bb-462f-8704-f4f278fc200f') AS failure_by_answer,
-            (SELECT COUNT(*) FROM target t, json_each(t.payload,'$.answers') a WHERE json_extract(a.value,'$.answerId')='04d5ec19-55bb-462f-8704-f4f278fc200f' AND json_type(a.value,'$.grade')='object') AS has_saved_grade
+            (SELECT COUNT(*) FROM recent) AS calls_count,
+            (SELECT COALESCE(ROUND(AVG(json_extract(payload,'$.durationMs'))/1000.0,1),0) FROM recent) AS model_average_seconds,
+            (SELECT COALESCE(ROUND(MAX(json_extract(payload,'$.durationMs'))/1000.0,1),0) FROM recent) AS model_max_seconds,
+            (SELECT COUNT(*) FROM intervals WHERE before_model_s>=0 AND before_model_s<86400) AS before_count,
+            (SELECT COALESCE(ROUND(AVG(before_model_s),1),0) FROM intervals WHERE before_model_s>=0 AND before_model_s<86400) AS before_average_seconds,
+            (SELECT COUNT(*) FROM intervals WHERE after_model_s>=0 AND after_model_s<86400) AS after_count,
+            (SELECT COALESCE(ROUND(AVG(after_model_s),1),0) FROM intervals WHERE after_model_s>=0 AND after_model_s<86400) AS after_average_seconds
           `;
           try {
             if (!process.env.CLOUDFLARE_API_TOKEN) throw Error('missing credential');
@@ -45,8 +51,8 @@ jobs:
             const result = body?.result?.[0];
             if (body?.success !== true || body.result.length !== 1 || result?.success !== true || result.meta?.rows_written !== 0 || result.meta?.changed_db !== false || result.results?.length !== 1) throw Error('invalid result');
             const row = result.results[0];
-            const keys = ['session_count','answer_question_match','source_question_match','job_target_match','validated_item_match','saved_grade_match','target_failure_match','unmatched_raw_contains_both','saved_answer_in_source','failure_by_answer','has_saved_grade'];
-            if (Object.keys(row).length !== keys.length || !keys.every(k => Number.isSafeInteger(row[k]) && row[k] >= 0)) throw Error('invalid counts');
-            console.log(JSON.stringify({status:'ok',counts:row,meaning:'structural counts only; no answer text, raw model output or account identifier'}));
+            const keys = ['calls_count','model_average_seconds','model_max_seconds','before_count','before_average_seconds','after_count','after_average_seconds'];
+            if (Object.keys(row).length !== keys.length || !keys.every(k => typeof row[k] === "number" && Number.isFinite(row[k]) && row[k] >= 0)) throw Error('invalid counts');
+            console.log(JSON.stringify({status:'ok',counts:row,meaning:'last 24h successful model call aggregates; before and after intervals include other phases and are not queue or save durations'}));
           } catch { console.log(JSON.stringify({status:'failed',code:'READ_ONLY_DIAGNOSTIC_UNAVAILABLE'})); process.exitCode=1; }
           NODE
