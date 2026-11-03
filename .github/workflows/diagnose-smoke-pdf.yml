@@ -22,7 +22,13 @@ jobs:
             (SELECT COUNT(*) FROM workbench_snapshot WHERE id LIKE 'stage2-budget:execution.%' AND CASE WHEN json_valid(payload) THEN COALESCE(json_extract(payload,'$.state'),'invalid') IN ('claimed','reserved','dispatch_intent','returned','captured','unknown','invalid') ELSE 1 END) AS execution_pending_or_unknown,
             (SELECT COUNT(*) FROM material_intakes WHERE json_extract(payload,'$.status.modelJob.state')='running') AS running_model_jobs,
             (SELECT COUNT(*) FROM material_intakes WHERE state IN ('validating','parsing')) AS active_intakes,
-            (SELECT COUNT(*) FROM material_model_calls WHERE state IN ('pending','unknown')) AS pending_or_unknown_model_calls`;
+            (SELECT COUNT(*) FROM material_model_calls WHERE state IN ('pending','unknown')) AS pending_or_unknown_model_calls,
+            (SELECT COUNT(*) FROM material_model_calls WHERE state='pending') AS model_calls_pending,
+            (SELECT COUNT(*) FROM material_model_calls WHERE state='unknown') AS model_calls_unknown,
+            (SELECT COUNT(*) FROM material_intakes WHERE json_extract(payload,'$.status.modelJob.state')='running' AND julianday(json_extract(payload,'$.workDeadline'))>julianday('now')) AS running_deadline_future,
+            (SELECT COUNT(*) FROM material_intakes WHERE json_extract(payload,'$.status.modelJob.state')='running' AND (julianday(json_extract(payload,'$.workDeadline')) IS NULL OR julianday(json_extract(payload,'$.workDeadline'))<=julianday('now'))) AS running_deadline_expired_or_missing,
+            (SELECT COUNT(*) FROM workbench_snapshot WHERE id LIKE 'stage2-budget:execution.%' AND json_valid(payload) AND json_extract(payload,'$.state')='dispatch_intent') AS execution_dispatch_intent,
+            (SELECT COUNT(*) FROM workbench_snapshot WHERE id LIKE 'stage2-budget:execution.%' AND json_valid(payload) AND json_extract(payload,'$.state')='unknown') AS execution_unknown`;
           try {
             if (!process.env.CLOUDFLARE_API_TOKEN) throw Error('missing credential');
             const response = await fetch('https://api.cloudflare.com/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/d1/database/9ff1205b-a4b4-4462-8b10-1c04bdb70fe6/query', {
@@ -35,7 +41,7 @@ jobs:
             const result = body?.result?.[0];
             if (body?.success !== true || body.result.length !== 1 || result?.success !== true || result.meta?.rows_written !== 0 || result.meta?.changed_db !== false || result.results?.length !== 1) throw Error('invalid result');
             const row = result.results[0];
-            const keys = ['runner_slots','execution_pending_or_unknown','running_model_jobs','active_intakes','pending_or_unknown_model_calls'];
+            const keys = ['runner_slots','execution_pending_or_unknown','running_model_jobs','active_intakes','pending_or_unknown_model_calls','model_calls_pending','model_calls_unknown','running_deadline_future','running_deadline_expired_or_missing','execution_dispatch_intent','execution_unknown'];
             if (Object.keys(row).length !== keys.length || !keys.every(k => Number.isSafeInteger(row[k]) && row[k] >= 0)) throw Error('invalid counts');
             console.log(JSON.stringify({status:'ok',counts:row,meaning:'point-in-time only; not proof of no in-flight transport or a cutover barrier'}));
           } catch { console.log(JSON.stringify({status:'failed',code:'READ_ONLY_DIAGNOSTIC_UNAVAILABLE'})); process.exitCode=1; }
