@@ -14,7 +14,7 @@ test("encrypted large-original backup restores bounded chunks and refuses tamper
   const entry = path.join(temp, "entry.mjs");
   fs.writeFileSync(entry, ["cloud/production-backup-large.ts", "cloud/production-backup-adapters.ts", "cloud/intake/large-upload-storage.ts"].map((file) => `export * from ${JSON.stringify(path.join(app, file))};`).join("\n"));
   await build({ entryPoints: [entry], outfile: path.join(temp, "bundle.mjs"), bundle: true, platform: "node", format: "esm" });
-  const { captureLargeOriginal, verifyLargeOriginalBackup, restoreLargeOriginal, createWebCryptoBackupSealer, R2LargeUploadStorage } = await import(pathToFileURL(path.join(temp, "bundle.mjs")));
+  const { captureLargeOriginal, verifyLargeOriginalBackup, verifyLargeOriginalRestored, restoreLargeOriginal, createWebCryptoBackupSealer, R2LargeUploadStorage } = await import(pathToFileURL(path.join(temp, "bundle.mjs")));
   const bytes = new Uint8Array(2 * 1024 * 1024 + 37); for (let i = 0; i < bytes.length; i++) bytes[i] = i % 251;
   const hash = createHash("sha256").update(bytes).digest("hex");
   const original = { ownerId: randomUUID(), originalId: randomUUID(), byteLength: bytes.length, serverSha256: hash };
@@ -54,6 +54,9 @@ test("encrypted large-original backup restores bounded chunks and refuses tamper
   try {
     await restoreLargeOriginal(context, target, original);
     assert.deepEqual(destination.get(key), bytes);
+    await verifyLargeOriginalRestored(context, target, original);
     await assert.rejects(restoreLargeOriginal(context, target, original));
+    destination.set(key, Uint8Array.of(1, 2, 3));
+    await assert.rejects(verifyLargeOriginalRestored(context, target, original));
   } finally { globalThis.FixedLengthStream = old; }
 });

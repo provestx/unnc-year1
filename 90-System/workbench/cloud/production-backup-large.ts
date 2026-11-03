@@ -120,6 +120,21 @@ export async function verifyLargeOriginalBackup(context: Context, original: Larg
   if (bytesToHex(whole.digest()) !== original.serverSha256) fail("ARTIFACT_MISMATCH");
 }
 
+// Re-open both the protected parts and the destination. The coordinator can
+// use this during proof recovery, rather than relying on the prior PUT result.
+export async function verifyLargeOriginalRestored(context: Context, target: R2Bucket, original: LargeOriginal): Promise<void> {
+  check(context, original);
+  await verifyLargeOriginalBackup(context, original);
+  const record = await context.gate.run(() => context.repository.read(`${context.ref}/manifest`, context.gate));
+  if (!record) return fail("CAPTURE_INCOMPLETE");
+  const manifest = parseManifest(await open(context, record, aad(context, original, -1)), context, original);
+  const storage = new R2LargeUploadStorage(target);
+  const proof = await context.gate.run(() => storage.verifyOriginal(original));
+  if (!proof) return fail("RESTORE_MISMATCH");
+  const metadata = checkedMetadata(await context.gate.run(() => storage.readOriginalMetadata(original, proof)));
+  if (productionBackupCanonicalJson(metadata) !== productionBackupCanonicalJson(manifest.metadata)) fail("RESTORE_MISMATCH");
+}
+
 // Restore callers must first prove that the destination is an authorized,
 // distinct resource inside the same closed maintenance scope. The conditional
 // put never replaces an existing object; unknown outcomes are not retried here.
@@ -148,14 +163,7 @@ export async function restoreLargeOriginal(context: Context, target: R2Bucket, o
       httpMetadata: { ...http, ...(cacheExpiry ? { cacheExpiry: new Date(cacheExpiry) } : {}) }, customMetadata: { ...manifest.metadata.custom } }));
     if (!result) { abort.abort(); await write.catch(() => {}); return fail("TARGET_NOT_EMPTY"); }
     await write;
-    if (result.size !== original.byteLength || !(await context.gate.run(() => new R2LargeUploadStorage(target).verifyOriginal(original)))) fail("RESTORE_MISMATCH");
-    const restored = await context.gate.run(() => target.get(key));
-    if (!restored || !restored.httpMetadata || !restored.customMetadata) return fail("RESTORE_MISMATCH");
-    const restoredHttp = Object.fromEntries(Object.entries(restored.httpMetadata)
-      .filter(([, value]) => value !== undefined)
-      .map(([name, value]) => [name, value instanceof Date ? value.toISOString() : value]));
-    const restoredMetadata = checkedMetadata({ http: restoredHttp as Record<string, string>, custom: restored.customMetadata });
-    await restored.body.cancel();
-    if (productionBackupCanonicalJson(restoredMetadata) !== productionBackupCanonicalJson(manifest.metadata)) fail("RESTORE_MISMATCH");
+    if (result.size !== original.byteLength) fail("RESTORE_MISMATCH");
+    await verifyLargeOriginalRestored(context, target, original);
   } catch (error) { abort.abort(); await write.catch(() => {}); throw error; }
 }
