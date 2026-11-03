@@ -21,7 +21,7 @@ function verifiedReceipt(row, id, hash, before, after) {
       receipt.beforeSchemaHash !== before || receipt.afterSchemaHash !== after || receipt.operationHash !== operation) return fail();
   return receipt;
 }
-export async function migrateLargeUploads(db, { leaseOwner, sourceRevision } = {}) {
+export async function migrateLargeUploads(db, { leaseOwner, sourceRevision, requireNew = false } = {}) {
   if (!db || typeof db.prepare !== "function" || typeof db.batch !== "function" ||
       !/^[a-zA-Z0-9_:.-]{1,120}$/.test(leaseOwner ?? "") || !/^[a-f0-9]{40}$/.test(sourceRevision ?? "")) fail();
   const plan = largeUploadSchemaPlan(), journal = await db.prepare("SELECT * FROM workbench_migration_journal ORDER BY migration_id").all();
@@ -49,6 +49,9 @@ export async function migrateLargeUploads(db, { leaseOwner, sourceRevision } = {
   const after = migrationSchemaHash([...baseline, { name: plan.table, type: "table", sql: plan.statements[0] }]);
   const done = entries.find((row) => row.migration_id === "0024");
   if (done) {
+    // The initial release uses a D1-only backup: do not treat it as a backup
+    // of any large uploads that might already exist on a later invocation.
+    if (requireNew) fail();
     if (migrationSchemaHash(catalog) !== after) fail();
     const receipt = verifiedReceipt(done, "0024", plan.sha256, before, after);
     return { state: "already-applied-readback-confirmed", migration: "0024", sourceRevision: receipt.sourceRevision };

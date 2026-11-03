@@ -48,6 +48,15 @@ test("0024 candidate applies once with lease, preserved data, receipt and exact 
   assert.equal(f.sql.prepare("SELECT count(*) n FROM sqlite_schema WHERE name='material_large_upload_operations'").get().n, 1);
   assert.equal((await f.migrateLargeUploads(f.db, f.options)).state, "already-applied-readback-confirmed");
 });
+test("initial-only workflow refuses an existing 0024 and does not dispatch a new batch", async (t) => {
+  const f = await fixture(t);
+  await f.migrateLargeUploads(f.db, f.options);
+  let batches = 0;
+  const observed = { prepare: f.db.prepare, async batch(ops) { batches++; return f.db.batch(ops); } };
+  await assert.rejects(f.migrateLargeUploads(observed, { ...f.options, requireNew: true }), /outcome unconfirmed/);
+  assert.equal(batches, 0);
+  assert.equal(f.sql.prepare("SELECT id FROM auth_users").get().id, "synthetic-preserved");
+});
 test("0024 candidate rejects a bad lease, changed schema and predecessor receipt", async (t) => {
   const f = await fixture(t);
   await assert.rejects(f.migrateLargeUploads(f.db, { ...f.options, leaseOwner: "other" }), /outcome unconfirmed/);

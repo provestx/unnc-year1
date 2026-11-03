@@ -39,6 +39,7 @@ on:
           - learning-index-0021-once
           - learning-tables-0022-once
           - learning-ocr-0023-once
+          - large-upload-0024-once
           - trust-existing-email-once
           - inspect-shared-email-once
           - trust-saliii-email-once
@@ -143,7 +144,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node scripts/shared-verified-email-inspect.mjs
   email-migration:
-    if: github.ref == 'refs/heads/main' && (inputs.release_kind == 'email-migration' || inputs.release_kind == 'learning-index-0021-once' || inputs.release_kind == 'learning-tables-0022-once' || inputs.release_kind == 'learning-ocr-0023-once' || inputs.release_kind == 'trust-existing-email-once' || inputs.release_kind == 'trust-saliii-email-once' || inputs.release_kind == 'adjust-three-account-emails-once')
+    if: github.ref == 'refs/heads/main' && (inputs.release_kind == 'email-migration' || inputs.release_kind == 'learning-index-0021-once' || inputs.release_kind == 'learning-tables-0022-once' || inputs.release_kind == 'learning-ocr-0023-once' || inputs.release_kind == 'large-upload-0024-once' || inputs.release_kind == 'trust-existing-email-once' || inputs.release_kind == 'trust-saliii-email-once' || inputs.release_kind == 'adjust-three-account-emails-once')
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     concurrency:
@@ -208,6 +209,11 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node scripts/learning-ocr-0023-workflow.mjs
+      - name: Apply initial 0024 large upload table and record its receipt
+        if: inputs.release_kind == 'large-upload-0024-once'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/large-upload-0024-workflow.mjs
       - name: Freeze and trust eligible existing registered emails once
         if: inputs.release_kind == 'trust-existing-email-once'
         env:
