@@ -1,0 +1,79 @@
+// Disposable synthetic SQLite only. The runner's two fixed historical pins are
+// substituted to match this fabricated predecessor; production pins remain in
+// the unmodified release source and require a separate read-only verification.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+import { sqliteDriver } from "./fixtures/stage2-runtime-fixture.mjs";
+import { migrationCatalog, migrationDigest, migrationSchemaHash } from "../scripts/production-migration-ledger.mjs";
+import { migrateLargeUploads as pinnedMigrateLargeUploads } from "../scripts/large-upload-0024.mjs";
+const app = path.resolve(import.meta.dirname, ".."), require = createRequire(path.join(app, "package.json"));
+const { build } = createRequire(require.resolve("wrangler/package.json"))("esbuild");
+const before22 = "74fc1d3af305d9b3366f8bc7c83501c22e733be22b5d4f8698f3d7648099d909";
+const hash22 = "2b1988ebb15cbece03247c33d75def953bead597549f91d2b2f8e2df3abf435f", hash23 = "9422955c9ee260c71ee179edba0c32c8089aef075ad19e4954e05cb9a2756873";
+async function fixture(t) {
+  const sql = new DatabaseSync(":memory:"); t.after(() => sql.close());
+  sql.exec("CREATE TABLE auth_users(id TEXT PRIMARY KEY); INSERT INTO auth_users VALUES('synthetic-preserved'); CREATE TABLE workbench_migration_journal(migration_id TEXT PRIMARY KEY,sql_hash TEXT,approval_hash TEXT,operation_hash TEXT,before_schema_hash TEXT,after_schema_hash TEXT,closed_revision TEXT,receipt TEXT); CREATE TABLE study_writer_lease(id TEXT PRIMARY KEY,owner TEXT,expires_at INTEGER); INSERT INTO study_writer_lease VALUES('study','synthetic-lease',9999999999999)");
+  const db = sqliteDriver(sql), before23 = migrationSchemaHash(await migrationCatalog(db));
+  const ocr = fs.readFileSync(path.join(app, "cloud/migrations/stage3-drafts/0023-archived-ocr-revisions.sql"), "utf8"); sql.exec(ocr);
+  const after23 = migrationSchemaHash(await migrationCatalog(db)), revision = "b".repeat(40);
+  for (const [id, hash, before, after] of [["0022", hash22, before22, before23], ["0023", hash23, before23, after23]]) {
+    const operation = migrationDigest({ migration: id, sourceRevision: revision, sqlHash: hash, before, after });
+    const receipt = JSON.stringify({ migrationId: id, sqlHash: hash, sourceRevision: revision, beforeSchemaHash: before, afterSchemaHash: after, operationHash: operation });
+    sql.prepare("INSERT INTO workbench_migration_journal VALUES(?,?,?,?,?,?,?,?)").run(id, hash, operation, operation, before, after, "synthetic-previous", receipt);
+  }
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-0024-synthetic-")); t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(temp, "scripts"), { recursive: true });
+  for (const name of ["stage2-drafts/0024-large-upload.sql", "stage3-drafts/0023-archived-ocr-revisions.sql"]) {
+    const target = path.join(temp, "cloud/migrations", name); fs.mkdirSync(path.dirname(target), { recursive: true }); fs.copyFileSync(path.join(app, "cloud/migrations", name), target);
+  }
+  const original = fs.readFileSync(path.join(app, "scripts/large-upload-0024.mjs"), "utf8");
+  const source = original.replace("68960595a80e174fd72b9b49976aaa45d9eb17fdb304fa309af6b38fa3269965", migrationDigest([]))
+    .replace("211c9ad5b0b9c2a4f7675ecfc72c7b57156722d952e9b564571836f29a28afc7", before23);
+  assert.notEqual(source, original);
+  const output = path.join(temp, "scripts/runner.mjs");
+  await build({ stdin: { contents: source, resolveDir: path.join(app, "scripts"), sourcefile: "large-upload-0024.mjs", loader: "js" }, outfile: output, bundle: true, platform: "node", format: "esm" });
+  const { migrateLargeUploads } = await import(pathToFileURL(output));
+  return { sql, db, migrateLargeUploads, options: { leaseOwner: "synthetic-lease", sourceRevision: "a".repeat(40) } };
+}
+test("0024 candidate applies once with lease, preserved data, receipt and exact readback", async (t) => {
+  const f = await fixture(t), result = await f.migrateLargeUploads(f.db, f.options);
+  assert.equal(result.state, "applied-readback-confirmed");
+  assert.equal(f.sql.prepare("SELECT id FROM auth_users").get().id, "synthetic-preserved");
+  assert.equal(f.sql.prepare("SELECT count(*) n FROM sqlite_schema WHERE name='material_large_upload_operations'").get().n, 1);
+  assert.equal((await f.migrateLargeUploads(f.db, f.options)).state, "already-applied-readback-confirmed");
+});
+test("0024 candidate rejects a bad lease, changed schema and predecessor receipt", async (t) => {
+  const f = await fixture(t);
+  await assert.rejects(f.migrateLargeUploads(f.db, { ...f.options, leaseOwner: "other" }), /outcome unconfirmed/);
+  assert.equal(f.sql.prepare("SELECT count(*) n FROM sqlite_schema WHERE name='material_large_upload_operations'").get().n, 0);
+  f.sql.exec("CREATE TABLE unexpected_schema(id TEXT)");
+  await assert.rejects(f.migrateLargeUploads(f.db, f.options), /outcome unconfirmed/);
+  f.sql.exec("DROP TABLE unexpected_schema; UPDATE workbench_migration_journal SET operation_hash='wrong' WHERE migration_id='0023'");
+  await assert.rejects(f.migrateLargeUploads(f.db, f.options), /outcome unconfirmed/);
+  assert.equal(f.sql.prepare("SELECT count(*) n FROM sqlite_schema WHERE name='material_large_upload_operations'").get().n, 0);
+});
+test("unmodified 0024 candidate rejects the fabricated predecessor without writes", async (t) => {
+  const f = await fixture(t); let calls = 0;
+  const observed = { prepare: f.db.prepare, async batch(ops) { calls++; return f.db.batch(ops); } };
+  await assert.rejects(pinnedMigrateLargeUploads(observed, f.options), /outcome unconfirmed/);
+  assert.equal(calls, 0);
+});
+test("0024 candidate reads back a lost response without repeating the batch", async (t) => {
+  const f = await fixture(t); let calls = 0;
+  const uncertain = { prepare: f.db.prepare, async batch(ops) { calls++; await f.db.batch(ops); throw Error("synthetic lost response"); } };
+  assert.equal((await f.migrateLargeUploads(uncertain, f.options)).state, "applied-readback-confirmed");
+  assert.equal(calls, 1); assert.equal((await f.migrateLargeUploads(uncertain, f.options)).state, "already-applied-readback-confirmed"); assert.equal(calls, 1);
+});
+test("0024 candidate fails closed when the catalog changes before its transaction", async (t) => {
+  const f = await fixture(t); let calls = 0;
+  const concurrent = { prepare: f.db.prepare, async batch(ops) { calls++; f.sql.exec("CREATE TABLE concurrent_change(id TEXT)"); return f.db.batch(ops); } };
+  await assert.rejects(f.migrateLargeUploads(concurrent, f.options), /outcome unconfirmed/);
+  assert.equal(calls, 1); assert.equal(f.sql.prepare("SELECT count(*) n FROM sqlite_schema WHERE name='material_large_upload_operations'").get().n, 0);
+  assert.equal(f.sql.prepare("SELECT count(*) n FROM workbench_migration_journal WHERE migration_id='0024'").get().n, 0);
+});
