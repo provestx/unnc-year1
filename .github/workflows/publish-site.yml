@@ -61,6 +61,15 @@ on:
         description: "Exact current main SHA"
         type: string
         required: true
+      container_deploy:
+        description: "Use the guarded 100 MB container deployment path; owner health session required"
+        type: boolean
+        default: false
+        required: false
+      migration_0024_sql_hash:
+        description: "0024 SQL hash from independently obtained migration evidence"
+        type: string
+        required: false
       preflight_scope:
         description: "Read-only metadata scope; schema-diagnostic runs only the two unresolved schema SELECTs"
         type: choice
@@ -128,7 +137,7 @@ jobs:
       - name: Verify isolated container release preparation
         run: node scripts/verify-container-release-isolated.mjs
       - name: Verify one-shot deployment and unknown-result handling
-        run: node --test tests/container-deploy-once.mjs tests/container-deploy-checkpoint.mjs tests/container-operational-config.mjs tests/container-activation-config.mjs tests/container-production-stage.mjs
+        run: node --test tests/container-deploy-once.mjs tests/container-deploy-checkpoint.mjs tests/container-operational-config.mjs tests/container-activation-config.mjs tests/container-activation-once.mjs tests/container-production-stage.mjs
       - name: Verify owner-only one-shot container health
         run: node --test tests/container-release-health.mjs tests/container-health-maintenance-auth.mjs tests/production-large-upload.mjs
   personal-preflight:
@@ -306,7 +315,16 @@ jobs:
           cache: npm
           cache-dependency-path: 90-System/workbench/package-lock.json
       - name: Reject wrong checkout before installation
-        run: node scripts/release-validation.mjs check-source
+        env:
+          CONTAINER_DEPLOY: ${{ inputs.container_deploy && 'true' || 'false' }}
+          RELEASE_KIND: ${{ inputs.release_kind }}
+          RELEASE_0024_SQL_HASH: ${{ inputs.migration_0024_sql_hash }}
+        run: |
+          if [ "$CONTAINER_DEPLOY" = true ]; then
+            test "$RELEASE_KIND" = code
+            test "$RELEASE_0024_SQL_HASH" = cea51a26b75ee871af26e9f8d7426437e35fcb6fa7eebe43fcf84e4db328c1b1
+          fi
+          node scripts/release-validation.mjs check-source
       - name: Validate the selected scope and seal original build
         env:
           STUDY_ROOT: ${{ runner.temp }}/unnc-release-${{ github.run_id }}-${{ github.run_attempt }}
@@ -417,8 +435,20 @@ jobs:
           OPENAI_RECORDS_PATH: ${{ runner.temp }}/openai-release-records
           RELEASE_SOURCE_SHA: ${{ steps.ci.outputs.source-sha }}
         run: node scripts/release-openai-records.mjs
+      - name: Deploy and activate verified large-upload containers
+        id: container_release
+        if: inputs.container_deploy
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          RELEASE_SOURCE_SHA: ${{ steps.ci.outputs.source-sha }}
+          RELEASE_SOURCE_TREE: ${{ steps.ci.outputs.tree }}
+          RELEASE_0024_SQL_HASH: ${{ inputs.migration_0024_sql_hash }}
+          OPENAI_RECORDS_PATH: ${{ runner.temp }}/container-openai-records
+        run: node scripts/container-production-stage.mjs
       - name: Apply the selected maintenance policy, retain assets and select version
         id: release
+        if: ${{ !inputs.container_deploy }}
         env:
           GH_TOKEN: ${{ github.token }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

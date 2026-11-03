@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createContainerCheckpoint, readContainerHealthProof } from "../scripts/container-deploy-checkpoint.mjs";
+import { createContainerCheckpoint, createContainerActivationCheckpoint, readContainerHealthProof } from "../scripts/container-deploy-checkpoint.mjs";
 
 function fixture() {
   let saved = null, writes = 0, lease = true, loseResponse = false;
@@ -48,4 +48,14 @@ test("health readback accepts only the exact ready receipt and no other run", as
   row.state = "ready"; assert.equal(await readContainerHealthProof(options), true);
   row.runId = "124-1"; await assert.rejects(readContainerHealthProof(options), /inspect state/);
   row.runId = options.runId; row.state = "failed"; await assert.rejects(readContainerHealthProof(options), /inspect state/);
+});
+test("activation checkpoint advances once and refuses replay after an uncertain upload", async () => {
+  const f = fixture(), checkpoint = createContainerActivationCheckpoint(f.options);
+  const base = { stageVersionId: f.started.previousVersionId, sha: f.started.sha, tree: f.started.tree };
+  await checkpoint({ ...base, phase: "activation-upload-started" });
+  await assert.rejects(createContainerActivationCheckpoint(f.options)({ ...base, phase: "activation-upload-started" }), /inspect state/);
+  const candidateVersionId = f.verified.candidateVersionId;
+  for (const phase of ["activation-uploaded", "activation-selection-started", "activation-verified"])
+    await checkpoint({ ...base, candidateVersionId, phase });
+  assert.equal(JSON.parse(f.saved).phase, "activation-verified");
 });

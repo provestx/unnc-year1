@@ -3,26 +3,30 @@
 import fs from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { pathToFileURL } from "node:url";
+import { execFileSync } from "node:child_process";
 import { d1 } from "../../cloud-backup/cloud-api.mjs";
 import { lease } from "../../cloud-backup/lease.mjs";
-import { requireDispatch, cloudflare, wrangler } from "./release-backup.mjs";
+import { requireDispatch, cloudflare, wrangler, releaseConfig } from "./release-backup.mjs";
 import { assertBackup, publicVersion } from "./release-1-1.mjs";
 import { verifyTestedBuild } from "./release-tested-build.mjs";
 import { verifiedReleaseSource } from "./release-ci-status.mjs";
-import { readActiveVersion } from "./release-retained-upload.mjs";
+import { readActiveVersion, uploadRetained, selectVersion } from "./release-retained-upload.mjs";
 import { setReleaseMaintenance } from "./release-maintenance-setting.mjs";
 import { personalDatabase } from "./personal-release-workflow.mjs";
 import { migrateLargeUploads } from "./large-upload-0024.mjs";
 import { largeUploadSchemaPlan } from "./large-upload-schema-plan.mjs";
 import { prepareContainerRelease } from "./prepare-container-release.mjs";
 import { assertContainerOperationalConfig } from "./container-operational-config.mjs";
-import { createContainerCheckpoint, readContainerHealthProof } from "./container-deploy-checkpoint.mjs";
+import { createContainerCheckpoint, createContainerActivationCheckpoint, readContainerHealthProof } from "./container-deploy-checkpoint.mjs";
 import { deployContainersOnce } from "./container-deploy-once.mjs";
+import { activateContainersOnce } from "./container-activation-once.mjs";
+import { readOnlyReleaseSmoke } from "./release-smoke.mjs";
 
 const worker = "/workers/scripts/unncstudy-workbench";
 const environment = "/workers/services/unncstudy-workbench/environments/production";
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const closed = () => { throw Error("Container release stage unavailable; no automatic retry"); };
+const registryCredentialsForbidden = () => true;
 
 export async function runContainerProductionStage({ env = process.env } = {}) {
   requireDispatch(env);
@@ -32,6 +36,9 @@ export async function runContainerProductionStage({ env = process.env } = {}) {
       !/^[a-f0-9]{40}$/.test(mainSha ?? "") || !/^\d+-\d+$/.test(runId) || owner !== `publish-${runId}` ||
       env.RELEASE_0024_SQL_HASH !== largeUploadSchemaPlan().sha256 ||
       typeof env.RELEASE_MAINTENANCE_ETA !== "string" || !env.RELEASE_MAINTENANCE_ETA.trim() || env.RELEASE_MAINTENANCE_ETA.length > 100) closed();
+  // Wrangler 4.92 creates temporary registry credentials for container pushes.
+  // Production execution stays disabled while creating credentials is forbidden.
+  if (registryCredentialsForbidden()) throw Error("Container release disabled: Wrangler creates temporary registry credentials");
   // This input must come from independently obtained migration evidence; it
   // does not substitute for the runner's own receipt/schema inspection.
   verifyTestedBuild({ sha, tree }); assertBackup(env.RELEASE_BACKUP_DIR, mainSha);
@@ -54,6 +61,13 @@ export async function runContainerProductionStage({ env = process.env } = {}) {
   if (migration.state !== "already-applied-readback-confirmed") closed();
   const active = await readActiveVersion(), latest = await readLatest();
   if (active.id !== latest) closed();
+  if (!active.version.resources.bindings.some((row) => row.name === "MODEL_PROVIDER" && row.type === "plain_text" && row.text === "openai") || !env.OPENAI_RECORDS_PATH) closed();
+  // The existing record writer verifies exact current main, reads existing
+  // objects and refuses to overwrite different bytes. No model call is made.
+  await assertLease(); await assertMain();
+  try {
+    execFileSync(process.execPath, ["scripts/release-openai-records.mjs"], { stdio: "pipe", env: { ...env, RELEASE_VALIDATION_SCOPE: "large-upload-container-once", RELEASE_ADD_EMAIL_BINDING: "false", RELEASE_SOURCE_SHA: sha } });
+  } catch { closed(); }
   // Observe existing maintenance before changing it. An already-maintained
   // site is not automatically reopened by this staged operation.
   const maintenanceRead = await query("SELECT payload FROM task_sync_state WHERE id=?", ["site:maintenance"]);
@@ -99,7 +113,22 @@ export async function runContainerProductionStage({ env = process.env } = {}) {
       },
       readPublic: publicVersion,
     });
-    return { ...result, originalMaintenance: original.enabled, uploadsEnabled: false };
+    const stageId = result.versionId;
+    const activationCheckpoint = createContainerActivationCheckpoint({ query, assertLease, runId, source: sha, tree });
+    const activation = await activateContainersOnce({
+      sha, tree, stageVersionId: stageId, originalMaintenance: original.enabled,
+      assertLease, assertMain, assertMaintenance, inspectMigration,
+      verifyHealth: (candidateVersionId) => readContainerHealthProof({ query, assertLease, runId, source: sha, tree, candidateVersionId }),
+      assertModelSource: async (source) => source === sha,
+      readActive: readActiveVersion, readLatest,
+      restoreBuild: async () => { execFileSync("tar", ["-xzf", "outputs/release-build/workbench-build.tar.gz"]); verifyTestedBuild({ sha, tree }); },
+      upload: uploadRetained,
+      select: (id) => selectVersion(id, releaseConfig(`${env.RELEASE_BACKUP_DIR}/container-selection`)),
+      readPublic: publicVersion, checkpoint: activationCheckpoint,
+      reopen: () => setReleaseMaintenance(query, false),
+      verifyOpen: ({ expectedCommit }) => readOnlyReleaseSmoke({ expectedCommit, maintenance: false }),
+    });
+    return { ...activation, stagedVersionId: stageId, originalMaintenance: original.enabled, uploadsEnabled: true };
   } finally { prepared?.cleanup?.(); }
 }
 

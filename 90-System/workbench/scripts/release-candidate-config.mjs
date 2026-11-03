@@ -29,10 +29,13 @@ export const bindingStructure = (version) =>
     .map(({ name, type }) => ({ name, type }))
     .sort((a, b) => a.name.localeCompare(b.name));
 const largeUploadFlags = Object.freeze({ LARGE_UPLOADS_ENABLED: "true", LARGE_OFFICE_UPLOADS_ENABLED: "true", LARGE_IMAGE_UPLOADS_ENABLED: "true" });
-const selectedVariables = (activateLargeUploads) => ({ ...releaseVariables, ...(activateLargeUploads ? largeUploadFlags : {}) });
-export const requiredFlags = (version, activateLargeUploads = false) =>
+const selectedVariables = (activateLargeUploads, activationSource) => {
+  if (activateLargeUploads && !/^[a-f0-9]{40}$/.test(activationSource ?? "")) throw new Error("Exact activation source required");
+  return { ...releaseVariables, ...(activateLargeUploads ? { ...largeUploadFlags, MODEL_PROVIDER: "openai", OPENAI_MODEL_REVIEW_ID: `openai-luna-usd-20261101-${activationSource}`, OPENAI_REVIEW_SOURCE_REVISION: activationSource } : {}) };
+};
+export const requiredFlags = (version, activateLargeUploads = false, activationSource) =>
   Object.fromEntries(
-    Object.entries(selectedVariables(activateLargeUploads)).map(([name, expected]) => {
+    Object.entries(selectedVariables(activateLargeUploads, activationSource)).map(([name, expected]) => {
       const row = version.resources.bindings.find((item) => item.name === name);
       return [
         name,
@@ -47,10 +50,10 @@ export const requiredFlags = (version, activateLargeUploads = false) =>
 const emailSender = "noreply@unncstudy.online";
 export function bindingDeclarations(
   structure,
-  { addEmailBinding = false, emailRecipient, activateLargeUploads = false } = {},
+  { addEmailBinding = false, emailRecipient, activateLargeUploads = false, activationSource } = {},
 ) {
   if (typeof activateLargeUploads !== "boolean") throw new Error("Invalid large upload activation");
-  const variables = selectedVariables(activateLargeUploads);
+  const variables = selectedVariables(activateLargeUploads, activationSource);
   const declarations = [
     ...structure
       .filter(({ name }) => !Object.hasOwn(variables, name) && !(publicEmailRelease && name === "EMAIL"))
@@ -132,10 +135,10 @@ function resourceValues(version) {
 export function candidateConfiguration(
   before,
   candidate,
-  { addEmailBinding = false, emailRecipient, activateLargeUploads = false } = {},
+  { addEmailBinding = false, emailRecipient, activateLargeUploads = false, activationSource } = {},
 ) {
   if (typeof activateLargeUploads !== "boolean") throw new Error("Invalid large upload activation");
-  const variables = selectedVariables(activateLargeUploads);
+  const variables = selectedVariables(activateLargeUploads, activationSource);
   const inherited = (version) =>
     bindingStructure(version).filter(
       ({ name }) => !Object.hasOwn(variables, name),
@@ -150,7 +153,7 @@ export function candidateConfiguration(
   const unique = (version) =>
     new Set(version.resources.bindings.map(({ name }) => name)).size ===
     version.resources.bindings.length;
-  const flags = requiredFlags(candidate, activateLargeUploads);
+  const flags = requiredFlags(candidate, activateLargeUploads, activationSource);
   if (addEmailBinding)
     bindingDeclarations(before.resources.bindings, {
       addEmailBinding,

@@ -139,6 +139,7 @@ export async function serializeRetained({
       addEmailBinding,
       emailRecipient,
       activateLargeUploads,
+      activationSource: activateLargeUploads ? sha : undefined,
     });
     metadata.keep_bindings = [
       "plain_text",
@@ -246,6 +247,7 @@ export async function uploadRetained({
       addEmailBinding,
       emailRecipient,
       activateLargeUploads,
+      activationSource: activateLargeUploads ? sha : undefined,
     }).valid
   )
     throw new Error("Uploaded candidate configuration did not read back");

@@ -61,3 +61,32 @@ export async function readContainerHealthProof({ query, assertLease, runId, sour
   await assertLease();
   return proof.state === "ready";
 }
+
+export function createContainerActivationCheckpoint({ query, assertLease, runId, source, tree }) {
+  if (typeof query !== "function" || typeof assertLease !== "function" || !/^\d+-\d+$/.test(runId ?? "") ||
+      !sha.test(source ?? "") || !sha.test(tree ?? "")) closed();
+  const activationKey = "release:large-container-activation:v1";
+  const phases = ["activation-upload-started", "activation-uploaded", "activation-selection-started", "activation-verified"];
+  let prior = null, index = 0, stage;
+  const read = async () => {
+    await assertLease();
+    const result = await query("SELECT payload FROM task_sync_state WHERE id=?", [activationKey]);
+    if (!Array.isArray(result?.results) || result.results.length > 1) closed();
+    return result.results[0]?.payload ?? null;
+  };
+  return async (item) => {
+    if (!item || item.phase !== phases[index] || item.sha !== source || item.tree !== tree || !uuid.test(item.stageVersionId ?? "") ||
+        (index === 0 ? Object.keys(item).sort().join(",") !== "phase,sha,stageVersionId,tree" :
+          Object.keys(item).sort().join(",") !== "candidateVersionId,phase,sha,stageVersionId,tree") ||
+        (index > 0 && (!uuid.test(item.candidateVersionId ?? "") || item.candidateVersionId === item.stageVersionId || item.stageVersionId !== stage)) ||
+        (index > 1 && JSON.parse(prior).candidateVersionId !== item.candidateVersionId) || await read() !== prior) closed();
+    const payload = JSON.stringify({ version: 1, runId, ...item });
+    await assertLease();
+    try {
+      if (index === 0) await query("INSERT INTO task_sync_state(id,payload) VALUES(?,?) ON CONFLICT(id) DO NOTHING", [activationKey, payload]);
+      else await query("UPDATE task_sync_state SET payload=? WHERE id=? AND payload=?", [payload, activationKey, prior]);
+    } catch { /* An uncertain write is settled only by exact readback. */ }
+    if (await read() !== payload) closed();
+    stage ??= item.stageVersionId; prior = payload; index++;
+  };
+}
