@@ -659,8 +659,24 @@ function splitLongRecallEvidence(
   const joined: Source[] = [];
   for (const source of compact) {
     const previous = joined.at(-1);
-    const combined = previous && previous.excerpt + source.excerpt;
     const page = input.extractedPages.find((item) => item.page === source.page);
+    let combined = previous && previous.excerpt + source.excerpt;
+    if (
+      previous && page && previous.page === source.page &&
+      (previous.unit ?? "page") === (source.unit ?? "page")
+    ) {
+      // Preserve every quoted character while avoiding duplicate slots for
+      // consecutive quotations that overlap in the original page.
+      for (let overlap = Math.min(previous.excerpt.length, source.excerpt.length); overlap > 0; overlap--) {
+        if (previous.excerpt.endsWith(source.excerpt.slice(0, overlap))) {
+          const candidate = previous.excerpt + source.excerpt.slice(overlap);
+          if (candidate.length <= 8000 && page.text.includes(candidate)) {
+            combined = candidate;
+            break;
+          }
+        }
+      }
+    }
     if (
       previous &&
       combined &&
