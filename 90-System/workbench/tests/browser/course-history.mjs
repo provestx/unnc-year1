@@ -125,7 +125,13 @@ async function context(width = 1280, height = 800) {
 }
 async function login(page, username) {
   await page.goto(url + "/auth/login");
-  await page.getByLabel("用户名").fill(username);
+  assert.ok(
+    ["alice_demo", "bob_demo"].includes(username),
+    "Known synthetic account required",
+  );
+  await page
+    .getByLabel("邮箱", { exact: true })
+    .fill(username + "@example.invalid");
   try {
     await page.getByLabel("密码", { exact: true }).fill(credentials[username]);
   } catch {
