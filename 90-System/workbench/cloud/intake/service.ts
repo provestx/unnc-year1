@@ -1804,6 +1804,33 @@ export class IntakeService implements IntakePort {
       return clone(previous.status);
     return this.draftAttempt(principal, input);
   }
+  private rejectedQuestionAttemptCheck(
+    owner: string,
+    intakeId: string,
+    operationId: string,
+    revision: string,
+    attempt: number,
+  ): Statement {
+    return {
+      sql: `SELECT CASE WHEN EXISTS(
+        SELECT 1 FROM material_intake_operations o
+        JOIN workbench_snapshot w ON w.id='stage2-budget:execution.'||o.actor_id||'.'||o.operation_id
+        WHERE o.actor_id=? AND o.intake_id=? AND o.route='/materials/regenerate-questions'
+          AND o.operation_id=? AND o.state='complete' AND json_valid(o.receipt)
+          AND json_extract(o.receipt,'$.modelJob.operationId')=o.operation_id
+          AND json_extract(o.receipt,'$.modelJob.state')='unknown'
+          AND json_extract(o.receipt,'$.modelJob.intent')='recall_questions'
+          AND json_extract(o.receipt,'$.modelJob.revision')=?
+          AND json_extract(o.receipt,'$.modelJob.attempt')=?
+          AND json_valid(w.payload) AND json_extract(w.payload,'$.state')='unknown'
+          AND json_extract(w.payload,'$.failurePhase')='transport'
+          AND json_extract(w.payload,'$.result.providerHttpStatus')=403
+          AND json_type(w.payload,'$.receipt') IS NULL
+      ) THEN 1 ELSE 0 END`,
+      bindings: [owner, intakeId, operationId, revision, attempt],
+    };
+  }
+
   async regenerateQuestionsStatus(
     principal: TrustedPrincipal,
     raw: z.infer<typeof regenerateQuestionsSchema>,
@@ -1847,16 +1874,27 @@ export class IntakeService implements IntakePort {
     // Read only bounded execution metadata for this already-authorized owner
     // and operation. A provider rejection is not evidence of zero billing.
     let providerRejection: "access_denied" | undefined;
-    if (job.state === "unknown") {
+    if (
+      job.state === "unknown" &&
+      current.status.modelJob?.operationId === input.operationId &&
+      current.status.modelJob.state === "unknown" &&
+      !current.workDeadline &&
+      !current.textBatches &&
+      !current.visualBatches
+    ) {
       try {
-        const result = await this.options.repository.db.prepare(
-          `SELECT json_extract(payload,'$.state') AS state,
-                  json_extract(payload,'$.failurePhase') AS phase,
-                  json_extract(payload,'$.result.providerHttpStatus') AS http_status,
-                  json_type(payload,'$.receipt') AS receipt_type
-             FROM workbench_snapshot WHERE id=? AND json_valid(payload)`,
-        ).bind(`stage2-budget:execution.${owner}.${input.operationId}`).first<{state:string;phase:string;http_status:number;receipt_type:string|null}>();
-        if (result?.state === "unknown" && result.phase === "transport" && result.http_status === 403 && result.receipt_type == null)
+        const check = this.rejectedQuestionAttemptCheck(
+          owner,
+          operation.intakeId,
+          input.operationId,
+          current.status.revision,
+          current.status.attempt,
+        );
+        const result = await this.options.repository.db
+          .prepare(check.sql)
+          .bind(...check.bindings)
+          .first<Record<string, number>>();
+        if (result && Object.values(result)[0] === 1)
           providerRejection = "access_denied";
       } catch {
         // An unavailable diagnostic never changes the underlying job state.
@@ -1919,7 +1957,8 @@ export class IntakeService implements IntakePort {
     // Read the durable diagnostic rather than interpreting a transport error as
     // proof of a zero-send attempt. Old clients do not receive this field.
     if (
-      status.modelJob?.state === "failed" &&
+      (status.modelJob?.state === "failed" ||
+        status.modelJob?.state === "unknown") &&
       status.modelJob.operationId === input.operationId
     ) {
       try {
@@ -3155,8 +3194,30 @@ export class IntakeService implements IntakePort {
       ? automaticAuthorityContext(automatic, this.options.repository, previous)
       : null;
     if (!regenerate) this.unexpired(previous);
-    if (regenerate && previous.status.modelJob?.state === "unknown")
-      return clone(previous.status);
+    let rejectedAttemptCheck: Statement | undefined;
+    if (regenerate && previous.status.modelJob?.state === "unknown") {
+      // Only a complete, single-call operation with a recorded provider 403
+      // and no capture may be superseded. Keep its receipt and unknown charge.
+      if (
+        previous.textBatches ||
+        previous.visualBatches ||
+        previous.workDeadline
+      )
+        return clone(previous.status);
+      const check = this.rejectedQuestionAttemptCheck(
+        owner,
+        input.intakeId,
+        previous.status.modelJob.operationId,
+        previous.status.revision,
+        previous.status.attempt,
+      );
+      const proof = await this.options.repository.db
+        .prepare(check.sql)
+        .bind(...check.bindings)
+        .first<Record<string, number>>();
+      if (!proof || Object.values(proof)[0] !== 1) return clone(previous.status);
+      rejectedAttemptCheck = check;
+    }
     if (
       regenerate &&
       previous.workDeadline &&
@@ -3212,7 +3273,7 @@ export class IntakeService implements IntakePort {
       : (automaticContext?.checks ?? []);
     if (
       previous.workDeadline ||
-      previous.status.modelJob?.state === "unknown" ||
+      (previous.status.modelJob?.state === "unknown" && !rejectedAttemptCheck) ||
       previous.status.revision !== input.expectedRevision ||
       previous.status.state !==
         (regenerate ? "committed" : "awaiting_confirmation") ||
@@ -3341,7 +3402,9 @@ export class IntakeService implements IntakePort {
           ...this.op(owner, route, input.operationId, hash, null, "pending"),
           intakeId: input.intakeId,
         },
-        sourceChecks,
+        rejectedAttemptCheck
+          ? [...sourceChecks, rejectedAttemptCheck]
+          : sourceChecks,
       ))
     )
       return this.replayConflict(principal, owner, route, input, hash, true);

@@ -73,6 +73,7 @@ function BoundQuestionRegeneration(props: Props) {
   const [message, setMessage] = useState("");
   const [generationNotices, setGenerationNotices] = useState<string[]>([]);
   const [canRecoverCaptured, setCanRecoverCaptured] = useState(false);
+  const [canRetryRejected, setCanRetryRejected] = useState(false);
   const [needsOcr, setNeedsOcr] = useState(false);
   const [questions, setQuestions] = useState<
     "loading" | "empty" | "present" | "unavailable"
@@ -223,12 +224,14 @@ function BoundQuestionRegeneration(props: Props) {
           });
       if (status.providerRejection === "access_denied") {
         setCanRecoverCaptured(false);
+        setCanRetryRejected(true);
         setPending(true);
         setMessage(
-          "AI 服务商拒绝了这次请求。请联系管理员检查服务访问权限；费用状态仍待核对，系统不会自动重复发送。",
+          "AI 服务商拒绝了这次请求，未取得结果；费用状态仍待核对。可以主动发起新的生成，旧记录会保留。",
         );
         return;
       }
+      setCanRetryRejected(false);
       // Checking a previously unknown operation can also reconnect an already
       // captured response. This endpoint is capture-only and uses the same
       // operation; it never dispatches another model request. Keep the
@@ -461,6 +464,20 @@ function BoundQuestionRegeneration(props: Props) {
           onClick={() => void recover()}
         >
           尝试接回已生成结果
+        </Button>
+      )}
+      {pending && canRetryRejected && (
+        <Button
+          type="button"
+          variant="outline"
+          disabled={busy}
+          onClick={() => {
+            rememberOperation(null);
+            setCanRetryRejected(false);
+            void generate();
+          }}
+        >
+          重新生成练习题
         </Button>
       )}
       {needsOcr && !pending && (
