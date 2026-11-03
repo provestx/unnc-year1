@@ -90,3 +90,36 @@ test("a revoked write guard prevents beginning an R2 upload", async () => {
   await assert.rejects(store.begin({ ownerId: randomUUID(), operationId: randomUUID(), attemptId: randomUUID(), byteLength: 3, originalSha256: "a".repeat(64) }));
   assert.equal(starts, 0);
 });
+
+test("the writer gate spans multipart operations and rejects later dispatches after revocation", async () => {
+  const backing = fakeBucket(), calls = [], bytes = Uint8Array.of(1, 2, 3);
+  let active = false, revoked = false, release;
+  const suspended = new Promise((resolve) => { release = resolve; });
+  const bucket = {
+    async createMultipartUpload(key, options) { assert.equal(active, true); calls.push("begin"); return backing.createMultipartUpload(key, options); },
+    resumeMultipartUpload(key, id) {
+      const upload = backing.resumeMultipartUpload(key, id);
+      return {
+        async uploadPart(number, data) { assert.equal(active, true); calls.push("part"); await suspended; assert.equal(active, true); return upload.uploadPart(number, data); },
+        async complete(parts) { assert.equal(active, true); calls.push("complete"); return upload.complete(parts); },
+      };
+    },
+    get: backing.get,
+  };
+  const gate = { async run(work) {
+    if (revoked) throw Error("gate revoked");
+    assert.equal(active, false); active = true;
+    try { return await work(); } finally { active = false; }
+  } };
+  const store = new R2LargeUploadStorage(bucket, undefined, gate);
+  const session = await store.begin({ ownerId: randomUUID(), operationId: randomUUID(), attemptId: randomUUID(), byteLength: bytes.length, originalSha256: digest(bytes) });
+  const pending = store.uploadPart(session, 1, bytes, digest(bytes));
+  await Promise.resolve();
+  assert.equal(active, true);
+  release();
+  const part = await pending;
+  await store.complete(session, [part]);
+  revoked = true;
+  await assert.rejects(store.begin({ ...session, attemptId: randomUUID() }), /gate revoked/);
+  assert.deepEqual(calls, ["begin", "part", "complete"]);
+});

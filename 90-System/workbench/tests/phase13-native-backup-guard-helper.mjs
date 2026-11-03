@@ -194,6 +194,7 @@ export async function buildPhase13(t) {
   const api = await import(pathToFileURL(path.join(temp, "api.mjs")));
   const worker = `
     import {createProductionBackupGuardClass,createProductionBackupGuardRpcClient,withProductionBackupGuardWriter} from "./cloud/production-backup-guard.ts";
+    import {withLargeUploadWriter} from "./cloud/intake/large-upload-writer-guard.ts";
     import {createProductionBackupD1Verifier} from "./cloud/production-backup-d1-verifier.ts";
     import {productionBackupCanonicalJson as canonical,productionBackupDigest as digest,ProductionBackupError} from "./cloud/production-backup.ts";
     const boundedR2Reader=${boundedR2Reader.toString()};
@@ -214,6 +215,7 @@ export async function buildPhase13(t) {
       if(input.method==="inspectRecords")value=await stub.inspectRecords();
       else if(input.method==="rawRpc")value=await stub.rpc(args[0]);
       else if(input.method==="syntheticWriterFlow") {const client=createProductionBackupGuardRpcClient(stub),p=args[0];value=await withProductionBackupGuardWriter(client,p.admission,async gate=>{const pending=gate.run(()=>env.SOURCE_DB.prepare("INSERT INTO synthetic_only(id) VALUES(?)").bind(p.label).run());if(p.detached){pending.catch(()=>{});return "detached";}await pending;return "applied";});}
+      else if(input.method==="syntheticMultipartWriter") {const client=createProductionBackupGuardRpcClient(stub),p=args[0];value=await withLargeUploadWriter({guard:client,admission:p.admission,bucket:env.SOURCE,async beforeWrite(){},async work(storage){await env.SOURCE_DB.prepare("INSERT INTO synthetic_only(id) VALUES(?)").bind(p.admission.requestId).run();const bytes=new Uint8Array([1,2,3]),session=await storage.begin(p.session),part=await storage.uploadPart(session,1,bytes,p.session.originalSha256);if(p.interrupt)throw Error("synthetic interruption");await storage.complete(session,[part]);if(!await storage.verify(session))throw Error("missing completed object");return "verified";}});}
       else {const client=createProductionBackupGuardRpcClient(stub);if(typeof client[input.method]!=="function")throw new ProductionBackupError("INVALID_PORT");value=await client[input.method](...args);}
       return Response.json({ok:true,value:dto(value)});
     }catch(error){const known=${JSON.stringify(errors)}.find(code=>String(error.message).includes(code));return Response.json({ok:false,code:error.code??known??"PORT_FAILURE",nativeError:error instanceof ProductionBackupError,message:String(error.message)})}}};

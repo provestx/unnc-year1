@@ -85,7 +85,15 @@ export async function largeUploadOriginalId(session: LargeUploadSession): Promis
 }
 
 export class R2LargeUploadStorage {
-  constructor(private readonly bucket: R2Bucket, private readonly beforeWrite?: () => Promise<void>) {}
+  constructor(private readonly bucket: R2Bucket, private readonly beforeWrite?: () => Promise<void>,
+    private readonly writeGate?: { run<T>(work: () => Promise<T>): Promise<T> }) {}
+
+  // The gate must hold a native writer ticket for the entire operation, not
+  // merely check a lease before dispatch. The caller owns the ticket lifetime.
+  private async write<T>(work: () => Promise<T>): Promise<T> {
+    const dispatch = async () => { await this.beforeWrite?.(); return work(); };
+    return this.writeGate ? this.writeGate.run(dispatch) : dispatch();
+  }
 
   // Candidate building block for protected in-flight backup. It is not wired
   // into uploads until the database snapshot and restore transitions can also
@@ -94,9 +102,8 @@ export class R2LargeUploadStorage {
     const key = largeUploadPartMirrorKey(session, number);
     if (!(bytes instanceof Uint8Array) || bytes.length !== expectedPartLength(session, number) ||
         !sha256.safeParse(expectedSha256).success || bytesToHex(newSha256(bytes)) !== expectedSha256) invalid();
-    await this.beforeWrite?.();
-    await this.bucket.put(key, bytes, { onlyIf: { etagDoesNotMatch: "*" },
-      httpMetadata: { contentType: "application/octet-stream", cacheControl: "private, no-store" } });
+    await this.write(() => this.bucket.put(key, bytes, { onlyIf: { etagDoesNotMatch: "*" },
+      httpMetadata: { contentType: "application/octet-stream", cacheControl: "private, no-store" } }));
     // A conditional conflict may be a prior identical write or a conflicting
     // object. Read and verify; neither response loss nor an ETag proves content.
     await this.readMirroredPart(session, number, expectedSha256);
@@ -134,8 +141,7 @@ export class R2LargeUploadStorage {
     const key = objectKey(input.ownerId, input.operationId, input.attemptId);
     if (!Number.isSafeInteger(input.byteLength) || input.byteLength < 1 || input.byteLength > LARGE_UPLOAD_MAX_BYTES ||
         !sha256.safeParse(input.originalSha256).success) invalid();
-    await this.beforeWrite?.();
-    const upload = await this.bucket.createMultipartUpload(key, { httpMetadata: { contentType: "application/octet-stream", cacheControl: "private, no-store" } });
+    const upload = await this.write(() => this.bucket.createMultipartUpload(key, { httpMetadata: { contentType: "application/octet-stream", cacheControl: "private, no-store" } }));
     const session = { ...input, uploadId: upload.uploadId };
     checkSession(session);
     return session;
@@ -145,8 +151,7 @@ export class R2LargeUploadStorage {
     const key = checkSession(session);
     if (!(bytes instanceof Uint8Array) || bytes.length !== expectedPartLength(session, partNumber) ||
         !sha256.safeParse(expectedSha256).success || bytesToHex(newSha256(bytes)) !== expectedSha256) invalid();
-    await this.beforeWrite?.();
-    const part = await this.bucket.resumeMultipartUpload(key, session.uploadId).uploadPart(partNumber, bytes);
+    const part = await this.write(() => this.bucket.resumeMultipartUpload(key, session.uploadId).uploadPart(partNumber, bytes));
     if (part.partNumber !== partNumber || typeof part.etag !== "string" || !part.etag || part.etag.length > 1024)
       throw new IntakeError("UNAVAILABLE", 503, true);
     return { partNumber, etag: part.etag, sha256: expectedSha256, byteLength: bytes.length };
@@ -158,8 +163,7 @@ export class R2LargeUploadStorage {
     if (parts.length !== count || parts.some((part, index) => part.partNumber !== index + 1 ||
       part.byteLength !== expectedPartLength(session, index + 1) || !sha256.safeParse(part.sha256).success ||
       typeof part.etag !== "string" || !part.etag || part.etag.length > 1024)) invalid();
-    await this.beforeWrite?.();
-    await this.bucket.resumeMultipartUpload(key, session.uploadId).complete(parts.map(({ partNumber, etag }) => ({ partNumber, etag })));
+    await this.write(() => this.bucket.resumeMultipartUpload(key, session.uploadId).complete(parts.map(({ partNumber, etag }) => ({ partNumber, etag }))));
   }
 
   // Verify a completed staging object with bounded memory before publishing it.
@@ -293,22 +297,30 @@ export class R2LargeUploadStorage {
       if (source) await source.body.cancel();
       throw new IntakeError("SOURCE_UNAVAILABLE", 403);
     }
-    try { await this.beforeWrite?.(); } catch (error) { await source.body.cancel(); throw error; }
     // R2 accepts a streamed PUT only when its length is known. Keep the copy
     // bounded using the runtime's fixed-length stream rather than buffering it.
-    const bridge = new FixedLengthStream(session.byteLength), abort = new AbortController();
-    const piping = source.body.pipeTo(bridge.writable, { signal: abort.signal });
     let written: R2Object | null;
     try {
-      written = await this.bucket.put(privateStorageKey, bridge.readable, {
-        onlyIf: { etagDoesNotMatch: "*" }, sha256: session.originalSha256,
-        httpMetadata: { contentType: "application/octet-stream", cacheControl: "private, no-store" },
+      written = await this.write(async () => {
+        const bridge = new FixedLengthStream(session.byteLength), abort = new AbortController();
+        const piping = source.body.pipeTo(bridge.writable, { signal: abort.signal });
+        let result: R2Object | null;
+        try {
+          result = await this.bucket.put(privateStorageKey, bridge.readable, {
+            onlyIf: { etagDoesNotMatch: "*" }, sha256: session.originalSha256,
+            httpMetadata: { contentType: "application/octet-stream", cacheControl: "private, no-store" },
+          });
+          if (!result) abort.abort();
+          await piping.catch((error) => { if (result) throw error; });
+          return result;
+        } catch (error) {
+          abort.abort();
+          await piping.catch(() => {});
+          throw error;
+        }
       });
-      if (!written) abort.abort();
-      await piping.catch((error) => { if (written) throw error; });
     } catch (error) {
-      abort.abort();
-      await piping.catch(() => {});
+      try { await source.body.cancel(); } catch { /* The copy may already have owned the stream. */ }
       throw error;
     }
     if (!written) {
