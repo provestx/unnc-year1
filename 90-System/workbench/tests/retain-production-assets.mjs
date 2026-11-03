@@ -256,6 +256,7 @@ test("generated Worker keeps authentication, response headers and named exports 
         const headers = new Headers(response.headers);
         headers.set("Cache-Control", "private, no-store");
         headers.set("X-Workbench-Version", "synthetic-version");
+        headers.set("X-Synthetic-Manifest-Match", String(env.PUBLIC_FRONTEND_ASSETS?.has(pathname) === true));
         return new Response(response.body, {status: response.status, headers});
       }
     };
@@ -297,6 +298,7 @@ test("generated Worker keeps authentication, response headers and named exports 
     new Uint8Array(f.files["_next/static/chunks/page.js"]),
   );
   assert.equal(frontend.headers.get("Cache-Control"), "private, no-store");
+  assert.equal(frontend.headers.get("X-Synthetic-Manifest-Match"), "true");
   assert.equal(
     frontend.headers.get("X-Workbench-Version"),
     "synthetic-version",
@@ -312,4 +314,7 @@ test("generated Worker keeps authentication, response headers and named exports 
     "retained original material",
   );
   assert.deepEqual(delegated, ["/__private/files/study.md"]);
+  const old = await get("/_next/static/chunks/old-12345678.js");
+  assert.equal(old.headers.get("X-Synthetic-Manifest-Match"), "false");
+  assert.equal(old.headers.get("Cache-Control"), "private, no-store");
 });

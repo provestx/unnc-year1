@@ -156,6 +156,7 @@ export default {
             const fingerprinted =
               ["GET", "HEAD"].includes(request.method) &&
               result.status === 200 && !url.search &&
+              env.PUBLIC_FRONTEND_ASSETS?.has(path) === true &&
               /^\/_next\/static\/(?:chunks|css)\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_.-]+[-.][A-Za-z0-9_-]{8,}\.(?:js|css)$/.test(path) &&
               (path.endsWith(".css")
                 ? /^text\/css(?:;|$)/i.test(headers.get("Content-Type") ?? "")
