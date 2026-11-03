@@ -156,6 +156,7 @@ type Options = {
   storage: PrivateStorage;
   parser: DocumentParser;
   largeOriginalStorage?: R2LargeUploadStorage;
+  allowLargeOffice?: boolean;
   provider: DraftProviderPort;
   validator: DraftValidationPort;
   tasks: TaskConfirmationPort &
@@ -478,11 +479,14 @@ export class IntakeService implements IntakePort {
   }
   // Candidate internal handoff only. Do not expose until the large-file parser
   // and backup path support the original; staged completion alone is not intake.
-  async adoptLargePdf(principal: TrustedPrincipal, raw: LargeUploadState, largeStorage: R2LargeUploadStorage): Promise<IntakeStatus> {
+  async adoptLargePdf(principal: TrustedPrincipal, raw: LargeUploadState, largeStorage: R2LargeUploadStorage, allowOffice = false): Promise<IntakeStatus> {
     const owner = account(principal, "own:uploads:write"), state = validateLargeUploadState(raw);
+    const officeKind = allowOffice ? /\.(docx|pptx)$/i.exec(state.filename)?.[1].toLowerCase() : undefined;
     if (!this.options.repository.options.largeUploads || state.ownerId !== owner || !state.uploadId ||
-        !["complete", "published"].includes(state.state) || !/\.pdf$/i.test(state.filename))
+        !["complete", "published"].includes(state.state) || (!/\.pdf$/i.test(state.filename) && !officeKind))
       throw new IntakeError("INVALID_INPUT", 422);
+    const mediaType = officeKind === "docx" ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : officeKind === "pptx" ? "application/vnd.openxmlformats-officedocument.presentationml.presentation" : "application/pdf";
+    const sourceUnit = officeKind === "docx" ? "document" : officeKind === "pptx" ? "slide" : "page";
     const autoProcess = { courseId: state.courseId, generateExercises: state.generateExercises,
       ...(state.reviewBeforeArchive ? { reviewBeforeArchive: true as const } : {}) };
     const hash = await requestHash({ contractVersion: CONTRACT_VERSION, operationId: state.operationId, filename: state.filename,
@@ -502,7 +506,7 @@ export class IntakeService implements IntakePort {
     const intakeId = `${idHash.slice(0, 8)}-${idHash.slice(8, 12)}-4${idHash.slice(13, 16)}-8${idHash.slice(17, 20)}-${idHash.slice(20, 32)}`;
     const stamp = state.createdAt;
     const status: IntakeStatus = { contractVersion: CONTRACT_VERSION, intakeId, revision: state.revision, state: "staged", attempt: 0,
-      receipt: null, document: { mediaType: "application/pdf", sourceUnit: "page", unitCount: null }, draft: null, failure: null, retentionUntil: expires.toISOString() };
+      receipt: null, document: { mediaType, sourceUnit, unitCount: null }, draft: null, failure: null, retentionUntil: expires.toISOString() };
     const record: IntakeRecord = {
       autoProcess: { version: 1, authorizationRevision: crypto.randomUUID(), grantRevision: authority.principal.grantRevision, ...autoProcess,
         courseName: selectedCourse.course.name, coursePreferenceRevision: selectedCourse.preferenceRevision, coursePreferencePayload: selectedCourse.preferencePayload,
@@ -1585,7 +1589,8 @@ export class IntakeService implements IntakePort {
       let parse: () => Promise<import("./ports").ParsedDocument>;
       if (previous.byteLength > MAX_BYTES) {
         const storage = this.options.largeOriginalStorage, parser = this.options.parser.parseRange;
-        if (!this.options.repository.options.largeUploads || !storage || !parser || !/\.pdf$/i.test(previous.filename))
+        if (!this.options.repository.options.largeUploads || !storage || !parser ||
+            (!/\.pdf$/i.test(previous.filename) && !(this.options.allowLargeOffice && /\.(?:docx|pptx)$/i.test(previous.filename))))
           throw new IntakeError("UNAVAILABLE", 503, false);
         const source = { ownerId: previous.ownerId, originalId: previous.original.originalId, byteLength: previous.byteLength, serverSha256: previous.original.serverSha256 };
         const proof = await this.withTimeout(storage.verifyOriginal(source, controller.signal), controller);

@@ -4,7 +4,9 @@ import { R2LargeUploadStorage } from "./intake/large-upload-storage";
 // and protected backup/restore have been deployed and verified together.
 export function configuredLargeUpload(env: {
   LARGE_UPLOADS_ENABLED?: string;
+  LARGE_OFFICE_UPLOADS_ENABLED?: string;
   LARGE_PDF_CONTAINER?: DurableObjectNamespace;
+  LARGE_OFFICE_CONTAINER?: DurableObjectNamespace;
   MATERIAL_ORIGINALS?: R2Bucket;
 }) {
   if (env.LARGE_UPLOADS_ENABLED !== "true") return undefined;
@@ -14,6 +16,9 @@ export function configuredLargeUpload(env: {
     typeof env.LARGE_PDF_CONTAINER?.idFromName !== "function"
   )
     throw new Error("Large upload bindings unavailable");
+  if (env.LARGE_OFFICE_UPLOADS_ENABLED === "true" &&
+      (typeof env.LARGE_OFFICE_CONTAINER?.get !== "function" || typeof env.LARGE_OFFICE_CONTAINER?.idFromName !== "function"))
+    throw new Error("Large Office binding unavailable");
   return {
     largeUploads: true as const,
     largeUploadBucket: env.MATERIAL_ORIGINALS,
@@ -25,6 +30,12 @@ export function configuredLargeUpload(env: {
           .fetch(request);
       },
     },
+    ...(env.LARGE_OFFICE_UPLOADS_ENABLED === "true" ? { largeOfficeParser: {
+      fetch(request: Request) {
+        const namespace = env.LARGE_OFFICE_CONTAINER!;
+        return namespace.get(namespace.idFromName("large-office-parser-v1")).fetch(request);
+      },
+    } } : {}),
     largeOriginalStorage: new R2LargeUploadStorage(env.MATERIAL_ORIGINALS),
   };
 }

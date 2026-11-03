@@ -20,6 +20,7 @@ import { D1LargeUploadRepository } from "./intake/large-upload-repository";
 import { R2LargeUploadStorage } from "./intake/large-upload-storage";
 import { LargeUploadService } from "./intake/large-upload-service";
 import { withLargePdfParser } from "./intake/large-pdf-parser";
+import { withLargeOfficeParser } from "./intake/large-office-parser";
 import { IntakeService } from "./intake/service";
 import { runAutomaticUploads } from "./intake/automatic-runner";
 import { MaterialService } from "./materials/service";
@@ -118,6 +119,7 @@ export function createStage2Modules(
     largeUploads?: boolean;
     largeUploadBucket?: R2Bucket;
     largePdfParser?: { fetch(request: Request): Promise<Response> };
+    largeOfficeParser?: { fetch(request: Request): Promise<Response> };
     parseTimeoutMs?: number;
     requestDrivenIntake?: boolean;
     enqueueWork?: (job: Stage2WorkJob) => Promise<void>;
@@ -201,10 +203,12 @@ export function createStage2Modules(
     },
   };
   const ledger = new D1DraftAttemptLedger(db);
+  const pdfParser = options.largePdfParser ? withLargePdfParser(options.parser, options.largePdfParser) : options.parser;
   const intake = new IntakeService({
     repository,
     storage,
-    parser: options.largePdfParser ? withLargePdfParser(options.parser, options.largePdfParser) : options.parser,
+    parser: options.largeOfficeParser ? withLargeOfficeParser(pdfParser, options.largeOfficeParser) : pdfParser,
+    allowLargeOffice: Boolean(options.largeOfficeParser),
     ...(options.largeUploads && options.largeUploadBucket ? { largeOriginalStorage: new R2LargeUploadStorage(options.largeUploadBucket) } : {}),
     provider,
     validator: draftValidator,
@@ -486,7 +490,7 @@ export function createStage2Modules(
         return new LargeUploadService(largeRepository, new R2LargeUploadStorage(options.largeUploadBucket!, async () => {
           await ports.identity.revalidate(fresh);
           await assertMaintenanceOpen(db);
-        }), (principal, state, largeStorage) => intake.adoptLargePdf(principal, state, largeStorage));
+        }), (principal, state, largeStorage) => intake.adoptLargePdf(principal, state, largeStorage, Boolean(options.largeOfficeParser)), Boolean(options.largeOfficeParser));
       },
     } : {}),
     intake: {

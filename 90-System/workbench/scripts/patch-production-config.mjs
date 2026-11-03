@@ -1,5 +1,8 @@
 // Production configuration only; importing this module never reads study files or initializes local state.
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createHash } from "node:crypto";
 import {
   materialR2Additions,
   stage2VariableAdditions,
@@ -8,6 +11,7 @@ import {
 export function patchConfig({
   approve1_0Bindings = false,
   prepareLargePdfContainer = false,
+  largeOfficeContext = null,
 } = {}) {
   if (
     typeof approve1_0Bindings !== "boolean" ||
@@ -123,6 +127,37 @@ export function patchConfig({
     );
     config.containers = containers;
     // Do not enable uploads: schema, recovery, cost and deployment are separate.
+  }
+  if (largeOfficeContext !== null) {
+    if (!prepareLargePdfContainer || !largeOfficeContext || typeof largeOfficeContext !== "object" ||
+        typeof largeOfficeContext.directory !== "string" || !/^[a-f0-9]{64}$/.test(largeOfficeContext.parserSha256))
+      throw new Error("Explicit prepared Office context and PDF opt-in required");
+    const directory = path.resolve(largeOfficeContext.directory);
+    if (path.dirname(directory) !== os.tmpdir() || !path.basename(directory).startsWith("unnc-office-image-") || fs.realpathSync(directory) !== directory ||
+        fs.readdirSync(directory).sort().join(",") !== "Dockerfile,office-parser.mjs,runner.mjs,server.mjs")
+      throw new Error("Invalid Office build context");
+    for (const name of ["Dockerfile", "office-parser.mjs", "runner.mjs", "server.mjs"])
+      if (!fs.lstatSync(path.join(directory, name)).isFile()) throw new Error("Invalid Office build context");
+    const digest = (file) => createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+    if (digest(path.join(directory, "office-parser.mjs")) !== largeOfficeContext.parserSha256 ||
+        ["Dockerfile", "runner.mjs", "server.mjs"].some((name) => digest(path.join(directory, name)) !== digest(path.join(import.meta.dirname, "../services/large-office", name))))
+      throw new Error("Office build context differs from reviewed sources");
+    const bindings = config.durable_objects.bindings, migrations = config.migrations, containers = config.containers;
+    const canonical = (value) => Array.isArray(value) ? value.map(canonical) : value && typeof value === "object"
+      ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonical(value[key])])) : value;
+    const addExact = (list, expected, conflicts) => {
+      const existing = list.filter(conflicts);
+      if (existing.length > 1 || (existing.length && JSON.stringify(canonical(existing[0])) !== JSON.stringify(canonical(expected))))
+        throw new Error("Large Office container configuration conflicts");
+      if (!existing.length) list.push(expected);
+    };
+    addExact(bindings, { name: "LARGE_OFFICE_CONTAINER", class_name: "LargeOfficeContainer" },
+      (row) => row.name === "LARGE_OFFICE_CONTAINER" || row.class_name === "LargeOfficeContainer");
+    addExact(migrations, { tag: "v3-large-office", new_sqlite_classes: ["LargeOfficeContainer"] },
+      (row) => row.tag === "v3-large-office" || row.new_sqlite_classes?.includes("LargeOfficeContainer"));
+    addExact(containers, { class_name: "LargeOfficeContainer", image: path.join(directory, "Dockerfile"), image_build_context: directory, instance_type: "basic", max_instances: 1 },
+      (row) => row.class_name === "LargeOfficeContainer");
+    // This prepares configuration only: no feature variable or deployment.
   }
   delete config.vars.ACCOUNT_PREVIEW;
   delete config.vars.ACCOUNT_PREVIEW_HTTP_ORIGIN;

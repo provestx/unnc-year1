@@ -19,7 +19,8 @@ export type LargeUploadInput = z.infer<typeof inputSchema>;
 // parsing and backup integration must be completed before exposing it.
 export class LargeUploadService {
   constructor(private readonly repository: D1LargeUploadRepository, private readonly storage: R2LargeUploadStorage,
-    private readonly adopt?: (principal: TrustedPrincipal, state: LargeUploadState, storage: R2LargeUploadStorage) => Promise<IntakeStatus>) {}
+    private readonly adopt?: (principal: TrustedPrincipal, state: LargeUploadState, storage: R2LargeUploadStorage) => Promise<IntakeStatus>,
+    private readonly allowOffice = false) {}
   private async bound(principal: TrustedPrincipal, raw: LargeUploadInput) {
     const ownerId = account(principal, "own:uploads:write"), parsed = inputSchema.safeParse(raw);
     if (!parsed.success) throw new IntakeError("INVALID_INPUT");
@@ -62,9 +63,9 @@ export class LargeUploadService {
   }
   async start(principal: TrustedPrincipal, raw: LargeUploadInput): Promise<LargeUploadState> {
     const { ownerId, input, hash } = await this.bound(principal, raw);
-    // Only PDF has a bounded large-file parser. Keep reading older states for
-    // recovery, but do not reserve quota or start a multipart upload for other formats.
-    if (!/\.pdf$/i.test(input.filename)) throw new IntakeError("INVALID_INPUT", 422);
+    // Only start formats for which the isolated parser is explicitly bound.
+    // Existing states remain readable for recovery regardless of this gate.
+    if (!/\.pdf$/i.test(input.filename) && !(this.allowOffice && /\.(?:docx|pptx)$/i.test(input.filename))) throw new IntakeError("INVALID_INPUT", 422);
     const acquired = await this.repository.createOrRead({ ownerId, operationId: input.operationId, requestHash: hash, originalSha256: input.originalSha256, byteLength: input.byteLength, filename: input.filename, courseId: input.courseId, generateExercises: input.generateExercises, reviewBeforeArchive: input.reviewBeforeArchive });
     if (!acquired.created) return acquired.state;
     return this.startAttempt(acquired.state);

@@ -69,4 +69,9 @@ test("production large uploads require explicit enablement and a private parser 
     "id",
     "https://large-pdf.internal/parse",
   ]);
+  assert.equal(configured.largeOfficeParser, undefined);
+  assert.throws(() => api.configuredLargeUpload({ LARGE_UPLOADS_ENABLED: "true", LARGE_OFFICE_UPLOADS_ENABLED: "true", MATERIAL_ORIGINALS: bucket, LARGE_PDF_CONTAINER: namespace }), /Large Office binding unavailable/);
+  const office = api.configuredLargeUpload({ LARGE_UPLOADS_ENABLED: "true", LARGE_OFFICE_UPLOADS_ENABLED: "true", MATERIAL_ORIGINALS: bucket, LARGE_PDF_CONTAINER: namespace, LARGE_OFFICE_CONTAINER: namespace });
+  assert.equal(await (await office.largeOfficeParser.fetch(new Request("https://large-office.internal/parse"))).text(), "ok");
+  assert.ok(calls.includes("large-office-parser-v1"));
 });

@@ -135,5 +135,13 @@ test("authorized multipart staging persists claims, rejects cross-owner access, 
       assert.equal(restart.state, "verified");
       assert.equal(restart.operationId, uncertain.operationId);
     } finally { globalThis.fetch = originalFetch; }
+    const officeService = new LargeUploadService(repo, new R2LargeUploadStorage(bucket), undefined, true);
+    for (const filename of ["synthetic.docx", "synthetic.pptx"]) {
+      const officeInput = { ...input, operationId: randomUUID(), filename };
+      assert.equal((await officeService.start(who, officeInput)).state, "uploading");
+      await officeService.part(who, officeInput, 1, hash, data);
+      assert.equal((await officeService.finish(who, officeInput)).state, "complete");
+    }
+    await assert.rejects(officeService.start(who, { ...input, operationId: randomUUID(), filename: "synthetic.png" }), { code: "INVALID_INPUT" });
   } finally { d1.db.close(); }
 });

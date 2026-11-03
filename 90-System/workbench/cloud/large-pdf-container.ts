@@ -4,12 +4,14 @@ import { DurableObject } from "cloudflare:workers";
 // source twice after a failed or uncertain request.
 export class LargePdfContainer extends DurableObject {
   private busy = false;
+  protected get office(): boolean { return false; }
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const readyOnly = request.method === "GET" && url.pathname === "/ready";
     const length = Number(request.headers.get("content-length"));
     const hash = request.headers.get("x-source-sha256");
+    const kind = request.headers.get("x-source-kind");
     if (
       !readyOnly &&
       (request.method !== "POST" ||
@@ -19,7 +21,8 @@ export class LargePdfContainer extends DurableObject {
         length < 1 ||
         length > 100_000_000 ||
         !hash ||
-        !/^[a-f0-9]{64}$/.test(hash))
+        !/^[a-f0-9]{64}$/.test(hash) ||
+        (this.office && kind !== "docx" && kind !== "pptx"))
     )
       return new Response("invalid input", { status: 400 });
     if (this.busy) return new Response("unavailable", { status: 503 });
@@ -58,9 +61,10 @@ export class LargePdfContainer extends DurableObject {
       const response = await port.fetch("http://container/parse", {
         method: "POST",
         headers: {
-          "Content-Type": "application/pdf",
+          "Content-Type": this.office ? "application/octet-stream" : "application/pdf",
           "Content-Length": String(length),
           "X-Source-Sha256": hash!,
+          ...(this.office ? { "X-Source-Kind": kind! } : {}),
         },
         body: bridge.readable,
         signal: abort.signal,
@@ -82,4 +86,10 @@ export class LargePdfContainer extends DurableObject {
       this.busy = false;
     }
   }
+}
+
+// Separate private namespace and image. It shares the same serial admission,
+// bounded forwarding and no-internet container startup as the PDF service.
+export class LargeOfficeContainer extends LargePdfContainer {
+  protected override get office(): boolean { return true; }
 }

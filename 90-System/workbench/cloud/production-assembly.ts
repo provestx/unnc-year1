@@ -125,7 +125,9 @@ export async function ensureConfiguredProductionRuntime(
     GRADER_API_KEY?: string;
     OPENAI_API_KEY?: string;
     LARGE_UPLOADS_ENABLED?: string;
+    LARGE_OFFICE_UPLOADS_ENABLED?: string;
     LARGE_PDF_CONTAINER?: DurableObjectNamespace;
+    LARGE_OFFICE_CONTAINER?: DurableObjectNamespace;
   },
   buildCommit?: string | null,
 ): Promise<Stage2Runtime | undefined> {
@@ -262,6 +264,7 @@ export async function ensureConfiguredProductionRuntime(
                 largeUploads: true,
                 largeUploadBucket: largeUpload.largeUploadBucket,
                 largePdfParser: largeUpload.largePdfParser,
+                ...(largeUpload.largeOfficeParser ? { largeOfficeParser: largeUpload.largeOfficeParser } : {}),
               }
             : {}),
         });
