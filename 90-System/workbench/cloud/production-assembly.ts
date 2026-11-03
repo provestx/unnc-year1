@@ -59,6 +59,7 @@ import {
 import { bindSiteMaintenance } from "./access/site-maintenance";
 import { createConfiguredProductionModelDomainPorts } from "./production-model-ports";
 import { createD1PrivateLearningSource } from "./learning/private-source";
+import { configuredLargeUpload } from "./production-large-upload";
 
 export type ReviewedProductionAssembly = {
   approvalId: string;
@@ -123,6 +124,8 @@ export async function ensureConfiguredProductionRuntime(
     MATERIAL_CLEAN?: R2Bucket;
     GRADER_API_KEY?: string;
     OPENAI_API_KEY?: string;
+    LARGE_UPLOADS_ENABLED?: string;
+    LARGE_PDF_PARSER?: { fetch(request: Request): Promise<Response> };
   },
   buildCommit?: string | null,
 ): Promise<Stage2Runtime | undefined> {
@@ -162,6 +165,7 @@ export async function ensureConfiguredProductionRuntime(
     return runtime;
   }
   const install = (async () => {
+    const largeUpload = configuredLargeUpload(env);
     bindSiteMaintenance(env.DB);
     bindAccountLifecycle(env.DB, []);
     let services: ProductionModelServices | undefined;
@@ -202,7 +206,12 @@ export async function ensureConfiguredProductionRuntime(
     const privateLearningSource = createD1PrivateLearningSource(
       env.DB,
       originals,
-      { materialLifecycle: true },
+      {
+        materialLifecycle: true,
+        ...(largeUpload
+          ? { largeOriginalStorage: largeUpload.largeOriginalStorage }
+          : {}),
+      },
     );
     const select = (key: string) =>
       key.startsWith("original/") || key.startsWith("visual/")
@@ -248,6 +257,13 @@ export async function ensureConfiguredProductionRuntime(
           learning: { model: models.learningModel },
           privateLearningSource,
           materialLifecycle: true,
+          ...(largeUpload
+            ? {
+                largeUploads: true,
+                largeUploadBucket: largeUpload.largeUploadBucket,
+                largePdfParser: largeUpload.largePdfParser,
+              }
+            : {}),
         });
         services = { identity: ports.identity, materials: modules.materials };
         return modules;

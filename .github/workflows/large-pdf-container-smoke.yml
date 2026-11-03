@@ -1,0 +1,51 @@
+name: Synthetic large PDF container smoke
+
+on:
+  push:
+    branches: [fix/file-limit-100mb]
+    paths:
+      - "90-System/workbench/services/large-pdf/**"
+      - "90-System/workbench/tests/container-smoke/**"
+      - ".github/workflows/large-pdf-container-smoke.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  local-container:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: 90-System/workbench
+    env:
+      WRANGLER_SEND_METRICS: "false"
+      WRANGLER_WRITE_LOGS: "false"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: 90-System/workbench/package-lock.json
+      - run: npm ci --workspaces=false --include=dev --include=optional --no-audit --no-fund
+      - name: Verify synthetic 100 MB through Worker, Durable Object and container
+        shell: bash
+        run: |
+          set -euo pipefail
+          temp_dir="$(mktemp -d)"
+          trap 'if [[ -n "${worker_pid:-}" ]]; then kill "$worker_pid" 2>/dev/null || true; fi; rm -rf "$temp_dir"' EXIT
+          node --input-type=module -e 'import {syntheticPdf} from "./tests/fixtures/synthetic-large-pdf.mjs"; syntheticPdf(process.argv[1],100_000_000)' "$temp_dir/sample.pdf"
+          sha="$(sha256sum "$temp_dir/sample.pdf" | cut -d' ' -f1)"
+          node node_modules/wrangler/bin/wrangler.js dev --local --config tests/container-smoke/wrangler.json --ip 127.0.0.1 --port 18787 --inspector-port 0 > "$temp_dir/wrangler.log" 2>&1 &
+          worker_pid=$!
+          for attempt in $(seq 1 180); do
+            if rg -q 'Ready on http://127.0.0.1:18787' "$temp_dir/wrangler.log"; then break; fi
+            if ! kill -0 "$worker_pid" 2>/dev/null; then cat "$temp_dir/wrangler.log"; exit 1; fi
+            sleep 1
+          done
+          if ! rg -q 'Ready on http://127.0.0.1:18787' "$temp_dir/wrangler.log"; then cat "$temp_dir/wrangler.log"; exit 1; fi
+          curl --noproxy 127.0.0.1 --fail-with-body --max-time 150 -sS -X POST -H 'Content-Type: application/pdf' -H "X-Source-Sha256: $sha" --data-binary "@$temp_dir/sample.pdf" http://127.0.0.1:18787/parse > "$temp_dir/result.json" || { cat "$temp_dir/wrangler.log"; exit 1; }
+          node --input-type=module -e 'import fs from "node:fs"; import assert from "node:assert/strict"; const r=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); assert.equal(r.format,"unnc-large-pdf-v1"); assert.equal(r.sha256,process.argv[2]); assert.match(r.pages[0].text,/Large synthetic sample/);' "$temp_dir/result.json" "$sha"
