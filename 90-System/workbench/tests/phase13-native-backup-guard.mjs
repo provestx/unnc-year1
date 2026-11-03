@@ -52,6 +52,23 @@ test("native writer tickets cover actual R2 multipart and keep interrupted write
   await assert.rejects(f.rpc("acquire", { acquireId: id(), scope: f.scope, scopeHash: f.scopeHash }), code("CAPTURE_INCOMPLETE"));
 });
 
+test("guarded large-upload dispatch holds a durable ticket across D1 and R2", { timeout: 30000 }, async (t) => {
+  const f = await fixture(t), open = { ...f.epoch, state: "open", manifestHash: null };
+  await f.setEpoch(open);
+  const admission = { writerId: f.config.writerIds[0], requestId: id(),
+    resources: f.resources.filter((r) => ["source-originals", "source-database"].includes(r.role)), epoch: open };
+  const session = { ownerId: id(), operationId: id(), attemptId: id(), byteLength: 3, originalSha256: hash(Uint8Array.of(1, 2, 3)) };
+  assert.equal((await f.rpc("syntheticGuardedDispatch", { admission, session, interrupt: false })).state, "starting");
+  assert.equal(findRecord(await f.inspect(), `writer:${admission.requestId}`).state, "complete");
+  const interrupted = { ...admission, requestId: id() };
+  await assert.rejects(f.rpc("syntheticGuardedDispatch", { admission: interrupted, session: { ...session, attemptId: id() }, interrupt: true }));
+  assert.equal(findRecord(await f.inspect(), `writer:${interrupted.requestId}`).state, "pending");
+  await assert.rejects(f.rpc("syntheticGuardedDispatch", { admission: interrupted, session, interrupt: false }), code("CAPTURE_INCOMPLETE"));
+  const missing = { ...admission, requestId: id(), resources: admission.resources.filter((r) => r.role !== "source-database") };
+  await assert.rejects(f.rpc("syntheticGuardedDispatch", { admission: missing, session, interrupt: false }));
+  assert.equal(findRecord(await f.inspect(), `writer:${missing.requestId}`), undefined);
+});
+
 async function assertArchive(f, instance, result) {
   assert.deepEqual(result.manifest.entries, f.entries);
   assert.equal(result.manifest.revision, f.sourceVersion);

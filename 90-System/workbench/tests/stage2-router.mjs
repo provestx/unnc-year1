@@ -34,6 +34,27 @@ const id = "11111111-1111-4111-8111-111111111111";
 const intakeId = "22222222-2222-4222-8222-222222222222";
 const versionId = "33333333-3333-4333-8333-333333333333";
 
+test("large-upload route uses the installed coordinated dispatcher after authorization", async () => {
+  const f = fixture();
+  let guarded = 0, legacy = 0;
+  f.adapters.largeUpload = async () => { legacy++; throw Error("unguarded path used"); };
+  f.adapters.largeUploadDispatch = async (request, principal) => {
+    guarded++;
+    assert.equal(principal, f.principal);
+    assert.equal(request.method, "POST");
+    return { state: "synthetic" };
+  };
+  const response = await stage2Request(f.request("/api/local/v2/intake/large-start"), f.adapters);
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).state, "synthetic");
+  assert.equal(guarded, 1);
+  assert.equal(legacy, 0);
+  assert.equal(f.calls.mutation, 1);
+  const rejected = await stage2Request(f.request("/api/local/v2/intake/large-start", { headers: { "X-Workbench-CSRF": "wrong" } }), f.adapters);
+  assert.equal(rejected.status, 403);
+  assert.equal(guarded, 1);
+});
+
 test("learning quota errors have stable status and only controlled remaining metadata", async () => {
   const remaining = {
     day: "2026-10-14",

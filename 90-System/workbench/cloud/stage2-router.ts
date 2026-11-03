@@ -85,6 +85,7 @@ import {
 // No default identity, model, storage, audit, or mock implementation is supplied.
 export type Stage2Adapters = {
   largeUpload?: (principal: TrustedPrincipal) => Promise<LargeUploadService>;
+  largeUploadDispatch?: (request: Request, principal: TrustedPrincipal) => Promise<unknown>;
   calendarProvenance?: (
     principal: TrustedPrincipal,
   ) => Promise<
@@ -484,7 +485,7 @@ function adapterAvailable(route: RouteSpec, adapters: Stage2Adapters) {
       route.method === "POST" ? adapters.createCourse : adapters.courses,
     );
   else if (route.path.startsWith("/api/local/v2/intake/large-"))
-    requireAdapter(adapters.largeUpload);
+    requireAdapter(adapters.largeUploadDispatch ?? adapters.largeUpload);
   else if (route.path.startsWith("/api/local/v2/intake/"))
     requireAdapter(adapters.intake);
   else if (route.path.startsWith("/api/local/v2/learning/"))
@@ -515,7 +516,9 @@ async function dispatch(
 ) {
   const path = url.pathname;
   if (path.startsWith("/api/local/v2/intake/large-"))
-    return json(await dispatchLargeUpload(request, principal, await requireAdapter(adapters.largeUpload)(principal)));
+    return json(adapters.largeUploadDispatch
+      ? await adapters.largeUploadDispatch(request, principal)
+      : await dispatchLargeUpload(request, principal, await requireAdapter(adapters.largeUpload)(principal)));
   if (path.startsWith("/api/local/v2/learning/")) {
     const learning = requireAdapter(adapters.learning);
     const learningJson = async (value: object) =>
