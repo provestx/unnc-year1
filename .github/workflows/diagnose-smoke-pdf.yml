@@ -5,7 +5,7 @@ permissions:
   contents: read
 jobs:
   diagnose:
-    if: github.repository == 'provestx/unnc-year1' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/diagnostic/regeneration-failure-detail'
+    if: github.repository == 'provestx/unnc-year1' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/diagnostic/retry-eligibility'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -26,6 +26,10 @@ jobs:
               AND r.committed_at IS NOT NULL AND r.revoked_at IS NULL LIMIT 2
           ) SELECT
             state,attempt,
+            json_type(payload,'$.textBatches') AS text_batches_type,
+            json_type(payload,'$.visualBatches') AS visual_batches_type,
+            json_type(payload,'$.workDeadline') AS work_deadline_type,
+            (SELECT CASE WHEN EXISTS(SELECT 1 FROM material_intake_operations o JOIN workbench_snapshot w ON w.id='stage2-budget:execution.'||o.actor_id||'.'||o.operation_id WHERE o.actor_id=target.owner_id AND o.intake_id=target.intake_id AND o.route='/materials/regenerate-questions' AND o.operation_id=json_extract(target.payload,'$.status.modelJob.operationId') AND o.state='complete' AND json_valid(o.receipt) AND json_extract(o.receipt,'$.modelJob.operationId')=o.operation_id AND json_extract(o.receipt,'$.modelJob.state')='unknown' AND json_extract(o.receipt,'$.modelJob.intent')='recall_questions' AND json_extract(o.receipt,'$.modelJob.revision')=json_extract(target.payload,'$.status.revision') AND json_extract(o.receipt,'$.modelJob.attempt')=json_extract(target.payload,'$.status.attempt') AND json_valid(w.payload) AND json_extract(w.payload,'$.state')='unknown' AND json_extract(w.payload,'$.failurePhase')='transport' AND json_extract(w.payload,'$.result.providerHttpStatus')=403 AND json_type(w.payload,'$.receipt') IS NULL) THEN 1 ELSE 0 END) AS retry_proof,
             json_extract(payload,'$.status.modelJob.state') AS job_state,
             json_extract(payload,'$.status.modelJob.intent') AS job_intent,
             json_extract(payload,'$.status.failure.code') AS failure_code,
@@ -38,7 +42,7 @@ jobs:
             FROM target`;
           const params=['provestx','2f26b4f5-26a8-4564-812a-5a94ded3ada6','75568077-a1ab-4280-8697-b4410af350bc'];
           try {
-            if(process.env.GITHUB_REPOSITORY!=='provestx/unnc-year1'||process.env.GITHUB_REF!=='refs/heads/diagnostic/regeneration-failure-detail'||!process.env.CLOUDFLARE_API_TOKEN) throw Error('CONTEXT_UNAVAILABLE');
+            if(process.env.GITHUB_REPOSITORY!=='provestx/unnc-year1'||process.env.GITHUB_REF!=='refs/heads/diagnostic/retry-eligibility'||!process.env.CLOUDFLARE_API_TOKEN) throw Error('CONTEXT_UNAVAILABLE');
             const r=await fetch('https://api.cloudflare.com/client/v4/accounts/b47e61f0f5f8d4c78c85f941a07ffa50/d1/database/9ff1205b-a4b4-4462-8b10-1c04bdb70fe6/query',{method:'POST',redirect:'error',signal:AbortSignal.timeout(30000),headers:{Authorization:`Bearer ${process.env.CLOUDFLARE_API_TOKEN}`,'Content-Type':'application/json'},body:JSON.stringify({sql,params})});
             if(!r.ok) throw Error('D1_HTTP_'+r.status);const body=await r.json();const result=body?.result?.[0];
             if(body?.success!==true||result?.success!==true||result.meta?.rows_written!==0||result.meta?.changed_db!==false||!Array.isArray(result.results)) throw Error('READ_ONLY_UNCONFIRMED');
