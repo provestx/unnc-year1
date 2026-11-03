@@ -51,9 +51,17 @@ test("one-shot diagnostic authenticates, limits dispatch and returns only safe m
   );
   assert.equal(rejected.status, 403);
   assert.equal(sends, 0);
+  await f.run(
+    "INSERT INTO study_writer_lease VALUES('study','synthetic-release',?)",
+    Date.now() + 60_000,
+  );
+  await api.scheduledOneTimeProviderDiagnostic(f.env, "* * * * *");
+  assert.equal(sends, 0);
+  await f.run("DELETE FROM study_writer_lease WHERE id='study'");
   const [first, second] = await Promise.all([
     api.oneTimeProviderDiagnostic(await request(ALICE), f.env),
     api.oneTimeProviderDiagnostic(await request(ALICE), f.env),
+    api.scheduledOneTimeProviderDiagnostic(f.env, "* * * * *"),
   ]);
   const outcomes = [await first.json(), await second.json()];
   assert.equal(sends, 1);

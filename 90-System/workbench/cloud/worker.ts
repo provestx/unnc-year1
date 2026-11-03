@@ -1,4 +1,4 @@
-import { oneTimeProviderDiagnostic } from "./one-time-provider-diagnostic";
+import { oneTimeProviderDiagnostic, scheduledOneTimeProviderDiagnostic } from "./one-time-provider-diagnostic";
 import { isAppPage, STATIC_FILES } from "../lib/app-routes.mjs";
 import handler from "vinext/server/fetch-handler";
 import appVersion, { appCommit } from "virtual:workbench-version";
@@ -33,6 +33,11 @@ function versioned(response: Response) {
 }
 export default {
   async scheduled(_event: ScheduledController, env: CloudEnv) {
+    try {
+      await scheduledOneTimeProviderDiagnostic(env, _event.cron);
+    } catch {
+      console.warn("ONE_TIME_DIAGNOSTIC_STATE_UNCONFIRMED");
+    }
     // Website tasks are saved directly in D1. Existing cron configuration
     // must not reintroduce external task reads or writes.
     if (env?.DB) {

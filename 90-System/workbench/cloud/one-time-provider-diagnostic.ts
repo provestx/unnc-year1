@@ -72,13 +72,31 @@ export async function oneTimeProviderDiagnostic(
     return reply({ error: "forbidden" }, 403);
   if (Date.now() >= expiresAt || env.MODEL_PROVIDER !== "openai")
     return reply({ error: "unavailable" }, 503);
+  return executeOnce(env);
+}
+// The already-configured production minute trigger is a trusted internal
+// invocation. The same persistent claim also fences the authenticated route.
+export async function scheduledOneTimeProviderDiagnostic(
+  env: CloudEnv,
+  cron: string,
+): Promise<void> {
+  if (
+    !env.DB ||
+    env.MODEL_PROVIDER !== "openai" ||
+    cron !== "* * * * *" ||
+    Date.now() >= expiresAt
+  )
+    return;
+  await executeOnce(env);
+}
+async function executeOnce(env: CloudEnv): Promise<Response> {
   const started = JSON.stringify({
     state: "started",
     operation: "openai-luna-20261103-once",
     billing: "unknown",
   });
   const claimed = await env.DB.prepare(
-    "INSERT INTO task_sync_state(id,payload) VALUES(?,?) ON CONFLICT(id) DO NOTHING RETURNING id",
+    "INSERT INTO task_sync_state(id,payload) SELECT ?,? WHERE NOT EXISTS(SELECT 1 FROM study_writer_lease WHERE id='study' AND expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER)) ON CONFLICT(id) DO NOTHING RETURNING id",
   )
     .bind(key, started)
     .first();
