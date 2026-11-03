@@ -13,9 +13,9 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))("esbui
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "large-upload-service-"));
 after(() => fs.rmSync(temp, { recursive: true, force: true }));
 const entry = path.join(temp, "entry.mjs");
-fs.writeFileSync(entry, ["large-upload-service", "large-upload-storage", "large-upload-repository"].map((name) => `export * from ${JSON.stringify(path.join(app, `cloud/intake/${name}.ts`))};`).join("\n"));
+fs.writeFileSync(entry, ["large-upload-service", "large-upload-storage", "large-upload-repository", "large-upload-api"].map((name) => `export * from ${JSON.stringify(path.join(app, `cloud/intake/${name}.ts`))};`).join("\n"));
 await build({ entryPoints: [entry], outfile: path.join(temp, "bundle.mjs"), bundle: true, platform: "node", format: "esm" });
-const { LargeUploadService, R2LargeUploadStorage, D1LargeUploadRepository } = await import(pathToFileURL(path.join(temp, "bundle.mjs")));
+const { LargeUploadService, R2LargeUploadStorage, D1LargeUploadRepository, dispatchLargeUpload } = await import(pathToFileURL(path.join(temp, "bundle.mjs")));
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 
 test("authorized multipart staging persists claims, rejects cross-owner access, and verifies before completion", async () => {
@@ -64,5 +64,17 @@ test("authorized multipart staging persists claims, rejects cross-owner access, 
     assert.notEqual(restarted.attemptId, firstAttempt.attemptId);
     await service.part(who, retryInput, 1, hash, data);
     assert.equal((await service.finish(who, retryInput)).state, "complete");
+    const apiInput = { ...input, operationId: randomUUID() };
+    const jsonRequest = (name, body) => new Request(`https://example.invalid/api/local/v2/intake/${name}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const apiStart = await dispatchLargeUpload(jsonRequest("large-start", { contractVersion: "unnc-stage2-v1", ...apiInput }), who, service);
+    assert.equal(apiStart.state, "uploading");
+    assert.equal(Object.hasOwn(apiStart, "uploadId"), false);
+    const partRequest = () => new Request("https://example.invalid/api/local/v2/intake/large-part", { method: "POST", headers: { "content-type": "application/octet-stream", "X-Upload-Operation": apiInput.operationId, "X-Upload-Part-Number": "1", "X-Upload-Part-Sha256": hash }, body: data });
+    await assert.rejects(dispatchLargeUpload(partRequest(), other, service), (error) => error.code === "NOT_FOUND");
+    const apiPart = await dispatchLargeUpload(partRequest(), who, service);
+    assert.equal(apiPart.completedParts, 1);
+    const apiDone = await dispatchLargeUpload(jsonRequest("large-finish", { contractVersion: "unnc-stage2-v1", operationId: apiInput.operationId }), who, service);
+    assert.equal(apiDone.state, "verified");
+    assert.equal(Object.hasOwn(apiDone, "originalSha256"), false);
   } finally { d1.db.close(); }
 });

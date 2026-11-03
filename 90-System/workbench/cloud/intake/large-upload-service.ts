@@ -13,18 +13,20 @@ const inputSchema = z.object({
   byteLength: z.number().int().min(1).max(LARGE_UPLOAD_MAX_BYTES), originalSha256: sha256,
   courseId: uuid, generateExercises: z.boolean(), reviewBeforeArchive: z.boolean(),
 }).strict();
-type Input = z.infer<typeof inputSchema>;
+export type LargeUploadInput = z.infer<typeof inputSchema>;
 
 // Internal staging service. Not registered as a route: publication, quota,
 // parsing and backup integration must be completed before exposing it.
 export class LargeUploadService {
   constructor(private readonly repository: D1LargeUploadRepository, private readonly storage: R2LargeUploadStorage) {}
-  private async bound(principal: TrustedPrincipal, raw: Input) {
-    const ownerId = account(principal, "own:uploads:write"), input = inputSchema.parse(raw);
+  private async bound(principal: TrustedPrincipal, raw: LargeUploadInput) {
+    const ownerId = account(principal, "own:uploads:write"), parsed = inputSchema.safeParse(raw);
+    if (!parsed.success) throw new IntakeError("INVALID_INPUT");
+    const input = parsed.data;
     const hash = await requestHash({ domain: "large-intake-upload-v1", ownerId, ...input });
     return { ownerId, input, hash };
   }
-  private async current(principal: TrustedPrincipal, input: Input) {
+  private async current(principal: TrustedPrincipal, input: LargeUploadInput) {
     const bound = await this.bound(principal, input);
     const state = await this.repository.read(bound.ownerId, bound.input.operationId);
     if (!state) throw new IntakeError("NOT_FOUND", 404);
@@ -36,8 +38,22 @@ export class LargeUploadService {
     if (!s.uploadId) throw new IntakeError("REVISION_CONFLICT", 409);
     return { ownerId: s.ownerId, operationId: s.operationId, attemptId: s.attemptId, uploadId: s.uploadId, byteLength: s.byteLength, originalSha256: s.originalSha256 };
   }
-  async status(principal: TrustedPrincipal, input: Input) { return this.current(principal, input); }
-  async start(principal: TrustedPrincipal, raw: Input): Promise<LargeUploadState> {
+  private async inputForOperation(principal: TrustedPrincipal, operationId: string): Promise<LargeUploadInput> {
+    const ownerId = account(principal, "own:uploads:write");
+    if (!uuid.safeParse(operationId).success) throw new IntakeError("INVALID_INPUT");
+    const state = await this.repository.read(ownerId, operationId);
+    if (!state) throw new IntakeError("NOT_FOUND", 404);
+    const input = { operationId: state.operationId, filename: state.filename, byteLength: state.byteLength,
+      originalSha256: state.originalSha256, courseId: state.courseId, generateExercises: state.generateExercises, reviewBeforeArchive: state.reviewBeforeArchive };
+    await this.current(principal, input);
+    return input;
+  }
+  async status(principal: TrustedPrincipal, input: LargeUploadInput) { return this.current(principal, input); }
+  async statusByOperation(principal: TrustedPrincipal, operationId: string) { return this.status(principal, await this.inputForOperation(principal, operationId)); }
+  async partByOperation(principal: TrustedPrincipal, operationId: string, partNumber: number, expectedHash: string, bytes: Uint8Array) { return this.part(principal, await this.inputForOperation(principal, operationId), partNumber, expectedHash, bytes); }
+  async finishByOperation(principal: TrustedPrincipal, operationId: string) { return this.finish(principal, await this.inputForOperation(principal, operationId)); }
+  async restartByOperation(principal: TrustedPrincipal, operationId: string) { return this.restart(principal, await this.inputForOperation(principal, operationId)); }
+  async start(principal: TrustedPrincipal, raw: LargeUploadInput): Promise<LargeUploadState> {
     const { ownerId, input, hash } = await this.bound(principal, raw);
     const acquired = await this.repository.createOrRead({ ownerId, operationId: input.operationId, requestHash: hash, originalSha256: input.originalSha256, byteLength: input.byteLength, filename: input.filename, courseId: input.courseId, generateExercises: input.generateExercises, reviewBeforeArchive: input.reviewBeforeArchive });
     if (!acquired.created) return acquired.state;
@@ -52,13 +68,13 @@ export class LargeUploadService {
       throw error;
     }
   }
-  async restart(principal: TrustedPrincipal, input: Input): Promise<LargeUploadState> {
+  async restart(principal: TrustedPrincipal, input: LargeUploadInput): Promise<LargeUploadState> {
     let state = await this.current(principal, input);
     if (["starting", "writing", "completing", "verifying"].includes(state.state)) state = await this.repository.unknown(state);
     if (state.state !== "unknown") throw new IntakeError("REVISION_CONFLICT", 409);
     return this.startAttempt(await this.repository.restart(state));
   }
-  async part(principal: TrustedPrincipal, input: Input, partNumber: number, expectedHash: string, bytes: Uint8Array): Promise<LargeUploadState> {
+  async part(principal: TrustedPrincipal, input: LargeUploadInput, partNumber: number, expectedHash: string, bytes: Uint8Array): Promise<LargeUploadState> {
     const state = await this.current(principal, input);
     if (!sha256.safeParse(expectedHash).success || !(bytes instanceof Uint8Array) || bytes.length < 1 || bytes.length > LARGE_UPLOAD_PART_BYTES || bytesToHex(digestBytes(bytes)) !== expectedHash)
       throw new IntakeError("INVALID_INPUT", 422);
@@ -76,7 +92,7 @@ export class LargeUploadService {
       throw error;
     }
   }
-  async finish(principal: TrustedPrincipal, input: Input): Promise<LargeUploadState> {
+  async finish(principal: TrustedPrincipal, input: LargeUploadInput): Promise<LargeUploadState> {
     let state = await this.current(principal, input);
     if (state.state === "complete" || state.state === "failed" || state.state === "unknown") return state;
     if (state.state === "uploading") {
