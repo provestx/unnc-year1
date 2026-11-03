@@ -74,7 +74,7 @@ import {
 } from "./batch-state";
 import { runTextBatchStep } from "./text-batch-runner";
 import { validateLargeUploadState, type LargeUploadState } from "./large-upload-state";
-import { largeUploadOriginalId, R2LargeUploadStorage } from "./large-upload-storage";
+import { LARGE_UPLOAD_MAX_BYTES, largeUploadOriginalId, R2LargeUploadStorage } from "./large-upload-storage";
 import {
   createVisualBatchState,
   resolveVisualBatch,
@@ -236,7 +236,7 @@ export class IntakeService implements IntakePort {
       !sha256.safeParse(record.original.serverSha256).success ||
       !Number.isInteger(record.byteLength) ||
       record.byteLength < 1 ||
-      record.byteLength > MAX_BYTES
+      record.byteLength > (this.options.repository.options.largeUploads ? LARGE_UPLOAD_MAX_BYTES : MAX_BYTES)
     )
       throw new IntakeError("UNAVAILABLE", 503);
     const receipt = record.status.receipt;

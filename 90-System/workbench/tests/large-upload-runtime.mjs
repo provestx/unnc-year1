@@ -80,7 +80,7 @@ test("verified staged PDF publishes once and preserves the owner and operation",
     resumeMultipartUpload: (...args) => r2.resumeMultipartUpload(...args),
     put: async (key, stream, options) => r2.put(key, await new Response(stream).arrayBuffer(), options),
   };
-  const api = await stage2Api(t, { additionalExports: 'export {stageLargeUpload} from "./lib/intake/large-upload-client.ts"; export {createIntakeClient} from "./lib/intake/client.ts";' });
+  const api = await stage2Api(t, { additionalExports: 'export {stageLargeUpload} from "./lib/intake/large-upload-client.ts"; export {createIntakeClient, validatedIntakeStatus} from "./lib/intake/client.ts"; export {validatedStatus} from "./lib/intake/status.ts";' });
   const f = await runtimeFixture(t, {
     runtime: "SQLite", api,
     beforeRuntime: ({ DB }) => DB.exec(fs.readFileSync(new URL("../cloud/migrations/stage2-drafts/0024-large-upload.sql", import.meta.url), "utf8")),
@@ -111,5 +111,16 @@ test("verified staged PDF publishes once and preserves the owner and operation",
     const rows = await f.DB.prepare("SELECT payload FROM material_intakes WHERE owner_id=?").bind(ALICE).all();
     assert.equal(rows.results.length, 1);
     assert.equal(JSON.parse(rows.results[0].payload).original.serverSha256, progress.originalSha256);
+    // Isolated database fixture: exercise status validation at the exact size
+    // boundary without fabricating a 100 MB original or claiming it parses.
+    await f.run("UPDATE material_intakes SET payload=json_set(payload,'$.byteLength',100000000) WHERE owner_id=?", ALICE);
+    assert.equal((await client.status(status.intakeId)).intakeId, status.intakeId);
+    const foreignStatus = await f.call(BOB, "/intake/status?intakeId=" + status.intakeId);
+    assert.equal(foreignStatus.status, 404);
+    const receipt = { receiptId: crypto.randomUUID(), intakeId: status.intakeId, accountId: ALICE, serverSha256: progress.originalSha256,
+      byteLength: 100_000_000, originalId: crypto.randomUUID(), verifiedAt: new Date().toISOString(), materialVersionId: null, committedAt: null };
+    assert.equal(api.validatedStatus({ ...status, receipt }, ALICE).receipt.byteLength, 100_000_000);
+    assert.equal(api.validatedIntakeStatus({ ...status, receipt }, status.intakeId, ALICE).receipt.byteLength, 100_000_000);
+    assert.throws(() => api.validatedStatus({ ...status, receipt: { ...receipt, byteLength: 100_000_001 } }, ALICE));
   } finally { globalThis.fetch = originalFetch; globalThis.FixedLengthStream = originalFixed; }
 });
