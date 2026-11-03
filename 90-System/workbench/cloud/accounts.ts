@@ -1853,7 +1853,12 @@ export async function accountAuth(
         releaseKdf();
       }
     }
-    const identity = await identify(env, request, helpers);
+    // The page shell does not use display names; /auth/me still loads them.
+    // Keep session, lifecycle, invitation and maintenance checks unchanged.
+    const shellRead = ["GET", "HEAD"].includes(request.method) && safeShell(path);
+    const identity = await identify(env, request, helpers, {
+      readDisplayName: !shellRead,
+    });
     // Only the plain public root gets an introduction. Every private deep link,
     // query route, API and mutation keeps the existing authentication boundary.
     if (

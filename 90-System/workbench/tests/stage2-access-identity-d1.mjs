@@ -186,6 +186,61 @@ test("Miniflare assignment persists exact receipt, two grants and audit; simulta
     "administrator",
   );
 });
+test("shell authentication does not need display profile but account details still do", async (t) => {
+  const f = await setup(t);
+  const env = {
+    DB: f.DB,
+    ACCOUNTS_ENABLED: "true",
+    STAGE2_ACCESS_ENABLED: "true",
+  };
+  const helpers = { legacyRole: async () => null, destination: () => "/" };
+  const headers = { Cookie: "__Host-workbench=v2." + "1".repeat(64) };
+  await f.DB.prepare("DROP TABLE account_profiles").run();
+  for (const path of [
+    "/",
+    "/practice/recall",
+    "/_next/static/chunks/test.js",
+  ]) {
+    const result = await a.accountAuth(
+      new Request("https://synthetic.invalid" + path, { headers }),
+      env,
+      helpers,
+    );
+    assert.equal(result.identity?.id, OWNER);
+    assert.equal(result.response, undefined);
+  }
+  const details = await a.accountAuth(
+    new Request("https://synthetic.invalid/auth/me", { headers }),
+    env,
+    helpers,
+  );
+  assert.equal(details.response.status, 503);
+  await f.DB.prepare(stage2Schema[0]).run();
+  await f.DB.prepare("INSERT INTO account_profiles VALUES(?,?)")
+    .bind(OWNER, "OwnerMan")
+    .run();
+  const restored = await a.accountAuth(
+    new Request("https://synthetic.invalid/auth/me", { headers }),
+    env,
+    helpers,
+  );
+  assert.equal((await restored.response.json()).account.username, "OwnerMan");
+  await f.DB.prepare("DELETE FROM auth_sessions WHERE user_id=?")
+    .bind(OWNER)
+    .run();
+  const revoked = await a.accountAuth(
+    new Request("https://synthetic.invalid/practice/recall", { headers }),
+    env,
+    helpers,
+  );
+  assert.equal(revoked.response.status, 303);
+  const anonymous = await a.accountAuth(
+    new Request("https://synthetic.invalid/practice/recall"),
+    env,
+    helpers,
+  );
+  assert.equal(anonymous.response.status, 303);
+});
 test("native owner and administrators retain the same private learning capabilities and UUID ownership as users", async (t) => {
   const f = await setup(t);
   const student = (await a.readAccountAuthority(f.DB, USER)).principal;
