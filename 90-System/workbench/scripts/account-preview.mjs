@@ -251,7 +251,8 @@ let sql =
   fs.readFileSync(
     path.join(app, "cloud/migrations/0005-password-reset.sql"),
     "utf8",
-  );
+  ) +
+  "\nCREATE TABLE IF NOT EXISTS verified_account_emails (user_id TEXT PRIMARY KEY, email TEXT NOT NULL COLLATE NOCASE UNIQUE, revision TEXT NOT NULL UNIQUE, verified_at INTEGER NOT NULL);\n";
 const ownerIds = {
   alice_demo: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
   bob_demo: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
@@ -503,7 +504,8 @@ for (const spec of specs) {
         },
       ],
     };
-  sql += `\nINSERT INTO auth_users(id,username,password_hash,role,created_at) VALUES(${quote(userId)},${quote(spec.username)},${quote(hash)},'user',${Date.now()}) ON CONFLICT(id) DO NOTHING;\nINSERT INTO user_workbench_snapshots(user_id,payload) VALUES(${quote(userId)},${quote(JSON.stringify(data))}) ON CONFLICT(user_id) DO NOTHING;`;
+  const syntheticEmail = spec.username + "@example.invalid";
+  sql += `\nINSERT INTO auth_users(id,username,password_hash,role,created_at,student_email) VALUES(${quote(userId)},${quote(spec.username)},${quote(hash)},'user',${Date.now()},${quote(syntheticEmail)}) ON CONFLICT(id) DO UPDATE SET student_email=excluded.student_email;\nINSERT INTO verified_account_emails(user_id,email,revision,verified_at) VALUES(${quote(userId)},${quote(syntheticEmail)},${quote("synthetic-email-" + spec.username)},${Date.now()}) ON CONFLICT(user_id) DO UPDATE SET email=excluded.email;\nINSERT INTO user_workbench_snapshots(user_id,payload) VALUES(${quote(userId)},${quote(JSON.stringify(data))}) ON CONFLICT(user_id) DO NOTHING;`;
   for (let i = 0; i < files.length; i++)
     sql += `\nINSERT INTO user_files(user_id,path,content_base64,content_type) VALUES(${quote(userId)},${quote(files[i].path)},${quote((i ? pdf : md).toString("base64"))},${quote(i ? "application/pdf" : "text/markdown;charset=utf-8")}) ON CONFLICT(user_id,path) DO NOTHING;`;
   // Only the two fixed synthetic demo spaces gain demonstration tasks on restart.
