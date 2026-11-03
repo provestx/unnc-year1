@@ -23,6 +23,17 @@ declare const promotedBrand: unique symbol;
 export type PromotedLargeUpload = { originalId: string; privateStorageKey: string; serverSha256: string; byteLength: number; readonly [promotedBrand]: true };
 const verifiedUploads = new WeakMap<object, { binding: string; version: string; bucket: R2Bucket }>();
 const promotedUploads = new WeakMap<object, string>();
+declare const originalBrand: unique symbol;
+export type VerifiedOriginal = { readonly [originalBrand]: true };
+export type LargeOriginal = { ownerId: string; originalId: string; byteLength: number; serverSha256: string };
+const verifiedOriginals = new WeakMap<object, { binding: string; version: string; bucket: R2Bucket }>();
+function originalKey(value: LargeOriginal): string {
+  if (!uuid.safeParse(value.ownerId).success || !uuid.safeParse(value.originalId).success ||
+      !Number.isSafeInteger(value.byteLength) || value.byteLength < 1 || value.byteLength > LARGE_UPLOAD_MAX_BYTES ||
+      !sha256.safeParse(value.serverSha256).success) invalid();
+  return `original/${value.ownerId}/${value.originalId}`;
+}
+const originalBinding = (value: LargeOriginal) => JSON.stringify([value.ownerId, value.originalId, value.byteLength, value.serverSha256]);
 const verificationBinding = (session: LargeUploadSession) => JSON.stringify([
   session.ownerId, session.operationId, session.attemptId, session.uploadId,
   session.byteLength, session.originalSha256,
@@ -137,6 +148,53 @@ export class R2LargeUploadStorage {
         if (item.done) break;
         if (count + item.value.byteLength > length) { await reader.cancel(); throw new IntakeError("UNAVAILABLE", 503); }
         result.set(item.value, count); count += item.value.byteLength;
+      }
+      if (count !== length) throw new IntakeError("UNAVAILABLE", 503);
+      return result;
+    } finally { reader.releaseLock(); }
+  }
+
+  // The caller must load and authorize this original from its intake or
+  // material record first. Proofs are local to this adapter and R2 version.
+  async verifyOriginal(original: LargeOriginal): Promise<VerifiedOriginal | null> {
+    const object = await this.bucket.get(originalKey(original));
+    if (!object) return null;
+    if (object.size !== original.byteLength || typeof object.version !== "string" || !object.version) {
+      await object.body.cancel(); return null;
+    }
+    const reader = object.body.getReader(), digest = newSha256.create();
+    let count = 0;
+    try {
+      for (;;) {
+        const item = await reader.read();
+        if (item.done) break;
+        count += item.value.byteLength;
+        if (count > original.byteLength) { await reader.cancel(); return null; }
+        digest.update(item.value);
+      }
+      if (count !== original.byteLength || bytesToHex(digest.digest()) !== original.serverSha256) return null;
+      const proof = Object.freeze({}) as VerifiedOriginal;
+      verifiedOriginals.set(proof, { binding: originalBinding(original), version: object.version, bucket: this.bucket });
+      return proof;
+    } finally { reader.releaseLock(); }
+  }
+  async readOriginalRange(original: LargeOriginal, proof: VerifiedOriginal, offset: number, length: number): Promise<Uint8Array> {
+    const key = originalKey(original), binding = verifiedOriginals.get(proof);
+    if (!binding || binding.bucket !== this.bucket || binding.binding !== originalBinding(original) ||
+        !Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset < 0 || length < 1 || length > 1024 * 1024 || offset + length > original.byteLength) invalid();
+    const object = await this.bucket.get(key, { range: { offset, length } });
+    if (!object || object.version !== binding.version || object.size !== original.byteLength) {
+      if (object) await object.body.cancel();
+      throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+    }
+    const result = new Uint8Array(length), reader = object.body.getReader();
+    let count = 0;
+    try {
+      for (;;) {
+        const item = await reader.read(); if (item.done) break;
+        count += item.value.byteLength;
+        if (count > length) { await reader.cancel(); throw new IntakeError("UNAVAILABLE", 503); }
+        result.set(item.value, count - item.value.byteLength);
       }
       if (count !== length) throw new IntakeError("UNAVAILABLE", 503);
       return result;

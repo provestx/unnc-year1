@@ -31,7 +31,7 @@ test("publication transfers a verified original and reservation atomically", asy
     const large = new D1LargeUploadRepository(db, async () => [{ sql: "SELECT 1", bindings: [] }], () => new Date(stamp));
     const objects = new Map();
     const bucket = {
-      async get(key) { const value = objects.get(key); if (!value) return null; return { size: value.length, version: "synthetic-v1", body: new ReadableStream({ start(controller) { controller.enqueue(value); controller.close(); } }) }; },
+      async get(key, options) { const value = objects.get(key); if (!value) return null; const body = options?.range ? value.subarray(options.range.offset, options.range.offset + options.range.length) : value; return { size: value.length, version: createHash("sha256").update(value).digest("hex"), body: new ReadableStream({ start(controller) { controller.enqueue(body); controller.close(); } }) }; },
       async put(key, stream) { if (objects.has(key)) return null; const reader = stream.getReader(), chunks = []; for (;;) { const part = await reader.read(); if (part.done) break; chunks.push(part.value); } const result = Buffer.concat(chunks.map((chunk) => Buffer.from(chunk))); objects.set(key, result); return { size: result.length }; },
     };
     const storage = new R2LargeUploadStorage(bucket);
@@ -64,6 +64,13 @@ test("publication transfers a verified original and reservation atomically", asy
     await repo.stageLargeArtifact(first.record);
     assert.equal((await large.read(ownerId, first.op.operationId)).state, "published");
     assert.equal((await repo.usage(ownerId, "2026-11-03", stamp)).bytes, 3);
+    const original = { ownerId, originalId: first.record.original.originalId, byteLength: 3, serverSha256: hash };
+    const originalProof = await storage.verifyOriginal(original);
+    assert.ok(originalProof);
+    assert.deepEqual(await storage.readOriginalRange(original, originalProof, 1, 2), Uint8Array.of(2, 3));
+    await assert.rejects(storage.readOriginalRange({ ...original, ownerId: randomUUID() }, originalProof, 1, 2));
+    objects.set(first.record.original.privateStorageKey, Uint8Array.of(4, 5, 6));
+    await assert.rejects(storage.readOriginalRange(original, originalProof, 1, 2));
     const second = await prepare();
     await assert.rejects(repo.create(second.record, second.op, [], [{ sql: "SELECT 0", bindings: [] }], { state: second.state, proof: second.proof }));
     assert.equal((await large.read(ownerId, second.op.operationId)).state, "complete");
