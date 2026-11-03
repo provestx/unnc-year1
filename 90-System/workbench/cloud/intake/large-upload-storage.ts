@@ -10,6 +10,7 @@ export const LARGE_UPLOAD_PART_BYTES = 5 * 1024 * 1024;
 export type LargeUploadSession = {
   ownerId: string;
   operationId: string;
+  attemptId: string;
   uploadId: string;
   byteLength: number;
   originalSha256: string;
@@ -17,12 +18,12 @@ export type LargeUploadSession = {
 export type LargeUploadPart = { partNumber: number; etag: string; sha256: string; byteLength: number };
 
 function invalid(): never { throw new IntakeError("INVALID_INPUT", 422); }
-function objectKey(ownerId: string, operationId: string): string {
-  if (!uuid.safeParse(ownerId).success || !uuid.safeParse(operationId).success) invalid();
-  return `upload-staging/${ownerId}/${operationId}`;
+function objectKey(ownerId: string, operationId: string, attemptId: string): string {
+  if (![ownerId, operationId, attemptId].every((value) => uuid.safeParse(value).success)) invalid();
+  return `upload-staging/${ownerId}/${operationId}/${attemptId}`;
 }
 function checkSession(session: LargeUploadSession): string {
-  const key = objectKey(session.ownerId, session.operationId);
+  const key = objectKey(session.ownerId, session.operationId, session.attemptId);
   if (typeof session.uploadId !== "string" || !session.uploadId || session.uploadId.length > 1024 ||
       !Number.isSafeInteger(session.byteLength) || session.byteLength < 1 || session.byteLength > LARGE_UPLOAD_MAX_BYTES ||
       !sha256.safeParse(session.originalSha256).success) invalid();
@@ -38,7 +39,7 @@ export class R2LargeUploadStorage {
   constructor(private readonly bucket: R2Bucket) {}
 
   async begin(input: Omit<LargeUploadSession, "uploadId">): Promise<LargeUploadSession> {
-    const key = objectKey(input.ownerId, input.operationId);
+    const key = objectKey(input.ownerId, input.operationId, input.attemptId);
     if (!Number.isSafeInteger(input.byteLength) || input.byteLength < 1 || input.byteLength > LARGE_UPLOAD_MAX_BYTES ||
         !sha256.safeParse(input.originalSha256).success) invalid();
     const upload = await this.bucket.createMultipartUpload(key, { httpMetadata: { contentType: "application/octet-stream", cacheControl: "private, no-store" } });

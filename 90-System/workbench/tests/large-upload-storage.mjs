@@ -45,7 +45,7 @@ test("100 MB staging uploads bounded parts and verifies the complete stream", as
   const bytes = new Uint8Array(LARGE_UPLOAD_PART_BYTES).fill(0x63);
   const total = LARGE_UPLOAD_MAX_BYTES, hash = createHash("sha256");
   for (let offset = 0; offset < total; offset += bytes.length) hash.update(bytes.subarray(0, Math.min(bytes.length, total - offset)));
-  const session = await store.begin({ ownerId: randomUUID(), operationId: randomUUID(), byteLength: total, originalSha256: hash.digest("hex") });
+  const session = await store.begin({ ownerId: randomUUID(), operationId: randomUUID(), attemptId: randomUUID(), byteLength: total, originalSha256: hash.digest("hex") });
   const parts = [];
   for (let offset = 0; offset < total; offset += bytes.length) {
     const part = bytes.subarray(0, Math.min(bytes.length, total - offset));
@@ -56,13 +56,14 @@ test("100 MB staging uploads bounded parts and verifies the complete stream", as
   await store.complete(session, parts);
   assert.equal(await store.verify(session), true);
   assert.equal(await store.verify({ ...session, ownerId: randomUUID() }), false);
+  assert.equal(await store.verify({ ...session, attemptId: randomUUID() }), false);
   assert.equal(await store.verify({ ...session, originalSha256: "a".repeat(64) }), false);
 });
 
 test("invalid part lengths and mismatched hashes are rejected before R2 writes", async () => {
   const store = new R2LargeUploadStorage(fakeBucket());
   const bytes = new Uint8Array(3).fill(7);
-  const session = await store.begin({ ownerId: randomUUID(), operationId: randomUUID(), byteLength: bytes.length, originalSha256: digest(bytes) });
+  const session = await store.begin({ ownerId: randomUUID(), operationId: randomUUID(), attemptId: randomUUID(), byteLength: bytes.length, originalSha256: digest(bytes) });
   await assert.rejects(store.uploadPart(session, 1, bytes.subarray(0, 2), digest(bytes.subarray(0, 2))));
   await assert.rejects(store.uploadPart(session, 1, bytes, "0".repeat(64)));
   const part = await store.uploadPart(session, 1, bytes, digest(bytes));
