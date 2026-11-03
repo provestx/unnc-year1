@@ -575,19 +575,19 @@ async function dispatch(
         await learning.saveReviewPreferences(principal, input),
       );
     }
+    if (path.endsWith("/calendar-provenance")) {
+      query(url, z.object({}).strict());
+      return learningJson({ provenance: await requireAdapter(adapters.calendarProvenance)(principal) });
+    }
     if (path.endsWith("/calendar")) {
       const input = query(
         url,
         z.object({ from: z.string(), to: z.string() }).strict(),
       );
-      const calendar = await learning.readCalendarActivity(
-        principal,
-        input.from,
-        input.to,
-      );
-      const provenance = await requireAdapter(adapters.calendarProvenance)(
-        principal,
-      );
+      const [calendar, provenance] = await Promise.all([
+        learning.readCalendarActivity(principal, input.from, input.to),
+        requireAdapter(adapters.calendarProvenance)(principal),
+      ]);
       return learningJson({
         calendar: {
           ...calendar,
@@ -1511,6 +1511,7 @@ export async function stage2Request(
         response.status === 200 &&
         [
           "/api/local/v2/learning/calendar",
+          "/api/local/v2/learning/calendar-provenance",
           "/api/local/v2/learning/review-plan",
           "/api/local/v2/learning/task-deadlines",
         ].includes(url.pathname);

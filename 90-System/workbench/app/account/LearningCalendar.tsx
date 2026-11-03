@@ -84,6 +84,11 @@ const reviewResponseSchema = z.object({
   }),
 });
 
+const provenanceResponseSchema = z.object({
+  contractVersion: z.literal("unnc-stage2-v1"),
+  provenance: calendarProvenanceSchema,
+});
+
 const taskDeadlinesSchema = z.object({
   taskDeadlines: z.object({
     coverage: z.enum(["complete", "partial"]),
@@ -241,6 +246,7 @@ function OwnedLearningCalendar({
     };
   }, [today]);
   const [error, setError] = useState(false);
+  const [sourceError, setSourceError] = useState(false);
   const [verified, setVerified] = useState({ calendar: false, reviews: false });
   useEffect(() => {
     if ((!verified.calendar || !verified.reviews) && !error) return;
@@ -278,13 +284,16 @@ function OwnedLearningCalendar({
       const reviews = monthReads.current.peek<
         ConditionalValue<z.infer<typeof reviewResponseSchema>>
       >(`review-plan:${from}:${to}`)?.value.reviewPlan;
-      if (cached) {
+      const source = monthReads.current.peek<
+        ConditionalValue<z.infer<typeof provenanceResponseSchema>>
+      >("calendar-provenance")?.value.provenance ?? cached?.provenance;
+      if (cached || reviews || source) {
         setResult({
           range: { from, to },
           value: {
-            activity: cached.activity,
-            provenance: cached.provenance,
-            coverage: cached.coverage,
+            activity: cached?.activity ?? {},
+            provenance: source,
+            coverage: cached?.coverage ?? "loading",
             reviews: reviews?.reviews ?? [],
             reviewCoverage: reviews?.coverage ?? "loading",
           },
@@ -297,10 +306,12 @@ function OwnedLearningCalendar({
   useEffect(() => {
     if (!range || writeBlocked || calendarWriteBlocked(writeScope)) return;
     const controller = new AbortController();
+    let sourceReceived = false;
     readController.current = controller;
     void Promise.resolve().then(() => {
       if (controller.signal.aborted) return;
       setError(false);
+      setSourceError(false);
       setVerified({ calendar: false, reviews: false });
       actionProvenance.current = null;
       setResult((previous) =>
@@ -402,7 +413,7 @@ function OwnedLearningCalendar({
         if (controller.signal.aborted) return;
         const value = data.calendar;
         if (!controller.signal.aborted && !calendarWriteBlocked(writeScope)) {
-          actionProvenance.current = value.provenance ?? null;
+          if (!sourceReceived && value.provenance) actionProvenance.current = value.provenance;
           setVerified((current) => ({ ...current, calendar: true }));
           setResult((current) =>
             current?.range === range
@@ -411,7 +422,9 @@ function OwnedLearningCalendar({
                   value: {
                     ...current.value,
                     activity: value.activity,
-                    provenance: value.provenance,
+                    provenance: sourceReceived
+                      ? current.value.provenance
+                      : value.provenance ?? current.value.provenance,
                     coverage: value.coverage,
                   },
                 }
@@ -432,6 +445,41 @@ function OwnedLearningCalendar({
           );
         }
       });
+    void monthReads.current.load(
+      "calendar-provenance",
+      (signal) => conditionalRead(
+        "calendar-provenance",
+        "/api/local/v2/learning/calendar-provenance",
+        (data) => {
+          const value = provenanceResponseSchema.parse(data);
+          if (value.provenance.ownerId !== accountId) {
+            monthReads.current.clear();
+            actionProvenance.current = null;
+            setResult(null);
+            setDeadlineSnapshot(null);
+            controller.abort();
+            setError(true);
+            window.dispatchEvent(new Event("workbench-private-read-mismatch"));
+            throw Error();
+          }
+          return value;
+        },
+        signal,
+      ),
+      15_000,
+    ).then(({ value }) => {
+      if (controller.signal.aborted || calendarWriteBlocked(writeScope)) return;
+      sourceReceived = true;
+      setSourceError(false);
+      actionProvenance.current = value.provenance;
+      setResult((current) => current?.range === range
+        ? { ...current, value: { ...current.value, provenance: value.provenance } }
+        : current);
+    }).catch(() => {
+      // Older servers have no separate route; their calendar response carries
+      // provenance. A failed source read must not invent source visibility.
+      if (!controller.signal.aborted) setSourceError(true);
+    });
     void read("review-plan", (data) => {
       const value = reviewResponseSchema.parse(data);
       if (
@@ -666,10 +714,20 @@ function OwnedLearningCalendar({
         ? {
             ...loaded,
             range: range!,
+            reviewVerified: verified.reviews,
+            sourceUnavailable: sourceError && !provenance && loaded.coverage !== "loading",
+            coverage: sourceError && !provenance && loaded.coverage !== "loading"
+              ? "unavailable" as const
+              : loaded.coverage,
             activity: provenance
               ? projectCalendarActivity(loaded.activity, provenance)
               : {},
-            reviews: provenance
+            // A freshly verified review-plan response independently checks
+            // active sessions and source availability on the server. Cached
+            // plans still need the calendar provenance before being shown.
+            reviews: verified.reviews
+              ? loaded.reviews
+              : provenance
               ? loaded.reviews.filter(
                   (r) =>
                     provenance.activeSessionIds.includes(r.sessionId) &&
@@ -678,14 +736,16 @@ function OwnedLearningCalendar({
                     ),
                 )
               : [],
-            reviewCoverage: provenance
+            reviewCoverage: verified.reviews
+              ? loaded.reviewCoverage
+              : provenance
               ? loaded.reviewCoverage
               : loaded.coverage === "unavailable"
                 ? ("unavailable" as const)
                 : ("loading" as const),
           }
         : null,
-    [loaded, provenance, range],
+    [loaded, provenance, range, verified.reviews, sourceError],
   );
   return (
     <div className="learning-calendar-container">
@@ -707,14 +767,13 @@ function OwnedLearningCalendar({
         }
         reviewTarget={reviewTarget}
         reviewBusy={
-          busy || writeBlocked || !verified.calendar || !verified.reviews
+          busy || writeBlocked || !verified.reviews
         }
         deadlineBasis={deadlineBasis}
         onSchedule={(review, date) => arrange(review, date)}
         scheduleBusy={
           scheduleBusy ||
           writeBlocked ||
-          !verified.calendar ||
           !verified.reviews
         }
         arrangePending={Boolean(pendingArrangement)}

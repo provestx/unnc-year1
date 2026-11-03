@@ -13,6 +13,7 @@ import {
   type LearningHistory,
 } from "@/lib/learning/client";
 import { learningContinuation } from "@/lib/learning/continuation";
+import { readSharedLearningHistory } from "@/lib/learning/shared-history";
 import { hasSavedResponse, latestAnswers } from "@/lib/learning/completion";
 import type { TrustedPrincipal } from "@/lib/stage2-contracts";
 import type { RecallMode } from "@/lib/workbench-types";
@@ -64,7 +65,11 @@ export function ContinueLearning({
         csrfToken,
         signal,
       });
-      const history = await client.history();
+      const history = await readSharedLearningHistory({
+        accountId: principal.accountId,
+        csrfToken,
+        signal,
+      });
       const active = history
         .filter((entry) => entry.state === "active")
         .sort((a, b) => {
