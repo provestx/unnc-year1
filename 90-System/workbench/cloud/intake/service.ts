@@ -73,6 +73,8 @@ import {
   verifyTextBatchState,
 } from "./batch-state";
 import { runTextBatchStep } from "./text-batch-runner";
+import { validateLargeUploadState, type LargeUploadState } from "./large-upload-state";
+import { largeUploadOriginalId, R2LargeUploadStorage } from "./large-upload-storage";
 import {
   createVisualBatchState,
   resolveVisualBatch,
@@ -463,6 +465,55 @@ export class IntakeService implements IntakePort {
   // every durable large-upload transition. This does not enable its routes.
   async largeUploadConsentChecks(principal: TrustedPrincipal, courseId: string): Promise<readonly Statement[]> {
     return (await this.backgroundConsent(principal, { courseId, generateExercises: false })).consentChecks;
+  }
+  // Candidate internal handoff only. Do not expose until the large-file parser
+  // and backup path support the original; staged completion alone is not intake.
+  async adoptLargePdf(principal: TrustedPrincipal, raw: LargeUploadState, largeStorage: R2LargeUploadStorage): Promise<IntakeStatus> {
+    const owner = account(principal, "own:uploads:write"), state = validateLargeUploadState(raw);
+    if (!this.options.repository.options.largeUploads || state.ownerId !== owner || !state.uploadId ||
+        !["complete", "published"].includes(state.state) || !/\.pdf$/i.test(state.filename))
+      throw new IntakeError("INVALID_INPUT", 422);
+    const autoProcess = { courseId: state.courseId, generateExercises: state.generateExercises,
+      ...(state.reviewBeforeArchive ? { reviewBeforeArchive: true as const } : {}) };
+    const hash = await requestHash({ contractVersion: CONTRACT_VERSION, operationId: state.operationId, filename: state.filename,
+      serverSha256: state.originalSha256, byteLength: state.byteLength, autoProcess });
+    const old = await this.replay(owner, routes.upload, state.operationId, hash);
+    if (old?.state === "complete") return this.recoveredUpload(old, owner, state.originalSha256, state.byteLength);
+    if (state.state !== "complete") throw new IntakeError("REVISION_CONFLICT", 409);
+    const expires = new Date(Date.parse(state.createdAt) + 7 * 86400000);
+    if (!Number.isFinite(expires.getTime()) || expires.getTime() <= this.now().getTime()) throw new IntakeError("RECLAIMED", 409);
+    const { authority, selectedCourse, consentChecks } = await this.backgroundConsent(principal, autoProcess);
+    const session = { ownerId: owner, operationId: state.operationId, attemptId: state.attemptId, uploadId: state.uploadId,
+      byteLength: state.byteLength, originalSha256: state.originalSha256 };
+    const proof = await largeStorage.verify(session);
+    if (!proof) throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+    const originalId = await largeUploadOriginalId(session);
+    const idHash = await requestHash({ namespace: "large-upload-intake-v1", ownerId: owner, operationId: state.operationId });
+    const intakeId = `${idHash.slice(0, 8)}-${idHash.slice(8, 12)}-4${idHash.slice(13, 16)}-8${idHash.slice(17, 20)}-${idHash.slice(20, 32)}`;
+    const stamp = state.createdAt;
+    const status: IntakeStatus = { contractVersion: CONTRACT_VERSION, intakeId, revision: state.revision, state: "staged", attempt: 0,
+      receipt: null, document: { mediaType: "application/pdf", sourceUnit: "page", unitCount: null }, draft: null, failure: null, retentionUntil: expires.toISOString() };
+    const record: IntakeRecord = {
+      autoProcess: { version: 1, authorizationRevision: crypto.randomUUID(), grantRevision: authority.principal.grantRevision, ...autoProcess,
+        courseName: selectedCourse.course.name, coursePreferenceRevision: selectedCourse.preferenceRevision, coursePreferencePayload: selectedCourse.preferencePayload,
+        requestedAt: stamp, uploadOperationId: state.operationId, uploadRequestHash: hash, sourceSha256: state.originalSha256,
+        parseOperationId: crypto.randomUUID(), archiveOperationId: crypto.randomUUID(), revokedAt: null, reviewRequired: true, state: "queued", stage: "parse", errorCode: null, lease: null },
+      status, ownerId: owner, filename: state.filename, original: { originalId, ownerId: owner, serverSha256: state.originalSha256, privateStorageKey: `original/${owner}/${originalId}` },
+      byteLength: state.byteLength, pages: [], parsedRevision: null, draft: null, touchedAt: stamp, uploadedAt: stamp, parseAttempts: 0, workDeadline: null,
+    };
+    await this.options.repository.stageLargeArtifact(record);
+    const promoted = await largeStorage.promote(session, proof);
+    try {
+      await this.options.repository.create(record, this.op(owner, routes.upload, state.operationId, hash, status), [], consentChecks, { state, proof: promoted });
+    } catch (error) {
+      // A lost transaction response is not proof of rollback. Preserve both
+      // objects and replay the exact operation before considering any retry.
+      const replay = await this.replay(owner, routes.upload, state.operationId, hash);
+      if (replay?.state === "complete") return this.recoveredUpload(replay, owner, state.originalSha256, state.byteLength);
+      throw error;
+    }
+    await this.dispatch(record);
+    return clone(status);
   }
   async upload(
     principal: TrustedPrincipal,

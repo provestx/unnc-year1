@@ -1459,6 +1459,15 @@ export class IntakeRepository implements MaterialReadRepository {
       )
       .run();
   }
+  async stageLargeArtifact(record: IntakeRecord): Promise<void> {
+    await this.db.prepare("INSERT INTO material_intake_artifacts(artifact_id,intake_id,owner_id,private_ref,retention_until,state,formal_ref) VALUES(?,NULL,?,?,?,'pending',NULL) ON CONFLICT(artifact_id) DO NOTHING")
+      .bind(record.original.originalId, record.ownerId, record.original.privateStorageKey, record.status.retentionUntil).run();
+    const row = await this.db.prepare("SELECT owner_id,private_ref,retention_until,state,intake_id,formal_ref FROM material_intake_artifacts WHERE artifact_id=?")
+      .bind(record.original.originalId).first<{ owner_id: string; private_ref: string; retention_until: string; state: string; intake_id: string | null; formal_ref: string | null }>();
+    if (!row || row.owner_id !== record.ownerId || row.private_ref !== record.original.privateStorageKey || row.retention_until !== record.status.retentionUntil ||
+        row.formal_ref !== null || !(row.state === "pending" && row.intake_id === null || row.state === "temporary" && row.intake_id === record.status.intakeId))
+      throw new IntakeError("REVISION_CONFLICT", 409);
+  }
   async markArtifactCleanup(id: string): Promise<void> {
     await this.db
       .prepare(

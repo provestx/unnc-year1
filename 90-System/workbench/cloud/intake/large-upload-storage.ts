@@ -53,6 +53,11 @@ function expectedPartLength(session: LargeUploadSession, number: number): number
   if (!Number.isSafeInteger(number) || number < 1 || number > count) invalid();
   return Math.min(LARGE_UPLOAD_PART_BYTES, session.byteLength - (number - 1) * LARGE_UPLOAD_PART_BYTES);
 }
+export async function largeUploadOriginalId(session: LargeUploadSession): Promise<string> {
+  checkSession(session);
+  const hash = await requestHash({ namespace: "large-upload-original-v1", ownerId: session.ownerId, operationId: session.operationId });
+  return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+}
 
 export class R2LargeUploadStorage {
   constructor(private readonly bucket: R2Bucket, private readonly beforeWrite?: () => Promise<void>) {}
@@ -143,8 +148,7 @@ export class R2LargeUploadStorage {
   async promote(session: LargeUploadSession, proof: VerifiedLargeUpload): Promise<PromotedLargeUpload> {
     const key = checkSession(session), binding = verifiedUploads.get(proof);
     if (!binding || binding.bucket !== this.bucket || binding.binding !== verificationBinding(session)) invalid();
-    const hash = await requestHash({ namespace: "large-upload-original-v1", ownerId: session.ownerId, operationId: session.operationId });
-    const originalId = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+    const originalId = await largeUploadOriginalId(session);
     const privateStorageKey = `original/${session.ownerId}/${originalId}`;
     const source = await this.bucket.get(key);
     if (!source || source.version !== binding.version || source.size !== session.byteLength) {

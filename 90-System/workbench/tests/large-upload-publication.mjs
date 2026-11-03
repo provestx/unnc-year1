@@ -54,12 +54,14 @@ test("publication transfers a verified original and reservation atomically", asy
         pages: [], parsedRevision: null, draft: null, touchedAt: stamp, uploadedAt: stamp, parseAttempts: 0, workDeadline: null,
         autoProcess: { version: 1, state: "queued", lease: null, courseId, generateExercises: false, reviewBeforeArchive: true } };
       const op = { actorId: ownerId, route: "/intake/upload", operationId, requestHash: hash, state: "complete", receipt: status, intakeId };
-      await repo.stageArtifact(record);
+      await repo.stageLargeArtifact(record);
+      await repo.stageLargeArtifact(record);
       return { record, op, state, proof };
     }
     const first = await prepare();
     await assert.rejects(repo.create(first.record, first.op, [], [], { state: first.state, proof: { ...first.proof } }));
     await repo.create(first.record, first.op, [], [], { state: first.state, proof: first.proof });
+    await repo.stageLargeArtifact(first.record);
     assert.equal((await large.read(ownerId, first.op.operationId)).state, "published");
     assert.equal((await repo.usage(ownerId, "2026-11-03", stamp)).bytes, 3);
     const second = await prepare();
