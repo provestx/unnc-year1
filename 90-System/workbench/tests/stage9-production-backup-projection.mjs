@@ -4279,6 +4279,15 @@ test("large-upload backup preserves a published operation and rejects an unbound
   const p = projection({ schemaProfile: "course-preferences-v1", archivedOcr: true, largeUploads: true, legacyAssets: assetCoverage().port });
   const image = f.snapshot();
   assert.equal((await p.inspectCoverage(image)).largeUploads, true);
+  const imageHash = hash(new Uint8Array([1, 2, 3, 4]));
+  const firstPageKey = `visual/${f.ids.owner}/${f.ids.intake}/continuation/1-${imageHash}`;
+  const withDerived = clone(image);
+  table(withDerived, "material_intake_artifacts").rows.push({ artifact_id: id(), intake_id: f.ids.intake, owner_id: f.ids.owner,
+    private_ref: firstPageKey, retention_until: retention, state: "temporary", formal_ref: null });
+  const withDerivedProjection = projection({ schemaProfile: "course-preferences-v1", archivedOcr: true, largeUploads: true,
+    legacyAssets: assetCoverage().port, async resolveObjectHash(request) { return request.key === firstPageKey ? imageHash : hash(f.originalBytes); } });
+  const derivedRefs = await withDerivedProjection.referenceProjector(withDerived);
+  assert.ok(derivedRefs.objectReferences.some((ref) => ref.key === firstPageKey && ref.sha256 === imageHash));
   const target = database(t, false), backupLimits = { maxTables: 128, maxRows: 1000, maxSchemaEntries: 256, maxDatabaseBytes: 1024 * 1024, pageRows: 20 };
   const sourcePort = api.createD1BackupPort({ db: f.db, resourceId: "synthetic-published-source", limits: backupLimits, referenceProjector: p.referenceProjector });
   const targetPort = api.createD1BackupPort({ db: target.db, resourceId: "synthetic-published-target", limits: backupLimits, referenceProjector: p.referenceProjector });

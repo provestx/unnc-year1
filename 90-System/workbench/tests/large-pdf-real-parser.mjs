@@ -155,13 +155,13 @@ test("derived page preparation commits atomically and reuses persisted pages aft
     return new Response(text.slice(0, text.lastIndexOf('{"complete"')), { headers: { "Content-Type": "application/x-ndjson" } }); } };
   const old = globalThis.FixedLengthStream; globalThis.FixedLengthStream = class extends TransformStream { constructor() { super(); } };
   try {
-    let writer = new LargePdfPreparationWriter(record, repo, storage, []);
+    let writer = new LargePdfPreparationWriter(record, repo, storage, [], "fixture-version");
     const originalBatch = db.batch; let loseReceipt = true;
     db.batch = async (statements) => { const result = await originalBatch(statements); if (loseReceipt) { loseReceipt = false; throw Error("synthetic committed response loss"); } return result; };
     await assert.rejects(streamLargePdfVisuals(source, "mixed.pdf", truncated, new AbortController().signal, (meta, bytes) => writer.append(meta, bytes)));
     const persisted = await repo.load(intakeId); assert.equal(persisted.largePdfPreparation.state, "collecting"); assert.equal(persisted.largePdfPreparation.images.length, 1);
     await assert.rejects(planPreparedLargePdf(persisted, crypto.randomUUID(), crypto.randomUUID()));
-    assert.equal(writes, 1); writer = new LargePdfPreparationWriter(persisted, repo, storage, []);
+    assert.equal(writes, 1); writer = new LargePdfPreparationWriter(persisted, repo, storage, [], "fixture-version");
     await streamLargePdfVisuals(source, "mixed.pdf", fetcher, new AbortController().signal, (meta, bytes) => writer.append(meta, bytes));
     assert.equal(writes, 10); const ready = await writer.complete(); assert.equal(ready.largePdfPreparation.state, "ready");
     assert.equal((await db.prepare("SELECT count(*) n FROM material_intake_artifacts WHERE state='temporary'").first()).n, 10);
@@ -183,6 +183,44 @@ test("derived page preparation commits atomically and reuses persisted pages aft
       plan = await advanceVisualBatch(plan, ready.byteLength, index, { kind: "complete", outputHash: captures.get(child.operationId) });
     }
     assert.equal(calls.length, 5); assert.equal(new Set(calls).size, 5); assert.ok(plan.batches.every((batch) => batch.state === "complete"));
+  } finally { globalThis.FixedLengthStream = old; }
+});
+
+test("background preparation resumes mixed PDF across bounded windows before model-ready state", async (t) => {
+  const { runtimeFixture, ALICE } = await import("./fixtures/stage2-runtime-fixture.mjs");
+  const { stage2Api } = await import("./fixtures/stage2-api.mjs");
+  const api = await stage2Api(t, { additionalExports: 'export {IntakeService} from "./cloud/intake/service.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {R2LargeUploadStorage} from "./cloud/intake/large-upload-storage.ts";' });
+  const f = await runtimeFixture(t, { api }), uploaded = await f.upload(ALICE);
+  const body = scannedPages(33, true), sha = (await import("node:crypto")).createHash("sha256").update(body).digest("hex");
+  const server = createLargePdfServer(); await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}`, headers = { "Content-Length": String(body.length), "X-Source-Sha256": sha };
+  const baseline = await (await fetch(url + "/parse", { method: "POST", headers, body })).json();
+  const row = await f.DB.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(uploaded.intakeId).first(), record = JSON.parse(row.payload);
+  record.status.state = "parsing"; record.status.revision = crypto.randomUUID(); record.status.receipt = null;
+  record.status.document = { mediaType: "application/pdf", sourceUnit: "page", unitCount: 33, visualPageCount: 8 };
+  record.filename = "mixed.pdf"; record.byteLength = body.length; record.original.serverSha256 = sha;
+  record.original.privateStorageKey = `original/large/${record.ownerId}/${record.original.originalId}`;
+  record.pages = baseline.pages.map((page) => ({ ...page, unit: "page" })); record.workDeadline = null;
+  record.largePdfPreparation = { version: 1, originalSha256: sha, originalVersion: "fixture-v1", sourceHash: await api.requestHash(record.pages), state: "collecting", images: [] };
+  await f.run("UPDATE material_intakes SET state=?,revision=?,payload=? WHERE intake_id=?", "parsing", record.status.revision, JSON.stringify(record), uploaded.intakeId);
+  const bucket = { async head() { return { size: body.length, version: "fixture-v1" }; }, async get(_key, options) {
+    const part = options?.range ? body.subarray(options.range.offset, options.range.offset + options.range.length) : body;
+    return { size: body.length, version: "fixture-v1", body: new ReadableStream({ start(controller) { controller.enqueue(part); controller.close(); } }) };
+  } };
+  const fetcher = { fetch: (request) => fetch(url + new URL(request.url).pathname, { method: "POST", headers: request.headers, body: request.body, duplex: "half", signal: request.signal }) };
+  const repository = new api.IntakeRepository(f.DB), service = new api.IntakeService({ repository, storage: f.storage, parser: api.createIntakeDocumentParser(),
+    largeOriginalStorage: new api.R2LargeUploadStorage(bucket), largePdfParser: fetcher, provider: { mode: "synthetic", provider: "deepseek" },
+    validator: {}, tasks: {}, autoDraft: true });
+  const old = globalThis.FixedLengthStream; globalThis.FixedLengthStream = class extends TransformStream { constructor() { super(); } };
+  try {
+    assert.equal(await service.continueLargePdfPreparation(record, []), true);
+    const pending = await repository.load(uploaded.intakeId);
+    assert.equal(pending.status.state, "parsing"); assert.equal(pending.largePdfPreparation.images.length, 32); assert.equal(pending.workDeadline, null);
+    assert.equal(await service.continueLargePdfPreparation(pending, []), true);
+    const ready = await repository.load(uploaded.intakeId);
+    assert.equal(ready.status.state, "awaiting_confirmation"); assert.equal(ready.largePdfPreparation.state, "ready");
+    assert.equal(ready.largePdfPreparation.images.length, 33); assert.equal(ready.status.modelJob.state, "queued");
   } finally { globalThis.FixedLengthStream = old; }
 });
 

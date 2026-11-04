@@ -522,12 +522,10 @@ export async function createProductionModelDomainPorts(
     if (visualBatch) {
       const plan = record.visualBatches;
       const preparation = record.visualPreparation;
+      const largePreparation = record.largePdfPreparation;
       if (
         !plan ||
-        !preparation ||
-        preparation.state !== "ready" ||
-        !record.images ||
-        record.images.length !== 8 ||
+        !(largePreparation?.state === "ready" || (preparation?.state === "ready" && record.images?.length === 8)) ||
         plan.ownerId !== row.owner_id ||
         plan.intakeId !== input.intakeId ||
         plan.parentOperationId !== visualBatch.parentOperationId ||
@@ -543,9 +541,11 @@ export async function createProductionModelDomainPorts(
         capturedOnly,
       );
       if (selectedVisual.operationId !== input.operationId) return forbidden();
-      const expected = [
-        ...record.images.map((image, index) => ({ page: index + 1, ...image })),
-        ...preparation.images.map(
+      const expected = largePreparation?.state === "ready" ? largePreparation.images.map(
+        ({ page, sha256, byteLength, mediaType }) => ({ page, sha256, byteLength, mediaType }),
+      ) : [
+        ...record.images!.map((image, index) => ({ page: index + 1, ...image })),
+        ...preparation!.images.map(
           ({ page, sha256, byteLength, mediaType }) => ({
             page,
             sha256,
@@ -720,7 +720,26 @@ export async function createProductionModelDomainPorts(
     ) {
       try {
         if (!env.MATERIAL_ORIGINALS) return disabled();
-        if (record.derivedLargePdfVisual === true) {
+        if (visualBatch && selectedVisual && record.largePdfPreparation?.state === "ready") {
+          const prep = record.largePdfPreparation;
+          const large = new R2LargeUploadStorage(env.MATERIAL_ORIGINALS);
+          const original = { ownerId: record.ownerId, originalId: record.original.originalId, byteLength: record.byteLength,
+            serverSha256: record.original.serverSha256, ...largeOriginalIsolation(record.original) };
+          if (env.LARGE_UPLOADS_ENABLED !== "true" || prep.originalSha256 !== record.original.serverSha256 ||
+              prep.sourceHash !== await requestHash(record.pages) || !(await large.matchesVerifiedVersion(original, prep.originalVersion))) return forbidden();
+          const storage = new R2PrivateStorage(env.MATERIAL_ORIGINALS);
+          imagesSha256 = await requestHash(selectedVisual.images);
+          images = await Promise.all(selectedVisual.images.map(async (expected) => {
+            const meta = prep.images[expected.page - 1];
+            const key = `visual/${record.ownerId}/${input.intakeId}/continuation/${expected.page}-${expected.sha256}`;
+            if (!meta || meta.page !== expected.page || meta.sha256 !== expected.sha256 || meta.byteLength !== expected.byteLength ||
+                meta.mediaType !== expected.mediaType || meta.privateRef !== key) return forbidden();
+            const bytes = await storage.get(key);
+            if (!bytes || bytes.length !== expected.byteLength || await bytesHash(bytes) !== expected.sha256 ||
+                inspectDocument(bytes, "preview.jpg").mediaType !== expected.mediaType) return forbidden();
+            return { bytes, mediaType: expected.mediaType };
+          }));
+        } else if (record.derivedLargePdfVisual === true) {
           const namespace = env.LARGE_PDF_CONTAINER;
           if (env.LARGE_UPLOADS_ENABLED !== "true" || visualBatch ||
               typeof namespace?.get !== "function" || typeof namespace.idFromName !== "function") return forbidden();

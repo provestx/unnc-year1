@@ -167,6 +167,18 @@ test("automatic upload remains available before the preferences migration", asyn
   assert.equal(record.status.state, "committed");
 });
 
+test("automatic consent remains bound to uploaded bytes after server-derived visual metadata is added", async (t) => {
+  const f = await setup(t, "SQLite"), uploaded = await f.upload(false);
+  const previous = await f.repository.load(uploaded.intakeId), claimed = f.api.automaticClaim(previous, new Date());
+  assert.ok(claimed); claimed.images = [{ sha256: "a".repeat(64), byteLength: 100, mediaType: "image/jpeg" }];
+  claimed.largePdfPreparation = { version: 1, originalSha256: claimed.original.serverSha256, originalVersion: "synthetic-version", sourceHash: await f.api.requestHash(claimed.pages), state: "collecting", images: [] };
+  await f.persist(claimed);
+  const authority = await f.api.authorizeAutomaticIntake(f.repository, claimed);
+  assert.ok(f.api.automaticAuthorityContext(authority, f.repository, claimed));
+  const progress = await f.call(ALICE, `/intake/visual-progress?intakeId=${uploaded.intakeId}`);
+  assert.equal(progress.status, 200, await progress.clone().text()); assert.equal((await progress.json()).stagedThrough, 0);
+});
+
 test("omitted Office content remains visible and requires review before automatic archive", async (t) => {
   let f;
   f = await setup(t, "SQLite", {

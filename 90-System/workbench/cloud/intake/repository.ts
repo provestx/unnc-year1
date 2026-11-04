@@ -1326,8 +1326,8 @@ export class IntakeRepository implements MaterialReadRepository {
     if (!after || !image || after.version !== 1 || after.state !== "collecting" ||
         previous.status.state !== "parsing" || next.status.state !== "parsing" ||
         next.ownerId !== previous.ownerId || next.status.intakeId !== previous.status.intakeId ||
-        after.originalSha256 !== previous.original.serverSha256 || !sha256.safeParse(after.sourceHash).success ||
-        (before && (before.version !== 1 || before.state !== "collecting" || before.originalSha256 !== after.originalSha256 || before.sourceHash !== after.sourceHash)) ||
+        after.originalSha256 !== previous.original.serverSha256 || !after.originalVersion || after.originalVersion.length > 200 || !sha256.safeParse(after.sourceHash).success ||
+        (before && (before.version !== 1 || before.state !== "collecting" || before.originalVersion !== after.originalVersion || before.originalSha256 !== after.originalSha256 || before.sourceHash !== after.sourceHash)) ||
         after.images.length !== (before?.images.length ?? 0) + 1 || after.images.length > 2000 ||
         JSON.stringify(after.images.slice(0, -1)) !== JSON.stringify(before?.images ?? []) ||
         image.page !== after.images.length || image.mediaType !== "image/jpeg" || !sha256.safeParse(image.sha256).success ||

@@ -235,6 +235,7 @@ export function createStage2Modules(
     repository,
     storage,
     parser: options.largeImageParser ? withLargeImageParser(officeParser, options.largeImageParser) : officeParser,
+    ...(options.largePdfParser ? { largePdfParser: options.largePdfParser } : {}),
     allowLargeOffice: Boolean(options.largeOfficeParser),
     allowLargeImages: Boolean(options.largeImageParser),
     ...(options.largeUploads && options.largeUploadBucket ? { largeOriginalStorage: new R2LargeUploadStorage(options.largeUploadBucket) } : {}),

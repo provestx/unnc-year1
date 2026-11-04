@@ -78,10 +78,11 @@ export function createLargePdfServer() {
       let visuals;
       // The existing intake visual contract covers at most eight pages. Do not
       // present a partial scan as complete for longer documents.
-      const imageList = !ranged && pages <= 8 && !items.some((text) => text.trim())
+      const imageList = !ranged && !streamAll
         ? (await run("/usr/bin/pdfimages", ["-list", file], controller.signal)).toString("utf8")
         : "";
-      if (streamAll || ranged || (pages <= 8 && !items.some((text) => text.trim()) && /^\s*[1-9][0-9]*\s+[0-9]+\s+(?:image|mask|smask|stencil)\s/m.test(imageList))) {
+      const hasImageObjects = /^\s*[1-9][0-9]*\s+[0-9]+\s+(?:image|mask|smask|stencil)\s/m.test(imageList);
+      if (streamAll || ranged || (pages <= 8 && !items.some((text) => text.trim()) && hasImageObjects)) {
         visuals = [];
         let totalBytes = 0;
         const first = ranged ? Number(firstHeader) : 1, last = ranged ? Number(lastHeader) : pages;
@@ -110,7 +111,7 @@ export function createLargePdfServer() {
       }
       if (streamAll) result = { complete: true, sha256: sha, pageCount: pages };
       else {
-        result = { format: ranged ? "unnc-large-pdf-range-v1" : "unnc-large-pdf-v1", sha256: sha, pages: items.map((text, index) => ({ page: index + 1, text })), ...(visuals ? { visuals } : {}) };
+        result = { format: ranged ? "unnc-large-pdf-range-v1" : "unnc-large-pdf-v1", sha256: sha, pages: items.map((text, index) => ({ page: index + 1, text })), ...(!ranged ? { hasImageObjects } : {}), ...(visuals ? { visuals } : {}) };
         if (Buffer.byteLength(JSON.stringify(result)) > MAX_OUTPUT) throw Error("output limit");
       }
     } catch { result = undefined; /* Report a bounded error after private temporary data is removed. */ }

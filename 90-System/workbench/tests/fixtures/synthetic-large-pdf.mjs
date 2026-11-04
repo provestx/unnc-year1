@@ -28,3 +28,21 @@ export function syntheticPdf(file, target, blank = false, scanned = false) {
   return hash.digest("hex");
 }
 
+
+export function mixedPdfPages(count, paddingBytes = 0) {
+  const imageId = count + 3, imageStreamId = count + 4, fontId = count + 5, textStreamId = count + 6;
+  const scan = "q 100 0 0 100 20 20 cm /Im0 Do Q\n", text = "BT /F1 12 Tf 20 100 Td (Synthetic source text) Tj ET\n";
+  const objects = ["<< /Type /Catalog /Pages 2 0 R >>", `<< /Type /Pages /Kids [${Array.from({ length: count }, (_, i) => `${i + 3} 0 R`).join(" ")}] /Count ${count} >>`,
+    ...Array.from({ length: count }, (_, i) => i % 2 === 0
+      ? `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /Font << /F1 ${fontId} 0 R >> >> /Contents ${textStreamId} 0 R >>`
+      : `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /XObject << /Im0 ${imageId} 0 R >> >> /Contents ${imageStreamId} 0 R >>`),
+    "<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length 3 >>\nstream\nRGB\nendstream",
+    `<< /Length ${Buffer.byteLength(scan)} >>\nstream\n${scan}endstream`, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    `<< /Length ${Buffer.byteLength(text)} >>\nstream\n${text}endstream`,
+    ...(paddingBytes ? [`<< /Type /EmbeddedFile /Length ${paddingBytes} >>\nstream\n${"x".repeat(paddingBytes)}\nendstream`] : [])];
+  let body = "%PDF-1.4\n"; const offsets = [0];
+  for (const [index, object] of objects.entries()) { offsets.push(Buffer.byteLength(body)); body += `${index + 1} 0 obj\n${object}\nendobj\n`; }
+  const xref = Buffer.byteLength(body);
+  body += `xref\n0 ${offsets.length}\n0000000000 65535 f \n${offsets.slice(1).map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(body);
+}

@@ -177,7 +177,7 @@ export const visualProgressSchema = z
       "unneeded",
       "failed",
     ]),
-    stagedThrough: z.number().int().min(8).max(2000),
+    stagedThrough: z.number().int().min(0).max(2000),
     totalPages: z.number().int().min(1).max(2000).nullable(),
     resumable: z.boolean(),
   })

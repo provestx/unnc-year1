@@ -11,7 +11,7 @@ type Visual = { page: number; sha256: string; byteLength: number; mediaType: "im
 // bytes and the newly rendered content still match their immutable descriptor.
 export class LargePdfPreparationWriter {
   constructor(private current: IntakeRecord, private readonly repository: IntakeRepository,
-    private readonly storage: PrivateStorage, private readonly checks: readonly Statement[]) {}
+    private readonly storage: PrivateStorage, private readonly checks: readonly Statement[], private readonly originalVersion: string) {}
   get record(): IntakeRecord { return this.current; }
   private next(): IntakeRecord {
     const next = structuredClone(this.current);
@@ -23,7 +23,8 @@ export class LargePdfPreparationWriter {
     if (previous.status.state !== "parsing" || !previous.pages.length || previous.pages.length > 2000 ||
         image.page < 1 || image.page > previous.pages.length || image.mediaType !== "image/jpeg" ||
         image.byteLength !== bytes.length || bytes.length < 1 || bytes.length > 250_000 || await bytesHash(bytes) !== image.sha256 ||
-        (preparation && (preparation.state !== "collecting" || preparation.originalSha256 !== previous.original.serverSha256 || preparation.sourceHash !== sourceHash)))
+        !this.originalVersion || this.originalVersion.length > 200 ||
+        (preparation && (preparation.state !== "collecting" || preparation.originalVersion !== this.originalVersion || preparation.originalSha256 !== previous.original.serverSha256 || preparation.sourceHash !== sourceHash)))
       throw new IntakeError("INVALID_INPUT");
     const old = preparation?.images[image.page - 1];
     if (old) {
@@ -41,7 +42,7 @@ export class LargePdfPreparationWriter {
     const artifact = await this.repository.stageContinuationArtifact(previous, image.page, image.sha256, true);
     await this.storage.put(artifact.privateRef, bytes);
     const next = this.next();
-    next.largePdfPreparation = { version: 1, originalSha256: previous.original.serverSha256, sourceHash, state: "collecting",
+    next.largePdfPreparation = { version: 1, originalSha256: previous.original.serverSha256, originalVersion: this.originalVersion, sourceHash, state: "collecting",
       images: [...(preparation?.images ?? []), { ...image, ...artifact }] };
     if (!(await this.repository.commitLargePdfVisualPage(previous, next, artifact, this.checks)))
       throw new IntakeError("REVISION_CONFLICT", 409);
@@ -65,6 +66,7 @@ export async function planPreparedLargePdf(record: IntakeRecord, operationId: st
   const preparation = record.largePdfPreparation;
   if (!preparation || preparation.version !== 1 || preparation.state !== "ready" ||
       preparation.originalSha256 !== record.original.serverSha256 || record.original.ownerId !== record.ownerId ||
+      !preparation.originalVersion || preparation.originalVersion.length > 200 ||
       preparation.sourceHash !== await requestHash(record.pages) || preparation.images.length !== record.pages.length ||
       preparation.images.some((image, index) => image.page !== index + 1 ||
         image.privateRef !== `visual/${record.ownerId}/${record.status.intakeId}/continuation/${image.page}-${image.sha256}`))

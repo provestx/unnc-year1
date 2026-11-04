@@ -1102,7 +1102,7 @@ export function createApplicationBackupProjection(
             (visual[1] !== row.owner_id ||
               (row.intake_id !== null && visual[2] !== row.intake_id) ||
               (visual[4] &&
-                (Number(visual[4]) < 9 || Number(visual[4]) > 2000)))
+                (Number(visual[4]) < (options.largeUploads ? 1 : 9) || Number(visual[4]) > 2000)))
           )
             fail();
           if (

@@ -29,6 +29,7 @@ export type ParsedDocument = {
   pdfAnnotations?: PdfAnnotations;
   // Private, bounded parser-derived images; never returned to the client.
   derivedVisualPages?: readonly { page: number; bytes: Uint8Array; mediaType: "image/jpeg" }[];
+  hasImageObjects?: boolean;
 };
 export interface DocumentParser {
   parse(
@@ -54,6 +55,7 @@ export type IntakeRecord = {
   largePdfPreparation?: {
     version: 1;
     originalSha256: string;
+    originalVersion: string;
     sourceHash: string;
     state: "collecting" | "ready";
     images: { page: number; sha256: string; byteLength: number; mediaType: "image/jpeg"; privateRef: string; artifactId: string }[];

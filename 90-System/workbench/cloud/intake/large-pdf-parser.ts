@@ -69,7 +69,7 @@ async function parseLargePdf(
         for (const chunk of chunks) { joined.set(chunk, at); at += chunk.length; }
         let raw: unknown;
         try { raw = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(joined)); } catch { throw new IntakeError("INVALID_INPUT"); }
-        const schema = z.object({ format: z.literal(range ? "unnc-large-pdf-range-v1" : "unnc-large-pdf-v1"), sha256, pages: z.array(z.object({ page: z.number().int().positive(), text: z.string().max(1_000_000) }).strict()).min(1).max(2000),
+        const schema = z.object({ format: z.literal(range ? "unnc-large-pdf-range-v1" : "unnc-large-pdf-v1"), sha256, hasImageObjects: z.boolean().optional(), pages: z.array(z.object({ page: z.number().int().positive(), text: z.string().max(1_000_000) }).strict()).min(1).max(2000),
           visuals: z.array(z.object({ page: z.number().int().positive(), mediaType: z.literal("image/jpeg"), base64: z.string().min(4).max(1_333_336).regex(/^[A-Za-z0-9+/]+={0,2}$/) }).strict()).min(1).max(8).optional() }).strict();
         const parsed = schema.safeParse(raw);
         if (!parsed.success || parsed.data.sha256 !== source.serverSha256 || parsed.data.pages.some((p, i) => p.page !== i + 1) ||
@@ -88,6 +88,7 @@ async function parseLargePdf(
           return { page: image.page, mediaType: "image/jpeg" as const, bytes };
         });
         return { mediaType: "application/pdf", sourceUnit: "page", pages: parsed.data.pages.map((p) => ({ ...p, unit: "page" })),
+          ...(parsed.data.hasImageObjects ? { hasImageObjects: true } : {}),
           ...(visuals ? { derivedVisualPages: visuals } : {}),
           warnings: ["PDF 批注未提取，请对照原件。", ...(parsed.data.pages.some((p) => !p.text.trim()) ? ["PDF 部分页面没有可用文字，可能是空白页或图片页，请对照原件。"] : [])] };
       } finally { abort.abort(); await piping.catch(() => {}); }

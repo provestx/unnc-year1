@@ -105,6 +105,17 @@ export class R2LargeUploadStorage {
     return this.isolatedOriginals ? isolatedLargeOriginalKey(ownerId, originalId) : `original/${ownerId}/${originalId}`;
   }
 
+  verifiedVersion(original: LargeOriginal, proof: VerifiedOriginal): string {
+    const binding = verifiedOriginals.get(proof);
+    if (!binding || binding.bucket !== this.bucket || binding.binding !== originalBinding(original)) invalid();
+    return binding.version;
+  }
+  async matchesVerifiedVersion(original: LargeOriginal, version: string): Promise<boolean> {
+    if (typeof version !== "string" || !version || version.length > 200) return false;
+    const object = await this.bucket.head(largeOriginalKey(original));
+    return !!object && object.size === original.byteLength && object.version === version;
+  }
+
   // The gate must hold a native writer ticket for the entire operation, not
   // merely check a lease before dispatch. The caller owns the ticket lifetime.
   private async write<T>(work: () => Promise<T>): Promise<T> {
