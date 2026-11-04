@@ -4,6 +4,7 @@ import appVersion, { appCommit } from "virtual:workbench-version";
 import { cloudRequest, sessionRole, type CloudEnv } from "./handler";
 export { RoutineFire } from "./routine-fire";
 export { LargePdfContainer, LargeOfficeContainer, LargeImageContainer } from "./large-pdf-container";
+export { LargeParserHealth } from "./large-health-entrypoint";
 import { isolatedAccountMode } from "./accounts";
 import {
   consumeStage2ParseBatch,

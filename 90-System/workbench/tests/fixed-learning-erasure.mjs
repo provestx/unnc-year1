@@ -370,6 +370,7 @@ test("fixed native batch erases 34 answers/9 reports/102 evidence bodies and 19 
 
 test("actual scheduled Worker refuses erased execution when runtime is absent, disabled or isolated", async () => {
   const stubs = {
+    "cloudflare:workers": "export class DurableObject {} export class WorkerEntrypoint {}",
     "vinext/server/fetch-handler":
       'export default ()=>new Response("synthetic")',
     "virtual:workbench-version": `export default "synthetic";export const appCommit=${JSON.stringify(sourceSha)}`,

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { largeReleaseCloudflareAdapter, createLargeContainerApplications } from "../scripts/large-release-cloudflare-adapter.mjs";
+import { largeReleaseCloudflareAdapter, createLargeContainerApplications, verifyLargeContainerApplications } from "../scripts/large-release-cloudflare-adapter.mjs";
 import { accountId } from "../scripts/release-backup.mjs";
 const id = "11111111-1111-4111-8111-111111111111";
 const env = { GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REF: "refs/heads/main", UNNC_LEASE_OWNER: "synthetic-lease" };
@@ -43,6 +43,9 @@ test("container creation uses fixed provider calls with a durable checkpoint and
   assert.equal(result.applications.length, 3); assert.equal(result.readyVerified, false); assert.equal(result.featureEnabled, false);
   assert.equal(requests.filter((route) => route === "/containers/applications").length, 3);
   assert.equal(records.filter((row) => row.phase === "container-verified").length, 3);
+  await verifyLargeContainerApplications({ version, images, applications: result.applications, read });
+  saved.get("app-1").configuration.image = "wrong-image";
+  await assert.rejects(verifyLargeContainerApplications({ version, images, applications: result.applications, read }), /changed before selection/);
   const uncertain = [], failed = { ...options, checkpoint: async (row) => uncertain.push(row), read: async () => { throw Error("response lost"); } };
   await assert.rejects(createLargeContainerApplications(failed));
   assert.deepEqual(uncertain.map((row) => row.phase), ["container-create-starting"]);

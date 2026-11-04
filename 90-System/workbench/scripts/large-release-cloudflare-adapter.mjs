@@ -79,3 +79,20 @@ export async function createLargeContainerApplications({ env = process.env, vers
   }
   return { applications: result, readyVerified: false, featureEnabled: false };
 }
+
+// Verify the exact saved applications again immediately before selecting a
+// closed Worker version. This performs GETs only; it does not start instances.
+export async function verifyLargeContainerApplications({ version, images, applications, read = cloudflare } = {}) {
+  const specs = prepareContainerApplicationRequests({ version, images });
+  if (!Array.isArray(applications) || applications.length !== 3 || new Set(applications.map((row) => row?.kind)).size !== 3)
+    throw Error("Container application receipts unavailable");
+  for (const { kind, request } of specs) {
+    const row = applications.find((item) => item?.kind === kind);
+    if (typeof row?.applicationId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(row.applicationId)) throw Error("Container application receipt invalid");
+    const actual = await read(`/containers/applications/${encodeURIComponent(row.applicationId)}`);
+    if (actual?.id !== row.applicationId || actual.name !== request.name || actual.scheduling_policy !== "default" ||
+        actual.max_instances !== 1 || actual.configuration?.instance_type !== "basic" ||
+        actual.configuration?.image !== request.configuration.image || actual.durable_objects?.namespace_id !== request.durable_objects.namespace_id)
+      throw Error("Container application changed before selection");
+  }
+}

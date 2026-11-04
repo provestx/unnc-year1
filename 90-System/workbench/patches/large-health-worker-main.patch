@@ -1,9 +1,12 @@
 diff --git a/90-System/workbench/cloud/worker.ts b/90-System/workbench/cloud/worker.ts
 --- a/90-System/workbench/cloud/worker.ts
 +++ b/90-System/workbench/cloud/worker.ts
-@@ -4,4 +4,5 @@
+@@ -3,6 +3,8 @@
+ import appVersion, { appCommit } from "virtual:workbench-version";
  import { cloudRequest, sessionRole, type CloudEnv } from "./handler";
  export { RoutineFire } from "./routine-fire";
- export { LargePdfContainer, LargeOfficeContainer, LargeImageContainer } from "./large-pdf-container";
++export { LargePdfContainer, LargeOfficeContainer, LargeImageContainer } from "./large-pdf-container";
 +export { LargeParserHealth } from "./large-health-entrypoint";
- import { isolatedAccountMode } from "./accounts";
+ import { configureNativeAccountPolicy, isolatedAccountMode } from "./accounts";
+ import { bindAccountLifecycle } from "./access/account-lifecycle";
+ import {

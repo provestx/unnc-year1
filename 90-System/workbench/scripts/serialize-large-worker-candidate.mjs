@@ -2,6 +2,9 @@
 // apply a migration, select traffic, or enable uploads.
 import { bindingDeclarations } from "./release-candidate-config.mjs";
 import { serializeRetained } from "./release-retained-upload.mjs";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 
 const additions = Object.freeze([
   { name: "LARGE_PDF_CONTAINER", type: "durable_object_namespace", class_name: "LargePdfContainer" },
@@ -16,8 +19,18 @@ const canonical = (value) => JSON.stringify(value, (_key, item) => item && typeo
 // Supply an ordinary retained-upload build config, not a container config:
 // the existing serializer deliberately rejects unprovisioned containers.
 export async function serializeRetainedLargeWorker({ active, sha, configPath, run, latestVersionId, observedMigrationTag } = {}) {
-  const retained = await serializeRetained({ active, sha, configPath, run });
-  return serializeLargeWorkerCandidate({ retained, active, latestVersionId, observedMigrationTag });
+  const source = path.resolve(configPath ?? "dist/server/wrangler.json");
+  const server = path.dirname(source), client = path.join(path.dirname(server), "client");
+  const config = JSON.parse(fs.readFileSync(source, "utf8"));
+  if (typeof config.assets?.directory !== "string" || path.resolve(server, config.assets.directory) !== client)
+    throw Error("Retained candidate needs the verified sibling client build");
+  const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-large-worker-build-"));
+  try {
+    fs.cpSync(server, path.join(temporary, "server"), { recursive: true, errorOnExist: true });
+    fs.cpSync(client, path.join(temporary, "client"), { recursive: true, errorOnExist: true });
+    const retained = await serializeRetained({ active, sha, configPath: path.join(temporary, "server", path.basename(source)), run });
+    return await serializeLargeWorkerCandidate({ retained, active, latestVersionId, observedMigrationTag });
+  } finally { fs.rmSync(temporary, { recursive: true, force: true }); }
 }
 
 export async function serializeLargeWorkerCandidate({ retained, active, latestVersionId, observedMigrationTag } = {}) {

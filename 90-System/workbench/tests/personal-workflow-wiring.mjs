@@ -569,7 +569,8 @@ test("container preparation reuses the candidate checkpoint and stays closed", a
   const additions = [["PDF", "LargePdfContainer"], ["OFFICE", "LargeOfficeContainer"], ["IMAGE", "LargeImageContainer"]].map(([kind, class_name], i) => ({
     name: `LARGE_${kind}_CONTAINER`, type: "durable_object_namespace", class_name, namespace_id: String(i + 1).repeat(32),
   }));
-  const candidate = { annotations: { "workers/message": `UNNC Study 1.1 ${env.RELEASE_SOURCE_SHA}` }, resources: { bindings: [...bindings, ...additions] } };
+  const assets = { run_worker_first: true, retained: "synthetic" };
+  const candidate = { annotations: { "workers/message": `UNNC Study 1.1 ${env.RELEASE_SOURCE_SHA}` }, resources: { bindings: [...bindings, ...additions], script_runtime: { assets } } };
   let created = 0;
   const options = { ...f.options, mode: "large-containers", readActiveForLarge: async () => ({ id: activeId, version: { resources: { bindings } } }),
     readLargeCandidate: async (id) => { assert.equal(id, candidateId); return candidate; },
@@ -582,12 +583,18 @@ test("container preparation reuses the candidate checkpoint and stays closed", a
   assert.equal(created, 1); assert.equal(f.calls.includes("migrate"), false); assert.equal(f.calls.includes("publish"), false);
   const healthOptions = { ...f.options, mode: "large-health", readActiveForLarge: async () => ({ id: activeId, version: candidate }),
     runLargeHealth: async () => ({ allPrivateContainersReady: true, uploadEnabled: false, fullUploadVerified: false }) };
+  await assert.rejects(runPersonalReleaseWorkflow(healthOptions), /CONTAINERS_UNCONFIRMED/);
+  let selected = false;
+  const selectOptions = { ...f.options, mode: "large-select", readLargeCandidate: async () => candidate,
+    readActiveForLarge: async () => selected ? { id: candidateId, version: candidate } : { id: activeId, version: { resources: { bindings, script_runtime: { assets } } } },
+    verifyLargeApplications: async () => {}, selectLargeCandidate: async (id) => { assert.equal(id, candidateId); selected = true; throw Error("synthetic response lost"); } };
+  assert.equal((await runPersonalReleaseWorkflow(selectOptions)).status, "closed-candidate-selected");
   await assert.rejects(runPersonalReleaseWorkflow(healthOptions), /ACTIVE_CANDIDATE_UNCONFIRMED/);
   healthOptions.readActiveForLarge = async () => ({ id: candidateId, version: candidate });
   assert.equal((await runPersonalReleaseWorkflow(healthOptions)).status, "container-health-verified");
   assert.equal(JSON.parse(fs.readFileSync(path.join(f.directory, "personal-context.json"))).phase, "container-health-verified");
 });
-test("candidate-only workflow saves the checkpoint and never selects production traffic", () => {
+test("candidate workflow saves the checkpoint and gates closed selection and health", () => {
   const workflow = fs.readFileSync(new URL("../../../.github/workflows/publish-site.yml", import.meta.url), "utf8");
   const job = workflow.split("  large-worker-candidate:")[1].split(/^  [a-z][a-z0-9_-]*:\s*$/m)[0];
   assert.match(job, /needs: validate_build/);
@@ -596,6 +603,8 @@ test("candidate-only workflow saves the checkpoint and never selects production 
   assert.match(job, /personal-release-workflow\.mjs large-images/);
   assert.match(job, /personal-release-workflow\.mjs large-candidate/);
   assert.match(job, /personal-release-workflow\.mjs large-containers/);
+  assert.match(job, /personal-release-workflow\.mjs large-select/);
+  assert.match(job, /personal-release-workflow\.mjs large-health/);
   assert.match(job, /if: always\(\) && steps\.prepare\.outcome == 'success'/);
   assert.match(job, /large-worker-checkpoint-\$\{\{ github\.run_id \}\}/);
   assert.doesNotMatch(job, /large-upload-0024|versions deploy|release-1-1\.mjs(?! --verify-build)/);

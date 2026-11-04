@@ -21,6 +21,7 @@ test("existing retained serializer creates an offline candidate with all binding
     fs.writeFileSync(path.join(root, "client", name), value);
   const configPath = path.join(root, "server/wrangler.json");
   fs.writeFileSync(configPath, JSON.stringify({ main: "index.js", compatibility_date: "2026-05-15", assets: { directory: "../client" } }));
+  const originalConfig = fs.readFileSync(configPath, "utf8");
   const run = async (args) => {
     const form = new FormData();
     form.set("metadata", JSON.stringify({ main_module: "index.js", keep_assets: true, assets: { config: { run_worker_first: true } } }));
@@ -32,6 +33,8 @@ test("existing retained serializer creates an offline candidate with all binding
     fs.writeFileSync(args[args.indexOf("--outfile") + 1], bytes);
   };
   const candidate = await serializeRetainedLargeWorker({ active: active(), sha, configPath, run, latestVersionId: id, observedMigrationTag: "v1" });
+  assert.equal(fs.readFileSync(configPath, "utf8"), originalConfig, "serialization must not change the verified build");
+  assert.deepEqual(fs.readdirSync(path.join(root, "server")), ["index.js", "wrangler.json"]);
   assert.equal(candidate.deployable, false);
   const form = await new Response(candidate.bytes, { headers: { "Content-Type": candidate.contentType } }).formData();
   const metadata = JSON.parse(form.get("metadata"));
