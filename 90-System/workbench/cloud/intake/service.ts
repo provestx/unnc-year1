@@ -200,7 +200,7 @@ export class IntakeService implements IntakePort {
     return this.now().toISOString();
   }
   private async originalVerified(original: IntakeRecord["original"], byteLength: number): Promise<boolean> {
-    if (byteLength > MAX_BYTES) {
+    if (byteLength > MAX_BYTES || isIsolatedLargeOriginal(original.ownerId, original.originalId, original.privateStorageKey)) {
       if (!this.options.repository.options.largeUploads || !this.options.largeOriginalStorage) return false;
       return Boolean(await this.options.largeOriginalStorage.verifyOriginal({ ownerId: original.ownerId, originalId: original.originalId,
         byteLength, serverSha256: original.serverSha256, ...(isIsolatedLargeOriginal(original.ownerId, original.originalId, original.privateStorageKey) ? { isolated: true as const } : {}) }));
@@ -1590,7 +1590,10 @@ export class IntakeService implements IntakePort {
     this.controllers.set(job.intakeId, controller);
     try {
       let parse: () => Promise<import("./ports").ParsedDocument>;
-      if (previous.byteLength > MAX_BYTES || (this.options.allowLargeImages && previous.byteLength > 8 * 1024 * 1024 && /\.(?:png|jpe?g)$/i.test(previous.filename))) {
+      const largeDocument = previous.byteLength > MAX_BYTES ||
+        isIsolatedLargeOriginal(previous.ownerId, previous.original.originalId, previous.original.privateStorageKey) ||
+        (this.options.allowLargeImages && previous.byteLength > 8 * 1024 * 1024 && /\.(?:png|jpe?g)$/i.test(previous.filename));
+      if (largeDocument) {
         const storage = this.options.largeOriginalStorage, parser = this.options.parser.parseRange;
         if (!this.options.repository.options.largeUploads || !storage || !parser ||
             (!/\.pdf$/i.test(previous.filename) && !(this.options.allowLargeOffice && /\.(?:docx|pptx)$/i.test(previous.filename)) &&
@@ -1649,7 +1652,7 @@ export class IntakeService implements IntakePort {
       )
         throw new IntakeError("INVALID_INPUT");
       const sourceWarnings = [...(document.warnings ?? [])];
-      if (previous.byteLength > MAX_BYTES && document.mediaType === "application/pdf" && !document.pages.some((p) => p.text.trim()))
+      if (largeDocument && document.mediaType === "application/pdf" && !document.pages.some((p) => p.text.trim()))
         sourceWarnings.push("PDF 没有可用文字，可归档后补做识别。");
       if (document.pdfAnnotations && (document.mediaType !== "application/pdf" || !pdfAnnotationsSchema.safeParse(document.pdfAnnotations).success ||
           document.pdfAnnotations.entries.some((item)=>item.page>document.pages.length) || document.pdfAnnotations.handwritingPages.some((page)=>page>document.pages.length)))
@@ -1730,7 +1733,7 @@ export class IntakeService implements IntakePort {
         materialVersionId: null,
         committedAt: null,
       };
-      if (this.options.autoDraft && (previous.byteLength <= MAX_BYTES || document.pages.some((p) => p.text.trim()) ||
+      if (this.options.autoDraft && (!largeDocument || document.pages.some((p) => p.text.trim()) ||
           (this.options.allowLargeImages && document.sourceUnit === "image")))
         ready.status.modelJob = {
           operationId: crypto.randomUUID(),

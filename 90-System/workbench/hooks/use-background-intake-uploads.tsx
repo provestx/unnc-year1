@@ -79,7 +79,7 @@ const empty: Snapshot = { entries: [], confirmations: [] };
 // container applications and the server migration are ready.
 const LARGE_UPLOADS_READY: boolean = false;
 const LEGACY_FILE_BYTES = 20 * 1024 * 1024;
-const requiresLargeUpload = (file: File) => file.size > LEGACY_FILE_BYTES ||
+const requiresLargeUpload = (file: File) => file.size >= LEGACY_FILE_BYTES ||
   (/\.(?:png|jpe?g)$/i.test(file.name) && file.size > 8 * 1024 * 1024);
 
 function selectedFile(input: UploadInput) {

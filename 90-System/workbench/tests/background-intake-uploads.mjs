@@ -19,7 +19,7 @@ await build({
   stdin: {
     contents:
       fs.readFileSync(source, "utf8") +
-      "\nexport { BackgroundIntakeStore, IntakeClientError, selectedFile };",
+      "\nexport { BackgroundIntakeStore, IntakeClientError, selectedFile, requiresLargeUpload };",
     resolveDir: path.dirname(source),
     sourcefile: source,
     loader: "tsx",
@@ -45,7 +45,7 @@ await build({
     },
   ],
 });
-const { BackgroundIntakeStore, IntakeClientError, selectedFile } = await import(
+const { BackgroundIntakeStore, IntakeClientError, selectedFile, requiresLargeUpload } = await import(
   pathToFileURL(path.join(temp, "owner.mjs"))
 );
 const owner = "11111111-1111-4111-8111-111111111111",
@@ -70,6 +70,17 @@ test("large upload entry stays closed before parser resources are ready", () => 
     assert.throws(() => selectedFile(input), { code: "INVALID_INPUT" });
     assert.throws(() => selectedFile({ ...input, file: { ...input.file, size: 100_000_001 } }), { code: "INVALID_INPUT" });
   }
+});
+test("large upload routing includes the exact legacy size boundary", () => {
+  const limit = 20 * 1024 * 1024;
+  for (const extension of ["pdf", "docx", "pptx"]) {
+    assert.equal(requiresLargeUpload({ name: `synthetic.${extension}`, size: limit - 1 }), false);
+    assert.equal(requiresLargeUpload({ name: `synthetic.${extension}`, size: limit }), true);
+    assert.equal(requiresLargeUpload({ name: `synthetic.${extension}`, size: limit + 1 }), true);
+    assert.doesNotThrow(() => selectedFile({ file: { name: `synthetic.${extension}`, size: limit }, courseId: course, generateExercises: false }));
+  }
+  assert.equal(requiresLargeUpload({ name: "synthetic.png", size: 8 * 1024 * 1024 }), false);
+  assert.equal(requiresLargeUpload({ name: "synthetic.png", size: 8 * 1024 * 1024 + 1 }), true);
 });
 const file = (name) =>
   new File(["SYNTHETIC_PRIVATE_BYTES_NOT_PERSISTED"], name, {
