@@ -254,10 +254,6 @@ export function useMemoryRead<T>(
     const discardForKey = discard.current;
     entry.background = () => {
       const version = selectedEntry.version;
-      const revision = cache?.revision;
-      const epoch = cache?.accountId
-        ? deviceReadEpoch(cache.accountId)
-        : undefined;
       void startMemoryRead(
         cache,
         selectedEntry,
@@ -268,8 +264,6 @@ export function useMemoryRead<T>(
           selectedEntry.version !== version ||
           cache?.disposed ||
           (cache && cache.memoryReads.get(key) !== selectedEntry) ||
-          (cache && cache.revision !== revision) ||
-          (cache?.accountId && deviceReadEpoch(cache.accountId) !== epoch) ||
           !discardForKey?.(error)
         )
           return;
@@ -453,15 +447,11 @@ export function useIdleMemoryWarm<T>(
     const background = () => {
       selected.coldWarm = false;
       const version = selected.version;
-      const revision = cache.revision;
-      const epoch = deviceReadEpoch(accountId);
       void startMemoryRead(cache, selected, load, timeoutMs).catch((error) => {
         if (
           cache.disposed ||
           cache.memoryReads.get(key) !== selected ||
           selected.version !== version ||
-          cache.revision !== revision ||
-          deviceReadEpoch(accountId) !== epoch ||
           !discardOnError?.(error)
         )
           return;
