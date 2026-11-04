@@ -104,9 +104,14 @@ export async function resumeIdentityIncident({
       return select(id, config);
     },
   });
+  if (
+    result.status !== "published-read-only-verified" ||
+    result.maintenance !== "enabled"
+  )
+    throw Error("INCIDENT_PUBLICATION_NOT_CONFIRMED");
   // The incident's candidate byte-to-CI-artifact link remains unproven.
   return {
-    status: result.status,
+    status: "published-byte-provenance-unverified",
     source: incident.source,
     maintenance: result.maintenance,
     candidateBytesToBuild: "not-independently-verified",
