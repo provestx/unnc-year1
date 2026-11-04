@@ -86,6 +86,12 @@ import {
 } from "./intake/deepseek";
 import { R2PrivateStorage } from "./intake/adapters";
 import {
+  largeOriginalIsolation,
+  R2LargeUploadStorage,
+} from "./intake/large-upload-storage";
+import { resolveLargePdfVisual } from "./intake/large-pdf-visual";
+import { readLargeImagePreview } from "./intake/large-image-parser";
+import {
   inspectDocument,
   inspectOriginalDocument,
   deriveAnimatedPngStill,
@@ -257,6 +263,10 @@ export async function createProductionModelDomainPorts(
     OPENAI_API_KEY?: string;
     MODEL_PROVIDER?: string;
     MATERIAL_ORIGINALS?: R2Bucket;
+    LARGE_UPLOADS_ENABLED?: string;
+    LARGE_IMAGE_UPLOADS_ENABLED?: string;
+    LARGE_IMAGE_CONTAINER?: DurableObjectNamespace;
+    LARGE_PDF_CONTAINER?: DurableObjectNamespace;
   },
   supplied: ProductionModelDomainOptions,
 ): Promise<ModelDomainPorts> {
@@ -449,6 +459,7 @@ export async function createProductionModelDomainPorts(
   async function resolveIntake(
     input: DraftInput,
     capturedOnly = false,
+    signal?: AbortSignal,
   ): Promise<IntakeModelContext> {
     await assertMaintenanceOpen(db);
     if (input.archivedOcrRevisionId) {
@@ -456,6 +467,7 @@ export async function createProductionModelDomainPorts(
       const resolved = await resolveArchivedOcrModelSource({
         db,
         storage: new R2PrivateStorage(env.MATERIAL_ORIGINALS),
+        largeOriginalStorage: new R2LargeUploadStorage(env.MATERIAL_ORIGINALS),
         input,
         capturedOnly,
         now: now(),
@@ -524,12 +536,13 @@ export async function createProductionModelDomainPorts(
     if (visualBatch) {
       const plan = record.visualBatches;
       const preparation = record.visualPreparation;
+      const largePreparation = record.largePdfPreparation;
       if (
         !plan ||
-        !preparation ||
-        preparation.state !== "ready" ||
-        !record.images ||
-        record.images.length !== 8 ||
+        !(
+          largePreparation?.state === "ready" ||
+          (preparation?.state === "ready" && record.images?.length === 8)
+        ) ||
         plan.ownerId !== row.owner_id ||
         plan.intakeId !== input.intakeId ||
         plan.parentOperationId !== visualBatch.parentOperationId ||
@@ -545,17 +558,30 @@ export async function createProductionModelDomainPorts(
         capturedOnly,
       );
       if (selectedVisual.operationId !== input.operationId) return forbidden();
-      const expected = [
-        ...record.images.map((image, index) => ({ page: index + 1, ...image })),
-        ...preparation.images.map(
-          ({ page, sha256, byteLength, mediaType }) => ({
-            page,
-            sha256,
-            byteLength,
-            mediaType,
-          }),
-        ),
-      ];
+      const expected =
+        largePreparation?.state === "ready"
+          ? largePreparation.images.map(
+              ({ page, sha256, byteLength, mediaType }) => ({
+                page,
+                sha256,
+                byteLength,
+                mediaType,
+              }),
+            )
+          : [
+              ...record.images!.map((image, index) => ({
+                page: index + 1,
+                ...image,
+              })),
+              ...preparation!.images.map(
+                ({ page, sha256, byteLength, mediaType }) => ({
+                  page,
+                  sha256,
+                  byteLength,
+                  mediaType,
+                }),
+              ),
+            ];
       if (
         (await requestHash(plan.batches.flatMap((item) => item.images))) !==
         (await requestHash(expected))
@@ -699,15 +725,31 @@ export async function createProductionModelDomainPorts(
         snapshot.row.intakeRevision !== row.revision
       )
         return forbidden();
-      const bytes = await new R2PrivateStorage(env.MATERIAL_ORIGINALS).get(
-        snapshot.original.original.privateStorageKey,
-      );
-      if (
-        !bytes ||
-        bytes.byteLength !== snapshot.receipt.byteLength ||
-        (await bytesHash(bytes)) !== snapshot.receipt.serverSha256
-      )
-        return forbidden();
+      if (snapshot.receipt.byteLength > 20 * 1024 * 1024) {
+        const ref = snapshot.original.original;
+        if (
+          !(await new R2LargeUploadStorage(
+            env.MATERIAL_ORIGINALS,
+          ).verifyOriginal({
+            ownerId: ref.ownerId,
+            originalId: ref.originalId,
+            byteLength: snapshot.receipt.byteLength,
+            serverSha256: snapshot.receipt.serverSha256,
+            ...largeOriginalIsolation(ref),
+          }))
+        )
+          return forbidden();
+      } else {
+        const bytes = await new R2PrivateStorage(env.MATERIAL_ORIGINALS).get(
+          snapshot.original.original.privateStorageKey,
+        );
+        if (
+          !bytes ||
+          bytes.byteLength !== snapshot.receipt.byteLength ||
+          (await bytesHash(bytes)) !== snapshot.receipt.serverSha256
+        )
+          return forbidden();
+      }
       checks = privateOriginalSnapshotChecks(snapshot, {
         materialLifecycle: true,
       });
@@ -723,116 +765,253 @@ export async function createProductionModelDomainPorts(
     ) {
       try {
         if (!env.MATERIAL_ORIGINALS) return disabled();
-        const storage = new R2PrivateStorage(env.MATERIAL_ORIGINALS);
-        const bytes = await storage.get(record.original.privateStorageKey);
         if (
-          !bytes ||
-          bytes.length !== record.byteLength ||
-          (await bytesHash(bytes)) !== record.original.serverSha256
-        )
-          return forbidden();
-        const verified = inspectOriginalDocument(bytes, record.filename);
-        if (
-          verified.mediaType !== status.document.mediaType ||
-          !(status.document.visualPageCount
-            ? verified.mediaType === "application/pdf"
-            : ["image/png", "image/jpeg"].includes(verified.mediaType))
-        )
-          return forbidden();
-        if (visualBatch && selectedVisual) {
-          const meta = selectedVisual.images;
-          imagesSha256 = await requestHash(meta);
-          images = await Promise.all(
-            meta.map(async (expected) => {
-              const extra =
-                expected.page > 8
-                  ? record.visualPreparation!.images[expected.page - 9]
-                  : undefined;
-              const ref = extra
-                ? `visual/${record.ownerId}/${input.intakeId}/continuation/${expected.page}-${expected.sha256}`
-                : visualImageRef(record.ownerId, input.intakeId, expected.page);
-              if (
-                extra &&
-                (extra.privateRef !== ref ||
-                  extra.page !== expected.page ||
-                  extra.sha256 !== expected.sha256 ||
-                  extra.byteLength !== expected.byteLength ||
-                  extra.mediaType !== expected.mediaType)
-              )
-                return forbidden();
-              const imageBytes = await storage.get(ref);
-              if (
-                !imageBytes ||
-                imageBytes.length !== expected.byteLength ||
-                (await bytesHash(imageBytes)) !== expected.sha256 ||
-                inspectDocument(
-                  imageBytes,
-                  expected.mediaType === "image/png"
-                    ? "image.png"
-                    : "image.jpg",
-                ).mediaType !== expected.mediaType
-              )
-                return forbidden();
-              return { bytes: imageBytes, mediaType: expected.mediaType };
-            }),
-          );
-        } else if (status.document.visualPageCount !== undefined) {
+          visualBatch &&
+          selectedVisual &&
+          record.largePdfPreparation?.state === "ready"
+        ) {
+          const prep = record.largePdfPreparation;
+          const large = new R2LargeUploadStorage(env.MATERIAL_ORIGINALS);
+          const original = {
+            ownerId: record.ownerId,
+            originalId: record.original.originalId,
+            byteLength: record.byteLength,
+            serverSha256: record.original.serverSha256,
+            ...largeOriginalIsolation(record.original),
+          };
           if (
-            !Array.isArray(record.images) ||
-            record.images.length !== status.document.visualPageCount ||
-            record.images.some(
-              (m) =>
-                !m ||
-                !sha256.safeParse(m.sha256).success ||
-                !Number.isSafeInteger(m.byteLength) ||
-                m.byteLength < 1,
-            ) ||
-            record.images.reduce((n, m) => n + m.byteLength, 0) >
-              8 * 1024 * 1024
+            env.LARGE_UPLOADS_ENABLED !== "true" ||
+            prep.originalSha256 !== record.original.serverSha256 ||
+            prep.sourceHash !== (await requestHash(record.pages)) ||
+            !(await large.matchesVerifiedVersion(
+              original,
+              prep.originalVersion,
+            ))
           )
             return forbidden();
-          imagesSha256 = await requestHash(record.images);
+          const storage = new R2PrivateStorage(env.MATERIAL_ORIGINALS);
+          imagesSha256 = await requestHash(selectedVisual.images);
           images = await Promise.all(
-            record.images.map(async (expected, index) => {
-              const bytes = await storage.get(
-                visualImageRef(record.ownerId, input.intakeId, index + 1),
-              );
+            selectedVisual.images.map(async (expected) => {
+              const meta = prep.images[expected.page - 1];
+              const key = `visual/${record.ownerId}/${input.intakeId}/continuation/${expected.page}-${expected.sha256}`;
+              if (
+                !meta ||
+                meta.page !== expected.page ||
+                meta.sha256 !== expected.sha256 ||
+                meta.byteLength !== expected.byteLength ||
+                meta.mediaType !== expected.mediaType ||
+                meta.privateRef !== key
+              )
+                return forbidden();
+              const bytes = await storage.get(key);
               if (
                 !bytes ||
                 bytes.length !== expected.byteLength ||
                 (await bytesHash(bytes)) !== expected.sha256 ||
-                inspectDocument(
-                  bytes,
-                  expected.mediaType === "image/png"
-                    ? "image.png"
-                    : "image.jpg",
-                ).mediaType !== expected.mediaType
+                inspectDocument(bytes, "preview.jpg").mediaType !==
+                  expected.mediaType
               )
                 return forbidden();
               return { bytes, mediaType: expected.mediaType };
             }),
           );
-        } else if (verified.defaultImageDerived) {
-          const still =
-            verified.mediaType === "image/png"
-              ? deriveAnimatedPngStill(bytes)
-              : deriveMotionJpegStill(bytes);
-          if (!still) return forbidden();
+        } else if (record.derivedLargePdfVisual === true) {
+          const namespace = env.LARGE_PDF_CONTAINER;
+          if (
+            env.LARGE_UPLOADS_ENABLED !== "true" ||
+            visualBatch ||
+            typeof namespace?.get !== "function" ||
+            typeof namespace.idFromName !== "function"
+          )
+            return forbidden();
+          const resolved = await resolveLargePdfVisual(
+            record,
+            env.MATERIAL_ORIGINALS,
+            {
+              fetch: (request) =>
+                namespace
+                  .get(namespace.idFromName("large-pdf-parser-v1"))
+                  .fetch(request),
+            },
+            signal ?? new AbortController().signal,
+          );
+          images = resolved.images;
+          imagesSha256 = resolved.imagesSha256;
+        } else if (
+          status.document?.sourceUnit === "image" &&
+          record.byteLength > 8 * 1024 * 1024
+        ) {
+          const namespace = env.LARGE_IMAGE_CONTAINER;
+          if (
+            env.LARGE_UPLOADS_ENABLED !== "true" ||
+            env.LARGE_IMAGE_UPLOADS_ENABLED !== "true" ||
+            typeof namespace?.get !== "function" ||
+            typeof namespace.idFromName !== "function"
+          )
+            return disabled();
+          const large = new R2LargeUploadStorage(env.MATERIAL_ORIGINALS),
+            original = {
+              ownerId: record.ownerId,
+              originalId: record.original.originalId,
+              byteLength: record.byteLength,
+              serverSha256: record.original.serverSha256,
+              ...largeOriginalIsolation(record.original),
+            };
+          const imageSignal = signal ?? new AbortController().signal;
+          const proof = await large.verifyOriginal(original, imageSignal);
+          if (!proof) return forbidden();
+          const source = {
+            byteLength: original.byteLength,
+            serverSha256: original.serverSha256,
+            read: (offset: number, length: number) =>
+              large.readOriginalRange(
+                original,
+                proof,
+                offset,
+                length,
+                imageSignal,
+              ),
+          };
+          const fetcher = {
+            fetch: (request: Request) =>
+              namespace
+                .get(namespace.idFromName("large-image-parser-v1"))
+                .fetch(request),
+          };
+          const preview = await readLargeImagePreview(
+            source,
+            record.filename,
+            fetcher,
+            imageSignal,
+          );
+          if (preview.sourceMediaType !== status.document.mediaType)
+            return forbidden();
           derivedStill = true;
-          const mediaType = verified.mediaType as "image/png" | "image/jpeg";
-          images = [{ bytes: still, mediaType }];
+          images = [{ bytes: preview.bytes, mediaType: preview.mediaType }];
           imagesSha256 = await requestHash([
             {
-              sha256: await bytesHash(still),
-              byteLength: still.length,
-              mediaType,
+              sha256: await bytesHash(preview.bytes),
+              byteLength: preview.bytes.length,
+              mediaType: preview.mediaType,
             },
           ]);
-        } else
-          image = {
-            bytes,
-            mediaType: verified.mediaType as "image/png" | "image/jpeg",
-          };
+        } else {
+          const storage = new R2PrivateStorage(env.MATERIAL_ORIGINALS);
+          const bytes = await storage.get(record.original.privateStorageKey);
+          if (
+            !bytes ||
+            bytes.length !== record.byteLength ||
+            (await bytesHash(bytes)) !== record.original.serverSha256
+          )
+            return forbidden();
+          const verified = inspectOriginalDocument(bytes, record.filename);
+          if (
+            verified.mediaType !== status.document.mediaType ||
+            !(status.document.visualPageCount
+              ? verified.mediaType === "application/pdf"
+              : ["image/png", "image/jpeg"].includes(verified.mediaType))
+          )
+            return forbidden();
+          if (visualBatch && selectedVisual) {
+            const meta = selectedVisual.images;
+            imagesSha256 = await requestHash(meta);
+            images = await Promise.all(
+              meta.map(async (expected) => {
+                const extra =
+                  expected.page > 8
+                    ? record.visualPreparation!.images[expected.page - 9]
+                    : undefined;
+                const ref = extra
+                  ? `visual/${record.ownerId}/${input.intakeId}/continuation/${expected.page}-${expected.sha256}`
+                  : visualImageRef(
+                      record.ownerId,
+                      input.intakeId,
+                      expected.page,
+                    );
+                if (
+                  extra &&
+                  (extra.privateRef !== ref ||
+                    extra.page !== expected.page ||
+                    extra.sha256 !== expected.sha256 ||
+                    extra.byteLength !== expected.byteLength ||
+                    extra.mediaType !== expected.mediaType)
+                )
+                  return forbidden();
+                const imageBytes = await storage.get(ref);
+                if (
+                  !imageBytes ||
+                  imageBytes.length !== expected.byteLength ||
+                  (await bytesHash(imageBytes)) !== expected.sha256 ||
+                  inspectDocument(
+                    imageBytes,
+                    expected.mediaType === "image/png"
+                      ? "image.png"
+                      : "image.jpg",
+                  ).mediaType !== expected.mediaType
+                )
+                  return forbidden();
+                return { bytes: imageBytes, mediaType: expected.mediaType };
+              }),
+            );
+          } else if (status.document.visualPageCount !== undefined) {
+            if (
+              !Array.isArray(record.images) ||
+              record.images.length !== status.document.visualPageCount ||
+              record.images.some(
+                (m) =>
+                  !m ||
+                  !sha256.safeParse(m.sha256).success ||
+                  !Number.isSafeInteger(m.byteLength) ||
+                  m.byteLength < 1,
+              ) ||
+              record.images.reduce((n, m) => n + m.byteLength, 0) >
+                8 * 1024 * 1024
+            )
+              return forbidden();
+            imagesSha256 = await requestHash(record.images);
+            images = await Promise.all(
+              record.images.map(async (expected, index) => {
+                const bytes = await storage.get(
+                  visualImageRef(record.ownerId, input.intakeId, index + 1),
+                );
+                if (
+                  !bytes ||
+                  bytes.length !== expected.byteLength ||
+                  (await bytesHash(bytes)) !== expected.sha256 ||
+                  inspectDocument(
+                    bytes,
+                    expected.mediaType === "image/png"
+                      ? "image.png"
+                      : "image.jpg",
+                  ).mediaType !== expected.mediaType
+                )
+                  return forbidden();
+                return { bytes, mediaType: expected.mediaType };
+              }),
+            );
+          } else if (verified.defaultImageDerived) {
+            const still =
+              verified.mediaType === "image/png"
+                ? deriveAnimatedPngStill(bytes)
+                : deriveMotionJpegStill(bytes);
+            if (!still) return forbidden();
+            derivedStill = true;
+            const mediaType = verified.mediaType as "image/png" | "image/jpeg";
+            images = [{ bytes: still, mediaType }];
+            imagesSha256 = await requestHash([
+              {
+                sha256: await bytesHash(still),
+                byteLength: still.length,
+                mediaType,
+              },
+            ]);
+          } else
+            image = {
+              bytes,
+              mediaType: verified.mediaType as "image/png" | "image/jpeg",
+            };
+        }
       } catch (error) {
         if (error instanceof IntakeError) throw error;
         throw new IntakeError("UNAVAILABLE", 503, true);

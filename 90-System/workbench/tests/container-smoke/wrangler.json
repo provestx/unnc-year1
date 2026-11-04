@@ -1,0 +1,17 @@
+{
+  "name": "unnc-synthetic-container-smoke",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-05-15",
+  "containers": [
+    {
+      "class_name": "PdfContainer",
+      "image": "../../services/large-pdf/Dockerfile",
+      "image_build_context": "../../services/large-pdf",
+      "max_instances": 1
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "PDF", "class_name": "PdfContainer" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PdfContainer"] }]
+}

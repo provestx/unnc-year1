@@ -59,6 +59,7 @@ import {
 import { bindSiteMaintenance } from "./access/site-maintenance";
 import { createConfiguredProductionModelDomainPorts } from "./production-model-ports";
 import { createD1PrivateLearningSource } from "./learning/private-source";
+import { configuredLargeUpload } from "./production-large-upload";
 
 export type ReviewedProductionAssembly = {
   approvalId: string;
@@ -123,6 +124,12 @@ export async function ensureConfiguredProductionRuntime(
     MATERIAL_CLEAN?: R2Bucket;
     GRADER_API_KEY?: string;
     OPENAI_API_KEY?: string;
+    LARGE_UPLOADS_ENABLED?: string;
+    LARGE_OFFICE_UPLOADS_ENABLED?: string;
+    LARGE_IMAGE_UPLOADS_ENABLED?: string;
+    LARGE_PDF_CONTAINER?: DurableObjectNamespace;
+    LARGE_OFFICE_CONTAINER?: DurableObjectNamespace;
+    LARGE_IMAGE_CONTAINER?: DurableObjectNamespace;
   },
   _buildCommit?: string | null,
 ): Promise<Stage2Runtime | undefined> {
@@ -138,6 +145,12 @@ export async function ensureConfiguredProductionRuntime(
     env.MATERIAL_ORIGINALS === env.MATERIAL_CLEAN
   )
     throw new Error("Production bindings unavailable");
+  const largeUpload = configuredLargeUpload(env);
+  if (
+    largeUpload &&
+    (!largeUpload.largeOfficeParser || !largeUpload.largeImageParser)
+  )
+    throw new Error("Large upload format bindings unavailable");
   const selectedProvider = env.MODEL_PROVIDER ?? "deepseek";
   const existing = stage2Runtime(env);
   if (existing) {
@@ -174,7 +187,12 @@ export async function ensureConfiguredProductionRuntime(
     const privateLearningSource = createD1PrivateLearningSource(
       env.DB,
       originals,
-      { materialLifecycle: true },
+      {
+        materialLifecycle: true,
+        ...(largeUpload
+          ? { largeOriginalStorage: largeUpload.largeOriginalStorage }
+          : {}),
+      },
     );
     const select = (key: string) =>
       key.startsWith("original/") || key.startsWith("visual/")
@@ -220,6 +238,20 @@ export async function ensureConfiguredProductionRuntime(
           learning: { model: models.learningModel },
           privateLearningSource,
           materialLifecycle: true,
+          ...(largeUpload
+            ? {
+                largeUploads: true,
+                largeUploadBucket: largeUpload.largeUploadBucket,
+                isolatedLargeOriginals: true,
+                largePdfParser: largeUpload.largePdfParser,
+                ...(largeUpload.largeOfficeParser
+                  ? { largeOfficeParser: largeUpload.largeOfficeParser }
+                  : {}),
+                ...(largeUpload.largeImageParser
+                  ? { largeImageParser: largeUpload.largeImageParser }
+                  : {}),
+              }
+            : {}),
         });
         services = { identity: ports.identity, materials: modules.materials };
         return modules;

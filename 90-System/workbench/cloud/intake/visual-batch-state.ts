@@ -56,7 +56,7 @@ export async function createVisualBatchState(input: {
     !sha256.safeParse(input.sourceHash).success ||
     !Number.isSafeInteger(input.originalByteLength) ||
     input.originalByteLength < 1 ||
-    input.originalByteLength >= 20 * 1024 * 1024 ||
+    input.originalByteLength > 100_000_000 ||
     input.images.length < 1 ||
     input.images.length > 2000 ||
     input.images.some(
@@ -79,7 +79,10 @@ export async function createVisualBatchState(input: {
     const bytes = group.reduce((sum, image) => sum + image.byteLength, 0);
     if (
       bytes > 8 * 1024 * 1024 ||
-      bytes + input.originalByteLength > 20 * 1024 * 1024
+      bytes + input.originalByteLength >
+        (input.originalByteLength >= 20 * 1024 * 1024
+          ? 100 * 1024 * 1024
+          : 20 * 1024 * 1024)
     )
       reject();
     groups.push(group);

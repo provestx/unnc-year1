@@ -43,6 +43,23 @@ const input = () => ({
   originalByteLength: 1000,
   images,
 });
+test("100 MB original keeps visual batches inside the existing 100 MiB boundary", async () => {
+  const available = 100 * 1024 * 1024 - 100_000_000;
+  const page = { ...images[0], byteLength: available };
+  const plan = await createVisualBatchState({
+    ...input(),
+    originalByteLength: 100_000_000,
+    images: [page],
+  });
+  assert.equal(await verifyVisualBatchState(plan, 100_000_000), true);
+  await assert.rejects(
+    createVisualBatchState({
+      ...input(),
+      originalByteLength: 100_000_000,
+      images: [{ ...page, byteLength: available + 1 }],
+    }),
+  );
+});
 test("visual plan binds owner, original, source, image sequence and bounded batches", async () => {
   const plan = await createVisualBatchState(input());
   assert.deepEqual(

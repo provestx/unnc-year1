@@ -21,6 +21,49 @@ const structure = [
   "SESSION_SECRET",
 ].map((name) => ({ name, type: "synthetic" }));
 
+test("retained version upload refuses container provisioning before touching config or running a child", async (t) => {
+  const directory = fs.mkdtempSync(
+    path.join(os.tmpdir(), "unnc-container-refusal-"),
+  );
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const configPath = path.join(directory, "wrangler.json");
+  for (const change of [
+    { containers: [{ class_name: "LargePdfContainer" }] },
+    {
+      durable_objects: {
+        bindings: [
+          {
+            name: "LARGE_OFFICE_CONTAINER",
+            class_name: "LargeOfficeContainer",
+          },
+        ],
+      },
+    },
+    {
+      migrations: [
+        { tag: "v4-large-image", new_sqlite_classes: ["LargeImageContainer"] },
+      ],
+    },
+  ]) {
+    const original = JSON.stringify({ main: "synthetic.mjs", ...change });
+    fs.writeFileSync(configPath, original);
+    let invoked = false;
+    await assert.rejects(
+      serializeRetained({
+        active: { version: { resources: { bindings: structure } } },
+        sha,
+        configPath,
+        async run() {
+          invoked = true;
+        },
+      }),
+      /separately verified provisioning workflow/,
+    );
+    assert.equal(invoked, false);
+    assert.equal(fs.readFileSync(configPath, "utf8"), original);
+  }
+});
+
 test("token-bearing upload rechecks the exact promoted main/source/tree before POST", async () => {
   const mainSha = "2".repeat(40),
     tree = "3".repeat(40);

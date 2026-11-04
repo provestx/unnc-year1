@@ -27,12 +27,30 @@ export type ParsedDocument = {
   pages: readonly ParsedPage[];
   warnings?: readonly string[];
   pdfAnnotations?: PdfAnnotations;
+  // Private, bounded parser-derived images; never returned to the client.
+  derivedVisualPages?: readonly {
+    page: number;
+    bytes: Uint8Array;
+    mediaType: "image/jpeg";
+  }[];
+  hasImageObjects?: boolean;
 };
 export interface DocumentParser {
   parse(
     bytes: Uint8Array,
     filename: string,
     options?: { signal?: AbortSignal; allowEmptyPdf?: boolean },
+  ): Promise<ParsedDocument>;
+  // Optional trusted server parser. The supplied reader is owner-bound,
+  // version-verified and bounded; implementations must honor cancellation.
+  parseRange?(
+    source: {
+      byteLength: number;
+      serverSha256: string;
+      read(offset: number, length: number): Promise<Uint8Array>;
+    },
+    filename: string,
+    options: { signal: AbortSignal; allowEmptyPdf: boolean },
   ): Promise<ParsedDocument>;
 }
 export interface PrivateStorage {
@@ -45,6 +63,21 @@ export interface ParseDispatcher {
   enqueue(job: ParseJob): Promise<void>;
 }
 export type IntakeRecord = {
+  largePdfPreparation?: {
+    version: 1;
+    originalSha256: string;
+    originalVersion: string;
+    sourceHash: string;
+    state: "collecting" | "ready";
+    images: {
+      page: number;
+      sha256: string;
+      byteLength: number;
+      mediaType: "image/jpeg";
+      privateRef: string;
+      artifactId: string;
+    }[];
+  };
   pdfAnnotations?: PdfAnnotations;
   sourceWarnings?: readonly string[];
   textBatches?: TextBatchState;
@@ -81,6 +114,7 @@ export type IntakeRecord = {
   filename: string;
   original: OriginalRef;
   byteLength: number;
+  derivedLargePdfVisual?: true;
   images?: {
     sha256: string;
     byteLength: number;

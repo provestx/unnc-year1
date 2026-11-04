@@ -39,6 +39,9 @@ export class ViewReadCache {
   disposed = false;
   scheduleColdWarm?: () => void;
   private disposalEpoch = 0;
+  setColdWarmScheduler(handler?: () => void) {
+    this.scheduleColdWarm = handler;
+  }
   blocked(key: string) {
     return Boolean(
       this.accountId &&
@@ -801,7 +804,7 @@ function BoundReadCache({
       }, 1000);
       cancelWarm = () => window.clearTimeout(timer);
     };
-    cache.scheduleColdWarm = () => scheduleNavigationRead.current();
+    cache.setColdWarmScheduler(() => scheduleNavigationRead.current());
     const onVisibilityChange = () => {
       if (document.visibilityState !== "visible") cancelBackground();
       else schedule();
@@ -905,7 +908,7 @@ function BoundReadCache({
     document.addEventListener("pointerdown", onNavigationInteraction);
     document.addEventListener("keydown", onNavigationInteraction);
     return () => {
-      cache.scheduleColdWarm = undefined;
+      cache.setColdWarmScheduler();
       scheduleNavigationRead.current = () => {};
       window.removeEventListener("workbench-private-write", invalidate);
       window.removeEventListener("workbench-private-write-start", invalidate);

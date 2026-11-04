@@ -8,8 +8,50 @@ import {
   BOB,
 } from "./fixtures/stage3-runtime-fixture.mjs";
 import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
+import { stage2Api } from "./fixtures/stage2-api.mjs";
 
 const contractVersion = "unnc-stage2-v1";
+test("real model-status response remains accepted by the client mode parser", async (t) => {
+  const api = await stage2Api(t, {
+    additionalExports:
+      'export {readStage2Access,readStage2ModelMode} from "./hooks/use-stage2-access.ts";',
+  });
+  for (const enabled of [false, true]) {
+    const parser = {
+      async fetch() {
+        throw Error("not invoked");
+      },
+    };
+    const f = await stage3Fixture(t, {
+      runtime: "SQLite",
+      modelMode: "synthetic",
+      api,
+      ...(enabled
+        ? {
+            moduleOptions: {
+              largeUploads: true,
+              largeUploadBucket: {},
+              largePdfParser: parser,
+              largeOfficeParser: parser,
+              largeImageParser: parser,
+            },
+          }
+        : {}),
+    });
+    const access = await api.readStage2Access(
+      await f.call(ALICE, "/me"),
+      ALICE,
+    );
+    const status = await f.call(ALICE, "/model-status");
+    assert.deepEqual((await status.clone().json()).largeUploadFormats, {
+      pdf: enabled,
+      office: enabled,
+      image: enabled,
+    });
+    assert.equal(await api.readStage2ModelMode(status, access), "synthetic");
+    assert.equal(f.sendCount, 0);
+  }
+});
 test("model status comes from the authenticated runtime and binds its owner", async (t) => {
   const f = await stage3Fixture(t, { runtime: "D1", modelMode: "synthetic" });
   for (const account of [ALICE, BOB]) {

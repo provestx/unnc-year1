@@ -3,6 +3,12 @@ import handler from "vinext/server/fetch-handler";
 import appVersion, { appCommit } from "virtual:workbench-version";
 import { cloudRequest, sessionRole, type CloudEnv } from "./handler";
 export { RoutineFire } from "./routine-fire";
+export {
+  LargePdfContainer,
+  LargeOfficeContainer,
+  LargeImageContainer,
+} from "./large-pdf-container";
+export { LargeParserHealth } from "./large-health-entrypoint";
 import { configureNativeAccountPolicy, isolatedAccountMode } from "./accounts";
 import { bindAccountLifecycle } from "./access/account-lifecycle";
 import {

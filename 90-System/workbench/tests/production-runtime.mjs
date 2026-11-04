@@ -45,7 +45,7 @@ await build({
           resolveDir: app,
           contents:
             args.path === "cloudflare:workers"
-              ? "export class DurableObject {}"
+              ? "export class DurableObject {} export class WorkerEntrypoint {}"
               : args.path === "virtual:workbench-version"
                 ? `export default 'v0.4.1';export const appCommit=${JSON.stringify(syntheticCommit)}`
                 : args.path.startsWith("vinext/server/")
@@ -56,9 +56,13 @@ await build({
     },
   ],
 });
-const worker = (await import(pathToFileURL(path.join(temp, "worker.mjs"))))
-  .default;
+const workerModule = await import(pathToFileURL(path.join(temp, "worker.mjs")));
+const worker = workerModule.default;
 after(() => fs.rmSync(temp, { recursive: true, force: true }));
+
+test("parser health entrypoint is exported by the Worker", () => {
+  assert.equal(typeof workerModule.LargeParserHealth, "function");
+});
 
 // Synthetic Worker boundary checks; actual configured D1/R2 and academic flows
 // are covered separately by runtime-configuration-1-1.mjs.

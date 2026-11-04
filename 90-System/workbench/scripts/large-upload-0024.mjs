@@ -1,0 +1,282 @@
+// Fixed additive candidate for the coordinated release workflow. This module
+// does not open a database, acquire a lease, capture a backup or run by itself.
+import { largeUploadSchemaPlan } from "./large-upload-schema-plan.mjs";
+import {
+  migrationCatalog,
+  migrationDigest,
+  migrationSchemaHash,
+} from "./production-migration-ledger.mjs";
+import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+const JOURNAL_HASH =
+  "68960595a80e174fd72b9b49976aaa45d9eb17fdb304fa309af6b38fa3269965";
+const HASH_22 =
+  "2b1988ebb15cbece03247c33d75def953bead597549f91d2b2f8e2df3abf435f";
+const BEFORE_22 =
+  "74fc1d3af305d9b3366f8bc7c83501c22e733be22b5d4f8698f3d7648099d909";
+const BEFORE_23 =
+  "211c9ad5b0b9c2a4f7675ecfc72c7b57156722d952e9b564571836f29a28afc7";
+const HASH_23 =
+  "9422955c9ee260c71ee179edba0c32c8089aef075ad19e4954e05cb9a2756873";
+const fail = () => {
+  throw Error(
+    "0024 migration unavailable or outcome unconfirmed; do not blindly retry",
+  );
+};
+const guard = (db, sql, args = []) =>
+  db
+    .prepare(
+      `SELECT CASE WHEN (${sql}) THEN 1 ELSE json('0024-guard-failed') END`,
+    )
+    .bind(...args);
+function verifiedReceipt(row, id, hash, before, after) {
+  if (!row) return fail();
+  let receipt;
+  try {
+    receipt = JSON.parse(row.receipt);
+  } catch {
+    return fail();
+  }
+  if (!receipt || !/^[a-f0-9]{40}$/.test(receipt.sourceRevision ?? ""))
+    return fail();
+  const operation = migrationDigest({
+    migration: id,
+    sourceRevision: receipt.sourceRevision,
+    sqlHash: hash,
+    before,
+    after,
+  });
+  if (
+    row.migration_id !== id ||
+    row.sql_hash !== hash ||
+    row.before_schema_hash !== before ||
+    row.after_schema_hash !== after ||
+    row.operation_hash !== operation ||
+    row.approval_hash !== operation ||
+    receipt.migrationId !== id ||
+    receipt.sqlHash !== hash ||
+    receipt.beforeSchemaHash !== before ||
+    receipt.afterSchemaHash !== after ||
+    receipt.operationHash !== operation
+  )
+    return fail();
+  return receipt;
+}
+export async function migrateLargeUploads(
+  db,
+  { leaseOwner, sourceRevision, requireNew = false, readOnly = false } = {},
+) {
+  if (
+    !db ||
+    typeof db.prepare !== "function" ||
+    typeof db.batch !== "function" ||
+    !/^[a-zA-Z0-9_:.-]{1,120}$/.test(leaseOwner ?? "") ||
+    !/^[a-f0-9]{40}$/.test(sourceRevision ?? "")
+  )
+    fail();
+  const plan = largeUploadSchemaPlan(),
+    journal = await db
+      .prepare(
+        "SELECT * FROM workbench_migration_journal ORDER BY migration_id",
+      )
+      .all();
+  if (!journal.success || !Array.isArray(journal.results)) fail();
+  const entries = journal.results,
+    original = entries.filter((row) => row.migration_id < "0022");
+  if (
+    migrationDigest(
+      original.map(({ migration_id, sql_hash }) => ({
+        migration_id,
+        sql_hash,
+      })),
+    ) !== JOURNAL_HASH ||
+    entries.some((row) => row.migration_id > "0024") ||
+    entries.filter((row) => row.migration_id === "0022").length !== 1 ||
+    entries.filter((row) => row.migration_id === "0023").length !== 1 ||
+    entries.filter((row) => row.migration_id === "0024").length > 1
+  )
+    fail();
+  verifiedReceipt(
+    entries.find((row) => row.migration_id === "0022"),
+    "0022",
+    HASH_22,
+    BEFORE_22,
+    BEFORE_23,
+  );
+  const catalog = await migrationCatalog(db),
+    baseline = catalog.filter((row) => row.name !== plan.table),
+    before = migrationSchemaHash(baseline);
+  const ocrSql = readFileSync(
+    new URL(
+      "../cloud/migrations/stage3-drafts/0023-archived-ocr-revisions.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  if (createHash("sha256").update(ocrSql).digest("hex") !== HASH_23) fail();
+  const ocrObjects = [
+    ["material_ocr_revisions", "table"],
+    ["material_ocr_revisions_source", "index"],
+    ["material_ocr_revisions_source_once", "index"],
+    ["material_ocr_artifacts", "table"],
+    ["material_ocr_artifacts_owner_day", "index"],
+  ];
+  const ocrStatements = ocrSql
+    .replace(/--[^\n]*/g, "")
+    .split(";")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (ocrStatements.length !== ocrObjects.length) fail();
+  const ocrDefinitions = ocrStatements.map((sql, index) => {
+    const match = sql.match(
+      /^CREATE\s+(?:UNIQUE\s+)?(TABLE|INDEX)\s+([a-z_][a-z0-9_]*)\b/i,
+    );
+    if (
+      !match ||
+      match[2] !== ocrObjects[index][0] ||
+      match[1].toLowerCase() !== ocrObjects[index][1]
+    )
+      fail();
+    return { name: match[2], type: match[1].toLowerCase(), sql };
+  });
+  const beforeOcr = baseline.filter(
+    (row) => !ocrObjects.some(([name]) => name === row.name),
+  );
+  if (
+    migrationSchemaHash(beforeOcr) !== BEFORE_23 ||
+    migrationSchemaHash([...beforeOcr, ...ocrDefinitions]) !== before
+  )
+    fail();
+  verifiedReceipt(
+    entries.find((row) => row.migration_id === "0023"),
+    "0023",
+    HASH_23,
+    BEFORE_23,
+    before,
+  );
+  const after = migrationSchemaHash([
+    ...baseline,
+    { name: plan.table, type: "table", sql: plan.statements[0] },
+  ]);
+  const done = entries.find((row) => row.migration_id === "0024");
+  if (done) {
+    // The initial release uses a D1-only backup: do not treat it as a backup
+    // of any large uploads that might already exist on a later invocation.
+    if (requireNew) fail();
+    if (migrationSchemaHash(catalog) !== after) fail();
+    const receipt = verifiedReceipt(done, "0024", plan.sha256, before, after);
+    return {
+      state: "already-applied-readback-confirmed",
+      migration: "0024",
+      sourceRevision: receipt.sourceRevision,
+    };
+  }
+  if (
+    readOnly ||
+    migrationSchemaHash(catalog) !== before ||
+    catalog.some((row) => row.name === plan.table)
+  )
+    fail();
+  const operation = migrationDigest({
+    migration: "0024",
+    sourceRevision,
+    sqlHash: plan.sha256,
+    before,
+    after,
+  });
+  const receipt = JSON.stringify({
+    migrationId: "0024",
+    sqlHash: plan.sha256,
+    sourceRevision,
+    beforeSchemaHash: before,
+    afterSchemaHash: after,
+    operationHash: operation,
+  });
+  const fence = () =>
+    guard(
+      db,
+      "EXISTS(SELECT 1 FROM study_writer_lease WHERE id='study' AND owner=? AND expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER))",
+      [leaseOwner],
+    );
+  const cols = [
+    "migration_id",
+    "sql_hash",
+    "approval_hash",
+    "operation_hash",
+    "before_schema_hash",
+    "after_schema_hash",
+    "closed_revision",
+    "receipt",
+  ];
+  const ops = [
+    fence(),
+    guard(
+      db,
+      "NOT EXISTS(SELECT 1 FROM workbench_migration_journal WHERE migration_id>='0024')",
+    ),
+    guard(db, "(SELECT COUNT(*) FROM sqlite_schema WHERE sql IS NOT NULL)=?", [
+      catalog.length,
+    ]),
+    ...catalog.map((row) =>
+      guard(
+        db,
+        "EXISTS(SELECT 1 FROM sqlite_schema WHERE name=? AND type=? AND sql=?)",
+        [row.name, row.type, row.sql],
+      ),
+    ),
+    guard(db, "(SELECT COUNT(*) FROM workbench_migration_journal)=?", [
+      entries.length,
+    ]),
+    ...entries.map((row) =>
+      guard(
+        db,
+        `EXISTS(SELECT 1 FROM workbench_migration_journal WHERE ${cols.map((name) => `${name} IS ?`).join(" AND ")})`,
+        cols.map((name) => row[name]),
+      ),
+    ),
+    ...plan.statements.map((statement) => db.prepare(statement)),
+    db
+      .prepare(
+        "INSERT INTO workbench_migration_journal VALUES(?,?,?,?,?,?,?,?)",
+      )
+      .bind(
+        "0024",
+        plan.sha256,
+        operation,
+        operation,
+        before,
+        after,
+        leaseOwner,
+        receipt,
+      ),
+    fence(),
+  ];
+  try {
+    const results = await db.batch(ops);
+    if (
+      !Array.isArray(results) ||
+      results.length !== ops.length ||
+      results.some((row) => row.success !== true)
+    )
+      fail();
+  } catch {
+    /* A lost response is resolved only by the durable receipt readback. */
+  }
+  const confirmed = await db
+    .prepare(
+      "SELECT * FROM workbench_migration_journal WHERE migration_id='0024'",
+    )
+    .first();
+  if (
+    !confirmed ||
+    confirmed.receipt !== receipt ||
+    migrationSchemaHash(await migrationCatalog(db)) !== after
+  )
+    fail();
+  verifiedReceipt(confirmed, "0024", plan.sha256, before, after);
+  return {
+    state: "applied-readback-confirmed",
+    migration: "0024",
+    sourceRevision,
+  };
+}

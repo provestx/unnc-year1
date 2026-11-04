@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { sha256 as streamingSha256 } from "@noble/hashes/sha2.js";
+import { bytesToHex } from "@noble/hashes/utils.js";
 import {
   ProductionBackupError,
   productionBackupCanonicalJson,
@@ -839,6 +841,44 @@ async function objectBytes(
     return fail("CAPTURE_INCOMPLETE");
   return bytes;
 }
+async function objectDigest(
+  object: R2ObjectBody,
+  maxBytes: number,
+  gate?: BackupMutationGate,
+): Promise<string> {
+  if (
+    !Number.isSafeInteger(object.size) ||
+    object.size < 0 ||
+    object.size > maxBytes
+  )
+    return fail("CAPTURE_INCOMPLETE");
+  const reader = object.body.getReader(),
+    digest = streamingSha256.create();
+  let length = 0;
+  try {
+    for (;;) {
+      const part = await io(gate, () => reader.read());
+      if (part.done) break;
+      if (!(part.value instanceof Uint8Array))
+        return fail("CAPTURE_INCOMPLETE");
+      length += part.value.byteLength;
+      if (length > maxBytes || length > object.size)
+        return fail("CAPTURE_INCOMPLETE");
+      digest.update(part.value);
+    }
+    if (length !== object.size) return fail("CAPTURE_INCOMPLETE");
+    return bytesToHex(digest.digest());
+  } catch (error) {
+    try {
+      await io(gate, () => reader.cancel());
+    } catch {
+      /* Preserve the capture failure. */
+    }
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
+}
 export function createR2BackupStoragePort(config: {
   bucket: R2Bucket;
   resourceId: string;
@@ -913,17 +953,20 @@ export function createR2BackupStoragePort(config: {
         if (keys.has(entry.key) || objects.length >= limits.maxObjects)
           return fail("CAPTURE_INCOMPLETE");
         keys.add(entry.key);
-        const object = await readObject(entry.key, gate);
-        if (!object || entry.size !== object.bytes.byteLength)
+        const object = await io(gate, () => bucket.get(entry.key));
+        if (!object || object.key !== entry.key || entry.size !== object.size)
           return fail("CAPTURE_INCOMPLETE");
-        totalBytes += object.bytes.byteLength;
+        const metadata = objectMetadata(object);
+        if (encode(metadata).byteLength > limits.maxTotalBytes)
+          return fail("CAPTURE_INCOMPLETE");
+        totalBytes += object.size;
         if (totalBytes > limits.maxTotalBytes)
           return fail("CAPTURE_INCOMPLETE");
         objects.push({
           key: entry.key,
-          bytes: object.bytes.byteLength,
-          sha256: await productionBackupDigest(object.bytes),
-          metadata: object.metadata,
+          bytes: object.size,
+          sha256: await objectDigest(object, limits.maxObjectBytes, gate),
+          metadata,
         });
       }
       if (!page.truncated) break;

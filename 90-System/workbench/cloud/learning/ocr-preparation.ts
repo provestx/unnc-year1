@@ -7,7 +7,12 @@ import {
   type TrustedPrincipal,
 } from "../../lib/stage2-contracts";
 import type { PrivateStorage } from "../intake/ports";
+import {
+  largeOriginalIsolation,
+  type R2LargeUploadStorage,
+} from "../intake/large-upload-storage";
 import type { Statement } from "../intake/repository";
+import { largeUploadReservationSql } from "../intake/large-upload-quota";
 import { D1OcrRevisionStore, type OcrRevision } from "./ocr-revision";
 import {
   createOcrVisualPlan,
@@ -30,6 +35,8 @@ export class ArchivedOcrPreparation {
       db: D1Database;
       storage: PrivateStorage;
       materialLifecycle?: boolean;
+      largeUploads?: boolean;
+      largeOriginalStorage?: R2LargeUploadStorage;
       identityChecks: (
         principal: TrustedPrincipal,
       ) => Promise<readonly Statement[]>;
@@ -62,15 +69,29 @@ export class ArchivedOcrPreparation {
       source.pages.some((page) => page.text.trim())
     )
       throw new IntakeError("SOURCE_UNAVAILABLE", 403);
-    const bytes = await this.options.storage.get(
-      source.original.original.privateStorageKey,
-    );
-    if (
-      !bytes ||
-      bytes.length !== source.receipt.byteLength ||
-      (await bytesHash(bytes)) !== source.receipt.serverSha256
-    )
-      throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+    const ref = source.original.original;
+    if (source.receipt.byteLength > 20 * 1024 * 1024) {
+      if (
+        !this.options.largeUploads ||
+        !this.options.largeOriginalStorage ||
+        !(await this.options.largeOriginalStorage.verifyOriginal({
+          ownerId: ref.ownerId,
+          originalId: ref.originalId,
+          byteLength: source.receipt.byteLength,
+          serverSha256: source.receipt.serverSha256,
+          ...largeOriginalIsolation(ref),
+        }))
+      )
+        throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+    } else {
+      const bytes = await this.options.storage.get(ref.privateStorageKey);
+      if (
+        !bytes ||
+        bytes.length !== source.receipt.byteLength ||
+        (await bytesHash(bytes)) !== source.receipt.serverSha256
+      )
+        throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+    }
     return source;
   }
   private async boundSource(revision: OcrRevision) {
@@ -315,7 +336,10 @@ export class ArchivedOcrPreparation {
       state.plan ||
       page !== state.images.length + 1 ||
       page > state.pageCount ||
-      image.byteLength + previous.originalByteLength > 20 * 1024 * 1024
+      image.byteLength + previous.originalByteLength >
+        (previous.originalByteLength >= 20 * 1024 * 1024
+          ? 100 * 1024 * 1024
+          : 20 * 1024 * 1024)
     )
       throw new IntakeError("REVISION_CONFLICT", 409);
     let checkpoint: OcrVisualCheckpoint = {
@@ -329,7 +353,7 @@ export class ArchivedOcrPreparation {
     const db = this.options.db;
     // Every attempt has a durable, bounded intent before any object write.
     // Identical retries reuse that intent; a different image for a page is rejected.
-    await db.batch([
+    const reservation = await db.batch([
       ...this.sourceChecks(source, identity),
       this.guard({
         sql: "SELECT CASE WHEN EXISTS(SELECT 1 FROM material_ocr_revisions WHERE owner_id=? AND revision_id=? AND row_revision=? AND payload=? AND state='preparing') THEN 1 ELSE 0 END",
@@ -345,7 +369,7 @@ export class ArchivedOcrPreparation {
           `INSERT INTO material_ocr_artifacts(revision_id,owner_id,page,sha256,byte_length,media_type,private_ref,state,created_at)
         SELECT ?,?,?,?,?,?,?,'pending',? WHERE
         (SELECT COALESCE(sum(CASE WHEN json_extract(payload,'$.uploadedAt')>=? THEN COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength')) ELSE 0 END + COALESCE((SELECT sum(json_extract(img.value,'$.byteLength')) FROM json_each(payload,'$.visualPreparation.images') img WHERE json_extract(img.value,'$.stagedAt')>=?),0)),0) FROM material_intakes WHERE owner_id=?)
-        +(SELECT COALESCE(sum(byte_length),0) FROM material_ocr_artifacts WHERE owner_id=? AND created_at>=?)+?<=104857600
+        +(SELECT COALESCE(sum(byte_length),0) FROM material_ocr_artifacts WHERE owner_id=? AND created_at>=?)${this.options.largeUploads ? `+${largeUploadReservationSql}` : ""}+?<=104857600
         ON CONFLICT(revision_id,page) DO NOTHING`,
         )
         .bind(
@@ -362,6 +386,7 @@ export class ArchivedOcrPreparation {
           owner,
           owner,
           day,
+          ...(this.options.largeUploads ? [owner, day] : []),
           image.byteLength,
         ),
     ]);
@@ -378,7 +403,12 @@ export class ArchivedOcrPreparation {
         privateRef: string;
         state: string;
       }>();
-    if (!artifact) throw new IntakeError("INVALID_INPUT", 413);
+    if (!artifact) {
+      const write = reservation.at(-1);
+      if (write?.success && write.meta.changes === 0)
+        throw new IntakeError("USAGE_LIMIT", 429);
+      throw new IntakeError("UNAVAILABLE", 503, true);
+    }
     if (
       artifact.ownerId !== owner ||
       artifact.sha256 !== image.sha256 ||

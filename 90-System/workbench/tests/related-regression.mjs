@@ -725,6 +725,25 @@ test("docs, ordinary UI, schema and release infrastructure have explicit coverag
   }
 });
 
+test("PDF intake changes select the large upload browser path", (t) => {
+  const f = candidateFixture(t),
+    base = f.git("rev-parse", "HEAD");
+  f.write("lib/intake/pdf-upload.ts", "export const synthetic = 1;\n");
+  const head = f.commit();
+  const result = selectCandidateRegression({
+    cwd: f.cwd,
+    base,
+    head,
+    kind: "pr",
+  });
+  assert.ok(
+    result.browserFiles.includes("tests/browser/large-upload-selection.mjs"),
+  );
+  assert.ok(
+    result.browserFiles.includes("tests/browser/pdf-passive-upload.mjs"),
+  );
+});
+
 test("live baseline requires agreeing public version body and headers, otherwise explains fallback", async () => {
   const commit = "a".repeat(40);
   const response = (body, headers = {}, status = 200) =>

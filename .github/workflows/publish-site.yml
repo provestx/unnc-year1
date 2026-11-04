@@ -7,8 +7,16 @@ on:
         type: choice
         options:
           - code
+          - large-health
+          - large-provision
+          - large-migrate
+          - large-activate
         default: code
         required: true
+      expected_sha:
+        description: Exact reviewed main SHA for large-migrate or large-activate
+        type: string
+        required: false
 permissions:
   contents: read
 concurrency:
@@ -16,7 +24,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && inputs.release_kind == 'code'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -36,3 +44,136 @@ jobs:
         run: npm run deploy:quick
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+  large-health:
+    if: github.ref == 'refs/heads/main' && inputs.release_kind == 'large-health'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: 90-System/workbench
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: 90-System/workbench/package-lock.json
+      - run: npm run install:ci
+      - name: Check private parser health for the closed active candidate
+        run: node scripts/run-large-health-release.mjs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+  large-provision:
+    if: github.ref == 'refs/heads/main' && inputs.release_kind == 'large-provision'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: 90-System/workbench
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: 90-System/workbench/package-lock.json
+      - run: npm run install:ci
+      - name: Build closed Worker candidate
+        run: npm run build
+        env:
+          CLOUDFLARE_DEPLOY: "1"
+          CLOUDFLARE_CF_FETCH_ENABLED: "false"
+      - name: Provision closed parsers and verify private health
+        run: node scripts/run-large-provision-release.mjs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+
+  large-migrate:
+    if: github.ref == 'refs/heads/main' && inputs.release_kind == 'large-migrate'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      UNNC_LEASE_OWNER: large-migrate-${{ github.run_id }}-${{ github.run_attempt }}
+      EXPECTED_RELEASE_SHA: ${{ inputs.expected_sha }}
+    defaults:
+      run:
+        working-directory: 90-System/workbench
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: 90-System/workbench/package-lock.json
+      - name: Require reviewed source and first attempt
+        run: |
+          [[ "$EXPECTED_RELEASE_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$EXPECTED_RELEASE_SHA" == "$GITHUB_SHA" ]]
+          [[ "$GITHUB_RUN_ATTEMPT" == "1" ]]
+      - run: npm run install:ci
+      - name: Resolve backup directory
+        env:
+          RELEASE_BACKUP_PATH: ${{ runner.temp }}/large-migration-backup
+        run: echo "RELEASE_BACKUP_DIR=$RELEASE_BACKUP_PATH" >> "$GITHUB_ENV"
+      - name: Acquire shared study lease
+        id: lease
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node ../cloud-backup/lease.mjs acquire
+      - name: Capture D1 recovery backup
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/release-backup.mjs
+      - name: Save private recovery artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: large-migration-backup-${{ github.run_id }}
+          path: ${{ runner.temp }}/large-migration-backup/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Apply and read back initial 0024 migration
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/large-upload-0024-workflow.mjs
+      - name: Release own lease
+        if: always() && steps.lease.outcome == 'success'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node ../cloud-backup/lease.mjs release
+
+  large-activate:
+    if: github.ref == 'refs/heads/main' && inputs.release_kind == 'large-activate'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: 90-System/workbench
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: 90-System/workbench/package-lock.json
+      - run: npm run install:ci
+      - name: Build exact activation candidate
+        run: npm run build
+        env:
+          CLOUDFLARE_DEPLOY: "1"
+          CLOUDFLARE_CF_FETCH_ENABLED: "false"
+      - name: Activate after coordinated checks
+        run: node scripts/run-large-activation-release.mjs
+        env:
+          EXPECTED_RELEASE_SHA: ${{ inputs.expected_sha }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          GH_TOKEN: ${{ github.token }}

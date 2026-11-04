@@ -87,6 +87,24 @@ test("derived images use bounded JPEG alternatives only when needed to fit the o
   });
 });
 
+test("100 MB PDF image preparation retains the existing combined byte boundary", () => {
+  const available = 100 * 1024 * 1024 - 100_000_000;
+  const page = (size) => [
+    {
+      png: new Blob([new Uint8Array(size)], { type: "image/png" }),
+      jpeg: null,
+    },
+  ];
+  assert.equal(
+    selectPreparedPdfImages(100_000_000, page(available), 1, true)[0].size,
+    available,
+  );
+  assert.throws(
+    () => selectPreparedPdfImages(100_000_000, page(available + 1), 1, true),
+    { code: "INVALID_INPUT" },
+  );
+});
+
 test("large prepared pages retry at bounded smaller dimensions under the same byte limit", async () => {
   const calls = [];
   const blobs = (size) => [
@@ -117,4 +135,33 @@ test("large prepared pages retry at bounded smaller dimensions under the same by
     fitPreparedPdfImages(20 * 1024 * 1024 - 1, async () => blobs(100), signal),
     { code: "INVALID_INPUT", status: 413 },
   );
+});
+
+test("exactly 20 MiB ordinary PDF has only a 512 KiB derived-image allowance", async () => {
+  const size = 20 * 1024 * 1024,
+    budget = 512 * 1024,
+    signal = new AbortController().signal;
+  const page = (bytes) => [
+    {
+      png: new Blob([new Uint8Array(bytes)], { type: "image/png" }),
+      jpeg: null,
+    },
+  ];
+  assert.equal(
+    (await fitPreparedPdfImages(size, async () => page(budget), signal))[0]
+      .size,
+    budget,
+  );
+  await assert.rejects(
+    fitPreparedPdfImages(size, async () => page(budget + 1), signal),
+    { code: "INVALID_INPUT", status: 413 },
+  );
+  await assert.rejects(
+    fitPreparedPdfImages(size + 1, async () => page(1), signal),
+    { code: "INVALID_INPUT", status: 413 },
+  );
+  assert.throws(() => selectPreparedPdfImages(size - 1, page(2)), {
+    code: "INVALID_INPUT",
+    status: 413,
+  });
 });

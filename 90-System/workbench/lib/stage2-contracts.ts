@@ -177,7 +177,7 @@ export const visualProgressSchema = z
       "unneeded",
       "failed",
     ]),
-    stagedThrough: z.number().int().min(8).max(2000),
+    stagedThrough: z.number().int().min(0).max(2000),
     totalPages: z.number().int().min(1).max(2000).nullable(),
     resumable: z.boolean(),
   })
@@ -496,6 +496,28 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
   {
     method: "POST",
     path: "/api/local/v2/intake/upload",
+    module: "B",
+    capability: "own:uploads:write",
+    scope: "self",
+  },
+  ...(
+    [
+      "large-start",
+      "large-part",
+      "large-finish",
+      "large-restart",
+      "large-publish",
+    ] as const
+  ).map((name): RouteSpec => ({
+    method: "POST",
+    path: `/api/local/v2/intake/${name}`,
+    module: "B",
+    capability: "own:uploads:write",
+    scope: "self",
+  })),
+  {
+    method: "GET",
+    path: "/api/local/v2/intake/large-status",
     module: "B",
     capability: "own:uploads:write",
     scope: "self",

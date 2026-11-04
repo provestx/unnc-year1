@@ -24,6 +24,10 @@ import type {
   NativeD1RestoreIntent,
   ProductionBackupD1Verifier,
 } from "./production-backup-d1-verifier";
+import type {
+  NativeOriginalRestoreIntent,
+  createProductionBackupOriginalVerifier,
+} from "./production-backup-original-verifier";
 import {
   releaseSnapshotSchema,
   type ReleaseMaintenanceSnapshot,
@@ -37,6 +41,7 @@ export type ProductionBackupGuardR2Binding = {
     | "operation-store"
     | "protected-repository"
     | "main-protected-repository"
+    | "aggregate-store"
     | "target-assets";
   bucket: R2Bucket;
   resourceId: string;
@@ -60,6 +65,9 @@ export type ProductionBackupGuardResources = {
   sourceAssets: LegacyAssetBytesPort;
   r2: readonly ProductionBackupGuardR2Binding[];
   createD1Verifier?: (gate: BackupMutationGate) => ProductionBackupD1Verifier;
+  createOriginalVerifier?: (
+    gate: BackupMutationGate,
+  ) => ReturnType<typeof createProductionBackupOriginalVerifier>;
   // Installed trusted runtime actors only; this is not a user authorization API.
   writerIds: readonly string[];
   limits: {
@@ -88,11 +96,19 @@ export interface ProductionBackupGuardService extends ServerOwnedAssetsGuardServ
     intent: NativeD1RestoreIntent;
     intentSha256: string;
   }>;
+  prepareOriginalRestore(input: {
+    leaseId: string;
+    mutationId: string;
+  }): Promise<{
+    mutationId: string;
+    intent: NativeOriginalRestoreIntent;
+    intentSha256: string;
+  }>;
   readRelease(leaseId: string): Promise<ProductionBackupGuardRelease | null>;
   readMutationStatus(input: { leaseId: string; mutationId: string }): Promise<{
     state: "pending" | "terminal";
     receipt: NativeAssetsMutationReceipt | null;
-    effectKind: "r2" | "d1" | null;
+    effectKind: "r2" | "d1" | "original" | null;
   }>;
   admitWriter(input: {
     writerId: string;
@@ -112,12 +128,17 @@ export type ProductionBackupGuardRpcRequest = {
 export type ProductionBackupGuardWriterInput = Parameters<
   ProductionBackupGuardService["admitWriter"]
 >[0];
+export type ProductionBackupWriterGate = BackupMutationGate & {
+  // Only server code that tracks EVERY possible write may enable this.
+  allowNoWriteRelease(): void;
+  markExternalDispatch(): void;
+};
 // Install this at actual ordinary mutation boundaries. A failed/uncertain flow
 // leaves its durable ticket pending; no cleanup path grants a timeout unlock.
 export async function withProductionBackupGuardWriter<T>(
   service: ProductionBackupGuardService,
   input: ProductionBackupGuardWriterInput,
-  work: (gate: BackupMutationGate) => Promise<T>,
+  work: (gate: ProductionBackupWriterGate) => Promise<T>,
   maxDispatches = 64,
 ): Promise<T> {
   if (
@@ -129,16 +150,27 @@ export async function withProductionBackupGuardWriter<T>(
   )
     fail("INVALID_PORT");
   const ticket = await service.admitWriter(input);
-  let accepting = true;
+  let accepting = true,
+    dispatched = false,
+    allowNoWriteRelease = false;
   const tasks: Promise<unknown>[] = [],
     errors: unknown[] = [];
-  const gate: BackupMutationGate = {
+  const gate: ProductionBackupWriterGate = {
+    allowNoWriteRelease() {
+      if (!accepting) fail("GATE_REVOKED");
+      allowNoWriteRelease = true;
+    },
+    markExternalDispatch() {
+      if (!accepting) fail("GATE_REVOKED");
+      dispatched = true;
+    },
     run<T>(io: () => Promise<T>): Promise<T> {
       if (!accepting || typeof io !== "function") fail("GATE_REVOKED");
       if (tasks.length >= maxDispatches) fail("CAPTURE_LIMIT");
       const task = (async () => {
         await service.checkWriter(ticket);
         if (!accepting) fail("GATE_REVOKED");
+        dispatched = true;
         const value = await io();
         await service.checkWriter(ticket);
         return value;
@@ -161,7 +193,10 @@ export async function withProductionBackupGuardWriter<T>(
   }
   accepting = false;
   await Promise.allSettled(tasks);
-  if (failed) throw failure;
+  if (failed) {
+    if (allowNoWriteRelease && !dispatched) await service.finishWriter(ticket);
+    throw failure;
+  }
   if (errors.length)
     throw (
       errors.find((error) => error instanceof ProductionBackupError) ??
@@ -243,6 +278,7 @@ export function createProductionBackupGuardRpcClient(stub: {
     reconcileMutation: (input) => call("reconcileMutation", input),
     release: (input) => call("release", input),
     prepareD1Restore: (input) => call("prepareD1Restore", input),
+    prepareOriginalRestore: (input) => call("prepareOriginalRestore", input),
     readRelease: (input) => call("readRelease", input),
     readMutationStatus: (input) => call("readMutationStatus", input),
     admitWriter: (input) => call("admitWriter", input),
@@ -397,7 +433,8 @@ type StoredMutation = {
         sha256: string;
         beforeBytes: number[] | null;
       }
-    | { kind: "d1"; value: NativeD1RestoreIntent; sha256: string };
+    | { kind: "d1"; value: NativeD1RestoreIntent; sha256: string }
+    | { kind: "original"; value: NativeOriginalRestoreIntent; sha256: string };
   receipt: NativeAssetsMutationReceipt | null;
 };
 type Group = {
@@ -610,6 +647,7 @@ export function createProductionBackupGuardClass<Env>(
                 "reconcileMutation",
                 "release",
                 "prepareD1Restore",
+                "prepareOriginalRestore",
                 "readRelease",
                 "readMutationStatus",
                 "admitWriter",
@@ -657,6 +695,7 @@ export function createProductionBackupGuardClass<Env>(
           commitMutation: leaseMutation,
           reconcileMutation: leaseMutation,
           prepareD1Restore: leaseMutation,
+          prepareOriginalRestore: leaseMutation,
           readMutationStatus: leaseMutation,
           readMutation: z
             .object({ leaseId: uuid, write: writeSchema })
@@ -990,7 +1029,12 @@ export function createProductionBackupGuardClass<Env>(
         write.condition === "create-only" &&
         write.writeId === `restore-database:${write.requestHash}` &&
         !!this.#config.createD1Verifier;
-      if (!binding && !isD1) fail("INVALID_PORT");
+      const isOriginal =
+        role.role === "target-originals" &&
+        write.condition === "create-only" &&
+        write.writeId === `restore-large-original:${write.requestHash}` &&
+        !!this.#config.createOriginalVerifier;
+      if (!binding && !isD1 && !isOriginal) fail("INVALID_PORT");
       if (binding && !this.#supportedWrite(binding, write))
         fail("INVALID_PORT");
       const inputSha256 = await digest(encode(write));
@@ -1032,17 +1076,20 @@ export function createProductionBackupGuardClass<Env>(
       b: ProductionBackupGuardR2Binding,
       w: LegacyAssetsNativeWrite,
     ) {
-      return b.role === "operation-store"
+      return b.role === "aggregate-store"
         ? w.condition === "cas" &&
+            /^aggregate:(prepared|complete):[a-f0-9-]{36}$/.test(w.writeId)
+        : b.role === "operation-store"
+          ? w.condition === "cas" &&
             /^(journal:(reserved|artifact_persisted|complete)|owner:(create|complete))$/.test(
               w.writeId,
             )
-        : b.role === "target-assets"
-          ? w.condition === "create-only" &&
-            /^target:[a-f0-9]{64}$/.test(w.writeId)
-          : w.condition === "create-only" &&
-            (w.writeId === "artifact:create" ||
-              w.writeId === `main-artifact:${w.requestHash}`);
+          : b.role === "target-assets"
+            ? w.condition === "create-only" &&
+              /^target:[a-f0-9]{64}$/.test(w.writeId)
+            : w.condition === "create-only" &&
+              (w.writeId === "artifact:create" ||
+                w.writeId === `main-artifact:${w.requestHash}`);
     }
     #binding(e: NativeR2Effect) {
       const b = this.#config.r2.find(
@@ -1063,7 +1110,30 @@ export function createProductionBackupGuardClass<Env>(
       same(e.condition, w.condition);
       same(await digest(encode(request)), w.requestHash);
       let metadata: Record<string, string>, http: Record<string, string>;
-      if (b.role === "operation-store") {
+      if (b.role === "aggregate-store") {
+        const r = parse(
+          z
+            .object({ previousSha: sha256.nullable(), nextSha: sha256 })
+            .strict(),
+          request,
+        );
+        const parts = w.writeId.split(":");
+        same(parts[2], l.scope.operationId);
+        same(e.key, `${b.namespace.prefix}${l.scope.operationId}.json`);
+        same(e.condition, "cas");
+        same(e.previousSha256, r.previousSha);
+        same(e.after.sha256, r.nextSha);
+        metadata = {
+          format: "unnc-aggregate-r2-cas-v1",
+          operationId: l.scope.operationId,
+          payloadSha256: e.after.sha256,
+          payloadBytes: String(e.after.bytes),
+        };
+        http = {
+          contentType: "application/json",
+          cacheControl: "private, no-store",
+        };
+      } else if (b.role === "operation-store") {
         const operation = m.write.writeId.startsWith("journal:"),
           create = m.write.writeId === "owner:create";
         const r = operation
@@ -1263,6 +1333,42 @@ export function createProductionBackupGuardClass<Env>(
       });
       return { mutationId: m.mutationId, intent, intentSha256 };
     }
+    async prepareOriginalRestore(raw: { leaseId: string; mutationId: string }) {
+      const l = this.#held(raw.leaseId),
+        m = this.#mutation(raw.mutationId, l.leaseId);
+      await this.#checkEpoch(l);
+      if (
+        m.state !== "pending" ||
+        m.effect ||
+        !this.#config.createOriginalVerifier ||
+        !this.#config.resources.some(
+          (r) =>
+            r.role === "target-originals" &&
+            r.resourceId === m.write.resourceId &&
+            canonical(r.namespace) === canonical(m.write.namespace),
+        )
+      )
+        fail("INVALID_PORT");
+      const verifier = this.#config.createOriginalVerifier(
+        this.#gate(l.leaseId),
+      );
+      const intent = await verifier.prepare({
+          write: m.write,
+          scope: l.scope,
+          scopeHash: l.scopeHash,
+        }),
+        intentSha256 = await digest(encode(intent));
+      await this.#checkEpoch(l);
+      this.ctx.storage.transactionSync(() => {
+        same(this.#mutation(m.mutationId, l.leaseId), m);
+        same(this.#held(l.leaseId), l);
+        this.#set(`mutation:${m.mutationId}`, {
+          ...m,
+          effect: { kind: "original", value: intent, sha256: intentSha256 },
+        });
+      });
+      return { mutationId: m.mutationId, intent, intentSha256 };
+    }
     #gate(id: string): BackupMutationGate {
       return {
         run: async <T>(io: () => Promise<T>) => {
@@ -1277,6 +1383,80 @@ export function createProductionBackupGuardClass<Env>(
       if (m.effect?.kind !== "r2") fail();
       const e = m.effect.value,
         b = this.#binding(e);
+      if (b.role === "aggregate-store") {
+        const decode = async (bytes: Uint8Array) => {
+          let v: Record<string, unknown>;
+          try {
+            v = JSON.parse(
+              new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+            );
+          } catch {
+            return fail();
+          }
+          same(canonical(v), new TextDecoder().decode(bytes));
+          if (!v || typeof v !== "object" || Array.isArray(v)) fail();
+          const isPrepared = v.format === "unnc-production-backup-prepared-v1";
+          const allowed = isPrepared
+            ? [
+                "format",
+                "phase",
+                "operationId",
+                "sourceRevision",
+                "scopeHash",
+                "snapshotSha256",
+                "core",
+                "preparedSha256",
+                "grantsProductionAdmission",
+              ]
+            : [
+                "format",
+                "operationId",
+                "sourceRevision",
+                "scopeHash",
+                "snapshotSha256",
+                "core",
+                "application",
+                "aggregateSha256",
+                "grantsProductionAdmission",
+              ];
+          same(Object.keys(v).sort(), allowed.sort());
+          if (
+            (!isPrepared &&
+              v.format !== "unnc-production-backup-aggregate-v1") ||
+            (isPrepared && v.phase !== "core-prepared") ||
+            v.operationId !== l.scope.operationId ||
+            v.scopeHash !== l.scopeHash ||
+            v.snapshotSha256 !== l.scope.snapshotSha256 ||
+            v.grantsProductionAdmission !== false ||
+            typeof v.sourceRevision !== "string" ||
+            !/^[a-f0-9]{40}$/.test(v.sourceRevision)
+          )
+            fail();
+          const body = { ...v },
+            claimed = isPrepared ? body.preparedSha256 : body.aggregateSha256;
+          delete body.preparedSha256;
+          delete body.aggregateSha256;
+          same(await digest(encode(body)), claimed);
+          return { value: v, prepared: isPrepared };
+        };
+        const next = await decode(actual.bytes),
+          prior = m.effect.beforeBytes
+            ? await decode(Uint8Array.from(m.effect.beforeBytes))
+            : null;
+        same(
+          m.write.writeId,
+          `aggregate:${next.prepared ? "prepared" : "complete"}:${l.scope.operationId}`,
+        );
+        if (next.prepared ? prior !== null : !prior?.prepared) fail();
+        if (prior) {
+          same(prior.value.operationId, next.value.operationId);
+          same(prior.value.scopeHash, next.value.scopeHash);
+          same(prior.value.snapshotSha256, next.value.snapshotSha256);
+          same(prior.value.sourceRevision, next.value.sourceRevision);
+          same(prior.value.core, next.value.core);
+        }
+        return;
+      }
       if (b.role !== "operation-store") return;
       let raw: unknown;
       try {
@@ -1334,7 +1514,18 @@ export function createProductionBackupGuardClass<Env>(
       if (m.state === "terminal") return this.#terminal(l, m);
       if (!m.effect) fail("CAPTURE_INCOMPLETE");
       let outcome: "applied" | "conflict";
-      if (m.effect.kind === "d1") {
+      if (m.effect.kind === "original") {
+        if (!this.#config.createOriginalVerifier) fail("INVALID_PORT");
+        same(await digest(encode(m.effect.value)), m.effect.sha256);
+        await this.#config
+          .createOriginalVerifier(this.#gate(l.leaseId))
+          .verify(m.effect.value, {
+            write: m.write,
+            scope: l.scope,
+            scopeHash: l.scopeHash,
+          });
+        outcome = "applied";
+      } else if (m.effect.kind === "d1") {
         if (!this.#config.createD1Verifier) fail("INVALID_PORT");
         same(await digest(encode(m.effect.value)), m.effect.sha256);
         await this.#config

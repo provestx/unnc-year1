@@ -6,6 +6,7 @@ import {
   buildPhase13,
   nativeFixture,
   hash,
+  id,
 } from "./phase13-native-backup-guard-helper.mjs";
 
 const built = await buildPhase13({ after });
@@ -60,6 +61,303 @@ function nativeGate(native) {
 }
 const scope = (f, client, work) =>
   client.consistency.withExclusiveScope(f.scope, f.scopeHash, work);
+
+test(
+  "native guard persists and verifies prepared and completed aggregate journal records",
+  { timeout: 60000 },
+  async (t) => {
+    const namespace = {
+      prefix: "aggregate/",
+      evidenceRef: "synthetic:aggregate-journal",
+    };
+    const f = await fixture(t, {
+      config(config) {
+        const resource = {
+          role: "aggregate-store",
+          resourceId: config.source.resourceId,
+          namespace,
+        };
+        config.resources.push(resource);
+        config.resources.sort((a, b) => a.role.localeCompare(b.role));
+        config.r2.push({ ...resource, bucket: "SOURCE" });
+      },
+    });
+    let loseCommit = true,
+      commitCalls = 0;
+    const client = adapter(f, {
+      ...f.service,
+      async commitMutation(input) {
+        commitCalls++;
+        const result = await f.service.commitMutation(input);
+        if (loseCommit) {
+          loseCommit = false;
+          throw Error("synthetic lost receipt response");
+        }
+        return result;
+      },
+    });
+    const store = built.api.createGuardedR2AggregateStore({
+      bucket: f.sourceBucket(),
+      resourceId: f.config.source.resourceId,
+      prefix: namespace.prefix,
+      evidenceRef: namespace.evidenceRef,
+      maxRecordBytes: 65536,
+      writes: client.writes,
+    });
+    const preparedBody = {
+      format: "unnc-production-backup-prepared-v1",
+      phase: "core-prepared",
+      operationId: f.operationId,
+      sourceRevision: "c".repeat(40),
+      scopeHash: f.scopeHash,
+      snapshotSha256: f.request.snapshotSha256,
+      core: { synthetic: true },
+      grantsProductionAdmission: false,
+    };
+    const prepared = f.encode({
+      ...preparedBody,
+      preparedSha256: hash(f.encode(preparedBody)),
+    });
+    const completedBody = {
+      format: "unnc-production-backup-aggregate-v1",
+      operationId: f.operationId,
+      sourceRevision: preparedBody.sourceRevision,
+      scopeHash: f.scopeHash,
+      snapshotSha256: f.request.snapshotSha256,
+      core: preparedBody.core,
+      application: { synthetic: true },
+      grantsProductionAdmission: false,
+    };
+    const completed = f.encode({
+      ...completedBody,
+      aggregateSha256: hash(f.encode(completedBody)),
+    });
+    await scope(f, client, async (native) => {
+      const descriptor = (phase, previousSha, next) => {
+        const requestHash = hash(
+          f.encode({ previousSha, nextSha: hash(next) }),
+        );
+        return {
+          writeId: `aggregate:${phase}:${f.operationId}`,
+          resourceId: store.identity.resourceId,
+          namespace: store.identity.namespace,
+          condition: "cas",
+          requestHash,
+        };
+      };
+      const write = (phase, previousSha, next) =>
+        native.mutate(descriptor(phase, previousSha, next), () =>
+          store.compareAndSwap(f.operationId, previousSha, next),
+        );
+      let unauthorized = 0;
+      await assert.rejects(
+        native.mutate(
+          {
+            ...descriptor("prepared", null, prepared),
+            writeId: `arbitrary:${f.operationId}`,
+          },
+          async () => {
+            unauthorized++;
+          },
+        ),
+        code("INVALID_PORT"),
+      );
+      assert.equal(unauthorized, 0);
+      await assert.rejects(
+        write("prepared", null, prepared),
+        /synthetic lost receipt response/,
+      );
+      assert.equal(
+        (await native.readMutation(descriptor("prepared", null, prepared)))
+          .outcome,
+        "applied",
+      );
+      assert.deepEqual(await store.read(f.operationId), prepared);
+      assert.equal(
+        (await write("complete", hash(prepared), completed)).receipt.outcome,
+        "applied",
+      );
+      assert.deepEqual(await store.read(f.operationId), completed);
+      assert.equal(
+        await store.compareAndSwap(f.operationId, null, completed),
+        "conflict",
+      );
+      assert.equal(
+        commitCalls,
+        2,
+        "lost response must not redispatch the R2 mutation",
+      );
+    });
+  },
+);
+
+test(
+  "native guard independently verifies encrypted backup and streamed restored original",
+  { timeout: 60000 },
+  async (t) => {
+    const bytes = new Uint8Array(1024 * 1024 + 23).fill(71),
+      keyBytes = new Uint8Array(32).fill(23);
+    const original = {
+      ownerId: id(),
+      originalId: id(),
+      byteLength: bytes.length,
+      serverSha256: hash(bytes),
+    };
+    const key = `original/${original.ownerId}/${original.originalId}`,
+      backupScope = "synthetic-closed-scope",
+      backupRef = `synthetic-original-backup/${id()}`;
+    const f = await fixture(t, {
+      config(config) {
+        config.originalVerifier = {
+          original,
+          scope: backupScope,
+          ref: backupRef,
+          key: [...keyBytes],
+          resourceId: config.target.resourceId,
+          namespace: config.resources.find((r) => r.role === "target-originals")
+            .namespace,
+        };
+      },
+    });
+    const cryptoKey = await crypto.subtle.importKey(
+      "raw",
+      keyBytes,
+      { name: "AES-GCM" },
+      false,
+      ["encrypt", "decrypt"],
+    );
+    const sealer = built.api.createWebCryptoBackupSealer({
+      key: cryptoKey,
+      limits: {
+        maxPlaintextBytes: 2097152,
+        maxCiphertextBytes: 2098176,
+        maxAadBytes: 4096,
+      },
+    });
+    const repository = {
+      async read(ref) {
+        const o = await f.sourceBucket().get(ref);
+        if (!o) return null;
+        const v = await o.json();
+        return {
+          metadata: v.metadata,
+          ciphertext: Uint8Array.from(v.ciphertext),
+        };
+      },
+      async put(ref, record) {
+        await f.sourceBucket().put(
+          ref,
+          JSON.stringify({
+            metadata: record.metadata,
+            ciphertext: [...record.ciphertext],
+          }),
+        );
+      },
+    };
+    const metadata = {
+      http: {
+        contentType: "application/octet-stream",
+        cacheControl: "private, no-store",
+      },
+      custom: {},
+    };
+    const source = new built.api.R2LargeUploadStorage({
+      async get(requested, options) {
+        if (requested !== key) return null;
+        const part = options?.range
+          ? bytes.subarray(
+              options.range.offset,
+              options.range.offset + options.range.length,
+            )
+          : bytes;
+        return {
+          size: bytes.length,
+          version: "synthetic-source-version",
+          httpMetadata: metadata.http,
+          customMetadata: metadata.custom,
+          body: new ReadableStream({
+            start(c) {
+              c.enqueue(part);
+              c.close();
+            },
+          }),
+        };
+      },
+    });
+    const backup = {
+      scope: backupScope,
+      ref: backupRef,
+      repository,
+      crypto: sealer,
+      gate: { run: (work) => work() },
+    };
+    await built.api.captureLargeOriginal(backup, source, original, metadata);
+    let loseCommit = true,
+      writes = 0;
+    const client = adapter(f, {
+      ...f.service,
+      async commitMutation(input) {
+        const result = await f.service.commitMutation(input);
+        if (loseCommit) {
+          loseCommit = false;
+          throw Error("synthetic lost original receipt");
+        }
+        return result;
+      },
+    });
+    const resource = f.resources.find((r) => r.role === "target-originals"),
+      requestHash = hash(f.encode({ key, sha256: original.serverSha256 }));
+    const write = {
+      writeId: `restore-large-original:${requestHash}`,
+      resourceId: resource.resourceId,
+      namespace: resource.namespace,
+      requestHash,
+      condition: "create-only",
+    };
+    const target = {
+      get: f.targetBucket().get.bind(f.targetBucket()),
+      head: f.targetBucket().head.bind(f.targetBucket()),
+      async put(name, stream, options) {
+        writes++;
+        return f
+          .targetBucket()
+          .put(name, await new Response(stream).arrayBuffer(), options);
+      },
+    };
+    const previous = globalThis.FixedLengthStream;
+    globalThis.FixedLengthStream = class extends TransformStream {
+      constructor() {
+        super();
+      }
+    };
+    try {
+      await scope(f, client, async (native) => {
+        await assert.rejects(
+          native.mutate(write, () =>
+            built.api.restoreLargeOriginal(
+              { ...backup, gate: nativeGate(native) },
+              target,
+              original,
+            ),
+          ),
+          /synthetic lost original receipt/,
+        );
+        assert.equal((await native.readMutation(write)).outcome, "applied");
+        assert.equal(writes, 1);
+        assert.equal(
+          hash(
+            new Uint8Array(
+              await (await f.targetBucket().get(key)).arrayBuffer(),
+            ),
+          ),
+          original.serverSha256,
+        );
+      });
+    } finally {
+      globalThis.FixedLengthStream = previous;
+    }
+  },
+);
 
 test(
   "native client prepares a durable D1 intent before actual restore, independently commits, and cold-reads the receipt",

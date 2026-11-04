@@ -80,7 +80,11 @@ export async function authorizeAutomaticIntake(
           filename: record.filename,
           serverSha256: record.original.serverSha256,
           byteLength: record.byteLength,
-          ...(record.images?.length ? { images: record.images } : {}),
+          ...(record.images?.length &&
+          !record.derivedLargePdfVisual &&
+          !record.largePdfPreparation
+            ? { images: record.images }
+            : {}),
           ...(record.visualPreparation?.version === 1 &&
           record.visualPreparation.uploadOperationId ===
             intent.uploadOperationId

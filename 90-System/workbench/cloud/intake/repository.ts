@@ -7,6 +7,16 @@ import type {
   TaskGatePredicate,
 } from "../../lib/stage2-contracts";
 import { IntakeError } from "../../lib/intake/errors";
+import { largeUploadReservationSql } from "./large-upload-quota";
+import {
+  recordLargeUploadPublication,
+  validateLargeUploadState,
+  type LargeUploadState,
+} from "./large-upload-state";
+import {
+  promotedLargeUploadMatches,
+  type PromotedLargeUpload,
+} from "./large-upload-storage";
 import {
   coursePreferenceCheck,
   parseCoursePreference,
@@ -226,7 +236,10 @@ function capacityChangeCheckpoint(
 export class IntakeRepository implements MaterialReadRepository {
   constructor(
     readonly db: D1Database,
-    readonly options: { materialLifecycle?: boolean } = {},
+    readonly options: {
+      materialLifecycle?: boolean;
+      largeUploads?: boolean;
+    } = {},
   ) {}
   private statement(s: Statement) {
     return this.db.prepare(s.sql).bind(...s.bindings);
@@ -585,8 +598,61 @@ export class IntakeRepository implements MaterialReadRepository {
     op: IntakeOperation,
     visualArtifacts: readonly VisualUploadArtifact[] = [],
     checks: readonly Statement[] = [],
+    largePublication?: { state: LargeUploadState; proof: PromotedLargeUpload },
   ): Promise<void> {
     const s = record.status;
+    let publication: Statement[] = [];
+    if (largePublication) {
+      const previous = validateLargeUploadState(largePublication.state),
+        proof = largePublication.proof;
+      if (
+        !this.options.largeUploads ||
+        previous.state !== "complete" ||
+        !previous.uploadId ||
+        previous.ownerId !== record.ownerId ||
+        previous.operationId !== op.operationId ||
+        op.actorId !== record.ownerId ||
+        op.route !== "/intake/upload" ||
+        previous.originalSha256 !== record.original.serverSha256 ||
+        previous.byteLength !== record.byteLength ||
+        previous.filename !== record.filename ||
+        !record.autoProcess ||
+        previous.courseId !== record.autoProcess.courseId ||
+        previous.generateExercises !== record.autoProcess.generateExercises ||
+        previous.reviewBeforeArchive !==
+          Boolean(record.autoProcess.reviewBeforeArchive) ||
+        proof.originalId !== record.original.originalId ||
+        proof.privateStorageKey !== record.original.privateStorageKey ||
+        proof.serverSha256 !== previous.originalSha256 ||
+        proof.byteLength !== previous.byteLength ||
+        !promotedLargeUploadMatches(proof, {
+          ownerId: previous.ownerId,
+          operationId: previous.operationId,
+          attemptId: previous.attemptId,
+          uploadId: previous.uploadId,
+          byteLength: previous.byteLength,
+          originalSha256: previous.originalSha256,
+        })
+      )
+        throw new IntakeError("INVALID_INPUT", 422);
+      const published = recordLargeUploadPublication(previous, s.intakeId);
+      publication = [
+        {
+          sql: "UPDATE material_large_upload_operations SET revision=?,state=?,payload=? WHERE owner_id=? AND operation_id=? AND request_hash=? AND revision=? AND state='complete' AND payload=?",
+          bindings: [
+            published.revision,
+            published.state,
+            JSON.stringify(published),
+            previous.ownerId,
+            previous.operationId,
+            previous.requestHash,
+            previous.revision,
+            JSON.stringify(previous),
+          ],
+        },
+        checkpoint("changes()=1", []),
+      ];
+    }
     const expected = await this.visualUploadArtifacts(record);
     if (
       expected.length !== visualArtifacts.length ||
@@ -600,6 +666,7 @@ export class IntakeRepository implements MaterialReadRepository {
     const prefix = `visual/${record.ownerId}/${s.intakeId}/`;
     await this.batch([
       ...checks.map((check) => checkpoint(`(${check.sql})=1`, check.bindings)),
+      ...publication,
       {
         sql: "INSERT INTO material_intakes(intake_id,owner_id,state,revision,attempt,retention_until,payload,confirm_gate) VALUES(?,?,?,?,?,?,?,NULL)",
         bindings: [
@@ -614,13 +681,19 @@ export class IntakeRepository implements MaterialReadRepository {
       },
       capacityChangeCheckpoint(null, record),
       checkpoint(
-        `(SELECT COALESCE(sum(CASE WHEN json_extract(payload,'$.uploadedAt')>=? THEN COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength')) ELSE 0 END + COALESCE((SELECT sum(json_extract(img.value,'$.byteLength')) FROM json_each(payload,'$.visualPreparation.images') img WHERE json_extract(img.value,'$.stagedAt')>=?),0)),0) FROM material_intakes WHERE owner_id=?)+(SELECT COALESCE(sum(byte_length),0) FROM material_ocr_artifacts WHERE owner_id=? AND created_at>=?)<=104857600`,
+        `(SELECT COALESCE(sum(CASE WHEN json_extract(payload,'$.uploadedAt')>=? THEN COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength')) ELSE 0 END + COALESCE((SELECT sum(json_extract(img.value,'$.byteLength')) FROM json_each(payload,'$.visualPreparation.images') img WHERE json_extract(img.value,'$.stagedAt')>=?),0)),0) FROM material_intakes WHERE owner_id=?)+(SELECT COALESCE(sum(byte_length),0) FROM material_ocr_artifacts WHERE owner_id=? AND created_at>=?)${this.options.largeUploads ? `+${largeUploadReservationSql}` : ""}<=104857600`,
         [
           record.uploadedAt.slice(0, 10) + "T00:00:00.000Z",
           record.uploadedAt.slice(0, 10) + "T00:00:00.000Z",
           record.ownerId,
           record.ownerId,
           record.uploadedAt.slice(0, 10) + "T00:00:00.000Z",
+          ...(this.options.largeUploads
+            ? [
+                record.ownerId,
+                record.uploadedAt.slice(0, 10) + "T00:00:00.000Z",
+              ]
+            : []),
         ],
       ),
       this.writeOperation(op),
@@ -1240,10 +1313,11 @@ export class IntakeRepository implements MaterialReadRepository {
     record: IntakeRecord,
     page: number,
     digest: string,
+    derivedLargePdf = false,
   ): Promise<VisualUploadArtifact> {
     if (
       !Number.isSafeInteger(page) ||
-      page < 9 ||
+      page < (derivedLargePdf ? 1 : 9) ||
       page > 2000 ||
       !sha256.safeParse(digest).success
     )
@@ -1293,6 +1367,138 @@ export class IntakeRepository implements MaterialReadRepository {
       throw new IntakeError("REVISION_CONFLICT", 409);
     return { artifactId, privateRef };
   }
+  // Derived renderings have a separate bounded budget; they are not bytes
+  // uploaded by the account. The object and cursor become visible together.
+  async largePdfDerivedCapacity(
+    ownerId: string,
+    added: number,
+  ): Promise<boolean> {
+    if (
+      !uuid.safeParse(ownerId).success ||
+      !Number.isSafeInteger(added) ||
+      added < 1 ||
+      added > 250_000
+    )
+      throw new IntakeError("INVALID_INPUT");
+    const row = await this.db
+      .prepare(
+        `SELECT COALESCE(sum(COALESCE((SELECT sum(json_extract(img.value,'$.byteLength')) FROM json_each(payload,'$.largePdfPreparation.images') img),0)),0) AS bytes FROM material_intakes WHERE owner_id=?`,
+      )
+      .bind(ownerId)
+      .first<{ bytes: number }>();
+    return (
+      !!row &&
+      Number.isSafeInteger(row.bytes) &&
+      row.bytes + added <= 100 * 1024 * 1024
+    );
+  }
+  async commitLargePdfVisualPage(
+    previous: IntakeRecord,
+    next: IntakeRecord,
+    artifact: VisualUploadArtifact,
+    checks: readonly Statement[],
+  ): Promise<boolean> {
+    const before = previous.largePdfPreparation,
+      after = next.largePdfPreparation;
+    const image = after?.images.at(-1);
+    if (
+      !after ||
+      !image ||
+      after.version !== 1 ||
+      after.state !== "collecting" ||
+      previous.status.state !== "parsing" ||
+      next.status.state !== "parsing" ||
+      next.ownerId !== previous.ownerId ||
+      next.status.intakeId !== previous.status.intakeId ||
+      after.originalSha256 !== previous.original.serverSha256 ||
+      !after.originalVersion ||
+      after.originalVersion.length > 200 ||
+      !sha256.safeParse(after.sourceHash).success ||
+      (before &&
+        (before.version !== 1 ||
+          before.state !== "collecting" ||
+          before.originalVersion !== after.originalVersion ||
+          before.originalSha256 !== after.originalSha256 ||
+          before.sourceHash !== after.sourceHash)) ||
+      after.images.length !== (before?.images.length ?? 0) + 1 ||
+      after.images.length > 2000 ||
+      JSON.stringify(after.images.slice(0, -1)) !==
+        JSON.stringify(before?.images ?? []) ||
+      image.page !== after.images.length ||
+      image.mediaType !== "image/jpeg" ||
+      !sha256.safeParse(image.sha256).success ||
+      !Number.isSafeInteger(image.byteLength) ||
+      image.byteLength < 1 ||
+      image.byteLength > 250_000 ||
+      after.images.reduce((sum, item) => sum + item.byteLength, 0) >
+        32 * 1024 * 1024 ||
+      image.privateRef !== artifact.privateRef ||
+      image.artifactId !== artifact.artifactId ||
+      image.privateRef !==
+        `visual/${previous.ownerId}/${previous.status.intakeId}/continuation/${image.page}-${image.sha256}`
+    )
+      throw new IntakeError("INVALID_INPUT");
+    const statements: Statement[] = [
+      ...checks.map((check) => checkpoint(`(${check.sql})=1`, check.bindings)),
+      this.cas(previous, next),
+      this.recordCheckpoint(next),
+      checkpoint(
+        `(SELECT COALESCE(sum(COALESCE((SELECT sum(json_extract(img.value,'$.byteLength')) FROM json_each(payload,'$.largePdfPreparation.images') img),0)),0) FROM material_intakes WHERE owner_id=?)<=104857600`,
+        [previous.ownerId],
+      ),
+      {
+        sql: "UPDATE material_intake_artifacts SET intake_id=?,state='temporary' WHERE artifact_id=? AND owner_id=? AND private_ref=? AND retention_until=? AND state='pending' AND intake_id IS NULL AND formal_ref IS NULL",
+        bindings: [
+          previous.status.intakeId,
+          artifact.artifactId,
+          previous.ownerId,
+          artifact.privateRef,
+          previous.status.retentionUntil,
+        ],
+      },
+      checkpoint("changes()=1", []),
+    ];
+    try {
+      await this.batch(statements);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  async completeLargePdfVisualPreparation(
+    previous: IntakeRecord,
+    next: IntakeRecord,
+    checks: readonly Statement[],
+  ): Promise<boolean> {
+    const before = previous.largePdfPreparation,
+      after = next.largePdfPreparation;
+    if (
+      !before ||
+      !after ||
+      before.state !== "collecting" ||
+      after.state !== "ready" ||
+      previous.status.state !== "parsing" ||
+      next.status.state !== "parsing" ||
+      !previous.pages.length ||
+      before.images.length !== previous.pages.length ||
+      before.sourceHash !== (await requestHash(previous.pages)) ||
+      before.originalSha256 !== previous.original.serverSha256 ||
+      JSON.stringify(after) !== JSON.stringify({ ...before, state: "ready" })
+    )
+      throw new IntakeError("INVALID_INPUT");
+    try {
+      await this.batch([
+        ...checks.map((check) =>
+          checkpoint(`(${check.sql})=1`, check.bindings),
+        ),
+        this.cas(previous, next),
+        this.recordCheckpoint(next),
+      ]);
+      return true;
+    } catch {
+      return false;
+    }
+  }
   async commitVisualContinuation(
     previous: IntakeRecord,
     next: IntakeRecord,
@@ -1307,8 +1513,15 @@ export class IntakeRepository implements MaterialReadRepository {
       this.cas(previous, next),
       this.recordCheckpoint(next),
       checkpoint(
-        `(SELECT COALESCE(sum(CASE WHEN json_extract(payload,'$.uploadedAt')>=? THEN COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength')) ELSE 0 END + COALESCE((SELECT sum(json_extract(img.value,'$.byteLength')) FROM json_each(payload,'$.visualPreparation.images') img WHERE json_extract(img.value,'$.stagedAt')>=?),0)),0) FROM material_intakes WHERE owner_id=?)+(SELECT COALESCE(sum(byte_length),0) FROM material_ocr_artifacts WHERE owner_id=? AND created_at>=?)<=104857600`,
-        [dayStart, dayStart, previous.ownerId, previous.ownerId, dayStart],
+        `(SELECT COALESCE(sum(CASE WHEN json_extract(payload,'$.uploadedAt')>=? THEN COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength')) ELSE 0 END + COALESCE((SELECT sum(json_extract(img.value,'$.byteLength')) FROM json_each(payload,'$.visualPreparation.images') img WHERE json_extract(img.value,'$.stagedAt')>=?),0)),0) FROM material_intakes WHERE owner_id=?)+(SELECT COALESCE(sum(byte_length),0) FROM material_ocr_artifacts WHERE owner_id=? AND created_at>=?)${this.options.largeUploads ? `+${largeUploadReservationSql}` : ""}<=104857600`,
+        [
+          dayStart,
+          dayStart,
+          previous.ownerId,
+          previous.ownerId,
+          dayStart,
+          ...(this.options.largeUploads ? [previous.ownerId, dayStart] : []),
+        ],
       ),
       ...artifacts.flatMap((artifact): Statement[] => [
         {
@@ -1410,7 +1623,7 @@ export class IntakeRepository implements MaterialReadRepository {
   ): Promise<{ active: number; executing: number; bytes: number }> {
     const row = await this.db
       .prepare(
-        `WITH intake_capacity AS (${capacityProjectionSql}) SELECT count(CASE WHEN pending THEN 1 END) active,count(CASE WHEN executing THEN 1 END) executing,COALESCE(sum(CASE WHEN json_extract(payload,'$.uploadedAt')>=? THEN COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength')) ELSE 0 END + COALESCE((SELECT sum(json_extract(img.value,'$.byteLength')) FROM json_each(payload,'$.visualPreparation.images') img WHERE json_extract(img.value,'$.stagedAt')>=?),0)),0)+(SELECT COALESCE(sum(byte_length),0) FROM material_ocr_artifacts WHERE owner_id=? AND created_at>=?) bytes FROM intake_capacity`,
+        `WITH intake_capacity AS (${capacityProjectionSql}) SELECT count(CASE WHEN pending THEN 1 END) active,count(CASE WHEN executing THEN 1 END) executing,COALESCE(sum(CASE WHEN json_extract(payload,'$.uploadedAt')>=? THEN COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength')) ELSE 0 END + COALESCE((SELECT sum(json_extract(img.value,'$.byteLength')) FROM json_each(payload,'$.visualPreparation.images') img WHERE json_extract(img.value,'$.stagedAt')>=?),0)),0)+(SELECT COALESCE(sum(byte_length),0) FROM material_ocr_artifacts WHERE owner_id=? AND created_at>=?)${this.options.largeUploads ? `+${largeUploadReservationSql}` : ""} bytes FROM intake_capacity`,
       )
       .bind(
         now,
@@ -1419,6 +1632,7 @@ export class IntakeRepository implements MaterialReadRepository {
         day + "T00:00:00.000Z",
         ownerId,
         day + "T00:00:00.000Z",
+        ...(this.options.largeUploads ? [ownerId, day + "T00:00:00.000Z"] : []),
       )
       .first<{ active: number; executing: number; bytes: number }>();
     return row || { active: 0, executing: 0, bytes: 0 };
@@ -1452,6 +1666,44 @@ export class IntakeRepository implements MaterialReadRepository {
         record.status.retentionUntil,
       )
       .run();
+  }
+  async stageLargeArtifact(record: IntakeRecord): Promise<void> {
+    await this.db
+      .prepare(
+        "INSERT INTO material_intake_artifacts(artifact_id,intake_id,owner_id,private_ref,retention_until,state,formal_ref) VALUES(?,NULL,?,?,?,'pending',NULL) ON CONFLICT(artifact_id) DO NOTHING",
+      )
+      .bind(
+        record.original.originalId,
+        record.ownerId,
+        record.original.privateStorageKey,
+        record.status.retentionUntil,
+      )
+      .run();
+    const row = await this.db
+      .prepare(
+        "SELECT owner_id,private_ref,retention_until,state,intake_id,formal_ref FROM material_intake_artifacts WHERE artifact_id=?",
+      )
+      .bind(record.original.originalId)
+      .first<{
+        owner_id: string;
+        private_ref: string;
+        retention_until: string;
+        state: string;
+        intake_id: string | null;
+        formal_ref: string | null;
+      }>();
+    if (
+      !row ||
+      row.owner_id !== record.ownerId ||
+      row.private_ref !== record.original.privateStorageKey ||
+      row.retention_until !== record.status.retentionUntil ||
+      row.formal_ref !== null ||
+      !(
+        (row.state === "pending" && row.intake_id === null) ||
+        (row.state === "temporary" && row.intake_id === record.status.intakeId)
+      )
+    )
+      throw new IntakeError("REVISION_CONFLICT", 409);
   }
   async markArtifactCleanup(id: string): Promise<void> {
     await this.db
@@ -1495,7 +1747,7 @@ export class IntakeRepository implements MaterialReadRepository {
   ): Promise<readonly { artifactId: string; privateRef: string }[]> {
     const r = await this.db
       .prepare(
-        "SELECT artifact_id,private_ref FROM material_intake_artifacts a WHERE formal_ref IS NULL AND state!='reclaimed' AND ((intake_id IS NULL AND (retention_until<=? OR state='cleanup_pending')) OR ((private_ref LIKE 'clean/%' OR private_ref LIKE 'visual/%') AND retention_until<=?)) AND NOT EXISTS(SELECT 1 FROM material_versions v,json_each(v.payload,'$.manifest.pages') p WHERE json_extract(p.value,'$.state')='verified' AND json_extract(p.value,'$.cleanRef')=a.private_ref) LIMIT 100",
+        "SELECT artifact_id,private_ref FROM material_intake_artifacts a WHERE formal_ref IS NULL AND state!='reclaimed' AND NOT (intake_id IS NULL AND private_ref LIKE 'original/large/%') AND ((intake_id IS NULL AND (retention_until<=? OR state='cleanup_pending')) OR ((private_ref LIKE 'clean/%' OR private_ref LIKE 'visual/%') AND retention_until<=?)) AND NOT EXISTS(SELECT 1 FROM material_versions v,json_each(v.payload,'$.manifest.pages') p WHERE json_extract(p.value,'$.state')='verified' AND json_extract(p.value,'$.cleanRef')=a.private_ref) LIMIT 100",
       )
       .bind(now, now)
       .all<{ artifact_id: string; private_ref: string }>();
@@ -1527,7 +1779,7 @@ export class IntakeRepository implements MaterialReadRepository {
   ): Promise<boolean> {
     const result = await this.db
       .prepare(
-        "UPDATE material_intake_artifacts SET state='cleanup_pending' WHERE artifact_id=? AND private_ref=? AND formal_ref IS NULL AND state!='reclaimed' AND ((intake_id IS NULL AND (retention_until<=? OR state='cleanup_pending')) OR ((private_ref LIKE 'clean/%' OR private_ref LIKE 'visual/%') AND retention_until<=?)) AND NOT EXISTS(SELECT 1 FROM material_originals o WHERE o.original_id=material_intake_artifacts.artifact_id) AND NOT EXISTS(SELECT 1 FROM material_upload_receipts r WHERE r.original_id=material_intake_artifacts.artifact_id AND r.committed_at IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM material_intakes i WHERE i.intake_id=material_intake_artifacts.intake_id AND (i.state IN ('validating','parsing') OR json_extract(i.payload,'$.workDeadline')>?)) AND NOT EXISTS(SELECT 1 FROM material_versions v,json_each(v.payload,'$.manifest.pages') p WHERE json_extract(p.value,'$.state')='verified' AND json_extract(p.value,'$.cleanRef')=material_intake_artifacts.private_ref)",
+        "UPDATE material_intake_artifacts SET state='cleanup_pending' WHERE artifact_id=? AND private_ref=? AND formal_ref IS NULL AND state!='reclaimed' AND NOT (intake_id IS NULL AND private_ref LIKE 'original/large/%') AND ((intake_id IS NULL AND (retention_until<=? OR state='cleanup_pending')) OR ((private_ref LIKE 'clean/%' OR private_ref LIKE 'visual/%') AND retention_until<=?)) AND NOT EXISTS(SELECT 1 FROM material_originals o WHERE o.original_id=material_intake_artifacts.artifact_id) AND NOT EXISTS(SELECT 1 FROM material_upload_receipts r WHERE r.original_id=material_intake_artifacts.artifact_id AND r.committed_at IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM material_intakes i WHERE i.intake_id=material_intake_artifacts.intake_id AND (i.state IN ('validating','parsing') OR json_extract(i.payload,'$.workDeadline')>?)) AND NOT EXISTS(SELECT 1 FROM material_versions v,json_each(v.payload,'$.manifest.pages') p WHERE json_extract(p.value,'$.state')='verified' AND json_extract(p.value,'$.cleanRef')=material_intake_artifacts.private_ref)",
       )
       .bind(artifactId, privateRef, now, now, now)
       .run();

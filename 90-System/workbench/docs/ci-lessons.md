@@ -638,6 +638,22 @@
 
 - 后续最终 main run [40292437993](https://github.com/provestx/unnc-year1/actions/runs/40292437993)，实际 checkout `04718280fb0a464800e63bb3763f652a08d85173`：199项 Node、类型、lint、格式及 Worker 构建通过，但真实本地 PDF 冒烟在 confirm 返回503。已确认其自建一次性数据库仅初始化到0012，遗漏新版资料确认依赖的0013个人资料表；共用 native fixture 已正确追加0013，这个独立 smoke fixture 未同步。最小修复仅为本地 smoke schema 追加既有 personalMaterialsSchemaPlan，保留实际上传、隔离、维护和幂等原断言，绝不在该测试远程迁移。原失败 run 不记成功；后续焦点检查尚未运行，发布构建产物尚未上传，生产尚未备份/迁移/部署。
 
+## 2026-11-03：合成大 PDF 容器测试的运行器缺少 rg
+
+- Run [41627911927](https://github.com/provestx/unnc-year1/actions/runs/41627911927)，候选及 checkout `b9f49b7aba5e286ed5c7f99e4d4c2dcf77b69ab0`。镜像构建和本地 Worker 启动完成，测试脚本因 GitHub ubuntu-24.04 运行器没有 `rg`，无法识别就绪日志而退出；容器请求与断言没有执行，不计为通过。
+- 修复仅将固定字符串就绪检查改用标准 `grep -Fq`；保留超时、100 MB 合成文件和结果断言。新候选重新运行以确认 Worker、Durable Object、容器链路，旧 run 不重跑冒充新证据。
+- 后续 run [41628514778](https://github.com/provestx/unnc-year1/actions/runs/41628514778)，checkout `c6915c8b0df8ea7e8b9da5709cdd3f5f26f7b3e5`：就绪检测修正后本地 Worker 接受了请求，但返回 503；现有日志未打印响应正文及代理容器状态，尚不能判断根因或宣称已到达解析器。下一候选补充合成测试响应和代理状态诊断，原断言与时限保持。
+- 诊断 run [41628736769](https://github.com/provestx/unnc-year1/actions/runs/41628736769)，checkout `6869bcc979522acf79b0ade351ca512cbaa95be0`：响应明确为本地 Worker 在 POST 期间重启，代理与解析器容器显示运行中；不能将 503 判为文件解析错误。下一候选先以无文件 GET 等待容器就绪，再单次发送合成文件，保留失败和未知结果，不自动重试 POST。
+- 预热 run [41628974633](https://github.com/provestx/unnc-year1/actions/runs/41628974633)，checkout `7f351c8628625763a1efc401851b1704fc06bf43`：GET 就绪请求返回 200，代理和解析容器运行中；随后合成 POST 返回 503，响应仍为本地 Worker 请求中重启，耗时约 8ms。没有解析结果，无法判定解析器运行失败；需查明本地 Worker 重启触发原因后再作针对性验证。
+- Wrangler 4.92.0 的本地代理代码仅在请求出错且下游 Worker 地址改变或代理处于切换时产生该 503；这不是内存耗尽的直接证据。本地同版本对照中，无容器的 Worker 及 Worker→Durable Object 均流式接收 100,000,000 合成字节并返回准确计数。下一候选增加独立 1 MB 容器链路对照，保留 100 MB 单次 POST 与原断言，进一步定位大小与容器路径。
+- 对照 run [41629490402](https://github.com/provestx/unnc-year1/actions/runs/41629490402)，checkout `716005d4545f2c2bb90e243ef43839008efea4e9`：预热 200，1 MB 合成 PDF 的 Worker→DO→容器解析成功；随后 100 MB POST 在 8ms 返回本地代理切换 503，原解析未证实执行。为匹配正式解析器的确定长度流行为，下一候选仅在合成 DO 转发中使用 FixedLengthStream，并在失败时中止流；保留两种大小的原断言与单次 POST。
+- 确定长度流 run [41629746146](https://github.com/provestx/unnc-year1/actions/runs/41629746146)，checkout `febe9d8afae282017800dfa569407a50c5514824`：1 MB 仍通过，100 MB 被 DO 测试代码的转发异常捕获并返回 503；不能将其计为解析失败。下一候选只在无真实数据的测试夹具打印异常名称与信息，继续查明流或容器端口失败原因。
+- 诊断 run [41629954345](https://github.com/provestx/unnc-year1/actions/runs/41629954345)，checkout `71d0c76d71dac44c1e5b64963fb46a159699eb78`：1 MB 通过，100 MB 返回测试夹具的转发失败，Wrangler 输出未包含 console 错误信息。下一候选将合成夹具捕获的异常文字写入测试响应；无用户内容或生产请求参与。
+- 诊断 run [41630172830](https://github.com/provestx/unnc-year1/actions/runs/41630172830)，checkout `469021ca4828b1ebbbdf50e87c3c1cfb862ce8e3`：捕获到 AbortError，但它由测试夹具收到非成功响应后自身中止流产生，不能作为原始故障。下一候选保留并返回原响应，同时等待中止清理，不重试 POST。
+- 原响应 run [41630354700](https://github.com/provestx/unnc-year1/actions/runs/41630354700)，checkout `349d9b063e0c747a5e15c2baac9e86e98b03b025`：1 MB 完成后 100 MB 请求仍返回 Wrangler 本地代理的 Worker 切换 503，固定长度流不能排除此问题。下一候选在两次合成请求间检查 5 次本地就绪状态，作为启动热重载时序对照；100 MB 保持单次 POST，不视等待为生产解决方案。
+- 时序对照 run [41630552683](https://github.com/provestx/unnc-year1/actions/runs/41630552683)，checkout `6e78cfb9f3f3305facd9c6ed488db3770cadaa0e`：1 MB 解析及后续五次 GET 均成功，100 MB 仍返回 Wrangler 切换 503；增加就绪间隔未解决。单独本地对照确认 curl 对 1,000,000 字节不发送 Expect，对 100,000,000 字节自动发送 `Expect: 100-continue`，与产品内部解析请求不同。下一候选仅关闭 curl 自动添加的 Expect，保留长度、单次发送和结果校验，以隔离该差异，不修改服务商限制。
+- 请求头对照 run [41630772085](https://github.com/provestx/unnc-year1/actions/runs/41630772085)，checkout `10723449e42a5687d7a7853e1f5b64cb3fec26cf`：移除 curl 自动添加的 Expect 后，1 MB 与 100 MB 合成 PDF 均经本地 Worker→DO→容器解析并通过哈希与内容断言。该结果说明匹配内部请求头时测试夹具可通过，不证明任何生产部署；后续生产容器类必须以自身代码重新验证。
+
 ## 2026-11-03：复习详情资料格式 PR 的现有检查失败
 
 - PR #295 候选／实际 checkout `20b876b56897bcb57eeb3ee2d0b37fab08d461b3`：格式 run [41682139139](https://github.com/provestx/unnc-year1/actions/runs/41682139139) 报告 103 个文件；功能 run [41682139077](https://github.com/provestx/unnc-year1/actions/runs/41682139077) 在 lint 阶段报告 40 errors / 46 warnings，后续选择的回归未运行。
@@ -682,3 +698,11 @@
 - 候选代码的本地额度 45 项和生产装配定向 2 项通过。普通精确 main 发布 run [41828968623](https://github.com/provestx/unnc-year1/actions/runs/41828968623) 独立验证合并源码 `5fe1247f2baa58afe14951926dfad78809c7490f`，具体发布结果以该 run 及生产回读为准。
 
 - 正式发布 run [41828968623](https://github.com/provestx/unnc-year1/actions/runs/41828968623)，实际 checkout `5fe1247f2baa58afe14951926dfad78809c7490f`：所选 Node 批次中 4 项启动夹具失败，均为只读身份 `/me` 返回 200 而旧断言期待 503；发布 job 跳过，未部署。当前身份隔离改动允许身份只读但在 AI 装配不可用时继续拒绝受保护学习读取。更新这四项共同夹具以检查本人身份和学习路径 503，本地 SQLite／D1 四项通过；其余未运行测试和最终发布状态不得记作通过。
+
+### 2026-11-04：100 MB 候选 PR 的格式与主线 lint
+
+- PR #324 的 run 41881215198、41881215660 实际 checkout `4151b5e0b3c163bc4080fadd0377e4fa906768c8`；前者因全量格式检查发现 120 个文件不符合格式而失败，后者在 lint 阶段因主线既有 `hooks/use-retained-state.tsx` 两条 `react-hooks/immutability` 错误失败，后续选择的测试未运行，不能计为通过。
+- 候选包含发布工作流变更，因此原检查器按既有策略选择全量格式与 lint。格式修订 `f5d7f874ec0c653c7f9206b70dcb8dbcec1c753f` 经逐文件比对，120 个文件均为 `4151b5e0` 的 Prettier 输出，其中两个需要第二遍；本地全量格式检查、TypeScript 和迁移互锁定向测试通过。修订包含 1 个主线已有文件的机械格式变化。
+- 该修订的格式 run 41881718669 通过；回归 run 41881719251 在相同的两条主线缓存 lint 错误处失败，后续测试未运行，与首轮属于同一问题。
+- 缓存 lint 修复以类方法设置和清除同一回调，未更改调度逻辑；本地完整 lint 为 0 errors、56 warnings，缓存相关 Chromium 测试 2/2 通过。禁止把旧候选失败或跳过的测试写成新候选通过。
+- 隔离集成 run 41882465206 的 `8c0bb7b7094887db6e155408a341e724c3ebc72c` 在发布脚本预检停止；本地复现发现主线既有测试仍断言旧 `release-1-1.mjs`，而主线正式流程已使用 `npm run deploy:quick`。保留“学习推送不能发布”等断言并更新入口后，该测试 6/6 通过；该 run 的 Node 后续未运行，过时的浏览器作业和同头 PR 作业已取消，不能计通过。

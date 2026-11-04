@@ -14,7 +14,7 @@ const messages: Record<UploadInputIssue, string> = {
     "PDF 读取达到处理限制，文件尚未上传。请缩小或拆分文件后再试。",
   pdf_preparation:
     "当前设备暂未完成 PDF 读取或截图准备，文件尚未上传；可以重试。",
-  combined_size: "PDF 原件与识别截图合计超过 20 MiB，尚未上传。",
+  combined_size: "PDF 原件与识别截图合计超过允许大小，尚未上传。",
 };
 
 // Upload has no classification, task or deadline inputs. Keep its rejection

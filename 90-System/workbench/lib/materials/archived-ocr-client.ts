@@ -222,7 +222,7 @@ export async function advanceArchivedOcr(
   return value;
 }
 export async function archivedPdfOriginal(ctx: Context): Promise<File> {
-  return bounded(ctx.signal, 60_000, async (signal) => {
+  return bounded(ctx.signal, 10 * 60_000, async (signal) => {
     const metadata = await fetch(
       `/api/local/v2/materials/preview?materialVersionId=${encodeURIComponent(ctx.materialVersionId)}`,
       {
@@ -254,8 +254,32 @@ export async function archivedPdfOriginal(ctx: Context): Promise<File> {
       !response.headers.get("content-type")?.startsWith("application/pdf")
     )
       throw new IntakeClientError("SOURCE_UNAVAILABLE");
-    const blob = await response.blob();
-    if (!blob.size || blob.size >= 20 * 1024 * 1024)
+    const declared = response.headers.get("content-length");
+    if (
+      declared !== null &&
+      (!/^[1-9][0-9]*$/.test(declared) || Number(declared) > 100_000_000)
+    )
+      throw new IntakeClientError("INVALID_RESPONSE", true);
+    const reader = response.body?.getReader();
+    if (!reader) throw new IntakeClientError("INVALID_RESPONSE", true);
+    const chunks: BlobPart[] = [];
+    let total = 0;
+    try {
+      for (;;) {
+        const part = await reader.read();
+        if (part.done) break;
+        total += part.value.byteLength;
+        if (total > 100_000_000) {
+          await reader.cancel();
+          throw new IntakeClientError("INVALID_RESPONSE", true);
+        }
+        chunks.push(part.value as BlobPart);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    const blob = new Blob(chunks, { type: "application/pdf" });
+    if (!blob.size || (declared !== null && blob.size !== Number(declared)))
       throw new IntakeClientError("INVALID_INPUT");
     return new File([blob], "archived.pdf", { type: "application/pdf" });
   });

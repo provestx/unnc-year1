@@ -38,6 +38,10 @@ export async function readStage2ModelMode(
       contractVersion: z.literal(CONTRACT_VERSION),
       accountId: uuid,
       grantRevision: z.string().min(1).max(120),
+      largeUploadFormats: z
+        .object({ pdf: z.boolean(), office: z.boolean(), image: z.boolean() })
+        .strict()
+        .optional(),
     })
     .strict()
     .safeParse(await response.json().catch(() => null));

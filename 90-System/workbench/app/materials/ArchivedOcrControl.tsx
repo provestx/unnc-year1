@@ -42,6 +42,7 @@ export function ArchivedOcrControl({
     setBusy(true);
     setMessage("");
     const ctx = { materialVersionId, csrfToken, signal: controller.signal };
+    let preparingPages = false;
     try {
       let state = await archivedOcrStatus(ctx);
       if (!state) {
@@ -64,6 +65,7 @@ export function ArchivedOcrControl({
       }
       setProgress(state);
       if (state.state === "preparing") {
+        preparingPages = true;
         setMessage("正在读取原件并准备页面截图。原资料会保留。");
         const file = await archivedPdfOriginal(ctx);
         state = await stageArchivedPdfPages({
@@ -80,6 +82,7 @@ export function ArchivedOcrControl({
             );
           },
         });
+        preparingPages = false;
       }
       if (state.state === "failed" && state.resumable)
         state = await advanceArchivedOcr(ctx, state.revisionId, true);
@@ -123,7 +126,9 @@ export function ArchivedOcrControl({
       if (!controller.signal.aborted)
         setMessage(
           error instanceof IntakeClientError && error.code === "USAGE_LIMIT"
-            ? "AI 额度暂不足，原资料和已完成批次已保留。"
+            ? preparingPages
+              ? "今日上传额度不足，原资料和已准备页面已保留，可稍后继续。"
+              : "AI 额度暂不足，原资料和已完成批次已保留。"
             : "处理暂未完成，请稍后查看进度。已保留这次操作，不会重复发送。",
         );
     } finally {

@@ -33,11 +33,7 @@ const receipt = z
     intakeId: uuid,
     accountId: uuid,
     serverSha256: sha256,
-    byteLength: z
-      .number()
-      .int()
-      .min(1)
-      .max(20 * 1024 * 1024),
+    byteLength: z.number().int().min(1).max(100_000_000),
     originalId: uuid,
     verifiedAt: timestamp,
     materialVersionId: uuid.nullable(),

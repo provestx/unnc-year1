@@ -16,11 +16,7 @@ const schema = z
     intakeId: uuid,
     originalId: uuid,
     originalSha256: sha256,
-    originalByteLength: z
-      .number()
-      .int()
-      .min(1)
-      .max(20 * 1024 * 1024),
+    originalByteLength: z.number().int().min(1).max(100_000_000),
     pageCount: z.number().int().min(1).max(2000),
     operationId: uuid,
     grantRevision: z.string().min(1).max(200),

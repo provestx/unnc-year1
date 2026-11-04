@@ -1,0 +1,149 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { runLargeMigration } from "../scripts/large-upload-0024-workflow.mjs";
+import { DatabaseSync } from "node:sqlite";
+import {
+  assertNoUnfinishedLargeRelease,
+  largeReleaseCheckpointKey,
+} from "../scripts/large-release-interlock.mjs";
+
+const sha = "a".repeat(40);
+function fixture() {
+  const env = {
+    GITHUB_ACTIONS: "true",
+    GITHUB_EVENT_NAME: "workflow_dispatch",
+    GITHUB_REF: "refs/heads/main",
+    GITHUB_SHA: sha,
+    EXPECTED_RELEASE_SHA: sha,
+    GITHUB_RUN_ATTEMPT: "1",
+    GITHUB_RUN_ID: "123",
+    UNNC_LEASE_OWNER: "synthetic-lease",
+  };
+  const version = {
+    annotations: { "workers/message": `UNNC Study 1.1 ${sha}` },
+    resources: {
+      bindings: [
+        ["PDF", "Pdf"],
+        ["OFFICE", "Office"],
+        ["IMAGE", "Image"],
+      ].map(([name, cls]) => ({
+        name: `LARGE_${name}_CONTAINER`,
+        type: "durable_object_namespace",
+        class_name: `Large${cls}Container`,
+        namespace_id: name,
+      })),
+    },
+  };
+  const calls = [];
+  const sql = new DatabaseSync(":memory:");
+  sql.exec(
+    "CREATE TABLE task_sync_state(id TEXT PRIMARY KEY,payload TEXT NOT NULL); CREATE TABLE study_writer_lease(id TEXT PRIMARY KEY,owner TEXT NOT NULL,expires_at INTEGER NOT NULL); INSERT INTO study_writer_lease VALUES('study','synthetic-lease',9999999999999)",
+  );
+  sql.prepare("INSERT INTO task_sync_state VALUES(?,?)").run(
+    largeReleaseCheckpointKey,
+    JSON.stringify({
+      phase: "container-health-verified",
+      sourceSha: sha,
+      candidateVersionId: "synthetic",
+    }),
+  );
+  const query = async (statement, params = []) => {
+    const s = sql.prepare(statement);
+    return {
+      results: /^SELECT/.test(statement)
+        ? s.all(...params)
+        : (s.run(...params), []),
+    };
+  };
+  const args = {
+    env,
+    active: async () => ({ id: "synthetic", version }),
+    assertInterlock: async () => {
+      calls.push("interlock");
+    },
+    lock: async () => {
+      calls.push("lease");
+    },
+    database: async () => ({}),
+    verifySource: async () => {},
+    query,
+    migrate: async (_db, options) => {
+      calls.push("migrate");
+      assert.deepEqual(options, {
+        sourceRevision: sha,
+        leaseOwner: "synthetic-lease",
+        requireNew: true,
+      });
+      return {
+        state: "applied-readback-confirmed",
+        migration: "0024",
+        sourceRevision: sha,
+      };
+    },
+  };
+  return { env, version, calls, args, query };
+}
+test("migration uses closed matching source, lease and new-only mode", async () => {
+  const x = fixture();
+  assert.deepEqual(await runLargeMigration(x.args), {
+    state: "applied-readback-confirmed",
+    migration: "0024",
+    sourceRevision: sha,
+  });
+  assert.deepEqual(x.calls, [
+    "lease",
+    "interlock",
+    "lease",
+    "lease",
+    "migrate",
+    "lease",
+  ]);
+  await assertNoUnfinishedLargeRelease({ query: x.query });
+});
+test("uncertain migration keeps intent and blocks ordinary publishing", async () => {
+  const x = fixture();
+  x.args.migrate = async () => {
+    throw Error("synthetic response loss");
+  };
+  await assert.rejects(runLargeMigration(x.args), /response loss/);
+  await assert.rejects(assertNoUnfinishedLargeRelease({ query: x.query }));
+  const row = await x.query("SELECT payload FROM task_sync_state WHERE id=?", [
+    largeReleaseCheckpointKey,
+  ]);
+  assert.equal(
+    JSON.parse(row.results[0].payload).phase,
+    "migration-0024-starting",
+  );
+  await assert.rejects(runLargeMigration(x.args), /checkpoint required/);
+});
+test("rejects unsafe input, changing version and failed guards before migration", async () => {
+  for (const mutate of [
+    (x) => {
+      x.env.GITHUB_RUN_ATTEMPT = "2";
+    },
+    (x) => {
+      x.env.EXPECTED_RELEASE_SHA = "b".repeat(40);
+    },
+    (x) => {
+      x.version.resources.bindings.push({
+        name: "LARGE_UPLOADS_ENABLED",
+        type: "plain_text",
+        text: "true",
+      });
+    },
+    (x) => {
+      x.args.assertInterlock = async () => {
+        throw Error("unfinished");
+      };
+    },
+    (x) => {
+      let n = 0;
+      x.args.active = async () => ({ id: String(++n), version: x.version });
+    },
+  ]) {
+    const x = fixture();
+    mutate(x);
+    await assert.rejects(runLargeMigration(x.args));
+    assert.equal(x.calls.includes("migrate"), false);
+  }
+});

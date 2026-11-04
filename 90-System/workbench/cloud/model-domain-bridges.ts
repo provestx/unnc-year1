@@ -96,6 +96,7 @@ export type ModelDomainBridgeOptions = {
   resolveIntake(
     input: DraftInput,
     capturedOnly?: boolean,
+    signal?: AbortSignal,
   ): Promise<IntakeModelContext>;
   authorizeIntake(
     context: IntakeModelContext,
@@ -454,6 +455,7 @@ function bridge(
           ...(await options.resolveIntake(
             structuredClone(input),
             capturedOnly,
+            signal,
           )),
         });
         account(resolved.actor, "own:uploads:write");

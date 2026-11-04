@@ -17,6 +17,12 @@ import { createD1PrivateLearningSource } from "./learning/private-source";
 import { ArchivedOcrPreparation } from "./learning/ocr-preparation";
 import { ArchivedOcrRunner } from "./learning/ocr-runner";
 import { IntakeRepository, type Statement } from "./intake/repository";
+import { D1LargeUploadRepository } from "./intake/large-upload-repository";
+import { R2LargeUploadStorage } from "./intake/large-upload-storage";
+import { LargeUploadService } from "./intake/large-upload-service";
+import { withLargePdfParser } from "./intake/large-pdf-parser";
+import { withLargeOfficeParser } from "./intake/large-office-parser";
+import { withLargeImageParser } from "./intake/large-image-parser";
 import { IntakeService } from "./intake/service";
 import { runAutomaticUploads } from "./intake/automatic-runner";
 import { MaterialService } from "./materials/service";
@@ -124,13 +130,45 @@ export function createStage2Modules(
     learning?: { model?: LearningModelPort };
     privateLearningSource?: PrivateLearningSource;
     materialLifecycle?: boolean | { now?: () => Date };
+    largeUploads?: boolean;
+    largeUploadBucket?: R2Bucket;
+    isolatedLargeOriginals?: boolean;
+    largeUploadGuard?: {
+      createDispatch(input: {
+        bucket: R2Bucket;
+        isolatedOriginals?: boolean;
+        beforeWrite(
+          actor: import("../lib/stage2-contracts").TrustedPrincipal,
+        ): Promise<void>;
+        service(
+          actor: import("../lib/stage2-contracts").TrustedPrincipal,
+          storage: R2LargeUploadStorage,
+          beforeDatabaseDispatch?: () => void,
+        ): Promise<LargeUploadService>;
+      }): NonNullable<
+        import("./stage2-router").Stage2Adapters["largeUploadDispatch"]
+      >;
+    };
+    largePdfParser?: { fetch(request: Request): Promise<Response> };
+    largeOfficeParser?: { fetch(request: Request): Promise<Response> };
+    largeImageParser?: { fetch(request: Request): Promise<Response> };
     parseTimeoutMs?: number;
     requestDrivenIntake?: boolean;
     enqueueWork?: (job: Stage2WorkJob) => Promise<void>;
   },
 ): Stage2Package {
+  if (options.largeUploads && !options.largeUploadBucket)
+    throw new IntakeError("UNAVAILABLE", 503);
+  if (
+    options.largeUploadGuard &&
+    (!options.largeUploads ||
+      !options.largeUploadBucket ||
+      typeof options.largeUploadGuard.createDispatch !== "function")
+  )
+    throw new IntakeError("UNAVAILABLE", 503);
   const repository = new IntakeRepository(db, {
     materialLifecycle: Boolean(options.materialLifecycle),
+    largeUploads: options.largeUploads,
   });
   const sourceProvider = options.provider ?? createDeepSeekDraftProvider();
   if (options.modelDomainPorts) {
@@ -205,10 +243,30 @@ export function createStage2Modules(
     },
   };
   const ledger = new D1DraftAttemptLedger(db);
+  const pdfParser = options.largePdfParser
+    ? withLargePdfParser(options.parser, options.largePdfParser)
+    : options.parser;
+  const officeParser = options.largeOfficeParser
+    ? withLargeOfficeParser(pdfParser, options.largeOfficeParser)
+    : pdfParser;
   const intake = new IntakeService({
     repository,
     storage,
-    parser: options.parser,
+    parser: options.largeImageParser
+      ? withLargeImageParser(officeParser, options.largeImageParser)
+      : officeParser,
+    ...(options.largePdfParser
+      ? { largePdfParser: options.largePdfParser }
+      : {}),
+    allowLargeOffice: Boolean(options.largeOfficeParser),
+    allowLargeImages: Boolean(options.largeImageParser),
+    ...(options.largeUploads && options.largeUploadBucket
+      ? {
+          largeOriginalStorage: new R2LargeUploadStorage(
+            options.largeUploadBucket,
+          ),
+        }
+      : {}),
     provider,
     validator: draftValidator,
     tasks: ports.tasks,
@@ -235,6 +293,14 @@ export function createStage2Modules(
     db,
     storage,
     materialLifecycle: Boolean(options.materialLifecycle),
+    largeUploads: options.largeUploads,
+    ...(options.largeUploads && options.largeUploadBucket
+      ? {
+          largeOriginalStorage: new R2LargeUploadStorage(
+            options.largeUploadBucket,
+          ),
+        }
+      : {}),
     identityChecks: (principal) => ports.identity.transactionChecks(principal),
   });
   const archivedOcrRunner = new ArchivedOcrRunner({
@@ -242,13 +308,33 @@ export function createStage2Modules(
     storage,
     provider,
     validator: draftValidator,
+    ...(options.largeUploads && options.largeUploadBucket
+      ? {
+          largeOriginalStorage: new R2LargeUploadStorage(
+            options.largeUploadBucket,
+          ),
+        }
+      : {}),
     identityChecks: (principal) => ports.identity.transactionChecks(principal),
   });
-  const materials = new MaterialService(repository, storage);
+  const materials = new MaterialService(
+    repository,
+    storage,
+    options.largeUploads && options.largeUploadBucket
+      ? new R2LargeUploadStorage(options.largeUploadBucket)
+      : undefined,
+  );
   const privateSource =
     options.privateLearningSource ??
     createD1PrivateLearningSource(db, storage, {
       materialLifecycle: Boolean(options.materialLifecycle),
+      ...(options.largeUploads && options.largeUploadBucket
+        ? {
+            largeOriginalStorage: new R2LargeUploadStorage(
+              options.largeUploadBucket,
+            ),
+          }
+        : {}),
     });
   const learningMaterials = {
     learningSourceMetadata:
@@ -332,6 +418,75 @@ export function createStage2Modules(
     }
   }
   const materialNames = new MaterialNameService(db, ports.identity);
+  const beforeLargeUploadWrite = async (
+    actor: import("../lib/stage2-contracts").TrustedPrincipal,
+  ) => {
+    await ports.identity.revalidate(actor);
+    await assertMaintenanceOpen(db);
+  };
+  const makeLargeUpload = async (
+    actor: import("../lib/stage2-contracts").TrustedPrincipal,
+    supplied?: R2LargeUploadStorage,
+    beforeDatabaseDispatch?: () => void,
+  ) => {
+    const fresh = await ports.identity.revalidate(actor);
+    if (
+      fresh.kind !== "account" ||
+      fresh.dataOwner !== fresh.accountId ||
+      !options.largeUploadBucket
+    )
+      throw new AccessError("FORBIDDEN");
+    const largeRepository = new D1LargeUploadRepository(
+      db,
+      async (ownerId, courseId) => {
+        if (ownerId !== fresh.accountId)
+          throw new IntakeError("FORBIDDEN", 403);
+        const current = await ports.identity.revalidate(fresh);
+        return intake.largeUploadConsentChecks(current, courseId);
+      },
+      undefined,
+      beforeDatabaseDispatch,
+    );
+    const storage =
+      supplied ??
+      new R2LargeUploadStorage(
+        options.largeUploadBucket,
+        () => beforeLargeUploadWrite(fresh),
+        undefined,
+        options.isolatedLargeOriginals,
+      );
+    return new LargeUploadService(
+      largeRepository,
+      storage,
+      (principal, state, largeStorage) =>
+        intake.adoptLargePdf(
+          principal,
+          state,
+          largeStorage,
+          Boolean(options.largeOfficeParser),
+          Boolean(options.largeImageParser),
+          beforeDatabaseDispatch,
+        ),
+      Boolean(options.largeOfficeParser),
+      Boolean(options.largeImageParser),
+      false,
+      beforeDatabaseDispatch,
+    );
+  };
+  const guardedLargeUploadDispatch =
+    options.largeUploadGuard && options.largeUploadBucket
+      ? options.largeUploadGuard.createDispatch({
+          bucket: options.largeUploadBucket,
+          isolatedOriginals: options.isolatedLargeOriginals,
+          beforeWrite: beforeLargeUploadWrite,
+          service: makeLargeUpload,
+        })
+      : undefined;
+  if (
+    options.largeUploadGuard &&
+    typeof guardedLargeUploadDispatch !== "function"
+  )
+    throw new IntakeError("UNAVAILABLE", 503);
   const modules: Stage2Package = {
     provider,
     materialNames,
@@ -342,6 +497,13 @@ export function createStage2Modules(
               db,
               identity: ports.identity,
               storage,
+              ...(options.largeUploads && options.largeUploadBucket
+                ? {
+                    largeOriginalStorage: new R2LargeUploadStorage(
+                      options.largeUploadBucket,
+                    ),
+                  }
+                : {}),
               initialQuestions: (actor, id) =>
                 learningMaterials.initialQuestions(actor, id),
               ...(typeof options.materialLifecycle === "object"
@@ -483,10 +645,8 @@ export function createStage2Modules(
         if (cached && cached.expires > Date.now()) {
           projection = await cached.promise;
         } else {
-          const promise = readCalendarProvenance(
-            db,
-            fresh.accountId,
-            (ids) => privateSource.library!(fresh, ids),
+          const promise = readCalendarProvenance(db, fresh.accountId, (ids) =>
+            privateSource.library!(fresh, ids),
           );
           if (dbCache) {
             dbCache.set(cacheKey, {
@@ -516,6 +676,22 @@ export function createStage2Modules(
         await ports.identity.revalidate(actor);
         return items;
       }),
+    ...(options.largeUploads && options.largeUploadBucket
+      ? {
+          largeUploadFormats: {
+            pdf: Boolean(options.largePdfParser),
+            office: Boolean(options.largeOfficeParser),
+            image: Boolean(options.largeImageParser),
+          },
+          ...(guardedLargeUploadDispatch
+            ? { largeUploadDispatch: guardedLargeUploadDispatch }
+            : {
+                largeUpload: (
+                  actor: import("../lib/stage2-contracts").TrustedPrincipal,
+                ) => makeLargeUpload(actor),
+              }),
+        }
+      : {}),
     intake: {
       pdfAnnotations: (actor, id) =>
         safe(async () => {
