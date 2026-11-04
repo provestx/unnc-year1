@@ -137,6 +137,70 @@ test("notification awaits persistence, skips rejected/unrelated requests, and le
   assert.equal(await receipt.text(), "saved");
 });
 
+test("queued question generation wakes the upload runner without consuming its response", async (t) => {
+  const { api } = await bundle(t);
+  let wakes = 0;
+  const namespace = {
+    idFromName: (name) => name,
+    get: () => ({
+      async scheduleAutomaticUploads() {
+        wakes++;
+      },
+    }),
+  };
+  const url =
+    "https://synthetic.invalid/api/local/v2/materials/regenerate-questions";
+  const queued = {
+    state: "committed",
+    modelJob: { state: "queued", intent: "recall_questions" },
+  };
+  const receipt = Response.json(queued);
+  await api.notifyAutomaticUploadWakeup(
+    new Request(url, { method: "POST" }),
+    receipt,
+    namespace,
+  );
+  assert.equal(wakes, 1);
+  assert.deepEqual(await receipt.json(), queued);
+
+  for (const [method, body, headers, status] of [
+    ["GET", queued, {}, 200],
+    ["POST", queued, {}, 403],
+    ["POST", queued, { "X-Workbench-Question-Recovery": "captured-v1" }, 200],
+    [
+      "POST",
+      { ...queued, modelJob: { ...queued.modelJob, state: "unknown" } },
+      {},
+      200,
+    ],
+    [
+      "POST",
+      { ...queued, modelJob: { ...queued.modelJob, state: "complete" } },
+      {},
+      200,
+    ],
+    [
+      "POST",
+      { ...queued, modelJob: { ...queued.modelJob, intent: "other" } },
+      {},
+      200,
+    ],
+    ["POST", { ...queued, state: "awaiting_confirmation" }, {}, 200],
+  ]) {
+    await api.notifyAutomaticUploadWakeup(
+      new Request(url, { method, headers }),
+      Response.json(body, { status }),
+      namespace,
+    );
+  }
+  await api.notifyAutomaticUploadWakeup(
+    new Request(url, { method: "POST" }),
+    new Response("invalid"),
+    namespace,
+  );
+  assert.equal(wakes, 1);
+});
+
 test("dedicated instance coalesces durable alarms and reconstruction invokes only the existing automatic runner", async (t) => {
   const { api } = await bundle(t);
   let alarm = null,
