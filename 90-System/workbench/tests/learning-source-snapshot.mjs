@@ -125,6 +125,77 @@ function trace(f, interrupt = () => {}) {
 }
 const unavailable = { code: "UNAVAILABLE", status: 503 };
 for (const runtime of ["SQLite", "D1"]) {
+  test(`${runtime}: owned source lifecycle and display name reads overlap without changing source evidence`, async (t) => {
+    const f = await setup(t, runtime);
+    const version = f.receipt.materialVersionId;
+    const baseline = await code.readPrivateOriginalSnapshot(
+      f.DB,
+      ALICE,
+      version,
+      { materialLifecycle: true },
+    );
+    let release, started;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const bothStarted = new Promise((resolve) => {
+      started = resolve;
+    });
+    let lifecycleStarted = false,
+      nameStarted = false;
+    const prepare = f.DB.prepare;
+    f.DB.prepare = (sql) => {
+      const type = sql.includes("SELECT revision,state FROM material_lifecycle")
+        ? "lifecycle"
+        : sql.includes("SELECT display_name FROM material_display_names")
+          ? "name"
+          : "other";
+      const wrap = (statement) =>
+        new Proxy(statement, {
+          get(target, key) {
+            if (key === "bind") return (...args) => wrap(target.bind(...args));
+            if (key === "first" && type !== "other")
+              return async (...args) => {
+                if (type === "lifecycle") lifecycleStarted = true;
+                else nameStarted = true;
+                if (lifecycleStarted && nameStarted) started();
+                if (type === "lifecycle") await gate;
+                return target.first(...args);
+              };
+            return target[key];
+          },
+        });
+      return wrap(prepare(sql));
+    };
+    t.after(() => {
+      f.DB.prepare = prepare;
+    });
+    const reading = code.readPrivateOriginalSnapshot(f.DB, ALICE, version, {
+      materialLifecycle: true,
+    });
+    let timer, result;
+    try {
+      await Promise.race([
+        bothStarted,
+        new Promise((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error("source reads did not overlap")),
+            10000,
+          );
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+      release();
+      result = await reading;
+    }
+    assert.equal(result.sourceDigest, baseline.sourceDigest);
+    assert.equal(result.lifecycleRevision, baseline.lifecycleRevision);
+    assert.equal(result.title, baseline.title);
+    assert.deepEqual(result.recallQuestions, baseline.recallQuestions);
+  });
+}
+for (const runtime of ["SQLite", "D1"]) {
   test(`${runtime}: historical answers survive persisted material withdrawal without restoring source access`, async (t) => {
     const f = await setup(t, runtime, {
       model: {
