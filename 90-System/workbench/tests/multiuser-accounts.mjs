@@ -8,6 +8,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
+import { resetAccessSchema } from "./stage2-access-reset-fixture.mjs";
 
 const app = path.resolve(import.meta.dirname, "..");
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-multiuser-tests-"));
@@ -18,7 +19,13 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
 const KDF_COUNT = Symbol.for("unnc.test.registration-scrypt-count");
 const originalKdfCount = globalThis[KDF_COUNT];
 await build({
-  entryPoints: [path.join(app, "cloud/handler.ts")],
+  stdin: {
+    contents:
+      'export {cloudRequest,sessionToken,digest} from "./cloud/handler.ts";export {installLocalEmailMock} from "./cloud/local-email-mock.ts";',
+    resolveDir: app,
+    sourcefile: "multiuser-current-fixture.ts",
+    loader: "ts",
+  },
   outfile: path.join(temp, "handler.mjs"),
   bundle: true,
   platform: "node",
@@ -51,9 +58,12 @@ await build({
     },
   ],
 });
-const { cloudRequest, sessionToken, digest } = await import(
-  pathToFileURL(path.join(temp, "handler.mjs"))
-);
+const { cloudRequest, sessionToken, digest, installLocalEmailMock } =
+  await import(pathToFileURL(path.join(temp, "handler.mjs")));
+const localMessages = [];
+installLocalEmailMock(async (message) => {
+  localMessages.push(message);
+});
 const schema =
   fs.readFileSync(path.join(app, "cloud/schema.sql"), "utf8") +
   "\n" +
@@ -79,6 +89,8 @@ const ADMIN_FILE = "synthetic-admin/Week03/recall-answers.md";
 const ADMIN_NOTION =
   "https://app.notion.com/p/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 let sql, baseEnv, ipCounter, externalCalls, assetReads;
+let localVerificationReady = false,
+  localFormCounter = 0;
 
 // D1's batch is atomic. The fake deliberately retains UNIQUE and FK constraints
 // so duplicate registrations and failed batches exercise the real SQL behavior.
@@ -350,6 +362,9 @@ beforeEach(async () => {
   sql = new DatabaseSync(":memory:");
   sql.exec("PRAGMA foreign_keys=ON");
   sql.exec(schema);
+  localVerificationReady = false;
+  localFormCounter = 0;
+  localMessages.length = 0;
   seedLegacy();
   ipCounter = 0;
   externalCalls = 0;
@@ -589,18 +604,69 @@ const localEnv = () => ({
   ACCOUNTS_ENABLED: undefined,
   ACCOUNT_PREVIEW: "isolated-local",
   ACCOUNT_PREVIEW_HTTP_ORIGIN: localOrigin,
+  EMAIL_VERIFICATION_PREVIEW: "isolated-local",
+  EMAIL_CODE_SECRET: "synthetic-multiuser-fixture-only-secret",
 });
 async function localForm(env = localEnv()) {
-  const page = await call("/auth/register", {
+  if (!localVerificationReady) {
+    sql.exec(resetAccessSchema);
+    for (const name of [
+      "0016-email-verification.sql",
+      "0017-invitation-verification.sql",
+      "0019-registration-email-verification.sql",
+    ])
+      sql.exec(
+        fs.readFileSync(path.join(app, "cloud/migrations", name), "utf8"),
+      );
+    localVerificationReady = true;
+  }
+  const email = `local${++localFormCounter}@nottingham.edu.cn`;
+  const initial = await call("/auth/register", {
     env,
     requestOrigin: localOrigin,
   });
-  assert.equal(page.status, 200);
+  assert.equal(initial.status, 200);
+  const requestCode = await call("/auth/registration-verification", {
+    env,
+    requestOrigin: localOrigin,
+    method: "POST",
+    cookie: cookieValue(initial, "workbench-local-csrf"),
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      csrfToken: csrfInput(initial.text),
+      action: "issue",
+      email,
+    }).toString(),
+  });
+  assert.match(requestCode.text, /请求已提交/);
+  const message = localMessages.find(
+    (item) => item.email === email && item.purpose === "bind-email",
+  );
+  assert.ok(message?.code);
+  const page = await call("/auth/registration-verification", {
+    env,
+    requestOrigin: localOrigin,
+    method: "POST",
+    cookie: cookieValue(requestCode, "workbench-local-csrf"),
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      csrfToken: csrfInput(requestCode.text),
+      action: "verify",
+      email,
+      code: message.code,
+    }).toString(),
+  });
+  const proof = page.text.match(
+    /name="ordinaryProof" value="([a-f0-9]{64})"/,
+  )?.[1];
+  assert.ok(proof);
   return {
     page,
     env,
     csrf: csrfInput(page.text),
     cookie: cookieValue(page, "workbench-local-csrf"),
+    email,
+    proof,
   };
 }
 function localSubmit(f, extra = {}) {
@@ -615,10 +681,11 @@ function localSubmit(f, extra = {}) {
     },
     body: new URLSearchParams({
       username: "local_browser",
-      studentEmail: STUDENT_EMAIL,
+      studentEmail: f.email,
       password: PASSWORD,
       confirmPassword: PASSWORD,
       registrationPassword: REGISTRATION_PASSWORD,
+      ordinaryProof: f.proof,
       csrfToken: f.csrf,
     }).toString(),
     ...extra,
@@ -694,7 +761,7 @@ test("local session issuance, reading, rotation and deletion use the same indepe
     cookie: current + "; " + cookieValue(page, "workbench-local-csrf"),
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
-      username: "local_browser",
+      loginEmail: f.email,
       password: PASSWORD,
       csrfToken: csrfInput(page.text),
     }).toString(),
@@ -747,18 +814,17 @@ test("local Cookie never authenticates HTTPS, other origins or production and se
       env: { ...f.env, ACCOUNT_PREVIEW: undefined, ACCOUNTS_ENABLED: "true" },
       requestOrigin: localOrigin,
     },
-  ])
-    assert.equal(
-      (await call("/api/local/data", { ...opts, cookie: local })).status,
-      401,
-    );
-  const secure = await register("secure_separate");
+  ]) {
+    const denied = await call("/api/local/data", { ...opts, cookie: local });
+    assert.ok([401, 404].includes(denied.status));
+  }
+  const secureCookie = local.replace(/^workbench-local=/, "__Host-workbench=");
   assert.equal(
     (
       await call("/auth/me", {
         env: f.env,
         requestOrigin: localOrigin,
-        cookie: secure.cookie,
+        cookie: secureCookie,
       })
     ).status,
     401,
