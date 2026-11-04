@@ -18,7 +18,7 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
 await build({
   stdin: {
     contents:
-      'export * from "./lib/learning/client.ts"; export {readStage2Access} from "./hooks/use-stage2-access.ts";',
+      'export * from "./lib/learning/client.ts"; export {readStage2Access,readStage2ModelMode} from "./hooks/use-stage2-access.ts";',
     resolveDir: app,
     sourcefile: "learning-client-boundaries.ts",
   },
@@ -33,6 +33,7 @@ const {
   validatedLearningSession,
   canUsePrivateLearning,
   readStage2Access,
+  readStage2ModelMode,
 } = await import(pathToFileURL(path.join(temp, "client.mjs")));
 const version = "unnc-stage2-v1";
 const ids = {
@@ -262,6 +263,41 @@ test("live mode metadata cannot bypass authenticated account ownership or learni
     ids.owner,
   );
   assert.equal(canUsePrivateLearning(withoutCapabilities.principal), false);
+});
+
+test("model status requires the same authenticated owner and grant revision", async () => {
+  const access = {
+    owner: ids.owner,
+    principal: { grantRevision: "revision-1" },
+  };
+  const response = (body, mode = "approved_live", status = 200) =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { "X-Stage2-Model-Mode": mode },
+    });
+  const body = {
+    contractVersion: version,
+    accountId: ids.owner,
+    grantRevision: "revision-1",
+  };
+  assert.equal(
+    await readStage2ModelMode(response(body), access),
+    "approved_live",
+  );
+  for (const bad of [
+    response(body, "unreviewed_live"),
+    response(body, "approved_live", 503),
+  ])
+    assert.equal(await readStage2ModelMode(bad, access), "disabled");
+  for (const bad of [
+    response({ ...body, accountId: ids.other }),
+    response({ ...body, grantRevision: "other" }),
+  ])
+    await assert.rejects(readStage2ModelMode(bad, access));
+  for (const status of [401, 403])
+    await assert.rejects(
+      readStage2ModelMode(response(body, "approved_live", status), access),
+    );
 });
 
 test("own-learning capability requires a UUID account and matching data owner", () => {

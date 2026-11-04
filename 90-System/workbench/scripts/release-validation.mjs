@@ -7,15 +7,17 @@ import { createHash } from "node:crypto";
 
 // A single reviewed digest is stored in the matching release workflow entry.
 // Neither the parent nor digest can be selected by a dispatch input.
-const identityIncidentBase = "40a88707145eb33e719c9f7297973107a987c0b7";
+const identityIncidentBase = "b4bf22be747eab3e8cd16724d6e62b1ccece208d";
 const identityIncidentFiles = [
   "tests/runtime-configuration-1-1.mjs",
   "tests/stage8-model-domain-bridges.mjs",
   "tests/phase15-production-model-ports.mjs",
   "tests/stage4-daily-usage.mjs",
+  "tests/stage3-learning-client.mjs",
+  "tests/stage3-integration-http.mjs",
 ];
 const identityIncidentPattern =
-  "D1 account identity remains|maintenance immediately rejects|maintenance keeps the admin login|maintenance setting refuses|configured OpenAI runtime|new Luna question|old Luna question|completed old Luna|unavailable Luna|production root synthetic Luna intake|altered source, cancelled job|cancellation during transport|concurrent monthly admission|concurrent whole rounds|known not-sent refunds";
+  "model status|D1 account identity remains|maintenance immediately rejects|maintenance keeps the admin login|maintenance setting refuses|configured OpenAI runtime|new Luna question|old Luna question|completed old Luna|unavailable Luna|production root synthetic Luna intake|altered source, cancelled job|cancellation during transport|concurrent monthly admission|concurrent whole rounds|known not-sent refunds";
 function identityIncidentSelection(cwd, head, env) {
   if (env.RELEASE_VALIDATION_SCOPE !== "targeted-main") return false;
   const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8" });
@@ -23,7 +25,7 @@ function identityIncidentSelection(cwd, head, env) {
     return false;
   const workflow = git("show", `${head}:.github/workflows/publish-site.yml`);
   const match = workflow.match(
-    /^\s*\['40a88707145eb33e719c9f7297973107a987c0b7', '([a-f0-9]{64})'\],$/gm,
+    /^\s*\['b4bf22be747eab3e8cd16724d6e62b1ccece208d', '([a-f0-9]{64})'\],$/gm,
   );
   if (!match || match.length !== 1)
     throw Error("Incident validation scope missing");
@@ -1567,6 +1569,7 @@ export async function runReleaseValidation({
         nodeFiles: [
           "tests/production-runtime.mjs",
           "tests/fixed-learning-erasure.mjs",
+          "tests/model-status-authorization-race.mjs",
         ],
         browserFiles: [],
         fullRegression: false,

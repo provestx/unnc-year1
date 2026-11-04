@@ -347,6 +347,7 @@ jobs:
             ['74bda939bb8d4dbd80f318d80322a6f7218fea42', '58806d16949fa7043e213eec1e6fd00706079b1aa39bea7db188081f30baa752'],
             ['8a5ad8b7790365f0118b20c9c531174c34b9cd81', 'def8733ec9ed245d45aaefbdc905476df1eca4b224ca488acb30371caba170d9'],
             ['40a88707145eb33e719c9f7297973107a987c0b7', '2e8c357ea38315d6cc72654aed79f94323d881761e37206dbc57e33450a3a65e'],
+            ['b4bf22be747eab3e8cd16724d6e62b1ccece208d', 'ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff'],
           ]);
           const git = (args) => execFileSync('git', args, {encoding:'utf8'});
           const base = git(['rev-parse', 'HEAD^']).trim();
