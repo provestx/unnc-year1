@@ -61,4 +61,8 @@ test("fixed container requests use private namespaces, pinned images, and zero i
   assert.deepEqual(await verifyPrivateContainerReadiness({ probe: async (binding) => { probes.push(binding); return new Response("ready"); } }), { allPrivateContainersReady: true, uploadEnabled: false, fullUploadVerified: false });
   assert.deepEqual(probes, names.map(([binding]) => binding));
   await assert.rejects(verifyPrivateContainerReadiness({ probe: async () => new Response("unavailable", { status: 503 }) }));
+  await assert.rejects(verifyPrivateContainerReadiness({ probe: async (_binding, { signal }) => {
+    assert.equal(signal.aborted, false);
+    return new Response("ready-but-unexpected");
+  } }));
 });

@@ -104,7 +104,7 @@ function verifySource({ mode, expectedSha, env, checkout }) {
     !/^[a-f0-9]{40}$/.test(expectedSha ?? "") ||
     expectedSha !== env.GITHUB_SHA ||
     checkout() !== expectedSha ||
-    !["preflight", "prepare", "publish", "resume", "large-prepare", "large-candidate", "large-containers"].includes(mode)
+    !["preflight", "prepare", "publish", "resume", "large-prepare", "large-images", "large-candidate", "large-containers"].includes(mode)
   )
     throw Error("PERSONAL_WORKFLOW_SOURCE_MISMATCH");
 }
@@ -133,6 +133,7 @@ export async function runPersonalReleaseWorkflow({
   verifyMain = verifiedReleaseSource,
   verifyOriginalRun,
   uploadLargeCandidate,
+  stageLargeImages,
   createLargeContainers,
   readLargeCandidate,
   readActiveForLarge,
@@ -324,8 +325,22 @@ export async function runPersonalReleaseWorkflow({
     fs.writeFileSync(temporary, JSON.stringify(saved) + "\n", { mode: 0o600 });
     fs.renameSync(temporary, contextFile);
   };
+  if (mode === "large-images") {
+    if (saved.phase !== "prepared") throw Error("PERSONAL_LARGE_IMAGES_ALREADY_STARTED");
+    const promoted = await verifyMain({ sha: source.mainSha, repository: env.GITHUB_REPOSITORY, token: env.GH_TOKEN }, env);
+    if (promoted.mainSha !== source.mainSha || promoted.sha !== source.sha || promoted.tree !== source.tree)
+      throw Error("PERSONAL_REMOTE_SOURCE_CHANGED");
+    const stage = stageLargeImages ?? (await import("./stage-large-container-images.mjs")).stageLargeContainerImages;
+    const result = await stage({ env, collectDigests: true, checkpoint,
+      assertLease: async () => { await studyLease("assert", owner, { query }); } });
+    if (result?.sourceSha !== source.mainSha || result.imageCommandsCompleted !== true ||
+        result.workerDeployed !== false || result.featureSwitchChanged !== false || !result.images ||
+        Object.keys(result.images).sort().join(",") !== "image,office,pdf") throw Error("PERSONAL_LARGE_IMAGES_UNCONFIRMED");
+    await checkpoint({ phase: "images-staged", imageSourceSha: source.mainSha, imageSourceTree: source.tree, images: result.images });
+    return { status: "images-staged", sourceRevision: source.sha, registryReadbackVerified: false, featureEnabled: false };
+  }
   if (mode === "large-candidate") {
-    if (saved.phase !== "prepared") throw Error("PERSONAL_LARGE_CANDIDATE_ALREADY_STARTED");
+    if (!["prepared", "images-staged"].includes(saved.phase)) throw Error("PERSONAL_LARGE_CANDIDATE_ALREADY_STARTED");
     const verifySource = async (requestedSha) => {
       if (requestedSha !== source.sha) throw Error("PERSONAL_REMOTE_SOURCE_CHANGED");
       const promoted = await verifyMain({ sha: source.mainSha, repository: env.GITHUB_REPOSITORY, token: env.GH_TOKEN }, env);
@@ -357,7 +372,9 @@ export async function runPersonalReleaseWorkflow({
     if (!comparison.noUnexpectedAdditions || !comparison.existingNamesAndTypesRetained || !comparison.knownResourceCoordinatesRetained ||
         !comparison.bindingsReady || !comparison.switchesDisabled) throw Error("PERSONAL_LARGE_CANDIDATE_UNCONFIRMED");
     const create = createLargeContainers ?? (await import("./large-release-cloudflare-adapter.mjs")).createLargeContainerApplications;
-    const images = { pdf: env.LARGE_PDF_IMAGE, office: env.LARGE_OFFICE_IMAGE, image: env.LARGE_IMAGE_IMAGE };
+    if (saved.imageSourceSha !== source.mainSha || saved.imageSourceTree !== source.tree || !saved.images)
+      throw Error("PERSONAL_LARGE_IMAGES_UNCONFIRMED");
+    const images = saved.images;
     const result = await create({ env, version: candidate, images, read, checkpoint,
       assertLease: async () => { await studyLease("assert", owner, { query }); } });
     if (!Array.isArray(result?.applications) || result.applications.length !== 3 || result.featureEnabled !== false || result.readyVerified !== false)

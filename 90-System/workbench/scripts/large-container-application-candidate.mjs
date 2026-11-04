@@ -27,9 +27,19 @@ export function prepareContainerApplicationRequests({ version, images } = {}) {
 export async function verifyPrivateContainerReadiness({ probe } = {}) {
   if (typeof probe !== "function") throw Error("Private readiness transport unavailable");
   for (const { kind, binding } of services) {
-    const response = await probe(binding);
-    if (!(response instanceof Response) || response.status !== 200 || await response.text() !== "ready")
+    const response = await probe(binding, { signal: AbortSignal.timeout(15000) });
+    if (!(response instanceof Response) || response.status !== 200 || !response.body)
       throw Error(`Private ${kind} container readiness not confirmed`);
+    const reader = response.body.getReader(), bytes = [];
+    try {
+      for (;;) {
+        const part = await reader.read();
+        if (part.done) break;
+        if (bytes.length + part.value.length > 5) throw Error(`Private ${kind} container readiness not confirmed`);
+        bytes.push(...part.value);
+      }
+      if (new TextDecoder().decode(Uint8Array.from(bytes)) !== "ready") throw Error(`Private ${kind} container readiness not confirmed`);
+    } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
   }
   return { allPrivateContainersReady: true, uploadEnabled: false, fullUploadVerified: false };
 }

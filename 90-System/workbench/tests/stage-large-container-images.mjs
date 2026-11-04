@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { stageLargeContainerImages } from "../scripts/stage-large-container-images.mjs";
+import { accountId } from "../scripts/release-backup.mjs";
 
 const sha = "a".repeat(40);
 const env = { GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_REF: "refs/heads/main", GITHUB_SHA: sha, EXPECTED_RELEASE_SHA: sha, GITHUB_RUN_ID: "123", GITHUB_RUN_ATTEMPT: "1" };
@@ -49,4 +50,15 @@ test("stops on an uncertain push or a lost lease and never retries", async () =>
     assert.equal(f.calls.length, failure === "push" ? 2 : 1);
     assert.equal(f.disposed, 1);
   }
+});
+test("digest mode records each pushed image and stops on missing digest", async () => {
+  const f = fixture(), checkpoints = [];
+  const readDigest = async (_tag, kind) => `registry.cloudflare.com/${accountId}/unnc-${kind}@sha256:${"a".repeat(64)}`;
+  const result = await stageLargeContainerImages({ ...f.opts, collectDigests: true, readDigest, checkpoint: async (item) => checkpoints.push(item) });
+  assert.deepEqual(Object.keys(result.images).sort(), ["image", "office", "pdf"]);
+  assert.deepEqual(checkpoints.map((row) => row.phase), ["image-build-starting", "image-built", "image-build-starting", "image-built", "image-build-starting", "image-built"]);
+  const bad = fixture(), events = [];
+  await assert.rejects(stageLargeContainerImages({ ...bad.opts, collectDigests: true, readDigest: async () => "unsafe:latest", checkpoint: async (row) => events.push(row) }));
+  assert.equal(bad.calls.length, 1);
+  assert.deepEqual(events.map((row) => row.phase), ["image-build-starting"]);
 });

@@ -555,6 +555,12 @@ test("container preparation reuses the candidate checkpoint and stays closed", a
   const f = fixture(t), candidateId = "11111111-1111-4111-8111-111111111111", activeId = "22222222-2222-4222-8222-222222222222";
   await f.options.backup({ directory: f.directory });
   await runPersonalReleaseWorkflow({ ...f.options, mode: "large-prepare" });
+  const images = { pdf: "synthetic-pdf-digest", office: "synthetic-office-digest", image: "synthetic-image-digest" };
+  const staged = await runPersonalReleaseWorkflow({ ...f.options, mode: "large-images", stageLargeImages: async ({ checkpoint }) => {
+    await checkpoint({ phase: "image-build-starting", imageKind: "pdf" });
+    return { sourceSha: sha, imageCommandsCompleted: true, workerDeployed: false, featureSwitchChanged: false, images };
+  } });
+  assert.equal(staged.status, "images-staged");
   await runPersonalReleaseWorkflow({ ...f.options, mode: "large-candidate", uploadLargeCandidate: async ({ sha: candidateSha, checkpoint }) => {
     await checkpoint({ phase: "candidate-bindings-verified", candidateVersionId: candidateId, activeVersionId: activeId });
     return { candidateVersionId: candidateId, featureEnabled: false, containerHealthVerified: false, trafficSelected: false };
@@ -567,7 +573,7 @@ test("container preparation reuses the candidate checkpoint and stays closed", a
   let created = 0;
   const options = { ...f.options, mode: "large-containers", readActiveForLarge: async () => ({ id: activeId, version: { resources: { bindings } } }),
     readLargeCandidate: async (id) => { assert.equal(id, candidateId); return candidate; },
-    createLargeContainers: async ({ checkpoint }) => { created++; await checkpoint({ phase: "container-create-starting", kind: "pdf" });
+    createLargeContainers: async ({ checkpoint, images: actual }) => { assert.deepEqual(actual, images); created++; await checkpoint({ phase: "container-create-starting", kind: "pdf" });
       return { applications: [{}, {}, {}], featureEnabled: false, readyVerified: false }; } };
   const result = await runPersonalReleaseWorkflow(options);
   assert.equal(result.status, "container-applications-verified"); assert.equal(result.trafficSelected, false);
@@ -581,6 +587,7 @@ test("candidate-only workflow saves the checkpoint and never selects production 
   assert.match(job, /needs: validate_build/);
   assert.match(job, /group: publish-site/);
   assert.match(job, /personal-release-workflow\.mjs large-prepare/);
+  assert.match(job, /personal-release-workflow\.mjs large-images/);
   assert.match(job, /personal-release-workflow\.mjs large-candidate/);
   assert.match(job, /personal-release-workflow\.mjs large-containers/);
   assert.match(job, /if: always\(\) && steps\.prepare\.outcome == 'success'/);
