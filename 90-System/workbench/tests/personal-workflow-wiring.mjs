@@ -551,6 +551,30 @@ test("uncertain large candidate upload remains checkpointed and cannot be replay
   assert.equal(f.calls.includes("migrate"), false);
   assert.equal(f.calls.includes("publish"), false);
 });
+test("container preparation reuses the candidate checkpoint and stays closed", async (t) => {
+  const f = fixture(t), candidateId = "11111111-1111-4111-8111-111111111111", activeId = "22222222-2222-4222-8222-222222222222";
+  await f.options.backup({ directory: f.directory });
+  await runPersonalReleaseWorkflow({ ...f.options, mode: "large-prepare" });
+  await runPersonalReleaseWorkflow({ ...f.options, mode: "large-candidate", uploadLargeCandidate: async ({ sha: candidateSha, checkpoint }) => {
+    await checkpoint({ phase: "candidate-bindings-verified", candidateVersionId: candidateId, activeVersionId: activeId });
+    return { candidateVersionId: candidateId, featureEnabled: false, containerHealthVerified: false, trafficSelected: false };
+  } });
+  const bindings = [{ name: "DB", type: "d1", database_id: "db", id: "db" }];
+  const additions = [["PDF", "LargePdfContainer"], ["OFFICE", "LargeOfficeContainer"], ["IMAGE", "LargeImageContainer"]].map(([kind, class_name], i) => ({
+    name: `LARGE_${kind}_CONTAINER`, type: "durable_object_namespace", class_name, namespace_id: String(i + 1).repeat(32),
+  }));
+  const candidate = { annotations: { "workers/message": `UNNC Study 1.1 ${env.RELEASE_SOURCE_SHA}` }, resources: { bindings: [...bindings, ...additions] } };
+  let created = 0;
+  const options = { ...f.options, mode: "large-containers", readActiveForLarge: async () => ({ id: activeId, version: { resources: { bindings } } }),
+    readLargeCandidate: async (id) => { assert.equal(id, candidateId); return candidate; },
+    createLargeContainers: async ({ checkpoint }) => { created++; await checkpoint({ phase: "container-create-starting", kind: "pdf" });
+      return { applications: [{}, {}, {}], featureEnabled: false, readyVerified: false }; } };
+  const result = await runPersonalReleaseWorkflow(options);
+  assert.equal(result.status, "container-applications-verified"); assert.equal(result.trafficSelected, false);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(f.directory, "personal-context.json"))).phase, "container-applications-verified");
+  await assert.rejects(runPersonalReleaseWorkflow(options), /CANDIDATE_UNCONFIRMED/);
+  assert.equal(created, 1); assert.equal(f.calls.includes("migrate"), false); assert.equal(f.calls.includes("publish"), false);
+});
 test("candidate-only workflow saves the checkpoint and never selects production traffic", () => {
   const workflow = fs.readFileSync(new URL("../../../.github/workflows/publish-site.yml", import.meta.url), "utf8");
   const job = workflow.split("  large-worker-candidate:")[1].split(/^  [a-z][a-z0-9_-]*:\s*$/m)[0];
@@ -558,6 +582,7 @@ test("candidate-only workflow saves the checkpoint and never selects production 
   assert.match(job, /group: publish-site/);
   assert.match(job, /personal-release-workflow\.mjs large-prepare/);
   assert.match(job, /personal-release-workflow\.mjs large-candidate/);
+  assert.match(job, /personal-release-workflow\.mjs large-containers/);
   assert.match(job, /if: always\(\) && steps\.prepare\.outcome == 'success'/);
   assert.match(job, /large-worker-checkpoint-\$\{\{ github\.run_id \}\}/);
   assert.doesNotMatch(job, /large-upload-0024|versions deploy|release-1-1\.mjs(?! --verify-build)/);

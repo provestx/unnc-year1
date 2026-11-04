@@ -104,7 +104,7 @@ function verifySource({ mode, expectedSha, env, checkout }) {
     !/^[a-f0-9]{40}$/.test(expectedSha ?? "") ||
     expectedSha !== env.GITHUB_SHA ||
     checkout() !== expectedSha ||
-    !["preflight", "prepare", "publish", "resume", "large-prepare", "large-candidate"].includes(mode)
+    !["preflight", "prepare", "publish", "resume", "large-prepare", "large-candidate", "large-containers"].includes(mode)
   )
     throw Error("PERSONAL_WORKFLOW_SOURCE_MISMATCH");
 }
@@ -133,6 +133,9 @@ export async function runPersonalReleaseWorkflow({
   verifyMain = verifiedReleaseSource,
   verifyOriginalRun,
   uploadLargeCandidate,
+  createLargeContainers,
+  readLargeCandidate,
+  readActiveForLarge,
   checkout = () =>
     execFileSync("git", ["rev-parse", "HEAD"], {
       cwd: root,
@@ -336,6 +339,31 @@ export async function runPersonalReleaseWorkflow({
       throw Error("PERSONAL_LARGE_CANDIDATE_UNCONFIRMED");
     return { status: "candidate-bindings-verified", candidateVersionId: result.candidateVersionId,
       sourceRevision: source.sha, trafficSelected: false, featureEnabled: false, containerHealthVerified: false };
+  }
+  if (mode === "large-containers") {
+    const versionId = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+    if (saved.phase !== "candidate-bindings-verified" || !versionId.test(saved.candidateVersionId ?? "") ||
+        !versionId.test(saved.activeVersionId ?? "")) throw Error("PERSONAL_LARGE_CANDIDATE_UNCONFIRMED");
+    const promoted = await verifyMain({ sha: source.mainSha, repository: env.GITHUB_REPOSITORY, token: env.GH_TOKEN }, env);
+    if (promoted.mainSha !== source.mainSha || promoted.sha !== source.sha || promoted.tree !== source.tree)
+      throw Error("PERSONAL_REMOTE_SOURCE_CHANGED");
+    const { readActiveVersion, readUploadedCandidate } = await import("./release-retained-upload.mjs");
+    const { compareLargeUploadBindingTransition } = await import("./large-upload-resource-check.mjs");
+    const active = await (readActiveForLarge ?? (() => readActiveVersion(read)))();
+    const candidate = await (readLargeCandidate ?? ((id) => readUploadedCandidate(id, { read })))(saved.candidateVersionId);
+    if (active.id !== saved.activeVersionId || candidate.annotations?.["workers/message"] !== `UNNC Study 1.1 ${source.sha}`)
+      throw Error("PERSONAL_LARGE_CANDIDATE_UNCONFIRMED");
+    const comparison = compareLargeUploadBindingTransition(active.version, candidate);
+    if (!comparison.noUnexpectedAdditions || !comparison.existingNamesAndTypesRetained || !comparison.knownResourceCoordinatesRetained ||
+        !comparison.bindingsReady || !comparison.switchesDisabled) throw Error("PERSONAL_LARGE_CANDIDATE_UNCONFIRMED");
+    const create = createLargeContainers ?? (await import("./large-release-cloudflare-adapter.mjs")).createLargeContainerApplications;
+    const images = { pdf: env.LARGE_PDF_IMAGE, office: env.LARGE_OFFICE_IMAGE, image: env.LARGE_IMAGE_IMAGE };
+    const result = await create({ env, version: candidate, images, read, checkpoint,
+      assertLease: async () => { await studyLease("assert", owner, { query }); } });
+    if (!Array.isArray(result?.applications) || result.applications.length !== 3 || result.featureEnabled !== false || result.readyVerified !== false)
+      throw Error("PERSONAL_LARGE_CONTAINERS_UNCONFIRMED");
+    await checkpoint({ phase: "container-applications-verified", applications: result.applications });
+    return { status: "container-applications-verified", featureEnabled: false, containerHealthVerified: false, trafficSelected: false };
   }
   if (migrationDigest(await snapshot(db)) !== saved.recovery.snapshotHash)
     throw Error("PERSONAL_PRESTATE_CHANGED");
