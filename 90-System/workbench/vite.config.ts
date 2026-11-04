@@ -74,19 +74,31 @@ export default defineConfig(async ({ command }) => {
     environments: {
       client: {
         build: {
-          rollupOptions: {
+          rolldownOptions: {
             output: {
-              manualChunks(id: string) {
-                if (id.includes("node_modules/pdfjs-dist/"))
-                  return "vendor-pdf";
-                if (id.includes("node_modules/katex/")) return "vendor-katex";
-                if (
-                  id.includes("node_modules/recharts/") ||
-                  id.includes("node_modules/d3-")
-                )
-                  return "vendor-charts";
-                if (id.includes("node_modules/lucide-react/"))
-                  return "vendor-icons";
+              codeSplitting: {
+                groups: [
+                  {
+                    name: "vendor-pdf",
+                    test: /node_modules[\\/]pdfjs-dist[\\/]/,
+                    entriesAware: true,
+                  },
+                  {
+                    name: "vendor-katex",
+                    test: /node_modules[\\/]katex[\\/]/,
+                    entriesAware: true,
+                  },
+                  {
+                    name: "vendor-charts",
+                    test: /node_modules[\\/](?:recharts|d3-[^\\/]+)[\\/]/,
+                    entriesAware: true,
+                  },
+                  {
+                    name: "vendor-icons",
+                    test: /node_modules[\\/]lucide-react[\\/]/,
+                    entriesAware: true,
+                  },
+                ],
               },
             },
           },
