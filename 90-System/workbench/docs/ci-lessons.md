@@ -1,5 +1,10 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+## 2026-11-04：精细追问候选相关检查失败
+
+- [41859506742](https://github.com/provestx/unnc-year1/actions/runs/41859506742)，候选 `c1e12728`：构建及格式通过，相关 Node 批次 59/61；浏览器批次尚未执行。精细追问提交去掉刷新后，候选题和历史读取也被跳过，`learning-background-refresh` 断言失败；恢复必要后台刷新，不将其当作多余的会话读取。
+- [41860049220](https://github.com/provestx/unnc-year1/actions/runs/41860049220)，候选 `e5b12dba`：相关 Node 首批 60/61，前述追问刷新断言已通过；`stage6-preview-startup` 的合成 owner 登录返回 401，本地线上基线 `ae95e5c7` 复现同一失败，根因待查。浏览器批次未执行；不得把其归结于本次前端变更或计作通过。本地切换课程位置恢复用例在候选及线上基线 `ae95e5c7` 均等待相同提示超时，尚未查明根因。未运行的测试不计通过。
+
 ## 2026-10-26：正式浏览器验证在页面提交前读取旧练习槽
 
 - [40390348442](https://github.com/provestx/unnc-year1/actions/runs/40390348442)，attempt1，实际main/checkout `6fa6714bbaf5c25ec33625bd1b7c33fd0147fd0c`，validate job121809411592：安装/真实Chromium156 renderer、构建及244个Node文件3417/3417通过，Node无skip/cancel。浏览器按实际命令16文件通过，第17个practice-prompt-once为8/10，后30文件未跑；两处分别读取到旧mastery槽而非drill，以及焦点重查后回忆子链接在click期间detached。诊断artifact12686214438保留真实选择/命令/结果，Node/browser源码及受测构建前后一致；publish整体skip，无生产租约、备份、维护或部署。
