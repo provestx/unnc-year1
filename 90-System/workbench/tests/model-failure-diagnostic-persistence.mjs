@@ -248,6 +248,62 @@ for (const runtime of ["SQLite", "D1"])
           console.error = originalError;
           console.info = originalInfo;
         });
+        if (
+          [
+            "empty",
+            "invalid_escape",
+            "missing_colon",
+            "unexpected_end",
+            "trailing",
+            "schema",
+          ].includes(mode)
+        ) {
+          const result = await f.service.executeGrade(
+            f.actor,
+            f.queued.sessionId,
+            f.queued.operationId,
+          );
+          assert.equal(result.state, "complete");
+          const row = await f.h.DB.prepare(
+            "SELECT payload FROM private_learning_sessions WHERE owner_id=? AND session_id=?",
+          )
+            .bind(ALICE, f.queued.sessionId)
+            .first();
+          const session = JSON.parse(row.payload);
+          assert.equal(session.job.state, "complete");
+          assert.equal(session.job.delivery, "returned");
+          assert.equal(session.answers[0].text, "SYNTHETIC_SAVED_ANSWER_ONLY");
+          assert.equal(session.answers[0].grade, null);
+          assert.equal(session.job.validatedGrade.items.length, 0);
+          assert.equal(session.job.validatedGrade.failures.length, 1);
+          assert.equal(
+            session.job.validatedGrade.failures[0].reason,
+            "missing",
+          );
+          assert.equal(
+            typeof session.job.validatedGrade.formatUnmatched.raw,
+            "string",
+          );
+          assert.ok(
+            session.job.validatedGrade.formatUnmatched.raw.length <= 4000,
+          );
+          const usage = await f.h.DB.prepare(
+            "SELECT state,charged_cost_micros FROM ai_daily_usage WHERE attempt_id=?",
+          )
+            .bind(session.job.attemptId)
+            .first();
+          assert.equal(usage.state, "settled");
+          assert.equal(usage.charged_cost_micros, 2080);
+          await f.service.executeGrade(
+            f.actor,
+            f.queued.sessionId,
+            f.queued.operationId,
+          );
+          assert.equal(f.sends(), 1);
+          assert.equal(JSON.stringify(logs).includes(privateText), false);
+          assert.equal(JSON.stringify(logs).includes(ALICE), false);
+          return;
+        }
         await assert.rejects(
           f.service.executeGrade(
             f.actor,
@@ -316,7 +372,7 @@ for (const runtime of ["SQLite", "D1"])
         assert.ok(validation);
         for (const key of ["reason", "schemaPath", "schemaIssue"])
           assert.equal(validation[key], diagnostic?.[key]);
-        for (const entry of logs)
+        for (const entry of logs) {
           assert.ok(
             Object.keys(entry).every((key) =>
               [
@@ -328,11 +384,18 @@ for (const runtime of ["SQLite", "D1"])
                 "reason",
                 "schemaPath",
                 "schemaIssue",
+                "operationId",
               ].includes(key),
             ),
           );
+          if (entry.operationId !== undefined)
+            assert.match(entry.operationId, /^[a-f0-9-]{36}$/);
+        }
         assert.equal(JSON.stringify(logs).includes(privateText), false);
         assert.equal(JSON.stringify(logs).includes(ALICE), false);
-        assert.equal(JSON.stringify(record).includes(privateText), false);
+        const { returnedLearningCapture, ...safeRecord } = record;
+        assert.equal(JSON.stringify(safeRecord).includes(privateText), false);
+        if (returnedLearningCapture)
+          assert.ok(returnedLearningCapture.rawResponse.length <= 256000);
       },
     );
