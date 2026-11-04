@@ -227,7 +227,6 @@ function OwnedLearningCalendar({
     value: CalendarData;
   } | null>(null);
   const calendarVisible = useRef(active);
-  const refreshAfterFocus = useRef(false);
   useLayoutEffect(() => {
     calendarVisible.current = active;
   }, [active]);
@@ -670,19 +669,6 @@ function OwnedLearningCalendar({
       setDeadlineSnapshot(null);
       update();
     };
-    const onVisible = () => {
-      if (document.visibilityState === "visible" && !calendarVisible.current) {
-        refreshAfterFocus.current = true;
-        return;
-      }
-      if (document.visibilityState === "visible") {
-        monthReads.current.abort();
-        actionProvenance.current = null;
-        setVerified({ calendar: false, reviews: false });
-        readController.current?.abort();
-        update();
-      }
-    };
     const cleared = () => {
       monthReads.current.clear();
       actionProvenance.current = null;
@@ -693,29 +679,16 @@ function OwnedLearningCalendar({
     };
     window.addEventListener("workbench-device-cache-cleared", cleared);
     window.addEventListener("workbench-result-removed", removed);
-    window.addEventListener("focus", onVisible);
     window.addEventListener("workbench-private-write", onWrite);
     window.addEventListener("workbench-private-write-start", onWriteStart);
-    document.addEventListener("visibilitychange", onVisible);
     return () => {
       clearTimeout(timer);
       window.removeEventListener("workbench-device-cache-cleared", cleared);
       window.removeEventListener("workbench-result-removed", removed);
-      window.removeEventListener("focus", onVisible);
       window.removeEventListener("workbench-private-write", onWrite);
       window.removeEventListener("workbench-private-write-start", onWriteStart);
-      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [accountId, writeScope]);
-  useEffect(() => {
-    if (!active || !refreshAfterFocus.current) return;
-    refreshAfterFocus.current = false;
-    monthReads.current.abort();
-    actionProvenance.current = null;
-    setVerified({ calendar: false, reviews: false });
-    readController.current?.abort();
-    setRevision((value) => value + 1);
-  }, [active]);
   useEffect(() => {
     if (
       !result ||

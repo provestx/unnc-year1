@@ -1307,17 +1307,11 @@ function WorkbenchContent() {
     const timer = window.setInterval(check, 60_000);
     const offset = (Date.now() + 8 * 60 * 60_000) % 86_400_000;
     const midnightTimer = window.setTimeout(check, 86_400_000 - offset + 100);
-    window.addEventListener("focus", check);
-    window.addEventListener("pageshow", check);
-    document.addEventListener("visibilitychange", check);
     check();
     return () => {
       active = false;
       clearInterval(timer);
       clearTimeout(midnightTimer);
-      window.removeEventListener("focus", check);
-      window.removeEventListener("pageshow", check);
-      document.removeEventListener("visibilitychange", check);
     };
   }, [data?.today, accountSession, refreshTasks]);
 
@@ -1402,9 +1396,6 @@ function WorkbenchContent() {
   }, [materialChange, stage2ScopeKey, onReviewTasksChanged]);
   useEffect(() => {
     refreshReviewTasks();
-    const revalidate = () => {
-      if (document.visibilityState === "visible") refreshReviewTasks();
-    };
     const settled = (event: Event) => {
       const detail = (
         event as CustomEvent<{ accountId?: string; prefixes?: string[] }>
@@ -1418,14 +1409,12 @@ function WorkbenchContent() {
         return;
       refreshReviewTasks();
     };
-    document.addEventListener("visibilitychange", revalidate);
     window.addEventListener("workbench-private-write", settled);
     window.addEventListener(
       "workbench-review-refresh-needed",
       refreshReviewTasks,
     );
     return () => {
-      document.removeEventListener("visibilitychange", revalidate);
       window.removeEventListener("workbench-private-write", settled);
       window.removeEventListener(
         "workbench-review-refresh-needed",
@@ -1802,9 +1791,11 @@ function WorkbenchContent() {
     const onPageShow = (event: PageTransitionEvent) => {
       if (event.persisted) {
         readSequence.current++;
-        void validate().then(() => {
-          if (!sessionEnded.current) void refresh();
-        });
+        if (confirmedSession.current) void validate(true);
+        else
+          void validate().then(() => {
+            if (!sessionEnded.current) void refresh(false);
+          });
       }
     };
     const onVisible = () => {

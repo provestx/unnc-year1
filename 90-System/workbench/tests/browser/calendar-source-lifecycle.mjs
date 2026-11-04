@@ -176,7 +176,16 @@ const server = http.createServer(async (request, response) => {
           from: u.searchParams.get("from"),
           to: u.searchParams.get("to"),
           coverage: "complete",
-          reviews: structuredClone(reviews),
+          reviews: structuredClone(
+            reviews.filter(
+              (review) =>
+                projection().activeSessionIds.includes(review.sessionId) &&
+                projection().materials.some(
+                  (material) =>
+                    material.materialVersionId === review.materialVersionId,
+                ),
+            ),
+          ),
         },
       };
       if (held) {
@@ -211,7 +220,10 @@ const origin = "http://127.0.0.1:" + server.address().port,
 try {
   for (const width of [390, 1280]) {
     mode = "live";
-    const page = await browser.newPage({ viewport: { width, height: 900 } }),
+    const context = await browser.newContext({
+        viewport: { width, height: 900 },
+      }),
+      page = await context.newPage(),
       errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     await page.route("**/*", (route) => {
@@ -231,13 +243,78 @@ try {
         .click();
     await show("复习");
     await calendar.getByRole("button", { name: /ACTIVE_QUESTION/ }).waitFor();
+    await page.waitForTimeout(300);
+    const beforeFocus = calls.filter((call) =>
+      call.path.startsWith("/api/"),
+    ).length;
+    await page.evaluate(() => {
+      window.originalCalendar = document.querySelector(
+        '[aria-label="学习日历"]',
+      );
+      window.calendarMutations = [];
+      window.visibilityChanges = [];
+      document.addEventListener("visibilitychange", () =>
+        window.visibilityChanges.push(document.visibilityState),
+      );
+      new MutationObserver(() => {
+        if (!document.body.textContent.includes("ACTIVE_QUESTION"))
+          window.calendarMutations.push("visible review disappeared");
+      }).observe(document.body, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+      });
+      window.dispatchEvent(new Event("focus"));
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        value: "hidden",
+      });
+      document.dispatchEvent(new Event("visibilitychange"));
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        value: "visible",
+      });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    const otherTab = await page.context().newPage();
+    await otherTab.bringToFront();
+    await page.bringToFront();
+    await page.waitForTimeout(800);
+    assert.equal(
+      calls.filter((call) => call.path.startsWith("/api/")).length,
+      beforeFocus,
+    );
+    assert.equal(
+      await page.evaluate(
+        () =>
+          document.querySelector('[aria-label="学习日历"]') ===
+          window.originalCalendar,
+      ),
+      true,
+    );
+    assert.deepEqual(await page.evaluate(() => window.calendarMutations), []);
+    assert.deepEqual(await page.evaluate(() => window.visibilityChanges), [
+      "hidden",
+      "visible",
+    ]);
+    await otherTab.close();
+    const invalidateLearning = () =>
+      page.evaluate(
+        (accountId) =>
+          window.dispatchEvent(
+            new CustomEvent("workbench-private-write", {
+              detail: { accountId, prefixes: ["learning:"] },
+            }),
+          ),
+        owner,
+      );
     // A different tab can archive or restore while an older read is in flight.
     held = true;
     const staleArrival = new Promise((r) => (arrive = r));
-    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await invalidateLearning();
     await staleArrival;
     const active = reviews.shift();
-    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await invalidateLearning();
     await page.waitForFunction(
       () => !document.body.textContent.includes("ACTIVE_QUESTION"),
     );
@@ -248,7 +325,7 @@ try {
       0,
     );
     reviews.unshift(active);
-    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await invalidateLearning();
     await calendar.getByRole("button", { name: /ACTIVE_QUESTION/ }).waitFor();
     await show("任务");
     assert.match(await calendar.innerText(), /手动添加 · 无关联资料/);
@@ -353,7 +430,7 @@ try {
     );
     assert.equal(await page.evaluate(() => window.scopeEvents), 0);
     assert.deepEqual(errors, []);
-    await page.close();
+    await context.close();
   }
   assert.equal(
     calls.some((c) => c.method === "POST"),

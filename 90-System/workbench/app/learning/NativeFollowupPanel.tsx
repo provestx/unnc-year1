@@ -721,13 +721,11 @@ function BoundFollowupPanel({
       schedule();
     };
     window.addEventListener("online", resumeRead);
-    document.addEventListener("visibilitychange", resumeRead);
     timer = setTimeout(read, 1500);
     return () => {
       watching = false;
       clearTimeout(timer);
       window.removeEventListener("online", resumeRead);
-      document.removeEventListener("visibilitychange", resumeRead);
     };
   }, [
     active,

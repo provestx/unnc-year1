@@ -35,6 +35,7 @@ try {
     patch: { title: "Synthetic rollover task", due: today },
   });
   assert.equal(task.status(), 200);
+  await page.clock.install();
   await page.reload();
   await page
     .locator(".calendar-summary-heading h3")
@@ -75,13 +76,13 @@ try {
     return route.fulfill({ response, json: { ...json, today: nextDay } });
   });
   await page.clock.setFixedTime(new Date(`${today}T16:01:00Z`));
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.clock.runFor(60_001);
   await page.getByText(/任务状态读取失败/).waitFor();
   assert.equal(
     await page.locator(".calendar-summary-heading h3").innerText(),
     "今天",
   );
-  await page.evaluate(() => window.dispatchEvent(new Event("pageshow")));
+  await page.clock.runFor(60_001);
   await page
     .getByRole("button", { name: new RegExp(`^${tomorrow} 今天`) })
     .first()
@@ -96,9 +97,7 @@ try {
     .click();
   nextDay = following;
   await page.clock.setFixedTime(new Date(`${tomorrow}T16:01:00Z`));
-  await page.evaluate(() =>
-    document.dispatchEvent(new Event("visibilitychange")),
-  );
+  await page.clock.runFor(60_001);
   await page
     .getByRole("button", { name: new RegExp(`^${following} 今天`) })
     .first()
@@ -113,7 +112,7 @@ try {
     .click();
   nextDay = addDay(today, 3);
   await page.clock.setFixedTime(new Date(`${following}T16:01:00Z`));
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.clock.runFor(60_001);
   await page
     .getByRole("button", { name: new RegExp(`^${nextDay} 今天`) })
     .first()
@@ -132,7 +131,7 @@ try {
   nextDay = addDay(today, 4);
   hold = true;
   await page.clock.setFixedTime(new Date(`${addDay(today, 3)}T16:01:00Z`));
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.clock.runFor(60_001);
   await Promise.race([
     heldStarted,
     new Promise((_, reject) =>
@@ -221,7 +220,15 @@ try {
       },
     });
   });
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.evaluate(
+    (accountId) =>
+      window.dispatchEvent(
+        new CustomEvent("workbench-private-write", {
+          detail: { accountId, prefixes: ["learning:"] },
+        }),
+      ),
+    session.account.id,
+  );
   await page.getByRole("button", { name: "回到今天", exact: true }).click();
   await page.getByRole("button", { name: "复习", exact: true }).click();
   await page.getByText("Synthetic review", { exact: true }).waitFor();
@@ -230,7 +237,7 @@ try {
   await page.getByLabel("安排日期", { exact: true }).fill(draftDate);
   nextDay = addDay(today, 5);
   await page.clock.setFixedTime(new Date(`${reviewDate}T16:01:00Z`));
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.clock.runFor(60_001);
   await page
     .getByRole("button", { name: new RegExp(`^${nextDay} 今天`) })
     .first()
