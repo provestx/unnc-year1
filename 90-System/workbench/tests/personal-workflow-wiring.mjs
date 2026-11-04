@@ -636,7 +636,7 @@ test("ordinary workflow removes historical personal replay and keeps only main r
   );
   const preflight = workflow
     .split("  personal-preflight:")[1]
-    .split("  validate_build:")[0];
+    .split(/\n  [a-zA-Z][a-zA-Z0-9_-]*:/)[0];
   assert.match(preflight, /personal-release-workflow.mjs preflight/);
   assert.match(preflight, /github.ref == 'refs\/heads\/main'/);
   assert.doesNotMatch(
