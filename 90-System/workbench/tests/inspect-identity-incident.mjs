@@ -82,17 +82,26 @@ test("original build files are checked against expected byte hashes, not their n
   const packageFile = path.join(dir, "build.tar.gz"),
     manifestFile = path.join(dir, "manifest.json");
   await writeFile(packageFile, "synthetic archive");
-  await writeFile(manifestFile, "synthetic manifest");
+  const buildHashes = { "dist/server/index.js": digest("synthetic code") };
+  const receipt = {
+    archiveSha256: digest("synthetic archive"),
+    actualCheckout: incident.source,
+    gitTree: incident.tree,
+    executionId: incident.execution,
+    buildHashes,
+    buildManifestSha256: digest(JSON.stringify(buildHashes)),
+  };
+  await writeFile(manifestFile, JSON.stringify(receipt));
   const f = fixture();
   f.options.expected = {
     ...incident,
     packageSha256: digest("synthetic archive"),
-    manifestSha256: digest("synthetic manifest"),
+    manifestSha256: receipt.buildManifestSha256,
   };
   f.options.packageFile = packageFile;
   f.options.manifestFile = manifestFile;
   const result = await inspectIdentityIncident(f.options);
-  assert.equal(result.build, "byte-hashes-match");
+  assert.equal(result.build, "archive-and-receipt-match");
   assert.equal(result.trafficSelectionAuthorized, false);
   await writeFile(packageFile, "tampered archive");
   f.calls.length = 0;

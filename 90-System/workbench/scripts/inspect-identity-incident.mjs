@@ -71,12 +71,24 @@ export async function inspectIdentityIncident({
       readFile(packageFile),
       readFile(manifestFile),
     ]);
+    let receipt;
+    try {
+      receipt = JSON.parse(manifest);
+    } catch {
+      throw Error("Original build receipt is invalid");
+    }
     if (
       hash(archive) !== expected.packageSha256 ||
-      hash(manifest) !== expected.manifestSha256
+      receipt.archiveSha256 !== expected.packageSha256 ||
+      receipt.actualCheckout !== expected.source ||
+      receipt.gitTree !== expected.tree ||
+      receipt.executionId !== expected.execution ||
+      !receipt.buildHashes ||
+      hash(JSON.stringify(receipt.buildHashes)) !== expected.manifestSha256 ||
+      receipt.buildManifestSha256 !== expected.manifestSha256
     )
       throw Error("Original build byte hashes differ");
-    build = "byte-hashes-match";
+    build = "archive-and-receipt-match";
   }
   const active = await readActive();
   if (active.id !== expected.previous)
