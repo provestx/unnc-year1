@@ -15,8 +15,19 @@ after(() => fs.rmSync(temp, { recursive: true, force: true }));
 const entry = path.join(temp, "entry.mjs");
 fs.writeFileSync(entry, ["large-upload-service", "large-upload-storage", "large-upload-repository", "large-upload-api", "large-upload-mirror-snapshot", "large-upload-mirror-recovery"].map((name) => `export * from ${JSON.stringify(path.join(app, `cloud/intake/${name}.ts`))};`).join("\n") + `\nexport * from ${JSON.stringify(path.join(app, "lib/intake/large-upload-client.ts"))};`);
 await build({ entryPoints: [entry], outfile: path.join(temp, "bundle.mjs"), bundle: true, platform: "node", format: "esm" });
-const { LargeUploadService, R2LargeUploadStorage, D1LargeUploadRepository, dispatchLargeUpload, stageLargeUpload, inspectMirroredUploadSnapshot, rebuildRestoredMirroredUpload } = await import(pathToFileURL(path.join(temp, "bundle.mjs")));
+const { LargeUploadService, R2LargeUploadStorage, D1LargeUploadRepository, dispatchLargeUpload, stageLargeUpload, hashLargeUploadFile, inspectMirroredUploadSnapshot, rebuildRestoredMirroredUpload } = await import(pathToFileURL(path.join(temp, "bundle.mjs")));
 const digest = (value) => createHash("sha256").update(value).digest("hex");
+
+test("digest cache is per file and never retains an interrupted calculation", async () => {
+  const bytes = Uint8Array.of(1, 2, 3), file = new File([bytes], "same.pdf");
+  const other = new File([Uint8Array.of(4, 5, 6)], "same.pdf");
+  const controller = new AbortController(), slice = file.slice.bind(file); let calls = 0;
+  file.slice = (...args) => { calls++; if (calls === 1) controller.abort(); return slice(...args); };
+  await assert.rejects(hashLargeUploadFile(file, controller.signal), { code: "NETWORK_ERROR" });
+  assert.equal(await hashLargeUploadFile(file, new AbortController().signal), digest(bytes));
+  assert.equal(calls, 2);
+  assert.equal(await hashLargeUploadFile(other, new AbortController().signal), digest(Uint8Array.of(4, 5, 6)));
+});
 
 test("start failure diagnostics identify the phase without exposing private input", async () => {
   const who = principal(), input = { operationId: randomUUID(), filename: "PRIVATE_NAME.pptx", byteLength: 3,
@@ -144,9 +155,17 @@ test("authorized multipart staging persists claims, rejects cross-owner access, 
       };
       const file = new File([new Uint8Array(5 * 1024 * 1024).fill(8), Uint8Array.of(1, 2, 3)], "large-synthetic.pdf", { type: "application/pdf" });
       const opts = { operationId: randomUUID(), courseId, generateExercises: true, reviewBeforeArchive: true, csrfToken: "synthetic", signal: new AbortController().signal };
+      const originalSlice = file.slice.bind(file); let reads = 0;
+      file.slice = (...args) => { reads++; return originalSlice(...args); };
+      const preparedHash = await hashLargeUploadFile(file, opts.signal);
+      assert.equal(reads, 2);
       const before = writes;
       const uploaded = await stageLargeUpload(file, opts);
       assert.equal(uploaded.state, "verified");
+      assert.equal(uploaded.originalSha256, preparedHash);
+      assert.equal(reads, 4, "staging reuses the digest and reads each part only for upload");
+      const cancelled = new AbortController(); cancelled.abort();
+      await assert.rejects(hashLargeUploadFile(file, cancelled.signal), { code: "NETWORK_ERROR" });
       assert.equal(uploaded.completedParts, 2);
       assert.equal(writes - before, 2, "lost response must not resend the stored part");
       const different = new File([new Uint8Array(file.size).fill(9)], file.name, { type: "application/pdf" });
