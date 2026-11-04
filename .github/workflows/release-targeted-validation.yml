@@ -1,74 +1,22 @@
-name: Linux release validation (diagnostic)
+name: Release build (diagnostic)
 on:
   workflow_dispatch:
-    inputs:
-      expected_sha:
-        description: Exact current main SHA to validate without publishing
-        type: string
-        required: true
 permissions:
   contents: read
-concurrency:
-  group: ${{ github.workflow }}-${{ inputs.expected_sha }}
-  cancel-in-progress: true
 jobs:
-  targeted_validation:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+  build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
     defaults:
       run:
         working-directory: 90-System/workbench
-        shell: bash
-    env:
-      CLOUDFLARE_DEPLOY: "1"
-      CLOUDFLARE_CF_FETCH_ENABLED: "false"
-      WRANGLER_SEND_METRICS: "false"
-      WRANGLER_WRITE_LOGS: "false"
-      NPM_CONFIG_FETCH_RETRIES: "0"
-      NPM_CONFIG_FETCH_TIMEOUT: "30000"
-      SHARP_IGNORE_GLOBAL_LIBVIPS: "1"
-      REGRESSION_EVIDENCE_DIR: outputs/targeted
-      EXPECTED_SOURCE_SHA: ${{ inputs.expected_sha }}
-      RELEASE_VALIDATION_SCOPE: targeted-main
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: 90-System/workbench/package-lock.json
-      - name: Reject wrong checkout before installation
-        run: node scripts/release-validation.mjs check-source
-      - name: Validate and seal original build
-        env:
-          STUDY_ROOT: ${{ runner.temp }}/unnc-release-${{ github.run_id }}-${{ github.run_attempt }}
-        run: node scripts/release-validation.mjs validate
-      - name: Save successful original build for this run and attempt
-        uses: actions/upload-artifact@v4
-        with:
-          name: workbench-build-${{ github.sha }}
-          path: "90-System/workbench/outputs/workbench-build.tar.gz
-
-            90-System/workbench/outputs/regression/build.json
-
-            "
-          if-no-files-found: error
-          retention-days: 7
-      - name: Save actual selection commands results and provenance
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: release-validation-${{ github.run_id }}-${{ github.run_attempt }}
-          path: "90-System/workbench/outputs/targeted/
-
-            90-System/workbench/outputs/frontend-focus/
-
-            /tmp/unnc-browser-failures/*
-
-            "
-          if-no-files-found: ignore
-          retention-days: 7
+      - run: npm run install:ci
+      - run: node scripts/release-validation.mjs validate

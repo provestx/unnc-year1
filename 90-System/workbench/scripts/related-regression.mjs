@@ -395,6 +395,15 @@ export async function resolveReleaseBaseline({ fetcher = fetch } = {}) {
 
 const browserDomains = [
   [
+    /(?:use-retained-state|device-result-cache|HistoryWarmup|CourseMonitor|course-catalog-read|learning|practice)/i,
+    [
+      "course-cold-warm",
+      "history-cold-warm",
+      "monitor-cold-warm",
+      "history-background-identity",
+    ],
+  ],
+  [
     /account|access|auth|session|password|login|registration/,
     [
       "multiuser-accounts",

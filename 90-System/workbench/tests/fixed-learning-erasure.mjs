@@ -378,7 +378,9 @@ test("actual scheduled Worker refuses erased execution when runtime is absent, d
       'export const cloudRequest=()=>new Response("synthetic"),sessionRole=()=>null',
     "./routine-fire": "export class RoutineFire {}",
     "./accounts":
-      'export const isolatedAccountMode=env=>env.ACCOUNT_PREVIEW==="isolated-local"',
+      'export const isolatedAccountMode=env=>env.ACCOUNT_PREVIEW==="isolated-local",configureNativeAccountPolicy=()=>{throw Error("unexpected fetch-only policy")}',
+    "./access/account-lifecycle":
+      'export const bindAccountLifecycle=()=>{throw Error("unexpected fetch-only lifecycle")}',
     "./stage2-runtime":
       "export const consumeStage2ParseBatch=()=>{},reconcileScheduledStage2=()=>{}",
     "./production-assembly":

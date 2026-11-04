@@ -52,7 +52,8 @@ import {
 } from "../components/workbench-navigation";
 import { HomeUploadChooser } from "./home-upload-chooser";
 import { ReviewTaskStart } from "./learning/ReviewTaskStart";
-import { CourseMonitor } from "./learning/CourseMonitor";
+import { CourseMonitor, WarmCourseMonitor } from "./learning/CourseMonitor";
+import { HistoryWarmup } from "./learning/HistoryWarmup";
 import { TaskCompletion } from "./account/TaskCompletion";
 import { AccountToday } from "./account/AccountToday";
 import { LearningCalendar } from "./account/LearningCalendar";
@@ -76,6 +77,7 @@ import { ProcessingQueue } from "./intake/ProcessingQueue";
 import {
   useStage2Access,
   readStage2Access,
+  readStage2ModelMode,
   Stage2IdentityError,
   type Stage2Access,
 } from "../hooks/use-stage2-access";
@@ -1568,7 +1570,7 @@ function WorkbenchContent() {
       if (silentRetry) clearTimeout(silentRetry);
       silentRetry = null;
       lastSessionValidation.current = Date.now();
-      if (!silent) {
+      if (!silent && !confirmedSession.current) {
         concealSession();
         setSessionValidationPending(true);
       }
@@ -1579,7 +1581,12 @@ function WorkbenchContent() {
       const current = () => active && sequence === validationSequence;
       const unavailable = () => {
         if (!current() || sessionEnded.current) return;
-        if (silent && confirmedSession.current) {
+        if (
+          confirmedSession.current &&
+          !document.documentElement.hasAttribute(
+            "data-workbench-session-hidden",
+          )
+        ) {
           // A transport failure adds no new identity evidence. Keep only the
           // previously confirmed account/scope and its mounted drafts usable;
           // every write still revalidates the current cookie/CSRF on the server.
@@ -1725,6 +1732,45 @@ function WorkbenchContent() {
             cacheTaskWorkspace(session.account.id, freshWorkspace);
           }
           setStage2Confirmation(access);
+          if (access) {
+            const confirmedAccess = access;
+            void fetch("/api/local/v2/model-status", {
+              cache: "no-store",
+              credentials: "same-origin",
+              signal: AbortSignal.timeout(10000),
+            })
+              .then((response) =>
+                readStage2ModelMode(response, confirmedAccess),
+              )
+              .then((mode) => {
+                if (!current() || sessionEnded.current) return;
+                setStage2Confirmation((previous) =>
+                  current() &&
+                  !sessionEnded.current &&
+                  previous?.owner === confirmedAccess.owner &&
+                  previous.principal.grantRevision ===
+                    confirmedAccess.principal.grantRevision
+                    ? { ...previous, mode }
+                    : previous,
+                );
+              })
+              .catch((error: unknown) => {
+                if (!current() || sessionEnded.current) return;
+                if (error instanceof Stage2IdentityError) {
+                  login();
+                  return;
+                }
+                setStage2Confirmation((previous) =>
+                  current() &&
+                  !sessionEnded.current &&
+                  previous?.owner === confirmedAccess.owner &&
+                  previous.principal.grantRevision ===
+                    confirmedAccess.principal.grantRevision
+                    ? { ...previous, mode: "disabled" }
+                    : previous,
+                );
+              });
+          }
           setAccountSession(session);
           setSessionUnconfirmed(false);
           setSessionValidationPending(false);
@@ -2353,6 +2399,19 @@ function WorkbenchContent() {
                     <p className="retired-feature-note" role="status">
                       这个较早的练习链接已调整到当前回忆练习。请重新选择课程资料；以前的作答可在“练习记录”中只读查看。
                     </p>
+                  )}
+                  {stage2 && accountSession?.csrfToken && (
+                    <HistoryWarmup
+                      principal={stage2.principal}
+                      csrfToken={accountSession.csrfToken}
+                      enabled={view !== "history" && view !== "practice"}
+                    />
+                  )}
+                  {stage2 && accountSession?.csrfToken && (
+                    <WarmCourseMonitor
+                      principal={stage2.principal}
+                      csrfToken={accountSession.csrfToken}
+                    />
                   )}
                   {view === "monitor" &&
                     stage2 &&

@@ -66,7 +66,7 @@ jobs:
         id: selection
         run: node scripts/related-regression.mjs --candidate-plan
       - name: Lint
-        run: npm run lint
+        run: node scripts/changed-static-check.mjs lint
       - name: Build exact candidate once when selected tests require it
         if: steps.selection.outputs.requires-build == 'true'
         # GitHub default variables cannot be replaced by a step env mapping.

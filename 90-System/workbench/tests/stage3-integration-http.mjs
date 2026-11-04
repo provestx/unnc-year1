@@ -10,6 +10,24 @@ import {
 import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
 
 const contractVersion = "unnc-stage2-v1";
+test("model status comes from the authenticated runtime and binds its owner", async (t) => {
+  const f = await stage3Fixture(t, { runtime: "D1", modelMode: "synthetic" });
+  for (const account of [ALICE, BOB]) {
+    const response = await f.call(account, "/model-status");
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("X-Stage2-Model-Mode"), "synthetic");
+    const body = await response.json();
+    assert.equal(body.accountId, account);
+    assert.equal(typeof body.grantRevision, "string");
+    assert.equal(body.contractVersion, contractVersion);
+  }
+  assert.equal((await f.call(undefined, "/model-status")).status, 401);
+  assert.equal((await f.call(ALICE, "/model-status?other=1")).status, 422);
+  assert.equal(
+    (await f.call(ALICE, "/model-status", { method: "POST" })).status,
+    404,
+  );
+});
 const mutation = (input) => ({ contractVersion, ...input });
 const operationId = () => crypto.randomUUID();
 async function json(response, status = 200) {

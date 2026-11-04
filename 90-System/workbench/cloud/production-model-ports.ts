@@ -313,7 +313,10 @@ export async function createProductionModelDomainPorts(
   }
   const reviewedRoot = () =>
     options.configured
-      ? createConfiguredModelEvidenceRoot(options.templates)
+      ? createConfiguredModelEvidenceRoot(
+          options.templates,
+          env.MODEL_PROVIDER === "openai" ? "openai" : "deepseek",
+        )
       : loadReviewedModelEvidenceRoot({
           approvalId: options.approvalId!,
           sourceRevision: options.sourceRevision!,
@@ -352,9 +355,6 @@ export async function createProductionModelDomainPorts(
     : createReviewedModelProofAuthority(await reviewedRoot());
   if (modelProofProvider(authority) !== (env.MODEL_PROVIDER ?? "deepseek"))
     return disabled();
-  // A live Luna path requires the independent reviewed evidence root. The
-  // default configured DeepSeek root is never treated as OpenAI approval.
-  if (env.MODEL_PROVIDER === "openai" && options.configured) return disabled();
   const lunaPricing =
     env.MODEL_PROVIDER === "openai" && !options.syntheticLuna
       ? reviewedLunaPricing(authority)
@@ -377,7 +377,10 @@ export async function createProductionModelDomainPorts(
     ReturnType<typeof privateOriginalSnapshotChecks>
   >();
   const dailyUsage = {
-    ledger: new D1DailyUsage(db, { now: () => new Date(now()) }),
+    ledger: new D1DailyUsage(db, {
+      now: () => new Date(now()),
+      settledUsdLimits: true,
+    }),
     async resolve(input: ApprovalRequest | ResourceApprovalRequest) {
       if ("resource" in input) {
         const request =

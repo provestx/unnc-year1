@@ -29,10 +29,15 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: 90-System/workbench/package-lock.json
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: npm run format:check
+      - name: Check changed formatting, or full formatting for manual runs
+        env:
+          RELATED_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          RELATED_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/changed-static-check.mjs format

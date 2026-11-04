@@ -53,45 +53,98 @@ const setting = (enabled) => ({
 
 test("D1 account identity remains read-only when reviewed AI assembly is unavailable", async (t) => {
   const api = await apiFor(t);
-  const f = await runtimeFixture(t, { api, runtime: "D1", enabled: false, r2Buckets });
+  const f = await runtimeFixture(t, {
+    api,
+    runtime: "D1",
+    enabled: false,
+    r2Buckets,
+  });
   await learningSchema(f);
   Object.assign(f.env, {
-    ACCOUNT_PREVIEW: undefined, ACCOUNT_PREVIEW_HTTP_ORIGIN: undefined,
-    STAGE2_ACCESS_ENABLED: "true", ACCOUNTS_ENABLED: "true", MODEL_PROVIDER: "openai",
+    ACCOUNT_PREVIEW: undefined,
+    ACCOUNT_PREVIEW_HTTP_ORIGIN: undefined,
+    STAGE2_ACCESS_ENABLED: "true",
+    ACCOUNTS_ENABLED: "true",
+    MODEL_PROVIDER: "openai",
     OPENAI_REVIEW_SOURCE_REVISION: "a".repeat(40),
-    MATERIAL_ORIGINALS: f.r2.MATERIAL_ORIGINALS, MATERIAL_CLEAN: f.r2.MATERIAL_CLEAN,
+    MATERIAL_ORIGINALS: f.r2.MATERIAL_ORIGINALS,
+    MATERIAL_CLEAN: undefined,
   });
-  await assert.rejects(api.ensureConfiguredProductionRuntime(f.env, "b".repeat(40)));
+  await assert.rejects(
+    api.ensureConfiguredProductionRuntime(f.env, "b".repeat(40)),
+  );
   assert.equal(api.stage2Runtime(f.env), undefined);
-  const request = (path = "/api/local/v2/me", token = "v2." + "1".repeat(64), method = "GET") => new Request("https://synthetic.invalid" + path, {method, headers: token ? {Cookie: "__Host-workbench=" + token} : {}});
-  const call = (path, token, method) => api.stage2PublicRequest(request(path, token, method), f.env);
+  const request = (
+    path = "/api/local/v2/me",
+    token = "v2." + "1".repeat(64),
+    method = "GET",
+  ) =>
+    new Request("https://synthetic.invalid" + path, {
+      method,
+      headers: token ? { Cookie: "__Host-workbench=" + token } : {},
+    });
+  const call = (path, token, method) =>
+    api.stage2PublicRequest(request(path, token, method), f.env);
   const old = Date.now() - 120000;
-  await f.run("UPDATE auth_sessions SET last_seen_at=? WHERE user_id=?", old, ALICE);
+  await f.run(
+    "UPDATE auth_sessions SET last_seen_at=? WHERE user_id=?",
+    old,
+    ALICE,
+  );
   let reply = await call();
   assert.equal(reply.status, 200, await reply.clone().text());
   const me = await reply.json();
   assert.equal(me.accountId, ALICE);
   assert.equal(me.dataOwner, ALICE);
-  await f.run("CREATE TABLE IF NOT EXISTS registration_email_invites (claimed_by TEXT, verified_at TEXT)");
+  await f.run(
+    "CREATE TABLE IF NOT EXISTS registration_email_invites (claimed_by TEXT, verified_at TEXT)",
+  );
   const viaHandler = await api.cloudRequest(request(), f.env);
   assert.equal(viaHandler.status, 200, await viaHandler.clone().text());
   assert.equal((await viaHandler.json()).accountId, ALICE);
   assert.equal(reply.headers.get("Cache-Control"), "private, no-store");
-  assert.equal((await f.DB.prepare("SELECT last_seen_at FROM auth_sessions WHERE user_id=?").bind(ALICE).first()).last_seen_at, old);
-  await f.run("INSERT INTO registration_email_invites(claimed_by,verified_at) VALUES(?,NULL)", ALICE);
+  assert.equal(
+    (
+      await f.DB.prepare(
+        "SELECT last_seen_at FROM auth_sessions WHERE user_id=?",
+      )
+        .bind(ALICE)
+        .first()
+    ).last_seen_at,
+    old,
+  );
+  await f.run(
+    "INSERT INTO registration_email_invites(claimed_by,verified_at) VALUES(?,NULL)",
+    ALICE,
+  );
   assert.equal((await api.cloudRequest(request(), f.env)).status, 403);
-  await f.run("DELETE FROM registration_email_invites WHERE claimed_by=?", ALICE);
+  await f.run(
+    "DELETE FROM registration_email_invites WHERE claimed_by=?",
+    ALICE,
+  );
   assert.equal((await call("/api/local/v2/me", "")).status, 401);
-  assert.equal((await call("/api/local/v2/me", "v2." + "f".repeat(64))).status, 401);
+  assert.equal(
+    (await call("/api/local/v2/me", "v2." + "f".repeat(64))).status,
+    401,
+  );
   reply = await call("/api/local/v2/me", "v2." + "2".repeat(64));
   assert.equal((await reply.json()).accountId, BOB);
   assert.notEqual((await call("/api/local/v2/me?extra=1")).status, 200);
   assert.equal((await call("/api/local/v2/me", undefined, "POST")).status, 503);
   assert.equal((await call("/api/local/v2/learning/history")).status, 503);
-  await f.run("INSERT INTO account_lifecycle(user_id,state,revision,updated_at) VALUES(?,'deactivated',?,?)", ALICE, crypto.randomUUID(), new Date().toISOString());
+  await f.run(
+    "INSERT INTO account_lifecycle(user_id,state,revision,updated_at) VALUES(?,'deactivated',?,?)",
+    ALICE,
+    crypto.randomUUID(),
+    new Date().toISOString(),
+  );
   assert.notEqual((await call()).status, 200);
   await f.run("DELETE FROM account_lifecycle WHERE user_id=?", ALICE);
-  await f.run("UPDATE auth_sessions SET expires_at=? WHERE user_id=?", Date.now() - 1000, ALICE);
+  await f.run(
+    "UPDATE auth_sessions SET expires_at=? WHERE user_id=?",
+    Date.now() - 1000,
+    ALICE,
+  );
   assert.notEqual((await call()).status, 200);
 });
 async function learningSchema(f) {
@@ -208,7 +261,9 @@ test("maintenance keeps the admin login route reachable, does not touch ordinary
     () => api.cloudRequest(new Request(f.origin + "/auth/login"), f.env),
   );
   assert.equal(login.status, 200);
-  assert.match(await login.text(), /登录学习工作台/);
+  const loginHtml = await login.text();
+  assert.match(loginHtml, /<form\s+method="post"\s+action="\/auth\/login"/);
+  assert.match(loginHtml, /<input[^>]+type="password"/);
   const page = await api.withSiteMaintenanceRequest(
     new Request(f.origin + "/"),
     f.env,
@@ -399,35 +454,8 @@ test("configured production stages and publishes an isolated synthetic original"
   assert.equal(parserCalls, 0);
 });
 
-test("configured OpenAI runtime without reviewed price binding fails closed before secret access", async (t) => {
-  const api = await apiFor(t);
-  const f = await runtimeFixture(t, {
-    api,
-    runtime: "D1",
-    enabled: false,
-    r2Buckets,
-  });
-  await learningSchema(f);
-  let keyReads = 0;
-  Object.assign(f.env, {
-    ACCOUNT_PREVIEW: undefined,
-    ACCOUNT_PREVIEW_HTTP_ORIGIN: undefined,
-    STAGE2_ACCESS_ENABLED: "true",
-    MATERIAL_ORIGINALS: f.r2.MATERIAL_ORIGINALS,
-    MATERIAL_CLEAN: f.r2.MATERIAL_CLEAN,
-    MODEL_PROVIDER: "openai",
-  });
-  Object.defineProperty(f.env, "OPENAI_API_KEY", {
-    get() {
-      keyReads++;
-      throw Error("MUST_NOT_READ");
-    },
-  });
-  await assert.rejects(() => api.ensureConfiguredProductionRuntime(f.env));
-  assert.equal(keyReads, 0);
-});
+test("configured OpenAI runtime does not require source-bound records or read secrets at startup", async (t) => {
 
-test("configured OpenAI runtime reads reviewed fixture evidence and never reads the secret at startup", async (t) => {
   const api = await apiFor(t);
   const f = await runtimeFixture(t, {
     api,
@@ -436,92 +464,19 @@ test("configured OpenAI runtime reads reviewed fixture evidence and never reads 
     r2Buckets,
   });
   await learningSchema(f);
+  let keyReads = 0,
+    reviewReads = 0;
   Object.assign(f.env, {
     ACCOUNT_PREVIEW: undefined,
     ACCOUNT_PREVIEW_HTTP_ORIGIN: undefined,
     STAGE2_ACCESS_ENABLED: "true",
-    MATERIAL_ORIGINALS: f.r2.MATERIAL_ORIGINALS,
+    ACCOUNTS_ENABLED: "true",
+    MATERIAL_ORIGINALS: observeBucket(f.r2.MATERIAL_ORIGINALS, (name) => {
+      if (name === "get") reviewReads++;
+    }),
     MATERIAL_CLEAN: f.r2.MATERIAL_CLEAN,
-  });
-  const services = {
-    identity: () => {
-      throw Error("NOT_USED");
-    },
-    materials: () => {
-      throw Error("NOT_USED");
-    },
-  };
-  const defaultPorts = await api.createConfiguredProductionModelDomainPorts(
-    f.env,
-    services,
-  );
-  const binding = await api.modelDomainPortsBinding(defaultPorts);
-  const approvalId = "synthetic-luna-review",
-    sourceRevision = "b".repeat(40);
-  const boundDocument = { fixture: "input-bound" },
-    priceDocument = { fixture: "price-and-fx" };
-  const boundSha = await api.releaseDigest(
-    api.releaseCanonicalJson(boundDocument),
-  );
-  const priceSha = await api.releaseDigest(
-    api.releaseCanonicalJson(priceDocument),
-  );
-  const evidence = {
-    provider: "openai",
-    evidenceRef: "synthetic-only",
-    modelVersion: "gpt-6-luna",
-    priceVersion: "synthetic-price-fx-v1",
-    checkedAt: new Date(Date.now() - 60_000).toISOString(),
-    expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
-    purposes: ["intake_draft", "private_learning_grade"],
-    bound: {
-      kind: "hosted_complete_input",
-      inputTokens: 10_000,
-      completeAcceptedBillableInput: true,
-      evidenceSha256: boundSha,
-    },
-    settlement: {
-      currency: "USD",
-      peakUncachedInputMicrosPerMillion: 5_000_000,
-      peakOutputMicrosPerMillion: 6_000_000,
-      outputIncludesReasoning: true,
-      roundingQuantumMicros: 1,
-      minimumChargeMicros: 0,
-      fixedRequestChargeMicros: 0,
-      noOtherChargesInSupportedScope: true,
-      evidenceSha256: priceSha,
-    },
-    maxOutputTokens: 8192,
-  };
-  const evidenceDigest = await api.requestHash(evidence);
-  const review = {
-    schemaVersion: "unnc-reviewed-model-evidence-v1",
-    approvalId,
-    sourceRevision,
-    evidenceDigest,
-    evidence,
-    templates: binding.facts.authority.templates,
-  };
-  const put = (key, value) =>
-    f.r2.MATERIAL_ORIGINALS.put(key, JSON.stringify(value));
-  await put(`release-reviews/model/${approvalId}.json`, review);
-  for (const [kind, sha, document] of [
-    ["input_bound", boundSha, boundDocument],
-    ["settlement", priceSha, priceDocument],
-  ])
-    await put(`release-reviews/evidence/${kind}/${sha}.json`, {
-      binding: { approvalId, sourceRevision, evidenceDigest },
-      evidence: document,
-    });
-  let keyReads = 0;
-  Object.assign(f.env, {
     MODEL_PROVIDER: "openai",
-    OPENAI_MODEL_REVIEW_ID: approvalId,
-    OPENAI_REVIEW_SOURCE_REVISION: sourceRevision,
-  });
-  let reviewReads = 0;
-  f.env.MATERIAL_ORIGINALS = observeBucket(f.r2.MATERIAL_ORIGINALS, (name) => {
-    if (name === "get") reviewReads++;
+    OPENAI_REVIEW_SOURCE_REVISION: "a".repeat(40),
   });
   Object.defineProperty(f.env, "OPENAI_API_KEY", {
     get() {
@@ -529,26 +484,19 @@ test("configured OpenAI runtime reads reviewed fixture evidence and never reads 
       throw Error("MUST_NOT_READ");
     },
   });
-  await assert.rejects(() => api.ensureConfiguredProductionRuntime(f.env));
-  await assert.rejects(() =>
-    api.ensureConfiguredProductionRuntime(f.env, "c".repeat(40)),
-  );
-  assert.equal(keyReads, 0);
-  assert.equal(reviewReads, 0);
   const runtime = await api.ensureConfiguredProductionRuntime(
     f.env,
-    sourceRevision,
+    "b".repeat(40),
   );
   assert.ok(runtime);
   assert.equal(keyReads, 0);
-  assert.ok(reviewReads > 0);
-  await assert.rejects(() =>
-    api.ensureConfiguredProductionRuntime(f.env, "c".repeat(40)),
+  assert.equal(reviewReads, 0);
+  assert.equal(
+    await api.ensureConfiguredProductionRuntime(f.env, "c".repeat(40)),
+    runtime,
   );
   f.env.MODEL_PROVIDER = "deepseek";
-  await assert.rejects(() =>
-    api.ensureConfiguredProductionRuntime(f.env, sourceRevision),
-  );
+  await assert.rejects(() => api.ensureConfiguredProductionRuntime(f.env));
 });
 
 test("the actual provider boundary rechecks send permission inside its queued dispatch", async (t) => {

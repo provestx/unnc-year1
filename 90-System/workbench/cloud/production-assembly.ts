@@ -131,8 +131,9 @@ export async function ensureConfiguredProductionRuntime(
     LARGE_OFFICE_CONTAINER?: DurableObjectNamespace;
     LARGE_IMAGE_CONTAINER?: DurableObjectNamespace;
   },
-  buildCommit?: string | null,
+  _buildCommit?: string | null,
 ): Promise<Stage2Runtime | undefined> {
+  void _buildCommit;
   if (!isolatedAccountMode(env) && env.DB) configureNativeAccountPolicy(env.DB);
   if (isolatedAccountMode(env) || env.STAGE2_ACCESS_ENABLED !== "true")
     return stage2Runtime(env);
@@ -144,13 +145,6 @@ export async function ensureConfiguredProductionRuntime(
     env.MATERIAL_ORIGINALS === env.MATERIAL_CLEAN
   )
     throw new Error("Production bindings unavailable");
-  if (
-    env.MODEL_PROVIDER === "openai" &&
-    (!buildCommit ||
-      !/^[a-f0-9]{40}$/.test(buildCommit) ||
-      env.OPENAI_REVIEW_SOURCE_REVISION !== buildCommit)
-  )
-    throw closed();
   const largeUpload = configuredLargeUpload(env);
   if (largeUpload && (!largeUpload.largeOfficeParser || !largeUpload.largeImageParser))
     throw new Error("Large upload format bindings unavailable");
@@ -175,38 +169,16 @@ export async function ensureConfiguredProductionRuntime(
     bindSiteMaintenance(env.DB);
     bindAccountLifecycle(env.DB, []);
     let services: ProductionModelServices | undefined;
-    const openAIReview =
-      env.MODEL_PROVIDER === "openai"
-        ? await (async () => {
-            if (
-              !env.OPENAI_MODEL_REVIEW_ID ||
-              !env.OPENAI_REVIEW_SOURCE_REVISION
-            )
-              throw closed();
-            const { createProductionReviewReaders } =
-              await import("./production-bootstrap");
-            return {
-              approvalId: env.OPENAI_MODEL_REVIEW_ID,
-              sourceRevision: env.OPENAI_REVIEW_SOURCE_REVISION,
-              root: createProductionReviewReaders(env.MATERIAL_ORIGINALS!)
-                .model,
-            };
-          })()
-        : undefined;
-    const models = await createConfiguredProductionModelDomainPorts(
-      env,
-      {
-        identity: () => {
-          if (!services) throw closed();
-          return services.identity;
-        },
-        materials: () => {
-          if (!services) throw closed();
-          return services.materials;
-        },
+    const models = await createConfiguredProductionModelDomainPorts(env, {
+      identity: () => {
+        if (!services) throw closed();
+        return services.identity;
       },
-      openAIReview,
-    );
+      materials: () => {
+        if (!services) throw closed();
+        return services.materials;
+      },
+    });
     const originals = new R2PrivateStorage(env.MATERIAL_ORIGINALS!);
     const clean = new R2PrivateStorage(env.MATERIAL_CLEAN!);
     const privateLearningSource = createD1PrivateLearningSource(

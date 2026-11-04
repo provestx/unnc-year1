@@ -397,6 +397,7 @@ export function reviewedLunaPricing(
 // identity, source, whole-round budget and pre-send proofs still apply unchanged.
 export async function createConfiguredModelEvidenceRoot(
   templates: readonly ModelTemplate[],
+  provider: "deepseek" | "openai" = "deepseek",
 ): Promise<ReviewedModelEvidenceRoot> {
   const catalogue = DEEPSEEK_CNY_CATALOGUE;
   const boundDigest = await bytesHash(
@@ -428,31 +429,62 @@ export async function createConfiguredModelEvidenceRoot(
     )
   )
     return fail("INVALID_INPUT");
+  const openai = provider === "openai";
+  const openaiBoundDigest = await requestHash({
+    model: LUNA_MODEL,
+    inputTokens: 1_050_000,
+    maxImages: 8,
+    maxTotalImageBytes: 8_388_608,
+  });
+  const openaiPriceDigest = await requestHash({
+    currency: "USD",
+    inputMicrosPerMillion: 1_100_000,
+    outputMicrosPerMillion: 1_650_000,
+  });
   const token = Object.freeze({}) as ReviewedModelEvidenceRoot;
   reviewedRoots.set(token, {
     realm: "reviewed",
     templates: map,
     evidence: Object.freeze<ModelRequestEvidence>({
-      evidenceRef: "platform-ai-budget",
-      modelVersion: catalogue.modelVersion,
-      priceVersion: catalogue.version,
+      ...(openai ? { provider: "openai" as const } : {}),
+      evidenceRef: openai ? "configured-openai-usd" : "platform-ai-budget",
+      modelVersion: openai ? LUNA_MODEL : catalogue.modelVersion,
+      priceVersion: openai ? "openai-luna-usd-20261101-v1" : catalogue.version,
       purposes: ["intake_draft", "private_learning_grade"],
-      bound: {
-        kind: "complete_encoder",
-        evidenceSha256: boundDigest,
-        completeAcceptedBillableInput: true,
-        countUpperTokens: (body: Uint8Array) => body.length + 512,
-      },
+      bound: openai
+        ? {
+            kind: "hosted_complete_input",
+            inputTokens: 1_050_000,
+            completeAcceptedBillableInput: true,
+            evidenceSha256: openaiBoundDigest,
+            imageCoverage: {
+              model: LUNA_MODEL,
+              detail: "auto",
+              maxImages: 8,
+              maxTotalImageBytes: 8_388_608,
+              includesImageTokens: true,
+            },
+          }
+        : {
+            kind: "complete_encoder",
+            evidenceSha256: boundDigest,
+            completeAcceptedBillableInput: true,
+            countUpperTokens: (body: Uint8Array) => body.length + 512,
+          },
       settlement: {
-        currency: "CNY",
-        peakUncachedInputMicrosPerMillion: catalogue.rates.inputPeakCacheMiss,
-        peakOutputMicrosPerMillion: catalogue.rates.outputPeak,
+        currency: openai ? "USD" : "CNY",
+        peakUncachedInputMicrosPerMillion: openai
+          ? 1_100_000
+          : catalogue.rates.inputPeakCacheMiss,
+        peakOutputMicrosPerMillion: openai
+          ? 1_650_000
+          : catalogue.rates.outputPeak,
         outputIncludesReasoning: true,
         roundingQuantumMicros: 1,
         minimumChargeMicros: 0,
         fixedRequestChargeMicros: 0,
         noOtherChargesInSupportedScope: true,
-        evidenceSha256: priceDigest,
+        evidenceSha256: openai ? openaiPriceDigest : priceDigest,
       },
       maxOutputTokens: 8192,
     }),

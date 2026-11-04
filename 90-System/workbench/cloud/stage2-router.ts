@@ -805,9 +805,10 @@ async function dispatch(
     }
     if (path.endsWith("/monitor")) {
       query(url, z.object({}).strict());
-      const library = await requireAdapter(adapters.materialLibrary)(principal);
       return learningJson({
-        monitor: await learning.readMonitoring(principal, library),
+        monitor: await learning.readMonitoring(principal, () =>
+          requireAdapter(adapters.materialLibrary)(principal),
+        ),
       });
     }
     if (path.endsWith("/schedule-review")) {
@@ -1011,6 +1012,14 @@ async function dispatch(
       username: principal.username,
       role: principal.role,
       capabilities: principal.capabilities,
+      grantRevision: principal.grantRevision,
+    });
+  }
+  if (path === "/api/local/v2/model-status") {
+    query(url, z.object({}).strict());
+    return json({
+      contractVersion: CONTRACT_VERSION,
+      accountId: principal.accountId,
       grantRevision: principal.grantRevision,
     });
   }

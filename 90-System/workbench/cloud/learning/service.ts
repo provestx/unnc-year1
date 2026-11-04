@@ -1468,15 +1468,20 @@ export class PrivateLearningService {
 
   async readMonitoring(
     principal: TrustedPrincipal,
-    library: readonly OwnedMaterial[],
+    librarySource:
+      readonly OwnedMaterial[] | (() => Promise<readonly OwnedMaterial[]>),
   ): Promise<CourseMonitoring> {
     const ownerId = await this.actor(principal);
     if (!this.deps.repository.monitoringSessions)
       throw new LearningError("UNAVAILABLE", 503);
-    const sessions = await this.deps.repository.monitoringSessions(
-      ownerId,
-      100,
-    );
+    const [sessions, library] = await Promise.all([
+      Promise.resolve().then(() =>
+        this.deps.repository.monitoringSessions!(ownerId, 100),
+      ),
+      Promise.resolve().then(() =>
+        typeof librarySource === "function" ? librarySource() : librarySource,
+      ),
+    ]);
     if (sessions.some((session) => session.ownerId !== ownerId))
       throw new LearningError("FORBIDDEN", 403);
     const materials: CourseMonitoring["materials"] = [];
