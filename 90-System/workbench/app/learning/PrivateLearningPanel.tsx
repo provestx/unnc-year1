@@ -1399,7 +1399,9 @@ function BoundPrivateLearningPanel({
       )}
       {!historyOnly && initial?.questions.length && (
         <div className="learning-quota" role="status">
-          {remaining && remainingReadAt ? (
+          {remaining?.siteLimitsDisabled ? (
+            <p>网站未设置 AI 额度，服务商限制仍然适用。</p>
+          ) : remaining && remainingReadAt ? (
             <p>
               截至{" "}
               {new Date(remainingReadAt).toLocaleString("zh-CN", {
@@ -1412,9 +1414,11 @@ function BoundPrivateLearningPanel({
             <p>额度暂未读取，请刷新练习记录后核对。</p>
           )}
           {temporaryQuota && <p>{temporaryQuota}</p>}
-          <p>
-            题额按北京时间每日重置。额度可能变化，批改时再次核对；作答仍可保存。
-          </p>
+          {!remaining?.siteLimitsDisabled && (
+            <p>
+              题额按北京时间每日重置。额度可能变化，批改时再次核对；作答仍可保存。
+            </p>
+          )}
           <button
             type="button"
             disabled={historyState === "loading"}
@@ -1444,10 +1448,12 @@ function BoundPrivateLearningPanel({
               开始会建立新练习；原有练习可从记录续答。已保存的文字作答可分批批改，空题和“不会”单独保留。
             </p>
             <p role="status" className="learning-quota">
-              {temporaryQuota ||
-                (remaining
-                  ? `${remaining.day} 剩余 ${remaining.questions}/100 题。`
-                  : "每日最多批改 100 题，剩余额度在读取练习或批改后更新。")}
+              {remaining?.siteLimitsDisabled
+                ? "网站未设置 AI 额度，服务商限制仍然适用。"
+                : temporaryQuota ||
+                  (remaining
+                    ? `${remaining.day} 剩余 ${remaining.questions}/100 题。`
+                    : "正在读取练习状态；作答仍可保存。")}
             </p>
             {mode === "synthetic" ? (
               <p role="note">

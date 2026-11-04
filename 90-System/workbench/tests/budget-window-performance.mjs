@@ -646,3 +646,46 @@ test("USD cumulative limits are suspended only inside the window and remain reco
   assert.equal(f.row(first).reserved_cost_micros, 5_000_000);
   assert.equal(f.row(second).reserved_cost_micros, 5_000_000);
 });
+
+test("site admission ignores settled USD totals and preserves unknown attempts", async (t) => {
+  const f = fixture(t, "2026-11-30T12:00:00Z");
+  const makeUsd = () => {
+    const attemptId = crypto.randomUUID();
+    return request({
+      attemptId,
+      purpose: "upload",
+      questions: 0,
+      reservedCostMicros: 1_000_000,
+      budgetBinding: code.encodeBudgetBinding({
+        attemptId,
+        intakeId: crypto.randomUUID(),
+        budgetStage: "standard",
+        model: "gpt-6-luna",
+        budgetCurrency: "USD",
+        quoteCostMicros: 1_000_000,
+        inputBytes: 1,
+        maxOutputTokens: 1,
+      }),
+    });
+  };
+  await f.ledger.remaining(principalKey);
+  f.db.db
+    .prepare(
+      "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,charged_cost_micros,state,budget_binding) VALUES(?,?,?,'upload',?,0,?,?,'settled',?)",
+    )
+    .run(
+      crypto.randomUUID(),
+      "2026-11-30",
+      principalKey,
+      "a".repeat(64),
+      100_000_000,
+      100_000_000,
+      JSON.stringify({ request: { budgetCurrency: "USD" } }),
+    );
+  const current = makeUsd();
+  assert.equal((await f.ledger.reserve(current)).state, "reserved");
+  await f.ledger.beforeSend(current);
+  await f.ledger.settle(current, { billing: "unknown" });
+  assert.equal((await f.ledger.reserve(current)).state, "unknown");
+  await denied(f.ledger.beforeSend(current), "ATTEMPT_REPLAY");
+});

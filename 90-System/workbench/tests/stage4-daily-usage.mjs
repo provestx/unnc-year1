@@ -1365,3 +1365,47 @@ test("first import preserves a genuine synthetic request hash, prior attempts an
     }
   }
 });
+
+test("site admission ignores past question and money totals while retaining unknown replay protection", async (t) => {
+  const f = fixture(t);
+  const previous = request({ questions: 100, reservedCostMicros: 10_000_000 });
+  await f.ledger.reserve(previous);
+  await f.ledger.beforeSend(previous);
+  await f.ledger.settle(previous, { billing: "unknown" });
+  const next = request({ questions: 100, reservedCostMicros: 10_000_000 });
+  assert.equal((await f.ledger.reserve(next)).state, "reserved");
+  assert.equal(
+    (await f.ledger.remaining(next.principalKey)).siteLimitsDisabled,
+    true,
+  );
+  assert.equal((await f.ledger.reserve(previous)).state, "unknown");
+  await denied(f.ledger.beforeSend(previous), "ATTEMPT_REPLAY");
+  await denied(
+    f.ledger.reserve({ ...previous, requestHash: "c".repeat(64) }),
+    "IDEMPOTENCY_CONFLICT",
+  );
+});
+
+test("deterministic practice remains idempotent above former daily question limit", async (t) => {
+  const f = fixture(t);
+  await f.ledger.reserve(request({ questions: 100 }));
+  const input = request({ questions: 1 });
+  const args = {
+    principalKey: input.principalKey,
+    attemptId: input.attemptId,
+    requestHash: input.requestHash,
+    questions: input.questions,
+  };
+  assert.equal(
+    (await f.ledger.deterministicPractice(args, "e".repeat(64))).state,
+    "settled",
+  );
+  assert.equal(
+    (await f.ledger.deterministicPractice(args, "e".repeat(64))).replayed,
+    true,
+  );
+  await denied(
+    f.ledger.deterministicPractice(args, "f".repeat(64)),
+    "ATTEMPT_REPLAY",
+  );
+});

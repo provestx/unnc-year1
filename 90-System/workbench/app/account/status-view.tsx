@@ -104,13 +104,15 @@ export function AccountStatusView({
       : "额度暂不可用，可重试读取"
     : access?.mode === "disabled"
       ? "AI 批改暂未启用，仍可保存作答"
-      : remaining.questions <= 0
-        ? "今日批改题额已用尽，已保存的作答保留，请次日再试"
-        : remaining.practiceCostMicros <= 0 ||
-            remaining.dailyCostMicros <= 0 ||
-            (remaining.monthlyCostMicros ?? remaining.totalCostMicros) <= 0
-          ? "练习额度已用尽，已保存的作答保留，请次日或下月再试"
-          : "练习额度可用";
+      : remaining.siteLimitsDisabled
+        ? "网站未设置 AI 额度，服务商限制仍然适用"
+        : remaining.questions <= 0
+          ? "今日批改题额已用尽，已保存的作答保留，请次日再试"
+          : remaining.practiceCostMicros <= 0 ||
+              remaining.dailyCostMicros <= 0 ||
+              (remaining.monthlyCostMicros ?? remaining.totalCostMicros) <= 0
+            ? "练习额度已用尽，已保存的作答保留，请次日或下月再试"
+            : "练习额度可用";
   return (
     <section
       className="account-status-view"
@@ -119,7 +121,7 @@ export function AccountStatusView({
     >
       <header className="account-status-heading">
         <div>
-          <h2>今日练习额度</h2>
+          <h2>练习状态</h2>
         </div>
         <Button
           variant="ghost"
@@ -146,13 +148,15 @@ export function AccountStatusView({
         <>
           <div className="account-status-metrics">
             <div>
-              <span>今日剩余批改题额</span>
+              <span>网站批改额度</span>
               <strong>
-                {remaining
-                  ? `${remaining.questions} / 100`
-                  : reading
-                    ? "—"
-                    : "待确认"}
+                {remaining?.siteLimitsDisabled
+                  ? "未设置"
+                  : remaining
+                    ? `${remaining.questions} / 100`
+                    : reading
+                      ? "—"
+                      : "待确认"}
               </strong>
             </div>
             <div>

@@ -379,7 +379,6 @@ export async function createProductionModelDomainPorts(
   const dailyUsage = {
     ledger: new D1DailyUsage(db, {
       now: () => new Date(now()),
-      settledUsdLimits: true,
     }),
     async resolve(input: ApprovalRequest | ResourceApprovalRequest) {
       if ("resource" in input) {

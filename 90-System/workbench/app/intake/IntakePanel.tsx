@@ -149,7 +149,7 @@ const errors: Record<string, string> = {
   UNSAFE_OUTPUT: "整理结果未通过校验，未生成可用内容。",
   MODEL_DISABLED: "自动整理暂未启用。可以人工确认资料分类，不添加待办。",
   USAGE_LIMIT:
-    "今日或本月的平台 AI 额度已用完。原件和已有草稿仍保留，请次日或下月重新识别。",
+    "AI 服务暂不可用。原件和已有草稿仍保留，请检查服务商额度后重试。",
   RECLAIMED: "暂存已结束，文件可能已回收。请重新上传。",
   UNAVAILABLE: "服务暂时不可用，请稍后重试。",
   NETWORK_ERROR: "连接中断，结果尚未确认。请保留本页并重试同一次操作。",

@@ -9,12 +9,6 @@ import {
   encodeBudgetBinding,
   type FiniteBudgetPolicy,
 } from "./budget";
-import {
-  TEMPORARY_QUOTA_SQL,
-  TEMPORARY_QUOTA_UNTIL,
-  temporaryQuotaActive,
-  temporaryQuotaReservation,
-} from "./quota-window";
 
 const principal = z.union([
   z.enum(["legacy:admin", "legacy:preview"]),
@@ -78,8 +72,6 @@ const spent = "CASE WHEN state='settled' THEN charged_cost_micros ELSE 0 END";
 // Old records have no currency tag and always retain their original CNY value.
 const cnyBucket =
   "COALESCE(json_extract(budget_binding,'$.request.budgetCurrency'),'CNY')='CNY'";
-const usdBucket =
-  "json_extract(budget_binding,'$.request.budgetCurrency')='USD'";
 const activeQuestions =
   "CASE WHEN state IN ('reserved','sent','unknown','settled') THEN questions ELSE 0 END";
 const marker = "__legacy_budget_import__";
@@ -95,7 +87,6 @@ export class D1DailyUsage {
     {
       day: string;
       sentAt: string;
-      temporary: boolean;
       phase: "pending" | "started" | "cancelled";
     }
   >();
@@ -103,18 +94,10 @@ export class D1DailyUsage {
     readonly database: D1Database,
     private readonly options: {
       now?: () => Date;
-      settledUsdLimits?: boolean;
     } = {},
   ) {}
   private day() {
     return chinaDate(this.options.now?.() ?? new Date());
-  }
-  private temporaryActive() {
-    return temporaryQuotaActive(this.options.now?.() ?? new Date());
-  }
-  private checkTemporaryPeriod(reservedAt: string | null) {
-    if (temporaryQuotaReservation(reservedAt) && !this.temporaryActive())
-      throw new DailyUsageError("USAGE_LIMIT", 429);
   }
   private statement(sql: string, ...values: unknown[]) {
     return this.database.prepare(sql).bind(...values);
@@ -318,9 +301,7 @@ export class D1DailyUsage {
       monthlyCostMicros: Math.max(0, 100_000_000 - totals.t),
       // Kept for older clients; this value now means the current natural month.
       totalCostMicros: Math.max(0, 100_000_000 - totals.t),
-      ...(this.temporaryActive()
-        ? { temporaryUnlimitedUntil: TEMPORARY_QUOTA_UNTIL }
-        : {}),
+      siteLimitsDisabled: true,
     };
   }
   private async match(request: DailyUsageRequest, signal?: AbortSignal) {
@@ -363,8 +344,7 @@ export class D1DailyUsage {
         : {}),
     };
   }
-  // Deterministic practice consumes question allowance, with no money hold or
-  // provider-send marker. Ordinary reserve/settle and unknown holds stay intact.
+  // Deterministic practice records an idempotent result without a provider send.
   async deterministicPractice(
     raw: Pick<
       DailyUsageRequest,
@@ -404,13 +384,12 @@ export class D1DailyUsage {
     if (previous) return this.receipt(previous, true);
     const day = this.day(),
       stamp = (this.options.now?.() ?? new Date()).toISOString();
-    const admission = `((SELECT COALESCE(SUM(${activeQuestions}),0) FROM ai_daily_usage WHERE principal_key=? AND day=?)+?<=100 OR (?=1 AND ${TEMPORARY_QUOTA_SQL}))`;
     let inserted = false;
     try {
       const result = await this.run([
         this.statement(
           `INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,charged_cost_micros,state,reserved_at,settled_at,result_hash)
-          SELECT ?,?,?,'practice',?,?,0,0,'settled',?,?,? WHERE ${admission}
+          SELECT ?,?,?,'practice',?,?,0,0,'settled',?,?,?
           ON CONFLICT(attempt_id) DO NOTHING`,
           request.attemptId,
           day,
@@ -420,13 +399,9 @@ export class D1DailyUsage {
           stamp,
           stamp,
           resultHash,
-          request.principalKey,
-          day,
-          request.questions,
-          Number(this.temporaryActive()),
         ),
         this.statement(
-          "SELECT CASE WHEN EXISTS(SELECT 1 FROM ai_daily_usage WHERE attempt_id=? AND request_hash=? AND state='settled' AND reserved_cost_micros=0 AND charged_cost_micros=0 AND sent_at IS NULL AND result_hash=?) THEN 1 ELSE json('USAGE_LIMIT') END AS verified",
+          "SELECT CASE WHEN EXISTS(SELECT 1 FROM ai_daily_usage WHERE attempt_id=? AND request_hash=? AND state='settled' AND reserved_cost_micros=0 AND charged_cost_micros=0 AND sent_at IS NULL AND result_hash=?) THEN 1 ELSE json('USAGE_LEDGER_WRITE_FAILED') END AS verified",
           request.attemptId,
           hash,
           resultHash,
@@ -439,8 +414,6 @@ export class D1DailyUsage {
       const winner = await existing();
       if (winner) return this.receipt(winner, true);
       const remaining = await this.remaining(request.principalKey);
-      if (remaining.questions < request.questions)
-        throw new DailyUsageError("USAGE_LIMIT", 429, remaining);
       throw new DailyUsageError("UNAVAILABLE", 503, remaining);
     }
     return this.receipt((await existing())!, !inserted);
@@ -477,71 +450,12 @@ export class D1DailyUsage {
       )
         throw new DailyUsageError("INVALID_INPUT", 400);
     }
-    // Runtime USD admission uses recorded settled charges, without reserving
-    // this request's quote. Unsettled attempts remain in the ledger for replay
-    // protection, but are not claimed to be settled provider charges.
-    const settledUsd = isUsd && this.options.settledUsdLimits;
-    const admission = settledUsd
-      ? `((?=0 OR (SELECT COALESCE(SUM(${activeQuestions}),0) FROM ai_daily_usage WHERE principal_key=? AND day=?)+?<=100) AND (SELECT COALESCE(SUM(${spent}),0) FROM ai_daily_usage WHERE ${usdBucket} AND substr(day,1,7)=?)<100000000 AND (SELECT COALESCE(SUM(${spent}),0) FROM ai_daily_usage WHERE ${usdBucket} AND day=?)<5000000 OR (?=1 AND ${TEMPORARY_QUOTA_SQL}))`
-      : isUsd
-        ? `((?=0 OR (SELECT COALESCE(SUM(${activeQuestions}),0) FROM ai_daily_usage WHERE principal_key=? AND day=?)+?<=100) AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE ${usdBucket} AND (substr(day,1,7)=? OR state IN ('reserved','sent','unknown')))+?<=100000000 AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE ${usdBucket} AND (day=? OR state IN ('reserved','sent','unknown')))+?<=5000000 OR (?=1 AND ${TEMPORARY_QUOTA_SQL}))`
-        : `((?=0 OR (SELECT COALESCE(SUM(${activeQuestions}),0) FROM ai_daily_usage WHERE principal_key=? AND day=?) + ? <=100) AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE ${cnyBucket} AND substr(day,1,7)=?)+?<=? AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE ${cnyBucket} AND day=?)+?<=? AND (?='upload' OR ((SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE ${cnyBucket} AND purpose='practice' AND day=?)+?<=7000000 AND 100000000-(SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE ${cnyBucket} AND substr(day,1,7)=?)>=3000000+?)) OR (?=1 AND ${TEMPORARY_QUOTA_SQL})) AND (? IS NULL OR (SELECT COUNT(*) FROM ai_daily_usage WHERE budget_binding IS NOT NULL AND state NOT IN ('prepared','imported'))<?) AND (? IS NULL OR ?<>'acceptance' OR (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE ${cnyBucket} AND json_extract(budget_binding,'$.request.budgetStage')='acceptance')+?<=?)`;
-    const values = settledUsd
-      ? [
-          request.questions,
-          request.principalKey,
-          day,
-          request.questions,
-          day.slice(0, 7),
-          day,
-          Number(this.temporaryActive()),
-        ]
-      : isUsd
-        ? [
-            request.questions,
-            request.principalKey,
-            day,
-            request.questions,
-            day.slice(0, 7),
-            request.reservedCostMicros,
-            day,
-            request.reservedCostMicros,
-            Number(this.temporaryActive()),
-          ]
-        : [
-            request.questions,
-            request.principalKey,
-            day,
-            request.questions,
-            day.slice(0, 7),
-            request.reservedCostMicros,
-            Math.min(100_000_000, policy?.maxTotalCostMicros ?? 100_000_000),
-            day,
-            request.reservedCostMicros,
-            Math.min(10_000_000, policy?.maxDailyCostMicros ?? 10_000_000),
-            request.purpose,
-            day,
-            request.reservedCostMicros,
-            day.slice(0, 7),
-            request.reservedCostMicros,
-            Number(this.temporaryActive()),
-            policy?.maxCalls ?? null,
-            policy?.maxCalls ?? null,
-            policy?.maxAcceptanceCostMicros ?? null,
-            request.budgetBinding
-              ? parseBudgetRequest(JSON.parse(request.budgetBinding).request)
-                  .budgetStage
-              : "standard",
-            request.reservedCostMicros,
-            policy?.maxAcceptanceCostMicros ?? null,
-          ];
     const update = this.statement(
-      `UPDATE ai_daily_usage SET state='reserved',day=?,reserved_at=?,sent_at=NULL,settled_at=NULL,result_hash=NULL,charged_cost_micros=NULL WHERE attempt_id=? AND state IN ('prepared','not_sent') AND sent_at IS NULL AND request_hash=? AND ${admission}`,
+      `UPDATE ai_daily_usage SET state='reserved',day=?,reserved_at=?,sent_at=NULL,settled_at=NULL,result_hash=NULL,charged_cost_micros=NULL WHERE attempt_id=? AND state IN ('prepared','not_sent') AND sent_at IS NULL AND request_hash=?`,
       day,
       (this.options.now?.() ?? new Date()).toISOString(),
       request.attemptId,
       hash,
-      ...values,
     );
     const statements = [
       this.statement(
@@ -558,7 +472,7 @@ export class D1DailyUsage {
       ),
       update,
       this.statement(
-        "SELECT CASE WHEN EXISTS(SELECT 1 FROM ai_daily_usage WHERE attempt_id=? AND request_hash=? AND state='reserved') THEN 1 ELSE json('USAGE_LIMIT') END AS verified",
+        "SELECT CASE WHEN EXISTS(SELECT 1 FROM ai_daily_usage WHERE attempt_id=? AND request_hash=? AND state='reserved') THEN 1 ELSE json('USAGE_LEDGER_WRITE_FAILED') END AS verified",
         request.attemptId,
         hash,
       ),
@@ -570,12 +484,6 @@ export class D1DailyUsage {
       if (row && row.state !== "not_sent")
         return this.receipt(row, true, undefined, includeRemaining);
       const remaining = await this.remaining(request.principalKey);
-      const decision = await this.statement(
-        `SELECT (${admission}) AS allowed`,
-        ...values,
-      ).first<{ allowed: number }>();
-      if (decision?.allowed === 0)
-        throw new DailyUsageError("USAGE_LIMIT", 429, remaining);
       throw new DailyUsageError("UNAVAILABLE", 503, remaining);
     }
     return this.receipt(
@@ -609,15 +517,12 @@ export class D1DailyUsage {
         409,
         await this.remaining(request.principalKey, signal),
       );
-    this.checkTemporaryPeriod(row.reserved_at);
-    const temporary = temporaryQuotaReservation(row.reserved_at);
     const sentAt = (this.options.now?.() ?? new Date()).toISOString();
     const statements = [
       this.statement(
-        `UPDATE ai_daily_usage SET state='sent',sent_at=? WHERE attempt_id=? AND state='reserved' AND (?=0 OR ${TEMPORARY_QUOTA_SQL})`,
+        `UPDATE ai_daily_usage SET state='sent',sent_at=? WHERE attempt_id=? AND state='reserved'`,
         sentAt,
         request.attemptId,
-        Number(temporary),
       ),
       this.statement(
         "SELECT CASE WHEN changes()=1 THEN 1 ELSE json('USAGE_ALREADY_SENT') END AS verified",
@@ -636,7 +541,6 @@ export class D1DailyUsage {
     this.sendPeriods.set(request.attemptId, {
       day: row.day,
       sentAt,
-      temporary,
       phase: "pending",
     });
     checkActive(signal);
@@ -648,8 +552,6 @@ export class D1DailyUsage {
     const period = this.sendPeriods.get(attemptId);
     if (!period || period.day !== this.day())
       throw new DailyUsageError("DAY_CHANGED", 409);
-    if (period.temporary && !this.temporaryActive())
-      throw new DailyUsageError("USAGE_LIMIT", 429);
   }
   markTransportStarted(attemptId: string): void {
     this.assertSendPeriod(attemptId);
@@ -699,7 +601,6 @@ export class D1DailyUsage {
     if (!row || row.day !== this.day())
       throw new DailyUsageError("DAY_CHANGED", 409);
     if (row.state !== "sent") throw new DailyUsageError("ATTEMPT_REPLAY", 409);
-    this.checkTemporaryPeriod(row.reserved_at);
   }
   async settle(
     request: DailyUsageRequest,

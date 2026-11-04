@@ -175,6 +175,7 @@ export const practiceRemainingSchema = z
       .optional(),
     questions: z.number().int().min(0).max(100),
     temporaryUnlimitedUntil: z.string().datetime({ offset: true }).optional(),
+    siteLimitsDisabled: z.boolean().optional(),
     practiceCostMicros: z.number().int().min(0).max(100_000_000),
     dailyCostMicros: z.number().int().min(0).max(10_000_000),
     monthlyCostMicros: z.number().int().min(0).max(100_000_000).optional(),

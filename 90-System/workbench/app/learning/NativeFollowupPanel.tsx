@@ -2012,14 +2012,18 @@ function BoundFollowupPanel({
             </button>
           )}
           <p className="learning-quota" role="status">
-            {remaining
-              ? temporaryQuota ||
-                `${remaining.day}（北京时间）上次读取剩余 ${remaining.questions}/100 题。额度可能变化，检查时会再次核对。`
-              : "尚未取得剩余额度；作答仍可保存，检查时会核对额度。"}
+            {remaining?.siteLimitsDisabled
+              ? "网站未设置 AI 额度，服务商限制仍然适用。"
+              : remaining
+                ? temporaryQuota ||
+                  `${remaining.day}（北京时间）上次读取剩余 ${remaining.questions}/100 题。额度可能变化，检查时会再次核对。`
+                : "尚未取得剩余额度；作答仍可保存，检查时会核对额度。"}
           </p>
-          <p className="followup-caption">
-            每次检查会核对当天额度；实际使用情况以系统确认结果为准。
-          </p>
+          {!remaining?.siteLimitsDisabled && (
+            <p className="followup-caption">
+              每次检查会核对当天额度；实际使用情况以系统确认结果为准。
+            </p>
+          )}
           {session.guided.state !== "passed" &&
             (mode === "disabled" ||
               principal.kind !== "account" ||
