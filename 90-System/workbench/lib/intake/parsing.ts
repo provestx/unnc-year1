@@ -761,6 +761,73 @@ const defaultPdfLoader = async (): Promise<PdfJsAdapter> =>
 /** Retained PDF adapter; the revision 2 factory below dispatches all formats. */
 export class PdfDocumentParser implements DocumentParser {
   constructor(private readonly options: ParserOptions = {}) {}
+  // Rendering continuation pages does not consume parsed text. Keep this
+  // separate from parse() so placeholders can never be mistaken for evidence.
+  async renderPagesOnly(
+    bytes: Uint8Array,
+    filename: string,
+    render: (doc: unknown, signal: AbortSignal) => Promise<void>,
+  ): Promise<number> {
+    const limits = limitsFor(this.options);
+    if (checkBytes(bytes, filename, limits) !== "pdf")
+      throw new IntakeError("INVALID_INPUT", 415);
+    const source = Uint8Array.from(bytes);
+    let task: PdfLoadingTask | undefined,
+      destroyed = false;
+    const destroy = () => {
+      if (!destroyed && task) {
+        destroyed = true;
+        try {
+          void Promise.resolve(task.destroy()).catch(() => {});
+        } catch {
+          /* best effort */
+        }
+      }
+    };
+    return timed(
+      limits,
+      async (budget) => {
+        let pdf: PdfJsAdapter;
+        try {
+          pdf = await (this.options.loadPdfJs ?? defaultPdfLoader)();
+        } catch {
+          throw new IntakeError("UNAVAILABLE", 503, true);
+        }
+        budget.check();
+        if (budget.signal.aborted)
+          throw new IntakeError("UNAVAILABLE", 503, true);
+        task = pdf.getDocument({
+          data: source,
+          isEvalSupported: false,
+          enableXfa: false,
+          useWorkerFetch: false,
+          useSystemFonts: false,
+          disableFontFace: true,
+          stopAtErrors: true,
+          disableAutoFetch: true,
+          maxImageSize: limits.maxImagePixels,
+          verbosity: 0,
+        });
+        let doc: PdfDocument;
+        try {
+          doc = await task.promise;
+        } catch (error) {
+          if (error instanceof Error && error.name === "PasswordException")
+            throw new IntakeError("PDF_PASSWORD_REQUIRED", 422);
+          throw error;
+        }
+        budget.check();
+        if (!Number.isSafeInteger(doc.numPages) || doc.numPages < 1)
+          throw bad();
+        if (doc.numPages > limits.maxPages) throw tooLarge();
+        await render(doc, budget.signal);
+        budget.check();
+        return doc.numPages;
+      },
+      destroy,
+      this.options.signal,
+    ).finally(destroy);
+  }
   async parse(bytes: Uint8Array, filename: string): Promise<ParsedDocument> {
     const limits = limitsFor(this.options);
     if (checkBytes(bytes, filename, limits) !== "pdf")

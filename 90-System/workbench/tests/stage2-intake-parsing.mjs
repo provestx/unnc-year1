@@ -1246,6 +1246,58 @@ test("PDF actual page count is checked before page extraction", async () => {
   assert.equal(fake.state.pageReads, 0);
   assert.equal(fake.state.destroys, 1);
 });
+test("render-only PDF ranges avoid extracting unrelated pages and retain limits", async () => {
+  const baseline = fakePdf({ count: 120 });
+  await p
+    .createPdfDocumentParser(baseline.options)
+    .parse(pdfFixture(), "x.pdf");
+  assert.equal(baseline.state.pageReads, 120);
+  const fake = fakePdf({ count: 120 });
+  const parser = p.createPdfDocumentParser(fake.options);
+  const count = await parser.renderPagesOnly(
+    pdfFixture(),
+    "x.pdf",
+    async (doc) => {
+      for (let page = 33; page <= 40; page++) await doc.getPage(page);
+    },
+  );
+  assert.equal(count, 120);
+  assert.equal(fake.state.pageReads, 8);
+  assert.equal(fake.state.metadataReads, 0);
+  assert.equal(fake.state.destroys, 1);
+  const oversized = fakePdf({ count: 2001 });
+  await assert.rejects(
+    p
+      .createPdfDocumentParser(oversized.options)
+      .renderPagesOnly(pdfFixture(), "x.pdf", async () =>
+        assert.fail("must not render"),
+      ),
+    code("INVALID_INPUT", 413),
+  );
+  assert.equal(oversized.state.pageReads, 0);
+  assert.equal(oversized.state.destroys, 1);
+  await assert.rejects(
+    p
+      .createPdfDocumentParser(pdfOptions)
+      .renderPagesOnly(passwordPdf, "locked.pdf", async () =>
+        assert.fail("must not render"),
+      ),
+    code("PDF_PASSWORD_REQUIRED", 422),
+  );
+  const controller = new AbortController();
+  const cancelled = fakePdf();
+  let started;
+  const entered = new Promise((resolve) => { started = resolve; });
+  const work = p.createPdfDocumentParser({ ...cancelled.options, signal: controller.signal })
+    .renderPagesOnly(pdfFixture(), "x.pdf", async () => {
+      started();
+      await new Promise(() => {});
+    });
+  await entered;
+  controller.abort();
+  await assert.rejects(work, code("UNAVAILABLE", 503));
+  assert.equal(cancelled.state.destroys, 1);
+});
 test("passive parser never reads action, annotation or attachment APIs", async () => {
   for (const options of [
     { scripts: { OpenAction: ["evil"] } },
