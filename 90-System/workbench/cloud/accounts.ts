@@ -134,6 +134,7 @@ export type Identity = {
   usernameNormalized?: string;
 };
 type Helpers = {
+  readOnlyIdentity?: boolean;
   legacyRole: (r: Request, s: string) => Promise<"admin" | "preview" | null>;
   destination: (v: unknown, o: string) => string;
   waitUntil?: (work: Promise<unknown>) => void;
@@ -1853,7 +1854,9 @@ export async function accountAuth(
         releaseKdf();
       }
     }
-    const identity = await identify(env, request, helpers);
+    const identity = await identify(env, request, helpers, {
+      touchSession: !helpers.readOnlyIdentity,
+    });
     // Only the plain public root gets an introduction. Every private deep link,
     // query route, API and mutation keeps the existing authentication boundary.
     if (
