@@ -15,7 +15,7 @@ import { stage3Fixture } from "./fixtures/stage3-runtime-fixture.mjs";
 const apiFor = (t) =>
   stage2Api(t, {
     additionalExports:
-      'export {acceptedLearningPrincipal} from "./cloud/learning/background-authority.ts";export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-execution.ts";export {createDeepSeekDraftProvider} from "./cloud/intake/deepseek.ts";export {createD1PrivateLearningSource} from "./cloud/learning/private-source.ts";export {ArchivedOcrPreparation} from "./cloud/learning/ocr-preparation.ts";export {ArchivedOcrRunner} from "./cloud/learning/ocr-runner.ts";export {draftValidator} from "./lib/intake/validation.ts";export {learningModelHash} from "./cloud/learning/model.ts";export {PrivateLearningService} from "./cloud/learning/service.ts";export {D1LearningRepository} from "./cloud/learning/repository.ts";export {createD1LearningCommitGuard} from "./cloud/learning/commit-guard.ts";export * from "./cloud/intake/daily-usage.ts";export {readAccountAuthority} from "./cloud/access/grants.ts";',
+      'export {acceptedLearningPrincipal} from "./cloud/learning/background-authority.ts";export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-execution.ts";export {createTextBatchState} from "./cloud/intake/batch-state.ts";export {createDeepSeekDraftProvider} from "./cloud/intake/deepseek.ts";export {createD1PrivateLearningSource} from "./cloud/learning/private-source.ts";export {ArchivedOcrPreparation} from "./cloud/learning/ocr-preparation.ts";export {ArchivedOcrRunner} from "./cloud/learning/ocr-runner.ts";export {draftValidator} from "./lib/intake/validation.ts";export {learningModelHash} from "./cloud/learning/model.ts";export {PrivateLearningService} from "./cloud/learning/service.ts";export {D1LearningRepository} from "./cloud/learning/repository.ts";export {createD1LearningCommitGuard} from "./cloud/learning/commit-guard.ts";export * from "./cloud/intake/daily-usage.ts";export {readAccountAuthority} from "./cloud/access/grants.ts";',
   });
 const draft = (input) => ({
   schemaVersion: "unnc-stage2-v1",
@@ -155,7 +155,8 @@ async function setup(
       const wire = JSON.parse(init.body);
       assert.deepEqual(wire.thinking, { type: "disabled" });
       assert.equal(Object.hasOwn(wire, "reasoning_effort"), false);
-      const input = JSON.parse(JSON.parse(wire.messages[1].content).source);
+      const source = JSON.parse(wire.messages[1].content).source;
+      const input = typeof source === "string" ? JSON.parse(source) : source;
       await beforeResponse(input, init.signal);
       return Response.json(
         {
@@ -270,6 +271,27 @@ async function setup(
     },
   };
 }
+test("D1: trusted V2 text plan fails closed at the legacy transport before sending", async (t) => {
+  const f = await setup(t);
+  const original = await f.input();
+  let plan;
+  const row = await f.DB.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(original.intakeId).first();
+  const record = JSON.parse(row.payload);
+  plan = await f.api.createTextBatchState({
+    ownerId: record.ownerId, intakeId: original.intakeId,
+    parentOperationId: original.operationId, workingRevision: record.status.revision,
+    originalSha256: record.original.serverSha256, pages: record.pages,
+    batches: [record.pages.map((page) => ({ ...page, start: 0, end: page.text.length }))],
+    promptFormat: "flat-v2",
+  });
+  await f.alter(original, (current) => { current.textBatches = plan; });
+  const batch = { ...original, operationId: plan.batches[0].operationId,
+    textBatch: { parentOperationId: original.operationId, index: 0 } };
+  await assert.rejects(f.pair.draftProvider.classify(batch));
+  assert.equal(f.sends(), 0);
+  assert.equal(f.keyReads(), 0);
+});
+
 test("D1 archived OCR uses the reviewed executor, shared ledger and immutable original", async (t) => {
   const f=await setup(t);
   await f.run("CREATE TABLE IF NOT EXISTS material_display_names(owner_id TEXT,version_id TEXT,display_name TEXT)");
