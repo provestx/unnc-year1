@@ -7,6 +7,7 @@ test("quick deployment retains the active version's assets and checks the homepa
   const previous = { id: "old" };
   const result = await deployQuick({
     sha: "a".repeat(40),
+    assertReleaseReady: async () => {},
     lock: async (action) => {
       calls.push(action);
       return { held: true };
@@ -42,6 +43,7 @@ test("quick deployment retains the active version's assets and checks the homepa
   });
   assert.deepEqual(calls, [
     "acquire",
+    "assert",
     "migrate",
     "assert",
     "active",
@@ -59,6 +61,7 @@ test("a failed homepage check reports failure and releases the lease", async () 
   await assert.rejects(
     deployQuick({
       sha: "a".repeat(40),
+      assertReleaseReady: async () => {},
       lock: async (action) => {
         calls.push(action);
         return { held: true };
@@ -79,6 +82,7 @@ test("a failed migration does not deploy and releases the lease", async () => {
   await assert.rejects(
     deployQuick({
       sha: "a".repeat(40),
+      assertReleaseReady: async () => {},
       lock: async (action) => {
         calls.push(action);
         return { held: true };
@@ -91,6 +95,26 @@ test("a failed migration does not deploy and releases the lease", async () => {
       },
     }),
     /migration failed/,
+  );
+  assert.deepEqual(calls, ["acquire", "assert", "release"]);
+});
+
+test("unfinished large provisioning blocks migrations and normal deployment", async () => {
+  const calls = [];
+  await assert.rejects(
+    deployQuick({
+      sha: "a".repeat(40),
+      lock: async (action) => {
+        calls.push(action);
+        return { held: true };
+      },
+      assertReleaseReady: async () => {
+        throw Error("Unfinished large release");
+      },
+      migrate: async () => calls.push("migrate"),
+      select: async () => calls.push("select"),
+    }),
+    /Unfinished large release/,
   );
   assert.deepEqual(calls, ["acquire", "release"]);
 });

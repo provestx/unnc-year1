@@ -103,34 +103,58 @@ export const bindingStructure = (version) =>
   version.resources.bindings
     .map(({ name, type }) => ({ name, type }))
     .sort((a, b) => a.name.localeCompare(b.name));
-export const requiredFlags = (version) =>
+export const requiredFlags = (version, { preserveMaintenance = false } = {}) =>
   Object.fromEntries(
-    Object.entries(releaseVariables).map(([name, expected]) => {
-      const row = version.resources.bindings.find((item) => item.name === name);
-      return [
-        name,
-        {
-          present: Boolean(row),
-          plainText: row?.type === "plain_text",
-          satisfiesDesired: row?.text === expected,
-        },
-      ];
-    }),
+    Object.entries(releaseVariables)
+      .filter(
+        ([name]) =>
+          !preserveMaintenance || name !== "STAGE2_MAINTENANCE_ENABLED",
+      )
+      .map(([name, expected]) => {
+        const row = version.resources.bindings.find(
+          (item) => item.name === name,
+        );
+        return [
+          name,
+          {
+            present: Boolean(row),
+            plainText: row?.type === "plain_text",
+            satisfiesDesired: row?.text === expected,
+          },
+        ];
+      }),
   );
 const emailSender = "noreply@unncstudy.online";
 export function bindingDeclarations(
   structure,
-  { addEmailBinding = false, emailRecipient } = {},
+  { addEmailBinding = false, emailRecipient, preserveMaintenance = false } = {},
 ) {
+  const overrides = preserveMaintenance
+    ? Object.fromEntries(
+        Object.entries(releaseVariables).filter(
+          ([name]) => name !== "STAGE2_MAINTENANCE_ENABLED",
+        ),
+      )
+    : releaseVariables;
+  if (preserveMaintenance) {
+    const row = structure.find(
+      ({ name }) => name === "STAGE2_MAINTENANCE_ENABLED",
+    );
+    if (
+      row &&
+      (row.type !== "plain_text" || !["true", "false"].includes(row.text))
+    )
+      throw new Error("Maintenance binding unavailable");
+  }
   const declarations = [
     ...structure
       .filter(
         ({ name }) =>
-          !Object.hasOwn(releaseVariables, name) &&
+          !Object.hasOwn(overrides, name) &&
           !(publicEmailRelease && name === "EMAIL"),
       )
       .map(({ name }) => ({ name, type: "inherit" })),
-    ...Object.entries(releaseVariables).map(([name, text]) => ({
+    ...Object.entries(overrides).map(([name, text]) => ({
       name,
       type: "plain_text",
       text,

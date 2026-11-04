@@ -10,6 +10,7 @@ const active = () => ({ id, version: { resources: { bindings: [
   { name: "ASSETS", type: "assets" }, { name: "DB", type: "d1" },
   { name: "MATERIAL_ORIGINALS", type: "r2_bucket" }, { name: "MATERIAL_CLEAN", type: "r2_bucket" },
   { name: "PRIVATE_SECRET", type: "secret_text", text: "SYNTHETIC_SECRET_DO_NOT_COPY" },
+  { name: "STAGE2_MAINTENANCE_ENABLED", type: "plain_text", text: "true" },
 ] } } });
 
 test("existing retained serializer creates an offline candidate with all bindings and additive DO migrations", async (t) => {
@@ -41,7 +42,7 @@ test("existing retained serializer creates an offline candidate with all binding
   assert.deepEqual(metadata.migrations, { old_tag: "v1", new_tag: "v4-large-image", steps: [
     { new_sqlite_classes: ["LargePdfContainer"] }, { new_sqlite_classes: ["LargeOfficeContainer"] }, { new_sqlite_classes: ["LargeImageContainer"] },
   ] });
-  for (const name of ["ASSETS", "DB", "MATERIAL_ORIGINALS", "MATERIAL_CLEAN", "PRIVATE_SECRET"])
+  for (const name of ["ASSETS", "DB", "MATERIAL_ORIGINALS", "MATERIAL_CLEAN", "PRIVATE_SECRET", "STAGE2_MAINTENANCE_ENABLED"])
     assert.deepEqual(metadata.bindings.find((row) => row.name === name), { name, type: "inherit" });
   assert.equal(metadata.bindings.filter((row) => row.type === "durable_object_namespace").length, 3);
   assert.doesNotMatch(JSON.stringify(metadata), /SYNTHETIC_SECRET_DO_NOT_COPY/);

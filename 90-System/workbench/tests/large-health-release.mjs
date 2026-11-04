@@ -52,6 +52,7 @@ function fixture({ changed = false, enabled = false, held = true } = {}) {
         id: changed && reads++ ? "changed" : "initial",
         version: v,
       }),
+      reconcile: async () => {},
       probe: async () => {
         calls.push("probe");
         return result;

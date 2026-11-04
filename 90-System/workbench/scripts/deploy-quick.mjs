@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { readBuildCommit } from "../build/version-plugin.mjs";
 import { lease } from "../../cloud-backup/lease.mjs";
+import { assertNoUnfinishedLargeRelease } from "./large-release-interlock.mjs";
 import {
   productionOrigin,
   releaseConfig,
@@ -26,6 +27,7 @@ export async function deployQuick({
   select = selectVersion,
   migrate = wrangler,
   request = fetch,
+  assertReleaseReady = assertNoUnfinishedLargeRelease,
 } = {}) {
   const owner = `quick:${randomUUID()}`;
   const acquired = await lock("acquire", owner);
@@ -33,6 +35,8 @@ export async function deployQuick({
     throw new Error("Another production operation holds the study lease");
   let directory;
   try {
+    await assertReleaseReady();
+    await lock("assert", owner);
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-quick-deploy-"));
     const config = releaseConfig(directory, {
       migrationsDir: fileURLToPath(

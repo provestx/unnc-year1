@@ -5,6 +5,8 @@ import { readActiveVersion } from "./release-retained-upload.mjs";
 import { inspectLargeUploadResourceBindings } from "./large-upload-resource-check.mjs";
 import { runLargePrivateHealth } from "./run-large-private-health.mjs";
 import { lease } from "../../cloud-backup/lease.mjs";
+import { reconcileLargeHealth } from "./large-release-interlock.mjs";
+import { verifyLargeContainerApplications } from "./large-release-cloudflare-adapter.mjs";
 
 // The same lease and workflow concurrency as ordinary deployment prevent a
 // health probe from racing a release. This does not create or select a version.
@@ -13,6 +15,7 @@ export async function runLargeHealthRelease({
   lock = lease,
   active = readActiveVersion,
   probe = runLargePrivateHealth,
+  reconcile = reconcileLargeHealth,
 } = {}) {
   requireDispatch(env);
   const sha = env.GITHUB_SHA;
@@ -44,6 +47,13 @@ export async function runLargeHealthRelease({
     const after = await active();
     if (after.id !== before.id)
       throw Error("Active version changed during health check");
+    await reconcile({
+      owner,
+      sha,
+      active: after,
+      verifyApps: verifyLargeContainerApplications,
+      readActive: active,
+    });
     return {
       allPrivateContainersReady: true,
       featureEnabled: false,

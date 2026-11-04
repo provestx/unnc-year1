@@ -176,3 +176,27 @@ test("changed candidate assets or enabled upload stop before container creation"
     assert.equal(f.events.includes("select"), false);
   }
 });
+
+test("failed health leaves the closed version selected and blocks ordinary deployment", async () => {
+  const f = fixture();
+  f.options.health = async () => {
+    throw Error("container not ready");
+  };
+  await assert.rejects(
+    runLargeProvisionRelease(f.options),
+    /container not ready/,
+  );
+  const record = JSON.parse(
+    f.sql.prepare("SELECT payload FROM task_sync_state").get().payload,
+  );
+  assert.equal(record.phase, "container-health-failed");
+  assert.equal(record.activeVersionId, "initial");
+  assert.equal(record.candidateVersionId, "candidate");
+  assert.equal((await f.options.active()).id, "candidate");
+  const { assertNoUnfinishedLargeRelease } =
+    await import("../scripts/large-release-interlock.mjs");
+  await assert.rejects(
+    assertNoUnfinishedLargeRelease({ query: f.options.query }),
+    /reconciliation/,
+  );
+});

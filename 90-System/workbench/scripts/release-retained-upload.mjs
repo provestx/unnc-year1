@@ -43,6 +43,7 @@ export async function serializeRetained({
   configPath = "dist/server/wrangler.json",
   run,
   validation = false,
+  preserveMaintenance = false,
   addEmailBinding = false,
   emailRecipient,
 }) {
@@ -53,13 +54,38 @@ export async function serializeRetained({
   const containers = input.containers;
   const durable = input.durable_objects?.bindings;
   const migrations = input.migrations;
-  const largeClasses = new Set(["LargePdfContainer", "LargeOfficeContainer", "LargeImageContainer"]);
-  if ((containers !== undefined && (!Array.isArray(containers) || containers.length > 0)) ||
-      (durable !== undefined && (!Array.isArray(durable) || durable.some((item) =>
-        largeClasses.has(item?.class_name) || ["LARGE_PDF_CONTAINER", "LARGE_OFFICE_CONTAINER", "LARGE_IMAGE_CONTAINER"].includes(item?.name)))) ||
-      (migrations !== undefined && (!Array.isArray(migrations) || migrations.some((item) =>
-        ["new_classes", "new_sqlite_classes"].some((key) => Array.isArray(item?.[key]) && item[key].some((name) => largeClasses.has(name)))))))
-    throw new Error("Container candidate needs a separately verified provisioning workflow");
+  const largeClasses = new Set([
+    "LargePdfContainer",
+    "LargeOfficeContainer",
+    "LargeImageContainer",
+  ]);
+  if (
+    (containers !== undefined &&
+      (!Array.isArray(containers) || containers.length > 0)) ||
+    (durable !== undefined &&
+      (!Array.isArray(durable) ||
+        durable.some(
+          (item) =>
+            largeClasses.has(item?.class_name) ||
+            [
+              "LARGE_PDF_CONTAINER",
+              "LARGE_OFFICE_CONTAINER",
+              "LARGE_IMAGE_CONTAINER",
+            ].includes(item?.name),
+        ))) ||
+    (migrations !== undefined &&
+      (!Array.isArray(migrations) ||
+        migrations.some((item) =>
+          ["new_classes", "new_sqlite_classes"].some(
+            (key) =>
+              Array.isArray(item?.[key]) &&
+              item[key].some((name) => largeClasses.has(name)),
+          ),
+        )))
+  )
+    throw new Error(
+      "Container candidate needs a separately verified provisioning workflow",
+    );
   // Data-only allowlist: discard build commands, hooks, environments and all
   // candidate resource/secret configuration before invoking an offline tool.
   const config = {
@@ -149,6 +175,7 @@ export async function serializeRetained({
     metadata.bindings = bindingDeclarations(active.version.resources.bindings, {
       addEmailBinding,
       emailRecipient,
+      preserveMaintenance,
     });
     metadata.keep_bindings = [
       "plain_text",

@@ -18,11 +18,12 @@ import {
 } from "./release-retained-upload.mjs";
 import { compareLargeUploadBindingTransition } from "./large-upload-resource-check.mjs";
 import { runLargePrivateHealth } from "./run-large-private-health.mjs";
+import { largeReleaseCheckpointKey } from "./large-release-interlock.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const checkpointKey = "release:large-container-provision:v1";
+const checkpointKey = largeReleaseCheckpointKey;
 const sourcePattern = /^[a-f0-9]{40}$/;
 const leaseCondition =
   "EXISTS(SELECT 1 FROM study_writer_lease WHERE id='study' AND owner=? AND expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER))";
@@ -227,13 +228,22 @@ export async function runLargeProvisionRelease({
     await checkpoint.update({ phase: "closed-candidate-selected" });
     await assertLease();
     await checkpoint.update({ phase: "container-health-starting" });
-    const ready = await health();
-    if (
-      ready?.allPrivateContainersReady !== true ||
-      ready.uploadEnabled !== false ||
-      ready.fullUploadVerified !== false
-    )
-      throw Error("Private container readiness unconfirmed");
+    let ready;
+    try {
+      ready = await health();
+      if (
+        ready?.allPrivateContainersReady !== true ||
+        ready.uploadEnabled !== false ||
+        ready.fullUploadVerified !== false
+      )
+        throw Error("Private container readiness unconfirmed");
+    } catch (error) {
+      // The closed candidate may already serve traffic. Do not automatically
+      // roll back; persist both version IDs and block ordinary releases until
+      // an authorized operator checks the active version and reconciles it.
+      await checkpoint.update({ phase: "container-health-failed" });
+      throw error;
+    }
     await assertLease();
     if ((await active()).id !== result.candidateVersionId)
       throw Error("Active Worker changed during health check");
@@ -258,7 +268,7 @@ if (
     console.log(JSON.stringify(await runLargeProvisionRelease()));
   } catch {
     console.error(
-      "Large provisioning stopped or has an uncertain outcome; inspect its durable checkpoint and provider state before any retry. Upload remains closed.",
+      "Large provisioning stopped or has an uncertain outcome. The closed candidate may serve traffic. Inspect the durable checkpoint, active and previous version, and applications. If the same candidate and source are active, the large-health workflow can recheck readiness and reconcile; otherwise stop for operator review. Do not delete the checkpoint or retry provisioning blindly. Ordinary deployment stays blocked; no automatic rollback was attempted.",
     );
     process.exitCode = 1;
   }
