@@ -1854,6 +1854,8 @@ export async function runReleaseValidation({
       command("typescript", "npm", ["exec", "tsc", "--", "--noEmit"]);
       command("lint", "npm", ["run", "lint"]);
       command("format", "npm", ["run", "format:check"]);
+    }
+    if (report.selection.browserFiles.length > 0) {
       command(
         "chromium-install",
         "npm",
@@ -1867,7 +1869,7 @@ export async function runReleaseValidation({
       ]);
     }
     const chromiumPath = path.join(cwd, "outputs/targeted/chromium.json");
-    if (fs.existsSync(chromiumPath))
+    if (report.selection.browserFiles.length > 0 && fs.existsSync(chromiumPath))
       childEnv.CHROMIUM_EXECUTABLE = JSON.parse(
         fs.readFileSync(chromiumPath),
       ).executable;

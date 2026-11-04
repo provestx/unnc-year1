@@ -105,7 +105,7 @@ test("a failed Chromium runtime cannot build or seal an artifact", async (t) => 
       ...f,
       select: async () => ({
         nodeFiles: [],
-        browserFiles: [],
+        browserFiles: ["tests/browser/synthetic.mjs"],
         fullRegression: false,
       }),
       spawn: (executable, args, options) => {
@@ -144,6 +144,26 @@ test("a failed Chromium runtime cannot build or seal an artifact", async (t) => 
     fs.existsSync(path.join(f.cwd, "outputs/regression/build.json")),
     false,
   );
+});
+
+test("Node-only validation does not install or verify Chromium", async (t) => {
+  const f = fixture(t);
+  const result = await runReleaseValidation({
+    ...f,
+    select: async () => ({
+      nodeFiles: ["tests/synthetic.mjs"],
+      browserFiles: [],
+      fullRegression: false,
+    }),
+    spawn: () => ({ status: 0 }),
+    provenance: () => ({ actualCheckout: f.head }),
+  });
+  const phases = result.commands.map((command) => command.phase);
+  assert.ok(phases.includes("selected-node"));
+  assert.ok(phases.includes("build"));
+  assert.ok(!phases.includes("chromium-install"));
+  assert.ok(!phases.includes("chromium-executable"));
+  assert.ok(!phases.includes("selected-browser"));
 });
 
 test("original artifact seals once before fixtures, retains identity and actual wider scope", async (t) => {
