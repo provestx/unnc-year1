@@ -594,7 +594,9 @@ export async function stage2PublicRequest(
       bindAccountLifecycle(env.DB, []);
       return stage2Request(request, {
         identity: createIdentityPort(env, { readOnly: true }),
-        mutationGuard: async () => { throw new AccessError("UNAVAILABLE", 503, true); },
+        mutationGuard: async () => {
+          throw new AccessError("UNAVAILABLE", 503, true);
+        },
       });
     }
     return accessErrorResponse(new AccessError("UNAVAILABLE", 503, true));

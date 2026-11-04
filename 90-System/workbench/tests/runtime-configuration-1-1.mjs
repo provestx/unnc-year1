@@ -52,45 +52,98 @@ const setting = (enabled) => ({
 
 test("D1 account identity remains read-only when reviewed AI assembly is unavailable", async (t) => {
   const api = await apiFor(t);
-  const f = await runtimeFixture(t, { api, runtime: "D1", enabled: false, r2Buckets });
+  const f = await runtimeFixture(t, {
+    api,
+    runtime: "D1",
+    enabled: false,
+    r2Buckets,
+  });
   await learningSchema(f);
   Object.assign(f.env, {
-    ACCOUNT_PREVIEW: undefined, ACCOUNT_PREVIEW_HTTP_ORIGIN: undefined,
-    STAGE2_ACCESS_ENABLED: "true", ACCOUNTS_ENABLED: "true", MODEL_PROVIDER: "openai",
+    ACCOUNT_PREVIEW: undefined,
+    ACCOUNT_PREVIEW_HTTP_ORIGIN: undefined,
+    STAGE2_ACCESS_ENABLED: "true",
+    ACCOUNTS_ENABLED: "true",
+    MODEL_PROVIDER: "openai",
     OPENAI_REVIEW_SOURCE_REVISION: "a".repeat(40),
-    MATERIAL_ORIGINALS: f.r2.MATERIAL_ORIGINALS, MATERIAL_CLEAN: f.r2.MATERIAL_CLEAN,
+    MATERIAL_ORIGINALS: f.r2.MATERIAL_ORIGINALS,
+    MATERIAL_CLEAN: f.r2.MATERIAL_CLEAN,
   });
-  await assert.rejects(api.ensureConfiguredProductionRuntime(f.env, "b".repeat(40)));
+  await assert.rejects(
+    api.ensureConfiguredProductionRuntime(f.env, "b".repeat(40)),
+  );
   assert.equal(api.stage2Runtime(f.env), undefined);
-  const request = (path = "/api/local/v2/me", token = "v2." + "1".repeat(64), method = "GET") => new Request("https://synthetic.invalid" + path, {method, headers: token ? {Cookie: "__Host-workbench=" + token} : {}});
-  const call = (path, token, method) => api.stage2PublicRequest(request(path, token, method), f.env);
+  const request = (
+    path = "/api/local/v2/me",
+    token = "v2." + "1".repeat(64),
+    method = "GET",
+  ) =>
+    new Request("https://synthetic.invalid" + path, {
+      method,
+      headers: token ? { Cookie: "__Host-workbench=" + token } : {},
+    });
+  const call = (path, token, method) =>
+    api.stage2PublicRequest(request(path, token, method), f.env);
   const old = Date.now() - 120000;
-  await f.run("UPDATE auth_sessions SET last_seen_at=? WHERE user_id=?", old, ALICE);
+  await f.run(
+    "UPDATE auth_sessions SET last_seen_at=? WHERE user_id=?",
+    old,
+    ALICE,
+  );
   let reply = await call();
   assert.equal(reply.status, 200, await reply.clone().text());
   const me = await reply.json();
   assert.equal(me.accountId, ALICE);
   assert.equal(me.dataOwner, ALICE);
-  await f.run("CREATE TABLE IF NOT EXISTS registration_email_invites (claimed_by TEXT, verified_at TEXT)");
+  await f.run(
+    "CREATE TABLE IF NOT EXISTS registration_email_invites (claimed_by TEXT, verified_at TEXT)",
+  );
   const viaHandler = await api.cloudRequest(request(), f.env);
   assert.equal(viaHandler.status, 200, await viaHandler.clone().text());
   assert.equal((await viaHandler.json()).accountId, ALICE);
   assert.equal(reply.headers.get("Cache-Control"), "private, no-store");
-  assert.equal((await f.DB.prepare("SELECT last_seen_at FROM auth_sessions WHERE user_id=?").bind(ALICE).first()).last_seen_at, old);
-  await f.run("INSERT INTO registration_email_invites(claimed_by,verified_at) VALUES(?,NULL)", ALICE);
+  assert.equal(
+    (
+      await f.DB.prepare(
+        "SELECT last_seen_at FROM auth_sessions WHERE user_id=?",
+      )
+        .bind(ALICE)
+        .first()
+    ).last_seen_at,
+    old,
+  );
+  await f.run(
+    "INSERT INTO registration_email_invites(claimed_by,verified_at) VALUES(?,NULL)",
+    ALICE,
+  );
   assert.equal((await api.cloudRequest(request(), f.env)).status, 403);
-  await f.run("DELETE FROM registration_email_invites WHERE claimed_by=?", ALICE);
+  await f.run(
+    "DELETE FROM registration_email_invites WHERE claimed_by=?",
+    ALICE,
+  );
   assert.equal((await call("/api/local/v2/me", "")).status, 401);
-  assert.equal((await call("/api/local/v2/me", "v2." + "f".repeat(64))).status, 401);
+  assert.equal(
+    (await call("/api/local/v2/me", "v2." + "f".repeat(64))).status,
+    401,
+  );
   reply = await call("/api/local/v2/me", "v2." + "2".repeat(64));
   assert.equal((await reply.json()).accountId, BOB);
   assert.notEqual((await call("/api/local/v2/me?extra=1")).status, 200);
   assert.equal((await call("/api/local/v2/me", undefined, "POST")).status, 503);
   assert.equal((await call("/api/local/v2/learning/history")).status, 503);
-  await f.run("INSERT INTO account_lifecycle(user_id,state,revision,updated_at) VALUES(?,'deactivated',?,?)", ALICE, crypto.randomUUID(), new Date().toISOString());
+  await f.run(
+    "INSERT INTO account_lifecycle(user_id,state,revision,updated_at) VALUES(?,'deactivated',?,?)",
+    ALICE,
+    crypto.randomUUID(),
+    new Date().toISOString(),
+  );
   assert.notEqual((await call()).status, 200);
   await f.run("DELETE FROM account_lifecycle WHERE user_id=?", ALICE);
-  await f.run("UPDATE auth_sessions SET expires_at=? WHERE user_id=?", Date.now() - 1000, ALICE);
+  await f.run(
+    "UPDATE auth_sessions SET expires_at=? WHERE user_id=?",
+    Date.now() - 1000,
+    ALICE,
+  );
   assert.notEqual((await call()).status, 200);
 });
 async function learningSchema(f) {

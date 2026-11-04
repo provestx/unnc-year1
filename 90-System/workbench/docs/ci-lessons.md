@@ -656,3 +656,7 @@
 
 - 发布 run [41799956716](https://github.com/provestx/unnc-year1/actions/runs/41799956716)，main `9dbfb539b1d7dcc0397131d8e0c032a4a9992841`，受影响 Node 阶段 221 项中 219 项通过；两项任务来源读取失败，部署未开始。
 - 隔离 SQLite 夹具只加载至 0004，缺少现有的资料来源、生命周期及手工关联表。补齐真实 schema 后，本地任务测试 24 项通过；没有对生产执行迁移，也不将后续未运行的发布步骤记为通过。
+
+## 2026-11-04：身份修复发布的格式检查
+
+- 发布 run [41817365046](https://github.com/provestx/unnc-year1/actions/runs/41817365046)，实际 checkout `8a5ad8b7790365f0118b20c9c531174c34b9cd81`：lint 无错误，格式检查报告 `cloud/stage2-runtime.ts`、`cloud/worker.ts`、`tests/production-runtime.mjs` 和 `tests/runtime-configuration-1-1.mjs` 四个文件；后续构建和发布未执行。对这四个文件应用项目既有 Prettier 格式，最终发布结果待新 run 确认。

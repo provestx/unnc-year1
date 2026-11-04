@@ -124,12 +124,16 @@ export default {
     try {
       if (env?.DB) bindSiteMaintenance(env.DB);
       if (request.method === "GET" && url.pathname === "/api/local/v2/me") {
-        if (!isolatedAccountMode(env) && env?.DB && env.ACCOUNTS_ENABLED === "true" && env.STAGE2_ACCESS_ENABLED === "true") {
+        if (
+          !isolatedAccountMode(env) &&
+          env?.DB &&
+          env.ACCOUNTS_ENABLED === "true" &&
+          env.STAGE2_ACCESS_ENABLED === "true"
+        ) {
           configureNativeAccountPolicy(env.DB);
           bindAccountLifecycle(env.DB, []);
         }
-      } else
-        await ensureConfiguredProductionRuntime(env, appCommit);
+      } else await ensureConfiguredProductionRuntime(env, appCommit);
     } catch (error) {
       // Preserve existing cloud authentication when a module is unavailable.
       logIntakeFailure("assembly", error);
