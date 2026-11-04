@@ -366,7 +366,7 @@ test("configured OpenAI runtime reads reviewed fixture evidence and never reads 
       evidenceSha256: boundSha,
     },
     settlement: {
-      currency: "CNY",
+      currency: "USD",
       peakUncachedInputMicrosPerMillion: 5_000_000,
       peakOutputMicrosPerMillion: 6_000_000,
       outputIncludesReasoning: true,
@@ -375,8 +375,6 @@ test("configured OpenAI runtime reads reviewed fixture evidence and never reads 
       fixedRequestChargeMicros: 0,
       noOtherChargesInSupportedScope: true,
       evidenceSha256: priceSha,
-      fxRevision: "synthetic-fx-v1",
-      fxCnyMicrosPerUsdUpper: 7_000_000,
     },
     maxOutputTokens: 8192,
   };

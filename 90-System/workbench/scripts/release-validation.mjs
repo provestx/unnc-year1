@@ -1821,20 +1821,25 @@ export async function runReleaseValidation({
       "dist",
     ]);
     if (report.selection.nodeFiles.length)
-      stableTests("selected-node", () =>
-        command(
-          "selected-node",
-          process.execPath,
-          [
-            "--test",
-            report.selection.fullRegression
-              ? "--test-concurrency=2"
-              : "--test-concurrency=1",
-            ...report.selection.nodeFiles,
-          ],
-          1800000,
-        ),
-      );
+      stableTests("selected-node", () => {
+        // Bound each child independently so an otherwise progressing broad
+        // selection cannot exhaust one shared 30-minute process deadline.
+        // Every selected file must still pass before validation succeeds.
+        const files = report.selection.nodeFiles;
+        for (let start = 0; start < files.length; start += 8)
+          command(
+            "selected-node",
+            process.execPath,
+            [
+              "--test",
+              report.selection.fullRegression
+                ? "--test-concurrency=2"
+                : "--test-concurrency=1",
+              ...files.slice(start, start + 8),
+            ],
+            1800000,
+          );
+      });
     if (report.selection.browserFiles.length) {
       command("retained-fixture", process.execPath, [
         "scripts/prepare-retained-test-build.mjs",

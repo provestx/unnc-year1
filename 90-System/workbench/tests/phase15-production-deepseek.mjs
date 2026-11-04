@@ -623,23 +623,17 @@ test("post-response identity deadline retains paid capture without exposing outp
   assert.equal(notSentChecks, 0);
   const key = `execution.${f.raw.actor.accountId}.${f.raw.operationId}`;
   const saved = JSON.parse(await f.store.read(key));
-  assert.equal(saved.state, "complete");
+  assert.equal(saved.state, "captured");
   assert.equal(saved.result.billing, "reported");
   assert.equal(saved.result.usage.promptTokens, 1000);
   assert.equal(saved.receipt.capture.rawResponse, await response().text());
   assert.deepEqual(saved.receipt.output, {
     text: "Synthetic validated output.",
   });
-  const held = (await f.pool()).reservations[0];
-  assert.equal(held.state, "consumed");
-  assert.equal(held.reservedCostMicros, 1000000);
-  assert.equal(
-    held.chargedCostMicros,
-    api.deepSeekUsageCostMicros(saved.result.usage),
-  );
-  const call = JSON.parse(f.call().payload);
-  assert.equal(call.billing, "reported");
-  assert.equal(call.usage.promptTokens, 1000);
+  const pending = (await f.pool()).reservations[0];
+  assert.equal(pending.state, "reserved");
+  assert.equal(pending.reservedCostMicros, 1000000);
+  assert.equal(pending.settledAt, null);
   let replayChecks = 0;
   await assert.rejects(
     f.execute(transport, {
@@ -653,6 +647,18 @@ test("post-response identity deadline retains paid capture without exposing outp
   assert.equal(replayChecks, 2);
   const restored = await f.execute(transport);
   assert.deepEqual(restored, saved.receipt);
+  const complete = JSON.parse(await f.store.read(key));
+  assert.equal(complete.state, "complete");
+  const held = (await f.pool()).reservations[0];
+  assert.equal(held.state, "consumed");
+  assert.equal(held.reservedCostMicros, 1000000);
+  assert.equal(
+    held.chargedCostMicros,
+    api.deepSeekUsageCostMicros(saved.result.usage),
+  );
+  const call = JSON.parse(f.call().payload);
+  assert.equal(call.billing, "reported");
+  assert.equal(call.usage.promptTokens, 1000);
   assert.equal(sends, 1);
   assert.equal(notSentChecks, 0);
 });
