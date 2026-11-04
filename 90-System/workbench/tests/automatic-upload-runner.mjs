@@ -988,6 +988,76 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.ok(!bobItems.some((item) => item.intakeId === a.intakeId));
   });
 
+  test(`${runtime}: uncertain legacy work remains untouched while another account scans`, async (t) => {
+    let release, bothStarted;
+    const gate = new Promise((resolve) => (release = resolve));
+    const ready = new Promise((resolve) => (bothStarted = resolve));
+    let started = 0;
+    const f = await setup(t, runtime, {
+      async classify(input) {
+        if (++started === 2) bothStarted();
+        await gate;
+        return trustedDraft(input);
+      },
+    });
+    const legacy = await f.upload(true, COURSE_ID, ALICE);
+    const prior = await f.repository.load(legacy.intakeId);
+    prior.status.modelJob = {
+      operationId: crypto.randomUUID(),
+      state: "unknown",
+      revision: prior.status.revision,
+      attempt: prior.status.attempt,
+    };
+    await f.persist(prior);
+    const attempt = crypto.randomUUID();
+    await f.DB.prepare(
+      "INSERT INTO material_model_calls(attempt_id,intake_id,state,payload) VALUES(?,?,?,?)",
+    )
+      .bind(attempt, legacy.intakeId, "unknown", "{}")
+      .run();
+    const [first, second] = await Promise.all([
+      f.upload(true, COURSE_ID, BOB),
+      f.upload(true, COURSE_ID, BOB),
+    ]);
+    const running = f.runAutomatic();
+    try {
+      await Promise.race([
+        ready,
+        new Promise((_, reject) =>
+          setTimeout(
+            () => reject(Error("two scans did not start")),
+            15000,
+          ).unref(),
+        ),
+      ]);
+      assert.equal(f.calls(), 2);
+    } finally {
+      release();
+    }
+    await running;
+    for (let i = 0; i < 4; i++) await f.runAutomatic();
+    assert.equal(f.calls(), 2, "unknown legacy work was never resent");
+    assert.equal(
+      (await f.repository.load(legacy.intakeId)).status.modelJob.state,
+      "unknown",
+    );
+    assert.equal(
+      (
+        await f.DB.prepare(
+          "SELECT state FROM material_model_calls WHERE attempt_id=?",
+        )
+          .bind(attempt)
+          .first()
+      ).state,
+      "unknown",
+    );
+    for (const entry of [first, second]) {
+      const record = await f.repository.load(entry.intakeId);
+      assert.equal(record.ownerId, BOB);
+      assert.equal(record.status.state, "committed");
+    }
+  });
+
   test(`${runtime}: cancelling one parallel upload does not cancel the other`, async (t) => {
     let release, bothStarted;
     const gate = new Promise((resolve) => (release = resolve));
