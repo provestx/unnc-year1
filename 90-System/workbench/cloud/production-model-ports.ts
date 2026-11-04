@@ -369,7 +369,7 @@ export async function createProductionModelDomainPorts(
     ReturnType<typeof privateOriginalSnapshotChecks>
   >();
   const dailyUsage = {
-    ledger: new D1DailyUsage(db, { now: () => new Date(now()) }),
+    ledger: new D1DailyUsage(db, { now: () => new Date(now()), noMoneyLimit: true }),
     async resolve(input: ApprovalRequest | ResourceApprovalRequest) {
       if ("resource" in input) {
         const request =

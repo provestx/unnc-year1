@@ -614,7 +614,7 @@ export class FiniteBudgetGuard {
           ? parsed.data.model !== "gpt-6-luna" ||
             parsed.data.budgetCurrency !== "USD" ||
             !parsed.data.quoteCostMicros ||
-            parsed.data.quoteCostMicros > 5_000_000
+            (!this.options.runtime && parsed.data.quoteCostMicros > 5_000_000)
           : parsed.data.budgetCurrency !== undefined ||
             parsed.data.quoteCostMicros !== undefined)) ||
       (parsed.success &&

@@ -36,7 +36,7 @@ const request = (overrides = {}) => ({
   reservedCostMicros: 1_000_000,
   ...overrides,
 });
-function fixture(t, initial = "2026-11-02T15:00:00Z") {
+function fixture(t, initial = "2026-11-02T15:00:00Z", noMoneyLimit = false) {
   const db = sqliteD1(),
     trace = [];
   t.after(() => db.db.close());
@@ -101,7 +101,7 @@ function fixture(t, initial = "2026-11-02T15:00:00Z") {
     await afterBatch?.(statements);
     return result;
   };
-  const ledger = new code.D1DailyUsage(db, { now: () => now });
+  const ledger = new code.D1DailyUsage(db, { now: () => now, noMoneyLimit });
   return {
     db,
     ledger,
@@ -578,4 +578,60 @@ test("USD limits follow Beijing day and month while unresolved holds persist", a
   await f.ledger.reserve(next);
   assert.equal(f.row(next).day, "2026-12-01");
   await denied(f.ledger.reserve(makeUsd(1)));
+});
+
+test("runtime without money limits retains question limit, accounting and unknown attempts", async (t) => {
+  const f = fixture(t, "2026-11-04T01:00:00Z", true);
+  const makeUsd = () => {
+    const attemptId = crypto.randomUUID();
+    return request({
+      attemptId,
+      purpose: "upload",
+      questions: 0,
+      reservedCostMicros: 5_000_000,
+      budgetBinding: code.encodeBudgetBinding({
+        attemptId,
+        intakeId: crypto.randomUUID(),
+        budgetStage: "standard",
+        model: "gpt-6-luna",
+        budgetCurrency: "USD",
+        quoteCostMicros: 5_000_000,
+        inputBytes: 1,
+        maxOutputTokens: 1,
+      }),
+    });
+  };
+  const first = makeUsd(),
+    second = makeUsd();
+  await f.ledger.reserve(first);
+  await f.ledger.beforeSend(first);
+  await f.ledger.settle(first, { billing: "unknown" });
+  await f.ledger.reserve(second);
+  await f.ledger.beforeSend(second);
+  await f.ledger.settle(second, {
+    billing: "reported",
+    chargedCostMicros: 1234,
+  });
+  assert.equal(f.row(first).state, "unknown");
+  assert.equal(f.row(second).charged_cost_micros, 1234);
+  const cny = request({
+    purpose: "upload",
+    questions: 0,
+    reservedCostMicros: 10_000_000,
+  });
+  await f.ledger.reserve(cny);
+  await f.ledger.beforeSend(cny);
+  await f.ledger.settle(cny, { billing: "reported", chargedCostMicros: 500 });
+  assert.equal(f.row(cny).charged_cost_micros, 500);
+  assert.deepEqual(
+    (
+      await Promise.all([
+        f.ledger.reserve(makeUsd()),
+        f.ledger.reserve(makeUsd()),
+      ])
+    ).map((r) => r.state),
+    ["reserved", "reserved"],
+  );
+  await f.ledger.reserve(request({ questions: 100 }));
+  await denied(f.ledger.reserve(request()));
 });

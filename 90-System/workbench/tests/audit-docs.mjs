@@ -46,8 +46,7 @@ test("website documentation preserves isolation and data while separating the re
     assert.doesNotMatch(doc, /preview[^\n]*(?:不限次|不设次数上限)/i);
     assert.match(doc, /服务端.*会话/);
     assert.match(doc, /本人/);
-    assert.match(doc, /(?:网页调整额度|网页调额)[^\n]*尚未启用/);
-    assert.match(doc, /代码常量|额度固定在服务端代码/);
+    assert.match(doc, /不再(?:以|使用)金额预算/);
     assert.match(doc, /回收站/);
     assert.match(doc, /统计保留|统计；|统计.*保留/);
   }
@@ -146,13 +145,13 @@ test("build metadata agrees without treating a dated observation as the current 
   );
 });
 
-test("website owner and budget boundaries remain active while the old import policy is archived", () => {
+test("website owner and question limits remain active while the old import policy is archived", () => {
   assert.match(
     docs.legacyAgents,
     /只有 owner 的结果额外同步到本地正式学习记录/,
   );
-  assert.match(docs.agents, /每月上限 ¥100/);
-  assert.match(docs.agents, /不宣称网页调额已经启用/);
+  assert.match(docs.agents, /每天最多批改 100 题/);
+  assert.match(docs.agents, /不再以金额预算或预占拦截调用/);
   assert.match(docs.agents, /不设 preview 演示账号/);
   assert.match(docs.legacyAgents, /仅 owner 结果可入账/);
   assert.match(docs.agents, /真实账号检测统一使用 `provest`，禁止使用 `admin`/);

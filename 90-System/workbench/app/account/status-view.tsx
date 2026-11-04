@@ -106,11 +106,7 @@ export function AccountStatusView({
       ? "AI 批改暂未启用，仍可保存作答"
       : remaining.questions <= 0
         ? "今日批改题额已用尽，已保存的作答保留，请次日再试"
-        : remaining.practiceCostMicros <= 0 ||
-            remaining.dailyCostMicros <= 0 ||
-            (remaining.monthlyCostMicros ?? remaining.totalCostMicros) <= 0
-          ? "练习额度已用尽，已保存的作答保留，请次日或下月再试"
-          : "练习额度可用";
+        : "练习额度可用";
   return (
     <section
       className="account-status-view"
@@ -170,7 +166,7 @@ export function AccountStatusView({
           <details className="account-status-details">
             <summary>额度详情</summary>
             <p>
-              批改前会核对本轮题数和费用，已保存的作答保留。题额按自然日重置。
+              批改前会核对本轮题数，已保存的作答保留。题额按北京时间自然日重置。
             </p>
           </details>
         </>
