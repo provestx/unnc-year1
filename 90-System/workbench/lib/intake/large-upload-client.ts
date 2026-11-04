@@ -6,6 +6,9 @@ import { IntakeClientError } from "./client";
 
 const PART_BYTES = 5 * 1024 * 1024;
 const MAX_BYTES = 100_000_000;
+// File/Blob data is immutable. Retain a digest only while the exact File
+// object remains alive, so background preparation and staging share one read.
+const fileDigests = new WeakMap<File, string>();
 const progressSchema = z.object({
   contractVersion: z.literal(CONTRACT_VERSION), operationId: uuid, revision: uuid,
   state: z.enum(["starting", "uploading", "writing", "completing", "verifying", "verified", "published", "unknown", "failed"]),
@@ -18,6 +21,9 @@ export type LargeUploadProgress = z.infer<typeof progressSchema>;
 type Options = { operationId: string; courseId: string; generateExercises: boolean; reviewBeforeArchive: boolean; csrfToken: string; signal: AbortSignal; restartUnknown?: boolean; restartRestored?: boolean };
 
 export async function hashLargeUploadFile(file: File, signal: AbortSignal): Promise<string> {
+  if (signal.aborted) throw new IntakeClientError("NETWORK_ERROR", true);
+  const cached = fileDigests.get(file);
+  if (cached) return cached;
   const digest = newSha256.create();
   for (let offset = 0; offset < file.size; offset += PART_BYTES) {
     if (signal.aborted) throw new IntakeClientError("NETWORK_ERROR", true);
@@ -26,7 +32,9 @@ export async function hashLargeUploadFile(file: File, signal: AbortSignal): Prom
     if (bytes.length !== Math.min(PART_BYTES, file.size - offset)) throw new IntakeClientError("INVALID_INPUT");
     digest.update(bytes);
   }
-  return bytesToHex(digest.digest());
+  const result = bytesToHex(digest.digest());
+  fileDigests.set(file, result);
+  return result;
 }
 
 // The caller must persist operationId before calling; never mint a new one to
