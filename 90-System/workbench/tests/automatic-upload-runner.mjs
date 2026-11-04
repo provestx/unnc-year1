@@ -1036,6 +1036,29 @@ for (const runtime of ["SQLite", "D1"]) {
     );
   });
 
+  test(`${runtime}: legacy primary lease alone does not fence a new secondary slot`, async (t) => {
+    const f = await setup(t, runtime);
+    // The old runner writes exactly this v1 primary lease. It cannot write a
+    // new-version execution registration, so a primary lease is not proof
+    // that slot 1 belongs to the same generation of code.
+    const oldPrimary = await f.api.acquireAutomaticRunner(f.DB);
+    assert.ok(oldPrimary);
+    try {
+      const newSecondary = await f.api.acquireAutomaticRunner(
+        f.DB,
+        new Date(),
+        1,
+      );
+      assert.ok(
+        newSecondary,
+        "current candidate permits unsafe mixed-version overlap",
+      );
+      await f.api.releaseAutomaticRunner(f.DB, newSecondary);
+    } finally {
+      await f.api.releaseAutomaticRunner(f.DB, oldPrimary);
+    }
+  });
+
   test(`${runtime}: two slots racing the same intake claim only once`, async (t) => {
     const f = await setup(t, runtime);
     const upload = await f.upload(true);
