@@ -418,7 +418,11 @@ export async function createConfiguredModelEvidenceRoot(
   if (
     map.size !== 2 &&
     !(
-      (map.size === 3 || map.size === 4) &&
+      (map.size === 3 ||
+        map.size === 4 ||
+        (map.size === 5 &&
+          map.get("learning-v1")?.purpose === "private_learning_grade" &&
+          map.get("learning-v2")?.purpose === "private_learning_grade")) &&
       map.get(INTAKE_NO_EXERCISES_TEMPLATE_ID)?.purpose === "intake_draft" &&
       map.get(INTAKE_NO_EXERCISES_TEMPLATE_ID)?.text ===
         INTAKE_NO_EXERCISES_SYSTEM_PROMPT &&
