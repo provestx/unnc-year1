@@ -66,13 +66,19 @@ const normal: SiteMaintenance = {
   retryAfter: 60,
 };
 const configured = new WeakSet<object>();
+type MaintenanceContext = {
+  permission: boolean | SmokeContext;
+  state: SiteMaintenance;
+};
 const contexts = new AsyncLocalStorage<
-  ReadonlyMap<object, boolean | SmokeContext>
+  ReadonlyMap<object, MaintenanceContext>
 >();
+
 export const hasSiteMaintenance = (db: object) => configured.has(db);
 export function bindSiteMaintenance(db: D1Database) {
   configured.add(db);
 }
+export const clearSiteMaintenanceCache = (_db?: object) => {};
 export async function readSiteMaintenance(
   db: D1Database,
 ): Promise<SiteMaintenance> {
@@ -94,8 +100,10 @@ export async function siteMaintenanceWriteAllowed(
   db: D1Database,
 ): Promise<boolean> {
   if (!hasSiteMaintenance(db)) return true;
-  const context = contexts.getStore()?.get(db);
-  if (context === true || !(await readSiteMaintenance(db)).enabled) return true;
+  const ctx = contexts.getStore()?.get(db);
+  const context = ctx ? ctx.permission : undefined;
+  const state = ctx ? ctx.state : await readSiteMaintenance(db);
+  if (context === true || !state.enabled) return true;
   if (!context) return false;
   const permission = smokePermission(db, context);
   return (
@@ -114,11 +122,14 @@ export async function assertSiteMaintenanceOpen(db: D1Database) {
 export function siteMaintenanceOpenChecks(
   db: D1Database,
 ): readonly ReleaseSqlCheck[] {
-  if (!hasSiteMaintenance(db) || contexts.getStore()?.get(db) === true)
+  const ctx = contexts.getStore()?.get(db);
+  if (!hasSiteMaintenance(db) || ctx?.permission === true)
     return [];
-  const context = contexts.getStore()?.get(db);
+  const context = ctx?.permission;
   const smoke =
-    context && context !== true ? smokePermission(db, context) : null;
+    typeof context === "object" && context !== null
+      ? smokePermission(db, context)
+      : null;
   return [
     {
       sql: `SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM task_sync_state WHERE id=?) OR EXISTS(SELECT 1 FROM task_sync_state WHERE id=? AND CASE WHEN json_valid(payload) THEN json_type(payload,'$.enabled')='false' ELSE 0 END)${smoke ? " OR " + smoke.sql : ""} THEN 1 ELSE 0 END`,
@@ -405,6 +416,9 @@ export async function withSiteMaintenanceRequest<T>(
   )
     return siteMaintenanceResponse(state, read, request.method === "HEAD");
   const next = new Map(contexts.getStore());
-  next.set(env.DB, admin || smoke || false);
+  next.set(env.DB, {
+    permission: admin || smoke || false,
+    state,
+  });
   return contexts.run(next, work);
 }

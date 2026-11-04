@@ -23,28 +23,38 @@ export function canGenerate(q: Question) {
     ["部分正确", "错误"].includes(q.drillEvidence.verdict)
   );
 }
-export async function loadFollowups(env: Env, questions: Question[]) {
-  const rows = await env.DB.prepare(
-    "SELECT basis_key,questions FROM recall_followups WHERE status=?",
-  )
-    .bind("ready")
-    .all<{ basis_key: string; questions: string }>()
-    .then(
-      (r) => r.results,
-      () => [],
-    );
+export async function loadFollowups(
+  env: Env,
+  questions: Question[],
+  prefetchedRows?: Array<{ basis_key: string; questions: string }>,
+) {
+  const rows =
+    prefetchedRows ??
+    (await env.DB.prepare(
+      "SELECT basis_key,questions FROM recall_followups WHERE status=?",
+    )
+      .bind("ready")
+      .all<{ basis_key: string; questions: string }>()
+      .then(
+        (r) => r.results,
+        () => [],
+      ));
   const map = new Map(rows.map((r) => [r.basis_key, r.questions]));
-  for (const q of questions) {
-    if (!canGenerate(q) || q.drillQuestions?.length) continue;
-    const text = map.get(await key(q));
-    if (text) {
-      try {
-        const value = JSON.parse(text);
-        if (validSubquestions(value)) {
-          q.drillQuestions = value;
-          q.drillReason = "";
-        }
-      } catch {}
-    }
-  }
+  const eligible = questions.filter(
+    (q) => canGenerate(q) && !q.drillQuestions?.length,
+  );
+  await Promise.all(
+    eligible.map(async (q) => {
+      const text = map.get(await key(q));
+      if (text) {
+        try {
+          const value = JSON.parse(text);
+          if (validSubquestions(value)) {
+            q.drillQuestions = value;
+            q.drillReason = "";
+          }
+        } catch {}
+      }
+    }),
+  );
 }
