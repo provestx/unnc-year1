@@ -9,6 +9,12 @@ import {
 } from "../scripts/migrate-cloud.mjs";
 import { ORDERED_REVIEW_MIGRATIONS } from "../scripts/stage6-production-package.mjs";
 import { reviewedPersonalTransform } from "../scripts/personal-materials-transform.mjs";
+import { reviewTaskSuccessorPlans } from "../scripts/task-material-schema-plan.mjs";
+import { emailVerificationSchemaPlan } from "../scripts/email-verification-schema-plan.mjs";
+import { invitationVerificationSchemaPlan } from "../scripts/invitation-verification-schema-plan.mjs";
+import { tutorialCompletionSchemaPlan } from "../scripts/tutorial-completion-schema-plan.mjs";
+import { registrationEmailSchemaPlan } from "../scripts/registration-email-schema-plan.mjs";
+import { scopedSharedEmailSchemaPlan } from "../scripts/scoped-shared-email-schema-plan.mjs";
 function fixture() {
   const db = new DatabaseSync(":memory:");
   db.exec(
@@ -1031,6 +1037,51 @@ test("every migration has one migrator; the read-only account preview loads only
   );
   const personal = reviewedPersonalTransform();
   const personalRunner = read("../scripts/personal-migration-ledger.mjs");
+  const successorRunners = [
+    ...reviewTaskSuccessorPlans().map((plan) => ({
+      plan,
+      script: "../scripts/review-task-migration-ledger.mjs",
+      invocation: "reviewTaskSuccessorPlans()",
+    })),
+    {
+      plan: emailVerificationSchemaPlan(),
+      script: "../scripts/email-forward-migration.mjs",
+      invocation: "emailVerificationSchemaPlan()",
+    },
+    {
+      plan: invitationVerificationSchemaPlan(),
+      script: "../scripts/invitation-forward-migration.mjs",
+      invocation: "invitationVerificationSchemaPlan()",
+    },
+    {
+      plan: tutorialCompletionSchemaPlan(),
+      script: "../scripts/tutorial-completion-forward-migration.mjs",
+      invocation: "tutorialCompletionSchemaPlan()",
+    },
+    {
+      plan: registrationEmailSchemaPlan(),
+      script: "../scripts/registration-email-forward-migration.mjs",
+      invocation: "registrationEmailSchemaPlan()",
+    },
+    {
+      plan: scopedSharedEmailSchemaPlan(),
+      script: "../scripts/scoped-shared-email-forward-migration.mjs",
+      invocation: "scopedSharedEmailSchemaPlan()",
+    },
+  ];
+  for (const { plan, script, invocation } of successorRunners) {
+    assert.ok(
+      read(script).includes(invocation),
+      `${script} must use its pinned plan`,
+    );
+    assert.equal(
+      createHash("sha256")
+        .update(read("../" + plan.path))
+        .digest("hex"),
+      plan.sha256,
+    );
+  }
+
   assert.ok(migrator.includes("reviewedMigrationSteps()"));
   assert.ok(
     personalRunner.includes("reviewedPersonalTransform(readReviewedSql)"),
@@ -1045,7 +1096,10 @@ test("every migration has one migrator; the read-only account preview loads only
       // uses its own hash-pinned runner. Neither belongs to account preview.
       const owners =
         Number(reviewed.includes(file)) +
-        Number(personal.path.split("/").at(-1) === file);
+        Number(personal.path.split("/").at(-1) === file) +
+        successorRunners.filter(
+          ({ plan }) => plan.path.split("/").at(-1) === file,
+        ).length;
       assert.equal(owners, 1, `${file} must have exactly one reviewed runner`);
       assert.ok(
         !preview.includes(file),
