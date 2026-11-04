@@ -189,6 +189,7 @@ function WorkbenchContent() {
     [busy, setBusy] = useState(false),
     [taskReadError, setTaskReadError] = useState("");
   const [maintenanceBlocked, setMaintenanceBlocked] = useState(false);
+  const [calendarChecking, setCalendarChecking] = useState(false);
   const [calendarView, setCalendarView] = useState<{
     scope: string;
     target: string;
@@ -2329,13 +2330,60 @@ function WorkbenchContent() {
                       </Button>
                     )}
                     {view === "today" && (
-                      <Button
-                        className="home-upload-button"
-                        aria-haspopup="dialog"
-                        onClick={() => setUploadChooserScope(uploadScopeKey)}
-                      >
-                        <Upload aria-hidden="true" /> 上传
-                      </Button>
+                      <div className="home-upload-actions">
+                        <span
+                          className="calendar-check-indicator"
+                          role="status"
+                          aria-label={
+                            calendarChecking
+                              ? "正在核对上次读取的日历与复习安排"
+                              : undefined
+                          }
+                        >
+                          {calendarChecking && (
+                            <svg
+                              viewBox="0 0 32 32"
+                              aria-hidden="true"
+                              focusable="false"
+                            >
+                              <rect
+                                className="calendar-check-shape"
+                                x="3"
+                                y="3"
+                                width="10"
+                                height="10"
+                                rx="2"
+                              />
+                              <circle
+                                className="calendar-check-shape"
+                                cx="23"
+                                cy="8"
+                                r="5"
+                              />
+                              <path
+                                className="calendar-check-shape"
+                                d="M8 18 14 28H2Z"
+                              />
+                              <rect
+                                className="calendar-check-shape"
+                                x="18"
+                                y="18"
+                                width="10"
+                                height="10"
+                                rx="1"
+                                transform="rotate(45 23 23)"
+                              />
+                            </svg>
+                          )}
+                        </span>
+                        <Button
+                          className="home-upload-button"
+                          aria-haspopup="dialog"
+                          onClick={() => setUploadChooserScope(uploadScopeKey)}
+                        >
+                          <Upload aria-hidden="true" /> 上传
+                        </Button>
+                      </div>
                     )}
                   </div>
                   {view === "today" && (
@@ -2470,6 +2518,7 @@ function WorkbenchContent() {
                         accountSession?.csrfToken &&
                         learningOpen ? (
                           <LearningCalendar
+                            onCheckingChange={setCalendarChecking}
                             active={view === "today"}
                             taskActions={(task) => (
                               <TaskCompletion
