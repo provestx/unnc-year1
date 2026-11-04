@@ -632,3 +632,9 @@
 - 最小修复仅更新该集成夹具：旧接口404、本人原件描述与字节完整、他人描述不可读、贡献者零新增；保留模型结算、原件隔离、历史快照不变和幂等断言。不恢复已取消的共享功能、不修改产品权限或测试预算。新候选的受影响用例与正式构建结果分别以实际运行记录为准。
 
 - 后续最终 main run [40292437993](https://github.com/provestx/unnc-year1/actions/runs/40292437993)，实际 checkout `04718280fb0a464800e63bb3763f652a08d85173`：199项 Node、类型、lint、格式及 Worker 构建通过，但真实本地 PDF 冒烟在 confirm 返回503。已确认其自建一次性数据库仅初始化到0012，遗漏新版资料确认依赖的0013个人资料表；共用 native fixture 已正确追加0013，这个独立 smoke fixture 未同步。最小修复仅为本地 smoke schema 追加既有 personalMaterialsSchemaPlan，保留实际上传、隔离、维护和幂等原断言，绝不在该测试远程迁移。原失败 run 不记成功；后续焦点检查尚未运行，发布构建产物尚未上传，生产尚未备份/迁移/部署。
+
+## 2026-11-04：PR303 取消金额预算候选的格式与 lint 失败
+
+- 候选／实际 checkout `a78cd5174d7c03aafe7b7aa09edb12b60973b238`。格式 run [41795378405](https://github.com/provestx/unnc-year1/actions/runs/41795378405) 的 format 检查失败，报告 103 个文件；本地相同命令也失败，包含大量本次未修改文件。
+- feature run [41795378378](https://github.com/provestx/unnc-year1/actions/runs/41795378378) 的 TypeScript 成功，lint 报告 40 个 error 后失败；构建、选定 Node 和浏览器测试未执行，不计通过。原始基线本地全量 lint 同样报告 40 个 error 和 46 个 warning，尚未逐项比对。受影响文件的本地定向 ESLint 通过。
+- 本地额度与文档定向测试 21 项通过；生产模型集成套件存在失败，其中三项已在基线 `09c6043cbbaa824369d5c8a37d6863ff4d161632` 复现，旧窗口边界四项亦在同一基线复现。根因仍待核实，不能把失败记为通过。未合并、部署或做生产写入。
