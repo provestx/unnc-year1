@@ -6,6 +6,7 @@ import { readActiveVersion, readUploadedCandidate } from "./release-retained-upl
 import { lease } from "../../cloud-backup/lease.mjs";
 import { coordinateLargeWorkerCandidate } from "./coordinate-large-worker-candidate.mjs";
 import { prepareContainerApplicationRequests } from "./large-container-application-candidate.mjs";
+import { assertLargeContainerInventoryAvailable } from "./large-container-inventory.mjs";
 
 const route = `/workers/scripts/${workerName}`;
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
@@ -51,7 +52,7 @@ export async function uploadLargeWorkerInCoordinatedRelease({ sha, configPath, r
 // Worker namespace readback. The supplied inventory guard must confirm all
 // pages and each namespace/name before any create; it is mandatory.
 export async function createLargeContainerApplications({ env = process.env, version, images, read = cloudflare,
-  assertLease, assertAvailable, checkpoint } = {}) {
+  assertLease, assertAvailable = (specs) => assertLargeContainerInventoryAvailable(specs, { token: env.CLOUDFLARE_API_TOKEN }), checkpoint } = {}) {
   requireDispatch(env);
   for (const callback of [assertLease, assertAvailable, checkpoint, read])
     if (typeof callback !== "function") throw Error("Container release coordination unavailable");
