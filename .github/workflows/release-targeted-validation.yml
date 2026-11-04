@@ -4,35 +4,7 @@ on:
 permissions:
   contents: read
 jobs:
-  migration_metadata:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - name: Read D1 schema and migration names
-        working-directory: 90-System/workbench
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: |
-          node --input-type=module <<'NODE'
-          import {cloudflare, databaseId} from './scripts/release-backup.mjs';
-          const query = async (sql) => {
-            const result = await cloudflare(`/d1/database/${databaseId}/query`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({sql,params:[]})});
-            if (!result?.[0]?.success) throw Error('D1 metadata query failed');
-            return result[0].results;
-          };
-          const tables = await query("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name");
-          const names = new Set(tables.map(row => row.name));
-          const legacy = names.has('workbench_migration_journal') ? await query('SELECT migration_id FROM workbench_migration_journal ORDER BY migration_id') : null;
-          const wrangler = names.has('d1_migrations') ? await query('SELECT name FROM d1_migrations ORDER BY name') : null;
-          console.log(JSON.stringify({tables, legacy, wrangler}));
-          NODE
   build:
-    if: false
     runs-on: ubuntu-24.04
     defaults:
       run:

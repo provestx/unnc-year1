@@ -3,10 +3,14 @@ import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { readBuildCommit } from "../build/version-plugin.mjs";
 import { lease } from "../../cloud-backup/lease.mjs";
-import { productionOrigin, releaseConfig } from "./release-backup.mjs";
+import {
+  productionOrigin,
+  releaseConfig,
+  wrangler,
+} from "./release-backup.mjs";
 import {
   readActiveVersion,
   uploadRetained,
@@ -20,6 +24,7 @@ export async function deployQuick({
   active = readActiveVersion,
   upload = uploadRetained,
   select = selectVersion,
+  migrate = wrangler,
   request = fetch,
 } = {}) {
   const owner = `quick:${randomUUID()}`;
@@ -28,11 +33,26 @@ export async function deployQuick({
     throw new Error("Another production operation holds the study lease");
   let directory;
   try {
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-quick-deploy-"));
+    const config = releaseConfig(directory, {
+      migrationsDir: fileURLToPath(
+        new URL("../drizzle/migrations", import.meta.url),
+      ),
+    });
+    await migrate([
+      "d1",
+      "migrations",
+      "apply",
+      "DB",
+      "--remote",
+      "--config",
+      config,
+    ]);
+    await lock("assert", owner);
     const current = await active();
     const id = await upload({ active: current, sha });
     await lock("assert", owner);
-    directory = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-quick-deploy-"));
-    await select(id, releaseConfig(directory));
+    await select(id, config);
     const response = await request(productionOrigin + "/", {
       redirect: "manual",
       signal: AbortSignal.timeout(30000),

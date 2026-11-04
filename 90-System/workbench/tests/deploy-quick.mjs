@@ -11,6 +11,16 @@ test("quick deployment retains the active version's assets and checks the homepa
       calls.push(action);
       return { held: true };
     },
+    migrate: async (args) => {
+      assert.deepEqual(args.slice(0, 5), [
+        "d1",
+        "migrations",
+        "apply",
+        "DB",
+        "--remote",
+      ]);
+      calls.push("migrate");
+    },
     active: async () => {
       calls.push("active");
       return previous;
@@ -32,6 +42,8 @@ test("quick deployment retains the active version's assets and checks the homepa
   });
   assert.deepEqual(calls, [
     "acquire",
+    "migrate",
+    "assert",
     "active",
     "upload",
     "assert",
@@ -51,6 +63,7 @@ test("a failed homepage check reports failure and releases the lease", async () 
         calls.push(action);
         return { held: true };
       },
+      migrate: async () => {},
       active: async () => ({}),
       upload: async () => "new",
       select: async () => {},
@@ -59,4 +72,25 @@ test("a failed homepage check reports failure and releases the lease", async () 
     /HTTP 503/,
   );
   assert.equal(calls.at(-1), "release");
+});
+
+test("a failed migration does not deploy and releases the lease", async () => {
+  const calls = [];
+  await assert.rejects(
+    deployQuick({
+      sha: "a".repeat(40),
+      lock: async (action) => {
+        calls.push(action);
+        return { held: true };
+      },
+      migrate: async () => {
+        throw new Error("migration failed");
+      },
+      active: async () => {
+        calls.push("active");
+      },
+    }),
+    /migration failed/,
+  );
+  assert.deepEqual(calls, ["acquire", "release"]);
 });
