@@ -461,6 +461,65 @@
 .recall-floating-actions span {
   font-size: 13px;
 }
+.recall-action-count {
+  min-width: 100px;
+}
+.recall-save-indicator {
+  display: inline-flex;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  color: var(--primary, #30529c);
+}
+.recall-save-indicator svg {
+  width: 100%;
+  height: 100%;
+  fill: currentColor;
+}
+.recall-save-shape {
+  animation: recall-save-pulse 1.8s ease-in-out infinite;
+}
+.recall-save-shape:nth-child(2) {
+  animation-delay: 0.2s;
+}
+.recall-save-shape:nth-child(3) {
+  animation-delay: 0.4s;
+}
+.recall-save-shape:nth-child(4) {
+  animation-delay: 0.6s;
+}
+@keyframes recall-save-pulse {
+  0%,
+  100% {
+    opacity: 0.3;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+.recall-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+.recall-answer-page .recall-floating-actions .recall-grade-button {
+  min-width: 130px;
+}
+.recall-action-notice {
+  flex-basis: 100%;
+}
+@media (prefers-reduced-motion: reduce) {
+  .recall-save-shape {
+    animation: none;
+    opacity: 0.75;
+  }
+}
 .recall-ended-answers section {
   padding: 12px 0;
   border-bottom: 1px solid var(--border, #e3e1d9);
