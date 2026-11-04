@@ -1,0 +1,70 @@
+name: 身份事故精确候选续接
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+concurrency:
+  group: publish-site
+  cancel-in-progress: false
+jobs:
+  resume:
+    if: github.repository == 'provestx/unnc-year1' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: 90-System/workbench
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_SOURCE_SHA: 74bda939bb8d4dbd80f318d80322a6f7218fea42
+      RELEASE_SOURCE_TREE: 4b550dce18905e91ad36c567eb6b48bc28309782
+      UNNC_LEASE_OWNER: publish-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts --workspaces=false --include=dev --include=optional --no-audit --no-fund
+      - name: Require the ordinary exact-main release qualification
+        id: qualify
+        run: node scripts/resume-identity-incident.mjs --qualify
+      - uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ steps.qualify.outputs.artifact-id }}
+          run-id: ${{ steps.qualify.outputs.run-id }}
+          github-token: ${{ github.token }}
+          path: 90-System/workbench/outputs/release-build
+          merge-multiple: true
+      - run: tar -xzf outputs/release-build/workbench-build.tar.gz
+      - name: Set recovery directory
+        env:
+          RELEASE_BACKUP_PATH: ${{ runner.temp }}/release-backup
+        run: echo "RELEASE_BACKUP_DIR=$RELEASE_BACKUP_PATH" >> "$GITHUB_ENV"
+      - name: Acquire shared lease
+        id: lease
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node ../cloud-backup/lease.mjs acquire
+      - name: Save current recovery data
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/release-backup.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: incident-backup-${{ github.run_id }}
+          path: ${{ runner.temp }}/release-backup/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Reuse only the fixed candidate; leave maintenance enabled
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/resume-identity-incident.mjs
+      - name: Release shared lease
+        if: always() && steps.lease.outcome == 'success'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node ../cloud-backup/lease.mjs release
