@@ -193,6 +193,163 @@ test("text batch envelope preview measures the exact encoded request", async () 
   }
 });
 
+test("optional flat intake wire preserves source fields and exact preview; historical format stays unchanged", async () => {
+  const a = authority();
+  const source = {
+    domain: "unnc-intake-model-v1",
+    actorHash: "a".repeat(64),
+    extractedPages: [{ page: 3, unit: "page", text: '合成 "source"\\\n😀' }],
+    courses: [{ id: "SYNTHETIC" }],
+  };
+  const raw = input({
+    source: {
+      kind: "text",
+      text: JSON.stringify(source),
+      originalSha256: "c".repeat(64),
+    },
+  });
+  const old = await api.prepareModelRequest(a, raw, epoch);
+  const flat = await api.prepareModelRequest(
+    a,
+    { ...raw, promptFormat: "flat-v2" },
+    epoch,
+  );
+  const envelope = (prepared) =>
+    JSON.parse(
+      JSON.parse(api.requirePreparedModelRequest(prepared).body).messages[1]
+        .content,
+    );
+  assert.equal(envelope(old).source, raw.source.text);
+  assert.deepEqual(envelope(flat).source, source);
+  assert.equal(envelope(flat).originalSha256, raw.source.originalSha256);
+  assert.equal(envelope(flat).upstreamOcrCaptureSha256, null);
+  assert.notEqual(old.bodySha256, flat.bodySha256);
+  assert.notEqual(old.requestHash, flat.requestHash);
+  assert.equal(old.sourceSha256, flat.sourceSha256);
+  const preview = api.previewTextModelBody(
+    a,
+    {
+      templateId: raw.templateId,
+      purpose: raw.purpose,
+      maxOutputTokens: raw.maxOutputTokens,
+      text: raw.source.text,
+      originalSha256: raw.source.originalSha256,
+      promptFormat: "flat-v2",
+    },
+    epoch,
+  );
+  assert.equal(
+    createHash("sha256").update(preview).digest("hex"),
+    flat.bodySha256,
+  );
+  assert.equal(Buffer.byteLength(preview), flat.inputBytes);
+  await assert.rejects(
+    api.prepareModelRequest(
+      a,
+      {
+        ...raw,
+        promptFormat: "flat-v2",
+        source: { ...raw.source, text: "not valid JSON" },
+      },
+      epoch,
+    ),
+    rejected("INVALID_INPUT"),
+  );
+});
+
+test("optional flat visual wire preserves page instructions and image order", async () => {
+  const a = authority();
+  const source = {
+    domain: "unnc-intake-model-v1",
+    extractedPages: [
+      { page: 9, unit: "page", text: "" },
+      { page: 10, unit: "page", text: '中文 "\\"' },
+    ],
+  };
+  const instructions =
+    "Read the attached pages in order. One entry for pages 9, 10.";
+  const images = [1, 2].map((n) => ({
+    bytes: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, n]),
+    mediaType: "image/png",
+  }));
+  const raw = input({
+    source: {
+      kind: "images",
+      text: `${JSON.stringify(source)}\n${instructions}`,
+      originalSha256: "c".repeat(64),
+      images,
+    },
+  });
+  const prepared = await api.prepareModelRequest(
+    a,
+    { ...raw, promptFormat: "flat-v2" },
+    epoch,
+  );
+  const content = JSON.parse(api.requirePreparedModelRequest(prepared).body)
+    .messages[1].content;
+  const wrapped = JSON.parse(content[0].text);
+  assert.deepEqual(wrapped.source, source);
+  assert.equal(wrapped.instructions, instructions);
+  assert.equal(content.length, 3);
+  assert.ok(
+    content[1].image_url.url.endsWith(
+      Buffer.from(images[0].bytes).toString("base64"),
+    ),
+  );
+  assert.ok(
+    content[2].image_url.url.endsWith(
+      Buffer.from(images[1].bytes).toString("base64"),
+    ),
+  );
+});
+
+test("old and flat wire hashes cannot recover each other's captured operation or resend", async (t) => {
+  for (const format of [undefined, "flat-v2"]) {
+    const f = await fixture(t);
+    const raw = input({
+      source: {
+        kind: "text",
+        text: JSON.stringify({
+          domain: "unnc-intake-model-v1",
+          extractedPages: [{ page: 1, unit: "page", text: 'SYNTHETIC "中文"' }],
+        }),
+        originalSha256: "c".repeat(64),
+      },
+      ...(format ? { promptFormat: format } : {}),
+    });
+    const first = await f.prepare(raw);
+    const receipt = await execute(f.executor(), first);
+    const alternateRaw = { ...raw };
+    if (format) delete alternateRaw.promptFormat;
+    else alternateRaw.promptFormat = "flat-v2";
+    const alternate = await api.prepareModelRequest(
+      authority(),
+      alternateRaw,
+      f.clock(),
+    );
+    const quote = api.quoteModelRequest(alternate, f.clock());
+    const permit = api.issueModelExecutionPermit(
+      quote,
+      new Date(f.clock() + 60000).toISOString(),
+      f.clock(),
+    );
+    await assert.rejects(
+      f.executor().execute(alternate, quote, permit, { capturedOnly: true }),
+      rejected("IDEMPOTENCY_CONFLICT"),
+    );
+    assert.deepEqual(
+      await f
+        .executor()
+        .execute(first.prepared, first.quote, first.permit, {
+          capturedOnly: true,
+        }),
+      receipt,
+    );
+    assert.equal(f.sends(), 1);
+    assert.equal((await f.pool()).reservations.length, 1);
+  }
+});
+
 async function fixture(t, runtime = "SQLite") {
   let db;
   if (runtime === "D1") {
