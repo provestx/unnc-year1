@@ -24,7 +24,7 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
 await build({
   stdin: {
     contents:
-      'export * from "./cloud/learning/ocr-preparation.ts"; export * from "./cloud/learning/ocr-model-source.ts"; export * from "./cloud/learning/ocr-revision.ts"; export * from "./cloud/learning/ocr-runner.ts"; export * from "./cloud/learning/private-source.ts"; export * from "./cloud/learning/commit-guard.ts"; export * from "./cloud/learning/source.ts"; export {draftValidator} from "./lib/intake/validation.ts"; export {ModelNotSentError} from "./lib/intake/errors.ts";',
+      'export * from "./cloud/learning/ocr-preparation.ts"; export * from "./cloud/learning/ocr-model-source.ts"; export * from "./cloud/learning/ocr-revision.ts"; export * from "./cloud/learning/ocr-runner.ts"; export * from "./cloud/learning/private-source.ts"; export * from "./cloud/learning/commit-guard.ts"; export * from "./cloud/learning/source.ts"; export {createVisualBatchState} from "./cloud/intake/visual-batch-state.ts"; export {draftValidator} from "./lib/intake/validation.ts"; export {ModelNotSentError} from "./lib/intake/errors.ts";',
     resolveDir: app,
     loader: "ts",
   },
@@ -35,6 +35,7 @@ await build({
 });
 const {
   ArchivedOcrPreparation,
+  createVisualBatchState,
   resolveArchivedOcrModelSource,
   D1OcrRevisionStore,
   ArchivedOcrRunner,
@@ -377,6 +378,21 @@ test("model source resolves only a live, bound screenshot batch and refuses alte
   const resolved = await resolveArchivedOcrModelSource(options);
   assert.equal(resolved.context.images.length, 2);
   assert.equal(resolved.context.actor.accountId, aliceId);
+  const flatPlan = await createVisualBatchState({
+    ...running.checkpoint.plan,
+    promptFormat: "flat-v2",
+    images: running.checkpoint.plan.batches.flatMap((batch) => batch.images),
+  });
+  const alteredRevision = structuredClone(running);
+  alteredRevision.checkpoint.plan = flatPlan;
+  f.db.db.prepare("UPDATE material_ocr_revisions SET payload=? WHERE revision_id=?")
+    .run(JSON.stringify(alteredRevision), running.revisionId);
+  await assert.rejects(resolveArchivedOcrModelSource({
+    ...options,
+    input: { ...input, operationId: flatPlan.batches[0].operationId },
+  }));
+  f.db.db.prepare("UPDATE material_ocr_revisions SET payload=? WHERE revision_id=?")
+    .run(JSON.stringify(running), running.revisionId);
   await assert.rejects(
     resolveArchivedOcrModelSource({
       ...options,
