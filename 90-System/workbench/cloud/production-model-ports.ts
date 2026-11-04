@@ -461,6 +461,7 @@ export async function createProductionModelDomainPorts(
     if (batch && visualBatch) return forbidden();
     let selectedVisual: Awaited<ReturnType<typeof resolveVisualBatch>> | undefined;
     let batchPages: DraftInput["extractedPages"] | null = null;
+    let promptFormat: IntakeModelContext["promptFormat"];
     if (batch) {
       const plan = record.textBatches;
       if (
@@ -482,6 +483,7 @@ export async function createProductionModelDomainPorts(
         capturedOnly,
       );
       if (resolvedBatch.operationId !== input.operationId) return forbidden();
+      promptFormat = plan.promptFormat;
       batchPages = resolvedBatch.pages;
     }
     if (visualBatch) {
@@ -493,6 +495,7 @@ export async function createProductionModelDomainPorts(
           plan.originalSha256 !== record.original.serverSha256 || plan.sourceHash !== await requestHash(record.pages)) return forbidden();
       selectedVisual = await resolveVisualBatch(plan, record.byteLength, visualBatch.index, capturedOnly);
       if (selectedVisual.operationId !== input.operationId) return forbidden();
+      promptFormat = plan.promptFormat;
       const expected = [
         ...record.images.map((image, index) => ({ page: index + 1, ...image })),
         ...preparation.images.map(({ page, sha256, byteLength, mediaType }) => ({ page, sha256, byteLength, mediaType })),
@@ -746,6 +749,7 @@ export async function createProductionModelDomainPorts(
       ...(images ? { images, imagesSha256 } : {}),
       ...(derivedStill ? { derivedStill: true as const } : {}),
       ...(visualBatch ? { visualBatch: true as const } : {}),
+      ...(promptFormat ? { promptFormat } : {}),
     };
     intakeRequests.set(context.attemptId, input);
     generationChecks.set(context.attemptId, checks);
@@ -931,7 +935,7 @@ export async function createProductionModelDomainPorts(
         ...checks.map((check) => db.prepare(`SELECT CASE WHEN ((${check.sql})=1) THEN 1 ELSE json('MODEL_OCR_SOURCE_REJECTED') END`).bind(...check.bindings)),
         db.prepare(`INSERT INTO material_model_calls(attempt_id,intake_id,state,payload)
           SELECT ?,?,'pending',? WHERE EXISTS(SELECT 1 FROM material_ocr_revisions WHERE revision_id=? AND owner_id=? AND intake_id=? AND state='running'
-            AND json_extract(payload,'$.workDeadline')>? AND json_extract(payload,'$.checkpoint.plan.parentOperationId')=?
+            AND json_extract(payload,'$.workDeadline')>? AND json_type(payload,'$.checkpoint.plan.promptFormat') IS NULL AND json_extract(payload,'$.checkpoint.plan.parentOperationId')=?
             AND json_extract(payload,'$.checkpoint.plan.batches[' || CAST(? AS INTEGER) || '].operationId')=?
             AND json_extract(payload,'$.checkpoint.plan.batches[' || CAST(? AS INTEGER) || '].state')='pending'
             AND NOT EXISTS(SELECT 1 FROM json_each(payload,'$.checkpoint.plan.batches') earlier WHERE CAST(earlier.key AS INTEGER)<? AND json_extract(earlier.value,'$.state')!='complete'))`)
@@ -969,7 +973,7 @@ export async function createProductionModelDomainPorts(
       const checks = [
         ...(input.archivedOcrRevisionId ? [{
           sql: `SELECT CASE WHEN EXISTS(SELECT 1 FROM material_ocr_revisions WHERE revision_id=? AND owner_id=? AND intake_id=? AND state='running'
-            AND json_extract(payload,'$.workDeadline')>? AND json_extract(payload,'$.checkpoint.plan.parentOperationId')=?
+            AND json_extract(payload,'$.workDeadline')>? AND json_type(payload,'$.checkpoint.plan.promptFormat') IS NULL AND json_extract(payload,'$.checkpoint.plan.parentOperationId')=?
             AND json_extract(payload,'$.checkpoint.plan.batches[' || CAST(? AS INTEGER) || '].operationId')=?
             AND json_extract(payload,'$.checkpoint.plan.batches[' || CAST(? AS INTEGER) || '].state')='pending')
             AND EXISTS(SELECT 1 FROM material_model_calls WHERE attempt_id=? AND intake_id=? AND state='pending' AND payload=?)
@@ -978,7 +982,7 @@ export async function createProductionModelDomainPorts(
             input.visualBatch?.parentOperationId ?? null, input.visualBatch?.index ?? null, start.operationId ?? null,
             input.visualBatch?.index ?? null, start.attemptId, start.intakeId, pending.payload],
         }] : [{
-          sql: `SELECT CASE WHEN EXISTS(SELECT 1 FROM material_intakes WHERE intake_id=? AND owner_id=? AND (state='awaiting_confirmation' AND json_extract(payload,'$.status.retentionUntil')>? OR state='committed' AND json_extract(payload,'$.status.modelJob.intent')='recall_questions') AND json_extract(payload,'$.status.modelJob.state')='running' AND json_extract(payload,'$.status.modelJob.operationId')=? AND (? IS NULL OR (json_extract(payload,'$.${planKey}.parentOperationId')=? AND json_extract(payload,'$.${planKey}.batches[' || CAST(? AS INTEGER) || '].operationId')=? AND json_extract(payload,'$.${planKey}.batches[' || CAST(? AS INTEGER) || '].state')='pending')) AND json_extract(payload,'$.status.modelJob.revision')=revision AND json_extract(payload,'$.status.modelJob.attempt')=attempt AND json_extract(payload,'$.workDeadline')>?) AND EXISTS(SELECT 1 FROM material_model_calls WHERE attempt_id=? AND intake_id=? AND state='pending' AND payload=?) THEN 1 ELSE json('MODEL_INTAKE_SEND_REJECTED') END AS verified`,
+          sql: `SELECT CASE WHEN EXISTS(SELECT 1 FROM material_intakes WHERE intake_id=? AND owner_id=? AND (state='awaiting_confirmation' AND json_extract(payload,'$.status.retentionUntil')>? OR state='committed' AND json_extract(payload,'$.status.modelJob.intent')='recall_questions') AND json_extract(payload,'$.status.modelJob.state')='running' AND json_extract(payload,'$.status.modelJob.operationId')=? AND (? IS NULL OR (json_extract(payload,'$.${planKey}.parentOperationId')=? AND json_extract(payload,'$.${planKey}.batches[' || CAST(? AS INTEGER) || '].operationId')=? AND json_extract(payload,'$.${planKey}.batches[' || CAST(? AS INTEGER) || '].state')='pending' AND ((? IS NULL AND json_type(payload,'$.${planKey}.promptFormat') IS NULL) OR (?='flat-v2' AND json_extract(payload,'$.${planKey}.promptFormat')='flat-v2')))) AND json_extract(payload,'$.status.modelJob.revision')=revision AND json_extract(payload,'$.status.modelJob.attempt')=attempt AND json_extract(payload,'$.workDeadline')>?) AND EXISTS(SELECT 1 FROM material_model_calls WHERE attempt_id=? AND intake_id=? AND state='pending' AND payload=?) THEN 1 ELSE json('MODEL_INTAKE_SEND_REJECTED') END AS verified`,
           bindings: [
             start.intakeId,
             account(context.actor),
@@ -989,6 +993,8 @@ export async function createProductionModelDomainPorts(
             sourceBatch?.index ?? null,
             start.operationId ?? null,
             sourceBatch?.index ?? null,
+            context.promptFormat ?? null,
+            context.promptFormat ?? null,
             new Date(now()).toISOString(),
             start.attemptId,
             start.intakeId,
@@ -1107,6 +1113,7 @@ export async function createProductionModelDomainPorts(
         current.imagesSha256 !== context.imagesSha256 ||
         current.derivedStill !== context.derivedStill ||
         current.visualBatch !== context.visualBatch ||
+        current.promptFormat !== context.promptFormat ||
         current.generateExercises !== context.generateExercises ||
         current.automaticAuthorizationHash !==
           context.automaticAuthorizationHash ||
