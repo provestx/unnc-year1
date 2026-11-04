@@ -214,6 +214,8 @@ async function configured(t, { gradeContent = (raw) => raw } = {}) {
   const request = async (actor, route, options) => {
     const req = await f.request(actor, route, options);
     req.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(actor));
+    if (route.startsWith("/learning/") && req.method === "POST")
+      req.headers.set("X-Guided-Answer-Contract", "2");
     return runtime.request(req);
   };
   const call = async (actor, route, options) => {
