@@ -52,6 +52,12 @@ const responseMonitorSchema = monitorSchema.extend({
     )
     .max(100),
 });
+const discardIdentityFailure = (error: unknown) =>
+  error instanceof PrivateReadScopeError ||
+  (error instanceof Error &&
+    "status" in error &&
+    (error.status === 401 || error.status === 403));
+
 async function loadMonitor(
   accountId: string,
   grantRevision: string,
@@ -122,6 +128,7 @@ export function WarmCourseMonitor({
     loadScopedMonitor,
     eligible,
     30_000,
+    discardIdentityFailure,
   );
   useIdleMemoryWarm(
     `courses:monitor:${accountId}`,
@@ -129,6 +136,7 @@ export function WarmCourseMonitor({
     loadCourses,
     eligible,
     30_000,
+    discardIdentityFailure,
   );
   return null;
 }
@@ -186,11 +194,6 @@ export function CourseMonitor({
   const accountKey =
     principal.kind === "account" ? principal.accountId : "unavailable";
   const forceCourseRead = useRef(false);
-  const discardUnauthorized = (error: unknown) =>
-    error instanceof PrivateReadScopeError ||
-    (error instanceof Error &&
-      "status" in error &&
-      (error.status === 401 || error.status === 403));
   const monitorRead = useMemoryRead<CourseMonitoring>(
     `learning:monitor:${accountKey}`,
     (signal) => {
@@ -201,7 +204,7 @@ export function CourseMonitor({
     {
       enabled: eligible,
       timeoutMs: 30_000,
-      discardOnError: discardUnauthorized,
+      discardOnError: discardIdentityFailure,
     },
   );
   const courseRead = useMemoryRead(
@@ -222,7 +225,7 @@ export function CourseMonitor({
     {
       enabled: eligible,
       timeoutMs: 30_000,
-      discardOnError: discardUnauthorized,
+      discardOnError: discardIdentityFailure,
     },
   );
   const result = monitorRead.value ?? null;

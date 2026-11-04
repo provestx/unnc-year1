@@ -4,6 +4,7 @@ import { useCallback } from "react";
 import {
   useIdleMemoryWarm,
   useRetainedState,
+  useRetainedCompareClear,
 } from "../../hooks/use-retained-state";
 import {
   canUsePrivateLearning,
@@ -13,8 +14,15 @@ import {
 import type { TrustedPrincipal } from "../../lib/stage2-contracts";
 import {
   READ_SCOPE_REQUEST,
+  PrivateReadScopeError,
   scopedPrivateReadResponse,
 } from "../../lib/private-read-scope";
+
+const discardIdentityFailure = (error: unknown) =>
+  error instanceof PrivateReadScopeError ||
+  (error instanceof Error &&
+    "status" in error &&
+    (error.status === 401 || error.status === 403));
 
 // A real, account-scoped history read. The history view continues to reconcile
 // its own fresh read, including archive and pending-write handling.
@@ -34,6 +42,7 @@ export function HistoryWarmup({
     "learning:history",
     [],
   );
+  const clearHistory = useRetainedCompareClear("learning:history");
   const load = useCallback(
     async (signal: AbortSignal) => {
       const accept = beginHistoryRead();
@@ -46,6 +55,10 @@ export function HistoryWarmup({
           const headers = new Headers(init?.headers);
           headers.set(READ_SCOPE_REQUEST, "1");
           const response = await fetch(input, { ...init, headers });
+          if (response.status === 401 || response.status === 403)
+            throw Object.assign(new Error("History access unavailable"), {
+              status: response.status,
+            });
           return scopedPrivateReadResponse(response, scope, () =>
             signal.aborted ? null : scope,
           );
@@ -63,6 +76,8 @@ export function HistoryWarmup({
     load,
     enabled && Boolean(csrfToken) && canUsePrivateLearning(principal),
     30_000,
+    discardIdentityFailure,
+    clearHistory,
   );
   return null;
 }
