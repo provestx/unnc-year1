@@ -50,6 +50,19 @@ export async function startNativeFixture({
       config.vars.SYNTHETIC_REVIEW_SUGGESTIONS = String(reviewSuggestions);
       if (gradeFault !== "none") config.vars.SYNTHETIC_GRADE_FAULT = gradeFault;
       let seed = "";
+      // Native upload quota and tutorial reads use these later schemas. Keep
+      // the shared historical fixture profile unchanged for compatibility tests.
+      for (const migration of [
+        "0018-tutorial-completion.sql",
+        "stage3-drafts/0023-archived-ocr-revisions.sql",
+      ])
+        seed +=
+          "\n" +
+          fs.readFileSync(
+            path.join(import.meta.dirname, "../../cloud/migrations", migration),
+            "utf8",
+          ) +
+          "\n";
       if (emailLoginFixture)
         seed +=
           "\nCREATE TABLE verified_account_emails (user_id TEXT PRIMARY KEY, email TEXT NOT NULL, revision TEXT NOT NULL, verified_at INTEGER NOT NULL);\n";
