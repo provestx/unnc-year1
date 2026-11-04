@@ -41,6 +41,11 @@ window.runPdfPlan = async (bytes) => {
   const prepared = await preparePdfUploadOrOriginal(new File([new Uint8Array(bytes)], 'mixed.pdf'));
   return { names: prepared.images.map(file => file.name), continuationPages: prepared.continuationPages };
 };
+window.runPdfFile = async (file) => {
+  const prepared = await preparePdfUploadOrOriginal(file);
+  return { originalOnly: prepared.originalOnly, images: prepared.images.length,
+    imageBytes: prepared.images.reduce((sum, image) => sum + image.size, 0) };
+};
 window.runPdfBatch = async (bytes, first) => {
   const images = await preparePdfUploadBatch(new File([new Uint8Array(bytes)], 'mixed.pdf'), first);
   return images.map(file => file.name);
@@ -193,6 +198,28 @@ test("archived PDF above 20 MiB renders the original page through file ranges", 
     await page.evaluate(() => { const input = document.createElement("input"); input.type = "file"; input.id = "large-fixture"; document.body.append(input); });
     await page.locator("#large-fixture").setInputFiles(file);
     assert.deepEqual(await page.evaluate(() => window.runArchivedFile(document.querySelector("#large-fixture").files[0])), ["page-1.png"]);
+  } finally { await context.close(); }
+});
+
+test("real scanned PDFs retain the original at the exact 20 MiB boundary", async () => {
+  const exact = path.join(temp, "synthetic-scan-exact.pdf"), below = path.join(temp, "synthetic-scan-below.pdf"), text = path.join(temp, "synthetic-text-exact.pdf");
+  syntheticPdf(exact, 20 * 1024 * 1024, false, true);
+  syntheticPdf(below, 20 * 1024 * 1024 - 65536, false, true);
+  syntheticPdf(text, 20 * 1024 * 1024);
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage(); await page.goto(origin);
+    await page.waitForFunction(() => typeof window.runPdfFile === "function");
+    await page.evaluate(() => { const input = document.createElement("input"); input.type = "file"; input.id = "scan-fixture"; document.body.append(input); });
+    await page.locator("#scan-fixture").setInputFiles(exact);
+    assert.deepEqual(await page.evaluate(() => window.runPdfFile(document.querySelector("#scan-fixture").files[0])), { originalOnly: true, images: 0, imageBytes: 0 });
+    await page.locator("#scan-fixture").setInputFiles(below);
+    const smaller = await page.evaluate(() => window.runPdfFile(document.querySelector("#scan-fixture").files[0]));
+    assert.equal(smaller.originalOnly, false);
+    assert.equal(smaller.images, 1);
+    assert.ok(smaller.imageBytes > 0 && smaller.imageBytes <= 65536);
+    await page.locator("#scan-fixture").setInputFiles(text);
+    assert.deepEqual(await page.evaluate(() => window.runPdfFile(document.querySelector("#scan-fixture").files[0])), { originalOnly: false, images: 0, imageBytes: 0 });
   } finally { await context.close(); }
 });
 

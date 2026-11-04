@@ -89,7 +89,7 @@ export async function preparePdfUploadOrOriginal(
       const prepared = await preparePdfUploadDetails(file, 1, true);
       return {
         images: prepared.images,
-        originalOnly: false,
+        originalOnly: prepared.originalOnly === true,
         ...(prepared.totalPages > 8 && prepared.images.length === 8
           ? { continuationPages: prepared.totalPages }
           : {}),
@@ -122,14 +122,24 @@ export async function preparePdfUploadBatch(
 export async function prepareArchivedPdfBatch(file: File, firstPage: number, signal?: AbortSignal): Promise<File[]> {
   return (await preparePdfUploadDetails(file, firstPage, false, true, signal, true)).images;
 }
-async function preparePdfUploadDetails(file: File, firstPage: number, probeAll: boolean, forceRender = false, signal?: AbortSignal, allowLarge = false): Promise<{ images: File[]; totalPages: number }> {
+async function preparePdfUploadDetails(file: File, firstPage: number, probeAll: boolean, forceRender = false, signal?: AbortSignal, allowLarge = false): Promise<{ images: File[]; totalPages: number; originalOnly?: boolean }> {
   if (!Number.isSafeInteger(firstPage) || firstPage < 1 || firstPage > 2000)
     throw new IntakeClientError("INVALID_INPUT");
   if (!/\.pdf$/i.test(file.name)) return { images: [], totalPages: 0 };
   try {
     let images: File[] = [];
+    let originalOnly = false;
     const renderPages = async (value: unknown, signal: AbortSignal) => {
       const pdf = value as PDFDocumentProxy;
+      // At the exact ordinary limit the original consumes the whole combined
+      // budget. Preserve it without pretending a scan screenshot was sent.
+      if (
+        !allowLarge && probeAll && firstPage === 1 && !forceRender &&
+        file.size === 20 * 1024 * 1024
+      ) {
+        originalOnly = true;
+        return;
+      }
       images = await fitPreparedPdfImages(
         file.size,
         async (dimension) => {
@@ -239,7 +249,7 @@ async function preparePdfUploadDetails(file: File, firstPage: number, probeAll: 
         ? await parser.renderPagesOnly(bytes, file.name, renderPages)
         : (await parser.parse(bytes, file.name)).pages.length;
     if (firstPage > totalPages) throw new IntakeError("INVALID_INPUT");
-    return { images, totalPages };
+    return { images, totalPages, ...(originalOnly ? { originalOnly: true } : {}) };
   } catch (error) {
     if (error instanceof IntakeError)
       throw new IntakeClientError(

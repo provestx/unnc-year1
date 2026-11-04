@@ -421,6 +421,7 @@ const browserDomains = [
     [
       "production-smoke-pdf",
       "pdf-passive-upload",
+      "large-upload-selection",
       "stage2-intake-ui",
       "stage2-joint-preview",
       "stage2-review-recovery",
