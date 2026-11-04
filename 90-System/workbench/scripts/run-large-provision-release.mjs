@@ -63,7 +63,7 @@ export function durableLargeCheckpoint({ query = d1, owner, sha, runId }) {
   };
 }
 
-async function verifyMain(sha, env, request = fetch) {
+export async function verifyMain(sha, env, request = fetch) {
   const response = await request(
     "https://api.github.com/repos/provestx/unnc-year1/git/ref/heads/main",
     {
