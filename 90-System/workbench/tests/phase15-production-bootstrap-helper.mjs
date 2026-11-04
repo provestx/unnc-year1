@@ -49,6 +49,7 @@ export async function bootstrapFixture(
     "0010-owner-material-lifecycle.sql",
     "0011-release-maintenance.sql",
     "0012-ai-daily-usage.sql",
+    "0015-task-manual-material.sql",
   ])
     for (const statement of stage3SchemaPlan(name).statements)
       await f.DB.prepare(statement).run();
