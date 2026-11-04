@@ -657,3 +657,8 @@
 - 格式 run [41798239580](https://github.com/provestx/unnc-year1/actions/runs/41798239580)，候选及实际 checkout `315a477279147e3f617441d1d2cf6caa64d0215e`；Prettier 对 `cloud/production-model-ports.ts` 报错，其余结果以对应 run 为准。未把该 run 记为通过。
 - 已对该文件运行锁定版本 Prettier；本地完整格式检查通过。关联的 Node 本地测试首轮有一项旧错误类型断言失败，原始 `10fce661` 上可复现：服务端已返回证明未发送的 `ModelNotSentError`，夹具仍期待旧名称。更新断言并保留错误码、状态与可重试断言后，45 项定向测试通过。
 - feature run [41798239600](https://github.com/provestx/unnc-year1/actions/runs/41798239600) 另行执行；结果以该 run 和实际 checkout 为准，不能将旧候选证据记作新候选实测。未部署。
+
+## 2026-11-04：发布测试的任务来源夹具
+
+- 发布 run [41799956716](https://github.com/provestx/unnc-year1/actions/runs/41799956716)，main `9dbfb539b1d7dcc0397131d8e0c032a4a9992841`，受影响 Node 阶段 221 项中 219 项通过；两项任务来源读取失败，部署未开始。
+- 隔离 SQLite 夹具只加载至 0004，缺少现有的资料来源、生命周期及手工关联表。补齐真实 schema 后，本地任务测试 24 项通过；没有对生产执行迁移，也不将后续未运行的发布步骤记为通过。
