@@ -660,3 +660,4 @@
 ## 2026-11-04：身份修复发布的格式检查
 
 - 发布 run [41817365046](https://github.com/provestx/unnc-year1/actions/runs/41817365046)，实际 checkout `8a5ad8b7790365f0118b20c9c531174c34b9cd81`：lint 无错误，格式检查报告 `cloud/stage2-runtime.ts`、`cloud/worker.ts`、`tests/production-runtime.mjs` 和 `tests/runtime-configuration-1-1.mjs` 四个文件；后续构建和发布未执行。对这四个文件应用项目既有 Prettier 格式，最终发布结果待新 run 确认。
+- 后续发布 run [41818298445](https://github.com/provestx/unnc-year1/actions/runs/41818298445)，实际 checkout `40a88707145eb33e719c9f7297973107a987c0b7`：选定 Node 批次 71 项中 70 项通过，`fixed-learning-erasure.mjs` 的 Worker 测试编译时其模拟依赖缺少新身份路径所需的导出。该次生产发布未执行；补齐测试隔离依赖后，最终运行结果待确认。
