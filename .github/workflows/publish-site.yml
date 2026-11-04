@@ -342,8 +342,8 @@ jobs:
           import { execFileSync } from 'node:child_process';
           import { createHash } from 'node:crypto';
           import { appendFileSync } from 'node:fs';
-          const base = '10fce6615fbe62786a17d9bdbfff45f41cd45378';
-          const expected = 'efa139020c25156337def3f448ede1787e57be0f2751a4d52ae7a3bdd3d4866b';
+          const base = '9dbfb539b1d7dcc0397131d8e0c032a4a9992841';
+          const expected = 'a7e0fefd7d06c31bdc402ad7b388658e7aba764a3c7f31b7ef9d019c08e8213f';
           const git = (args) => execFileSync('git', args, {encoding:'utf8'});
           if (git(['rev-parse', 'HEAD^']).trim() !== base) {
             if (process.env.REQUEST_COMBINED_SOURCE_RECORDS === 'true') throw Error('Unexpected combined release parent');
