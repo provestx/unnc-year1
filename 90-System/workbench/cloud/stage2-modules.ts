@@ -597,6 +597,7 @@ export function createStage2Modules(
     background: {
       async learning(dryRun) {
         if (!modules.learning) return [];
+        const learning = modules.learning;
         if (!dryRun) await assertMaintenanceOpen(db);
         const eligible = `FROM private_learning_sessions WHERE state='active'
           AND (json_extract(payload,'$.mode') IS NOT 'drill' OR EXISTS (
@@ -667,58 +668,67 @@ export function createStage2Modules(
           if (!rows.success) throw new AccessError("UNAVAILABLE", 503, true);
           if (dryRun) return rows.results.map((row) => row.session_id);
           if (!rows.results.length) break;
-          for (const row of rows.results) {
-            cursor = row;
-            attempts++;
-            let actor: Awaited<ReturnType<typeof acceptedLearningPrincipal>> =
-              null;
-            try {
-              actor = await acceptedLearningPrincipal(
-                db,
-                row.session_id,
-                row.operation_id,
-              );
-              if (!actor) continue;
-              await modules.learning.executeGrade(
-                actor,
-                row.session_id,
-                row.operation_id,
-              );
-              completed.push(row.session_id);
-            } catch (error) {
-              // A durable running/UNKNOWN claim is never re-sent by this scanner.
-              const code = (error as { code?: unknown })?.code;
-              // A validated job can only apply its stored result, never send AI.
-              // Its unavailable source must keep that result and all guards, but
-              // need not occupy an execution slot for the rest of this sweep.
-              if (
-                row.job_state === "validated" &&
-                code === "SOURCE_UNAVAILABLE"
-              )
-                attempts--;
-              if (actor) {
-                try {
-                  await modules.learning.rejectQueuedGrade(
-                    actor,
-                    row.session_id,
-                    row.operation_id,
-                    typeof code === "string" ? code : "UNAVAILABLE",
-                  );
-                } catch {
-                  /* Concurrent claim/revocation stays fenced for read-only recovery. */
+          // Each row has its own durable claim and budget reservation. Allow
+          // the two bounded slots to wait for their providers independently;
+          // never let a slow model request hold the other accepted job.
+          cursor = rows.results[rows.results.length - 1];
+          attempts += rows.results.length;
+          const outcomes = await Promise.all(
+            rows.results.map(async (row) => {
+              let actor: Awaited<ReturnType<typeof acceptedLearningPrincipal>> =
+                null;
+              try {
+                actor = await acceptedLearningPrincipal(
+                  db,
+                  row.session_id,
+                  row.operation_id,
+                );
+                if (!actor) return { completed: false, freeSlot: false };
+                await learning.executeGrade(
+                  actor,
+                  row.session_id,
+                  row.operation_id,
+                );
+                return { completed: true, freeSlot: false };
+              } catch (error) {
+                // A durable running/UNKNOWN claim is never re-sent by this scanner.
+                const code = (error as { code?: unknown })?.code;
+                // A validated job can only apply its stored result, never send AI.
+                // Its unavailable source must keep that result and all guards, but
+                // need not occupy an execution slot for the rest of this sweep.
+                const freeSlot =
+                  row.job_state === "validated" &&
+                  code === "SOURCE_UNAVAILABLE";
+                if (actor) {
+                  try {
+                    await learning.rejectQueuedGrade(
+                      actor,
+                      row.session_id,
+                      row.operation_id,
+                      typeof code === "string" ? code : "UNAVAILABLE",
+                    );
+                  } catch {
+                    /* Concurrent claim/revocation stays fenced for read-only recovery. */
+                  }
                 }
+                console.warn(
+                  JSON.stringify({
+                    step: "learning_background",
+                    code:
+                      typeof code === "string" && /^[A-Z_]{1,40}$/.test(code)
+                        ? code
+                        : "UNAVAILABLE",
+                  }),
+                );
+                return { completed: false, freeSlot };
               }
-              console.warn(
-                JSON.stringify({
-                  step: "learning_background",
-                  code:
-                    typeof code === "string" && /^[A-Z_]{1,40}$/.test(code)
-                      ? code
-                      : "UNAVAILABLE",
-                }),
-              );
-            }
-          }
+            }),
+          );
+          outcomes.forEach((outcome, index) => {
+            if (outcome.freeSlot) attempts--;
+            if (outcome.completed)
+              completed.push(rows.results[index].session_id);
+          });
         }
         if (!dryRun && cursor.session_id && cursorReadable) {
           try {
