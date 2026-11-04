@@ -242,8 +242,26 @@ test("PR jobs use the same explicit candidate head and run formatting exactly on
   );
   const prSteps = [...feature.steps, ...formatting.jobs.format.steps];
   assert.equal(
-    prSteps.filter((step) => step.run?.includes("npm run format:check")).length,
+    prSteps.filter((step) =>
+      step.run?.includes("node scripts/changed-static-check.mjs format"),
+    ).length,
     1,
+  );
+  const formatStep = formatting.jobs.format.steps.find((step) =>
+    step.run?.includes("node scripts/changed-static-check.mjs format"),
+  );
+  assert.equal(
+    formatStep.env.RELATED_BASE_SHA,
+    "${{ github.event.pull_request.base.sha }}",
+  );
+  assert.equal(
+    formatStep.env.RELATED_HEAD_SHA,
+    "${{ github.event.pull_request.head.sha }}",
+  );
+  assert.ok(
+    feature.steps.some(
+      (step) => step.run === "node scripts/changed-static-check.mjs lint",
+    ),
   );
   assert.equal(
     feature.env.RELATED_BASE_SHA,
