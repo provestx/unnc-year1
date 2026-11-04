@@ -197,7 +197,7 @@ async function preparePdfUploadDetails(
         firstPage,
       );
     };
-    const parsed = await new PdfDocumentParser({
+    const parser = new PdfDocumentParser({
       signal,
       loadPdfJs: async () => {
         // @ts-expect-error pdfjs's side-effect worker has no declarations.
@@ -211,9 +211,14 @@ async function preparePdfUploadDetails(
         start: firstPage - 1,
         end: probeAll ? 2000 : firstPage + 7,
       },
-    }).parse(new Uint8Array(await file.arrayBuffer()), file.name);
-    if (firstPage > parsed.pages.length) throw new IntakeError("INVALID_INPUT");
-    return { images, totalPages: parsed.pages.length };
+    });
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const totalPages =
+      firstPage > 1 || forceRender
+        ? await parser.renderPagesOnly(bytes, file.name, renderPages)
+        : (await parser.parse(bytes, file.name)).pages.length;
+    if (firstPage > totalPages) throw new IntakeError("INVALID_INPUT");
+    return { images, totalPages };
   } catch (error) {
     if (error instanceof IntakeError)
       throw new IntakeClientError(
