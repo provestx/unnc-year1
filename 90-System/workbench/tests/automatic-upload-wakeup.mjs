@@ -508,6 +508,48 @@ test("visual staging wakes the runner and a completed slice schedules the remain
   assert.ok(alarm > Date.now());
 });
 
+test("completed visual batches wake promptly while stalled or unknown work retains backoff", async (t) => {
+  const { api } = await bundle(t);
+  t.mock.method(Date, "now", () => 100000);
+  const namespace = { idFromName: (name) => name };
+  let pending = { intakeId: "synthetic-intake", jobState: "queued", completedBatches: 1, unknownOperation: null };
+  const env = { ROUTINE_FIRE: namespace, syntheticProcessed: ["synthetic-intake"], DB: { prepare(sql) { return { bind() { return { async run() {}, async first() { return sql.includes("$.visualBatches") ? pending : null; } }; } }; } } };
+  const values = new Map(), alarms = [];
+  const ctx = { id: { equals: (other) => other === api.AUTOMATIC_UPLOAD_WAKEUP }, storage: {
+    async getAlarm() { return null; }, async setAlarm(value) { alarms.push(value); },
+    async get(key) { return values.get(key); }, async put(key, value) { values.set(key, value); },
+  } };
+  const instance = new api.RoutineFire(ctx, env);
+  await instance.alarm();
+  await instance.alarm();
+  pending = { ...pending, completedBatches: 2 };
+  await instance.alarm();
+  pending = { ...pending, intakeId: "second-intake", completedBatches: 1 };
+  env.syntheticProcessed = ["second-intake"];
+  await instance.alarm();
+  pending = { ...pending, intakeId: "synthetic-intake", completedBatches: 2 };
+  env.syntheticProcessed = ["synthetic-intake"];
+  await instance.alarm();
+  pending = { ...pending, jobState: "unknown", unknownOperation: "synthetic-child" };
+  await instance.alarm();
+  await instance.alarm();
+  assert.deepEqual(alarms, [100001, 105000, 100001, 100001, 105000, 105000]);
+});
+
+test("failed progress marker persistence falls back to delayed continuation", async (t) => {
+  const { api } = await bundle(t);
+  t.mock.method(Date, "now", () => 100000);
+  const namespace = { idFromName: (name) => name };
+  const env = { ROUTINE_FIRE: namespace, syntheticProcessed: ["synthetic-intake"], DB: { prepare(sql) { return { bind() { return { async run() {}, async first() { return sql.includes("$.visualBatches") ? { intakeId: "synthetic-intake", jobState: "queued", completedBatches: 1, unknownOperation: null } : null; } }; } }; } } };
+  let alarm;
+  const ctx = { id: { equals: (other) => other === api.AUTOMATIC_UPLOAD_WAKEUP }, storage: {
+    async getAlarm() { return null; }, async setAlarm(value) { alarm = value; },
+    async get() { return undefined; }, async put() { throw Error("synthetic storage failure"); },
+  } };
+  await new api.RoutineFire(ctx, env).alarm();
+  assert.equal(alarm, 105000);
+});
+
 test("unknown visual capture schedules only one recovery wake per child", async (t) => {
   const { api } = await bundle(t);
   let alarm = null;
