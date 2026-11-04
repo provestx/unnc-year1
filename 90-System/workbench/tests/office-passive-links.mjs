@@ -182,8 +182,20 @@ test("ignored external references never replace required internal parts; active 
         baseline.pages,
       );
   }
-  for (const kind of ["pptx", "docx"])
-    for (const type of ["attachedTemplate", "oleObject", "activeX"])
+  for (const kind of ["pptx", "docx"]) {
+    const baseline = await parser.parseDocument(
+      officeSample(kind),
+      "base." + kind,
+    );
+    const omitted = await parser.parseDocument(
+      linked(kind, "https://passive.invalid/resource", {
+        type: officeRelNs + "/oleObject",
+      }),
+      "ole." + kind,
+    );
+    assert.deepEqual(omitted.pages, baseline.pages);
+    assert.ok(omitted.warnings.includes("嵌入对象未提取，请对照原件。"));
+    for (const type of ["attachedTemplate", "activeX"])
       await assert.rejects(
         parser.parseDocument(
           linked(kind, "https://passive.invalid/resource", {
@@ -193,6 +205,7 @@ test("ignored external references never replace required internal parts; active 
         ),
         { code: "UNSAFE_OUTPUT" },
       );
+  }
   for (const duplicateType of ["hyperlink", "image"])
     await assert.rejects(
       parser.parseDocument(
