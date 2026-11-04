@@ -32,11 +32,11 @@ await build({
           let source = fs.readFileSync(args.path, "utf8");
           for (const [name, counter, anchor] of [
             ["unzipOffice", "unzip", "  const view = new DataView("],
-            ["parseXml", "xml", "  const source = utf8.decode(bytes)"],
+            ["parseXml", "xml", "  const encoding ="],
             [
               "relationships",
               "relationships",
-              '  if (root.name !== "Relationships"',
+              "  if (expandedXmlName(root.name, root.namespaces)",
             ],
           ]) {
             const start = source.indexOf(`function ${name}(`),
