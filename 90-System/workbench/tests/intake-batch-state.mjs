@@ -81,6 +81,30 @@ test("batch identities bind parent, original, plan and immutable source", async 
   assert.equal(await verifyTextBatchState(tampered, pages), false);
 });
 
+test("prompt format is bound to new text child IDs while legacy plans retain their IDs and recovery", async () => {
+  const legacy = await create();
+  assert.equal(legacy.promptFormat, undefined);
+  assert.deepEqual(legacy.batches.map((batch) => batch.operationId), [
+    "beea12c6-1298-4347-8245-c1eee385119e",
+    "de4c9745-6825-4313-87c5-d1b78fac23ff",
+  ]);
+  const flat = await create({ promptFormat: "flat-v2" });
+  assert.equal(flat.promptFormat, "flat-v2");
+  assert.notEqual(flat.batches[0].operationId, legacy.batches[0].operationId);
+  assert.equal(await verifyTextBatchState(flat, pages), true);
+  assert.equal(await verifyTextBatchState({ ...flat, promptFormat: undefined }, pages), false);
+  assert.equal(await verifyTextBatchState({ ...legacy, promptFormat: "flat-v2" }, pages), false);
+  assert.equal(await verifyTextBatchState({ ...legacy, promptFormat: "unrecognized" }, pages), false);
+  await assert.rejects(create({ promptFormat: null }));
+  for (const plan of [legacy, flat]) {
+    const unknown = (await advanceTextBatch(plan, pages, 0, { kind: "unknown" })).state;
+    await assert.rejects(resolveTextBatch(unknown, pages, 0, false));
+    assert.equal((await resolveTextBatch(unknown, pages, 0, true)).operationId, plan.batches[0].operationId);
+    const done = (await advanceTextBatch(unknown, pages, 0, { kind: "complete", outputHash: "a".repeat(64) })).state;
+    assert.equal(done.promptFormat, plan.promptFormat);
+  }
+});
+
 test("checkpoints preserve source and require sequential recovery", async () => {
   const initial = await create();
   await assert.rejects(
