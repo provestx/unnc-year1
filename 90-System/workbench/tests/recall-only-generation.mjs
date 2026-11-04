@@ -8,7 +8,7 @@ const api = await stage2Api(
   { after },
   {
     additionalExports:
-      'export * from "./cloud/intake/deepseek.ts"; export {validateRecallQuestionsDraft} from "./lib/intake/validation.ts"; export {createConfiguredModelEvidenceRoot,createReviewedModelProofAuthority,modelProofProvider,reviewedLunaPricing} from "./cloud/model-request-proof.ts";',
+      'export * from "./cloud/intake/deepseek.ts"; export {managedProductionModelTemplates} from "./cloud/production-model-ports.ts"; export {validateRecallQuestionsDraft} from "./lib/intake/validation.ts"; export {createConfiguredModelEvidenceRoot,createReviewedModelProofAuthority,modelProofProvider,reviewedLunaPricing} from "./cloud/model-request-proof.ts";',
   },
 );
 function input() {
@@ -330,4 +330,35 @@ test("the fourth configured template requires the exact recall-only id and trust
       (error) => error.code === "INVALID_INPUT",
     );
   }
+});
+
+test("optional literal rubric points survive validation; unsupported points do not replace evidence", async () => {
+  const draft = output();
+  draft.recallQuestions[0].rubricPoints = [
+    "Chlorophyll",
+    "chloroplasts",
+    "invented assertion",
+    "Chlorophyll",
+  ];
+  const checked = await api.validateRecallQuestionsDraft(draft, input());
+  const stored = JSON.parse(JSON.stringify(checked));
+  assert.deepEqual(stored.recallQuestions[0].rubricPoints, [
+    "Chlorophyll",
+    "chloroplasts",
+  ]);
+  assert.deepEqual(
+    stored.recallQuestions[0].sources,
+    draft.recallQuestions[0].sources,
+  );
+  const legacy = await api.validateRecallQuestionsDraft(output(), input());
+  assert.equal(legacy.recallQuestions[0].rubricPoints, undefined);
+});
+
+test("configured authority accepts both retained and current learning templates", async () => {
+  const templates = api.managedProductionModelTemplates();
+  const root = await api.createConfiguredModelEvidenceRoot(templates, "openai");
+  const authority = api.createReviewedModelProofAuthority(root);
+  assert.equal(api.modelProofProvider(authority), "openai");
+  assert.ok(templates.some((entry) => entry.id === "learning-v1"));
+  assert.ok(templates.some((entry) => entry.id === "learning-v2"));
 });

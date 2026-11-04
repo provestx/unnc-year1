@@ -771,6 +771,11 @@ export const aiDraftSchema = z
         z
           .object({
             prompt: z.string().min(1).max(2000),
+            rubricPoints: z
+              .array(z.string().min(1).max(300))
+              .min(1)
+              .max(5)
+              .optional(),
             sources: z.array(recallSourceEvidence).min(1).max(4),
           })
           .strict(),

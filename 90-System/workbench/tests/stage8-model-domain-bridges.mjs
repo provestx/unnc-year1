@@ -349,9 +349,11 @@ async function fixture(t, runtime = "SQLite") {
     const payload = JSON.parse(JSON.parse(body).messages[1].content).source;
     const domain = JSON.parse(payload);
     bodies.push(domain);
-    return envelope(
-      domain.domain === "unnc-intake-model-v1" ? draft(domain) : grade(domain),
-    );
+    if (domain.domain === "unnc-intake-model-v1")
+      return envelope(draft(domain));
+    const modelOutput = grade(domain);
+    for (const item of modelOutput.items) delete item.sources;
+    return envelope(modelOutput);
   };
   const options = () => ({
     authority,
@@ -474,6 +476,12 @@ test("Luna synthetic domain bridge validates intake and recall with provider-awa
         assert.equal(wire.model, "gpt-6-luna");
         calls++;
         const domain = JSON.parse(JSON.parse(wire.messages[1].content).source);
+        if (domain.domain === "unnc-learning-model-v1")
+          assert.deepEqual(Object.keys(domain).slice(0, 3), [
+            "domain",
+            "source",
+            "actorHash",
+          ]);
         const output =
           domain.domain === "unnc-intake-model-v1"
             ? draft(domain)
@@ -514,6 +522,11 @@ test("Luna synthetic domain bridge validates intake and recall with provider-awa
     (await pair.learningModel.grade(f.learning, undefined, async () => {}))
       .items[0].verdict,
     "correct",
+  );
+  await pair.learningModel.recover(
+    f.learning,
+    new AbortController().signal,
+    async () => {},
   );
   assert.equal(calls, 2);
 });
@@ -1076,22 +1089,16 @@ test("a completed legacy recall capture replays using its original format", asyn
   e.settlement.peakOutputMicrosPerMillion = 6_000_000;
   const authority = api.createSyntheticModelProofAuthority(
     { ...e, provider: "openai" },
-    templates,
+    [
+      ...templates,
+      {
+        id: "learning-v2-test",
+        purpose: "private_learning_grade",
+        text: "New version synthetic prompt",
+      },
+    ],
   );
-  let firstRead = true,
-    sends = 0;
-  // Force only the first format selection to the legacy body, then let the
-  // real executor create its ordinary durable record and capture.
-  const firstStore = {
-    read: async (key) => {
-      if (firstRead && key.startsWith("execution.")) {
-        firstRead = false;
-        return JSON.stringify({ requestHash: "0".repeat(64) });
-      }
-      return f.store.read(key);
-    },
-    compareAndSwap: (...args) => f.store.compareAndSwap(...args),
-  };
+  let sends = 0;
   const transport = async (body) => {
     sends++;
     const wire = JSON.parse(body);
@@ -1126,10 +1133,10 @@ test("a completed legacy recall capture replays using its original format", asyn
   });
   const first = f.bridge({
     authority,
+    syntheticLegacyLearning: true,
     execution: {
       ...opts.execution,
-      store: firstStore,
-      guard: f.guard(firstStore, pricing),
+      guard: f.guard(f.store, pricing),
       transport,
       verifySettlement: settlement,
     },
@@ -1141,6 +1148,11 @@ test("a completed legacy recall capture replays using its original format", asyn
   );
   const replay = f.bridge({
     authority,
+    templates: {
+      ...opts.templates,
+      learning: "learning-v2-test",
+      learningLegacy: opts.templates.learning,
+    },
     execution: {
       ...opts.execution,
       guard: f.guard(f.store, pricing),
@@ -1608,7 +1620,15 @@ test("completed old Luna question capture recovers without another charge or sen
   };
   const authority = api.createSyntheticModelProofAuthority(
     { ...e, provider: "openai" },
-    [...templates, template],
+    [
+      ...templates,
+      template,
+      {
+        id: "intake-recall-only-v2",
+        purpose: "intake_draft",
+        text: "SYNTHETIC current recall",
+      },
+    ],
   );
   const input = { ...f.intake, generationIntent: "recall_questions" };
   const text = JSON.stringify({
@@ -1696,7 +1716,11 @@ test("completed old Luna question capture recovers without another charge or sen
   const before = await f.store.read("platform-ai-budget");
   const pair = f.bridge({
     authority,
-    templates: { ...opts.templates, intakeRecall: template.id },
+    templates: {
+      ...opts.templates,
+      intakeRecall: "intake-recall-only-v2",
+      intakeRecallLegacy: template.id,
+    },
     resolveIntake: async () => ({
       ...f.resolved,
       committedQuestionGeneration: true,
@@ -3126,6 +3150,7 @@ test("recall partial feedback crosses executor validation and durable receipt re
           JSON.parse(JSON.parse(body).messages[1].content).source,
         );
         const output = grade(domain);
+        for (const item of output.items) delete item.sources;
         output.items[0].feedback = "";
         return envelope(output);
       },
@@ -3143,6 +3168,17 @@ test("recall partial feedback crosses executor validation and durable receipt re
       answerId: f.learning.answers[0].answerId,
       questionId: "Q1",
       reason: "invalid",
+      formatRaw: JSON.stringify(
+        {
+          verdict: "correct",
+          errorKind: "none",
+          feedback: "",
+          nextPrompt: "Apply the synthetic concept.",
+        },
+        null,
+        2,
+      ),
+      formatTruncated: false,
     },
   ]);
   assert.deepEqual(
@@ -3150,4 +3186,33 @@ test("recall partial feedback crosses executor validation and durable receipt re
     output,
   );
   assert.equal(calls, 1);
+});
+
+test("old material template recovers after upgrade without another provider send", async (t) => {
+  const f = await fixture(t);
+  const current = {
+    id: "intake-v2-test",
+    purpose: "intake_draft",
+    text: "SYNTHETIC updated intake prompt",
+  };
+  const authority = api.createSyntheticModelProofAuthority(evidence, [
+    ...templates,
+    current,
+  ]);
+  const oldBridge = f.bridge({ authority });
+  const before = await oldBridge.draftProvider.classify(f.intake);
+  assert.equal(f.sends(), 1);
+  const upgraded = f.bridge({
+    authority,
+    templates: {
+      ...f.options().templates,
+      intake: current.id,
+      intakeLegacy: "domain-intake_draft",
+    },
+  });
+  assert.deepEqual(
+    await upgraded.draftProvider.recoverCaptured(f.intake),
+    before,
+  );
+  assert.equal(f.sends(), 1);
 });

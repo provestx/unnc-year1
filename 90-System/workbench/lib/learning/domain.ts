@@ -90,6 +90,7 @@ export const learningQuestionSchema = z
   .object({
     questionId,
     prompt: z.string().min(1).max(4000),
+    rubricPoints: z.array(z.string().min(1).max(300)).min(1).max(5).optional(),
     sources: z
       .array(
         z

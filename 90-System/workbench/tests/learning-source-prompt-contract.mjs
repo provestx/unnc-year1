@@ -23,7 +23,7 @@ function visit(node) {
         ts.isPropertyAssignment(p) &&
         p.name.getText(tree) === "id" &&
         ts.isStringLiteral(p.initializer) &&
-        p.initializer.text === "learning-v1",
+        p.initializer.text === "learning-v2",
     )
   ) {
     const text = node.properties.find(
