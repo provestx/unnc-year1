@@ -344,7 +344,7 @@ jobs:
           import { appendFileSync } from 'node:fs';
           const scopes = new Map([
             ['9dbfb539b1d7dcc0397131d8e0c032a4a9992841', 'a7e0fefd7d06c31bdc402ad7b388658e7aba764a3c7f31b7ef9d019c08e8213f'],
-            ['74bda939bb8d4dbd80f318d80322a6f7218fea42', '3e44f7e9a250df4dc9f34d874ef5b091d73602b95d6bf011d94e76d03f8a9b59'],
+            ['74bda939bb8d4dbd80f318d80322a6f7218fea42', '58806d16949fa7043e213eec1e6fd00706079b1aa39bea7db188081f30baa752'],
           ]);
           const git = (args) => execFileSync('git', args, {encoding:'utf8'});
           const base = git(['rev-parse', 'HEAD^']).trim();
