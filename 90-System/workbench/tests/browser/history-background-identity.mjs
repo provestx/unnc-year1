@@ -67,7 +67,8 @@ const server = http.createServer((req, res) => {
         },
       ],
     });
-    if (scopeMode === "401") res.statusCode = 401;
+    if (scopeMode === "401" || scopeMode === "403")
+      res.statusCode = Number(scopeMode);
     res.setHeader("content-type", "application/json");
     if (scopeMode !== "missing") {
       res.setHeader(
@@ -90,13 +91,13 @@ const server = http.createServer((req, res) => {
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const origin = `http://127.0.0.1:${server.address().port}`;
 const browser = await chromium.launch({
-  executablePath: "/usr/bin/chromium",
+  executablePath: process.env.CHROMIUM_EXECUTABLE || chromium.executablePath(),
   args: ["--no-sandbox"],
   headless: true,
 });
 test(
   "background identity errors discard only the matching history result",
-  { timeout: 25000 },
+  { timeout: 50000 },
   async (t) => {
     t.after(async () => {
       await browser.close();
@@ -111,28 +112,46 @@ test(
         await new Promise((r) => setTimeout(r, 50));
       }
     }
-    for (const mode of ["owner", "401", "newer", "unrelated"]) {
+    for (const mode of [
+      "owner",
+      "grant",
+      "401",
+      "403",
+      "newer",
+      "unrelated",
+      "foreground",
+      "timeout",
+    ]) {
       reads = 0;
       scopeMode = "ok";
       delay = 100;
       await page.goto(origin);
       await untilReads(1);
       await page.waitForTimeout(250);
-      scopeMode = mode === "401" ? "401" : mode === "timeout" ? "ok" : "owner";
-      delay = mode === "timeout" ? 32000 : 900;
+      scopeMode = ["401", "403", "grant"].includes(mode)
+        ? mode
+        : mode === "timeout"
+          ? "ok"
+          : "owner";
+      delay = mode === "timeout" ? 2000 : 900;
+      if (mode === "timeout")
+        await page.evaluate(() => {
+          const original = window.setTimeout;
+          window.setTimeout = (callback, ms, ...args) =>
+            original(callback, ms === 30000 ? 300 : ms, ...args);
+        });
       await page.evaluate(() => window.rerun());
       await untilReads(2);
       if (mode === "newer") await page.evaluate(() => window.newer());
       if (mode === "unrelated") await page.evaluate(() => window.unrelated());
-      if (mode === "timeout") {
-        await page.goto(origin);
-        continue;
-      }
+      if (mode === "foreground")
+        await page.getByRole("button", { name: "history" }).click();
       await page.waitForTimeout(1100);
-      await page.getByRole("button", { name: "history" }).click();
+      if (mode !== "foreground")
+        await page.getByRole("button", { name: "history" }).click();
       assert.equal(
         await page.locator("#result").textContent(),
-        mode === "newer" ? "newer" : "empty",
+        mode === "newer" ? "newer" : mode === "timeout" ? "synthetic" : "empty",
         mode,
       );
     }
