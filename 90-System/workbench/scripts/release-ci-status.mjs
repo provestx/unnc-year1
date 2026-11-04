@@ -161,10 +161,15 @@ async function verifiedRunBuild(options, continuation) {
     runAttempt <= 0
   )
     throw new Error("Invalid validation run identity");
-  const identity = await verifiedMergedMainSource(options);
+  const scope = process.env.RELEASE_VALIDATION_SCOPE || "targeted-main";
+  // Ordinary publication validates and seals the exact merged main; fixed
+  // one-time scopes retain their original PR-head and parent constraints.
+  const identity = await verifiedMergedMainSource({
+    ...options,
+    requireMatchingHeadTree: scope !== "targeted-main",
+  });
   const sha = identity.mainSha;
   const get = githubRead(options);
-  const scope = process.env.RELEASE_VALIDATION_SCOPE || "targeted-main";
   if (
     ![
       "targeted-main",
