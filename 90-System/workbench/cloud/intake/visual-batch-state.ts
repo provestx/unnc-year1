@@ -12,6 +12,8 @@ export type VisualBatchImage = {
 };
 export type VisualBatchState = {
   version: 1;
+  // Absent on legacy plans; chosen only by trusted server-side plan creation.
+  promptFormat?: "flat-v2";
   ownerId: string;
   intakeId: string;
   parentOperationId: string;
@@ -43,6 +45,7 @@ export async function createVisualBatchState(input: {
   originalSha256: string;
   sourceHash: string;
   originalByteLength: number;
+  promptFormat?: "flat-v2";
   images: readonly VisualBatchImage[];
 }): Promise<VisualBatchState> {
   if (
@@ -53,6 +56,7 @@ export async function createVisualBatchState(input: {
       input.workingRevision,
     ].every((id) => uuid.safeParse(id).success) ||
     !sha256.safeParse(input.originalSha256).success ||
+    (input.promptFormat !== undefined && input.promptFormat !== "flat-v2") ||
     !sha256.safeParse(input.sourceHash).success ||
     !Number.isSafeInteger(input.originalByteLength) ||
     input.originalByteLength < 1 ||
@@ -95,9 +99,11 @@ export async function createVisualBatchState(input: {
     originalByteLength: input.originalByteLength,
     sourceHash: input.sourceHash,
     manifestHash,
+    ...(input.promptFormat ? { promptFormat: input.promptFormat } : {}),
   };
   return {
     version: 1,
+    ...(input.promptFormat ? { promptFormat: input.promptFormat } : {}),
     ownerId: input.ownerId,
     intakeId: input.intakeId,
     parentOperationId: input.parentOperationId,
