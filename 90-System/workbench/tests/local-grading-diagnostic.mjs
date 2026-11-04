@@ -59,11 +59,12 @@ test("valid nested JSON and JSON escapes remain intact", () => {
   );
 });
 
-test("unescaped latex, prose, and truncation do not get silently repaired", () => {
+test("bounded grading wrappers and latex escapes normalize without accepting truncated JSON", () => {
+  assert.deepEqual(parse('{"a":"\\alpha"}'), { a: "\\alpha" });
+  assert.deepEqual(parse('Result: {"a":1}'), { a: 1 });
+  assert.deepEqual(parse('{"a":1} trailing'), { a: 1 });
   for (const [input, reason] of [
-    ['{"a":"\\alpha"}', "json_invalid_escape"],
-    ['Result: {"a":1}', "json_structure"],
-    ['{"a":1} trailing', "json_trailing_text"],
+    ['{"a":1} {"a":2}', "json_trailing_text"],
     ['{"a":{"b":', "json_unexpected_end"],
     ['```json\n{"a":1}', "json_structure"],
     ["", "json_empty"],
