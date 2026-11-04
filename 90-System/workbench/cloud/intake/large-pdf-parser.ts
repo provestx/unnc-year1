@@ -2,6 +2,7 @@ import { z } from "zod";
 import { IntakeError } from "../../lib/intake/errors";
 import { sha256 } from "../../lib/stage2-contracts";
 import type { DocumentParser, ParsedDocument } from "./ports";
+import { inspectDocument } from "../../lib/intake/parsing";
 
 // The fetcher must be an internal authenticated service binding to the isolated
 // parser, never a user-supplied URL or a public network endpoint.
@@ -48,12 +49,24 @@ export function withLargePdfParser(base: DocumentParser, fetcher: { fetch(reques
         for (const chunk of chunks) { joined.set(chunk, at); at += chunk.length; }
         let raw: unknown;
         try { raw = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(joined)); } catch { throw new IntakeError("INVALID_INPUT"); }
-        const schema = z.object({ format: z.literal("unnc-large-pdf-v1"), sha256, pages: z.array(z.object({ page: z.number().int().positive(), text: z.string().max(1_000_000) }).strict()).min(1).max(2000) }).strict();
+        const schema = z.object({ format: z.literal("unnc-large-pdf-v1"), sha256, pages: z.array(z.object({ page: z.number().int().positive(), text: z.string().max(1_000_000) }).strict()).min(1).max(2000),
+          visuals: z.array(z.object({ page: z.number().int().positive(), mediaType: z.literal("image/jpeg"), base64: z.string().min(4).max(1_333_336).regex(/^[A-Za-z0-9+/]+={0,2}$/) }).strict()).min(1).max(8).optional() }).strict();
         const parsed = schema.safeParse(raw);
         if (!parsed.success || parsed.data.sha256 !== source.serverSha256 || parsed.data.pages.some((p, i) => p.page !== i + 1) ||
             parsed.data.pages.reduce((n, p) => n + p.text.length, 0) > 1_000_000 || (!options.allowEmptyPdf && !parsed.data.pages.some((p) => p.text.trim())))
           throw new IntakeError("INVALID_INPUT");
+        let totalBytes = 0;
+        const visuals = parsed.data.visuals?.map((image, index) => {
+          if (parsed.data.pages.length > 8 || parsed.data.pages.some((page) => page.text.trim()) || parsed.data.visuals!.length !== parsed.data.pages.length || image.page !== index + 1 || image.base64.length % 4 !== 0)
+            throw new IntakeError("INVALID_INPUT");
+          let binary: string; try { binary = atob(image.base64); } catch { throw new IntakeError("INVALID_INPUT"); }
+          if (!binary.length || binary.length > 1_000_000 || (totalBytes += binary.length) > 2_000_000 || btoa(binary) !== image.base64) throw new IntakeError("INVALID_INPUT");
+          const bytes = Uint8Array.from(binary, (value) => value.charCodeAt(0)), inspected = inspectDocument(bytes, "preview.jpg");
+          if (inspected.mediaType !== "image/jpeg" || !inspected.width || !inspected.height || inspected.width * inspected.height > 40_000_000) throw new IntakeError("INVALID_INPUT");
+          return { page: image.page, mediaType: "image/jpeg" as const, bytes };
+        });
         return { mediaType: "application/pdf", sourceUnit: "page", pages: parsed.data.pages.map((p) => ({ ...p, unit: "page" })),
+          ...(visuals ? { derivedVisualPages: visuals } : {}),
           warnings: ["PDF 批注未提取，请对照原件。", ...(parsed.data.pages.some((p) => !p.text.trim()) ? ["PDF 部分页面没有可用文字，可能是空白页或图片页，请对照原件。"] : [])] };
       } finally { abort.abort(); await piping.catch(() => {}); }
     },

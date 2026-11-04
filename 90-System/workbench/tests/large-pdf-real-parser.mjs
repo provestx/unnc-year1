@@ -21,6 +21,56 @@ test("isolated PDF service rejects wrong hashes and invalid documents", async (t
 const app = path.resolve(import.meta.dirname, ".."), require = createRequire(path.join(app, "package.json"));
 const { build } = createRequire(require.resolve("wrangler/package.json"))("esbuild");
 
+function scannedPages(count) {
+  const imageId = count + 3, contentId = count + 4, content = "q 100 0 0 100 20 20 cm /Im0 Do Q\n";
+  const objects = ["<< /Type /Catalog /Pages 2 0 R >>", `<< /Type /Pages /Kids [${Array.from({ length: count }, (_, i) => `${i + 3} 0 R`).join(" ")}] /Count ${count} >>`,
+    ...Array.from({ length: count }, () => `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /XObject << /Im0 ${imageId} 0 R >> >> /Contents ${contentId} 0 R >>`),
+    "<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length 3 >>\nstream\nRGB\nendstream",
+    `<< /Length ${Buffer.byteLength(content)} >>\nstream\n${content}endstream`];
+  let body = "%PDF-1.4\n"; const offsets = [0];
+  for (const [index, object] of objects.entries()) { offsets.push(Buffer.byteLength(body)); body += `${index + 1} 0 obj\n${object}\nendobj\n`; }
+  const xref = Buffer.byteLength(body);
+  body += `xref\n0 ${offsets.length}\n0000000000 65535 f \n${offsets.slice(1).map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(body);
+}
+
+test("nine-page scans are not silently presented as fully recognized", async (t) => {
+  const server = createLargePdfServer(); await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const body = scannedPages(9), sha = (await import("node:crypto")).createHash("sha256").update(body).digest("hex");
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/parse`, { method: "POST", headers: { "Content-Length": String(body.length), "X-Source-Sha256": sha }, body });
+  assert.equal(response.status, 200); const parsed = await response.json();
+  assert.equal(parsed.pages.length, 9); assert.equal(parsed.visuals, undefined);
+});
+
+test("private PDF adapter rejects unbound or substituted visual pages", async (t) => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "large-pdf-validation-")); t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const output = path.join(temp, "parser.mjs");
+  await build({ entryPoints: [path.join(app, "cloud/intake/large-pdf-parser.ts")], outfile: output, bundle: true, platform: "node", format: "esm" });
+  const { withLargePdfParser } = await import(pathToFileURL(output));
+  const bytes = Uint8Array.of(1, 2, 3), sha = Buffer.from(await crypto.subtle.digest("SHA-256", bytes)).toString("hex");
+  const { default: sharp } = await import("sharp");
+  const image = await sharp({ create: { width: 1, height: 1, channels: 3, background: "white" } }).jpeg().toBuffer();
+  const good = { format: "unnc-large-pdf-v1", sha256: sha, pages: [{ page: 1, text: "" }], visuals: [{ page: 1, mediaType: "image/jpeg", base64: image.toString("base64") }] };
+  const source = { byteLength: bytes.length, serverSha256: sha, async read(offset, length) { return bytes.slice(offset, offset + length); } };
+  let returned = good;
+  const parser = withLargePdfParser({ async parse() { throw Error("not used"); } }, { async fetch(request) { await request.arrayBuffer(); return Response.json(returned); } });
+  const old = globalThis.FixedLengthStream; globalThis.FixedLengthStream = class extends TransformStream { constructor() { super(); } };
+  try {
+    assert.equal((await parser.parseRange(source, "scan.pdf", { signal: new AbortController().signal, allowEmptyPdf: true })).derivedVisualPages.length, 1);
+    for (const invalid of [
+      { ...good, sha256: "a".repeat(64) },
+      { ...good, visuals: [{ ...good.visuals[0], page: 2 }] },
+      { ...good, pages: [{ page: 1, text: "not blank" }] },
+      { ...good, visuals: [{ ...good.visuals[0], base64: "AAAA" }] },
+      { ...good, visuals: [...good.visuals, good.visuals[0]] },
+    ]) {
+      returned = invalid;
+      await assert.rejects(parser.parseRange(source, "scan.pdf", { signal: new AbortController().signal, allowEmptyPdf: true }));
+    }
+  } finally { globalThis.FixedLengthStream = old; }
+});
+
 test("real Poppler extracts a page from a streamed 100 MB synthetic PDF", async (t) => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "large-real-pdf-")); t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
   const pdf = path.join(temp, "source.pdf"), bytes = 100_000_000, sha = syntheticPdf(pdf, bytes);
@@ -42,6 +92,65 @@ test("real Poppler extracts a page from a streamed 100 MB synthetic PDF", async 
     assert.match(result.pages[0].text, /Large synthetic sample/);
     assert.ok(result.warnings.includes("PDF 批注未提取，请对照原件。"));
   } finally { globalThis.FixedLengthStream = old; }
+});
+
+test("100 MB scanned PDF reaches bounded container rendering and synthetic visual recognition", async (t) => {
+  const { Miniflare, NoOpLog } = await import("miniflare");
+  const { runtimeFixture, ALICE, BOB } = await import("./fixtures/stage2-runtime-fixture.mjs");
+  const { COURSE_ID } = await import("./fixtures/stage2-dataset.mjs");
+  const { stage2Api } = await import("./fixtures/stage2-api.mjs");
+  const { openAsBlob } = await import("node:fs");
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "large-scan-intake-")); t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const pdf = path.join(temp, "scan.pdf"); syntheticPdf(pdf, 100_000_000, false, true);
+  const server = createLargePdfServer(); await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve)); t.after(() => new Promise((resolve) => server.close(resolve)));
+  const mf = new Miniflare({ modules: true, script: "export default {fetch(){return new Response('synthetic')}}", compatibilityDate: "2026-05-15", host: "127.0.0.1", port: 0, inspectorPort: 0, cf: false, log: new NoOpLog(), r2Buckets: ["ORIGINALS"], r2Persist: false, outboundService: () => { throw Error("external requests forbidden"); } });
+  t.after(() => mf.dispose());
+  const r2 = await mf.getR2Bucket("ORIGINALS"), bucket = { get: (...args) => r2.get(...args), head: (...args) => r2.head(...args), createMultipartUpload: (...args) => r2.createMultipartUpload(...args),
+    resumeMultipartUpload: (...args) => r2.resumeMultipartUpload(...args), put: async (key, stream, options) => r2.put(key, await new Response(stream).arrayBuffer(), options) };
+  const nativeFetch = globalThis.fetch, fetcher = { fetch: (request) => nativeFetch(`http://127.0.0.1:${server.address().port}/parse`, { method: "POST", headers: request.headers, body: request.body, duplex: "half", signal: request.signal }) };
+  const api = await stage2Api(t, { additionalExports: 'export {stageLargeUpload} from "./lib/intake/large-upload-client.ts"; export {resolveLargePdfVisual} from "./cloud/intake/large-pdf-visual.ts";' });
+  let f, calls = 0;
+  const provider = { provider: "deepseek", mode: "synthetic", async classify(input) {
+    const row = await f.DB.prepare("SELECT payload FROM material_intakes WHERE intake_id=? AND owner_id=?").bind(input.intakeId, ALICE).first();
+    const record = JSON.parse(row.payload), resolved = await api.resolveLargePdfVisual(record, bucket, fetcher, input.signal);
+    assert.equal(resolved.images.length, 1); assert.equal(resolved.images[0].mediaType, "image/jpeg");
+    assert.ok(resolved.images[0].bytes.length > 0 && resolved.images[0].bytes.length <= 1_000_000);
+    const changed = structuredClone(record); changed.images[0].sha256 = "a".repeat(64);
+    await assert.rejects(api.resolveLargePdfVisual(changed, bucket, fetcher, input.signal));
+    calls++;
+    return { visualPages: [{ page: 1, unit: "page", text: "SYNTHETIC_SOURCE_ONLY" }], draft: { schemaVersion: "unnc-stage2-v1",
+      classification: { courseId: COURSE_ID, academicYear: "2026-2027", term: "semester_1", officialWeek: null, materialType: "lecture", title: "Synthetic scan", confidence: "low", evidence: [{ page: 1, unit: "page", excerpt: "SYNTHETIC_SOURCE_ONLY" }] }, tasks: [], warnings: [] } };
+  } };
+  f = await runtimeFixture(t, { runtime: "SQLite", api, provider,
+    beforeRuntime: ({ DB }) => DB.exec(fs.readFileSync(new URL("../cloud/migrations/stage2-drafts/0024-large-upload.sql", import.meta.url), "utf8")),
+    extendModules(ports, options, { api: assembly, DB }) { return assembly.createStage2Modules(DB, ports, { ...options, largeUploads: true, largeUploadBucket: bucket, largePdfParser: fetcher }); } });
+  const file = new File([await openAsBlob(pdf)], "scan.pdf", { type: "application/pdf" }), operationId = crypto.randomUUID(), oldFixed = globalThis.FixedLengthStream;
+  globalThis.FixedLengthStream = class extends TransformStream { constructor() { super(); } };
+  try {
+    globalThis.fetch = async (url, init) => { const headers = { ...init.headers }; delete headers["X-Workbench-CSRF"];
+      return api.cloudRequest(await f.request(ALICE, String(url), { method: init.method, form: init.body, headers }), f.env); };
+    const staged = await api.stageLargeUpload(file, { operationId, courseId: COURSE_ID, generateExercises: false, reviewBeforeArchive: true, csrfToken: "fixture", signal: new AbortController().signal });
+    assert.equal(staged.state, "verified");
+    const upload = await f.call(ALICE, "/intake/large-publish", { method: "POST", input: { contractVersion: "unnc-stage2-v1", operationId } });
+    assert.equal(upload.status, 200, await upload.clone().text());
+    const { intakeId } = await upload.json(); await f.instance.process(f.jobs.shift());
+    const readyResponse = await f.call(ALICE, "/intake/status?intakeId=" + intakeId), ready = await readyResponse.json();
+    assert.equal(ready.state, "awaiting_confirmation"); assert.equal(ready.document.visualPageCount, 1);
+    const draft = await f.call(ALICE, "/intake/draft", { method: "POST", input: { contractVersion: "unnc-stage2-v1", operationId: crypto.randomUUID(), intakeId, expectedRevision: ready.revision } });
+    assert.equal(draft.status, 200, await draft.clone().text());
+    const recognized = await draft.json(); assert.equal(recognized.modelJob.state, "complete", JSON.stringify(recognized.failure)); assert.equal(calls, 1);
+    const row = await f.DB.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(intakeId).first();
+    const recognizedRecord = JSON.parse(row.payload);
+    assert.equal(recognizedRecord.pages[0].text, "SYNTHETIC_SOURCE_ONLY");
+    assert.equal((await api.resolveLargePdfVisual(recognizedRecord, bucket, fetcher, new AbortController().signal)).images.length, 1);
+    assert.equal((await f.call(BOB, "/intake/status?intakeId=" + intakeId)).status, 404);
+    const confirmation = await f.call(ALICE, "/intake/confirm", { method: "POST", input: { contractVersion: "unnc-stage2-v1", operationId: crypto.randomUUID(), intakeId,
+      expectedRevision: recognized.revision, draftRevision: recognized.draft.revision,
+      classification: recognized.draft.value.classification, tasks: recognized.draft.value.tasks } });
+    assert.equal(confirmation.status, 200, await confirmation.clone().text());
+    assert.equal((await confirmation.json()).saved, true);
+    assert.equal((await f.call(BOB, "/materials/original?originalId=" + ready.receipt.originalId)).status, 404);
+  } finally { globalThis.fetch = nativeFetch; globalThis.FixedLengthStream = oldFixed; }
 });
 
 test("synthetic 100 MB PDF reaches real Poppler through staged intake and bounded source reads", async (t) => {

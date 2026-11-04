@@ -2469,3 +2469,51 @@ for (const dimension of [1800, 2700]) test(`D1: ${dimension}px large image previ
     assert.equal(sends, 1);
   } finally { globalThis.FixedLengthStream = old; }
 });
+
+test("D1: large scanned PDF model request binds generated page hash and replays once", async (t) => {
+  const { default: sharp } = await import("sharp"), f = await setup(t), input = await f.input();
+  const bytes = Buffer.alloc(20 * 1024 * 1024 + 1, 71), sourceSha = Buffer.from(await crypto.subtle.digest("SHA-256", bytes)).toString("hex");
+  const preview = await sharp({ create: { width: 1, height: 1, channels: 3, background: "white" } }).jpeg().toBuffer();
+  const previewSha = Buffer.from(await crypto.subtle.digest("SHA-256", preview)).toString("hex");
+  input.document = { mediaType: "application/pdf", sourceUnit: "page", unitCount: 1, visualPageCount: 1 };
+  input.extractedPages = [{ page: 1, unit: "page", text: "" }];
+  await f.alter(input, (record) => {
+    record.filename = "synthetic.pdf"; record.byteLength = bytes.length; record.original.serverSha256 = sourceSha;
+    record.pages = input.extractedPages; record.status.document = input.document;
+    record.status.receipt.serverSha256 = sourceSha; record.status.receipt.byteLength = bytes.length;
+    record.derivedLargePdfVisual = true;
+    record.images = [{ sha256: previewSha, byteLength: preview.length, mediaType: "image/jpeg" }];
+  });
+  const record = JSON.parse((await f.DB.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(input.intakeId).first()).payload);
+  const original = JSON.parse((await f.DB.prepare("SELECT payload FROM material_originals WHERE original_id=?").bind(record.original.originalId).first()).payload);
+  original.original = record.original; original.mediaType = "application/pdf";
+  await f.run("UPDATE material_originals SET payload=? WHERE original_id=?", JSON.stringify(original), record.original.originalId);
+  const bucket = { async get(key, options) {
+    assert.equal(key, record.original.privateStorageKey);
+    const part = options?.range ? bytes.subarray(options.range.offset, options.range.offset + options.range.length) : bytes;
+    return { size: bytes.length, version: "synthetic-version", body: new ReadableStream({ start(c) { c.enqueue(part); c.close(); } }) };
+  } };
+  let renders = 0, sends = 0;
+  const namespace = { idFromName(name) { assert.equal(name, "large-pdf-parser-v1"); return name; }, get() { return { async fetch(request) {
+    renders++; const source = new Uint8Array(await request.arrayBuffer());
+    assert.equal(Buffer.from(await crypto.subtle.digest("SHA-256", source)).toString("hex"), sourceSha);
+    return Response.json({ format: "unnc-large-pdf-v1", sha256: sourceSha, pages: [{ page: 1, text: "" }], visuals: [{ page: 1, mediaType: "image/jpeg", base64: preview.toString("base64") }] });
+  } }; } };
+  const visualPages = [{ page: 1, unit: "page", text: "Synthetic recognized text." }], value = draft({ ...input, extractedPages: visualPages });
+  const policy = { ...f.options.policy, maxInputBytes: 11444908 }; await seedReviewedPool(f, { policy });
+  const pair = await f.api.createProductionModelDomainPorts({ ...f.env, MATERIAL_ORIGINALS: bucket, LARGE_UPLOADS_ENABLED: "true", LARGE_PDF_CONTAINER: namespace },
+    { ...f.options, policy, fetch: async (_url, init) => {
+      sends++; const wire = JSON.parse(init.body);
+      assert.equal(wire.messages[1].content[1].image_url.url, `data:image/jpeg;base64,${preview.toString("base64")}`);
+      return Response.json({ model: "deepseek-flash", choices: [{ finish_reason: "stop", message: { role: "assistant", content: JSON.stringify({ visualPages, draft: value }) } }], usage: { prompt_tokens: 1000, completion_tokens: 10, total_tokens: 1010 } });
+    } });
+  const old = globalThis.FixedLengthStream; globalThis.FixedLengthStream = class extends TransformStream { constructor() { super(); } };
+  try {
+    assert.deepEqual(await pair.draftProvider.classify(input), { visualPages, draft: value });
+    assert.deepEqual(await pair.draftProvider.classify(input), { visualPages, draft: value });
+    assert.equal(sends, 1); assert.ok(renders >= 1);
+    await f.alter(input, (next) => { next.images[0].sha256 = "a".repeat(64); });
+    await assert.rejects(pair.draftProvider.classify(input), (error) => error.code === "FORBIDDEN");
+    assert.equal(sends, 1);
+  } finally { globalThis.FixedLengthStream = old; }
+});

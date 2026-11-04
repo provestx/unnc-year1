@@ -58,8 +58,39 @@ export function createLargePdfServer() {
       if (items.length !== pages + 1 || items.at(-1).trim() !== "") throw Error("page boundaries");
       items.pop();
       if (items.reduce((n, s) => n + s.length, 0) > 1_000_000) throw Error("text limit");
-      result = { format: "unnc-large-pdf-v1", sha256: sha, pages: items.map((text, index) => ({ page: index + 1, text })) };
-    } catch { /* Report a bounded error after private temporary data is removed. */ }
+      let visuals;
+      // The existing intake visual contract covers at most eight pages. Do not
+      // present a partial scan as complete for longer documents.
+      const imageList = pages <= 8 && !items.some((text) => text.trim())
+        ? (await run("/usr/bin/pdfimages", ["-list", file], controller.signal)).toString("utf8")
+        : "";
+      if (pages <= 8 && !items.some((text) => text.trim()) && /^\s*[1-9][0-9]*\s+[0-9]+\s+(?:image|mask|smask|stencil)\s/m.test(imageList)) {
+        visuals = [];
+        let totalBytes = 0;
+        for (let page = 1; page <= pages; page++) {
+          const prefix = path.join(dir, `page-${page}`);
+          const image = prefix + ".jpg", budget = Math.min(1_000_000, Math.floor((2_000_000 - totalBytes) / (pages - page + 1)));
+          let bytes;
+          for (const dimension of [1440, 1152, 922]) {
+            await run("/usr/bin/pdftoppm", ["-f", String(page), "-l", String(page), "-singlefile", "-scale-to", String(dimension), "-jpeg", "-jpegopt", "quality=75", file, prefix], controller.signal);
+            const stat = await fsp.stat(image);
+            if (!stat.isFile() || stat.size < 1) throw Error("visual unavailable");
+            if (stat.size <= budget) {
+              bytes = await fsp.readFile(image);
+              if (bytes.length !== stat.size) throw Error("visual changed");
+              break;
+            }
+            await fsp.unlink(image);
+          }
+          if (!bytes) throw Error("visual limit");
+          totalBytes += bytes.length;
+          visuals.push({ page, mediaType: "image/jpeg", base64: bytes.toString("base64") });
+          await fsp.unlink(image);
+        }
+      }
+      result = { format: "unnc-large-pdf-v1", sha256: sha, pages: items.map((text, index) => ({ page: index + 1, text })), ...(visuals ? { visuals } : {}) };
+      if (Buffer.byteLength(JSON.stringify(result)) > MAX_OUTPUT) throw Error("output limit");
+    } catch { result = undefined; /* Report a bounded error after private temporary data is removed. */ }
     finally { clearTimeout(deadline); res.removeListener("close", disconnected); if (dir) { try { await fsp.rm(dir, { recursive: true, force: true }); } catch { result = undefined; } } busy = false; }
     reply(result ? 200 : 422, result ?? { error: "pdf unavailable" });
   });

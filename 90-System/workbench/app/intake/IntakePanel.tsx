@@ -1858,7 +1858,7 @@ function OwnedIntakePanel({
               ? "队列上传启用大文件处理后，PDF、PPTX、DOCX、PNG/JPEG 单文件最多 100 MB；未启用时 PDF、PPTX、DOCX 最多 20 MiB，PNG/JPEG 最多 8 MiB。"
               : "PDF、PPTX、DOCX 最多 20 MiB；PNG/JPEG 最多 8 MiB，且不超过 4,000 万像素。"}{" "}
             {queueUploads
-              ? "小型扫描 PDF 会分批识别，每批截图最多 8 页、合计最多 8 MiB；原件与截图合计通常最多 20 MiB，恰好 20 MiB 的 PDF 可另附最多 512 KiB 截图。大文件使用原件处理。"
+              ? "小型扫描 PDF 会分批识别，每批截图最多 8 页、合计最多 8 MiB；原件与截图合计通常最多 20 MiB，恰好 20 MiB 的 PDF 可另附最多 512 KiB 截图。大于 20 MiB 的纯扫描 PDF 在 8 页以内可自动识别，容器生成的截图合计最多 2 MB；更长的扫描 PDF 可先归档，再补充识别。"
               : "扫描 PDF 最多识别前 8 页，截图合计最多 8 MiB；原件与截图合计通常最多 20 MiB，恰好 20 MiB 的 PDF 可另附最多 512 KiB 截图。"}
             PNG 动图和部分 JPEG 动态照片只识别静态画面，原件完整保留。
             {queueUploads

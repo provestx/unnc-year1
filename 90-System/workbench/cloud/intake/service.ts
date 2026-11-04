@@ -1742,7 +1742,19 @@ export class IntakeService implements IntakePort {
       )
         throw new IntakeError("INVALID_INPUT");
       const sourceWarnings = [...(document.warnings ?? [])];
-      if (largeDocument && document.mediaType === "application/pdf" && !document.pages.some((p) => p.text.trim()))
+      const derivedVisuals = document.derivedVisualPages;
+      if (derivedVisuals && (!largeDocument || document.mediaType !== "application/pdf" || previous.images ||
+          document.pages.length > 8 || document.pages.some((page) => page.text.trim()) ||
+          derivedVisuals.length !== document.pages.length || derivedVisuals.some((image, index) => image.page !== index + 1 ||
+            image.mediaType !== "image/jpeg" || !(image.bytes instanceof Uint8Array) || image.bytes.length < 1 || image.bytes.length > 1_000_000) ||
+          derivedVisuals.reduce((sum, image) => sum + image.bytes.length, 0) > 2_000_000))
+        throw new IntakeError("INVALID_INPUT");
+      if (derivedVisuals) for (const image of derivedVisuals) {
+        const inspected = inspectDocument(image.bytes, "preview.jpg");
+        if (inspected.mediaType !== "image/jpeg" || !inspected.width || !inspected.height || inspected.width * inspected.height > 40_000_000)
+          throw new IntakeError("INVALID_INPUT");
+      }
+      if (largeDocument && document.mediaType === "application/pdf" && !document.pages.some((p) => p.text.trim()) && !derivedVisuals)
         sourceWarnings.push("PDF 没有可用文字，可归档后补做识别。");
       if (document.pdfAnnotations && (document.mediaType !== "application/pdf" || !pdfAnnotationsSchema.safeParse(document.pdfAnnotations).success ||
           document.pdfAnnotations.entries.some((item)=>item.page>document.pages.length) || document.pdfAnnotations.handwritingPages.some((page)=>page>document.pages.length)))
@@ -1789,6 +1801,10 @@ export class IntakeService implements IntakePort {
       )
         throw new IntakeError("INVALID_INPUT", 413, false, "parsed_characters");
       const ready = this.next(previous, "awaiting_confirmation");
+      if (derivedVisuals) {
+        ready.derivedLargePdfVisual = true;
+        ready.images = await Promise.all(derivedVisuals.map(async (image) => ({ sha256: await bytesHash(image.bytes), byteLength: image.bytes.length, mediaType: image.mediaType })));
+      }
       if (
         previous.images &&
         (document.mediaType !== "application/pdf" ||
@@ -1799,7 +1815,7 @@ export class IntakeService implements IntakePort {
         mediaType: document.mediaType,
         sourceUnit: document.sourceUnit ?? "page",
         unitCount: document.pages.length,
-        ...(previous.images ? { visualPageCount: previous.images.length } : {}),
+        ...(ready.images ? { visualPageCount: ready.images.length } : {}),
       });
       ready.status.document = metadata;
       if (
@@ -1824,7 +1840,7 @@ export class IntakeService implements IntakePort {
         materialVersionId: null,
         committedAt: null,
       };
-      if (this.options.autoDraft && (!largeDocument || document.pages.some((p) => p.text.trim()) ||
+      if (this.options.autoDraft && (!largeDocument || derivedVisuals || document.pages.some((p) => p.text.trim()) ||
           (this.options.allowLargeImages && document.sourceUnit === "image")))
         ready.status.modelJob = {
           operationId: crypto.randomUUID(),

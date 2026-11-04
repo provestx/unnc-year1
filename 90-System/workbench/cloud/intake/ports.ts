@@ -27,6 +27,8 @@ export type ParsedDocument = {
   pages: readonly ParsedPage[];
   warnings?: readonly string[];
   pdfAnnotations?: PdfAnnotations;
+  // Private, bounded parser-derived images; never returned to the client.
+  derivedVisualPages?: readonly { page: number; bytes: Uint8Array; mediaType: "image/jpeg" }[];
 };
 export interface DocumentParser {
   parse(
@@ -85,6 +87,7 @@ export type IntakeRecord = {
   filename: string;
   original: OriginalRef;
   byteLength: number;
+  derivedLargePdfVisual?: true;
   images?: {
     sha256: string;
     byteLength: number;

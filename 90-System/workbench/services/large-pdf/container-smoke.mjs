@@ -15,4 +15,13 @@ try {
   assert.equal(result.sha256, sha); assert.equal(result.pages.length, 1);
   assert.match(result.pages[0].text, /Large synthetic sample/);
   process.stdout.write("100 MB synthetic PDF parsed inside isolated container\n");
+  await fsp.unlink(file);
+  const scanSha = syntheticPdf(file, size, false, true);
+  const scan = await fetch(`http://127.0.0.1:${server.address().port}/parse`, { method: "POST", headers: { "Content-Type": "application/pdf", "Content-Length": String(size), "X-Source-Sha256": scanSha }, body: fs.createReadStream(file), duplex: "half" });
+  assert.equal(scan.status, 200);
+  const visual = await scan.json();
+  assert.equal(visual.sha256, scanSha); assert.equal(visual.visuals.length, 1);
+  assert.equal(visual.visuals[0].mediaType, "image/jpeg");
+  assert.ok(Buffer.from(visual.visuals[0].base64, "base64").length <= 1_000_000);
+  process.stdout.write("100 MB synthetic scanned PDF rendered inside isolated container\n");
 } finally { await new Promise((resolve) => server.close(resolve)); await fsp.rm(dir, { recursive: true, force: true }); }

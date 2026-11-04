@@ -86,6 +86,7 @@ import {
 } from "./intake/deepseek";
 import { R2PrivateStorage } from "./intake/adapters";
 import { largeOriginalIsolation, R2LargeUploadStorage } from "./intake/large-upload-storage";
+import { resolveLargePdfVisual } from "./intake/large-pdf-visual";
 import { readLargeImagePreview } from "./intake/large-image-parser";
 import { inspectDocument, inspectOriginalDocument, deriveAnimatedPngStill, deriveMotionJpegStill } from "../lib/intake/parsing";
 import { bindReviewedLegacyCompletion } from "./model-egress";
@@ -257,6 +258,7 @@ export async function createProductionModelDomainPorts(
     LARGE_UPLOADS_ENABLED?: string;
     LARGE_IMAGE_UPLOADS_ENABLED?: string;
     LARGE_IMAGE_CONTAINER?: DurableObjectNamespace;
+    LARGE_PDF_CONTAINER?: DurableObjectNamespace;
   },
   supplied: ProductionModelDomainOptions,
 ): Promise<ModelDomainPorts> {
@@ -718,7 +720,16 @@ export async function createProductionModelDomainPorts(
     ) {
       try {
         if (!env.MATERIAL_ORIGINALS) return disabled();
-        if (status.document?.sourceUnit === "image" && record.byteLength > 8 * 1024 * 1024) {
+        if (record.derivedLargePdfVisual === true) {
+          const namespace = env.LARGE_PDF_CONTAINER;
+          if (env.LARGE_UPLOADS_ENABLED !== "true" || visualBatch ||
+              typeof namespace?.get !== "function" || typeof namespace.idFromName !== "function") return forbidden();
+          const resolved = await resolveLargePdfVisual(record, env.MATERIAL_ORIGINALS,
+            { fetch: (request) => namespace.get(namespace.idFromName("large-pdf-parser-v1")).fetch(request) },
+            signal ?? new AbortController().signal);
+          images = resolved.images;
+          imagesSha256 = resolved.imagesSha256;
+        } else if (status.document?.sourceUnit === "image" && record.byteLength > 8 * 1024 * 1024) {
           const namespace = env.LARGE_IMAGE_CONTAINER;
           if (env.LARGE_UPLOADS_ENABLED !== "true" || env.LARGE_IMAGE_UPLOADS_ENABLED !== "true" ||
               typeof namespace?.get !== "function" || typeof namespace.idFromName !== "function") return disabled();
