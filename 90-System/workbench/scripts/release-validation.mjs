@@ -3,6 +3,55 @@ import path from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { childOutcome, regressionProvenance } from "./node-regression.mjs";
+import { createHash } from "node:crypto";
+
+// A single reviewed digest is stored in the matching release workflow entry.
+// Neither the parent nor digest can be selected by a dispatch input.
+const identityIncidentBase = "40a88707145eb33e719c9f7297973107a987c0b7";
+const identityIncidentFiles = [
+  "tests/runtime-configuration-1-1.mjs",
+  "tests/stage8-model-domain-bridges.mjs",
+  "tests/phase15-production-model-ports.mjs",
+  "tests/stage4-daily-usage.mjs",
+];
+const identityIncidentPattern =
+  "D1 account identity remains|maintenance immediately rejects|maintenance keeps the admin login|maintenance setting refuses|configured OpenAI runtime|new Luna question|old Luna question|completed old Luna|unavailable Luna|production root synthetic Luna intake|altered source, cancelled job|cancellation during transport|concurrent monthly admission|concurrent whole rounds|known not-sent refunds";
+function identityIncidentSelection(cwd, head, env) {
+  if (env.RELEASE_VALIDATION_SCOPE !== "targeted-main") return false;
+  const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8" });
+  if (git("rev-parse", `${head}^1`).trim() !== identityIncidentBase)
+    return false;
+  const workflow = git("show", `${head}:.github/workflows/publish-site.yml`);
+  const match = workflow.match(
+    /^\s*\['40a88707145eb33e719c9f7297973107a987c0b7', '([a-f0-9]{64})'\],$/gm,
+  );
+  if (!match || match.length !== 1)
+    throw Error("Incident validation scope missing");
+  const expected = match[0].match(/[a-f0-9]{64}/)[0];
+  const patch = git(
+    "diff",
+    "--no-ext-diff",
+    "--no-color",
+    "--no-renames",
+    "--binary",
+    "--full-index",
+    identityIncidentBase,
+    head,
+  );
+  if (/^0+$/.test(expected) || patch.split(expected).length !== 2)
+    throw Error("Incident validation patch is not bound");
+  const normalized = patch.replace(
+    /^index [a-f0-9]{40}\.\.[a-f0-9]{40}(?: \d+)?$/gm,
+    "index <normalized>",
+  );
+  if (
+    createHash("sha256")
+      .update(normalized.replace(expected, "<scope-hash>"))
+      .digest("hex") !== expected
+  )
+    throw Error("Incident validation patch differs from reviewed scope");
+  return true;
+}
 
 // Both workflow entry points execute this implementation. No credentials or
 // dispatch are needed; all database and browser fixtures are disposable/local.
@@ -1379,6 +1428,7 @@ export async function runReleaseValidation({
     }
   };
   try {
+    const identityIncident = identityIncidentSelection(cwd, head, env);
     const isRepair = env.RELEASE_VALIDATION_SCOPE === repairScope;
     const isEmail = env.RELEASE_VALIDATION_SCOPE === emailScope;
     const isCombined = env.RELEASE_VALIDATION_SCOPE === combinedScope;
@@ -1498,7 +1548,7 @@ export async function runReleaseValidation({
     if (isCombined) checkCombined(cwd, head);
     if (isRepair) checkOneTimeRepair(cwd, head);
     if (isEmail) checkOneTimeEmail(cwd, head);
-    if (!select && !oneTimeRepair) {
+    if (!select && !oneTimeRepair && !identityIncident) {
       const { resolveReleaseBaseline, selectCandidateRegression } =
         await import("./related-regression.mjs");
       select = async () => {
@@ -1512,6 +1562,19 @@ export async function runReleaseValidation({
         });
       };
     }
+    if (identityIncident)
+      select = async () => ({
+        nodeFiles: [
+          "tests/production-runtime.mjs",
+          "tests/fixed-learning-erasure.mjs",
+        ],
+        browserFiles: [],
+        fullRegression: false,
+        reason:
+          "exact identity incident: session, AI assembly, model safeguards and erasure fixture only",
+        filteredNodeFiles: identityIncidentFiles,
+        testNamePattern: identityIncidentPattern,
+      });
     report.selection = oneTimeRepair
       ? {
           nodeFiles: [],
@@ -1780,7 +1843,9 @@ export async function runReleaseValidation({
       ],
       480000,
     );
-    if (!oneTimeRepair) {
+    if (identityIncident) {
+      command("typescript", "npm", ["exec", "tsc", "--", "--noEmit"]);
+    } else if (!oneTimeRepair) {
       for (const task of ["test:release-docs", "test:release-runtime"])
         command(task, "npm", ["run", task]);
       command("typescript", "npm", ["exec", "tsc", "--", "--noEmit"]);
@@ -1840,6 +1905,20 @@ export async function runReleaseValidation({
             1800000,
           );
       });
+    if (identityIncident)
+      stableTests("identity-incident-safeguards", () => {
+        command(
+          "identity-incident-safeguards",
+          process.execPath,
+          [
+            "--test",
+            "--test-concurrency=1",
+            `--test-name-pattern=${identityIncidentPattern}`,
+            ...identityIncidentFiles,
+          ],
+          1800000,
+        );
+      });
     if (report.selection.browserFiles.length) {
       command("retained-fixture", process.execPath, [
         "scripts/prepare-retained-test-build.mjs",
@@ -1859,7 +1938,7 @@ export async function runReleaseValidation({
     if (env.GITHUB_STEP_SUMMARY)
       fs.appendFileSync(
         env.GITHUB_STEP_SUMMARY,
-        `Build ${head}; ${report.selection.reason}; ${report.selection.nodeFiles.length} Node and ${report.selection.browserFiles.length} browser files executed in this run. Prior local evidence is not a new test run. Original build sealed once.\n`,
+        `Build ${head}; ${report.selection.reason}; ${report.selection.nodeFiles.length} complete Node files, ${report.selection.filteredNodeFiles?.length ?? 0} name-filtered Node files and ${report.selection.browserFiles.length} browser files executed in this run. Prior local evidence is not a new test run. Original build sealed once.\n`,
       );
     return report;
   } catch (error) {
