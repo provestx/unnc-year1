@@ -52,13 +52,27 @@ const bodySchema = z
       ? body.reasoning_effort === "low"
       : body.reasoning_effort === undefined,
   );
-const textSourceSchema = z
+const legacyTextSourceSchema = z
   .object({
     source: z.string().min(1),
     originalSha256: hash,
     upstreamOcrCaptureSha256: hash.nullable(),
   })
   .strict();
+const flatIntakeSourceSchema = z
+  .object({
+    source: z
+      .object({ domain: z.literal("unnc-intake-model-v1") })
+      .passthrough(),
+    originalSha256: hash,
+    upstreamOcrCaptureSha256: z.null(),
+    instructions: z.string().min(1).optional(),
+  })
+  .strict();
+const textSourceSchema = z.union([
+  legacyTextSourceSchema,
+  flatIntakeSourceSchema,
+]);
 const unavailable = () => new IntakeError("UNAVAILABLE", 503, true);
 // Legacy grading shares protocol checks, but retains its smaller text-only limit.
 export function validateTextModelRequest(body: unknown): void {
