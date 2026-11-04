@@ -26,6 +26,33 @@ export type Stage2Access = {
 };
 export class Stage2IdentityError extends Error {}
 
+export async function readStage2ModelMode(
+  response: Response,
+  access: Stage2Access,
+): Promise<Stage2Access["mode"]> {
+  if (response.status === 401 || response.status === 403)
+    throw new Stage2IdentityError("当前资料权限已失效");
+  if (!response.ok) return "disabled";
+  const body = z
+    .object({
+      contractVersion: z.literal(CONTRACT_VERSION),
+      accountId: uuid,
+      grantRevision: z.string().min(1).max(120),
+    })
+    .strict()
+    .safeParse(await response.json().catch(() => null));
+  if (!body.success) return "disabled";
+  if (
+    body.data.accountId !== access.owner ||
+    body.data.grantRevision !== access.principal.grantRevision
+  )
+    throw new Stage2IdentityError("当前资料身份已变化");
+  return z
+    .enum(["disabled", "synthetic", "approved_live"])
+    .catch("disabled")
+    .parse(response.headers.get("X-Stage2-Model-Mode"));
+}
+
 // Called inside the same account-validation epoch. An unavailable check may
 // retain mounted memory behind the parent's privacy gate; it cannot reveal it.
 export async function readStage2Access(

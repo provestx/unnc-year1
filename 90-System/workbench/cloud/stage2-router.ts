@@ -1005,6 +1005,14 @@ async function dispatch(
       grantRevision: principal.grantRevision,
     });
   }
+  if (path === "/api/local/v2/model-status") {
+    query(url, z.object({}).strict());
+    return json({
+      contractVersion: CONTRACT_VERSION,
+      accountId: principal.accountId,
+      grantRevision: principal.grantRevision,
+    });
+  }
   if (path === "/api/local/v2/course-preferences") {
     if (request.method === "POST")
       return json({
