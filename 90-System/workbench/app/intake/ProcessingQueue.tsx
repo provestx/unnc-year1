@@ -432,15 +432,10 @@ export function ProcessingQueue({
     void Promise.resolve().then(() => {
       if (current) void refresh();
     });
-    const visible = () => {
-      if (document.visibilityState === "visible") void refresh();
-    };
-    document.addEventListener("visibilitychange", visible);
     return () => {
       current = false;
       mounted.current = false;
       invalidateReads();
-      document.removeEventListener("visibilitychange", visible);
       onProtectionChange(false, []);
     };
   }, [refresh, onProtectionChange, invalidateReads]);
