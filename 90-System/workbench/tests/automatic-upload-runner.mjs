@@ -1004,6 +1004,43 @@ for (const runtime of ["SQLite", "D1"]) {
     );
   });
 
+  test(`${runtime}: two slots racing the same intake claim only once`, async (t) => {
+    const f = await setup(t, runtime);
+    const upload = await f.upload(true);
+    const original = f.repository.compareAutomatic.bind(f.repository);
+    let arrivals = 0,
+      wins = 0,
+      release;
+    const gate = new Promise((resolve) => (release = resolve));
+    f.repository.compareAutomatic = async (...args) => {
+      if (arrivals < 2) {
+        arrivals++;
+        if (arrivals === 2) release();
+        await gate;
+        const claimed = await original(...args);
+        if (claimed) wins++;
+        return claimed;
+      }
+      return original(...args);
+    };
+    const timeout = setTimeout(() => release(), 15000);
+    try {
+      await Promise.all([f.runAutomatic(), f.runAutomatic()]);
+    } finally {
+      clearTimeout(timeout);
+    }
+    assert.equal(arrivals, 2, "both slots must race the same record");
+    assert.equal(wins, 1, "the atomic intake claim has one winner");
+    assert.equal(f.calls(), 1, "only one provider send is allowed");
+    const record = await f.repository.load(upload.intakeId);
+    assert.equal(record.status.state, "committed");
+    assert.equal(
+      (await f.DB.prepare("SELECT count(*) n FROM material_versions").first())
+        .n,
+      1,
+    );
+  });
+
   test(`${runtime}: one global runner wins and expired runner cannot save or resend a model result`, async (t) => {
     let release, started;
     const waiting = new Promise((r) => (started = r)),
