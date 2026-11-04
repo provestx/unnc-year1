@@ -144,7 +144,6 @@ test("relaxed passive metadata retains active package, fields, path, malformed m
     "word/media/../escape.svg",
     "word/vbaProject.bin",
     "word/activeX/control.bin",
-    "word/embeddings/object.bin",
     "word/tool.exe",
   ]) {
     await assert.rejects(
@@ -153,8 +152,21 @@ test("relaxed passive metadata retains active package, fields, path, malformed m
         "bad.docx",
       ),
       (e) => ["INVALID_INPUT", "UNSAFE_OUTPUT"].includes(e.code),
+      `unsafe package entry ${name} must be rejected`,
     );
   }
+  // Unreferenced embedded objects are never executed or included in extracted text.
+  const withInertObject = await parser.parseDocument(
+    packOffice({
+      ...base,
+      "word/embeddings/object.bin": strToU8("SYNTHETIC_EMBEDDED_OBJECT"),
+    }),
+    "inert-object.docx",
+  );
+  assert.doesNotMatch(
+    withInertObject.pages.map((page) => page.text).join("\n"),
+    /SYNTHETIC_EMBEDDED_OBJECT/,
+  );
   const key = "word/_rels/document.xml.rels";
   const rels = new TextDecoder().decode(base[key]);
   for (const value of [
