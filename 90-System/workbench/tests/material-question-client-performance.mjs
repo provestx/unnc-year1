@@ -274,13 +274,7 @@ for (const terminal of ["unknown", "failed", "cancelled"])
     );
     assert.equal(calls, 1);
   });
-test("pending reconciliation is bounded to three GETs with two 3-second intervals", async (t) => {
-  const waits = [];
-  t.mock.method(globalThis, "setTimeout", (callback, delay) => {
-    waits.push(delay);
-    queueMicrotask(callback);
-    return 1;
-  });
+test("pending reconciliation performs one read without replaying the paid request", async (t) => {
   let calls = 0;
   t.mock.method(globalThis, "fetch", async (_url, options) => {
     calls++;
@@ -291,14 +285,9 @@ test("pending reconciliation is bounded to three GETs with two 3-second interval
     (await reconcileQuestionGeneration(input())).modelJob.state,
     "running",
   );
-  assert.equal(calls, 3);
-  assert.deepEqual(waits, [3000, 3000]);
+  assert.equal(calls, 1);
 });
-test("404 remains unresolved after bounded GETs and does not start an intent", async (t) => {
-  t.mock.method(globalThis, "setTimeout", (callback) => {
-    queueMicrotask(callback);
-    return 1;
-  });
+test("404 remains unresolved after one GET and does not start an intent", async (t) => {
   let calls = 0;
   t.mock.method(globalThis, "fetch", async (_url, options) => {
     calls++;
@@ -314,7 +303,7 @@ test("404 remains unresolved after bounded GETs and does not start an intent", a
   await assert.rejects(reconcileQuestionGeneration(input()), {
     code: "NOT_FOUND",
   });
-  assert.equal(calls, 3);
+  assert.equal(calls, 1);
 });
 test("abort between polls prevents every later GET", async (t) => {
   const scope = new AbortController();
