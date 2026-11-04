@@ -9,6 +9,10 @@ import {
   inspectIdentityIncident,
   reviewBindingStatus,
 } from "../scripts/inspect-identity-incident.mjs";
+import {
+  candidateConfiguration,
+  releaseVariables,
+} from "../scripts/release-candidate-config.mjs";
 
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 const version = () => ({
@@ -152,5 +156,26 @@ test("model bindings must be exact unique plain text and the source match is exp
   assert.throws(
     () => reviewBindingStatus(old, candidate, incident.source),
     /unconfirmed/,
+  );
+});
+
+test("model binding checks catch changes that generic candidate configuration omits", () => {
+  const old = version();
+  old.resources.bindings.push(
+    ...Object.entries(releaseVariables).map(([name, text]) => ({
+      name,
+      type: "plain_text",
+      text,
+    })),
+  );
+  old.resources.script_runtime = { assets: { run_worker_first: true } };
+  const candidate = structuredClone(old);
+  candidate.resources.bindings.find(
+    (row) => row.name === "OPENAI_REVIEW_SOURCE_REVISION",
+  ).text = incident.source;
+  assert.equal(candidateConfiguration(old, candidate).valid, true);
+  assert.throws(
+    () => reviewBindingStatus(old, candidate, incident.source),
+    /changed/,
   );
 });
