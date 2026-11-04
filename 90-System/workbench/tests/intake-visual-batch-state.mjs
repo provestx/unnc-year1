@@ -28,6 +28,30 @@ test("visual plan binds owner, original, source, image sequence and bounded batc
   await assert.rejects(createVisualBatchState({ ...input(), originalByteLength: 20 * 1024 * 1024 - 1 }));
 });
 
+test("prompt format is bound to visual child IDs without changing legacy recovery", async () => {
+  const legacy = await createVisualBatchState(input());
+  assert.equal(legacy.promptFormat, undefined);
+  assert.equal(legacy.batches[0].operationId, "e26702ba-5c1e-4ec2-8f77-79802c5129cf");
+  const flat = await createVisualBatchState({ ...input(), promptFormat: "flat-v2" });
+  assert.equal(flat.promptFormat, "flat-v2");
+  assert.notEqual(flat.batches[0].operationId, legacy.batches[0].operationId);
+  assert.equal(await verifyVisualBatchState(flat, 1000), true);
+  assert.equal(await verifyVisualBatchState({ ...flat, promptFormat: undefined }, 1000), false);
+  assert.equal(await verifyVisualBatchState({ ...legacy, promptFormat: "flat-v2" }, 1000), false);
+  assert.equal(await verifyVisualBatchState({ ...legacy, promptFormat: "bad" }, 1000), false);
+  await assert.rejects(createVisualBatchState({ ...input(), promptFormat: null }));
+  for (const plan of [legacy, flat]) {
+    const unknown = await advanceVisualBatch(plan, 1000, 0, { kind: "unknown" });
+    await assert.rejects(resolveVisualBatch(unknown, 1000, 0, false));
+    assert.equal((await resolveVisualBatch(unknown, 1000, 0, true)).operationId, plan.batches[0].operationId);
+    const done = await advanceVisualBatch(unknown, 1000, 0, { kind: "complete", outputHash: "a".repeat(64) });
+    assert.equal(done.promptFormat, plan.promptFormat);
+    const notSent = await advanceVisualBatch(done, 1000, 1, { kind: "not_sent" });
+    const retry = await retryNotSentVisualBatch(notSent, 1000, 1);
+    assert.equal(retry.promptFormat, plan.promptFormat);
+  }
+});
+
 
 test("unknown visual batches are fenced and captures advance in page order", async () => {
   const initial = await createVisualBatchState(input());
