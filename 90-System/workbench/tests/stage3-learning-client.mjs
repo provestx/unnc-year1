@@ -284,6 +284,26 @@ test("model status requires the same authenticated owner and grant revision", as
     await readStage2ModelMode(response(body), access),
     "approved_live",
   );
+  assert.equal(
+    await readStage2ModelMode(
+      response({
+        ...body,
+        largeUploadFormats: { pdf: true, office: true, image: true },
+      }),
+      access,
+    ),
+    "approved_live",
+  );
+  assert.equal(
+    await readStage2ModelMode(
+      response({
+        ...body,
+        largeUploadFormats: { pdf: "true", office: true, image: true },
+      }),
+      access,
+    ),
+    "disabled",
+  );
   for (const bad of [
     response(body, "unreviewed_live"),
     response(body, "approved_live", 503),

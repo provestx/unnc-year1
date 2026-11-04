@@ -123,6 +123,58 @@ try {
   );
   assert.equal(starts, 0);
   await page.close();
+  for (const [name, size] of [
+    ["boundary.docx", 20 * 1024 * 1024],
+    ["boundary.png", 8 * 1024 * 1024],
+  ]) {
+    const boundary = await browser.newPage();
+    let regular = 0,
+      large = 0,
+      statusChecks = 0;
+    await boundary.route("**/api/local/v2/model-status", (route) => {
+      statusChecks++;
+      return route.abort();
+    });
+    await boundary.route("**/api/local/v2/intake/large-*", (route) => {
+      large++;
+      return route.abort();
+    });
+    await boundary.route("**/api/local/v2/intake/upload", (route) => {
+      regular++;
+      return route.fulfill({
+        status: 415,
+        json: {
+          contractVersion: "unnc-stage2-v1",
+          error: {
+            code: "INVALID_INPUT",
+            retryable: false,
+            requestId: "synthetic",
+          },
+        },
+      });
+    });
+    await boundary.goto(origin);
+    await boundary.waitForFunction(() => window.background?.available);
+    await boundary.evaluate(
+      ({ name, size, course }) => {
+        window.background.start({
+          file: new File([new Uint8Array(size)], name),
+          courseId: course,
+          generateExercises: false,
+        });
+      },
+      { name, size, course },
+    );
+    await boundary.waitForFunction(
+      () => window.background.entries.some((entry) => entry.phase === "failed"),
+      null,
+      { timeout: 30000 },
+    );
+    assert.equal(regular, 1, name);
+    assert.equal(large, 0, name);
+    assert.equal(statusChecks, 0, name);
+    await boundary.close();
+  }
   console.log(
     "PASS large format selection reaches staged upload only when enabled",
   );

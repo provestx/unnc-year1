@@ -64,18 +64,18 @@ const status = (intakeId) => ({
   retentionUntil: "2099-01-01T00:00:00Z",
 });
 const response = (id) => Response.json(status(id), { status: 202 });
-test("large upload entry stays closed before parser resources are ready", () => {
-  for (const extension of ["pdf", "docx", "pptx", "png", "jpeg"]) {
+test("large files pass local validation up to 100 MB; availability is checked asynchronously", () => {
+  for (const extension of ["pdf", "docx", "pptx", "png", "jpg", "jpeg"]) {
     const input = { file: { name: `synthetic.${extension}`, size: 100_000_000 }, courseId: course, generateExercises: false };
-    assert.throws(() => selectedFile(input), { code: "INVALID_INPUT" });
+    assert.doesNotThrow(() => selectedFile(input));
     assert.throws(() => selectedFile({ ...input, file: { ...input.file, size: 100_000_001 } }), { code: "INVALID_INPUT" });
   }
 });
-test("large upload routing includes the exact legacy size boundary", () => {
+test("the exact legacy limit uses regular upload; files above use large upload", () => {
   const limit = 20 * 1024 * 1024;
   for (const extension of ["pdf", "docx", "pptx"]) {
     assert.equal(requiresLargeUpload({ name: `synthetic.${extension}`, size: limit - 1 }), false);
-    assert.equal(requiresLargeUpload({ name: `synthetic.${extension}`, size: limit }), true);
+    assert.equal(requiresLargeUpload({ name: `synthetic.${extension}`, size: limit }), false);
     assert.equal(requiresLargeUpload({ name: `synthetic.${extension}`, size: limit + 1 }), true);
     assert.doesNotThrow(() => selectedFile({ file: { name: `synthetic.${extension}`, size: limit }, courseId: course, generateExercises: false }));
   }
