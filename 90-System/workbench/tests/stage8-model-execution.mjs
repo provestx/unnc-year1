@@ -22,7 +22,7 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
 await build({
   stdin: {
     contents:
-      'export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-execution.ts";export * from "./cloud/intake/budget.ts";export * from "./cloud/intake/ledger.ts";export {INTAKE_RECALL_ONLY_TEMPLATE_ID} from "./cloud/intake/deepseek.ts";',
+      'export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-execution.ts";export * from "./cloud/intake/budget.ts";export * from "./cloud/intake/ledger.ts";export {INTAKE_RECALL_ONLY_TEMPLATE_ID} from "./cloud/intake/deepseek.ts";export {createProductionDeepSeekTransport} from "./cloud/production-deepseek.ts";export {createProductionOpenAITransport} from "./cloud/production-openai.ts";',
     resolveDir: app,
     loader: "ts",
   },
@@ -301,6 +301,98 @@ test("optional flat visual wire preserves page instructions and image order", as
       Buffer.from(images[1].bytes).toString("base64"),
     ),
   );
+});
+
+test("production transport accepts bounded flat intake only and preserves exact quoted body", async () => {
+  for (const provider of ["deepseek", "openai"]) {
+    for (const visual of [false, true]) {
+      const facts = evidence();
+      if (provider === "openai")
+        facts.bound.imageCoverage = {
+          model: "gpt-6-luna",
+          detail: "auto",
+          maxImages: 8,
+          maxTotalImageBytes: 8388608,
+          includesImageTokens: true,
+        };
+      const a =
+        provider === "deepseek"
+          ? authority()
+          : api.createSyntheticModelProofAuthority(
+              { ...facts, provider },
+              templates,
+            );
+      const domain = JSON.stringify({
+        domain: "unnc-intake-model-v1",
+        extractedPages: [{ page: 9, text: "SYNTHETIC" }],
+      });
+      const source = visual
+        ? {
+            kind: "images",
+            text: domain + "\nRead the attached pages in order.",
+            images: [
+              {
+                bytes: new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1]),
+                mediaType: "image/png",
+              },
+            ],
+            originalSha256: "c".repeat(64),
+          }
+        : { kind: "text", text: domain, originalSha256: "c".repeat(64) };
+      const raw = input({ source, promptFormat: "flat-v2" });
+      const prepared = await api.prepareModelRequest(a, raw, epoch);
+      const wire = api.requirePreparedModelRequest(prepared).body;
+      let sends = 0,
+        authorized = 0;
+      const options = {
+        fetch: async (_url, init) => {
+          sends++;
+          assert.equal(init.body, wire);
+          return response();
+        },
+      };
+      const transport =
+        provider === "deepseek"
+          ? api.createProductionDeepSeekTransport(
+              { GRADER_API_KEY: "SYNTHETIC_ONLY" },
+              options,
+            )
+          : api.createProductionOpenAITransport(
+              { OPENAI_API_KEY: "SYNTHETIC_ONLY" },
+              options,
+            );
+      assert.equal(
+        (
+          await transport(
+            wire,
+            new AbortController().signal,
+            () => authorized++,
+          )
+        ).status,
+        200,
+      );
+      assert.equal(sends, 1);
+      assert.equal(authorized, 1);
+      const malformed = JSON.parse(wire);
+      const container = visual
+        ? malformed.messages[1].content[0]
+        : malformed.messages[1];
+      const content = JSON.parse(visual ? container.text : container.content);
+      content.source.domain = "INVALID_DOMAIN";
+      if (visual) container.text = JSON.stringify(content);
+      else container.content = JSON.stringify(content);
+      await assert.rejects(
+        transport(
+          JSON.stringify(malformed),
+          new AbortController().signal,
+          () => authorized++,
+        ),
+        rejected("INVALID_INPUT"),
+      );
+      assert.equal(sends, 1);
+      assert.equal(authorized, 1);
+    }
+  }
 });
 
 test("old and flat wire hashes cannot recover each other's captured operation or resend", async (t) => {
