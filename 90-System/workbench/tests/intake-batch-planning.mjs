@@ -117,12 +117,32 @@ test("whole pages that fit each require only one exact-envelope serialization", 
     text: 'Synthetic source 中 "quoted" 😀. '.repeat(6),
   }));
   let calls = 0;
-  const serialize = (slices) => { calls++; return wire(slices); };
-  const batches = planSourceBatches(pages,
-    { maxCharacters: 160000, maxEncodedBytes: 256000, maxBatches: 100 }, serialize);
+  const serialize = (slices) => {
+    calls++;
+    return wire(slices);
+  };
+  const batches = planSourceBatches(
+    pages,
+    { maxCharacters: 160000, maxEncodedBytes: 256000, maxBatches: 100 },
+    serialize,
+  );
   assert.equal(calls, 100);
   assert.equal(batches.length, 1);
-  assert.deepEqual(batches[0].map(({page,unit,start,end,text}) => ({page,unit,start,end,text})),
-    pages.map(({page,unit,text}) => ({page,unit,start:0,end:text.length,text})));
+  assert.deepEqual(
+    batches[0].map(({ page, unit, start, end, text }) => ({
+      page,
+      unit,
+      start,
+      end,
+      text,
+    })),
+    pages.map(({ page, unit, text }) => ({
+      page,
+      unit,
+      start: 0,
+      end: text.length,
+      text,
+    })),
+  );
   assert.ok(Buffer.byteLength(wire(batches[0])) <= 256000);
 });

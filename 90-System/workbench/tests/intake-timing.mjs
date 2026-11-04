@@ -23,9 +23,18 @@ test("automatic timing is bounded, private and cannot change processing results"
       /private synthetic error/,
     );
     assert.equal(await measureIntake("parser", false, async () => 42), 42);
-    assert.equal(await measureIntake("visual_object_writes", true, async () => 8), 8);
-    assert.deepEqual(entries.map((entry) => entry.stage), ["queue_wait", "parser", "original_read", "visual_object_writes"]);
-    assert.deepEqual(entries.map((entry) => entry.outcome), ["returned", "returned", "error", "returned"]);
+    assert.equal(
+      await measureIntake("visual_object_writes", true, async () => 8),
+      8,
+    );
+    assert.deepEqual(
+      entries.map((entry) => entry.stage),
+      ["queue_wait", "parser", "original_read", "visual_object_writes"],
+    );
+    assert.deepEqual(
+      entries.map((entry) => entry.outcome),
+      ["returned", "returned", "error", "returned"],
+    );
     for (const entry of entries) {
       assert.deepEqual(Object.keys(entry).sort(), [
         "durationMs",

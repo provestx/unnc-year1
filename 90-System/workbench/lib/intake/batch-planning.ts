@@ -87,15 +87,23 @@ export function planSourceBatches(
       // This preserves batch boundaries and avoids repeated serialization of
       // all preceding pages for every search probe.
       if (
-        remaining > 0 && high === remaining &&
-        fits([...current, {
-          page: page.page,
-          ...(page.unit ? { unit: page.unit } : {}),
-          start,
-          end: page.text.length,
-          text: page.text.slice(start),
-        }], currentCharacters + remaining)
-      ) low = high;
+        remaining > 0 &&
+        high === remaining &&
+        fits(
+          [
+            ...current,
+            {
+              page: page.page,
+              ...(page.unit ? { unit: page.unit } : {}),
+              start,
+              end: page.text.length,
+              text: page.text.slice(start),
+            },
+          ],
+          currentCharacters + remaining,
+        )
+      )
+        low = high;
       while (low < high) {
         const mid = Math.ceil((low + high) / 2);
         let candidate = mid;

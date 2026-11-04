@@ -1287,8 +1287,14 @@ test("render-only PDF ranges avoid extracting unrelated pages and retain limits"
   const controller = new AbortController();
   const cancelled = fakePdf();
   let started;
-  const entered = new Promise((resolve) => { started = resolve; });
-  const work = p.createPdfDocumentParser({ ...cancelled.options, signal: controller.signal })
+  const entered = new Promise((resolve) => {
+    started = resolve;
+  });
+  const work = p
+    .createPdfDocumentParser({
+      ...cancelled.options,
+      signal: controller.signal,
+    })
     .renderPagesOnly(pdfFixture(), "x.pdf", async () => {
       started();
       await new Promise(() => {});
