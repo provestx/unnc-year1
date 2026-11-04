@@ -92,7 +92,7 @@ test("continuation keeps standard qualification, blocks uploads and refuses a ch
       );
       maintenance = true;
       await options.select(incident.candidate, {});
-      return { status: "synthetic", maintenance: "enabled" };
+      return { status: "published-read-only-verified", maintenance: "enabled" };
     },
   };
   const result = await resumeIdentityIncident(args);
