@@ -198,6 +198,7 @@ export async function fixture(
     ...f,
     api,
     data,
+    mail,
     call,
     request,
     intercept,

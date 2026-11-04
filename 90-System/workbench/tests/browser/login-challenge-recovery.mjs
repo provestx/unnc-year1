@@ -79,9 +79,6 @@ async function open(t, { maintenance = false } = {}) {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const origin = "http://localhost:" + server.address().port;
   f = await fixture(t, { requestOrigin: origin });
-  await f.run(
-    "CREATE TABLE verified_account_emails (user_id TEXT PRIMARY KEY, email TEXT NOT NULL, revision TEXT NOT NULL, verified_at INTEGER NOT NULL)",
-  );
   const hash = await f.api.hashPassword(password);
   await f.run(
     "UPDATE auth_users SET password_hash=? WHERE id IN (?,?)",
