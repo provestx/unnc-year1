@@ -129,7 +129,7 @@ const request = z
     store: z.literal(false),
   })
   .strict();
-const source = z
+const legacySource = z
   .object({
     source: text,
     originalSha256: z.string().regex(/^[a-f0-9]{64}$/),
@@ -139,6 +139,17 @@ const source = z
       .nullable(),
   })
   .strict();
+const flatIntakeSource = z
+  .object({
+    source: z
+      .object({ domain: z.literal("unnc-intake-model-v1") })
+      .passthrough(),
+    originalSha256: z.string().regex(/^[a-f0-9]{64}$/),
+    upstreamOcrCaptureSha256: z.null(),
+    instructions: z.string().min(1).optional(),
+  })
+  .strict();
+const source = z.union([legacySource, flatIntakeSource]);
 const unavailable = () => new IntakeError("UNAVAILABLE", 503, true);
 
 export function createProductionOpenAITransport(
@@ -167,6 +178,7 @@ export function createProductionOpenAITransport(
           parseStrictModelJson(content, DEEPSEEK_REQUEST_LIMITS.inputBytes),
         );
         if (parsed.response_format.type === "json_schema") {
+          if (typeof checked.source !== "string") throw new Error();
           const domain = parseStrictModelJson(
             checked.source,
             DEEPSEEK_REQUEST_LIMITS.inputBytes,
