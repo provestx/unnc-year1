@@ -72,6 +72,7 @@ export async function resolveArchivedOcrModelSource(options: {
   if (
     !state ||
     !state.plan ||
+    state.plan.promptFormat !== undefined ||
     !(await verifyOcrVisualCheckpoint(revision, state))
   )
     return denied();
