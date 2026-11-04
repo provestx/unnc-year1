@@ -83,6 +83,11 @@ on:
         type: boolean
         default: false
         required: false
+      combined_openai_records:
+        description: "Only the approved combined-source release may refresh model records"
+        type: boolean
+        default: false
+        required: false
       email_test_recipient:
         description: "Single authorized test recipient for restricted email binding"
         type: string
@@ -330,18 +335,22 @@ jobs:
         id: combined_source_records
         if: inputs.release_kind == 'code'
         shell: bash
+        env:
+          REQUEST_COMBINED_SOURCE_RECORDS: ${{ inputs.combined_openai_records && 'true' || 'false' }}
         run: |
           node --input-type=module <<'NODE'
           import { execFileSync } from 'node:child_process';
           import { createHash } from 'node:crypto';
           import { appendFileSync } from 'node:fs';
           const base = '10fce6615fbe62786a17d9bdbfff45f41cd45378';
-          const expected = '09e8943a4f100274a05f2282dd6412f0efc19d034fd29f0c1a5eea0bbb2314a0';
+          const expected = 'efa139020c25156337def3f448ede1787e57be0f2751a4d52ae7a3bdd3d4866b';
           const git = (args) => execFileSync('git', args, {encoding:'utf8'});
           if (git(['rev-parse', 'HEAD^']).trim() !== base) {
+            if (process.env.REQUEST_COMBINED_SOURCE_RECORDS === 'true') throw Error('Unexpected combined release parent');
             appendFileSync(process.env.GITHUB_OUTPUT, 'refresh=false\n');
             process.exit(0);
           }
+          if (process.env.REQUEST_COMBINED_SOURCE_RECORDS !== 'true') throw Error('Combined source records must be explicitly selected');
           const patch = git(['diff', '--no-ext-diff', '--no-color', '--no-renames', '--binary', '--full-index', base, 'HEAD']);
           if (patch.split(expected).length !== 2) throw Error('Unexpected scoped source patch');
           const normalized = patch.replace(/^index [a-f0-9]{40}\.\.[a-f0-9]{40}(?: \d+)?$/gm, 'index <normalized>');
