@@ -1257,10 +1257,11 @@ export class IntakeRepository implements MaterialReadRepository {
     record: IntakeRecord,
     page: number,
     digest: string,
+    derivedLargePdf = false,
   ): Promise<VisualUploadArtifact> {
     if (
       !Number.isSafeInteger(page) ||
-      page < 9 ||
+      page < (derivedLargePdf ? 1 : 9) ||
       page > 2000 ||
       !sha256.safeParse(digest).success
     )
@@ -1309,6 +1310,55 @@ export class IntakeRepository implements MaterialReadRepository {
     )
       throw new IntakeError("REVISION_CONFLICT", 409);
     return { artifactId, privateRef };
+  }
+  // Derived renderings have a separate bounded budget; they are not bytes
+  // uploaded by the account. The object and cursor become visible together.
+  async largePdfDerivedCapacity(ownerId: string, added: number): Promise<boolean> {
+    if (!uuid.safeParse(ownerId).success || !Number.isSafeInteger(added) || added < 1 || added > 250_000)
+      throw new IntakeError("INVALID_INPUT");
+    const row = await this.db.prepare(`SELECT COALESCE(sum(COALESCE((SELECT sum(json_extract(img.value,'$.byteLength')) FROM json_each(payload,'$.largePdfPreparation.images') img),0)),0) AS bytes FROM material_intakes WHERE owner_id=?`).bind(ownerId).first<{ bytes: number }>();
+    return !!row && Number.isSafeInteger(row.bytes) && row.bytes + added <= 100 * 1024 * 1024;
+  }
+  async commitLargePdfVisualPage(previous: IntakeRecord, next: IntakeRecord,
+    artifact: VisualUploadArtifact, checks: readonly Statement[]): Promise<boolean> {
+    const before = previous.largePdfPreparation, after = next.largePdfPreparation;
+    const image = after?.images.at(-1);
+    if (!after || !image || after.version !== 1 || after.state !== "collecting" ||
+        previous.status.state !== "parsing" || next.status.state !== "parsing" ||
+        next.ownerId !== previous.ownerId || next.status.intakeId !== previous.status.intakeId ||
+        after.originalSha256 !== previous.original.serverSha256 || !sha256.safeParse(after.sourceHash).success ||
+        (before && (before.version !== 1 || before.state !== "collecting" || before.originalSha256 !== after.originalSha256 || before.sourceHash !== after.sourceHash)) ||
+        after.images.length !== (before?.images.length ?? 0) + 1 || after.images.length > 2000 ||
+        JSON.stringify(after.images.slice(0, -1)) !== JSON.stringify(before?.images ?? []) ||
+        image.page !== after.images.length || image.mediaType !== "image/jpeg" || !sha256.safeParse(image.sha256).success ||
+        !Number.isSafeInteger(image.byteLength) || image.byteLength < 1 || image.byteLength > 250_000 ||
+        after.images.reduce((sum, item) => sum + item.byteLength, 0) > 32 * 1024 * 1024 ||
+        image.privateRef !== artifact.privateRef || image.artifactId !== artifact.artifactId ||
+        image.privateRef !== `visual/${previous.ownerId}/${previous.status.intakeId}/continuation/${image.page}-${image.sha256}`)
+      throw new IntakeError("INVALID_INPUT");
+    const statements: Statement[] = [
+      ...checks.map((check) => checkpoint(`(${check.sql})=1`, check.bindings)),
+      this.cas(previous, next), this.recordCheckpoint(next),
+      checkpoint(`(SELECT COALESCE(sum(COALESCE((SELECT sum(json_extract(img.value,'$.byteLength')) FROM json_each(payload,'$.largePdfPreparation.images') img),0)),0) FROM material_intakes WHERE owner_id=?)<=104857600`, [previous.ownerId]),
+      { sql: "UPDATE material_intake_artifacts SET intake_id=?,state='temporary' WHERE artifact_id=? AND owner_id=? AND private_ref=? AND retention_until=? AND state='pending' AND intake_id IS NULL AND formal_ref IS NULL",
+        bindings: [previous.status.intakeId, artifact.artifactId, previous.ownerId, artifact.privateRef, previous.status.retentionUntil] },
+      checkpoint("changes()=1", []),
+    ];
+    try { await this.batch(statements); return true; } catch { return false; }
+  }
+  async completeLargePdfVisualPreparation(previous: IntakeRecord, next: IntakeRecord,
+    checks: readonly Statement[]): Promise<boolean> {
+    const before = previous.largePdfPreparation, after = next.largePdfPreparation;
+    if (!before || !after || before.state !== "collecting" || after.state !== "ready" ||
+        previous.status.state !== "parsing" || next.status.state !== "parsing" ||
+        !previous.pages.length || before.images.length !== previous.pages.length || before.sourceHash !== await requestHash(previous.pages) ||
+        before.originalSha256 !== previous.original.serverSha256 ||
+        JSON.stringify(after) !== JSON.stringify({ ...before, state: "ready" }))
+      throw new IntakeError("INVALID_INPUT");
+    try {
+      await this.batch([...checks.map((check) => checkpoint(`(${check.sql})=1`, check.bindings)), this.cas(previous, next), this.recordCheckpoint(next)]);
+      return true;
+    } catch { return false; }
   }
   async commitVisualContinuation(
     previous: IntakeRecord,

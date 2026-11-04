@@ -51,6 +51,13 @@ export interface ParseDispatcher {
   enqueue(job: ParseJob): Promise<void>;
 }
 export type IntakeRecord = {
+  largePdfPreparation?: {
+    version: 1;
+    originalSha256: string;
+    sourceHash: string;
+    state: "collecting" | "ready";
+    images: { page: number; sha256: string; byteLength: number; mediaType: "image/jpeg"; privateRef: string; artifactId: string }[];
+  };
   pdfAnnotations?: PdfAnnotations;
   sourceWarnings?: readonly string[];
   textBatches?: TextBatchState;

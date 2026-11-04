@@ -38,9 +38,9 @@ export function createLargePdfServer() {
       return reply(400, { error: "invalid input" });
     const firstHeader = req.headers["x-render-first"], lastHeader = req.headers["x-render-last"];
     const ranged = firstHeader !== undefined || lastHeader !== undefined;
-    if ((streamAll && ranged) || (ranged && (typeof firstHeader !== "string" || typeof lastHeader !== "string" ||
+    if (ranged && (typeof firstHeader !== "string" || typeof lastHeader !== "string" ||
       !/^[1-9][0-9]{0,3}$/.test(firstHeader) || !/^[1-9][0-9]{0,3}$/.test(lastHeader) ||
-      Number(lastHeader) < Number(firstHeader) || Number(lastHeader) - Number(firstHeader) > 1 || Number(lastHeader) > MAX_PAGES)))
+      Number(lastHeader) < Number(firstHeader) || Number(lastHeader) - Number(firstHeader) > (streamAll ? 31 : 1) || Number(lastHeader) > MAX_PAGES))
       return reply(400, { error: "invalid range" });
     busy = true; let dir;
     const controller = new AbortController(), deadline = setTimeout(() => { controller.abort(); req.destroy(); }, 110_000);
@@ -62,6 +62,7 @@ export function createLargePdfServer() {
       const pages = pageLine ? Number(pageLine[1]) : 0;
       if (!Number.isSafeInteger(pages) || pages < 1 || pages > MAX_PAGES) throw Error("page limit");
       if (ranged && Number(lastHeader) > pages) throw Error("range outside document");
+      if (streamAll && !ranged && pages > 32) throw Error("stream range required");
       const output = new TextDecoder("utf-8", { fatal: true }).decode(await run("/usr/bin/pdftotext", ["-layout", "-enc", "UTF-8", file, "-"], controller.signal));
       const items = output.split("\f");
       if (items.length !== pages + 1 || items.at(-1).trim() !== "") throw Error("page boundaries");

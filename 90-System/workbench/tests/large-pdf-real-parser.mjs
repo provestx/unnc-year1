@@ -102,6 +102,10 @@ test("streamed mixed PDF renders every page from one source read and rejects inc
     const retried = [];
     await assert.rejects(streamLargePdfVisuals(source, "mixed.pdf", truncated, new AbortController().signal, async (meta) => { retried.push(meta); }));
     assert.deepEqual(retried, staged);
+    const resumed = [];
+    await streamLargePdfVisuals(source, "mixed.pdf", fetcher, new AbortController().signal, async (meta) => { resumed.push(meta); }, { first: 9, last: 10 });
+    assert.deepEqual(resumed, staged.slice(8));
+    await assert.rejects(streamLargePdfVisuals(source, "mixed.pdf", fetcher, new AbortController().signal, async () => {}, { first: 1, last: 33 }));
   } finally { globalThis.FixedLengthStream = old; }
 });
 
@@ -120,6 +124,65 @@ test("100 MB PDF is streamed to the renderer once per preparation attempt", asyn
   try {
     const result = await streamLargePdfVisuals(source, "scan.pdf", fetcher, new AbortController().signal, async () => {});
     assert.equal(result.visuals.length, 1); assert.equal(total, size); assert.ok(maxRead <= 1024 * 1024); assert.equal(requests, 1);
+  } finally { globalThis.FixedLengthStream = old; }
+});
+
+test("derived page preparation commits atomically and reuses persisted pages after interrupted stream", async (t) => {
+  const { DatabaseSync } = await import("node:sqlite"), { sqliteDriver, ALICE } = await import("./fixtures/stage2-runtime-fixture.mjs");
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "large-pdf-persist-")); t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const entry = path.join(temp, "entry.mjs"), output = path.join(temp, "bundle.mjs");
+  fs.writeFileSync(entry, `export { LargePdfPreparationWriter, planPreparedLargePdf } from ${JSON.stringify(path.join(app, "cloud/intake/large-pdf-preparation.ts"))};\nexport { advanceVisualBatch, resolveVisualBatch } from ${JSON.stringify(path.join(app, "cloud/intake/visual-batch-state.ts"))};\nexport { IntakeRepository } from ${JSON.stringify(path.join(app, "cloud/intake/repository.ts"))};\nexport { streamLargePdfVisuals } from ${JSON.stringify(path.join(app, "cloud/intake/large-pdf-stream.ts"))};`);
+  await build({ entryPoints: [entry], outfile: output, bundle: true, platform: "node", format: "esm" });
+  const { LargePdfPreparationWriter, planPreparedLargePdf, advanceVisualBatch, resolveVisualBatch, IntakeRepository, streamLargePdfVisuals } = await import(pathToFileURL(output));
+  const sql = new DatabaseSync(":memory:"); t.after(() => sql.close());
+  sql.exec(`CREATE TABLE material_intakes(intake_id TEXT PRIMARY KEY, owner_id TEXT, state TEXT, revision TEXT, attempt INTEGER, retention_until TEXT, payload TEXT);
+    CREATE TABLE material_intake_artifacts(artifact_id TEXT PRIMARY KEY, intake_id TEXT, owner_id TEXT, private_ref TEXT, retention_until TEXT, state TEXT, formal_ref TEXT);`);
+  const db = sqliteDriver(sql), repo = new IntakeRepository(db), objects = new Map(); let writes = 0;
+  const storage = { async put(key, bytes) { writes++; objects.set(key, Uint8Array.from(bytes)); }, async get(key) { return objects.get(key) ?? null; }, async remove(key) { objects.delete(key); } };
+  const body = scannedPages(10, true), sha = (await import("node:crypto")).createHash("sha256").update(body).digest("hex");
+  const server = createLargePdfServer(); await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const url = `http://127.0.0.1:${server.address().port}`, headers = { "Content-Length": String(body.length), "X-Source-Sha256": sha };
+  const baseline = await (await fetch(url + "/parse", { method: "POST", headers, body })).json();
+  const intakeId = crypto.randomUUID(), revision = crypto.randomUUID(), retentionUntil = "2099-01-01T00:00:00.000Z";
+  const record = { ownerId: ALICE, original: { ownerId: ALICE, originalId: crypto.randomUUID(), serverSha256: sha },
+    byteLength: 100_000_000, pages: baseline.pages.map((page) => ({ ...page, unit: "page" })),
+    status: { intakeId, state: "parsing", revision, attempt: 1, retentionUntil }, touchedAt: new Date().toISOString() };
+  await db.prepare("INSERT INTO material_intakes VALUES(?,?,?,?,?,?,?)").bind(intakeId, ALICE, "parsing", revision, 1, retentionUntil, JSON.stringify(record)).run();
+  const source = { byteLength: body.length, serverSha256: sha, async read(offset, length) { return body.subarray(offset, offset + length); } };
+  const fetcher = { fetch: (request) => fetch(url + "/render-all", { method: "POST", headers: request.headers, body: request.body, duplex: "half", signal: request.signal }) };
+  const truncated = { fetch: async (request) => { const response = await fetcher.fetch(request), text = await response.text();
+    return new Response(text.slice(0, text.lastIndexOf('{"complete"')), { headers: { "Content-Type": "application/x-ndjson" } }); } };
+  const old = globalThis.FixedLengthStream; globalThis.FixedLengthStream = class extends TransformStream { constructor() { super(); } };
+  try {
+    let writer = new LargePdfPreparationWriter(record, repo, storage, []);
+    const originalBatch = db.batch; let loseReceipt = true;
+    db.batch = async (statements) => { const result = await originalBatch(statements); if (loseReceipt) { loseReceipt = false; throw Error("synthetic committed response loss"); } return result; };
+    await assert.rejects(streamLargePdfVisuals(source, "mixed.pdf", truncated, new AbortController().signal, (meta, bytes) => writer.append(meta, bytes)));
+    const persisted = await repo.load(intakeId); assert.equal(persisted.largePdfPreparation.state, "collecting"); assert.equal(persisted.largePdfPreparation.images.length, 1);
+    await assert.rejects(planPreparedLargePdf(persisted, crypto.randomUUID(), crypto.randomUUID()));
+    assert.equal(writes, 1); writer = new LargePdfPreparationWriter(persisted, repo, storage, []);
+    await streamLargePdfVisuals(source, "mixed.pdf", fetcher, new AbortController().signal, (meta, bytes) => writer.append(meta, bytes));
+    assert.equal(writes, 10); const ready = await writer.complete(); assert.equal(ready.largePdfPreparation.state, "ready");
+    assert.equal((await db.prepare("SELECT count(*) n FROM material_intake_artifacts WHERE state='temporary'").first()).n, 10);
+    let plan = await planPreparedLargePdf(ready, crypto.randomUUID(), crypto.randomUUID());
+    assert.deepEqual(plan.batches.map((batch) => batch.images.map((image) => image.page)), [[1, 2], [3, 4], [5, 6], [7, 8], [9, 10]]);
+    const captures = new Map(), calls = [];
+    for (let index = 0; index < plan.batches.length; index++) {
+      const child = await resolveVisualBatch(plan, ready.byteLength, index, false);
+      calls.push(child.operationId);
+      // Synthetic provider accepts the request and durably captures a result;
+      // its response is lost for one child, so recovery may only read capture.
+      captures.set(child.operationId, "a".repeat(64));
+      if (index === 2) {
+        plan = await advanceVisualBatch(plan, ready.byteLength, index, { kind: "unknown" });
+        await assert.rejects(resolveVisualBatch(plan, ready.byteLength, index, false));
+        const recovered = await resolveVisualBatch(plan, ready.byteLength, index, true);
+        assert.equal(recovered.operationId, child.operationId);
+      }
+      plan = await advanceVisualBatch(plan, ready.byteLength, index, { kind: "complete", outputHash: captures.get(child.operationId) });
+    }
+    assert.equal(calls.length, 5); assert.equal(new Set(calls).size, 5); assert.ok(plan.batches.every((batch) => batch.state === "complete"));
   } finally { globalThis.FixedLengthStream = old; }
 });
 

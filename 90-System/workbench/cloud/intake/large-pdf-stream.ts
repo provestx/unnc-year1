@@ -14,10 +14,13 @@ type Visual = { page: number; sha256: string; byteLength: number; mediaType: "im
 export async function streamLargePdfVisuals(source: Source, filename: string,
   fetcher: { fetch(request: Request): Promise<Response> }, signal: AbortSignal,
   onPage: (visual: Visual, bytes: Uint8Array) => Promise<void>,
+  range?: { first: number; last: number },
 ): Promise<{ pages: ParsedPage[]; visuals: Visual[] }> {
   if (!/\.pdf$/i.test(filename) || !sha256.safeParse(source.serverSha256).success ||
       !Number.isSafeInteger(source.byteLength) || source.byteLength < 1 || source.byteLength > 100_000_000)
     throw new IntakeError("INVALID_INPUT");
+  if (range && (!Number.isSafeInteger(range.first) || !Number.isSafeInteger(range.last) || range.first < 1 ||
+      range.last < range.first || range.last - range.first > 31 || range.last > 2000)) throw new IntakeError("INVALID_INPUT");
   const abort = new AbortController(), combined = AbortSignal.any([signal, abort.signal]);
   let offset = 0;
   const input = new ReadableStream<Uint8Array>({ async pull(controller) {
@@ -35,6 +38,7 @@ export async function streamLargePdfVisuals(source: Source, filename: string,
   try {
     const request = new Request("https://large-pdf.internal/render-all", { method: "POST", headers: {
       "Content-Type": "application/pdf", "Content-Length": String(source.byteLength), "X-Source-Sha256": source.serverSha256,
+      ...(range ? { "X-Render-First": String(range.first), "X-Render-Last": String(range.last) } : {}),
     }, body: bridge.readable, signal: combined, duplex: "half" } as RequestInit);
     const response = await fetcher.fetch(request);
     if (!response.ok || !response.body || !response.headers.get("content-type")?.includes("application/x-ndjson"))
@@ -53,18 +57,20 @@ export async function streamLargePdfVisuals(source: Source, filename: string,
       if (!pages) {
         const parsed = header.safeParse(raw);
         if (!parsed.success || parsed.data.sha256 !== source.serverSha256 || parsed.data.pages.some((page, i) => page.page !== i + 1) ||
-            parsed.data.pages.reduce((sum, page) => sum + page.text.length, 0) > 1_000_000) throw new IntakeError("INVALID_INPUT");
+            parsed.data.pages.reduce((sum, page) => sum + page.text.length, 0) > 1_000_000 ||
+            (range ? range.last > parsed.data.pages.length : parsed.data.pages.length > 32)) throw new IntakeError("INVALID_INPUT");
         pages = parsed.data.pages.map((page) => ({ ...page, unit: "page" })); return;
       }
       if (complete) throw new IntakeError("INVALID_INPUT");
       const end = endSchema.safeParse(raw);
       if (end.success) {
-        if (end.data.sha256 !== source.serverSha256 || end.data.pageCount !== pages.length || visuals.length !== pages.length)
+        if (end.data.sha256 !== source.serverSha256 || end.data.pageCount !== pages.length || visuals.length !== (range ? range.last - range.first + 1 : pages.length))
           throw new IntakeError("INVALID_INPUT");
         complete = true; return;
       }
       const parsed = pageSchema.safeParse(raw);
-      if (!parsed.success || parsed.data.visual.page !== visuals.length + 1 || visuals.length >= pages.length || parsed.data.visual.base64.length % 4)
+      if (!parsed.success || parsed.data.visual.page !== (range?.first ?? 1) + visuals.length ||
+          visuals.length >= (range ? range.last - range.first + 1 : pages.length) || parsed.data.visual.base64.length % 4)
         throw new IntakeError("INVALID_INPUT");
       const encoded = parsed.data.visual.base64;
       let binary: string; try { binary = atob(encoded); } catch { throw new IntakeError("INVALID_INPUT"); }
