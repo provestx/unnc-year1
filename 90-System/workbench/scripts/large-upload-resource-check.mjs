@@ -41,3 +41,32 @@ export function inspectLargeUploadResourceBindings(version) {
     provesContainerHealth: false,
   });
 }
+
+// Compare a before/after Worker version without copying binding values into
+// the result. Secret contents are not observable here; strict inheritance and
+// the provider's readback are still required during a coordinated release.
+export function compareLargeUploadBindingTransition(before, after) {
+  const oldBindings = before?.resources?.bindings, newBindings = after?.resources?.bindings;
+  if (!Array.isArray(oldBindings) || !Array.isArray(newBindings)) throw Error("Worker bindings unavailable");
+  for (const rows of [oldBindings, newBindings])
+    if (rows.some((row) => !row || typeof row.name !== "string" || typeof row.type !== "string") ||
+        new Set(rows.map((row) => row.name)).size !== rows.length) throw Error("Ambiguous Worker bindings");
+  const oldNames = new Set(oldBindings.map((row) => row.name));
+  const allowed = new Set([...expected.map((row) => row.binding), ...flags]);
+  const noUnexpectedAdditions = newBindings.every((row) => oldNames.has(row.name) || allowed.has(row.name));
+  const existingNamesAndTypesRetained = oldBindings.every((row) => {
+    const next = newBindings.find((candidate) => candidate.name === row.name);
+    return next?.type === row.type;
+  });
+  const coordinates = { d1: ["database_id", "id"], r2_bucket: ["bucket_name"], durable_object_namespace: ["namespace_id", "class_name"] };
+  const knownResourceCoordinatesRetained = oldBindings.every((row) => {
+    const fields = coordinates[row.type];
+    if (!fields) return true;
+    const next = newBindings.find((candidate) => candidate.name === row.name);
+    return fields.every((field) => typeof row[field] === "string" && row[field].length > 0 && next?.[field] === row[field]);
+  });
+  const newResources = inspectLargeUploadResourceBindings(after);
+  return Object.freeze({ noUnexpectedAdditions, existingNamesAndTypesRetained, knownResourceCoordinatesRetained,
+    bindingsReady: newResources.bindingsReady, switchesDisabled: newResources.switchesDisabled,
+    secretValuesVerified: false, containerHealthVerified: false });
+}

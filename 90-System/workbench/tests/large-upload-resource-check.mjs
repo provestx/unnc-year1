@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { inspectLargeUploadResourceBindings } from "../scripts/large-upload-resource-check.mjs";
+import { inspectLargeUploadResourceBindings, compareLargeUploadBindingTransition } from "../scripts/large-upload-resource-check.mjs";
 
 const configured = () => ({ resources: { bindings: [
   { name: "LARGE_PDF_CONTAINER", type: "durable_object_namespace", class_name: "LargePdfContainer", namespace_id: "synthetic-pdf" },
@@ -62,4 +62,26 @@ test("rejects ambiguous or invalid Worker version metadata", () => {
   version.resources.bindings.push({ ...version.resources.bindings[0] });
   assert.throws(() => inspectLargeUploadResourceBindings(version));
   assert.throws(() => inspectLargeUploadResourceBindings({ resources: {} }));
+});
+
+test("compares existing bindings and coordinates without exposing values", () => {
+  const before = { resources: { bindings: [
+    { name: "DB", type: "d1", database_id: "synthetic-db", id: "synthetic-id" },
+    { name: "ORIGINALS", type: "r2_bucket", bucket_name: "synthetic-bucket" },
+    { name: "SECRET", type: "secret_text", text: "SYNTHETIC_PRIVATE_VALUE" },
+  ] } };
+  const after = configured();
+  after.resources.bindings = [...structuredClone(before.resources.bindings), ...after.resources.bindings.filter((row) => row.name !== "UNRELATED_SECRET")];
+  for (const item of after.resources.bindings) if (item.name.endsWith("UPLOADS_ENABLED")) item.text = "false";
+  let result = compareLargeUploadBindingTransition(before, after);
+  assert.deepEqual(result, { noUnexpectedAdditions: true, existingNamesAndTypesRetained: true, knownResourceCoordinatesRetained: true,
+    bindingsReady: true, switchesDisabled: true, secretValuesVerified: false, containerHealthVerified: false });
+  assert.doesNotMatch(JSON.stringify(result), /SYNTHETIC_PRIVATE_VALUE|synthetic-bucket|synthetic-db/);
+  after.resources.bindings.find((row) => row.name === "ORIGINALS").bucket_name = "wrong";
+  after.resources.bindings.push({ name: "UNEXPECTED", type: "service" });
+  result = compareLargeUploadBindingTransition(before, after);
+  assert.equal(result.knownResourceCoordinatesRetained, false);
+  assert.equal(result.noUnexpectedAdditions, false);
+  after.resources.bindings = after.resources.bindings.filter((row) => row.name !== "SECRET");
+  assert.equal(compareLargeUploadBindingTransition(before, after).existingNamesAndTypesRetained, false);
 });
