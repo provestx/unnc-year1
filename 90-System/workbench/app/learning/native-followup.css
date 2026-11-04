@@ -26,16 +26,26 @@
 .native-followup button {
   min-height: 44px;
   max-width: 100%;
-  padding: 9px 14px;
+  padding: 9px 16px;
   border: 1px solid var(--input);
   border-radius: 8px;
   background: var(--secondary);
   color: var(--foreground);
   font: inherit;
   font-size: 14px;
+  font-weight: 500;
   line-height: 1.5;
   white-space: normal;
-  text-align: left;
+  text-align: center;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    filter 0.15s ease;
+}
+.native-followup button:hover:not(:disabled) {
+  filter: brightness(0.97);
 }
 .native-followup button:disabled {
   opacity: 0.55;
@@ -50,13 +60,22 @@
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  padding: 12px;
+  padding: 14px 16px;
   border: 1px solid var(--input);
-  border-radius: 8px;
-  background: var(--background);
+  border-radius: 10px;
+  background: var(--card, #fff);
   color: inherit;
   font: inherit;
+  font-size: 1rem;
+  line-height: 1.7;
   resize: vertical;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.native-followup textarea:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(46, 125, 50, 0.12);
 }
 .native-followup .followup-actions {
   display: flex;
@@ -151,6 +170,11 @@
   border: 0;
 }
 .native-followup .followup-meta .learning-quota {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: var(--secondary);
+  color: var(--muted-foreground);
   margin-block: 0 8px;
   font-size: inherit;
 }
@@ -241,6 +265,25 @@
   color: #fff;
   font-weight: 650;
   text-align: center;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+.native-followup button.followup-primary:hover:not(:disabled) {
+  filter: brightness(1.06);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.12);
+}
+.native-followup button.followup-auxiliary-action {
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-weight: 400;
+  font-size: 0.8125rem;
+  padding-inline: 10px;
+  box-shadow: none;
+}
+.native-followup button.followup-auxiliary-action:hover:not(:disabled) {
+  background: rgba(0, 0, 0, 0.04);
+  color: var(--foreground);
+  filter: none;
 }
 .native-followup .followup-prompt {
   font-size: 1.1rem;
@@ -248,12 +291,15 @@
 }
 .native-followup .followup-round {
   margin-block: 16px;
-  border-top: 1px solid var(--border);
+  padding: 14px 18px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
 }
 .native-followup .followup-round > summary {
   color: var(--primary);
   font-size: 0.875rem;
-  font-weight: 500;
+  font-weight: 600;
 }
 .native-followup .followup-round .followup-answer {
   margin-top: 0;
@@ -262,11 +308,17 @@
   border-radius: 0;
   background: transparent;
 }
-.native-followup .followup-round :is(h4, h5),
-.native-followup .followup-input-label {
+.native-followup .followup-round :is(h4, h5) {
   display: block;
   color: var(--muted-foreground);
   font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.native-followup .followup-input-label {
+  display: block;
+  color: var(--foreground);
+  font-size: 0.9375rem;
   font-weight: 600;
   line-height: 1.5;
 }
@@ -280,7 +332,34 @@
   margin-top: 8px;
   font-size: 1rem;
   font-weight: 400;
-  line-height: 1.8;
+  line-height: 1.7;
+}
+.native-followup .followup-char-count {
+  display: block;
+  text-align: right;
+  margin-top: 6px;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.native-followup .followup-verdict {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 6px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.native-followup .followup-verdict-correct {
+  background: #e8f5e9;
+  color: #1b5e20;
+  border: 1px solid #a5d6a7;
+}
+.native-followup .followup-verdict-partial,
+.native-followup .followup-verdict-incorrect {
+  background: #fff8e1;
+  color: #b78103;
+  border: 1px solid #ffe082;
 }
 .native-followup .followup-save-status,
 .native-followup .followup-round .followup-caption {
@@ -335,10 +414,11 @@ body:has(> [data-followup-focus="true"])
   order: 1;
 }
 .native-followup .followup-current > h2 {
-  margin: 0 0 12px;
+  margin: 0 0 10px;
   color: var(--muted-foreground);
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   font-weight: 600;
+  letter-spacing: 0.02em;
 }
 .native-followup .followup-current > h2:focus,
 .native-followup .followup-header h3:focus {
@@ -346,10 +426,13 @@ body:has(> [data-followup-focus="true"])
 }
 .followup-focus-page .followup-current > .followup-prompt {
   margin: 0 0 24px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  font-size: clamp(1.25rem, 3vw, 1.5rem);
+  padding: 16px 20px;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--primary);
+  border-radius: 10px;
+  background: var(--card);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  font-size: clamp(1.15rem, 2.5vw, 1.35rem);
   font-weight: 600;
   line-height: 1.65;
 }
@@ -373,6 +456,10 @@ body:has(> [data-followup-focus="true"])
   }
   .native-followup .followup-actions > .followup-primary {
     flex-basis: 100%;
+  }
+  .native-followup .followup-actions > .followup-auxiliary-action {
+    flex-basis: 100%;
+    font-size: 0.8125rem;
   }
 }
 
