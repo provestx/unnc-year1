@@ -78,6 +78,51 @@ test("private adapter binds bounded page ranges to the requested original and pa
   } finally { globalThis.FixedLengthStream = old; }
 });
 
+test("streamed mixed PDF renders every page from one source read and rejects incomplete attempts", async (t) => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "large-stream-adapter-")); t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const output = path.join(temp, "stream.mjs");
+  await build({ entryPoints: [path.join(app, "cloud/intake/large-pdf-stream.ts")], outfile: output, bundle: true, platform: "node", format: "esm" });
+  const { streamLargePdfVisuals } = await import(pathToFileURL(output));
+  const server = createLargePdfServer(); await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const body = scannedPages(10, true), sha = (await import("node:crypto")).createHash("sha256").update(body).digest("hex");
+  let reads = 0, requests = 0;
+  const source = { byteLength: body.length, serverSha256: sha, async read(offset, length) { reads += length; return body.subarray(offset, offset + length); } };
+  const fetcher = { fetch: (request) => { requests++; return fetch(`http://127.0.0.1:${server.address().port}/render-all`, { method: "POST", headers: request.headers, body: request.body, duplex: "half", signal: request.signal }); } };
+  const old = globalThis.FixedLengthStream; globalThis.FixedLengthStream = class extends TransformStream { constructor() { super(); } };
+  try {
+    const staged = [];
+    const result = await streamLargePdfVisuals(source, "mixed.pdf", fetcher, new AbortController().signal, async (meta, bytes) => {
+      assert.equal(meta.page, staged.length + 1); assert.equal(meta.byteLength, bytes.length); staged.push(meta);
+    });
+    assert.equal(reads, body.length); assert.equal(requests, 1); assert.equal(result.visuals.length, 10);
+    assert.deepEqual(result.visuals, staged); assert.match(result.pages[8].text, /Mixed source text/);
+    const truncated = { fetch: async (request) => { const response = await fetcher.fetch(request), text = await response.text();
+      return new Response(text.slice(0, text.lastIndexOf('{"complete"')), { headers: { "Content-Type": "application/x-ndjson" } }); } };
+    const retried = [];
+    await assert.rejects(streamLargePdfVisuals(source, "mixed.pdf", truncated, new AbortController().signal, async (meta) => { retried.push(meta); }));
+    assert.deepEqual(retried, staged);
+  } finally { globalThis.FixedLengthStream = old; }
+});
+
+test("100 MB PDF is streamed to the renderer once per preparation attempt", async (t) => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "large-stream-100mb-")); t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const file = path.join(temp, "scan.pdf"), size = 100_000_000, sha = syntheticPdf(file, size, false, true), output = path.join(temp, "stream.mjs");
+  await build({ entryPoints: [path.join(app, "cloud/intake/large-pdf-stream.ts")], outfile: output, bundle: true, platform: "node", format: "esm" });
+  const { streamLargePdfVisuals } = await import(pathToFileURL(output));
+  const server = createLargePdfServer(); await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const fd = fs.openSync(file, "r"); t.after(() => fs.closeSync(fd)); let total = 0, maxRead = 0, requests = 0;
+  const source = { byteLength: size, serverSha256: sha, async read(offset, length) { total += length; maxRead = Math.max(maxRead, length);
+    const bytes = Buffer.alloc(length); assert.equal(fs.readSync(fd, bytes, 0, length, offset), length); return bytes; } };
+  const fetcher = { fetch: (request) => { requests++; return fetch(`http://127.0.0.1:${server.address().port}/render-all`, { method: "POST", headers: request.headers, body: request.body, duplex: "half", signal: request.signal }); } };
+  const old = globalThis.FixedLengthStream; globalThis.FixedLengthStream = class extends TransformStream { constructor() { super(); } };
+  try {
+    const result = await streamLargePdfVisuals(source, "scan.pdf", fetcher, new AbortController().signal, async () => {});
+    assert.equal(result.visuals.length, 1); assert.equal(total, size); assert.ok(maxRead <= 1024 * 1024); assert.equal(requests, 1);
+  } finally { globalThis.FixedLengthStream = old; }
+});
+
 test("nine-page scans are not silently presented as fully recognized", async (t) => {
   const server = createLargePdfServer(); await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));

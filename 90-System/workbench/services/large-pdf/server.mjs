@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { pipeline } from "node:stream/promises";
 import { Transform } from "node:stream";
+import { once } from "node:events";
 const MAX_BYTES = 100_000_000, MAX_OUTPUT = 4 * 1024 * 1024, MAX_PAGES = 2000;
 let busy = false;
 function run(binary, args, signal, timeoutMs = 60_000) {
@@ -30,15 +31,16 @@ function run(binary, args, signal, timeoutMs = 60_000) {
 export function createLargePdfServer() {
   return http.createServer(async (req, res) => {
     const reply = (code, value) => { if (!res.headersSent && !res.destroyed) { res.writeHead(code, { "Content-Type": "application/json", "Cache-Control": "private, no-store" }); res.end(JSON.stringify(value)); } };
-    if (req.method !== "POST" || req.url !== "/parse" || busy) return reply(busy ? 503 : 404, { error: "unavailable" });
+    const streamAll = req.url === "/render-all";
+    if (req.method !== "POST" || (!streamAll && req.url !== "/parse") || busy) return reply(busy ? 503 : 404, { error: "unavailable" });
     const rawLength = req.headers["content-length"], sha = req.headers["x-source-sha256"];
     if (typeof rawLength !== "string" || !/^[1-9][0-9]*$/.test(rawLength) || !Number.isSafeInteger(Number(rawLength)) || Number(rawLength) > MAX_BYTES || typeof sha !== "string" || !/^[a-f0-9]{64}$/.test(sha))
       return reply(400, { error: "invalid input" });
     const firstHeader = req.headers["x-render-first"], lastHeader = req.headers["x-render-last"];
     const ranged = firstHeader !== undefined || lastHeader !== undefined;
-    if (ranged && (typeof firstHeader !== "string" || typeof lastHeader !== "string" ||
+    if ((streamAll && ranged) || (ranged && (typeof firstHeader !== "string" || typeof lastHeader !== "string" ||
       !/^[1-9][0-9]{0,3}$/.test(firstHeader) || !/^[1-9][0-9]{0,3}$/.test(lastHeader) ||
-      Number(lastHeader) < Number(firstHeader) || Number(lastHeader) - Number(firstHeader) > 1 || Number(lastHeader) > MAX_PAGES))
+      Number(lastHeader) < Number(firstHeader) || Number(lastHeader) - Number(firstHeader) > 1 || Number(lastHeader) > MAX_PAGES)))
       return reply(400, { error: "invalid range" });
     busy = true; let dir;
     const controller = new AbortController(), deadline = setTimeout(() => { controller.abort(); req.destroy(); }, 110_000);
@@ -65,19 +67,26 @@ export function createLargePdfServer() {
       if (items.length !== pages + 1 || items.at(-1).trim() !== "") throw Error("page boundaries");
       items.pop();
       if (items.reduce((n, s) => n + s.length, 0) > 1_000_000) throw Error("text limit");
+      const writeLine = async (value) => {
+        if (!res.write(JSON.stringify(value) + "\n")) await once(res, "drain", { signal: controller.signal });
+      };
+      if (streamAll) {
+        res.writeHead(200, { "Content-Type": "application/x-ndjson", "Cache-Control": "private, no-store" });
+        await writeLine({ format: "unnc-large-pdf-stream-v1", sha256: sha, pages: items.map((text, index) => ({ page: index + 1, text })) });
+      }
       let visuals;
       // The existing intake visual contract covers at most eight pages. Do not
       // present a partial scan as complete for longer documents.
       const imageList = !ranged && pages <= 8 && !items.some((text) => text.trim())
         ? (await run("/usr/bin/pdfimages", ["-list", file], controller.signal)).toString("utf8")
         : "";
-      if (ranged || (pages <= 8 && !items.some((text) => text.trim()) && /^\s*[1-9][0-9]*\s+[0-9]+\s+(?:image|mask|smask|stencil)\s/m.test(imageList))) {
+      if (streamAll || ranged || (pages <= 8 && !items.some((text) => text.trim()) && /^\s*[1-9][0-9]*\s+[0-9]+\s+(?:image|mask|smask|stencil)\s/m.test(imageList))) {
         visuals = [];
         let totalBytes = 0;
         const first = ranged ? Number(firstHeader) : 1, last = ranged ? Number(lastHeader) : pages;
         for (let page = first; page <= last; page++) {
           const prefix = path.join(dir, `page-${page}`);
-          const image = prefix + ".jpg", budget = Math.min(1_000_000, Math.floor((2_000_000 - totalBytes) / (last - page + 1)));
+          const image = prefix + ".jpg", budget = streamAll ? 250_000 : Math.min(1_000_000, Math.floor((2_000_000 - totalBytes) / (last - page + 1)));
           let bytes;
           for (const dimension of [1440, 1152, 922]) {
             await run("/usr/bin/pdftoppm", ["-f", String(page), "-l", String(page), "-singlefile", "-scale-to", String(dimension), "-jpeg", "-jpegopt", "quality=75", file, prefix], controller.signal);
@@ -92,15 +101,21 @@ export function createLargePdfServer() {
           }
           if (!bytes) throw Error("visual limit");
           totalBytes += bytes.length;
-          visuals.push({ page, mediaType: "image/jpeg", base64: bytes.toString("base64") });
+          if (streamAll && totalBytes > 100_000_000) throw Error("aggregate visual limit");
+          const visual = { page, mediaType: "image/jpeg", base64: bytes.toString("base64") };
+          if (streamAll) await writeLine({ visual }); else visuals.push(visual);
           await fsp.unlink(image);
         }
       }
-      result = { format: ranged ? "unnc-large-pdf-range-v1" : "unnc-large-pdf-v1", sha256: sha, pages: items.map((text, index) => ({ page: index + 1, text })), ...(visuals ? { visuals } : {}) };
-      if (Buffer.byteLength(JSON.stringify(result)) > MAX_OUTPUT) throw Error("output limit");
+      if (streamAll) result = { complete: true, sha256: sha, pageCount: pages };
+      else {
+        result = { format: ranged ? "unnc-large-pdf-range-v1" : "unnc-large-pdf-v1", sha256: sha, pages: items.map((text, index) => ({ page: index + 1, text })), ...(visuals ? { visuals } : {}) };
+        if (Buffer.byteLength(JSON.stringify(result)) > MAX_OUTPUT) throw Error("output limit");
+      }
     } catch { result = undefined; /* Report a bounded error after private temporary data is removed. */ }
     finally { clearTimeout(deadline); res.removeListener("close", disconnected); if (dir) { try { await fsp.rm(dir, { recursive: true, force: true }); } catch { result = undefined; } } busy = false; }
-    reply(result ? 200 : 422, result ?? { error: "pdf unavailable" });
+    if (streamAll && res.headersSent) { if (!res.destroyed) res.end(result ? JSON.stringify(result) + "\n" : ""); }
+    else reply(result ? 200 : 422, result ?? { error: "pdf unavailable" });
   });
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.meta.filename)) {
