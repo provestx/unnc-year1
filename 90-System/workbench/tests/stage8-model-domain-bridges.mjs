@@ -438,6 +438,14 @@ test("text planning covers escaped Unicode source without a model call", async (
     text,
   );
   assert.equal(f.sends(), 0);
+  const flatBatches = await api.planIntakeTextBatches(
+    pair, input, f.actor, f.resolved.originalSha256, epoch, "flat-v2",
+  );
+  assert.equal(flatBatches.flat().map((slice) => slice.text).join(""), text);
+  assert.ok(flatBatches.length <= batches.length);
+  await assert.rejects(api.planIntakeTextBatches(
+    pair, input, f.actor, f.resolved.originalSha256, epoch, "invalid",
+  ));
   await assert.rejects(
     api.planIntakeTextBatches(
       pair,
@@ -447,6 +455,29 @@ test("text planning covers escaped Unicode source without a model call", async (
       epoch,
     ),
   );
+});
+
+test("trusted flat format is confined to planned text batches and replays without another send", async (t) => {
+  const f = await fixture(t);
+  const opts = f.options();
+  let sends = 0;
+  const pair = f.bridge({
+    resolveIntake: async () => ({ ...f.resolved, promptFormat: "flat-v2" }),
+    execution: { ...opts.execution, transport: async (body) => {
+      sends++;
+      const content = JSON.parse(JSON.parse(body).messages[1].content);
+      assert.equal(typeof content.source, "object");
+      assert.equal(content.source.extractedPages[0].text, f.intake.extractedPages[0].text);
+      return envelope(draft(content.source));
+    } },
+  });
+  await assert.rejects(pair.draftProvider.classify(f.intake));
+  await assert.rejects(pair.draftProvider.classify({ ...f.intake, textBatch: { parentOperationId: id(), index: 0 }, archivedOcrRevisionId: id() }));
+  assert.equal(sends, 0);
+  const batch = { ...f.intake, textBatch: { parentOperationId: id(), index: 0 } };
+  const result = await pair.draftProvider.classify(batch);
+  assert.deepEqual(await pair.draftProvider.classify(batch), result);
+  assert.equal(sends, 1);
 });
 
 test("Luna synthetic domain bridge validates intake and recall with provider-aware budget", async (t) => {
