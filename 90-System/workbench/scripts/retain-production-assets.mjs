@@ -30,7 +30,7 @@ const sha256 = (body) => crypto.createHash("sha256").update(body).digest("hex");
 function isPublicAssetPath(url) {
   return (
     publicStaticFiles.includes(url) ||
-    (/^\/_next\/static\/[A-Za-z0-9_./-]+$/.test(url) &&
+    (/^\/_next\/static\/[A-Za-z0-9_./~-]+$/.test(url) &&
       !url
         .split("/")
         .some((part) => part.startsWith(".") || part === "__private"))
@@ -51,7 +51,7 @@ export function publicFingerprintedAsset(request, entries) {
   const entry = entries.get(url.pathname);
   if (
     !entry ||
-    !/^\/_next\/static\/(?:chunks|css)\/[A-Za-z0-9_./-]+\.(?:js|css)$/.test(
+    !/^\/_next\/static\/(?:chunks|css)\/[A-Za-z0-9_./~-]+\.(?:js|css)$/.test(
       url.pathname,
     ) ||
     !(url.pathname.endsWith(".css")
@@ -150,7 +150,7 @@ function publicAssets(clientDirectory) {
       ])
         if (
           typeof file === "string" &&
-          /^_next\/static\/(?:chunks|css)\/[A-Za-z0-9_./-]+[.-][A-Za-z0-9_-]{8}\.(?:js|css)$/.test(
+          /^_next\/static\/(?:chunks|css)\/[A-Za-z0-9_./~-]+[.-][A-Za-z0-9_-]{8}\.(?:js|css)$/.test(
             file,
           )
         )

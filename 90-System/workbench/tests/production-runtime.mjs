@@ -705,3 +705,26 @@ test("fallback assets remain private without public build provenance", async () 
   assert.equal(denied.status, 401);
   assert.equal(denied.headers.get("Cache-Control"), "private, no-store");
 });
+
+test("only successful explicitly public fallback assets get short browser caching", async () => {
+  let headers = { "Content-Type": "image/svg+xml", Vary: "Accept-Encoding, Cookie" };
+  let status = 200;
+  const env = {
+    DB: maintenanceDb(),
+    onCloudRequest: () => null,
+    ASSETS: { fetch: async () => new Response("<svg/>", { status, headers }) },
+  };
+  const get = (init) => worker.fetch(new Request("https://workbench.invalid/favicon.svg", init), env, {});
+  const result = await get();
+  assert.equal(result.headers.get("Cache-Control"), "public, max-age=86400, stale-while-revalidate=604800");
+  assert.equal(result.headers.get("Vary"), "Accept-Encoding");
+  headers = { "Content-Type": "text/html" };
+  assert.equal((await get()).headers.get("Cache-Control"), "private, no-store");
+  headers = { "Content-Type": "image/svg+xml", "Set-Cookie": "session=synthetic" };
+  assert.equal((await get()).headers.get("Cache-Control"), "private, no-store");
+  headers = { "Content-Type": "image/svg+xml" };
+  status = 404;
+  assert.equal((await get()).headers.get("Cache-Control"), "private, no-store");
+  status = 200;
+  assert.equal((await get({ headers: { Range: "bytes=0-1" } })).headers.get("Cache-Control"), "private, no-store");
+});

@@ -327,12 +327,12 @@ test("only exact public JS and CSS build entries bypass authentication and reval
   fs.writeFileSync(path.join(f.client, asset.slice(1)), content);
   fs.mkdirSync(path.join(f.client, ".vite"));
   fs.writeFileSync(
-    path.join(f.client, "_next/static/chunks/vite-AbCd1234.js"),
+    path.join(f.client, "_next/static/chunks/vite~module-AbCd1234.js"),
     "synthetic vite chunk",
   );
   fs.writeFileSync(
     path.join(f.client, ".vite/manifest.json"),
-    JSON.stringify({ entry: { file: "_next/static/chunks/vite-AbCd1234.js" } }),
+    JSON.stringify({ entry: { file: "_next/static/chunks/vite~module-AbCd1234.js" } }),
   );
   fs.writeFileSync(
     path.join(f.server, "index.js"),
@@ -386,7 +386,7 @@ test("only exact public JS and CSS build entries bypass authentication and reval
   const wrong = await get(`/_next/static/chunks/wrong-${digest}.js`);
   assert.notEqual(wrong.headers.get("ETag"), etag);
   assert.equal(wrong.headers.get("Cache-Control"), "public, no-cache");
-  const vite = await get("/_next/static/chunks/vite-AbCd1234.js");
+  const vite = await get("/_next/static/chunks/vite~module-AbCd1234.js");
   assert.equal(
     vite.headers.get("Cache-Control"),
     "public, max-age=31536000, immutable",
