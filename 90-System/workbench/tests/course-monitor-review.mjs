@@ -64,6 +64,74 @@ const library = [
     contributor: null,
   },
 ];
+test("monitor starts independent library and session reads together only after authorization", async (t) => {
+  const f = await fixture(t);
+  const started = [];
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  const service = new code.PrivateLearningService({
+    ...f.dependencies,
+    repository: {
+      ...f.repository,
+      monitoringSessions: async () => {
+        started.push("sessions");
+        await gate;
+        return [];
+      },
+    },
+  });
+  const read = service.readMonitoring(f.alice, async () => {
+    started.push("library");
+    await gate;
+    return [];
+  });
+  t.after(() => release());
+  for (let i = 0; i < 100 && started.length < 2; i++)
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual(started.sort(), ["library", "sessions"]);
+  release();
+  assert.deepEqual((await read).materials, []);
+  await f.revoke();
+  started.length = 0;
+  await rejects(
+    service.readMonitoring(f.alice, async () => {
+      started.push("library");
+      return [];
+    }),
+    "AUTH_REQUIRED",
+    401,
+  );
+  assert.deepEqual(started, []);
+});
+test("monitor rejects disclosure if authorization is revoked during concurrent reads", async (t) => {
+  const f = await fixture(t);
+  let release;
+  const gate = new Promise((resolve) => (release = resolve));
+  let started = 0;
+  const service = new code.PrivateLearningService({
+    ...f.dependencies,
+    repository: {
+      ...f.repository,
+      monitoringSessions: async () => {
+        started++;
+        await gate;
+        return [];
+      },
+    },
+  });
+  const read = service.readMonitoring(f.alice, async () => {
+    started++;
+    await gate;
+    return [];
+  });
+  t.after(() => release());
+  for (let i = 0; i < 100 && started < 2; i++)
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(started, 2);
+  await f.revoke();
+  release();
+  await rejects(read, "AUTH_REQUIRED", 401);
+});
 const options = [
   {
     afterDays: 1,
