@@ -967,7 +967,10 @@ if (
         throw new Error(
           "Merged-source-only verification requires a main push without release modes",
         );
-      const result = await verifiedMergedMainSource(options);
+      const result = await verifiedMergedMainSource({
+        ...options,
+        requireMatchingHeadTree: false,
+      });
       fs.appendFileSync(
         process.env.GITHUB_OUTPUT,
         "source-verified=true\nrelease-ready=false\nrelease-qualification=not-verified\n",

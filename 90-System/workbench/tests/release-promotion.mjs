@@ -758,7 +758,7 @@ test("source-only CLI emits identity and false readiness without release outputs
   const script = fileURLToPath(
     new URL("../scripts/release-ci-status.mjs", import.meta.url),
   );
-  const code = `const source=${JSON.stringify(source)},main=${JSON.stringify(main)},tree=${JSON.stringify(tree)},repository=${JSON.stringify(repository)},branch=${JSON.stringify(branch)};const fixture=${fixture.toString()};const request=fixture({fixed:{number:160,branch:${JSON.stringify(ordinaryBranch)}}});let reads=0;globalThis.fetch=async(...args)=>{reads++;return request(...args)};process.argv=[process.execPath,${JSON.stringify(script)},'--merged-source-provenance'];await import(${JSON.stringify(new URL("../scripts/release-ci-status.mjs", import.meta.url).href)});console.log('LOCAL_SOURCE_READS '+reads);`;
+  const code = `const source=${JSON.stringify(source)},main=${JSON.stringify(main)},tree=${JSON.stringify(tree)},repository=${JSON.stringify(repository)},branch=${JSON.stringify(branch)};const fixture=${fixture.toString()};const request=fixture({treeMismatch:true,fixed:{number:160,branch:${JSON.stringify(ordinaryBranch)}}});let reads=0;globalThis.fetch=async(...args)=>{reads++;return request(...args)};process.argv=[process.execPath,${JSON.stringify(script)},'--merged-source-provenance'];await import(${JSON.stringify(new URL("../scripts/release-ci-status.mjs", import.meta.url).href)});console.log('LOCAL_SOURCE_READS '+reads);`;
   for (const extra of [
     {},
     { GITHUB_EVENT_NAME: "workflow_dispatch" },
