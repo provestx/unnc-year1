@@ -74,6 +74,7 @@ export type AccessIdentityPort = IdentityPort & {
 };
 type Context = { request: Request; identity: Identity };
 type IdentityOptions = {
+  readOnly?: boolean;
   legacyRole?: (
     request: Request,
     secret: string,
@@ -275,8 +276,9 @@ export function createIdentityPort(
       try {
         return await resolve(
           request,
-          !hasReleaseMaintenance(env.DB) ||
-            (await maintenanceSnapshot(env.DB)).state === "open",
+          !options.readOnly &&
+            (!hasReleaseMaintenance(env.DB) ||
+              (await maintenanceSnapshot(env.DB)).state === "open"),
         );
       } catch (error) {
         if (error instanceof LegacyOwnerError)
