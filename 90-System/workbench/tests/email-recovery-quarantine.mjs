@@ -55,6 +55,13 @@ async function fixture() {
       .run(id, name, passwordHash, now, `${name}@synthetic.invalid`);
   sql.prepare("INSERT INTO platform_owner VALUES(1,?,'fixture')").run(owner);
   sql
+    .prepare("INSERT INTO account_lifecycle VALUES(?, 'active', ?, ?)")
+    .run(
+      user,
+      "12345678-1234-4234-8234-123456789abc",
+      new Date(now).toISOString(),
+    );
+  sql
     .prepare("INSERT INTO verified_account_emails VALUES(?,?,?,?)")
     .run(
       user,
@@ -165,6 +172,7 @@ test("synthetic restore archives bindings and revokes temporary authority withou
       "user_workbench_snapshots",
       "synthetic_answers",
       "account_admin_audit",
+      "account_lifecycle",
     ].map((name) => [name, rows(sql, name)]),
   );
   const result = quarantineSyntheticRestore(sql, request);
