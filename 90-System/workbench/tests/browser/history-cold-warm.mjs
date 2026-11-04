@@ -14,7 +14,7 @@ import {ViewReadCacheProvider,useRetainedState,useIdleMemoryWarm} from './hooks/
 import {HistoryWarmup} from './app/learning/HistoryWarmup';
 import {invalidatePrivateReads} from './lib/device-result-cache';
 const A='11111111-1111-4111-8111-111111111111',B='99999999-9999-4999-8999-999999999999';
-const principal=id=>({kind:'account',accountId:id,dataOwner:id,capabilities:['own:learning:read','own:learning:write']});
+const principal=id=>({kind:'account',accountId:id,dataOwner:id,grantRevision:'grant1',capabilities:['own:learning:read','own:learning:write']});
 const monitorLoad=async signal=>{window.monitorCalls++;await new Promise((resolve,reject)=>{const id=setTimeout(resolve,100);signal.addEventListener('abort',()=>{clearTimeout(id);reject(Error('abort'))},{once:true})});return 'monitor'};
 function Monitor({owner}){useIdleMemoryWarm('learning:monitor:'+owner,owner,monitorLoad,true,5000);return null}
 function Read(){const [history]=useRetainedState('learning:history',[]);return <div id='result'>{history[0]?.summary?.materialTitle||'empty'}</div>}
@@ -31,7 +31,9 @@ const bundle = await build({
 });
 let reads = 0,
   delay = 100,
-  title = "synthetic";
+  title = "synthetic",
+  scopeMode = "ok";
+const requestHeaders = [];
 const server = http.createServer((req, res) => {
   if (req.url === "/app.js") {
     res.setHeader("content-type", "text/javascript");
@@ -39,6 +41,10 @@ const server = http.createServer((req, res) => {
   }
   if (req.url === "/api/local/v2/learning/history") {
     reads++;
+    requestHeaders.push([
+      req.headers["x-workbench-read-scope"],
+      req.headers["x-learning-history"],
+    ]);
     const body = JSON.stringify({
       contractVersion: "unnc-stage2-v1",
       history: [
@@ -60,10 +66,21 @@ const server = http.createServer((req, res) => {
         },
       ],
     });
-    setTimeout(() => {
-      res.setHeader("content-type", "application/json");
-      res.end(body);
-    }, delay);
+    res.setHeader("content-type", "application/json");
+    if (scopeMode !== "missing") {
+      res.setHeader(
+        "X-Workbench-Read-Owner",
+        scopeMode === "owner"
+          ? "99999999-9999-4999-8999-999999999999"
+          : "11111111-1111-4111-8111-111111111111",
+      );
+      res.setHeader(
+        "X-Workbench-Read-Grant",
+        scopeMode === "grant" ? "wrong" : "grant1",
+      );
+    }
+    res.write(body.slice(0, 1));
+    setTimeout(() => res.end(body.slice(1)), delay);
     return;
   }
   res.end('<div id="root"></div><script src="/app.js"></script>');
@@ -77,7 +94,7 @@ const browser = await chromium.launch({
 });
 test(
   "idle history fetch commits retained data and both cold reads run once; cancelled reads cannot commit",
-  { timeout: 30000 },
+  { timeout: 45000 },
   async (t) => {
     t.after(async () => {
       await browser.close();
@@ -88,6 +105,7 @@ test(
     await page.waitForFunction(() => window.monitorCalls === 1);
     await new Promise((r) => setTimeout(r, 2600));
     assert.equal(reads, 1);
+    assert.deepEqual(requestHeaders[0], ["1", "summary"]);
     assert.equal(await page.evaluate(() => window.monitorCalls), 1);
     await page.getByRole("button", { name: "history" }).click();
     await page.waitForFunction(
@@ -117,5 +135,17 @@ test(
     await page.getByRole("button", { name: "history" }).click();
     await page.waitForTimeout(1600);
     assert.equal(await page.locator("#result").textContent(), "empty");
+    delay = 100;
+    for (const mode of ["missing", "owner", "grant"]) {
+      scopeMode = mode;
+      reads = 0;
+      await page.evaluate(() => localStorage.clear());
+      await page.goto(origin);
+      while (reads === 0)
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      await page.waitForTimeout(300);
+      await page.getByRole("button", { name: "history" }).click();
+      assert.equal(await page.locator("#result").textContent(), "empty", mode);
+    }
   },
 );

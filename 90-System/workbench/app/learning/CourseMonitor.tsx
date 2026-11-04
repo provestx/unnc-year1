@@ -5,6 +5,11 @@ import {
   useMemoryRead,
 } from "../../hooks/use-retained-state";
 import { readSharedCourseCatalog } from "../../lib/materials/course-catalog-read";
+import {
+  READ_SCOPE_REQUEST,
+  PrivateReadScopeError,
+  scopedPrivateReadResponse,
+} from "../../lib/private-read-scope";
 import { z } from "zod";
 import { BookOpen, ArrowRight, RefreshCw } from "lucide-react";
 import { Button } from "../../components/ui/button";
@@ -47,12 +52,22 @@ const responseMonitorSchema = monitorSchema.extend({
     )
     .max(100),
 });
-async function loadMonitor(signal: AbortSignal): Promise<CourseMonitoring> {
-  const response = await fetch("/api/local/v2/learning/monitor", {
-    credentials: "same-origin",
-    cache: "no-store",
-    signal,
-  });
+async function loadMonitor(
+  accountId: string,
+  grantRevision: string,
+  signal: AbortSignal,
+): Promise<CourseMonitoring> {
+  const scope = { ownerId: accountId, grantRevision };
+  const response = scopedPrivateReadResponse(
+    await fetch("/api/local/v2/learning/monitor", {
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { [READ_SCOPE_REQUEST]: "1" },
+      signal,
+    }),
+    scope,
+    () => (signal.aborted ? null : scope),
+  );
   if (!response.ok)
     throw Object.assign(new Error("read failed"), { status: response.status });
   return z
@@ -91,6 +106,10 @@ export function WarmCourseMonitor({
   const accountId = principal.kind === "account" ? principal.accountId : "";
   const grantRevision =
     principal.kind === "account" ? principal.grantRevision : "";
+  const loadScopedMonitor = useCallback(
+    (signal: AbortSignal) => loadMonitor(accountId, grantRevision, signal),
+    [accountId, grantRevision],
+  );
   const loadCourses = useCallback(
     (signal: AbortSignal) =>
       loadMonitorCourses(accountId, grantRevision, csrfToken, signal),
@@ -100,7 +119,7 @@ export function WarmCourseMonitor({
   useIdleMemoryWarm(
     `learning:monitor:${accountId}`,
     accountId,
-    loadMonitor,
+    loadScopedMonitor,
     eligible,
     30_000,
   );
@@ -168,12 +187,17 @@ export function CourseMonitor({
     principal.kind === "account" ? principal.accountId : "unavailable";
   const forceCourseRead = useRef(false);
   const discardUnauthorized = (error: unknown) =>
-    error instanceof Error &&
-    "status" in error &&
-    (error.status === 401 || error.status === 403);
+    error instanceof PrivateReadScopeError ||
+    (error instanceof Error &&
+      "status" in error &&
+      (error.status === 401 || error.status === 403));
   const monitorRead = useMemoryRead<CourseMonitoring>(
     `learning:monitor:${accountKey}`,
-    loadMonitor,
+    (signal) => {
+      if (principal.kind !== "account")
+        throw new Error("Monitor access unavailable");
+      return loadMonitor(principal.accountId, principal.grantRevision, signal);
+    },
     {
       enabled: eligible,
       timeoutMs: 30_000,
