@@ -21,18 +21,62 @@ test("isolated PDF service rejects wrong hashes and invalid documents", async (t
 const app = path.resolve(import.meta.dirname, ".."), require = createRequire(path.join(app, "package.json"));
 const { build } = createRequire(require.resolve("wrangler/package.json"))("esbuild");
 
-function scannedPages(count) {
+function scannedPages(count, mixed = false) {
   const imageId = count + 3, contentId = count + 4, content = "q 100 0 0 100 20 20 cm /Im0 Do Q\n";
+  const fontId = count + 5, textId = count + 6, text = "BT /F1 12 Tf 20 100 Td (Mixed source text) Tj ET\n";
   const objects = ["<< /Type /Catalog /Pages 2 0 R >>", `<< /Type /Pages /Kids [${Array.from({ length: count }, (_, i) => `${i + 3} 0 R`).join(" ")}] /Count ${count} >>`,
-    ...Array.from({ length: count }, () => `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /XObject << /Im0 ${imageId} 0 R >> >> /Contents ${contentId} 0 R >>`),
+    ...Array.from({ length: count }, (_, i) => mixed && i % 2 === 0
+      ? `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /Font << /F1 ${fontId} 0 R >> >> /Contents ${textId} 0 R >>`
+      : `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /XObject << /Im0 ${imageId} 0 R >> >> /Contents ${contentId} 0 R >>`),
     "<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length 3 >>\nstream\nRGB\nendstream",
-    `<< /Length ${Buffer.byteLength(content)} >>\nstream\n${content}endstream`];
+    `<< /Length ${Buffer.byteLength(content)} >>\nstream\n${content}endstream`,
+    ...(mixed ? ["<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>", `<< /Length ${Buffer.byteLength(text)} >>\nstream\n${text}endstream`] : [])];
   let body = "%PDF-1.4\n"; const offsets = [0];
   for (const [index, object] of objects.entries()) { offsets.push(Buffer.byteLength(body)); body += `${index + 1} 0 obj\n${object}\nendobj\n`; }
   const xref = Buffer.byteLength(body);
   body += `xref\n0 ${offsets.length}\n0000000000 65535 f \n${offsets.slice(1).map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return Buffer.from(body);
 }
+
+test("bounded page ranges render later scan and text pages without changing legacy parsing", async (t) => {
+  const server = createLargePdfServer(); await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const body = scannedPages(10, true), sha = (await import("node:crypto")).createHash("sha256").update(body).digest("hex");
+  const url = `http://127.0.0.1:${server.address().port}/parse`;
+  const send = (first, last, hash = sha) => fetch(url, { method: "POST", headers: { "Content-Length": String(body.length), "X-Source-Sha256": hash, "X-Render-First": first, "X-Render-Last": last }, body });
+  const response = await send("9", "10"); assert.equal(response.status, 200);
+  const parsed = await response.json(); assert.equal(parsed.format, "unnc-large-pdf-range-v1");
+  assert.equal(parsed.sha256, sha); assert.equal(parsed.pages.length, 10);
+  assert.match(parsed.pages[8].text, /Mixed source text/); assert.equal(parsed.pages[9].text.trim(), "");
+  assert.deepEqual(parsed.visuals.map((item) => item.page), [9, 10]);
+  for (const image of parsed.visuals) assert.ok(Buffer.from(image.base64, "base64").length <= 1_000_000);
+  assert.equal((await send("8", "10")).status, 400);
+  assert.equal((await send("10", "11")).status, 422);
+  assert.equal((await send("9", "10", "0".repeat(64))).status, 422);
+  const repeat = await (await send("9", "10")).json();
+  assert.deepEqual(repeat.visuals, parsed.visuals);
+});
+
+test("private adapter binds bounded page ranges to the requested original and page numbers", async (t) => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "large-range-adapter-")); t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const output = path.join(temp, "parser.mjs");
+  await build({ entryPoints: [path.join(app, "cloud/intake/large-pdf-parser.ts")], outfile: output, bundle: true, platform: "node", format: "esm" });
+  const { readLargePdfVisualBatch } = await import(pathToFileURL(output));
+  const server = createLargePdfServer(); await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const body = scannedPages(10, true), sha = (await import("node:crypto")).createHash("sha256").update(body).digest("hex");
+  const source = { byteLength: body.length, serverSha256: sha, async read(offset, length) { return body.subarray(offset, offset + length); } };
+  const fetcher = { fetch: (request) => fetch(`http://127.0.0.1:${server.address().port}/parse`, { method: "POST", headers: request.headers, body: request.body, duplex: "half", signal: request.signal }) };
+  const old = globalThis.FixedLengthStream; globalThis.FixedLengthStream = class extends TransformStream { constructor() { super(); } };
+  try {
+    const parsed = await readLargePdfVisualBatch(source, "mixed.pdf", fetcher, new AbortController().signal, 9, 10);
+    assert.match(parsed.pages[8].text, /Mixed source text/);
+    assert.deepEqual(parsed.derivedVisualPages.map((item) => item.page), [9, 10]);
+    await assert.rejects(readLargePdfVisualBatch(source, "mixed.pdf", fetcher, new AbortController().signal, 8, 10));
+    const substitute = { fetch: async (request) => { const response = await fetcher.fetch(request), json = await response.json(); json.visuals[0].page = 8; return Response.json(json); } };
+    await assert.rejects(readLargePdfVisualBatch(source, "mixed.pdf", substitute, new AbortController().signal, 9, 10));
+  } finally { globalThis.FixedLengthStream = old; }
+});
 
 test("nine-page scans are not silently presented as fully recognized", async (t) => {
   const server = createLargePdfServer(); await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));

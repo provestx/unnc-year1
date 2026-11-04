@@ -34,6 +34,12 @@ export function createLargePdfServer() {
     const rawLength = req.headers["content-length"], sha = req.headers["x-source-sha256"];
     if (typeof rawLength !== "string" || !/^[1-9][0-9]*$/.test(rawLength) || !Number.isSafeInteger(Number(rawLength)) || Number(rawLength) > MAX_BYTES || typeof sha !== "string" || !/^[a-f0-9]{64}$/.test(sha))
       return reply(400, { error: "invalid input" });
+    const firstHeader = req.headers["x-render-first"], lastHeader = req.headers["x-render-last"];
+    const ranged = firstHeader !== undefined || lastHeader !== undefined;
+    if (ranged && (typeof firstHeader !== "string" || typeof lastHeader !== "string" ||
+      !/^[1-9][0-9]{0,3}$/.test(firstHeader) || !/^[1-9][0-9]{0,3}$/.test(lastHeader) ||
+      Number(lastHeader) < Number(firstHeader) || Number(lastHeader) - Number(firstHeader) > 1 || Number(lastHeader) > MAX_PAGES))
+      return reply(400, { error: "invalid range" });
     busy = true; let dir;
     const controller = new AbortController(), deadline = setTimeout(() => { controller.abort(); req.destroy(); }, 110_000);
     const disconnected = () => { if (!res.writableEnded) controller.abort(); };
@@ -53,6 +59,7 @@ export function createLargePdfServer() {
       const pageLine = /^Pages:\s*([0-9]+)\s*$/m.exec(info);
       const pages = pageLine ? Number(pageLine[1]) : 0;
       if (!Number.isSafeInteger(pages) || pages < 1 || pages > MAX_PAGES) throw Error("page limit");
+      if (ranged && Number(lastHeader) > pages) throw Error("range outside document");
       const output = new TextDecoder("utf-8", { fatal: true }).decode(await run("/usr/bin/pdftotext", ["-layout", "-enc", "UTF-8", file, "-"], controller.signal));
       const items = output.split("\f");
       if (items.length !== pages + 1 || items.at(-1).trim() !== "") throw Error("page boundaries");
@@ -61,15 +68,16 @@ export function createLargePdfServer() {
       let visuals;
       // The existing intake visual contract covers at most eight pages. Do not
       // present a partial scan as complete for longer documents.
-      const imageList = pages <= 8 && !items.some((text) => text.trim())
+      const imageList = !ranged && pages <= 8 && !items.some((text) => text.trim())
         ? (await run("/usr/bin/pdfimages", ["-list", file], controller.signal)).toString("utf8")
         : "";
-      if (pages <= 8 && !items.some((text) => text.trim()) && /^\s*[1-9][0-9]*\s+[0-9]+\s+(?:image|mask|smask|stencil)\s/m.test(imageList)) {
+      if (ranged || (pages <= 8 && !items.some((text) => text.trim()) && /^\s*[1-9][0-9]*\s+[0-9]+\s+(?:image|mask|smask|stencil)\s/m.test(imageList))) {
         visuals = [];
         let totalBytes = 0;
-        for (let page = 1; page <= pages; page++) {
+        const first = ranged ? Number(firstHeader) : 1, last = ranged ? Number(lastHeader) : pages;
+        for (let page = first; page <= last; page++) {
           const prefix = path.join(dir, `page-${page}`);
-          const image = prefix + ".jpg", budget = Math.min(1_000_000, Math.floor((2_000_000 - totalBytes) / (pages - page + 1)));
+          const image = prefix + ".jpg", budget = Math.min(1_000_000, Math.floor((2_000_000 - totalBytes) / (last - page + 1)));
           let bytes;
           for (const dimension of [1440, 1152, 922]) {
             await run("/usr/bin/pdftoppm", ["-f", String(page), "-l", String(page), "-singlefile", "-scale-to", String(dimension), "-jpeg", "-jpegopt", "quality=75", file, prefix], controller.signal);
@@ -88,7 +96,7 @@ export function createLargePdfServer() {
           await fsp.unlink(image);
         }
       }
-      result = { format: "unnc-large-pdf-v1", sha256: sha, pages: items.map((text, index) => ({ page: index + 1, text })), ...(visuals ? { visuals } : {}) };
+      result = { format: ranged ? "unnc-large-pdf-range-v1" : "unnc-large-pdf-v1", sha256: sha, pages: items.map((text, index) => ({ page: index + 1, text })), ...(visuals ? { visuals } : {}) };
       if (Buffer.byteLength(JSON.stringify(result)) > MAX_OUTPUT) throw Error("output limit");
     } catch { result = undefined; /* Report a bounded error after private temporary data is removed. */ }
     finally { clearTimeout(deadline); res.removeListener("close", disconnected); if (dir) { try { await fsp.rm(dir, { recursive: true, force: true }); } catch { result = undefined; } } busy = false; }
