@@ -779,6 +779,38 @@ for (const runtime of ["SQLite", "D1"]) {
     );
   });
 
+  if (runtime === "SQLite")
+    test("synthetic two-file elapsed time against serial execution", async (t) => {
+      const f = await setup(t, runtime, {
+        async classify(input) {
+          await new Promise((resolve) => setTimeout(resolve, 300));
+          return trustedDraft(input);
+        },
+      });
+      const warmup = await f.upload(true);
+      await f.runAutomatic();
+      const first = await f.upload(true);
+      const second = await f.upload(true);
+      const startSerial = performance.now();
+      await f.api.runAutomaticUploads(f.repository, f.direct, false, true);
+      await f.api.runAutomaticUploads(f.repository, f.direct, false, true);
+      const serialMs = performance.now() - startSerial;
+      const third = await f.upload(true);
+      const fourth = await f.upload(true);
+      const startParallel = performance.now();
+      await f.runAutomatic();
+      const parallelMs = performance.now() - startParallel;
+      for (const entry of [warmup, first, second, third, fourth])
+        assert.equal(
+          (await f.repository.load(entry.intakeId)).status.state,
+          "committed",
+        );
+      assert.equal(f.calls(), 5);
+      t.diagnostic(
+        `serial ${Math.round(serialMs)} ms; parallel ${Math.round(parallelMs)} ms; synthetic 300 ms provider latency`,
+      );
+    });
+
   test(`${runtime}: two files recognize concurrently, third waits and each archives once`, async (t) => {
     let release, bothStarted;
     const gate = new Promise((resolve) => (release = resolve));
