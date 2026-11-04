@@ -293,11 +293,7 @@ async function sameMountedPdf(page, { focused = false } = {}) {
 async function switchToBob(context) {
   const other = await context.newPage();
   await other.goto(origin + "/");
-  await other.locator(".account-topbar").waitFor();
-  await other
-    .locator(".account-topbar")
-    .getByRole("button", { name: "退出", exact: true })
-    .click();
+  await other.getByRole("button", { name: "退出登录", exact: true }).click();
   await other
     .getByRole("button", { name: "进入工作台", exact: true })
     .waitFor();
@@ -432,7 +428,9 @@ async function recovered(
     );
   }
   await page.waitForFunction(
-    (name) => document.querySelector(".account-name")?.textContent === name,
+    (name) =>
+      document.querySelector(".profile > span")?.firstChild?.textContent ===
+      name,
     username,
   );
   assert.equal(await page.locator(".session-unconfirmed").count(), 0);
@@ -826,17 +824,13 @@ try {
               account: "alice_demo",
             });
           }
-          // The account name is intentionally hidden by the existing 375px
-          // topbar layout; final readiness comes from the visible course view.
-          await page.locator(".account-name").waitFor({ state: "attached" });
-          assert.equal(
-            await page.locator(".account-name").textContent(),
-            "alice_demo",
-          );
+          // The mobile sidebar is unmounted while closed; check the visible
+          // course view and the real cookie-backed identity instead.
           await page.waitForFunction(
             () => !document.getElementById("workbench-session-validation"),
           );
           assert.equal(await page.locator("#course-library").isVisible(), true);
+          await backendAccount(context, "alice_demo");
           cases.push({
             viewport: "375px touch/mobile",
             firstResponse: first,
@@ -1852,10 +1846,8 @@ try {
         });
         const other = await context.newPage();
         await other.goto(origin);
-        await other.locator(".account-topbar").waitFor();
         await other
-          .locator(".account-topbar")
-          .getByRole("button", { name: "退出", exact: true })
+          .getByRole("button", { name: "退出登录", exact: true })
           .click();
         await page.waitForURL((url) => url.pathname === "/auth/login");
         assert.equal(await page.locator(privateSelectors).count(), 0);
