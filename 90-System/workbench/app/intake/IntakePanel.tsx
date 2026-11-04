@@ -1854,10 +1854,11 @@ function OwnedIntakePanel({
         <details className="intake-help upload-entry-details">
           <summary>文件限制与隐私</summary>
           <p>
-            PDF、PPTX、DOCX 最多 20 MiB；PNG/JPEG 最多 8 MiB，且不超过 4,000
-            万像素。{" "}
             {queueUploads
-              ? "扫描 PDF 会分批识别，每批截图最多 8 页、合计最多 8 MiB；原件与所有截图合计最多 20 MiB。"
+              ? "队列上传启用大文件处理后，PDF、PPTX、DOCX、PNG/JPEG 单文件最多 100 MB；未启用时 PDF、PPTX、DOCX 最多 20 MiB，PNG/JPEG 最多 8 MiB。"
+              : "PDF、PPTX、DOCX 最多 20 MiB；PNG/JPEG 最多 8 MiB，且不超过 4,000 万像素。"}{" "}
+            {queueUploads
+              ? "小型扫描 PDF 会分批识别，每批截图最多 8 页、合计最多 8 MiB；原件与所有截图合计最多 20 MiB。大文件使用原件处理。"
               : "扫描 PDF 最多识别前 8 页，截图合计最多 8 MiB；原件与截图合计最多 20 MiB。"}
             PNG 动图和部分 JPEG 动态照片只识别静态画面，原件完整保留。
             {queueUploads

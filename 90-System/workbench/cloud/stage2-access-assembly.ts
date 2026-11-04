@@ -55,6 +55,7 @@ export function createStage2AccessAssembly(
     intake?: IntakePort;
     largeUpload?: Stage2Adapters["largeUpload"];
     largeUploadDispatch?: Stage2Adapters["largeUploadDispatch"];
+    largeUploadFormats?: Stage2Adapters["largeUploadFormats"];
     materialLifecycle?: MaterialLifecyclePort;
     materialNames?: MaterialNamePort;
     projectConfirmation?: (
@@ -87,6 +88,7 @@ export function createStage2AccessAssembly(
       intake?: IntakePort;
       largeUpload?: Stage2Adapters["largeUpload"];
       largeUploadDispatch?: Stage2Adapters["largeUploadDispatch"];
+      largeUploadFormats?: Stage2Adapters["largeUploadFormats"];
       materialLifecycle?: MaterialLifecyclePort;
       materialNames?: MaterialNamePort;
       projectConfirmation?: (
@@ -238,6 +240,7 @@ export function createStage2AccessAssembly(
     intake,
     largeUpload: options.largeUpload ?? modules?.largeUpload,
     largeUploadDispatch: options.largeUploadDispatch ?? modules?.largeUploadDispatch,
+    largeUploadFormats: options.largeUploadFormats ?? modules?.largeUploadFormats,
     materialLifecycle: options.materialLifecycle ?? modules?.materialLifecycle,
     materialNames: options.materialNames ?? modules?.materialNames,
     projectConfirmation:

@@ -84,6 +84,7 @@ import {
 // Integration-owned assembly only. Not imported by handler.ts or worker.ts.
 // No default identity, model, storage, audit, or mock implementation is supplied.
 export type Stage2Adapters = {
+  largeUploadFormats?: { pdf: boolean; office: boolean; image: boolean };
   largeUpload?: (principal: TrustedPrincipal) => Promise<LargeUploadService>;
   largeUploadDispatch?: (request: Request, principal: TrustedPrincipal) => Promise<unknown>;
   calendarProvenance?: (
@@ -1021,6 +1022,9 @@ async function dispatch(
       contractVersion: CONTRACT_VERSION,
       accountId: principal.accountId,
       grantRevision: principal.grantRevision,
+      largeUploadFormats: principal.kind === "account" && principal.dataOwner === principal.accountId && (adapters.largeUpload || adapters.largeUploadDispatch)
+        ? adapters.largeUploadFormats ?? { pdf: false, office: false, image: false }
+        : { pdf: false, office: false, image: false },
     });
   }
   if (path === "/api/local/v2/course-preferences") {

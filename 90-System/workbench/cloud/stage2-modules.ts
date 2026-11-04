@@ -565,6 +565,7 @@ export function createStage2Modules(
         return items;
       }),
     ...(options.largeUploads && options.largeUploadBucket ? {
+      largeUploadFormats: { pdf: Boolean(options.largePdfParser), office: Boolean(options.largeOfficeParser), image: Boolean(options.largeImageParser) },
       ...(guardedLargeUploadDispatch ? { largeUploadDispatch: guardedLargeUploadDispatch } : { largeUpload: (actor: import("../lib/stage2-contracts").TrustedPrincipal) => makeLargeUpload(actor) }),
     } : {}),
     intake: {

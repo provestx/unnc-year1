@@ -14,6 +14,7 @@ import {
 } from "../lib/intake/client";
 import { preparePdfUploadOrOriginal, preparePdfUploadBatch } from "../lib/intake/pdf-upload";
 import { hashLargeUploadFile, stageLargeUpload } from "../lib/intake/large-upload-client";
+import { requireLargeUploadAvailability } from "../lib/intake/large-upload-availability";
 import { uploadErrorMessage } from "../lib/intake/upload-error";
 import {
   uuid,
@@ -85,11 +86,8 @@ type Snapshot = {
 };
 type Publish = ReturnType<typeof useFirstPracticePublisher>;
 const empty: Snapshot = { entries: [], confirmations: [] };
-// Enable only in a separately validated release after all three private
-// container applications and the server migration are ready.
-const LARGE_UPLOADS_READY: boolean = false;
 const LEGACY_FILE_BYTES = 20 * 1024 * 1024;
-const requiresLargeUpload = (file: File) => file.size >= LEGACY_FILE_BYTES ||
+const requiresLargeUpload = (file: File) => file.size > LEGACY_FILE_BYTES ||
   (/\.(?:png|jpe?g)$/i.test(file.name) && file.size > 8 * 1024 * 1024);
 
 function selectedFile(input: UploadInput) {
@@ -103,10 +101,8 @@ function selectedFile(input: UploadInput) {
     throw new IntakeClientError("INVALID_INPUT", false, null, "filename");
   if (!file.size)
     throw new IntakeClientError("INVALID_INPUT", false, null, "empty");
-  if (file.size > LEGACY_FILE_BYTES && (!LARGE_UPLOADS_READY || file.size > 100_000_000))
+  if (file.size > 100_000_000)
     throw new IntakeClientError("INVALID_INPUT", false, null, "file_size");
-  if (/\.(png|jpe?g)$/i.test(file.name) && file.size > 8 * 1024 * 1024 && !LARGE_UPLOADS_READY)
-    throw new IntakeClientError("INVALID_INPUT", false, null, "image_size");
   if (
     !uuid.safeParse(courseId).success ||
     typeof generateExercises !== "boolean"
@@ -477,6 +473,8 @@ class BackgroundIntakeStore {
         state: "uploading",
       });
     try {
+      if (!entry.intakeId && requiresLargeUpload(file))
+        await requireLargeUploadAvailability(file, this.accountId, signal);
       const hash = requiresLargeUpload(file)
         ? await hashLargeUploadFile(file, signal)
         : Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer())),
@@ -514,7 +512,7 @@ class BackgroundIntakeStore {
       let originalOnly = entry.originalOnly === true;
       let continuationPending = entry.continuationPending === true;
       if (!intakeId) {
-        if (LARGE_UPLOADS_READY && requiresLargeUpload(file)) {
+        if (requiresLargeUpload(file)) {
           this.update(localId, { originalOnly: true, phase: "uploading", message: "正在分批上传…", outcomeUnconfirmed: true });
           sent = true;
           const progress = await stageLargeUpload(file, { operationId: entry.operationId, courseId: entry.courseId,

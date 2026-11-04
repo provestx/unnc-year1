@@ -5,8 +5,12 @@ import { personalDatabase } from "./personal-release-workflow.mjs";
 import { migrateLargeUploads } from "./large-upload-0024.mjs";
 import { readActiveVersion } from "./release-retained-upload.mjs";
 import { inspectLargeUploadResourceBindings } from "./large-upload-resource-check.mjs";
-import { assertNoUnfinishedLargeRelease } from "./large-release-interlock.mjs";
+import {
+  assertNoUnfinishedLargeRelease,
+  largeReleaseCheckpointKey,
+} from "./large-release-interlock.mjs";
 import { lease } from "../../cloud-backup/lease.mjs";
+import { d1 } from "../../cloud-backup/cloud-api.mjs";
 import { verifyMain } from "./run-large-provision-release.mjs";
 
 export async function runLargeMigration({
@@ -17,6 +21,7 @@ export async function runLargeMigration({
   database = personalDatabase,
   migrate = migrateLargeUploads,
   verifySource = verifyMain,
+  query = d1,
 } = {}) {
   requireDispatch(env);
   const sourceRevision = env.EXPECTED_RELEASE_SHA,
@@ -25,6 +30,7 @@ export async function runLargeMigration({
     !/^[a-f0-9]{40}$/.test(sourceRevision ?? "") ||
     env.GITHUB_SHA !== sourceRevision ||
     !owner ||
+    !/^[1-9][0-9]*$/.test(env.GITHUB_RUN_ID ?? "") ||
     env.GITHUB_RUN_ATTEMPT !== "1"
   )
     throw Error("Exact first-run source and lease required");
@@ -45,7 +51,65 @@ export async function runLargeMigration({
   await verifySource(sourceRevision, env);
   if ((await active()).id !== before.id)
     throw Error("Active candidate changed");
-  return migrate(db, { sourceRevision, leaseOwner: owner, requireNew: true });
+  const read = async () => {
+    const row = await query("SELECT payload FROM task_sync_state WHERE id=?", [
+      largeReleaseCheckpointKey,
+    ]);
+    if (
+      row?.results?.length !== 1 ||
+      typeof row.results[0].payload !== "string"
+    )
+      throw Error("Migration checkpoint unavailable");
+    return row.results[0].payload;
+  };
+  const previous = await read();
+  let record;
+  try {
+    record = JSON.parse(previous);
+  } catch {
+    throw Error("Migration checkpoint invalid");
+  }
+  if (
+    record?.phase !== "container-health-verified" ||
+    record.sourceSha !== sourceRevision ||
+    record.candidateVersionId !== before.id
+  )
+    throw Error("Closed healthy candidate checkpoint required");
+  const write = async (old, value) => {
+    const payload = JSON.stringify(value);
+    await query(
+      "UPDATE task_sync_state SET payload=? WHERE id=? AND payload=? AND EXISTS(SELECT 1 FROM study_writer_lease WHERE id='study' AND owner=? AND expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER))",
+      [payload, largeReleaseCheckpointKey, old, owner],
+    );
+    if ((await read()) !== payload) throw Error("Migration checkpoint changed");
+    return payload;
+  };
+  const starting = await write(previous, {
+    ...record,
+    phase: "migration-0024-starting",
+    migrationOwner: owner,
+    migrationRunId: env.GITHUB_RUN_ID,
+  });
+  await lock("assert", owner);
+  const result = await migrate(db, {
+    sourceRevision,
+    leaseOwner: owner,
+    requireNew: true,
+  });
+  if (
+    result?.state !== "applied-readback-confirmed" ||
+    result.migration !== "0024" ||
+    result.sourceRevision !== sourceRevision
+  )
+    throw Error("Migration outcome unconfirmed");
+  await lock("assert", owner);
+  await write(starting, {
+    ...record,
+    phase: "container-health-verified",
+    migration0024Verified: true,
+    migrationRunId: env.GITHUB_RUN_ID,
+  });
+  return result;
 }
 
 if (
