@@ -124,7 +124,7 @@ function fixture(states = []) {
   return { context, operations, effects, requests, intervals, listeners };
 }
 
-test("polling runs every five seconds only for queued or processing items, and cleanup stops it", async () => {
+test("polling runs every three seconds only for queued or processing items, and cleanup stops it", async () => {
   for (const state of [
     "queued",
     "processing",
@@ -145,7 +145,7 @@ test("polling runs every five seconds only for queued or processing items, and c
     );
     if (cleanup) {
       const interval = f.intervals.get(1);
-      assert.equal(interval.delay, 5000);
+      assert.equal(interval.delay, 3000);
       f.context.document.visibilityState = "hidden";
       interval.fn();
       assert.equal(f.requests.length, 0);
