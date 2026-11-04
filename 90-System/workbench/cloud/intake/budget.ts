@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { sha256, uuid } from "../../lib/stage2-contracts";
 import { requestHash } from "../../lib/intake/primitives";
-import { IntakeError } from "../../lib/intake/errors";
+import { IntakeError, ModelNotSentError } from "../../lib/intake/errors";
 import { chinaDate } from "../../lib/beijing-time.mjs";
 import {
   D1DailyUsage,
@@ -516,10 +516,11 @@ export class FiniteBudgetGuard {
     try {
       return await this.approve(input);
     } catch (error) {
-      // Upload recognition uses the intake error/status contract. Refused
-      // reservations sent no content and may be retried explicitly later.
+      // reserve() checks the same attempt and confirms it is not reserved or
+      // sent before returning a quota refusal. No model transport was reached.
+      // Keep this proof distinct from an unknown provider/ledger outcome.
       if (error instanceof DailyUsageError && error.code === "USAGE_LIMIT")
-        throw new IntakeError("USAGE_LIMIT", 429, true);
+        throw new ModelNotSentError("USAGE_LIMIT", 429, true);
       throw error;
     }
   };

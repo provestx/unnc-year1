@@ -46,6 +46,7 @@ export async function runTextBatchStep<T>(input: {
     if (
       !capturedOnly &&
       error instanceof ModelNotSentError &&
+      error.code !== "USAGE_LIMIT" &&
       state.batches[index].retry === undefined
     ) {
       const next = await retryNotSentTextBatch(state, pages, index);
