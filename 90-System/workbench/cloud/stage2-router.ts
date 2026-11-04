@@ -796,9 +796,10 @@ async function dispatch(
     }
     if (path.endsWith("/monitor")) {
       query(url, z.object({}).strict());
-      const library = await requireAdapter(adapters.materialLibrary)(principal);
       return learningJson({
-        monitor: await learning.readMonitoring(principal, library),
+        monitor: await learning.readMonitoring(principal, () =>
+          requireAdapter(adapters.materialLibrary)(principal),
+        ),
       });
     }
     if (path.endsWith("/schedule-review")) {

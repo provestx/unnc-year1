@@ -52,7 +52,8 @@ import {
 } from "../components/workbench-navigation";
 import { HomeUploadChooser } from "./home-upload-chooser";
 import { ReviewTaskStart } from "./learning/ReviewTaskStart";
-import { CourseMonitor } from "./learning/CourseMonitor";
+import { CourseMonitor, WarmCourseMonitor } from "./learning/CourseMonitor";
+import { HistoryWarmup } from "./learning/HistoryWarmup";
 import { TaskCompletion } from "./account/TaskCompletion";
 import { AccountToday } from "./account/AccountToday";
 import { LearningCalendar } from "./account/LearningCalendar";
@@ -2398,6 +2399,19 @@ function WorkbenchContent() {
                     <p className="retired-feature-note" role="status">
                       这个较早的练习链接已调整到当前回忆练习。请重新选择课程资料；以前的作答可在“练习记录”中只读查看。
                     </p>
+                  )}
+                  {stage2 && accountSession?.csrfToken && (
+                    <HistoryWarmup
+                      principal={stage2.principal}
+                      csrfToken={accountSession.csrfToken}
+                      enabled={view !== "history" && view !== "practice"}
+                    />
+                  )}
+                  {stage2 && accountSession?.csrfToken && (
+                    <WarmCourseMonitor
+                      principal={stage2.principal}
+                      csrfToken={accountSession.csrfToken}
+                    />
                   )}
                   {view === "monitor" &&
                     stage2 &&
