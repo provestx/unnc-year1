@@ -104,7 +104,7 @@ function verifySource({ mode, expectedSha, env, checkout }) {
     !/^[a-f0-9]{40}$/.test(expectedSha ?? "") ||
     expectedSha !== env.GITHUB_SHA ||
     checkout() !== expectedSha ||
-    !["preflight", "prepare", "publish", "resume"].includes(mode)
+    !["preflight", "prepare", "publish", "resume", "large-candidate"].includes(mode)
   )
     throw Error("PERSONAL_WORKFLOW_SOURCE_MISMATCH");
 }
@@ -132,6 +132,7 @@ export async function runPersonalReleaseWorkflow({
   verifyBuild = verifyTestedBuild,
   verifyMain = verifiedReleaseSource,
   verifyOriginalRun,
+  uploadLargeCandidate,
   checkout = () =>
     execFileSync("git", ["rev-parse", "HEAD"], {
       cwd: root,
@@ -299,6 +300,30 @@ export async function runPersonalReleaseWorkflow({
         .bind(...params)
         .all();
   await studyLease("assert", owner, { query });
+  // Reuse the existing private context file and artifact handling. A candidate
+  // is upload-only: it must not enter the migration or traffic-selection path.
+  const checkpoint = async (update) => {
+    Object.assign(saved, update);
+    const temporary = contextFile + ".next";
+    fs.writeFileSync(temporary, JSON.stringify(saved) + "\n", { mode: 0o600 });
+    fs.renameSync(temporary, contextFile);
+  };
+  if (mode === "large-candidate") {
+    if (saved.phase !== "prepared") throw Error("PERSONAL_LARGE_CANDIDATE_ALREADY_STARTED");
+    const verifySource = async (requestedSha) => {
+      if (requestedSha !== source.sha) throw Error("PERSONAL_REMOTE_SOURCE_CHANGED");
+      const promoted = await verifyMain({ sha: source.mainSha, repository: env.GITHUB_REPOSITORY, token: env.GH_TOKEN }, env);
+      if (promoted.mainSha !== source.mainSha || promoted.sha !== source.sha || promoted.tree !== source.tree)
+        throw Error("PERSONAL_REMOTE_SOURCE_CHANGED");
+    };
+    const upload = uploadLargeCandidate ?? (await import("./large-release-cloudflare-adapter.mjs")).uploadLargeWorkerInCoordinatedRelease;
+    const result = await upload({ sha: source.sha, env, read, verifySource, checkpoint });
+    if (!result || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(result.candidateVersionId ?? "") ||
+        result.featureEnabled !== false || result.containerHealthVerified !== false || result.trafficSelected !== false)
+      throw Error("PERSONAL_LARGE_CANDIDATE_UNCONFIRMED");
+    return { status: "candidate-bindings-verified", candidateVersionId: result.candidateVersionId,
+      sourceRevision: source.sha, trafficSelected: false, featureEnabled: false, containerHealthVerified: false };
+  }
   if (migrationDigest(await snapshot(db)) !== saved.recovery.snapshotHash)
     throw Error("PERSONAL_PRESTATE_CHANGED");
   const migration = runner({
@@ -325,12 +350,6 @@ export async function runPersonalReleaseWorkflow({
     promoted.tree !== source.tree
   )
     throw Error("PERSONAL_REMOTE_SOURCE_CHANGED");
-  const checkpoint = async (update) => {
-    Object.assign(saved, update);
-    const temporary = contextFile + ".next";
-    fs.writeFileSync(temporary, JSON.stringify(saved) + "\n", { mode: 0o600 });
-    fs.renameSync(temporary, contextFile);
-  };
   await checkpoint({ phase: "migration-started", validation: promoted });
   const receipt = await migration.apply();
   await checkpoint({ phase: "migration-confirmed", migrationReceipt: receipt });

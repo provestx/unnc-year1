@@ -515,6 +515,40 @@ test("publish reuses the one saved backup, applies once, publishes read-only, an
     assert.equal(f.payload(), reopen ? f.original : '{"enabled":true}');
   }
 });
+test("large candidate uses the existing checkpoint without migration or traffic selection", async (t) => {
+  const f = fixture(t);
+  await runPersonalReleaseWorkflow({ ...f.options, mode: "prepare" });
+  const id = "11111111-1111-4111-8111-111111111111";
+  const uploadLargeCandidate = async ({ sha: candidateSha, verifySource, checkpoint }) => {
+    await verifySource(candidateSha);
+    await checkpoint({ phase: "upload-starting", sourceSha: candidateSha });
+    await checkpoint({ phase: "candidate-bindings-verified", candidateVersionId: id });
+    return { candidateVersionId: id, featureEnabled: false, containerHealthVerified: false, trafficSelected: false };
+  };
+  const result = await runPersonalReleaseWorkflow({ ...f.options, mode: "large-candidate", uploadLargeCandidate });
+  assert.equal(result.status, "candidate-bindings-verified");
+  assert.equal(result.trafficSelected, false);
+  assert.equal(f.calls.includes("migrate"), false);
+  assert.equal(f.calls.includes("publish"), false);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(f.directory, "personal-context.json"))).candidateVersionId, id);
+  await assert.rejects(runPersonalReleaseWorkflow({ ...f.options, mode: "large-candidate", uploadLargeCandidate }), /ALREADY_STARTED/);
+});
+test("uncertain large candidate upload remains checkpointed and cannot be replayed", async (t) => {
+  const f = fixture(t);
+  await runPersonalReleaseWorkflow({ ...f.options, mode: "prepare" });
+  let calls = 0;
+  const uploadLargeCandidate = async ({ sha: candidateSha, checkpoint }) => {
+    calls++;
+    await checkpoint({ phase: "upload-starting", sourceSha: candidateSha });
+    throw Error("synthetic response lost");
+  };
+  await assert.rejects(runPersonalReleaseWorkflow({ ...f.options, mode: "large-candidate", uploadLargeCandidate }), /response lost/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(f.directory, "personal-context.json"))).phase, "upload-starting");
+  await assert.rejects(runPersonalReleaseWorkflow({ ...f.options, mode: "large-candidate", uploadLargeCandidate }), /ALREADY_STARTED/);
+  assert.equal(calls, 1);
+  assert.equal(f.calls.includes("migrate"), false);
+  assert.equal(f.calls.includes("publish"), false);
+});
 test("explicit reopen restores an originally absent maintenance row after successful publication", async (t) => {
   const f = fixture(t);
   f.setPayload(null);
@@ -636,7 +670,7 @@ test("ordinary workflow removes historical personal replay and keeps only main r
   );
   const preflight = workflow
     .split("  personal-preflight:")[1]
-    .split("  validate_build:")[0];
+    .split(/^  [a-z][a-z0-9_-]*:\s*$/m)[0];
   assert.match(preflight, /personal-release-workflow.mjs preflight/);
   assert.match(preflight, /github.ref == 'refs\/heads\/main'/);
   assert.doesNotMatch(
