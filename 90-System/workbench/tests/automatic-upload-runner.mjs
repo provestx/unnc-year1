@@ -1036,11 +1036,16 @@ for (const runtime of ["SQLite", "D1"]) {
     );
   });
 
-  test(`${runtime}: legacy primary lease alone does not fence a new secondary slot`, async (t) => {
+  test(`${runtime}: legacy primary lease blocks the new secondary slot before cutover`, async (t) => {
     const f = await setup(t, runtime);
     // The old runner writes exactly this v1 primary lease. It cannot write a
     // new-version execution registration, so a primary lease is not proof
     // that slot 1 belongs to the same generation of code.
+    assert.equal(
+      await f.api.acquireAutomaticRunner(f.DB, new Date(), 1),
+      null,
+      "an empty registry is not proof of cutover",
+    );
     const oldPrimary = await f.api.acquireAutomaticRunner(f.DB);
     assert.ok(oldPrimary);
     try {
@@ -1049,11 +1054,11 @@ for (const runtime of ["SQLite", "D1"]) {
         new Date(),
         1,
       );
-      assert.ok(
+      assert.equal(
         newSecondary,
-        "current candidate permits unsafe mixed-version overlap",
+        null,
+        "legacy work must fence the second slot",
       );
-      await f.api.releaseAutomaticRunner(f.DB, newSecondary);
     } finally {
       await f.api.releaseAutomaticRunner(f.DB, oldPrimary);
     }

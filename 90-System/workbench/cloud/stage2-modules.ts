@@ -18,6 +18,7 @@ import { ArchivedOcrRunner } from "./learning/ocr-runner";
 import { IntakeRepository, type Statement } from "./intake/repository";
 import { IntakeService } from "./intake/service";
 import { runAutomaticUploads } from "./intake/automatic-runner";
+import { parallelIntakeRolloutReady } from "./intake/automatic-runner-lease";
 import { MaterialService } from "./materials/service";
 import { createD1LearningCommitGuard } from "./learning/commit-guard";
 import { D1LearningRepository } from "./learning/repository";
@@ -809,6 +810,11 @@ export function createStage2Modules(
         return completed;
       },
       async automatic(dryRun = true) {
+        if (!parallelIntakeRolloutReady()) {
+          const uploads = await runAutomaticUploads(repository, intake, dryRun);
+          const questions = await intake.runPendingQuestionBatches(dryRun);
+          return [...uploads, ...questions];
+        }
         // Both paths acquire the same bounded runner slots. Await both even if
         // one fails so in-flight work retains its normal cleanup and fences.
         const results = await Promise.allSettled([

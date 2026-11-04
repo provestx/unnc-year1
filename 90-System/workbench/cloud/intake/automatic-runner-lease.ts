@@ -3,6 +3,14 @@ import { uuid } from "../../lib/stage2-contracts";
 import { IntakeError } from "../../lib/intake/errors";
 import type { Statement } from "./repository";
 
+// Old workers do not register question-generation execution. A new empty
+// registry or an expired v1 lease therefore cannot authorize the second slot.
+// Keep this closed until a reviewed cutover protocol proves old executions
+// drained and preserves UNKNOWN sends; no mutable setting can bypass it.
+export function parallelIntakeRolloutReady(): boolean {
+  return false;
+}
+
 const KEY = "automatic-upload-runner:v1";
 const SECOND_KEY = "automatic-upload-runner:v1:slot:1";
 const leaseSchema = z
@@ -19,6 +27,7 @@ export async function acquireAutomaticRunner(
   now = new Date(),
   slot: 0 | 1 = 0,
 ): Promise<AutomaticRunnerLease | null> {
+  if (slot === 1 && !parallelIntakeRolloutReady()) return null;
   const key = slot === 0 ? KEY : SECOND_KEY;
   const row = await db
     .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
