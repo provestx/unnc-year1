@@ -701,7 +701,7 @@ for (const runtime of ["SQLite", "D1"]) {
       (await f.repository.load(third.intakeId)).status.modelJob.state,
       "unknown",
     );
-    assert.equal(f.calls(), 2);
+    assert.equal(f.calls(), 3);
   });
 
   test(`${runtime}: extracted tasks wait for explicit user confirmation and never auto-create tasks`, async (t) => {
