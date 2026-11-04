@@ -69,7 +69,6 @@ function fixture(states = []) {
     intervals = new Map(),
     listeners = new Map();
   const context = {
-    legacyOnly: false,
     page: {
       items: states.map((state, index) => ({ state, intakeId: String(index) })),
     },
@@ -317,12 +316,17 @@ test("cyclic cursors and invalidated tail reads cannot replace the previous wind
   }
 });
 
-test("legacy-only material recovery does not start hidden queue reads or polling", async () => {
-  const f = fixture(["queued"]);
-  f.context.legacyOnly = true;
-  for (const effect of f.effects) effect();
-  await tick();
-  await f.operations.refresh();
-  assert.equal(f.requests.length, 0);
-  assert.equal(f.intervals.size, 0);
+test("course materials do not mount a hidden processing queue", () => {
+  // The former legacy-only queue was removed with the upload quota panel.
+  // Recovery operations have their own legacy-intake-recovery coverage.
+  const directory = fs.readFileSync(
+    path.join(app, "app/stage2-workspace.tsx"),
+    "utf8",
+  );
+  const shell = fs.readFileSync(path.join(app, "app/page.tsx"), "utf8");
+  assert.doesNotMatch(directory, /\bProcessingQueue\b/);
+  assert.match(
+    shell,
+    /view === "processing"\s*&&\s*stage2\?\.principal\.kind === "account"\s*&&\s*accountSession\?\.csrfToken\s*&&\s*\(\s*<ProcessingQueue/s,
+  );
 });
