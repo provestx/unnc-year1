@@ -1,0 +1,62 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { deployQuick } from "../scripts/deploy-quick.mjs";
+
+test("quick deployment retains the active version's assets and checks the homepage", async () => {
+  const calls = [];
+  const previous = { id: "old" };
+  const result = await deployQuick({
+    sha: "a".repeat(40),
+    lock: async (action) => {
+      calls.push(action);
+      return { held: true };
+    },
+    active: async () => {
+      calls.push("active");
+      return previous;
+    },
+    upload: async (input) => {
+      assert.equal(input.active, previous);
+      calls.push("upload");
+      return "new";
+    },
+    select: async (id) => {
+      assert.equal(id, "new");
+      calls.push("select");
+    },
+    request: async (url) => {
+      assert.equal(url, "https://unncstudy.online/");
+      calls.push("homepage");
+      return { status: 200 };
+    },
+  });
+  assert.deepEqual(calls, [
+    "acquire",
+    "active",
+    "upload",
+    "assert",
+    "select",
+    "homepage",
+    "release",
+  ]);
+  assert.deepEqual(result, { version: "new", homepageStatus: 200 });
+});
+
+test("a failed homepage check reports failure and releases the lease", async () => {
+  const calls = [];
+  await assert.rejects(
+    deployQuick({
+      sha: "a".repeat(40),
+      lock: async (action) => {
+        calls.push(action);
+        return { held: true };
+      },
+      active: async () => ({}),
+      upload: async () => "new",
+      select: async () => {},
+      request: async () => ({ status: 503 }),
+    }),
+    /HTTP 503/,
+  );
+  assert.equal(calls.at(-1), "release");
+});

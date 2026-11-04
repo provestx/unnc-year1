@@ -242,8 +242,26 @@ test("PR jobs use the same explicit candidate head and run formatting exactly on
   );
   const prSteps = [...feature.steps, ...formatting.jobs.format.steps];
   assert.equal(
-    prSteps.filter((step) => step.run?.includes("npm run format:check")).length,
+    prSteps.filter((step) =>
+      step.run?.includes("node scripts/changed-static-check.mjs format"),
+    ).length,
     1,
+  );
+  const formatStep = formatting.jobs.format.steps.find((step) =>
+    step.run?.includes("node scripts/changed-static-check.mjs format"),
+  );
+  assert.equal(
+    formatStep.env.RELATED_BASE_SHA,
+    "${{ github.event.pull_request.base.sha }}",
+  );
+  assert.equal(
+    formatStep.env.RELATED_HEAD_SHA,
+    "${{ github.event.pull_request.head.sha }}",
+  );
+  assert.ok(
+    feature.steps.some(
+      (step) => step.run === "node scripts/changed-static-check.mjs lint",
+    ),
   );
   assert.equal(
     feature.env.RELATED_BASE_SHA,
@@ -329,88 +347,4 @@ test("manual full regression remains branch independent with original build seal
         !/npm ci|node-regression|browser-regression/.test(step.run || ""),
     ),
   );
-});
-
-test("diagnostic and ordinary release jobs execute one common source validation implementation", () => {
-  const { load } = createRequire(import.meta.url)("js-yaml");
-  const diagnostic = load(readWorkflow("release-targeted-validation.yml"));
-  const publishing = load(readWorkflow("publish-site.yml"));
-  assert.equal(diagnostic.on.push, undefined);
-  assert.equal(
-    diagnostic.jobs.targeted_validation.if,
-    "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'",
-  );
-  for (const job of [
-    diagnostic.jobs.targeted_validation,
-    publishing.jobs.validate_build,
-  ]) {
-    assert.ok(
-      job.steps.some(
-        (step) =>
-          step.run === "node scripts/release-validation.mjs check-source",
-      ),
-    );
-    assert.ok(
-      job.steps.some(
-        (step) => step.run === "node scripts/release-validation.mjs validate",
-      ),
-    );
-    const before = job.steps.findIndex((step) =>
-      step.run?.endsWith(" check-source"),
-    );
-    const validate = job.steps.findIndex((step) =>
-      step.run?.endsWith(" validate"),
-    );
-    assert.ok(before < validate);
-  }
-  assert.doesNotMatch(
-    readWorkflow("release-targeted-validation.yml"),
-    /secrets\.|CLOUDFLARE_API_TOKEN|publish-cloud|lease\.mjs|versions deploy|continue-on-error/,
-  );
-});
-
-test("source validation rejects stale SHA and non-main event before any output or installation", async (t) => {
-  const { checkReleaseSource } =
-    await import("../scripts/release-validation.mjs");
-  const f = fixture(t);
-  execFileSync("git", ["init", "-q"], { cwd: f.directory });
-  f.write("package-lock.json", "{}\n");
-  execFileSync("git", ["add", "."], { cwd: f.directory });
-  execFileSync(
-    "git",
-    [
-      "-c",
-      "user.name=synthetic",
-      "-c",
-      "user.email=synthetic@example.invalid",
-      "commit",
-      "-qm",
-      "fixture",
-    ],
-    { cwd: f.directory },
-  );
-  const head = execFileSync("git", ["rev-parse", "HEAD"], {
-    cwd: f.directory,
-    encoding: "utf8",
-  }).trim();
-  const env = {
-    EXPECTED_SOURCE_SHA: head,
-    GITHUB_SHA: head,
-    GITHUB_ACTIONS: "true",
-    GITHUB_REF: "refs/heads/main",
-    GITHUB_EVENT_NAME: "workflow_dispatch",
-  };
-  assert.equal(checkReleaseSource({ cwd: f.directory, env }), head);
-  for (const override of [
-    { EXPECTED_SOURCE_SHA: "0".repeat(40) },
-    { GITHUB_SHA: "0".repeat(40) },
-    { GITHUB_REF: "refs/heads/ordinary-feature" },
-    { GITHUB_EVENT_NAME: "push" },
-  ])
-    assert.throws(
-      () =>
-        checkReleaseSource({ cwd: f.directory, env: { ...env, ...override } }),
-      /differs|exact main dispatch/,
-    );
-  assert.equal(fs.existsSync(path.join(f.directory, "outputs")), false);
 });

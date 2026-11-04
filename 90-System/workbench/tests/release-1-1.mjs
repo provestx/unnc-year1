@@ -27,6 +27,7 @@ import {
 } from "../scripts/release-retained-upload.mjs";
 import {
   publishRelease,
+  priorValidationLiveBase,
   rememberEmergencyVersion,
   verifyTestedBuild,
   EMERGENCY_KEY,
@@ -324,6 +325,32 @@ function publication(
     },
   };
 }
+test("reused targeted validation stops before mutations if live baseline moved", async (t) => {
+  const run = publication(t);
+  await assert.rejects(
+    publishRelease({
+      ...run.options,
+      requiredLiveBase: "a".repeat(40),
+      readPublic: async () => ({ commit: "b".repeat(40) }),
+    }),
+    /Live baseline changed/,
+  );
+  assert.deepEqual(run.phases, []);
+  assert.deepEqual(run.maintenance, []);
+  assert.deepEqual(run.selections, []);
+});
+test("reused coverage requires its recorded baseline unless full regression ran", () => {
+  const base = "a".repeat(40);
+  assert.equal(
+    priorValidationLiveBase({ fullRegression: false, selection: { base } }),
+    base,
+  );
+  assert.equal(priorValidationLiveBase({ fullRegression: true }), undefined);
+  assert.throws(
+    () => priorValidationLiveBase({ fullRegression: false, selection: {} }),
+    /verified live baseline/,
+  );
+});
 test("release keeps maintenance enabled throughout ordinary smoke and owner acceptance", async (t) => {
   const run = publication(t);
   assert.equal(
@@ -644,69 +671,15 @@ test("first smoke source uses real PDF upload and recognition, confirms no tasks
         seen.indexOf("/api/local/v2/intake/confirm"),
   );
 });
-test("ordinary publish validates once and uses this attempt's original artifact without retired exceptions", () => {
+test("ordinary publish uses the quick deployment without historical release selection", () => {
   const workflow = fs.readFileSync(
     new URL("../../../.github/workflows/publish-site.yml", import.meta.url),
     "utf8",
   );
-  assert.match(workflow, /actions\/download-artifact@v4/);
-  assert.match(workflow, /retention-days: 7/);
-  assert.match(workflow, /needs: validate_build/);
-  assert.match(
-    workflow,
-    /RELEASE_VALIDATION_RUN_ID: \$\{\{ github.run_id \}\}/,
-  );
-  assert.match(
-    workflow,
-    /RELEASE_VALIDATION_RUN_ATTEMPT: \$\{\{ github.run_attempt \}\}/,
-  );
-  assert.match(
-    workflow,
-    /artifact-ids: \$\{\{ steps.ci.outputs.artifact-id \}\}/,
-  );
+  assert.match(workflow, /npm run deploy:quick/);
   assert.doesNotMatch(
     workflow,
-    /unvalidated_draft409|unvalidated_timeout_ui|RELEASE_UNVALIDATED|personal-release-workflow\.mjs (?:prepare|publish)|- personal\n/,
-  );
-  const publish = workflow.slice(workflow.indexOf("  publish:"));
-  assert.doesNotMatch(
-    publish,
-    /npm run build|release-validation\.mjs validate/,
-  );
-  assert.match(publish, /release-maintenance-setting\.mjs --close/);
-  assert.match(
-    workflow,
-    /EXPECTED_RELEASE_SHA: \$\{\{ inputs.expected_sha \}\}/,
-  );
-  assert.match(workflow, /RELEASE_REOPEN_AFTER_VERIFICATION:/);
-  assert.doesNotMatch(
-    workflow,
-    /release-smoke-account\.mjs|RELEASE_AI_SMOKE|inputs\.ai_smoke/,
-  );
-  const cli = fs.readFileSync(
-    new URL("../scripts/release-1-1.mjs", import.meta.url),
-    "utf8",
-  );
-  assert.match(
-    cli.split("const result = await publishRelease({")[1],
-    /readOnly: true,/,
-  );
-  assert.doesNotMatch(
-    workflow,
-    /run: (?:node scripts\/(?:node|browser)-regression\.mjs)|migrations apply|approve_1_0_bindings/,
-  );
-  assert.ok(
-    workflow.indexOf("Save private recovery artifact") <
-      workflow.indexOf("run: node scripts/release-1-1.mjs\n"),
-  );
-  assert.equal(
-    fs.existsSync(
-      new URL(
-        "../../../.github/workflows/finish-1-0-deploy.yml",
-        import.meta.url,
-      ),
-    ),
-    false,
+    /download-artifact|release-validation\.mjs validate|personal-release-workflow/,
   );
 });
 test("emergency one-click recovery uses the saved point even when deploy response is lost", async (t) => {

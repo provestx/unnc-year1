@@ -77,6 +77,16 @@ export async function publicVersion({
   throw new Error("Public release version did not read back");
 }
 
+export function priorValidationLiveBase(evidence) {
+  if (evidence.fullRegression === true) return undefined;
+  const base = evidence.selection?.base;
+  if (!/^[a-f0-9]{40}$/.test(base ?? ""))
+    throw new Error(
+      "Reused targeted validation lacks a verified live baseline",
+    );
+  return base;
+}
+
 export async function rememberEmergencyVersion({
   active,
   query = d1,
@@ -133,6 +143,7 @@ export async function publishRelease({
   recordEmergency = rememberEmergencyVersion,
   resumeCandidate,
   previousVersionId,
+  requiredLiveBase,
   readCandidate = readUploadedCandidate,
   checkpoint = async () => {},
   assertMain = async () => {
@@ -197,6 +208,12 @@ export async function publishRelease({
     await assertLease();
     return query(...args);
   };
+  if (requiredLiveBase) {
+    await assertLease();
+    const live = await readPublic({ expectedCommit: requiredLiveBase });
+    if (live.commit !== requiredLiveBase)
+      throw new Error("Live baseline changed since the reused validation");
+  }
   try {
     await assertLease();
     active = await readActive();
@@ -640,7 +657,18 @@ if (
       throw new Error("Invalid release source");
     phase = unvalidated ? "verify-source" : "verify-tested-build";
     const build = verifyTestedBuild({ sha, tree });
-    if (process.argv[2] === "--verify-build")
+    if (process.argv[2] === "--verify-live-baseline") {
+      if (process.env.RELEASE_REUSE_PRIOR_VALIDATION !== "true")
+        throw new Error(
+          "Live baseline preflight requires prior validation reuse",
+        );
+      const evidence = JSON.parse(
+        fs.readFileSync("outputs/release-build/regression/build.json", "utf8"),
+      );
+      const base = priorValidationLiveBase(evidence);
+      if (base) await publicVersion({ expectedCommit: base });
+      console.log(JSON.stringify({ liveBaseline: base ?? "full-regression" }));
+    } else if (process.argv[2] === "--verify-build")
       console.log(
         JSON.stringify(
           unvalidated
@@ -655,6 +683,16 @@ if (
         ),
       );
     else {
+      let requiredLiveBase;
+      if (process.env.RELEASE_REUSE_PRIOR_VALIDATION === "true") {
+        const evidence = JSON.parse(
+          fs.readFileSync(
+            "outputs/release-build/regression/build.json",
+            "utf8",
+          ),
+        );
+        requiredLiveBase = priorValidationLiveBase(evidence);
+      }
       phase = "verify-backup";
       assertBackup(process.env.RELEASE_BACKUP_DIR, mainSha);
       phase = "publish-release";
@@ -662,6 +700,7 @@ if (
         sha,
         mainSha,
         tree,
+        requiredLiveBase,
         readOnly: true,
         reopen: process.env.RELEASE_REOPEN_AFTER_VERIFICATION === "true",
         backupDirectory: process.env.RELEASE_BACKUP_DIR,

@@ -1,0 +1,70 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+import { spawnSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
+import { readBuildCommit } from "../build/version-plugin.mjs";
+import { lease } from "../../cloud-backup/lease.mjs";
+import { productionOrigin, releaseConfig } from "./release-backup.mjs";
+import {
+  readActiveVersion,
+  uploadRetained,
+  selectVersion,
+} from "./release-retained-upload.mjs";
+
+// Keep the existing bindings and private assets while publishing the new build.
+export async function deployQuick({
+  sha = readBuildCommit({ required: true }),
+  lock = lease,
+  active = readActiveVersion,
+  upload = uploadRetained,
+  select = selectVersion,
+  request = fetch,
+} = {}) {
+  const owner = `quick:${randomUUID()}`;
+  const acquired = await lock("acquire", owner);
+  if (!acquired.held)
+    throw new Error("Another production operation holds the study lease");
+  let directory;
+  try {
+    const current = await active();
+    const id = await upload({ active: current, sha });
+    await lock("assert", owner);
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-quick-deploy-"));
+    await select(id, releaseConfig(directory));
+    const response = await request(productionOrigin + "/", {
+      redirect: "manual",
+      signal: AbortSignal.timeout(30000),
+    });
+    if (response.status !== 200)
+      throw new Error(`Homepage returned HTTP ${response.status}`);
+    return { version: id, homepageStatus: response.status };
+  } finally {
+    if (directory) fs.rmSync(directory, { recursive: true, force: true });
+    await lock("release", owner);
+  }
+}
+
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+  if (!process.env.CLOUDFLARE_API_TOKEN)
+    throw new Error("CLOUDFLARE_API_TOKEN is required");
+  const build = spawnSync(
+    process.platform === "win32" ? "npm.cmd" : "npm",
+    ["run", "build"],
+    {
+      stdio: "inherit",
+      env: {
+        ...process.env,
+        CLOUDFLARE_DEPLOY: "1",
+        CLOUDFLARE_CF_FETCH_ENABLED: "false",
+      },
+    },
+  );
+  if (build.error) throw build.error;
+  if (build.status !== 0) process.exit(build.status ?? 1);
+  console.log(JSON.stringify(await deployQuick()));
+}
