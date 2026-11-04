@@ -260,7 +260,9 @@ test("maintenance keeps the admin login route reachable, does not touch ordinary
     () => api.cloudRequest(new Request(f.origin + "/auth/login"), f.env),
   );
   assert.equal(login.status, 200);
-  assert.match(await login.text(), /登录学习工作台/);
+  const loginHtml = await login.text();
+  assert.match(loginHtml, /<form\s+method="post"\s+action="\/auth\/login"/);
+  assert.match(loginHtml, /<input[^>]+type="password"/);
   const page = await api.withSiteMaintenanceRequest(
     new Request(f.origin + "/"),
     f.env,
