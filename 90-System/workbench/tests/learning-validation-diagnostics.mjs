@@ -13,7 +13,7 @@ const require = createRequire(path.join(app, "package.json"));
 await createRequire(require.resolve("wrangler/package.json"))("esbuild").build({
   stdin: {
     contents:
-      'export {strictGradeValidator} from "./lib/learning/validation.ts";export {LearningError} from "./lib/learning/domain.ts";export * from "./lib/model-output-diagnostics.ts";',
+      'export {strictGradeValidator,exactGradeValidator} from "./lib/learning/validation.ts";export {LearningError} from "./lib/learning/domain.ts";export * from "./lib/model-output-diagnostics.ts";',
     resolveDir: app,
     loader: "ts",
   },
@@ -21,6 +21,22 @@ await createRequire(require.resolve("wrangler/package.json"))("esbuild").build({
   bundle: true,
   platform: "node",
   format: "esm",
+  plugins: [
+    {
+      name: "expose-actual-exact-validator",
+      setup(build) {
+        build.onLoad(
+          { filter: /[\\/]lib[\\/]learning[\\/]validation\.ts$/ },
+          (args) => ({
+            contents:
+              fs.readFileSync(args.path, "utf8") +
+              "\nexport { exactGradeValidator };\n",
+            loader: "ts",
+          }),
+        );
+      },
+    },
+  ],
 });
 const api = await import(pathToFileURL(path.join(temp, "diagnostic.mjs")));
 const first = "11111111-1111-4111-8111-111111111111",
@@ -54,7 +70,7 @@ const diag = (reason, schemaPath, schemaIssue = "other") => ({
 async function rejected(value, context, expected) {
   let caught;
   await assert.rejects(
-    api.strictGradeValidator.validate(value, context),
+    api.exactGradeValidator.validate(value, context),
     (error) => {
       caught = error;
       assert.ok(error instanceof api.LearningError);
@@ -80,6 +96,31 @@ async function rejected(value, context, expected) {
     assert.equal(metadata.includes(privateValue), false);
   return caught;
 }
+test("public guided validator uses exact rejection and ordinary recall retains no invalid grade", async () => {
+  const value = output();
+  value.items[0].feedback = "PRIVATE\u0000CONTROL";
+  value.items[0].keyPoints = ["Synthetic point"];
+  const guided = request();
+  guided.guided = { questionId: "Q1" };
+  await assert.rejects(
+    api.strictGradeValidator.validate(value, guided),
+    (error) => {
+      assert.equal(error.code, "UNSAFE_OUTPUT");
+      assert.equal(api.modelOutputDiagnostic(error)?.reason, "forbidden_text");
+      return true;
+    },
+  );
+  const partial = await api.strictGradeValidator.validate(value, request());
+  assert.equal(partial.items.length, 0);
+  assert.deepEqual(
+    partial.failures.map(({ answerId, questionId, reason }) => ({
+      answerId,
+      questionId,
+      reason,
+    })),
+    [{ answerId: first, questionId: "Q1", reason: "invalid" }],
+  );
+});
 const schemaCases = [
   [
     "unknown root key",
@@ -284,7 +325,7 @@ test("valid ordinary and guided outputs preserve existing normalization and do n
     const original = structuredClone(v);
     const valid = await api.strictGradeValidator.validate(v, request());
     assert.equal(valid.items[0].verdict, verdict);
-    assert.equal(valid.items[0].keyPoints, undefined);
+    assert.deepEqual(valid.items[0].keyPoints, ["Synthetic point"]);
     assert.deepEqual(v, original);
     assert.equal(api.modelOutputDiagnostic(valid), undefined);
   }
