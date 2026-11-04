@@ -325,6 +325,15 @@ test("only exact public JS and CSS build entries bypass authentication and reval
     "different bytes",
   );
   fs.writeFileSync(path.join(f.client, asset.slice(1)), content);
+  fs.mkdirSync(path.join(f.client, ".vite"));
+  fs.writeFileSync(
+    path.join(f.client, "_next/static/chunks/vite-AbCd1234.js"),
+    "synthetic vite chunk",
+  );
+  fs.writeFileSync(
+    path.join(f.client, ".vite/manifest.json"),
+    JSON.stringify({ entry: { file: "_next/static/chunks/vite-AbCd1234.js" } }),
+  );
   fs.writeFileSync(
     path.join(f.server, "index.js"),
     `export default {
@@ -355,11 +364,18 @@ test("only exact public JS and CSS build entries bypass authentication and reval
     runtime.dispatchFetch("https://example.invalid" + p, init);
   const response = await get(asset);
   assert.equal(await response.text(), content);
-  assert.equal(response.headers.get("Cache-Control"), "public, no-cache");
+  assert.equal(
+    response.headers.get("Cache-Control"),
+    "public, max-age=31536000, immutable",
+  );
   const etag = response.headers.get("ETag");
   assert.equal(etag, `"sha256-${digest}"`);
   const unchanged = await get(asset, { headers: { "If-None-Match": etag } });
   assert.equal(unchanged.status, 304);
+  assert.equal(
+    unchanged.headers.get("Cache-Control"),
+    "public, max-age=31536000, immutable",
+  );
   assert.equal(await unchanged.text(), "");
   const changed = await get(asset, { headers: { "If-None-Match": '"old"' } });
   assert.equal(changed.status, 200);
@@ -369,6 +385,12 @@ test("only exact public JS and CSS build entries bypass authentication and reval
   assert.equal(ordinary.headers.get("Cache-Control"), "public, no-cache");
   const wrong = await get(`/_next/static/chunks/wrong-${digest}.js`);
   assert.notEqual(wrong.headers.get("ETag"), etag);
+  assert.equal(wrong.headers.get("Cache-Control"), "public, no-cache");
+  const vite = await get("/_next/static/chunks/vite-AbCd1234.js");
+  assert.equal(
+    vite.headers.get("Cache-Control"),
+    "public, max-age=31536000, immutable",
+  );
   const head = await get(asset, { method: "HEAD" });
   assert.equal(await head.text(), "");
   assert.equal(head.headers.get("Content-Length"), String(content.length));

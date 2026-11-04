@@ -2,6 +2,8 @@
 import { useFirstPracticeEvidence } from "./account/first-practice-state";
 import { MaterialNameEditor } from "./materials/MaterialNameEditor";
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -39,8 +41,7 @@ import { MaterialLifecyclePanel } from "./materials/MaterialLifecyclePanel";
 import type { FollowupBasis } from "../lib/learning/followup-context";
 import type { MaterialLifecycleView } from "../lib/materials/lifecycle";
 import { RecallPreparationState } from "./learning/RecallPreparationState";
-import { PrivateLearningPanel } from "./learning/PrivateLearningPanel";
-import { NativeFollowupPanel } from "./learning/NativeFollowupPanel";
+
 import { QuestionRegeneration } from "./materials/QuestionRegeneration";
 import { createInitialQuestionReader } from "../lib/materials/initial-question-read";
 import {
@@ -64,6 +65,16 @@ import "./material-directory.css";
 import "./sidebar-root-navigation.css";
 import "./practice-search.css";
 
+const PrivateLearningPanel = lazy(() =>
+  import("./learning/PrivateLearningPanel").then((module) => ({
+    default: module.PrivateLearningPanel,
+  })),
+);
+const NativeFollowupPanel = lazy(() =>
+  import("./learning/NativeFollowupPanel").then((module) => ({
+    default: module.NativeFollowupPanel,
+  })),
+);
 function MaterialDirectoryLabel({ item }: { item: OwnedMaterial }) {
   const extension = item.filename.includes(".")
     ? item.filename.split(".").pop()!.toUpperCase().slice(0, 5)
@@ -2477,47 +2488,51 @@ function WorkspaceSession({
                   (presentation !== "practice" || practiceMode !== "recall"))
               }
             >
-              <PrivateLearningPanel
-                preparationManaged={
-                  principal.kind === "account" &&
-                  principal.capabilities.includes("own:uploads:write")
-                }
-                principal={principal}
-                csrfToken={csrfToken}
-                materialVersionId={recallMaterial}
-                ownerIdentity={recallTarget?.ownerIdentity}
-                mode={learningMode}
-                presentation={presentation === "inline" ? "inline" : "practice"}
-                practiceSessionId={recallSession}
-                practiceRequestId={
-                  publicRecallTarget
-                    ? practiceRequestId
-                    : recallTarget?.requestId
-                }
-                onPrepareQuestions={prepareQuestions}
-                onMaterial={
-                  onMaterial
-                    ? (mid) => onMaterial(mid, currentCourseId)
-                    : undefined
-                }
-                onSessionOpen={onPracticeSessionOpen}
-                onSessionReady={rememberRecallSession}
-                onFollowup={onFollowup}
-                onSessionClose={onPracticeSessionClose}
-                onReviewTaskChanged={onReviewTaskChanged}
-                onViewReport={openVisiblePracticeReport}
-                suspended={
-                  !active ||
-                  practiceRoot ||
-                  reportOpen ||
-                  learningPurpose !== "practice" ||
-                  (presentation === "practice" && practiceMode !== "recall")
-                }
-                initialRevision={questionRevision}
-                initialQuestionReader={initialQuestionReader}
-                withdrawnMaterialVersionId={unavailablePreview ?? undefined}
-                onProtectionChange={protectLearning}
-              />
+              <Suspense fallback={<div role="status">正在载入…</div>}>
+                <PrivateLearningPanel
+                  preparationManaged={
+                    principal.kind === "account" &&
+                    principal.capabilities.includes("own:uploads:write")
+                  }
+                  principal={principal}
+                  csrfToken={csrfToken}
+                  materialVersionId={recallMaterial}
+                  ownerIdentity={recallTarget?.ownerIdentity}
+                  mode={learningMode}
+                  presentation={
+                    presentation === "inline" ? "inline" : "practice"
+                  }
+                  practiceSessionId={recallSession}
+                  practiceRequestId={
+                    publicRecallTarget
+                      ? practiceRequestId
+                      : recallTarget?.requestId
+                  }
+                  onPrepareQuestions={prepareQuestions}
+                  onMaterial={
+                    onMaterial
+                      ? (mid) => onMaterial(mid, currentCourseId)
+                      : undefined
+                  }
+                  onSessionOpen={onPracticeSessionOpen}
+                  onSessionReady={rememberRecallSession}
+                  onFollowup={onFollowup}
+                  onSessionClose={onPracticeSessionClose}
+                  onReviewTaskChanged={onReviewTaskChanged}
+                  onViewReport={openVisiblePracticeReport}
+                  suspended={
+                    !active ||
+                    practiceRoot ||
+                    reportOpen ||
+                    learningPurpose !== "practice" ||
+                    (presentation === "practice" && practiceMode !== "recall")
+                  }
+                  initialRevision={questionRevision}
+                  initialQuestionReader={initialQuestionReader}
+                  withdrawnMaterialVersionId={unavailablePreview ?? undefined}
+                  onProtectionChange={protectLearning}
+                />
+              </Suspense>
             </div>
           )}
         {learningEnabled && presentation !== "courses" && previewVersion && (
@@ -2551,65 +2566,69 @@ function WorkspaceSession({
             <div
               hidden={presentation !== "practice" || practiceMode !== "drill"}
             >
-              <NativeFollowupPanel
-                onBack={onFollowupBack}
-                backLabel={followupBackLabel}
-                principal={principal}
-                csrfToken={csrfToken}
-                mode={learningMode}
-                active={
-                  active &&
-                  !practiceRoot &&
-                  presentation === "practice" &&
-                  practiceMode === "drill" &&
-                  !reportOpen
-                }
-                materialVersionId={
-                  publicDrillTarget
-                    ? practiceMaterialVersionId
-                    : drillTarget?.materialId
-                }
-                practiceSessionId={drillSession}
-                practiceRequestId={
-                  publicDrillTarget ? practiceRequestId : drillTarget?.requestId
-                }
-                invalidFollowupTarget={
-                  publicDrillTarget
-                    ? invalidFollowupTarget
-                    : drillTarget?.invalid
-                }
-                followupBasis={
-                  !drillSession
-                    ? publicDrillTarget
-                      ? followupBasis
-                      : drillTarget?.basis
-                    : undefined
-                }
-                onSessionOpen={(id) => {
-                  setRetainedPractice((previous) =>
-                    previous.drill?.sessionId === id
-                      ? previous
-                      : {
-                          ...previous,
-                          drill: {
-                            ...(previous.drill ?? {
-                              requestId: practiceRequestId,
-                            }),
-                            sessionId: id,
+              <Suspense fallback={<div role="status">正在载入…</div>}>
+                <NativeFollowupPanel
+                  onBack={onFollowupBack}
+                  backLabel={followupBackLabel}
+                  principal={principal}
+                  csrfToken={csrfToken}
+                  mode={learningMode}
+                  active={
+                    active &&
+                    !practiceRoot &&
+                    presentation === "practice" &&
+                    practiceMode === "drill" &&
+                    !reportOpen
+                  }
+                  materialVersionId={
+                    publicDrillTarget
+                      ? practiceMaterialVersionId
+                      : drillTarget?.materialId
+                  }
+                  practiceSessionId={drillSession}
+                  practiceRequestId={
+                    publicDrillTarget
+                      ? practiceRequestId
+                      : drillTarget?.requestId
+                  }
+                  invalidFollowupTarget={
+                    publicDrillTarget
+                      ? invalidFollowupTarget
+                      : drillTarget?.invalid
+                  }
+                  followupBasis={
+                    !drillSession
+                      ? publicDrillTarget
+                        ? followupBasis
+                        : drillTarget?.basis
+                      : undefined
+                  }
+                  onSessionOpen={(id) => {
+                    setRetainedPractice((previous) =>
+                      previous.drill?.sessionId === id
+                        ? previous
+                        : {
+                            ...previous,
+                            drill: {
+                              ...(previous.drill ?? {
+                                requestId: practiceRequestId,
+                              }),
+                              sessionId: id,
+                            },
                           },
-                        },
-                  );
-                  if (
-                    !rootPresentation.current.practiceRoot &&
-                    rootPresentation.current.active &&
-                    rootPresentation.current.presentation === "practice" &&
-                    rootPresentation.current.mode === "drill"
-                  )
-                    onPracticeSessionOpen?.(id, "drill");
-                }}
-                onSessionClose={onPracticeSessionClose}
-                onProtectionChange={protectFollowup}
-              />
+                    );
+                    if (
+                      !rootPresentation.current.practiceRoot &&
+                      rootPresentation.current.active &&
+                      rootPresentation.current.presentation === "practice" &&
+                      rootPresentation.current.mode === "drill"
+                    )
+                      onPracticeSessionOpen?.(id, "drill");
+                  }}
+                  onSessionClose={onPracticeSessionClose}
+                  onProtectionChange={protectFollowup}
+                />
+              </Suspense>
             </div>
           )}
         {materialLifecycleEnabled && presentation !== "courses" && (

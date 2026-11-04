@@ -71,6 +71,28 @@ export default defineConfig(async ({ command }) => {
   const { cloudflare } = await import("@cloudflare/vite-plugin");
 
   return {
+    environments: {
+      client: {
+        build: {
+          rollupOptions: {
+            output: {
+              manualChunks(id: string) {
+                if (id.includes("node_modules/pdfjs-dist/"))
+                  return "vendor-pdf";
+                if (id.includes("node_modules/katex/")) return "vendor-katex";
+                if (
+                  id.includes("node_modules/recharts/") ||
+                  id.includes("node_modules/d3-")
+                )
+                  return "vendor-charts";
+                if (id.includes("node_modules/lucide-react/"))
+                  return "vendor-icons";
+              },
+            },
+          },
+        },
+      },
+    },
     server: {
       host: "127.0.0.1",
       ...(managedLinux

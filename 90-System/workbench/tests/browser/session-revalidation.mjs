@@ -68,6 +68,7 @@ assert.ok(
     [
       "late-task",
       "initial-loading",
+      "initial-cached",
       "maintenance",
       "remaining",
       "bfcache",
@@ -450,6 +451,7 @@ async function check(name, run, id) {
       ? ![
           "bfcache",
           "focus-stability",
+          "initial-cached",
           "timeout",
           "logout",
           "maintenance",
@@ -856,6 +858,59 @@ try {
       }
     },
     "initial-loading",
+  );
+  await check(
+    "首屏缓存先于身份与完整数据响应显示并保持只读",
+    async () => {
+      const { context, page } = await aliceTab();
+      let releaseData;
+      const dataGate = new Promise((resolve) => {
+        releaseData = resolve;
+      });
+      let auth;
+      try {
+        await page.waitForFunction(() =>
+          Object.keys(localStorage).some((key) =>
+            key.endsWith(":tasks:workspace"),
+          ),
+        );
+        auth = await heldAuth(page);
+        const dataStarted = page.waitForRequest(
+          (request) => new URL(request.url()).pathname === "/api/local/data",
+        );
+        const accessStarted = page.waitForRequest(
+          (request) => new URL(request.url()).pathname === "/api/local/v2/me",
+        );
+        await page.route("**/api/local/data", async (route) => {
+          await dataGate;
+          await route.continue();
+        });
+        await page.goto(origin + "/");
+        await Promise.all([auth.arrival, dataStarted, accessStarted]);
+        const today = page.locator(".today-workspace");
+        await today.waitFor({ state: "visible" });
+        assert.equal(
+          await page.locator("#workbench-session-validation").count(),
+          0,
+        );
+        assert.equal(
+          await page.locator(".paper-workbench").getAttribute("inert"),
+          "",
+        );
+        auth.release();
+        assert.equal((await auth.finish()).account, "alice_demo");
+        releaseData();
+        await page.waitForFunction(
+          () =>
+            !document.querySelector(".paper-workbench")?.hasAttribute("inert"),
+        );
+      } finally {
+        releaseData();
+        if (auth) await auth.close();
+        await context.close();
+      }
+    },
+    "initial-cached",
   );
   for (const event of ["focus", "visibilitychange"])
     await check(
@@ -2010,7 +2065,7 @@ try {
               ? 3
               : onlyCase
                 ? 1
-                : 11,
+                : 12,
         ...(onlyCase ? { targetedCase: onlyCase } : {}),
         failed,
         checks,

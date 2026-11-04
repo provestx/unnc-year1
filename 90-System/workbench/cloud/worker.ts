@@ -161,10 +161,41 @@ export default {
                 : await handler.fetch(pageRequest, env, ctx);
             const headers = new Headers(result.headers);
             headers.set("X-Robots-Tag", "noindex, nofollow");
-            // Only the retained-build wrapper can prove a public asset's
-            // provenance. All fallback responses remain private.
-            headers.set("Cache-Control", "private, no-store");
-            headers.set("Vary", "Cookie");
+            // Only the retained-build wrapper can prove a hashed asset is
+            // from the current public build. The fallback may point at a
+            // retained private namespace, so cache only explicit public files.
+            const contentType = headers.get("Content-Type") || "";
+            const publicType =
+              (path === "/favicon.svg" &&
+                /^image\/svg\+xml(?:;|$)/i.test(contentType)) ||
+              (path === "/pdf.worker.min.mjs" &&
+                /^(?:text|application)\/javascript(?:;|$)/i.test(
+                  contentType,
+                )) ||
+              (path === "/pdfjs-LICENSE.txt" &&
+                /^text\/plain(?:;|$)/i.test(contentType));
+            if (
+              STATIC_FILES.includes(path) &&
+              ["GET", "HEAD"].includes(request.method) &&
+              (result.status === 200 || result.status === 304) &&
+              (result.status === 304 || publicType) &&
+              !headers.has("Set-Cookie") &&
+              !request.headers.has("Range")
+            ) {
+              headers.set(
+                "Cache-Control",
+                "public, max-age=86400, stale-while-revalidate=604800",
+              );
+              const vary = (headers.get("Vary") || "")
+                .split(",")
+                .map((item) => item.trim())
+                .filter((item) => item && item.toLowerCase() !== "cookie");
+              if (vary.length) headers.set("Vary", vary.join(", "));
+              else headers.delete("Vary");
+            } else {
+              headers.set("Cache-Control", "private, no-store");
+              headers.set("Vary", "Cookie");
+            }
             headers.set("X-Content-Type-Options", "nosniff");
             return versioned(
               new Response(result.body, { status: result.status, headers }),

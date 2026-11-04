@@ -70,6 +70,23 @@ test("device results isolate accounts, expire, reject damaged records and refuse
   storage[key] = "{broken";
   assert.equal(cache.readDeviceResult(A, "tasks:rows"), null);
 });
+test("latest workspace lookup chooses the most recent valid unexpired shell", (t) => {
+  const storage = setup(t);
+  cache.writeDeviceResult(A, "tasks:workspace", { account: A });
+  cache.writeDeviceResult(B, "tasks:workspace", { account: B });
+  const nameA = `unnc:device-result:v2:${A}:tasks:workspace`;
+  const nameB = `unnc:device-result:v2:${B}:tasks:workspace`;
+  const older = JSON.parse(storage[nameA]);
+  older.savedAt -= 1000;
+  storage[nameA] = JSON.stringify(older);
+  assert.equal(cache.latestDeviceResultOwner("tasks:workspace"), B);
+  const expired = JSON.parse(storage[nameB]);
+  expired.savedAt -= 31 * 60 * 1000;
+  storage[nameB] = JSON.stringify(expired);
+  assert.equal(cache.latestDeviceResultOwner("tasks:workspace"), A);
+  storage[nameA] = "{broken";
+  assert.equal(cache.latestDeviceResultOwner("tasks:workspace"), null);
+});
 test("write start fences caches without notifying legacy completion listeners", (t) => {
   setup(t);
   const started = [],

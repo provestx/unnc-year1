@@ -1,5 +1,9 @@
 import type { Data } from "./workbench-types";
-import { readDeviceResult, writeDeviceResult } from "./device-result-cache";
+import {
+  latestDeviceResultOwner,
+  readDeviceResult,
+  writeDeviceResult,
+} from "./device-result-cache";
 
 // A task/catalog shell only: no answers, question sets, sessions or credentials.
 export function cacheTaskWorkspace(accountId: string, data: Data): void {
@@ -58,4 +62,8 @@ export function readTaskWorkspace(accountId: string): Data | null {
       },
     ],
   } as Data;
+}
+export function readLatestTaskWorkspace(): Data | null {
+  const accountId = latestDeviceResultOwner("tasks:workspace");
+  return accountId ? readTaskWorkspace(accountId) : null;
 }

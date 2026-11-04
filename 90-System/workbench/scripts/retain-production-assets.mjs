@@ -59,8 +59,8 @@ export function publicFingerprintedAsset(request, entries) {
       : entry.contentType.startsWith("text/javascript"))
   )
     return null;
-  // Each response revalidates the digest of this exact build's public bytes.
-  // No filename convention is treated as proof of immutability.
+  // Only entries proven by the build manifest (or a matching full digest)
+  // receive immutable caching; unversioned public files still revalidate.
   const etag = `"sha256-${entry.sha256}"`;
   const validators = (request.headers.get("If-None-Match") ?? "")
     .split(",")
@@ -68,7 +68,9 @@ export function publicFingerprintedAsset(request, entries) {
   const notModified = validators.includes(etag) || validators.includes("*");
   const headers = {
     "Content-Type": entry.contentType,
-    "Cache-Control": "public, no-cache",
+    "Cache-Control": entry.immutable
+      ? "public, max-age=31536000, immutable"
+      : "public, no-cache",
     ETag: etag,
     "X-Content-Type-Options": "nosniff",
     "X-Robots-Tag": "noindex, nofollow",
@@ -130,6 +132,31 @@ function checkedFile(root, relative, kind = "file") {
 
 function publicAssets(clientDirectory) {
   const assets = [];
+  const manifestFile = path.join(clientDirectory, ".vite", "manifest.json");
+  const fingerprinted = new Set();
+  if (fs.existsSync(manifestFile)) {
+    const manifest = JSON.parse(
+      fs.readFileSync(
+        checkedFile(clientDirectory, ".vite/manifest.json"),
+        "utf8",
+      ),
+    );
+    for (const entry of Object.values(manifest)) {
+      if (!entry || typeof entry !== "object") continue;
+      for (const file of [
+        entry.file,
+        ...(entry.css || []),
+        ...(entry.assets || []),
+      ])
+        if (
+          typeof file === "string" &&
+          /^_next\/static\/(?:chunks|css)\/[A-Za-z0-9_./-]+[.-][A-Za-z0-9_-]{8}\.(?:js|css)$/.test(
+            file,
+          )
+        )
+          fingerprinted.add("/" + file);
+    }
+  }
   function add(relative) {
     const url = "/" + relative.split(path.sep).join("/");
     if (!isPublicAssetPath(url))
@@ -138,7 +165,16 @@ function publicAssets(clientDirectory) {
     if (!contentType) throw new Error("未确认公共资源类型，停止：" + url);
     const body = fs.readFileSync(checkedFile(clientDirectory, relative));
     const digest = sha256(body);
-    assets.push({ url, body, contentType, sha256: digest });
+    const fullHash = url.match(/[.-]([a-f0-9]{64})\.(?:js|css)$/i)?.[1];
+    const immutable =
+      fingerprinted.has(url) || fullHash?.toLowerCase() === digest;
+    assets.push({
+      url,
+      body,
+      contentType,
+      sha256: digest,
+      immutable: !!immutable,
+    });
   }
   function walk(relative) {
     const dir = checkedFile(clientDirectory, relative, "directory");
@@ -265,8 +301,8 @@ export function prepareRetainedAssets(configPath) {
     .join("\n");
   const entries = assets
     .map(
-      ({ url, contentType, sha256: digest }, index) =>
-        `[${JSON.stringify(url)}, {body: asset${index}, contentType: ${JSON.stringify(contentType)}, sha256: ${JSON.stringify(digest)}}]`,
+      ({ url, contentType, sha256: digest, immutable }, index) =>
+        `[${JSON.stringify(url)}, {body: asset${index}, contentType: ${JSON.stringify(contentType)}, sha256: ${JSON.stringify(digest)}, immutable: ${immutable}}]`,
     )
     .join(",\n");
   const runtime = `${imports}\nconst publicStaticFiles = ${JSON.stringify(STATIC_FILES)};\n${isPublicAssetPath.toString()}\nexport ${publicFingerprintedAsset.toString()}\nexport const frontendAssets = new Map([${entries}]);\nexport ${createRetainedAssetProxy.toString()}\n`;

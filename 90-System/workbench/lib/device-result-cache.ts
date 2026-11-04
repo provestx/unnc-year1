@@ -88,6 +88,17 @@ export function readDeviceResult<T>(accountId: string, key: string): T | null {
     return null;
   }
 }
+export function latestDeviceResultOwner(key: string): string | null {
+  try {
+    return (
+      entries()
+        .filter((item) => item.entry.key === key)
+        .at(-1)?.entry.accountId ?? null
+    );
+  } catch {
+    return null;
+  }
+}
 export function writeDeviceResult(
   accountId: string,
   key: string,
