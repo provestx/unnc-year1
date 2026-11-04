@@ -474,6 +474,12 @@ test("Luna synthetic domain bridge validates intake and recall with provider-awa
         assert.equal(wire.model, "gpt-6-luna");
         calls++;
         const domain = JSON.parse(JSON.parse(wire.messages[1].content).source);
+        if (domain.domain === "unnc-learning-model-v1")
+          assert.deepEqual(Object.keys(domain).slice(0, 3), [
+            "domain",
+            "source",
+            "actorHash",
+          ]);
         const output =
           domain.domain === "unnc-intake-model-v1"
             ? draft(domain)
@@ -514,6 +520,11 @@ test("Luna synthetic domain bridge validates intake and recall with provider-awa
     (await pair.learningModel.grade(f.learning, undefined, async () => {}))
       .items[0].verdict,
     "correct",
+  );
+  await pair.learningModel.recover(
+    f.learning,
+    new AbortController().signal,
+    async () => {},
   );
   assert.equal(calls, 2);
 });
@@ -1076,22 +1087,16 @@ test("a completed legacy recall capture replays using its original format", asyn
   e.settlement.peakOutputMicrosPerMillion = 6_000_000;
   const authority = api.createSyntheticModelProofAuthority(
     { ...e, provider: "openai" },
-    templates,
+    [
+      ...templates,
+      {
+        id: "learning-v2-test",
+        purpose: "private_learning_grade",
+        text: "New version synthetic prompt",
+      },
+    ],
   );
-  let firstRead = true,
-    sends = 0;
-  // Force only the first format selection to the legacy body, then let the
-  // real executor create its ordinary durable record and capture.
-  const firstStore = {
-    read: async (key) => {
-      if (firstRead && key.startsWith("execution.")) {
-        firstRead = false;
-        return JSON.stringify({ requestHash: "0".repeat(64) });
-      }
-      return f.store.read(key);
-    },
-    compareAndSwap: (...args) => f.store.compareAndSwap(...args),
-  };
+  let sends = 0;
   const transport = async (body) => {
     sends++;
     const wire = JSON.parse(body);
@@ -1126,10 +1131,10 @@ test("a completed legacy recall capture replays using its original format", asyn
   });
   const first = f.bridge({
     authority,
+    syntheticLegacyLearning: true,
     execution: {
       ...opts.execution,
-      store: firstStore,
-      guard: f.guard(firstStore, pricing),
+      guard: f.guard(f.store, pricing),
       transport,
       verifySettlement: settlement,
     },
@@ -1141,6 +1146,11 @@ test("a completed legacy recall capture replays using its original format", asyn
   );
   const replay = f.bridge({
     authority,
+    templates: {
+      ...opts.templates,
+      learning: "learning-v2-test",
+      learningLegacy: opts.templates.learning,
+    },
     execution: {
       ...opts.execution,
       guard: f.guard(f.store, pricing),
