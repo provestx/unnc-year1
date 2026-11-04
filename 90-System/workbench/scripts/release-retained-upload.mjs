@@ -49,6 +49,18 @@ export async function serializeRetained({
 }) {
   if (!/^[a-f0-9]{40}$/.test(sha ?? "")) throw new Error("Missing release SHA");
   const input = JSON.parse(fs.readFileSync(configPath, "utf8"));
+  // `versions upload` cannot build or roll out Containers. Refuse rather than
+  // silently discarding a candidate's container declarations or migrations.
+  const containers = input.containers;
+  const durable = input.durable_objects?.bindings;
+  const migrations = input.migrations;
+  const largeClasses = new Set(["LargePdfContainer", "LargeOfficeContainer", "LargeImageContainer"]);
+  if ((containers !== undefined && (!Array.isArray(containers) || containers.length > 0)) ||
+      (durable !== undefined && (!Array.isArray(durable) || durable.some((item) =>
+        largeClasses.has(item?.class_name) || ["LARGE_PDF_CONTAINER", "LARGE_OFFICE_CONTAINER", "LARGE_IMAGE_CONTAINER"].includes(item?.name)))) ||
+      (migrations !== undefined && (!Array.isArray(migrations) || migrations.some((item) =>
+        ["new_classes", "new_sqlite_classes"].some((key) => Array.isArray(item?.[key]) && item[key].some((name) => largeClasses.has(name)))))))
+    throw new Error("Container candidate needs a separately verified provisioning workflow");
   // Data-only allowlist: discard build commands, hooks, environments and all
   // candidate resource/secret configuration before invoking an offline tool.
   const config = {

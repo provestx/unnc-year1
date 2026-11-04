@@ -13,14 +13,18 @@ export function patchConfig({
   prepareLargePdfContainer = false,
   largeOfficeContext = null,
   largeImageContext = null,
+  configPath = "dist/server/wrangler.json",
+  settingsPath = "data/cloud-settings.json",
 } = {}) {
   if (
     typeof approve1_0Bindings !== "boolean" ||
-    typeof prepareLargePdfContainer !== "boolean"
+    typeof prepareLargePdfContainer !== "boolean" ||
+    typeof configPath !== "string" || !configPath ||
+    typeof settingsPath !== "string" || !settingsPath
   )
     throw new Error("Explicit 1.0 binding opt-in required");
   const config = JSON.parse(
-    fs.readFileSync("dist/server/wrangler.json", "utf8"),
+    fs.readFileSync(configPath, "utf8"),
   );
   config.account_id = "b47e61f0f5f8d4c78c85f941a07ffa50";
   config.name = "unncstudy-workbench";
@@ -203,8 +207,8 @@ export function patchConfig({
   }
   delete config.vars.ACCOUNT_PREVIEW;
   delete config.vars.ACCOUNT_PREVIEW_HTTP_ORIGIN;
-  const settings = fs.existsSync("data/cloud-settings.json")
-    ? JSON.parse(fs.readFileSync("data/cloud-settings.json", "utf8"))
+  const settings = fs.existsSync(settingsPath)
+    ? JSON.parse(fs.readFileSync(settingsPath, "utf8"))
     : {};
   if (!settings.domain || !settings.database_id)
     throw new Error(
@@ -224,7 +228,7 @@ export function patchConfig({
     ],
   };
   fs.writeFileSync(
-    "dist/server/wrangler.json",
+    configPath,
     JSON.stringify(config, null, 2),
   );
 }

@@ -64,10 +64,10 @@ const status = (intakeId) => ({
   retentionUntil: "2099-01-01T00:00:00Z",
 });
 const response = (id) => Response.json(status(id), { status: 202 });
-test("all supported formats accept 100 MB and reject one byte over", () => {
+test("large upload entry stays closed before parser resources are ready", () => {
   for (const extension of ["pdf", "docx", "pptx", "png", "jpeg"]) {
     const input = { file: { name: `synthetic.${extension}`, size: 100_000_000 }, courseId: course, generateExercises: false };
-    assert.doesNotThrow(() => selectedFile(input));
+    assert.throws(() => selectedFile(input), { code: "INVALID_INPUT" });
     assert.throws(() => selectedFile({ ...input, file: { ...input.file, size: 100_000_001 } }), { code: "INVALID_INPUT" });
   }
 });
