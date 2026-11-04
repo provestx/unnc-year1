@@ -200,7 +200,7 @@ for (const runtime of ["SQLite", "D1"]) {
       await f.api.bytesHash(textPdf()),
     );
   });
-  test(`${runtime}: optional exercise bounds keep a reviewable material draft without resending`, async (t) => {
+  test(`${runtime}: unverified exercise references keep a reviewable material draft without resending`, async (t) => {
     const f = await fixture(t, runtime, {
       async classify(input) {
         const draft = await syntheticProvider.classify(input);
@@ -220,7 +220,7 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(completed.failure, null);
     assert.equal(completed.draft.value.recallQuestions, undefined);
     assert.ok(completed.draft.value.classification);
-    assert.match(completed.draft.value.warnings.at(-1), /练习引用长度/);
+    assert.match(completed.draft.value.warnings.at(-1), /练习或引用未通过核对/);
     assert.deepEqual(await f.advance(ALICE, input), completed);
     assert.equal(f.counts.model, 1);
   });

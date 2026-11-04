@@ -7,6 +7,7 @@ const expectedTables = [
   "account_admin_audit",
   "account_capability_grants",
   "account_legacy_owner_map",
+  "account_lifecycle",
   "auth_form_tokens",
   "auth_password_reset_tokens",
   "auth_rate_limits",
