@@ -50,6 +50,9 @@ async function fixture(t, runtime, mode = "synthetic") {
             ? [
                 {
                   prompt: "What does the synthetic source instruct?",
+                  ...(control.questions === "redundant"
+                    ? { rubricPoints: ["SYNTHETIC_SOURCE_ONLY"] }
+                    : {}),
                   sources: [
                     {
                       page: 1,
@@ -180,6 +183,9 @@ test("SQLite: long exact evidence survives regeneration, replay, and question re
   assert.equal(response.status, 200, await response.clone().text());
   const completed = await response.json();
   assert.equal(completed.modelJob.state, "complete");
+  assert.deepEqual(completed.draft.value.recallQuestions[0].rubricPoints, [
+    "SYNTHETIC_SOURCE_ONLY",
+  ]);
   assert.equal(
     completed.draft.value.recallQuestions[0].sources
       .map((part) => part.excerpt)
@@ -192,10 +198,12 @@ test("SQLite: long exact evidence survives regeneration, replay, and question re
   );
   const initial = await f.initial(receipt);
   assert.equal(initial.status, 200);
+  const initialBody = await initial.json();
+  assert.deepEqual(initialBody.questions[0].rubricPoints, [
+    "SYNTHETIC_SOURCE_ONLY",
+  ]);
   assert.equal(
-    (await initial.json()).questions[0].sourceText
-      .map((part) => part.text)
-      .join(""),
+    initialBody.questions[0].sourceText.map((part) => part.text).join(""),
     expected,
   );
   assert.equal(f.control.sends, 2);

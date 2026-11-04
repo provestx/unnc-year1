@@ -331,3 +331,25 @@ test("the fourth configured template requires the exact recall-only id and trust
     );
   }
 });
+
+test("optional literal rubric points survive validation; unsupported points do not replace evidence", async () => {
+  const draft = output();
+  draft.recallQuestions[0].rubricPoints = [
+    "Chlorophyll",
+    "chloroplasts",
+    "invented assertion",
+    "Chlorophyll",
+  ];
+  const checked = await api.validateRecallQuestionsDraft(draft, input());
+  const stored = JSON.parse(JSON.stringify(checked));
+  assert.deepEqual(stored.recallQuestions[0].rubricPoints, [
+    "Chlorophyll",
+    "chloroplasts",
+  ]);
+  assert.deepEqual(
+    stored.recallQuestions[0].sources,
+    draft.recallQuestions[0].sources,
+  );
+  const legacy = await api.validateRecallQuestionsDraft(output(), input());
+  assert.equal(legacy.recallQuestions[0].rubricPoints, undefined);
+});

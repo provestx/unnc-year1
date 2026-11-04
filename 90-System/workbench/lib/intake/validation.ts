@@ -569,6 +569,17 @@ export class StrictDraftValidator implements DraftValidationPort {
             "recallQuestions.[].prompt",
           );
         evidence(question.sources, "recallQuestions.[].sources");
+        // These are optional literal hints, not verified model conclusions.
+        // Keep the question and original evidence when an unsupported point is supplied.
+        if (question.rubricPoints) {
+          const points = [...new Set(question.rubricPoints)].filter(
+            (point) =>
+              point.trim() &&
+              question.sources.some((source) => source.excerpt.includes(point)),
+          );
+          if (points.length) question.rubricPoints = points;
+          else delete question.rubricPoints;
+        }
         prompts.add(question.prompt);
         retained.push(question);
       } catch (error) {
