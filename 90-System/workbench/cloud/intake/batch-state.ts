@@ -8,6 +8,8 @@ import type { ParsedPage } from "./ports";
 // be saved with the parent record's revision/lease CAS before any dispatch.
 export type TextBatchState = {
   version: 1;
+  // Absent on legacy plans; chosen only by trusted server-side plan creation.
+  promptFormat?: "flat-v2";
   ownerId: string;
   intakeId: string;
   parentOperationId: string;
@@ -39,6 +41,7 @@ export async function createTextBatchState(input: {
   parentOperationId: string;
   workingRevision: string;
   originalSha256: string;
+  promptFormat?: "flat-v2";
   pages: readonly ParsedPage[];
   batches: readonly (readonly SourceBatchSlice[])[];
 }): Promise<TextBatchState> {
@@ -50,6 +53,7 @@ export async function createTextBatchState(input: {
       input.workingRevision,
     ].every((id) => uuid.safeParse(id).success) ||
     !sha256.safeParse(input.originalSha256).success ||
+    (input.promptFormat !== undefined && input.promptFormat !== "flat-v2") ||
     !input.pages.length ||
     !input.batches.length ||
     input.batches.length > 5000
@@ -99,6 +103,7 @@ export async function createTextBatchState(input: {
     originalSha256: input.originalSha256,
     sourceHash,
     planHash,
+    ...(input.promptFormat ? { promptFormat: input.promptFormat } : {}),
   };
   return {
     version: 1,
