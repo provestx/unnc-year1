@@ -1,4 +1,5 @@
 import { intakeReviewReasons } from "../../lib/intake/review";
+import { measureIntake } from "./timing";
 import { z } from "zod";
 import { coursePreferenceCheck } from "../materials/course-preferences";
 import { createHash } from "node:crypto";
@@ -1092,18 +1093,36 @@ export class IntakeService implements IntakePort {
         reason: "DAILY_UPLOAD_BYTES",
         stage: "preflight",
       });
-    const artifacts: VisualUploadArtifact[] = [];
+    let artifacts: VisualUploadArtifact[];
     try {
-      for (const image of descriptors) {
-        const artifact =
-          await this.options.repository.stageContinuationArtifact(
-            previous,
-            image.page,
-            image.sha256,
+      // Each page has a content-bound private key and an independently
+      // recorded pending artifact. Wait for every write to finish before
+      // handling an error or attempting the atomic ordered batch commit.
+      artifacts = await measureIntake(
+        "visual_object_writes",
+        true,
+        async () => {
+          const staged = await Promise.allSettled(
+            descriptors.map(async (image) => {
+              const artifact =
+                await this.options.repository.stageContinuationArtifact(
+                  previous,
+                  image.page,
+                  image.sha256,
+                );
+              await this.options.storage.put(artifact.privateRef, image.bytes);
+              return artifact;
+            }),
           );
-        artifacts.push(artifact);
-        await this.options.storage.put(artifact.privateRef, image.bytes);
-      }
+          const failed = staged.find((result) => result.status === "rejected");
+          if (failed?.status === "rejected") throw failed.reason;
+          return staged.map((result) => {
+            if (result.status !== "fulfilled")
+              throw new IntakeError("UNAVAILABLE", 503);
+            return result.value;
+          });
+        },
+      );
     } catch (error) {
       const completed = await this.replayStatus(
         principal,
@@ -1252,47 +1271,119 @@ export class IntakeService implements IntakePort {
         : {}),
     };
   }
-  private parsedPdfAnnotations(record:IntakeRecord) {
+  private parsedPdfAnnotations(record: IntakeRecord) {
     if (!record.pdfAnnotations) return null;
-    const parsed=pdfAnnotationsSchema.safeParse(record.pdfAnnotations);
-    if (!parsed.success || record.status.document?.mediaType!=="application/pdf" || !record.status.document.unitCount ||
-        parsed.data.entries.some((item)=>item.page>record.status.document!.unitCount!) || parsed.data.handwritingPages.some((page)=>page>record.status.document!.unitCount!))
-      throw new IntakeError("UNAVAILABLE",503);
+    const parsed = pdfAnnotationsSchema.safeParse(record.pdfAnnotations);
+    if (
+      !parsed.success ||
+      record.status.document?.mediaType !== "application/pdf" ||
+      !record.status.document.unitCount ||
+      parsed.data.entries.some(
+        (item) => item.page > record.status.document!.unitCount!,
+      ) ||
+      parsed.data.handwritingPages.some(
+        (page) => page > record.status.document!.unitCount!,
+      )
+    )
+      throw new IntakeError("UNAVAILABLE", 503);
     return parsed.data;
   }
-  private async archivedPdfAnnotations(source:NonNullable<Awaited<ReturnType<typeof readPrivateOriginalSnapshot>>>) {
-    const record=JSON.parse(source.row.intakePayload) as IntakeRecord;
-    const existing=this.parsedPdfAnnotations(record);
-    if (existing || source.version.mediaType!=="application/pdf") return existing;
+  private async archivedPdfAnnotations(
+    source: NonNullable<
+      Awaited<ReturnType<typeof readPrivateOriginalSnapshot>>
+    >,
+  ) {
+    const record = JSON.parse(source.row.intakePayload) as IntakeRecord;
+    const existing = this.parsedPdfAnnotations(record);
+    if (existing || source.version.mediaType !== "application/pdf")
+      return existing;
     // Older archives have no annotation field. Re-read the verified original
     // without changing the historic intake or the report source snapshot.
-    const bytes=await this.options.storage.get(source.original.original.privateStorageKey);
-    if (!bytes || bytes.length!==source.receipt.byteLength || await bytesHash(bytes)!==source.receipt.serverSha256) throw new IntakeError("SOURCE_UNAVAILABLE",403);
-    const parsed=await this.options.parser.parse(bytes,record.filename,{allowEmptyPdf:true});
-    if (parsed.mediaType!=="application/pdf" || parsed.pages.length!==source.version.pageCount) throw new IntakeError("SOURCE_UNAVAILABLE",403);
-    const annotations=parsed.pdfAnnotations ? pdfAnnotationsSchema.parse(parsed.pdfAnnotations) : null;
-    if (annotations && (annotations.entries.some((item)=>item.page>source.version.pageCount) || annotations.handwritingPages.some((page)=>page>source.version.pageCount))) throw new IntakeError("UNAVAILABLE",503);
-    const current=await readPrivateOriginalSnapshot(this.options.repository.db,source.ownerId,source.version.materialVersionId,
-      {...this.options.repository.options,allowQuestionGeneration:true,intakeId:source.row.intakeId,receiptId:source.receipt.receiptId});
-    if (!current || current.sourceDigest!==source.sourceDigest || current.lifecycleRevision!==source.lifecycleRevision) throw new IntakeError("SOURCE_UNAVAILABLE",403);
+    const bytes = await this.options.storage.get(
+      source.original.original.privateStorageKey,
+    );
+    if (
+      !bytes ||
+      bytes.length !== source.receipt.byteLength ||
+      (await bytesHash(bytes)) !== source.receipt.serverSha256
+    )
+      throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+    const parsed = await this.options.parser.parse(bytes, record.filename, {
+      allowEmptyPdf: true,
+    });
+    if (
+      parsed.mediaType !== "application/pdf" ||
+      parsed.pages.length !== source.version.pageCount
+    )
+      throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+    const annotations = parsed.pdfAnnotations
+      ? pdfAnnotationsSchema.parse(parsed.pdfAnnotations)
+      : null;
+    if (
+      annotations &&
+      (annotations.entries.some(
+        (item) => item.page > source.version.pageCount,
+      ) ||
+        annotations.handwritingPages.some(
+          (page) => page > source.version.pageCount,
+        ))
+    )
+      throw new IntakeError("UNAVAILABLE", 503);
+    const current = await readPrivateOriginalSnapshot(
+      this.options.repository.db,
+      source.ownerId,
+      source.version.materialVersionId,
+      {
+        ...this.options.repository.options,
+        allowQuestionGeneration: true,
+        intakeId: source.row.intakeId,
+        receiptId: source.receipt.receiptId,
+      },
+    );
+    if (
+      !current ||
+      current.sourceDigest !== source.sourceDigest ||
+      current.lifecycleRevision !== source.lifecycleRevision
+    )
+      throw new IntakeError("SOURCE_UNAVAILABLE", 403);
     return annotations;
   }
-  async pdfAnnotations(principal:TrustedPrincipal,intakeId:string) {
-    const owner=account(principal,"own:uploads:write"), record=await this.own(principal,intakeId);
-    if (record.status.state==="committed") {
-      const version=record.status.receipt?.materialVersionId;
-      if (!version) throw new IntakeError("SOURCE_UNAVAILABLE",403);
-      const source=await readPrivateOriginalSnapshot(this.options.repository.db,owner,version,{...this.options.repository.options,allowQuestionGeneration:true,intakeId});
-      if (!source) throw new IntakeError("SOURCE_UNAVAILABLE",403);
+  async pdfAnnotations(principal: TrustedPrincipal, intakeId: string) {
+    const owner = account(principal, "own:uploads:write"),
+      record = await this.own(principal, intakeId);
+    if (record.status.state === "committed") {
+      const version = record.status.receipt?.materialVersionId;
+      if (!version) throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+      const source = await readPrivateOriginalSnapshot(
+        this.options.repository.db,
+        owner,
+        version,
+        {
+          ...this.options.repository.options,
+          allowQuestionGeneration: true,
+          intakeId,
+        },
+      );
+      if (!source) throw new IntakeError("SOURCE_UNAVAILABLE", 403);
       return this.archivedPdfAnnotations(source);
     }
-    if (["cancelled","reclaim_pending","reclaimed"].includes(record.status.state)) throw new IntakeError("SOURCE_UNAVAILABLE",403);
+    if (
+      ["cancelled", "reclaim_pending", "reclaimed"].includes(
+        record.status.state,
+      )
+    )
+      throw new IntakeError("SOURCE_UNAVAILABLE", 403);
     return this.parsedPdfAnnotations(record);
   }
-  async materialPdfAnnotations(principal:TrustedPrincipal,versionId:string) {
-    const owner=account(principal,"own:uploads:write");
-    const source=await readPrivateOriginalSnapshot(this.options.repository.db,owner,versionId,{...this.options.repository.options,allowQuestionGeneration:true});
-    if (!source) throw new IntakeError("SOURCE_UNAVAILABLE",403);
+  async materialPdfAnnotations(principal: TrustedPrincipal, versionId: string) {
+    const owner = account(principal, "own:uploads:write");
+    const source = await readPrivateOriginalSnapshot(
+      this.options.repository.db,
+      owner,
+      versionId,
+      { ...this.options.repository.options, allowQuestionGeneration: true },
+    );
+    if (!source) throw new IntakeError("SOURCE_UNAVAILABLE", 403);
     return this.archivedPdfAnnotations(source);
   }
   private statusSnapshot(record: IntakeRecord): IntakeStatus {
@@ -1601,7 +1692,7 @@ export class IntakeService implements IntakePort {
           throw new IntakeError("UNAVAILABLE", 503, false);
         const source = { ownerId: previous.ownerId, originalId: previous.original.originalId, byteLength: previous.byteLength, serverSha256: previous.original.serverSha256,
           ...(isIsolatedLargeOriginal(previous.ownerId, previous.original.originalId, previous.original.privateStorageKey) ? { isolated: true as const } : {}) };
-        const proof = await this.withTimeout(storage.verifyOriginal(source, controller.signal), controller);
+        const proof = await measureIntake("original_read", automaticChecks.length > 0, () => this.withTimeout(storage.verifyOriginal(source, controller.signal), controller));
         if (!proof) throw new IntakeError("INVALID_INPUT", 422, false, "source_unavailable");
         let calls = 0, total = 0;
         const reader = { byteLength: source.byteLength, serverSha256: source.serverSha256, async read(offset: number, length: number) {
@@ -1614,8 +1705,8 @@ export class IntakeService implements IntakePort {
         const filename = previous.filename, allowEmptyPdf = true;
         parse = () => parser.call(this.options.parser, reader, filename, { signal: controller.signal, allowEmptyPdf });
       } else {
-        const bytes = await this.options.storage.get(previous.original.privateStorageKey);
-        if (!bytes || bytes.length !== previous.byteLength || bytes.length > MAX_BYTES || (await bytesHash(bytes)) !== previous.original.serverSha256)
+        const bytes = await measureIntake("original_read", automaticChecks.length > 0, () => this.options.storage.get(previous!.original.privateStorageKey));
+        if (!bytes || bytes.length !== previous.byteLength || bytes.length > MAX_BYTES || (await measureIntake("original_hash", automaticChecks.length > 0, () => bytesHash(bytes))) !== previous.original.serverSha256)
           throw new IntakeError("INVALID_INPUT", 422, false, "source_unavailable");
         const filename = previous.filename, allowEmptyPdf = Boolean(previous.images?.length);
         parse = () => this.options.parser.parse(bytes, filename, { signal: controller.signal, allowEmptyPdf });
@@ -1636,9 +1727,7 @@ export class IntakeService implements IntakePort {
       )
         return false;
       previous = parsing;
-      const document = await this.withTimeout(
-        parse(),
-        controller,
+      const document = await measureIntake("parser", automaticChecks.length > 0, () => this.withTimeout(parse(), controller),
       );
       if (
         !uploadMediaSchema.safeParse(document.mediaType).success ||
@@ -1718,7 +1807,8 @@ export class IntakeService implements IntakePort {
       )
         ready.visualPreparation.state = "unneeded";
       ready.pages = clone(document.pages);
-      if (document.pdfAnnotations) ready.pdfAnnotations=clone(document.pdfAnnotations);
+      if (document.pdfAnnotations)
+        ready.pdfAnnotations = clone(document.pdfAnnotations);
       ready.sourceWarnings = [...sourceWarnings];
       ready.parsedRevision = ready.status.revision;
       ready.workDeadline = null;
@@ -1741,11 +1831,13 @@ export class IntakeService implements IntakePort {
           revision: ready.status.revision,
           attempt: ready.status.attempt,
         };
-      return this.options.repository.change(
-        previous,
-        ready,
-        undefined,
-        automaticChecks,
+      return measureIntake("parse_save", automaticChecks.length > 0, () =>
+        this.options.repository.change(
+          previous!,
+          ready,
+          undefined,
+          automaticChecks,
+        ),
       );
     } catch (error) {
       return this.fail(previous, error, automaticChecks);
@@ -1910,23 +2002,43 @@ export class IntakeService implements IntakePort {
           AND json_extract(w.payload,'$.result.providerHttpStatus')=403
           AND json_type(w.payload,'$.receipt') IS NULL
       ) THEN 1 ELSE 0 END`,
-      bindings: [executionOperationId, owner, intakeId, operationId, revision, attempt],
+      bindings: [
+        executionOperationId,
+        owner,
+        intakeId,
+        operationId,
+        revision,
+        attempt,
+      ],
     };
   }
 
-  private async rejectedQuestionChild(record: IntakeRecord, singleOnly: boolean): Promise<string | null> {
+  private async rejectedQuestionChild(
+    record: IntakeRecord,
+    singleOnly: boolean,
+  ): Promise<string | null> {
     const state = record.textBatches;
     const marker = record.questionRecovery;
     const job = record.status.modelJob;
     if (
-      !state || !marker || !job || (singleOnly && state.batches.length !== 1) ||
-      state.ownerId !== record.ownerId || state.intakeId !== record.status.intakeId ||
-      state.parentOperationId !== job.operationId || marker.operationId !== job.operationId ||
-      state.workingRevision !== marker.workingRevision || marker.attempt !== job.attempt ||
+      !state ||
+      !marker ||
+      !job ||
+      (singleOnly && state.batches.length !== 1) ||
+      state.ownerId !== record.ownerId ||
+      state.intakeId !== record.status.intakeId ||
+      state.parentOperationId !== job.operationId ||
+      marker.operationId !== job.operationId ||
+      state.workingRevision !== marker.workingRevision ||
+      marker.attempt !== job.attempt ||
       state.originalSha256 !== record.original.serverSha256 ||
       !(await verifyTextBatchState(state, record.pages))
-    ) return null;
-    return state.batches.find((batch) => batch.state === "unknown")?.operationId ?? null;
+    )
+      return null;
+    return (
+      state.batches.find((batch) => batch.state === "unknown")?.operationId ??
+      null
+    );
   }
 
   async regenerateQuestionsStatus(
@@ -1971,7 +2083,8 @@ export class IntakeService implements IntakePort {
     this.validateOriginalLink({ ...current, status });
     // Read only bounded execution metadata for this already-authorized owner
     // and operation. A provider rejection is not evidence of zero billing.
-    let providerRejection: "access_denied" | "access_denied_partial" | undefined;
+    let providerRejection:
+      "access_denied" | "access_denied_partial" | undefined;
     if (
       job.state === "unknown" &&
       current.status.modelJob?.operationId === input.operationId &&
@@ -1997,9 +2110,10 @@ export class IntakeService implements IntakePort {
           .bind(...check.bindings)
           .first<Record<string, number>>();
         if (result && Object.values(result)[0] === 1)
-          providerRejection = current.textBatches && current.textBatches.batches.length > 1
-            ? "access_denied_partial"
-            : "access_denied";
+          providerRejection =
+            current.textBatches && current.textBatches.batches.length > 1
+              ? "access_denied_partial"
+              : "access_denied";
       } catch {
         // An unavailable diagnostic never changes the underlying job state.
       }
@@ -2350,7 +2464,10 @@ export class IntakeService implements IntakePort {
       );
       const job = record.status.modelJob;
       const versionId = record.status.receipt?.materialVersionId;
-      const actor = await readAccountAuthority(this.options.repository.db, row.owner_id);
+      const actor = await readAccountAuthority(
+        this.options.repository.db,
+        row.owner_id,
+      );
       if (!job || !versionId || !actor) return [row.intake_id];
       const input = {
         contractVersion: CONTRACT_VERSION,
@@ -2367,11 +2484,24 @@ export class IntakeService implements IntakePort {
       // preserves concurrent progress, receipts and leases; it changes no
       // operation state and never authorizes a model resend.
       try {
-        const prior = Date.parse((JSON.parse(row.payload) as IntakeRecord).touchedAt);
-        const next = Math.max(this.now().getTime(), Number.isFinite(prior) ? prior + 1 : 0);
-        await this.options.repository.db.prepare(
-          "UPDATE material_intakes SET payload=json_set(payload,'$.touchedAt',?) WHERE intake_id=? AND owner_id=? AND payload=?",
-        ).bind(new Date(next).toISOString(), row.intake_id, row.owner_id, row.payload).run();
+        const prior = Date.parse(
+          (JSON.parse(row.payload) as IntakeRecord).touchedAt,
+        );
+        const next = Math.max(
+          this.now().getTime(),
+          Number.isFinite(prior) ? prior + 1 : 0,
+        );
+        await this.options.repository.db
+          .prepare(
+            "UPDATE material_intakes SET payload=json_set(payload,'$.touchedAt',?) WHERE intake_id=? AND owner_id=? AND payload=?",
+          )
+          .bind(
+            new Date(next).toISOString(),
+            row.intake_id,
+            row.owner_id,
+            row.payload,
+          )
+          .run();
       } catch (error) {
         logIntakeFailure("intake_background", error, row.intake_id);
       }
@@ -3216,9 +3346,17 @@ export class IntakeService implements IntakePort {
           ? error
           : new IntakeError("UNAVAILABLE", 503, true);
       next.status.failure = { code: safe.code, retryable: safe.retryable };
-      if (regenerate && error instanceof ModelNotSentError &&
-          !current.textBatches?.batches.some((batch) => batch.state === "complete"))
-        next.failureDiagnostic = { revision: next.status.revision, reason: "model_not_sent" };
+      if (
+        regenerate &&
+        error instanceof ModelNotSentError &&
+        !current.textBatches?.batches.some(
+          (batch) => batch.state === "complete",
+        )
+      )
+        next.failureDiagnostic = {
+          revision: next.status.revision,
+          reason: "model_not_sent",
+        };
       next.status.modelJob = {
         ...current.status.modelJob!,
         state: current.textBatches?.batches.some(
@@ -3298,20 +3436,24 @@ export class IntakeService implements IntakePort {
     if (!regenerate) this.unexpired(previous);
     let rejectedAttemptCheck: Statement | undefined;
     // A queued job has no lease yet; never replace it with a second request.
-    if (regenerate && previous.status.modelJob?.intent === "recall_questions" && previous.status.modelJob.state === "queued")
+    if (
+      regenerate &&
+      previous.status.modelJob?.intent === "recall_questions" &&
+      previous.status.modelJob.state === "queued"
+    )
       return clone(previous.status);
     // A failed later batch may follow completed, paid children. Starting a
     // fresh parent would throw away the plan and repeat those children.
-    if (regenerate && previous.status.modelJob?.state === "failed" &&
-        previous.textBatches?.batches.some((batch) => batch.state === "complete"))
+    if (
+      regenerate &&
+      previous.status.modelJob?.state === "failed" &&
+      previous.textBatches?.batches.some((batch) => batch.state === "complete")
+    )
       return clone(previous.status);
     if (regenerate && previous.status.modelJob?.state === "unknown") {
       // Only a complete, single-call operation with a recorded provider 403
       // and no capture may be superseded. Keep its receipt and unknown charge.
-      if (
-        previous.visualBatches ||
-        previous.workDeadline
-      )
+      if (previous.visualBatches || previous.workDeadline)
         return clone(previous.status);
       const child = previous.textBatches
         ? await this.rejectedQuestionChild(previous, true)
@@ -3329,7 +3471,8 @@ export class IntakeService implements IntakePort {
         .prepare(check.sql)
         .bind(...check.bindings)
         .first<Record<string, number>>();
-      if (!proof || Object.values(proof)[0] !== 1) return clone(previous.status);
+      if (!proof || Object.values(proof)[0] !== 1)
+        return clone(previous.status);
       rejectedAttemptCheck = check;
     }
     if (
@@ -3380,7 +3523,8 @@ export class IntakeService implements IntakePort {
       : (automaticContext?.checks ?? []);
     if (
       previous.workDeadline ||
-      (previous.status.modelJob?.state === "unknown" && !rejectedAttemptCheck) ||
+      (previous.status.modelJob?.state === "unknown" &&
+        !rejectedAttemptCheck) ||
       previous.status.revision !== input.expectedRevision ||
       previous.status.state !==
         (regenerate ? "committed" : "awaiting_confirmation") ||
@@ -3401,10 +3545,11 @@ export class IntakeService implements IntakePort {
     const working = this.next(previous);
     delete working.textBatches;
     const queueQuestion = Boolean(
-      regenerate && this.options.requestDrivenIntake &&
-        hasReviewedIntakeRecovery(this.options.provider) &&
-        working.status.document?.sourceUnit !== "image" &&
-        working.status.document?.visualPageCount === undefined,
+      regenerate &&
+      this.options.requestDrivenIntake &&
+      hasReviewedIntakeRecovery(this.options.provider) &&
+      working.status.document?.sourceUnit !== "image" &&
+      working.status.document?.visualPageCount === undefined,
     );
     if (
       queueQuestion &&
@@ -3514,7 +3659,8 @@ export class IntakeService implements IntakePort {
         });
     }
     if (queueQuestion) {
-      if (!working.textBatches) throw new IntakeError("UNAVAILABLE", 503, false);
+      if (!working.textBatches)
+        throw new IntakeError("UNAVAILABLE", 503, false);
       working.workDeadline = null;
     }
     if (
@@ -3522,9 +3668,14 @@ export class IntakeService implements IntakePort {
         previous,
         working,
         {
-          ...this.op(owner, route, input.operationId, hash,
+          ...this.op(
+            owner,
+            route,
+            input.operationId,
+            hash,
             queueQuestion ? working.status : null,
-            queueQuestion ? "complete" : "pending"),
+            queueQuestion ? "complete" : "pending",
+          ),
           intakeId: input.intakeId,
         },
         rejectedAttemptCheck

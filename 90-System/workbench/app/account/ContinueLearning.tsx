@@ -13,6 +13,7 @@ import {
   type LearningHistory,
 } from "@/lib/learning/client";
 import { learningContinuation } from "@/lib/learning/continuation";
+import { readSharedLearningHistory } from "@/lib/learning/shared-history";
 import { hasSavedResponse, latestAnswers } from "@/lib/learning/completion";
 import type { TrustedPrincipal } from "@/lib/stage2-contracts";
 import type { RecallMode } from "@/lib/workbench-types";
@@ -45,14 +46,18 @@ export function ContinueLearning({
   onCourses: () => void;
 }) {
   const [chosen, setChosen] = useState("");
-  const previousSession = useRetainedOperation<{
-    session: ContinuationSnapshot | null;
-  }>(
+  const previousSession = useRetainedOperation(
     "today:continuation-session",
-    () => ({ session: null }),
-    (entry) => {
-      entry.session = null;
+    () => {
+      let session: ContinuationSnapshot | null = null;
+      return {
+        get: () => session,
+        set: (next: ContinuationSnapshot | null) => {
+          session = next;
+        },
+      };
     },
+    (entry) => entry.set(null),
   );
   const read = useMemoryRead(
     `learning:continuation:${chosen || "latest"}`,
@@ -64,7 +69,11 @@ export function ContinueLearning({
         csrfToken,
         signal,
       });
-      const history = await client.history();
+      const history = await readSharedLearningHistory({
+        accountId: principal.accountId,
+        csrfToken,
+        signal,
+      });
       const active = history
         .filter((entry) => entry.state === "active")
         .sort((a, b) => {
@@ -90,7 +99,7 @@ export function ContinueLearning({
         return { state: "empty" as const, choices: active, result: null };
       if (!latest.summary?.sourceAvailable)
         return { state: "unavailable" as const, choices: active, result: null };
-      const cached = previousSession.session;
+      const cached = previousSession.get();
       let session: ContinuationSnapshot;
       if (
         cached &&
@@ -123,7 +132,7 @@ export function ContinueLearning({
         };
       }
       if (signal.aborted) throw new Error("Read superseded");
-      previousSession.session = session;
+      previousSession.set(session);
       return {
         state: "ready" as const,
         choices: active,

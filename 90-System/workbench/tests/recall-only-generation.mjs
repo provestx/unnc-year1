@@ -111,7 +111,10 @@ test("long literal recall evidence is preserved in compatible source segments", 
   assert.ok(pieces.every((part) => !/[\uD800-\uDBFF]$/.test(part.excerpt)));
   const fabricated = structuredClone(draft);
   fabricated.recallQuestions[0].sources[0].excerpt = source.slice(0, -1) + "c";
-  await assert.rejects(api.validateRecallQuestionsDraft(fabricated, context), unsafe);
+  await assert.rejects(
+    api.validateRecallQuestionsDraft(fabricated, context),
+    unsafe,
+  );
   const redundant = structuredClone(draft);
   redundant.recallQuestions[0].sources.push(
     { page: 1, unit: "page", excerpt: source.slice(10, 110) },
@@ -120,40 +123,90 @@ test("long literal recall evidence is preserved in compatible source segments", 
   );
   const compacted = await api.validateRecallQuestionsDraft(redundant, context);
   assert.equal(compacted.recallQuestions[0].sources.length, 3);
-  assert.equal(compacted.recallQuestions[0].sources.map((part) => part.excerpt).join(""), source);
+  assert.equal(
+    compacted.recallQuestions[0].sources.map((part) => part.excerpt).join(""),
+    source,
+  );
   const fabricatedRedundant = structuredClone(redundant);
   fabricatedRedundant.recallQuestions[0].sources[1].excerpt = "invented";
-  await assert.rejects(api.validateRecallQuestionsDraft(fabricatedRedundant, context), unsafe);
-  context.extractedPages.push({ page: 2, unit: "page", text: "Different source one. Different source two." });
+  await assert.rejects(
+    api.validateRecallQuestionsDraft(fabricatedRedundant, context),
+    unsafe,
+  );
+  context.extractedPages.push({
+    page: 2,
+    unit: "page",
+    text: "Different source one. Different source two.",
+  });
   const tooManySources = structuredClone(draft);
   tooManySources.recallQuestions[0].sources.push(
     { page: 2, unit: "page", excerpt: "Different source one." },
     { page: 2, unit: "page", excerpt: "Different source two." },
   );
-  await assert.rejects(api.validateRecallQuestionsDraft(tooManySources, context), unsafe);
+  await assert.rejects(
+    api.validateRecallQuestionsDraft(tooManySources, context),
+    unsafe,
+  );
   const adjacent = structuredClone(tooManySources);
   adjacent.recallQuestions[0].sources[2].excerpt = " Different source two.";
   const joined = await api.validateRecallQuestionsDraft(adjacent, context);
   assert.equal(joined.recallQuestions[0].sources.length, 4);
-  assert.equal(joined.recallQuestions[0].sources[3].excerpt, "Different source one. Different source two.");
+  assert.equal(
+    joined.recallQuestions[0].sources[3].excerpt,
+    "Different source one. Different source two.",
+  );
+  const overlapping = structuredClone(tooManySources);
+  overlapping.recallQuestions[0].sources[2].excerpt =
+    "one. Different source two.";
+  const overlapResult = await api.validateRecallQuestionsDraft(
+    overlapping,
+    context,
+  );
+  assert.equal(overlapResult.recallQuestions[0].sources.length, 4);
+  assert.equal(
+    overlapResult.recallQuestions[0].sources[3].excerpt,
+    "Different source one. Different source two.",
+  );
+  const inventedOverlap = structuredClone(overlapping);
+  inventedOverlap.recallQuestions[0].sources[2].excerpt = "one. invented";
+  await assert.rejects(
+    api.validateRecallQuestionsDraft(inventedOverlap, context),
+    unsafe,
+  );
   context.extractedPages[1].text = source;
   const differentPage = structuredClone(draft);
-  differentPage.recallQuestions[0].sources.push({ page: 2, unit: "page", excerpt: source });
-  await assert.rejects(api.validateRecallQuestionsDraft(differentPage, context), unsafe);
+  differentPage.recallQuestions[0].sources.push({
+    page: 2,
+    unit: "page",
+    excerpt: source,
+  });
+  await assert.rejects(
+    api.validateRecallQuestionsDraft(differentPage, context),
+    unsafe,
+  );
   const longest = "c".repeat(8000);
   context.extractedPages[0].text = longest;
   draft.recallQuestions[0].sources[0].excerpt = longest;
   const four = await api.validateRecallQuestionsDraft(draft, context);
   assert.equal(four.recallQuestions[0].sources.length, 4);
-  assert.equal(four.recallQuestions[0].sources.map((part) => part.excerpt).join(""), longest);
+  assert.equal(
+    four.recallQuestions[0].sources.map((part) => part.excerpt).join(""),
+    longest,
+  );
   context.extractedPages[0].text += "c";
   draft.recallQuestions[0].sources[0].excerpt += "c";
-  await assert.rejects(api.validateRecallQuestionsDraft(draft, context), unsafe);
+  await assert.rejects(
+    api.validateRecallQuestionsDraft(draft, context),
+    unsafe,
+  );
   const boundary = "a".repeat(1999) + "😀" + "b".repeat(5999);
   assert.equal(boundary.length, 8000);
   context.extractedPages[0].text = boundary;
   draft.recallQuestions[0].sources[0].excerpt = boundary;
-  await assert.rejects(api.validateRecallQuestionsDraft(draft, context), unsafe);
+  await assert.rejects(
+    api.validateRecallQuestionsDraft(draft, context),
+    unsafe,
+  );
 });
 
 for (const [name, mutate] of [

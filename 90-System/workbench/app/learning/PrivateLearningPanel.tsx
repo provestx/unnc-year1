@@ -248,14 +248,24 @@ function BoundPrivateLearningPanel({
   const [olderLoading, setOlderLoading] = useState(false);
   const [olderError, setOlderError] = useState("");
   const historyBaseRef = useRef(history);
-  historyBaseRef.current = history;
-  useEffect(() => {
+  useLayoutEffect(() => {
+    historyBaseRef.current = history;
+  }, [history]);
+  const [historyIdentity, setHistoryIdentity] = useState({
+    accountId,
+    history,
+  });
+  if (
+    historyIdentity.accountId !== accountId ||
+    historyIdentity.history !== history
+  ) {
+    setHistoryIdentity({ accountId, history });
     setOlderHistory([]);
     setOlderCursor(null);
     setOlderExhausted(false);
     setOlderLoading(false);
     setOlderError("");
-  }, [accountId, history]);
+  }
   const loadOlderHistory = async () => {
     const scope = scopeRef.current;
     if (!scope || olderLoading || olderExhausted) return;
@@ -1382,7 +1392,11 @@ function BoundPrivateLearningPanel({
             ? "选择本轮题目"
             : "我的练习"}
       </h3>
-      {!historyOnly && initial?.provenance === "private_ocr" && <p>题目依据 AI 识别的页面文字生成，识别结果未经人工核实，请对照原件。</p>}
+      {!historyOnly && initial?.provenance === "private_ocr" && (
+        <p>
+          题目依据 AI 识别的页面文字生成，识别结果未经人工核实，请对照原件。
+        </p>
+      )}
       {!historyOnly && initial?.questions.length && (
         <div className="learning-quota" role="status">
           {remaining && remainingReadAt ? (

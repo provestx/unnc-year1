@@ -289,6 +289,22 @@ export function GradingReportPage({
   const [retry, setRetry] = useState(0);
   const [overviewQuestion, setOverviewQuestion] = useState<string | null>(null);
   const [needsReviewOnly, setNeedsReviewOnly] = useState(false);
+  const historicalRequestKey = JSON.stringify([
+    historicalKey,
+    csrfToken,
+    eligible,
+    state,
+    currentReport?.revision,
+    currentReport?.jobOperationId,
+    archive?.phase,
+  ]);
+  const [previousHistoricalRequest, setPreviousHistoricalRequest] =
+    useState(historicalRequestKey);
+  if (previousHistoricalRequest !== historicalRequestKey) {
+    setPreviousHistoricalRequest(historicalRequestKey);
+    setHistorical(null);
+    setHistoricalRead(null);
+  }
   useEffect(() => {
     if (
       !eligible ||
@@ -301,8 +317,6 @@ export function GradingReportPage({
     )
       return;
     const controller = new AbortController();
-    setHistorical(null);
-    setHistoricalRead({ key: historicalKey, phase: "loading" });
     void createLearningClient({
       accountId,
       csrfToken,
@@ -647,7 +661,12 @@ export function GradingReportPage({
         </h2>
         <p>逐题回看原题、提交时的回答和已保存的批改结果。</p>
         <p>题目来源由系统按原资料绑定，不代表模型逐句引用了该资料。</p>
-        {report?.sourceKind === "ocr" && <p>本次题目依据 AI 识别的页面文字生成，识别结果未经人工核实，请对照原件。</p>}
+        {report?.sourceKind === "ocr" && (
+          <p>
+            本次题目依据 AI
+            识别的页面文字生成，识别结果未经人工核实，请对照原件。
+          </p>
+        )}
         {report &&
           !historicalMode &&
           (!operationId || report.jobOperationId === operationId) &&
@@ -725,7 +744,13 @@ export function GradingReportPage({
                   historicalRead.phase === "failed") && (
                   <button
                     type="button"
-                    onClick={() => setHistoricalRetry((n) => n + 1)}
+                    onClick={() => {
+                      setHistoricalRead({
+                        key: historicalKey,
+                        phase: "loading",
+                      });
+                      setHistoricalRetry((n) => n + 1);
+                    }}
                   >
                     重试读取历史报告
                   </button>

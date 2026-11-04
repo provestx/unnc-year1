@@ -10,6 +10,7 @@ import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { historyApi } from "../lib/history.mjs";
 import { readLocation, locationHref } from "../lib/workbench-state.mjs";
+import { resetAccessSchema } from "./stage2-access-reset-fixture.mjs";
 
 const app = path.resolve(import.meta.dirname, ".."),
   temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-multiuser-history-"));
@@ -62,7 +63,7 @@ const answerA = "SYNTHETIC_A_PRIVATE_ANSWER",
   answerB = "SYNTHETIC_B_PRIVATE_ANSWER",
   answerLegacy = "SYNTHETIC_LEGACY_PRIVATE_ANSWER";
 const id = (n) => "00000000-0000-4000-8000-" + String(n).padStart(12, "0");
-let sql, env, A, B, ipCounter, externalCalls, assetReads, queries;
+let sql, env, A, B, ipCounter, externalCalls, assetReads, queries, messages;
 
 function d1(database) {
   return {
@@ -201,11 +202,17 @@ async function form(route) {
 }
 async function login(username, secret, returnTo = "/") {
   const f = await form("/auth/login?returnTo=" + encodeURIComponent(returnTo));
+  const account = sql
+    .prepare(
+      "SELECT COALESCE(v.email,u.student_email) AS email FROM auth_users u LEFT JOIN verified_account_emails v ON v.user_id=u.id WHERE u.username=? COLLATE NOCASE",
+    )
+    .get(username);
   return call("/auth/login", {
     method: "POST",
     cookie: f.cookie,
     body: new URLSearchParams({
       username,
+      loginEmail: account?.email ?? username,
       password: secret,
       csrfToken: f.csrf,
       returnTo: f.returnTo,
@@ -217,7 +224,46 @@ async function login(username, secret, returnTo = "/") {
   });
 }
 async function register(username) {
-  const f = await form("/auth/register");
+  const email = username + "@nottingham.edu.cn";
+  const initial = await form("/auth/register");
+  const requestCode = await call("/auth/registration-verification", {
+    method: "POST",
+    cookie: initial.cookie,
+    body: new URLSearchParams({
+      csrfToken: initial.csrf,
+      action: "issue",
+      email,
+    }).toString(),
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      "CF-Connecting-IP": "198.51.100." + ++ipCounter,
+    },
+  });
+  assert.match(requestCode.text, /请求已提交/);
+  const code = messages
+    .findLast((message) => message.to === email)
+    ?.text.match(/\b\d{6}\b/)?.[0];
+  assert.ok(code);
+  const verified = await call("/auth/registration-verification", {
+    method: "POST",
+    cookie: cookieFor(requestCode, "__Host-workbench-csrf"),
+    body: new URLSearchParams({
+      csrfToken: hidden(requestCode.text, "csrfToken"),
+      action: "verify",
+      email,
+      code,
+    }).toString(),
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      "CF-Connecting-IP": "198.51.100." + ++ipCounter,
+    },
+  });
+  const f = {
+    csrf: hidden(verified.text, "csrfToken"),
+    cookie: cookieFor(verified, "__Host-workbench-csrf"),
+    proof: hidden(verified.text, "ordinaryProof"),
+  };
+  assert.match(f.proof, /^[a-f0-9]{64}$/);
   const response = await call("/auth/register", {
     method: "POST",
     cookie: f.cookie,
@@ -226,7 +272,8 @@ async function register(username) {
       password,
       confirmPassword: password,
       registrationPassword,
-      studentEmail: "synthetic-student@example.invalid",
+      studentEmail: email,
+      ordinaryProof: f.proof,
       csrfToken: f.csrf,
     }).toString(),
     headers: {
@@ -338,15 +385,31 @@ beforeEach(async () => {
   sql = new DatabaseSync(":memory:");
   sql.exec("PRAGMA foreign_keys=ON");
   sql.exec(schema);
+  sql.exec(resetAccessSchema);
+  for (const name of [
+    "0016-email-verification.sql",
+    "0017-invitation-verification.sql",
+    "0019-registration-email-verification.sql",
+  ])
+    sql.exec(fs.readFileSync(path.join(app, "cloud/migrations", name), "utf8"));
   queries = [];
   externalCalls = 0;
   assetReads = 0;
   ipCounter = 0;
+  messages = [];
   env = {
     DB: d1(sql),
     ACCOUNTS_ENABLED: "true",
     REGISTRATION_PASSWORD_HASH: await digest(registrationPassword),
     SESSION_SECRET: "synthetic-history-key",
+    EMAIL_VERIFICATION_ENABLED: "true",
+    EMAIL_CODE_SECRET: "unit-test-only-history-key-never-deployed-12345",
+    EMAIL_FROM: "noreply@unncstudy.online",
+    EMAIL: {
+      async send(message) {
+        messages.push(message);
+      },
+    },
     LOGIN_PASSWORD_HASH: await digest("synthetic-admin-password"),
     PREVIEW_PASSWORD_HASH: await digest("synthetic-preview-password"),
     ASSETS: {

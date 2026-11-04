@@ -132,7 +132,10 @@ export function intakeRecordFacts(record: IntakeRecord) {
           // The legacy coverage DTO can represent at most eight. Once all
           // continuation images are durably staged, null avoids falsely
           // claiming that only the first eight were supplied.
-          visualPagesProvided: record.visualPreparation?.state === "ready" ? null : document.visualPageCount ?? null,
+          visualPagesProvided:
+            record.visualPreparation?.state === "ready"
+              ? null
+              : (document.visualPageCount ?? null),
         }
       : undefined;
   return {

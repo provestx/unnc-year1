@@ -191,13 +191,24 @@ test("configured production regenerates missing questions from confirmed origina
     assert.equal(response.status, 200, JSON.stringify(json));
     // The request now admits a durable background job. Exercise the same
     // fault-injection assertions after its scheduled step has run.
-    if (route === "/materials/regenerate-questions" && options?.method === "POST" &&
-        !options?.headers?.["X-Workbench-Question-Recovery"] && json.modelJob?.state === "queued") {
+    if (
+      route === "/materials/regenerate-questions" &&
+      options?.method === "POST" &&
+      !options?.headers?.["X-Workbench-Question-Recovery"] &&
+      json.modelJob?.state === "queued"
+    ) {
       await runtime.automatic(false);
-      const statusRequest = await f.request(actor, route + "?" + new URLSearchParams(options.input), {
-        headers: options.headers,
-      });
-      statusRequest.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(actor));
+      const statusRequest = await f.request(
+        actor,
+        route + "?" + new URLSearchParams(options.input),
+        {
+          headers: options.headers,
+        },
+      );
+      statusRequest.headers.set(
+        "Cookie",
+        "__Host-workbench=" + f.tokens.get(actor),
+      );
       const statusResponse = await runtime.request(statusRequest);
       const status = await statusResponse.json();
       assert.equal(statusResponse.status, 200, JSON.stringify(status));
@@ -308,7 +319,9 @@ test("configured production regenerates missing questions from confirmed origina
     assert.equal(sends.length, 1);
     await f.run("DELETE FROM ai_daily_usage WHERE attempt_id=?", capAttempt);
   } else {
-    t.diagnostic("Skipped finite-quota subcase: authorized temporary unlimited window is active");
+    t.diagnostic(
+      "Skipped finite-quota subcase: authorized temporary unlimited window is active",
+    );
   }
   const retryGeneration = { ...regenerate, operationId: crypto.randomUUID() };
   addUnrelatedCourse = true;
@@ -555,7 +568,11 @@ test("configured production regenerates missing questions from confirmed origina
   assert.equal(persisted.workDeadline, null);
   assert.deepEqual(beforeProvider.draft, interrupted.draft.draft);
   await runtime.automatic(false);
-  const recovered = await call(ALICE, "/materials/regenerate-questions?" + new URLSearchParams(interruptedInput), { headers: { "X-Workbench-Question-Status": "question-status-v3" } });
+  const recovered = await call(
+    ALICE,
+    "/materials/regenerate-questions?" + new URLSearchParams(interruptedInput),
+    { headers: { "X-Workbench-Question-Status": "question-status-v3" } },
+  );
   assert.equal(recovered.modelJob.state, "complete");
   assert.equal(recovered.draft.value.recallQuestions.length, 5);
   assert.equal(
@@ -698,9 +715,18 @@ test("configured production regenerates missing questions from confirmed origina
       },
     );
     // Other older unknown jobs may receive a fair scan first.
-    for (let i = 0; i < 8 && interruptedQuestions.modelJob.state === "queued"; i++) {
+    for (
+      let i = 0;
+      i < 8 && interruptedQuestions.modelJob.state === "queued";
+      i++
+    ) {
       await runtime.automatic(false);
-      interruptedQuestions = await call(ALICE, "/materials/regenerate-questions?" + new URLSearchParams(longQuestionInput), { headers: { "X-Workbench-Question-Status": "question-status-v3" } });
+      interruptedQuestions = await call(
+        ALICE,
+        "/materials/regenerate-questions?" +
+          new URLSearchParams(longQuestionInput),
+        { headers: { "X-Workbench-Question-Status": "question-status-v3" } },
+      );
     }
   } finally {
     f.DB.prepare = originalPrepare;
@@ -762,7 +788,12 @@ test("configured production regenerates missing questions from confirmed origina
   );
   for (let i = 0; i < 8 && longQuestions.modelJob.state === "queued"; i++) {
     await runtime.automatic(false);
-    longQuestions = await call(ALICE, "/materials/regenerate-questions?" + new URLSearchParams(longQuestionInput), { headers: { "X-Workbench-Question-Status": "question-status-v3" } });
+    longQuestions = await call(
+      ALICE,
+      "/materials/regenerate-questions?" +
+        new URLSearchParams(longQuestionInput),
+      { headers: { "X-Workbench-Question-Status": "question-status-v3" } },
+    );
   }
   assert.equal(longQuestions.modelJob.state, "complete");
   assert.ok(sends.length > beforeLongQuestions + 1);
@@ -881,104 +912,317 @@ test("configured production regenerates missing questions from confirmed origina
 
 test("configured visual continuation preserves two blank pages between content batches", async (t) => {
   const api = await apiFor(t);
-  const f = await runtimeFixture(t, { api, runtime: "D1", r2Buckets: ["MATERIAL_ORIGINALS", "MATERIAL_CLEAN"], enabled: false, origin: "https://runtime.example.invalid" });
+  const f = await runtimeFixture(t, {
+    api,
+    runtime: "D1",
+    r2Buckets: ["MATERIAL_ORIGINALS", "MATERIAL_CLEAN"],
+    enabled: false,
+    origin: "https://runtime.example.invalid",
+  });
   await learningSchema(f);
   await f.run("DELETE FROM course_catalog");
-  await f.run("INSERT INTO platform_owner(singleton,user_id,revision) VALUES(1,?,'synthetic-owner')", ALICE);
-  const monetary = { ...api.RUNTIME_PLATFORM_BUDGET_POLICY }; delete monetary.intakeIds; delete monetary.resourceScopes;
-  await f.run("INSERT INTO workbench_snapshot(id,payload) VALUES(?,?)", "stage2-budget:platform-ai-budget", JSON.stringify({ schemaVersion: "platform-ai-budget-v2", policyHash: await api.requestHash(monetary), revision: 0, reservations: [] }));
+  await f.run(
+    "INSERT INTO platform_owner(singleton,user_id,revision) VALUES(1,?,'synthetic-owner')",
+    ALICE,
+  );
+  const monetary = { ...api.RUNTIME_PLATFORM_BUDGET_POLICY };
+  delete monetary.intakeIds;
+  delete monetary.resourceScopes;
+  await f.run(
+    "INSERT INTO workbench_snapshot(id,payload) VALUES(?,?)",
+    "stage2-budget:platform-ai-budget",
+    JSON.stringify({
+      schemaVersion: "platform-ai-budget-v2",
+      policyHash: await api.requestHash(monetary),
+      revision: 0,
+      reservations: [],
+    }),
+  );
   let denyThird = false;
-  const originals = new Proxy(f.r2.MATERIAL_ORIGINALS, { get(target, key) {
-    if (key === "get") return async (name) => denyThird && /\/3$/.test(name) ? null : target.get(name);
-    const value = Reflect.get(target, key, target);
-    return typeof value === "function" ? value.bind(target) : value;
-  } });
-  Object.assign(f.env, { ACCOUNT_PREVIEW: undefined, ACCOUNT_PREVIEW_HTTP_ORIGIN: undefined, STAGE2_ACCESS_ENABLED: "true", MATERIAL_ORIGINALS: originals, MATERIAL_CLEAN: f.r2.MATERIAL_CLEAN, GRADER_API_KEY: "SYNTHETIC_ONLY" });
+  const originals = new Proxy(f.r2.MATERIAL_ORIGINALS, {
+    get(target, key) {
+      if (key === "get")
+        return async (name) =>
+          denyThird && /\/3$/.test(name) ? null : target.get(name);
+      const value = Reflect.get(target, key, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+  Object.assign(f.env, {
+    ACCOUNT_PREVIEW: undefined,
+    ACCOUNT_PREVIEW_HTTP_ORIGIN: undefined,
+    STAGE2_ACCESS_ENABLED: "true",
+    MATERIAL_ORIGINALS: originals,
+    MATERIAL_CLEAN: f.r2.MATERIAL_CLEAN,
+    GRADER_API_KEY: "SYNTHETIC_ONLY",
+  });
   const sends = [];
   const previousFetch = globalThis.fetch;
-  t.after(() => { globalThis.fetch = previousFetch; });
+  t.after(() => {
+    globalThis.fetch = previousFetch;
+  });
   globalThis.fetch = async (_url, init) => {
     const wire = JSON.parse(init.body);
-    const input = JSON.parse(JSON.parse(wire.messages[1].content[0].text).source.split("\n")[0]);
+    const input = JSON.parse(
+      JSON.parse(wire.messages[1].content[0].text).source.split("\n")[0],
+    );
     sends.push(input);
-    const visualPages = input.extractedPages.map(({ page }) => ({ page, unit: "page", text: page === 3 || page === 4 ? "" : `Synthetic recognized page ${page}.` }));
+    const visualPages = input.extractedPages.map(({ page }) => ({
+      page,
+      unit: "page",
+      text:
+        page === 3 || page === 4 ? "" : `Synthetic recognized page ${page}.`,
+    }));
     const first = visualPages[0];
-    const draft = { schemaVersion: "unnc-stage2-v1", classification: { courseId: input.courses[0].courseId, academicYear: input.courses[0].academicYear, term: input.courses[0].term, officialWeek: null, materialType: "lecture", title: first.text ? "Synthetic scanned material" : "UNTRUSTED BLANK BATCH", confidence: "high", evidence: [{ page: first.page, unit: "page", excerpt: first.text || "invented" }] }, tasks: [], warnings: [] };
-    return Response.json({ model: "deepseek-flash", choices: [{ finish_reason: "stop", message: { role: "assistant", content: JSON.stringify({ visualPages, draft }) } }], usage: { prompt_tokens: 1000, completion_tokens: 10, total_tokens: 1010 } });
+    const draft = {
+      schemaVersion: "unnc-stage2-v1",
+      classification: {
+        courseId: input.courses[0].courseId,
+        academicYear: input.courses[0].academicYear,
+        term: input.courses[0].term,
+        officialWeek: null,
+        materialType: "lecture",
+        title: first.text
+          ? "Synthetic scanned material"
+          : "UNTRUSTED BLANK BATCH",
+        confidence: "high",
+        evidence: [
+          { page: first.page, unit: "page", excerpt: first.text || "invented" },
+        ],
+      },
+      tasks: [],
+      warnings: [],
+    };
+    return Response.json({
+      model: "deepseek-flash",
+      choices: [
+        {
+          finish_reason: "stop",
+          message: {
+            role: "assistant",
+            content: JSON.stringify({ visualPages, draft }),
+          },
+        },
+      ],
+      usage: { prompt_tokens: 1000, completion_tokens: 10, total_tokens: 1010 },
+    });
   };
   const runtime = await api.ensureConfiguredProductionRuntime(f.env);
   const call = async (actor, route, options) => {
-    const request = await f.request(actor, route, options); request.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(actor));
-    const response = await runtime.request(request); const data = await response.json(); assert.equal(response.status, 200, JSON.stringify(data)); return data;
+    const request = await f.request(actor, route, options);
+    request.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(actor));
+    const response = await runtime.request(request);
+    const data = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(data));
+    return data;
   };
-  await call(ALICE, "/courses", { method: "POST", input: { contractVersion: "unnc-stage2-v1", operationId: crypto.randomUUID(), name: COURSE.name, code: COURSE.code, academicYear: COURSE.academicYear, term: COURSE.term } });
+  await call(ALICE, "/courses", {
+    method: "POST",
+    input: {
+      contractVersion: "unnc-stage2-v1",
+      operationId: crypto.randomUUID(),
+      name: COURSE.name,
+      code: COURSE.code,
+      academicYear: COURSE.academicYear,
+      term: COURSE.term,
+    },
+  });
   const courses = await call(ALICE, "/courses");
-  const courseId = Array.isArray(courses) ? courses[0].courseId : courses.courses[0].courseId;
-  const objects = Array.from(new TextDecoder().decode(textPdf("")).matchAll(/\d+ 0 obj\n([\s\S]*?)\nendobj/g), (match) => match[1]);
+  const courseId = Array.isArray(courses)
+    ? courses[0].courseId
+    : courses.courses[0].courseId;
+  const objects = Array.from(
+    new TextDecoder()
+      .decode(textPdf(""))
+      .matchAll(/\d+ 0 obj\n([\s\S]*?)\nendobj/g),
+    (match) => match[1],
+  );
   const refs = [3, ...Array.from({ length: 8 }, (_, index) => index + 6)];
   objects[1] = `<< /Type /Pages /Kids [${refs.map((id) => `${id} 0 R`).join(" ")}] /Count 9 >>`;
   objects.push(...Array(8).fill(objects[2]));
-  let pdf = "%PDF-1.7\n"; const offsets = [];
-  objects.forEach((object, index) => { offsets.push(pdf.length); pdf += `${index + 1} 0 obj\n${object}\nendobj\n`; });
-  const xref = pdf.length; pdf += `xref\n0 ${offsets.length + 1}\n0000000000 65535 f \n${offsets.map((n) => `${String(n).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size ${offsets.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-  const png = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC", "base64"));
-  const form = new FormData(); form.set("contractVersion", "unnc-stage2-v1"); form.set("operationId", crypto.randomUUID()); form.set("filename", "synthetic.pdf"); form.set("file", new Blob([pdf]), "synthetic.pdf"); form.set("processingMode", "automatic"); form.set("courseId", courseId); form.set("generateExercises", "false"); form.set("visualContinuation", "true"); form.set("reviewBeforeArchive", "true");
-  for (let page = 1; page <= 8; page++) form.set(`image${page}`, new Blob([png]), `page-${page}.png`);
+  let pdf = "%PDF-1.7\n";
+  const offsets = [];
+  objects.forEach((object, index) => {
+    offsets.push(pdf.length);
+    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
+  });
+  const xref = pdf.length;
+  pdf += `xref\n0 ${offsets.length + 1}\n0000000000 65535 f \n${offsets.map((n) => `${String(n).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size ${offsets.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  const png = Uint8Array.from(
+    Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC",
+      "base64",
+    ),
+  );
+  const form = new FormData();
+  form.set("contractVersion", "unnc-stage2-v1");
+  form.set("operationId", crypto.randomUUID());
+  form.set("filename", "synthetic.pdf");
+  form.set("file", new Blob([pdf]), "synthetic.pdf");
+  form.set("processingMode", "automatic");
+  form.set("courseId", courseId);
+  form.set("generateExercises", "false");
+  form.set("visualContinuation", "true");
+  form.set("reviewBeforeArchive", "true");
+  for (let page = 1; page <= 8; page++)
+    form.set(`image${page}`, new Blob([png]), `page-${page}.png`);
   const upload = await call(ALICE, "/intake/upload", { method: "POST", form });
   await runtime.automatic(false);
-  const parsed = await call(ALICE, `/intake/status?intakeId=${upload.intakeId}`);
+  const parsed = await call(
+    ALICE,
+    `/intake/status?intakeId=${upload.intakeId}`,
+  );
   assert.equal(parsed.document.unitCount, 9);
-  const continuation = new FormData(); continuation.set("contractVersion", "unnc-stage2-v1"); continuation.set("operationId", crypto.randomUUID()); continuation.set("intakeId", upload.intakeId); continuation.set("expectedRevision", parsed.revision); continuation.set("firstPage", "9"); continuation.set("image1", new Blob([png]), "page-9.png");
-  await call(ALICE, "/intake/visual-batch", { method: "POST", form: continuation });
+  const continuation = new FormData();
+  continuation.set("contractVersion", "unnc-stage2-v1");
+  continuation.set("operationId", crypto.randomUUID());
+  continuation.set("intakeId", upload.intakeId);
+  continuation.set("expectedRevision", parsed.revision);
+  continuation.set("firstPage", "9");
+  continuation.set("image1", new Blob([png]), "page-9.png");
+  await call(ALICE, "/intake/visual-batch", {
+    method: "POST",
+    form: continuation,
+  });
   const prepare = f.DB.prepare;
   let injected = false;
   f.DB.prepare = (sql) => {
     const statement = prepare(sql);
-    if (!sql.startsWith("UPDATE material_model_calls SET state='complete'")) return statement;
-    return { bind(...bindings) { const bound = statement.bind(...bindings); return { async run() { if (!injected) { injected = true; throw Error("SYNTHETIC_CAPTURE_ACK_LOST"); } return bound.run(); } }; } };
+    if (!sql.startsWith("UPDATE material_model_calls SET state='complete'"))
+      return statement;
+    return {
+      bind(...bindings) {
+        const bound = statement.bind(...bindings);
+        return {
+          async run() {
+            if (!injected) {
+              injected = true;
+              throw Error("SYNTHETIC_CAPTURE_ACK_LOST");
+            }
+            return bound.run();
+          },
+        };
+      },
+    };
   };
-  try { await runtime.automatic(false); } finally { f.DB.prepare = prepare; }
+  try {
+    await runtime.automatic(false);
+  } finally {
+    f.DB.prepare = prepare;
+  }
   assert.equal(injected, true);
-  const interrupted = JSON.parse((await f.DB.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(upload.intakeId).first()).payload);
+  const interrupted = JSON.parse(
+    (
+      await f.DB.prepare(
+        "SELECT payload FROM material_intakes WHERE intake_id=?",
+      )
+        .bind(upload.intakeId)
+        .first()
+    ).payload,
+  );
   assert.equal(interrupted.status.modelJob.state, "unknown");
   assert.equal(sends.length, 1);
   denyThird = true;
   await runtime.automatic(false);
-  let failed = JSON.parse((await f.DB.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(upload.intakeId).first()).payload);
+  let failed = JSON.parse(
+    (
+      await f.DB.prepare(
+        "SELECT payload FROM material_intakes WHERE intake_id=?",
+      )
+        .bind(upload.intakeId)
+        .first()
+    ).payload,
+  );
   assert.equal(failed.status.modelJob.state, "failed");
   assert.equal(failed.visualBatches.batches[0].state, "complete");
   assert.equal(failed.visualBatches.batches[1].state, "not_sent");
   assert.equal(sends.length, 1);
-  const progress = await call(ALICE, `/intake/visual-progress?intakeId=${upload.intakeId}`);
+  const progress = await call(
+    ALICE,
+    `/intake/visual-progress?intakeId=${upload.intakeId}`,
+  );
   assert.equal(progress.resumable, true);
-  const resume = { contractVersion: "unnc-stage2-v1", operationId: crypto.randomUUID(), intakeId: upload.intakeId, expectedRevision: progress.revision };
-  const foreign = await f.request(BOB, "/intake/visual-resume", { method: "POST", input: resume });
+  const resume = {
+    contractVersion: "unnc-stage2-v1",
+    operationId: crypto.randomUUID(),
+    intakeId: upload.intakeId,
+    expectedRevision: progress.revision,
+  };
+  const foreign = await f.request(BOB, "/intake/visual-resume", {
+    method: "POST",
+    input: resume,
+  });
   foreign.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(BOB));
   assert.notEqual((await runtime.request(foreign)).status, 200);
   denyThird = false;
-  const resumed = await call(ALICE, "/intake/visual-resume", { method: "POST", input: resume });
+  const resumed = await call(ALICE, "/intake/visual-resume", {
+    method: "POST",
+    input: resume,
+  });
   assert.equal(resumed.modelJob.state, "queued");
-  assert.deepEqual(await call(ALICE, "/intake/visual-resume", { method: "POST", input: resume }), resumed);
-  const afterResume = JSON.parse((await f.DB.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(upload.intakeId).first()).payload);
-  assert.equal(afterResume.visualBatches.batches[0].operationId, failed.visualBatches.batches[0].operationId);
-  assert.notEqual(afterResume.visualBatches.batches[1].operationId, failed.visualBatches.batches[1].operationId);
+  assert.deepEqual(
+    await call(ALICE, "/intake/visual-resume", {
+      method: "POST",
+      input: resume,
+    }),
+    resumed,
+  );
+  const afterResume = JSON.parse(
+    (
+      await f.DB.prepare(
+        "SELECT payload FROM material_intakes WHERE intake_id=?",
+      )
+        .bind(upload.intakeId)
+        .first()
+    ).payload,
+  );
+  assert.equal(
+    afterResume.visualBatches.batches[0].operationId,
+    failed.visualBatches.batches[0].operationId,
+  );
+  assert.notEqual(
+    afterResume.visualBatches.batches[1].operationId,
+    failed.visualBatches.batches[1].operationId,
+  );
   let record;
   for (let attempt = 0; attempt < 5; attempt++) {
     await runtime.automatic(false);
-    const row = await f.DB.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(upload.intakeId).first();
+    const row = await f.DB.prepare(
+      "SELECT payload FROM material_intakes WHERE intake_id=?",
+    )
+      .bind(upload.intakeId)
+      .first();
     record = JSON.parse(row.payload);
     if (record.status.modelJob.state === "complete") break;
   }
-  assert.equal(record.status.modelJob.state, "complete", JSON.stringify(record.status));
+  assert.equal(
+    record.status.modelJob.state,
+    "complete",
+    JSON.stringify(record.status),
+  );
   assert.equal(sends.length, 5);
-  assert.deepEqual(sends.map((item) => item.extractedPages.map((page) => page.page)), [[1,2],[3,4],[5,6],[7,8],[9]]);
+  assert.deepEqual(
+    sends.map((item) => item.extractedPages.map((page) => page.page)),
+    [[1, 2], [3, 4], [5, 6], [7, 8], [9]],
+  );
   assert.equal(record.pages[2].text, "");
   assert.equal(record.pages[3].text, "");
-  assert.equal(record.draft.value.classification.title, "Synthetic scanned material");
+  assert.equal(
+    record.draft.value.classification.title,
+    "Synthetic scanned material",
+  );
   assert.equal(record.pages[8].text, "Synthetic recognized page 9.");
   if (record.autoProcess.state !== "needs_review") {
     await runtime.automatic(false);
-    record = JSON.parse((await f.DB.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(upload.intakeId).first()).payload);
+    record = JSON.parse(
+      (
+        await f.DB.prepare(
+          "SELECT payload FROM material_intakes WHERE intake_id=?",
+        )
+          .bind(upload.intakeId)
+          .first()
+      ).payload,
+    );
   }
   assert.equal(record.autoProcess.state, "needs_review");
   assert.equal(record.status.receipt.materialVersionId, null);

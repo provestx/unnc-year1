@@ -130,7 +130,13 @@ async function stop() {
 }
 async function login(page, username) {
   await page.goto(origin + "/auth/login");
-  await page.getByLabel("用户名", { exact: true }).fill(username);
+  assert.ok(
+    ["alice_demo", "bob_demo"].includes(username),
+    "Known synthetic account required",
+  );
+  await page
+    .getByLabel("邮箱", { exact: true })
+    .fill(username + "@example.invalid");
   await page.getByLabel("密码", { exact: true }).fill(credentials[username]);
   await page.getByRole("button", { name: "进入工作台", exact: true }).click();
   await page

@@ -229,7 +229,8 @@ test("a proved not-sent batch is checkpointed before one replacement", async () 
   const previous = current.batches[0].operationId;
   const calls = [];
   const result = await runTextBatchStep({
-    state: current, pages,
+    state: current,
+    pages,
     checkpoint: async (before, after) => {
       assert.deepEqual(before, current);
       current = after;
@@ -250,27 +251,72 @@ test("a proved not-sent batch is checkpointed before one replacement", async () 
   assert.equal(await verifyTextBatchState(result.state, pages), true);
   let count = 0;
   current = await create();
-  await assert.rejects(runTextBatchStep({ state: current, pages,
-    checkpoint: async (before, after) => { current = after; return true; },
-    run: async () => { count++; throw new ModelNotSentError(); },
-  }), ModelNotSentError);
+  await assert.rejects(
+    runTextBatchStep({
+      state: current,
+      pages,
+      checkpoint: async (before, after) => {
+        current = after;
+        return true;
+      },
+      run: async () => {
+        count++;
+        throw new ModelNotSentError();
+      },
+    }),
+    ModelNotSentError,
+  );
   assert.equal(count, 2);
   assert.equal(current.batches[0].state, "pending");
+});
+
+test("a proved quota refusal never sends or automatically replaces the child", async () => {
+  const state = await create();
+  let calls = 0;
+  let checkpoints = 0;
+  await assert.rejects(
+    runTextBatchStep({
+      state,
+      pages,
+      checkpoint: async () => {
+        checkpoints++;
+        return true;
+      },
+      run: async () => {
+        calls++;
+        throw new ModelNotSentError("USAGE_LIMIT", 429, true);
+      },
+    }),
+    (error) =>
+      error instanceof ModelNotSentError && error.code === "USAGE_LIMIT",
+  );
+  assert.equal(calls, 1);
+  assert.equal(checkpoints, 0);
+  assert.equal(state.batches[0].state, "pending");
+  assert.equal(state.batches[0].retry, undefined);
 });
 
 test("capture-only preparation failure cannot replace an uncertain child", async () => {
   let current = await create();
   const previous = current.batches[0].operationId;
   let calls = 0;
-  await assert.rejects(runTextBatchStep({
-    state: current, pages, captureOnly: true,
-    checkpoint: async (before, after) => { current = after; return true; },
-    run: async ({ capturedOnly }) => {
-      calls++;
-      assert.equal(capturedOnly, true);
-      throw new ModelNotSentError();
-    },
-  }), ModelNotSentError);
+  await assert.rejects(
+    runTextBatchStep({
+      state: current,
+      pages,
+      captureOnly: true,
+      checkpoint: async (before, after) => {
+        current = after;
+        return true;
+      },
+      run: async ({ capturedOnly }) => {
+        calls++;
+        assert.equal(capturedOnly, true);
+        throw new ModelNotSentError();
+      },
+    }),
+    ModelNotSentError,
+  );
   assert.equal(calls, 1);
   assert.equal(current.batches[0].operationId, previous);
   assert.equal(current.batches[0].state, "unknown");
@@ -280,11 +326,18 @@ test("capture-only preparation failure cannot replace an uncertain child", async
 test("a failed retry checkpoint cannot dispatch a replacement child", async () => {
   const state = await create();
   let calls = 0;
-  await assert.rejects(runTextBatchStep({
-    state, pages,
-    checkpoint: async () => false,
-    run: async () => { calls++; throw new ModelNotSentError(); },
-  }), { code: "REVISION_CONFLICT" });
+  await assert.rejects(
+    runTextBatchStep({
+      state,
+      pages,
+      checkpoint: async () => false,
+      run: async () => {
+        calls++;
+        throw new ModelNotSentError();
+      },
+    }),
+    { code: "REVISION_CONFLICT" },
+  );
   assert.equal(calls, 1);
   assert.equal(state.batches[0].retry, undefined);
 });

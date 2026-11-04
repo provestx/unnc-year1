@@ -64,25 +64,47 @@ const server = http.createServer(async (req, res) => {
   }
   if (url.pathname.endsWith("/review-attempt")) {
     res.setHeader("Content-Type", "application/json");
-    return res.end(JSON.stringify({ contractVersion: "unnc-stage2-v1", remaining: null, sessionId: existingAttempt ? opened : null }));
+    return res.end(
+      JSON.stringify({
+        contractVersion: "unnc-stage2-v1",
+        remaining: null,
+        sessionId: existingAttempt ? opened : null,
+      }),
+    );
   }
   if (url.pathname.endsWith("/session")) {
     res.setHeader("Content-Type", "application/json");
-    return res.end(JSON.stringify({
-      contractVersion: "unnc-stage2-v1",
-      session: {
-        ownerId: account, sessionId: opened, revision: rev,
-        source: {
-          selection: source, fingerprint: "a".repeat(64),
-          questions: [{ questionId: "Q1", prompt: "Synthetic question", sources: [{ page: 1, excerptHash: "b".repeat(64) }] }],
+    return res.end(
+      JSON.stringify({
+        contractVersion: "unnc-stage2-v1",
+        session: {
+          ownerId: account,
+          sessionId: opened,
+          revision: rev,
+          source: {
+            selection: source,
+            fingerprint: "a".repeat(64),
+            questions: [
+              {
+                questionId: "Q1",
+                prompt: "Synthetic question",
+                sources: [{ page: 1, excerptHash: "b".repeat(64) }],
+              },
+            ],
+          },
+          mode: "recall",
+          reviewBasis: { sessionId: basis, answerId: answer },
+          answers: [],
+          job: null,
+          state: "active",
+          createdAt: "2026-10-29T00:00:00.000Z",
+          updatedAt: "2026-10-29T00:00:00.000Z",
+          archivedAt: null,
+          retentionUntil: null,
         },
-        mode: "recall", reviewBasis: { sessionId: basis, answerId: answer },
-        answers: [], job: null, state: "active",
-        createdAt: "2026-10-29T00:00:00.000Z", updatedAt: "2026-10-29T00:00:00.000Z",
-        archivedAt: null, retentionUntil: null,
-      },
-      remaining: null,
-    }));
+        remaining: null,
+      }),
+    );
   }
   if (url.pathname.endsWith("/review-target")) {
     targetReads++;

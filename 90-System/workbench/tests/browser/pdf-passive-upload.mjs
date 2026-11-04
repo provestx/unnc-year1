@@ -101,16 +101,29 @@ function lateMixedPdf() {
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     `<< /Type /Pages /Kids [${Array.from({ length: 9 }, (_, i) => `${i + 3} 0 R`).join(" ")}] /Count 9 >>`,
-    ...Array.from({ length: 9 }, (_, i) => `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Resources << /Font << /F1 12 0 R >> >> /Contents ${i === 8 ? 14 : 13} 0 R >>`),
+    ...Array.from(
+      { length: 9 },
+      (_, i) =>
+        `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Resources << /Font << /F1 12 0 R >> >> /Contents ${i === 8 ? 14 : 13} 0 R >>`,
+    ),
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     `<< /Length ${text.length} >>\nstream\n${text}\nendstream`,
     "<< /Length 0 >>\nstream\n\nendstream",
   ];
   let pdf = "%PDF-1.7\n";
   const offsets = [0];
-  objects.forEach((object, index) => { offsets.push(pdf.length); pdf += `${index + 1} 0 obj\n${object}\nendobj\n`; });
+  objects.forEach((object, index) => {
+    offsets.push(pdf.length);
+    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
+  });
   const xref = pdf.length;
-  pdf += `xref\n0 ${offsets.length}\n0000000000 65535 f \n` + offsets.slice(1).map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`).join("") + `trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  pdf +=
+    `xref\n0 ${offsets.length}\n0000000000 65535 f \n` +
+    offsets
+      .slice(1)
+      .map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`)
+      .join("") +
+    `trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
   return [...new TextEncoder().encode(pdf)];
 }
 const browser = await chromium.launch({
@@ -130,23 +143,44 @@ test("a later PDF image range retains original page numbers", async () => {
     const page = await context.newPage();
     await page.goto(origin);
     await page.waitForFunction(() => typeof window.runPdfBatch === "function");
-    const names = await page.evaluate((bytes) => window.runPdfBatch(bytes, 2), mixedPdf());
+    const names = await page.evaluate(
+      (bytes) => window.runPdfBatch(bytes, 2),
+      mixedPdf(),
+    );
     assert.deepEqual(names, ["page-2.png"]);
-    const ninth = await page.evaluate((bytes) => window.runPdfBatch(bytes, 9), lateMixedPdf());
+    const ninth = await page.evaluate(
+      (bytes) => window.runPdfBatch(bytes, 9),
+      lateMixedPdf(),
+    );
     assert.deepEqual(ninth, ["page-9.png"]);
-    const plan = await page.evaluate((bytes) => window.runPdfPlan(bytes), lateMixedPdf());
+    const plan = await page.evaluate(
+      (bytes) => window.runPdfPlan(bytes),
+      lateMixedPdf(),
+    );
     assert.equal(plan.continuationPages, 9);
     assert.equal(plan.names.length, 8);
     assert.equal(plan.names[0], "page-1.png");
-  } finally { await context.close(); }
+  } finally {
+    await context.close();
+  }
 });
 
-test("archived PDF explicitly renders the first page even if the browser sees text",async()=>{
-  const context=await browser.newContext();
-  try{const page=await context.newPage();await page.goto(origin);await page.waitForFunction(()=>typeof window.runArchivedPdf==="function");
-    const names=await page.evaluate((bytes)=>window.runArchivedPdf(bytes,1),[...textPdf("Synthetic text")]);
-    assert.deepEqual(names,["page-1.png"]);
-  }finally{await context.close();}
+test("archived PDF explicitly renders the first page even if the browser sees text", async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await page.goto(origin);
+    await page.waitForFunction(
+      () => typeof window.runArchivedPdf === "function",
+    );
+    const names = await page.evaluate(
+      (bytes) => window.runArchivedPdf(bytes, 1),
+      [...textPdf("Synthetic text")],
+    );
+    assert.deepEqual(names, ["page-1.png"]);
+  } finally {
+    await context.close();
+  }
 });
 
 test("archived PDF above 20 MiB renders the original page through file ranges", async () => {

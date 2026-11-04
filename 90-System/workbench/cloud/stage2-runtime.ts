@@ -22,9 +22,11 @@ import type { MaterialLifecyclePort } from "../lib/materials/lifecycle";
 import { z } from "zod";
 import { createStage2AccessAssembly } from "./stage2-access-assembly";
 import { AccessError } from "./access/grants";
-import { accessErrorResponse } from "./access/identity";
+import { accessErrorResponse, createIdentityPort } from "./access/identity";
+import { stage2Request } from "./stage2-router";
 import {
   isolatedAccountMode,
+  configureNativeAccountPolicy,
   emptyAccountData,
   type AccountEnv,
 } from "./accounts";
@@ -100,6 +102,7 @@ export type Stage2Package = {
   background: {
     learning?(dryRun: boolean): Promise<readonly string[]>;
     automatic?(dryRun: boolean): Promise<readonly string[]>;
+    automaticStaged?(dryRun: boolean): Promise<readonly string[]>;
     process(job: Stage2WorkJob): Promise<boolean>;
     pendingJobs(intakeId?: string): Promise<readonly Stage2WorkJob[]>;
     enqueue(job: Stage2WorkJob): Promise<void>;
@@ -487,6 +490,16 @@ export function createStage2Runtime(
         return modules.background.automatic?.(dryRun) ?? [];
       });
     },
+    async automaticStaged(dryRun = true) {
+      if (options.productionAuthority)
+        assertProductionBinding(env, options.productionAuthority);
+      return withMaintenanceEpoch(env.DB, async () => {
+        if (env.STAGE2_ACCESS_ENABLED !== "true")
+          throw new AccessError("UNAVAILABLE", 503, true);
+        if (!dryRun) await assertMaintenanceOpen(env.DB);
+        return modules.background.automaticStaged?.(dryRun) ?? [];
+      });
+    },
   };
   if (options.productionAuthority)
     productionRuntimes.set(runtime, {
@@ -533,7 +546,7 @@ export async function commitReviewedProductionRuntime(
 export async function reconcileScheduledStage2(
   env: AccountEnv & { STAGE2_MAINTENANCE_ENABLED?: string },
   cron?: string,
-  scope?: "automatic_upload",
+  scope?: "automatic_upload" | "automatic_upload_staged",
 ) {
   const runtime = stage2Runtime(env);
   if (!runtime) return;
@@ -545,7 +558,10 @@ export async function reconcileScheduledStage2(
       : env.STAGE2_MAINTENANCE_ENABLED !== "true";
   // Existing afternoon schedules keep their previous behavior. Only the
   // separately installed minute trigger executes the new opted-in queue.
-  if (scope === "automatic_upload") return dryRun ? [] : runtime.automatic(false);
+  if (scope === "automatic_upload")
+    return dryRun ? [] : runtime.automatic(false);
+  if (scope === "automatic_upload_staged")
+    return dryRun ? [] : runtime.automaticStaged(false);
   if (cron === "* * * * *") {
     const learning = await runtime.reconcileLearning(dryRun);
     return [...learning, ...(await runtime.automatic(dryRun))];
@@ -564,8 +580,27 @@ export async function stage2PublicRequest(
   const path = new URL(request.url).pathname;
   if (!path.startsWith("/api/local/v2/")) return null;
   const runtime = stage2Runtime(env);
-  if (!runtime)
+  if (!runtime) {
+    // Account identity must remain readable when reviewed AI assembly is
+    // unavailable. Reuse the normal router and authoritative identity port;
+    // no learning, intake or mutation adapters are installed by this path.
+    if (
+      path === "/api/local/v2/me" &&
+      request.method === "GET" &&
+      !isolatedAccountMode(env) &&
+      env.STAGE2_ACCESS_ENABLED === "true" &&
+      env.ACCOUNTS_ENABLED === "true" &&
+      env.DB
+    ) {
+      configureNativeAccountPolicy(env.DB);
+      bindAccountLifecycle(env.DB, []);
+      return stage2Request(request, {
+        identity: createIdentityPort(env, { readOnly: true }),
+        mutationGuard: async () => { throw new AccessError("UNAVAILABLE", 503, true); },
+      });
+    }
     return accessErrorResponse(new AccessError("UNAVAILABLE", 503, true));
+  }
   return runtime.request(request, waitUntil);
 }
 export async function consumeStage2ParseBatch(

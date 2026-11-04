@@ -19,6 +19,10 @@ import {
   screenshotContent,
 } from "./intake/deepseek";
 import { DEEPSEEK_CNY_CATALOGUE } from "./pricing-offline/catalogue.mjs";
+import {
+  recallPairsFromDomain,
+  structuredRecallFormat,
+} from "./learning/structured-grade-format";
 
 export type ModelPurpose = "intake_draft" | "private_learning_grade" | "ocr";
 export type ModelRequestEvidence = {
@@ -631,6 +635,8 @@ export async function revalidatePreparedModelAuthority(
 export type ModelRequestInput = {
   domainBinding?: { requestHash: string; sourceFingerprint: string };
   disablePromptCache?: true;
+  legacyRecallReasoning?: true;
+  structuredRecallPairs?: readonly { answerId: string; questionId: string }[];
   actor: TrustedPrincipal;
   purpose: ModelPurpose;
   operationId: string;
@@ -670,6 +676,8 @@ function modelBody(
   maxOutputTokens: number,
   content: unknown,
   disablePromptCache?: true,
+  structuredRecallPairs?: ModelRequestInput["structuredRecallPairs"],
+  legacyRecallReasoning?: true,
 ) {
   const isOpenAI = state.evidence.provider === "openai";
   return JSON.stringify({
@@ -681,8 +689,7 @@ function modelBody(
     ...(isOpenAI
       ? {
           reasoning_effort:
-            purpose === "intake_draft" &&
-            template.id !== INTAKE_RECALL_ONLY_TEMPLATE_ID
+            purpose === "intake_draft" && !legacyRecallReasoning
               ? "none"
               : "low",
         }
@@ -693,7 +700,9 @@ function modelBody(
               : "intake_recognition"
             : purpose,
         )),
-    response_format: { type: "json_object" },
+    response_format: structuredRecallPairs
+      ? structuredRecallFormat(structuredRecallPairs)
+      : { type: "json_object" },
     ...(isOpenAI
       ? {
           max_completion_tokens: maxOutputTokens,
@@ -758,7 +767,13 @@ export async function prepareModelRequest(
   fresh(state, now);
   if (
     Object.keys(input)
-      .filter((key) => key !== "domainBinding" && key !== "disablePromptCache")
+      .filter(
+        (key) =>
+          key !== "domainBinding" &&
+          key !== "disablePromptCache" &&
+          key !== "legacyRecallReasoning" &&
+          key !== "structuredRecallPairs",
+      )
       .sort()
       .join(",") !==
     "actor,attemptId,maxOutputTokens,operationId,purpose,resource,source,templateId"
@@ -769,6 +784,32 @@ export async function prepareModelRequest(
     (input.disablePromptCache !== true || state.evidence.provider !== "openai")
   )
     fail("INVALID_INPUT");
+  if (
+    input.structuredRecallPairs !== undefined &&
+    (state.evidence.provider !== "openai" ||
+      input.purpose !== "private_learning_grade" ||
+      input.source.kind !== "text")
+  )
+    fail("INVALID_INPUT");
+  if (
+    input.legacyRecallReasoning !== undefined &&
+    (input.legacyRecallReasoning !== true ||
+      state.evidence.provider !== "openai" ||
+      input.purpose !== "intake_draft" ||
+      input.templateId !== INTAKE_RECALL_ONLY_TEMPLATE_ID)
+  )
+    fail("INVALID_INPUT");
+  if (input.structuredRecallPairs && input.source.kind === "text") {
+    try {
+      const derived = recallPairsFromDomain(JSON.parse(input.source.text));
+      if (
+        JSON.stringify(derived) !== JSON.stringify(input.structuredRecallPairs)
+      )
+        throw new Error();
+    } catch {
+      fail("INVALID_INPUT");
+    }
+  }
   exact(id, input.operationId);
   exact(id, input.attemptId);
   exact(
@@ -918,6 +959,8 @@ export async function prepareModelRequest(
     input.maxOutputTokens,
     content,
     input.disablePromptCache,
+    input.structuredRecallPairs,
+    input.legacyRecallReasoning,
   );
   const inputBytes = encoder.encode(body).length;
   if (

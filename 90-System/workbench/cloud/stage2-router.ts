@@ -447,17 +447,35 @@ async function readVisualContinuation(request: Request) {
   return { ...fields, images };
 }
 async function readArchivedOcrPage(request: Request) {
-  if (!request.headers.get("Content-Type")?.startsWith("multipart/form-data;")) throw new Stage2BoundaryError("INVALID_INPUT", 415);
+  if (!request.headers.get("Content-Type")?.startsWith("multipart/form-data;"))
+    throw new Stage2BoundaryError("INVALID_INPUT", 415);
   const bytes = await boundedBytes(request, 9 * 1024 * 1024);
   let form: FormData;
-  try { form = await new Response(bytes, { headers: request.headers }).formData(); }
-  catch { throw new Stage2BoundaryError("INVALID_INPUT", 400); }
+  try {
+    form = await new Response(bytes, { headers: request.headers }).formData();
+  } catch {
+    throw new Stage2BoundaryError("INVALID_INPUT", 400);
+  }
   const entries = [...form.entries()];
-  if (new Set(entries.map(([key]) => key)).size !== entries.length) throw new Stage2BoundaryError("INVALID_INPUT");
-  const fields = parsed(z.object({contractVersion:z.literal(CONTRACT_VERSION),revisionId:uuid,page:z.coerce.number().int().min(1).max(2000)}).strict(),
-    Object.fromEntries(entries.filter(([key]) => key !== "image")));
+  if (new Set(entries.map(([key]) => key)).size !== entries.length)
+    throw new Stage2BoundaryError("INVALID_INPUT");
+  const fields = parsed(
+    z
+      .object({
+        contractVersion: z.literal(CONTRACT_VERSION),
+        revisionId: uuid,
+        page: z.coerce.number().int().min(1).max(2000),
+      })
+      .strict(),
+    Object.fromEntries(entries.filter(([key]) => key !== "image")),
+  );
   const image = form.get("image");
-  if (!(image instanceof Blob) || image.size < 1 || image.size > 8 * 1024 * 1024) throw new Stage2BoundaryError("INVALID_INPUT", 413);
+  if (
+    !(image instanceof Blob) ||
+    image.size < 1 ||
+    image.size > 8 * 1024 * 1024
+  )
+    throw new Stage2BoundaryError("INVALID_INPUT", 413);
   return { ...fields, bytes: new Uint8Array(await image.arrayBuffer()) };
 }
 function adapterAvailable(route: RouteSpec, adapters: Stage2Adapters) {
@@ -493,7 +511,11 @@ function adapterAvailable(route: RouteSpec, adapters: Stage2Adapters) {
   else if (route.path.endsWith("/materials/pdf-annotations"))
     requireAdapter(adapters.intake?.materialPdfAnnotations);
   else if (route.path.endsWith("/materials/archived-ocr"))
-    requireAdapter(route.method === "GET" ? adapters.intake?.archivedOcrStatus : adapters.intake?.archivedOcrStart);
+    requireAdapter(
+      route.method === "GET"
+        ? adapters.intake?.archivedOcrStatus
+        : adapters.intake?.archivedOcrStart,
+    );
   else if (route.path.endsWith("/materials/archived-ocr-page"))
     requireAdapter(adapters.intake?.archivedOcrPage);
   else if (route.path.endsWith("/materials/archived-ocr-advance"))
@@ -586,19 +608,23 @@ async function dispatch(
         await learning.saveReviewPreferences(principal, input),
       );
     }
+    if (path.endsWith("/calendar-provenance")) {
+      query(url, z.object({}).strict());
+      return learningJson({
+        provenance: await requireAdapter(adapters.calendarProvenance)(
+          principal,
+        ),
+      });
+    }
     if (path.endsWith("/calendar")) {
       const input = query(
         url,
         z.object({ from: z.string(), to: z.string() }).strict(),
       );
-      const calendar = await learning.readCalendarActivity(
-        principal,
-        input.from,
-        input.to,
-      );
-      const provenance = await requireAdapter(adapters.calendarProvenance)(
-        principal,
-      );
+      const [calendar, provenance] = await Promise.all([
+        learning.readCalendarActivity(principal, input.from, input.to),
+        requireAdapter(adapters.calendarProvenance)(principal),
+      ]);
       return learningJson({
         calendar: {
           ...calendar,
@@ -1085,24 +1111,61 @@ async function dispatch(
     );
   }
   if (path === "/api/local/v2/materials/pdf-annotations") {
-    const materialVersionId=query(url,queryVersion).materialVersionId;
-    return json({contractVersion:CONTRACT_VERSION,materialVersionId,annotations:await requireAdapter(adapters.intake?.materialPdfAnnotations)(principal,materialVersionId)});
+    const materialVersionId = query(url, queryVersion).materialVersionId;
+    return json({
+      contractVersion: CONTRACT_VERSION,
+      materialVersionId,
+      annotations: await requireAdapter(
+        adapters.intake?.materialPdfAnnotations,
+      )(principal, materialVersionId),
+    });
   }
   if (path === "/api/local/v2/materials/archived-ocr") {
-    const progress = request.method === "GET"
-      ? await requireAdapter(adapters.intake?.archivedOcrStatus)(principal, query(url, queryVersion).materialVersionId)
-      : await (async () => { const input = parsed(regenerateQuestionsSchema, await readJson(request));
-          return requireAdapter(adapters.intake?.archivedOcrStart)(principal, input.materialVersionId, input.operationId); })();
+    const progress =
+      request.method === "GET"
+        ? await requireAdapter(adapters.intake?.archivedOcrStatus)(
+            principal,
+            query(url, queryVersion).materialVersionId,
+          )
+        : await (async () => {
+            const input = parsed(
+              regenerateQuestionsSchema,
+              await readJson(request),
+            );
+            return requireAdapter(adapters.intake?.archivedOcrStart)(
+              principal,
+              input.materialVersionId,
+              input.operationId,
+            );
+          })();
     return json({ contractVersion: CONTRACT_VERSION, progress });
   }
   if (path === "/api/local/v2/materials/archived-ocr-advance") {
-    const input = parsed(z.object({contractVersion:z.literal(CONTRACT_VERSION),revisionId:uuid,retryUnsent:z.boolean().optional()}).strict(), await readJson(request));
-    const progress = await requireAdapter(adapters.intake?.archivedOcrAdvance)(principal, input.revisionId, input.retryUnsent === true);
+    const input = parsed(
+      z
+        .object({
+          contractVersion: z.literal(CONTRACT_VERSION),
+          revisionId: uuid,
+          retryUnsent: z.boolean().optional(),
+        })
+        .strict(),
+      await readJson(request),
+    );
+    const progress = await requireAdapter(adapters.intake?.archivedOcrAdvance)(
+      principal,
+      input.revisionId,
+      input.retryUnsent === true,
+    );
     return json({ contractVersion: CONTRACT_VERSION, progress });
   }
   if (path === "/api/local/v2/materials/archived-ocr-page") {
     const input = await readArchivedOcrPage(request);
-    const progress = await requireAdapter(adapters.intake?.archivedOcrPage)(principal, input.revisionId, input.page, input.bytes);
+    const progress = await requireAdapter(adapters.intake?.archivedOcrPage)(
+      principal,
+      input.revisionId,
+      input.page,
+      input.bytes,
+    );
     return json({ contractVersion: CONTRACT_VERSION, progress });
   }
   if (path === "/api/local/v2/materials/regenerate-questions") {
@@ -1127,13 +1190,20 @@ async function dispatch(
       QUESTION_STATUS_FORMAT
     )
       return json(status);
-    if (request.headers.get(QUESTION_STATUS_FORMAT_HEADER) === QUESTION_STATUS_FORMAT_V4) {
-      if (status.providerRejection !== "access_denied_partial") return json(status);
+    if (
+      request.headers.get(QUESTION_STATUS_FORMAT_HEADER) ===
+      QUESTION_STATUS_FORMAT_V4
+    ) {
+      if (status.providerRejection !== "access_denied_partial")
+        return json(status);
       const { providerRejection: _partial, ...v4 } = status;
       void _partial;
       return json(v4);
     }
-    if (request.headers.get(QUESTION_STATUS_FORMAT_HEADER) === QUESTION_STATUS_FORMAT_V3) {
+    if (
+      request.headers.get(QUESTION_STATUS_FORMAT_HEADER) ===
+      QUESTION_STATUS_FORMAT_V3
+    ) {
       const { providerRejection: _rejection, ...v3 } = status;
       void _rejection;
       return json(v3);
@@ -1222,10 +1292,22 @@ async function dispatch(
       });
     }
     if (path.endsWith("/visual-progress"))
-      return json(await requireAdapter(intake.visualProgress)(principal, query(url, queryIntake).intakeId));
+      return json(
+        await requireAdapter(intake.visualProgress)(
+          principal,
+          query(url, queryIntake).intakeId,
+        ),
+      );
     if (path.endsWith("/pdf-annotations")) {
-      const intakeId=query(url,queryIntake).intakeId;
-      return json({contractVersion:CONTRACT_VERSION,intakeId,annotations:await requireAdapter(intake.pdfAnnotations)(principal,intakeId)});
+      const intakeId = query(url, queryIntake).intakeId;
+      return json({
+        contractVersion: CONTRACT_VERSION,
+        intakeId,
+        annotations: await requireAdapter(intake.pdfAnnotations)(
+          principal,
+          intakeId,
+        ),
+      });
     }
     if (path.endsWith("/status"))
       return json(
@@ -1522,6 +1604,7 @@ export async function stage2Request(
         response.status === 200 &&
         [
           "/api/local/v2/learning/calendar",
+          "/api/local/v2/learning/calendar-provenance",
           "/api/local/v2/learning/review-plan",
           "/api/local/v2/learning/task-deadlines",
         ].includes(url.pathname);

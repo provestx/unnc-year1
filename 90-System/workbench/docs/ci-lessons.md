@@ -648,3 +648,27 @@
 - 原响应 run [41630354700](https://github.com/provestx/unnc-year1/actions/runs/41630354700)，checkout `349d9b063e0c747a5e15c2baac9e86e98b03b025`：1 MB 完成后 100 MB 请求仍返回 Wrangler 本地代理的 Worker 切换 503，固定长度流不能排除此问题。下一候选在两次合成请求间检查 5 次本地就绪状态，作为启动热重载时序对照；100 MB 保持单次 POST，不视等待为生产解决方案。
 - 时序对照 run [41630552683](https://github.com/provestx/unnc-year1/actions/runs/41630552683)，checkout `6e78cfb9f3f3305facd9c6ed488db3770cadaa0e`：1 MB 解析及后续五次 GET 均成功，100 MB 仍返回 Wrangler 切换 503；增加就绪间隔未解决。单独本地对照确认 curl 对 1,000,000 字节不发送 Expect，对 100,000,000 字节自动发送 `Expect: 100-continue`，与产品内部解析请求不同。下一候选仅关闭 curl 自动添加的 Expect，保留长度、单次发送和结果校验，以隔离该差异，不修改服务商限制。
 - 请求头对照 run [41630772085](https://github.com/provestx/unnc-year1/actions/runs/41630772085)，checkout `10723449e42a5687d7a7853e1f5b64cb3fec26cf`：移除 curl 自动添加的 Expect 后，1 MB 与 100 MB 合成 PDF 均经本地 Worker→DO→容器解析并通过哈希与内容断言。该结果说明匹配内部请求头时测试夹具可通过，不证明任何生产部署；后续生产容器类必须以自身代码重新验证。
+
+## 2026-11-03：复习详情资料格式 PR 的现有检查失败
+
+- PR #295 候选／实际 checkout `20b876b56897bcb57eeb3ee2d0b37fab08d461b3`：格式 run [41682139139](https://github.com/provestx/unnc-year1/actions/runs/41682139139) 报告 103 个文件；功能 run [41682139077](https://github.com/provestx/unnc-year1/actions/runs/41682139077) 在 lint 阶段报告 40 errors / 46 warnings，后续选择的回归未运行。
+- 已核对该 PR 的任务详情文件：主线该文件格式检查也失败；候选和主线该文件单独 lint 均无报告。不能据此认定所有其他失败均为旧问题。本地 TypeScript 和资料格式定向用例通过，不代表 CI 后续回归通过。
+
+## 2026-11-03：重叠题目来源候选的全仓检查失败
+
+- PR #296 候选 `ad6428a7e705f72ebbdb86297bc2e2f89e062fb2`：格式 run [41682462747](https://github.com/provestx/unnc-year1/actions/runs/41682462747) 报告 103 个文件；功能 run [41682466177](https://github.com/provestx/unnc-year1/actions/runs/41682466177) 在 lint 阶段报告 40 errors / 46 warnings，后续 Node 和浏览器回归未运行。
+- 与主线同树 `09c6043c` 比较，103 个格式失败文件完全相同；本 PR 修改的验证和测试文件单独 lint 在主线和候选均无报告，其余受检代码未变化。已运行定向来源校验和 TypeScript；不将 CI 后续回归记为通过。
+
+## 2026-11-04：邮箱验证迁移后的相关检查
+
+- PR #297 run [41781824508](https://github.com/provestx/unnc-year1/actions/runs/41781824508)，实际 checkout `4f9fed7919180ccd83ab0119a8aa1208f8ef9980`。格式、类型、lint 与构建通过，相关 Node 失败；浏览器步骤未运行，不计通过。
+- 已确认的失败包括维护与密码重置测试夹具仍使用旧用户名登录或缺少邮箱表、预检工作流测试截取了后续无关 job，以及 Office 测试仍要求拒绝未引用的嵌入对象；后者现有解析路径会忽略其内容，其他主动内容与路径拒绝断言仍须保留。另有密码重置文件超时，确切原因及修改后的完整 CI 结果待确认。
+- 该 Node 文件本地完整运行 34 项用时约 66 秒；CI 中它与其他文件同批受到五分钟进程时限约束。候选执行器将每批从 20 个文件拆为 10 个，保留全部选中文件、原超时和失败时未完成记录；是否消除 CI 超时仍须看新运行，不能将本地结果记为 CI 通过。
+- PR #298 run [41784896439](https://github.com/provestx/unnc-year1/actions/runs/41784896439)，候选 `e9a2334fdb38c3504a890bd30a00dc1370bfd3e9` 的两项登录 challenge 失败：共享维护 fixture 已创建邮箱表，原登录 fixture 又重复执行相同迁移。移除重复初始化并保留真实登录、CSRF、过期和拒绝断言后，本地两项通过；该 run 的后续测试未执行。
+- PR #297 run [41786783178](https://github.com/provestx/unnc-year1/actions/runs/41786783178)，候选 `54b75211c4d7b6fe1e0da856dbfdd910621597f8` 的 `phase15-production-bootstrap` 在确认任务后读取本人任务返回 503。隔离 fixture 只加载到 0012，缺少当前任务投影依赖的 `0015-task-manual-material.sql`；补齐既有本地 schema 后，原确认回执、费用、个人隔离与原件断言通过。生产未执行迁移，CI 后续范围尚未执行。
+- 本地整个装配测试文件 25 项中 24 项通过；一项 SQLite 用例遇到本地连接关闭（`fetch failed`），同一用例单独重跑通过，原因尚不确定，不能将整文件记为通过。
+
+## 2026-11-04：发布测试的任务来源夹具
+
+- 发布 run [41799956716](https://github.com/provestx/unnc-year1/actions/runs/41799956716)，main `9dbfb539b1d7dcc0397131d8e0c032a4a9992841`，受影响 Node 阶段 221 项中 219 项通过；两项任务来源读取失败，部署未开始。
+- 隔离 SQLite 夹具只加载至 0004，缺少现有的资料来源、生命周期及手工关联表。补齐真实 schema 后，本地任务测试 24 项通过；没有对生产执行迁移，也不将后续未运行的发布步骤记为通过。

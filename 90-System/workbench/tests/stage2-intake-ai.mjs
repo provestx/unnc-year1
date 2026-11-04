@@ -84,26 +84,75 @@ const codeIs = (code) => (error) => {
   return true;
 };
 test("bounded visual pages and draft have separate character budgets", async () => {
-  const context = { ...input, document: { mediaType: "application/pdf", sourceUnit: "page", unitCount: 2, visualPageCount: 2 }, extractedPages: [{ page: 1, unit: "page", text: "" }, { page: 2, unit: "page", text: "" }] };
-  const visualPages = [{ page: 1, unit: "page", text: sourceText + "x".repeat(25000) }, { page: 2, unit: "page", text: "y".repeat(25000) }];
-  const result = await validation.validateVisualDraft({ visualPages, draft: clone() }, context);
+  const context = {
+    ...input,
+    document: {
+      mediaType: "application/pdf",
+      sourceUnit: "page",
+      unitCount: 2,
+      visualPageCount: 2,
+    },
+    extractedPages: [
+      { page: 1, unit: "page", text: "" },
+      { page: 2, unit: "page", text: "" },
+    ],
+  };
+  const visualPages = [
+    { page: 1, unit: "page", text: sourceText + "x".repeat(25000) },
+    { page: 2, unit: "page", text: "y".repeat(25000) },
+  ];
+  const result = await validation.validateVisualDraft(
+    { visualPages, draft: clone() },
+    context,
+  );
   assert.equal(result.visualPages[1].text.length, 25000);
   visualPages[1].text = "y".repeat(32000);
   visualPages[0].text = sourceText + "x".repeat(30000);
-  await assert.rejects(validation.validateVisualDraft({ visualPages, draft: clone() }, context), codeIs("UNSAFE_OUTPUT"));
+  await assert.rejects(
+    validation.validateVisualDraft({ visualPages, draft: clone() }, context),
+    codeIs("UNSAFE_OUTPUT"),
+  );
 });
 
 test("visual continuation validates citations against original page numbers", async () => {
-  const context = { ...input, visualBatch: { parentOperationId: intakeId, index: 4 }, document: { mediaType: "application/pdf", sourceUnit: "page", unitCount: 10, visualPageCount: 8 }, extractedPages: [{ page: 9, unit: "page", text: "" }, { page: 10, unit: "page", text: "" }] };
+  const context = {
+    ...input,
+    visualBatch: { parentOperationId: intakeId, index: 4 },
+    document: {
+      mediaType: "application/pdf",
+      sourceUnit: "page",
+      unitCount: 10,
+      visualPageCount: 8,
+    },
+    extractedPages: [
+      { page: 9, unit: "page", text: "" },
+      { page: 10, unit: "page", text: "" },
+    ],
+  };
   const value = clone();
   value.classification.evidence[0].page = 9;
   value.classification.evidence[0].unit = "page";
   value.tasks[0].evidence[0].page = 9;
   value.tasks[0].evidence[0].unit = "page";
-  const visualPages = [{ page: 9, unit: "page", text: sourceText }, { page: 10, unit: "page", text: "" }];
-  const result = await validation.validateVisualDraft({ visualPages, draft: value }, context);
+  const visualPages = [
+    { page: 9, unit: "page", text: sourceText },
+    { page: 10, unit: "page", text: "" },
+  ];
+  const result = await validation.validateVisualDraft(
+    { visualPages, draft: value },
+    context,
+  );
   assert.equal(result.visualPages[0].page, 9);
-  await assert.rejects(validation.validateVisualDraft({ visualPages: [{ ...visualPages[0], page: 1 }, visualPages[1]], draft: value }, context), codeIs("UNSAFE_OUTPUT"));
+  await assert.rejects(
+    validation.validateVisualDraft(
+      {
+        visualPages: [{ ...visualPages[0], page: 1 }, visualPages[1]],
+        draft: value,
+      },
+      context,
+    ),
+    codeIs("UNSAFE_OUTPUT"),
+  );
 });
 
 test("ten-page scanned PDF retains visual scope and leaves the two unrecognized pages empty", async () => {
@@ -458,21 +507,57 @@ test("invalid optional entries are discarded whole with a notice while valid ent
   assert.match(withoutExercises.warnings.at(-1), /格式无效/);
 });
 test("extra questions do not discard individually valid later questions", async () => {
-  const questions = Array.from({ length: 8 }, (_, index) => ({ prompt: `Question ${index + 1}?`, sources: [{ page: 1, excerpt: "Synthetic lecture." }] }));
-  const raw = { schemaVersion: "unnc-stage2-v1", recallQuestions: [{ prompt: "Invalid?", sources: [{ page: 1, excerpt: "Not in source" }] }, ...questions] };
-  const result = await validation.validateRecallQuestionsDraft(raw, { ...input, generationIntent: "recall_questions" });
+  const questions = Array.from({ length: 8 }, (_, index) => ({
+    prompt: `Question ${index + 1}?`,
+    sources: [{ page: 1, excerpt: "Synthetic lecture." }],
+  }));
+  const raw = {
+    schemaVersion: "unnc-stage2-v1",
+    recallQuestions: [
+      { prompt: "Invalid?", sources: [{ page: 1, excerpt: "Not in source" }] },
+      ...questions,
+    ],
+  };
+  const result = await validation.validateRecallQuestionsDraft(raw, {
+    ...input,
+    generationIntent: "recall_questions",
+  });
   assert.deepEqual(result.recallQuestions, questions);
   assert.equal(result.discardedQuestionCount, 1);
-  const restored = await validation.restoreValidatedRecallReceipt(result, input);
+  const restored = await validation.restoreValidatedRecallReceipt(
+    result,
+    input,
+  );
   assert.equal(validation.trustedRecallDiscardedCount(restored), 1);
-  const initial = await validation.draftValidator.validate({ ...clone(), recallQuestions: raw.recallQuestions }, input);
+  const initial = await validation.draftValidator.validate(
+    { ...clone(), recallQuestions: raw.recallQuestions },
+    input,
+  );
   assert.deepEqual(initial.recallQuestions, questions);
-  assert.ok(initial.warnings.some((warning) => /1 道练习因核对或数量限制未保留/.test(warning)));
-  const many = { ...raw, recallQuestions: [questions[0], ...Array.from({ length: 63 }, () => ({}))] };
+  assert.ok(
+    initial.warnings.some((warning) =>
+      /1 道练习因核对或数量限制未保留/.test(warning),
+    ),
+  );
+  const many = {
+    ...raw,
+    recallQuestions: [questions[0], ...Array.from({ length: 63 }, () => ({}))],
+  };
   const bounded = await validation.validateRecallQuestionsDraft(many, input);
   assert.equal(bounded.discardedQuestionCount, 63);
-  assert.equal(validation.trustedRecallDiscardedCount(await validation.restoreValidatedRecallReceipt(bounded, input)), 63);
-  await assert.rejects(validation.validateRecallQuestionsDraft({ ...many, recallQuestions: [...many.recallQuestions, {}] }, input), codeIs("UNSAFE_OUTPUT"));
+  assert.equal(
+    validation.trustedRecallDiscardedCount(
+      await validation.restoreValidatedRecallReceipt(bounded, input),
+    ),
+    63,
+  );
+  await assert.rejects(
+    validation.validateRecallQuestionsDraft(
+      { ...many, recallQuestions: [...many.recallQuestions, {}] },
+      input,
+    ),
+    codeIs("UNSAFE_OUTPUT"),
+  );
 });
 test("regeneration retains only individually valid questions and counts rejected entries", async () => {
   const question = {
@@ -660,12 +745,26 @@ test("active markup, obfuscated links, role delimiters and source-backed malicio
 test("ordinary Data labels remain text while data URLs stay fenced", async () => {
   const value = clone();
   value.tasks[0].body = "Discuss Data: An Introduction.";
-  assert.equal((await validation.draftValidator.validate(value, input)).tasks[0].body, value.tasks[0].body);
+  assert.equal(
+    (await validation.draftValidator.validate(value, input)).tasks[0].body,
+    value.tasks[0].body,
+  );
   value.tasks[0].body = "Review Data: 2024 Results.";
-  assert.equal((await validation.draftValidator.validate(value, input)).tasks[0].body, value.tasks[0].body);
-  for (const text of ["data:text/html;base64,AAAA", "data: text%2Fhtml,AAAA", "data: text.%2cpayload", "data:,payload"]) {
+  assert.equal(
+    (await validation.draftValidator.validate(value, input)).tasks[0].body,
+    value.tasks[0].body,
+  );
+  for (const text of [
+    "data:text/html;base64,AAAA",
+    "data: text%2Fhtml,AAAA",
+    "data: text.%2cpayload",
+    "data:,payload",
+  ]) {
     value.tasks[0].body = text;
-    await assert.rejects(validation.draftValidator.validate(value, input), codeIs("UNSAFE_OUTPUT"));
+    await assert.rejects(
+      validation.draftValidator.validate(value, input),
+      codeIs("UNSAFE_OUTPUT"),
+    );
   }
 });
 test("ordinary mathematical comparisons are not mistaken for HTML", async () => {
@@ -998,7 +1097,16 @@ test("native recognition request is fixed Flash/disabled/json, bounded and accou
   assert.ok(!JSON.stringify(record).includes(sourceText));
 });
 test("legacy intake keeps complete length-limited JSON with an explicit warning", async () => {
-  const f = fakeLive(async () => response(undefined, { choices: [{ finish_reason: "length", message: { content: JSON.stringify(draft) } }] }));
+  const f = fakeLive(async () =>
+    response(undefined, {
+      choices: [
+        {
+          finish_reason: "length",
+          message: { content: JSON.stringify(draft) },
+        },
+      ],
+    }),
+  );
   const result = await f.provider.classify(input);
   assert.ok(result.warnings.some((warning) => /输出长度上限/.test(warning)));
   assert.equal(f.finishes[0].outcome, "succeeded");

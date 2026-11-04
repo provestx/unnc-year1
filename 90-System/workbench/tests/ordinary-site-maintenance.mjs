@@ -180,7 +180,7 @@ test("malformed maintenance still closes registration and a real owner can resto
   });
   assert.equal(restored.status, 200, await restored.clone().text());
   assert.equal((await restored.json()).enabled, false);
-  const html = await (await f.call("/auth/register")).text();
+  const html = input.html;
   assert.match(html, /needsFreshForm=true;restore\('服务暂时不可用/);
   assert.match(html, /if\(needsFreshForm\)/);
 });
@@ -211,16 +211,15 @@ test("site-only registration rejects a mid-request toggle atomically across user
   );
   // The same user-entered values can be submitted with a fresh CSRF form.
   await f.setMaintenance(false);
+  const fresh = await f.form("/auth/login", {});
+  const retry = new URLSearchParams(input.body);
+  retry.set("csrfToken", new URLSearchParams(fresh.body).get("csrfToken"));
   assert.equal(
-    (
-      await f.call(
-        "/auth/register",
-        await f.form("/auth/register", registration),
-      )
-    ).status,
+    (await f.call("/auth/register", { ...fresh, body: retry.toString() }))
+      .status,
     303,
   );
-  const html = await (await f.call("/auth/register")).text();
+  const html = input.html;
   assert.match(html, /X-Workbench-Maintenance/);
   assert.match(html, /restore\('网站正在维护，填写内容仍保留/);
 });
@@ -344,8 +343,8 @@ test("login and logout remain reachable through maintenance; release_smoke remai
   const login = await f.call(
     "/auth/login",
     await f.form("/auth/login", {
-      username: "admin",
-      password: "synthetic-admin-only",
+      loginEmail: "owner_demo@example.invalid",
+      password: "synthetic-account-only",
     }),
   );
   assert.equal(login.status, 303);
@@ -475,12 +474,20 @@ test("old admin sessions cannot read or change maintenance settings or bypass a 
   const signed =
     "__Host-workbench=" +
     (await f.api.sessionToken(f.env.SESSION_SECRET, "admin"));
-  // Exercise an existing legacy signed cookie and a fresh opaque admin login.
+  const obsoleteLogin = await f.call(
+    "/auth/login",
+    await f.form("/auth/login", {
+      loginEmail: "admin",
+      password: "synthetic-admin-only",
+    }),
+  );
+  assert.equal(obsoleteLogin.status, 401);
+  // Exercise an existing legacy signed cookie and a fresh ordinary session.
   const login = await f.call(
     "/auth/login",
     await f.form("/auth/login", {
-      username: "admin",
-      password: "synthetic-admin-only",
+      loginEmail: "alice_demo@example.invalid",
+      password: "synthetic-account-only",
     }),
   );
   assert.equal(login.status, 303);

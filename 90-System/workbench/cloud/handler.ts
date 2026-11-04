@@ -642,6 +642,8 @@ async function cloudRequestInMaintenanceEpoch(
       legacyRole: sessionRole,
       destination: loginDestination,
       waitUntil,
+      readOnlyIdentity:
+        request.method === "GET" && url.pathname === "/api/local/v2/me",
     });
     if (guarded.response) return guarded.response;
   }

@@ -63,7 +63,7 @@ async function bundle(t, native = false) {
                     ? "export class DurableObject {constructor(ctx,env){this.ctx=ctx;this.env=env;}}"
                     : name === "assembly"
                       ? 'export async function ensureConfiguredProductionRuntime(env){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind("assembly", "").run();}'
-                      : 'export async function reconcileScheduledStage2(env,cron){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind("automatic",cron).run();return env.syntheticProcessed;} export async function reconcileAcceptedLearning(env){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind("learning", "").run();}',
+                      : 'export async function reconcileScheduledStage2(env,cron,scope){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind(scope==="automatic_upload_staged"?"automatic-staged":"automatic",cron).run();return scope==="automatic_upload_staged"?env.syntheticStagedProcessed:env.syntheticProcessed;} export async function reconcileAcceptedLearning(env){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind("learning", "").run();}',
             }),
           );
         },
@@ -135,6 +135,70 @@ test("notification awaits persistence, skips rejected/unrelated requests, and le
     { step: "intake_dispatch", code: "UNAVAILABLE" },
   ]);
   assert.equal(await receipt.text(), "saved");
+});
+
+test("queued question generation wakes the upload runner without consuming its response", async (t) => {
+  const { api } = await bundle(t);
+  let wakes = 0;
+  const namespace = {
+    idFromName: (name) => name,
+    get: () => ({
+      async scheduleAutomaticUploads() {
+        wakes++;
+      },
+    }),
+  };
+  const url =
+    "https://synthetic.invalid/api/local/v2/materials/regenerate-questions";
+  const queued = {
+    state: "committed",
+    modelJob: { state: "queued", intent: "recall_questions" },
+  };
+  const receipt = Response.json(queued);
+  await api.notifyAutomaticUploadWakeup(
+    new Request(url, { method: "POST" }),
+    receipt,
+    namespace,
+  );
+  assert.equal(wakes, 1);
+  assert.deepEqual(await receipt.json(), queued);
+
+  for (const [method, body, headers, status] of [
+    ["GET", queued, {}, 200],
+    ["POST", queued, {}, 403],
+    ["POST", queued, { "X-Workbench-Question-Recovery": "captured-v1" }, 200],
+    [
+      "POST",
+      { ...queued, modelJob: { ...queued.modelJob, state: "unknown" } },
+      {},
+      200,
+    ],
+    [
+      "POST",
+      { ...queued, modelJob: { ...queued.modelJob, state: "complete" } },
+      {},
+      200,
+    ],
+    [
+      "POST",
+      { ...queued, modelJob: { ...queued.modelJob, intent: "other" } },
+      {},
+      200,
+    ],
+    ["POST", { ...queued, state: "awaiting_confirmation" }, {}, 200],
+  ]) {
+    await api.notifyAutomaticUploadWakeup(
+      new Request(url, { method, headers }),
+      Response.json(body, { status }),
+      namespace,
+    );
+  }
+  await api.notifyAutomaticUploadWakeup(
+    new Request(url, { method: "POST" }),
+    new Response("invalid"),
+    namespace,
+  );
+  assert.equal(wakes, 1);
 });
 
 test("dedicated instance coalesces durable alarms and reconstruction invokes only the existing automatic runner", async (t) => {
@@ -221,6 +285,49 @@ test("dedicated instance coalesces durable alarms and reconstruction invokes onl
   await assert.rejects(proxy.scheduleAutomaticUploads(), /unavailable/);
   await proxy.alarm();
   assert.equal(events.length, 2);
+});
+
+test("an upload alarm runs at most one additional staged pass after the first pass", async (t) => {
+  const { api } = await bundle(t);
+  const events = [];
+  const env = {
+    ROUTINE_FIRE: { idFromName: (name) => name },
+    syntheticProcessed: ["synthetic"],
+    syntheticStagedProcessed: ["next"],
+    DB: {
+      prepare() {
+        return {
+          bind(...args) {
+            return {
+              async run() {
+                events.push(args);
+              },
+              async first() {
+                return null;
+              },
+            };
+          },
+        };
+      },
+    },
+  };
+  const ctx = {
+    id: { equals: (name) => name === api.AUTOMATIC_UPLOAD_WAKEUP },
+    storage: {
+      async getAlarm() {
+        return null;
+      },
+      async setAlarm() {
+        assert.fail("no queued batch");
+      },
+    },
+  };
+  await new api.RoutineFire(ctx, env).alarm();
+  assert.deepEqual(events, [
+    ["assembly", ""],
+    ["automatic", "* * * * *"],
+    ["automatic-staged", "* * * * *"],
+  ]);
 });
 
 test("actual authenticated upload notifies only after durable save; rejected upload and status GET never wake work", async (t) => {
@@ -342,17 +449,198 @@ test("native workerd learning alarm persists after accepted grade returns and in
   ]);
 });
 
-
 test("visual staging wakes the runner and a completed slice schedules the remaining queued visual work", async (t) => {
   const { api } = await bundle(t);
-  let wakes = 0, alarm = null;
-  const namespace = { idFromName: (name) => name, get: () => ({ async scheduleAutomaticUploads() { wakes++; } }) };
-  await api.notifyAutomaticUploadWakeup(new Request("https://synthetic.invalid/api/local/v2/intake/visual-batch", { method: "POST" }), new Response("ok"), namespace);
+  let wakes = 0,
+    alarm = null;
+  const namespace = {
+    idFromName: (name) => name,
+    get: () => ({
+      async scheduleAutomaticUploads() {
+        wakes++;
+      },
+    }),
+  };
+  await api.notifyAutomaticUploadWakeup(
+    new Request("https://synthetic.invalid/api/local/v2/intake/visual-batch", {
+      method: "POST",
+    }),
+    new Response("ok"),
+    namespace,
+  );
   assert.equal(wakes, 1);
-  const env = { ROUTINE_FIRE: namespace, syntheticProcessed: ["synthetic-intake"], DB: { prepare(sql) { return { bind() { return { async run() {}, async first() { return sql.includes("$.visualBatches") ? { intakeId: "synthetic-intake", jobState: "queued", unknownOperation: null } : null; } }; } }; } } };
-  const ctx = { id: { equals: (other) => other === api.AUTOMATIC_UPLOAD_WAKEUP }, storage: { async getAlarm() { return alarm; }, async setAlarm(value) { alarm = value; } } };
+  const env = {
+    ROUTINE_FIRE: namespace,
+    syntheticProcessed: ["synthetic-intake"],
+    DB: {
+      prepare(sql) {
+        return {
+          bind() {
+            return {
+              async run() {},
+              async first() {
+                return sql.includes("$.visualBatches")
+                  ? {
+                      intakeId: "synthetic-intake",
+                      jobState: "queued",
+                      unknownOperation: null,
+                    }
+                  : null;
+              },
+            };
+          },
+        };
+      },
+    },
+  };
+  const ctx = {
+    id: { equals: (other) => other === api.AUTOMATIC_UPLOAD_WAKEUP },
+    storage: {
+      async getAlarm() {
+        return alarm;
+      },
+      async setAlarm(value) {
+        alarm = value;
+      },
+    },
+  };
   await new api.RoutineFire(ctx, env).alarm();
   assert.ok(alarm > Date.now());
+});
+
+test("completed visual batches wake promptly while stalled or unknown work retains backoff", async (t) => {
+  const { api } = await bundle(t);
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
+  const namespace = { idFromName: (name) => name };
+  let pending = {
+    intakeId: "synthetic-intake",
+    jobState: "queued",
+    completedBatches: 1,
+    unknownOperation: null,
+  };
+  const env = {
+    ROUTINE_FIRE: namespace,
+    syntheticProcessed: ["synthetic-intake"],
+    DB: {
+      prepare(sql) {
+        return {
+          bind() {
+            return {
+              async run() {},
+              async first() {
+                return sql.includes("$.visualBatches") ? pending : null;
+              },
+            };
+          },
+        };
+      },
+    },
+  };
+  const values = new Map(),
+    alarms = [];
+  const ctx = {
+    id: { equals: (other) => other === api.AUTOMATIC_UPLOAD_WAKEUP },
+    storage: {
+      async getAlarm() {
+        return null;
+      },
+      async setAlarm(value) {
+        alarms.push(value);
+      },
+      async get(key) {
+        return values.get(key);
+      },
+      async put(key, value) {
+        values.set(key, value);
+      },
+    },
+  };
+  const instance = new api.RoutineFire(ctx, env);
+  await instance.alarm();
+  await instance.alarm();
+  pending = { ...pending, completedBatches: 2 };
+  await instance.alarm();
+  pending = { ...pending, intakeId: "second-intake", completedBatches: 1 };
+  env.syntheticProcessed = ["second-intake"];
+  await instance.alarm();
+  pending = { ...pending, intakeId: "synthetic-intake", completedBatches: 2 };
+  env.syntheticProcessed = ["synthetic-intake"];
+  await instance.alarm();
+  now += 5000;
+  pending = { ...pending, intakeId: "second-intake", completedBatches: 1 };
+  env.syntheticProcessed = ["second-intake"];
+  await instance.alarm();
+  pending = { ...pending, intakeId: "synthetic-intake", completedBatches: 2 };
+  env.syntheticProcessed = ["synthetic-intake"];
+  await instance.alarm();
+  pending = {
+    ...pending,
+    jobState: "unknown",
+    unknownOperation: "synthetic-child",
+  };
+  await instance.alarm();
+  await instance.alarm();
+  assert.deepEqual(
+    alarms,
+    [100001, 105000, 100001, 105000, 105000, 105001, 110000, 110000],
+  );
+  assert.equal(
+    [...values.keys()].filter((key) => key.startsWith("visual-progress"))
+      .length,
+    1,
+  );
+});
+
+test("failed progress marker persistence falls back to delayed continuation", async (t) => {
+  const { api } = await bundle(t);
+  t.mock.method(Date, "now", () => 100000);
+  const namespace = { idFromName: (name) => name };
+  const env = {
+    ROUTINE_FIRE: namespace,
+    syntheticProcessed: ["synthetic-intake"],
+    DB: {
+      prepare(sql) {
+        return {
+          bind() {
+            return {
+              async run() {},
+              async first() {
+                return sql.includes("$.visualBatches")
+                  ? {
+                      intakeId: "synthetic-intake",
+                      jobState: "queued",
+                      completedBatches: 1,
+                      unknownOperation: null,
+                    }
+                  : null;
+              },
+            };
+          },
+        };
+      },
+    },
+  };
+  let alarm;
+  const ctx = {
+    id: { equals: (other) => other === api.AUTOMATIC_UPLOAD_WAKEUP },
+    storage: {
+      async getAlarm() {
+        return null;
+      },
+      async setAlarm(value) {
+        alarm = value;
+      },
+      async get() {
+        return undefined;
+      },
+      async put() {
+        throw Error("synthetic storage failure");
+      },
+    },
+  };
+  await new api.RoutineFire(ctx, env).alarm();
+  assert.equal(alarm, 105000);
 });
 
 test("unknown visual capture schedules only one recovery wake per child", async (t) => {
@@ -360,8 +648,47 @@ test("unknown visual capture schedules only one recovery wake per child", async 
   let alarm = null;
   const values = new Map();
   const namespace = { idFromName: (name) => name };
-  const env = { ROUTINE_FIRE: namespace, syntheticProcessed: ["synthetic-intake"], DB: { prepare(sql) { return { bind() { return { async run() {}, async first() { return sql.includes("$.visualBatches") ? { intakeId: "synthetic-intake", jobState: "unknown", unknownOperation: "child-op" } : null; } }; } }; } } };
-  const ctx = { id: { equals: (other) => other === api.AUTOMATIC_UPLOAD_WAKEUP }, storage: { async getAlarm() { return alarm; }, async setAlarm(value) { alarm = value; }, async get(key) { return values.get(key); }, async put(key, value) { values.set(key, value); } } };
+  const env = {
+    ROUTINE_FIRE: namespace,
+    syntheticProcessed: ["synthetic-intake"],
+    DB: {
+      prepare(sql) {
+        return {
+          bind() {
+            return {
+              async run() {},
+              async first() {
+                return sql.includes("$.visualBatches")
+                  ? {
+                      intakeId: "synthetic-intake",
+                      jobState: "unknown",
+                      unknownOperation: "child-op",
+                    }
+                  : null;
+              },
+            };
+          },
+        };
+      },
+    },
+  };
+  const ctx = {
+    id: { equals: (other) => other === api.AUTOMATIC_UPLOAD_WAKEUP },
+    storage: {
+      async getAlarm() {
+        return alarm;
+      },
+      async setAlarm(value) {
+        alarm = value;
+      },
+      async get(key) {
+        return values.get(key);
+      },
+      async put(key, value) {
+        values.set(key, value);
+      },
+    },
+  };
   const instance = new api.RoutineFire(ctx, env);
   await instance.alarm();
   assert.ok(alarm > Date.now());

@@ -116,6 +116,28 @@ beforeEach(async () => {
       .map((query) => DB.prepare(query)),
   );
   assert.ok(accessResults.every((result) => result.success === true));
+  const emailMigration = fs
+    .readFileSync(
+      path.join(app, "cloud/migrations/0016-email-verification.sql"),
+      "utf8",
+    )
+    .replace(/^\s*--.*$/gm, "");
+  const [emailTables, ...emailTriggers] =
+    emailMigration.split(/(?=CREATE TRIGGER )/);
+  const emailStatements = emailTables
+    .split(";")
+    .map((sql) => sql.trim())
+    .filter(Boolean);
+  assert.ok(
+    (await DB.batch(emailStatements.map((sql) => DB.prepare(sql)))).every(
+      (result) => result.success === true,
+    ),
+  );
+  assert.ok(
+    (await DB.batch(emailTriggers.map((sql) => DB.prepare(sql.trim())))).every(
+      (result) => result.success === true,
+    ),
+  );
   for (const account of [
     alice,
     bob,
@@ -210,7 +232,9 @@ async function login(username, password) {
     cookie: f.cookie,
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
-      username,
+      loginEmail: ["admin", "preview"].includes(username)
+        ? username
+        : `${username}@example.invalid`,
       password,
       csrfToken: f.csrf,
     }).toString(),

@@ -121,7 +121,12 @@ export async function verifyVisualBatchState(
   originalByteLength: number,
 ): Promise<boolean> {
   try {
-    if (state.version !== 1 || state.originalByteLength !== originalByteLength || !Array.isArray(state.batches)) return false;
+    if (
+      state.version !== 1 ||
+      state.originalByteLength !== originalByteLength ||
+      !Array.isArray(state.batches)
+    )
+      return false;
     const rebuilt = await createVisualBatchState({
       ...state,
       originalByteLength,
@@ -136,14 +141,31 @@ export async function verifyVisualBatchState(
     for (let index = 0; index < state.batches.length; index++) {
       const batch = state.batches[index];
       const retry = batch.retry ?? 0;
-      if (!Number.isSafeInteger(retry) || retry < 0 || retry > 100) return false;
+      if (!Number.isSafeInteger(retry) || retry < 0 || retry > 100)
+        return false;
       const base = rebuilt.batches[index].operationId;
-      const expected = retry === 0 ? base : await childId({ namespace: "unnc-visual-not-sent-retry-v1", base, retry });
-      if (batch.operationId !== expected || (await requestHash(batch.images)) !== (await requestHash(rebuilt.batches[index].images))) return false;
+      const expected =
+        retry === 0
+          ? base
+          : await childId({
+              namespace: "unnc-visual-not-sent-retry-v1",
+              base,
+              retry,
+            });
+      if (
+        batch.operationId !== expected ||
+        (await requestHash(batch.images)) !==
+          (await requestHash(rebuilt.batches[index].images))
+      )
+        return false;
       if (batch.state === "complete") {
         if (unfinished || !sha256.safeParse(batch.outputHash).success)
           return false;
-      } else if (batch.state === "pending" || batch.state === "unknown" || batch.state === "not_sent") {
+      } else if (
+        batch.state === "pending" ||
+        batch.state === "unknown" ||
+        batch.state === "not_sent"
+      ) {
         if (
           batch.outputHash !== undefined ||
           (unfinished && batch.state !== "pending")
@@ -166,10 +188,19 @@ export async function resolveVisualBatch(
   index: number,
   capturedOnly: boolean,
 ) {
-  if (!(await verifyVisualBatchState(state, originalByteLength)) ||
-      !Number.isSafeInteger(index) || index < 0 || index >= state.batches.length ||
-      state.batches.slice(0, index).some((batch) => batch.state !== "complete") ||
-      (state.batches[index].state !== "pending" && !(capturedOnly && ["unknown", "complete"].includes(state.batches[index].state)))) reject();
+  if (
+    !(await verifyVisualBatchState(state, originalByteLength)) ||
+    !Number.isSafeInteger(index) ||
+    index < 0 ||
+    index >= state.batches.length ||
+    state.batches.slice(0, index).some((batch) => batch.state !== "complete") ||
+    (state.batches[index].state !== "pending" &&
+      !(
+        capturedOnly &&
+        ["unknown", "complete"].includes(state.batches[index].state)
+      ))
+  )
+    reject();
   return structuredClone(state.batches[index]);
 }
 
@@ -179,28 +210,68 @@ export async function advanceVisualBatch(
   state: VisualBatchState,
   originalByteLength: number,
   index: number,
-  outcome: { kind: "unknown" } | { kind: "not_sent" } | { kind: "complete"; outputHash: string },
+  outcome:
+    | { kind: "unknown" }
+    | { kind: "not_sent" }
+    | { kind: "complete"; outputHash: string },
 ): Promise<VisualBatchState> {
-  await resolveVisualBatch(state, originalByteLength, index, outcome.kind === "complete");
+  await resolveVisualBatch(
+    state,
+    originalByteLength,
+    index,
+    outcome.kind === "complete",
+  );
   const current = state.batches[index];
-  if (current.state === "complete" || (outcome.kind !== "complete" && current.state !== "pending") ||
-      (outcome.kind === "complete" && !sha256.safeParse(outcome.outputHash).success)) reject();
+  if (
+    current.state === "complete" ||
+    (outcome.kind !== "complete" && current.state !== "pending") ||
+    (outcome.kind === "complete" &&
+      !sha256.safeParse(outcome.outputHash).success)
+  )
+    reject();
   const next = structuredClone(state);
-  next.batches[index] = outcome.kind === "complete" ? { ...current, state: "complete", outputHash: outcome.outputHash } : { ...current, state: outcome.kind };
+  next.batches[index] =
+    outcome.kind === "complete"
+      ? { ...current, state: "complete", outputHash: outcome.outputHash }
+      : { ...current, state: outcome.kind };
   if (!(await verifyVisualBatchState(next, originalByteLength))) reject();
   return next;
 }
 
 // Only a persisted, executor-proved zero-send child may be replaced. Earlier
 // completed children and their captured results remain bound to the same plan.
-export async function retryNotSentVisualBatch(state: VisualBatchState, originalByteLength: number, index: number): Promise<VisualBatchState> {
-  if (!(await verifyVisualBatchState(state, originalByteLength)) || !Number.isSafeInteger(index) || index < 0 || index >= state.batches.length ||
-      state.batches[index].state !== "not_sent" || state.batches.slice(0, index).some((batch) => batch.state !== "complete")) reject();
-  const rebuilt = await createVisualBatchState({ ...state, originalByteLength, images: state.batches.flatMap((batch) => batch.images) });
+export async function retryNotSentVisualBatch(
+  state: VisualBatchState,
+  originalByteLength: number,
+  index: number,
+): Promise<VisualBatchState> {
+  if (
+    !(await verifyVisualBatchState(state, originalByteLength)) ||
+    !Number.isSafeInteger(index) ||
+    index < 0 ||
+    index >= state.batches.length ||
+    state.batches[index].state !== "not_sent" ||
+    state.batches.slice(0, index).some((batch) => batch.state !== "complete")
+  )
+    reject();
+  const rebuilt = await createVisualBatchState({
+    ...state,
+    originalByteLength,
+    images: state.batches.flatMap((batch) => batch.images),
+  });
   const retry = (state.batches[index].retry ?? 0) + 1;
   if (retry > 100) reject();
   const next = structuredClone(state);
-  next.batches[index] = { ...state.batches[index], state: "pending", retry, operationId: await childId({ namespace: "unnc-visual-not-sent-retry-v1", base: rebuilt.batches[index].operationId, retry }) };
+  next.batches[index] = {
+    ...state.batches[index],
+    state: "pending",
+    retry,
+    operationId: await childId({
+      namespace: "unnc-visual-not-sent-retry-v1",
+      base: rebuilt.batches[index].operationId,
+      retry,
+    }),
+  };
   if (!(await verifyVisualBatchState(next, originalByteLength))) reject();
   return next;
 }

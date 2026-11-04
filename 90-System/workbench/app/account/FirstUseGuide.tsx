@@ -12,7 +12,7 @@ import { useGuideAttention } from "../../hooks/use-guide-attention";
 import { guideControl, useGuideLocator } from "../../hooks/use-guide-locator";
 import "./guide-attention.css";
 import type { WorkbenchLocation } from "../../hooks/use-workbench-location";
-import { createLearningClient } from "../../lib/learning/client";
+import { readSharedLearningHistory } from "../../lib/learning/shared-history";
 import { uuid } from "../../lib/stage2-contracts";
 import { useFirstPracticeState } from "./first-practice-state";
 import "./first-use-guide.css";
@@ -429,11 +429,11 @@ export function FirstUseGuide({
       setHistoryState("failed");
     }, 12000);
     Promise.all([
-      createLearningClient({
+      readSharedLearningHistory({
         accountId,
         csrfToken,
         signal: controller.signal,
-      }).history(),
+      }),
       fetch("/api/local/v2/learning/tutorial-completion", {
         credentials: "same-origin",
         cache: "no-store",
@@ -1111,7 +1111,6 @@ export function FirstUseGuide({
   useEffect(() => {
     if (!complete || !choice || choice.status === "done" || !sessionId) return;
     const next: Choice = { ...choice, sessionId, status: "done" };
-    if (choice.status === "active") setCompletionNotice(sessionId);
     // Only the confirmed current report completes the guide. Persist before a
     // later route/read can replace that evidence; answer text is never stored.
     try {
@@ -1119,7 +1118,10 @@ export function FirstUseGuide({
     } catch {}
     let current = true;
     queueMicrotask(() => {
-      if (current) setChoice(next);
+      if (current) {
+        if (choice.status === "active") setCompletionNotice(sessionId);
+        setChoice(next);
+      }
     });
     return () => {
       current = false;
@@ -1800,13 +1802,11 @@ export function FirstUseGuide({
     observer.observe(floatingCard.current);
     return () => observer.disconnect();
   }, [spotlightTarget]);
-  useEffect(() => {
-    if (
-      completionNotice &&
-      (location.view !== "report" || location.rroute !== completionNotice)
-    )
-      setCompletionNotice(null);
-  }, [completionNotice, location.view, location.rroute]);
+  if (
+    completionNotice &&
+    (location.view !== "report" || location.rroute !== completionNotice)
+  )
+    setCompletionNotice(null);
   const waitKey = `${queueItem?.intakeId}:${queueItem?.state}:${location.view}`;
   const waitIntakeId = queueItem?.intakeId;
   const showWaitingCard =

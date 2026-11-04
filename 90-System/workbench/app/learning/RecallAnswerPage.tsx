@@ -798,11 +798,7 @@ export function RecallAnswerPage(props: Props) {
               key={page}
               id={`recall-source-${question.questionId}-${page}`}
               type="button"
-              disabled={Boolean(
-                blocked ||
-                props.pending ||
-                sourceRequest,
-              )}
+              disabled={Boolean(blocked || props.pending || sourceRequest)}
               onClick={() => {
                 editedQuestions.current.add(question.questionId);
                 editedAt.current.set(question.questionId, -Infinity);

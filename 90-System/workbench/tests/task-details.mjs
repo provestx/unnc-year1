@@ -1724,7 +1724,8 @@ test("user HEAD/mutations, legacy preview and old body requests are refused befo
   const legacyPreviewCookie =
     "__Host-workbench=" + (await sessionToken(env.SESSION_SECRET, "preview"));
   assert.equal(
-    (await call(undefined, { cookie: legacyPreviewCookie, testEnv: guarded })).status,
+    (await call(undefined, { cookie: legacyPreviewCookie, testEnv: guarded }))
+      .status,
     403,
   );
   assert.equal((await call("/api/local/tasks/body?id=" + page)).status, 403);

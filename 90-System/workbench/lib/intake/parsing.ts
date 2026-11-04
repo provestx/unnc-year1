@@ -110,22 +110,57 @@ function pdfTextSeparator(previous: PdfTextItem, current: PdfTextItem): string {
 // rotation and uncertain geometry in their original extraction order.
 function reorderedSingleColumn(items: readonly PdfTextItem[]): string | null {
   if (items.length < 2 || items.length > 1000) return null;
-  if (items.some((item) => !item.str?.trim() || (item.dir && item.dir !== "ltr") ||
-    !item.transform || item.transform.length !== 6 || !item.transform.every(Number.isFinite) ||
-    Math.abs(item.transform[1]) >= 0.01 || Math.abs(item.transform[2]) >= 0.01 ||
-    item.transform[0] <= 0 || item.transform[3] <= 0 || !Number.isFinite(item.height) || item.height! <= 0)) return null;
+  if (
+    items.some(
+      (item) =>
+        !item.str?.trim() ||
+        (item.dir && item.dir !== "ltr") ||
+        !item.transform ||
+        item.transform.length !== 6 ||
+        !item.transform.every(Number.isFinite) ||
+        Math.abs(item.transform[1]) >= 0.01 ||
+        Math.abs(item.transform[2]) >= 0.01 ||
+        item.transform[0] <= 0 ||
+        item.transform[3] <= 0 ||
+        !Number.isFinite(item.height) ||
+        item.height! <= 0,
+    )
+  )
+    return null;
   const height = Math.max(...items.map((item) => item.height!));
   const xs = items.map((item) => item.transform![4]);
-  if (Math.max(...xs) - Math.min(...xs) > Math.min(3, height * 0.25)) return null;
+  if (Math.max(...xs) - Math.min(...xs) > Math.min(3, height * 0.25))
+    return null;
   const ordered = [...items].sort((a, b) => b.transform![5] - a.transform![5]);
   for (let i = 1; i < ordered.length; i++)
-    if (ordered[i - 1].transform![5] - ordered[i].transform![5] <= height * 0.75) return null;
+    if (
+      ordered[i - 1].transform![5] - ordered[i].transform![5] <=
+      height * 0.75
+    )
+      return null;
   if (ordered.every((item, index) => item === items[index])) return null;
   return ordered.map((item) => item.str!).join("\n");
 }
 function hasUncertainPdfOrder(items: readonly PdfTextItem[]): boolean {
-  if (items.length < 2 || items.length > 1000 || items.some((item) => !item.transform || item.transform.length !== 6 || !item.transform.every(Number.isFinite) || !Number.isFinite(item.height) || item.height! <= 0)) return false;
-  return items.some((item, index) => index > 0 && item.transform![5] - items[index - 1].transform![5] > Math.max(item.height!, items[index - 1].height!) * 0.75);
+  if (
+    items.length < 2 ||
+    items.length > 1000 ||
+    items.some(
+      (item) =>
+        !item.transform ||
+        item.transform.length !== 6 ||
+        !item.transform.every(Number.isFinite) ||
+        !Number.isFinite(item.height) ||
+        item.height! <= 0,
+    )
+  )
+    return false;
+  return items.some(
+    (item, index) =>
+      index > 0 &&
+      item.transform![5] - items[index - 1].transform![5] >
+        Math.max(item.height!, items[index - 1].height!) * 0.75,
+  );
 }
 type PdfDocument = {
   numPages: number;
@@ -277,8 +312,13 @@ function passiveOfficeImageLimit(limits: Limits): number {
 }
 function decodePackagePath(value: string): string | null {
   // Never reinterpret encoded traversal, delimiters or another escape.
-  if (/%(?:00|0[0-9a-f]|1[0-9a-f]|25|2e|2f|3a|3f|23|5c|7f)/i.test(value)) return null;
-  try { return decodeURIComponent(value); } catch { return null; }
+  if (/%(?:00|0[0-9a-f]|1[0-9a-f]|25|2e|2f|3a|3f|23|5c|7f)/i.test(value))
+    return null;
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return null;
+  }
 }
 function pngInspection(bytes: Uint8Array, limits: Limits, checksum = crc32) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -328,45 +368,103 @@ function deriveAnimatedPngStillBounded(bytes: Uint8Array, maxBytes: number, chec
   if (bytes.length < 8 || bytes.length > maxBytes || !starts(bytes, [137, 80, 78, 71, 13, 10, 26, 10])) return null;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const kept: Uint8Array[] = [bytes.subarray(0, 8)];
-  let offset = 8, chunks = 0, seenControl = false, seenIdat = false, idatEnded = false, seenFrame = false, ended = false;
-  let declaredFrames = 0, frames = 0, sequence = 0, width = 0, height = 0;
-  let frameHasData = false, frameUsesIdat = false;
+  let offset = 8,
+    chunks = 0,
+    seenControl = false,
+    seenIdat = false,
+    idatEnded = false,
+    seenFrame = false,
+    ended = false;
+  let declaredFrames = 0,
+    frames = 0,
+    sequence = 0,
+    width = 0,
+    height = 0;
+  let frameHasData = false,
+    frameUsesIdat = false;
   while (offset + 12 <= bytes.length) {
     if (++chunks > 4096) throw tooLarge();
-    const size = view.getUint32(offset), end = offset + 12 + size;
+    const size = view.getUint32(offset),
+      end = offset + 12 + size;
     if (end > bytes.length || end < offset) throw bad();
     const type = latin.decode(bytes.subarray(offset + 4, offset + 8));
     if (!/^[A-Za-z]{4}$/.test(type) || checksum(bytes.subarray(offset + 4, end - 4)) !== view.getUint32(end - 4)) throw bad();
     if (seenIdat && type !== "IDAT") idatEnded = true;
     if (type === "IHDR") {
       if (offset !== 8 || size !== 13) throw bad();
-      width = view.getUint32(offset + 8); height = view.getUint32(offset + 12);
+      width = view.getUint32(offset + 8);
+      height = view.getUint32(offset + 12);
     }
     if (type === "acTL") {
-      if (seenControl || seenIdat || size !== 8 || view.getUint32(offset + 8) < 1 || view.getUint32(offset + 8) > 4096) throw bad();
+      if (
+        seenControl ||
+        seenIdat ||
+        size !== 8 ||
+        view.getUint32(offset + 8) < 1 ||
+        view.getUint32(offset + 8) > 4096
+      )
+        throw bad();
       seenControl = true;
       declaredFrames = view.getUint32(offset + 8);
     } else if (type === "fcTL") {
-      if (!seenControl || size !== 26 || (seenFrame && !frameHasData)) throw bad();
-      const frameWidth = view.getUint32(offset + 12), frameHeight = view.getUint32(offset + 16), x = view.getUint32(offset + 20), y = view.getUint32(offset + 24);
-      if (view.getUint32(offset + 8) !== sequence++ || !frameWidth || !frameHeight || x + frameWidth > width || y + frameHeight > height || (!seenIdat && (x || y || frameWidth !== width || frameHeight !== height))) throw bad();
+      if (!seenControl || size !== 26 || (seenFrame && !frameHasData))
+        throw bad();
+      const frameWidth = view.getUint32(offset + 12),
+        frameHeight = view.getUint32(offset + 16),
+        x = view.getUint32(offset + 20),
+        y = view.getUint32(offset + 24);
+      if (
+        view.getUint32(offset + 8) !== sequence++ ||
+        !frameWidth ||
+        !frameHeight ||
+        x + frameWidth > width ||
+        y + frameHeight > height ||
+        (!seenIdat &&
+          (x || y || frameWidth !== width || frameHeight !== height))
+      )
+        throw bad();
       frames++;
       seenFrame = true;
       frameHasData = false;
       frameUsesIdat = !seenIdat;
     } else if (type === "fdAT") {
-      if (!seenControl || !seenIdat || !seenFrame || frameUsesIdat || size < 4 || view.getUint32(offset + 8) !== sequence++) throw bad();
+      if (
+        !seenControl ||
+        !seenIdat ||
+        !seenFrame ||
+        frameUsesIdat ||
+        size < 4 ||
+        view.getUint32(offset + 8) !== sequence++
+      )
+        throw bad();
       frameHasData = true;
     } else {
-      if (type === "IDAT") { if (idatEnded) throw bad(); seenIdat = true; if (seenFrame) frameHasData = true; }
+      if (type === "IDAT") {
+        if (idatEnded) throw bad();
+        seenIdat = true;
+        if (seenFrame) frameHasData = true;
+      }
       kept.push(bytes.subarray(offset, end));
     }
     offset = end;
-    if (type === "IEND") { if (size || offset !== bytes.length) throw bad(); ended = true; break; }
+    if (type === "IEND") {
+      if (size || offset !== bytes.length) throw bad();
+      ended = true;
+      break;
+    }
   }
   if (!seenControl) return null;
-  if (!ended || !seenIdat || !seenFrame || !frameHasData || frames !== declaredFrames) throw bad();
-  const result = new Uint8Array(kept.reduce((sum, chunk) => sum + chunk.length, 0));
+  if (
+    !ended ||
+    !seenIdat ||
+    !seenFrame ||
+    !frameHasData ||
+    frames !== declaredFrames
+  )
+    throw bad();
+  const result = new Uint8Array(
+    kept.reduce((sum, chunk) => sum + chunk.length, 0),
+  );
   let position = 0;
   for (const chunk of kept) { result.set(chunk, position); position += chunk.length; }
   pngInspection(result, PARSING_LIMITS, checksum);
@@ -433,9 +531,19 @@ function deriveMotionJpegStillBounded(bytes: Uint8Array, maxBytes: number): Uint
     if (position >= bytes.length) return null;
     const marker = bytes[position++];
     if (scanning && marker === 0) continue;
-    if (scanning && (marker === 1 || marker >= 0xd0 && marker <= 0xd7)) continue;
-    if (marker === 0xd9) { end = position; break; }
-    if (marker === 0xd8 || marker === 0 || marker === 1 || marker >= 0xd0 && marker <= 0xd7) return null;
+    if (scanning && (marker === 1 || (marker >= 0xd0 && marker <= 0xd7)))
+      continue;
+    if (marker === 0xd9) {
+      end = position;
+      break;
+    }
+    if (
+      marker === 0xd8 ||
+      marker === 0 ||
+      marker === 1 ||
+      (marker >= 0xd0 && marker <= 0xd7)
+    )
+      return null;
     if (position + 2 > bytes.length) return null;
     const length = bytes[position] * 256 + bytes[position + 1];
     if (length < 2 || position + length > bytes.length) return null;
@@ -445,25 +553,40 @@ function deriveMotionJpegStillBounded(bytes: Uint8Array, maxBytes: number): Uint
   }
   if (end < 0 || end === bytes.length) return null;
   let tail = -1;
-  for (let candidate = end; candidate <= Math.min(end + 64, bytes.length - 8); candidate++) {
+  for (
+    let candidate = end;
+    candidate <= Math.min(end + 64, bytes.length - 8);
+    candidate++
+  ) {
     if (candidate > end && bytes[candidate - 1] !== 0) break;
-    if (latin.decode(bytes.subarray(candidate + 4, candidate + 8)) === "ftyp") { tail = candidate; break; }
+    if (latin.decode(bytes.subarray(candidate + 4, candidate + 8)) === "ftyp") {
+      tail = candidate;
+      break;
+    }
   }
   if (tail < 0) return null;
-  let boxes = 0, first = true;
+  let boxes = 0,
+    first = true;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   while (tail < bytes.length) {
     if (++boxes > 4096 || tail + 8 > bytes.length) throw bad();
-    let size = view.getUint32(tail), header = 8;
+    let size = view.getUint32(tail),
+      header = 8;
     const type = latin.decode(bytes.subarray(tail + 4, tail + 8));
     if (first && type !== "ftyp") throw bad();
     if (size === 1) {
       if (tail + 16 > bytes.length) throw bad();
       const extended = view.getBigUint64(tail + 8);
       if (extended > BigInt(Number.MAX_SAFE_INTEGER)) throw tooLarge();
-      size = Number(extended); header = 16;
+      size = Number(extended);
+      header = 16;
     } else if (size === 0) size = bytes.length - tail;
-    if (size < header || (first && size < header + 8) || tail + size > bytes.length) throw bad();
+    if (
+      size < header ||
+      (first && size < header + 8) ||
+      tail + size > bytes.length
+    )
+      throw bad();
     first = false;
     tail += size;
   }
@@ -531,20 +654,34 @@ export function inspectDocument(
     throw bad();
   }
 }
-export function inspectOriginalDocument(bytes: Uint8Array, filename: string, options: ParserOptions = {}): DocumentInspection {
+export function inspectOriginalDocument(
+  bytes: Uint8Array,
+  filename: string,
+  options: ParserOptions = {},
+): DocumentInspection {
   if (/\.jpe?g$/i.test(filename)) {
     checkBytes(bytes, filename, limitsFor(options));
     const still = deriveMotionJpegStill(bytes);
-    if (still) return { ...inspectDocument(still, filename, options), byteLength: bytes.length, defaultImageDerived: true };
+    if (still)
+      return {
+        ...inspectDocument(still, filename, options),
+        byteLength: bytes.length,
+        defaultImageDerived: true,
+      };
   }
-  try { return inspectDocument(bytes, filename, options); }
-  catch (error) {
+  try {
+    return inspectDocument(bytes, filename, options);
+  } catch (error) {
     if (!/\.png$/i.test(filename)) throw error;
     checkBytes(bytes, filename, limitsFor(options));
     const still = deriveAnimatedPngStill(bytes);
     if (!still) throw error;
     const inspection = inspectDocument(still, filename, options);
-    return { ...inspection, byteLength: bytes.length, defaultImageDerived: true };
+    return {
+      ...inspection,
+      byteLength: bytes.length,
+      defaultImageDerived: true,
+    };
   }
 }
 function inspectionBudget(limits: Limits): Budget {
@@ -627,6 +764,73 @@ const defaultPdfLoader = async (): Promise<PdfJsAdapter> =>
 /** Retained PDF adapter; the revision 2 factory below dispatches all formats. */
 export class PdfDocumentParser implements DocumentParser {
   constructor(private readonly options: ParserOptions = {}) {}
+  // Rendering continuation pages does not consume parsed text. Keep this
+  // separate from parse() so placeholders can never be mistaken for evidence.
+  async renderPagesOnly(
+    bytes: Uint8Array,
+    filename: string,
+    render: (doc: unknown, signal: AbortSignal) => Promise<void>,
+  ): Promise<number> {
+    const limits = limitsFor(this.options);
+    if (checkBytes(bytes, filename, limits) !== "pdf")
+      throw new IntakeError("INVALID_INPUT", 415);
+    const source = Uint8Array.from(bytes);
+    let task: PdfLoadingTask | undefined,
+      destroyed = false;
+    const destroy = () => {
+      if (!destroyed && task) {
+        destroyed = true;
+        try {
+          void Promise.resolve(task.destroy()).catch(() => {});
+        } catch {
+          /* best effort */
+        }
+      }
+    };
+    return timed(
+      limits,
+      async (budget) => {
+        let pdf: PdfJsAdapter;
+        try {
+          pdf = await (this.options.loadPdfJs ?? defaultPdfLoader)();
+        } catch {
+          throw new IntakeError("UNAVAILABLE", 503, true);
+        }
+        budget.check();
+        if (budget.signal.aborted)
+          throw new IntakeError("UNAVAILABLE", 503, true);
+        task = pdf.getDocument({
+          data: source,
+          isEvalSupported: false,
+          enableXfa: false,
+          useWorkerFetch: false,
+          useSystemFonts: false,
+          disableFontFace: true,
+          stopAtErrors: true,
+          disableAutoFetch: true,
+          maxImageSize: limits.maxImagePixels,
+          verbosity: 0,
+        });
+        let doc: PdfDocument;
+        try {
+          doc = await task.promise;
+        } catch (error) {
+          if (error instanceof Error && error.name === "PasswordException")
+            throw new IntakeError("PDF_PASSWORD_REQUIRED", 422);
+          throw error;
+        }
+        budget.check();
+        if (!Number.isSafeInteger(doc.numPages) || doc.numPages < 1)
+          throw bad();
+        if (doc.numPages > limits.maxPages) throw tooLarge();
+        await render(doc, budget.signal);
+        budget.check();
+        return doc.numPages;
+      },
+      destroy,
+      this.options.signal,
+    ).finally(destroy);
+  }
   async parse(bytes: Uint8Array, filename: string): Promise<ParsedDocument> {
     const limits = limitsFor(this.options);
     if (checkBytes(bytes, filename, limits) !== "pdf")
@@ -683,9 +887,15 @@ export class PdfDocumentParser implements DocumentParser {
         // Never read document actions, attachments or form/XFA values. When
         // enabled, only passive annotation comment strings are copied into a
         // separate channel; they are not page text or model evidence.
-        const pages: ParsedPage[] = [], failedPages: number[] = [], uncertainOrderPages: number[] = [];
-        const pdfAnnotations: PdfAnnotations | undefined = this.options.extractPdfAnnotations ? {version:1,entries:[],handwritingPages:[],partial:false} : undefined;
-        let annotationCharacters=0,annotationSeen=0;
+        const pages: ParsedPage[] = [],
+          failedPages: number[] = [],
+          uncertainOrderPages: number[] = [];
+        const pdfAnnotations: PdfAnnotations | undefined = this.options
+          .extractPdfAnnotations
+          ? { version: 1, entries: [], handwritingPages: [], partial: false }
+          : undefined;
+        let annotationCharacters = 0,
+          annotationSeen = 0;
         let length = 0;
         for (let page = 1; page <= doc.numPages; page++) {
           budget.check();
@@ -696,26 +906,86 @@ export class PdfDocumentParser implements DocumentParser {
             const p = await doc.getPage(page);
             if (pdfAnnotations) {
               try {
-                const raw = await p.getAnnotations?.({intent:"display"});
+                const raw = await p.getAnnotations?.({ intent: "display" });
                 budget.check();
-                if (!Array.isArray(raw)) pdfAnnotations.partial=true;
-                else for (const value of raw) {
-                  budget.check();
-                  if (++annotationSeen>2000) {pdfAnnotations.partial=true;break;}
-                  if (!value || typeof value!=="object" || Array.isArray(value)) {pdfAnnotations.partial=true;continue;}
-                  const item=value as Record<string,unknown>, subtype=item.subtype;
-                  if (subtype === "Ink" && !pdfAnnotations.handwritingPages.includes(page)) pdfAnnotations.handwritingPages.push(page);
-                  if (typeof subtype!=="string" || !["Text","FreeText","Highlight","Underline","StrikeOut","Squiggly","Caret","Stamp","Ink"].includes(subtype)) continue;
-                  const contents=item.contentsObj && typeof item.contentsObj==="object" && !Array.isArray(item.contentsObj) ? (item.contentsObj as Record<string,unknown>).str : undefined;
-                  const rich=item.richText && typeof item.richText==="object" && !Array.isArray(item.richText) ? (item.richText as Record<string,unknown>).str : undefined;
-                  const text=[contents,item.contents,rich].find((value):value is string=>typeof value==="string" && Boolean(value.trim()))?.trim() ?? "";
-                  if (!text) continue;
-                  if (pdfAnnotations.entries.length>=200 || annotationCharacters>=50000) {pdfAnnotations.partial=true;continue;}
-                  const remaining=Math.min(4000,50000-annotationCharacters), kept=text.slice(0,remaining);
-                  if (kept.length<text.length) pdfAnnotations.partial=true;
-                  pdfAnnotations.entries.push({page,text:kept});annotationCharacters+=kept.length;
-                }
-              } catch { pdfAnnotations.partial=true; }
+                if (!Array.isArray(raw)) pdfAnnotations.partial = true;
+                else
+                  for (const value of raw) {
+                    budget.check();
+                    if (++annotationSeen > 2000) {
+                      pdfAnnotations.partial = true;
+                      break;
+                    }
+                    if (
+                      !value ||
+                      typeof value !== "object" ||
+                      Array.isArray(value)
+                    ) {
+                      pdfAnnotations.partial = true;
+                      continue;
+                    }
+                    const item = value as Record<string, unknown>,
+                      subtype = item.subtype;
+                    if (
+                      subtype === "Ink" &&
+                      !pdfAnnotations.handwritingPages.includes(page)
+                    )
+                      pdfAnnotations.handwritingPages.push(page);
+                    if (
+                      typeof subtype !== "string" ||
+                      ![
+                        "Text",
+                        "FreeText",
+                        "Highlight",
+                        "Underline",
+                        "StrikeOut",
+                        "Squiggly",
+                        "Caret",
+                        "Stamp",
+                        "Ink",
+                      ].includes(subtype)
+                    )
+                      continue;
+                    const contents =
+                      item.contentsObj &&
+                      typeof item.contentsObj === "object" &&
+                      !Array.isArray(item.contentsObj)
+                        ? (item.contentsObj as Record<string, unknown>).str
+                        : undefined;
+                    const rich =
+                      item.richText &&
+                      typeof item.richText === "object" &&
+                      !Array.isArray(item.richText)
+                        ? (item.richText as Record<string, unknown>).str
+                        : undefined;
+                    const text =
+                      [contents, item.contents, rich]
+                        .find(
+                          (value): value is string =>
+                            typeof value === "string" && Boolean(value.trim()),
+                        )
+                        ?.trim() ?? "";
+                    if (!text) continue;
+                    if (
+                      pdfAnnotations.entries.length >= 200 ||
+                      annotationCharacters >= 50000
+                    ) {
+                      pdfAnnotations.partial = true;
+                      continue;
+                    }
+                    const remaining = Math.min(
+                        4000,
+                        50000 - annotationCharacters,
+                      ),
+                      kept = text.slice(0, remaining);
+                    if (kept.length < text.length)
+                      pdfAnnotations.partial = true;
+                    pdfAnnotations.entries.push({ page, text: kept });
+                    annotationCharacters += kept.length;
+                  }
+              } catch {
+                pdfAnnotations.partial = true;
+              }
             }
             const segments: string[] = [];
             const geometry: PdfTextItem[] = [];
@@ -767,21 +1037,28 @@ export class PdfDocumentParser implements DocumentParser {
               reader.releaseLock();
             }
             const text = segments.join("");
-            const ordered = p.rotate === 0 ? reorderedSingleColumn(geometry) : null;
-            if (p.rotate === 0 && ordered === null && hasUncertainPdfOrder(geometry)) uncertainOrderPages.push(page);
+            const ordered =
+              p.rotate === 0 ? reorderedSingleColumn(geometry) : null;
+            if (
+              p.rotate === 0 &&
+              ordered === null &&
+              hasUncertainPdfOrder(geometry)
+            )
+              uncertainOrderPages.push(page);
             if (ordered !== null) {
               length += ordered.length - text.length;
               if (length > limits.maxTextChars) throw tooLarge();
             }
             pages.push({ page, text: (ordered ?? text).trim() });
           } catch (error) {
-            if (error instanceof IntakeError || budget.signal.aborted) throw error;
+            if (error instanceof IntakeError || budget.signal.aborted)
+              throw error;
             // Preserve page identity without presenting unreadable bytes as
             // source. Resource limits and explicit cancellation still fail.
             length = previousLength;
             pages.push({ page, text: "" });
             failedPages.push(page);
-            if (pdfAnnotations) pdfAnnotations.partial=true;
+            if (pdfAnnotations) pdfAnnotations.partial = true;
           }
         }
         const scanned = !pages.some((page) => page.text.trim());
@@ -799,17 +1076,31 @@ export class PdfDocumentParser implements DocumentParser {
         else if (
           !scanned &&
           this.options.onMixedPdf &&
-          pages.slice(
-            this.options.mixedPdfProbeRange?.start ?? 0,
-            this.options.mixedPdfProbeRange?.end ?? 8,
-          ).some((page) => !page.text.trim())
+          pages
+            .slice(
+              this.options.mixedPdfProbeRange?.start ?? 0,
+              this.options.mixedPdfProbeRange?.end ?? 8,
+            )
+            .some((page) => !page.text.trim())
         )
           await this.options.onMixedPdf(doc, budget.signal);
         const notices: string[] = [];
-        const list = (numbers: number[]) => `${numbers.slice(0, 50).join("、")} 页${numbers.length > 50 ? `，另有 ${numbers.length - 50} 页` : ""}`;
-        if (failedPages.length) notices.push(`PDF 页面文字提取失败（第 ${list(failedPages)}），请对照原件。`);
-        if (uncertainOrderPages.length) notices.push(`PDF 页面阅读顺序可能与显示不同（第 ${list(uncertainOrderPages)}），请对照原件。`);
-        return { mediaType: "application/pdf", pages, ...(pdfAnnotations ? {pdfAnnotations} : {}), ...(notices.length ? { warnings: notices } : {}) };
+        const list = (numbers: number[]) =>
+          `${numbers.slice(0, 50).join("、")} 页${numbers.length > 50 ? `，另有 ${numbers.length - 50} 页` : ""}`;
+        if (failedPages.length)
+          notices.push(
+            `PDF 页面文字提取失败（第 ${list(failedPages)}），请对照原件。`,
+          );
+        if (uncertainOrderPages.length)
+          notices.push(
+            `PDF 页面阅读顺序可能与显示不同（第 ${list(uncertainOrderPages)}），请对照原件。`,
+          );
+        return {
+          mediaType: "application/pdf",
+          pages,
+          ...(pdfAnnotations ? { pdfAnnotations } : {}),
+          ...(notices.length ? { warnings: notices } : {}),
+        };
       },
       destroy,
       this.options.signal,
@@ -855,24 +1146,52 @@ function unzipOffice(
     ordinaryCount = view.getUint16(eocd + 10, true),
     ordinarySize = view.getUint32(eocd + 12, true),
     ordinaryStart = view.getUint32(eocd + 16, true);
-  let count = ordinaryCount, centralSize = ordinarySize, centralStart = ordinaryStart, centralEnd = eocd;
-  if (ordinaryDiskCount === 65535 || ordinaryCount === 65535 || ordinarySize === 0xffffffff || ordinaryStart === 0xffffffff) {
+  let count = ordinaryCount,
+    centralSize = ordinarySize,
+    centralStart = ordinaryStart,
+    centralEnd = eocd;
+  if (
+    ordinaryDiskCount === 65535 ||
+    ordinaryCount === 65535 ||
+    ordinarySize === 0xffffffff ||
+    ordinaryStart === 0xffffffff
+  ) {
     const locator = eocd - 20;
-    if (locator < 0 || view.getUint32(locator, true) !== 0x07064b50 || view.getUint32(locator + 4, true) !== 0 || view.getUint32(locator + 16, true) !== 1) throw bad();
+    if (
+      locator < 0 ||
+      view.getUint32(locator, true) !== 0x07064b50 ||
+      view.getUint32(locator + 4, true) !== 0 ||
+      view.getUint32(locator + 16, true) !== 1
+    )
+      throw bad();
     const read64 = (position: number) => {
       const value = view.getBigUint64(position, true);
       if (value > BigInt(Number.MAX_SAFE_INTEGER)) throw tooLarge();
       return Number(value);
     };
     const zip64 = read64(locator + 8);
-    if (zip64 + 56 > locator || view.getUint32(zip64, true) !== 0x06064b50) throw bad();
+    if (zip64 + 56 > locator || view.getUint32(zip64, true) !== 0x06064b50)
+      throw bad();
     const size = read64(zip64 + 4);
-    if (size < 44 || zip64 + 12 + size !== locator || view.getUint32(zip64 + 16, true) || view.getUint32(zip64 + 20, true)) throw bad();
+    if (
+      size < 44 ||
+      zip64 + 12 + size !== locator ||
+      view.getUint32(zip64 + 16, true) ||
+      view.getUint32(zip64 + 20, true)
+    )
+      throw bad();
     const diskCount = read64(zip64 + 24);
     count = read64(zip64 + 32);
     centralSize = read64(zip64 + 40);
     centralStart = read64(zip64 + 48);
-    if (diskCount !== count || (ordinaryDiskCount !== 65535 && ordinaryDiskCount !== count) || (ordinaryCount !== 65535 && ordinaryCount !== count) || (ordinarySize !== 0xffffffff && ordinarySize !== centralSize) || (ordinaryStart !== 0xffffffff && ordinaryStart !== centralStart)) throw bad();
+    if (
+      diskCount !== count ||
+      (ordinaryDiskCount !== 65535 && ordinaryDiskCount !== count) ||
+      (ordinaryCount !== 65535 && ordinaryCount !== count) ||
+      (ordinarySize !== 0xffffffff && ordinarySize !== centralSize) ||
+      (ordinaryStart !== 0xffffffff && ordinaryStart !== centralStart)
+    )
+      throw bad();
     centralEnd = zip64;
   }
   if (
@@ -910,7 +1229,8 @@ function unzipOffice(
     let foundZip64 = false;
     while (extra < extraEnd) {
       if (extra + 4 > extraEnd) throw bad();
-      const id = view.getUint16(extra, true), size = view.getUint16(extra + 2, true);
+      const id = view.getUint16(extra, true),
+        size = view.getUint16(extra + 2, true);
       extra += 4;
       if (extra + size > extraEnd) throw bad();
       if (id === 1) {
@@ -959,8 +1279,13 @@ function unzipOffice(
     )
       throw unsafe();
     total += expanded;
-    const highRatio = expanded > Math.max(1, compressed) * limits.maxCompressionRatio;
-    if (highRatio && limits.maxCompressionRatio === PARSING_LIMITS.maxCompressionRatio && expanded > 256 * 1024)
+    const highRatio =
+      expanded > Math.max(1, compressed) * limits.maxCompressionRatio;
+    if (
+      highRatio &&
+      limits.maxCompressionRatio === PARSING_LIMITS.maxCompressionRatio &&
+      expanded > 256 * 1024
+    )
       highRatioExtra += expanded - 256 * 1024;
     if (
       expanded > (passiveOfficeImage(normalizedName) && limits.maxZipEntryBytes === PARSING_LIMITS.maxZipEntryBytes
@@ -968,7 +1293,8 @@ function unzipOffice(
       total > limits.maxZipExpandedBytes ||
       (highRatio &&
         (limits.maxCompressionRatio !== PARSING_LIMITS.maxCompressionRatio ||
-          expanded > 1024 * 1024 || highRatioExtra > 2 * 1024 * 1024))
+          expanded > 1024 * 1024 ||
+          highRatioExtra > 2 * 1024 * 1024))
     )
       throw tooLarge();
     entries.push({
@@ -1048,7 +1374,9 @@ function unzipOffice(
     )
       throw bad();
     ranges.push([p, end]);
-    const discardImage = passiveOfficeImage(entry.normalizedName) && entry.expanded > limits.maxZipEntryBytes;
+    const discardImage =
+      passiveOfficeImage(entry.normalizedName) &&
+      entry.expanded > limits.maxZipEntryBytes;
     let checksum = 0xffffffff;
     let data: Uint8Array;
     if (entry.method === 0) {
@@ -1085,7 +1413,7 @@ function unzipOffice(
         pos += chunk.length;
       }
     }
-    if (((checksum ^ 0xffffffff) >>> 0) !== entry.crc) throw bad();
+    if ((checksum ^ 0xffffffff) >>> 0 !== entry.crc) throw bad();
     parts.set(entry.normalizedName, data);
   }
   ranges.sort((a, b) => a[0] - b[0]);
@@ -1278,23 +1606,49 @@ function parseXml(
   }
   const stack: XmlNode[] = [],
     roots: XmlNode[] = [];
-  let nodeCount = 0, visitedNodes = 0,
+  let nodeCount = 0,
+    visitedNodes = 0,
     tokenCount = 0;
   // Bold run formatting does not contribute source text. Drop only the
   // fully validated, exactly recognized subtree; unknown attributes or
   // children stay in the tree for the ordinary Office activity scan.
   const pruneBoldFormatting = (node: XmlNode, parent: XmlNode | undefined) => {
     const word = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-    if (!parent || expandedXmlName(parent.name, parent.namespaces) !== word + "\0r" || expandedXmlName(node.name, node.namespaces) !== word + "\0rPr" || Object.keys(node.attributes).length) return;
-    if (node.children.length > 1 || node.children.some((child) => {
-      if (typeof child === "string") return Boolean(child.trim());
-      if (expandedXmlName(child.name, child.namespaces) !== word + "\0b" || child.children.length) return true;
-      const attributes = Object.entries(child.attributes);
-      return attributes.length > 1 || attributes.some(([name, value]) => name === "xmlns" || name.startsWith("xmlns:") || expandedXmlName(name, child.namespaces, true) !== word + "\0val" || !/^(?:0|1|true|false|on|off)$/i.test(value));
-    })) return;
+    if (
+      !parent ||
+      expandedXmlName(parent.name, parent.namespaces) !== word + "\0r" ||
+      expandedXmlName(node.name, node.namespaces) !== word + "\0rPr" ||
+      Object.keys(node.attributes).length
+    )
+      return;
+    if (
+      node.children.length > 1 ||
+      node.children.some((child) => {
+        if (typeof child === "string") return Boolean(child.trim());
+        if (
+          expandedXmlName(child.name, child.namespaces) !== word + "\0b" ||
+          child.children.length
+        )
+          return true;
+        const attributes = Object.entries(child.attributes);
+        return (
+          attributes.length > 1 ||
+          attributes.some(
+            ([name, value]) =>
+              name === "xmlns" ||
+              name.startsWith("xmlns:") ||
+              expandedXmlName(name, child.namespaces, true) !==
+                word + "\0val" ||
+              !/^(?:0|1|true|false|on|off)$/i.test(value),
+          )
+        );
+      })
+    )
+      return;
     if (parent.children.at(-1) !== node) throw bad();
     parent.children.pop();
-    nodeCount -= 1 + node.children.filter((child) => typeof child !== "string").length;
+    nodeCount -=
+      1 + node.children.filter((child) => typeof child !== "string").length;
   };
   for (const token of tokens) {
     if (++tokenCount % 1024 === 0) budget?.check();
@@ -1404,11 +1758,18 @@ const contentTypesNs =
   "http://schemas.openxmlformats.org/package/2006/content-types";
 const officeDocumentRelNs =
   "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-const compatibilityNs = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+const compatibilityNs =
+  "http://schemas.openxmlformats.org/markup-compatibility/2006";
 function supportsOfficeChoice(choice: XmlNode): boolean {
   const prefixes = choice.attributes.Requires?.trim().split(/\s+/u) ?? [];
-  return prefixes.length > 0 && prefixes.every((prefix) =>
-    [wordNs, drawingNs, presentationNs].includes(canonicalOfficeNamespace(choice.namespaces[prefix] ?? "")));
+  return (
+    prefixes.length > 0 &&
+    prefixes.every((prefix) =>
+      [wordNs, drawingNs, presentationNs].includes(
+        canonicalOfficeNamespace(choice.namespaces[prefix] ?? ""),
+      ),
+    )
+  );
 }
 const asciiLower = (value: string) =>
   value.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
@@ -1464,7 +1825,13 @@ function relationships(
           "http://purl.oclc.org/ooxml/officeDocument/relationships/attachedTemplate")
     )
       continue;
-    if ([officeDocumentRelNs + "/oleObject", "http://purl.oclc.org/ooxml/officeDocument/relationships/oleObject"].includes(type)) continue;
+    if (
+      [
+        officeDocumentRelNs + "/oleObject",
+        "http://purl.oclc.org/ooxml/officeDocument/relationships/oleObject",
+      ].includes(type)
+    )
+      continue;
     if (activeOfficeType.test(type)) throw unsafe();
     // External references are omitted from the internal resolution map. A
     // linked image/media resource is not needed for text extraction; no URL
@@ -1541,7 +1908,8 @@ function officeContext(
   };
   return {
     parts,
-    hasPart: (name: string) => parts.has(name) || caseIndex.has(asciiLower(name)),
+    hasPart: (name: string) =>
+      parts.has(name) || caseIndex.has(asciiLower(name)),
     readXml,
     relationships(name: string, root?: XmlNode): Map<string, string> {
       budget.check();
@@ -1697,7 +2065,8 @@ function validateOffice(
   const mainType = overrides.length
     ? overrides[0].attributes.ContentType
     : defaults[0]?.attributes.ContentType;
-  if (mainType !== expectedType || !context.hasPart(expected.slice(1))) throw bad();
+  if (mainType !== expectedType || !context.hasPart(expected.slice(1)))
+    throw bad();
   for (const name of parts.keys()) {
     budget.check();
     if (!/\.(?:xml|rels)$/i.test(name)) continue;
@@ -1705,12 +2074,23 @@ function validateOffice(
     for (const node of nodes(xml, "*").filter((node) =>
       ["Override", "Default"].includes(node.name.split(":").at(-1)!),
     ))
-      if (activeOfficeType.test(node.attributes.ContentType ?? "") && node.attributes.ContentType !== "application/vnd.openxmlformats-officedocument.oleObject")
+      if (
+        activeOfficeType.test(node.attributes.ContentType ?? "") &&
+        node.attributes.ContentType !==
+          "application/vnd.openxmlformats-officedocument.oleObject"
+      )
         throw unsafe();
     if (/\.rels$/i.test(name)) context.relationships(name, xml);
     const all = nodes(xml, "*");
-    if (/\.rels$/i.test(name) && all.some((node) =>
-      [officeDocumentRelNs + "/oleObject", "http://purl.oclc.org/ooxml/officeDocument/relationships/oleObject"].includes(node.attributes.Type ?? "")))
+    if (
+      /\.rels$/i.test(name) &&
+      all.some((node) =>
+        [
+          officeDocumentRelNs + "/oleObject",
+          "http://purl.oclc.org/ooxml/officeDocument/relationships/oleObject",
+        ].includes(node.attributes.Type ?? ""),
+      )
+    )
       omissions.add("嵌入对象未提取，请对照原件。");
     const passive =
       extension === "docx" ? passiveWordFields(all, name) : new Set<XmlNode>();
@@ -1727,9 +2107,20 @@ function validateOffice(
         /^(?:https?:\/\/(?:schemas\.openxmlformats\.org|schemas\.microsoft\.com|purl\.oclc\.org\/ooxml)\/|urn:schemas-microsoft-com:)/i.test(
           namespace,
         );
-      if (officeElement && ["altChunk", "OLEObject", "embeddedObject"].includes(localName))
-        omissions.add(localName === "altChunk" ? "合并导入的片段未提取，请对照原件。" : "嵌入对象未提取，请对照原件。");
-      if (officeElement && ["instrText", "fldSimple"].includes(localName) && !passive.has(node))
+      if (
+        officeElement &&
+        ["altChunk", "OLEObject", "embeddedObject"].includes(localName)
+      )
+        omissions.add(
+          localName === "altChunk"
+            ? "合并导入的片段未提取，请对照原件。"
+            : "嵌入对象未提取，请对照原件。",
+        );
+      if (
+        officeElement &&
+        ["instrText", "fldSimple"].includes(localName) &&
+        !passive.has(node)
+      )
         throw unsafe();
       for (const [prefix, namespace] of [
         ["w", wordNs],
@@ -1754,7 +2145,13 @@ function validateOffice(
   }
   return [...omissions];
 }
-function nodeText(root: XmlNode, name: string, namespace: string, onFallback?: () => void, onOmittedMath?: () => void): string {
+function nodeText(
+  root: XmlNode,
+  name: string,
+  namespace: string,
+  onFallback?: () => void,
+  onOmittedMath?: () => void,
+): string {
   const output: string[] = [];
   const visit = (node: XmlNode) => {
     if (omittedOfficeElement(node)) return;
@@ -1775,21 +2172,47 @@ function nodeText(root: XmlNode, name: string, namespace: string, onFallback?: (
       output.push(node.children.join(""));
       return;
     }
-    for (const child of node.children) if (typeof child !== "string") visit(child);
+    for (const child of node.children)
+      if (typeof child !== "string") visit(child);
   };
   visit(root);
   return output.join("");
 }
 function omittedOfficeElement(node: XmlNode): boolean {
-  const [namespace, local] = expandedXmlName(node.name, node.namespaces).split("\0");
-  return ["altChunk", "OLEObject", "embeddedObject"].includes(local) &&
-    (!namespace || /^(?:https?:\/\/(?:schemas\.openxmlformats\.org|schemas\.microsoft\.com|purl\.oclc\.org\/ooxml)\/|urn:schemas-microsoft-com:)/i.test(namespace));
+  const [namespace, local] = expandedXmlName(node.name, node.namespaces).split(
+    "\0",
+  );
+  return (
+    ["altChunk", "OLEObject", "embeddedObject"].includes(local) &&
+    (!namespace ||
+      /^(?:https?:\/\/(?:schemas\.openxmlformats\.org|schemas\.microsoft\.com|purl\.oclc\.org\/ooxml)\/|urn:schemas-microsoft-com:)/i.test(
+        namespace,
+      ))
+  );
 }
-function selectedOfficeAlternative(node: XmlNode, onFallback?: () => void): XmlNode {
-  const children = node.children.filter((child): child is XmlNode => typeof child !== "string");
-  const choices = children.filter((child) => expandedXmlName(child.name, child.namespaces) === compatibilityNs + "\0Choice");
-  const fallback = children.filter((child) => expandedXmlName(child.name, child.namespaces) === compatibilityNs + "\0Fallback");
-  if (!choices.length || fallback.length > 1 || children.length !== choices.length + fallback.length) throw bad();
+function selectedOfficeAlternative(
+  node: XmlNode,
+  onFallback?: () => void,
+): XmlNode {
+  const children = node.children.filter(
+    (child): child is XmlNode => typeof child !== "string",
+  );
+  const choices = children.filter(
+    (child) =>
+      expandedXmlName(child.name, child.namespaces) ===
+      compatibilityNs + "\0Choice",
+  );
+  const fallback = children.filter(
+    (child) =>
+      expandedXmlName(child.name, child.namespaces) ===
+      compatibilityNs + "\0Fallback",
+  );
+  if (
+    !choices.length ||
+    fallback.length > 1 ||
+    children.length !== choices.length + fallback.length
+  )
+    throw bad();
   const supported = choices.find(supportsOfficeChoice);
   const selected = supported ?? fallback[0];
   if (!selected) throw bad();
@@ -1802,26 +2225,42 @@ function selectedOfficeAlternative(node: XmlNode, onFallback?: () => void): XmlN
 function linearOfficeMath(root: XmlNode): string | null {
   const result: string[] = [];
   const visit = (node: XmlNode): boolean => {
-    const [namespace, local] = expandedXmlName(node.name, node.namespaces).split("\0");
-    if (namespace === mathNs && local === "rPr" || namespace === wordNs && local === "rPr") return true;
-    if (namespace !== mathNs || !["oMath", "r", "t"].includes(local)) return false;
+    const [namespace, local] = expandedXmlName(
+      node.name,
+      node.namespaces,
+    ).split("\0");
+    if (
+      (namespace === mathNs && local === "rPr") ||
+      (namespace === wordNs && local === "rPr")
+    )
+      return true;
+    if (namespace !== mathNs || !["oMath", "r", "t"].includes(local))
+      return false;
     if (local === "t") {
-      if (node.children.some((child) => typeof child !== "string")) return false;
+      if (node.children.some((child) => typeof child !== "string"))
+        return false;
       result.push(node.children.join(""));
       return true;
     }
-    return node.children.every((child) => typeof child === "string" ? !child.trim() : visit(child));
+    return node.children.every((child) =>
+      typeof child === "string" ? !child.trim() : visit(child),
+    );
   };
   return visit(root) ? result.join("") : null;
 }
-function wordParagraphText(root: XmlNode, onFallback?: () => void, onOmittedMath?: () => void): string {
+function wordParagraphText(
+  root: XmlNode,
+  onFallback?: () => void,
+  onOmittedMath?: () => void,
+): string {
   const result: string[] = [];
   const visit = (node: XmlNode, nested: boolean) => {
     const name = expandedXmlName(node.name, node.namespaces);
     if (omittedOfficeElement(node)) return;
     if (name === compatibilityNs + "\0AlternateContent") {
       const selected = selectedOfficeAlternative(node, onFallback);
-      for (const child of selected.children) if (typeof child !== "string") visit(child, true);
+      for (const child of selected.children)
+        if (typeof child !== "string") visit(child, true);
       return;
     }
     if (nested && name === wordNs + "\0p") return;
@@ -1850,7 +2289,13 @@ function wordParagraphText(root: XmlNode, onFallback?: () => void, onOmittedMath
   visit(root, false);
   return result.join("");
 }
-function officeBlocks(root: XmlNode, namespace: string, onFallback?: () => void, onMergedTable?: () => void, onOmittedMath?: () => void): string[] {
+function officeBlocks(
+  root: XmlNode,
+  namespace: string,
+  onFallback?: () => void,
+  onMergedTable?: () => void,
+  onOmittedMath?: () => void,
+): string[] {
   const expanded = (node: XmlNode) =>
     expandedXmlName(node.name, node.namespaces);
   const directTargets = (
@@ -1891,10 +2336,26 @@ function officeBlocks(root: XmlNode, namespace: string, onFallback?: () => void,
       return selectedBlocks;
     }
     if (name === namespace + "\0tbl") {
-      if (namespace === wordNs && ["gridSpan", "vMerge", "hMerge"].some((item) => nodes(node, item, wordNs).length) ||
-          namespace === drawingNs && nodes(node, "tc", drawingNs).some((cell) =>
-            ["gridSpan", "rowSpan"].some((attribute) => cell.attributes[attribute] !== undefined && cell.attributes[attribute] !== "1") ||
-            ["hMerge", "vMerge"].some((attribute) => cell.attributes[attribute] !== undefined && !["0", "false"].includes(cell.attributes[attribute]))))
+      if (
+        (namespace === wordNs &&
+          ["gridSpan", "vMerge", "hMerge"].some(
+            (item) => nodes(node, item, wordNs).length,
+          )) ||
+        (namespace === drawingNs &&
+          nodes(node, "tc", drawingNs).some(
+            (cell) =>
+              ["gridSpan", "rowSpan"].some(
+                (attribute) =>
+                  cell.attributes[attribute] !== undefined &&
+                  cell.attributes[attribute] !== "1",
+              ) ||
+              ["hMerge", "vMerge"].some(
+                (attribute) =>
+                  cell.attributes[attribute] !== undefined &&
+                  !["0", "false"].includes(cell.attributes[attribute]),
+              ),
+          ))
+      )
         onMergedTable?.();
       const rows = directTargets(node, namespace + "\0tr", namespace + "\0tbl");
       if (rows.length)
@@ -1951,69 +2412,174 @@ function officeBlocks(root: XmlNode, namespace: string, onFallback?: () => void,
   };
   return walk(root);
 }
-function orderedSingleColumnSlides(root: XmlNode, original: readonly string[], onAmbiguous?: () => void): string[] | null {
+function orderedSingleColumnSlides(
+  root: XmlNode,
+  original: readonly string[],
+  onAmbiguous?: () => void,
+): string[] | null {
   const trees = nodes(root, "spTree", presentationNs);
   if (trees.length !== 1) return null;
-  const shapes = trees[0].children.filter((node): node is XmlNode =>
-    typeof node !== "string" && expandedXmlName(node.name, node.namespaces) === presentationNs + "\0sp");
+  const shapes = trees[0].children.filter(
+    (node): node is XmlNode =>
+      typeof node !== "string" &&
+      expandedXmlName(node.name, node.namespaces) === presentationNs + "\0sp",
+  );
   if (shapes.length < 2 || shapes.length > 1000) return null;
-  const entries: { shape: XmlNode; x: number; y: number; height: number; blocks: string[] }[] = [];
+  const entries: {
+    shape: XmlNode;
+    x: number;
+    y: number;
+    height: number;
+    blocks: string[];
+  }[] = [];
   for (const shape of shapes) {
-    const properties = shape.children.filter((node): node is XmlNode =>
-      typeof node !== "string" && expandedXmlName(node.name, node.namespaces) === presentationNs + "\0spPr");
+    const properties = shape.children.filter(
+      (node): node is XmlNode =>
+        typeof node !== "string" &&
+        expandedXmlName(node.name, node.namespaces) ===
+          presentationNs + "\0spPr",
+    );
     if (properties.length !== 1) return null;
     const transforms = nodes(properties[0], "xfrm", drawingNs);
-    if (transforms.length !== 1 || transforms[0].attributes.rot !== undefined || transforms[0].attributes.flipH !== undefined || transforms[0].attributes.flipV !== undefined) return null;
-    const offsets = nodes(transforms[0], "off", drawingNs), extents = nodes(transforms[0], "ext", drawingNs);
+    if (
+      transforms.length !== 1 ||
+      transforms[0].attributes.rot !== undefined ||
+      transforms[0].attributes.flipH !== undefined ||
+      transforms[0].attributes.flipV !== undefined
+    )
+      return null;
+    const offsets = nodes(transforms[0], "off", drawingNs),
+      extents = nodes(transforms[0], "ext", drawingNs);
     if (offsets.length !== 1 || extents.length !== 1) return null;
-    const { x, y } = offsets[0].attributes, height = extents[0].attributes.cy;
-    if (![x, y, height].every((value) => /^\d{1,12}$/.test(value ?? "")) || Number(height) <= 0) return null;
-    entries.push({ shape, x: Number(x), y: Number(y), height: Number(height), blocks: officeBlocks(shape, drawingNs) });
+    const { x, y } = offsets[0].attributes,
+      height = extents[0].attributes.cy;
+    if (
+      ![x, y, height].every((value) => /^\d{1,12}$/.test(value ?? "")) ||
+      Number(height) <= 0
+    )
+      return null;
+    entries.push({
+      shape,
+      x: Number(x),
+      y: Number(y),
+      height: Number(height),
+      blocks: officeBlocks(shape, drawingNs),
+    });
   }
-  if (JSON.stringify(entries.flatMap((entry) => entry.blocks)) !== JSON.stringify(original)) return null;
-  const inversion = entries.some((entry, index) => index > 0 && entry.y + entry.height <= entries[index - 1].y);
-  const ambiguous = () => { if (inversion) onAmbiguous?.(); return null; };
+  if (
+    JSON.stringify(entries.flatMap((entry) => entry.blocks)) !==
+    JSON.stringify(original)
+  )
+    return null;
+  const inversion = entries.some(
+    (entry, index) =>
+      index > 0 && entry.y + entry.height <= entries[index - 1].y,
+  );
+  const ambiguous = () => {
+    if (inversion) onAmbiguous?.();
+    return null;
+  };
   const xs = entries.map((entry) => entry.x);
   if (Math.max(...xs) - Math.min(...xs) > 38100) return ambiguous();
   const sorted = [...entries].sort((a, b) => a.y - b.y);
   for (let i = 1; i < sorted.length; i++)
-    if (sorted[i - 1].y + sorted[i - 1].height > sorted[i].y) return ambiguous();
-  if (sorted.every((entry, index) => entry.shape === entries[index].shape)) return null;
+    if (sorted[i - 1].y + sorted[i - 1].height > sorted[i].y)
+      return ambiguous();
+  if (sorted.every((entry, index) => entry.shape === entries[index].shape))
+    return null;
   return sorted.flatMap((entry) => entry.blocks);
 }
 // Resolve only explicit flat decimal numbering. Unknown styles, overrides or
 // nested lists stay unchanged rather than inventing visible numbering.
-function numberedWordBlocks(context: OfficeContext, root: XmlNode, blocks: readonly string[], budget: Budget, warnings?: Set<string>): string[] {
+function numberedWordBlocks(
+  context: OfficeContext,
+  root: XmlNode,
+  blocks: readonly string[],
+  budget: Budget,
+  warnings?: Set<string>,
+): string[] {
   let hasNumbering = nodes(root, "numPr", wordNs).length > 0;
-  const styles = nodes(root, "pStyle", wordNs).map((node) => wordAttribute(node, "val")).filter((id): id is string => Boolean(id));
+  const styles = nodes(root, "pStyle", wordNs)
+    .map((node) => wordAttribute(node, "val"))
+    .filter((id): id is string => Boolean(id));
   const styleAssignments = new Map<string, string>();
   if (new Set(styles).size > 64) hasNumbering = true;
   const styleRelations = "word/_rels/document.xml.rels";
-  if (!hasNumbering && styles.length && new Set(styles).size <= 64 && context.hasPart(styleRelations)) {
+  if (
+    !hasNumbering &&
+    styles.length &&
+    new Set(styles).size <= 64 &&
+    context.hasPart(styleRelations)
+  ) {
     const relRoot = context.readXml(styleRelations);
     const rels = nodes(relRoot, "Relationship", relNs).filter((node) =>
-      [officeDocumentRelNs + "/styles", "http://purl.oclc.org/ooxml/officeDocument/relationships/styles"].includes(node.attributes.Type ?? ""));
-    const target = rels.length === 1 ? context.relationships(styleRelations).get(rels[0].attributes.Id) : undefined;
+      [
+        officeDocumentRelNs + "/styles",
+        "http://purl.oclc.org/ooxml/officeDocument/relationships/styles",
+      ].includes(node.attributes.Type ?? ""),
+    );
+    const target =
+      rels.length === 1
+        ? context.relationships(styleRelations).get(rels[0].attributes.Id)
+        : undefined;
     if (target) {
       const styleRoot = context.readXml(target);
-      if (expandedXmlName(styleRoot.name, styleRoot.namespaces) === wordNs + "\0styles") {
-        const direct = (node: XmlNode, local: string) => node.children.filter((child): child is XmlNode => typeof child !== "string" && expandedXmlName(child.name, child.namespaces) === wordNs + "\0" + local);
+      if (
+        expandedXmlName(styleRoot.name, styleRoot.namespaces) ===
+        wordNs + "\0styles"
+      ) {
+        const direct = (node: XmlNode, local: string) =>
+          node.children.filter(
+            (child): child is XmlNode =>
+              typeof child !== "string" &&
+              expandedXmlName(child.name, child.namespaces) ===
+                wordNs + "\0" + local,
+          );
         const byId = new Map<string, { numbered: boolean; parent?: string }>();
         const duplicates = new Set<string>();
         for (const style of direct(styleRoot, "style")) {
           const id = wordAttribute(style, "styleId");
           if (!id) continue;
-          const properties = direct(style, "pPr"), basedOn = direct(style, "basedOn");
-          if (byId.has(id)) { duplicates.add(id); styleAssignments.delete(id); }
-          const numbering = properties.length === 1 ? direct(properties[0], "numPr") : [];
-          if (!duplicates.has(id) && wordAttribute(style, "type") === "paragraph" && numbering.length === 1) {
-            const ids = direct(numbering[0], "numId");
-            const elements = numbering[0].children.filter((child) => typeof child !== "string");
-            const numId = ids.length === 1 ? wordAttribute(ids[0], "val") : undefined;
-            if (elements.length === 1 && numId && /^[1-9][0-9]{0,8}$/.test(numId) && ids[0].children.every((child) => typeof child === "string" && !child.trim())) styleAssignments.set(id, numId);
+          const properties = direct(style, "pPr"),
+            basedOn = direct(style, "basedOn");
+          if (byId.has(id)) {
+            duplicates.add(id);
+            styleAssignments.delete(id);
           }
-          const numbered = byId.has(id) || properties.length > 1 || basedOn.length > 1 || properties.some((item) => direct(item, "numPr").length > 0);
-          byId.set(id, { numbered, ...(basedOn.length === 1 ? { parent: wordAttribute(basedOn[0], "val") } : {}) });
+          const numbering =
+            properties.length === 1 ? direct(properties[0], "numPr") : [];
+          if (
+            !duplicates.has(id) &&
+            wordAttribute(style, "type") === "paragraph" &&
+            numbering.length === 1
+          ) {
+            const ids = direct(numbering[0], "numId");
+            const elements = numbering[0].children.filter(
+              (child) => typeof child !== "string",
+            );
+            const numId =
+              ids.length === 1 ? wordAttribute(ids[0], "val") : undefined;
+            if (
+              elements.length === 1 &&
+              numId &&
+              /^[1-9][0-9]{0,8}$/.test(numId) &&
+              ids[0].children.every(
+                (child) => typeof child === "string" && !child.trim(),
+              )
+            )
+              styleAssignments.set(id, numId);
+          }
+          const numbered =
+            byId.has(id) ||
+            properties.length > 1 ||
+            basedOn.length > 1 ||
+            properties.some((item) => direct(item, "numPr").length > 0);
+          byId.set(id, {
+            numbered,
+            ...(basedOn.length === 1
+              ? { parent: wordAttribute(basedOn[0], "val") }
+              : {}),
+          });
         }
         for (const id of new Set(styles)) {
           let current: string | undefined = id;
@@ -2022,7 +2588,10 @@ function numberedWordBlocks(context: OfficeContext, root: XmlNode, blocks: reado
             seen.add(current);
             const style = byId.get(current);
             if (!style) break;
-            if (style.numbered) { hasNumbering = true; break; }
+            if (style.numbered) {
+              hasNumbering = true;
+              break;
+            }
             current = style.parent;
           }
           if (hasNumbering) break;
@@ -2034,14 +2603,43 @@ function numberedWordBlocks(context: OfficeContext, root: XmlNode, blocks: reado
     if (hasNumbering) warnings?.add("列表编号可能未完整，请对照原件。");
     return [...blocks];
   };
-  if (["tbl", "numPrChange", "numberingChange", "ins", "del", "moveFrom", "moveTo"].some((name) => nodes(root, name, wordNs).length)) return unresolved();
-  if (styles.length && (new Set(styles).size !== 1 || !styleAssignments.has(styles[0]))) return unresolved();
-  const children = (node: XmlNode, local: string) => node.children.filter((child): child is XmlNode => typeof child !== "string" && expandedXmlName(child.name, child.namespaces) === wordNs + "\0" + local);
+  if (
+    [
+      "tbl",
+      "numPrChange",
+      "numberingChange",
+      "ins",
+      "del",
+      "moveFrom",
+      "moveTo",
+    ].some((name) => nodes(root, name, wordNs).length)
+  )
+    return unresolved();
+  if (
+    styles.length &&
+    (new Set(styles).size !== 1 || !styleAssignments.has(styles[0]))
+  )
+    return unresolved();
+  const children = (node: XmlNode, local: string) =>
+    node.children.filter(
+      (child): child is XmlNode =>
+        typeof child !== "string" &&
+        expandedXmlName(child.name, child.namespaces) === wordNs + "\0" + local,
+    );
   const body = children(root, "body");
   if (body.length !== 1) return unresolved();
   const paragraphs = nodes(root, "p", wordNs);
   const directParagraphs = children(body[0], "p");
-  if (paragraphs.length > 5000 || paragraphs.length !== directParagraphs.length || paragraphs.some((paragraph, i) => paragraph !== directParagraphs[i]) || paragraphs.length !== blocks.length || paragraphs.some((paragraph, i) => wordParagraphText(paragraph) !== blocks[i])) return unresolved();
+  if (
+    paragraphs.length > 5000 ||
+    paragraphs.length !== directParagraphs.length ||
+    paragraphs.some((paragraph, i) => paragraph !== directParagraphs[i]) ||
+    paragraphs.length !== blocks.length ||
+    paragraphs.some(
+      (paragraph, i) => wordParagraphText(paragraph) !== blocks[i],
+    )
+  )
+    return unresolved();
   const references: (string | null)[] = [];
   for (const paragraph of paragraphs) {
     const pPr = children(paragraph, "pPr");
@@ -2049,72 +2647,173 @@ function numberedWordBlocks(context: OfficeContext, root: XmlNode, blocks: reado
     const props = pPr.length ? children(pPr[0], "numPr") : [];
     const paragraphStyles = pPr.length ? children(pPr[0], "pStyle") : [];
     if (styles.length) {
-      if (props.length || paragraphStyles.length !== 1 || wordAttribute(paragraphStyles[0], "val") !== styles[0]) return unresolved();
+      if (
+        props.length ||
+        paragraphStyles.length !== 1 ||
+        wordAttribute(paragraphStyles[0], "val") !== styles[0]
+      )
+        return unresolved();
       references.push(styleAssignments.get(styles[0])!);
       continue;
     }
     if (props.length > 1) return unresolved();
-    if (!props.length) { references.push(null); continue; }
-    const ids = children(props[0], "numId"), levels = children(props[0], "ilvl");
+    if (!props.length) {
+      references.push(null);
+      continue;
+    }
+    const ids = children(props[0], "numId"),
+      levels = children(props[0], "ilvl");
     const id = ids.length === 1 ? wordAttribute(ids[0], "val") : undefined;
-    if (!id || !/^[1-9][0-9]{0,8}$/.test(id) || levels.length !== 1 || wordAttribute(levels[0], "val") !== "0") return unresolved();
+    if (
+      !id ||
+      !/^[1-9][0-9]{0,8}$/.test(id) ||
+      levels.length !== 1 ||
+      wordAttribute(levels[0], "val") !== "0"
+    )
+      return unresolved();
     references.push(id);
   }
   if (!references.some(Boolean)) return unresolved();
-  const usedIds = new Set(references.filter((item): item is string => item !== null));
+  const usedIds = new Set(
+    references.filter((item): item is string => item !== null),
+  );
   if (usedIds.size > 64) return unresolved();
   const path = "word/_rels/document.xml.rels";
   if (!context.hasPart(path)) return unresolved();
   const relationshipsRoot = context.readXml(path);
-  const relations = nodes(relationshipsRoot, "Relationship", relNs).filter((node) =>
-    [officeDocumentRelNs + "/numbering", "http://purl.oclc.org/ooxml/officeDocument/relationships/numbering"].includes(node.attributes.Type ?? ""));
+  const relations = nodes(relationshipsRoot, "Relationship", relNs).filter(
+    (node) =>
+      [
+        officeDocumentRelNs + "/numbering",
+        "http://purl.oclc.org/ooxml/officeDocument/relationships/numbering",
+      ].includes(node.attributes.Type ?? ""),
+  );
   if (relations.length !== 1) return unresolved();
   const target = context.relationships(path).get(relations[0].attributes.Id);
   if (!target) return unresolved();
   const numbering = context.readXml(target);
-  if (expandedXmlName(numbering.name, numbering.namespaces) !== wordNs + "\0numbering") return unresolved();
-  const counters = new Map<string, { value: number; suffix: string; punctuation: string; bullet?: string }>();
-  const allInstances = children(numbering, "num"), allDefinitions = children(numbering, "abstractNum");
+  if (
+    expandedXmlName(numbering.name, numbering.namespaces) !==
+    wordNs + "\0numbering"
+  )
+    return unresolved();
+  const counters = new Map<
+    string,
+    { value: number; suffix: string; punctuation: string; bullet?: string }
+  >();
+  const allInstances = children(numbering, "num"),
+    allDefinitions = children(numbering, "abstractNum");
   for (const id of usedIds) {
-    const instances = allInstances.filter((node) => wordAttribute(node, "numId") === id);
-    if (instances.length !== 1 || nodes(instances[0], "lvlOverride", wordNs).length) return unresolved();
+    const instances = allInstances.filter(
+      (node) => wordAttribute(node, "numId") === id,
+    );
+    if (
+      instances.length !== 1 ||
+      nodes(instances[0], "lvlOverride", wordNs).length
+    )
+      return unresolved();
     const links = children(instances[0], "abstractNumId");
-    const abstractId = links.length === 1 ? wordAttribute(links[0], "val") : undefined;
-    const definitions = allDefinitions.filter((node) => wordAttribute(node, "abstractNumId") === abstractId);
-    if (!abstractId || definitions.length !== 1 || nodes(definitions[0], "numStyleLink", wordNs).length || nodes(definitions[0], "styleLink", wordNs).length || Object.keys(definitions[0].attributes).some((name) => /restart/i.test(name))) return unresolved();
+    const abstractId =
+      links.length === 1 ? wordAttribute(links[0], "val") : undefined;
+    const definitions = allDefinitions.filter(
+      (node) => wordAttribute(node, "abstractNumId") === abstractId,
+    );
+    if (
+      !abstractId ||
+      definitions.length !== 1 ||
+      nodes(definitions[0], "numStyleLink", wordNs).length ||
+      nodes(definitions[0], "styleLink", wordNs).length ||
+      Object.keys(definitions[0].attributes).some((name) =>
+        /restart/i.test(name),
+      )
+    )
+      return unresolved();
     const levels = children(definitions[0], "lvl");
-    if (levels.length !== 1 || wordAttribute(levels[0], "ilvl") !== "0" || nodes(levels[0], "lvlRestart", wordNs).length) return unresolved();
+    if (
+      levels.length !== 1 ||
+      wordAttribute(levels[0], "ilvl") !== "0" ||
+      nodes(levels[0], "lvlRestart", wordNs).length
+    )
+      return unresolved();
     if (styles.length) {
       const levelStyles = children(levels[0], "pStyle");
-      if (levelStyles.length !== 1 || wordAttribute(levelStyles[0], "val") !== styles[0]) return unresolved();
+      if (
+        levelStyles.length !== 1 ||
+        wordAttribute(levelStyles[0], "val") !== styles[0]
+      )
+        return unresolved();
     }
-    const formats = children(levels[0], "numFmt"), labels = children(levels[0], "lvlText"), starts = children(levels[0], "start"), suffixes = children(levels[0], "suff");
-    const label = labels.length === 1 ? wordAttribute(labels[0], "val") : undefined;
-    const start = starts.length === 1 ? wordAttribute(starts[0], "val") : undefined;
+    const formats = children(levels[0], "numFmt"),
+      labels = children(levels[0], "lvlText"),
+      starts = children(levels[0], "start"),
+      suffixes = children(levels[0], "suff");
+    const label =
+      labels.length === 1 ? wordAttribute(labels[0], "val") : undefined;
+    const start =
+      starts.length === 1 ? wordAttribute(starts[0], "val") : undefined;
     // OOXML defines tab as the default when the suffix is omitted.
-    const suffix = suffixes.length === 0 ? "tab" : suffixes.length === 1 ? wordAttribute(suffixes[0], "val") : undefined;
-    const format = formats.length === 1 ? wordAttribute(formats[0], "val") : undefined;
+    const suffix =
+      suffixes.length === 0
+        ? "tab"
+        : suffixes.length === 1
+          ? wordAttribute(suffixes[0], "val")
+          : undefined;
+    const format =
+      formats.length === 1 ? wordAttribute(formats[0], "val") : undefined;
     if (!["tab", "space"].includes(suffix ?? "")) return unresolved();
-    if (format === "bullet" && label === "•" && !styles.length && !nodes(levels[0], "rFonts", wordNs).length) {
-      counters.set(id, { value: 0, suffix: suffix === "tab" ? "\t" : " ", punctuation: "", bullet: label });
+    if (
+      format === "bullet" &&
+      label === "•" &&
+      !styles.length &&
+      !nodes(levels[0], "rFonts", wordNs).length
+    ) {
+      counters.set(id, {
+        value: 0,
+        suffix: suffix === "tab" ? "\t" : " ",
+        punctuation: "",
+        bullet: label,
+      });
     } else {
-      if (format !== "decimal" || !["%1.", "%1)"].includes(label ?? "") || !start || !/^[1-9][0-9]{0,5}$/.test(start)) return unresolved();
-      counters.set(id, { value: Number(start), suffix: suffix === "tab" ? "\t" : " ", punctuation: label!.slice(2) });
+      if (
+        format !== "decimal" ||
+        !["%1.", "%1)"].includes(label ?? "") ||
+        !start ||
+        !/^[1-9][0-9]{0,5}$/.test(start)
+      )
+        return unresolved();
+      counters.set(id, {
+        value: Number(start),
+        suffix: suffix === "tab" ? "\t" : " ",
+        punctuation: label!.slice(2),
+      });
     }
   }
   const numbered = blocks.map((block, index) => {
-    const counter = references[index] ? counters.get(references[index]!) : undefined;
-    return counter ? `${counter.bullet ?? `${counter.value++}${counter.punctuation}`}${counter.suffix}${block}` : block;
+    const counter = references[index]
+      ? counters.get(references[index]!)
+      : undefined;
+    return counter
+      ? `${counter.bullet ?? `${counter.value++}${counter.punctuation}`}${counter.suffix}${block}`
+      : block;
   });
-  return numbered.join("\n").trim().length > budget.limits.maxTextChars ? unresolved() : numbered;
+  return numbered.join("\n").trim().length > budget.limits.maxTextChars
+    ? unresolved()
+    : numbered;
 }
 // Only report picture shapes in the selected ordinary slide tree. Alternate
 // branches and isolated embedded objects do not prove visible slide content.
 function hasUnambiguousSlidePicture(node: XmlNode): boolean {
   const name = expandedXmlName(node.name, node.namespaces);
-  if (omittedOfficeElement(node) || name === "http://schemas.openxmlformats.org/markup-compatibility/2006\0AlternateContent") return false;
+  if (
+    omittedOfficeElement(node) ||
+    name ===
+      "http://schemas.openxmlformats.org/markup-compatibility/2006\0AlternateContent"
+  )
+    return false;
   if (name === presentationNs + "\0pic") return true;
-  return node.children.some((child) => typeof child !== "string" && hasUnambiguousSlidePicture(child));
+  return node.children.some(
+    (child) => typeof child !== "string" && hasUnambiguousSlidePicture(child),
+  );
 }
 function officePages(
   context: OfficeContext,
@@ -2123,43 +2822,95 @@ function officePages(
   warnings?: Set<string>,
   includeNotes = true,
 ): ParsedPage[] {
-  const onFallback = () => warnings?.add("兼容内容使用备用分支提取，原件显示可能不同，请对照原件。");
-  const onMergedTable = () => warnings?.add("表格合并单元格关系可能未完整保留，请对照原件。");
+  const onFallback = () =>
+    warnings?.add("兼容内容使用备用分支提取，原件显示可能不同，请对照原件。");
+  const onMergedTable = () =>
+    warnings?.add("表格合并单元格关系可能未完整保留，请对照原件。");
   const onOmittedMath = () => warnings?.add("部分公式结构未提取，请对照原件。");
-  const onOmittedNote = () => warnings?.add("脚注、尾注或演讲者备注可能未完整提取，请对照原件。");
+  const onOmittedNote = () =>
+    warnings?.add("脚注、尾注或演讲者备注可能未完整提取，请对照原件。");
   if (extension === "docx") {
     const root = context.readXml("word/document.xml");
     if (expandedXmlName(root.name, root.namespaces) !== wordNs + "\0document")
       throw bad();
-    const extracted = officeBlocks(root, wordNs, onFallback, onMergedTable, onOmittedMath);
-    const blocks = numberedWordBlocks(context, root, extracted, budget, warnings);
+    const extracted = officeBlocks(
+      root,
+      wordNs,
+      onFallback,
+      onMergedTable,
+      onOmittedMath,
+    );
+    const blocks = numberedWordBlocks(
+      context,
+      root,
+      extracted,
+      budget,
+      warnings,
+    );
     // Only notes referenced from this document are source. Resolve the exact
     // internal relationship; never read external targets or invent page IDs.
     const relationPath = "word/_rels/document.xml.rels";
-    for (const [reference, kind] of includeNotes ? [["footnoteReference", "footnote"], ["endnoteReference", "endnote"]] as const : []) {
+    for (const [reference, kind] of includeNotes
+      ? ([
+          ["footnoteReference", "footnote"],
+          ["endnoteReference", "endnote"],
+        ] as const)
+      : []) {
       const found: string[] = [];
       const collect = (node: XmlNode) => {
         const expanded = expandedXmlName(node.name, node.namespaces);
-        if (expanded === "http://schemas.openxmlformats.org/markup-compatibility/2006\0AlternateContent" || ["altChunk", "OLEObject", "embeddedObject"].includes(node.name.split(":").at(-1)!)) return;
+        if (
+          expanded ===
+            "http://schemas.openxmlformats.org/markup-compatibility/2006\0AlternateContent" ||
+          ["altChunk", "OLEObject", "embeddedObject"].includes(
+            node.name.split(":").at(-1)!,
+          )
+        )
+          return;
         if (expanded === wordNs + "\0" + reference) {
           const id = wordAttribute(node, "id");
           if (id !== undefined && /^[0-9]{1,9}$/.test(id)) found.push(id);
           else onOmittedNote();
         }
-        for (const child of node.children) if (typeof child !== "string") collect(child);
+        for (const child of node.children)
+          if (typeof child !== "string") collect(child);
       };
       collect(root);
       const ids = [...new Set(found)];
       if (!ids.length) continue;
-      if (!context.hasPart(relationPath)) { onOmittedNote(); continue; }
+      if (!context.hasPart(relationPath)) {
+        onOmittedNote();
+        continue;
+      }
       const relationRoot = context.readXml(relationPath);
-      const candidates = nodes(relationRoot, "Relationship", relNs).filter((node) =>
-        [officeDocumentRelNs + "/" + kind + "s", "http://purl.oclc.org/ooxml/officeDocument/relationships/" + kind + "s"].includes(node.attributes.Type ?? ""));
-      if (candidates.length !== 1) { onOmittedNote(); continue; }
-      const target = context.relationships(relationPath).get(candidates[0].attributes.Id);
-      if (!target) { onOmittedNote(); continue; }
+      const candidates = nodes(relationRoot, "Relationship", relNs).filter(
+        (node) =>
+          [
+            officeDocumentRelNs + "/" + kind + "s",
+            "http://purl.oclc.org/ooxml/officeDocument/relationships/" +
+              kind +
+              "s",
+          ].includes(node.attributes.Type ?? ""),
+      );
+      if (candidates.length !== 1) {
+        onOmittedNote();
+        continue;
+      }
+      const target = context
+        .relationships(relationPath)
+        .get(candidates[0].attributes.Id);
+      if (!target) {
+        onOmittedNote();
+        continue;
+      }
       const notes = context.readXml(target);
-      if (expandedXmlName(notes.name, notes.namespaces) !== wordNs + "\0" + kind + "s") { onOmittedNote(); continue; }
+      if (
+        expandedXmlName(notes.name, notes.namespaces) !==
+        wordNs + "\0" + kind + "s"
+      ) {
+        onOmittedNote();
+        continue;
+      }
       const byId = new Map<string, XmlNode>();
       for (const note of nodes(notes, kind, wordNs)) {
         const id = wordAttribute(note, "id");
@@ -2168,7 +2919,16 @@ function officePages(
       }
       for (const id of ids) {
         const note = byId.get(id);
-        if (note) blocks.push(...officeBlocks(note, wordNs, onFallback, onMergedTable, onOmittedMath));
+        if (note)
+          blocks.push(
+            ...officeBlocks(
+              note,
+              wordNs,
+              onFallback,
+              onMergedTable,
+              onOmittedMath,
+            ),
+          );
         else onOmittedNote();
       }
     }
@@ -2189,9 +2949,11 @@ function officePages(
     relationRoot = context.readXml("ppt/_rels/presentation.xml.rels"),
     contentRoot = context.readXml("[Content_Types].xml"),
     slides = nodes(root, "p:sldId", presentationNs),
-    seen = new Set<string>(), seenNotes = new Set<string>();
+    seen = new Set<string>(),
+    seenNotes = new Set<string>();
   if (slides.length > budget.limits.maxPages) throw tooLarge();
-  const ambiguousSlides: number[] = [], imageOnlySlides: number[] = [];
+  const ambiguousSlides: number[] = [],
+    imageOnlySlides: number[] = [];
   const pages = slides.map((slide, index) => {
     budget.check();
     const relId = Object.entries(slide.attributes).find(
@@ -2235,39 +2997,102 @@ function officePages(
     const s = context.readXml(target);
     if (expandedXmlName(s.name, s.namespaces) !== presentationNs + "\0sld")
       throw bad();
-    const extracted = officeBlocks(s, drawingNs, onFallback, onMergedTable, onOmittedMath);
-    if (!extracted.some((block) => block.trim()) && hasUnambiguousSlidePicture(s))
+    const extracted = officeBlocks(
+      s,
+      drawingNs,
+      onFallback,
+      onMergedTable,
+      onOmittedMath,
+    );
+    if (
+      !extracted.some((block) => block.trim()) &&
+      hasUnambiguousSlidePicture(s)
+    )
       imageOnlySlides.push(index + 1);
-    const blocks = orderedSingleColumnSlides(s, extracted, () => ambiguousSlides.push(index + 1)) ?? extracted;
+    const blocks =
+      orderedSingleColumnSlides(s, extracted, () =>
+        ambiguousSlides.push(index + 1),
+      ) ?? extracted;
     const slash = target.lastIndexOf("/");
     const slideRels = `${target.slice(0, slash)}/_rels/${target.slice(slash + 1)}.rels`;
     if (includeNotes && context.hasPart(slideRels)) {
       const relation = context.readXml(slideRels);
       const candidates = nodes(relation, "Relationship", relNs).filter((node) =>
-        [officeDocumentRelNs + "/notesSlide", "http://purl.oclc.org/ooxml/officeDocument/relationships/notesSlide"].includes(node.attributes.Type ?? ""));
-      if (candidates.length > 1) { onOmittedNote(); return { page: index + 1, text: blocks.join("\n").trim() }; }
-      const notesTarget = candidates[0] && context.relationships(slideRels).get(candidates[0].attributes.Id);
+        [
+          officeDocumentRelNs + "/notesSlide",
+          "http://purl.oclc.org/ooxml/officeDocument/relationships/notesSlide",
+        ].includes(node.attributes.Type ?? ""),
+      );
+      if (candidates.length > 1) {
+        onOmittedNote();
+        return { page: index + 1, text: blocks.join("\n").trim() };
+      }
+      const notesTarget =
+        candidates[0] &&
+        context.relationships(slideRels).get(candidates[0].attributes.Id);
       if (candidates.length && !notesTarget) onOmittedNote();
       if (notesTarget) {
         const notesSlash = notesTarget.lastIndexOf("/");
         const notesRels = `${notesTarget.slice(0, notesSlash)}/_rels/${notesTarget.slice(notesSlash + 1)}.rels`;
         // A one-way link cannot establish which slide owns these notes.
-        if (!context.hasPart(notesRels)) { onOmittedNote(); return { page: index + 1, text: blocks.join("\n").trim() }; }
+        if (!context.hasPart(notesRels)) {
+          onOmittedNote();
+          return { page: index + 1, text: blocks.join("\n").trim() };
+        }
         const backRoot = context.readXml(notesRels);
         const back = nodes(backRoot, "Relationship", relNs).filter((node) =>
-          [officeDocumentRelNs + "/slide", "http://purl.oclc.org/ooxml/officeDocument/relationships/slide"].includes(node.attributes.Type ?? ""));
-        const backTarget = back.length === 1 ? context.relationships(notesRels).get(back[0].attributes.Id) : undefined;
-        if (!backTarget || asciiLower(backTarget) !== asciiLower(target) || seenNotes.has(notesTarget)) { onOmittedNote(); return { page: index + 1, text: blocks.join("\n").trim() }; }
+          [
+            officeDocumentRelNs + "/slide",
+            "http://purl.oclc.org/ooxml/officeDocument/relationships/slide",
+          ].includes(node.attributes.Type ?? ""),
+        );
+        const backTarget =
+          back.length === 1
+            ? context.relationships(notesRels).get(back[0].attributes.Id)
+            : undefined;
+        if (
+          !backTarget ||
+          asciiLower(backTarget) !== asciiLower(target) ||
+          seenNotes.has(notesTarget)
+        ) {
+          onOmittedNote();
+          return { page: index + 1, text: blocks.join("\n").trim() };
+        }
         seenNotes.add(notesTarget);
         const notes = context.readXml(notesTarget);
-        if (expandedXmlName(notes.name, notes.namespaces) !== presentationNs + "\0notes") { onOmittedNote(); return { page: index + 1, text: blocks.join("\n").trim() }; }
+        if (
+          expandedXmlName(notes.name, notes.namespaces) !==
+          presentationNs + "\0notes"
+        ) {
+          onOmittedNote();
+          return { page: index + 1, text: blocks.join("\n").trim() };
+        }
         // A notes page may also contain slide thumbnails and page-number
         // placeholders. Only the speaker-notes body is source for this slide.
         const noteBodies = nodes(notes, "sp", presentationNs).filter((shape) =>
-          nodes(shape, "ph", presentationNs).some((ph) => ph.attributes.type === "body"));
-        if (!noteBodies.length && nodes(notes, "t", drawingNs).some((node) => node.children.some((child) => typeof child === "string" && child.trim()))) onOmittedNote();
+          nodes(shape, "ph", presentationNs).some(
+            (ph) => ph.attributes.type === "body",
+          ),
+        );
+        if (
+          !noteBodies.length &&
+          nodes(notes, "t", drawingNs).some((node) =>
+            node.children.some(
+              (child) => typeof child === "string" && child.trim(),
+            ),
+          )
+        )
+          onOmittedNote();
         for (const shape of noteBodies)
-          blocks.push(...officeBlocks(shape, drawingNs, onFallback, onMergedTable, onOmittedMath));
+          blocks.push(
+            ...officeBlocks(
+              shape,
+              drawingNs,
+              onFallback,
+              onMergedTable,
+              onOmittedMath,
+            ),
+          );
       }
     }
     return {
@@ -2275,8 +3100,14 @@ function officePages(
       text: blocks.join("\n").trim(),
     };
   });
-  if (ambiguousSlides.length) warnings?.add(`幻灯片阅读顺序可能与显示不同（第 ${ambiguousSlides.slice(0, 50).join("、")} 张${ambiguousSlides.length > 50 ? `，另有 ${ambiguousSlides.length - 50} 张` : ""}），请对照原件。`);
-  if (imageOnlySlides.length) warnings?.add(`幻灯片图片未识别（第 ${imageOnlySlides.slice(0, 50).join("、")} 张${imageOnlySlides.length > 50 ? `，另有 ${imageOnlySlides.length - 50} 张` : ""}），请对照原件。`);
+  if (ambiguousSlides.length)
+    warnings?.add(
+      `幻灯片阅读顺序可能与显示不同（第 ${ambiguousSlides.slice(0, 50).join("、")} 张${ambiguousSlides.length > 50 ? `，另有 ${ambiguousSlides.length - 50} 张` : ""}），请对照原件。`,
+    );
+  if (imageOnlySlides.length)
+    warnings?.add(
+      `幻灯片图片未识别（第 ${imageOnlySlides.slice(0, 50).join("、")} 张${imageOnlySlides.length > 50 ? `，另有 ${imageOnlySlides.length - 50} 张` : ""}），请对照原件。`,
+    );
   return pages;
 }
 
@@ -2311,19 +3142,40 @@ export async function parseDocument(
         const baseWarnings = validateOffice(context, extension, budget);
         let warnings = new Set(baseWarnings);
         let pages = officePages(context, extension, budget, warnings);
-        if (pages.reduce((sum, page) => sum + page.text.length, 0) > budget.limits.maxTextChars) {
+        if (
+          pages.reduce((sum, page) => sum + page.text.length, 0) >
+          budget.limits.maxTextChars
+        ) {
           const bodyWarnings = new Set(baseWarnings);
-          const bodyOnly = officePages(context, extension, budget, bodyWarnings, false);
-          if (bodyOnly.reduce((sum, page) => sum + page.text.length, 0) <= budget.limits.maxTextChars) {
+          const bodyOnly = officePages(
+            context,
+            extension,
+            budget,
+            bodyWarnings,
+            false,
+          );
+          if (
+            bodyOnly.reduce((sum, page) => sum + page.text.length, 0) <=
+            budget.limits.maxTextChars
+          ) {
             pages = bodyOnly;
             warnings = bodyWarnings;
-            warnings.add("脚注、尾注或演讲者备注超出处理范围，未完整提取，请对照原件。");
+            warnings.add(
+              "脚注、尾注或演讲者备注超出处理范围，未完整提取，请对照原件。",
+            );
           }
         }
         // A picture-only slide deck is still a valid original. Preserve it
         // for manual classification while explicitly reporting that its images
         // have not been recognized; never fabricate source text.
-        checkPages(pages, budget, extension === "pptx" && [...warnings].some((warning) => warning.startsWith("幻灯片图片未识别（第 ")));
+        checkPages(
+          pages,
+          budget,
+          extension === "pptx" &&
+            [...warnings].some((warning) =>
+              warning.startsWith("幻灯片图片未识别（第 "),
+            ),
+        );
         return {
           mediaType:
             extension === "pptx"
@@ -2348,9 +3200,15 @@ export async function parseDocument(
       )
         throw bad();
       const adapter = options.screenshotAdapter ?? disabledScreenshotAdapter;
-      const still = inspection.defaultImageDerived ? (inspection.mediaType === "image/png" ? deriveAnimatedPngStill(bytes) : deriveMotionJpegStill(bytes)) : null;
+      const still = inspection.defaultImageDerived
+        ? inspection.mediaType === "image/png"
+          ? deriveAnimatedPngStill(bytes)
+          : deriveMotionJpegStill(bytes)
+        : null;
       if (inspection.defaultImageDerived && !still) throw bad();
-      const imageWarnings = still ? ["动态图像仅使用静态默认画面，请对照原件。"] : undefined;
+      const imageWarnings = still
+        ? ["动态图像仅使用静态默认画面，请对照原件。"]
+        : undefined;
       if (options.deferImageRecognition === true)
         return {
           mediaType: inspection.mediaType,
@@ -2472,7 +3330,9 @@ export function createIntakeDocumentParser(
           unit: document.unitKind,
         })),
         ...(document.warnings?.length ? { warnings: document.warnings } : {}),
-        ...(document.pdfAnnotations ? {pdfAnnotations:document.pdfAnnotations} : {}),
+        ...(document.pdfAnnotations
+          ? { pdfAnnotations: document.pdfAnnotations }
+          : {}),
       };
     },
   };

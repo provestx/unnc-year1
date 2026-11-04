@@ -1,5 +1,6 @@
 import type { RoutineFireNamespace } from "../routine-fire";
 import { logIntakeFailure } from "../../lib/intake/errors";
+import { QUESTION_RECOVERY_HEADER } from "../../lib/materials/wire-format";
 
 // A separate instance in the already deployed namespace. The Anthropic proxy
 // instance is never used for upload work, and no owner/job payload crosses RPC.
@@ -10,15 +11,45 @@ export async function notifyAutomaticUploadWakeup(
   response: Response,
   namespace?: RoutineFireNamespace,
 ): Promise<void> {
-  if (
-    !namespace ||
-    !response.ok ||
-    request.method !== "POST" ||
-    !/^\/api\/local\/v2\/intake\/(upload|resume|enqueue|visual-batch|visual-resume)$/.test(
-      new URL(request.url).pathname,
+  if (!namespace || !response.ok || request.method !== "POST") return;
+  const path = new URL(request.url).pathname;
+  const upload =
+    /^\/api\/local\/v2\/intake\/(upload|resume|enqueue|visual-batch|visual-resume)$/.test(
+      path,
+    );
+  if (!upload) {
+    if (
+      path !== "/api/local/v2/materials/regenerate-questions" ||
+      request.headers.has(QUESTION_RECOVERY_HEADER)
     )
-  )
-    return;
+      return;
+    // Only a durably queued new question operation may wake the shared runner.
+    // Recovery requests remain capture-only, and uncertain work is not resent.
+    try {
+      const status: unknown = await response.clone().json();
+      if (
+        !status ||
+        typeof status !== "object" ||
+        !("modelJob" in status) ||
+        !("state" in status) ||
+        status.state !== "committed"
+      )
+        return;
+      const job = status.modelJob;
+      if (
+        !job ||
+        typeof job !== "object" ||
+        !("state" in job) ||
+        !("intent" in job) ||
+        job.state !== "queued" ||
+        job.intent !== "recall_questions"
+      )
+        return;
+    } catch {
+      // The existing minute cron can process the durable record.
+      return;
+    }
+  }
   try {
     // Await durable alarm persistence, never the long-running model. A failed
     // or lost notification does not invalidate the committed upload receipt.

@@ -8,6 +8,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
+import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
 
 const app = path.resolve(import.meta.dirname, "..");
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-site-tasks-"));
@@ -122,9 +123,18 @@ const schema = [
   "cloud/migrations/0002-isolated-account-preview.sql",
   "cloud/migrations/0003-owner-task-content.sql",
   "cloud/migrations/0004-student-email.sql",
+  "cloud/migrations/0007-stage2-materials.sql",
+  "cloud/migrations/0008-stage2-intake-sharing.sql",
+  "cloud/migrations/0015-task-manual-material.sql",
 ]
   .map((file) => fs.readFileSync(path.join(app, file), "utf8"))
   .join("\n");
+const lifecycleTable = stage3SchemaPlan(
+  "0010-owner-material-lifecycle.sql",
+).statements.find((statement) =>
+  /^CREATE TABLE IF NOT EXISTS material_lifecycle\s*\(/.test(statement),
+);
+assert.ok(lifecycleTable, "the real lifecycle table schema is available");
 let sql, env, cookies, externalCalls, failure, barrier;
 
 // This D1 adapter executes the application's real SQL, including UNIQUE/CAS
@@ -253,7 +263,7 @@ beforeEach(async () => {
   sql?.close();
   sql = new DatabaseSync(":memory:");
   sql.exec("PRAGMA foreign_keys=ON");
-  sql.exec(schema);
+  sql.exec(schema + "\n" + lifecycleTable + ";");
   sql
     .prepare("INSERT INTO workbench_snapshot(id,payload) VALUES(?,?)")
     .run("personal", snapshotBytes);

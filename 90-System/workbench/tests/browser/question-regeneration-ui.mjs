@@ -355,34 +355,67 @@ test("unknown question delivery remains on the same operation", async (t) => {
   );
   assert.equal(requests[0].body.operationId, requests[1].body.operationId);
   assert.equal(requests[2].body.operationId, requests[0].body.operationId);
-  assert.equal(requests[2].headers["x-workbench-question-recovery"], "captured-v1");
+  assert.equal(
+    requests[2].headers["x-workbench-question-recovery"],
+    "captured-v1",
+  );
 });
 test("a stalled progress request releases the button and retains the operation", async (t) => {
-  const { page, requests } = await open(t, (body) => status(body.operationId, "unknown"), { newLabels: true });
+  const { page, requests } = await open(
+    t,
+    (body) => status(body.operationId, "unknown"),
+    { newLabels: true },
+  );
   await page.getByRole("button", { name: "生成练习题", exact: true }).click();
   await page.evaluate(() => {
     const originalFetch = window.fetch;
-    window.fetch = (url, options) => options?.method === "GET" && String(url).includes("regenerate-questions")
-      ? new Promise(() => {}) : originalFetch(url, options);
+    window.fetch = (url, options) =>
+      options?.method === "GET" && String(url).includes("regenerate-questions")
+        ? new Promise(() => {})
+        : originalFetch(url, options);
   });
   await page.getByRole("button", { name: "查看生成进度", exact: true }).click();
-  await page.getByText(/已保留这次操作；请稍后再查看/).waitFor({ timeout: 20_000 });
-  assert.equal(await page.getByRole("button", { name: "查看生成进度", exact: true }).isEnabled(), true);
+  await page
+    .getByText(/已保留这次操作；请稍后再查看/)
+    .waitFor({ timeout: 20_000 });
+  assert.equal(
+    await page
+      .getByRole("button", { name: "查看生成进度", exact: true })
+      .isEnabled(),
+    true,
+  );
   assert.equal(requests.length, 1);
-  assert.equal(await page.evaluate(([a, m]) => sessionStorage.getItem(`question-generation:${a}:${m}`), [account, material]), requests[0].body.operationId);
+  assert.equal(
+    await page.evaluate(
+      ([a, m]) => sessionStorage.getItem(`question-generation:${a}:${m}`),
+      [account, material],
+    ),
+    requests[0].body.operationId,
+  );
 });
 test("checking an unknown result reconnects a captured response without generating again", async (t) => {
   const { page, requests } = await open(
     t,
-    (body, count) => status(body.operationId, count < 3 ? "unknown" : "complete"),
+    (body, count) =>
+      status(body.operationId, count < 3 ? "unknown" : "complete"),
     { newLabels: true },
   );
   await page.getByRole("button", { name: "生成练习题", exact: true }).click();
   await page.getByRole("button", { name: "查看生成进度", exact: true }).click();
   await page.waitForFunction(() => window.__ready > 0);
-  assert.deepEqual(requests.map((request) => request.method), ["POST", "GET", "POST"]);
-  assert.ok(requests.every((request) => request.body.operationId === requests[0].body.operationId));
-  assert.equal(requests[2].headers["x-workbench-question-recovery"], "captured-v1");
+  assert.deepEqual(
+    requests.map((request) => request.method),
+    ["POST", "GET", "POST"],
+  );
+  assert.ok(
+    requests.every(
+      (request) => request.body.operationId === requests[0].body.operationId,
+    ),
+  );
+  assert.equal(
+    requests[2].headers["x-workbench-question-recovery"],
+    "captured-v1",
+  );
 });
 test("explicit capture recovery uses the original operation and never starts a new one", async (t) => {
   const { page, requests } = await open(
@@ -704,7 +737,10 @@ test("an actual initial-question response hides generation and sends no generati
 test("provider 403 is shown without attempting capture recovery or resending", async (t) => {
   const { page, requests } = await open(
     t,
-    (body) => ({ ...status(body.operationId, "unknown"), providerRejection: "access_denied" }),
+    (body) => ({
+      ...status(body.operationId, "unknown"),
+      providerRejection: "access_denied",
+    }),
     { newLabels: true },
   );
   await page.getByRole("button", { name: "生成练习题", exact: true }).click();
@@ -712,9 +748,14 @@ test("provider 403 is shown without attempting capture recovery or resending", a
   assert.equal(await page.getByRole("button", { name: /尝试接回/ }).count(), 0);
   await page.getByRole("button", { name: "查看生成进度", exact: true }).click();
   await page.getByText(/费用状态仍待核对/).waitFor();
-  assert.deepEqual(requests.map((request) => request.method), ["POST", "GET"]);
+  assert.deepEqual(
+    requests.map((request) => request.method),
+    ["POST", "GET"],
+  );
   assert.equal(requests[0].body.operationId, requests[1].body.operationId);
-  await page.getByRole("button", { name: "重新生成练习题", exact: true }).click();
+  await page
+    .getByRole("button", { name: "重新生成练习题", exact: true })
+    .click();
   await page.getByText(/费用状态仍待核对/).waitFor();
   assert.equal(requests.length, 3);
   assert.equal(requests[2].method, "POST");

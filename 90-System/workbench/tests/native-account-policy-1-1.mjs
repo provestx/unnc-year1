@@ -1,6 +1,7 @@
 // Synthetic local state, real configured 1.1 assembly. No remote service/model.
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { stage2Api } from "./fixtures/stage2-api.mjs";
 import {
   runtimeFixture,
@@ -28,6 +29,22 @@ async function configured(t, { enabled = true } = {}) {
   ])
     for (const statement of stage3SchemaPlan(name).statements)
       await f.run(statement);
+  const migration = fs
+    .readFileSync(
+      new URL(
+        "../cloud/migrations/0016-email-verification.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    )
+    .replace(/^\s*--.*$/gm, "");
+  const [tables, ...triggers] = migration.split(/(?=CREATE TRIGGER )/);
+  for (const statement of tables
+    .split(";")
+    .map((item) => item.trim())
+    .filter(Boolean))
+    await f.run(statement);
+  for (const trigger of triggers) await f.run(trigger.trim());
   const bucket = {
     async get() {
       assert.fail("no private object read");
@@ -84,7 +101,8 @@ async function configured(t, { enabled = true } = {}) {
       cookie,
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
-        username,
+        loginEmail:
+          username === "provest" ? "owner_demo@example.invalid" : username,
         password,
         csrfToken: csrf,
       }).toString(),
@@ -92,6 +110,28 @@ async function configured(t, { enabled = true } = {}) {
   };
   return { ...f, api, call, request, login };
 }
+
+test("auth me preserves native identity and rejects invalid sessions", async (t) => {
+  const f = await configured(t);
+  const token = f.tokens.get(ALICE);
+  assert.ok(token);
+  const response = await f.call("/auth/me", {
+    cookie: "__Host-workbench=" + token,
+  });
+  assert.equal(response.status, 200);
+  const value = await response.json();
+  assert.equal(value.account.id, ALICE);
+  assert.equal(value.account.role, "user");
+  assert.equal(typeof value.csrfToken, "string");
+  assert.equal(
+    (
+      await f.call("/auth/me", {
+        cookie: "__Host-workbench=v2." + "f".repeat(64),
+      })
+    ).status,
+    401,
+  );
+});
 
 test("configured 1.1 rejects new preview login and both historical signed and opaque preview sessions", async (t) => {
   const f = await configured(t);
@@ -159,7 +199,7 @@ test("configured 1.1 rejects new preview login and both historical signed and op
   );
 });
 
-test("admin can sign in to an empty shell without management or academic API access", async (t) => {
+test("configured native policy rejects retired admin password without accessing legacy data", async (t) => {
   const f = await configured(t);
   await f.run(
     "INSERT INTO cloud_sessions VALUES(?,'personal',?,?,'completed','{}')",
@@ -173,48 +213,26 @@ test("admin can sign in to an empty shell without management or academic API acc
     '{"marker":"preserve-legacy-data"}',
   );
   const login = await f.login("admin", "synthetic-admin");
-  assert.equal(login.status, 303);
-  const cookie = login.headers.get("Set-Cookie").split(";")[0];
-  const me = await (await f.call("/auth/me", { cookie })).json();
-  assert.equal(me.account.id, "legacy:admin");
-  assert.equal(me.account.canResetPasswords, false);
-  assert.equal((await f.call("/auth/reset-accounts", { cookie })).status, 403);
-  const data = await (await f.call("/api/local/data", { cookie })).json();
-  assert.equal(data.recoveryOnly, true);
-  assert.deepEqual(data.courses, []);
-  assert.deepEqual(data.questions, []);
+  assert.equal(login.status, 401);
+  assert.equal(login.headers.get("Set-Cookie"), null);
   for (const [path, method] of [
-    ["/api/local/sessions", "POST"],
-    ["/api/local/sessions/grade", "POST"],
-    ["/api/local/preview/grade", "POST"],
+    ["/api/local/data", "GET"],
     ["/api/local/history", "GET"],
     ["/api/local/material", "GET"],
-  ])
+    ["/api/local/sessions/grade", "POST"],
+    ["/api/local/v2/admin/maintenance", "POST"],
+  ]) {
+    const result = await f.call(path, {
+      method,
+      ...(method === "POST" ? { body: "{}" } : {}),
+    });
     assert.equal(
-      (
-        await f.call(path, {
-          cookie,
-          method,
-          ...(method === "POST" ? { body: "{}" } : {}),
-        })
-      ).status,
-      403,
+      result.status,
+      path.endsWith("/maintenance") ? 403 : 401,
       path,
     );
-  const maintenance = await f.call("/api/local/v2/admin/maintenance", {
-    cookie,
-    method: "POST",
-    headers: { "X-Workbench-CSRF": me.csrfToken },
-    body: JSON.stringify({
-      enabled: true,
-      message: "正在恢复",
-      estimatedRestoreAt: "稍后",
-      retryAfter: 30,
-    }),
-  });
-  assert.equal(maintenance.status, 403);
+  }
   assert.equal((await f.api.readSiteMaintenance(f.DB)).enabled, false);
-  assert.equal((await f.call("/auth/me", { cookie })).status, 200);
   assert.equal(
     (
       await f.DB.prepare("SELECT result FROM cloud_reviews WHERE session_id=?")
@@ -225,7 +243,7 @@ test("admin can sign in to an empty shell without management or academic API acc
   );
 });
 
-test("configured native policy retires historical signed admin cookies without disabling future empty admin logins", async (t) => {
+test("configured native policy rejects signed admin cookies and retired password aliases", async (t) => {
   for (const enabled of [true, false]) {
     const f = await configured(t, { enabled });
     const signed =
@@ -237,11 +255,8 @@ test("configured native policy retires historical signed admin cookies without d
       401,
     );
     const login = await f.login("admin", "synthetic-admin");
-    assert.equal(login.status, 303);
-    const cookie = login.headers.get("Set-Cookie").split(";")[0];
-    const me = await (await f.call("/auth/me", { cookie })).json();
-    assert.equal(me.account.id, "legacy:admin");
-    assert.equal(me.account.canResetPasswords, false);
+    assert.equal(login.status, 401);
+    assert.equal(login.headers.get("Set-Cookie"), null);
   }
 });
 

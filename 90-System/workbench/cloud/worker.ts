@@ -5,7 +5,8 @@ import { cloudRequest, sessionRole, type CloudEnv } from "./handler";
 export { RoutineFire } from "./routine-fire";
 export { LargePdfContainer, LargeOfficeContainer, LargeImageContainer } from "./large-pdf-container";
 export { LargeParserHealth } from "./large-health-entrypoint";
-import { isolatedAccountMode } from "./accounts";
+import { configureNativeAccountPolicy, isolatedAccountMode } from "./accounts";
+import { bindAccountLifecycle } from "./access/account-lifecycle";
 import {
   consumeStage2ParseBatch,
   reconcileScheduledStage2,
@@ -124,7 +125,13 @@ export default {
     }
     try {
       if (env?.DB) bindSiteMaintenance(env.DB);
-      await ensureConfiguredProductionRuntime(env, appCommit);
+      if (request.method === "GET" && url.pathname === "/api/local/v2/me") {
+        if (!isolatedAccountMode(env) && env?.DB && env.ACCOUNTS_ENABLED === "true" && env.STAGE2_ACCESS_ENABLED === "true") {
+          configureNativeAccountPolicy(env.DB);
+          bindAccountLifecycle(env.DB, []);
+        }
+      } else
+        await ensureConfiguredProductionRuntime(env, appCommit);
     } catch (error) {
       // Preserve existing cloud authentication when a module is unavailable.
       logIntakeFailure("assembly", error);
@@ -152,6 +159,8 @@ export default {
                 : await handler.fetch(pageRequest, env, ctx);
             const headers = new Headers(result.headers);
             headers.set("X-Robots-Tag", "noindex, nofollow");
+            // Only the retained-build wrapper can prove a public asset's
+            // provenance. All fallback responses remain private.
             headers.set("Cache-Control", "private, no-store");
             headers.set("Vary", "Cookie");
             headers.set("X-Content-Type-Options", "nosniff");

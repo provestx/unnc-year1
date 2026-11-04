@@ -51,9 +51,12 @@ const providerMatches = (v: z.infer<typeof startSchema>) =>
     : v.model === "gpt-6-luna" &&
       v.priceRevision !== undefined &&
       (v.fxRevision === undefined) === (v.fxCnyMicrosPerUsdUpper === undefined);
-export function validateDraftAttemptStart(raw: DraftAttemptStart): DraftAttemptStart {
+export function validateDraftAttemptStart(
+  raw: DraftAttemptStart,
+): DraftAttemptStart {
   const parsed = startSchema.safeParse(raw);
-  if (!parsed.success || !providerMatches(parsed.data)) throw new IntakeError("UNAVAILABLE", 503);
+  if (!parsed.success || !providerMatches(parsed.data))
+    throw new IntakeError("UNAVAILABLE", 503);
   return parsed.data;
 }
 const resultSchema = startSchema

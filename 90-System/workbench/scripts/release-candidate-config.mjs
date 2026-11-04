@@ -1,7 +1,48 @@
 // Configuration checks disclose names, types and booleans only, never values.
-const publicEmailRelease = process.env.RELEASE_VALIDATION_SCOPE === "grade-fix-once";
-const invitationRelease = ["invite-openai-once", "grade-fix-once", "learning-email-20261102-once", "tutorial-guide-20261102-once", "fixes-1-20-20261102-once", "recall-followup-20261102-once", "guided-valid-feedback-20261102-once", "learning-batch-20261102-once", "temporary-unlimited-20261102-once", "audit-fixes-20261102-once", "archived-ocr-20261102-once", "regeneration-denied-20261103-once", "provider-diagnostic-20261103-once", "one-time-openai-diagnostic-20261103-once", "scheduled-openai-diagnostic-20261103-once", "cleanup-openai-diagnostic-20261103-once", "rejected-question-retry-20261103-once", "queue-read-deadline-20261103-once", "long-question-evidence-20261103-once", "compact-question-evidence-20261103-once", "background-question-queue-20261103-once", "background-question-compat-20261103-once"].includes(process.env.RELEASE_VALIDATION_SCOPE);
-const openAIRelease = process.env.RELEASE_VALIDATION_SCOPE === "openai-email-once" || invitationRelease;
+const publicEmailRelease =
+  process.env.RELEASE_VALIDATION_SCOPE === "grade-fix-once";
+const scopedOpenAiRefresh =
+  process.env.RELEASE_OPENAI_REFRESH_ONCE === "true" &&
+  process.env.RELEASE_VALIDATION_SCOPE === "targeted-main";
+const invitationRelease =
+  scopedOpenAiRefresh ||
+  [
+    "invite-openai-once",
+    "grade-fix-once",
+    "learning-email-20261102-once",
+    "tutorial-guide-20261102-once",
+    "fixes-1-20-20261102-once",
+    "recall-followup-20261102-once",
+    "guided-valid-feedback-20261102-once",
+    "learning-batch-20261102-once",
+    "temporary-unlimited-20261102-once",
+    "audit-fixes-20261102-once",
+    "archived-ocr-20261102-once",
+    "regeneration-denied-20261103-once",
+    "provider-diagnostic-20261103-once",
+    "one-time-openai-diagnostic-20261103-once",
+    "scheduled-openai-diagnostic-20261103-once",
+    "cleanup-openai-diagnostic-20261103-once",
+    "rejected-question-retry-20261103-once",
+    "queue-read-deadline-20261103-once",
+    "long-question-evidence-20261103-once",
+    "compact-question-evidence-20261103-once",
+    "background-question-queue-20261103-once",
+    "today-loading-20261103-once",
+    "intake-guard-read-20261103-once",
+    "serial-upload-wakeup-20261103-once",
+    "grade-readbacks-20261103-once",
+    "idle-prefetch-20261103-once",
+    "intake-stage-timing-20261103-once",
+    "verified-assets-save-20261103-once",
+    "grade-identity-20261103-once",
+    "queue-archive-refresh-20261103-once",
+    "archived-scan-pipeline-20261103-once",
+    "background-question-compat-20261103-once",
+  ].includes(process.env.RELEASE_VALIDATION_SCOPE);
+const openAIRelease =
+  process.env.RELEASE_VALIDATION_SCOPE === "openai-email-once" ||
+  invitationRelease;
 const sourceRevision = process.env.RELEASE_SOURCE_SHA;
 if (openAIRelease && !/^[a-f0-9]{40}$/.test(sourceRevision ?? ""))
   throw new Error("OpenAI release requires a confirmed source revision");
@@ -9,12 +50,52 @@ export const releaseVariables = Object.freeze({
   ACCOUNTS_ENABLED: "true",
   STAGE2_ACCESS_ENABLED: "true",
   STAGE2_MAINTENANCE_ENABLED: "false",
-  ...(openAIRelease ? {
-    MODEL_PROVIDER: "openai",
-    OPENAI_MODEL_REVIEW_ID: invitationRelease ? `openai-luna-usd-20261101-${sourceRevision}` : "openai-luna-usd-20261101",
-    OPENAI_REVIEW_SOURCE_REVISION: sourceRevision,
-    ...(["learning-email-20261102-once", "tutorial-guide-20261102-once", "fixes-1-20-20261102-once", "recall-followup-20261102-once", "guided-valid-feedback-20261102-once", "learning-batch-20261102-once", "temporary-unlimited-20261102-once", "audit-fixes-20261102-once", "archived-ocr-20261102-once", "regeneration-denied-20261103-once", "provider-diagnostic-20261103-once", "one-time-openai-diagnostic-20261103-once", "scheduled-openai-diagnostic-20261103-once", "cleanup-openai-diagnostic-20261103-once", "rejected-question-retry-20261103-once", "queue-read-deadline-20261103-once", "long-question-evidence-20261103-once", "compact-question-evidence-20261103-once", "background-question-queue-20261103-once", "background-question-compat-20261103-once"].includes(process.env.RELEASE_VALIDATION_SCOPE) ? {} : { EMAIL_VERIFICATION_ENABLED: publicEmailRelease ? "true" : "false" }),
-  } : {}),
+  ...(openAIRelease
+    ? {
+        MODEL_PROVIDER: "openai",
+        OPENAI_MODEL_REVIEW_ID: invitationRelease
+          ? `openai-luna-usd-20261101-${sourceRevision}`
+          : "openai-luna-usd-20261101",
+        OPENAI_REVIEW_SOURCE_REVISION: sourceRevision,
+        ...(scopedOpenAiRefresh ||
+        [
+          "learning-email-20261102-once",
+          "tutorial-guide-20261102-once",
+          "fixes-1-20-20261102-once",
+          "recall-followup-20261102-once",
+          "guided-valid-feedback-20261102-once",
+          "learning-batch-20261102-once",
+          "temporary-unlimited-20261102-once",
+          "audit-fixes-20261102-once",
+          "archived-ocr-20261102-once",
+          "regeneration-denied-20261103-once",
+          "provider-diagnostic-20261103-once",
+          "one-time-openai-diagnostic-20261103-once",
+          "scheduled-openai-diagnostic-20261103-once",
+          "cleanup-openai-diagnostic-20261103-once",
+          "rejected-question-retry-20261103-once",
+          "queue-read-deadline-20261103-once",
+          "long-question-evidence-20261103-once",
+          "compact-question-evidence-20261103-once",
+          "background-question-queue-20261103-once",
+          "today-loading-20261103-once",
+          "intake-guard-read-20261103-once",
+          "serial-upload-wakeup-20261103-once",
+          "grade-readbacks-20261103-once",
+          "idle-prefetch-20261103-once",
+          "intake-stage-timing-20261103-once",
+          "verified-assets-save-20261103-once",
+          "grade-identity-20261103-once",
+          "queue-archive-refresh-20261103-once",
+          "archived-scan-pipeline-20261103-once",
+          "background-question-compat-20261103-once",
+        ].includes(process.env.RELEASE_VALIDATION_SCOPE)
+          ? {}
+          : {
+              EMAIL_VERIFICATION_ENABLED: publicEmailRelease ? "true" : "false",
+            }),
+      }
+    : {}),
 });
 const canonical = (value) =>
   JSON.stringify(value, (_key, item) =>
@@ -49,7 +130,11 @@ export function bindingDeclarations(
 ) {
   const declarations = [
     ...structure
-      .filter(({ name }) => !Object.hasOwn(releaseVariables, name) && !(publicEmailRelease && name === "EMAIL"))
+      .filter(
+        ({ name }) =>
+          !Object.hasOwn(releaseVariables, name) &&
+          !(publicEmailRelease && name === "EMAIL"),
+      )
       .map(({ name }) => ({ name, type: "inherit" })),
     ...Object.entries(releaseVariables).map(([name, text]) => ({
       name,
@@ -59,11 +144,12 @@ export function bindingDeclarations(
   ];
   if (addEmailBinding) {
     if (
-      !publicEmailRelease && (typeof emailRecipient !== "string" ||
-      emailRecipient.length > 254 ||
-      !/^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(
-        emailRecipient,
-      ))
+      !publicEmailRelease &&
+      (typeof emailRecipient !== "string" ||
+        emailRecipient.length > 254 ||
+        !/^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(
+          emailRecipient,
+        ))
     )
       throw new Error("A specific email test recipient is required");
     const email = structure.find((row) => row.name === "EMAIL");
@@ -72,7 +158,8 @@ export function bindingDeclarations(
       (row) => row.name === "EMAIL_VERIFICATION_ENABLED",
     );
     if (
-      !publicEmailRelease && !email &&
+      !publicEmailRelease &&
+      !email &&
       enabled &&
       (enabled.type !== "plain_text" || enabled.text !== "false")
     )
@@ -82,8 +169,9 @@ export function bindingDeclarations(
       (email.type !== "send_email" ||
         canonical(email.allowed_sender_addresses) !==
           canonical([emailSender]) ||
-        (!publicEmailRelease && canonical(email.allowed_destination_addresses) !==
-          canonical([emailRecipient])) ||
+        (!publicEmailRelease &&
+          canonical(email.allowed_destination_addresses) !==
+            canonical([emailRecipient])) ||
         (!publicEmailRelease && email.destination_address))
     )
       throw new Error("Existing EMAIL binding conflicts");
@@ -94,7 +182,9 @@ export function bindingDeclarations(
         name: "EMAIL",
         type: "send_email",
         allowed_sender_addresses: [emailSender],
-        ...(!publicEmailRelease && { allowed_destination_addresses: [emailRecipient] }),
+        ...(!publicEmailRelease && {
+          allowed_destination_addresses: [emailRecipient],
+        }),
       });
     if (!from)
       declarations.push({
@@ -168,8 +258,10 @@ export function candidateConfiguration(
     (email?.type === "send_email" &&
       canonical(email.allowed_sender_addresses) === canonical([emailSender]) &&
       (publicEmailRelease
-        ? (!email.allowed_destination_addresses || email.allowed_destination_addresses.length === 0)
-        : canonical(email.allowed_destination_addresses) === canonical([emailRecipient])) &&
+        ? !email.allowed_destination_addresses ||
+          email.allowed_destination_addresses.length === 0
+        : canonical(email.allowed_destination_addresses) ===
+          canonical([emailRecipient])) &&
       !email.destination_address &&
       from?.type === "plain_text" &&
       from.text === emailSender);
@@ -180,18 +272,21 @@ export function candidateConfiguration(
       fromValue = row("EMAIL_FROM"),
       enabled = row("EMAIL_VERIFICATION_ENABLED");
     return {
-      ...(!publicEmailRelease && !addedEmailNames.has("EMAIL") && {
-        email: mail && {
-          type: mail.type,
-          allowed_sender_addresses: mail.allowed_sender_addresses,
-          allowed_destination_addresses: mail.allowed_destination_addresses,
-          destination_address: mail.destination_address,
-        },
-      }),
+      ...(!publicEmailRelease &&
+        !addedEmailNames.has("EMAIL") && {
+          email: mail && {
+            type: mail.type,
+            allowed_sender_addresses: mail.allowed_sender_addresses,
+            allowed_destination_addresses: mail.allowed_destination_addresses,
+            destination_address: mail.destination_address,
+          },
+        }),
       ...(!addedEmailNames.has("EMAIL_FROM") && {
         from: fromValue && { type: fromValue.type, text: fromValue.text },
       }),
-      ...(!Object.hasOwn(releaseVariables, "EMAIL_VERIFICATION_ENABLED") && { enabled: enabled && { type: enabled.type, text: enabled.text } }),
+      ...(!Object.hasOwn(releaseVariables, "EMAIL_VERIFICATION_ENABLED") && {
+        enabled: enabled && { type: enabled.type, text: enabled.text },
+      }),
     };
   };
   const observableEmailFlags = (version) =>

@@ -81,9 +81,15 @@ test("queued regeneration stays account-scoped and completes in background", asy
     assert.equal(body.reasoning_effort, recallOnly ? "low" : undefined);
     sends.push(input);
     if (recallOnly && rejectRecallAt > 0 && --rejectRecallAt === 0)
-      return Response.json({ error: { code: "synthetic_rejection" } }, { status: 403 });
+      return Response.json(
+        { error: { code: "synthetic_rejection" } },
+        { status: 403 },
+      );
     if (recallOnly && rejectRecall)
-      return Response.json({ error: { code: "synthetic_rejection" } }, { status: 403 });
+      return Response.json(
+        { error: { code: "synthetic_rejection" } },
+        { status: 403 },
+      );
     if (recallOnly && addUnrelatedCourse) {
       addUnrelatedCourse = false;
       const courseId = crypto.randomUUID();
@@ -259,126 +265,317 @@ test("queued regeneration stays account-scoped and completes in background", asy
     omitRecallQuestions = false;
     return { receipt, draft };
   };
-  const missing = await uploadWithoutQuestions("Background question generation");
+  const missing = await uploadWithoutQuestions(
+    "Background question generation",
+  );
   const input = {
     contractVersion: "unnc-stage2-v1",
     operationId: crypto.randomUUID(),
     materialVersionId: missing.receipt.materialVersionId,
   };
   const before = sends.length;
-  const queued = await call(ALICE, "/materials/regenerate-questions", { method: "POST", input });
+  const queued = await call(ALICE, "/materials/regenerate-questions", {
+    method: "POST",
+    input,
+  });
   assert.equal(queued.modelJob.state, "queued");
   assert.equal(sends.length, before, "admission must not send a model request");
-  const duplicate = await call(ALICE, "/materials/regenerate-questions", { method: "POST", input: { ...input, operationId: crypto.randomUUID() } });
+  const duplicate = await call(ALICE, "/materials/regenerate-questions", {
+    method: "POST",
+    input: { ...input, operationId: crypto.randomUUID() },
+  });
   assert.equal(duplicate.modelJob.operationId, input.operationId);
   assert.equal(sends.length, before);
-  const foreign = await f.request(BOB, "/materials/regenerate-questions?" + new URLSearchParams(input), { headers: { "X-Workbench-Question-Status": "question-status-v4" } });
+  const foreign = await f.request(
+    BOB,
+    "/materials/regenerate-questions?" + new URLSearchParams(input),
+    { headers: { "X-Workbench-Question-Status": "question-status-v4" } },
+  );
   foreign.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(BOB));
   assert.notEqual((await runtime.request(foreign)).status, 200);
   await runtime.automatic(false);
-  const status = await call(ALICE, "/materials/regenerate-questions?" + new URLSearchParams(input), { headers: { "X-Workbench-Question-Status": "question-status-v3" } });
+  const status = await call(
+    ALICE,
+    "/materials/regenerate-questions?" + new URLSearchParams(input),
+    { headers: { "X-Workbench-Question-Status": "question-status-v3" } },
+  );
   assert.equal(status.modelJob.state, "complete");
   assert.equal(sends.length, before + 1);
   assert.ok(status.draft.value.recallQuestions.length);
 
-  const rejectedSource = await uploadWithoutQuestions("Rejected background question generation");
-  const rejectedInput = { ...input, operationId: crypto.randomUUID(), materialVersionId: rejectedSource.receipt.materialVersionId };
+  const rejectedSource = await uploadWithoutQuestions(
+    "Rejected background question generation",
+  );
+  const rejectedInput = {
+    ...input,
+    operationId: crypto.randomUUID(),
+    materialVersionId: rejectedSource.receipt.materialVersionId,
+  };
   rejectRecall = true;
-  await call(ALICE, "/materials/regenerate-questions", { method: "POST", input: rejectedInput });
+  await call(ALICE, "/materials/regenerate-questions", {
+    method: "POST",
+    input: rejectedInput,
+  });
   const beforeRejection = sends.length;
   await runtime.automatic(false);
-  const rejected = await call(ALICE, "/materials/regenerate-questions?" + new URLSearchParams(rejectedInput), { headers: { "X-Workbench-Question-Status": "question-status-v4" } });
+  const rejected = await call(
+    ALICE,
+    "/materials/regenerate-questions?" + new URLSearchParams(rejectedInput),
+    { headers: { "X-Workbench-Question-Status": "question-status-v4" } },
+  );
   assert.equal(rejected.modelJob.state, "unknown");
   assert.equal(rejected.providerRejection, "access_denied");
   assert.equal(sends.length, beforeRejection + 1);
   rejectRecall = false;
   const retry = { ...rejectedInput, operationId: crypto.randomUUID() };
-  const readmitted = await call(ALICE, "/materials/regenerate-questions", { method: "POST", input: retry });
+  const readmitted = await call(ALICE, "/materials/regenerate-questions", {
+    method: "POST",
+    input: retry,
+  });
   assert.equal(readmitted.modelJob.state, "queued");
-  assert.equal(sends.length, beforeRejection + 1, "explicit retry only queues work");
+  assert.equal(
+    sends.length,
+    beforeRejection + 1,
+    "explicit retry only queues work",
+  );
   await runtime.automatic(false);
-  const retried = await call(ALICE, "/materials/regenerate-questions?" + new URLSearchParams(retry), { headers: { "X-Workbench-Question-Status": "question-status-v4" } });
+  const retried = await call(
+    ALICE,
+    "/materials/regenerate-questions?" + new URLSearchParams(retry),
+    { headers: { "X-Workbench-Question-Status": "question-status-v4" } },
+  );
   assert.equal(retried.modelJob.state, "complete");
 
   // A rejected later batch must not discard or repeat already paid work.
   const longText = "Synthetic concept and evidence. ".repeat(10000);
   const office = unzipSync(officeSample("docx"));
-  office["word/document.xml"] = strToU8(`<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${longText}</w:t></w:r></w:p></w:body></w:document>`);
+  office["word/document.xml"] = strToU8(
+    `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${longText}</w:t></w:r></w:p></w:body></w:document>`,
+  );
   omitRecallQuestions = true;
   form.set("operationId", crypto.randomUUID());
   form.set("filename", "synthetic-private.docx");
-  form.set("file", new Blob([zipSync(office, { level: 0 })]), "synthetic-private.docx");
-  const uploaded = await call(ALICE, "/intake/upload", { method: "POST", form });
-  const parsed = await call(ALICE, "/intake/draft", { method: "POST", input: { contractVersion: "unnc-stage2-v1", operationId: crypto.randomUUID(), intakeId: uploaded.intakeId, expectedRevision: uploaded.revision } });
-  const drafted = await call(ALICE, "/intake/draft", { method: "POST", input: { contractVersion: "unnc-stage2-v1", operationId: parsed.modelJob.operationId, intakeId: uploaded.intakeId, expectedRevision: parsed.revision } });
+  form.set(
+    "file",
+    new Blob([zipSync(office, { level: 0 })]),
+    "synthetic-private.docx",
+  );
+  const uploaded = await call(ALICE, "/intake/upload", {
+    method: "POST",
+    form,
+  });
+  const parsed = await call(ALICE, "/intake/draft", {
+    method: "POST",
+    input: {
+      contractVersion: "unnc-stage2-v1",
+      operationId: crypto.randomUUID(),
+      intakeId: uploaded.intakeId,
+      expectedRevision: uploaded.revision,
+    },
+  });
+  const drafted = await call(ALICE, "/intake/draft", {
+    method: "POST",
+    input: {
+      contractVersion: "unnc-stage2-v1",
+      operationId: parsed.modelJob.operationId,
+      intakeId: uploaded.intakeId,
+      expectedRevision: parsed.revision,
+    },
+  });
   assert.equal(drafted.modelJob.state, "complete");
-  const longReceipt = await call(ALICE, "/intake/confirm", { method: "POST", input: f.confirmation(drafted) });
+  const longReceipt = await call(ALICE, "/intake/confirm", {
+    method: "POST",
+    input: f.confirmation(drafted),
+  });
   omitRecallQuestions = false;
-  const longInput = { ...input, operationId: crypto.randomUUID(), materialVersionId: longReceipt.materialVersionId };
-  const queuedLong = await call(ALICE, "/materials/regenerate-questions", { method: "POST", input: longInput });
+  const longInput = {
+    ...input,
+    operationId: crypto.randomUUID(),
+    materialVersionId: longReceipt.materialVersionId,
+  };
+  const queuedLong = await call(ALICE, "/materials/regenerate-questions", {
+    method: "POST",
+    input: longInput,
+  });
   assert.equal(queuedLong.modelJob.state, "queued");
   rejectRecallAt = 2;
   const beforeLong = sends.length;
   await runtime.automatic(false);
-  const partial = await call(ALICE, "/materials/regenerate-questions?" + new URLSearchParams(longInput), { headers: { "X-Workbench-Question-Status": "question-status-v5" } });
+  const partial = await call(
+    ALICE,
+    "/materials/regenerate-questions?" + new URLSearchParams(longInput),
+    { headers: { "X-Workbench-Question-Status": "question-status-v5" } },
+  );
   assert.equal(partial.modelJob.state, "unknown");
   assert.equal(partial.providerRejection, "access_denied_partial");
   assert.equal(sends.length, beforeLong + 2);
-  const older = await call(ALICE, "/materials/regenerate-questions?" + new URLSearchParams(longInput), { headers: { "X-Workbench-Question-Status": "question-status-v4" } });
+  const older = await call(
+    ALICE,
+    "/materials/regenerate-questions?" + new URLSearchParams(longInput),
+    { headers: { "X-Workbench-Question-Status": "question-status-v4" } },
+  );
   assert.equal(older.providerRejection, undefined);
-  const ledgerBeforeBlockedRetry = await f.DB.prepare("SELECT attempt_id,state,payload FROM material_model_calls WHERE intake_id=? ORDER BY attempt_id").bind(longReceipt.intakeId).all();
+  const ledgerBeforeBlockedRetry = await f.DB.prepare(
+    "SELECT attempt_id,state,payload FROM material_model_calls WHERE intake_id=? ORDER BY attempt_id",
+  )
+    .bind(longReceipt.intakeId)
+    .all();
   assert.ok(ledgerBeforeBlockedRetry.results.length >= 2);
-  const blockedLong = await call(ALICE, "/materials/regenerate-questions", { method: "POST", input: { ...longInput, operationId: crypto.randomUUID() } });
+  const blockedLong = await call(ALICE, "/materials/regenerate-questions", {
+    method: "POST",
+    input: { ...longInput, operationId: crypto.randomUUID() },
+  });
   assert.equal(blockedLong.modelJob.operationId, longInput.operationId);
   assert.equal(sends.length, beforeLong + 2);
-  const ledgerAfterBlockedRetry = await f.DB.prepare("SELECT attempt_id,state,payload FROM material_model_calls WHERE intake_id=? ORDER BY attempt_id").bind(longReceipt.intakeId).all();
-  assert.deepEqual(ledgerAfterBlockedRetry.results, ledgerBeforeBlockedRetry.results);
-  const saved = await f.DB.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(longReceipt.intakeId).first();
-  assert.equal(JSON.parse(saved.payload).textBatches.batches[0].state, "complete");
+  const ledgerAfterBlockedRetry = await f.DB.prepare(
+    "SELECT attempt_id,state,payload FROM material_model_calls WHERE intake_id=? ORDER BY attempt_id",
+  )
+    .bind(longReceipt.intakeId)
+    .all();
+  assert.deepEqual(
+    ledgerAfterBlockedRetry.results,
+    ledgerBeforeBlockedRetry.results,
+  );
+  const saved = await f.DB.prepare(
+    "SELECT payload FROM material_intakes WHERE intake_id=?",
+  )
+    .bind(longReceipt.intakeId)
+    .first();
+  assert.equal(
+    JSON.parse(saved.payload).textBatches.batches[0].state,
+    "complete",
+  );
   form.set("filename", "synthetic-private.pdf");
 
-  const unknownSource = await uploadWithoutQuestions("Unknown background question generation");
-  const unknownInput = { ...input, operationId: crypto.randomUUID(), materialVersionId: unknownSource.receipt.materialVersionId };
-  await call(ALICE, "/materials/regenerate-questions", { method: "POST", input: unknownInput });
+  const unknownSource = await uploadWithoutQuestions(
+    "Unknown background question generation",
+  );
+  const unknownInput = {
+    ...input,
+    operationId: crypto.randomUUID(),
+    materialVersionId: unknownSource.receipt.materialVersionId,
+  };
+  await call(ALICE, "/materials/regenerate-questions", {
+    method: "POST",
+    input: unknownInput,
+  });
   loseResponse = true;
   const beforeUnknown = sends.length;
   await runtime.automatic(false);
-  let unknown = await call(ALICE, "/materials/regenerate-questions?" + new URLSearchParams(unknownInput), { headers: { "X-Workbench-Question-Status": "question-status-v4" } });
+  let unknown = await call(
+    ALICE,
+    "/materials/regenerate-questions?" + new URLSearchParams(unknownInput),
+    { headers: { "X-Workbench-Question-Status": "question-status-v4" } },
+  );
   if (unknown.modelJob.state === "queued") {
     await runtime.automatic(false);
-    unknown = await call(ALICE, "/materials/regenerate-questions?" + new URLSearchParams(unknownInput), { headers: { "X-Workbench-Question-Status": "question-status-v4" } });
+    unknown = await call(
+      ALICE,
+      "/materials/regenerate-questions?" + new URLSearchParams(unknownInput),
+      { headers: { "X-Workbench-Question-Status": "question-status-v4" } },
+    );
   }
   assert.equal(unknown.modelJob.state, "unknown");
   assert.equal(unknown.providerRejection, undefined);
   assert.equal(sends.length, beforeUnknown + 1);
   await runtime.automatic(false);
-  const blocked = await call(ALICE, "/materials/regenerate-questions", { method: "POST", input: { ...unknownInput, operationId: crypto.randomUUID() } });
+  const blocked = await call(ALICE, "/materials/regenerate-questions", {
+    method: "POST",
+    input: { ...unknownInput, operationId: crypto.randomUUID() },
+  });
   assert.equal(blocked.modelJob.operationId, unknownInput.operationId);
-  assert.equal(sends.length, beforeUnknown + 1, "unknown work must not be resent");
+  assert.equal(
+    sends.length,
+    beforeUnknown + 1,
+    "unknown work must not be resent",
+  );
 
   loseResponse = false;
-  const staleSource = await uploadWithoutQuestions("Revoked source queue fairness");
-  const validSource = await uploadWithoutQuestions("Valid source queue fairness");
-  const staleInput = { ...input, operationId: crypto.randomUUID(), materialVersionId: staleSource.receipt.materialVersionId };
-  const validInput = { ...input, operationId: crypto.randomUUID(), materialVersionId: validSource.receipt.materialVersionId };
-  await call(ALICE, "/materials/regenerate-questions", { method: "POST", input: staleInput });
-  await call(ALICE, "/materials/regenerate-questions", { method: "POST", input: validInput });
-  await f.run("UPDATE material_intakes SET payload=json_set(payload,'$.touchedAt','2999-01-01T00:00:00.000Z') WHERE json_extract(payload,'$.status.modelJob.state')='unknown'");
-  await f.run("UPDATE material_intakes SET payload=json_set(payload,'$.touchedAt','2000-01-01T00:00:00.000Z') WHERE intake_id=?", staleSource.receipt.intakeId);
-  await f.run("UPDATE material_intakes SET payload=json_set(payload,'$.touchedAt','2001-01-01T00:00:00.000Z') WHERE intake_id=?", validSource.receipt.intakeId);
+  const staleSource = await uploadWithoutQuestions(
+    "Revoked source queue fairness",
+  );
+  const validSource = await uploadWithoutQuestions(
+    "Valid source queue fairness",
+  );
+  const staleInput = {
+    ...input,
+    operationId: crypto.randomUUID(),
+    materialVersionId: staleSource.receipt.materialVersionId,
+  };
+  const validInput = {
+    ...input,
+    operationId: crypto.randomUUID(),
+    materialVersionId: validSource.receipt.materialVersionId,
+  };
+  await call(ALICE, "/materials/regenerate-questions", {
+    method: "POST",
+    input: staleInput,
+  });
+  await call(ALICE, "/materials/regenerate-questions", {
+    method: "POST",
+    input: validInput,
+  });
+  await f.run(
+    "UPDATE material_intakes SET payload=json_set(payload,'$.touchedAt','2999-01-01T00:00:00.000Z') WHERE json_extract(payload,'$.status.modelJob.state')='unknown'",
+  );
+  await f.run(
+    "UPDATE material_intakes SET payload=json_set(payload,'$.touchedAt','2000-01-01T00:00:00.000Z') WHERE intake_id=?",
+    staleSource.receipt.intakeId,
+  );
+  await f.run(
+    "UPDATE material_intakes SET payload=json_set(payload,'$.touchedAt','2001-01-01T00:00:00.000Z') WHERE intake_id=?",
+    validSource.receipt.intakeId,
+  );
   const revokedAt = new Date().toISOString();
-  await f.run("UPDATE material_upload_receipts SET revoked_at=?, payload=json_set(payload,'$.revokedAt',?) WHERE version_id=?", revokedAt, revokedAt, staleInput.materialVersionId);
+  await f.run(
+    "UPDATE material_upload_receipts SET revoked_at=?, payload=json_set(payload,'$.revokedAt',?) WHERE version_id=?",
+    revokedAt,
+    revokedAt,
+    staleInput.materialVersionId,
+  );
   const beforeSkip = sends.length;
-  const staleBefore = JSON.parse((await f.DB.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(staleSource.receipt.intakeId).first()).payload);
+  const staleBefore = JSON.parse(
+    (
+      await f.DB.prepare(
+        "SELECT payload FROM material_intakes WHERE intake_id=?",
+      )
+        .bind(staleSource.receipt.intakeId)
+        .first()
+    ).payload,
+  );
   await runtime.automatic(false);
-  assert.equal(sends.length, beforeSkip, "revoked source must not invoke the provider");
-  const staleAfter = JSON.parse((await f.DB.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(staleSource.receipt.intakeId).first()).payload);
+  assert.equal(
+    sends.length,
+    beforeSkip,
+    "revoked source must not invoke the provider",
+  );
+  const staleAfter = JSON.parse(
+    (
+      await f.DB.prepare(
+        "SELECT payload FROM material_intakes WHERE intake_id=?",
+      )
+        .bind(staleSource.receipt.intakeId)
+        .first()
+    ).payload,
+  );
   assert.ok(staleAfter.touchedAt > staleBefore.touchedAt);
   delete staleAfter.touchedAt;
   delete staleBefore.touchedAt;
-  assert.deepEqual(staleAfter, staleBefore, "skipping cannot alter status, source, batches or receipts");
+  assert.deepEqual(
+    staleAfter,
+    staleBefore,
+    "skipping cannot alter status, source, batches or receipts",
+  );
   await runtime.automatic(false);
-  const validStatus = await call(ALICE, "/materials/regenerate-questions?" + new URLSearchParams(validInput), { headers: { "X-Workbench-Question-Status": "question-status-v5" } });
-  assert.equal(validStatus.modelJob.state, "complete", "a blocked task cannot starve a later task");
+  const validStatus = await call(
+    ALICE,
+    "/materials/regenerate-questions?" + new URLSearchParams(validInput),
+    { headers: { "X-Workbench-Question-Status": "question-status-v5" } },
+  );
+  assert.equal(
+    validStatus.modelJob.state,
+    "complete",
+    "a blocked task cannot starve a later task",
+  );
   assert.equal(sends.length, beforeSkip + 1);
 });

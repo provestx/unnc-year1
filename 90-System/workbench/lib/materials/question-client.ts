@@ -55,7 +55,11 @@ export function readQuestionGenerationStatus(input: QuestionGenerationInput) {
 
 // Stop waiting even if a stalled transport or response body ignores abort.
 // This only abandons the read/recovery wait; the operation ID stays intact.
-async function boundedStatusWait<T>(input: QuestionGenerationInput, timeoutMs: number, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+async function boundedStatusWait<T>(
+  input: QuestionGenerationInput,
+  timeoutMs: number,
+  work: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
   if (input.signal.aborted) throw new IntakeClientError("NETWORK_ERROR", true);
   const controller = new AbortController();
   const signal = AbortSignal.any([input.signal, controller.signal]);
@@ -63,7 +67,10 @@ async function boundedStatusWait<T>(input: QuestionGenerationInput, timeoutMs: n
   let cancel: (() => void) | undefined;
   const expired = new Promise<never>((_, reject) => {
     cancel = () => reject(new IntakeClientError("NETWORK_ERROR", true));
-    if (input.signal.aborted) { cancel(); return; }
+    if (input.signal.aborted) {
+      cancel();
+      return;
+    }
     input.signal.addEventListener("abort", cancel, { once: true });
     timer = setTimeout(() => {
       controller.abort();

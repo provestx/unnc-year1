@@ -28,13 +28,14 @@ export async function runTextBatchStep<T>(input: {
     next: TextBatchState,
   ) => Promise<boolean>;
 }): Promise<{ state: TextBatchState; complete: boolean; output?: T }> {
-  let { state } = input;
+  const { state } = input;
   const { pages } = input;
   if (!(await verifyTextBatchState(state, pages)))
     throw new IntakeError("INVALID_INPUT", 422);
   const index = state.batches.findIndex((batch) => batch.state !== "complete");
   if (index === -1) return { state, complete: true };
-  const capturedOnly = input.captureOnly === true || state.batches[index].state === "unknown";
+  const capturedOnly =
+    input.captureOnly === true || state.batches[index].state === "unknown";
   const batch = await resolveTextBatch(state, pages, index, capturedOnly);
   let output: T;
   try {
@@ -42,14 +43,22 @@ export async function runTextBatchStep<T>(input: {
   } catch (error) {
     // A verified zero-send child can be replaced once after a durable CAS.
     // The original operation remains in the executor and ledger for audit.
-    if (!capturedOnly && error instanceof ModelNotSentError && state.batches[index].retry === undefined) {
+    if (
+      !capturedOnly &&
+      error instanceof ModelNotSentError &&
+      error.code !== "USAGE_LIMIT" &&
+      state.batches[index].retry === undefined
+    ) {
       const next = await retryNotSentTextBatch(state, pages, index);
       if (!(await input.checkpoint(state, next)))
         throw new IntakeError("REVISION_CONFLICT", 409);
       return runTextBatchStep({ ...input, state: next });
     }
     // Anything uncertain stays fenced and can only use capture recovery.
-    if (state.batches[index].state === "pending" && (capturedOnly || !(error instanceof ModelNotSentError))) {
+    if (
+      state.batches[index].state === "pending" &&
+      (capturedOnly || !(error instanceof ModelNotSentError))
+    ) {
       const next = (
         await advanceTextBatch(state, pages, index, { kind: "unknown" })
       ).state;

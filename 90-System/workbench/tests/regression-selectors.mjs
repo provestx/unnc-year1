@@ -99,9 +99,9 @@ test("actual Node CLI executes the previously omitted production-package failure
   );
   assert.match(result.stdout, /SYNTHETIC_ROOT_SELECTED/);
 });
-test("browser selection preserves all previous files and includes integrated recovery flows", () => {
+test("browser selection preserves supported files and includes integrated recovery flows", () => {
   const selected = selectBrowserRegression(app);
-  assert.equal(selected.length, 47);
+  assert.equal(selected.length, 45);
   assert.ok(selected.includes("tests/browser/course-monitor-ui.mjs"));
   assert.ok(selected.includes("tests/browser/review-monitor-flow.mjs"));
   assert.ok(selected.includes("tests/browser/recall-completion.mjs"));
@@ -141,7 +141,17 @@ test("browser selection preserves all previous files and includes integrated rec
     (match) => match[1],
   );
   assert.equal(priorNames.length, 22);
-  assert.deepEqual(browserRegressionNames.slice(0, 22), priorNames);
+  // These two scenarios targeted interfaces retired by 582bf165; do not
+  // remove any of the remaining original regression coverage.
+  const retired = new Set([
+    "practice-read-timeout",
+    "practice-close-confirmation",
+  ]);
+  const supportedPriorNames = priorNames.filter((name) => !retired.has(name));
+  assert.deepEqual(
+    browserRegressionNames.slice(0, supportedPriorNames.length),
+    supportedPriorNames,
+  );
 });
 test("regression provenance rejects an event SHA that differs from actual checkout", () => {
   assert.throws(

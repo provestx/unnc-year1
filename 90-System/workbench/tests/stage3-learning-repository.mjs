@@ -426,6 +426,160 @@ test("commit succeeds on disk but interrupted receipt read cannot return saved; 
   assert.equal(retry.receipt.revision, plan.session.revision);
 });
 
+test("save confirms the operation and session in one read, and recovers an interrupted confirmation", async (t) => {
+  const f = setup(t),
+    opened = createPlan();
+  await f.repository.commit(opened);
+  const plan = answerPlan(opened.session);
+  let committed = false,
+    interrupted = false;
+  const reads = [];
+  const wrapped = {
+    ...f.d1,
+    prepare(sql) {
+      if (committed) reads.push(sql);
+      const statement = f.d1.prepare(sql);
+      if (!committed || !sql.includes("JOIN private_learning_sessions"))
+        return statement;
+      const bind = statement.bind.bind(statement);
+      statement.bind = (...args) => {
+        const bound = bind(...args);
+        const first = bound.first.bind(bound);
+        bound.first = async () => {
+          if (!interrupted) {
+            interrupted = true;
+            throw new Error("SYNTHETIC_READBACK_INTERRUPTION");
+          }
+          return first();
+        };
+        return bound;
+      };
+      return statement;
+    },
+    async batch(statements) {
+      const result = await f.d1.batch(statements);
+      committed = true;
+      return result;
+    },
+  };
+  await rejects(new D1LearningRepository(wrapped).commit(plan), "UNAVAILABLE");
+  assert.equal(reads.length, 1);
+  assert.match(reads[0], /JOIN private_learning_sessions/);
+  const retry = await f.repository.commit(plan);
+  assert.equal(retry.applied, false);
+  assert.equal(retry.receipt.revision, plan.session.revision);
+  assert.equal(
+    (await f.repository.session(plan.ownerId, plan.session.sessionId)).answers
+      .length,
+    2,
+  );
+});
+
+test("save refuses confirmation if either persisted session or operation changes after the write", async (t) => {
+  for (const column of ["payload", "receipt", "evidence"]) {
+    await t.test(column, async (t) => {
+      const f = setup(t),
+        opened = createPlan();
+      await f.repository.commit(opened);
+      const plan = answerPlan(opened.session);
+      // Model corruption despite the production immutability trigger so this
+      // test exercises the confirmation read, not the trigger itself.
+      f.db.exec("DROP TRIGGER private_learning_operations_immutable_update");
+      let corrupted = false;
+      const altered = {
+        ...f.d1,
+        async batch(statements) {
+          const result = await f.d1.batch(statements);
+          if (column === "payload") {
+            f.db
+              .prepare(
+                "UPDATE private_learning_sessions SET payload=? WHERE owner_id=? AND session_id=?",
+              )
+              .run(
+                JSON.stringify({ ...plan.session, answers: [] }),
+                plan.ownerId,
+                plan.session.sessionId,
+              );
+          } else {
+            f.db
+              .prepare(
+                `UPDATE private_learning_operations SET ${column}=json_set(${column}, '$.corrupt', 1) WHERE owner_id=? AND operation_id=?`,
+              )
+              .run(plan.ownerId, plan.operationId);
+          }
+          corrupted = true;
+          return result;
+        },
+      };
+      await rejects(
+        new D1LearningRepository(altered).commit(plan),
+        "UNAVAILABLE",
+      );
+      assert.equal(corrupted, true);
+    });
+  }
+});
+
+test("grading state writes confirm once and recover without reapplying after a lost confirmation", async (t) => {
+  for (const route of [
+    "grade",
+    "grade.claim",
+    "grade.validated",
+    "grade.complete",
+  ]) {
+    await t.test(route, async (t) => {
+      const f = setup(t),
+        opened = createPlan();
+      await f.repository.commit(opened);
+      const plan = nextPlan(opened.session, route);
+      let committed = false,
+        interrupted = false;
+      const reads = [];
+      const wrapped = {
+        ...f.d1,
+        prepare(sql) {
+          if (committed) reads.push(sql);
+          const statement = f.d1.prepare(sql);
+          if (!committed || !sql.includes("JOIN private_learning_sessions"))
+            return statement;
+          const bind = statement.bind.bind(statement);
+          statement.bind = (...args) => {
+            const bound = bind(...args);
+            bound.first = async () => {
+              interrupted = true;
+              throw new Error("SYNTHETIC_READBACK_INTERRUPTION");
+            };
+            return bound;
+          };
+          return statement;
+        },
+        async batch(statements) {
+          const result = await f.d1.batch(statements);
+          committed = true;
+          return result;
+        },
+      };
+      await rejects(
+        new D1LearningRepository(wrapped).commit(plan),
+        "UNAVAILABLE",
+      );
+      assert.equal(interrupted, true);
+      assert.equal(reads.length, 1);
+      const recovered = await f.repository.commit(plan);
+      assert.equal(recovered.applied, false);
+      assert.equal(recovered.receipt.revision, plan.session.revision);
+      assert.equal(
+        f.db
+          .prepare(
+            "SELECT count(*) n FROM private_learning_operations WHERE owner_id=? AND route=? AND operation_id=?",
+          )
+          .get(plan.ownerId, route, plan.operationId).n,
+        1,
+      );
+    });
+  }
+});
+
 test("lost batch response recovers its durable receipt and never reapplies a graded answer", async (t) => {
   const f = await seeded(t),
     plan = gradePlan(f.graded.session);

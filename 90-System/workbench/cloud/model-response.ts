@@ -395,7 +395,11 @@ export function modelResponseContent(
     ["index", "finish_reason", "message", "logprobs"],
     "envelope_choice_fields",
   );
-  insist(choice.finish_reason === "stop" || (allowLength && choice.finish_reason === "length"), "envelope_finish");
+  insist(
+    choice.finish_reason === "stop" ||
+      (allowLength && choice.finish_reason === "length"),
+    "envelope_finish",
+  );
   if ("index" in choice) insist(choice.index === 0, "envelope_choices");
   if ("logprobs" in choice)
     insist(choice.logprobs === null, "envelope_choices");

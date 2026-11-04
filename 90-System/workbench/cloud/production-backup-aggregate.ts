@@ -413,23 +413,38 @@ export function createProductionBackupAggregate(
             if ((await assets.target.list()).length) fail("TARGET_NOT_EMPTY");
           }
           const sourceOriginals = options.source.originals;
-          if (options.projection.archivedOcr && sourceOriginals.state !== "present") fail("CAPTURE_INCOMPLETE");
+          if (
+            options.projection.archivedOcr &&
+            sourceOriginals.state !== "present"
+          )
+            fail("CAPTURE_INCOMPLETE");
           const projection = createApplicationBackupProjection({
             ...options.projection,
             legacyAssets: assets,
-            ...(options.projection.archivedOcr && sourceOriginals.state === "present" ? {
-              // Pending OCR intents may precede their object write. Determine
-              // presence from the actual fenced source bucket, not a guessed
-              // manifest value; the core backup also verifies both inventories.
-              async resolveObjectHash(ref) {
-                if (ref.store === "originals" && /^visual\/[a-f0-9-]{36}\/ocr\/[a-f0-9-]{36}\//i.test(ref.key)) {
-                  const content=await session.run(()=>sourceOriginals.read(ref.key));
-                  return content === null ? null : digest(content);
+            ...(options.projection.archivedOcr &&
+            sourceOriginals.state === "present"
+              ? {
+                  // Pending OCR intents may precede their object write. Determine
+                  // presence from the actual fenced source bucket, not a guessed
+                  // manifest value; the core backup also verifies both inventories.
+                  async resolveObjectHash(ref) {
+                    if (
+                      ref.store === "originals" &&
+                      /^visual\/[a-f0-9-]{36}\/ocr\/[a-f0-9-]{36}\//i.test(
+                        ref.key,
+                      )
+                    ) {
+                      const content = await session.run(() =>
+                        sourceOriginals.read(ref.key),
+                      );
+                      return content === null ? null : digest(content);
+                    }
+                    if (!options.projection.resolveObjectHash)
+                      fail("CAPTURE_INCOMPLETE");
+                    return options.projection.resolveObjectHash(ref);
+                  },
                 }
-                if (!options.projection.resolveObjectHash) fail("CAPTURE_INCOMPLETE");
-                return options.projection.resolveObjectHash(ref);
-              },
-            } : {}),
+              : {}),
           });
           let witness:
             | {

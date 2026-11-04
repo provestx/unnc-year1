@@ -592,6 +592,7 @@ for (const recoveredState of ["running", "failed"])
             headers: {
               "Content-Type": "application/json",
               Origin: "https://synthetic.invalid",
+              "X-Guided-Answer-Contract": "2",
               "X-Workbench-CSRF": await code.tokenHash(
                 "csrf:v2." + digit.repeat(64),
               ),

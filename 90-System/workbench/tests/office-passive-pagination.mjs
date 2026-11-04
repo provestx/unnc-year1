@@ -435,15 +435,24 @@ test("D1 upload with practice disabled admits pagination DOCX, retains original 
   assert.equal(models, 0);
 });
 
-
 test("local caption sequence fields preserve cached text only", async (t) => {
-  const fetch = t.mock.method(globalThis, "fetch", async () => { throw Error("unexpected network"); });
+  const fetch = t.mock.method(globalThis, "fetch", async () => {
+    throw Error("unexpected network");
+  });
   for (const instruction of ["SEQ Figure", "SEQ Table \\* ARABIC"]) {
     for (const simple of [false, true]) {
-      const doc = await api.parseDocument(pagination(instruction, { simple }), filename);
+      const doc = await api.parseDocument(
+        pagination(instruction, { simple }),
+        filename,
+      );
       assert.match(doc.pages[0].text, /7$/);
     }
   }
-  await assert.rejects(api.parseDocument(pagination("SEQ Figure INCLUDETEXT file:///secret"), filename));
+  await assert.rejects(
+    api.parseDocument(
+      pagination("SEQ Figure INCLUDETEXT file:///secret"),
+      filename,
+    ),
+  );
   assert.equal(fetch.mock.calls.length, 0);
 });

@@ -82,6 +82,28 @@ export function planSourceBatches(
       const remaining = page.text.length - start;
       let low = 0,
         high = Math.min(remaining, limits.maxCharacters - currentCharacters);
+      // Most complete pages fit. Check the whole remaining page once before
+      // binary-searching its prefix; use the exact same final wire serializer.
+      // This preserves batch boundaries and avoids repeated serialization of
+      // all preceding pages for every search probe.
+      if (
+        remaining > 0 &&
+        high === remaining &&
+        fits(
+          [
+            ...current,
+            {
+              page: page.page,
+              ...(page.unit ? { unit: page.unit } : {}),
+              start,
+              end: page.text.length,
+              text: page.text.slice(start),
+            },
+          ],
+          currentCharacters + remaining,
+        )
+      )
+        low = high;
       while (low < high) {
         const mid = Math.ceil((low + high) / 2);
         let candidate = mid;

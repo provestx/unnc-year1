@@ -152,7 +152,46 @@ async function verifiedRunBuild(options, continuation) {
   const sha = identity.mainSha;
   const get = githubRead(options);
   const scope = process.env.RELEASE_VALIDATION_SCOPE || "targeted-main";
-  if (!["targeted-main", "repair-9faf-once", "email-6f-once", "openai-email-once", "invite-openai-once", "grade-fix-once", "learning-email-20261102-once", "tutorial-guide-20261102-once", "fixes-1-20-20261102-once", "recall-followup-20261102-once", "guided-valid-feedback-20261102-once", "learning-batch-20261102-once", "temporary-unlimited-20261102-once", "audit-fixes-20261102-once", "archived-ocr-20261102-once", "regeneration-denied-20261103-once", "provider-diagnostic-20261103-once", "one-time-openai-diagnostic-20261103-once", "scheduled-openai-diagnostic-20261103-once", "cleanup-openai-diagnostic-20261103-once", "rejected-question-retry-20261103-once", "queue-read-deadline-20261103-once", "long-question-evidence-20261103-once", "compact-question-evidence-20261103-once", "background-question-compat-20261103-once", "background-question-queue-20261103-once"].includes(scope))
+  if (
+    ![
+      "targeted-main",
+      "repair-9faf-once",
+      "email-6f-once",
+      "openai-email-once",
+      "invite-openai-once",
+      "grade-fix-once",
+      "learning-email-20261102-once",
+      "tutorial-guide-20261102-once",
+      "fixes-1-20-20261102-once",
+      "recall-followup-20261102-once",
+      "guided-valid-feedback-20261102-once",
+      "learning-batch-20261102-once",
+      "temporary-unlimited-20261102-once",
+      "audit-fixes-20261102-once",
+      "archived-ocr-20261102-once",
+      "regeneration-denied-20261103-once",
+      "provider-diagnostic-20261103-once",
+      "one-time-openai-diagnostic-20261103-once",
+      "scheduled-openai-diagnostic-20261103-once",
+      "cleanup-openai-diagnostic-20261103-once",
+      "rejected-question-retry-20261103-once",
+      "queue-read-deadline-20261103-once",
+      "long-question-evidence-20261103-once",
+      "compact-question-evidence-20261103-once",
+      "background-question-compat-20261103-once",
+      "background-question-queue-20261103-once",
+      "today-loading-20261103-once",
+      "archived-scan-pipeline-20261103-once",
+      "queue-archive-refresh-20261103-once",
+      "grade-identity-20261103-once",
+      "verified-assets-save-20261103-once",
+      "intake-stage-timing-20261103-once",
+      "idle-prefetch-20261103-once",
+      "grade-readbacks-20261103-once",
+      "serial-upload-wakeup-20261103-once",
+      "intake-guard-read-20261103-once",
+    ].includes(scope)
+  )
     throw new Error("Invalid release scope");
   if (scope === "repair-9faf-once") {
     const head = await get(`git/commits/${identity.prHeadSha}`);
@@ -170,163 +209,397 @@ async function verifiedRunBuild(options, continuation) {
   if (scope === "recall-followup-20261102-once") {
     const head = await get(`git/commits/${identity.prHeadSha}`);
     const merged = await get(`git/commits/${sha}`);
-    if (head.parents?.length !== 1 || head.parents[0]?.sha !== "4d2eaa916f5f366e52d2cd613e0027c2c94c1ec2" ||
-        merged.parents?.length !== 2 || merged.parents[0]?.sha !== "bd6048d0683d18685a4cd3687e3c5e806cb03ac0" ||
-        merged.parents[1]?.sha !== identity.prHeadSha) throw new Error("Recall/followup merge identity mismatch");
+    if (
+      head.parents?.length !== 1 ||
+      head.parents[0]?.sha !== "4d2eaa916f5f366e52d2cd613e0027c2c94c1ec2" ||
+      merged.parents?.length !== 2 ||
+      merged.parents[0]?.sha !== "bd6048d0683d18685a4cd3687e3c5e806cb03ac0" ||
+      merged.parents[1]?.sha !== identity.prHeadSha
+    )
+      throw new Error("Recall/followup merge identity mismatch");
   }
   if (scope === "guided-valid-feedback-20261102-once") {
     const head = await get(`git/commits/${identity.prHeadSha}`);
     const merged = await get(`git/commits/${sha}`);
-    if (head.parents?.length !== 1 || head.parents[0]?.sha !== "515a8d9a39919c543d8b55e22103f115e30a8991" ||
-        merged.parents?.length !== 2 || merged.parents[0]?.sha !== "8c1e3920b9b75588d5a46f68c33e4db4648938ec" ||
-        merged.parents[1]?.sha !== identity.prHeadSha) throw new Error("Guided feedback merge identity mismatch");
+    if (
+      head.parents?.length !== 1 ||
+      head.parents[0]?.sha !== "515a8d9a39919c543d8b55e22103f115e30a8991" ||
+      merged.parents?.length !== 2 ||
+      merged.parents[0]?.sha !== "8c1e3920b9b75588d5a46f68c33e4db4648938ec" ||
+      merged.parents[1]?.sha !== identity.prHeadSha
+    )
+      throw new Error("Guided feedback merge identity mismatch");
   }
   if (scope === "learning-batch-20261102-once") {
     const head = await get(`git/commits/${identity.prHeadSha}`);
     const merged = await get(`git/commits/${sha}`);
-    if (head.parents?.length !== 1 || head.parents[0]?.sha !== "231b715500fca2b95db8873960eb23315f29e157" ||
-        merged.parents?.length !== 2 || merged.parents[0]?.sha !== "74a889a1a2a2e8e0f0468eab0af876daa0bda034" ||
-        merged.parents[1]?.sha !== identity.prHeadSha) throw new Error("Learning batch merge identity mismatch");
+    if (
+      head.parents?.length !== 1 ||
+      head.parents[0]?.sha !== "231b715500fca2b95db8873960eb23315f29e157" ||
+      merged.parents?.length !== 2 ||
+      merged.parents[0]?.sha !== "74a889a1a2a2e8e0f0468eab0af876daa0bda034" ||
+      merged.parents[1]?.sha !== identity.prHeadSha
+    )
+      throw new Error("Learning batch merge identity mismatch");
   }
   if (scope === "temporary-unlimited-20261102-once") {
     const head = await get(`git/commits/${identity.prHeadSha}`);
     const merged = await get(`git/commits/${sha}`);
-    if (head.parents?.length !== 1 || head.parents[0]?.sha !== "ebe2916f752a5b04a96f2a2a9d6bb8f22f6816cd" ||
-        merged.parents?.length !== 2 || merged.parents[0]?.sha !== "a0aa1d08b0d079f628795430f02846de6a271cb5" ||
-        merged.parents[1]?.sha !== identity.prHeadSha) throw new Error("Learning batch merge identity mismatch");
+    if (
+      head.parents?.length !== 1 ||
+      head.parents[0]?.sha !== "ebe2916f752a5b04a96f2a2a9d6bb8f22f6816cd" ||
+      merged.parents?.length !== 2 ||
+      merged.parents[0]?.sha !== "a0aa1d08b0d079f628795430f02846de6a271cb5" ||
+      merged.parents[1]?.sha !== identity.prHeadSha
+    )
+      throw new Error("Learning batch merge identity mismatch");
   }
   if (scope === "background-question-compat-20261103-once") {
     const head = await get(`git/commits/${identity.prHeadSha}`);
     const merged = await get(`git/commits/${sha}`);
-    if (head.parents?.length !== 1 || head.parents[0]?.sha !== "4963f1c01bd96f0fe7b87255226273a9f27dbad7" ||
-        merged.parents?.length !== 2 || merged.parents[0]?.sha !== "51d678ab13f7d69fe1b8a87395a3f6778c9f786a" ||
-        merged.parents[1]?.sha !== identity.prHeadSha) throw new Error("Retry release merge identity mismatch");
+    if (
+      head.parents?.length !== 1 ||
+      head.parents[0]?.sha !== "4963f1c01bd96f0fe7b87255226273a9f27dbad7" ||
+      merged.parents?.length !== 2 ||
+      merged.parents[0]?.sha !== "51d678ab13f7d69fe1b8a87395a3f6778c9f786a" ||
+      merged.parents[1]?.sha !== identity.prHeadSha
+    )
+      throw new Error("Retry release merge identity mismatch");
+  }
+  if (scope === "today-loading-20261103-once") {
+    const head = await get(`git/commits/${identity.prHeadSha}`);
+    const merged = await get(`git/commits/${sha}`);
+    if (
+      head.parents?.length !== 1 ||
+      head.parents[0]?.sha !== "ef87ebdaeaa6f1601b47f39db404a1afa713e26a" ||
+      merged.parents?.length !== 2 ||
+      merged.parents[0]?.sha !== "8d0b720b39e0be02cbe87d57949558a539e263a5" ||
+      merged.parents[1]?.sha !== identity.prHeadSha
+    )
+      throw new Error("Retry release merge identity mismatch");
+  }
+  if (scope === "intake-guard-read-20261103-once") {
+    const head = await get(`git/commits/${identity.prHeadSha}`);
+    const merged = await get(`git/commits/${sha}`);
+    if (
+      head.parents?.length !== 1 ||
+      head.parents[0]?.sha !== "1f5a2526e08ee740ed19754474c45d792fb1d5ab" ||
+      merged.parents?.length !== 2 ||
+      merged.parents[0]?.sha !== "dfc318f4874b35e371bf9df9d2826c278e5837f7" ||
+      merged.parents[1]?.sha !== identity.prHeadSha
+    )
+      throw new Error("Retry release merge identity mismatch");
+  }
+  if (scope === "serial-upload-wakeup-20261103-once") {
+    const head = await get(`git/commits/${identity.prHeadSha}`);
+    const merged = await get(`git/commits/${sha}`);
+    if (
+      head.parents?.length !== 1 ||
+      head.parents[0]?.sha !== "cb54f357dd9ca04d5c9633726ace841d8bdf4ac7" ||
+      merged.parents?.length !== 2 ||
+      merged.parents[0]?.sha !== "999e408480c4821f9ddcb08d92e86e091d59645c" ||
+      merged.parents[1]?.sha !== identity.prHeadSha
+    )
+      throw new Error("Retry release merge identity mismatch");
+  }
+  if (scope === "grade-readbacks-20261103-once") {
+    const head = await get(`git/commits/${identity.prHeadSha}`);
+    const merged = await get(`git/commits/${sha}`);
+    if (
+      head.parents?.length !== 1 ||
+      head.parents[0]?.sha !== "6bef9a492d73abe6681632bbbd9078692cd2a063" ||
+      merged.parents?.length !== 2 ||
+      merged.parents[0]?.sha !== "1af612da562594ae5220a1b1d05e1d5eb4a0a5eb" ||
+      merged.parents[1]?.sha !== identity.prHeadSha
+    )
+      throw new Error("Retry release merge identity mismatch");
+  }
+  if (scope === "idle-prefetch-20261103-once") {
+    const head = await get(`git/commits/${identity.prHeadSha}`);
+    const merged = await get(`git/commits/${sha}`);
+    if (
+      head.parents?.length !== 1 ||
+      head.parents[0]?.sha !== "6aa5f6abc026b14dc73913d15efe6586cd6061f0" ||
+      merged.parents?.length !== 2 ||
+      merged.parents[0]?.sha !== "b1f9abb52d39cd1a992b25e409a56386a8bd57bd" ||
+      merged.parents[1]?.sha !== identity.prHeadSha
+    )
+      throw new Error("Retry release merge identity mismatch");
+  }
+  if (scope === "verified-assets-save-20261103-once") {
+    const head = await get(`git/commits/${identity.prHeadSha}`);
+    const merged = await get(`git/commits/${sha}`);
+    if (
+      head.parents?.length !== 1 ||
+      head.parents[0]?.sha !== "d546f0fc0927d318d1a1a5b331f01b6d9d90d098" ||
+      merged.parents?.length !== 2 ||
+      merged.parents[0]?.sha !== "54ef2e6ebc98efccacde7a14b4a60da749347f71" ||
+      merged.parents[1]?.sha !== identity.prHeadSha
+    )
+      throw new Error("Retry release merge identity mismatch");
+  }
+  if (scope === "intake-stage-timing-20261103-once") {
+    const head = await get(`git/commits/${identity.prHeadSha}`);
+    const merged = await get(`git/commits/${sha}`);
+    if (
+      head.parents?.length !== 1 ||
+      head.parents[0]?.sha !== "1f120d5dc8ad4d8b562babc7728cd25480a7eaf7" ||
+      merged.parents?.length !== 2 ||
+      merged.parents[0]?.sha !== "834f4bcdab57948b7a0c2af44e2ac6241933a8dc" ||
+      merged.parents[1]?.sha !== identity.prHeadSha
+    )
+      throw new Error("Retry release merge identity mismatch");
+  }
+  if (scope === "grade-identity-20261103-once") {
+    const head = await get(`git/commits/${identity.prHeadSha}`);
+    const merged = await get(`git/commits/${sha}`);
+    if (
+      head.parents?.length !== 1 ||
+      head.parents[0]?.sha !== "bca2e77f050030667f8ce3e8b0bb3ba797626efe" ||
+      merged.parents?.length !== 2 ||
+      merged.parents[0]?.sha !== "b354b6c2d79504fc8d467963ff9636be584e39e9" ||
+      merged.parents[1]?.sha !== identity.prHeadSha
+    )
+      throw new Error("Retry release merge identity mismatch");
+  }
+  if (scope === "archived-scan-pipeline-20261103-once") {
+    const head = await get(`git/commits/${identity.prHeadSha}`);
+    const merged = await get(`git/commits/${sha}`);
+    if (
+      head.parents?.length !== 1 ||
+      head.parents[0]?.sha !== "e9a2ed6cd77ee143b7f16c58bf33a2d22f89c355" ||
+      merged.parents?.length !== 2 ||
+      merged.parents[0]?.sha !== "aeb38b6410108c99a810ad37dca0ce8318aeda63" ||
+      merged.parents[1]?.sha !== identity.prHeadSha
+    )
+      throw new Error("Retry release merge identity mismatch");
+  }
+  if (scope === "queue-archive-refresh-20261103-once") {
+    const head = await get(`git/commits/${identity.prHeadSha}`);
+    const merged = await get(`git/commits/${sha}`);
+    if (
+      head.parents?.length !== 1 ||
+      head.parents[0]?.sha !== "b01dbd4ee3207e9033b4a84631c8dd7f2d424379" ||
+      merged.parents?.length !== 2 ||
+      merged.parents[0]?.sha !== "f8bbcb5ea3793b1e4848c7acba63d076c1843bf8" ||
+      merged.parents[1]?.sha !== identity.prHeadSha
+    )
+      throw new Error("Retry release merge identity mismatch");
   }
   if (scope === "background-question-queue-20261103-once") {
     const head = await get(`git/commits/${identity.prHeadSha}`);
     const merged = await get(`git/commits/${sha}`);
-    if (head.parents?.length !== 1 || head.parents[0]?.sha !== "876cc8aece88518c2efec6fd5343fd3775c8c713" ||
-        merged.parents?.length !== 2 || merged.parents[0]?.sha !== "3e0dc0bdba2b040f905a88657a45d474ca961ea6" ||
-        merged.parents[1]?.sha !== identity.prHeadSha) throw new Error("Retry release merge identity mismatch");
+    if (
+      head.parents?.length !== 1 ||
+      head.parents[0]?.sha !== "876cc8aece88518c2efec6fd5343fd3775c8c713" ||
+      merged.parents?.length !== 2 ||
+      merged.parents[0]?.sha !== "3e0dc0bdba2b040f905a88657a45d474ca961ea6" ||
+      merged.parents[1]?.sha !== identity.prHeadSha
+    )
+      throw new Error("Retry release merge identity mismatch");
   }
   if (scope === "compact-question-evidence-20261103-once") {
     const head = await get(`git/commits/${identity.prHeadSha}`);
     const merged = await get(`git/commits/${sha}`);
-    if (head.parents?.length !== 1 || head.parents[0]?.sha !== "328c088748de06db83374707e749644df13dba76" ||
-        merged.parents?.length !== 2 || merged.parents[0]?.sha !== "25e1ea6e70e9aba2423e1e76e0a9efdfa037a248" ||
-        merged.parents[1]?.sha !== identity.prHeadSha) throw new Error("Retry release merge identity mismatch");
+    if (
+      head.parents?.length !== 1 ||
+      head.parents[0]?.sha !== "328c088748de06db83374707e749644df13dba76" ||
+      merged.parents?.length !== 2 ||
+      merged.parents[0]?.sha !== "25e1ea6e70e9aba2423e1e76e0a9efdfa037a248" ||
+      merged.parents[1]?.sha !== identity.prHeadSha
+    )
+      throw new Error("Retry release merge identity mismatch");
   }
   if (scope === "long-question-evidence-20261103-once") {
     const head = await get(`git/commits/${identity.prHeadSha}`);
     const merged = await get(`git/commits/${sha}`);
-    if (head.parents?.length !== 1 || head.parents[0]?.sha !== "041d24c86d8d65d160cbb75623908818b349dbe1" ||
-        merged.parents?.length !== 2 || merged.parents[0]?.sha !== "9838a657d196a036675325938c43912126f67374" ||
-        merged.parents[1]?.sha !== identity.prHeadSha) throw new Error("Retry release merge identity mismatch");
+    if (
+      head.parents?.length !== 1 ||
+      head.parents[0]?.sha !== "041d24c86d8d65d160cbb75623908818b349dbe1" ||
+      merged.parents?.length !== 2 ||
+      merged.parents[0]?.sha !== "9838a657d196a036675325938c43912126f67374" ||
+      merged.parents[1]?.sha !== identity.prHeadSha
+    )
+      throw new Error("Retry release merge identity mismatch");
   }
   if (scope === "queue-read-deadline-20261103-once") {
     const head = await get(`git/commits/${identity.prHeadSha}`);
     const merged = await get(`git/commits/${sha}`);
-    if (head.parents?.length !== 1 || head.parents[0]?.sha !== "9f8485b96fac77884c756fc03b3964811a7c8f72" ||
-        merged.parents?.length !== 2 || merged.parents[0]?.sha !== "2ce7ae06de2c461de7fc90e56eed16e51470024e" ||
-        merged.parents[1]?.sha !== identity.prHeadSha) throw new Error("Retry release merge identity mismatch");
+    if (
+      head.parents?.length !== 1 ||
+      head.parents[0]?.sha !== "9f8485b96fac77884c756fc03b3964811a7c8f72" ||
+      merged.parents?.length !== 2 ||
+      merged.parents[0]?.sha !== "2ce7ae06de2c461de7fc90e56eed16e51470024e" ||
+      merged.parents[1]?.sha !== identity.prHeadSha
+    )
+      throw new Error("Retry release merge identity mismatch");
   }
   if (scope === "rejected-question-retry-20261103-once") {
     const head = await get(`git/commits/${identity.prHeadSha}`);
     const merged = await get(`git/commits/${sha}`);
-    if (head.parents?.length !== 1 || head.parents[0]?.sha !== "065924e18716fbfa09c5e947904ae6502614738f" ||
-        merged.parents?.length !== 2 || merged.parents[0]?.sha !== "6d6cd304c72caa5e4154603fa2ade7c90048ce1e" ||
-        merged.parents[1]?.sha !== identity.prHeadSha) throw new Error("Retry release merge identity mismatch");
+    if (
+      head.parents?.length !== 1 ||
+      head.parents[0]?.sha !== "065924e18716fbfa09c5e947904ae6502614738f" ||
+      merged.parents?.length !== 2 ||
+      merged.parents[0]?.sha !== "6d6cd304c72caa5e4154603fa2ade7c90048ce1e" ||
+      merged.parents[1]?.sha !== identity.prHeadSha
+    )
+      throw new Error("Retry release merge identity mismatch");
   }
   if (scope === "cleanup-openai-diagnostic-20261103-once") {
     const head = await get(`git/commits/${identity.prHeadSha}`);
     const merged = await get(`git/commits/${sha}`);
-    if (head.parents?.length !== 1 || head.parents[0]?.sha !== "956f7ac307c962f4e5a155b9a85287fafefba2e2" ||
-        merged.parents?.length !== 2 || merged.parents[0]?.sha !== "15f127685639c7059998b6dabb061437eb65d69a" ||
-        merged.parents[1]?.sha !== identity.prHeadSha) throw new Error("Archived OCR merge identity mismatch");
+    if (
+      head.parents?.length !== 1 ||
+      head.parents[0]?.sha !== "956f7ac307c962f4e5a155b9a85287fafefba2e2" ||
+      merged.parents?.length !== 2 ||
+      merged.parents[0]?.sha !== "15f127685639c7059998b6dabb061437eb65d69a" ||
+      merged.parents[1]?.sha !== identity.prHeadSha
+    )
+      throw new Error("Archived OCR merge identity mismatch");
   }
   if (scope === "scheduled-openai-diagnostic-20261103-once") {
     const head = await get(`git/commits/${identity.prHeadSha}`);
     const merged = await get(`git/commits/${sha}`);
-    if (head.parents?.length !== 1 || head.parents[0]?.sha !== "b2767ea711e93a96494f64813cdcd5898dc42c6d" ||
-        merged.parents?.length !== 2 || merged.parents[0]?.sha !== "4e065478fd824c3e1cdde648559f7bd168c361f4" ||
-        merged.parents[1]?.sha !== identity.prHeadSha) throw new Error("Archived OCR merge identity mismatch");
+    if (
+      head.parents?.length !== 1 ||
+      head.parents[0]?.sha !== "b2767ea711e93a96494f64813cdcd5898dc42c6d" ||
+      merged.parents?.length !== 2 ||
+      merged.parents[0]?.sha !== "4e065478fd824c3e1cdde648559f7bd168c361f4" ||
+      merged.parents[1]?.sha !== identity.prHeadSha
+    )
+      throw new Error("Archived OCR merge identity mismatch");
   }
   if (scope === "one-time-openai-diagnostic-20261103-once") {
     const head = await get(`git/commits/${identity.prHeadSha}`);
     const merged = await get(`git/commits/${sha}`);
-    if (head.parents?.length !== 1 || head.parents[0]?.sha !== "3cba59578df05e1700254e9d3820acec65f308c6" ||
-        merged.parents?.length !== 2 || merged.parents[0]?.sha !== "7df30679afd37ae68d5e0c547c3374b08460b40e" ||
-        merged.parents[1]?.sha !== identity.prHeadSha) throw new Error("Archived OCR merge identity mismatch");
+    if (
+      head.parents?.length !== 1 ||
+      head.parents[0]?.sha !== "3cba59578df05e1700254e9d3820acec65f308c6" ||
+      merged.parents?.length !== 2 ||
+      merged.parents[0]?.sha !== "7df30679afd37ae68d5e0c547c3374b08460b40e" ||
+      merged.parents[1]?.sha !== identity.prHeadSha
+    )
+      throw new Error("Archived OCR merge identity mismatch");
   }
   if (scope === "provider-diagnostic-20261103-once") {
     const head = await get(`git/commits/${identity.prHeadSha}`);
     const merged = await get(`git/commits/${sha}`);
-    if (head.parents?.length !== 1 || head.parents[0]?.sha !== "6ec39fa9c2c2740d3eefade20677b877b6e24382" ||
-        merged.parents?.length !== 2 || merged.parents[0]?.sha !== "3c96461c867d44d2b7f912d76b68205c9593fde9" ||
-        merged.parents[1]?.sha !== identity.prHeadSha) throw new Error("Archived OCR merge identity mismatch");
+    if (
+      head.parents?.length !== 1 ||
+      head.parents[0]?.sha !== "6ec39fa9c2c2740d3eefade20677b877b6e24382" ||
+      merged.parents?.length !== 2 ||
+      merged.parents[0]?.sha !== "3c96461c867d44d2b7f912d76b68205c9593fde9" ||
+      merged.parents[1]?.sha !== identity.prHeadSha
+    )
+      throw new Error("Archived OCR merge identity mismatch");
   }
   if (scope === "regeneration-denied-20261103-once") {
     const head = await get(`git/commits/${identity.prHeadSha}`);
     const merged = await get(`git/commits/${sha}`);
-    if (head.parents?.length !== 1 || head.parents[0]?.sha !== "4e944ad32693ee5eb08361e37fba3a5788d34f6c" ||
-        merged.parents?.length !== 2 || merged.parents[0]?.sha !== "6605a0aed63b19969f13a89ff72eb4d5308e5e58" ||
-        merged.parents[1]?.sha !== identity.prHeadSha) throw new Error("Archived OCR merge identity mismatch");
+    if (
+      head.parents?.length !== 1 ||
+      head.parents[0]?.sha !== "4e944ad32693ee5eb08361e37fba3a5788d34f6c" ||
+      merged.parents?.length !== 2 ||
+      merged.parents[0]?.sha !== "6605a0aed63b19969f13a89ff72eb4d5308e5e58" ||
+      merged.parents[1]?.sha !== identity.prHeadSha
+    )
+      throw new Error("Archived OCR merge identity mismatch");
   }
   if (scope === "archived-ocr-20261102-once") {
     const head = await get(`git/commits/${identity.prHeadSha}`);
     const merged = await get(`git/commits/${sha}`);
-    if (head.parents?.length !== 1 || head.parents[0]?.sha !== "bd550d62d0a5b81005e259699d136bba46dd3455" ||
-        merged.parents?.length !== 2 || merged.parents[0]?.sha !== "fa2c6ba7044acedd4c1e38198e24d5a314d6f45d" ||
-        merged.parents[1]?.sha !== identity.prHeadSha) throw new Error("Archived OCR merge identity mismatch");
+    if (
+      head.parents?.length !== 1 ||
+      head.parents[0]?.sha !== "bd550d62d0a5b81005e259699d136bba46dd3455" ||
+      merged.parents?.length !== 2 ||
+      merged.parents[0]?.sha !== "fa2c6ba7044acedd4c1e38198e24d5a314d6f45d" ||
+      merged.parents[1]?.sha !== identity.prHeadSha
+    )
+      throw new Error("Archived OCR merge identity mismatch");
   }
   if (scope === "audit-fixes-20261102-once") {
     const head = await get(`git/commits/${identity.prHeadSha}`);
     const merged = await get(`git/commits/${sha}`);
-    if (head.parents?.length !== 1 || head.parents[0]?.sha !== "6fecbe870dbbc709297bc276d2bf92c43b212a2e" ||
-        merged.parents?.length !== 2 || merged.parents[0]?.sha !== "15d9489d2f1884847fe75a16d9e3a8454b9957fc" ||
-        merged.parents[1]?.sha !== identity.prHeadSha) throw new Error("Audit fixes merge identity mismatch");
+    if (
+      head.parents?.length !== 1 ||
+      head.parents[0]?.sha !== "6fecbe870dbbc709297bc276d2bf92c43b212a2e" ||
+      merged.parents?.length !== 2 ||
+      merged.parents[0]?.sha !== "15d9489d2f1884847fe75a16d9e3a8454b9957fc" ||
+      merged.parents[1]?.sha !== identity.prHeadSha
+    )
+      throw new Error("Audit fixes merge identity mismatch");
   }
   if (scope === "fixes-1-20-20261102-once") {
     const head = await get(`git/commits/${identity.prHeadSha}`);
     const merged = await get(`git/commits/${sha}`);
-    if (head.parents?.length !== 1 || head.parents[0]?.sha !== "90237bf30bc3df6b64c677912485d892cb3772ff" ||
-        merged.parents?.length !== 2 || merged.parents[0]?.sha !== "6c8f8c3a03ac0391c80a534f980258020d08b595" ||
-        merged.parents[1]?.sha !== identity.prHeadSha) throw new Error("Fixes 1–20 merge identity mismatch");
+    if (
+      head.parents?.length !== 1 ||
+      head.parents[0]?.sha !== "90237bf30bc3df6b64c677912485d892cb3772ff" ||
+      merged.parents?.length !== 2 ||
+      merged.parents[0]?.sha !== "6c8f8c3a03ac0391c80a534f980258020d08b595" ||
+      merged.parents[1]?.sha !== identity.prHeadSha
+    )
+      throw new Error("Fixes 1–20 merge identity mismatch");
   }
   if (scope === "tutorial-guide-20261102-once") {
     const head = await get(`git/commits/${identity.prHeadSha}`);
     const merged = await get(`git/commits/${sha}`);
-    if (head.parents?.length !== 1 || head.parents[0]?.sha !== "5d5a7d4f105c88f3fbbdc184359056f3d0ca0c6a" ||
-        merged.parents?.length !== 2 || merged.parents[0]?.sha !== "0d73ec96bd5929264c31e7d832e458cdcda91b83" ||
-        merged.parents[1]?.sha !== identity.prHeadSha) throw new Error("Tutorial guide merge identity mismatch");
+    if (
+      head.parents?.length !== 1 ||
+      head.parents[0]?.sha !== "5d5a7d4f105c88f3fbbdc184359056f3d0ca0c6a" ||
+      merged.parents?.length !== 2 ||
+      merged.parents[0]?.sha !== "0d73ec96bd5929264c31e7d832e458cdcda91b83" ||
+      merged.parents[1]?.sha !== identity.prHeadSha
+    )
+      throw new Error("Tutorial guide merge identity mismatch");
   }
   if (scope === "learning-email-20261102-once") {
     const head = await get(`git/commits/${identity.prHeadSha}`);
     const merged = await get(`git/commits/${sha}`);
-    if (head.parents?.length !== 1 || head.parents[0]?.sha !== "744c95aedf2a4a294ebe90f5602b0eba0d724b31" ||
-        merged.parents?.length !== 2 || merged.parents[0]?.sha !== "88c42d22aded7a5e5ca76228c8e97daecca4cf50" ||
-        merged.parents[1]?.sha !== identity.prHeadSha) throw new Error("Learning/email merge identity mismatch");
+    if (
+      head.parents?.length !== 1 ||
+      head.parents[0]?.sha !== "744c95aedf2a4a294ebe90f5602b0eba0d724b31" ||
+      merged.parents?.length !== 2 ||
+      merged.parents[0]?.sha !== "88c42d22aded7a5e5ca76228c8e97daecca4cf50" ||
+      merged.parents[1]?.sha !== identity.prHeadSha
+    )
+      throw new Error("Learning/email merge identity mismatch");
   }
   if (scope === "grade-fix-once") {
     const head = await get(`git/commits/${identity.prHeadSha}`);
     const merged = await get(`git/commits/${sha}`);
-    if (head.parents?.length !== 1 || head.parents[0]?.sha !== "3551f60066a3517851762271d2d47b1fc8547a74" ||
-        merged.parents?.length !== 2 || merged.parents[0]?.sha !== "39227d266a28d244a3753b64b76eee94ed68fbfb" ||
-        merged.parents[1]?.sha !== identity.prHeadSha) throw new Error("Email login merge identity mismatch");
+    if (
+      head.parents?.length !== 1 ||
+      head.parents[0]?.sha !== "3551f60066a3517851762271d2d47b1fc8547a74" ||
+      merged.parents?.length !== 2 ||
+      merged.parents[0]?.sha !== "39227d266a28d244a3753b64b76eee94ed68fbfb" ||
+      merged.parents[1]?.sha !== identity.prHeadSha
+    )
+      throw new Error("Email login merge identity mismatch");
   }
   if (scope === "invite-openai-once") {
     const head = await get(`git/commits/${identity.prHeadSha}`);
     const merged = await get(`git/commits/${sha}`);
-    if (head.parents?.length !== 1 || head.parents[0]?.sha !== "201442f2ab0d5b64be4910d11be69a1ba1443038" ||
-        merged.parents?.length !== 2 || merged.parents[0]?.sha !== "f51c96397aaf17e77054af72da749360b68acf95" ||
-        merged.parents[1]?.sha !== identity.prHeadSha) throw new Error("Invitation merge identity mismatch");
+    if (
+      head.parents?.length !== 1 ||
+      head.parents[0]?.sha !== "201442f2ab0d5b64be4910d11be69a1ba1443038" ||
+      merged.parents?.length !== 2 ||
+      merged.parents[0]?.sha !== "f51c96397aaf17e77054af72da749360b68acf95" ||
+      merged.parents[1]?.sha !== identity.prHeadSha
+    )
+      throw new Error("Invitation merge identity mismatch");
   }
   if (scope === "openai-email-once") {
     const head = await get(`git/commits/${identity.prHeadSha}`);
     const merged = await get(`git/commits/${sha}`);
-    if (head.parents?.length !== 1 || head.parents[0]?.sha !== "20dd14e3cc57bca431a0a903948965e82bceb104" ||
-        merged.parents?.length !== 2 || merged.parents[0]?.sha !== "5237c79965e5a71a61df3cffe7394fad17ce3124" ||
-        merged.parents[1]?.sha !== identity.prHeadSha)
+    if (
+      head.parents?.length !== 1 ||
+      head.parents[0]?.sha !== "20dd14e3cc57bca431a0a903948965e82bceb104" ||
+      merged.parents?.length !== 2 ||
+      merged.parents[0]?.sha !== "5237c79965e5a71a61df3cffe7394fad17ce3124" ||
+      merged.parents[1]?.sha !== identity.prHeadSha
+    )
       throw new Error("One-time combined merge identity mismatch");
   }
   if (scope === "email-6f-once") {

@@ -56,22 +56,59 @@ try {
     format: "esm",
     logLevel: "silent",
   });
-  const module = await import(pathToFileURL(bundle));
-  templates = module
+  const modelTemplatesModule = await import(pathToFileURL(bundle));
+  templates = modelTemplatesModule
     .managedProductionModelTemplates()
     .map(({ id, purpose, text }) => ({ id, purpose, sha256: hash(text) }));
 } finally {
   await rm(temp, { recursive: true, force: true });
 }
 
-const invitationRelease = ["invite-openai-once", "grade-fix-once", "learning-email-20261102-once", "tutorial-guide-20261102-once", "fixes-1-20-20261102-once", "recall-followup-20261102-once", "guided-valid-feedback-20261102-once", "learning-batch-20261102-once", "temporary-unlimited-20261102-once", "audit-fixes-20261102-once", "archived-ocr-20261102-once", "regeneration-denied-20261103-once", "provider-diagnostic-20261103-once", "one-time-openai-diagnostic-20261103-once", "scheduled-openai-diagnostic-20261103-once", "cleanup-openai-diagnostic-20261103-once", "rejected-question-retry-20261103-once", "queue-read-deadline-20261103-once", "long-question-evidence-20261103-once", "compact-question-evidence-20261103-once", "background-question-queue-20261103-once", "background-question-compat-20261103-once"].includes(process.env.RELEASE_VALIDATION_SCOPE);
-const approvalId = invitationRelease ? `openai-luna-usd-20261101-${sourceRevision}` : "openai-luna-usd-20261101";
+const invitationRelease = [
+  "invite-openai-once",
+  "grade-fix-once",
+  "learning-email-20261102-once",
+  "tutorial-guide-20261102-once",
+  "fixes-1-20-20261102-once",
+  "recall-followup-20261102-once",
+  "guided-valid-feedback-20261102-once",
+  "learning-batch-20261102-once",
+  "temporary-unlimited-20261102-once",
+  "audit-fixes-20261102-once",
+  "archived-ocr-20261102-once",
+  "regeneration-denied-20261103-once",
+  "provider-diagnostic-20261103-once",
+  "one-time-openai-diagnostic-20261103-once",
+  "scheduled-openai-diagnostic-20261103-once",
+  "cleanup-openai-diagnostic-20261103-once",
+  "rejected-question-retry-20261103-once",
+  "queue-read-deadline-20261103-once",
+  "long-question-evidence-20261103-once",
+  "compact-question-evidence-20261103-once",
+  "background-question-queue-20261103-once",
+  "today-loading-20261103-once",
+  "intake-guard-read-20261103-once",
+  "serial-upload-wakeup-20261103-once",
+  "grade-readbacks-20261103-once",
+  "idle-prefetch-20261103-once",
+  "intake-stage-timing-20261103-once",
+  "verified-assets-save-20261103-once",
+  "grade-identity-20261103-once",
+  "queue-archive-refresh-20261103-once",
+  "archived-scan-pipeline-20261103-once",
+  "background-question-compat-20261103-once",
+  "combined-source-records-20261104-once",
+].includes(process.env.RELEASE_VALIDATION_SCOPE);
+const approvalId = invitationRelease
+  ? `openai-luna-usd-20261101-${sourceRevision}`
+  : "openai-luna-usd-20261101";
 const boundDocument = {
   model: "gpt-6-luna",
   inputUpperTokens: 1050000,
   includesTextAndImages: true,
   rationale:
-    "The entire documented context window is counted as input, with output counted separately." + (invitationRelease ? ` Source revision: ${sourceRevision}.` : ""),
+    "The entire documented context window is counted as input, with output counted separately." +
+    (invitationRelease ? ` Source revision: ${sourceRevision}.` : ""),
   sources: [
     "https://developers.openai.com/api/docs/models/gpt-6-luna",
     "https://developers.openai.com/api/docs/guides/images-vision",
@@ -85,7 +122,8 @@ const priceDocument = {
   inputUsdMicrosPerMillion: 1100000,
   outputUsdMicrosPerMillion: 1650000,
   rationale:
-    "Conservative long-context rates include Fast, regional premium and 12h cache write; no tools or other billed features are requested. Taxes are outside this model budget." + (invitationRelease ? ` Source revision: ${sourceRevision}.` : ""),
+    "Conservative long-context rates include Fast, regional premium and 12h cache write; no tools or other billed features are requested. Taxes are outside this model budget." +
+    (invitationRelease ? ` Source revision: ${sourceRevision}.` : ""),
   sources: [
     "https://developers.openai.com/api/docs/models/gpt-6-luna",
     "https://developers.openai.com/api/docs/pricing",

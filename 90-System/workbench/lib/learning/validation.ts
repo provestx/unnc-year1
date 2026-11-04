@@ -1,7 +1,12 @@
 import { z } from "zod";
 import { uuid } from "../stage2-contracts";
 import { reviewPlanSchema } from "./review";
-import { gradeSchema, gradeFailureSchema, LearningError, type ValidatedGrade } from "./domain";
+import {
+  gradeSchema,
+  gradeFailureSchema,
+  LearningError,
+  type ValidatedGrade,
+} from "./domain";
 import { canonical } from "../intake/primitives";
 import { rawModelFormat } from "./raw-model-format";
 import { understandingHasExcerpt } from "./understanding";
@@ -84,16 +89,26 @@ const exactGradeValidator: LearningGradeValidatorPort = {
     }
     // Incompleteness markers are produced only by ordinary-recall projection.
     // Preserve the stricter guided and understanding output contract.
-    if ((request.guided || request.understanding) && value && typeof value === "object" &&
-        Array.isArray((value as { items?: unknown }).items)) {
-      if (Object.hasOwn(value, "formatUnmatched")) reject("grade_guided_context", "items");
+    if (
+      (request.guided || request.understanding) &&
+      value &&
+      typeof value === "object" &&
+      Array.isArray((value as { items?: unknown }).items)
+    ) {
+      if (Object.hasOwn(value, "formatUnmatched"))
+        reject("grade_guided_context", "items");
       for (const candidate of (value as { items: unknown[] }).items) {
         if (!candidate || typeof candidate !== "object") continue;
         const item = candidate as Record<string, unknown>;
         const report = item.report;
-        if (Object.hasOwn(item, "keyPointsIncomplete") || Object.hasOwn(item, "formatIssues") ||
-            (report && typeof report === "object" &&
-              (Object.hasOwn(report, "missingPointsIncomplete") || Object.hasOwn(report, "allPointsIncomplete"))))
+        if (
+          Object.hasOwn(item, "keyPointsIncomplete") ||
+          Object.hasOwn(item, "formatIssues") ||
+          (report &&
+            typeof report === "object" &&
+            (Object.hasOwn(report, "missingPointsIncomplete") ||
+              Object.hasOwn(report, "allPointsIncomplete")))
+        )
           reject("grade_guided_context", "items");
       }
     }
@@ -226,7 +241,10 @@ const partialEnvelope = z
     schemaVersion: z.literal("unnc-private-grade-v1"),
     items: z.array(z.unknown()).max(40),
     failures: z.array(gradeFailureSchema).max(20).optional(),
-    formatUnmatched: z.object({ raw: z.string().max(4000), truncated: z.boolean() }).strict().optional(),
+    formatUnmatched: z
+      .object({ raw: z.string().max(4000), truncated: z.boolean() })
+      .strict()
+      .optional(),
   })
   // Discard unused top-level explanations; retain strict item validation.
   .strip();
@@ -255,13 +273,22 @@ export const strictGradeValidator: LearningGradeValidatorPort = {
     if (!parsed.success) {
       // A malformed outer business shape has no trustworthy item mapping.
       // Retain only model business fields as a session-level diagnostic.
-      const raw = value && typeof value === "object" && !Array.isArray(value)
-        ? Object.fromEntries(Object.entries(value).filter(([key]) => ["schemaVersion", "items"].includes(key)))
-        : value;
+      const raw =
+        value && typeof value === "object" && !Array.isArray(value)
+          ? Object.fromEntries(
+              Object.entries(value).filter(([key]) =>
+                ["schemaVersion", "items"].includes(key),
+              ),
+            )
+          : value;
       return {
         schemaVersion: "unnc-private-grade-v1",
         items: [],
-        failures: request.answers.map(({ answerId, questionId }) => ({ answerId, questionId, reason: "missing" as const })),
+        failures: request.answers.map(({ answerId, questionId }) => ({
+          answerId,
+          questionId,
+          reason: "missing" as const,
+        })),
         formatUnmatched: rawModelFormat(raw),
       };
     }
@@ -285,7 +312,10 @@ export const strictGradeValidator: LearningGradeValidatorPort = {
             failure.questionId === answer.questionId,
         );
         if (previous?.length === 1 && previous[0].formatRaw !== undefined)
-          rawFailure = { raw: previous[0].formatRaw, truncated: !!previous[0].formatTruncated };
+          rawFailure = {
+            raw: previous[0].formatRaw,
+            truncated: !!previous[0].formatTruncated,
+          };
         const mismatched = parsed.data.items.some(
           (item) =>
             item &&
@@ -318,8 +348,17 @@ export const strictGradeValidator: LearningGradeValidatorPort = {
               throw error;
             reason = "invalid";
             const fields: Record<string, unknown> = {};
-            for (const key of ["verdict", "errorKind", "feedback", "nextPrompt", "report", "keyPoints", "formatIssues"])
-              if (Object.hasOwn(candidate, key)) fields[key] = (candidate as Record<string, unknown>)[key];
+            for (const key of [
+              "verdict",
+              "errorKind",
+              "feedback",
+              "nextPrompt",
+              "report",
+              "keyPoints",
+              "formatIssues",
+            ])
+              if (Object.hasOwn(candidate, key))
+                fields[key] = (candidate as Record<string, unknown>)[key];
             rawFailure = rawModelFormat(fields);
           }
         }
@@ -329,26 +368,58 @@ export const strictGradeValidator: LearningGradeValidatorPort = {
           answerId: answer.answerId,
           questionId: answer.questionId,
           reason,
-          ...(rawFailure ? { formatRaw: rawFailure.raw, formatTruncated: rawFailure.truncated } : {}),
+          ...(rawFailure
+            ? {
+                formatRaw: rawFailure.raw,
+                formatTruncated: rawFailure.truncated,
+              }
+            : {}),
         });
     }
     // Unmatched or duplicated model items are session-level diagnostics only;
     // never assign them to a different answer. Keep only business fields.
-    const unmatched = parsed.data.items.filter((entry) => {
-      if (!entry || typeof entry !== "object" || Array.isArray(entry)) return true;
-      const item = entry as Record<string, unknown>;
-      return request.answers.filter((a) => a.answerId === item.answerId && a.questionId === item.questionId).length !== 1 ||
-        parsed.data.items.filter((other) => other && typeof other === "object" && (other as Record<string, unknown>).answerId === item.answerId).length !== 1;
-    }).map((entry) => {
-      if (!entry || typeof entry !== "object" || Array.isArray(entry)) return entry;
-      const item = entry as Record<string, unknown>, selected: Record<string, unknown> = {};
-      for (const key of ["answerId", "questionId", "verdict", "errorKind", "feedback", "nextPrompt", "report", "keyPoints"])
-        if (Object.hasOwn(item, key)) selected[key] = item[key];
-      return selected;
-    });
-    const formatUnmatched = unmatched.length && parsed.data.formatUnmatched
-      ? rawModelFormat({ extra: parsed.data.formatUnmatched.raw, unmatched })
-      : unmatched.length ? rawModelFormat(unmatched) : parsed.data.formatUnmatched;
+    const unmatched = parsed.data.items
+      .filter((entry) => {
+        if (!entry || typeof entry !== "object" || Array.isArray(entry))
+          return true;
+        const item = entry as Record<string, unknown>;
+        return (
+          request.answers.filter(
+            (a) =>
+              a.answerId === item.answerId && a.questionId === item.questionId,
+          ).length !== 1 ||
+          parsed.data.items.filter(
+            (other) =>
+              other &&
+              typeof other === "object" &&
+              (other as Record<string, unknown>).answerId === item.answerId,
+          ).length !== 1
+        );
+      })
+      .map((entry) => {
+        if (!entry || typeof entry !== "object" || Array.isArray(entry))
+          return entry;
+        const item = entry as Record<string, unknown>,
+          selected: Record<string, unknown> = {};
+        for (const key of [
+          "answerId",
+          "questionId",
+          "verdict",
+          "errorKind",
+          "feedback",
+          "nextPrompt",
+          "report",
+          "keyPoints",
+        ])
+          if (Object.hasOwn(item, key)) selected[key] = item[key];
+        return selected;
+      });
+    const formatUnmatched =
+      unmatched.length && parsed.data.formatUnmatched
+        ? rawModelFormat({ extra: parsed.data.formatUnmatched.raw, unmatched })
+        : unmatched.length
+          ? rawModelFormat(unmatched)
+          : parsed.data.formatUnmatched;
     // Bound raw diagnostics per result; the visible marker prevents silent loss.
     let rawRemaining = 4000;
     const cap = (raw: string, truncated: boolean) => {
@@ -356,19 +427,26 @@ export const strictGradeValidator: LearningGradeValidatorPort = {
         rawRemaining -= raw.length;
         return { raw, truncated };
       }
-      const kept = rawRemaining ? raw.slice(0, rawRemaining) : "[本轮原始内容达到上限]";
+      const kept = rawRemaining
+        ? raw.slice(0, rawRemaining)
+        : "[本轮原始内容达到上限]";
       rawRemaining = 0;
       return { raw: kept, truncated: true };
     };
     for (const item of items)
-      for (const issue of item.formatIssues ?? []) Object.assign(issue, cap(issue.raw, issue.truncated));
+      for (const issue of item.formatIssues ?? [])
+        Object.assign(issue, cap(issue.raw, issue.truncated));
     for (const failure of failures) {
       if (failure.formatRaw === undefined) continue;
       const bounded = cap(failure.formatRaw, !!failure.formatTruncated);
       failure.formatRaw = bounded.raw;
       failure.formatTruncated = bounded.truncated;
     }
-    if (formatUnmatched) Object.assign(formatUnmatched, cap(formatUnmatched.raw, formatUnmatched.truncated));
+    if (formatUnmatched)
+      Object.assign(
+        formatUnmatched,
+        cap(formatUnmatched.raw, formatUnmatched.truncated),
+      );
     return {
       schemaVersion: "unnc-private-grade-v1",
       items,

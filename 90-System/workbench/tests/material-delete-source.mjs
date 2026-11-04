@@ -178,8 +178,21 @@ for (const runtime of ["SQLite", "D1"]) {
     await assert.rejects(
       f.modules.materials.initialQuestions(principal, a.materialVersionId),
     );
+    const readonlySession = await f.modules.learning.readSession(
+      principal,
+      opened.sessionId,
+    );
+    assert.equal(readonlySession.readOnly, true);
+    assert.equal(readonlySession.answers[0].text, "My synthetic saved answer");
     await assert.rejects(
-      f.modules.learning.readSession(principal, opened.sessionId),
+      f.modules.learning.saveAnswer(principal, {
+        operationId: op(),
+        sessionId: opened.sessionId,
+        expectedRevision: readonlySession.revision,
+        questionId: selection.questionIds[0],
+        answer: "Synthetic edit after withdrawal",
+      }),
+      { code: "SOURCE_UNAVAILABLE" },
     );
     assert.equal((await f.modules.learning.readHistory(principal)).length, 1);
     assert.deepEqual(

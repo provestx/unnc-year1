@@ -796,26 +796,38 @@ function WorkbenchContent() {
     stage2?.mode,
   ]);
   // Retain an already visited Today view within this verified account scope.
-  const todayMemory = useRef({
+  const [todayMemory, setTodayMemory] = useState({
     scope: uploadScopeKey,
     visited: false,
     target: { crdate: "", crsid: "", craid: "" },
   });
-  if (todayMemory.current.scope !== uploadScopeKey)
-    todayMemory.current = {
+  let todaySnapshot = todayMemory;
+  if (todaySnapshot.scope !== uploadScopeKey)
+    todaySnapshot = {
       scope: uploadScopeKey,
       visited: false,
       target: { crdate: "", crsid: "", craid: "" },
     };
-  if (view === "today" && isAccountPreview) {
-    todayMemory.current.visited = true;
-    todayMemory.current.target = {
-      crdate: location.crdate,
-      crsid: location.crsid,
-      craid: location.craid,
+  if (
+    view === "today" &&
+    isAccountPreview &&
+    (!todaySnapshot.visited ||
+      todaySnapshot.target.crdate !== location.crdate ||
+      todaySnapshot.target.crsid !== location.crsid ||
+      todaySnapshot.target.craid !== location.craid)
+  ) {
+    todaySnapshot = {
+      ...todaySnapshot,
+      visited: true,
+      target: {
+        crdate: location.crdate,
+        crsid: location.crsid,
+        craid: location.craid,
+      },
     };
   }
-  const todayTarget = todayMemory.current.target;
+  if (todaySnapshot !== todayMemory) setTodayMemory(todaySnapshot);
+  const todayTarget = todaySnapshot.target;
   const understandingMemoryScope = useRef(uploadScopeKey);
   useLayoutEffect(() => {
     understandingMemoryScope.current = uploadScopeKey;
@@ -2387,7 +2399,7 @@ function WorkbenchContent() {
                         }
                       />
                     )}
-                  {todayMemory.current.visited && isAccountPreview && (
+                  {todaySnapshot.visited && isAccountPreview && (
                     <AccountToday
                       hidden={view !== "today"}
                       principal={stage2?.principal}

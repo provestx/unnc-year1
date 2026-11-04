@@ -3471,97 +3471,398 @@ test("visual continuation artifacts are captured with owner, intake and content 
 });
 
 test("OCR revision and screenshot survive independent D1/R2 restore without executing unknown work", async (t) => {
-  const f=fixture(t,{materials:true});
-  f.sql.exec(fs.readFileSync(path.join(app,"cloud/migrations/stage3-drafts/0023-archived-ocr-revisions.sql"),"utf8"));
-  const receiptId=id(),revisionId=id(),operationId=id(),rowRevision=id(),imageBytes=new Uint8Array([11,22,33,44]),imageHash=hash(imageBytes);
-  const original=JSON.parse(f.sql.prepare("SELECT payload FROM material_originals WHERE original_id=?").get(f.ids.original).payload).original;
-  const receipt={receiptId,intakeId:f.ids.intake,accountId:f.ids.owner,serverSha256:hash(f.originalBytes),byteLength:f.originalBytes.length,
-    originalId:f.ids.original,verifiedAt:time,materialVersionId:f.ids.version,committedAt:time,revokedAt:null};
-  insertRow(f.sql,"material_upload_receipts",{receipt_id:receiptId,owner_id:f.ids.owner,intake_id:f.ids.intake,original_id:f.ids.original,
-    version_id:f.ids.version,committed_at:time,revoked_at:null,payload:canonical(receipt)});
-  const intake=JSON.parse(f.sql.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").get(f.ids.intake).payload);
-  const statusReceipt={...receipt};delete statusReceipt.revokedAt;
-  intake.original=original;intake.byteLength=f.originalBytes.length;intake.pages=[{page:1,unit:"page",text:""}];
-  intake.status={...intake.status,state:"committed",receipt:statusReceipt,document:{mediaType:"application/pdf",sourceUnit:"page",unitCount:1}};
-  f.sql.prepare("UPDATE material_intakes SET state='committed',payload=? WHERE intake_id=?").run(canonical(intake),f.ids.intake);
-  const image={page:1,sha256:imageHash,byteLength:imageBytes.length,mediaType:"image/png"};
-  const sourceHash=hash(bytes(intake.pages));
-  let plan=await api.createVisualBatchState({ownerId:f.ids.owner,intakeId:f.ids.intake,parentOperationId:operationId,workingRevision:revisionId,
-    originalSha256:hash(f.originalBytes),sourceHash,originalByteLength:f.originalBytes.length,images:[image]});
-  plan=await api.advanceVisualBatch(plan,f.originalBytes.length,0,{kind:"unknown"});
-  const key=`visual/${f.ids.owner}/ocr/${revisionId}/1-${imageHash}`;
-  const revision={revisionId,ownerId:f.ids.owner,versionId:f.ids.version,receiptId,intakeId:f.ids.intake,originalId:f.ids.original,
-    originalSha256:hash(f.originalBytes),originalByteLength:f.originalBytes.length,pageCount:1,operationId,grantRevision:"g:ungranted.o:-",
-    sourceHash,rowRevision,state:"unknown",createdAt:time,workDeadline:null,checkpoint:{version:1,pageCount:1,originalByteLength:f.originalBytes.length,
-      images:[{...image,privateRef:key}],plan}};
-  insertRow(f.sql,"material_ocr_revisions",{revision_id:revisionId,owner_id:f.ids.owner,version_id:f.ids.version,receipt_id:receiptId,
-    intake_id:f.ids.intake,original_id:f.ids.original,original_sha256:revision.originalSha256,operation_id:operationId,source_hash:sourceHash,
-    state:"unknown",row_revision:rowRevision,payload:canonical(revision)});
-  insertRow(f.sql,"material_ocr_artifacts",{revision_id:revisionId,owner_id:f.ids.owner,page:1,sha256:imageHash,byte_length:imageBytes.length,
-    media_type:"image/png",private_ref:key,state:"staged",created_at:time});
-  const imageSnapshot=f.snapshot(), assets=assetCoverage(), p=projection({archivedOcr:true,legacyAssets:assets.port});
-  await reject(projection({legacyAssets:assetCoverage().port}).inspectCoverage(imageSnapshot));
-  const refs=await p.referenceProjector(imageSnapshot);
-  assert.ok(refs.objectReferences.some((ref)=>ref.store==="originals" && ref.key===key && ref.sha256===imageHash));
-  assert.equal(refs.jobReferences.length,1);
-  const forged=clone(imageSnapshot);table(forged,"material_ocr_artifacts").rows[0].owner_id=id();
+  const f = fixture(t, { materials: true });
+  f.sql.exec(
+    fs.readFileSync(
+      path.join(
+        app,
+        "cloud/migrations/stage3-drafts/0023-archived-ocr-revisions.sql",
+      ),
+      "utf8",
+    ),
+  );
+  const receiptId = id(),
+    revisionId = id(),
+    operationId = id(),
+    rowRevision = id(),
+    imageBytes = new Uint8Array([11, 22, 33, 44]),
+    imageHash = hash(imageBytes);
+  const original = JSON.parse(
+    f.sql
+      .prepare("SELECT payload FROM material_originals WHERE original_id=?")
+      .get(f.ids.original).payload,
+  ).original;
+  const receipt = {
+    receiptId,
+    intakeId: f.ids.intake,
+    accountId: f.ids.owner,
+    serverSha256: hash(f.originalBytes),
+    byteLength: f.originalBytes.length,
+    originalId: f.ids.original,
+    verifiedAt: time,
+    materialVersionId: f.ids.version,
+    committedAt: time,
+    revokedAt: null,
+  };
+  insertRow(f.sql, "material_upload_receipts", {
+    receipt_id: receiptId,
+    owner_id: f.ids.owner,
+    intake_id: f.ids.intake,
+    original_id: f.ids.original,
+    version_id: f.ids.version,
+    committed_at: time,
+    revoked_at: null,
+    payload: canonical(receipt),
+  });
+  const intake = JSON.parse(
+    f.sql
+      .prepare("SELECT payload FROM material_intakes WHERE intake_id=?")
+      .get(f.ids.intake).payload,
+  );
+  const statusReceipt = { ...receipt };
+  delete statusReceipt.revokedAt;
+  intake.original = original;
+  intake.byteLength = f.originalBytes.length;
+  intake.pages = [{ page: 1, unit: "page", text: "" }];
+  intake.status = {
+    ...intake.status,
+    state: "committed",
+    receipt: statusReceipt,
+    document: {
+      mediaType: "application/pdf",
+      sourceUnit: "page",
+      unitCount: 1,
+    },
+  };
+  f.sql
+    .prepare(
+      "UPDATE material_intakes SET state='committed',payload=? WHERE intake_id=?",
+    )
+    .run(canonical(intake), f.ids.intake);
+  const image = {
+    page: 1,
+    sha256: imageHash,
+    byteLength: imageBytes.length,
+    mediaType: "image/png",
+  };
+  const sourceHash = hash(bytes(intake.pages));
+  let plan = await api.createVisualBatchState({
+    ownerId: f.ids.owner,
+    intakeId: f.ids.intake,
+    parentOperationId: operationId,
+    workingRevision: revisionId,
+    originalSha256: hash(f.originalBytes),
+    sourceHash,
+    originalByteLength: f.originalBytes.length,
+    images: [image],
+  });
+  plan = await api.advanceVisualBatch(plan, f.originalBytes.length, 0, {
+    kind: "unknown",
+  });
+  const key = `visual/${f.ids.owner}/ocr/${revisionId}/1-${imageHash}`;
+  const revision = {
+    revisionId,
+    ownerId: f.ids.owner,
+    versionId: f.ids.version,
+    receiptId,
+    intakeId: f.ids.intake,
+    originalId: f.ids.original,
+    originalSha256: hash(f.originalBytes),
+    originalByteLength: f.originalBytes.length,
+    pageCount: 1,
+    operationId,
+    grantRevision: "g:ungranted.o:-",
+    sourceHash,
+    rowRevision,
+    state: "unknown",
+    createdAt: time,
+    workDeadline: null,
+    checkpoint: {
+      version: 1,
+      pageCount: 1,
+      originalByteLength: f.originalBytes.length,
+      images: [{ ...image, privateRef: key }],
+      plan,
+    },
+  };
+  insertRow(f.sql, "material_ocr_revisions", {
+    revision_id: revisionId,
+    owner_id: f.ids.owner,
+    version_id: f.ids.version,
+    receipt_id: receiptId,
+    intake_id: f.ids.intake,
+    original_id: f.ids.original,
+    original_sha256: revision.originalSha256,
+    operation_id: operationId,
+    source_hash: sourceHash,
+    state: "unknown",
+    row_revision: rowRevision,
+    payload: canonical(revision),
+  });
+  insertRow(f.sql, "material_ocr_artifacts", {
+    revision_id: revisionId,
+    owner_id: f.ids.owner,
+    page: 1,
+    sha256: imageHash,
+    byte_length: imageBytes.length,
+    media_type: "image/png",
+    private_ref: key,
+    state: "staged",
+    created_at: time,
+  });
+  const imageSnapshot = f.snapshot(),
+    assets = assetCoverage(),
+    p = projection({ archivedOcr: true, legacyAssets: assets.port });
+  await reject(
+    projection({ legacyAssets: assetCoverage().port }).inspectCoverage(
+      imageSnapshot,
+    ),
+  );
+  const refs = await p.referenceProjector(imageSnapshot);
+  assert.ok(
+    refs.objectReferences.some(
+      (ref) =>
+        ref.store === "originals" &&
+        ref.key === key &&
+        ref.sha256 === imageHash,
+    ),
+  );
+  assert.equal(refs.jobReferences.length, 1);
+  const forged = clone(imageSnapshot);
+  table(forged, "material_ocr_artifacts").rows[0].owner_id = id();
   await reject(p.inspectCoverage(forged));
-  const pending=clone(imageSnapshot),pendingRow=table(pending,"material_ocr_revisions").rows[0],pendingRevision=JSON.parse(pendingRow.payload);
-  pendingRevision.state="preparing";pendingRevision.checkpoint=null;pendingRow.state="preparing";pendingRow.payload=canonical(pendingRevision);
-  table(pending,"material_ocr_artifacts").rows[0].state="pending";
+  const pending = clone(imageSnapshot),
+    pendingRow = table(pending, "material_ocr_revisions").rows[0],
+    pendingRevision = JSON.parse(pendingRow.payload);
+  pendingRevision.state = "preparing";
+  pendingRevision.checkpoint = null;
+  pendingRow.state = "preparing";
+  pendingRow.payload = canonical(pendingRevision);
+  table(pending, "material_ocr_artifacts").rows[0].state = "pending";
   await reject(p.referenceProjector(pending));
-  assert.throws(()=>projection({schemaProfile:"legacy-0005-6264621",archivedOcr:true}),code("INVALID_PORT"));
-  const missing=projection({archivedOcr:true,legacyAssets:assetCoverage().port,resolveObjectHash:async(request)=>{
-    if(request.key===key){assert.equal(request.rowSha256,hash(bytes(table(pending,"material_ocr_artifacts").rows[0])));return null;}
-    return hash(f.originalBytes);
-  }});
-  const missingRefs=await missing.referenceProjector(pending);
-  assert.equal(missingRefs.objectReferences.some((ref)=>ref.key===key),false);assert.equal(missingRefs.jobReferences.length,2);
-  const present=projection({archivedOcr:true,legacyAssets:assetCoverage().port,resolveObjectHash:async(request)=>request.key===key?imageHash:hash(f.originalBytes)});
-  assert.ok((await present.referenceProjector(pending)).objectReferences.some((ref)=>ref.key===key && ref.sha256===imageHash));
-  await reject(projection({archivedOcr:true,legacyAssets:assetCoverage().port,resolveObjectHash:async()=>"f".repeat(64)}).referenceProjector(pending));
-  const completed=clone(imageSnapshot), completedRow=table(completed,"material_ocr_revisions").rows[0], completedRevision=JSON.parse(completedRow.payload);
-  completedRevision.state="complete";completedRow.state="complete";
-  completedRevision.checkpoint.plan.batches[0].state="complete";completedRevision.checkpoint.plan.batches[0].outputHash="a".repeat(64);
-  completedRevision.checkpoint.result={pages:[{page:1,unit:"page",text:"Synthetic recognized source."}],draft:{schemaVersion:"unnc-stage2-v1",
-    classification:{courseId:null,academicYear:null,term:null,officialWeek:null,materialType:"lecture",title:"Synthetic",confidence:"low",evidence:[]},tasks:[],warnings:[],
-    recallQuestions:[{prompt:"What is the source?",sources:[{page:1,unit:"page",excerpt:"Synthetic recognized source."}]}]}};
-  completedRow.payload=canonical(completedRevision);
-  assert.equal((await p.inspectCoverage(completed)).archivedOcr,true);
-  const validCompleted=clone(completed);
-  completedRevision.checkpoint.result.pages[0].text="Wrong source";completedRow.payload=canonical(completedRevision);
+  assert.throws(
+    () =>
+      projection({ schemaProfile: "legacy-0005-6264621", archivedOcr: true }),
+    code("INVALID_PORT"),
+  );
+  const missing = projection({
+    archivedOcr: true,
+    legacyAssets: assetCoverage().port,
+    resolveObjectHash: async (request) => {
+      if (request.key === key) {
+        assert.equal(
+          request.rowSha256,
+          hash(bytes(table(pending, "material_ocr_artifacts").rows[0])),
+        );
+        return null;
+      }
+      return hash(f.originalBytes);
+    },
+  });
+  const missingRefs = await missing.referenceProjector(pending);
+  assert.equal(
+    missingRefs.objectReferences.some((ref) => ref.key === key),
+    false,
+  );
+  assert.equal(missingRefs.jobReferences.length, 2);
+  const present = projection({
+    archivedOcr: true,
+    legacyAssets: assetCoverage().port,
+    resolveObjectHash: async (request) =>
+      request.key === key ? imageHash : hash(f.originalBytes),
+  });
+  assert.ok(
+    (await present.referenceProjector(pending)).objectReferences.some(
+      (ref) => ref.key === key && ref.sha256 === imageHash,
+    ),
+  );
+  await reject(
+    projection({
+      archivedOcr: true,
+      legacyAssets: assetCoverage().port,
+      resolveObjectHash: async () => "f".repeat(64),
+    }).referenceProjector(pending),
+  );
+  const completed = clone(imageSnapshot),
+    completedRow = table(completed, "material_ocr_revisions").rows[0],
+    completedRevision = JSON.parse(completedRow.payload);
+  completedRevision.state = "complete";
+  completedRow.state = "complete";
+  completedRevision.checkpoint.plan.batches[0].state = "complete";
+  completedRevision.checkpoint.plan.batches[0].outputHash = "a".repeat(64);
+  completedRevision.checkpoint.result = {
+    pages: [{ page: 1, unit: "page", text: "Synthetic recognized source." }],
+    draft: {
+      schemaVersion: "unnc-stage2-v1",
+      classification: {
+        courseId: null,
+        academicYear: null,
+        term: null,
+        officialWeek: null,
+        materialType: "lecture",
+        title: "Synthetic",
+        confidence: "low",
+        evidence: [],
+      },
+      tasks: [],
+      warnings: [],
+      recallQuestions: [
+        {
+          prompt: "What is the source?",
+          sources: [
+            { page: 1, unit: "page", excerpt: "Synthetic recognized source." },
+          ],
+        },
+      ],
+    },
+  };
+  completedRow.payload = canonical(completedRevision);
+  assert.equal((await p.inspectCoverage(completed)).archivedOcr, true);
+  const validCompleted = clone(completed);
+  completedRevision.checkpoint.result.pages[0].text = "Wrong source";
+  completedRow.payload = canonical(completedRevision);
   await reject(p.inspectCoverage(completed));
-  const target=database(t,false), gate={run:async(io)=>io()};
-  const dbLimits={maxTables:128,maxRows:1000,maxSchemaEntries:256,maxDatabaseBytes:1024*1024,pageRows:20};
-  const sourcePort=api.createD1BackupPort({db:f.db,resourceId:"d1:ocr-source",limits:dbLimits,referenceProjector:p.referenceProjector});
-  const targetPort=api.createD1BackupPort({db:target.db,resourceId:"d1:ocr-target",limits:dbLimits,referenceProjector:p.referenceProjector});
-  const captured=await sourcePort.capture(gate);await targetPort.restore(captured,gate);
-  assert.deepEqual(snapshot(target.sql),imageSnapshot);
-  const jobsLimits={maxRows:1000,maxJobs:100,maxBytes:1024*1024,pageRows:20};
-  const sourceJobs=p.createDurableJobsPort({db:f.db,resourceId:"d1:ocr-source:jobs",limits:jobsLimits});
-  const targetJobs=p.createDurableJobsPort({db:target.db,resourceId:"d1:ocr-target:jobs",limits:jobsLimits});
-  const jobs=await sourceJobs.capture(gate);assert.equal(jobs.length,1);assert.equal(jobs[0].state,"in-flight");
-  assert.ok(jobs[0].objectReferences.some((ref)=>ref.key===key && ref.sha256===imageHash));
-  assert.ok(jobs[0].objectReferences.some((ref)=>ref.key===f.originalKey && ref.sha256===hash(f.originalBytes)));
-  await targetJobs.restore(jobs,gate);
-  const restored=JSON.parse(target.sql.prepare("SELECT payload FROM material_ocr_revisions WHERE revision_id=?").get(revisionId).payload);
-  assert.equal(restored.state,"unknown");assert.equal(restored.checkpoint.plan.batches[0].operationId,plan.batches[0].operationId);
-  const completedStored=table(validCompleted,"material_ocr_revisions").rows[0];
-  f.sql.prepare("UPDATE material_ocr_revisions SET state=?,payload=? WHERE revision_id=?").run("complete",completedStored.payload,revisionId);
-  const completeTarget=database(t,false),completePort=api.createD1BackupPort({db:completeTarget.db,resourceId:"d1:ocr-complete-target",limits:dbLimits,referenceProjector:p.referenceProjector});
-  const completeImage=await sourcePort.capture(gate);await completePort.restore(completeImage,gate);
-  const completeRestored=JSON.parse(completeTarget.sql.prepare("SELECT payload FROM material_ocr_revisions WHERE revision_id=?").get(revisionId).payload);
-  assert.equal(completeRestored.checkpoint.result.pages[0].text,"Synthetic recognized source.");
-  assert.equal(completeRestored.checkpoint.result.draft.recallQuestions[0].sources[0].excerpt,"Synthetic recognized source.");
-  const mf=new Miniflare({modules:true,compatibilityDate:"2026-05-15",script:"export default {fetch(){return new Response('synthetic')}}",r2Buckets:["SOURCE","TARGET"],outboundService:()=>{throw Error("network disabled");}});
-  t.after(()=>mf.dispose());const sourceBucket=await mf.getR2Bucket("SOURCE"),targetBucket=await mf.getR2Bucket("TARGET");
-  await sourceBucket.put(key,imageBytes,{httpMetadata:{cacheControl:"private, no-store"}});
-  const r2Limits={maxObjects:8,maxObjectBytes:1024,maxTotalBytes:4096,maxPages:8,pageSize:8};
-  const sourceR2=api.createR2BackupStoragePort({bucket:sourceBucket,resourceId:"r2:ocr-source",scope:"bucket",prefix:"",evidenceRef:"synthetic:source",limits:r2Limits});
-  const targetR2=api.createR2BackupStoragePort({bucket:targetBucket,resourceId:"r2:ocr-target",scope:"bucket",prefix:"",evidenceRef:"synthetic:target",limits:r2Limits});
-  for(const item of await sourceR2.list(gate))await targetR2.put(item.key,await sourceR2.read(item.key,gate),item.metadata);
-  assert.deepEqual(await targetR2.list(gate),await sourceR2.list(gate));
-  assert.deepEqual(await targetR2.read(key,gate),imageBytes);
+  const target = database(t, false),
+    gate = { run: async (io) => io() };
+  const dbLimits = {
+    maxTables: 128,
+    maxRows: 1000,
+    maxSchemaEntries: 256,
+    maxDatabaseBytes: 1024 * 1024,
+    pageRows: 20,
+  };
+  const sourcePort = api.createD1BackupPort({
+    db: f.db,
+    resourceId: "d1:ocr-source",
+    limits: dbLimits,
+    referenceProjector: p.referenceProjector,
+  });
+  const targetPort = api.createD1BackupPort({
+    db: target.db,
+    resourceId: "d1:ocr-target",
+    limits: dbLimits,
+    referenceProjector: p.referenceProjector,
+  });
+  const captured = await sourcePort.capture(gate);
+  await targetPort.restore(captured, gate);
+  assert.deepEqual(snapshot(target.sql), imageSnapshot);
+  const jobsLimits = {
+    maxRows: 1000,
+    maxJobs: 100,
+    maxBytes: 1024 * 1024,
+    pageRows: 20,
+  };
+  const sourceJobs = p.createDurableJobsPort({
+    db: f.db,
+    resourceId: "d1:ocr-source:jobs",
+    limits: jobsLimits,
+  });
+  const targetJobs = p.createDurableJobsPort({
+    db: target.db,
+    resourceId: "d1:ocr-target:jobs",
+    limits: jobsLimits,
+  });
+  const jobs = await sourceJobs.capture(gate);
+  assert.equal(jobs.length, 1);
+  assert.equal(jobs[0].state, "in-flight");
+  assert.ok(
+    jobs[0].objectReferences.some(
+      (ref) => ref.key === key && ref.sha256 === imageHash,
+    ),
+  );
+  assert.ok(
+    jobs[0].objectReferences.some(
+      (ref) =>
+        ref.key === f.originalKey && ref.sha256 === hash(f.originalBytes),
+    ),
+  );
+  await targetJobs.restore(jobs, gate);
+  const restored = JSON.parse(
+    target.sql
+      .prepare("SELECT payload FROM material_ocr_revisions WHERE revision_id=?")
+      .get(revisionId).payload,
+  );
+  assert.equal(restored.state, "unknown");
+  assert.equal(
+    restored.checkpoint.plan.batches[0].operationId,
+    plan.batches[0].operationId,
+  );
+  const completedStored = table(validCompleted, "material_ocr_revisions")
+    .rows[0];
+  f.sql
+    .prepare(
+      "UPDATE material_ocr_revisions SET state=?,payload=? WHERE revision_id=?",
+    )
+    .run("complete", completedStored.payload, revisionId);
+  const completeTarget = database(t, false),
+    completePort = api.createD1BackupPort({
+      db: completeTarget.db,
+      resourceId: "d1:ocr-complete-target",
+      limits: dbLimits,
+      referenceProjector: p.referenceProjector,
+    });
+  const completeImage = await sourcePort.capture(gate);
+  await completePort.restore(completeImage, gate);
+  const completeRestored = JSON.parse(
+    completeTarget.sql
+      .prepare("SELECT payload FROM material_ocr_revisions WHERE revision_id=?")
+      .get(revisionId).payload,
+  );
+  assert.equal(
+    completeRestored.checkpoint.result.pages[0].text,
+    "Synthetic recognized source.",
+  );
+  assert.equal(
+    completeRestored.checkpoint.result.draft.recallQuestions[0].sources[0]
+      .excerpt,
+    "Synthetic recognized source.",
+  );
+  const mf = new Miniflare({
+    modules: true,
+    compatibilityDate: "2026-05-15",
+    script: "export default {fetch(){return new Response('synthetic')}}",
+    r2Buckets: ["SOURCE", "TARGET"],
+    outboundService: () => {
+      throw Error("network disabled");
+    },
+  });
+  t.after(() => mf.dispose());
+  const sourceBucket = await mf.getR2Bucket("SOURCE"),
+    targetBucket = await mf.getR2Bucket("TARGET");
+  await sourceBucket.put(key, imageBytes, {
+    httpMetadata: { cacheControl: "private, no-store" },
+  });
+  const r2Limits = {
+    maxObjects: 8,
+    maxObjectBytes: 1024,
+    maxTotalBytes: 4096,
+    maxPages: 8,
+    pageSize: 8,
+  };
+  const sourceR2 = api.createR2BackupStoragePort({
+    bucket: sourceBucket,
+    resourceId: "r2:ocr-source",
+    scope: "bucket",
+    prefix: "",
+    evidenceRef: "synthetic:source",
+    limits: r2Limits,
+  });
+  const targetR2 = api.createR2BackupStoragePort({
+    bucket: targetBucket,
+    resourceId: "r2:ocr-target",
+    scope: "bucket",
+    prefix: "",
+    evidenceRef: "synthetic:target",
+    limits: r2Limits,
+  });
+  for (const item of await sourceR2.list(gate))
+    await targetR2.put(
+      item.key,
+      await sourceR2.read(item.key, gate),
+      item.metadata,
+    );
+  assert.deepEqual(await targetR2.list(gate), await sourceR2.list(gate));
+  assert.deepEqual(await targetR2.read(key, gate), imageBytes);
 });
 
 test("backup accepts both exact course preference tables and rejects partial schema", async (t) => {
@@ -3859,17 +4160,33 @@ test("course preference backup profile preserves private course state and reject
   assert.deepEqual(
     table(snapshot(target.sql), "private_course_preference_receipts").rows,
     table(image, "private_course_preference_receipts").rows,
-  );  for (const name of [
+  );
+  for (const name of [
     "0021-learning-operation-and-lifecycle-indexes.sql",
     "0022-private-course-and-manual-unlinks.sql",
     "0023-archived-ocr-revisions.sql",
-  ]) f.sql.exec(fs.readFileSync(path.join(app, "cloud/migrations/stage3-drafts", name), "utf8"));
-  const combined = projection({ schemaProfile: "course-preferences-v1", archivedOcr: true, legacyAssets: assetCoverage().port });
+  ])
+    f.sql.exec(
+      fs.readFileSync(
+        path.join(app, "cloud/migrations/stage3-drafts", name),
+        "utf8",
+      ),
+    );
+  const combined = projection({
+    schemaProfile: "course-preferences-v1",
+    archivedOcr: true,
+    legacyAssets: assetCoverage().port,
+  });
   const combinedImage = f.snapshot();
   const combinedCoverage = await combined.inspectCoverage(combinedImage);
   assert.equal(combinedCoverage.schemaProfile, "course-preferences-v1");
   assert.equal(combinedCoverage.archivedOcr, true);
-  const combinedSource = api.createD1BackupPort({ db: f.db, resourceId: "synthetic-combined-source", limits: backupLimits, referenceProjector: combined.referenceProjector });
+  const combinedSource = api.createD1BackupPort({
+    db: f.db,
+    resourceId: "synthetic-combined-source",
+    limits: backupLimits,
+    referenceProjector: combined.referenceProjector,
+  });
   const combinedTarget = database(t, false);
   const combinedDestination = api.createD1BackupPort({ db: combinedTarget.db, resourceId: "synthetic-combined-target", limits: backupLimits, referenceProjector: combined.referenceProjector });
   await combinedDestination.restore(await combinedSource.capture(), { run: (work) => work() });

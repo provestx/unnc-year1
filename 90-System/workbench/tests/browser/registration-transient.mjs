@@ -2,7 +2,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import fs from "node:fs";
 import { fixture } from "../fixtures/ordinary-maintenance-fixture.mjs";
+import { OWNER } from "../fixtures/stage2-runtime-fixture.mjs";
 const { chromium } = await import(
   process.env.PLAYWRIGHT_MODULE || "playwright"
 );
@@ -15,7 +17,10 @@ test("ordinary registration 503 preserves inputs, sends no automatic retry, and 
       const chunks = [];
       for await (const chunk of incoming) chunks.push(chunk);
       const bytes = Buffer.concat(chunks);
-      if (incoming.method === "POST")
+      if (
+        incoming.method === "POST" &&
+        new URL(incoming.url, origin).pathname === "/auth/register"
+      )
         submissions.push(
           new URLSearchParams(bytes.toString()).get("csrfToken"),
         );
@@ -60,6 +65,19 @@ test("ordinary registration 503 preserves inputs, sends no automatic retry, and 
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(origin + "/auth/register");
+  await page.locator('[name="email"]').fill("browser@nottingham.edu.cn");
+  const issued = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname === "/auth/registration-verification",
+  );
+  await page.getByRole("button", { name: "请求验证码" }).click();
+  await issued;
+  const code = f.mail.at(-1)?.text.match(/\b\d{6}\b/)?.[0];
+  assert.ok(code, "isolated verification code was captured");
+  await page.locator('[name="code"]').fill(code);
+  await page.getByRole("button", { name: "验证后设置密码" }).click();
+  await page.locator('[name="ordinaryProof"]').waitFor({ state: "attached" });
   const values = {
     username: "browser_user",
     studentEmail: "browser@nottingham.edu.cn",
@@ -68,7 +86,8 @@ test("ordinary registration 503 preserves inputs, sends no automatic retry, and 
     registrationPassword: "synthetic-registration",
   };
   for (const [name, value] of Object.entries(values))
-    await page.locator(`[name="${name}"]`).fill(value);
+    if (name !== "studentEmail")
+      await page.locator(`[name="${name}"]`).fill(value);
   const failed = page.waitForResponse(
     (r) =>
       r.request().method() === "POST" &&
@@ -122,7 +141,6 @@ test("ordinary registration 503 preserves inputs, sends no automatic retry, and 
 });
 
 test("verified registration retains proof after username conflict and retries with fresh challenge", async (t) => {
-  const fs = await import("node:fs");
   let f,
     delivered = "";
   const server = http.createServer(async (incoming, outgoing) => {
@@ -157,21 +175,6 @@ test("verified registration retains proof after username conflict and retries wi
   t.after(() => new Promise((resolve) => server.close(resolve)));
   f = await fixture(t, { requestOrigin: origin });
   await f.setMaintenance(false);
-  await f.run(
-    fs
-      .readFileSync(
-        new URL(
-          "../../cloud/migrations/0019-registration-email-verification.sql",
-          import.meta.url,
-        ),
-        "utf8",
-      )
-      .replace(/--[^\n]*/g, "")
-      .trim(),
-  );
-  await f.run(
-    "CREATE TABLE verified_account_emails(user_id TEXT PRIMARY KEY REFERENCES auth_users(id), email TEXT NOT NULL COLLATE NOCASE UNIQUE, revision TEXT NOT NULL UNIQUE, verified_at INTEGER NOT NULL)",
-  );
   await f.run(
     "INSERT INTO auth_users(id,username,password_hash,role,created_at) VALUES(?,?,?,'user',?)",
     crypto.randomUUID(),
@@ -292,7 +295,6 @@ test("verified registration retains proof after username conflict and retries wi
 });
 
 test("ordinary verification recovers a lost response only in the original tab", async (t) => {
-  const fs = await import("node:fs");
   let f,
     delivered = "",
     drop = true;
@@ -339,18 +341,6 @@ test("ordinary verification recovers a lost response only in the original tab", 
   t.after(() => new Promise((resolve) => server.close(resolve)));
   f = await fixture(t, { requestOrigin: origin });
   await f.setMaintenance(false);
-  await f.run(
-    fs
-      .readFileSync(
-        new URL(
-          "../../cloud/migrations/0019-registration-email-verification.sql",
-          import.meta.url,
-        ),
-        "utf8",
-      )
-      .replace(/--[^\n]*/g, "")
-      .trim(),
-  );
   Object.assign(f.env, {
     EMAIL_VERIFICATION_ENABLED: "true",
     EMAIL_CODE_SECRET: "fixture-configuration-not-real-secret-123456",
@@ -465,9 +455,19 @@ test("invite verification recovers a lost response only with the original tab an
   t.after(() => new Promise((resolve) => server.close(resolve)));
   f = await fixture(t, { requestOrigin: origin });
   await f.setMaintenance(false);
-  await f.run(
-    `CREATE TABLE registration_email_invites(id TEXT PRIMARY KEY,token_hash TEXT UNIQUE,email TEXT,created_by TEXT,created_at INTEGER,expires_at INTEGER,revoked_at INTEGER,revocation_id TEXT,claimed_by TEXT,claimed_at INTEGER,verified_at INTEGER,verification_challenge_id TEXT,verification_code_digest TEXT,verification_issued_at INTEGER,verification_expires_at INTEGER,verification_attempts INTEGER NOT NULL DEFAULT 0,verification_proof_digest TEXT,verification_proof_expires_at INTEGER)`,
-  );
+  for (const statement of fs
+    .readFileSync(
+      new URL(
+        "../../cloud/migrations/0017-invitation-verification.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    )
+    .replace(/--[^\n]*/g, "")
+    .split(";")
+    .map((value) => value.trim())
+    .filter(Boolean))
+    await f.run(statement);
   const secret = "fixture-configuration-not-real-secret-123456",
     token = randomBytes(32).toString("hex"),
     now = Date.now();
@@ -476,7 +476,7 @@ test("invite verification recovers a lost response only with the original tab an
     crypto.randomUUID(),
     await registrationInviteDigest(secret, token),
     "invite@synthetic.invalid",
-    crypto.randomUUID(),
+    OWNER,
     now - 1000,
     now + 600000,
   );

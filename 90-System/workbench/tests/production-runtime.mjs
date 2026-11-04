@@ -88,6 +88,17 @@ function maintenanceDb(payload = null) {
     },
   };
 }
+test("identity route never waits for or reads AI assembly", async () => {
+  const env = {
+    ACCOUNTS_ENABLED: "true", STAGE2_ACCESS_ENABLED: "true", MODEL_PROVIDER: "openai",
+    DB: maintenanceDb(),
+    get MATERIAL_ORIGINALS() { throw new Error("AI assembly must not be read"); },
+    onCloudRequest: () => new Response("identity reached"),
+  };
+  const result = await worker.fetch(new Request("https://workbench.invalid/api/local/v2/me"), env, {});
+  assert.equal(result.status, 200);
+  assert.equal(await result.text(), "identity reached");
+});
 test("configured startup preserves legacy routes without reading R2 approvals or frozen schema evidence", async () => {
   let reads = 0;
   const bucket = () => ({
@@ -619,4 +630,74 @@ test("isolated local mode still skips all scheduled database and Notion work", a
       assert.fail("isolated job started work");
     },
   });
+});
+
+test("fallback assets remain private without public build provenance", async () => {
+  const env = {
+    DB: maintenanceDb(),
+    onCloudRequest: () => null,
+    ASSETS: {
+      async fetch(request) {
+        const url = new URL(request.url);
+        return new Response("synthetic static", {
+          status: url.pathname.includes("missing") ? 404 : 200,
+          headers: {
+            "Content-Type": url.pathname.endsWith(".css")
+              ? "text/css"
+              : "application/javascript",
+            Vary: "Accept-Encoding, Cookie",
+            ...(url.pathname.includes("cookie")
+              ? { "Set-Cookie": "session=synthetic" }
+              : {}),
+            ...(url.pathname.includes("private")
+              ? { "Cache-Control": "private, no-store" }
+              : {}),
+          },
+        });
+      },
+    },
+  };
+  for (const pathname of [
+    "/_next/static/chunks/page-C6iKWvVi.js",
+    "/_next/static/css/page.Ce-m7d5q.css",
+  ]) {
+    const response = await worker.fetch(
+      new Request("https://workbench.invalid" + pathname),
+      env,
+      {},
+    );
+    assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+    assert.equal(response.headers.get("Vary"), "Cookie");
+  }
+  for (const pathname of [
+    "/_next/static/chunks/page.js",
+    "/_next/static/chunks/missing-C6iKWvVi.js",
+    "/_next/static/chunks/cookie-C6iKWvVi.js",
+    "/_next/static/chunks/private-C6iKWvVi.js",
+    "/_next/static/chunks/page-C6iKWvVi.js?variant=1",
+    "/auth/login",
+  ]) {
+    const response = await worker.fetch(
+      new Request("https://workbench.invalid" + pathname),
+      env,
+      {},
+    );
+    assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+  }
+  const denied = await worker.fetch(
+    new Request(
+      "https://workbench.invalid/_next/static/chunks/page-C6iKWvVi.js",
+    ),
+    {
+      ...env,
+      onCloudRequest: () =>
+        new Response("denied", {
+          status: 401,
+          headers: { "Cache-Control": "private, no-store" },
+        }),
+    },
+    {},
+  );
+  assert.equal(denied.status, 401);
+  assert.equal(denied.headers.get("Cache-Control"), "private, no-store");
 });

@@ -48,7 +48,6 @@ export function learningContinuation(session: LearningSession) {
     actionLabel: guidedCorrection
       ? "继续补答"
       : status === "not_known" && report
-
         ? "查看本轮结果"
         : report
           ? ["graded", "needs_correction"].includes(status)

@@ -194,7 +194,15 @@ beforeEach(async () => {
   sql?.close();
   sql = new DatabaseSync(":memory:");
   sql.exec("PRAGMA foreign_keys=ON");
-  sql.exec(oldSchema + "\n" + migration + "\n" + resetAccessSchema);
+  sql.exec(
+    oldSchema +
+      "\n" +
+      migration +
+      "\n" +
+      resetAccessSchema +
+      "\n" +
+      read("cloud/migrations/0016-email-verification.sql"),
+  );
   hooks = {};
   queries = [];
   DB = d1(sql, hooks);
@@ -394,7 +402,7 @@ async function login(account, password = OLD, authCookie = "") {
     method: "POST",
     cookie: [f.cookie, authCookie].filter(Boolean).join("; "),
     body: new URLSearchParams({
-      username: account.username,
+      loginEmail: `${account.username}@example.invalid`,
       password,
       csrfToken: f.csrf,
     }).toString(),
