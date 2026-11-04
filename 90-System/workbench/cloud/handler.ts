@@ -375,9 +375,30 @@ async function cloudData(
   role: SessionRole,
   identity?: Identity,
 ) {
-  const data = await snapshot(env),
-    now = new Date();
+  const now = new Date();
   const { today, end } = weekWindow(now);
+
+  const [data, recent, syncState, followupRows] = await Promise.all([
+    snapshot(env),
+    role === "admin"
+      ? recentSessions(env)
+      : archiveCapability(env.DB).then((capability) => ({
+          sessions: [],
+          archiveCapability: capability,
+          readWarnings: archiveReadWarning(capability),
+        })),
+    cloudSync(env),
+    env.DB.prepare(
+      "SELECT basis_key,questions FROM recall_followups WHERE status=?",
+    )
+      .bind("ready")
+      .all<{ basis_key: string; questions: string }>()
+      .then(
+        (r) => r.results,
+        () => [],
+      ),
+  ]);
+
   data.today = today;
   data.end = end;
   data.week =
@@ -386,30 +407,26 @@ async function cloudData(
   data.readAt = now.toISOString();
   data.storageMode = "cloud";
   data.project = "云端资料库";
-  const reviews = await reviewRows(env, data);
+
+  const [reviews] = await Promise.all([
+    reviewRows(env, data),
+    overlaySiteTasks(env, data, adminTaskScope),
+  ]);
+
   applyReviews(data, reviews);
-  await loadFollowups(env, data.questions);
+  await loadFollowups(env, data.questions, followupRows);
   data.questions.forEach((q) => (q.due = q.active && q.next <= today));
   data.courses.forEach(
     (c) =>
       (c.due = data.questions.filter((q) => q.course === c.id && q.due).length),
   );
-  await overlaySiteTasks(env, data, adminTaskScope);
   data.tasks.forEach((t) =>
     Object.assign(t, taskTiming(t, { today, end }, now)),
   );
-  const recent =
-    role === "admin"
-      ? await recentSessions(env)
-      : {
-          sessions: [],
-          archiveCapability: await archiveCapability(env.DB),
-          readWarnings: [],
-        };
   data.sessions = recent.sessions;
   data.readWarnings = recent.readWarnings;
   data.sync.liveConfigured = false;
-  data.cloudSync = await cloudSync(env);
+  data.cloudSync = syncState;
   data.userRole = role;
   if (identity) data.account = { id: identity.id, username: identity.username };
   if (role !== "admin") {

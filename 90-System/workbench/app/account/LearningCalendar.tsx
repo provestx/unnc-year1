@@ -129,6 +129,7 @@ function OwnedLearningCalendar({
   onTasks,
   taskActions,
   reviewTarget,
+  onCheckingChange,
 }: {
   active?: boolean;
   today: string;
@@ -144,6 +145,7 @@ function OwnedLearningCalendar({
   onTasks?: () => void;
   taskActions?: (task: Task) => ReactNode;
   reviewTarget?: { date: string; sessionId: string; answerId: string };
+  onCheckingChange?: (checking: boolean) => void;
 }) {
   const preservingReviewRefresh = useRef(false);
   const [quietReviewRefresh, setQuietReviewRefresh] = useState(false);
@@ -747,14 +749,18 @@ function OwnedLearningCalendar({
         : null,
     [loaded, provenance, range, verified.reviews, sourceError],
   );
+  const checking = Boolean(
+    loaded &&
+    (!verified.calendar || !verified.reviews) &&
+    !error &&
+    !quietReviewRefresh,
+  );
+  useEffect(() => {
+    onCheckingChange?.(checking);
+    return () => onCheckingChange?.(false);
+  }, [checking, onCheckingChange]);
   return (
     <div className="learning-calendar-container">
-      {loaded &&
-        (!verified.calendar || !verified.reviews) &&
-        !error &&
-        !quietReviewRefresh && (
-          <p role="status">正在核对上次读取的日历与复习安排…</p>
-        )}
       <TodayCalendar
         taskActions={taskActions}
         today={today}

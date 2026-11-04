@@ -200,17 +200,30 @@ test(`practice save latency and recovery (${phase})`, async (t) => {
       console.log("START", width, mode);
       const fields = page.locator("textarea");
       await fields.first().waitFor();
+      const gradeButton = page.getByRole("button", {
+        name: "开始 AI 批改",
+        exact: true,
+      });
+      const gradePosition = () =>
+        gradeButton.evaluate((button) => {
+          const bar = button
+            .closest(".recall-floating-actions")
+            .getBoundingClientRect();
+          const box = button.getBoundingClientRect();
+          return { x: box.x - bar.x, y: box.y - bar.y, barHeight: bar.height };
+        });
+      const beforeSave = await gradePosition();
       await page.evaluate(() => {
         window.inputAt = performance.now();
       });
       await fields.nth(0).fill("Superseded synthetic draft");
       await fields.nth(0).fill("First synthetic answer");
       await fields.nth(1).fill("Second synthetic answer");
-      const grade = page.getByRole("button", {
-        name: "开始 AI 批改",
-        exact: true,
-      });
+      const grade = gradeButton;
       assert.equal(await grade.isDisabled(), true);
+      await page.locator(".recall-save-indicator svg").waitFor();
+      const duringSave = await gradePosition();
+      assert.deepEqual(duringSave, beforeSave);
       await page.waitForFunction(
         () => document.querySelectorAll('[data-confirmed="true"]').length === 2,
       );
@@ -233,6 +246,9 @@ test(`practice save latency and recovery (${phase})`, async (t) => {
         inputToConfirmedMs: metrics.confirmed - metrics.input,
       });
       assert.equal(await grade.isEnabled(), true);
+      const afterSave = await gradePosition();
+      assert.deepEqual(afterSave, beforeSave);
+      assert.equal(await page.locator(".recall-save-indicator svg").count(), 0);
       // Edit/clear while an old answer is in flight; old replies cannot restore it.
       await fields.nth(0).fill("Intermediate synthetic answer");
       await page.waitForFunction(
