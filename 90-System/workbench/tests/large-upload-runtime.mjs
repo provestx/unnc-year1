@@ -173,7 +173,7 @@ test("verified staged PDF publishes once and preserves the owner and operation",
   } finally { globalThis.fetch = originalFetch; globalThis.FixedLengthStream = originalFixed; }
 });
 
-test("large intake process uses the verified bounded reader when a trusted range parser exists", async (t) => {
+test("an exact 20 MiB isolated original uses the verified bounded parser", async (t) => {
   const mf = new Miniflare({ modules: true, script: "export default {fetch(){return new Response('synthetic')}}", compatibilityDate: "2026-05-15", host: "127.0.0.1", port: 0, inspectorPort: 0, cf: false, log: new NoOpLog(), r2Buckets: ["ORIGINALS"], r2Persist: false, outboundService: () => { throw Error("external requests forbidden"); } });
   t.after(() => mf.dispose());
   const r2 = await mf.getR2Bucket("ORIGINALS");
@@ -184,7 +184,7 @@ test("large intake process uses the verified bounded reader when a trusted range
   let calls = 0;
   const parser = { async parse() { throw Error("whole-file parser must not run"); }, async parseRange(source, filename, options) {
     calls++; assert.equal(filename, "synthetic.pdf"); assert.equal(options.signal.aborted, false);
-    assert.equal(source.byteLength, 21 * 1024 * 1024);
+    assert.equal(source.byteLength, 20 * 1024 * 1024);
     assert.deepEqual(await source.read(0, 4), Uint8Array.of(42, 42, 42, 42));
     assert.deepEqual(await source.read(source.byteLength - 3, 3), Uint8Array.of(42, 42, 42));
     await assert.rejects(source.read(0, 1024 * 1024 + 1));
@@ -197,7 +197,7 @@ test("large intake process uses the verified bounded reader when a trusted range
       largeUploadGuard: { createDispatch(dependencies) { return api.createGuardedLargeUploadDispatch({ ...dependencies,
         guard: { async admitWriter() { return {}; }, async checkWriter() {}, async finishWriter() {} },
         async admission() { return { writerId: "synthetic", requestId: crypto.randomUUID(), resources: [{ role: "source-database" }, { role: "source-originals" }], epoch: {} }; } }); } } }); } });
-  const file = new File([new Uint8Array(21 * 1024 * 1024).fill(42)], "synthetic.pdf", { type: "application/pdf" });
+  const file = new File([new Uint8Array(20 * 1024 * 1024).fill(42)], "synthetic.pdf", { type: "application/pdf" });
   const operationId = crypto.randomUUID(), originalFetch = globalThis.fetch, oldFixed = globalThis.FixedLengthStream;
   globalThis.FixedLengthStream = class extends TransformStream { constructor() { super(); } };
   try {
