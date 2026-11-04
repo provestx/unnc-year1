@@ -111,6 +111,11 @@ import { readAccountAuthority } from "../access/grants";
 import { accountLifecycleChecks } from "../access/account-lifecycle";
 import { maintenanceOpenChecks } from "../access/release-maintenance";
 import {
+  acquireAutomaticRunner,
+  automaticRunnerChecks,
+  releaseAutomaticRunner,
+} from "./automatic-runner-lease";
+import {
   automaticAuthorityContext,
   authorizeAutomaticIntake,
   type AutomaticIntakeAuthority,
@@ -2129,6 +2134,8 @@ export class IntakeService implements IntakePort {
     principal: TrustedPrincipal,
     record: IntakeRecord,
     background: boolean,
+    runnerToken?: string,
+    requireBinding = true,
   ): Promise<readonly Statement[]> {
     if (!background)
       return (await this.options.confirmationIdentityChecks?.(principal)) ?? [];
@@ -2147,7 +2154,16 @@ export class IntakeService implements IntakePort {
       !current.principal.capabilities.includes("own:uploads:write")
     )
       throw new IntakeError("FORBIDDEN", 403);
+    if (
+      runnerToken &&
+      requireBinding &&
+      record.questionRecovery?.runnerToken !== runnerToken
+    )
+      throw new IntakeError("FORBIDDEN", 403);
     return [
+      ...(runnerToken
+        ? await automaticRunnerChecks(this.options.repository.db, runnerToken)
+        : []),
       ...(await maintenanceOpenChecks(this.options.repository.db)),
       ...(await accountLifecycleChecks(this.options.repository.db, owner)),
       {
@@ -2160,6 +2176,7 @@ export class IntakeService implements IntakePort {
     principal: TrustedPrincipal,
     raw: z.infer<typeof regenerateQuestionsSchema>,
     background = false,
+    runnerToken?: string,
   ): Promise<IntakeStatus> {
     const input = regenerateQuestionsSchema.parse(raw);
     const owner = account(principal, "own:uploads:write");
@@ -2228,6 +2245,9 @@ export class IntakeService implements IntakePort {
       )
         throw new IntakeError("UNAVAILABLE", 503, false);
       const next = this.next(previous);
+      next.questionRecovery = { ...marker };
+      if (runnerToken) next.questionRecovery.runnerToken = runnerToken;
+      else delete next.questionRecovery.runnerToken;
       next.status.failure = null;
       next.status.modelJob = {
         ...job,
@@ -2242,7 +2262,13 @@ export class IntakeService implements IntakePort {
           source,
           this.options.repository.options,
         ),
-        ...(await this.questionIdentityChecks(principal, previous, background)),
+        ...(await this.questionIdentityChecks(
+          principal,
+          previous,
+          background,
+          runnerToken,
+          false,
+        )),
         {
           sql: "SELECT CASE WHEN EXISTS(SELECT 1 FROM material_intake_operations WHERE actor_id=? AND route=? AND operation_id=? AND request_hash=? AND state=? AND receipt IS ? AND intake_id=?) THEN 1 ELSE 0 END",
           bindings: [
@@ -2275,6 +2301,8 @@ export class IntakeService implements IntakePort {
         undefined,
         true,
         background,
+        false,
+        runnerToken,
       );
     }
     const controller = new AbortController();
@@ -2388,19 +2416,38 @@ export class IntakeService implements IntakePort {
     return clone(next.status);
   }
   async runPendingQuestionBatches(dryRun = true): Promise<readonly string[]> {
-    const row = await this.options.repository.db
+    const rows = await this.options.repository.db
       .prepare(
         `SELECT intake_id,owner_id,payload FROM material_intakes
       WHERE state='committed' AND json_valid(payload) AND json_type(payload,'$.textBatches')='object'
       AND json_extract(payload,'$.status.modelJob.intent')='recall_questions'
       AND (json_extract(payload,'$.status.modelJob.state') IN ('queued','unknown') OR
         (json_extract(payload,'$.status.modelJob.state')='running' AND json_extract(payload,'$.workDeadline')<=?))
-      ORDER BY json_extract(payload,'$.touchedAt'), intake_id LIMIT 1`,
+      ORDER BY json_extract(payload,'$.touchedAt'), intake_id LIMIT 2`,
       )
       .bind(this.timestamp())
-      .first<{ intake_id: string; owner_id: string; payload: string }>();
-    if (!row) return [];
-    if (dryRun) return [row.intake_id];
+      .all<{ intake_id: string; owner_id: string; payload: string }>();
+    if (!rows.success) throw new IntakeError("UNAVAILABLE", 503);
+    if (!rows.results.length) return [];
+    if (dryRun) return [rows.results[0].intake_id];
+    const results = await Promise.allSettled(
+      rows.results.map((row) => this.runOneQuestionBatch(row)),
+    );
+    const failure = results.find((result) => result.status === "rejected");
+    if (failure?.status === "rejected") throw failure.reason;
+    return results.flatMap((result) =>
+      result.status === "fulfilled" ? result.value : [],
+    );
+  }
+  private async runOneQuestionBatch(row: {
+    intake_id: string;
+    owner_id: string;
+    payload: string;
+  }): Promise<readonly string[]> {
+    const runner =
+      (await acquireAutomaticRunner(this.options.repository.db)) ??
+      (await acquireAutomaticRunner(this.options.repository.db, new Date(), 1));
+    if (!runner) return [];
     try {
       const record = this.ownedRecord(
         row.owner_id,
@@ -2420,8 +2467,13 @@ export class IntakeService implements IntakePort {
         materialVersionId: versionId,
       };
       if (job.state === "queued")
-        await this.continueQuestionBatches(actor.principal, input);
-      else await this.recoverQuestions(actor.principal, input, true);
+        await this.continueQuestionBatches(
+          actor.principal,
+          input,
+          runner.token,
+        );
+      else
+        await this.recoverQuestions(actor.principal, input, true, runner.token);
     } catch (error) {
       logIntakeFailure("intake_background", error, row.intake_id);
     } finally {
@@ -2450,12 +2502,14 @@ export class IntakeService implements IntakePort {
       } catch (error) {
         logIntakeFailure("intake_background", error, row.intake_id);
       }
+      await releaseAutomaticRunner(this.options.repository.db, runner);
     }
     return [row.intake_id];
   }
   async continueQuestionBatches(
     principal: TrustedPrincipal,
     raw: z.infer<typeof regenerateQuestionsSchema>,
+    runnerToken?: string,
   ): Promise<IntakeStatus> {
     const input = regenerateQuestionsSchema.parse(raw);
     const owner = account(principal, "own:uploads:write");
@@ -2513,6 +2567,9 @@ export class IntakeService implements IntakePort {
     )
       throw new IntakeError("SOURCE_UNAVAILABLE", 403);
     const next = this.next(record);
+    next.questionRecovery = { ...marker };
+    if (runnerToken) next.questionRecovery.runnerToken = runnerToken;
+    else delete next.questionRecovery.runnerToken;
     next.status.modelJob = {
       ...job,
       state: "running",
@@ -2523,7 +2580,13 @@ export class IntakeService implements IntakePort {
     ).toISOString();
     const checks = [
       ...privateOriginalSnapshotChecks(source, this.options.repository.options),
-      ...(await this.questionIdentityChecks(principal, record, true)),
+      ...(await this.questionIdentityChecks(
+        principal,
+        record,
+        true,
+        runnerToken,
+        false,
+      )),
       {
         sql: "SELECT CASE WHEN EXISTS(SELECT 1 FROM material_intake_operations WHERE actor_id=? AND route=? AND operation_id=? AND request_hash=? AND state='complete' AND receipt IS ? AND intake_id=?) THEN 1 ELSE 0 END",
         bindings: [
@@ -2551,6 +2614,8 @@ export class IntakeService implements IntakePort {
       undefined,
       false,
       true,
+      false,
+      runnerToken,
     );
   }
   async recognizeAutomatic(
@@ -3014,6 +3079,7 @@ export class IntakeService implements IntakePort {
     recoveryOnly = false,
     background = false,
     captureFirst = false,
+    runnerToken?: string,
   ): Promise<IntakeStatus> {
     let current = initial;
     const owner = account(principal, "own:uploads:write");
@@ -3066,6 +3132,7 @@ export class IntakeService implements IntakePort {
             principal,
             current,
             background,
+            runnerToken,
           )),
         ];
       }
@@ -3145,6 +3212,7 @@ export class IntakeService implements IntakePort {
           revision: next.status.revision,
         };
         next.workDeadline = null;
+        if (next.questionRecovery) delete next.questionRecovery.runnerToken;
         const op = this.op(
           owner,
           routes.regenerate,
