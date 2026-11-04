@@ -188,7 +188,12 @@ export async function startNativeFixture({
     else await page.getByLabel("用户名", { exact: true }).fill(username);
     await page.getByLabel("密码", { exact: true }).fill(user.password);
     await page.getByRole("button", { name: "进入工作台", exact: true }).click();
-    await page.locator(".page-heading").waitFor();
+    await page
+      .locator(
+        ".page-heading:visible, .today-workspace:visible, .retired-feature-note:visible",
+      )
+      .first()
+      .waitFor();
     const me = await page.context().request.get(worker.url + "/auth/me");
     assert.equal(me.status(), 200);
     const session = await me.json();
