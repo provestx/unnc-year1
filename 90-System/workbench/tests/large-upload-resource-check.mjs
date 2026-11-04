@@ -1,0 +1,47 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { inspectLargeUploadResourceBindings } from "../scripts/large-upload-resource-check.mjs";
+
+const configured = () => ({ resources: { bindings: [
+  { name: "LARGE_PDF_CONTAINER", type: "durable_object_namespace", class_name: "LargePdfContainer", namespace_id: "synthetic-pdf" },
+  { name: "LARGE_OFFICE_CONTAINER", type: "durable_object_namespace", class_name: "LargeOfficeContainer", namespace_id: "synthetic-office" },
+  { name: "LARGE_IMAGE_CONTAINER", type: "durable_object_namespace", class_name: "LargeImageContainer", namespace_id: "synthetic-image" },
+  { name: "LARGE_UPLOADS_ENABLED", type: "plain_text", text: "true" },
+  { name: "LARGE_OFFICE_UPLOADS_ENABLED", type: "plain_text", text: "true" },
+  { name: "LARGE_IMAGE_UPLOADS_ENABLED", type: "plain_text", text: "true" },
+  { name: "UNRELATED_SECRET", type: "secret_text", text: "SYNTHETIC_PRIVATE_VALUE" },
+] } });
+
+test("reports missing resources without reading or exposing unrelated values", () => {
+  const result = inspectLargeUploadResourceBindings({ resources: { bindings: [configured().resources.bindings.at(-1)] } });
+  assert.equal(result.workerMetadataReady, false);
+  assert.equal(result.provesContainerHealth, false);
+  assert.deepEqual(result.bindings.map((item) => item.present), [false, false, false]);
+  assert.doesNotMatch(JSON.stringify(result), /SYNTHETIC_PRIVATE_VALUE/);
+});
+
+test("requires exact classes, namespaces and all three switches", () => {
+  const version = configured(), result = inspectLargeUploadResourceBindings(version);
+  assert.equal(result.workerMetadataReady, true);
+  assert.equal(result.provesContainerHealth, false);
+  version.resources.bindings[1].class_name = "OtherContainer";
+  version.resources.bindings[2].namespace_id = "";
+  version.resources.bindings[5].text = "false";
+  const changed = inspectLargeUploadResourceBindings(version);
+  assert.equal(changed.workerMetadataReady, false);
+  assert.deepEqual(changed.bindings.map((item) => item.matches), [true, false, false]);
+  assert.deepEqual(changed.flags.map((item) => item.enabled), [true, true, false]);
+  const aliased = configured();
+  aliased.resources.bindings[1].namespace_id = aliased.resources.bindings[0].namespace_id;
+  assert.equal(inspectLargeUploadResourceBindings(aliased).workerMetadataReady, false);
+  const otherWorker = configured();
+  otherWorker.resources.bindings[0].script_name = "unrelated-worker";
+  assert.equal(inspectLargeUploadResourceBindings(otherWorker).workerMetadataReady, false);
+});
+
+test("rejects ambiguous or invalid Worker version metadata", () => {
+  const version = configured();
+  version.resources.bindings.push({ ...version.resources.bindings[0] });
+  assert.throws(() => inspectLargeUploadResourceBindings(version));
+  assert.throws(() => inspectLargeUploadResourceBindings({ resources: {} }));
+});
