@@ -53,6 +53,7 @@ import {
   quoteModelRequest,
   issueModelExecutionPermit,
   type ModelProofAuthority,
+  type ModelRequestInput,
   type PreparedModelRequest,
   type VerifiedOcrSource,
 } from "./model-request-proof";
@@ -406,7 +407,18 @@ function bridge(
         : ("synthetic" as const),
     async classify(raw: DraftInput, capturedOnly = false) {
       let executionEntered = false;
+      let executorInvoked = false;
       try {
+        // Do not infer a prior operation was unsent from malformed or
+        // unpreparable input. Inspect only an own data property, never a getter.
+        if (
+          raw &&
+          typeof raw === "object" &&
+          Object.getOwnPropertyDescriptor(raw, "generationIntent")?.value ===
+            "recall_questions" &&
+          modelProofProvider(options.authority) === "openai"
+        )
+          executionEntered = true;
         dataRecord(raw, [
           "intakeId",
           "extractedPages",
@@ -422,6 +434,13 @@ function bridge(
         ]);
         const { signal, ...wire } = raw;
         const input = parse(intakeSchema, wire);
+        // A recalled operation may already have reached the provider in an
+        // earlier worker. Until the executor proves otherwise, no local
+        // preparation error can establish that the operation was not sent.
+        const alignedRecall =
+          input.generationIntent === "recall_questions" &&
+          modelProofProvider(options.authority) === "openai";
+        if (alignedRecall) executionEntered = true;
         validateDraftInput(input);
         if (signal?.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
         const resolved = Object.freeze({
@@ -540,45 +559,113 @@ function bridge(
         const reviewInstruction = resolved.automaticAuthorizationHash
           ? "The system retains an AI-recognized, not-human-verified source marker. Use draft.warnings only for actual OCR or classification ambiguity; do not add a generic review warning merely because the upload is automatic or an image. Preserve every real uncertainty: do not suppress warnings or inflate classification confidence."
           : "Recognition requires user review.";
-        const prepared = await prepareModelRequest(
-          options.authority,
-          {
-            actor: resolved.actor,
-            purpose: "intake_draft",
-            operationId: resolved.operationId,
-            attemptId: resolved.attemptId,
-            resource: { kind: "intake", id: input.intakeId },
-            templateId,
-            maxOutputTokens:
-              input.generationIntent === "recall_questions"
-                ? Math.min(options.outputTokens.intake, 4096)
-                : options.outputTokens.intake,
-            source:
-              resolved.image || resolved.images
-                ? {
-                    ...(resolved.image
-                      ? { kind: "image" as const, ...resolved.image }
-                      : { kind: "images" as const, images: resolved.images! }),
-                    text:
-                      sourceText +
-                      (resolved.images && !resolved.derivedStill
-                        ? `\nRead the attached pages in order. Return {"visualPages":[{"page":<original page number>,"unit":"page","text":"recognized text"},...],"draft":<draft JSON>}, one entry for each original page number ${input.extractedPages
-                            .slice(0, resolved.images.length)
-                            .map((page) => page.page)
-                            .join(
-                              ", ",
-                            )}; blank pages may have empty text. For each page with nonempty extractedPages text, use that supplied text for evidence; use visualPages text only where the supplied page text is empty. Quote the appropriate page text literally. Every ${evidenceKinds} must include unit "page". ${reviewInstruction}`
-                        : `\nRead the attached image. Return {"visualPages":[{"page":1,"unit":"image","text":"recognized text"}],"draft":<draft JSON>}. Draft evidence must quote visualPages text literally. Every ${evidenceKinds} must include unit "image", never omit unit or use "page". ${reviewInstruction}`),
-                    originalSha256: resolved.originalSha256,
-                  }
-                : {
-                    kind: "text",
-                    text: sourceText,
-                    originalSha256: resolved.originalSha256,
-                  },
-          },
-          now(),
-        );
+        const requestInput: ModelRequestInput = {
+          actor: resolved.actor,
+          purpose: "intake_draft",
+          operationId: resolved.operationId,
+          attemptId: resolved.attemptId,
+          resource: { kind: "intake", id: input.intakeId },
+          templateId,
+          maxOutputTokens:
+            input.generationIntent === "recall_questions"
+              ? Math.min(options.outputTokens.intake, 4096)
+              : options.outputTokens.intake,
+          source:
+            resolved.image || resolved.images
+              ? {
+                  ...(resolved.image
+                    ? { kind: "image" as const, ...resolved.image }
+                    : { kind: "images" as const, images: resolved.images! }),
+                  text:
+                    sourceText +
+                    (resolved.images && !resolved.derivedStill
+                      ? `\nRead the attached pages in order. Return {"visualPages":[{"page":<original page number>,"unit":"page","text":"recognized text"},...],"draft":<draft JSON>}, one entry for each original page number ${input.extractedPages
+                          .slice(0, resolved.images.length)
+                          .map((page) => page.page)
+                          .join(
+                            ", ",
+                          )}; blank pages may have empty text. For each page with nonempty extractedPages text, use that supplied text for evidence; use visualPages text only where the supplied page text is empty. Quote the appropriate page text literally. Every ${evidenceKinds} must include unit "page". ${reviewInstruction}`
+                      : `\nRead the attached image. Return {"visualPages":[{"page":1,"unit":"image","text":"recognized text"}],"draft":<draft JSON>}. Draft evidence must quote visualPages text literally. Every ${evidenceKinds} must include unit "image", never omit unit or use "page". ${reviewInstruction}`),
+                  originalSha256: resolved.originalSha256,
+                }
+              : {
+                  kind: "text",
+                  text: sourceText,
+                  originalSha256: resolved.originalSha256,
+                },
+        };
+        let previous: string | null = null;
+        if (alignedRecall) {
+          // An existing operation is bound to its exact original provider body.
+          // Recover old low-reasoning captures with that body; only new calls use
+          // the same non-reasoning mode as initial upload recognition.
+          const deadline = AbortSignal.timeout(
+            options.execution.intakeTimeoutMs ??
+              options.execution.timeoutMs ??
+              15000,
+          );
+          const readSignal = signal
+            ? AbortSignal.any([signal, deadline])
+            : deadline;
+          let stopRead: (() => void) | undefined;
+          try {
+            if (readSignal.aborted)
+              throw new IntakeError("UNAVAILABLE", 503, true);
+            const stopped = new Promise<never>((_resolve, reject) => {
+              stopRead = () =>
+                reject(new IntakeError("UNAVAILABLE", 503, true));
+              readSignal.addEventListener("abort", stopRead, { once: true });
+              if (readSignal.aborted) stopRead();
+            });
+            previous = await Promise.race([
+              options.execution.store.read(
+                `execution.${account(resolved.actor)}.${resolved.operationId}`,
+              ),
+              stopped,
+            ]);
+          } catch (error) {
+            executionEntered = true; // A previous provider dispatch cannot be ruled out.
+            throw error;
+          } finally {
+            if (stopRead) readSignal.removeEventListener("abort", stopRead);
+          }
+        }
+        let aligned: PreparedModelRequest | undefined;
+        let preparationFailure: unknown;
+        try {
+          aligned = await prepareModelRequest(
+            options.authority,
+            requestInput,
+            now(),
+          );
+        } catch (error) {
+          if (previous === null) throw error;
+          preparationFailure = error;
+        }
+        let prepared = aligned;
+        if (previous !== null) {
+          let priorHash: unknown;
+          if (previous.length <= 600000) {
+            try {
+              priorHash = JSON.parse(previous).requestHash;
+            } catch {
+              /* Executor rejects invalid stored state. */
+            }
+          }
+          if (!aligned || priorHash !== aligned.requestHash) {
+            try {
+              prepared = await prepareModelRequest(
+                options.authority,
+                { ...requestInput, legacyRecallReasoning: true },
+                now(),
+              );
+            } catch (error) {
+              throw preparationFailure ?? error;
+            }
+          }
+        }
+        if (!prepared)
+          throw preparationFailure ?? new IntakeError("UNAVAILABLE", 503, true);
         contexts.set(prepared, {
           kind: "intake",
           input: { ...input, signal },
@@ -586,6 +673,7 @@ function bridge(
           actorHash,
         });
         executionEntered = true;
+        executorInvoked = true;
         const receipt = await send(prepared, signal, capturedOnly);
         const captured = JSON.parse(receipt.capture.rawResponse) as {
           choices?: { finish_reason?: unknown }[];
@@ -616,8 +704,14 @@ function bridge(
           );
         return output;
       } catch (error) {
-        // Preparation cannot have reserved money or entered transport. Once the
-        // executor is entered, only its own typed proof can establish not-sent.
+        // A resumed operation may already have sent. A pre-executor failure
+        // cannot issue an unsent proof for it; retain executor proofs as-is.
+        if (
+          executionEntered &&
+          !executorInvoked &&
+          error instanceof ModelNotSentError
+        )
+          throw new IntakeError("UNAVAILABLE", 503, true);
         if (executionEntered) throw error;
         if (error instanceof IntakeError)
           throw new ModelNotSentError(
