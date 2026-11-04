@@ -120,6 +120,32 @@ test("successful current-attempt validation qualifies original artifact while pu
     expected,
   );
 });
+test("exact-main validation qualifies its merged tree when the PR head differs", async () => {
+  const mergedTree = "d".repeat(40);
+  const request = fixture((value, route) => {
+    if (route === `git/commits/${sha}`) value.tree.sha = mergedTree;
+  });
+  const result = await verifiedCurrentRunBuild({ ...options(), request });
+  assert.equal(result.sha, sha);
+  assert.equal(result.tree, mergedTree);
+  assert.equal(result.artifactId, 601);
+});
+test("one-time scopes still reject a merged tree that differs from the approved PR head", async () => {
+  const previous = process.env.RELEASE_VALIDATION_SCOPE;
+  process.env.RELEASE_VALIDATION_SCOPE = "repair-9faf-once";
+  try {
+    const request = fixture((value, route) => {
+      if (route === `git/commits/${sha}`) value.tree.sha = "d".repeat(40);
+    });
+    await assert.rejects(
+      verifiedCurrentRunBuild({ ...options(), request }),
+      /differs from the merged PR head/,
+    );
+  } finally {
+    if (previous === undefined) delete process.env.RELEASE_VALIDATION_SCOPE;
+    else process.env.RELEASE_VALIDATION_SCOPE = previous;
+  }
+});
 test("same-run qualification rejects wrong workflow/event/source/attempt, failed jobs and artifact ambiguity before production", async () => {
   const cases = [
     [

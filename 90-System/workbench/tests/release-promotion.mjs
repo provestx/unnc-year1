@@ -28,6 +28,7 @@ function mainValidationFixture(change = (value) => value) {
         workflow_runs: [
           {
             id: 100,
+            run_attempt: 2,
             head_sha: main,
             head_branch: "main",
             path: ".github/workflows/release-targeted-validation.yml",
@@ -39,12 +40,29 @@ function mainValidationFixture(change = (value) => value) {
       };
     else if (route.includes("/jobs?"))
       value = {
-        jobs: [{ name: "targeted_validation", conclusion: "success" }],
+        jobs: [
+          {
+            name: "targeted_validation",
+            conclusion: "success",
+            status: "completed",
+            run_id: 100,
+            run_attempt: 2,
+            head_sha: main,
+            started_at: "2026-10-26T10:00:00Z",
+            completed_at: "2026-10-26T10:05:00Z",
+          },
+        ],
       };
     else if (route.includes("/artifacts?"))
       value = {
         artifacts: [
-          { id: 200, name: `workbench-build-${main}`, expired: false },
+          {
+            id: 200,
+            name: `workbench-build-${main}`,
+            expired: false,
+            created_at: "2026-10-26T10:04:59Z",
+            workflow_run: { id: 100, head_sha: main },
+          },
         ],
       };
     else value = await (await identity(url)).json();
@@ -59,15 +77,48 @@ test("ordinary merged PR requires exact-main manual release CI and its original 
     mainSha: main,
     tree,
     runId: 100,
+    runAttempt: 2,
     artifactId: 200,
+    artifactName: `workbench-build-${main}`,
     validationScope: "targeted-main",
     fullRegression: false,
   };
   assert.deepEqual(await verifiedMainBuild(options), expected);
   assert.deepEqual(
+    await verifiedReleaseSource(options, {
+      RELEASE_REUSE_PRIOR_VALIDATION: "true",
+    }),
+    expected,
+  );
+  await assert.rejects(
+    verifiedReleaseSource(options, {
+      RELEASE_REUSE_PRIOR_VALIDATION: "true",
+      RELEASE_EXPECTED_PRIOR_RUN_ID: "101",
+    }),
+    /no successful/,
+  );
+  await assert.rejects(
+    verifiedReleaseSource(options, {
+      RELEASE_REUSE_PRIOR_VALIDATION: "true",
+      RELEASE_VALIDATION_SCOPE: "email-6f-once",
+    }),
+    /ordinary release scope/,
+  );
+  assert.deepEqual(
     await verifiedBuild({ ...options, request: mainValidationFixture() }),
     expected,
   );
+});
+test("a separately validated merged main uses its own tree even when PR head differs", async () => {
+  const mergedTree = "4".repeat(40);
+  const request = mainValidationFixture((value, route) => {
+    if (route === `git/commits/${main}`) value.tree.sha = mergedTree;
+    return value;
+  });
+  const result = await verifiedMainBuild({ sha: main, repository, request });
+  assert.equal(result.tree, mergedTree);
+  assert.equal(result.sha, main);
+  assert.equal(result.validationScope, "targeted-main");
 });
 test("release CLI refuses a stale expected SHA or unvalidated reopening before any API read", (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-release-input-"));
@@ -154,6 +205,24 @@ test("main qualification rejects diagnostic/PR/wrong-SHA runs, incomplete checks
       "invalid id",
       (v) => {
         v.workflow_runs[0].id = 0;
+      },
+    ],
+    [
+      "job wrong validation attempt",
+      (v) => {
+        v.jobs[0].run_attempt = 1;
+      },
+    ],
+    [
+      "wrong artifact origin",
+      (v) => {
+        v.artifacts[0].workflow_run.id = 101;
+      },
+    ],
+    [
+      "artifact outside validation job",
+      (v) => {
+        v.artifacts[0].created_at = "2026-10-26T10:06:00Z";
       },
     ],
     [
@@ -689,7 +758,7 @@ test("source-only CLI emits identity and false readiness without release outputs
   const script = fileURLToPath(
     new URL("../scripts/release-ci-status.mjs", import.meta.url),
   );
-  const code = `const source=${JSON.stringify(source)},main=${JSON.stringify(main)},tree=${JSON.stringify(tree)},repository=${JSON.stringify(repository)},branch=${JSON.stringify(branch)};const fixture=${fixture.toString()};const request=fixture({fixed:{number:160,branch:${JSON.stringify(ordinaryBranch)}}});let reads=0;globalThis.fetch=async(...args)=>{reads++;return request(...args)};process.argv=[process.execPath,${JSON.stringify(script)},'--merged-source-provenance'];await import(${JSON.stringify(new URL("../scripts/release-ci-status.mjs", import.meta.url).href)});console.log('LOCAL_SOURCE_READS '+reads);`;
+  const code = `const source=${JSON.stringify(source)},main=${JSON.stringify(main)},tree=${JSON.stringify(tree)},repository=${JSON.stringify(repository)},branch=${JSON.stringify(branch)};const fixture=${fixture.toString()};const request=fixture({treeMismatch:true,fixed:{number:160,branch:${JSON.stringify(ordinaryBranch)}}});let reads=0;globalThis.fetch=async(...args)=>{reads++;return request(...args)};process.argv=[process.execPath,${JSON.stringify(script)},'--merged-source-provenance'];await import(${JSON.stringify(new URL("../scripts/release-ci-status.mjs", import.meta.url).href)});console.log('LOCAL_SOURCE_READS '+reads);`;
   for (const extra of [
     {},
     { GITHUB_EVENT_NAME: "workflow_dispatch" },
