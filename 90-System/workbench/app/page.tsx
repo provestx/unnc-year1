@@ -1276,7 +1276,7 @@ function WorkbenchContent() {
   // The server remains the authority for the date. The local clock only
   // triggers a fresh read when Beijing's day appears to have changed.
   useEffect(() => {
-    if (!data?.today || !accountSession) return;
+    if (!data?.today || !accountSession?.account.id) return;
     let running = false;
     let active = true;
     const check = () => {
@@ -1308,19 +1308,13 @@ function WorkbenchContent() {
     const timer = window.setInterval(check, 60_000);
     const offset = (Date.now() + 8 * 60 * 60_000) % 86_400_000;
     const midnightTimer = window.setTimeout(check, 86_400_000 - offset + 100);
-    window.addEventListener("focus", check);
-    window.addEventListener("pageshow", check);
-    document.addEventListener("visibilitychange", check);
     check();
     return () => {
       active = false;
       clearInterval(timer);
       clearTimeout(midnightTimer);
-      window.removeEventListener("focus", check);
-      window.removeEventListener("pageshow", check);
-      document.removeEventListener("visibilitychange", check);
     };
-  }, [data?.today, accountSession, refreshTasks]);
+  }, [data?.today, accountSession?.account.id, refreshTasks]);
 
   const reviewTaskRefreshScope = useRef("");
   const reviewTaskGeneration = useRef(0);
@@ -1397,15 +1391,12 @@ function WorkbenchContent() {
       )
     )
       invalidatePrivateReads(session.account.id, ["tasks:"]);
-  }, [uploadScopeKey, accountSession]);
+  }, [uploadScopeKey, accountSession?.account.id, accountSession?.csrfToken]);
   useEffect(() => {
     if (materialChange?.scope === stage2ScopeKey) onReviewTasksChanged();
   }, [materialChange, stage2ScopeKey, onReviewTasksChanged]);
   useEffect(() => {
     refreshReviewTasks();
-    const revalidate = () => {
-      if (document.visibilityState === "visible") refreshReviewTasks();
-    };
     const settled = (event: Event) => {
       const detail = (
         event as CustomEvent<{ accountId?: string; prefixes?: string[] }>
@@ -1419,14 +1410,12 @@ function WorkbenchContent() {
         return;
       refreshReviewTasks();
     };
-    document.addEventListener("visibilitychange", revalidate);
     window.addEventListener("workbench-private-write", settled);
     window.addEventListener(
       "workbench-review-refresh-needed",
       refreshReviewTasks,
     );
     return () => {
-      document.removeEventListener("visibilitychange", revalidate);
       window.removeEventListener("workbench-private-write", settled);
       window.removeEventListener(
         "workbench-review-refresh-needed",
@@ -1732,7 +1721,11 @@ function WorkbenchContent() {
             confirmedWorkspace.current = freshWorkspace;
             cacheTaskWorkspace(session.account.id, freshWorkspace);
           }
-          setStage2Confirmation(access);
+          setStage2Confirmation((previous) =>
+            JSON.stringify(previous) === JSON.stringify(access)
+              ? previous
+              : access,
+          );
           if (access) {
             const confirmedAccess = access;
             void fetch("/api/local/v2/model-status", {
@@ -1751,7 +1744,9 @@ function WorkbenchContent() {
                   previous?.owner === confirmedAccess.owner &&
                   previous.principal.grantRevision ===
                     confirmedAccess.principal.grantRevision
-                    ? { ...previous, mode }
+                    ? previous.mode === mode
+                      ? previous
+                      : { ...previous, mode }
                     : previous,
                 );
               })
@@ -1767,12 +1762,18 @@ function WorkbenchContent() {
                   previous?.owner === confirmedAccess.owner &&
                   previous.principal.grantRevision ===
                     confirmedAccess.principal.grantRevision
-                    ? { ...previous, mode: "disabled" }
+                    ? previous.mode === "disabled"
+                      ? previous
+                      : { ...previous, mode: "disabled" }
                     : previous,
                 );
               });
           }
-          setAccountSession(session);
+          setAccountSession((previous) =>
+            JSON.stringify(previous) === JSON.stringify(session)
+              ? previous
+              : session,
+          );
           setSessionUnconfirmed(false);
           setSessionValidationPending(false);
           if (!identityAnnounced.current) {
@@ -1803,9 +1804,11 @@ function WorkbenchContent() {
     const onPageShow = (event: PageTransitionEvent) => {
       if (event.persisted) {
         readSequence.current++;
-        void validate().then(() => {
-          if (!sessionEnded.current) void refresh();
-        });
+        if (confirmedSession.current) void validate(true);
+        else
+          void validate().then(() => {
+            if (!sessionEnded.current) void refresh(false);
+          });
       }
     };
     const onVisible = () => {
@@ -2240,15 +2243,17 @@ function WorkbenchContent() {
                 showControls={view === "sync"}
                 onBlocked={setMaintenanceBlocked}
               />
-              {data?.readWarnings?.map((warning, i) => (
-                <p
-                  key={warning.area + ":" + i}
-                  role="status"
-                  className="sync-warning"
-                >
-                  {warning.message}
-                </p>
-              ))}
+              {data?.readWarnings
+                ?.filter((warning) => warning.area !== "device-cache")
+                .map((warning, i) => (
+                  <p
+                    key={warning.area + ":" + i}
+                    role="status"
+                    className="sync-warning"
+                  >
+                    {warning.message}
+                  </p>
+                ))}
               {taskReadError && (
                 <div role="alert" className="error-box">
                   任务状态读取失败：{taskReadError}。上次有效任务仍保留。

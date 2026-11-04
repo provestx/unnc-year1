@@ -163,20 +163,18 @@ test("polling runs every three seconds only for queued or processing items, and 
   }
 });
 
-test("terminal queues still refresh on mount, visibility and explicit user refresh", async () => {
+test("terminal queues refresh on mount and explicit user refresh, not visibility", async () => {
   const f = fixture(["archived"]),
     cleanup = f.effects[0]();
   await tick();
   assert.equal(f.requests.length, 1);
   f.requests[0].resolve(f.context.page);
   await tick();
-  f.listeners.get("visibilitychange")();
+  assert.equal(f.listeners.has("visibilitychange"), false);
+  assert.equal(f.requests.length, 1);
+  const manual = f.operations.refresh();
   assert.equal(f.requests.length, 2);
   f.requests[1].resolve(f.context.page);
-  await tick();
-  const manual = f.operations.refresh();
-  assert.equal(f.requests.length, 3);
-  f.requests[2].resolve(f.context.page);
   await manual;
   cleanup();
   assert.equal(f.listeners.size, 0);

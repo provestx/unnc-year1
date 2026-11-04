@@ -256,11 +256,9 @@ export function LegacyIntakeList({
       void Promise.resolve().then(refresh);
     };
     void Promise.resolve().then(refresh);
-    document.addEventListener("visibilitychange", refresh);
     window.addEventListener("workbench-private-write", afterWrite);
     return () => {
       mounted = false;
-      document.removeEventListener("visibilitychange", refresh);
       window.removeEventListener("workbench-private-write", afterWrite);
     };
   }, [client, pending, refreshRevision]);
