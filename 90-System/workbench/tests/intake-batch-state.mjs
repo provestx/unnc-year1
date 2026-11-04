@@ -270,6 +270,32 @@ test("a proved not-sent batch is checkpointed before one replacement", async () 
   assert.equal(current.batches[0].state, "pending");
 });
 
+test("a proved quota refusal never sends or automatically replaces the child", async () => {
+  const state = await create();
+  let calls = 0;
+  let checkpoints = 0;
+  await assert.rejects(
+    runTextBatchStep({
+      state,
+      pages,
+      checkpoint: async () => {
+        checkpoints++;
+        return true;
+      },
+      run: async () => {
+        calls++;
+        throw new ModelNotSentError("USAGE_LIMIT", 429, true);
+      },
+    }),
+    (error) =>
+      error instanceof ModelNotSentError && error.code === "USAGE_LIMIT",
+  );
+  assert.equal(calls, 1);
+  assert.equal(checkpoints, 0);
+  assert.equal(state.batches[0].state, "pending");
+  assert.equal(state.batches[0].retry, undefined);
+});
+
 test("capture-only preparation failure cannot replace an uncertain child", async () => {
   let current = await create();
   const previous = current.batches[0].operationId;
