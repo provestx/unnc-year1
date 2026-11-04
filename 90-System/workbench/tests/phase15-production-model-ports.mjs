@@ -15,7 +15,7 @@ import { stage3Fixture } from "./fixtures/stage3-runtime-fixture.mjs";
 const apiFor = (t) =>
   stage2Api(t, {
     additionalExports:
-      'export {acceptedLearningPrincipal} from "./cloud/learning/background-authority.ts";export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-execution.ts";export {createTextBatchState} from "./cloud/intake/batch-state.ts";export {createDeepSeekDraftProvider} from "./cloud/intake/deepseek.ts";export {createD1PrivateLearningSource} from "./cloud/learning/private-source.ts";export {ArchivedOcrPreparation} from "./cloud/learning/ocr-preparation.ts";export {ArchivedOcrRunner} from "./cloud/learning/ocr-runner.ts";export {draftValidator} from "./lib/intake/validation.ts";export {learningModelHash} from "./cloud/learning/model.ts";export {PrivateLearningService} from "./cloud/learning/service.ts";export {D1LearningRepository} from "./cloud/learning/repository.ts";export {createD1LearningCommitGuard} from "./cloud/learning/commit-guard.ts";export * from "./cloud/intake/daily-usage.ts";export {readAccountAuthority} from "./cloud/access/grants.ts";',
+      'export {acceptedLearningPrincipal} from "./cloud/learning/background-authority.ts";export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-execution.ts";export {createTextBatchState} from "./cloud/intake/batch-state.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {intakeCourseCandidates} from "./lib/intake/validation.ts";export {createDeepSeekDraftProvider} from "./cloud/intake/deepseek.ts";export {createD1PrivateLearningSource} from "./cloud/learning/private-source.ts";export {ArchivedOcrPreparation} from "./cloud/learning/ocr-preparation.ts";export {ArchivedOcrRunner} from "./cloud/learning/ocr-runner.ts";export {draftValidator} from "./lib/intake/validation.ts";export {learningModelHash} from "./cloud/learning/model.ts";export {PrivateLearningService} from "./cloud/learning/service.ts";export {D1LearningRepository} from "./cloud/learning/repository.ts";export {createD1LearningCommitGuard} from "./cloud/learning/commit-guard.ts";export * from "./cloud/intake/daily-usage.ts";export {readAccountAuthority} from "./cloud/access/grants.ts";',
   });
 const draft = (input) => ({
   schemaVersion: "unnc-stage2-v1",
@@ -119,6 +119,7 @@ async function setup(
   let sends = 0,
     keyReads = 0,
     beforeResponse = async () => {};
+  const wireFormats = [];
   const env = {
     DB: f.DB,
     get GRADER_API_KEY() {
@@ -156,6 +157,7 @@ async function setup(
       assert.deepEqual(wire.thinking, { type: "disabled" });
       assert.equal(Object.hasOwn(wire, "reasoning_effort"), false);
       const source = JSON.parse(wire.messages[1].content).source;
+      wireFormats.push(typeof source);
       const input = typeof source === "string" ? JSON.parse(source) : source;
       await beforeResponse(input, init.signal);
       return Response.json(
@@ -226,6 +228,7 @@ async function setup(
     options,
     input,
     sends: () => sends,
+    wireFormats: () => wireFormats,
     keyReads: () => keyReads,
     beforeResponse(fn) {
       beforeResponse = fn;
@@ -271,12 +274,28 @@ async function setup(
     },
   };
 }
-test("D1: trusted V2 text plan fails closed at the legacy transport before sending", async (t) => {
-  const f = await setup(t);
+async function v2TextPlan(f, many = false) {
   const original = await f.input();
+  if (many) {
+    const course = JSON.parse((await f.DB.prepare("SELECT payload FROM course_catalog LIMIT 1").first()).payload);
+    const statements = Array.from({ length: 199 }, (_, index) => {
+      const courseId = crypto.randomUUID();
+      const item = { ...course, courseId, name: `Synthetic ${index}`, code: `S${index}`,
+        aliases: Array.from({ length: 3 }, (_, n) => ({ source: "legacy", value: `Synthetic ${index}-${n}` })) };
+      return f.DB.prepare("INSERT INTO course_catalog(course_id,payload) VALUES(?,?)").bind(courseId, JSON.stringify(item));
+    });
+    await f.DB.batch(statements);
+    original.courses = f.api.intakeCourseCandidates(await new f.api.IntakeRepository(f.DB).courses(ALICE)).courses;
+    await f.alter(original, (current) => {
+      current.pages = Array.from({ length: 128 }, (_, index) => ({ page: index + 1, unit: "page", text: `Synthetic source page ${index + 1}.` }));
+      current.status.document.unitCount = 128;
+    });
+  }
   let plan;
   const row = await f.DB.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(original.intakeId).first();
   const record = JSON.parse(row.payload);
+  original.extractedPages = record.pages;
+  original.document = record.status.document;
   plan = await f.api.createTextBatchState({
     ownerId: record.ownerId, intakeId: original.intakeId,
     parentOperationId: original.operationId, workingRevision: record.status.revision,
@@ -287,9 +306,49 @@ test("D1: trusted V2 text plan fails closed at the legacy transport before sendi
   await f.alter(original, (current) => { current.textBatches = plan; });
   const batch = { ...original, operationId: plan.batches[0].operationId,
     textBatch: { parentOperationId: original.operationId, index: 0 } };
+  return { original, batch, plan };
+}
+test("D1: trusted V2 text plan sends once and replays the captured response", async (t) => {
+  const f = await setup(t);
+  const { original, batch } = await v2TextPlan(f);
+  let observed;
+  f.beforeResponse(async (input) => { observed = input; });
+  const result = await f.pair.draftProvider.classify(batch);
+  assert.deepEqual(observed.extractedPages, original.extractedPages);
+  assert.deepEqual(f.wireFormats(), ["object"]);
+  assert.deepEqual(await f.pair.draftProvider.classify(batch), result);
+  assert.equal(f.sends(), 1);
+  assert.equal((await f.pool()).reservations.length, 1);
+  assert.equal((await f.pool()).reservations[0].state, "consumed");
+});
+
+test("D1: V2 accepts a full page batch with the full bounded course candidate list", async (t) => {
+  const f = await setup(t);
+  const { batch } = await v2TextPlan(f, true);
+  assert.equal(batch.extractedPages.length, 128);
+  assert.equal(batch.courses.length, 200);
+  let observed;
+  f.beforeResponse(async (input) => { observed = input; });
+  await f.pair.draftProvider.classify(batch);
+  assert.equal(observed.extractedPages.length, 128);
+  assert.equal(observed.courses.length, 200);
+  assert.ok(observed.courses.some((course) => course.aliases?.length));
+  assert.deepEqual(f.wireFormats(), ["object"]);
+  assert.equal(f.sends(), 1);
+});
+
+test("D1: V2 unknown delivery cannot send again without a capture", async (t) => {
+  const f = await setup(t);
+  const { batch } = await v2TextPlan(f);
+  f.beforeResponse(async () => { throw Error("synthetic provider response lost"); });
   await assert.rejects(f.pair.draftProvider.classify(batch));
-  assert.equal(f.sends(), 0);
-  assert.equal(f.keyReads(), 0);
+  assert.equal(f.sends(), 1);
+  await assert.rejects(f.pair.draftProvider.classify(batch, true));
+  await assert.rejects(f.pair.draftProvider.classify(batch));
+  assert.equal(f.sends(), 1);
+  const pool = await f.pool();
+  assert.equal(pool.reservations.length, 1);
+  assert.equal(pool.reservations[0].state, "unknown");
 });
 
 test("D1 archived OCR uses the reviewed executor, shared ledger and immutable original", async (t) => {
