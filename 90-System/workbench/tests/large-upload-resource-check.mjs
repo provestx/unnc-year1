@@ -22,6 +22,8 @@ test("reports missing resources without reading or exposing unrelated values", (
 
 test("requires exact classes, namespaces and all three switches", () => {
   const version = configured(), result = inspectLargeUploadResourceBindings(version);
+  assert.equal(result.bindingsReady, true);
+  assert.equal(result.switchesDisabled, false);
   assert.equal(result.workerMetadataReady, true);
   assert.equal(result.provesContainerHealth, false);
   version.resources.bindings[1].class_name = "OtherContainer";
@@ -37,6 +39,22 @@ test("requires exact classes, namespaces and all three switches", () => {
   const otherWorker = configured();
   otherWorker.resources.bindings[0].script_name = "unrelated-worker";
   assert.equal(inspectLargeUploadResourceBindings(otherWorker).workerMetadataReady, false);
+});
+
+test("separately reports verified bindings with switches safely off", () => {
+  const version = configured();
+  version.resources.bindings = version.resources.bindings.filter((item) => item.name !== "LARGE_IMAGE_UPLOADS_ENABLED");
+  for (const item of version.resources.bindings) if (item.name.endsWith("UPLOADS_ENABLED")) item.text = "false";
+  let result = inspectLargeUploadResourceBindings(version);
+  assert.equal(result.bindingsReady, true);
+  assert.equal(result.switchesDisabled, true);
+  assert.equal(result.workerMetadataReady, false);
+  assert.equal(result.provesContainerHealth, false);
+  version.resources.bindings.find((item) => item.name === "LARGE_UPLOADS_ENABLED").text = "invalid";
+  result = inspectLargeUploadResourceBindings(version);
+  assert.equal(result.switchesDisabled, false);
+  assert.equal(result.workerMetadataReady, false);
+  assert.doesNotMatch(JSON.stringify(result), /SYNTHETIC_PRIVATE_VALUE/);
 });
 
 test("rejects ambiguous or invalid Worker version metadata", () => {

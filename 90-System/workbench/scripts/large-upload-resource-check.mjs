@@ -25,13 +25,17 @@ export function inspectLargeUploadResourceBindings(version) {
   });
   const switches = flags.map((name) => {
     const item = bindings.find((entry) => entry.name === name);
-    return { name, enabled: Boolean(item && item.type === "plain_text" && item.text === "true") };
+    return { name, enabled: Boolean(item && item.type === "plain_text" && item.text === "true"),
+      disabled: !item || (item.type === "plain_text" && item.text === "false") };
   });
   const namespaces = expected.map(({ binding }) => bindings.find((item) => item.name === binding)?.namespace_id);
+  const bindingsReady = checks.every((item) => item.matches) && new Set(namespaces).size === expected.length;
   return Object.freeze({
     bindings: checks,
     flags: switches,
-    workerMetadataReady: checks.every((item) => item.matches) && new Set(namespaces).size === expected.length && switches.every((item) => item.enabled),
+    bindingsReady,
+    switchesDisabled: switches.every((item) => item.disabled),
+    workerMetadataReady: bindingsReady && switches.every((item) => item.enabled),
     // Callers must separately verify the container applications, images,
     // migration state and end-to-end behavior before directing traffic.
     provesContainerHealth: false,
