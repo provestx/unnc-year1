@@ -257,27 +257,31 @@ function BoundFollowupPanel({
     if (!active || !session?.sessionId) return;
     const key = `learning:followup-draft:${accountId}:${session.sessionId}`;
     let scrollTimer: ReturnType<typeof setTimeout> | null = null;
+    let pendingScroll = 0;
+    const savePosition = () => {
+      scrollTimer = null;
+      try {
+        const raw = sessionStorage.getItem(key);
+        if (raw)
+          sessionStorage.setItem(
+            key,
+            JSON.stringify({ ...JSON.parse(raw), scroll: pendingScroll }),
+          );
+      } catch {
+        /* Storage may be unavailable; the in-memory draft remains. */
+      }
+    };
     const retainPosition = () => {
+      pendingScroll = window.scrollY;
       if (scrollTimer) clearTimeout(scrollTimer);
-      scrollTimer = setTimeout(() => {
-        try {
-          const raw = sessionStorage.getItem(key);
-          if (raw)
-            sessionStorage.setItem(
-              key,
-              JSON.stringify({
-                ...JSON.parse(raw),
-                scroll: window.scrollY,
-              }),
-            );
-        } catch {
-          /* Storage may be unavailable; the in-memory draft remains. */
-        }
-      }, 250);
+      scrollTimer = setTimeout(savePosition, 150);
     };
     window.addEventListener("scroll", retainPosition, { passive: true });
     return () => {
-      if (scrollTimer) clearTimeout(scrollTimer);
+      if (scrollTimer) {
+        clearTimeout(scrollTimer);
+        savePosition();
+      }
       window.removeEventListener("scroll", retainPosition);
     };
   }, [active, accountId, session?.sessionId]);
@@ -1066,9 +1070,8 @@ function BoundFollowupPanel({
           sessionId: saved.sessionId,
           expectedRevision: saved.revision,
         });
-      } else {
-        void refresh(scope);
       }
+      void refresh(scope);
     });
   };
   const confirmOriginalGrade = async (scope: Scope) => {
