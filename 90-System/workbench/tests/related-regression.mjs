@@ -789,3 +789,34 @@ test("candidate execution records exact commands and fails without confirming an
   assert.deepEqual(report.uncompletedFiles, selection.browserFiles);
   assert.deepEqual(report.completedFiles, []);
 });
+
+test("candidate Node batches retain every file and do not confirm a failed tail", (t) => {
+  const f = candidateFixture(t);
+  const nodeFiles = Array.from(
+    { length: 11 },
+    (_, index) => `tests/synthetic-${index}.mjs`,
+  );
+  const selection = { head: f.base, nodeFiles, browserFiles: [] };
+  const groups = [];
+  const status = runCandidateRegression({
+    selection,
+    kind: "node",
+    cwd: f.cwd,
+    env: { REGRESSION_EVIDENCE_DIR: "outputs/candidate-node" },
+    spawn(_executable, args, options) {
+      assert.deepEqual(args.slice(0, 2), ["--test", "--test-concurrency=2"]);
+      assert.equal(options.timeout, 300000);
+      groups.push(args.slice(2));
+      return { status: groups.length === 1 ? 0 : 1 };
+    },
+  });
+  assert.equal(status, 1);
+  assert.deepEqual(groups, [nodeFiles.slice(0, 10), nodeFiles.slice(10)]);
+  const report = JSON.parse(
+    fs.readFileSync(
+      path.join(f.cwd, "outputs/candidate-node/candidate-node.json"),
+    ),
+  );
+  assert.deepEqual(report.completedFiles, nodeFiles.slice(0, 10));
+  assert.deepEqual(report.uncompletedFiles, nodeFiles.slice(10));
+});
