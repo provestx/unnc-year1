@@ -19,7 +19,7 @@ const { build, transform } = createRequire(
 await build({
   stdin: {
     contents:
-      'export * from "./lib/learning/client.ts";export {uuid} from "./lib/stage2-contracts.ts";export {reconcileRead} from "./lib/read-reconciliation.ts";export {writeDeviceResult,removeDeviceResult} from "./lib/device-result-cache.ts";',
+      'export * from "./lib/learning/client.ts";export {isGuidedUnknownAnswer} from "./lib/learning/domain.ts";export {uuid} from "./lib/stage2-contracts.ts";export {reconcileRead} from "./lib/read-reconciliation.ts";export {writeDeviceResult,removeDeviceResult} from "./lib/device-result-cache.ts";',
     resolveDir: app,
     loader: "ts",
   },
@@ -32,6 +32,8 @@ const {
   LearningMutationQueue,
   LearningClientError,
   ConfirmedUnsentGrade,
+  RejectedUnsentGrade,
+  isGuidedUnknownAnswer,
   createLearningClient,
   practiceRemainingSchema,
   uuid,
@@ -122,6 +124,8 @@ const followupFactory = await operationFactory(
     "uncertain",
     "grading",
     "draftKey",
+    "gradeKey",
+    "clearRetainedGrade",
     "retainDraft",
     "refresh",
     "accept",
@@ -256,6 +260,12 @@ function fixture(factory = privateFactory, drill = false) {
   const archiveReconciliations = [];
   const context = {
     accountId: ids.owner,
+    materialVersionId: ids.material,
+    gradeMarkerUnreadable: false,
+    retainedGrade: { current: null },
+    unreadableGradeMarker: { current: null },
+    isGuidedUnknownAnswer,
+    RejectedUnsentGrade,
     csrfToken: "synthetic-refresh-token",
     refreshRequest: { current: null },
     createLearningClient: ({ accountId, csrfToken, signal }) => {
@@ -280,6 +290,16 @@ function fixture(factory = privateFactory, drill = false) {
       return {
         history: () => read(client.history),
         followups: () => read(client.followups),
+        followupsPage: () =>
+          read(client.followups).then((candidates) => ({
+            candidates,
+            nextCursor: null,
+          })),
+        followupHistoryPage: () =>
+          read(client.history).then((history) => ({
+            history,
+            nextCursor: null,
+          })),
         session: (id) => read(() => client.session(id)),
       };
     },
@@ -356,6 +376,8 @@ function fixture(factory = privateFactory, drill = false) {
     "QuestionId",
     "History",
     "Candidates",
+    "FollowupCursor",
+    "HistoryCursor",
     "Busy",
     "Writing",
     "Pending",
