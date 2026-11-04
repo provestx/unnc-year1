@@ -1475,8 +1475,12 @@ export class PrivateLearningService {
     if (!this.deps.repository.monitoringSessions)
       throw new LearningError("UNAVAILABLE", 503);
     const [sessions, library] = await Promise.all([
-      this.deps.repository.monitoringSessions(ownerId, 100),
-      typeof librarySource === "function" ? librarySource() : librarySource,
+      Promise.resolve().then(() =>
+        this.deps.repository.monitoringSessions!(ownerId, 100),
+      ),
+      Promise.resolve().then(() =>
+        typeof librarySource === "function" ? librarySource() : librarySource,
+      ),
     ]);
     if (sessions.some((session) => session.ownerId !== ownerId))
       throw new LearningError("FORBIDDEN", 403);

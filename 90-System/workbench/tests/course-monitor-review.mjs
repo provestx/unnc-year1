@@ -132,6 +132,41 @@ test("monitor rejects disclosure if authorization is revoked during concurrent r
   release();
   await rejects(read, "AUTH_REQUIRED", 401);
 });
+test("monitor fails closed when either parallel read fails or returns another owner", async (t) => {
+  const f = await fixture(t);
+  const withSessions = (monitoringSessions) =>
+    new code.PrivateLearningService({
+      ...f.dependencies,
+      repository: { ...f.repository, monitoringSessions },
+    });
+  await assert.rejects(
+    withSessions(async () => {
+      throw new Error("sessions failed");
+    }).readMonitoring(f.alice, async () => []),
+    /sessions failed/,
+  );
+  await assert.rejects(
+    withSessions(async () => []).readMonitoring(f.alice, () => {
+      throw new Error("library failed");
+    }),
+    /library failed/,
+  );
+  await assert.rejects(
+    withSessions(async () => {
+      throw new Error("sessions failed");
+    }).readMonitoring(f.alice, () => {
+      throw new Error("library failed");
+    }),
+  );
+  await rejects(
+    withSessions(async () => [{ ownerId: "another-owner" }]).readMonitoring(
+      f.alice,
+      async () => [],
+    ),
+    "FORBIDDEN",
+    403,
+  );
+});
 const options = [
   {
     afterDays: 1,
