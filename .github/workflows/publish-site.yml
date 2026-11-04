@@ -12,7 +12,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: production-publish
+  group: publish-site
   cancel-in-progress: false
 jobs:
   publish:
