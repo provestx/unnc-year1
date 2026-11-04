@@ -29,9 +29,11 @@ const bundle = await build({
   define: { "process.env.NODE_ENV": '"development"' },
 });
 const calls = [];
+const scopedHeaders = [];
 let active = 0,
   maxActive = 0,
   badGrant = false,
+  monitorScope = "ok",
   catalogDelay = 150;
 const server = http.createServer((req, res) => {
   if (req.url === "/app.js") {
@@ -46,6 +48,8 @@ const server = http.createServer((req, res) => {
     ].includes(req.url)
   ) {
     calls.push(req.url);
+    if (req.url !== "/fake-history")
+      scopedHeaders.push(req.headers["x-workbench-read-scope"]);
     active++;
     maxActive = Math.max(active, maxActive);
     const delay = req.url.endsWith("courses") ? catalogDelay : 150;
@@ -70,7 +74,19 @@ const server = http.createServer((req, res) => {
             ],
           }),
         );
-      } else if (req.url.endsWith("monitor"))
+      } else if (req.url.endsWith("monitor")) {
+        if (monitorScope !== "missing") {
+          res.setHeader(
+            "X-Workbench-Read-Owner",
+            monitorScope === "owner"
+              ? "99999999-9999-4999-8999-999999999999"
+              : owner,
+          );
+          res.setHeader(
+            "X-Workbench-Read-Grant",
+            monitorScope === "grant" ? "wrong" : "grant1",
+          );
+        }
         res.end(
           JSON.stringify({
             contractVersion: "unnc-stage2-v1",
@@ -82,7 +98,7 @@ const server = http.createServer((req, res) => {
             },
           }),
         );
-      else res.end("[]");
+      } else res.end("[]");
     }, delay);
     return;
   }
@@ -97,7 +113,7 @@ const browser = await chromium.launch({
 const origin = `http://127.0.0.1:${server.address().port}`;
 test(
   "three idle reads serialize, course cache serves the visible page, refresh forces another catalog read",
-  { timeout: 40000 },
+  { timeout: 55000 },
   async (t) => {
     t.after(async () => {
       await browser.close();
@@ -112,6 +128,7 @@ test(
     );
     await page.waitForTimeout(400);
     assert.equal(maxActive, 1);
+    assert.deepEqual(scopedHeaders, ["1", "1"]);
     assert.equal(calls.filter((x) => x === "/fake-history").length, 1);
     assert.equal(calls.filter((x) => x.endsWith("/monitor")).length, 1);
     assert.equal(calls.filter((x) => x.endsWith("/courses")).length, 1);
@@ -126,6 +143,11 @@ test(
           .filter((e) => e.name.endsWith("/api/local/v2/courses")).length === 2,
     );
     assert.equal(calls.filter((x) => x.endsWith("/courses")).length, 2);
+    monitorScope = "owner";
+    await page.getByRole("button", { name: "刷新" }).click();
+    await page.getByRole("alert").waitFor();
+    assert.equal(await page.getByText("SYN · Synthetic course").count(), 0);
+    monitorScope = "ok";
     calls.length = 0;
     badGrant = true;
     await page.goto(origin);
@@ -155,5 +177,21 @@ test(
     await page.getByRole("button", { name: "open" }).click();
     await page.getByText("SYN · Synthetic course").waitFor();
     assert.equal(calls.filter((x) => x.endsWith("/courses")).length, 2);
+    catalogDelay = 150;
+    for (const mode of ["missing", "owner", "grant"]) {
+      monitorScope = mode;
+      calls.length = 0;
+      await page.goto(origin);
+      while (!calls.some((x) => x.endsWith("/monitor")))
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      await page.waitForTimeout(300);
+      await page.getByRole("button", { name: "open" }).click();
+      await page.getByRole("alert").waitFor();
+      assert.equal(
+        await page.getByText("SYN · Synthetic course").count(),
+        0,
+        mode,
+      );
+    }
   },
 );
