@@ -10,7 +10,8 @@ type Stage =
   | "recognize_total"
   | "archive_total"
   | "guard_read"
-  | "record_read";
+  | "record_read"
+  | "visual_object_writes";
 type Timing = {
   step: "intake_timing";
   stage: Stage;
