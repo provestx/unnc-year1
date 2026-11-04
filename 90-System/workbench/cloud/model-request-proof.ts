@@ -16,6 +16,10 @@ import {
   INTAKE_NO_EXERCISES_SYSTEM_PROMPT,
   INTAKE_RECALL_ONLY_TEMPLATE_ID,
   INTAKE_RECALL_ONLY_SYSTEM_PROMPT,
+  INTAKE_RECALL_ONLY_LEGACY_TEMPLATE_ID,
+  INTAKE_RECALL_ONLY_LEGACY_SYSTEM_PROMPT,
+  INTAKE_LEGACY_SYSTEM_PROMPT,
+  INTAKE_SYSTEM_PROMPT,
   screenshotContent,
 } from "./intake/deepseek";
 import { DEEPSEEK_CNY_CATALOGUE } from "./pricing-offline/catalogue.mjs";
@@ -418,7 +422,20 @@ export async function createConfiguredModelEvidenceRoot(
   if (
     map.size !== 2 &&
     !(
-      (map.size === 3 || map.size === 4) &&
+      (map.size === 3 ||
+        map.size === 4 ||
+        ((map.size === 5 || map.size === 7) &&
+          map.get("learning-v1")?.purpose === "private_learning_grade" &&
+          map.get("learning-v2")?.purpose === "private_learning_grade" &&
+          (map.size === 5 ||
+            (map.get("intake-v1")?.purpose === "intake_draft" &&
+              map.get("intake-v1")?.text === INTAKE_LEGACY_SYSTEM_PROMPT &&
+              map.get("intake-v2")?.purpose === "intake_draft" &&
+              map.get("intake-v2")?.text === INTAKE_SYSTEM_PROMPT &&
+              map.get(INTAKE_RECALL_ONLY_LEGACY_TEMPLATE_ID)?.purpose ===
+                "intake_draft" &&
+              map.get(INTAKE_RECALL_ONLY_LEGACY_TEMPLATE_ID)?.text ===
+                INTAKE_RECALL_ONLY_LEGACY_SYSTEM_PROMPT)))) &&
       map.get(INTAKE_NO_EXERCISES_TEMPLATE_ID)?.purpose === "intake_draft" &&
       map.get(INTAKE_NO_EXERCISES_TEMPLATE_ID)?.text ===
         INTAKE_NO_EXERCISES_SYSTEM_PROMPT &&
@@ -727,7 +744,10 @@ function modelBody(
         }
       : deepSeekThinkingParameters(
           purpose === "intake_draft"
-            ? template.id === INTAKE_RECALL_ONLY_TEMPLATE_ID
+            ? [
+                INTAKE_RECALL_ONLY_TEMPLATE_ID,
+                INTAKE_RECALL_ONLY_LEGACY_TEMPLATE_ID,
+              ].includes(template.id)
               ? "recall_questions"
               : "intake_recognition"
             : purpose,
@@ -828,7 +848,10 @@ export async function prepareModelRequest(
     (input.legacyRecallReasoning !== true ||
       state.evidence.provider !== "openai" ||
       input.purpose !== "intake_draft" ||
-      input.templateId !== INTAKE_RECALL_ONLY_TEMPLATE_ID)
+      ![
+        INTAKE_RECALL_ONLY_TEMPLATE_ID,
+        INTAKE_RECALL_ONLY_LEGACY_TEMPLATE_ID,
+      ].includes(input.templateId))
   )
     fail("INVALID_INPUT");
   if (input.structuredRecallPairs && input.source.kind === "text") {

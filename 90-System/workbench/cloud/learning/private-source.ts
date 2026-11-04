@@ -418,6 +418,9 @@ export async function privateOriginalQuestionSet(
       return {
         questionId: `PRIVATE-${digest.slice(0, 16)}-${index + 1}`,
         prompt: question.prompt,
+        ...(question.rubricPoints
+          ? { rubricPoints: question.rubricPoints }
+          : {}),
         sources: sourceText.map((source) => ({
           page: source.page,
           excerptHash: source.excerptHash,
