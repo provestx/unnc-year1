@@ -72,6 +72,7 @@ export class RoutineFire extends DurableObject<CloudEnv> {
       const pending = await this.env.DB.prepare(
         `SELECT intake_id AS intakeId,
         json_extract(payload,'$.status.modelJob.state') AS jobState,
+        (SELECT COUNT(*) FROM json_each(payload,'$.visualBatches.batches') batch WHERE json_extract(batch.value,'$.state')='complete') AS completedBatches,
         (SELECT json_extract(batch.value,'$.operationId') FROM json_each(payload,'$.visualBatches.batches') batch WHERE json_extract(batch.value,'$.state')='unknown' LIMIT 1) AS unknownOperation
         FROM material_intakes WHERE json_type(payload,'$.visualBatches')='object'
         AND ((json_extract(payload,'$.status.modelJob.state')='queued' AND json_extract(payload,'$.autoProcess.state')='queued') OR
@@ -83,9 +84,27 @@ export class RoutineFire extends DurableObject<CloudEnv> {
         .first<{
           intakeId: string;
           jobState: string;
+          completedBatches: number;
           unknownOperation: string | null;
         }>();
       let wake = pending?.jobState === "queued";
+      let delayMs = 5000;
+      if (wake && pending && processed.includes(pending.intakeId) &&
+          Number.isSafeInteger(pending.completedBatches) && pending.completedBatches > 0) {
+        // Continue immediately only after durable progress. A stalled job
+        // keeps the existing five-second backoff and cannot form a hot loop.
+        try {
+          const key = `visual-progress:${pending.intakeId}`;
+          const prior = await this.ctx.storage.get<number>(key);
+          if (prior === undefined || prior < pending.completedBatches)
+            delayMs = 1;
+          await this.ctx.storage.put(key, pending.completedBatches);
+        } catch {
+          // Optimization state is optional; never turn a storage error into a
+          // tight wake loop or prevent the ordinary delayed continuation.
+          delayMs = 5000;
+        }
+      }
       if (pending?.jobState === "unknown" && pending.unknownOperation) {
         // One capture-only follow-up per uncertain child; repeated absence of
         // a capture must not create a busy retry loop or a new model request.
@@ -96,7 +115,7 @@ export class RoutineFire extends DurableObject<CloudEnv> {
         }
       }
       if (wake && (await this.ctx.storage.getAlarm()) === null)
-        await this.ctx.storage.setAlarm(Date.now() + 5000);
+        await this.ctx.storage.setAlarm(Date.now() + delayMs);
     }
   }
   async fetch() {
