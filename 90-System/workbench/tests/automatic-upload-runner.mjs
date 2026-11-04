@@ -29,9 +29,16 @@ async function trustedDraft(input, { tasks = false } = {}) {
 async function setup(
   t,
   runtime,
-  { classify, parser, beforeArchive, withoutPreferences = false } = {},
+  {
+    classify,
+    parser,
+    beforeArchive,
+    withoutPreferences = false,
+    syntheticParallelEnabled = true,
+  } = {},
 ) {
   const api = await stage2Api(t, {
+    syntheticParallelEnabled,
     additionalExports:
       'export {IntakeRepository} from "./cloud/intake/repository.ts";export {IntakeService} from "./cloud/intake/service.ts";export {draftValidator} from "./lib/intake/validation.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export * from "./cloud/intake/automatic-processing.ts";export * from "./cloud/intake/automatic-runner-lease.ts";export * from "./cloud/access/automatic-intake-authority.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";',
   });
@@ -1039,7 +1046,7 @@ for (const runtime of ["SQLite", "D1"]) {
   });
 
   test(`${runtime}: legacy primary lease blocks the new secondary slot before cutover`, async (t) => {
-    const f = await setup(t, runtime);
+    const f = await setup(t, runtime, { syntheticParallelEnabled: false });
     // The old runner writes exactly this v1 primary lease. It cannot write a
     // new-version execution registration, so a primary lease is not proof
     // that slot 1 belongs to the same generation of code.
