@@ -483,10 +483,8 @@ export function createStage2Modules(
         if (cached && cached.expires > Date.now()) {
           projection = await cached.promise;
         } else {
-          const promise = readCalendarProvenance(
-            db,
-            fresh.accountId,
-            (ids) => privateSource.library!(fresh, ids),
+          const promise = readCalendarProvenance(db, fresh.accountId, (ids) =>
+            privateSource.library!(fresh, ids),
           );
           if (dbCache) {
             dbCache.set(cacheKey, {
