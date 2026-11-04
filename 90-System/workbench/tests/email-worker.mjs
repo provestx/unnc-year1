@@ -901,6 +901,40 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
     assert.equal(crossLogout.status, 403);
     assert.equal((await call("/auth/me", { cookie: schoolA })).status, 200);
     assert.equal((await call("/auth/me", { cookie: schoolB })).status, 200);
+    for (const [id, marker] of [
+      [meA.account.id, "SYNTHETIC_SCHOOL_A_ONLY"],
+      [meB.account.id, "SYNTHETIC_SCHOOL_B_ONLY"],
+    ]) {
+      const row = await DB.prepare(
+        "SELECT payload FROM user_workbench_snapshots WHERE user_id=?",
+      )
+        .bind(id)
+        .first();
+      assert.ok(row);
+      const snapshot = JSON.parse(row.payload);
+      snapshot.project = marker;
+      await DB.prepare(
+        "UPDATE user_workbench_snapshots SET payload=? WHERE user_id=?",
+      )
+        .bind(JSON.stringify(snapshot), id)
+        .run();
+    }
+    for (const [cookie, ownId, foreign, foreignId] of [
+      [schoolA, meA.account.id, "SYNTHETIC_SCHOOL_B_ONLY", meB.account.id],
+      [schoolB, meB.account.id, "SYNTHETIC_SCHOOL_A_ONLY", meA.account.id],
+    ]) {
+      const data = await call(
+        "/api/local/data?owner=personal&role=admin&user_id=" +
+          encodeURIComponent(foreignId),
+        {
+          cookie,
+          extraHeaders: { "X-User-Id": foreignId, "X-Role": "admin" },
+        },
+      );
+      assert.equal(data.status, 200);
+      assert.equal(JSON.parse(data.text).account.id, ownId);
+      assert.equal(data.text.includes(foreign), false);
+    }
     assert.equal(
       (await call("/auth/email-invites", { cookie: guestSession })).status,
       403,
