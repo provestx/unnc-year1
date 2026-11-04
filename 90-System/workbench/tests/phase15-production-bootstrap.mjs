@@ -237,8 +237,19 @@ for (const runtime of ["SQLite", "D1"]) {
         assert.equal(f.api.hasReleaseMaintenance(db), false);
         assert.deepEqual(maintenanceDescriptors(db), descriptors);
         assert.equal(f.api.stage2Runtime(env), undefined);
+        const identity = await f.api.cloudRequest(
+          await f.request(ALICE, "/me"),
+          env,
+        );
+        assert.equal(identity.status, 200);
+        assert.equal((await identity.json()).accountId, ALICE);
         assert.equal(
-          (await f.api.cloudRequest(await f.request(ALICE, "/me"), env)).status,
+          (
+            await f.api.cloudRequest(
+              await f.request(ALICE, "/learning/history"),
+              env,
+            )
+          ).status,
           503,
         );
       }
