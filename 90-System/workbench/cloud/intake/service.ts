@@ -1036,23 +1036,31 @@ export class IntakeService implements IntakePort {
       // Each page has a content-bound private key and an independently
       // recorded pending artifact. Wait for every write to finish before
       // handling an error or attempting the atomic ordered batch commit.
-      const staged = await Promise.allSettled(
-        descriptors.map(async (image) => {
-          const artifact = await this.options.repository.stageContinuationArtifact(
-            previous,
-            image.page,
-            image.sha256,
+      artifacts = await measureIntake(
+        "visual_object_writes",
+        true,
+        async () => {
+          const staged = await Promise.allSettled(
+            descriptors.map(async (image) => {
+              const artifact =
+                await this.options.repository.stageContinuationArtifact(
+                  previous,
+                  image.page,
+                  image.sha256,
+                );
+              await this.options.storage.put(artifact.privateRef, image.bytes);
+              return artifact;
+            }),
           );
-          await this.options.storage.put(artifact.privateRef, image.bytes);
-          return artifact;
-        }),
+          const failed = staged.find((result) => result.status === "rejected");
+          if (failed?.status === "rejected") throw failed.reason;
+          return staged.map((result) => {
+            if (result.status !== "fulfilled")
+              throw new IntakeError("UNAVAILABLE", 503);
+            return result.value;
+          });
+        },
       );
-      const failed = staged.find((result) => result.status === "rejected");
-      if (failed?.status === "rejected") throw failed.reason;
-      artifacts = staged.map((result) => {
-        if (result.status !== "fulfilled") throw new IntakeError("UNAVAILABLE", 503);
-        return result.value;
-      });
     } catch (error) {
       const completed = await this.replayStatus(
         principal,
