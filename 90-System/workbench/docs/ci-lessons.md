@@ -698,3 +698,9 @@
 - 候选代码的本地额度 45 项和生产装配定向 2 项通过。普通精确 main 发布 run [41828968623](https://github.com/provestx/unnc-year1/actions/runs/41828968623) 独立验证合并源码 `5fe1247f2baa58afe14951926dfad78809c7490f`，具体发布结果以该 run 及生产回读为准。
 
 - 正式发布 run [41828968623](https://github.com/provestx/unnc-year1/actions/runs/41828968623)，实际 checkout `5fe1247f2baa58afe14951926dfad78809c7490f`：所选 Node 批次中 4 项启动夹具失败，均为只读身份 `/me` 返回 200 而旧断言期待 503；发布 job 跳过，未部署。当前身份隔离改动允许身份只读但在 AI 装配不可用时继续拒绝受保护学习读取。更新这四项共同夹具以检查本人身份和学习路径 503，本地 SQLite／D1 四项通过；其余未运行测试和最终发布状态不得记作通过。
+
+### 2026-11-04：100 MB 候选 PR 的格式与主线 lint
+
+- PR #324 的 run 41881215198、41881215660 实际 checkout `4151b5e0b3c163bc4080fadd0377e4fa906768c8`；前者因全量格式检查发现 120 个文件不符合格式而失败，后者在 lint 阶段因主线既有 `hooks/use-retained-state.tsx` 两条 `react-hooks/immutability` 错误失败，后续选择的测试未运行，不能计为通过。
+- 候选包含发布工作流变更，因此原检查器按既有策略选择全量格式与 lint。格式修订 `f5d7f874ec0c653c7f9206b70dcb8dbcec1c753f` 经逐文件比对，120 个文件均为 `4151b5e0` 的 Prettier 输出，其中两个需要第二遍；本地全量格式检查、TypeScript 和迁移互锁定向测试通过。修订包含 1 个主线已有文件的机械格式变化。
+- 缓存 lint 修复以类方法设置和清除同一回调，未更改调度逻辑；本地完整 lint 为 0 errors、56 warnings，缓存相关 Chromium 测试 2/2 通过。禁止把旧候选失败或跳过的测试写成新候选通过。
