@@ -70,6 +70,7 @@ import {
 export type IntakeModelContext = {
   committedQuestionGeneration?: true;
   visualBatch?: true;
+  promptFormat?: "flat-v2";
   recoveryOnly?: true;
   captureLookup?: true;
   generateExercises?: boolean;
@@ -158,6 +159,7 @@ const reviewedTextPlanners = new WeakMap<
     input: DraftInput,
     actor: TrustedPrincipal,
     originalSha256: string,
+    promptFormat?: "flat-v2",
   ) => Promise<ReturnType<typeof planSourceBatches>>
 >();
 const courses = z
@@ -454,6 +456,9 @@ function bridge(
           resolveVerifiedOcrSource(resolved.upstreamOcr);
         const committedQuestions =
           resolved.committedQuestionGeneration === true;
+        if (resolved.promptFormat !== undefined &&
+            (resolved.promptFormat !== "flat-v2" || (!input.textBatch && !input.visualBatch) || input.archivedOcrRevisionId))
+          throw new IntakeError("INVALID_INPUT");
         if ((resolved.visualBatch === true) !== Boolean(input.visualBatch))
           throw new IntakeError("FORBIDDEN", 403);
         if (
@@ -545,6 +550,7 @@ function bridge(
           {
             actor: resolved.actor,
             purpose: "intake_draft",
+            ...(resolved.promptFormat ? { promptFormat: resolved.promptFormat } : {}),
             operationId: resolved.operationId,
             attemptId: resolved.attemptId,
             resource: { kind: "intake", id: input.intakeId },
@@ -918,9 +924,9 @@ export function bindReviewedIntakeRecovery(
     await checkMaintenance();
     return output;
   });
-  reviewedTextPlanners.set(wrapper, async (input, actor, originalSha256) => {
+  reviewedTextPlanners.set(wrapper, async (input, actor, originalSha256, promptFormat) => {
     await checkMaintenance();
-    return planIntakeTextBatches(pair, input, actor, originalSha256);
+    return planIntakeTextBatches(pair, input, actor, originalSha256, Date.now(), promptFormat);
   });
 }
 export async function planIntakeTextBatches(
@@ -929,6 +935,7 @@ export async function planIntakeTextBatches(
   actor: TrustedPrincipal,
   originalSha256: string,
   now = Date.now(),
+  promptFormat?: "flat-v2",
 ) {
   const registered = ports.get(pair);
   if (!registered) throw new IntakeError("MODEL_DISABLED", 503);
@@ -936,6 +943,7 @@ export async function planIntakeTextBatches(
   account(actor, "own:uploads:write");
   if (
     !input.operationId ||
+    (promptFormat !== undefined && promptFormat !== "flat-v2") ||
     !sha256.safeParse(originalSha256).success ||
     input.document?.visualPageCount !== undefined ||
     input.document?.sourceUnit === "image"
@@ -984,6 +992,7 @@ export async function planIntakeTextBatches(
           templateId,
           purpose: "intake_draft",
           maxOutputTokens,
+          ...(promptFormat ? { promptFormat } : {}),
           text: sourceText,
           originalSha256,
         },
@@ -997,10 +1006,11 @@ export function planReviewedIntakeTextBatches(
   input: DraftInput,
   actor: TrustedPrincipal,
   originalSha256: string,
+  promptFormat?: "flat-v2",
 ) {
   const plan = reviewedTextPlanners.get(provider);
   if (!plan) throw new IntakeError("MODEL_DISABLED", 503);
-  return plan(input, actor, originalSha256);
+  return plan(input, actor, originalSha256, promptFormat);
 }
 export function hasReviewedIntakeRecovery(
   provider: DraftProviderPort,
