@@ -86,7 +86,12 @@ test("both validation entries execute one implementation and publish consumes qu
     const upload = job.steps.find(
       (s) => s.uses === "actions/upload-artifact@v4",
     );
-    assert.equal(upload.if, undefined);
+    assert.equal(
+      upload.if,
+      job === w.jobs.validate_build
+        ? "!inputs.reuse_prior_validation"
+        : undefined,
+    );
   }
   const publish = w.jobs.publish;
   const download = publish.steps.find(
@@ -110,5 +115,40 @@ test("both validation entries execute one implementation and publish consumes qu
   assert.equal(
     publish.env.RELEASE_VALIDATION_RUN_ATTEMPT,
     "${{ github.run_attempt }}",
+  );
+  assert.equal(
+    w.on.workflow_dispatch.inputs.reuse_prior_validation.default,
+    false,
+  );
+  assert.ok(
+    w.jobs.validate_build.steps.some(
+      (step) =>
+        step.if ===
+          "inputs.reuse_prior_validation && inputs.release_kind != 'code'" &&
+        step.run === "exit 1",
+    ),
+  );
+  const verify = publish.steps.find((step) =>
+    step.run?.includes("--verify-build"),
+  );
+  assert.equal(
+    verify.env.RELEASE_VALIDATION_RUN_ID,
+    "${{ steps.ci.outputs.run-id }}",
+  );
+  assert.equal(
+    verify.env.RELEASE_VALIDATION_RUN_ATTEMPT,
+    "${{ steps.ci.outputs.run-attempt }}",
+  );
+  const baselineCheck = publish.steps.find((step) =>
+    step.run?.includes("--verify-live-baseline"),
+  );
+  assert.equal(baselineCheck.if, "inputs.reuse_prior_validation");
+  assert.ok(
+    scripts.indexOf("lease.mjs acquire") <
+      scripts.indexOf("--verify-live-baseline"),
+  );
+  assert.ok(
+    scripts.indexOf("--verify-live-baseline") <
+      scripts.indexOf("release-backup.mjs"),
   );
 });

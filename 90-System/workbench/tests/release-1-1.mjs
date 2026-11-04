@@ -27,6 +27,7 @@ import {
 } from "../scripts/release-retained-upload.mjs";
 import {
   publishRelease,
+  priorValidationLiveBase,
   rememberEmergencyVersion,
   verifyTestedBuild,
   EMERGENCY_KEY,
@@ -324,6 +325,32 @@ function publication(
     },
   };
 }
+test("reused targeted validation stops before mutations if live baseline moved", async (t) => {
+  const run = publication(t);
+  await assert.rejects(
+    publishRelease({
+      ...run.options,
+      requiredLiveBase: "a".repeat(40),
+      readPublic: async () => ({ commit: "b".repeat(40) }),
+    }),
+    /Live baseline changed/,
+  );
+  assert.deepEqual(run.phases, []);
+  assert.deepEqual(run.maintenance, []);
+  assert.deepEqual(run.selections, []);
+});
+test("reused coverage requires its recorded baseline unless full regression ran", () => {
+  const base = "a".repeat(40);
+  assert.equal(
+    priorValidationLiveBase({ fullRegression: false, selection: { base } }),
+    base,
+  );
+  assert.equal(priorValidationLiveBase({ fullRegression: true }), undefined);
+  assert.throws(
+    () => priorValidationLiveBase({ fullRegression: false, selection: {} }),
+    /verified live baseline/,
+  );
+});
 test("release keeps maintenance enabled throughout ordinary smoke and owner acceptance", async (t) => {
   const run = publication(t);
   assert.equal(

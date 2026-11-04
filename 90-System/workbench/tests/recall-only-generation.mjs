@@ -8,7 +8,7 @@ const api = await stage2Api(
   { after },
   {
     additionalExports:
-      'export * from "./cloud/intake/deepseek.ts"; export {validateRecallQuestionsDraft} from "./lib/intake/validation.ts"; export {createConfiguredModelEvidenceRoot} from "./cloud/model-request-proof.ts";',
+      'export * from "./cloud/intake/deepseek.ts"; export {validateRecallQuestionsDraft} from "./lib/intake/validation.ts"; export {createConfiguredModelEvidenceRoot,createReviewedModelProofAuthority,modelProofProvider,reviewedLunaPricing} from "./cloud/model-request-proof.ts";',
   },
 );
 function input() {
@@ -305,6 +305,19 @@ test("the fourth configured template requires the exact recall-only id and trust
     },
   ];
   assert.ok(await api.createConfiguredModelEvidenceRoot(templates));
+  const openai = api.createReviewedModelProofAuthority(
+    await api.createConfiguredModelEvidenceRoot(templates, "openai"),
+  );
+  assert.equal(api.modelProofProvider(openai), "openai");
+  assert.deepEqual(api.reviewedLunaPricing(openai), {
+    currency: "USD",
+    priceRevision: "openai-luna-usd-20261101-v1",
+    peakUncachedInputMicrosPerMillion: 1_100_000,
+    peakOutputMicrosPerMillion: 1_650_000,
+    roundingQuantumMicros: 1,
+    minimumChargeMicros: 0,
+    fixedRequestChargeMicros: 0,
+  });
   for (const patch of [
     { id: "untrusted-recall" },
     { text: "Untrusted template text" },

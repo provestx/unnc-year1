@@ -38,6 +38,17 @@ export function verifiedReleaseSource(options, env = process.env) {
         "Retired unvalidated release exceptions cannot qualify a publication",
       ),
     );
+  if (env.RELEASE_REUSE_PRIOR_VALIDATION === "true") {
+    if ((env.RELEASE_VALIDATION_SCOPE || "targeted-main") !== "targeted-main")
+      return Promise.reject(
+        new Error("Prior validation requires ordinary release scope"),
+      );
+    return verifiedMainBuild({
+      ...options,
+      expectedRunId: env.RELEASE_EXPECTED_PRIOR_RUN_ID,
+      expectedRunAttempt: env.RELEASE_EXPECTED_PRIOR_RUN_ATTEMPT,
+    });
+  }
   const runId = env.RELEASE_VALIDATION_RUN_ID;
   const runAttempt = env.RELEASE_VALIDATION_RUN_ATTEMPT;
   if (runId !== undefined || runAttempt !== undefined)
@@ -56,6 +67,7 @@ export async function verifiedMergedMainSource({
   repository,
   token,
   request = fetch,
+  requireMatchingHeadTree = true,
 }) {
   if (!hash(sha) || repository !== "provestx/unnc-year1")
     throw new Error("Invalid merged main source");
@@ -98,7 +110,8 @@ export async function verifiedMergedMainSource({
     source.sha !== pr.head.sha ||
     !hash(source.tree?.sha) ||
     merged.sha !== sha ||
-    merged.tree?.sha !== source.tree.sha
+    !hash(merged.tree?.sha) ||
+    (requireMatchingHeadTree && merged.tree.sha !== source.tree.sha)
   )
     throw new Error("Merged main tree differs from the merged PR head");
   if ((await get("git/ref/heads/main")).object?.sha !== sha)
@@ -111,7 +124,7 @@ export async function verifiedMergedMainSource({
     mainSha: sha,
     pullRequest: pr.number,
     prHeadSha: pr.head.sha,
-    tree: source.tree.sha,
+    tree: merged.tree.sha,
   };
 }
 
@@ -705,7 +718,12 @@ async function verifiedRunBuild(options, continuation) {
   };
 }
 export async function verifiedMainBuild(options) {
-  const identity = await verifiedMergedMainSource(options);
+  // The exact merged main has its own successful validation and artifact;
+  // unlike PR-head reuse, this does not depend on matching the PR head tree.
+  const identity = await verifiedMergedMainSource({
+    ...options,
+    requireMatchingHeadTree: false,
+  });
   const sha = identity.mainSha;
   const get = githubRead(options);
   const runs = await get(
@@ -725,6 +743,11 @@ export async function verifiedMainBuild(options) {
   if (
     !Number.isSafeInteger(run?.id) ||
     run.id <= 0 ||
+    !Number.isSafeInteger(run.run_attempt) ||
+    run.run_attempt <= 0 ||
+    (options.expectedRunId && Number(options.expectedRunId) !== run.id) ||
+    (options.expectedRunAttempt &&
+      Number(options.expectedRunAttempt) !== run.run_attempt) ||
     run.status !== "completed" ||
     run.conclusion !== "success"
   )
@@ -732,15 +755,23 @@ export async function verifiedMainBuild(options) {
       "Final integration has no successful exact-scope validation run",
     );
   const jobs = await get(
-    `actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
+    `actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`,
+  );
+  const validationJob = jobs.jobs?.find(
+    (job) => job.name === "targeted_validation",
   );
   if (
     !Array.isArray(jobs.jobs) ||
     jobs.jobs.length >= 100 ||
     jobs.jobs.filter((job) => job.name === "targeted_validation").length !==
       1 ||
-    jobs.jobs.find((job) => job.name === "targeted_validation").conclusion !==
-      "success"
+    validationJob.conclusion !== "success" ||
+    validationJob.status !== "completed" ||
+    validationJob.run_id !== run.id ||
+    validationJob.run_attempt !== run.run_attempt ||
+    validationJob.head_sha !== sha ||
+    !Number.isFinite(Date.parse(validationJob.started_at)) ||
+    !Number.isFinite(Date.parse(validationJob.completed_at))
   )
     throw new Error(
       "Required exact-scope validation jobs must pass for this source SHA",
@@ -749,12 +780,17 @@ export async function verifiedMainBuild(options) {
   if (!Array.isArray(artifacts.artifacts) || artifacts.artifacts.length >= 100)
     throw new Error("Release artifact list is incomplete");
   const matches = artifacts.artifacts.filter(
-    (item) => item.name === `workbench-build-${sha}` && !item.expired,
+    (item) => item.name === `workbench-build-${sha}` && item.expired === false,
   );
   if (
     matches.length !== 1 ||
     !Number.isSafeInteger(matches[0].id) ||
-    matches[0].id <= 0
+    matches[0].id <= 0 ||
+    matches[0].workflow_run?.id !== run.id ||
+    matches[0].workflow_run?.head_sha !== sha ||
+    !Number.isFinite(Date.parse(matches[0].created_at)) ||
+    Date.parse(matches[0].created_at) < Date.parse(validationJob.started_at) ||
+    Date.parse(matches[0].created_at) > Date.parse(validationJob.completed_at)
   )
     throw new Error("Tested source build artifact is missing or expired");
   if ((await get("git/ref/heads/main")).object?.sha !== sha)
@@ -764,7 +800,9 @@ export async function verifiedMainBuild(options) {
     mainSha: sha,
     tree: identity.tree,
     runId: run.id,
+    runAttempt: run.run_attempt,
     artifactId: matches[0].id,
+    artifactName: matches[0].name,
     validationScope: "targeted-main",
     fullRegression: false,
   };

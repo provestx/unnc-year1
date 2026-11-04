@@ -669,3 +669,11 @@
 - 发布 run [41817365046](https://github.com/provestx/unnc-year1/actions/runs/41817365046)，实际 checkout `8a5ad8b7790365f0118b20c9c531174c34b9cd81`：lint 无错误，格式检查报告 `cloud/stage2-runtime.ts`、`cloud/worker.ts`、`tests/production-runtime.mjs` 和 `tests/runtime-configuration-1-1.mjs` 四个文件；后续构建和发布未执行。对这四个文件应用项目既有 Prettier 格式，最终发布结果待新 run 确认。
 - 后续发布 run [41818298445](https://github.com/provestx/unnc-year1/actions/runs/41818298445)，实际 checkout `40a88707145eb33e719c9f7297973107a987c0b7`：选定 Node 批次 71 项中 70 项通过，`fixed-learning-erasure.mjs` 的 Worker 测试编译时其模拟依赖缺少新身份路径所需的导出。该次生产发布未执行；补齐测试隔离依赖后，最终运行结果待确认。
 - 发布 run [41820722710](https://github.com/provestx/unnc-year1/actions/runs/41820722710)，实际 checkout `b4bf22be747eab3e8cd16724d6e62b1ccece208d`：定向构建与测试、模型记录确认通过；切流即时读回未确认，失败处理随后读到对应候选及公开版本。维护保持开启，完整发布与真实账号／AI 验收未完成。即时读回与随后读回不一致的具体原因尚未确认。
+
+## 2026-11-04：PR305 新主线候选的相关测试失败
+
+- PR run [41827264406](https://github.com/provestx/unnc-year1/actions/runs/41827264406)，实际 checkout `a3366e208e360fc78ec9f82b2afe0c4db508fb0e`。格式 run [41827264199](https://github.com/provestx/unnc-year1/actions/runs/41827264199) 通过；功能检查的类型、lint、构建通过，Node 最后一批 178 项中 164 通过、14 失败，浏览器步骤未执行。不能将未执行部分计为通过。
+- 失败覆盖模型响应结算与拒绝、历史临时窗口、启动回滚及恢复登录；在原始生产源码基线 `80e374d2df0840050bada094f0fa8eeb4918512e` 和候选分别重测其中 10 项，均为 1 通过、9 失败，说明这 9 项可在未引入本次额度改动时复现；其余失败根因未确认。不得把基线失败或未测部分记为通过。
+- 候选代码的本地额度 45 项和生产装配定向 2 项通过。普通精确 main 发布 run [41828968623](https://github.com/provestx/unnc-year1/actions/runs/41828968623) 独立验证合并源码 `5fe1247f2baa58afe14951926dfad78809c7490f`，具体发布结果以该 run 及生产回读为准。
+
+- 正式发布 run [41828968623](https://github.com/provestx/unnc-year1/actions/runs/41828968623)，实际 checkout `5fe1247f2baa58afe14951926dfad78809c7490f`：所选 Node 批次中 4 项启动夹具失败，均为只读身份 `/me` 返回 200 而旧断言期待 503；发布 job 跳过，未部署。当前身份隔离改动允许身份只读但在 AI 装配不可用时继续拒绝受保护学习读取。更新这四项共同夹具以检查本人身份和学习路径 503，本地 SQLite／D1 四项通过；其余未运行测试和最终发布状态不得记作通过。
