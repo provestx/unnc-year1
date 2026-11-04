@@ -7,6 +7,7 @@ on:
         type: choice
         options:
           - code
+          - large-health
         default: code
         required: true
 permissions:
@@ -16,7 +17,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   publish:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && inputs.release_kind == 'code'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     defaults:
@@ -34,5 +35,26 @@ jobs:
       - run: npm run install:ci
       - name: Build, deploy and check homepage
         run: npm run deploy:quick
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+  large-health:
+    if: github.ref == 'refs/heads/main' && inputs.release_kind == 'large-health'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: 90-System/workbench
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: 90-System/workbench/package-lock.json
+      - run: npm run install:ci
+      - name: Check private parser health for the closed active candidate
+        run: node scripts/run-large-health-release.mjs
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
