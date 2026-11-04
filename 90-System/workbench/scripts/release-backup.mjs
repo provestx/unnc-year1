@@ -48,7 +48,7 @@ export function requireDispatch(env = process.env) {
       "Production operations require a user-dispatched workflow on main",
     );
 }
-export function releaseConfig(directory) {
+export function releaseConfig(directory, { migrationsDir } = {}) {
   fs.mkdirSync(directory, { recursive: true });
   const file = path.join(directory, "wrangler.json");
   fs.writeFileSync(
@@ -64,6 +64,7 @@ export function releaseConfig(directory) {
           binding: "DB",
           database_name: "unncstudy-personal",
           database_id: databaseId,
+          ...(migrationsDir ? { migrations_dir: migrationsDir } : {}),
         },
       ],
     }),
