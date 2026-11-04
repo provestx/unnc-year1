@@ -3,6 +3,7 @@ import {
   createCoursePreferenceWriter,
 } from "./materials/course-preferences";
 import { readCalendarProvenance } from "./learning/calendar-provenance";
+import type { CalendarProvenance } from "../lib/learning/calendar-provenance";
 import {
   LEARNING_SWEEP_CURSOR_KEY,
   learningSweepCursorSchema,
@@ -103,6 +104,18 @@ type PrivateLearningSource = {
       beforeVersionId?: string,
     ): Promise<import("../lib/materials/display").OwnedMaterial[]>;
   };
+
+const CALENDAR_PROVENANCE_TTL_MS = 10_000;
+
+const calendarProvenanceCache = new WeakMap<
+  object,
+  Map<string, { expires: number; promise: Promise<CalendarProvenance> }>
+>();
+
+export const clearCalendarProvenanceCache = (db?: object) => {
+  if (db) calendarProvenanceCache.delete(db);
+};
+
 // Uses supplied bindings/adapters only. No resources/keys/live approval are
 // discovered, installed or provisioned, and no production mock is substituted.
 export function createStage2Modules(
@@ -434,9 +447,15 @@ export function createStage2Modules(
                   };
                 }),
               withdraw: (actor, input) =>
-                safe(() => lifecycle.withdraw(actor, input)),
+                safe(async () => {
+                  clearCalendarProvenanceCache(db);
+                  return lifecycle.withdraw(actor, input);
+                }),
               restore: (actor, input) =>
-                safe(() => lifecycle.restore(actor, input)),
+                safe(async () => {
+                  clearCalendarProvenanceCache(db);
+                  return lifecycle.restore(actor, input);
+                }),
             };
             return port;
           })(),
@@ -498,11 +517,38 @@ export function createStage2Modules(
         if (fresh.kind !== "account" || fresh.dataOwner !== fresh.accountId)
           throw new AccessError("FORBIDDEN");
         if (!privateSource.library) throw new IntakeError("UNAVAILABLE", 503);
-        const projection = await readCalendarProvenance(
-          db,
-          fresh.accountId,
-          (ids) => privateSource.library!(fresh, ids),
-        );
+        const cacheKey = `${fresh.accountId}:${fresh.grantRevision ?? ""}`;
+        let dbCache =
+          typeof db === "object" && db !== null
+            ? calendarProvenanceCache.get(db)
+            : undefined;
+        if (!dbCache && typeof db === "object" && db !== null) {
+          dbCache = new Map();
+          calendarProvenanceCache.set(db, dbCache);
+        }
+        const cached = dbCache?.get(cacheKey);
+        let projection: CalendarProvenance;
+        if (cached && cached.expires > Date.now()) {
+          projection = await cached.promise;
+        } else {
+          const promise = readCalendarProvenance(
+            db,
+            fresh.accountId,
+            (ids) => privateSource.library!(fresh, ids),
+          );
+          if (dbCache) {
+            dbCache.set(cacheKey, {
+              expires: Date.now() + CALENDAR_PROVENANCE_TTL_MS,
+              promise,
+            });
+            promise.catch(() => {
+              if (dbCache?.get(cacheKey)?.promise === promise) {
+                dbCache.delete(cacheKey);
+              }
+            });
+          }
+          projection = await promise;
+        }
         await ports.identity.revalidate(actor);
         return projection;
       }),
