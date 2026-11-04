@@ -239,6 +239,51 @@ const grade = (request) => ({
   })),
 });
 for (const runtime of ["SQLite", "D1"])
+  test(`${runtime}: two accepted grades reach the provider independently within one bounded sweep`, async (t) => {
+    const entered = deferred(),
+      release = deferred();
+    let calls = 0;
+    const f = await ready(t, {
+      runtime,
+      transport: async (request) => {
+        if (++calls === 2) entered.resolve();
+        await release.promise;
+        return {
+          output: grade(request),
+          usage: { inputTokens: 10, outputTokens: 20 },
+        };
+      },
+    });
+    const second = await answeredGrade(f);
+    await json(await f.submit());
+    await json(await second.submit());
+    const sweep = f.instance.reconcileLearning(false);
+    let timer;
+    try {
+      await Promise.race([
+        entered.promise,
+        new Promise((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error("second grade did not start independently")),
+            15000,
+          );
+        }),
+      ]);
+      assert.equal(calls, 2);
+    } finally {
+      clearTimeout(timer);
+      release.resolve();
+      await sweep;
+    }
+    assert.equal((await json(await f.read())).session.job.state, "complete");
+    assert.equal(
+      (await json(await second.read())).session.job.state,
+      "complete",
+    );
+    assert.equal(f.sendCount, 2);
+  });
+
+for (const runtime of ["SQLite", "D1"])
   test(`${runtime}: accepted receipt precedes AI; durable recovery sends once across concurrent wakeups, reads and replay`, async (t) => {
     const entered = deferred(),
       release = deferred();
