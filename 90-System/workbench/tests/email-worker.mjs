@@ -935,6 +935,53 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
       assert.equal(JSON.parse(data.text).account.id, ownId);
       assert.equal(data.text.includes(foreign), false);
     }
+    const wrongLoginPage = await call("/auth/login");
+    const oldUsernameLogin = await call("/auth/login", {
+      method: "POST",
+      cookie: getCookie(wrongLoginPage, "workbench-local-csrf"),
+      fields: {
+        csrfToken: csrf(wrongLoginPage),
+        loginEmail: "schoolcasea",
+        password: old,
+      },
+    });
+    assert.equal(oldUsernameLogin.status, 401);
+    assert.equal(getCookie(oldUsernameLogin, "workbench-local"), undefined);
+    const rotationPage = await call("/auth/login");
+    const rotated = await call("/auth/login", {
+      method: "POST",
+      cookie: schoolA + "; " + getCookie(rotationPage, "workbench-local-csrf"),
+      fields: {
+        csrfToken: csrf(rotationPage),
+        loginEmail: "school-a@nottingham.edu.cn",
+        password: old,
+      },
+    });
+    assert.equal(rotated.status, 303);
+    const rotatedCookie = getCookie(rotated, "workbench-local");
+    assert.ok(rotatedCookie);
+    assert.notEqual(rotatedCookie, schoolA);
+    assert.equal((await call("/auth/me", { cookie: schoolA })).status, 401);
+    assert.equal((await call("/auth/me", { cookie: schoolB })).status, 200);
+    const rotatedMe = JSON.parse(
+      (await call("/auth/me", { cookie: rotatedCookie })).text,
+    );
+    assert.equal(rotatedMe.account.id, meA.account.id);
+    assert.equal(
+      (
+        await call("/auth/logout", {
+          method: "POST",
+          cookie: rotatedCookie,
+          extraHeaders: { "X-Workbench-CSRF": rotatedMe.csrfToken },
+        })
+      ).status,
+      303,
+    );
+    assert.equal(
+      (await call("/auth/me", { cookie: rotatedCookie })).status,
+      401,
+    );
+    assert.equal((await call("/auth/me", { cookie: schoolB })).status, 200);
     assert.equal(
       (await call("/auth/email-invites", { cookie: guestSession })).status,
       403,
