@@ -37,6 +37,7 @@ export class ViewReadCache {
   >();
   revision = 0;
   disposed = false;
+  scheduleColdWarm?: () => void;
   private disposalEpoch = 0;
   blocked(key: string) {
     return Boolean(
@@ -119,6 +120,7 @@ type MemoryRead = {
   lastUsed: number;
   freshMs?: number;
   background?: () => void;
+  coldWarm?: boolean;
 };
 const MEMORY_FRESH_MS = 15_000;
 const MEMORY_RETAIN_MS = 5 * 60_000;
@@ -407,6 +409,62 @@ export function useMemoryRead<T>(
   };
 }
 
+// Register an unvisited read for the idle scheduler. Visible readers adopt
+// the same entry and in-flight request when navigation reaches the page.
+export function useIdleMemoryWarm<T>(
+  key: string,
+  accountId: string,
+  load: (signal: AbortSignal) => Promise<T>,
+  enabled: boolean,
+  timeoutMs: number,
+) {
+  const cache = useContext(Context);
+  useEffect(() => {
+    if (
+      !enabled ||
+      !cache ||
+      cache.accountId !== accountId ||
+      !cache.sessionToken
+    )
+      return;
+    let entry = cache.memoryReads.get(key);
+    if (!entry) {
+      entry = {
+        savedAt: 0,
+        version: 0,
+        dirty: false,
+        readers: 0,
+        listeners: new Set(),
+        lastUsed: Date.now(),
+        coldWarm: true,
+      };
+      cache.memoryReads.set(key, entry);
+    }
+    const selected = entry;
+    const background = () => {
+      selected.coldWarm = false;
+      void startMemoryRead(cache, selected, load, timeoutMs).catch(() => {});
+    };
+    if (!selected.background) {
+      selected.background = background;
+      if (selected.value === undefined && !selected.pending)
+        selected.coldWarm = true;
+    }
+    cache.scheduleColdWarm?.();
+    return () => {
+      if (selected.background === background) {
+        selected.background = undefined;
+        selected.coldWarm = false;
+        if (selected.pending && !selected.readers && !selected.listeners.size) {
+          selected.version++;
+          selected.controller?.abort();
+          selected.pending = undefined;
+        }
+      }
+    };
+  }, [cache, key, accountId, load, enabled, timeoutMs]);
+}
+
 // A consumer supplies one bounded, schema-validating GET loader. Loaded queries
 // remain registered after unmount so related mutations can refresh them quietly.
 export function useRetainedQuery<T>(
@@ -467,6 +525,7 @@ function BoundReadCache({
     let cancelIdle: (() => void) | undefined;
     let cancelWarm: (() => void) | undefined;
     let warmEntry: MemoryRead | undefined;
+    let warmGeneration = 0;
     let writeActive = Boolean(
       cache.accountId &&
       sessionToken &&
@@ -556,6 +615,7 @@ function BoundReadCache({
         }
     };
     const cancelNavigationRead = () => {
+      warmGeneration++;
       cancelWarm?.();
       cancelWarm = undefined;
       const entry = warmEntry;
@@ -566,6 +626,27 @@ function BoundReadCache({
         entry.controller?.abort();
         entry.pending = undefined;
       }
+    };
+    // Give the selected page one event turn to adopt a shared in-flight read.
+    // Unclaimed background work is then cancelled so it cannot compete with it.
+    const onNavigationInteraction = () => {
+      const entry = warmEntry;
+      warmEntry = undefined;
+      cancelNavigationRead();
+      if (!entry?.pending) return;
+      const pending = entry.pending;
+      window.setTimeout(() => {
+        if (
+          entry.pending === pending &&
+          entry.readers === 0 &&
+          entry.listeners.size === 0
+        ) {
+          entry.version++;
+          entry.dirty = true;
+          entry.controller?.abort();
+          entry.pending = undefined;
+        }
+      }, 100);
     };
     scheduleNavigationRead.current = () => {
       cancelNavigationRead();
@@ -597,10 +678,20 @@ function BoundReadCache({
             ["slow-2g", "2g"].includes(connection?.effectiveType ?? "") ||
             (focused instanceof HTMLElement &&
               (focused.isContentEditable ||
-                /^(INPUT|TEXTAREA|SELECT)$/.test(focused.tagName))) ||
-            [...cache.memoryReads.values()].some((entry) => entry.pending)
+                /^(INPUT|TEXTAREA|SELECT)$/.test(focused.tagName)))
           )
             return;
+          const pending = [...cache.memoryReads.values()].flatMap((entry) =>
+            entry.pending ? [entry.pending] : [],
+          );
+          if (pending.length) {
+            const generation = warmGeneration;
+            void Promise.allSettled(pending).then(() => {
+              if (!cache.disposed && generation === warmGeneration)
+                scheduleNavigationRead.current();
+            });
+            return;
+          }
           const recent = [...cache.memoryReads.entries()]
             .filter(
               ([key, entry]) =>
@@ -611,21 +702,32 @@ function BoundReadCache({
                 (entry.freshMs ?? MEMORY_FRESH_MS) > 0 &&
                 entry.readers === 0 &&
                 entry.listeners.size === 0 &&
-                entry.value !== undefined &&
-                Date.now() - entry.savedAt < MEMORY_RETAIN_MS,
+                (entry.coldWarm ||
+                  (entry.value !== undefined &&
+                    Date.now() - entry.savedAt < MEMORY_RETAIN_MS)),
             )
             .sort((a, b) => b[1].lastUsed - a[1].lastUsed);
           const candidate = recent.find(
             ([, entry]) =>
+              entry.coldWarm ||
               Date.now() - entry.savedAt >= (entry.freshMs ?? MEMORY_FRESH_MS),
           );
           if (candidate) {
             warmEntry = candidate[1];
             candidate[1].background?.();
             const started = candidate[1].pending;
+            const generation = warmGeneration;
             void started
               ?.finally(() => {
                 if (warmEntry === candidate[1]) warmEntry = undefined;
+                if (
+                  !cache.disposed &&
+                  generation === warmGeneration &&
+                  [...cache.memoryReads.values()].some(
+                    (entry) => entry.coldWarm,
+                  )
+                )
+                  scheduleNavigationRead.current();
               })
               .catch(() => {});
           } else if (recent.length) {
@@ -653,6 +755,7 @@ function BoundReadCache({
       }, 1000);
       cancelWarm = () => window.clearTimeout(timer);
     };
+    cache.scheduleColdWarm = () => scheduleNavigationRead.current();
     const onVisibilityChange = () => {
       if (document.visibilityState !== "visible") cancelBackground();
       else schedule();
@@ -753,9 +856,10 @@ function BoundReadCache({
     document.addEventListener("visibilitychange", onVisibilityChange);
     document.addEventListener("focusin", onFocus);
     document.addEventListener("focusout", onBlur);
-    document.addEventListener("pointerdown", cancelNavigationRead);
-    document.addEventListener("keydown", cancelNavigationRead);
+    document.addEventListener("pointerdown", onNavigationInteraction);
+    document.addEventListener("keydown", onNavigationInteraction);
     return () => {
+      cache.scheduleColdWarm = undefined;
       scheduleNavigationRead.current = () => {};
       window.removeEventListener("workbench-private-write", invalidate);
       window.removeEventListener("workbench-private-write-start", invalidate);
@@ -771,8 +875,8 @@ function BoundReadCache({
       document.removeEventListener("visibilitychange", onVisibilityChange);
       document.removeEventListener("focusin", onFocus);
       document.removeEventListener("focusout", onBlur);
-      document.removeEventListener("pointerdown", cancelNavigationRead);
-      document.removeEventListener("keydown", cancelNavigationRead);
+      document.removeEventListener("pointerdown", onNavigationInteraction);
+      document.removeEventListener("keydown", onNavigationInteraction);
       cancelIdle?.();
       cancelWarm?.();
       // React StrictMode reattaches effects in the same turn. Abort retained
