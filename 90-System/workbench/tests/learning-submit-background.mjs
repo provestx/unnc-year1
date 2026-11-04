@@ -663,7 +663,7 @@ test("background execution fails closed on revoked grants, foreign submission an
   await f.instance.reconcileLearning(false);
   assert.equal(f.sendCount, 0);
 });
-test("invalid returned feedback is a recorded failure, not success or automatically retried AI", async (t) => {
+test("invalid returned feedback is retained without a grade or another AI request", async (t) => {
   const f = await ready(t, {
     transport: async () => ({
       output: { schemaVersion: "invalid" },
@@ -672,11 +672,18 @@ test("invalid returned feedback is a recorded failure, not success or automatica
   });
   await json(await f.submit());
   await f.instance.reconcileLearning(false);
-  const failed = (await json(await f.read())).session;
-  assert.equal(failed.job.state, "failed");
-  assert.equal(failed.job.delivery, "returned");
-  assert.equal(failed.job.failureCode, "UNSAFE_OUTPUT");
-  assert.equal(failed.answers[0].grade, null);
+  const result = (await json(await f.read())).session;
+  assert.equal(result.job.state, "complete");
+  assert.equal(result.answers[0].grade, null);
+  const row = await f.DB.prepare(
+    "SELECT payload FROM private_learning_sessions WHERE session_id=?",
+  )
+    .bind(f.input.sessionId)
+    .first();
+  const saved = JSON.parse(row.payload);
+  assert.equal(saved.job.validatedGrade.items.length, 0);
+  assert.equal(saved.job.validatedGrade.failures.length, 1);
+  assert.equal(saved.job.validatedGrade.failures[0].reason, "missing");
   await f.instance.reconcileLearning(false);
   await json(await f.read());
   assert.equal(f.sendCount, 1);
