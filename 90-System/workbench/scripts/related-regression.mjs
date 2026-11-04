@@ -665,9 +665,9 @@ export function runCandidateRegression({
   for (
     let offset = 0;
     offset < files.length;
-    offset += kind === "node" ? 20 : 1
+    offset += kind === "node" ? 10 : 1
   ) {
-    const group = files.slice(offset, offset + (kind === "node" ? 20 : 1));
+    const group = files.slice(offset, offset + (kind === "node" ? 10 : 1));
     const args =
       kind === "node" ? ["--test", "--test-concurrency=2", ...group] : group;
     const outcome = childOutcome(
