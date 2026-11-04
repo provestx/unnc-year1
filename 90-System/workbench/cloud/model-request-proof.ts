@@ -633,6 +633,8 @@ export async function revalidatePreparedModelAuthority(
   if (signal?.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
 }
 export type ModelRequestInput = {
+  // Server-authorized batch plans only. Absent is the historical wire format.
+  promptFormat?: "flat-v2";
   domainBinding?: { requestHash: string; sourceFingerprint: string };
   disablePromptCache?: true;
   structuredRecallPairs?: readonly { answerId: string; questionId: string }[];
@@ -667,6 +669,43 @@ export type ModelRequestInput = {
         originalSha256: string;
       };
 };
+
+function intakePromptContent(
+  text: string,
+  originalSha256: string,
+  upstreamOcrCaptureSha256: string | null,
+  format?: "flat-v2",
+): string {
+  if (!format)
+    return JSON.stringify({
+      source: text,
+      originalSha256,
+      upstreamOcrCaptureSha256,
+    });
+  const marker = "\nRead the attached ";
+  const index = text.indexOf(marker);
+  const json = index < 0 ? text : text.slice(0, index);
+  const instructions = index < 0 ? undefined : text.slice(index + 1);
+  let source: unknown;
+  try {
+    source = JSON.parse(json);
+  } catch {
+    return fail("INVALID_INPUT");
+  }
+  if (
+    !source ||
+    typeof source !== "object" ||
+    Array.isArray(source) ||
+    (source as { domain?: unknown }).domain !== "unnc-intake-model-v1"
+  )
+    return fail("INVALID_INPUT");
+  return JSON.stringify({
+    source,
+    originalSha256,
+    upstreamOcrCaptureSha256,
+    ...(instructions ? { instructions } : {}),
+  });
+}
 
 function modelBody(
   state: AuthorityState,
@@ -725,6 +764,7 @@ export function previewTextModelBody(
     maxOutputTokens: number;
     text: string;
     originalSha256: string;
+    promptFormat?: "flat-v2";
   },
   now = Date.now(),
 ): string {
@@ -741,7 +781,9 @@ export function previewTextModelBody(
     input.maxOutputTokens > state.evidence.maxOutputTokens ||
     typeof input.text !== "string" ||
     !input.text.length ||
-    !hash.safeParse(input.originalSha256).success
+    !hash.safeParse(input.originalSha256).success ||
+    (input.promptFormat !== undefined &&
+      (input.promptFormat !== "flat-v2" || input.purpose !== "intake_draft"))
   )
     return fail("INVALID_INPUT");
   return modelBody(
@@ -749,11 +791,12 @@ export function previewTextModelBody(
     template,
     input.purpose,
     input.maxOutputTokens,
-    JSON.stringify({
-      source: input.text,
-      originalSha256: input.originalSha256,
-      upstreamOcrCaptureSha256: null,
-    }),
+    intakePromptContent(
+      input.text,
+      input.originalSha256,
+      null,
+      input.promptFormat,
+    ),
   );
 }
 export async function prepareModelRequest(
@@ -769,12 +812,20 @@ export async function prepareModelRequest(
       .filter(
         (key) =>
           key !== "domainBinding" &&
+          key !== "promptFormat" &&
           key !== "disablePromptCache" &&
           key !== "structuredRecallPairs",
       )
       .sort()
       .join(",") !==
     "actor,attemptId,maxOutputTokens,operationId,purpose,resource,source,templateId"
+  )
+    fail("INVALID_INPUT");
+  if (
+    input.promptFormat !== undefined &&
+    (input.promptFormat !== "flat-v2" ||
+      input.purpose !== "intake_draft" ||
+      (input.source?.kind === "text" && input.source.upstream))
   )
     fail("INVALID_INPUT");
   if (
@@ -855,11 +906,12 @@ export async function prepareModelRequest(
       upstreamHash = upstream!.captureHash;
     }
     sourceSha256 = await bytesHash(encoder.encode(input.source.text));
-    content = JSON.stringify({
-      source: input.source.text,
+    content = intakePromptContent(
+      input.source.text,
       originalSha256,
-      upstreamOcrCaptureSha256: upstreamHash,
-    });
+      upstreamHash,
+      input.promptFormat,
+    );
   } else {
     const grouped = input.source.kind === "images";
     const images =
@@ -918,11 +970,12 @@ export async function prepareModelRequest(
         base64: btoa(chunks.join("")),
       };
     });
-    const text = JSON.stringify({
-      source: input.source.text ?? "",
+    const text = intakePromptContent(
+      input.source.text ?? "",
       originalSha256,
-      upstreamOcrCaptureSha256: null,
-    });
+      null,
+      input.promptFormat,
+    );
     const parts = screenshotContent("", shots);
     parts[0] = { type: "text", text };
     content = input.source.text ? parts : parts.slice(1);
