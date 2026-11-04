@@ -76,6 +76,7 @@ import { ProcessingQueue } from "./intake/ProcessingQueue";
 import {
   useStage2Access,
   readStage2Access,
+  readStage2ModelMode,
   Stage2IdentityError,
   type Stage2Access,
 } from "../hooks/use-stage2-access";
@@ -1725,6 +1726,45 @@ function WorkbenchContent() {
             cacheTaskWorkspace(session.account.id, freshWorkspace);
           }
           setStage2Confirmation(access);
+          if (access) {
+            const confirmedAccess = access;
+            void fetch("/api/local/v2/model-status", {
+              cache: "no-store",
+              credentials: "same-origin",
+              signal: AbortSignal.timeout(10000),
+            })
+              .then((response) =>
+                readStage2ModelMode(response, confirmedAccess),
+              )
+              .then((mode) => {
+                if (!current() || sessionEnded.current) return;
+                setStage2Confirmation((previous) =>
+                  current() &&
+                  !sessionEnded.current &&
+                  previous?.owner === confirmedAccess.owner &&
+                  previous.principal.grantRevision ===
+                    confirmedAccess.principal.grantRevision
+                    ? { ...previous, mode }
+                    : previous,
+                );
+              })
+              .catch((error: unknown) => {
+                if (!current() || sessionEnded.current) return;
+                if (error instanceof Stage2IdentityError) {
+                  login();
+                  return;
+                }
+                setStage2Confirmation((previous) =>
+                  current() &&
+                  !sessionEnded.current &&
+                  previous?.owner === confirmedAccess.owner &&
+                  previous.principal.grantRevision ===
+                    confirmedAccess.principal.grantRevision
+                    ? { ...previous, mode: "disabled" }
+                    : previous,
+                );
+              });
+          }
           setAccountSession(session);
           setSessionUnconfirmed(false);
           setSessionValidationPending(false);

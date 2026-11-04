@@ -342,10 +342,17 @@ jobs:
           import { execFileSync } from 'node:child_process';
           import { createHash } from 'node:crypto';
           import { appendFileSync } from 'node:fs';
-          const base = '9dbfb539b1d7dcc0397131d8e0c032a4a9992841';
-          const expected = 'a7e0fefd7d06c31bdc402ad7b388658e7aba764a3c7f31b7ef9d019c08e8213f';
+          const scopes = new Map([
+            ['9dbfb539b1d7dcc0397131d8e0c032a4a9992841', 'a7e0fefd7d06c31bdc402ad7b388658e7aba764a3c7f31b7ef9d019c08e8213f'],
+            ['74bda939bb8d4dbd80f318d80322a6f7218fea42', '58806d16949fa7043e213eec1e6fd00706079b1aa39bea7db188081f30baa752'],
+            ['8a5ad8b7790365f0118b20c9c531174c34b9cd81', 'def8733ec9ed245d45aaefbdc905476df1eca4b224ca488acb30371caba170d9'],
+            ['40a88707145eb33e719c9f7297973107a987c0b7', '2e8c357ea38315d6cc72654aed79f94323d881761e37206dbc57e33450a3a65e'],
+            ['b4bf22be747eab3e8cd16724d6e62b1ccece208d', '6bf494be67726adc9917360f04f93b361b61863277f8e37bfd1607397ec45248'],
+          ]);
           const git = (args) => execFileSync('git', args, {encoding:'utf8'});
-          if (git(['rev-parse', 'HEAD^']).trim() !== base) {
+          const base = git(['rev-parse', 'HEAD^']).trim();
+          const expected = scopes.get(base);
+          if (!expected) {
             if (process.env.REQUEST_COMBINED_SOURCE_RECORDS === 'true') throw Error('Unexpected combined release parent');
             appendFileSync(process.env.GITHUB_OUTPUT, 'refresh=false\n');
             process.exit(0);

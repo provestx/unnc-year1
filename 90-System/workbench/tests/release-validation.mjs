@@ -209,3 +209,51 @@ test("a passing test that mutates tested provenance cannot qualify the sealed bu
   );
   assert.equal(manifest.validation, undefined);
 });
+
+test("selected Node batches cover every file and fail closed on a child error", async (t) => {
+  const f = fixture(t);
+  const files = Array.from({ length: 17 }, (_, i) => `tests/item-${i}.mjs`);
+  const select = async () => ({
+    nodeFiles: files,
+    browserFiles: [],
+    fullRegression: true,
+  });
+  const provenance = () => ({
+    actualCheckout: f.head,
+    buildHashes: { test: "fixed" },
+  });
+  const seen = [];
+  const result = await runReleaseValidation({
+    ...f,
+    select,
+    provenance,
+    spawn: (executable, args, options) => {
+      if (args[0] === "--test") {
+        seen.push(...args.slice(2));
+        assert.equal(options.timeout, 1800000);
+      }
+      return { status: 0 };
+    },
+  });
+  assert.deepEqual(seen, files);
+  assert.equal(
+    result.commands.filter((entry) => entry.phase === "selected-node").length,
+    3,
+  );
+  let batches = 0;
+  await assert.rejects(
+    runReleaseValidation({
+      ...f,
+      select,
+      provenance,
+      spawn: (executable, args) =>
+        args[0] === "--test" && ++batches === 2 ? { status: 1 } : { status: 0 },
+    }),
+    /Release validation failed at selected-node/,
+  );
+  assert.equal(batches, 2);
+  const failed = JSON.parse(
+    fs.readFileSync(path.join(f.cwd, "outputs/targeted/result.json")),
+  );
+  assert.equal(failed.result, "failure");
+});

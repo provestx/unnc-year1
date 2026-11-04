@@ -424,6 +424,13 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
     scope: "self",
   },
   {
+    method: "GET",
+    path: "/api/local/v2/model-status",
+    module: "A",
+    capability: "authenticated",
+    scope: "self",
+  },
+  {
     method: "POST",
     path: "/api/local/v2/admins/assign",
     module: "A",

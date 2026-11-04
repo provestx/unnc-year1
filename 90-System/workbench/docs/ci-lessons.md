@@ -657,8 +657,15 @@
 - 格式 run [41798239580](https://github.com/provestx/unnc-year1/actions/runs/41798239580)，候选及实际 checkout `315a477279147e3f617441d1d2cf6caa64d0215e`；Prettier 对 `cloud/production-model-ports.ts` 报错，其余结果以对应 run 为准。未把该 run 记为通过。
 - 已对该文件运行锁定版本 Prettier；本地完整格式检查通过。关联的 Node 本地测试首轮有一项旧错误类型断言失败，原始 `10fce661` 上可复现：服务端已返回证明未发送的 `ModelNotSentError`，夹具仍期待旧名称。更新断言并保留错误码、状态与可重试断言后，45 项定向测试通过。
 - feature run [41798239600](https://github.com/provestx/unnc-year1/actions/runs/41798239600) 另行执行；结果以该 run 和实际 checkout 为准，不能将旧候选证据记作新候选实测。未部署。
+- 后续 feature run [41801401443](https://github.com/provestx/unnc-year1/actions/runs/41801401443) 实际 checkout `d69908a092789d853ebb4c0b94deca6b1d39e9cb`；前两批分别 97/97、162/162，第三批 159 项中 148 通过、11 失败，后续浏览器步骤未执行。失败涉及响应后的费用记录／输出阶段、旧临时额度窗口边界及恢复夹具登录；其中部分此前已在 `10fce661` 本地复现，其余根因和新基线适用性待核查，不能记为通过或归因于本次额度修改。
 
 ## 2026-11-04：发布测试的任务来源夹具
 
 - 发布 run [41799956716](https://github.com/provestx/unnc-year1/actions/runs/41799956716)，main `9dbfb539b1d7dcc0397131d8e0c032a4a9992841`，受影响 Node 阶段 221 项中 219 项通过；两项任务来源读取失败，部署未开始。
 - 隔离 SQLite 夹具只加载至 0004，缺少现有的资料来源、生命周期及手工关联表。补齐真实 schema 后，本地任务测试 24 项通过；没有对生产执行迁移，也不将后续未运行的发布步骤记为通过。
+
+## 2026-11-04：身份修复发布的格式检查
+
+- 发布 run [41817365046](https://github.com/provestx/unnc-year1/actions/runs/41817365046)，实际 checkout `8a5ad8b7790365f0118b20c9c531174c34b9cd81`：lint 无错误，格式检查报告 `cloud/stage2-runtime.ts`、`cloud/worker.ts`、`tests/production-runtime.mjs` 和 `tests/runtime-configuration-1-1.mjs` 四个文件；后续构建和发布未执行。对这四个文件应用项目既有 Prettier 格式，最终发布结果待新 run 确认。
+- 后续发布 run [41818298445](https://github.com/provestx/unnc-year1/actions/runs/41818298445)，实际 checkout `40a88707145eb33e719c9f7297973107a987c0b7`：选定 Node 批次 71 项中 70 项通过，`fixed-learning-erasure.mjs` 的 Worker 测试编译时其模拟依赖缺少新身份路径所需的导出。该次生产发布未执行；补齐测试隔离依赖后，最终运行结果待确认。
+- 发布 run [41820722710](https://github.com/provestx/unnc-year1/actions/runs/41820722710)，实际 checkout `b4bf22be747eab3e8cd16724d6e62b1ccece208d`：定向构建与测试、模型记录确认通过；切流即时读回未确认，失败处理随后读到对应候选及公开版本。维护保持开启，完整发布与真实账号／AI 验收未完成。即时读回与随后读回不一致的具体原因尚未确认。

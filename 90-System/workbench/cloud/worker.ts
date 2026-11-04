@@ -3,7 +3,8 @@ import handler from "vinext/server/fetch-handler";
 import appVersion, { appCommit } from "virtual:workbench-version";
 import { cloudRequest, sessionRole, type CloudEnv } from "./handler";
 export { RoutineFire } from "./routine-fire";
-import { isolatedAccountMode } from "./accounts";
+import { configureNativeAccountPolicy, isolatedAccountMode } from "./accounts";
+import { bindAccountLifecycle } from "./access/account-lifecycle";
 import {
   consumeStage2ParseBatch,
   reconcileScheduledStage2,
@@ -122,7 +123,17 @@ export default {
     }
     try {
       if (env?.DB) bindSiteMaintenance(env.DB);
-      await ensureConfiguredProductionRuntime(env, appCommit);
+      if (request.method === "GET" && url.pathname === "/api/local/v2/me") {
+        if (
+          !isolatedAccountMode(env) &&
+          env?.DB &&
+          env.ACCOUNTS_ENABLED === "true" &&
+          env.STAGE2_ACCESS_ENABLED === "true"
+        ) {
+          configureNativeAccountPolicy(env.DB);
+          bindAccountLifecycle(env.DB, []);
+        }
+      } else await ensureConfiguredProductionRuntime(env, appCommit);
     } catch (error) {
       // Preserve existing cloud authentication when a module is unavailable.
       logIntakeFailure("assembly", error);

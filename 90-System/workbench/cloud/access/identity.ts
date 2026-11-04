@@ -74,6 +74,7 @@ export type AccessIdentityPort = IdentityPort & {
 };
 type Context = { request: Request; identity: Identity };
 type IdentityOptions = {
+  readOnly?: boolean;
   legacyRole?: (
     request: Request,
     secret: string,
@@ -275,8 +276,9 @@ export function createIdentityPort(
       try {
         return await resolve(
           request,
-          !hasReleaseMaintenance(env.DB) ||
-            (await maintenanceSnapshot(env.DB)).state === "open",
+          !options.readOnly &&
+            (!hasReleaseMaintenance(env.DB) ||
+              (await maintenanceSnapshot(env.DB)).state === "open"),
         );
       } catch (error) {
         if (error instanceof LegacyOwnerError)
@@ -371,10 +373,19 @@ export function createIdentityPort(
         !["platform", "audited-business"].includes(actual.scope)
       )
         throw new AccessError("FORBIDDEN");
-      await port.revalidateBusiness(
+      const fresh = await port.revalidateBusiness(
         principal,
         actual.capability === "authenticated" ? undefined : actual.capability,
       );
+      if (
+        actual.path === "/api/local/v2/model-status" &&
+        (fresh.kind !== "account" ||
+          principal.kind !== "account" ||
+          fresh.accountId !== principal.accountId ||
+          fresh.dataOwner !== principal.dataOwner ||
+          fresh.grantRevision !== principal.grantRevision)
+      )
+        throw new AccessError("FORBIDDEN");
       if (actual.method === "POST") {
         try {
           await mutationOrigin(context.request);
