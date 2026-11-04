@@ -377,7 +377,8 @@ test("visual staging wakes the runner and a completed slice schedules the remain
 
 test("completed visual batches wake promptly while stalled or unknown work retains backoff", async (t) => {
   const { api } = await bundle(t);
-  t.mock.method(Date, "now", () => 100000);
+  let now = 100000;
+  t.mock.method(Date, "now", () => now);
   const namespace = { idFromName: (name) => name };
   let pending = { intakeId: "synthetic-intake", jobState: "queued", completedBatches: 1, unknownOperation: null };
   const env = { ROUTINE_FIRE: namespace, syntheticProcessed: ["synthetic-intake"], DB: { prepare(sql) { return { bind() { return { async run() {}, async first() { return sql.includes("$.visualBatches") ? pending : null; } }; } }; } } };
@@ -397,10 +398,18 @@ test("completed visual batches wake promptly while stalled or unknown work retai
   pending = { ...pending, intakeId: "synthetic-intake", completedBatches: 2 };
   env.syntheticProcessed = ["synthetic-intake"];
   await instance.alarm();
+  now += 5000;
+  pending = { ...pending, intakeId: "second-intake", completedBatches: 1 };
+  env.syntheticProcessed = ["second-intake"];
+  await instance.alarm();
+  pending = { ...pending, intakeId: "synthetic-intake", completedBatches: 2 };
+  env.syntheticProcessed = ["synthetic-intake"];
+  await instance.alarm();
   pending = { ...pending, jobState: "unknown", unknownOperation: "synthetic-child" };
   await instance.alarm();
   await instance.alarm();
-  assert.deepEqual(alarms, [100001, 105000, 100001, 100001, 105000, 105000]);
+  assert.deepEqual(alarms, [100001, 105000, 100001, 105000, 105000, 105001, 110000, 110000]);
+  assert.equal([...values.keys()].filter((key) => key.startsWith("visual-progress")).length, 1);
 });
 
 test("failed progress marker persistence falls back to delayed continuation", async (t) => {
