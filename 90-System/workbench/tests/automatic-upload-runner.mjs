@@ -1174,6 +1174,67 @@ for (const runtime of ["SQLite", "D1"]) {
     );
   });
 
+  test(`${runtime}: pre-ledger legacy reservation cannot authorize cutover`, async (t) => {
+    const f = await setup(t, runtime, { syntheticParallelEnabled: false });
+    const upload = await f.upload(true, COURSE_ID, ALICE);
+    const migration = fs
+      .readFileSync(
+        path.resolve(
+          import.meta.dirname,
+          "../cloud/migrations/0012-ai-daily-usage.sql",
+        ),
+        "utf8",
+      )
+      .replace(/^--.*$/gm, "")
+      .replace(
+        "CREATE TABLE ai_daily_usage",
+        "CREATE TABLE IF NOT EXISTS ai_daily_usage",
+      );
+    for (const statement of migration
+      .split(";")
+      .map((item) => item.trim())
+      .filter(Boolean))
+      await f.run(
+        statement.replace("CREATE INDEX ", "CREATE INDEX IF NOT EXISTS "),
+      );
+    const attempt = crypto.randomUUID();
+    await f.DB.prepare(
+      "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,state) VALUES(?,?,?,?,?,0,1000000,'reserved')",
+    )
+      .bind(attempt, "2026-11-04", `native:${ALICE}`, "upload", "a".repeat(64))
+      .run();
+    assert.equal(
+      (
+        await f.DB.prepare(
+          "SELECT count(*) n FROM material_model_calls WHERE intake_id=?",
+        )
+          .bind(upload.intakeId)
+          .first()
+      ).n,
+      0,
+    );
+    assert.equal(await f.api.acquireAutomaticRunner(f.DB, new Date(), 1), null);
+    // Simulate the pre-existing worker reaching its delayed audit write after
+    // the empty-ledger observation; the reservation must stay conservative.
+    await f.DB.prepare(
+      "INSERT INTO material_model_calls(attempt_id,intake_id,state,payload) VALUES(?,?,?,?)",
+    )
+      .bind(attempt, upload.intakeId, "pending", "{}")
+      .run();
+    assert.equal(await f.api.acquireAutomaticRunner(f.DB, new Date(), 1), null);
+    assert.equal(
+      (
+        await f.DB.prepare(
+          "SELECT state FROM ai_daily_usage WHERE attempt_id=?",
+        )
+          .bind(attempt)
+          .first()
+      ).state,
+      "reserved",
+    );
+    assert.equal(f.calls(), 0);
+  });
+
   test(`${runtime}: two slots racing the same intake claim only once`, async (t) => {
     const f = await setup(t, runtime);
     const upload = await f.upload(true);
