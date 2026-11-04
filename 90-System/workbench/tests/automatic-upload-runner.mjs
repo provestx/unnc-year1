@@ -1025,7 +1025,10 @@ for (const runtime of ["SQLite", "D1"]) {
     };
     const timeout = setTimeout(() => release(), 15000);
     try {
-      await Promise.all([f.runAutomatic(), f.runAutomatic()]);
+      await Promise.all([
+        f.api.runAutomaticUploads(f.repository, f.direct, false),
+        f.api.runAutomaticUploads(f.repository, f.direct, false),
+      ]);
     } finally {
       clearTimeout(timeout);
     }
