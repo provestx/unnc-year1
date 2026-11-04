@@ -652,6 +652,13 @@
 - PR #297 run [41786783178](https://github.com/provestx/unnc-year1/actions/runs/41786783178)，候选 `54b75211c4d7b6fe1e0da856dbfdd910621597f8` 的 `phase15-production-bootstrap` 在确认任务后读取本人任务返回 503。隔离 fixture 只加载到 0012，缺少当前任务投影依赖的 `0015-task-manual-material.sql`；补齐既有本地 schema 后，原确认回执、费用、个人隔离与原件断言通过。生产未执行迁移，CI 后续范围尚未执行。
 - 本地整个装配测试文件 25 项中 24 项通过；一项 SQLite 用例遇到本地连接关闭（`fetch failed`），同一用例单独重跑通过，原因尚不确定，不能将整文件记为通过。
 
+## 2026-11-04：PR305 美元已结算额度候选格式检查
+
+- 格式 run [41798239580](https://github.com/provestx/unnc-year1/actions/runs/41798239580)，候选及实际 checkout `315a477279147e3f617441d1d2cf6caa64d0215e`；Prettier 对 `cloud/production-model-ports.ts` 报错，其余结果以对应 run 为准。未把该 run 记为通过。
+- 已对该文件运行锁定版本 Prettier；本地完整格式检查通过。关联的 Node 本地测试首轮有一项旧错误类型断言失败，原始 `10fce661` 上可复现：服务端已返回证明未发送的 `ModelNotSentError`，夹具仍期待旧名称。更新断言并保留错误码、状态与可重试断言后，45 项定向测试通过。
+- feature run [41798239600](https://github.com/provestx/unnc-year1/actions/runs/41798239600) 另行执行；结果以该 run 和实际 checkout 为准，不能将旧候选证据记作新候选实测。未部署。
+- 后续 feature run [41801401443](https://github.com/provestx/unnc-year1/actions/runs/41801401443) 实际 checkout `d69908a092789d853ebb4c0b94deca6b1d39e9cb`；前两批分别 97/97、162/162，第三批 159 项中 148 通过、11 失败，后续浏览器步骤未执行。失败涉及响应后的费用记录／输出阶段、旧临时额度窗口边界及恢复夹具登录；其中部分此前已在 `10fce661` 本地复现，其余根因和新基线适用性待核查，不能记为通过或归因于本次额度修改。
+
 ## 2026-11-04：发布测试的任务来源夹具
 
 - 发布 run [41799956716](https://github.com/provestx/unnc-year1/actions/runs/41799956716)，main `9dbfb539b1d7dcc0397131d8e0c032a4a9992841`，受影响 Node 阶段 221 项中 219 项通过；两项任务来源读取失败，部署未开始。

@@ -305,7 +305,7 @@ const request = (change = {}) => ({
 });
 const denied = (promise, error = "USAGE_LIMIT") =>
   assert.rejects(promise, { code: error });
-test("an upload refused by the quota becomes a retryable intake error before any model attempt", async (t) => {
+test("an upload refused by the quota proves no model dispatch and stays retryable", async (t) => {
   const f = fixture(t),
     intakeId = crypto.randomUUID();
   const guard = runtimeGuard(f, { intakeIds: [intakeId] }, async () => ({
@@ -328,7 +328,7 @@ test("an upload refused by the quota becomes a retryable intake error before any
       maxOutputTokens: 100,
     }),
     (error) => {
-      assert.equal(error.name, "IntakeError");
+      assert.equal(error.name, "ModelNotSentError");
       assert.equal(error.code, "USAGE_LIMIT");
       assert.equal(error.status, 429);
       assert.equal(error.retryable, true);

@@ -36,7 +36,11 @@ const request = (overrides = {}) => ({
   reservedCostMicros: 1_000_000,
   ...overrides,
 });
-function fixture(t, initial = "2026-11-02T15:00:00Z") {
+function fixture(
+  t,
+  initial = "2026-11-02T15:00:00Z",
+  settledUsdLimits = false,
+) {
   const db = sqliteD1(),
     trace = [];
   t.after(() => db.db.close());
@@ -101,7 +105,10 @@ function fixture(t, initial = "2026-11-02T15:00:00Z") {
     await afterBatch?.(statements);
     return result;
   };
-  const ledger = new code.D1DailyUsage(db, { now: () => now });
+  const ledger = new code.D1DailyUsage(db, {
+    now: () => now,
+    settledUsdLimits,
+  });
   return {
     db,
     ledger,
@@ -148,6 +155,99 @@ function fixture(t, initial = "2026-11-02T15:00:00Z") {
 }
 const denied = (promise, value = "USAGE_LIMIT") =>
   assert.rejects(promise, { code: value });
+
+test("USD settled-only admission keeps thresholds, replay safety and Beijing reset", async (t) => {
+  const f = fixture(t, "2026-11-30T15:59:59Z", true);
+  const makeUsd = (cost = 1_000_000) => {
+    const attemptId = crypto.randomUUID();
+    return request({
+      attemptId,
+      purpose: "upload",
+      questions: 0,
+      reservedCostMicros: cost,
+      budgetBinding: code.encodeBudgetBinding({
+        attemptId,
+        intakeId: crypto.randomUUID(),
+        budgetStage: "standard",
+        model: "gpt-6-luna",
+        budgetCurrency: "USD",
+        quoteCostMicros: cost,
+        inputBytes: 1,
+        maxOutputTokens: 1,
+      }),
+    });
+  };
+  const uncertain = makeUsd();
+  await f.ledger.reserve(uncertain);
+  await f.ledger.beforeSend(uncertain);
+  await f.ledger.settle(uncertain, { billing: "unknown" });
+  assert.equal((await f.ledger.reserve(uncertain)).state, "unknown");
+  const seed = makeUsd(4_900_000);
+  await f.ledger.reserve(seed);
+  await f.ledger.beforeSend(seed);
+  await f.ledger.settle(seed, {
+    billing: "reported",
+    chargedCostMicros: 4_900_000,
+  });
+  const one = makeUsd(),
+    two = makeUsd();
+  const both = await Promise.all([
+    f.ledger.reserve(one),
+    f.ledger.reserve(two),
+  ]);
+  assert.deepEqual(
+    both.map((r) => r.state),
+    ["reserved", "reserved"],
+  );
+  await f.ledger.beforeSend(one);
+  await f.ledger.settle(one, {
+    billing: "reported",
+    chargedCostMicros: 100_000,
+  });
+  await denied(f.ledger.reserve(makeUsd()));
+  await f.ledger.beforeSend(two);
+  await f.ledger.settle(two, { billing: "unknown" });
+  assert.equal((await f.ledger.reserve(two)).state, "unknown");
+  f.clock("2026-11-30T16:00:00Z");
+  assert.equal((await f.ledger.reserve(makeUsd())).state, "reserved");
+});
+
+test("USD monthly threshold checks only settled records in the Beijing month", async (t) => {
+  const f = fixture(t, "2026-11-30T12:00:00Z", true);
+  await f.ledger.remaining(principalKey);
+  const insert = f.db.db.prepare(
+    "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,charged_cost_micros,state,budget_binding) VALUES(?,?,?,'upload',?,0,?,?,'settled',?)",
+  );
+  const cost = 100_000_000;
+  insert.run(
+    crypto.randomUUID(),
+    "2026-11-01",
+    principalKey,
+    "a".repeat(64),
+    cost,
+    cost,
+    JSON.stringify({ request: { budgetCurrency: "USD" } }),
+  );
+  const attemptId = crypto.randomUUID();
+  const next = request({
+    attemptId,
+    purpose: "upload",
+    questions: 0,
+    budgetBinding: code.encodeBudgetBinding({
+      attemptId,
+      intakeId: crypto.randomUUID(),
+      budgetStage: "standard",
+      model: "gpt-6-luna",
+      budgetCurrency: "USD",
+      quoteCostMicros: 1_000_000,
+      inputBytes: 1,
+      maxOutputTokens: 1,
+    }),
+  });
+  await denied(f.ledger.reserve(next));
+  f.clock("2026-11-30T16:00:00Z");
+  assert.equal((await f.ledger.reserve(next)).state, "reserved");
+});
 
 test("fixed window has exact start/end, no runtime extension, and normal constants stay intact", () => {
   assert.equal(code.TEMPORARY_QUOTA_START, "2026-11-01T16:00:00.000Z");
