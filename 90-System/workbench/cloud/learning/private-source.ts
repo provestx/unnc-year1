@@ -293,14 +293,24 @@ export async function readPrivateOriginalSnapshot(
     )
       throw denied();
     assertLearningSourceSignal(options.signal);
-    const lifecycle = options.materialLifecycle
-      ? await db
-          .prepare(
-            "SELECT revision,state FROM material_lifecycle WHERE owner_id=? AND version_id=?",
-          )
-          .bind(ownerId, versionId)
-          .first<{ revision: string; state: string }>()
-      : null;
+    // Both reads are scoped to the already validated owner and version. Keep
+    // their results private until all lifecycle/source checks have passed.
+    const [lifecycle, name] = await Promise.all([
+      options.materialLifecycle
+        ? db
+            .prepare(
+              "SELECT revision,state FROM material_lifecycle WHERE owner_id=? AND version_id=?",
+            )
+            .bind(ownerId, versionId)
+            .first<{ revision: string; state: string }>()
+        : Promise.resolve(null),
+      db
+        .prepare(
+          "SELECT display_name FROM material_display_names WHERE owner_id=? AND version_id=?",
+        )
+        .bind(ownerId, versionId)
+        .first<{ display_name: string }>(),
+    ]);
     assertLearningSourceSignal(options.signal);
     if (
       lifecycle &&
@@ -351,13 +361,6 @@ export async function readPrivateOriginalSnapshot(
       ownerId,
       row,
     });
-    assertLearningSourceSignal(options.signal);
-    const name = await db
-      .prepare(
-        "SELECT display_name FROM material_display_names WHERE owner_id=? AND version_id=?",
-      )
-      .bind(ownerId, versionId)
-      .first<{ display_name: string }>();
     assertLearningSourceSignal(options.signal);
     return {
       row,
