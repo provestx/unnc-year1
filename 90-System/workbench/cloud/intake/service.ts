@@ -76,6 +76,7 @@ import {
 import { runTextBatchStep } from "./text-batch-runner";
 import { validateLargeUploadState, type LargeUploadState } from "./large-upload-state";
 import { LARGE_UPLOAD_MAX_BYTES, largeUploadOriginalId, isIsolatedLargeOriginal, R2LargeUploadStorage } from "./large-upload-storage";
+import { ordinaryCombinedLimit } from "../../lib/intake/upload-limits";
 import {
   createVisualBatchState,
   resolveVisualBatch,
@@ -547,7 +548,7 @@ export class IntakeService implements IntakePort {
       input.bytes.length +
       (input.images ?? []).reduce((n, bytes) => n + bytes.length, 0);
     if (
-      uploadByteLength > MAX_BYTES ||
+      uploadByteLength > ordinaryCombinedLimit(input.bytes.length, input.filename) ||
       uploadByteLength - input.bytes.length > 8 * 1024 * 1024
     )
       throw new IntakeError("INVALID_INPUT", 413);

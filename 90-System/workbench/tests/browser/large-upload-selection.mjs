@@ -179,24 +179,62 @@ try {
   const scanFile = path.join(dir, "boundary-scan.pdf");
   syntheticPdf(scanFile, 20 * 1024 * 1024, false, true);
   const scan = await browser.newPage();
-  let scanUploads = 0, sentImages = false, largeAttempts = 0;
-  await scan.route("**/api/local/v2/intake/large-*", (route) => { largeAttempts++; return route.abort(); });
+  let scanUploads = 0,
+    sentImages = false,
+    largeAttempts = 0;
+  await scan.route("**/api/local/v2/intake/large-*", (route) => {
+    largeAttempts++;
+    return route.abort();
+  });
   await scan.route("**/api/local/v2/intake/upload", (route) => {
     scanUploads++;
     const bytes = route.request().postDataBuffer();
-    assert.ok(bytes && bytes.includes(Buffer.from('filename="boundary-scan.pdf"')));
+    assert.ok(
+      bytes && bytes.includes(Buffer.from('filename="boundary-scan.pdf"')),
+    );
     sentImages = bytes.includes(Buffer.from('name="image1"'));
-    return route.fulfill({ status: 415, json: { contractVersion: "unnc-stage2-v1", error: { code: "INVALID_INPUT", retryable: false, requestId: "synthetic" } } });
+    return route.fulfill({
+      status: 415,
+      json: {
+        contractVersion: "unnc-stage2-v1",
+        error: {
+          code: "INVALID_INPUT",
+          retryable: false,
+          requestId: "synthetic",
+        },
+      },
+    });
   });
-  await scan.goto(origin); await scan.waitForFunction(() => window.background?.available);
-  await scan.evaluate(() => { const input = document.createElement("input"); input.type = "file"; input.id = "scan"; document.body.append(input); });
+  await scan.goto(origin);
+  await scan.waitForFunction(() => window.background?.available);
+  await scan.evaluate(() => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.id = "scan";
+    document.body.append(input);
+  });
   await scan.locator("#scan").setInputFiles(scanFile);
-  await scan.evaluate((course) => window.background.start({ file: document.querySelector("#scan").files[0], courseId: course, generateExercises: false }), course);
-  await scan.waitForFunction(() => window.background.entries.some((entry) => entry.phase === "failed"), null, { timeout: 30000 });
+  await scan.evaluate(
+    (course) =>
+      window.background.start({
+        file: document.querySelector("#scan").files[0],
+        courseId: course,
+        generateExercises: false,
+      }),
+    course,
+  );
+  await scan.waitForFunction(
+    () => window.background.entries.some((entry) => entry.phase === "failed"),
+    null,
+    { timeout: 30000 },
+  );
   assert.equal(scanUploads, 1);
-  assert.equal(sentImages, false);
+  assert.equal(sentImages, true);
   assert.equal(largeAttempts, 0);
-  assert.equal(await scan.evaluate(() => window.background.entries[0].originalOnly), true);
+  assert.equal(
+    await scan.evaluate(() => window.background.entries[0].originalOnly),
+    false,
+  );
   await scan.close();
   console.log(
     "PASS large format selection reaches staged upload only when enabled",

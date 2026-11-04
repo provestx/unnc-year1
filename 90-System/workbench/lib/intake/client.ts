@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { QUEUE_SUMMARY_HEADER, QUEUE_FACTS_FORMAT } from "./queue-summary";
+import { ordinaryCombinedLimit } from "./upload-limits";
 import {
   PERSONAL_MATERIAL_FORMAT_HEADER,
   PERSONAL_MATERIAL_FORMAT,
@@ -476,7 +477,7 @@ export function createIntakeClient(
         throw invalidInput("scan_images");
       if (
         file.size + images.reduce((sum, image) => sum + image.size, 0) >
-        20 * 1024 * 1024
+        ordinaryCombinedLimit(file.size, file.name)
       )
         throw invalidInput("combined_size");
       const form = new FormData();

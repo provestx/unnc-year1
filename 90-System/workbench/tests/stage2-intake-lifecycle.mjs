@@ -214,7 +214,7 @@ test("long DOCX remains one document unit through upload, manual archive and pri
 });
 
 test("parsed source total remains bounded and rejected original is retained", async () => {
-  let length = 250000;
+  let length = 1_000_000;
   parser = {
     async parse() {
       return {

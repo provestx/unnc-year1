@@ -2,6 +2,7 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 import { IntakeClientError } from "./client";
 import { PdfDocumentParser, type PdfJsAdapter } from "./parsing";
 import { IntakeError } from "./errors";
+import { ordinaryCombinedLimit } from "./upload-limits";
 
 export function selectPreparedPdfImages(
   fileSize: number,
@@ -11,7 +12,7 @@ export function selectPreparedPdfImages(
 ): File[] {
   if (!Number.isSafeInteger(firstPage) || firstPage < 1 || firstPage > 2000)
     throw new IntakeError("INVALID_INPUT");
-  const available = Math.min(8 * 1024 * 1024, (allowLarge && fileSize > 20 * 1024 * 1024 ? 100 * 1024 * 1024 : 20 * 1024 * 1024) - fileSize);
+  const available = Math.min(8 * 1024 * 1024, (allowLarge && fileSize > 20 * 1024 * 1024 ? 100 * 1024 * 1024 : ordinaryCombinedLimit(fileSize, "source.pdf")) - fileSize);
   if (fileSize > 100_000_000) throw new IntakeError("INVALID_INPUT", 413);
   if (!Number.isSafeInteger(fileSize) || fileSize < 1 || available < 1)
     throw new IntakeError("INVALID_INPUT", 413);
@@ -55,7 +56,7 @@ export async function fitPreparedPdfImages(
   firstPage = 1,
   allowLarge = false,
 ): Promise<File[]> {
-  if (!Number.isSafeInteger(fileSize) || fileSize < 1 || fileSize > 100_000_000 || (!allowLarge && fileSize >= 20 * 1024 * 1024))
+  if (!Number.isSafeInteger(fileSize) || fileSize < 1 || fileSize > 100_000_000 || (!allowLarge && fileSize > 20 * 1024 * 1024))
     throw new IntakeError("INVALID_INPUT", 413);
   for (const dimension of [1440, 1152, 922]) {
     if (signal.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
@@ -89,7 +90,7 @@ export async function preparePdfUploadOrOriginal(
       const prepared = await preparePdfUploadDetails(file, 1, true);
       return {
         images: prepared.images,
-        originalOnly: prepared.originalOnly === true,
+        originalOnly: false,
         ...(prepared.totalPages > 8 && prepared.images.length === 8
           ? { continuationPages: prepared.totalPages }
           : {}),
@@ -122,24 +123,14 @@ export async function preparePdfUploadBatch(
 export async function prepareArchivedPdfBatch(file: File, firstPage: number, signal?: AbortSignal): Promise<File[]> {
   return (await preparePdfUploadDetails(file, firstPage, false, true, signal, true)).images;
 }
-async function preparePdfUploadDetails(file: File, firstPage: number, probeAll: boolean, forceRender = false, signal?: AbortSignal, allowLarge = false): Promise<{ images: File[]; totalPages: number; originalOnly?: boolean }> {
+async function preparePdfUploadDetails(file: File, firstPage: number, probeAll: boolean, forceRender = false, signal?: AbortSignal, allowLarge = false): Promise<{ images: File[]; totalPages: number }> {
   if (!Number.isSafeInteger(firstPage) || firstPage < 1 || firstPage > 2000)
     throw new IntakeClientError("INVALID_INPUT");
   if (!/\.pdf$/i.test(file.name)) return { images: [], totalPages: 0 };
   try {
     let images: File[] = [];
-    let originalOnly = false;
     const renderPages = async (value: unknown, signal: AbortSignal) => {
       const pdf = value as PDFDocumentProxy;
-      // At the exact ordinary limit the original consumes the whole combined
-      // budget. Preserve it without pretending a scan screenshot was sent.
-      if (
-        !allowLarge && probeAll && firstPage === 1 && !forceRender &&
-        file.size === 20 * 1024 * 1024
-      ) {
-        originalOnly = true;
-        return;
-      }
       images = await fitPreparedPdfImages(
         file.size,
         async (dimension) => {
@@ -249,7 +240,7 @@ async function preparePdfUploadDetails(file: File, firstPage: number, probeAll: 
         ? await parser.renderPagesOnly(bytes, file.name, renderPages)
         : (await parser.parse(bytes, file.name)).pages.length;
     if (firstPage > totalPages) throw new IntakeError("INVALID_INPUT");
-    return { images, totalPages, ...(originalOnly ? { originalOnly: true } : {}) };
+    return { images, totalPages };
   } catch (error) {
     if (error instanceof IntakeError)
       throw new IntakeClientError(
