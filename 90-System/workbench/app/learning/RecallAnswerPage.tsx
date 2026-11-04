@@ -1032,8 +1032,36 @@ export function RecallAnswerPage(props: Props) {
         className="recall-floating-actions"
         aria-label="作答操作"
       >
-        <span role="status">
-          已写 {completed} / {session.source.questions.length} 题 · {saveStatus}
+        <span className="recall-action-count">
+          已写 {completed} / {session.source.questions.length} 题
+        </span>
+        <span className="recall-save-indicator" role="status">
+          <span className="recall-visually-hidden">{saveStatus}</span>
+          {(saving || (dirty.length > 0 && !saveFailed)) &&
+            !props.conflict &&
+            !props.pending && (
+              <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+                <rect
+                  className="recall-save-shape"
+                  x="3"
+                  y="3"
+                  width="10"
+                  height="10"
+                  rx="2"
+                />
+                <circle className="recall-save-shape" cx="23" cy="8" r="5" />
+                <path className="recall-save-shape" d="M8 18 14 28H2Z" />
+                <rect
+                  className="recall-save-shape"
+                  x="18"
+                  y="18"
+                  width="10"
+                  height="10"
+                  rx="1"
+                  transform="rotate(45 23 23)"
+                />
+              </svg>
+            )}
         </span>
         <button
           type="button"
@@ -1046,21 +1074,23 @@ export function RecallAnswerPage(props: Props) {
         >
           {grading ? "AI 批改中…" : "开始 AI 批改"}
         </button>
-        <span>
-          {props.conflict
-            ? "请先核对练习记录。"
-            : props.pending
-              ? "正在确认上次操作。"
-              : dirty.length || saving
-                ? "保存确认后可批改。"
-                : !props.aiEnabled
-                  ? "AI 批改当前不可用。"
-                  : !props.gradeable
-                    ? "请先保存可批改的作答。"
-                    : blocked
-                      ? "请先完成当前操作。"
-                      : ""}
-        </span>
+        {(props.conflict ||
+          props.pending ||
+          (saveFailed && dirty.length > 0) ||
+          !props.aiEnabled ||
+          (!dirty.length && !saving && blocked)) && (
+          <span className="recall-action-notice">
+            {props.conflict
+              ? "保存失败，输入仍保留，请先核对练习记录。"
+              : props.pending
+                ? "上次保存结果待确认，请确认后再批改。"
+                : saveFailed && dirty.length > 0
+                  ? "保存失败，输入仍保留，请重试保存。"
+                  : !props.aiEnabled
+                    ? "AI 批改当前不可用。"
+                    : "请先完成当前操作。"}
+          </span>
+        )}
       </aside>
       <footer className="recall-answer-next">
         <h3 id={`recall-next-${session.sessionId}`} tabIndex={-1}>
