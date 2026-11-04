@@ -1,6 +1,9 @@
 "use client";
 import { useRef, useState } from "react";
-import { useMemoryRead } from "../../hooks/use-retained-state";
+import {
+  useIdleMemoryWarm,
+  useMemoryRead,
+} from "../../hooks/use-retained-state";
 import { readSharedCourseCatalog } from "../../lib/materials/course-catalog-read";
 import { z } from "zod";
 import { BookOpen, ArrowRight, RefreshCw } from "lucide-react";
@@ -44,6 +47,42 @@ const responseMonitorSchema = monitorSchema.extend({
     )
     .max(100),
 });
+async function loadMonitor(signal: AbortSignal): Promise<CourseMonitoring> {
+  const response = await fetch("/api/local/v2/learning/monitor", {
+    credentials: "same-origin",
+    cache: "no-store",
+    signal,
+  });
+  if (!response.ok)
+    throw Object.assign(new Error("read failed"), { status: response.status });
+  return z
+    .object({
+      contractVersion: z.literal("unnc-stage2-v1"),
+      monitor: responseMonitorSchema,
+    })
+    .parse(
+      await boundedLearningJson(response, LEARNING_SESSION_RESPONSE_MAX_BYTES),
+    ).monitor;
+}
+
+export function WarmCourseMonitor({
+  principal,
+  csrfToken,
+}: {
+  principal: TrustedPrincipal;
+  csrfToken: string;
+}) {
+  const accountId = principal.kind === "account" ? principal.accountId : "";
+  useIdleMemoryWarm(
+    `learning:monitor:${accountId}`,
+    accountId,
+    loadMonitor,
+    canUsePrivateLearning(principal) && Boolean(csrfToken),
+    30_000,
+  );
+  return null;
+}
+
 const statusLabels = {
   dont_know: "标记不会",
   review: "需复习",
@@ -97,32 +136,13 @@ export function CourseMonitor({
   const accountKey =
     principal.kind === "account" ? principal.accountId : "unavailable";
   const forceCourseRead = useRef(false);
-  const loadJson = async (url: string, signal: AbortSignal) => {
-    const response = await fetch(url, {
-      credentials: "same-origin",
-      cache: "no-store",
-      signal,
-    });
-    if (!response.ok)
-      throw Object.assign(new Error("read failed"), {
-        status: response.status,
-      });
-    return boundedLearningJson(response, LEARNING_SESSION_RESPONSE_MAX_BYTES);
-  };
   const discardUnauthorized = (error: unknown) =>
     error instanceof Error &&
     "status" in error &&
     (error.status === 401 || error.status === 403);
   const monitorRead = useMemoryRead<CourseMonitoring>(
     `learning:monitor:${accountKey}`,
-    async (signal) =>
-      z
-        .object({
-          contractVersion: z.literal("unnc-stage2-v1"),
-          monitor: responseMonitorSchema,
-        })
-        .parse(await loadJson("/api/local/v2/learning/monitor", signal))
-        .monitor,
+    loadMonitor,
     {
       enabled: eligible,
       timeoutMs: 30_000,

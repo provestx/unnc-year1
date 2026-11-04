@@ -1,7 +1,10 @@
 "use client";
 
 import { useCallback } from "react";
-import { useIdleMemoryWarm, useRetainedState } from "../../hooks/use-retained-state";
+import {
+  useIdleMemoryWarm,
+  useRetainedState,
+} from "../../hooks/use-retained-state";
 import {
   canUsePrivateLearning,
   createLearningClient,
@@ -33,7 +36,8 @@ export function HistoryWarmup({
         csrfToken,
         signal,
       }).history();
-      if (signal.aborted || !accept(history)) throw new Error("Read superseded");
+      if (signal.aborted || !accept(history))
+        throw new Error("Read superseded");
       return history;
     },
     [accountId, csrfToken, beginHistoryRead],
