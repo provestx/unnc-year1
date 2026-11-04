@@ -71,6 +71,7 @@ assert.ok(
       "maintenance",
       "remaining",
       "bfcache",
+      "mismatch",
       "shell-tail",
     ].includes(onlyCase),
   "Unknown targeted test case",
@@ -1359,7 +1360,7 @@ try {
     "late-task",
   );
   await check(
-    "注册用户 bfcache 503 保留作答与选区，未知会话期间阻止两个fetch重载和批改POST，恢复不自动重放",
+    "注册用户读取身份不匹配后 503 保留作答与选区，未知会话期间阻止两个fetch重载和批改POST，恢复不自动重放",
     async () => {
       const worker = await startNativeFixture({
           usernames: ["provest"],
@@ -1423,7 +1424,9 @@ try {
           window.__originalAnswerOwner = owner;
           window.__originalAnswerUrl = location.href;
         }, session.account.id);
-        await trigger(page, "pageshow");
+        await page.evaluate(() =>
+          window.dispatchEvent(new Event("workbench-private-read-mismatch")),
+        );
         await cleared(page);
         await sameMountedAnswer(page);
         assert.equal(await answer.isVisible(), false);
@@ -1545,7 +1548,9 @@ try {
         // automatically after the identity portal releases without user focus
         // being moved to another visible control.
         await page.route("**/auth/me", fault);
-        await trigger(page, "pageshow");
+        await page.evaluate(() =>
+          window.dispatchEvent(new Event("workbench-private-read-mismatch")),
+        );
         await cleared(page);
         await sameMountedAnswer(page);
         await page.unroute("**/auth/me", fault);
@@ -1567,7 +1572,7 @@ try {
         ]);
         cases.push({
           role: "synthetic registered user",
-          faults: ["bfcache HTTP 503"],
+          faults: ["read identity mismatch, HTTP 503"],
           unsafeRequestsWhileUnconfirmed: 0,
           fetchInitAndRequestOverloadsBlocked: true,
           modelPostBlockedBeforeNetwork: true,
@@ -1583,6 +1588,57 @@ try {
       } finally {
         await context.close();
         await worker.close({ failed: !complete });
+      }
+    },
+    "mismatch",
+  );
+  await check(
+    "已确认会话从 bfcache 恢复时网络故障不阻挡输入，并静默重试",
+    async () => {
+      const { context, page } = await alicePdfTab();
+      let hits = 0;
+      const fault = async (route) => {
+        hits++;
+        await route.fulfill({ status: 503, json: { error: "Unavailable" } });
+      };
+      try {
+        await page.route("**/auth/me", fault);
+        const first = page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname === "/auth/me" &&
+            response.status() === 503,
+        );
+        await trigger(page, "pageshow");
+        await first;
+        await silentPending(page);
+        const second = page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname === "/auth/me" &&
+            response.status() === 503,
+        );
+        await second;
+        assert.equal(hits, 2, "The background check retries once");
+        await silentPending(page);
+        const input = page.getByLabel("跳转页码", { exact: true });
+        await input.fill("8");
+        assert.equal(await input.inputValue(), "8");
+        await page.unroute("**/auth/me", fault);
+        const recovered = page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname === "/auth/me" &&
+            response.status() === 200,
+        );
+        await trigger(page, "focus");
+        await recovered;
+        assert.equal(await input.inputValue(), "8");
+        cases.push({
+          trigger: "pageshow",
+          fault: "HTTP 503",
+          automaticRetryCount: 1,
+          inputRemainedUsable: true,
+        });
+      } finally {
+        await context.close();
       }
     },
     "bfcache",
@@ -1869,7 +1925,7 @@ try {
               ? 3
               : onlyCase
                 ? 1
-                : 9,
+                : 10,
         ...(onlyCase ? { targetedCase: onlyCase } : {}),
         failed,
         checks,
