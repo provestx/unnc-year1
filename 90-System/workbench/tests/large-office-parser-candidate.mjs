@@ -92,15 +92,28 @@ test("isolated Office candidate rejects active content and compressed expansion 
 });
 
 test("isolated Office parser bounds and discards one large passive media entry", async () => {
-  const target = process.env.LARGE_OFFICE_TEST_BYTES ? Number(process.env.LARGE_OFFICE_TEST_BYTES) : 25_000_000;
-  assert.ok(Number.isSafeInteger(target) && target > 20 * 1024 * 1024 && target <= 100_000_000);
+  const target = process.env.LARGE_OFFICE_TEST_BYTES
+    ? Number(process.env.LARGE_OFFICE_TEST_BYTES)
+    : 25_000_000;
+  assert.ok(
+    Number.isSafeInteger(target) &&
+      target > 20 * 1024 * 1024 &&
+      target <= 100_000_000,
+  );
   const entries = unzipSync(officeSample("docx"));
-  entries["word/media/synthetic.jpg"] = new Uint8Array(target - 10_000).fill(31);
+  entries["word/media/synthetic.jpg"] = new Uint8Array(target - 10_000).fill(
+    31,
+  );
   let archive = zipSync(entries, { level: 0 });
-  entries["word/media/synthetic.jpg"] = new Uint8Array(entries["word/media/synthetic.jpg"].length + target - archive.length).fill(31);
+  entries["word/media/synthetic.jpg"] = new Uint8Array(
+    entries["word/media/synthetic.jpg"].length + target - archive.length,
+  ).fill(31);
   archive = zipSync(entries, { level: 0 });
   assert.equal(archive.length, target);
   const parsed = await parseLargeOfficeForContainer(archive, "synthetic.docx");
   assert.ok(parsed.pages[0].text.includes(SOURCE));
-  await assert.rejects(parseDocument(archive, "synthetic.docx"), { code: "INVALID_INPUT", status: 413 });
+  await assert.rejects(parseDocument(archive, "synthetic.docx"), {
+    code: "INVALID_INPUT",
+    status: 413,
+  });
 });

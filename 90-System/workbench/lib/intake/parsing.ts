@@ -364,8 +364,17 @@ function pngInspection(bytes: Uint8Array, limits: Limits, checksum = crc32) {
 }
 // Derive the PNG default image without decoding pixels or trusting client
 // screenshots. Original bytes are retained separately and remain the source.
-function deriveAnimatedPngStillBounded(bytes: Uint8Array, maxBytes: number, checksum = crc32): Uint8Array | null {
-  if (bytes.length < 8 || bytes.length > maxBytes || !starts(bytes, [137, 80, 78, 71, 13, 10, 26, 10])) return null;
+function deriveAnimatedPngStillBounded(
+  bytes: Uint8Array,
+  maxBytes: number,
+  checksum = crc32,
+): Uint8Array | null {
+  if (
+    bytes.length < 8 ||
+    bytes.length > maxBytes ||
+    !starts(bytes, [137, 80, 78, 71, 13, 10, 26, 10])
+  )
+    return null;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const kept: Uint8Array[] = [bytes.subarray(0, 8)];
   let offset = 8,
@@ -388,7 +397,11 @@ function deriveAnimatedPngStillBounded(bytes: Uint8Array, maxBytes: number, chec
       end = offset + 12 + size;
     if (end > bytes.length || end < offset) throw bad();
     const type = latin.decode(bytes.subarray(offset + 4, offset + 8));
-    if (!/^[A-Za-z]{4}$/.test(type) || checksum(bytes.subarray(offset + 4, end - 4)) !== view.getUint32(end - 4)) throw bad();
+    if (
+      !/^[A-Za-z]{4}$/.test(type) ||
+      checksum(bytes.subarray(offset + 4, end - 4)) !== view.getUint32(end - 4)
+    )
+      throw bad();
     if (seenIdat && type !== "IDAT") idatEnded = true;
     if (type === "IHDR") {
       if (offset !== 8 || size !== 13) throw bad();
@@ -466,7 +479,10 @@ function deriveAnimatedPngStillBounded(bytes: Uint8Array, maxBytes: number, chec
     kept.reduce((sum, chunk) => sum + chunk.length, 0),
   );
   let position = 0;
-  for (const chunk of kept) { result.set(chunk, position); position += chunk.length; }
+  for (const chunk of kept) {
+    result.set(chunk, position);
+    position += chunk.length;
+  }
   pngInspection(result, PARSING_LIMITS, checksum);
   return result;
 }
@@ -514,9 +530,20 @@ function jpegInspection(bytes: Uint8Array, limits: Limits) {
 // Return only the first complete JPEG when the remainder is a bounded ISO-BMFF
 // video. Marker lengths and entropy byte-stuffing prevent mistaking embedded
 // metadata bytes for the JPEG end marker. No video data is decoded or sent.
-function deriveMotionJpegStillBounded(bytes: Uint8Array, maxBytes: number): Uint8Array | null {
-  if (bytes.length < 4 || bytes.length > maxBytes || !starts(bytes, [255, 216, 255])) return null;
-  let position = 2, scanning = false, end = -1, steps = 0;
+function deriveMotionJpegStillBounded(
+  bytes: Uint8Array,
+  maxBytes: number,
+): Uint8Array | null {
+  if (
+    bytes.length < 4 ||
+    bytes.length > maxBytes ||
+    !starts(bytes, [255, 216, 255])
+  )
+    return null;
+  let position = 2,
+    scanning = false,
+    end = -1,
+    steps = 0;
   while (position < bytes.length) {
     if (++steps > bytes.length) throw bad();
     if (scanning && bytes[position] !== 255) {
@@ -1288,8 +1315,11 @@ function unzipOffice(
     )
       highRatioExtra += expanded - 256 * 1024;
     if (
-      expanded > (passiveOfficeImage(normalizedName) && limits.maxZipEntryBytes === PARSING_LIMITS.maxZipEntryBytes
-        ? passiveOfficeImageLimit(limits) : limits.maxZipEntryBytes) ||
+      expanded >
+        (passiveOfficeImage(normalizedName) &&
+        limits.maxZipEntryBytes === PARSING_LIMITS.maxZipEntryBytes
+          ? passiveOfficeImageLimit(limits)
+          : limits.maxZipEntryBytes) ||
       total > limits.maxZipExpandedBytes ||
       (highRatio &&
         (limits.maxCompressionRatio !== PARSING_LIMITS.maxCompressionRatio ||
@@ -1393,7 +1423,13 @@ function unzipOffice(
       // Check actual output incrementally, not only attacker-controlled headers.
       const stream = new Inflate((chunk) => {
         size += chunk.length;
-        if (size > entry.expanded || size > (discardImage ? passiveOfficeImageLimit(limits) : limits.maxZipEntryBytes))
+        if (
+          size > entry.expanded ||
+          size >
+            (discardImage
+              ? passiveOfficeImageLimit(limits)
+              : limits.maxZipEntryBytes)
+        )
           throw tooLarge();
         checksum = crc32Update(checksum, chunk);
         if (!discardImage) chunks.push(chunk);
@@ -3280,36 +3316,78 @@ export async function parseLargeOfficeForContainer(
 
 // Structural inspection only, for a network-isolated, resource-limited
 // container. This does not decode pixels, produce a preview or run OCR.
-export function inspectLargeStaticImageForContainer(bytes: Uint8Array, filename: string): DocumentInspection {
-  if (!/\.(?:png|jpe?g)$/i.test(filename) || bytes.byteLength > 100_000_000) throw bad();
+export function inspectLargeStaticImageForContainer(
+  bytes: Uint8Array,
+  filename: string,
+): DocumentInspection {
+  if (!/\.(?:png|jpe?g)$/i.test(filename) || bytes.byteLength > 100_000_000)
+    throw bad();
   const options: ParserOptions = {};
   isolatedImageOptions.add(options);
-  try { return inspectDocument(bytes, filename, options); }
-  finally { isolatedImageOptions.delete(options); }
+  try {
+    return inspectDocument(bytes, filename, options);
+  } finally {
+    isolatedImageOptions.delete(options);
+  }
 }
 // Derive the same default still used by the small-image path; the unmodified
 // original remains the archival source. Invoke only in the isolated process.
-export function prepareLargeImageForContainer(bytes: Uint8Array, filename: string, checksum = crc32): { inspection: DocumentInspection; image: Uint8Array } {
-  if (!/\.(?:png|jpe?g)$/i.test(filename) || bytes.byteLength > 100_000_000) throw bad();
+export function prepareLargeImageForContainer(
+  bytes: Uint8Array,
+  filename: string,
+  checksum = crc32,
+): { inspection: DocumentInspection; image: Uint8Array } {
+  if (!/\.(?:png|jpe?g)$/i.test(filename) || bytes.byteLength > 100_000_000)
+    throw bad();
   const options: ParserOptions = {};
   isolatedImageOptions.add(options);
   try {
     const inspect = (input: Uint8Array): DocumentInspection => {
-      if (!/\.png$/i.test(filename)) return inspectDocument(input, filename, options);
-      const limits = limitsFor(options); checkBytes(input, filename, limits);
+      if (!/\.png$/i.test(filename))
+        return inspectDocument(input, filename, options);
+      const limits = limitsFor(options);
+      checkBytes(input, filename, limits);
       if (!starts(input, [137, 80, 78, 71, 13, 10, 26, 10])) throw bad();
-      return { mediaType: "image/png", byteLength: input.byteLength, ...pngInspection(input, limits, checksum) };
+      return {
+        mediaType: "image/png",
+        byteLength: input.byteLength,
+        ...pngInspection(input, limits, checksum),
+      };
     };
-    const still = /\.jpe?g$/i.test(filename) ? deriveMotionJpegStillBounded(bytes, 100_000_000) : null;
-    if (still) return { inspection: { ...inspect(still), byteLength: bytes.length, defaultImageDerived: true }, image: still };
-    try { return { inspection: inspect(bytes), image: bytes }; }
-    catch (error) {
+    const still = /\.jpe?g$/i.test(filename)
+      ? deriveMotionJpegStillBounded(bytes, 100_000_000)
+      : null;
+    if (still)
+      return {
+        inspection: {
+          ...inspect(still),
+          byteLength: bytes.length,
+          defaultImageDerived: true,
+        },
+        image: still,
+      };
+    try {
+      return { inspection: inspect(bytes), image: bytes };
+    } catch (error) {
       if (!/\.png$/i.test(filename)) throw error;
-      const stillPng = deriveAnimatedPngStillBounded(bytes, 100_000_000, checksum);
+      const stillPng = deriveAnimatedPngStillBounded(
+        bytes,
+        100_000_000,
+        checksum,
+      );
       if (!stillPng) throw error;
-      return { inspection: { ...inspect(stillPng), byteLength: bytes.length, defaultImageDerived: true }, image: stillPng };
+      return {
+        inspection: {
+          ...inspect(stillPng),
+          byteLength: bytes.length,
+          defaultImageDerived: true,
+        },
+        image: stillPng,
+      };
     }
-  } finally { isolatedImageOptions.delete(options); }
+  } finally {
+    isolatedImageOptions.delete(options);
+  }
 }
 
 export function createIntakeDocumentParser(

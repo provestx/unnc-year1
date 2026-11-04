@@ -18,11 +18,17 @@ export function configuredLargeUpload(env: {
     typeof env.LARGE_PDF_CONTAINER?.idFromName !== "function"
   )
     throw new Error("Large upload bindings unavailable");
-  if (env.LARGE_OFFICE_UPLOADS_ENABLED === "true" &&
-      (typeof env.LARGE_OFFICE_CONTAINER?.get !== "function" || typeof env.LARGE_OFFICE_CONTAINER?.idFromName !== "function"))
+  if (
+    env.LARGE_OFFICE_UPLOADS_ENABLED === "true" &&
+    (typeof env.LARGE_OFFICE_CONTAINER?.get !== "function" ||
+      typeof env.LARGE_OFFICE_CONTAINER?.idFromName !== "function")
+  )
     throw new Error("Large Office binding unavailable");
-  if (env.LARGE_IMAGE_UPLOADS_ENABLED === "true" &&
-      (typeof env.LARGE_IMAGE_CONTAINER?.get !== "function" || typeof env.LARGE_IMAGE_CONTAINER?.idFromName !== "function"))
+  if (
+    env.LARGE_IMAGE_UPLOADS_ENABLED === "true" &&
+    (typeof env.LARGE_IMAGE_CONTAINER?.get !== "function" ||
+      typeof env.LARGE_IMAGE_CONTAINER?.idFromName !== "function")
+  )
     throw new Error("Large image binding unavailable");
   return {
     largeUploads: true as const,
@@ -35,18 +41,30 @@ export function configuredLargeUpload(env: {
           .fetch(request);
       },
     },
-    ...(env.LARGE_OFFICE_UPLOADS_ENABLED === "true" ? { largeOfficeParser: {
-      fetch(request: Request) {
-        const namespace = env.LARGE_OFFICE_CONTAINER!;
-        return namespace.get(namespace.idFromName("large-office-parser-v1")).fetch(request);
-      },
-    } } : {}),
-    ...(env.LARGE_IMAGE_UPLOADS_ENABLED === "true" ? { largeImageParser: {
-      fetch(request: Request) {
-        const namespace = env.LARGE_IMAGE_CONTAINER!;
-        return namespace.get(namespace.idFromName("large-image-parser-v1")).fetch(request);
-      },
-    } } : {}),
+    ...(env.LARGE_OFFICE_UPLOADS_ENABLED === "true"
+      ? {
+          largeOfficeParser: {
+            fetch(request: Request) {
+              const namespace = env.LARGE_OFFICE_CONTAINER!;
+              return namespace
+                .get(namespace.idFromName("large-office-parser-v1"))
+                .fetch(request);
+            },
+          },
+        }
+      : {}),
+    ...(env.LARGE_IMAGE_UPLOADS_ENABLED === "true"
+      ? {
+          largeImageParser: {
+            fetch(request: Request) {
+              const namespace = env.LARGE_IMAGE_CONTAINER!;
+              return namespace
+                .get(namespace.idFromName("large-image-parser-v1"))
+                .fetch(request);
+            },
+          },
+        }
+      : {}),
     largeOriginalStorage: new R2LargeUploadStorage(env.MATERIAL_ORIGINALS),
   };
 }

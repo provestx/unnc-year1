@@ -123,8 +123,7 @@ export function siteMaintenanceOpenChecks(
   db: D1Database,
 ): readonly ReleaseSqlCheck[] {
   const ctx = contexts.getStore()?.get(db);
-  if (!hasSiteMaintenance(db) || ctx?.permission === true)
-    return [];
+  if (!hasSiteMaintenance(db) || ctx?.permission === true) return [];
   const context = ctx?.permission;
   const smoke =
     typeof context === "object" && context !== null

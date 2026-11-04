@@ -1156,71 +1156,275 @@ test("native SQLite owner excludes a second holder across the whole root callbac
 test("exclusive producer session cannot be forged or used after scope release", async (t) => {
   const f = await fixture(t);
   let captured;
-  await reject(api.assertActiveLegacyAssetsProducerSession({ async check() {} }), "GATE_REVOKED");
+  await reject(
+    api.assertActiveLegacyAssetsProducerSession({ async check() {} }),
+    "GATE_REVOKED",
+  );
   await f.producer().withSession(f.request, async (_port, session) => {
     captured = session;
     await api.assertActiveLegacyAssetsProducerSession(session);
-    await reject(api.assertActiveLegacyAssetsProducerSession({ ...session }), "GATE_REVOKED");
+    await reject(
+      api.assertActiveLegacyAssetsProducerSession({ ...session }),
+      "GATE_REVOKED",
+    );
   });
-  await reject(api.assertActiveLegacyAssetsProducerSession(captured), "GATE_REVOKED");
+  await reject(
+    api.assertActiveLegacyAssetsProducerSession(captured),
+    "GATE_REVOKED",
+  );
 });
 
 test("restore quarantine runs only inside the matching live exclusive session", async (t) => {
-  const f = await fixture(t), db = sqliteD1(), owner = id(); t.after(() => db.db.close());
-  db.db.exec("CREATE TABLE auth_users(id TEXT PRIMARY KEY); CREATE TABLE material_intakes(intake_id TEXT PRIMARY KEY,owner_id TEXT,payload TEXT); CREATE TABLE material_ocr_artifacts(owner_id TEXT,byte_length INTEGER,created_at TEXT); CREATE TABLE study_writer_lease(id TEXT PRIMARY KEY,owner TEXT,expires_at INTEGER)");
-  db.db.exec(fs.readFileSync(path.join(app, "cloud/migrations/0011-release-maintenance.sql"), "utf8").split("CREATE UNIQUE INDEX owner_rollback_revoke_once")[0]);
-  db.db.exec(fs.readFileSync(path.join(app, "cloud/migrations/stage2-drafts/0024-large-upload.sql"), "utf8"));
+  const f = await fixture(t),
+    db = sqliteD1(),
+    owner = id();
+  t.after(() => db.db.close());
+  db.db.exec(
+    "CREATE TABLE auth_users(id TEXT PRIMARY KEY); CREATE TABLE material_intakes(intake_id TEXT PRIMARY KEY,owner_id TEXT,payload TEXT); CREATE TABLE material_ocr_artifacts(owner_id TEXT,byte_length INTEGER,created_at TEXT); CREATE TABLE study_writer_lease(id TEXT PRIMARY KEY,owner TEXT,expires_at INTEGER)",
+  );
+  db.db.exec(
+    fs
+      .readFileSync(
+        path.join(app, "cloud/migrations/0011-release-maintenance.sql"),
+        "utf8",
+      )
+      .split("CREATE UNIQUE INDEX owner_rollback_revoke_once")[0],
+  );
+  db.db.exec(
+    fs.readFileSync(
+      path.join(app, "cloud/migrations/stage2-drafts/0024-large-upload.sql"),
+      "utf8",
+    ),
+  );
   db.db.prepare("INSERT INTO auth_users VALUES(?)").run(owner);
-  db.db.prepare("INSERT INTO study_writer_lease VALUES('study',?,?)").run("synthetic-restore", Date.now() + 600000);
+  db.db
+    .prepare("INSERT INTO study_writer_lease VALUES('study',?,?)")
+    .run("synthetic-restore", Date.now() + 600000);
   const epoch = f.readControl("epoch");
-  api.bindReleaseMaintenance(db, { mode: "isolated-development", syntheticAccountIds: [owner], deploymentRevision: epoch.deploymentRevision });
-  const controller = api.createReleaseMaintenanceController(db), authority = controller.authorize();
-  await controller.initialize(authority, { operationId: id(), revision: epoch.revision, state: "closed", manifestHash: epoch.manifestHash });
-  const state = api.recordMultipartStarted(api.createLargeUploadState({ ownerId: owner, operationId: id(), requestHash: "a".repeat(64), originalSha256: "b".repeat(64),
-    filename: "synthetic.pdf", courseId: id(), generateExercises: false, reviewBeforeArchive: true, createdAt: new Date().toISOString(), byteLength: 3 }), "old-upload");
-  db.db.prepare("INSERT INTO material_large_upload_operations VALUES(?,?,?,?,?,?)").run(owner, state.operationId, state.requestHash, state.revision, state.state, JSON.stringify(state));
-  const completedBytes = Uint8Array.of(1, 2, 3), completedSha = hash(completedBytes);
-  const completed = api.validateLargeUploadState({ ...state, operationId: id(), revision: id(), attemptId: id(), originalSha256: completedSha,
-    state: "complete", parts: [{ partNumber: 1, byteLength: 3, sha256: completedSha, etag: "synthetic" }] });
-  db.db.prepare("INSERT INTO material_large_upload_operations VALUES(?,?,?,?,?,?)").run(owner, completed.operationId, completed.requestHash, completed.revision, completed.state, JSON.stringify(completed));
-  const published = api.validateLargeUploadState({ ...completed, operationId: id(), revision: id(), attemptId: id(), state: "published", publishedIntakeId: id() });
-  db.db.prepare("INSERT INTO material_large_upload_operations VALUES(?,?,?,?,?,?)").run(owner, published.operationId, published.requestHash, published.revision, published.state, JSON.stringify(published));
-  const publishedId = await api.largeUploadOriginalId({ ownerId: owner, operationId: published.operationId, attemptId: published.attemptId,
-    uploadId: published.uploadId, byteLength: published.byteLength, originalSha256: published.originalSha256 });
-  db.db.prepare("INSERT INTO material_intakes VALUES(?,?,?)").run(published.publishedIntakeId, owner, JSON.stringify({ original: { ownerId: owner, originalId: publishedId, serverSha256: completedSha, privateStorageKey: `original/large/${owner}/${publishedId}` } }));
-  const fence = await api.createLargeUploadRestoreDbFence({ db, authority, epoch, leaseOwner: "synthetic-restore", async authorizationChecks() { return [{ sql: "SELECT 1", bindings: [] }]; } });
-  const isolated = new Miniflare({ modules: true, script: "export default {fetch(){return new Response('synthetic')}}", compatibilityDate: "2026-05-15",
-    host: "127.0.0.1", port: 0, inspectorPort: 0, cf: false, log: new NoOpLog(), r2Buckets: { ORIGINALS: `isolated-originals-${id()}` }, r2Persist: false });
+  api.bindReleaseMaintenance(db, {
+    mode: "isolated-development",
+    syntheticAccountIds: [owner],
+    deploymentRevision: epoch.deploymentRevision,
+  });
+  const controller = api.createReleaseMaintenanceController(db),
+    authority = controller.authorize();
+  await controller.initialize(authority, {
+    operationId: id(),
+    revision: epoch.revision,
+    state: "closed",
+    manifestHash: epoch.manifestHash,
+  });
+  const state = api.recordMultipartStarted(
+    api.createLargeUploadState({
+      ownerId: owner,
+      operationId: id(),
+      requestHash: "a".repeat(64),
+      originalSha256: "b".repeat(64),
+      filename: "synthetic.pdf",
+      courseId: id(),
+      generateExercises: false,
+      reviewBeforeArchive: true,
+      createdAt: new Date().toISOString(),
+      byteLength: 3,
+    }),
+    "old-upload",
+  );
+  db.db
+    .prepare("INSERT INTO material_large_upload_operations VALUES(?,?,?,?,?,?)")
+    .run(
+      owner,
+      state.operationId,
+      state.requestHash,
+      state.revision,
+      state.state,
+      JSON.stringify(state),
+    );
+  const completedBytes = Uint8Array.of(1, 2, 3),
+    completedSha = hash(completedBytes);
+  const completed = api.validateLargeUploadState({
+    ...state,
+    operationId: id(),
+    revision: id(),
+    attemptId: id(),
+    originalSha256: completedSha,
+    state: "complete",
+    parts: [
+      { partNumber: 1, byteLength: 3, sha256: completedSha, etag: "synthetic" },
+    ],
+  });
+  db.db
+    .prepare("INSERT INTO material_large_upload_operations VALUES(?,?,?,?,?,?)")
+    .run(
+      owner,
+      completed.operationId,
+      completed.requestHash,
+      completed.revision,
+      completed.state,
+      JSON.stringify(completed),
+    );
+  const published = api.validateLargeUploadState({
+    ...completed,
+    operationId: id(),
+    revision: id(),
+    attemptId: id(),
+    state: "published",
+    publishedIntakeId: id(),
+  });
+  db.db
+    .prepare("INSERT INTO material_large_upload_operations VALUES(?,?,?,?,?,?)")
+    .run(
+      owner,
+      published.operationId,
+      published.requestHash,
+      published.revision,
+      published.state,
+      JSON.stringify(published),
+    );
+  const publishedId = await api.largeUploadOriginalId({
+    ownerId: owner,
+    operationId: published.operationId,
+    attemptId: published.attemptId,
+    uploadId: published.uploadId,
+    byteLength: published.byteLength,
+    originalSha256: published.originalSha256,
+  });
+  db.db.prepare("INSERT INTO material_intakes VALUES(?,?,?)").run(
+    published.publishedIntakeId,
+    owner,
+    JSON.stringify({
+      original: {
+        ownerId: owner,
+        originalId: publishedId,
+        serverSha256: completedSha,
+        privateStorageKey: `original/large/${owner}/${publishedId}`,
+      },
+    }),
+  );
+  const fence = await api.createLargeUploadRestoreDbFence({
+    db,
+    authority,
+    epoch,
+    leaseOwner: "synthetic-restore",
+    async authorizationChecks() {
+      return [{ sql: "SELECT 1", bindings: [] }];
+    },
+  });
+  const isolated = new Miniflare({
+    modules: true,
+    script: "export default {fetch(){return new Response('synthetic')}}",
+    compatibilityDate: "2026-05-15",
+    host: "127.0.0.1",
+    port: 0,
+    inspectorPort: 0,
+    cf: false,
+    log: new NoOpLog(),
+    r2Buckets: { ORIGINALS: `isolated-originals-${id()}` },
+    r2Persist: false,
+  });
   t.after(() => isolated.dispose());
   const originalsBucket = await isolated.getR2Bucket("ORIGINALS");
-  const originalIdentity = { resourceId: `r2:synthetic:complete-target:${id()}`, handle: originalsBucket };
-  const databaseIdentity = { resourceId: "sqlite:synthetic:restore-target", handle: db };
-  const target = { databaseResourceId: databaseIdentity.resourceId, originals: { resourceId: originalIdentity.resourceId, namespace: null, bucket: originalsBucket } };
+  const originalIdentity = {
+    resourceId: `r2:synthetic:complete-target:${id()}`,
+    handle: originalsBucket,
+  };
+  const databaseIdentity = {
+    resourceId: "sqlite:synthetic:restore-target",
+    handle: db,
+  };
+  const target = {
+    databaseResourceId: databaseIdentity.resourceId,
+    originals: {
+      resourceId: originalIdentity.resourceId,
+      namespace: null,
+      bucket: originalsBucket,
+    },
+  };
   let retained;
-  await f.producer({ additionalResources: [{ role: "target-database", identity: databaseIdentity }, { role: "target-originals", identity: originalIdentity }] })
+  await f
+    .producer({
+      additionalResources: [
+        { role: "target-database", identity: databaseIdentity },
+        { role: "target-originals", identity: originalIdentity },
+      ],
+    })
     .withSession(f.request, async (_port, session) => {
       retained = session;
-      await assert.rejects(fence.verifyOriginalsInExclusiveScope(session, { ...target, databaseResourceId: "wrong-target" }));
-      await assert.rejects(fence.verifyOriginalsInExclusiveScope(session, { ...target, originals: { ...target.originals, namespace: { prefix: "original/", evidenceRef: "partial" } } }));
-      await assert.rejects(fence.verifyOriginalsInExclusiveScope(session, { ...target, originals: { ...target.originals, bucket: f.targetBucket } }));
-      assert.equal((await fence.repository.read(owner, state.operationId)).revision, state.revision);
-      await assert.rejects(fence.verifyOriginalsInExclusiveScope(session, target));
+      await assert.rejects(
+        fence.verifyOriginalsInExclusiveScope(session, {
+          ...target,
+          databaseResourceId: "wrong-target",
+        }),
+      );
+      await assert.rejects(
+        fence.verifyOriginalsInExclusiveScope(session, {
+          ...target,
+          originals: {
+            ...target.originals,
+            namespace: { prefix: "original/", evidenceRef: "partial" },
+          },
+        }),
+      );
+      await assert.rejects(
+        fence.verifyOriginalsInExclusiveScope(session, {
+          ...target,
+          originals: { ...target.originals, bucket: f.targetBucket },
+        }),
+      );
+      assert.equal(
+        (await fence.repository.read(owner, state.operationId)).revision,
+        state.revision,
+      );
+      await assert.rejects(
+        fence.verifyOriginalsInExclusiveScope(session, target),
+      );
       const key = `upload-staging/${owner}/${completed.operationId}/${completed.attemptId}`;
       await originalsBucket.put(key, Uint8Array.of(9, 9, 9));
-      await assert.rejects(fence.verifyOriginalsInExclusiveScope(session, target));
-      assert.equal((await fence.repository.read(owner, state.operationId)).revision, state.revision);
+      await assert.rejects(
+        fence.verifyOriginalsInExclusiveScope(session, target),
+      );
+      assert.equal(
+        (await fence.repository.read(owner, state.operationId)).revision,
+        state.revision,
+      );
       await originalsBucket.put(key, completedBytes);
-      await assert.rejects(fence.verifyOriginalsInExclusiveScope(session, target));
-      await originalsBucket.put(`original/large/${owner}/${publishedId}`, completedBytes);
-      const correct = db.db.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").get(published.publishedIntakeId).payload;
-      const forged = JSON.parse(correct); forged.original.privateStorageKey = `original/large/${id()}/${publishedId}`;
-      db.db.prepare("UPDATE material_intakes SET payload=? WHERE intake_id=?").run(JSON.stringify(forged), published.publishedIntakeId);
-      await assert.rejects(fence.verifyOriginalsInExclusiveScope(session, target));
-      assert.equal((await fence.repository.read(owner, state.operationId)).revision, state.revision);
-      db.db.prepare("UPDATE material_intakes SET payload=? WHERE intake_id=?").run(correct, published.publishedIntakeId);
-      assert.deepEqual(await fence.verifyOriginalsInExclusiveScope(session, target), { restartRequired: 1, verifiedOriginals: 2, grantsProductionAdmission: false });
+      await assert.rejects(
+        fence.verifyOriginalsInExclusiveScope(session, target),
+      );
+      await originalsBucket.put(
+        `original/large/${owner}/${publishedId}`,
+        completedBytes,
+      );
+      const correct = db.db
+        .prepare("SELECT payload FROM material_intakes WHERE intake_id=?")
+        .get(published.publishedIntakeId).payload;
+      const forged = JSON.parse(correct);
+      forged.original.privateStorageKey = `original/large/${id()}/${publishedId}`;
+      db.db
+        .prepare("UPDATE material_intakes SET payload=? WHERE intake_id=?")
+        .run(JSON.stringify(forged), published.publishedIntakeId);
+      await assert.rejects(
+        fence.verifyOriginalsInExclusiveScope(session, target),
+      );
+      assert.equal(
+        (await fence.repository.read(owner, state.operationId)).revision,
+        state.revision,
+      );
+      db.db
+        .prepare("UPDATE material_intakes SET payload=? WHERE intake_id=?")
+        .run(correct, published.publishedIntakeId);
+      assert.deepEqual(
+        await fence.verifyOriginalsInExclusiveScope(session, target),
+        {
+          restartRequired: 1,
+          verifiedOriginals: 2,
+          grantsProductionAdmission: false,
+        },
+      );
     });
-  await assert.rejects(fence.verifyOriginalsInExclusiveScope(retained, target), { code: "GATE_REVOKED" });
+  await assert.rejects(
+    fence.verifyOriginalsInExclusiveScope(retained, target),
+    { code: "GATE_REVOKED" },
+  );
 });
 
 test("session check returns the exact durable native witness bytes and their original hash", async (t) => {

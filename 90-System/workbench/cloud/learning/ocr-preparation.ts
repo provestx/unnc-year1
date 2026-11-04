@@ -7,7 +7,10 @@ import {
   type TrustedPrincipal,
 } from "../../lib/stage2-contracts";
 import type { PrivateStorage } from "../intake/ports";
-import { largeOriginalIsolation, type R2LargeUploadStorage } from "../intake/large-upload-storage";
+import {
+  largeOriginalIsolation,
+  type R2LargeUploadStorage,
+} from "../intake/large-upload-storage";
 import type { Statement } from "../intake/repository";
 import { largeUploadReservationSql } from "../intake/large-upload-quota";
 import { D1OcrRevisionStore, type OcrRevision } from "./ocr-revision";
@@ -68,11 +71,26 @@ export class ArchivedOcrPreparation {
       throw new IntakeError("SOURCE_UNAVAILABLE", 403);
     const ref = source.original.original;
     if (source.receipt.byteLength > 20 * 1024 * 1024) {
-      if (!this.options.largeUploads || !this.options.largeOriginalStorage || !(await this.options.largeOriginalStorage.verifyOriginal({ ownerId: ref.ownerId,
-        originalId: ref.originalId, byteLength: source.receipt.byteLength, serverSha256: source.receipt.serverSha256, ...largeOriginalIsolation(ref) }))) throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+      if (
+        !this.options.largeUploads ||
+        !this.options.largeOriginalStorage ||
+        !(await this.options.largeOriginalStorage.verifyOriginal({
+          ownerId: ref.ownerId,
+          originalId: ref.originalId,
+          byteLength: source.receipt.byteLength,
+          serverSha256: source.receipt.serverSha256,
+          ...largeOriginalIsolation(ref),
+        }))
+      )
+        throw new IntakeError("SOURCE_UNAVAILABLE", 403);
     } else {
       const bytes = await this.options.storage.get(ref.privateStorageKey);
-      if (!bytes || bytes.length !== source.receipt.byteLength || (await bytesHash(bytes)) !== source.receipt.serverSha256) throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+      if (
+        !bytes ||
+        bytes.length !== source.receipt.byteLength ||
+        (await bytesHash(bytes)) !== source.receipt.serverSha256
+      )
+        throw new IntakeError("SOURCE_UNAVAILABLE", 403);
     }
     return source;
   }
@@ -318,7 +336,10 @@ export class ArchivedOcrPreparation {
       state.plan ||
       page !== state.images.length + 1 ||
       page > state.pageCount ||
-      image.byteLength + previous.originalByteLength > (previous.originalByteLength >= 20 * 1024 * 1024 ? 100 * 1024 * 1024 : 20 * 1024 * 1024)
+      image.byteLength + previous.originalByteLength >
+        (previous.originalByteLength >= 20 * 1024 * 1024
+          ? 100 * 1024 * 1024
+          : 20 * 1024 * 1024)
     )
       throw new IntakeError("REVISION_CONFLICT", 409);
     let checkpoint: OcrVisualCheckpoint = {
@@ -384,7 +405,8 @@ export class ArchivedOcrPreparation {
       }>();
     if (!artifact) {
       const write = reservation.at(-1);
-      if (write?.success && write.meta.changes === 0) throw new IntakeError("USAGE_LIMIT", 429);
+      if (write?.success && write.meta.changes === 0)
+        throw new IntakeError("USAGE_LIMIT", 429);
       throw new IntakeError("UNAVAILABLE", 503, true);
     }
     if (

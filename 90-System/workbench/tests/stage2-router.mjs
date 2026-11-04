@@ -36,21 +36,33 @@ const versionId = "33333333-3333-4333-8333-333333333333";
 
 test("large-upload route uses the installed coordinated dispatcher after authorization", async () => {
   const f = fixture();
-  let guarded = 0, legacy = 0;
-  f.adapters.largeUpload = async () => { legacy++; throw Error("unguarded path used"); };
+  let guarded = 0,
+    legacy = 0;
+  f.adapters.largeUpload = async () => {
+    legacy++;
+    throw Error("unguarded path used");
+  };
   f.adapters.largeUploadDispatch = async (request, principal) => {
     guarded++;
     assert.equal(principal, f.principal);
     assert.equal(request.method, "POST");
     return { state: "synthetic" };
   };
-  const response = await stage2Request(f.request("/api/local/v2/intake/large-start"), f.adapters);
+  const response = await stage2Request(
+    f.request("/api/local/v2/intake/large-start"),
+    f.adapters,
+  );
   assert.equal(response.status, 200);
   assert.equal((await response.json()).state, "synthetic");
   assert.equal(guarded, 1);
   assert.equal(legacy, 0);
   assert.equal(f.calls.mutation, 1);
-  const rejected = await stage2Request(f.request("/api/local/v2/intake/large-start", { headers: { "X-Workbench-CSRF": "wrong" } }), f.adapters);
+  const rejected = await stage2Request(
+    f.request("/api/local/v2/intake/large-start", {
+      headers: { "X-Workbench-CSRF": "wrong" },
+    }),
+    f.adapters,
+  );
   assert.equal(rejected.status, 403);
   assert.equal(guarded, 1);
 });
@@ -256,23 +268,62 @@ const operation = {
   intakeId,
 };
 test("large-upload entry stays disabled without an adapter and enforces CSRF before reading data", async () => {
-  const f = fixture(), path = "/api/local/v2/intake/large-start";
-  const input = { contractVersion: "unnc-stage2-v1", operationId: intakeId, filename: "synthetic.pdf", byteLength: 3,
-    originalSha256: "a".repeat(64), courseId: versionId, generateExercises: false, reviewBeforeArchive: true };
-  let response = await stage2Request(f.request(path, { body: JSON.stringify(input) }), f.adapters);
+  const f = fixture(),
+    path = "/api/local/v2/intake/large-start";
+  const input = {
+    contractVersion: "unnc-stage2-v1",
+    operationId: intakeId,
+    filename: "synthetic.pdf",
+    byteLength: 3,
+    originalSha256: "a".repeat(64),
+    courseId: versionId,
+    generateExercises: false,
+    reviewBeforeArchive: true,
+  };
+  let response = await stage2Request(
+    f.request(path, { body: JSON.stringify(input) }),
+    f.adapters,
+  );
   assert.equal(response.status, 503);
   assert.equal(f.calls.body, 0);
-  f.adapters.largeUpload = async (principal) => ({ async start(_principal, value) {
-    f.calls.service++; assert.equal(principal.accountId, id);
-    return { ...value, revision: crypto.randomUUID(), state: "uploading", parts: [], uploadId: "private-id" };
-  } });
-  response = await stage2Request(f.request(path, { body: JSON.stringify(input), headers: { "X-Workbench-CSRF": "wrong" } }), f.adapters);
+  f.adapters.largeUpload = async (principal) => ({
+    async start(_principal, value) {
+      f.calls.service++;
+      assert.equal(principal.accountId, id);
+      return {
+        ...value,
+        revision: crypto.randomUUID(),
+        state: "uploading",
+        parts: [],
+        uploadId: "private-id",
+      };
+    },
+  });
+  response = await stage2Request(
+    f.request(path, {
+      body: JSON.stringify(input),
+      headers: { "X-Workbench-CSRF": "wrong" },
+    }),
+    f.adapters,
+  );
   assert.equal(response.status, 403);
   assert.equal(f.calls.body, 0);
-  const tooLarge = await stage2Request(f.request("/api/local/v2/intake/large-part", { body: "x", headers: { "Content-Length": String(5 * 1024 * 1024 + 1), "Content-Type": "application/octet-stream" } }), f.adapters);
+  const tooLarge = await stage2Request(
+    f.request("/api/local/v2/intake/large-part", {
+      body: "x",
+      headers: {
+        "Content-Length": String(5 * 1024 * 1024 + 1),
+        "Content-Type": "application/octet-stream",
+      },
+    }),
+    f.adapters,
+  );
   assert.equal(tooLarge.status, 413);
   assert.equal(f.calls.body, 0);
-  response = await stage2Request(f.request(path, { body: JSON.stringify(input) }), f.adapters);
+  response = await stage2Request(
+    f.request(path, { body: JSON.stringify(input) }),
+    f.adapters,
+  );
   assert.equal(response.status, 200);
   const value = await response.json();
   assert.equal(value.state, "uploading");

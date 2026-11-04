@@ -79,7 +79,10 @@ export async function createVisualBatchState(input: {
     const bytes = group.reduce((sum, image) => sum + image.byteLength, 0);
     if (
       bytes > 8 * 1024 * 1024 ||
-      bytes + input.originalByteLength > (input.originalByteLength >= 20 * 1024 * 1024 ? 100 * 1024 * 1024 : 20 * 1024 * 1024)
+      bytes + input.originalByteLength >
+        (input.originalByteLength >= 20 * 1024 * 1024
+          ? 100 * 1024 * 1024
+          : 20 * 1024 * 1024)
     )
       reject();
     groups.push(group);

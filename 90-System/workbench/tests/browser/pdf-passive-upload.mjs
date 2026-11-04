@@ -198,76 +198,179 @@ test("archived PDF above 20 MiB renders the original page through file ranges", 
   syntheticPdf(file, 21 * 1024 * 1024);
   const context = await browser.newContext();
   try {
-    const page = await context.newPage(); await page.goto(origin);
-    await page.waitForFunction(() => typeof window.runArchivedFile === "function");
-    await page.evaluate(() => { const input = document.createElement("input"); input.type = "file"; input.id = "large-fixture"; document.body.append(input); });
+    const page = await context.newPage();
+    await page.goto(origin);
+    await page.waitForFunction(
+      () => typeof window.runArchivedFile === "function",
+    );
+    await page.evaluate(() => {
+      const input = document.createElement("input");
+      input.type = "file";
+      input.id = "large-fixture";
+      document.body.append(input);
+    });
     await page.locator("#large-fixture").setInputFiles(file);
-    assert.deepEqual(await page.evaluate(() => window.runArchivedFile(document.querySelector("#large-fixture").files[0])), ["page-1.png"]);
-  } finally { await context.close(); }
+    assert.deepEqual(
+      await page.evaluate(() =>
+        window.runArchivedFile(
+          document.querySelector("#large-fixture").files[0],
+        ),
+      ),
+      ["page-1.png"],
+    );
+  } finally {
+    await context.close();
+  }
 });
 
 test("real scanned PDFs generate bounded recognition images at the exact 20 MiB boundary", async (t) => {
-  const exact = path.join(temp, "synthetic-scan-exact.pdf"), below = path.join(temp, "synthetic-scan-below.pdf"), text = path.join(temp, "synthetic-text-exact.pdf");
+  const exact = path.join(temp, "synthetic-scan-exact.pdf"),
+    below = path.join(temp, "synthetic-scan-below.pdf"),
+    text = path.join(temp, "synthetic-text-exact.pdf");
   syntheticPdf(exact, 20 * 1024 * 1024, false, true);
   syntheticPdf(below, 20 * 1024 * 1024 - 65536, false, true);
   syntheticPdf(text, 20 * 1024 * 1024);
   const context = await browser.newContext();
   try {
-    const page = await context.newPage(); await page.goto(origin);
+    const page = await context.newPage();
+    await page.goto(origin);
     await page.waitForFunction(() => typeof window.runPdfFile === "function");
-    await page.evaluate(() => { const input = document.createElement("input"); input.type = "file"; input.id = "scan-fixture"; document.body.append(input); });
+    await page.evaluate(() => {
+      const input = document.createElement("input");
+      input.type = "file";
+      input.id = "scan-fixture";
+      document.body.append(input);
+    });
     await page.locator("#scan-fixture").setInputFiles(exact);
-    const boundary = await page.evaluate(() => window.runPdfFile(document.querySelector("#scan-fixture").files[0]));
+    const boundary = await page.evaluate(() =>
+      window.runPdfFile(document.querySelector("#scan-fixture").files[0]),
+    );
     assert.equal(boundary.originalOnly, false);
     assert.equal(boundary.images, 1);
     assert.ok(boundary.imageBytes > 0 && boundary.imageBytes <= 512 * 1024);
-    const images = await page.evaluate(() => window.runPdfFileImages(document.querySelector("#scan-fixture").files[0]));
+    const images = await page.evaluate(() =>
+      window.runPdfFileImages(document.querySelector("#scan-fixture").files[0]),
+    );
     let classified = 0;
     let f;
-    f = await runtimeFixture(t, { runtime: "SQLite", provider: {
-      provider: "deepseek", mode: "synthetic", async classify(input) {
-        classified++;
-        assert.equal(input.document.visualPageCount, 1);
-        assert.equal(input.extractedPages[0].text, "");
-        const artifacts = await f.DB.prepare("SELECT private_ref FROM material_intake_artifacts WHERE intake_id=? AND private_ref LIKE 'visual/%'").bind(input.intakeId).all();
-        assert.equal(artifacts.results.length, 1);
-        assert.deepEqual(await f.storage.get(artifacts.results[0].private_ref), Uint8Array.from(images[0].bytes));
-        const visualPages = [{ page: 1, unit: "page", text: "SYNTHETIC_SOURCE_ONLY" }];
-        const draft = { schemaVersion: "unnc-stage2-v1", classification: { courseId: null, academicYear: null, term: null, officialWeek: null, materialType: "lecture", title: "Synthetic scan", confidence: "low", evidence: [{ page: 1, unit: "page", excerpt: "SYNTHETIC_SOURCE_ONLY" }] }, tasks: [], warnings: [] };
-        return { visualPages, draft };
+    f = await runtimeFixture(t, {
+      runtime: "SQLite",
+      provider: {
+        provider: "deepseek",
+        mode: "synthetic",
+        async classify(input) {
+          classified++;
+          assert.equal(input.document.visualPageCount, 1);
+          assert.equal(input.extractedPages[0].text, "");
+          const artifacts = await f.DB.prepare(
+            "SELECT private_ref FROM material_intake_artifacts WHERE intake_id=? AND private_ref LIKE 'visual/%'",
+          )
+            .bind(input.intakeId)
+            .all();
+          assert.equal(artifacts.results.length, 1);
+          assert.deepEqual(
+            await f.storage.get(artifacts.results[0].private_ref),
+            Uint8Array.from(images[0].bytes),
+          );
+          const visualPages = [
+            { page: 1, unit: "page", text: "SYNTHETIC_SOURCE_ONLY" },
+          ];
+          const draft = {
+            schemaVersion: "unnc-stage2-v1",
+            classification: {
+              courseId: null,
+              academicYear: null,
+              term: null,
+              officialWeek: null,
+              materialType: "lecture",
+              title: "Synthetic scan",
+              confidence: "low",
+              evidence: [
+                { page: 1, unit: "page", excerpt: "SYNTHETIC_SOURCE_ONLY" },
+              ],
+            },
+            tasks: [],
+            warnings: [],
+          };
+          return { visualPages, draft };
+        },
       },
-    } });
+    });
     const form = new FormData();
-    form.set("contractVersion", "unnc-stage2-v1"); form.set("operationId", crypto.randomUUID());
+    form.set("contractVersion", "unnc-stage2-v1");
+    form.set("operationId", crypto.randomUUID());
     form.set("filename", "synthetic-scan-exact.pdf");
-    form.set("file", new Blob([fs.readFileSync(exact)], { type: "application/pdf" }), "synthetic-scan-exact.pdf");
-    form.set("image1", new Blob([Uint8Array.from(images[0].bytes)], { type: images[0].type }), "page-1.png");
-    const upload = await f.call(ALICE, "/intake/upload", { method: "POST", form });
+    form.set(
+      "file",
+      new Blob([fs.readFileSync(exact)], { type: "application/pdf" }),
+      "synthetic-scan-exact.pdf",
+    );
+    form.set(
+      "image1",
+      new Blob([Uint8Array.from(images[0].bytes)], { type: images[0].type }),
+      "page-1.png",
+    );
+    const upload = await f.call(ALICE, "/intake/upload", {
+      method: "POST",
+      form,
+    });
     assert.equal(upload.status, 200, await upload.clone().text());
-    const staged = await upload.json(); await f.flush();
-    const read = await f.call(ALICE, `/intake/status?intakeId=${staged.intakeId}`);
+    const staged = await upload.json();
+    await f.flush();
+    const read = await f.call(
+      ALICE,
+      `/intake/status?intakeId=${staged.intakeId}`,
+    );
     const parsed = await read.json();
     assert.equal(parsed.state, "awaiting_confirmation");
     assert.equal(parsed.document.visualPageCount, 1);
-    assert.equal(parsed.modelJob.state, "complete", JSON.stringify({ modelJob: parsed.modelJob, failure: parsed.failure, classified }));
+    assert.equal(
+      parsed.modelJob.state,
+      "complete",
+      JSON.stringify({
+        modelJob: parsed.modelJob,
+        failure: parsed.failure,
+        classified,
+      }),
+    );
     assert.equal(classified, 1);
-    for (const [filename, imageSize] of [["synthetic-scan-exact.pdf", 512 * 1024 + 1], ["not-pdf.docx", 1]]) {
+    for (const [filename, imageSize] of [
+      ["synthetic-scan-exact.pdf", 512 * 1024 + 1],
+      ["not-pdf.docx", 1],
+    ]) {
       const rejected = new FormData();
-      rejected.set("contractVersion", "unnc-stage2-v1"); rejected.set("operationId", crypto.randomUUID());
+      rejected.set("contractVersion", "unnc-stage2-v1");
+      rejected.set("operationId", crypto.randomUUID());
       rejected.set("filename", filename);
       rejected.set("file", new Blob([fs.readFileSync(exact)]), filename);
-      rejected.set("image1", new Blob([new Uint8Array(imageSize)], { type: "image/png" }), "page.png");
-      const response = await f.call(ALICE, "/intake/upload", { method: "POST", form: rejected });
+      rejected.set(
+        "image1",
+        new Blob([new Uint8Array(imageSize)], { type: "image/png" }),
+        "page.png",
+      );
+      const response = await f.call(ALICE, "/intake/upload", {
+        method: "POST",
+        form: rejected,
+      });
       assert.equal(response.status, 413, filename);
     }
     await page.locator("#scan-fixture").setInputFiles(below);
-    const smaller = await page.evaluate(() => window.runPdfFile(document.querySelector("#scan-fixture").files[0]));
+    const smaller = await page.evaluate(() =>
+      window.runPdfFile(document.querySelector("#scan-fixture").files[0]),
+    );
     assert.equal(smaller.originalOnly, false);
     assert.equal(smaller.images, 1);
     assert.ok(smaller.imageBytes > 0 && smaller.imageBytes <= 65536);
     await page.locator("#scan-fixture").setInputFiles(text);
-    assert.deepEqual(await page.evaluate(() => window.runPdfFile(document.querySelector("#scan-fixture").files[0])), { originalOnly: false, images: 0, imageBytes: 0 });
-  } finally { await context.close(); }
+    assert.deepEqual(
+      await page.evaluate(() =>
+        window.runPdfFile(document.querySelector("#scan-fixture").files[0]),
+      ),
+      { originalOnly: false, images: 0, imageBytes: 0 },
+    );
+  } finally {
+    await context.close();
+  }
 });
 
 test("browser accepts passive PDF features, ignores actions and shows an accurate password error", async () => {

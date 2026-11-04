@@ -74,10 +74,21 @@ import {
   verifyTextBatchState,
 } from "./batch-state";
 import { runTextBatchStep } from "./text-batch-runner";
-import { validateLargeUploadState, type LargeUploadState } from "./large-upload-state";
-import { LARGE_UPLOAD_MAX_BYTES, largeUploadOriginalId, isIsolatedLargeOriginal, R2LargeUploadStorage } from "./large-upload-storage";
+import {
+  validateLargeUploadState,
+  type LargeUploadState,
+} from "./large-upload-state";
+import {
+  LARGE_UPLOAD_MAX_BYTES,
+  largeUploadOriginalId,
+  isIsolatedLargeOriginal,
+  R2LargeUploadStorage,
+} from "./large-upload-storage";
 import { ordinaryCombinedLimit } from "../../lib/intake/upload-limits";
-import { planPreparedLargePdf, LargePdfPreparationWriter } from "./large-pdf-preparation";
+import {
+  planPreparedLargePdf,
+  LargePdfPreparationWriter,
+} from "./large-pdf-preparation";
 import { streamLargePdfVisuals } from "./large-pdf-stream";
 import {
   createVisualBatchState,
@@ -204,14 +215,45 @@ export class IntakeService implements IntakePort {
   private timestamp() {
     return this.now().toISOString();
   }
-  private async originalVerified(original: IntakeRecord["original"], byteLength: number): Promise<boolean> {
-    if (byteLength > MAX_BYTES || isIsolatedLargeOriginal(original.ownerId, original.originalId, original.privateStorageKey)) {
-      if (!this.options.repository.options.largeUploads || !this.options.largeOriginalStorage) return false;
-      return Boolean(await this.options.largeOriginalStorage.verifyOriginal({ ownerId: original.ownerId, originalId: original.originalId,
-        byteLength, serverSha256: original.serverSha256, ...(isIsolatedLargeOriginal(original.ownerId, original.originalId, original.privateStorageKey) ? { isolated: true as const } : {}) }));
+  private async originalVerified(
+    original: IntakeRecord["original"],
+    byteLength: number,
+  ): Promise<boolean> {
+    if (
+      byteLength > MAX_BYTES ||
+      isIsolatedLargeOriginal(
+        original.ownerId,
+        original.originalId,
+        original.privateStorageKey,
+      )
+    ) {
+      if (
+        !this.options.repository.options.largeUploads ||
+        !this.options.largeOriginalStorage
+      )
+        return false;
+      return Boolean(
+        await this.options.largeOriginalStorage.verifyOriginal({
+          ownerId: original.ownerId,
+          originalId: original.originalId,
+          byteLength,
+          serverSha256: original.serverSha256,
+          ...(isIsolatedLargeOriginal(
+            original.ownerId,
+            original.originalId,
+            original.privateStorageKey,
+          )
+            ? { isolated: true as const }
+            : {}),
+        }),
+      );
     }
     const bytes = await this.options.storage.get(original.privateStorageKey);
-    return Boolean(bytes && bytes.length === byteLength && await bytesHash(bytes) === original.serverSha256);
+    return Boolean(
+      bytes &&
+      bytes.length === byteLength &&
+      (await bytesHash(bytes)) === original.serverSha256,
+    );
   }
   private unexpired(record: IntakeRecord) {
     if (this.now().getTime() >= Date.parse(record.status.retentionUntil))
@@ -248,12 +290,23 @@ export class IntakeService implements IntakePort {
       !uuid.safeParse(record.ownerId).success ||
       !uuid.safeParse(record.original.originalId).success ||
       record.original.ownerId !== record.ownerId ||
-      (record.original.privateStorageKey !== `original/${record.ownerId}/${record.original.originalId}` &&
-        !(this.options.repository.options.largeUploads && isIsolatedLargeOriginal(record.ownerId, record.original.originalId, record.original.privateStorageKey))) ||
+      (record.original.privateStorageKey !==
+        `original/${record.ownerId}/${record.original.originalId}` &&
+        !(
+          this.options.repository.options.largeUploads &&
+          isIsolatedLargeOriginal(
+            record.ownerId,
+            record.original.originalId,
+            record.original.privateStorageKey,
+          )
+        )) ||
       !sha256.safeParse(record.original.serverSha256).success ||
       !Number.isInteger(record.byteLength) ||
       record.byteLength < 1 ||
-      record.byteLength > (this.options.repository.options.largeUploads ? LARGE_UPLOAD_MAX_BYTES : MAX_BYTES)
+      record.byteLength >
+        (this.options.repository.options.largeUploads
+          ? LARGE_UPLOAD_MAX_BYTES
+          : MAX_BYTES)
     )
       throw new IntakeError("UNAVAILABLE", 503);
     const receipt = record.status.receipt;
@@ -480,58 +533,198 @@ export class IntakeService implements IntakePort {
   }
   // Reuse the existing account, course ownership and preference guards for
   // every durable large-upload transition. This does not enable its routes.
-  async largeUploadConsentChecks(principal: TrustedPrincipal, courseId: string): Promise<readonly Statement[]> {
-    return (await this.backgroundConsent(principal, { courseId, generateExercises: false })).consentChecks;
+  async largeUploadConsentChecks(
+    principal: TrustedPrincipal,
+    courseId: string,
+  ): Promise<readonly Statement[]> {
+    return (
+      await this.backgroundConsent(principal, {
+        courseId,
+        generateExercises: false,
+      })
+    ).consentChecks;
   }
   // Candidate internal handoff only. Do not expose until the large-file parser
   // and backup path support the original; staged completion alone is not intake.
-  async adoptLargePdf(principal: TrustedPrincipal, raw: LargeUploadState, largeStorage: R2LargeUploadStorage, allowOffice = false, allowImages = false, beforeDatabaseDispatch?: () => void): Promise<IntakeStatus> {
-    const owner = account(principal, "own:uploads:write"), state = validateLargeUploadState(raw);
-    const officeKind = allowOffice ? /\.(docx|pptx)$/i.exec(state.filename)?.[1].toLowerCase() : undefined;
-    const imageKind = allowImages ? /\.(png|jpe?g)$/i.exec(state.filename)?.[1].toLowerCase() : undefined;
-    if (!this.options.repository.options.largeUploads || state.ownerId !== owner || !state.uploadId ||
-        !["complete", "published"].includes(state.state) || (!/\.pdf$/i.test(state.filename) && !officeKind && !imageKind))
+  async adoptLargePdf(
+    principal: TrustedPrincipal,
+    raw: LargeUploadState,
+    largeStorage: R2LargeUploadStorage,
+    allowOffice = false,
+    allowImages = false,
+    beforeDatabaseDispatch?: () => void,
+  ): Promise<IntakeStatus> {
+    const owner = account(principal, "own:uploads:write"),
+      state = validateLargeUploadState(raw);
+    const officeKind = allowOffice
+      ? /\.(docx|pptx)$/i.exec(state.filename)?.[1].toLowerCase()
+      : undefined;
+    const imageKind = allowImages
+      ? /\.(png|jpe?g)$/i.exec(state.filename)?.[1].toLowerCase()
+      : undefined;
+    if (
+      !this.options.repository.options.largeUploads ||
+      state.ownerId !== owner ||
+      !state.uploadId ||
+      !["complete", "published"].includes(state.state) ||
+      (!/\.pdf$/i.test(state.filename) && !officeKind && !imageKind)
+    )
       throw new IntakeError("INVALID_INPUT", 422);
-    const mediaType = officeKind === "docx" ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document" : officeKind === "pptx" ? "application/vnd.openxmlformats-officedocument.presentationml.presentation" : imageKind ? (imageKind === "png" ? "image/png" : "image/jpeg") : "application/pdf";
-    const sourceUnit = officeKind === "docx" ? "document" : officeKind === "pptx" ? "slide" : imageKind ? "image" : "page";
-    const autoProcess = { courseId: state.courseId, generateExercises: state.generateExercises,
-      ...(state.reviewBeforeArchive ? { reviewBeforeArchive: true as const } : {}) };
-    const hash = await requestHash({ contractVersion: CONTRACT_VERSION, operationId: state.operationId, filename: state.filename,
-      serverSha256: state.originalSha256, byteLength: state.byteLength, autoProcess });
-    const old = await this.replay(owner, routes.upload, state.operationId, hash);
-    if (old?.state === "complete") { beforeDatabaseDispatch?.(); return this.recoveredUpload(old, owner, state.originalSha256, state.byteLength); }
-    if (state.state !== "complete") throw new IntakeError("REVISION_CONFLICT", 409);
+    const mediaType =
+      officeKind === "docx"
+        ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        : officeKind === "pptx"
+          ? "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+          : imageKind
+            ? imageKind === "png"
+              ? "image/png"
+              : "image/jpeg"
+            : "application/pdf";
+    const sourceUnit =
+      officeKind === "docx"
+        ? "document"
+        : officeKind === "pptx"
+          ? "slide"
+          : imageKind
+            ? "image"
+            : "page";
+    const autoProcess = {
+      courseId: state.courseId,
+      generateExercises: state.generateExercises,
+      ...(state.reviewBeforeArchive
+        ? { reviewBeforeArchive: true as const }
+        : {}),
+    };
+    const hash = await requestHash({
+      contractVersion: CONTRACT_VERSION,
+      operationId: state.operationId,
+      filename: state.filename,
+      serverSha256: state.originalSha256,
+      byteLength: state.byteLength,
+      autoProcess,
+    });
+    const old = await this.replay(
+      owner,
+      routes.upload,
+      state.operationId,
+      hash,
+    );
+    if (old?.state === "complete") {
+      beforeDatabaseDispatch?.();
+      return this.recoveredUpload(
+        old,
+        owner,
+        state.originalSha256,
+        state.byteLength,
+      );
+    }
+    if (state.state !== "complete")
+      throw new IntakeError("REVISION_CONFLICT", 409);
     const expires = new Date(Date.parse(state.createdAt) + 7 * 86400000);
-    if (!Number.isFinite(expires.getTime()) || expires.getTime() <= this.now().getTime()) throw new IntakeError("RECLAIMED", 409);
-    const { authority, selectedCourse, consentChecks } = await this.backgroundConsent(principal, autoProcess);
-    const session = { ownerId: owner, operationId: state.operationId, attemptId: state.attemptId, uploadId: state.uploadId,
-      byteLength: state.byteLength, originalSha256: state.originalSha256 };
+    if (
+      !Number.isFinite(expires.getTime()) ||
+      expires.getTime() <= this.now().getTime()
+    )
+      throw new IntakeError("RECLAIMED", 409);
+    const { authority, selectedCourse, consentChecks } =
+      await this.backgroundConsent(principal, autoProcess);
+    const session = {
+      ownerId: owner,
+      operationId: state.operationId,
+      attemptId: state.attemptId,
+      uploadId: state.uploadId,
+      byteLength: state.byteLength,
+      originalSha256: state.originalSha256,
+    };
     const proof = await largeStorage.verify(session);
     if (!proof) throw new IntakeError("SOURCE_UNAVAILABLE", 403);
     const originalId = await largeUploadOriginalId(session);
-    const idHash = await requestHash({ namespace: "large-upload-intake-v1", ownerId: owner, operationId: state.operationId });
+    const idHash = await requestHash({
+      namespace: "large-upload-intake-v1",
+      ownerId: owner,
+      operationId: state.operationId,
+    });
     const intakeId = `${idHash.slice(0, 8)}-${idHash.slice(8, 12)}-4${idHash.slice(13, 16)}-8${idHash.slice(17, 20)}-${idHash.slice(20, 32)}`;
     const stamp = state.createdAt;
-    const status: IntakeStatus = { contractVersion: CONTRACT_VERSION, intakeId, revision: state.revision, state: "staged", attempt: 0,
-      receipt: null, document: { mediaType, sourceUnit, unitCount: null }, draft: null, failure: null, retentionUntil: expires.toISOString() };
+    const status: IntakeStatus = {
+      contractVersion: CONTRACT_VERSION,
+      intakeId,
+      revision: state.revision,
+      state: "staged",
+      attempt: 0,
+      receipt: null,
+      document: { mediaType, sourceUnit, unitCount: null },
+      draft: null,
+      failure: null,
+      retentionUntil: expires.toISOString(),
+    };
     const record: IntakeRecord = {
-      autoProcess: { version: 1, authorizationRevision: crypto.randomUUID(), grantRevision: authority.principal.grantRevision, ...autoProcess,
-        courseName: selectedCourse.course.name, coursePreferenceRevision: selectedCourse.preferenceRevision, coursePreferencePayload: selectedCourse.preferencePayload,
-        requestedAt: stamp, uploadOperationId: state.operationId, uploadRequestHash: hash, sourceSha256: state.originalSha256,
-        parseOperationId: crypto.randomUUID(), archiveOperationId: crypto.randomUUID(), revokedAt: null, reviewRequired: true, state: "queued", stage: "parse", errorCode: null, lease: null },
-      status, ownerId: owner, filename: state.filename, original: { originalId, ownerId: owner, serverSha256: state.originalSha256, privateStorageKey: largeStorage.originalKey(owner, originalId) },
-      byteLength: state.byteLength, pages: [], parsedRevision: null, draft: null, touchedAt: stamp, uploadedAt: stamp, parseAttempts: 0, workDeadline: null,
+      autoProcess: {
+        version: 1,
+        authorizationRevision: crypto.randomUUID(),
+        grantRevision: authority.principal.grantRevision,
+        ...autoProcess,
+        courseName: selectedCourse.course.name,
+        coursePreferenceRevision: selectedCourse.preferenceRevision,
+        coursePreferencePayload: selectedCourse.preferencePayload,
+        requestedAt: stamp,
+        uploadOperationId: state.operationId,
+        uploadRequestHash: hash,
+        sourceSha256: state.originalSha256,
+        parseOperationId: crypto.randomUUID(),
+        archiveOperationId: crypto.randomUUID(),
+        revokedAt: null,
+        reviewRequired: true,
+        state: "queued",
+        stage: "parse",
+        errorCode: null,
+        lease: null,
+      },
+      status,
+      ownerId: owner,
+      filename: state.filename,
+      original: {
+        originalId,
+        ownerId: owner,
+        serverSha256: state.originalSha256,
+        privateStorageKey: largeStorage.originalKey(owner, originalId),
+      },
+      byteLength: state.byteLength,
+      pages: [],
+      parsedRevision: null,
+      draft: null,
+      touchedAt: stamp,
+      uploadedAt: stamp,
+      parseAttempts: 0,
+      workDeadline: null,
     };
     beforeDatabaseDispatch?.();
     await this.options.repository.stageLargeArtifact(record);
     const promoted = await largeStorage.promote(session, proof);
     try {
-      await this.options.repository.create(record, this.op(owner, routes.upload, state.operationId, hash, status), [], consentChecks, { state, proof: promoted });
+      await this.options.repository.create(
+        record,
+        this.op(owner, routes.upload, state.operationId, hash, status),
+        [],
+        consentChecks,
+        { state, proof: promoted },
+      );
     } catch (error) {
       // A lost transaction response is not proof of rollback. Preserve both
       // objects and replay the exact operation before considering any retry.
-      const replay = await this.replay(owner, routes.upload, state.operationId, hash);
-      if (replay?.state === "complete") return this.recoveredUpload(replay, owner, state.originalSha256, state.byteLength);
+      const replay = await this.replay(
+        owner,
+        routes.upload,
+        state.operationId,
+        hash,
+      );
+      if (replay?.state === "complete")
+        return this.recoveredUpload(
+          replay,
+          owner,
+          state.originalSha256,
+          state.byteLength,
+        );
       throw error;
     }
     await this.dispatch(record);
@@ -551,7 +744,8 @@ export class IntakeService implements IntakePort {
       input.bytes.length +
       (input.images ?? []).reduce((n, bytes) => n + bytes.length, 0);
     if (
-      uploadByteLength > ordinaryCombinedLimit(input.bytes.length, input.filename) ||
+      uploadByteLength >
+        ordinaryCombinedLimit(input.bytes.length, input.filename) ||
       uploadByteLength - input.bytes.length > 8 * 1024 * 1024
     )
       throw new IntakeError("INVALID_INPUT", 413);
@@ -787,19 +981,30 @@ export class IntakeService implements IntakePort {
     if (
       !intent ||
       !(preparation?.version === 1 || largePreparation?.version === 1) ||
-      (preparation && intent.uploadOperationId !== preparation.uploadOperationId) ||
-      (largePreparation && (largePreparation.originalSha256 !== record.original.serverSha256 ||
-        (record.status.modelJob?.state !== "complete" && largePreparation.sourceHash !== await requestHash(record.pages)) || !Array.isArray(largePreparation.images) || largePreparation.images.some((image, index) =>
-          image.page !== index + 1 || !sha256.safeParse(image.sha256).success))) ||
+      (preparation &&
+        intent.uploadOperationId !== preparation.uploadOperationId) ||
+      (largePreparation &&
+        (largePreparation.originalSha256 !== record.original.serverSha256 ||
+          (record.status.modelJob?.state !== "complete" &&
+            largePreparation.sourceHash !==
+              (await requestHash(record.pages))) ||
+          !Array.isArray(largePreparation.images) ||
+          largePreparation.images.some(
+            (image, index) =>
+              image.page !== index + 1 ||
+              !sha256.safeParse(image.sha256).success,
+          ))) ||
       intent.revokedAt ||
       principal.kind !== "account" ||
       principal.grantRevision !== intent.grantRevision ||
       record.ownerId !== owner ||
-      (preparation && (!Array.isArray(preparation.images) ||
-      preparation.images.some(
-        (image, index) =>
-          image.page !== index + 9 || !sha256.safeParse(image.sha256).success,
-      )))
+      (preparation &&
+        (!Array.isArray(preparation.images) ||
+          preparation.images.some(
+            (image, index) =>
+              image.page !== index + 9 ||
+              !sha256.safeParse(image.sha256).success,
+          )))
     )
       throw new IntakeError("NOT_FOUND", 404);
     this.unexpired(record);
@@ -832,7 +1037,9 @@ export class IntakeService implements IntakePort {
               ? "staged"
               : "parsing"
             : (largePreparation?.state ?? preparation!.state),
-      stagedThrough: largePreparation ? largePreparation.images.length : 8 + preparation!.images.length,
+      stagedThrough: largePreparation
+        ? largePreparation.images.length
+        : 8 + preparation!.images.length,
       totalPages,
       resumable,
     });
@@ -867,7 +1074,8 @@ export class IntakeService implements IntakePort {
       !intent ||
       !plan ||
       !job ||
-      (previous.visualPreparation?.state !== "ready" && previous.largePdfPreparation?.state !== "ready") ||
+      (previous.visualPreparation?.state !== "ready" &&
+        previous.largePdfPreparation?.state !== "ready") ||
       plan.ownerId !== owner ||
       plan.intakeId !== input.intakeId ||
       plan.parentOperationId !== job.operationId ||
@@ -880,7 +1088,10 @@ export class IntakeService implements IntakePort {
     const original = await this.options.repository.original(
       previous.original.originalId,
     );
-    const sourceVerified = await this.originalVerified(previous.original, previous.byteLength);
+    const sourceVerified = await this.originalVerified(
+      previous.original,
+      previous.byteLength,
+    );
     const parent = await this.options.repository.operation(
       owner,
       routes.draft,
@@ -1620,32 +1831,74 @@ export class IntakeService implements IntakePort {
   // Restore may give an identical object a new R2 version. Rebind only after
   // rehashing the owner-bound original under the current automatic lease. The
   // source hash, page plan, operation IDs and capture states never change.
-  async rebindLargePdfOriginal(authority: AutomaticIntakeAuthority, record: IntakeRecord): Promise<IntakeRecord> {
-    const context = automaticAuthorityContext(authority, this.options.repository, record);
-    const prep = record.largePdfPreparation, large = this.options.largeOriginalStorage;
+  async rebindLargePdfOriginal(
+    authority: AutomaticIntakeAuthority,
+    record: IntakeRecord,
+  ): Promise<IntakeRecord> {
+    const context = automaticAuthorityContext(
+      authority,
+      this.options.repository,
+      record,
+    );
+    const prep = record.largePdfPreparation,
+      large = this.options.largeOriginalStorage;
     if (!prep || record.status.modelJob?.state === "complete") return record;
-    if (!large || prep.originalSha256 !== record.original.serverSha256 || record.original.ownerId !== record.ownerId ||
-        prep.sourceHash !== await requestHash(record.pages) || !["collecting", "ready"].includes(prep.state))
+    if (
+      !large ||
+      prep.originalSha256 !== record.original.serverSha256 ||
+      record.original.ownerId !== record.ownerId ||
+      prep.sourceHash !== (await requestHash(record.pages)) ||
+      !["collecting", "ready"].includes(prep.state)
+    )
       throw new IntakeError("SOURCE_UNAVAILABLE", 403);
-    const original = { ownerId: record.ownerId, originalId: record.original.originalId, byteLength: record.byteLength,
-      serverSha256: record.original.serverSha256, ...(isIsolatedLargeOriginal(record.ownerId, record.original.originalId, record.original.privateStorageKey) ? { isolated: true as const } : {}) };
-    if (record.original.privateStorageKey !== `original/${original.isolated ? "large/" : ""}${record.ownerId}/${record.original.originalId}`)
+    const original = {
+      ownerId: record.ownerId,
+      originalId: record.original.originalId,
+      byteLength: record.byteLength,
+      serverSha256: record.original.serverSha256,
+      ...(isIsolatedLargeOriginal(
+        record.ownerId,
+        record.original.originalId,
+        record.original.privateStorageKey,
+      )
+        ? { isolated: true as const }
+        : {}),
+    };
+    if (
+      record.original.privateStorageKey !==
+      `original/${original.isolated ? "large/" : ""}${record.ownerId}/${record.original.originalId}`
+    )
       throw new IntakeError("SOURCE_UNAVAILABLE", 403);
-    if (await large.matchesVerifiedVersion(original, prep.originalVersion)) return record;
+    if (await large.matchesVerifiedVersion(original, prep.originalVersion))
+      return record;
     const controller = new AbortController();
     try {
-      const proof = await this.withTimeout(large.verifyOriginal(original, controller.signal), controller);
+      const proof = await this.withTimeout(
+        large.verifyOriginal(original, controller.signal),
+        controller,
+      );
       if (!proof) throw new IntakeError("SOURCE_UNAVAILABLE", 403);
-      const version = large.verifiedVersion(original, proof), next = this.next(record);
+      const version = large.verifiedVersion(original, proof),
+        next = this.next(record);
       next.largePdfPreparation = { ...prep, originalVersion: version };
       if (next.status.modelJob) {
-        if (next.status.modelJob.revision !== record.status.revision) throw new IntakeError("REVISION_CONFLICT", 409);
+        if (next.status.modelJob.revision !== record.status.revision)
+          throw new IntakeError("REVISION_CONFLICT", 409);
         next.status.modelJob.revision = next.status.revision;
       }
-      if (!(await this.options.repository.change(record, next, undefined, context.executionChecks)))
+      if (
+        !(await this.options.repository.change(
+          record,
+          next,
+          undefined,
+          context.executionChecks,
+        ))
+      )
         throw new IntakeError("REVISION_CONFLICT", 409);
       return next;
-    } finally { controller.abort(); }
+    } finally {
+      controller.abort();
+    }
   }
   async process(
     job: ParseJob,
@@ -1668,8 +1921,12 @@ export class IntakeService implements IntakePort {
         (automaticChecks.length &&
           previous.autoProcess &&
           previous.status.state === "parsing" &&
-          ((!previous.workDeadline && ["collecting", "ready"].includes(previous.largePdfPreparation?.state ?? "")) ||
-          (!!previous.workDeadline && Date.parse(previous.workDeadline) <= this.now().getTime())))
+          ((!previous.workDeadline &&
+            ["collecting", "ready"].includes(
+              previous.largePdfPreparation?.state ?? "",
+            )) ||
+            (!!previous.workDeadline &&
+              Date.parse(previous.workDeadline) <= this.now().getTime())))
       )
     )
       return false;
@@ -1688,17 +1945,30 @@ export class IntakeService implements IntakePort {
       original.original.serverSha256 !== previous.original.serverSha256
     )
       throw new IntakeError("UNAVAILABLE", 503);
-    if (previous.largePdfPreparation && previous.status.state === "validating") {
+    if (
+      previous.largePdfPreparation &&
+      previous.status.state === "validating"
+    ) {
       const resumed = this.next(previous, "parsing");
-      if (!(await this.options.repository.change(previous, resumed, undefined, automaticChecks))) return false;
+      if (
+        !(await this.options.repository.change(
+          previous,
+          resumed,
+          undefined,
+          automaticChecks,
+        ))
+      )
+        return false;
       previous = resumed;
     }
     if (previous.largePdfPreparation?.state === "collecting") {
-      if (!automaticChecks.length || !previous.autoProcess) throw new IntakeError("FORBIDDEN", 403);
+      if (!automaticChecks.length || !previous.autoProcess)
+        throw new IntakeError("FORBIDDEN", 403);
       return this.continueLargePdfPreparation(previous, automaticChecks);
     }
     if (previous.largePdfPreparation?.state === "ready") {
-      if (!automaticChecks.length || !previous.autoProcess) throw new IntakeError("FORBIDDEN", 403);
+      if (!automaticChecks.length || !previous.autoProcess)
+        throw new IntakeError("FORBIDDEN", 403);
       return this.finishLargePdfPreparation(previous, automaticChecks);
     }
     if (previous.parseAttempts >= (this.options.maxAttempts || 3))
@@ -1732,36 +2002,126 @@ export class IntakeService implements IntakePort {
     try {
       let parse: () => Promise<import("./ports").ParsedDocument>;
       let originalVersion: string | undefined;
-      const largeDocument = previous.byteLength > MAX_BYTES ||
-        isIsolatedLargeOriginal(previous.ownerId, previous.original.originalId, previous.original.privateStorageKey) ||
-        (this.options.allowLargeImages && previous.byteLength > 8 * 1024 * 1024 && /\.(?:png|jpe?g)$/i.test(previous.filename));
+      const largeDocument =
+        previous.byteLength > MAX_BYTES ||
+        isIsolatedLargeOriginal(
+          previous.ownerId,
+          previous.original.originalId,
+          previous.original.privateStorageKey,
+        ) ||
+        (this.options.allowLargeImages &&
+          previous.byteLength > 8 * 1024 * 1024 &&
+          /\.(?:png|jpe?g)$/i.test(previous.filename));
       if (largeDocument) {
-        const storage = this.options.largeOriginalStorage, parser = this.options.parser.parseRange;
-        if (!this.options.repository.options.largeUploads || !storage || !parser ||
-            (!/\.pdf$/i.test(previous.filename) && !(this.options.allowLargeOffice && /\.(?:docx|pptx)$/i.test(previous.filename)) &&
-              !(this.options.allowLargeImages && /\.(?:png|jpe?g)$/i.test(previous.filename))))
+        const storage = this.options.largeOriginalStorage,
+          parser = this.options.parser.parseRange;
+        if (
+          !this.options.repository.options.largeUploads ||
+          !storage ||
+          !parser ||
+          (!/\.pdf$/i.test(previous.filename) &&
+            !(
+              this.options.allowLargeOffice &&
+              /\.(?:docx|pptx)$/i.test(previous.filename)
+            ) &&
+            !(
+              this.options.allowLargeImages &&
+              /\.(?:png|jpe?g)$/i.test(previous.filename)
+            ))
+        )
           throw new IntakeError("UNAVAILABLE", 503, false);
-        const source = { ownerId: previous.ownerId, originalId: previous.original.originalId, byteLength: previous.byteLength, serverSha256: previous.original.serverSha256,
-          ...(isIsolatedLargeOriginal(previous.ownerId, previous.original.originalId, previous.original.privateStorageKey) ? { isolated: true as const } : {}) };
-        const proof = await measureIntake("original_read", automaticChecks.length > 0, () => this.withTimeout(storage.verifyOriginal(source, controller.signal), controller));
-        if (!proof) throw new IntakeError("INVALID_INPUT", 422, false, "source_unavailable");
+        const source = {
+          ownerId: previous.ownerId,
+          originalId: previous.original.originalId,
+          byteLength: previous.byteLength,
+          serverSha256: previous.original.serverSha256,
+          ...(isIsolatedLargeOriginal(
+            previous.ownerId,
+            previous.original.originalId,
+            previous.original.privateStorageKey,
+          )
+            ? { isolated: true as const }
+            : {}),
+        };
+        const proof = await measureIntake(
+          "original_read",
+          automaticChecks.length > 0,
+          () =>
+            this.withTimeout(
+              storage.verifyOriginal(source, controller.signal),
+              controller,
+            ),
+        );
+        if (!proof)
+          throw new IntakeError(
+            "INVALID_INPUT",
+            422,
+            false,
+            "source_unavailable",
+          );
         originalVersion = storage.verifiedVersion(source, proof);
-        let calls = 0, total = 0;
-        const reader = { byteLength: source.byteLength, serverSha256: source.serverSha256, async read(offset: number, length: number) {
-          if (controller.signal.aborted || ++calls > 4096 || !Number.isSafeInteger(length) || length < 1 || (total += length) > 512 * 1024 * 1024)
-            throw new IntakeError("UNAVAILABLE", 503, false);
-          const value = await storage.readOriginalRange(source, proof, offset, length, controller.signal);
-          if (controller.signal.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
-          return value;
-        } };
-        const filename = previous.filename, allowEmptyPdf = true;
-        parse = () => parser.call(this.options.parser, reader, filename, { signal: controller.signal, allowEmptyPdf });
+        let calls = 0,
+          total = 0;
+        const reader = {
+          byteLength: source.byteLength,
+          serverSha256: source.serverSha256,
+          async read(offset: number, length: number) {
+            if (
+              controller.signal.aborted ||
+              ++calls > 4096 ||
+              !Number.isSafeInteger(length) ||
+              length < 1 ||
+              (total += length) > 512 * 1024 * 1024
+            )
+              throw new IntakeError("UNAVAILABLE", 503, false);
+            const value = await storage.readOriginalRange(
+              source,
+              proof,
+              offset,
+              length,
+              controller.signal,
+            );
+            if (controller.signal.aborted)
+              throw new IntakeError("UNAVAILABLE", 503, true);
+            return value;
+          },
+        };
+        const filename = previous.filename,
+          allowEmptyPdf = true;
+        parse = () =>
+          parser.call(this.options.parser, reader, filename, {
+            signal: controller.signal,
+            allowEmptyPdf,
+          });
       } else {
-        const bytes = await measureIntake("original_read", automaticChecks.length > 0, () => this.options.storage.get(previous!.original.privateStorageKey));
-        if (!bytes || bytes.length !== previous.byteLength || bytes.length > MAX_BYTES || (await measureIntake("original_hash", automaticChecks.length > 0, () => bytesHash(bytes))) !== previous.original.serverSha256)
-          throw new IntakeError("INVALID_INPUT", 422, false, "source_unavailable");
-        const filename = previous.filename, allowEmptyPdf = Boolean(previous.images?.length);
-        parse = () => this.options.parser.parse(bytes, filename, { signal: controller.signal, allowEmptyPdf });
+        const bytes = await measureIntake(
+          "original_read",
+          automaticChecks.length > 0,
+          () => this.options.storage.get(previous!.original.privateStorageKey),
+        );
+        if (
+          !bytes ||
+          bytes.length !== previous.byteLength ||
+          bytes.length > MAX_BYTES ||
+          (await measureIntake(
+            "original_hash",
+            automaticChecks.length > 0,
+            () => bytesHash(bytes),
+          )) !== previous.original.serverSha256
+        )
+          throw new IntakeError(
+            "INVALID_INPUT",
+            422,
+            false,
+            "source_unavailable",
+          );
+        const filename = previous.filename,
+          allowEmptyPdf = Boolean(previous.images?.length);
+        parse = () =>
+          this.options.parser.parse(bytes, filename, {
+            signal: controller.signal,
+            allowEmptyPdf,
+          });
       }
       const parsing = this.next(previous, "parsing");
       parsing.parseAttempts += 1;
@@ -1779,7 +2139,10 @@ export class IntakeService implements IntakePort {
       )
         return false;
       previous = parsing;
-      const document = await measureIntake("parser", automaticChecks.length > 0, () => this.withTimeout(parse(), controller),
+      const document = await measureIntake(
+        "parser",
+        automaticChecks.length > 0,
+        () => this.withTimeout(parse(), controller),
       );
       if (
         !uploadMediaSchema.safeParse(document.mediaType).success ||
@@ -1796,25 +2159,68 @@ export class IntakeService implements IntakePort {
       // Text extraction and pdfimages cannot detect vector diagrams. Every
       // large PDF without the existing short-scan path therefore needs page
       // renderings to preserve visual content, subject to batch/cost limits.
-      const preparingVisual = Boolean(largeDocument && document.mediaType === "application/pdf" && !document.derivedVisualPages &&
-        automaticChecks.length > 0 && previous.autoProcess && this.options.largePdfParser && originalVersion && hasReviewedIntakeRecovery(this.options.provider));
+      const preparingVisual = Boolean(
+        largeDocument &&
+        document.mediaType === "application/pdf" &&
+        !document.derivedVisualPages &&
+        automaticChecks.length > 0 &&
+        previous.autoProcess &&
+        this.options.largePdfParser &&
+        originalVersion &&
+        hasReviewedIntakeRecovery(this.options.provider),
+      );
       const derivedVisuals = document.derivedVisualPages;
-      if (derivedVisuals && (!largeDocument || document.mediaType !== "application/pdf" || previous.images ||
-          document.pages.length > 8 || document.pages.some((page) => page.text.trim()) ||
-          derivedVisuals.length !== document.pages.length || derivedVisuals.some((image, index) => image.page !== index + 1 ||
-            image.mediaType !== "image/jpeg" || !(image.bytes instanceof Uint8Array) || image.bytes.length < 1 || image.bytes.length > 1_000_000) ||
-          derivedVisuals.reduce((sum, image) => sum + image.bytes.length, 0) > 2_000_000))
+      if (
+        derivedVisuals &&
+        (!largeDocument ||
+          document.mediaType !== "application/pdf" ||
+          previous.images ||
+          document.pages.length > 8 ||
+          document.pages.some((page) => page.text.trim()) ||
+          derivedVisuals.length !== document.pages.length ||
+          derivedVisuals.some(
+            (image, index) =>
+              image.page !== index + 1 ||
+              image.mediaType !== "image/jpeg" ||
+              !(image.bytes instanceof Uint8Array) ||
+              image.bytes.length < 1 ||
+              image.bytes.length > 1_000_000,
+          ) ||
+          derivedVisuals.reduce((sum, image) => sum + image.bytes.length, 0) >
+            2_000_000)
+      )
         throw new IntakeError("INVALID_INPUT");
-      if (derivedVisuals) for (const image of derivedVisuals) {
-        const inspected = inspectDocument(image.bytes, "preview.jpg");
-        if (inspected.mediaType !== "image/jpeg" || !inspected.width || !inspected.height || inspected.width * inspected.height > 40_000_000)
-          throw new IntakeError("INVALID_INPUT");
-      }
-      if (largeDocument && document.mediaType === "application/pdf" && !document.pages.some((p) => p.text.trim()) && !derivedVisuals && !preparingVisual)
+      if (derivedVisuals)
+        for (const image of derivedVisuals) {
+          const inspected = inspectDocument(image.bytes, "preview.jpg");
+          if (
+            inspected.mediaType !== "image/jpeg" ||
+            !inspected.width ||
+            !inspected.height ||
+            inspected.width * inspected.height > 40_000_000
+          )
+            throw new IntakeError("INVALID_INPUT");
+        }
+      if (
+        largeDocument &&
+        document.mediaType === "application/pdf" &&
+        !document.pages.some((p) => p.text.trim()) &&
+        !derivedVisuals &&
+        !preparingVisual
+      )
         sourceWarnings.push("PDF 没有可用文字，可归档后补做识别。");
-      if (document.pdfAnnotations && (document.mediaType !== "application/pdf" || !pdfAnnotationsSchema.safeParse(document.pdfAnnotations).success ||
-          document.pdfAnnotations.entries.some((item)=>item.page>document.pages.length) || document.pdfAnnotations.handwritingPages.some((page)=>page>document.pages.length)))
-        throw new IntakeError("INVALID_INPUT",422);
+      if (
+        document.pdfAnnotations &&
+        (document.mediaType !== "application/pdf" ||
+          !pdfAnnotationsSchema.safeParse(document.pdfAnnotations).success ||
+          document.pdfAnnotations.entries.some(
+            (item) => item.page > document.pages.length,
+          ) ||
+          document.pdfAnnotations.handwritingPages.some(
+            (page) => page > document.pages.length,
+          ))
+      )
+        throw new IntakeError("INVALID_INPUT", 422);
       if (
         !Array.isArray(sourceWarnings) ||
         sourceWarnings.length > 9 ||
@@ -1860,17 +2266,37 @@ export class IntakeService implements IntakePort {
         const preparing = this.next(previous);
         preparing.pages = clone(document.pages);
         preparing.sourceWarnings = sourceWarnings;
-        preparing.largePdfPreparation = { version: 1, originalSha256: previous.original.serverSha256, originalVersion,
-          sourceHash: await requestHash(preparing.pages), state: "collecting", images: [] };
-        preparing.status.document = intakeDocumentSchema.parse({ mediaType: "application/pdf", sourceUnit: "page",
-          unitCount: preparing.pages.length });
+        preparing.largePdfPreparation = {
+          version: 1,
+          originalSha256: previous.original.serverSha256,
+          originalVersion,
+          sourceHash: await requestHash(preparing.pages),
+          state: "collecting",
+          images: [],
+        };
+        preparing.status.document = intakeDocumentSchema.parse({
+          mediaType: "application/pdf",
+          sourceUnit: "page",
+          unitCount: preparing.pages.length,
+        });
         preparing.workDeadline = null;
-        return this.options.repository.change(previous, preparing, undefined, automaticChecks);
+        return this.options.repository.change(
+          previous,
+          preparing,
+          undefined,
+          automaticChecks,
+        );
       }
       const ready = this.next(previous, "awaiting_confirmation");
       if (derivedVisuals) {
         ready.derivedLargePdfVisual = true;
-        ready.images = await Promise.all(derivedVisuals.map(async (image) => ({ sha256: await bytesHash(image.bytes), byteLength: image.bytes.length, mediaType: image.mediaType })));
+        ready.images = await Promise.all(
+          derivedVisuals.map(async (image) => ({
+            sha256: await bytesHash(image.bytes),
+            byteLength: image.bytes.length,
+            mediaType: image.mediaType,
+          })),
+        );
       }
       if (
         previous.images &&
@@ -1907,8 +2333,13 @@ export class IntakeService implements IntakePort {
         materialVersionId: null,
         committedAt: null,
       };
-      if (this.options.autoDraft && (!largeDocument || derivedVisuals || document.pages.some((p) => p.text.trim()) ||
-          (this.options.allowLargeImages && document.sourceUnit === "image")))
+      if (
+        this.options.autoDraft &&
+        (!largeDocument ||
+          derivedVisuals ||
+          document.pages.some((p) => p.text.trim()) ||
+          (this.options.allowLargeImages && document.sourceUnit === "image"))
+      )
         ready.status.modelJob = {
           operationId: crypto.randomUUID(),
           state: "queued",
@@ -1931,36 +2362,111 @@ export class IntakeService implements IntakePort {
         this.controllers.delete(job.intakeId);
     }
   }
-  private async continueLargePdfPreparation(previous: IntakeRecord, checks: readonly Statement[]): Promise<boolean> {
-    const large = this.options.largeOriginalStorage, fetcher = this.options.largePdfParser, prep = previous.largePdfPreparation;
-    if (!large || !fetcher || !prep || prep.state !== "collecting" || !previous.pages.length ||
-        prep.images.length > previous.pages.length || prep.sourceHash !== await requestHash(previous.pages))
+  private async continueLargePdfPreparation(
+    previous: IntakeRecord,
+    checks: readonly Statement[],
+  ): Promise<boolean> {
+    const large = this.options.largeOriginalStorage,
+      fetcher = this.options.largePdfParser,
+      prep = previous.largePdfPreparation;
+    if (
+      !large ||
+      !fetcher ||
+      !prep ||
+      prep.state !== "collecting" ||
+      !previous.pages.length ||
+      prep.images.length > previous.pages.length ||
+      prep.sourceHash !== (await requestHash(previous.pages))
+    )
       throw new IntakeError("UNAVAILABLE", 503);
     const started = this.next(previous);
-    started.workDeadline = new Date(this.now().getTime() + this.timeoutMs).toISOString();
-    if (!(await this.options.repository.change(previous, started, undefined, checks))) return false;
-    const controller = new AbortController(); this.controllers.set(started.status.intakeId, controller);
+    started.workDeadline = new Date(
+      this.now().getTime() + this.timeoutMs,
+    ).toISOString();
+    if (
+      !(await this.options.repository.change(
+        previous,
+        started,
+        undefined,
+        checks,
+      ))
+    )
+      return false;
+    const controller = new AbortController();
+    this.controllers.set(started.status.intakeId, controller);
     let writer: LargePdfPreparationWriter | undefined;
     try {
-      const original = { ownerId: started.ownerId, originalId: started.original.originalId, byteLength: started.byteLength,
-        serverSha256: started.original.serverSha256, ...(isIsolatedLargeOriginal(started.ownerId, started.original.originalId, started.original.privateStorageKey) ? { isolated: true as const } : {}) };
-      const proof = await this.withTimeout(large.verifyOriginal(original, controller.signal), controller);
-      if (!proof || large.verifiedVersion(original, proof) !== prep.originalVersion) throw new IntakeError("SOURCE_UNAVAILABLE", 403);
-      const reader = { byteLength: original.byteLength, serverSha256: original.serverSha256,
-        read: (offset: number, length: number) => large.readOriginalRange(original, proof, offset, length, controller.signal) };
-      writer = new LargePdfPreparationWriter(started, this.options.repository, this.options.storage, checks, prep.originalVersion);
-      const count = started.pages.length, offset = prep.images.length;
+      const original = {
+        ownerId: started.ownerId,
+        originalId: started.original.originalId,
+        byteLength: started.byteLength,
+        serverSha256: started.original.serverSha256,
+        ...(isIsolatedLargeOriginal(
+          started.ownerId,
+          started.original.originalId,
+          started.original.privateStorageKey,
+        )
+          ? { isolated: true as const }
+          : {}),
+      };
+      const proof = await this.withTimeout(
+        large.verifyOriginal(original, controller.signal),
+        controller,
+      );
+      if (
+        !proof ||
+        large.verifiedVersion(original, proof) !== prep.originalVersion
+      )
+        throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+      const reader = {
+        byteLength: original.byteLength,
+        serverSha256: original.serverSha256,
+        read: (offset: number, length: number) =>
+          large.readOriginalRange(
+            original,
+            proof,
+            offset,
+            length,
+            controller.signal,
+          ),
+      };
+      writer = new LargePdfPreparationWriter(
+        started,
+        this.options.repository,
+        this.options.storage,
+        checks,
+        prep.originalVersion,
+      );
+      const count = started.pages.length,
+        offset = prep.images.length;
       // If every page was committed before a lost completion receipt, replay
       // the last window and require the renderer's final receipt again.
-      const first = offset === count ? Math.floor((count - 1) / 32) * 32 + 1 : offset + 1;
+      const first =
+        offset === count ? Math.floor((count - 1) / 32) * 32 + 1 : offset + 1;
       const last = Math.min(count, first + 31);
-      const result = await this.withTimeout(streamLargePdfVisuals(reader, started.filename, fetcher, controller.signal,
-        (meta, bytes) => writer!.append(meta, bytes), { first, last }), controller);
-      if (await requestHash(result.pages) !== prep.sourceHash) throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+      const result = await this.withTimeout(
+        streamLargePdfVisuals(
+          reader,
+          started.filename,
+          fetcher,
+          controller.signal,
+          (meta, bytes) => writer!.append(meta, bytes),
+          { first, last },
+        ),
+        controller,
+      );
+      if ((await requestHash(result.pages)) !== prep.sourceHash)
+        throw new IntakeError("SOURCE_UNAVAILABLE", 403);
       const current = writer.record;
       if (current.largePdfPreparation!.images.length < count) {
-        const pending = this.next(current); pending.workDeadline = null;
-        return this.options.repository.change(current, pending, undefined, checks);
+        const pending = this.next(current);
+        pending.workDeadline = null;
+        return this.options.repository.change(
+          current,
+          pending,
+          undefined,
+          checks,
+        );
       }
       const complete = await writer.complete();
       return this.finishLargePdfPreparation(complete, checks);
@@ -1968,27 +2474,78 @@ export class IntakeService implements IntakePort {
       const current = writer?.record ?? started;
       return this.fail(current, error, checks);
     } finally {
-      controller.abort(); if (this.controllers.get(started.status.intakeId) === controller) this.controllers.delete(started.status.intakeId);
+      controller.abort();
+      if (this.controllers.get(started.status.intakeId) === controller)
+        this.controllers.delete(started.status.intakeId);
     }
   }
-  private async finishLargePdfPreparation(complete: IntakeRecord, checks: readonly Statement[]): Promise<boolean> {
-      const prep = complete.largePdfPreparation, large = this.options.largeOriginalStorage;
-      if (!prep || prep.state !== "ready" || !large || prep.images.length !== complete.pages.length ||
-          prep.sourceHash !== await requestHash(complete.pages) || prep.originalSha256 !== complete.original.serverSha256 ||
-          !(await large.matchesVerifiedVersion({ ownerId: complete.ownerId, originalId: complete.original.originalId,
-            byteLength: complete.byteLength, serverSha256: complete.original.serverSha256,
-            ...(isIsolatedLargeOriginal(complete.ownerId, complete.original.originalId, complete.original.privateStorageKey) ? { isolated: true as const } : {}) }, prep.originalVersion)))
-        throw new IntakeError("SOURCE_UNAVAILABLE", 403);
-      const count = complete.pages.length, ready = this.next(complete, "awaiting_confirmation");
-      ready.status.document = intakeDocumentSchema.parse({ mediaType: "application/pdf", sourceUnit: "page",
-        unitCount: count, visualPageCount: Math.min(count, 8) });
-      ready.images = complete.largePdfPreparation!.images.slice(0, Math.min(count, 8)).map(({ sha256, byteLength, mediaType }) => ({ sha256, byteLength, mediaType }));
-      ready.parsedRevision = ready.status.revision; ready.workDeadline = null;
-      ready.status.receipt = { receiptId: crypto.randomUUID(), intakeId: ready.status.intakeId, accountId: ready.ownerId,
-        serverSha256: ready.original.serverSha256, byteLength: ready.byteLength, originalId: ready.original.originalId,
-        verifiedAt: this.timestamp(), materialVersionId: null, committedAt: null };
-      if (this.options.autoDraft) ready.status.modelJob = { operationId: crypto.randomUUID(), state: "queued", revision: ready.status.revision, attempt: ready.status.attempt };
-      return this.options.repository.change(complete, ready, undefined, checks);
+  private async finishLargePdfPreparation(
+    complete: IntakeRecord,
+    checks: readonly Statement[],
+  ): Promise<boolean> {
+    const prep = complete.largePdfPreparation,
+      large = this.options.largeOriginalStorage;
+    if (
+      !prep ||
+      prep.state !== "ready" ||
+      !large ||
+      prep.images.length !== complete.pages.length ||
+      prep.sourceHash !== (await requestHash(complete.pages)) ||
+      prep.originalSha256 !== complete.original.serverSha256 ||
+      !(await large.matchesVerifiedVersion(
+        {
+          ownerId: complete.ownerId,
+          originalId: complete.original.originalId,
+          byteLength: complete.byteLength,
+          serverSha256: complete.original.serverSha256,
+          ...(isIsolatedLargeOriginal(
+            complete.ownerId,
+            complete.original.originalId,
+            complete.original.privateStorageKey,
+          )
+            ? { isolated: true as const }
+            : {}),
+        },
+        prep.originalVersion,
+      ))
+    )
+      throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+    const count = complete.pages.length,
+      ready = this.next(complete, "awaiting_confirmation");
+    ready.status.document = intakeDocumentSchema.parse({
+      mediaType: "application/pdf",
+      sourceUnit: "page",
+      unitCount: count,
+      visualPageCount: Math.min(count, 8),
+    });
+    ready.images = complete
+      .largePdfPreparation!.images.slice(0, Math.min(count, 8))
+      .map(({ sha256, byteLength, mediaType }) => ({
+        sha256,
+        byteLength,
+        mediaType,
+      }));
+    ready.parsedRevision = ready.status.revision;
+    ready.workDeadline = null;
+    ready.status.receipt = {
+      receiptId: crypto.randomUUID(),
+      intakeId: ready.status.intakeId,
+      accountId: ready.ownerId,
+      serverSha256: ready.original.serverSha256,
+      byteLength: ready.byteLength,
+      originalId: ready.original.originalId,
+      verifiedAt: this.timestamp(),
+      materialVersionId: null,
+      committedAt: null,
+    };
+    if (this.options.autoDraft)
+      ready.status.modelJob = {
+        operationId: crypto.randomUUID(),
+        state: "queued",
+        revision: ready.status.revision,
+        attempt: ready.status.attempt,
+      };
+    return this.options.repository.change(complete, ready, undefined, checks);
   }
   private async withTimeout<T>(
     work: Promise<T>,
@@ -2412,7 +2969,12 @@ export class IntakeService implements IntakePort {
     );
     if (!source || source.row.intakeId !== op.intakeId)
       throw new IntakeError("SOURCE_UNAVAILABLE", 403);
-    if (!(await this.originalVerified(source.original.original, source.receipt.byteLength)))
+    if (
+      !(await this.originalVerified(
+        source.original.original,
+        source.receipt.byteLength,
+      ))
+    )
       throw new IntakeError("SOURCE_UNAVAILABLE", 403);
     if (previous.textBatches) {
       const state = previous.textBatches;
@@ -2701,7 +3263,12 @@ export class IntakeService implements IntakePort {
       },
     );
     if (!source) throw new IntakeError("SOURCE_UNAVAILABLE", 403);
-    if (!(await this.originalVerified(source.original.original, source.receipt.byteLength)))
+    if (
+      !(await this.originalVerified(
+        source.original.original,
+        source.receipt.byteLength,
+      ))
+    )
       throw new IntakeError("SOURCE_UNAVAILABLE", 403);
     const next = this.next(record);
     next.status.modelJob = {
@@ -3651,7 +4218,12 @@ export class IntakeService implements IntakePort {
         !source.pages.some((page) => page.text.trim())
       )
         throw new IntakeError("SOURCE_UNAVAILABLE", 403);
-      if (!(await this.originalVerified(source.original.original, source.receipt.byteLength)))
+      if (
+        !(await this.originalVerified(
+          source.original.original,
+          source.receipt.byteLength,
+        ))
+      )
         throw new IntakeError("SOURCE_UNAVAILABLE", 403);
     }
     const sourceChecks = source
@@ -3759,10 +4331,19 @@ export class IntakeService implements IntakePort {
       });
     }
     if (!regenerate && working.largePdfPreparation?.state === "ready") {
-      if (!automatic || !hasReviewedIntakeRecovery(this.options.provider) || working.visualBatches ||
-          working.status.document?.mediaType !== "application/pdf" || working.pages.length !== working.status.document.unitCount)
+      if (
+        !automatic ||
+        !hasReviewedIntakeRecovery(this.options.provider) ||
+        working.visualBatches ||
+        working.status.document?.mediaType !== "application/pdf" ||
+        working.pages.length !== working.status.document.unitCount
+      )
         throw new IntakeError("UNAVAILABLE", 503, false);
-      working.visualBatches = await planPreparedLargePdf(working, input.operationId, working.status.revision);
+      working.visualBatches = await planPreparedLargePdf(
+        working,
+        input.operationId,
+        working.status.revision,
+      );
     }
     if (
       hasReviewedIntakeRecovery(this.options.provider) &&
@@ -4610,9 +5191,20 @@ export class IntakeService implements IntakePort {
         ? new Date(this.now().getTime() + this.timeoutMs).toISOString()
         : null;
     if (target === "validating") {
-      if (next.largePdfPreparation && next.autoProcess && !next.autoProcess.revokedAt)
-        next.autoProcess = { ...next.autoProcess, state: "queued", stage: "parse", errorCode: null, lease: null };
-      if (next.status.document && !next.largePdfPreparation) next.status.document.unitCount = null;
+      if (
+        next.largePdfPreparation &&
+        next.autoProcess &&
+        !next.autoProcess.revokedAt
+      )
+        next.autoProcess = {
+          ...next.autoProcess,
+          state: "queued",
+          stage: "parse",
+          errorCode: null,
+          lease: null,
+        };
+      if (next.status.document && !next.largePdfPreparation)
+        next.status.document.unitCount = null;
       if (next.status.modelJob?.state === "unknown")
         throw new IntakeError("REVISION_CONFLICT", 409);
       if (previous.status.state === "failed") next.parseAttempts = 0;

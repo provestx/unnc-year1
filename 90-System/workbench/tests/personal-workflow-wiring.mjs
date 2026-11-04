@@ -518,22 +518,53 @@ test("publish reuses the one saved backup, applies once, publishes read-only, an
 test("large candidate uses the existing checkpoint without migration or traffic selection", async (t) => {
   const f = fixture(t);
   await f.options.backup({ directory: f.directory });
-  assert.equal((await runPersonalReleaseWorkflow({ ...f.options, mode: "large-prepare" })).status, "large-candidate-prepared");
+  assert.equal(
+    (await runPersonalReleaseWorkflow({ ...f.options, mode: "large-prepare" }))
+      .status,
+    "large-candidate-prepared",
+  );
   const id = "11111111-1111-4111-8111-111111111111";
-  const uploadLargeCandidate = async ({ sha: candidateSha, verifySource, checkpoint }) => {
+  const uploadLargeCandidate = async ({
+    sha: candidateSha,
+    verifySource,
+    checkpoint,
+  }) => {
     await verifySource(candidateSha);
     await checkpoint({ phase: "upload-starting", sourceSha: candidateSha });
-    await checkpoint({ phase: "candidate-bindings-verified", candidateVersionId: id });
-    return { candidateVersionId: id, featureEnabled: false, containerHealthVerified: false, trafficSelected: false };
+    await checkpoint({
+      phase: "candidate-bindings-verified",
+      candidateVersionId: id,
+    });
+    return {
+      candidateVersionId: id,
+      featureEnabled: false,
+      containerHealthVerified: false,
+      trafficSelected: false,
+    };
   };
-  const result = await runPersonalReleaseWorkflow({ ...f.options, mode: "large-candidate", uploadLargeCandidate });
+  const result = await runPersonalReleaseWorkflow({
+    ...f.options,
+    mode: "large-candidate",
+    uploadLargeCandidate,
+  });
   assert.equal(result.status, "candidate-bindings-verified");
   assert.equal(result.trafficSelected, false);
   assert.equal(f.calls.includes("migrate"), false);
   assert.equal(f.calls.includes("publish"), false);
   assert.equal(f.calls.includes("close"), false);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(f.directory, "personal-context.json"))).candidateVersionId, id);
-  await assert.rejects(runPersonalReleaseWorkflow({ ...f.options, mode: "large-candidate", uploadLargeCandidate }), /ALREADY_STARTED/);
+  assert.equal(
+    JSON.parse(fs.readFileSync(path.join(f.directory, "personal-context.json")))
+      .candidateVersionId,
+    id,
+  );
+  await assert.rejects(
+    runPersonalReleaseWorkflow({
+      ...f.options,
+      mode: "large-candidate",
+      uploadLargeCandidate,
+    }),
+    /ALREADY_STARTED/,
+  );
 });
 test("uncertain large candidate upload remains checkpointed and cannot be replayed", async (t) => {
   const f = fixture(t);
@@ -544,59 +575,196 @@ test("uncertain large candidate upload remains checkpointed and cannot be replay
     await checkpoint({ phase: "upload-starting", sourceSha: candidateSha });
     throw Error("synthetic response lost");
   };
-  await assert.rejects(runPersonalReleaseWorkflow({ ...f.options, mode: "large-candidate", uploadLargeCandidate }), /response lost/);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(f.directory, "personal-context.json"))).phase, "upload-starting");
-  await assert.rejects(runPersonalReleaseWorkflow({ ...f.options, mode: "large-candidate", uploadLargeCandidate }), /ALREADY_STARTED/);
+  await assert.rejects(
+    runPersonalReleaseWorkflow({
+      ...f.options,
+      mode: "large-candidate",
+      uploadLargeCandidate,
+    }),
+    /response lost/,
+  );
+  assert.equal(
+    JSON.parse(fs.readFileSync(path.join(f.directory, "personal-context.json")))
+      .phase,
+    "upload-starting",
+  );
+  await assert.rejects(
+    runPersonalReleaseWorkflow({
+      ...f.options,
+      mode: "large-candidate",
+      uploadLargeCandidate,
+    }),
+    /ALREADY_STARTED/,
+  );
   assert.equal(calls, 1);
   assert.equal(f.calls.includes("migrate"), false);
   assert.equal(f.calls.includes("publish"), false);
 });
 test("container preparation reuses the candidate checkpoint and stays closed", async (t) => {
-  const f = fixture(t), candidateId = "11111111-1111-4111-8111-111111111111", activeId = "22222222-2222-4222-8222-222222222222";
+  const f = fixture(t),
+    candidateId = "11111111-1111-4111-8111-111111111111",
+    activeId = "22222222-2222-4222-8222-222222222222";
   await f.options.backup({ directory: f.directory });
   await runPersonalReleaseWorkflow({ ...f.options, mode: "large-prepare" });
-  const images = { pdf: "synthetic-pdf-digest", office: "synthetic-office-digest", image: "synthetic-image-digest" };
-  const staged = await runPersonalReleaseWorkflow({ ...f.options, mode: "large-images", stageLargeImages: async ({ checkpoint }) => {
-    await checkpoint({ phase: "image-build-starting", imageKind: "pdf" });
-    return { sourceSha: sha, imageCommandsCompleted: true, workerDeployed: false, featureSwitchChanged: false, images };
-  } });
+  const images = {
+    pdf: "synthetic-pdf-digest",
+    office: "synthetic-office-digest",
+    image: "synthetic-image-digest",
+  };
+  const staged = await runPersonalReleaseWorkflow({
+    ...f.options,
+    mode: "large-images",
+    stageLargeImages: async ({ checkpoint }) => {
+      await checkpoint({ phase: "image-build-starting", imageKind: "pdf" });
+      return {
+        sourceSha: sha,
+        imageCommandsCompleted: true,
+        workerDeployed: false,
+        featureSwitchChanged: false,
+        images,
+      };
+    },
+  });
   assert.equal(staged.status, "images-staged");
-  await runPersonalReleaseWorkflow({ ...f.options, mode: "large-candidate", uploadLargeCandidate: async ({ sha: candidateSha, checkpoint }) => {
-    await checkpoint({ phase: "candidate-bindings-verified", candidateVersionId: candidateId, activeVersionId: activeId });
-    return { candidateVersionId: candidateId, featureEnabled: false, containerHealthVerified: false, trafficSelected: false };
-  } });
+  await runPersonalReleaseWorkflow({
+    ...f.options,
+    mode: "large-candidate",
+    uploadLargeCandidate: async ({ sha: candidateSha, checkpoint }) => {
+      await checkpoint({
+        phase: "candidate-bindings-verified",
+        candidateVersionId: candidateId,
+        activeVersionId: activeId,
+      });
+      return {
+        candidateVersionId: candidateId,
+        featureEnabled: false,
+        containerHealthVerified: false,
+        trafficSelected: false,
+      };
+    },
+  });
   const bindings = [{ name: "DB", type: "d1", database_id: "db", id: "db" }];
-  const additions = [["PDF", "LargePdfContainer"], ["OFFICE", "LargeOfficeContainer"], ["IMAGE", "LargeImageContainer"]].map(([kind, class_name], i) => ({
-    name: `LARGE_${kind}_CONTAINER`, type: "durable_object_namespace", class_name, namespace_id: String(i + 1).repeat(32),
+  const additions = [
+    ["PDF", "LargePdfContainer"],
+    ["OFFICE", "LargeOfficeContainer"],
+    ["IMAGE", "LargeImageContainer"],
+  ].map(([kind, class_name], i) => ({
+    name: `LARGE_${kind}_CONTAINER`,
+    type: "durable_object_namespace",
+    class_name,
+    namespace_id: String(i + 1).repeat(32),
   }));
   const assets = { run_worker_first: true, retained: "synthetic" };
-  const candidate = { annotations: { "workers/message": `UNNC Study 1.1 ${env.RELEASE_SOURCE_SHA}` }, resources: { bindings: [...bindings, ...additions], script_runtime: { assets } } };
+  const candidate = {
+    annotations: {
+      "workers/message": `UNNC Study 1.1 ${env.RELEASE_SOURCE_SHA}`,
+    },
+    resources: {
+      bindings: [...bindings, ...additions],
+      script_runtime: { assets },
+    },
+  };
   let created = 0;
-  const options = { ...f.options, mode: "large-containers", readActiveForLarge: async () => ({ id: activeId, version: { resources: { bindings } } }),
-    readLargeCandidate: async (id) => { assert.equal(id, candidateId); return candidate; },
-    createLargeContainers: async ({ checkpoint, images: actual }) => { assert.deepEqual(actual, images); created++; await checkpoint({ phase: "container-create-starting", kind: "pdf" });
-      return { applications: [{}, {}, {}], featureEnabled: false, readyVerified: false }; } };
+  const options = {
+    ...f.options,
+    mode: "large-containers",
+    readActiveForLarge: async () => ({
+      id: activeId,
+      version: { resources: { bindings } },
+    }),
+    readLargeCandidate: async (id) => {
+      assert.equal(id, candidateId);
+      return candidate;
+    },
+    createLargeContainers: async ({ checkpoint, images: actual }) => {
+      assert.deepEqual(actual, images);
+      created++;
+      await checkpoint({ phase: "container-create-starting", kind: "pdf" });
+      return {
+        applications: [{}, {}, {}],
+        featureEnabled: false,
+        readyVerified: false,
+      };
+    },
+  };
   const result = await runPersonalReleaseWorkflow(options);
-  assert.equal(result.status, "container-applications-verified"); assert.equal(result.trafficSelected, false);
-  assert.equal(JSON.parse(fs.readFileSync(path.join(f.directory, "personal-context.json"))).phase, "container-applications-verified");
-  await assert.rejects(runPersonalReleaseWorkflow(options), /CANDIDATE_UNCONFIRMED/);
-  assert.equal(created, 1); assert.equal(f.calls.includes("migrate"), false); assert.equal(f.calls.includes("publish"), false);
-  const healthOptions = { ...f.options, mode: "large-health", readActiveForLarge: async () => ({ id: activeId, version: candidate }),
-    runLargeHealth: async () => ({ allPrivateContainersReady: true, uploadEnabled: false, fullUploadVerified: false }) };
-  await assert.rejects(runPersonalReleaseWorkflow(healthOptions), /CONTAINERS_UNCONFIRMED/);
+  assert.equal(result.status, "container-applications-verified");
+  assert.equal(result.trafficSelected, false);
+  assert.equal(
+    JSON.parse(fs.readFileSync(path.join(f.directory, "personal-context.json")))
+      .phase,
+    "container-applications-verified",
+  );
+  await assert.rejects(
+    runPersonalReleaseWorkflow(options),
+    /CANDIDATE_UNCONFIRMED/,
+  );
+  assert.equal(created, 1);
+  assert.equal(f.calls.includes("migrate"), false);
+  assert.equal(f.calls.includes("publish"), false);
+  const healthOptions = {
+    ...f.options,
+    mode: "large-health",
+    readActiveForLarge: async () => ({ id: activeId, version: candidate }),
+    runLargeHealth: async () => ({
+      allPrivateContainersReady: true,
+      uploadEnabled: false,
+      fullUploadVerified: false,
+    }),
+  };
+  await assert.rejects(
+    runPersonalReleaseWorkflow(healthOptions),
+    /CONTAINERS_UNCONFIRMED/,
+  );
   let selected = false;
-  const selectOptions = { ...f.options, mode: "large-select", readLargeCandidate: async () => candidate,
-    readActiveForLarge: async () => selected ? { id: candidateId, version: candidate } : { id: activeId, version: { resources: { bindings, script_runtime: { assets } } } },
-    verifyLargeApplications: async () => {}, selectLargeCandidate: async (id) => { assert.equal(id, candidateId); selected = true; throw Error("synthetic response lost"); } };
-  assert.equal((await runPersonalReleaseWorkflow(selectOptions)).status, "closed-candidate-selected");
-  await assert.rejects(runPersonalReleaseWorkflow(healthOptions), /ACTIVE_CANDIDATE_UNCONFIRMED/);
-  healthOptions.readActiveForLarge = async () => ({ id: candidateId, version: candidate });
-  assert.equal((await runPersonalReleaseWorkflow(healthOptions)).status, "container-health-verified");
-  assert.equal(JSON.parse(fs.readFileSync(path.join(f.directory, "personal-context.json"))).phase, "container-health-verified");
+  const selectOptions = {
+    ...f.options,
+    mode: "large-select",
+    readLargeCandidate: async () => candidate,
+    readActiveForLarge: async () =>
+      selected
+        ? { id: candidateId, version: candidate }
+        : {
+            id: activeId,
+            version: { resources: { bindings, script_runtime: { assets } } },
+          },
+    verifyLargeApplications: async () => {},
+    selectLargeCandidate: async (id) => {
+      assert.equal(id, candidateId);
+      selected = true;
+      throw Error("synthetic response lost");
+    },
+  };
+  assert.equal(
+    (await runPersonalReleaseWorkflow(selectOptions)).status,
+    "closed-candidate-selected",
+  );
+  await assert.rejects(
+    runPersonalReleaseWorkflow(healthOptions),
+    /ACTIVE_CANDIDATE_UNCONFIRMED/,
+  );
+  healthOptions.readActiveForLarge = async () => ({
+    id: candidateId,
+    version: candidate,
+  });
+  assert.equal(
+    (await runPersonalReleaseWorkflow(healthOptions)).status,
+    "container-health-verified",
+  );
+  assert.equal(
+    JSON.parse(fs.readFileSync(path.join(f.directory, "personal-context.json")))
+      .phase,
+    "container-health-verified",
+  );
 });
 test("current workflow dispatches coordinated closed provisioning under the shared release lock", () => {
-  const workflow = fs.readFileSync(new URL("../../../.github/workflows/publish-site.yml", import.meta.url), "utf8");
-  const job = workflow.split("  large-provision:")[1].split(/^  [a-z][a-z0-9_-]*:\s*$/m)[0];
+  const workflow = fs.readFileSync(
+    new URL("../../../.github/workflows/publish-site.yml", import.meta.url),
+    "utf8",
+  );
+  const job = workflow
+    .split("  large-provision:")[1]
+    .split(/^  [a-z][a-z0-9_-]*:\s*$/m)[0];
   assert.match(workflow, /group: publish-site/);
   assert.match(job, /github.ref == 'refs\/heads\/main'/);
   assert.match(job, /run-large-provision-release\.mjs/);
@@ -717,8 +885,14 @@ test("default D1 adapter uses only the original fixed production DB and one comp
   );
 });
 test("ordinary deployment and closed provisioning have separate dispatch gates", () => {
-  const workflow = fs.readFileSync(new URL("../../../.github/workflows/publish-site.yml", import.meta.url), "utf8");
+  const workflow = fs.readFileSync(
+    new URL("../../../.github/workflows/publish-site.yml", import.meta.url),
+    "utf8",
+  );
   assert.match(workflow, /inputs\.release_kind == 'code'/);
   assert.match(workflow, /inputs\.release_kind == 'large-provision'/);
-  assert.doesNotMatch(workflow, /personal-release-workflow\.mjs (?:prepare|publish|resume)/);
+  assert.doesNotMatch(
+    workflow,
+    /personal-release-workflow\.mjs (?:prepare|publish|resume)/,
+  );
 });

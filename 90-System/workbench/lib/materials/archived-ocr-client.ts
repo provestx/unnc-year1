@@ -255,19 +255,29 @@ export async function archivedPdfOriginal(ctx: Context): Promise<File> {
     )
       throw new IntakeClientError("SOURCE_UNAVAILABLE");
     const declared = response.headers.get("content-length");
-    if (declared !== null && (!/^[1-9][0-9]*$/.test(declared) || Number(declared) > 100_000_000))
+    if (
+      declared !== null &&
+      (!/^[1-9][0-9]*$/.test(declared) || Number(declared) > 100_000_000)
+    )
       throw new IntakeClientError("INVALID_RESPONSE", true);
     const reader = response.body?.getReader();
     if (!reader) throw new IntakeClientError("INVALID_RESPONSE", true);
-    const chunks: BlobPart[] = []; let total = 0;
+    const chunks: BlobPart[] = [];
+    let total = 0;
     try {
       for (;;) {
-        const part = await reader.read(); if (part.done) break;
+        const part = await reader.read();
+        if (part.done) break;
         total += part.value.byteLength;
-        if (total > 100_000_000) { await reader.cancel(); throw new IntakeClientError("INVALID_RESPONSE", true); }
+        if (total > 100_000_000) {
+          await reader.cancel();
+          throw new IntakeClientError("INVALID_RESPONSE", true);
+        }
         chunks.push(part.value as BlobPart);
       }
-    } finally { reader.releaseLock(); }
+    } finally {
+      reader.releaseLock();
+    }
     const blob = new Blob(chunks, { type: "application/pdf" });
     if (!blob.size || (declared !== null && blob.size !== Number(declared)))
       throw new IntakeClientError("INVALID_INPUT");

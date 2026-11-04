@@ -39,16 +39,14 @@ function fixture() {
   sql.exec(
     "CREATE TABLE task_sync_state(id TEXT PRIMARY KEY,payload TEXT NOT NULL); CREATE TABLE study_writer_lease(id TEXT PRIMARY KEY,owner TEXT NOT NULL,expires_at INTEGER NOT NULL); INSERT INTO study_writer_lease VALUES('study','synthetic-lease',9999999999999)",
   );
-  sql
-    .prepare("INSERT INTO task_sync_state VALUES(?,?)")
-    .run(
-      largeReleaseCheckpointKey,
-      JSON.stringify({
-        phase: "container-health-verified",
-        sourceSha: sha,
-        candidateVersionId: "synthetic",
-      }),
-    );
+  sql.prepare("INSERT INTO task_sync_state VALUES(?,?)").run(
+    largeReleaseCheckpointKey,
+    JSON.stringify({
+      phase: "container-health-verified",
+      sourceSha: sha,
+      candidateVersionId: "synthetic",
+    }),
+  );
   const query = async (statement, params = []) => {
     const s = sql.prepare(statement);
     return {

@@ -161,7 +161,10 @@ export async function runAutomaticUploads(
       let currentRecord = claimed;
       let authority = await authorizeAutomaticIntake(repository, currentRecord);
       if (stage === "parse" || stage === "recognize") {
-        const rebound = await service.rebindLargePdfOriginal(authority, currentRecord);
+        const rebound = await service.rebindLargePdfOriginal(
+          authority,
+          currentRecord,
+        );
         if (rebound !== currentRecord) {
           currentRecord = rebound;
           authority = await authorizeAutomaticIntake(repository, currentRecord);

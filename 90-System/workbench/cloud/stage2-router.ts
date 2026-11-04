@@ -86,7 +86,10 @@ import {
 export type Stage2Adapters = {
   largeUploadFormats?: { pdf: boolean; office: boolean; image: boolean };
   largeUpload?: (principal: TrustedPrincipal) => Promise<LargeUploadService>;
-  largeUploadDispatch?: (request: Request, principal: TrustedPrincipal) => Promise<unknown>;
+  largeUploadDispatch?: (
+    request: Request,
+    principal: TrustedPrincipal,
+  ) => Promise<unknown>;
   calendarProvenance?: (
     principal: TrustedPrincipal,
   ) => Promise<
@@ -196,7 +199,9 @@ const MULTIPART_LIMIT = 21 * 1024 * 1024;
 function requestLimit(request: Request) {
   const path = new URL(request.url).pathname;
   if (path === "/api/local/v2/intake/large-part") return 5 * 1024 * 1024;
-  return path === "/api/local/v2/intake/upload" || path === "/api/local/v2/intake/visual-batch" || path === "/api/local/v2/materials/archived-ocr-page"
+  return path === "/api/local/v2/intake/upload" ||
+    path === "/api/local/v2/intake/visual-batch" ||
+    path === "/api/local/v2/materials/archived-ocr-page"
     ? MULTIPART_LIMIT
     : path === "/api/local/v2/intake/confirm"
       ? CONFIRMATION_LIMIT
@@ -539,9 +544,15 @@ async function dispatch(
 ) {
   const path = url.pathname;
   if (path.startsWith("/api/local/v2/intake/large-"))
-    return json(adapters.largeUploadDispatch
-      ? await adapters.largeUploadDispatch(request, principal)
-      : await dispatchLargeUpload(request, principal, await requireAdapter(adapters.largeUpload)(principal)));
+    return json(
+      adapters.largeUploadDispatch
+        ? await adapters.largeUploadDispatch(request, principal)
+        : await dispatchLargeUpload(
+            request,
+            principal,
+            await requireAdapter(adapters.largeUpload)(principal),
+          ),
+    );
   if (path.startsWith("/api/local/v2/learning/")) {
     const learning = requireAdapter(adapters.learning);
     const learningJson = async (value: object) =>
@@ -1022,9 +1033,16 @@ async function dispatch(
       contractVersion: CONTRACT_VERSION,
       accountId: principal.accountId,
       grantRevision: principal.grantRevision,
-      largeUploadFormats: principal.kind === "account" && principal.dataOwner === principal.accountId && (adapters.largeUpload || adapters.largeUploadDispatch)
-        ? adapters.largeUploadFormats ?? { pdf: false, office: false, image: false }
-        : { pdf: false, office: false, image: false },
+      largeUploadFormats:
+        principal.kind === "account" &&
+        principal.dataOwner === principal.accountId &&
+        (adapters.largeUpload || adapters.largeUploadDispatch)
+          ? (adapters.largeUploadFormats ?? {
+              pdf: false,
+              office: false,
+              image: false,
+            })
+          : { pdf: false, office: false, image: false },
     });
   }
   if (path === "/api/local/v2/course-preferences") {

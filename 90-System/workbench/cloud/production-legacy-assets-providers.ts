@@ -109,7 +109,14 @@ export interface ServerOwnedAssetsGuardService {
     intent: NativeD1RestoreIntent;
     intentSha256: string;
   }>;
-  prepareOriginalRestore?(input: { leaseId: string; mutationId: string }): Promise<{ mutationId: string; intent: NativeOriginalRestoreIntent; intentSha256: string }>;
+  prepareOriginalRestore?(input: {
+    leaseId: string;
+    mutationId: string;
+  }): Promise<{
+    mutationId: string;
+    intent: NativeOriginalRestoreIntent;
+    intentSha256: string;
+  }>;
   readRelease?(leaseId: string): Promise<{
     leaseId: string;
     acquireId: string;
@@ -156,13 +163,30 @@ const namespace = z
     evidenceRef: z.string().min(1).max(500),
   })
   .strict();
-const originalIntentSchema = z.object({
-  format: z.literal("unnc-original-restore-intent-v1"), operationId: uuid, scopeHash: sha256,
-  writeId: z.string().min(1).max(1024), resourceId: label, namespace: namespace.nullable(), requestHash: sha256,
-  key: z.string().min(1).max(1024), sha256, byteLength: z.number().int().min(1).max(100_000_000),
-  backupScope: z.string().min(1).max(512), backupRef: z.string().min(1).max(800), epoch: releaseSnapshotSchema,
-}).strict();
-const originalPreparationSchema = z.object({ mutationId: uuid, intent: originalIntentSchema, intentSha256: sha256 }).strict();
+const originalIntentSchema = z
+  .object({
+    format: z.literal("unnc-original-restore-intent-v1"),
+    operationId: uuid,
+    scopeHash: sha256,
+    writeId: z.string().min(1).max(1024),
+    resourceId: label,
+    namespace: namespace.nullable(),
+    requestHash: sha256,
+    key: z.string().min(1).max(1024),
+    sha256,
+    byteLength: z.number().int().min(1).max(100_000_000),
+    backupScope: z.string().min(1).max(512),
+    backupRef: z.string().min(1).max(800),
+    epoch: releaseSnapshotSchema,
+  })
+  .strict();
+const originalPreparationSchema = z
+  .object({
+    mutationId: uuid,
+    intent: originalIntentSchema,
+    intentSha256: sha256,
+  })
+  .strict();
 const metadata = z
   .object({
     format: z.literal("unnc-protected-backup-v1"),
@@ -442,42 +466,107 @@ async function inspectR2(bucket: R2Bucket, key: string, max: number) {
 // the native guard before its conditional R2 write; uncertain writes are not
 // blindly retried and require the guard's durable readback.
 export function createGuardedR2AggregateStore(config: {
-  bucket: R2Bucket; resourceId: string; prefix: string; evidenceRef: string;
-  maxRecordBytes: number; writes: GuardedR2Writes;
+  bucket: R2Bucket;
+  resourceId: string;
+  prefix: string;
+  evidenceRef: string;
+  maxRecordBytes: number;
+  writes: GuardedR2Writes;
 }) {
-  if (!config?.bucket || typeof config.bucket.get !== "function" || typeof config.bucket.put !== "function" || typeof config.writes?.run !== "function")
+  if (
+    !config?.bucket ||
+    typeof config.bucket.get !== "function" ||
+    typeof config.bucket.put !== "function" ||
+    typeof config.writes?.run !== "function"
+  )
     fail("INVALID_PORT");
-  const bucket = config.bucket, scopePrefix = prefix(config.prefix), max = parse(positive, config.maxRecordBytes, "INVALID_PORT");
+  const bucket = config.bucket,
+    scopePrefix = prefix(config.prefix),
+    max = parse(positive, config.maxRecordBytes, "INVALID_PORT");
   parse(label, config.evidenceRef, "INVALID_PORT");
-  const bound = identity(bucket, config.resourceId, { prefix: scopePrefix, evidenceRef: config.evidenceRef });
-  const key = (operationId: string) => `${scopePrefix}${parse(uuid, operationId, "INVALID_PORT")}.json`;
+  const bound = identity(bucket, config.resourceId, {
+    prefix: scopePrefix,
+    evidenceRef: config.evidenceRef,
+  });
+  const key = (operationId: string) =>
+    `${scopePrefix}${parse(uuid, operationId, "INVALID_PORT")}.json`;
   async function readRecord(operationId: string) {
     const actual = await inspectR2(bucket, key(operationId), max);
     if (!actual) return null;
-    const metadata = parse(z.object({ format: z.literal("unnc-aggregate-r2-cas-v1"), operationId: uuid,
-      payloadSha256: sha256, payloadBytes: z.string().regex(/^(0|[1-9][0-9]*)$/) }).strict(), actual.object.customMetadata);
-    same(metadata.operationId, operationId); same(metadata.payloadSha256, actual.observation.sha256);
+    const metadata = parse(
+      z
+        .object({
+          format: z.literal("unnc-aggregate-r2-cas-v1"),
+          operationId: uuid,
+          payloadSha256: sha256,
+          payloadBytes: z.string().regex(/^(0|[1-9][0-9]*)$/),
+        })
+        .strict(),
+      actual.object.customMetadata,
+    );
+    same(metadata.operationId, operationId);
+    same(metadata.payloadSha256, actual.observation.sha256);
     same(metadata.payloadBytes, String(actual.bytes.byteLength));
-    same(actual.object.httpMetadata, { contentType: "application/json", cacheControl: "private, no-store" });
+    same(actual.object.httpMetadata, {
+      contentType: "application/json",
+      cacheControl: "private, no-store",
+    });
     return actual;
   }
   return Object.freeze({
     identity: bound,
-    async read(operationId: string) { return (await readRecord(operationId))?.bytes ?? null; },
-    async compareAndSwap(operationId: string, previousSha: string | null, raw: Uint8Array) {
+    async read(operationId: string) {
+      return (await readRecord(operationId))?.bytes ?? null;
+    },
+    async compareAndSwap(
+      operationId: string,
+      previousSha: string | null,
+      raw: Uint8Array,
+    ) {
       if (previousSha !== null) parse(sha256, previousSha, "INVALID_PORT");
-      if (!(raw instanceof Uint8Array) || raw.byteLength > max) fail("CAPTURE_LIMIT");
-      const bytes = Uint8Array.from(raw), objectKey = key(operationId), old = await readRecord(operationId);
-      if ((old?.observation.sha256 ?? null) !== previousSha) return "conflict" as const;
-      const nextSha = await digest(bytes), customMetadata = { format: "unnc-aggregate-r2-cas-v1", operationId,
-        payloadSha256: nextSha, payloadBytes: String(bytes.byteLength) };
-      const httpMetadata = { contentType: "application/json", cacheControl: "private, no-store" };
-      const effect: NativeR2Effect = { format: "unnc-native-r2-effect-v1", resourceId: bound.resourceId, namespace: bound.namespace!,
-        key: objectKey, condition: "cas", previousSha256: previousSha, before: old?.observation ?? null,
-        after: { sha256: nextSha, bytes: bytes.byteLength, metadataSha256: await digest(encode({ customMetadata, httpMetadata })) },
-        request: { previousSha, nextSha } };
+      if (!(raw instanceof Uint8Array) || raw.byteLength > max)
+        fail("CAPTURE_LIMIT");
+      const bytes = Uint8Array.from(raw),
+        objectKey = key(operationId),
+        old = await readRecord(operationId);
+      if ((old?.observation.sha256 ?? null) !== previousSha)
+        return "conflict" as const;
+      const nextSha = await digest(bytes),
+        customMetadata = {
+          format: "unnc-aggregate-r2-cas-v1",
+          operationId,
+          payloadSha256: nextSha,
+          payloadBytes: String(bytes.byteLength),
+        };
+      const httpMetadata = {
+        contentType: "application/json",
+        cacheControl: "private, no-store",
+      };
+      const effect: NativeR2Effect = {
+        format: "unnc-native-r2-effect-v1",
+        resourceId: bound.resourceId,
+        namespace: bound.namespace!,
+        key: objectKey,
+        condition: "cas",
+        previousSha256: previousSha,
+        before: old?.observation ?? null,
+        after: {
+          sha256: nextSha,
+          bytes: bytes.byteLength,
+          metadataSha256: await digest(
+            encode({ customMetadata, httpMetadata }),
+          ),
+        },
+        request: { previousSha, nextSha },
+      };
       return config.writes.run(effect, async () => {
-        const written = await bucket.put(objectKey, bytes, { onlyIf: old ? { etagMatches: old.object.etag } : { etagDoesNotMatch: "*" }, customMetadata, httpMetadata });
+        const written = await bucket.put(objectKey, bytes, {
+          onlyIf: old
+            ? { etagMatches: old.object.etag }
+            : { etagDoesNotMatch: "*" },
+          customMetadata,
+          httpMetadata,
+        });
         if (!written) return "conflict" as const;
         const actual = await readRecord(operationId);
         if (!actual) fail("PORT_FAILURE");
@@ -1056,8 +1145,12 @@ export function createGuardedLegacyAssetsConsistencyAdapter(config: {
                 r.resourceId === write.resourceId &&
                 canonical(r.namespace) === canonical(write.namespace),
             );
-            const d1 = matchingResources.length === 1 && matchingResources[0].role === "target-database";
-            const original = matchingResources.length === 1 && matchingResources[0].role === "target-originals";
+            const d1 =
+              matchingResources.length === 1 &&
+              matchingResources[0].role === "target-database";
+            const original =
+              matchingResources.length === 1 &&
+              matchingResources[0].role === "target-originals";
             const supportedRoles = [
               "operation-store",
               "artifact-repository",
@@ -1075,11 +1168,20 @@ export function createGuardedLegacyAssetsConsistencyAdapter(config: {
                   write.writeId !== `restore-database:${write.requestHash}` ||
                   typeof service.prepareD1Restore !== "function"
                 : original
-                  ? write.condition !== "create-only" || write.writeId !== `restore-large-original:${write.requestHash}` || typeof service.prepareOriginalRestore !== "function"
-                : write.namespace === null || !matchingResources.every((r) =>
-                    supportedRoles.includes(r.role) && (r.role !== "aggregate-store" ||
-                      (write.condition === "cas" && /^aggregate:(prepared|complete):[a-f0-9-]{36}$/.test(write.writeId))),
-                  ))
+                  ? write.condition !== "create-only" ||
+                    write.writeId !==
+                      `restore-large-original:${write.requestHash}` ||
+                    typeof service.prepareOriginalRestore !== "function"
+                  : write.namespace === null ||
+                    !matchingResources.every(
+                      (r) =>
+                        supportedRoles.includes(r.role) &&
+                        (r.role !== "aggregate-store" ||
+                          (write.condition === "cas" &&
+                            /^aggregate:(prepared|complete):[a-f0-9-]{36}$/.test(
+                              write.writeId,
+                            ))),
+                    ))
             )
               fail("INVALID_PORT");
             mutationStarting = true;
@@ -1149,17 +1251,40 @@ export function createGuardedLegacyAssetsConsistencyAdapter(config: {
                     fail("GATE_REVOKED");
                 } else if (original) {
                   if (!service.prepareOriginalRestore) fail("INVALID_PORT");
-                  const prepared = parse(originalPreparationSchema, structuredClone(await service.prepareOriginalRestore({ leaseId, mutationId })));
+                  const prepared = parse(
+                    originalPreparationSchema,
+                    structuredClone(
+                      await service.prepareOriginalRestore({
+                        leaseId,
+                        mutationId,
+                      }),
+                    ),
+                  );
                   const intent = prepared.intent;
-                  if (prepared.mutationId !== mutationId || encode(intent).byteLength > 4096 || prepared.intentSha256 !== await digest(encode(intent)) ||
-                      intent.operationId !== saved.operationId || intent.scopeHash !== scopeHash || intent.writeId !== write.writeId ||
-                      intent.resourceId !== write.resourceId || canonical(intent.namespace) !== canonical(write.namespace) || intent.requestHash !== write.requestHash ||
-                      canonical(intent.epoch) !== canonical(saved.epoch) || !validKey(intent.key) ||
-                      (write.namespace !== null && !intent.key.startsWith(write.namespace.prefix)) ||
-                      await digest(encode({ key: intent.key, sha256: intent.sha256 })) !== write.requestHash) fail("ARTIFACT_MISMATCH");
+                  if (
+                    prepared.mutationId !== mutationId ||
+                    encode(intent).byteLength > 4096 ||
+                    prepared.intentSha256 !== (await digest(encode(intent))) ||
+                    intent.operationId !== saved.operationId ||
+                    intent.scopeHash !== scopeHash ||
+                    intent.writeId !== write.writeId ||
+                    intent.resourceId !== write.resourceId ||
+                    canonical(intent.namespace) !==
+                      canonical(write.namespace) ||
+                    intent.requestHash !== write.requestHash ||
+                    canonical(intent.epoch) !== canonical(saved.epoch) ||
+                    !validKey(intent.key) ||
+                    (write.namespace !== null &&
+                      !intent.key.startsWith(write.namespace.prefix)) ||
+                    (await digest(
+                      encode({ key: intent.key, sha256: intent.sha256 }),
+                    )) !== write.requestHash
+                  )
+                    fail("ARTIFACT_MISMATCH");
                   pending.effects++;
                   await c.check();
-                  if (!c.active || current !== c || pending.revoked) fail("GATE_REVOKED");
+                  if (!c.active || current !== c || pending.revoked)
+                    fail("GATE_REVOKED");
                 }
                 const value = await mutation();
                 pending.accepting = false;

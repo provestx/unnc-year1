@@ -12,7 +12,12 @@ export function selectPreparedPdfImages(
 ): File[] {
   if (!Number.isSafeInteger(firstPage) || firstPage < 1 || firstPage > 2000)
     throw new IntakeError("INVALID_INPUT");
-  const available = Math.min(8 * 1024 * 1024, (allowLarge && fileSize > 20 * 1024 * 1024 ? 100 * 1024 * 1024 : ordinaryCombinedLimit(fileSize, "source.pdf")) - fileSize);
+  const available = Math.min(
+    8 * 1024 * 1024,
+    (allowLarge && fileSize > 20 * 1024 * 1024
+      ? 100 * 1024 * 1024
+      : ordinaryCombinedLimit(fileSize, "source.pdf")) - fileSize,
+  );
   if (fileSize > 100_000_000) throw new IntakeError("INVALID_INPUT", 413);
   if (!Number.isSafeInteger(fileSize) || fileSize < 1 || available < 1)
     throw new IntakeError("INVALID_INPUT", 413);
@@ -56,7 +61,12 @@ export async function fitPreparedPdfImages(
   firstPage = 1,
   allowLarge = false,
 ): Promise<File[]> {
-  if (!Number.isSafeInteger(fileSize) || fileSize < 1 || fileSize > 100_000_000 || (!allowLarge && fileSize > 20 * 1024 * 1024))
+  if (
+    !Number.isSafeInteger(fileSize) ||
+    fileSize < 1 ||
+    fileSize > 100_000_000 ||
+    (!allowLarge && fileSize > 20 * 1024 * 1024)
+  )
     throw new IntakeError("INVALID_INPUT", 413);
   for (const dimension of [1440, 1152, 922]) {
     if (signal.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
@@ -120,10 +130,23 @@ export async function preparePdfUploadBatch(
 ): Promise<File[]> {
   return (await preparePdfUploadDetails(file, firstPage, false)).images;
 }
-export async function prepareArchivedPdfBatch(file: File, firstPage: number, signal?: AbortSignal): Promise<File[]> {
-  return (await preparePdfUploadDetails(file, firstPage, false, true, signal, true)).images;
+export async function prepareArchivedPdfBatch(
+  file: File,
+  firstPage: number,
+  signal?: AbortSignal,
+): Promise<File[]> {
+  return (
+    await preparePdfUploadDetails(file, firstPage, false, true, signal, true)
+  ).images;
 }
-async function preparePdfUploadDetails(file: File, firstPage: number, probeAll: boolean, forceRender = false, signal?: AbortSignal, allowLarge = false): Promise<{ images: File[]; totalPages: number }> {
+async function preparePdfUploadDetails(
+  file: File,
+  firstPage: number,
+  probeAll: boolean,
+  forceRender = false,
+  signal?: AbortSignal,
+  allowLarge = false,
+): Promise<{ images: File[]; totalPages: number }> {
   if (!Number.isSafeInteger(firstPage) || firstPage < 1 || firstPage > 2000)
     throw new IntakeClientError("INVALID_INPUT");
   if (!/\.pdf$/i.test(file.name)) return { images: [], totalPages: 0 };
@@ -198,26 +221,62 @@ async function preparePdfUploadDetails(file: File, firstPage: number, probeAll: 
       const transport = new pdfjs.PDFDataRangeTransport(file.size, null);
       const controller = new AbortController();
       let task: ReturnType<typeof pdfjs.getDocument> | undefined;
-      const abortFromCaller = () => { controller.abort(); void task?.destroy(); };
+      const abortFromCaller = () => {
+        controller.abort();
+        void task?.destroy();
+      };
       signal?.addEventListener("abort", abortFromCaller, { once: true });
       if (signal?.aborted) abortFromCaller();
       transport.requestDataRange = (begin, end) => {
-        void file.slice(begin, end).arrayBuffer().then((buffer) => {
-          if (!controller.signal.aborted && buffer.byteLength === end - begin) transport.onDataRange(begin, new Uint8Array(buffer));
-          else throw new Error("incomplete range");
-        }).catch(() => { controller.abort(); void task?.destroy(); });
+        void file
+          .slice(begin, end)
+          .arrayBuffer()
+          .then((buffer) => {
+            if (!controller.signal.aborted && buffer.byteLength === end - begin)
+              transport.onDataRange(begin, new Uint8Array(buffer));
+            else throw new Error("incomplete range");
+          })
+          .catch(() => {
+            controller.abort();
+            void task?.destroy();
+          });
       };
-      const timer = setTimeout(() => { controller.abort(); void task?.destroy(); }, 120_000);
+      const timer = setTimeout(() => {
+        controller.abort();
+        void task?.destroy();
+      }, 120_000);
       try {
-        if (controller.signal.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
-        task = pdfjs.getDocument({ range: transport, rangeChunkSize: 1024 * 1024, disableAutoFetch: true, disableStream: true,
-          isEvalSupported: false, enableXfa: false, useWorkerFetch: false, useSystemFonts: false, disableFontFace: true,
-          stopAtErrors: true, maxImageSize: 40_000_000, verbosity: 0 } as Parameters<typeof pdfjs.getDocument>[0]);
+        if (controller.signal.aborted)
+          throw new IntakeError("UNAVAILABLE", 503, true);
+        task = pdfjs.getDocument({
+          range: transport,
+          rangeChunkSize: 1024 * 1024,
+          disableAutoFetch: true,
+          disableStream: true,
+          isEvalSupported: false,
+          enableXfa: false,
+          useWorkerFetch: false,
+          useSystemFonts: false,
+          disableFontFace: true,
+          stopAtErrors: true,
+          maxImageSize: 40_000_000,
+          verbosity: 0,
+        } as Parameters<typeof pdfjs.getDocument>[0]);
         const document = await task.promise;
-        if (!Number.isSafeInteger(document.numPages) || document.numPages < 1 || document.numPages > 2000) throw new IntakeError("INVALID_INPUT", 413);
+        if (
+          !Number.isSafeInteger(document.numPages) ||
+          document.numPages < 1 ||
+          document.numPages > 2000
+        )
+          throw new IntakeError("INVALID_INPUT", 413);
         await renderPages(document, controller.signal);
         return { images, totalPages: document.numPages };
-      } finally { clearTimeout(timer); signal?.removeEventListener("abort", abortFromCaller); controller.abort(); await task?.destroy(); }
+      } finally {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", abortFromCaller);
+        controller.abort();
+        await task?.destroy();
+      }
     }
     const parser = new PdfDocumentParser({
       signal,

@@ -70,33 +70,95 @@ test("production large uploads require explicit enablement and a private parser 
     "https://large-pdf.internal/parse",
   ]);
   assert.equal(configured.largeOfficeParser, undefined);
-  assert.throws(() => api.configuredLargeUpload({ LARGE_UPLOADS_ENABLED: "true", LARGE_OFFICE_UPLOADS_ENABLED: "true", MATERIAL_ORIGINALS: bucket, LARGE_PDF_CONTAINER: namespace }), /Large Office binding unavailable/);
-  const office = api.configuredLargeUpload({ LARGE_UPLOADS_ENABLED: "true", LARGE_OFFICE_UPLOADS_ENABLED: "true", MATERIAL_ORIGINALS: bucket, LARGE_PDF_CONTAINER: namespace, LARGE_OFFICE_CONTAINER: namespace });
-  assert.equal(await (await office.largeOfficeParser.fetch(new Request("https://large-office.internal/parse"))).text(), "ok");
+  assert.throws(
+    () =>
+      api.configuredLargeUpload({
+        LARGE_UPLOADS_ENABLED: "true",
+        LARGE_OFFICE_UPLOADS_ENABLED: "true",
+        MATERIAL_ORIGINALS: bucket,
+        LARGE_PDF_CONTAINER: namespace,
+      }),
+    /Large Office binding unavailable/,
+  );
+  const office = api.configuredLargeUpload({
+    LARGE_UPLOADS_ENABLED: "true",
+    LARGE_OFFICE_UPLOADS_ENABLED: "true",
+    MATERIAL_ORIGINALS: bucket,
+    LARGE_PDF_CONTAINER: namespace,
+    LARGE_OFFICE_CONTAINER: namespace,
+  });
+  assert.equal(
+    await (
+      await office.largeOfficeParser.fetch(
+        new Request("https://large-office.internal/parse"),
+      )
+    ).text(),
+    "ok",
+  );
   assert.ok(calls.includes("large-office-parser-v1"));
   assert.equal(configured.largeImageParser, undefined);
-  assert.throws(() => api.configuredLargeUpload({ LARGE_UPLOADS_ENABLED: "true", LARGE_IMAGE_UPLOADS_ENABLED: "true", MATERIAL_ORIGINALS: bucket, LARGE_PDF_CONTAINER: namespace }), /Large image binding unavailable/);
-  const images = api.configuredLargeUpload({ LARGE_UPLOADS_ENABLED: "true", LARGE_IMAGE_UPLOADS_ENABLED: "true", MATERIAL_ORIGINALS: bucket, LARGE_PDF_CONTAINER: namespace, LARGE_IMAGE_CONTAINER: namespace });
-  assert.equal(await (await images.largeImageParser.fetch(new Request("https://large-image.internal/parse"))).text(), "ok");
+  assert.throws(
+    () =>
+      api.configuredLargeUpload({
+        LARGE_UPLOADS_ENABLED: "true",
+        LARGE_IMAGE_UPLOADS_ENABLED: "true",
+        MATERIAL_ORIGINALS: bucket,
+        LARGE_PDF_CONTAINER: namespace,
+      }),
+    /Large image binding unavailable/,
+  );
+  const images = api.configuredLargeUpload({
+    LARGE_UPLOADS_ENABLED: "true",
+    LARGE_IMAGE_UPLOADS_ENABLED: "true",
+    MATERIAL_ORIGINALS: bucket,
+    LARGE_PDF_CONTAINER: namespace,
+    LARGE_IMAGE_CONTAINER: namespace,
+  });
+  assert.equal(
+    await (
+      await images.largeImageParser.fetch(
+        new Request("https://large-image.internal/parse"),
+      )
+    ).text(),
+    "ok",
+  );
   assert.ok(calls.includes("large-image-parser-v1"));
 });
 
 test("configured production refuses incomplete large upload format bindings", async (t) => {
   const api = await stage2Api(t, {
-    additionalExports: 'export {ensureConfiguredProductionRuntime} from "./cloud/production-assembly.ts";',
+    additionalExports:
+      'export {ensureConfiguredProductionRuntime} from "./cloud/production-assembly.ts";',
   });
-  let databaseCalls = 0, containerCalls = 0;
+  let databaseCalls = 0,
+    containerCalls = 0;
   const env = {
-    DB: { prepare() { databaseCalls++; throw Error("unexpected database access"); } },
-    MATERIAL_ORIGINALS: {}, MATERIAL_CLEAN: {},
-    ACCOUNTS_ENABLED: "true", STAGE2_ACCESS_ENABLED: "true",
+    DB: {
+      prepare() {
+        databaseCalls++;
+        throw Error("unexpected database access");
+      },
+    },
+    MATERIAL_ORIGINALS: {},
+    MATERIAL_CLEAN: {},
+    ACCOUNTS_ENABLED: "true",
+    STAGE2_ACCESS_ENABLED: "true",
     LARGE_UPLOADS_ENABLED: "true",
     LARGE_PDF_CONTAINER: {
-      idFromName() { containerCalls++; throw Error("unexpected container access"); },
-      get() { containerCalls++; throw Error("unexpected container access"); },
+      idFromName() {
+        containerCalls++;
+        throw Error("unexpected container access");
+      },
+      get() {
+        containerCalls++;
+        throw Error("unexpected container access");
+      },
     },
   };
-  await assert.rejects(api.ensureConfiguredProductionRuntime(env), /format bindings unavailable/);
+  await assert.rejects(
+    api.ensureConfiguredProductionRuntime(env),
+    /format bindings unavailable/,
+  );
   assert.equal(databaseCalls, 0);
   assert.equal(containerCalls, 0);
 });

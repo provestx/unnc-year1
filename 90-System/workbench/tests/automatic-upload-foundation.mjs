@@ -210,10 +210,19 @@ for (const runtime of ["SQLite", "D1"]) {
       textLayerEmptyPages: null,
       visualPagesProvided: 8,
     });
-    record.largePdfPreparation = { version: 1, originalSha256: record.original.serverSha256, originalVersion: "synthetic-version", sourceHash: "a".repeat(64), state: "ready", images: Array.from({ length: 10 }, (_, i) => ({ page: i + 1 })) };
+    record.largePdfPreparation = {
+      version: 1,
+      originalSha256: record.original.serverSha256,
+      originalVersion: "synthetic-version",
+      sourceHash: "a".repeat(64),
+      state: "ready",
+      images: Array.from({ length: 10 }, (_, i) => ({ page: i + 1 })),
+    };
     await f.persist(record);
     assert.deepEqual((await get(ALICE, "facts-v2"))[0].coverage, {
-      totalPages: 10, textLayerEmptyPages: null, visualPagesProvided: null,
+      totalPages: 10,
+      textLayerEmptyPages: null,
+      visualPagesProvided: null,
     });
     delete record.largePdfPreparation;
     record.parsedRevision = null;

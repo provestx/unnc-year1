@@ -624,16 +624,62 @@ test("twenty pending uploads are race-safe, overflow leaves no original, and ful
 test("existing uploads count same-day large-upload reservations", async () => {
   d1.db.exec("CREATE TABLE auth_users(id TEXT PRIMARY KEY)");
   d1.db.prepare("INSERT INTO auth_users(id) VALUES(?)").run(aliceId);
-  d1.db.exec(fs.readFileSync(path.join(app, "cloud/migrations/stage2-drafts/0024-large-upload.sql"), "utf8"));
-  const operationId = crypto.randomUUID(), revision = crypto.randomUUID(), hash = "a".repeat(64);
-  const payload = { ownerId: aliceId, operationId, requestHash: hash, revision, state: "uploading", createdAt: clock.toISOString(), byteLength: 104_857_600 };
-  d1.db.prepare("INSERT INTO material_large_upload_operations(owner_id,operation_id,request_hash,revision,state,payload) VALUES(?,?,?,?,?,?)").run(aliceId, operationId, hash, revision, payload.state, JSON.stringify(payload));
-  repo = new IntakeRepository(d1, { largeUploads: true }); service = create();
-  assert.equal((await repo.usage(aliceId, "2026-10-12", clock.toISOString())).bytes, 104_857_600);
-  await assert.rejects(service.upload(principal(), { operationId: crypto.randomUUID(), filename: "synthetic.pdf", bytes: pdfBytes }), (error) => error.code === "USAGE_LIMIT");
+  d1.db.exec(
+    fs.readFileSync(
+      path.join(app, "cloud/migrations/stage2-drafts/0024-large-upload.sql"),
+      "utf8",
+    ),
+  );
+  const operationId = crypto.randomUUID(),
+    revision = crypto.randomUUID(),
+    hash = "a".repeat(64);
+  const payload = {
+    ownerId: aliceId,
+    operationId,
+    requestHash: hash,
+    revision,
+    state: "uploading",
+    createdAt: clock.toISOString(),
+    byteLength: 104_857_600,
+  };
+  d1.db
+    .prepare(
+      "INSERT INTO material_large_upload_operations(owner_id,operation_id,request_hash,revision,state,payload) VALUES(?,?,?,?,?,?)",
+    )
+    .run(
+      aliceId,
+      operationId,
+      hash,
+      revision,
+      payload.state,
+      JSON.stringify(payload),
+    );
+  repo = new IntakeRepository(d1, { largeUploads: true });
+  service = create();
+  assert.equal(
+    (await repo.usage(aliceId, "2026-10-12", clock.toISOString())).bytes,
+    104_857_600,
+  );
+  await assert.rejects(
+    service.upload(principal(), {
+      operationId: crypto.randomUUID(),
+      filename: "synthetic.pdf",
+      bytes: pdfBytes,
+    }),
+    (error) => error.code === "USAGE_LIMIT",
+  );
   repo.usage = async () => ({ active: 0, executing: 0, bytes: 0 }); // A stale preflight cannot bypass the transaction guard.
-  await assert.rejects(service.upload(principal(), { operationId: crypto.randomUUID(), filename: "synthetic.pdf", bytes: pdfBytes }));
-  assert.equal(d1.db.prepare("SELECT count(*) AS n FROM material_intakes").get().n, 0);
+  await assert.rejects(
+    service.upload(principal(), {
+      operationId: crypto.randomUUID(),
+      filename: "synthetic.pdf",
+      bytes: pdfBytes,
+    }),
+  );
+  assert.equal(
+    d1.db.prepare("SELECT count(*) AS n FROM material_intakes").get().n,
+    0,
+  );
 });
 test("disabled/unsafe drafts never display or become tasks; validated manual zero-task confirm works", async () => {
   provider = {

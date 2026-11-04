@@ -28,7 +28,11 @@ export type ParsedDocument = {
   warnings?: readonly string[];
   pdfAnnotations?: PdfAnnotations;
   // Private, bounded parser-derived images; never returned to the client.
-  derivedVisualPages?: readonly { page: number; bytes: Uint8Array; mediaType: "image/jpeg" }[];
+  derivedVisualPages?: readonly {
+    page: number;
+    bytes: Uint8Array;
+    mediaType: "image/jpeg";
+  }[];
   hasImageObjects?: boolean;
 };
 export interface DocumentParser {
@@ -39,8 +43,15 @@ export interface DocumentParser {
   ): Promise<ParsedDocument>;
   // Optional trusted server parser. The supplied reader is owner-bound,
   // version-verified and bounded; implementations must honor cancellation.
-  parseRange?(source: { byteLength: number; serverSha256: string; read(offset: number, length: number): Promise<Uint8Array> },
-    filename: string, options: { signal: AbortSignal; allowEmptyPdf: boolean }): Promise<ParsedDocument>;
+  parseRange?(
+    source: {
+      byteLength: number;
+      serverSha256: string;
+      read(offset: number, length: number): Promise<Uint8Array>;
+    },
+    filename: string,
+    options: { signal: AbortSignal; allowEmptyPdf: boolean },
+  ): Promise<ParsedDocument>;
 }
 export interface PrivateStorage {
   put(key: string, bytes: Uint8Array): Promise<void>;
@@ -58,7 +69,14 @@ export type IntakeRecord = {
     originalVersion: string;
     sourceHash: string;
     state: "collecting" | "ready";
-    images: { page: number; sha256: string; byteLength: number; mediaType: "image/jpeg"; privateRef: string; artifactId: string }[];
+    images: {
+      page: number;
+      sha256: string;
+      byteLength: number;
+      mediaType: "image/jpeg";
+      privateRef: string;
+      artifactId: string;
+    }[];
   };
   pdfAnnotations?: PdfAnnotations;
   sourceWarnings?: readonly string[];

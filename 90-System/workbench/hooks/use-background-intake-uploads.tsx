@@ -12,8 +12,14 @@ import {
   IntakeClientError,
   type IntakeSession,
 } from "../lib/intake/client";
-import { preparePdfUploadOrOriginal, preparePdfUploadBatch } from "../lib/intake/pdf-upload";
-import { hashLargeUploadFile, stageLargeUpload } from "../lib/intake/large-upload-client";
+import {
+  preparePdfUploadOrOriginal,
+  preparePdfUploadBatch,
+} from "../lib/intake/pdf-upload";
+import {
+  hashLargeUploadFile,
+  stageLargeUpload,
+} from "../lib/intake/large-upload-client";
 import { requireLargeUploadAvailability } from "../lib/intake/large-upload-availability";
 import { uploadErrorMessage } from "../lib/intake/upload-error";
 import {
@@ -87,7 +93,8 @@ type Snapshot = {
 type Publish = ReturnType<typeof useFirstPracticePublisher>;
 const empty: Snapshot = { entries: [], confirmations: [] };
 const LEGACY_FILE_BYTES = 20 * 1024 * 1024;
-const requiresLargeUpload = (file: File) => file.size > LEGACY_FILE_BYTES ||
+const requiresLargeUpload = (file: File) =>
+  file.size > LEGACY_FILE_BYTES ||
   (/\.(?:png|jpe?g)$/i.test(file.name) && file.size > 8 * 1024 * 1024);
 
 function selectedFile(input: UploadInput) {
@@ -477,8 +484,12 @@ class BackgroundIntakeStore {
         await requireLargeUploadAvailability(file, this.accountId, signal);
       const hash = requiresLargeUpload(file)
         ? await hashLargeUploadFile(file, signal)
-        : Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer())),
-          (byte) => byte.toString(16).padStart(2, "0")).join("");
+        : Array.from(
+            new Uint8Array(
+              await crypto.subtle.digest("SHA-256", await file.arrayBuffer()),
+            ),
+            (byte) => byte.toString(16).padStart(2, "0"),
+          ).join("");
       if (!this.current(epoch)) return;
       if (entry.sourceSha256 && entry.sourceSha256 !== hash) {
         this.update(localId, {
@@ -513,74 +524,102 @@ class BackgroundIntakeStore {
       let continuationPending = entry.continuationPending === true;
       if (!intakeId) {
         if (requiresLargeUpload(file)) {
-          this.update(localId, { originalOnly: true, phase: "uploading", message: "正在分批上传…", outcomeUnconfirmed: true });
+          this.update(localId, {
+            originalOnly: true,
+            phase: "uploading",
+            message: "正在分批上传…",
+            outcomeUnconfirmed: true,
+          });
           sent = true;
-          const progress = await stageLargeUpload(file, { operationId: entry.operationId, courseId: entry.courseId,
-            generateExercises: entry.generateExercises, reviewBeforeArchive: Boolean(entry.reviewBeforeArchive),
-            csrfToken: this.csrfToken, signal, restartRestored });
+          const progress = await stageLargeUpload(file, {
+            operationId: entry.operationId,
+            courseId: entry.courseId,
+            generateExercises: entry.generateExercises,
+            reviewBeforeArchive: Boolean(entry.reviewBeforeArchive),
+            csrfToken: this.csrfToken,
+            signal,
+            restartRestored,
+          });
           if (progress.restartRequired) {
             if (!this.current(epoch)) return;
-            this.update(localId, { phase: "interrupted", outcomeUnconfirmed: false,
-              message: "此前上传尚未完成，恢复后需要重新上传。请选择同一文件并点击重试。" });
+            this.update(localId, {
+              phase: "interrupted",
+              outcomeUnconfirmed: false,
+              message:
+                "此前上传尚未完成，恢复后需要重新上传。请选择同一文件并点击重试。",
+            });
             return;
           }
-          if (progress.state !== "verified" && progress.state !== "published") throw new IntakeClientError("UNAVAILABLE", true);
+          if (progress.state !== "verified" && progress.state !== "published")
+            throw new IntakeClientError("UNAVAILABLE", true);
           const status = await client.publishLarge(entry.operationId);
           intakeId = status.intakeId;
           originalOnly = true;
           if (!this.current(epoch)) return;
-          this.update(localId, { intakeId, outcomeUnconfirmed: false, phase: "accepted", message: "上传已接收，可在处理队列查看当前结果。" });
+          this.update(localId, {
+            intakeId,
+            outcomeUnconfirmed: false,
+            phase: "accepted",
+            message: "上传已接收，可在处理队列查看当前结果。",
+          });
         } else {
-        const prepared = this.prepared.get(localId) ?? await preparePdfUploadOrOriginal(file, originalOnly);
-        if (!this.current(epoch)) return;
-        if (
-          prepared.originalOnly &&
-          entry.outcomeUnconfirmed &&
-          !entry.originalOnly
-        )
-          throw new IntakeClientError(
-            "UNAVAILABLE",
-            true,
-            null,
-            "pdf_preparation",
-          );
-        if (entry.continuationPending && !prepared.continuationPages)
-          throw new IntakeClientError(
-            "UNAVAILABLE",
-            true,
-            null,
-            "pdf_preparation",
-          );
-        originalOnly = prepared.originalOnly;
-        continuationPending = Boolean(prepared.continuationPages);
-        this.update(localId, {
-          originalOnly,
-          continuationPending,
-          phase: "uploading",
-          message: "正在上传…",
-        });
-        const status = await client.upload({
-          operationId: entry.operationId,
-          file,
-          images: prepared.images,
-          autoProcess: {
-            courseId: entry.courseId,
-            generateExercises: entry.generateExercises,
-            ...(entry.reviewBeforeArchive
-              ? { reviewBeforeArchive: true as const }
+          const prepared =
+            this.prepared.get(localId) ??
+            (await preparePdfUploadOrOriginal(file, originalOnly));
+          if (!this.current(epoch)) return;
+          if (
+            prepared.originalOnly &&
+            entry.outcomeUnconfirmed &&
+            !entry.originalOnly
+          )
+            throw new IntakeClientError(
+              "UNAVAILABLE",
+              true,
+              null,
+              "pdf_preparation",
+            );
+          if (entry.continuationPending && !prepared.continuationPages)
+            throw new IntakeClientError(
+              "UNAVAILABLE",
+              true,
+              null,
+              "pdf_preparation",
+            );
+          originalOnly = prepared.originalOnly;
+          continuationPending = Boolean(prepared.continuationPages);
+          this.update(localId, {
+            originalOnly,
+            continuationPending,
+            phase: "uploading",
+            message: "正在上传…",
+          });
+          const status = await client.upload({
+            operationId: entry.operationId,
+            file,
+            images: prepared.images,
+            autoProcess: {
+              courseId: entry.courseId,
+              generateExercises: entry.generateExercises,
+              ...(entry.reviewBeforeArchive
+                ? { reviewBeforeArchive: true as const }
+                : {}),
+            },
+            ...(continuationPending
+              ? { visualContinuation: true as const }
               : {}),
-          },
-          ...(continuationPending ? { visualContinuation: true as const } : {}),
-        });
-        intakeId = status.intakeId;
-        this.prepared.delete(localId);
-        if (!this.current(epoch)) return;
-        this.update(localId, {
-          intakeId,
-          outcomeUnconfirmed: false,
-          continuationPending,
-          phase: continuationPending ? "uploading" : "accepted",
-          message: continuationPending ? "原件已接收，正在交接后续扫描页…" : "上传已接收，可在处理队列查看当前结果。" });
+          });
+          intakeId = status.intakeId;
+          this.prepared.delete(localId);
+          if (!this.current(epoch)) return;
+          this.update(localId, {
+            intakeId,
+            outcomeUnconfirmed: false,
+            continuationPending,
+            phase: continuationPending ? "uploading" : "accepted",
+            message: continuationPending
+              ? "原件已接收，正在交接后续扫描页…"
+              : "上传已接收，可在处理队列查看当前结果。",
+          });
         }
       }
       if (continuationPending) {

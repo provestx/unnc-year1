@@ -160,7 +160,12 @@ export type ProtectedProductionBackupPorts = ProductionBackupPorts & {
       source: R2Bucket;
       target: R2Bucket;
       maxTotalBytes: number;
-      restore(key: string, sha256: string, gate: BackupMutationGate, write: () => Promise<void>): Promise<void>;
+      restore(
+        key: string,
+        sha256: string,
+        gate: BackupMutationGate,
+        write: () => Promise<void>,
+      ): Promise<void>;
     };
   };
 };
@@ -659,7 +664,9 @@ function enforceGraphLimits(graph: Graph, limits: ProductionBackupLimits) {
       limits.maxRows ||
     dbBytes > limits.maxDatabaseBytes ||
     objects.length > limits.maxObjects ||
-    objects.some((o) => o.content !== null && o.content.byteLength > limits.maxObjectBytes) ||
+    objects.some(
+      (o) => o.content !== null && o.content.byteLength > limits.maxObjectBytes,
+    ) ||
     graph.jobs.length > limits.maxJobs ||
     !Number.isSafeInteger(total) ||
     total > limits.maxGraphBytes
@@ -692,7 +699,11 @@ const artifactLayout = z
       .object({
         state: z.enum(["present", "absent"]),
         objects: z.array(
-          objectMetadata.extend({ content: z.union([bufferIndex, z.literal("large-original-v1")]) }).strict(),
+          objectMetadata
+            .extend({
+              content: z.union([bufferIndex, z.literal("large-original-v1")]),
+            })
+            .strict(),
         ),
       })
       .strict(),
@@ -700,7 +711,11 @@ const artifactLayout = z
       .object({
         state: z.enum(["present", "absent"]),
         objects: z.array(
-          objectMetadata.extend({ content: z.union([bufferIndex, z.literal("large-original-v1")]) }).strict(),
+          objectMetadata
+            .extend({
+              content: z.union([bufferIndex, z.literal("large-original-v1")]),
+            })
+            .strict(),
         ),
       })
       .strict(),
@@ -725,7 +740,9 @@ function packGraph(graph: Graph, limits: ProductionBackupLimits): Uint8Array {
     })),
   });
   const layout = {
-    format: graph.originals.objects.some((o) => o.content === null) ? "unnc-protected-graph-v2" : "unnc-protected-graph-v1",
+    format: graph.originals.objects.some((o) => o.content === null)
+      ? "unnc-protected-graph-v2"
+      : "unnc-protected-graph-v1",
     database: {
       schema: add(graph.database.schemaBytes),
       tables: graph.database.tables.map((t) => ({
@@ -820,7 +837,12 @@ async function unpackGraph(
         return failure("ARTIFACT_MISMATCH");
       for (const { content: index, ...metadata } of store.objects) {
         if (index === "large-original-v1") {
-          if (!allowLarge || layout.format !== "unnc-protected-graph-v2" || metadata.bytes <= limits.maxObjectBytes || metadata.bytes > 100_000_000)
+          if (
+            !allowLarge ||
+            layout.format !== "unnc-protected-graph-v2" ||
+            metadata.bytes <= limits.maxObjectBytes ||
+            metadata.bytes > 100_000_000
+          )
             return failure("ARTIFACT_MISMATCH");
           objects.push({ ...metadata, content: null });
           continue;
@@ -899,8 +921,16 @@ function bindArtifact(
         seal: raw.crypto.seal.bind(raw.crypto),
         open: raw.crypto.open.bind(raw.crypto),
       }),
-      ...(raw.largeOriginals ? { largeOriginals: Object.freeze({ source: raw.largeOriginals.source, target: raw.largeOriginals.target, maxTotalBytes: raw.largeOriginals.maxTotalBytes,
-        restore: raw.largeOriginals.restore.bind(raw.largeOriginals) }) } : {}),
+      ...(raw.largeOriginals
+        ? {
+            largeOriginals: Object.freeze({
+              source: raw.largeOriginals.source,
+              target: raw.largeOriginals.target,
+              maxTotalBytes: raw.largeOriginals.maxTotalBytes,
+              restore: raw.largeOriginals.restore.bind(raw.largeOriginals),
+            }),
+          }
+        : {}),
       limits: boundedLimits(raw.limits),
     });
   } catch (error) {
@@ -939,10 +969,18 @@ function createBackupCoordinator(
     assertSameSideResources(source);
     assertSameSideResources(target);
     if (artifact) {
-      if (artifact.largeOriginals && (source.originals.state !== "present" || target.originals.state !== "present" ||
-          source.originals.identity.handle !== artifact.largeOriginals.source || target.originals.identity.handle !== artifact.largeOriginals.target ||
-          !Number.isSafeInteger(artifact.largeOriginals.maxTotalBytes) || artifact.largeOriginals.maxTotalBytes < 1 || artifact.largeOriginals.maxTotalBytes > 512 * 1024 * 1024 ||
-          typeof artifact.largeOriginals.restore !== "function")) return failure("INVALID_PORT");
+      if (
+        artifact.largeOriginals &&
+        (source.originals.state !== "present" ||
+          target.originals.state !== "present" ||
+          source.originals.identity.handle !== artifact.largeOriginals.source ||
+          target.originals.identity.handle !== artifact.largeOriginals.target ||
+          !Number.isSafeInteger(artifact.largeOriginals.maxTotalBytes) ||
+          artifact.largeOriginals.maxTotalBytes < 1 ||
+          artifact.largeOriginals.maxTotalBytes > 512 * 1024 * 1024 ||
+          typeof artifact.largeOriginals.restore !== "function")
+      )
+        return failure("INVALID_PORT");
       const repo = artifact.repository.identity;
       for (const set of [source, target]) {
         for (const rawIdentity of [set.database.identity, set.jobs.identity])
@@ -1008,32 +1046,115 @@ function createBackupCoordinator(
         },
       };
     }
-    async function largeContext(object: BackupObjectMetadata, expected: ReleaseMaintenanceSnapshot, sourceRevision: string, gate: BackupMutationGate) {
-      if (!artifact?.largeOriginals || !object.metadata) return failure("CAPTURE_INCOMPLETE");
-      const parts = /^original\/(?:large\/)?([0-9a-f-]{36})\/([0-9a-f-]{36})$/i.exec(object.key);
-      const staging = /^upload-staging\/([0-9a-f-]{36})\/([0-9a-f-]{36})\/([0-9a-f-]{36})$/i.exec(object.key);
-      const mirror = /^upload-parts\/([0-9a-f-]{36})\/([0-9a-f-]{36})\/([0-9a-f-]{36})\/([1-9]|1[0-9]|20)$/i.exec(object.key);
-      const ids = parts ?? staging ?? mirror;
-      if (!ids || !ids.slice(1, mirror ? 4 : undefined).every((id) => z.string().uuid().safeParse(id).success) || object.bytes > 100_000_000 || (mirror && object.bytes > 5 * 1024 * 1024))
+    async function largeContext(
+      object: BackupObjectMetadata,
+      expected: ReleaseMaintenanceSnapshot,
+      sourceRevision: string,
+      gate: BackupMutationGate,
+    ) {
+      if (!artifact?.largeOriginals || !object.metadata)
         return failure("CAPTURE_INCOMPLETE");
-      const original = { ownerId: ids[1], originalId: ids[2], byteLength: object.bytes, serverSha256: object.sha256,
-        ...(parts && object.key.startsWith("original/large/") ? { isolated: true as const } : {}),
-        ...(staging || mirror ? { stagingAttemptId: ids[3] } : {}), ...(mirror ? { partNumber: Number(mirror[4]) } : {}) };
-      const scoped = (items: BackupResourceIdentity[]) => items.map((v) => ({ resourceId: v.resourceId, namespace: v.namespace ?? null }))
-        .sort((a, b) => productionBackupCanonicalJson(a) < productionBackupCanonicalJson(b) ? -1 : productionBackupCanonicalJson(a) > productionBackupCanonicalJson(b) ? 1 : 0);
-      const scope = await productionBackupDigest(encode({ epoch: expected, sourceRevision, source: scoped(sourceIdentities), target: scoped(targetIdentities),
-        repository: { resourceId: artifact.repository.identity.resourceId, namespace: artifact.repository.identity.namespace ?? null }, ref: artifact.ref }));
+      const parts =
+        /^original\/(?:large\/)?([0-9a-f-]{36})\/([0-9a-f-]{36})$/i.exec(
+          object.key,
+        );
+      const staging =
+        /^upload-staging\/([0-9a-f-]{36})\/([0-9a-f-]{36})\/([0-9a-f-]{36})$/i.exec(
+          object.key,
+        );
+      const mirror =
+        /^upload-parts\/([0-9a-f-]{36})\/([0-9a-f-]{36})\/([0-9a-f-]{36})\/([1-9]|1[0-9]|20)$/i.exec(
+          object.key,
+        );
+      const ids = parts ?? staging ?? mirror;
+      if (
+        !ids ||
+        !ids
+          .slice(1, mirror ? 4 : undefined)
+          .every((id) => z.string().uuid().safeParse(id).success) ||
+        object.bytes > 100_000_000 ||
+        (mirror && object.bytes > 5 * 1024 * 1024)
+      )
+        return failure("CAPTURE_INCOMPLETE");
+      const original = {
+        ownerId: ids[1],
+        originalId: ids[2],
+        byteLength: object.bytes,
+        serverSha256: object.sha256,
+        ...(parts && object.key.startsWith("original/large/")
+          ? { isolated: true as const }
+          : {}),
+        ...(staging || mirror ? { stagingAttemptId: ids[3] } : {}),
+        ...(mirror ? { partNumber: Number(mirror[4]) } : {}),
+      };
+      const scoped = (items: BackupResourceIdentity[]) =>
+        items
+          .map((v) => ({
+            resourceId: v.resourceId,
+            namespace: v.namespace ?? null,
+          }))
+          .sort((a, b) =>
+            productionBackupCanonicalJson(a) < productionBackupCanonicalJson(b)
+              ? -1
+              : productionBackupCanonicalJson(a) >
+                  productionBackupCanonicalJson(b)
+                ? 1
+                : 0,
+          );
+      const scope = await productionBackupDigest(
+        encode({
+          epoch: expected,
+          sourceRevision,
+          source: scoped(sourceIdentities),
+          target: scoped(targetIdentities),
+          repository: {
+            resourceId: artifact.repository.identity.resourceId,
+            namespace: artifact.repository.identity.namespace ?? null,
+          },
+          ref: artifact.ref,
+        }),
+      );
       const keyHash = await productionBackupDigest(encode(object.key));
-      return { original, context: { scope, ref: `${artifact.ref}/large-${keyHash}`, repository: artifact.repository, crypto: artifact.crypto, gate } };
+      return {
+        original,
+        context: {
+          scope,
+          ref: `${artifact.ref}/large-${keyHash}`,
+          repository: artifact.repository,
+          crypto: artifact.crypto,
+          gate,
+        },
+      };
     }
-    async function verifyLargeGraph(graph: Graph, expected: ReleaseMaintenanceSnapshot, sourceRevision: string, gate: BackupMutationGate) {
-      const total = graph.originals.objects.reduce((n, o) => n + (o.content === null ? o.bytes : 0), 0);
-      if (total && (!artifact?.largeOriginals || !Number.isSafeInteger(total) || total > artifact.largeOriginals.maxTotalBytes)) return failure("CAPTURE_LIMIT");
-      for (const object of graph.originals.objects) if (object.content === null) {
-        const { original, context } = await largeContext(object, expected, sourceRevision, gate);
-        const { verifyLargeOriginalBackup } = await import("./production-backup-large");
-        await verifyLargeOriginalBackup(context, original, object.metadata);
-      }
+    async function verifyLargeGraph(
+      graph: Graph,
+      expected: ReleaseMaintenanceSnapshot,
+      sourceRevision: string,
+      gate: BackupMutationGate,
+    ) {
+      const total = graph.originals.objects.reduce(
+        (n, o) => n + (o.content === null ? o.bytes : 0),
+        0,
+      );
+      if (
+        total &&
+        (!artifact?.largeOriginals ||
+          !Number.isSafeInteger(total) ||
+          total > artifact.largeOriginals.maxTotalBytes)
+      )
+        return failure("CAPTURE_LIMIT");
+      for (const object of graph.originals.objects)
+        if (object.content === null) {
+          const { original, context } = await largeContext(
+            object,
+            expected,
+            sourceRevision,
+            gate,
+          );
+          const { verifyLargeOriginalBackup } =
+            await import("./production-backup-large");
+          await verifyLargeOriginalBackup(context, original, object.metadata);
+        }
     }
     async function capture(
       set: BoundSet,
@@ -1069,27 +1190,69 @@ function createBackupCoordinator(
         if (
           artifact &&
           (manifest.length > artifact.limits.maxObjects ||
-            manifest.some((o) => o.bytes > artifact.limits.maxObjectBytes && (store !== "originals" || !artifact.largeOriginals || o.bytes > 100_000_000)) ||
-            manifest.reduce((n, o) => n + (o.bytes > artifact.limits.maxObjectBytes ? 0 : o.bytes), 0) >
-              artifact.limits.maxGraphBytes)
+            manifest.some(
+              (o) =>
+                o.bytes > artifact.limits.maxObjectBytes &&
+                (store !== "originals" ||
+                  !artifact.largeOriginals ||
+                  o.bytes > 100_000_000),
+            ) ||
+            manifest.reduce(
+              (n, o) =>
+                n + (o.bytes > artifact.limits.maxObjectBytes ? 0 : o.bytes),
+              0,
+            ) > artifact.limits.maxGraphBytes)
         )
           return failure("CAPTURE_LIMIT");
         const objects = [];
-        const largeTotal = artifact ? manifest.reduce((n, o) => n + (o.bytes > artifact.limits.maxObjectBytes ? o.bytes : 0), 0) : 0;
-        if (largeTotal && (!artifact?.largeOriginals || !Number.isSafeInteger(largeTotal) || largeTotal > artifact.largeOriginals.maxTotalBytes)) return failure("CAPTURE_LIMIT");
+        const largeTotal = artifact
+          ? manifest.reduce(
+              (n, o) =>
+                n + (o.bytes > artifact.limits.maxObjectBytes ? o.bytes : 0),
+              0,
+            )
+          : 0;
+        if (
+          largeTotal &&
+          (!artifact?.largeOriginals ||
+            !Number.isSafeInteger(largeTotal) ||
+            largeTotal > artifact.largeOriginals.maxTotalBytes)
+        )
+          return failure("CAPTURE_LIMIT");
         for (const metadata of manifest) {
           if (artifact && metadata.bytes > artifact.limits.maxObjectBytes) {
-            const { original, context } = await largeContext(metadata, expected, sourceRevision, gate);
+            const { original, context } = await largeContext(
+              metadata,
+              expected,
+              sourceRevision,
+              gate,
+            );
             const large = artifact.largeOriginals!;
-            const { R2LargeUploadStorage } = await import("./intake/large-upload-storage");
+            const { R2LargeUploadStorage } =
+              await import("./intake/large-upload-storage");
             const bucket = set === source ? large.source : large.target;
             const storage = new R2LargeUploadStorage(bucket);
             if (saveLarge && set === source) {
-              const { captureLargeOriginal } = await import("./production-backup-large");
-              await captureLargeOriginal(context, storage, original, metadata.metadata!);
+              const { captureLargeOriginal } =
+                await import("./production-backup-large");
+              await captureLargeOriginal(
+                context,
+                storage,
+                original,
+                metadata.metadata!,
+              );
             } else {
-              const proof = await gate.run(() => storage.verifyOriginal(original));
-              if (!proof || productionBackupCanonicalJson(await gate.run(() => storage.readOriginalMetadata(original, proof))) !== productionBackupCanonicalJson(metadata.metadata))
+              const proof = await gate.run(() =>
+                storage.verifyOriginal(original),
+              );
+              if (
+                !proof ||
+                productionBackupCanonicalJson(
+                  await gate.run(() =>
+                    storage.readOriginalMetadata(original, proof),
+                  ),
+                ) !== productionBackupCanonicalJson(metadata.metadata)
+              )
                 return failure("CAPTURE_INCOMPLETE");
             }
             objects.push({ ...metadata, content: null });
@@ -1195,7 +1358,8 @@ function createBackupCoordinator(
         )
           return failure("ARTIFACT_MISMATCH");
         const graph = await unpackGraph(plain, artifact.limits);
-        if (verifyAllLarge) await verifyLargeGraph(graph, expected, sourceRevision, gate);
+        if (verifyAllLarge)
+          await verifyLargeGraph(graph, expected, sourceRevision, gate);
         return { graph, metadata };
       } catch (error) {
         if (error instanceof ProductionBackupError) throw error;
@@ -1268,7 +1432,13 @@ function createBackupCoordinator(
           return failure("ARTIFACT_MISMATCH");
         }
       }
-      const opened = await openArtifact(record, aad, gate, expected, sourceRevision);
+      const opened = await openArtifact(
+        record,
+        aad,
+        gate,
+        expected,
+        sourceRevision,
+      );
       if (
         opened.metadata.plaintextSha256 !== plainSha ||
         (await graphDigest(opened.graph)) !== digest
@@ -1399,37 +1569,92 @@ function createBackupCoordinator(
       // The encrypted graph, fixed resource identities and closed epoch are
       // independently authenticated before selecting a single large original.
       // This returns server ports only and grants neither write nor admission.
-      async resolveProtectedLargeOriginal(expectedSummary: ProductionBackupSummary, requestHash: string, snapshotSha256: string) {
-        if (!artifact?.largeOriginals || !/^[a-f0-9]{64}$/.test(requestHash ?? "") || !/^[a-f0-9]{64}$/.test(snapshotSha256 ?? "")) return failure("INVALID_PORT");
-        const expected = structuredClone(expectedSummary), closedEpoch = await epoch();
-        if (!expected || !/^[a-f0-9]{40}$/.test(expected.sourceRevision ?? "") || !/^[a-f0-9]{64}$/.test(expected.contentSha256 ?? "") ||
-            !expected.protectedArtifactPersisted || !expected.protectedArtifact || expected.protectedArtifact.ref !== artifact.ref ||
-            expected.protectedArtifact.repositoryResourceId !== artifact.repository.identity.resourceId || expected.closedRevision !== closedEpoch.revision ||
-            expected.manifestHash !== closedEpoch.manifestHash || expected.deploymentRevision !== closedEpoch.deploymentRevision ||
-            expected.grantsProductionAdmission !== false)
+      async resolveProtectedLargeOriginal(
+        expectedSummary: ProductionBackupSummary,
+        requestHash: string,
+        snapshotSha256: string,
+      ) {
+        if (
+          !artifact?.largeOriginals ||
+          !/^[a-f0-9]{64}$/.test(requestHash ?? "") ||
+          !/^[a-f0-9]{64}$/.test(snapshotSha256 ?? "")
+        )
+          return failure("INVALID_PORT");
+        const expected = structuredClone(expectedSummary),
+          closedEpoch = await epoch();
+        if (
+          !expected ||
+          !/^[a-f0-9]{40}$/.test(expected.sourceRevision ?? "") ||
+          !/^[a-f0-9]{64}$/.test(expected.contentSha256 ?? "") ||
+          !expected.protectedArtifactPersisted ||
+          !expected.protectedArtifact ||
+          expected.protectedArtifact.ref !== artifact.ref ||
+          expected.protectedArtifact.repositoryResourceId !==
+            artifact.repository.identity.resourceId ||
+          expected.closedRevision !== closedEpoch.revision ||
+          expected.manifestHash !== closedEpoch.manifestHash ||
+          expected.deploymentRevision !== closedEpoch.deploymentRevision ||
+          expected.grantsProductionAdmission !== false
+        )
           return failure("INVALID_PROOF");
         const { proofSha256, ...summaryBody } = expected;
-        if (!/^[a-f0-9]{64}$/.test(proofSha256 ?? "") || await productionBackupDigest(encode(summaryBody)) !== proofSha256)
+        if (
+          !/^[a-f0-9]{64}$/.test(proofSha256 ?? "") ||
+          (await productionBackupDigest(encode(summaryBody))) !== proofSha256
+        )
           return failure("INVALID_PROOF");
-        const graph = await verifyPersisted({ owner, epoch: closedEpoch, summary: expected }, false);
-        const decodeSnapshot = (raw: Uint8Array) => JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(raw));
-        const application = { schema: decodeSnapshot(graph.database.schemaBytes), tables: graph.database.tables.map((table) => ({
-          name: table.name, columns: [...table.columns], rows: decodeSnapshot(table.rowsBytes),
-        })), foreignKeyViolations: graph.database.foreignKeyViolations };
-        if (await productionBackupDigest(encode(application)) !== snapshotSha256) return failure("ARTIFACT_MISMATCH");
-        if (graph.originals.state !== "present") return failure("CAPTURE_INCOMPLETE");
+        const graph = await verifyPersisted(
+          { owner, epoch: closedEpoch, summary: expected },
+          false,
+        );
+        const decodeSnapshot = (raw: Uint8Array) =>
+          JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(raw));
+        const application = {
+          schema: decodeSnapshot(graph.database.schemaBytes),
+          tables: graph.database.tables.map((table) => ({
+            name: table.name,
+            columns: [...table.columns],
+            rows: decodeSnapshot(table.rowsBytes),
+          })),
+          foreignKeyViolations: graph.database.foreignKeyViolations,
+        };
+        if (
+          (await productionBackupDigest(encode(application))) !== snapshotSha256
+        )
+          return failure("ARTIFACT_MISMATCH");
+        if (graph.originals.state !== "present")
+          return failure("CAPTURE_INCOMPLETE");
         const matches = [];
-        for (const object of graph.originals.objects) if (object.content === null &&
-          await productionBackupDigest(encode({ key: object.key, sha256: object.sha256 })) === requestHash) matches.push(object);
-        if (matches.length !== 1 || matches[0].key.startsWith("upload-parts/")) return failure("CAPTURE_INCOMPLETE");
+        for (const object of graph.originals.objects)
+          if (
+            object.content === null &&
+            (await productionBackupDigest(
+              encode({ key: object.key, sha256: object.sha256 }),
+            )) === requestHash
+          )
+            matches.push(object);
+        if (matches.length !== 1 || matches[0].key.startsWith("upload-parts/"))
+          return failure("CAPTURE_INCOMPLETE");
         const guards = gates(closedEpoch);
         try {
           await guards.check();
-          const { original, context } = await largeContext(matches[0], closedEpoch, expected.sourceRevision, guards.gate);
-          const ports = { scope: context.scope, ref: context.ref, repository: context.repository, crypto: context.crypto };
+          const { original, context } = await largeContext(
+            matches[0],
+            closedEpoch,
+            expected.sourceRevision,
+            guards.gate,
+          );
+          const ports = {
+            scope: context.scope,
+            ref: context.ref,
+            repository: context.repository,
+            crypto: context.crypto,
+          };
           await guards.check();
           return { original, context: ports };
-        } finally { guards.revoke(); }
+        } finally {
+          guards.revoke();
+        }
       },
       async captureAndRestore(input: {
         sourceRevision: string;
@@ -1453,8 +1678,19 @@ function createBackupCoordinator(
           const guards = gates(closedEpoch);
           const { check, gate } = guards;
           revoke = guards.revoke;
-          const graph = await capture(source, gate, closedEpoch, sourceRevision, true);
-          const empty = await capture(target, gate, closedEpoch, sourceRevision);
+          const graph = await capture(
+            source,
+            gate,
+            closedEpoch,
+            sourceRevision,
+            true,
+          );
+          const empty = await capture(
+            target,
+            gate,
+            closedEpoch,
+            sourceRevision,
+          );
           if (
             (decode(empty.database.schemaBytes) instanceof Array &&
               (decode(empty.database.schemaBytes) as unknown[]).length) ||
@@ -1504,13 +1740,35 @@ function createBackupCoordinator(
             if (port.state === "present")
               for (const object of restoreGraph[store].objects) {
                 if (object.content !== null) {
-                  await gate.run(() => port.put(object.key, Uint8Array.from(object.content!), object.metadata));
+                  await gate.run(() =>
+                    port.put(
+                      object.key,
+                      Uint8Array.from(object.content!),
+                      object.metadata,
+                    ),
+                  );
                 } else {
-                  if (store !== "originals" || !artifact?.largeOriginals) return failure("CAPTURE_INCOMPLETE");
-                  const { original, context } = await largeContext(object, closedEpoch, sourceRevision, gate);
-                  const { restoreLargeOriginal } = await import("./production-backup-large");
-                  await artifact.largeOriginals.restore(object.key, object.sha256, gate,
-                    () => restoreLargeOriginal(context, artifact.largeOriginals!.target, original));
+                  if (store !== "originals" || !artifact?.largeOriginals)
+                    return failure("CAPTURE_INCOMPLETE");
+                  const { original, context } = await largeContext(
+                    object,
+                    closedEpoch,
+                    sourceRevision,
+                    gate,
+                  );
+                  const { restoreLargeOriginal } =
+                    await import("./production-backup-large");
+                  await artifact.largeOriginals.restore(
+                    object.key,
+                    object.sha256,
+                    gate,
+                    () =>
+                      restoreLargeOriginal(
+                        context,
+                        artifact.largeOriginals!.target,
+                        original,
+                      ),
+                  );
                 }
               }
           }
@@ -1570,7 +1828,11 @@ function createBackupCoordinator(
             return failure("OPEN_OR_CHANGED_EPOCH");
           const candidate = { owner, epoch: closedEpoch, summary: expected };
           await verifyPersisted(candidate);
-          const graph = await current(closedEpoch, expected.contentSha256, expected.sourceRevision);
+          const graph = await current(
+            closedEpoch,
+            expected.contentSha256,
+            expected.sourceRevision,
+          );
           const metadata: Record<string, unknown> = {
             ...expected.protectedArtifact,
           };
@@ -1624,7 +1886,11 @@ function createBackupCoordinator(
           return failure("INVALID_PROOF");
         try {
           if (artifact) await verifyPersisted(saved);
-          await current(saved.epoch, saved.summary.contentSha256, saved.summary.sourceRevision);
+          await current(
+            saved.epoch,
+            saved.summary.contentSha256,
+            saved.summary.sourceRevision,
+          );
           if (artifact) await verifyPersisted(saved);
           return productionBackupProofSummary(proof);
         } catch (error) {

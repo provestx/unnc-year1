@@ -45,9 +45,12 @@ await build({
     },
   ],
 });
-const { BackgroundIntakeStore, IntakeClientError, selectedFile, requiresLargeUpload } = await import(
-  pathToFileURL(path.join(temp, "owner.mjs"))
-);
+const {
+  BackgroundIntakeStore,
+  IntakeClientError,
+  selectedFile,
+  requiresLargeUpload,
+} = await import(pathToFileURL(path.join(temp, "owner.mjs")));
 const owner = "11111111-1111-4111-8111-111111111111",
   course = "22222222-2222-4222-8222-222222222222";
 const intakeA = "33333333-3333-4333-8333-333333333333",
@@ -66,21 +69,50 @@ const status = (intakeId) => ({
 const response = (id) => Response.json(status(id), { status: 202 });
 test("large files pass local validation up to 100 MB; availability is checked asynchronously", () => {
   for (const extension of ["pdf", "docx", "pptx", "png", "jpg", "jpeg"]) {
-    const input = { file: { name: `synthetic.${extension}`, size: 100_000_000 }, courseId: course, generateExercises: false };
+    const input = {
+      file: { name: `synthetic.${extension}`, size: 100_000_000 },
+      courseId: course,
+      generateExercises: false,
+    };
     assert.doesNotThrow(() => selectedFile(input));
-    assert.throws(() => selectedFile({ ...input, file: { ...input.file, size: 100_000_001 } }), { code: "INVALID_INPUT" });
+    assert.throws(
+      () =>
+        selectedFile({ ...input, file: { ...input.file, size: 100_000_001 } }),
+      { code: "INVALID_INPUT" },
+    );
   }
 });
 test("the exact legacy limit uses regular upload; files above use large upload", () => {
   const limit = 20 * 1024 * 1024;
   for (const extension of ["pdf", "docx", "pptx"]) {
-    assert.equal(requiresLargeUpload({ name: `synthetic.${extension}`, size: limit - 1 }), false);
-    assert.equal(requiresLargeUpload({ name: `synthetic.${extension}`, size: limit }), false);
-    assert.equal(requiresLargeUpload({ name: `synthetic.${extension}`, size: limit + 1 }), true);
-    assert.doesNotThrow(() => selectedFile({ file: { name: `synthetic.${extension}`, size: limit }, courseId: course, generateExercises: false }));
+    assert.equal(
+      requiresLargeUpload({ name: `synthetic.${extension}`, size: limit - 1 }),
+      false,
+    );
+    assert.equal(
+      requiresLargeUpload({ name: `synthetic.${extension}`, size: limit }),
+      false,
+    );
+    assert.equal(
+      requiresLargeUpload({ name: `synthetic.${extension}`, size: limit + 1 }),
+      true,
+    );
+    assert.doesNotThrow(() =>
+      selectedFile({
+        file: { name: `synthetic.${extension}`, size: limit },
+        courseId: course,
+        generateExercises: false,
+      }),
+    );
   }
-  assert.equal(requiresLargeUpload({ name: "synthetic.png", size: 8 * 1024 * 1024 }), false);
-  assert.equal(requiresLargeUpload({ name: "synthetic.png", size: 8 * 1024 * 1024 + 1 }), true);
+  assert.equal(
+    requiresLargeUpload({ name: "synthetic.png", size: 8 * 1024 * 1024 }),
+    false,
+  );
+  assert.equal(
+    requiresLargeUpload({ name: "synthetic.png", size: 8 * 1024 * 1024 + 1 }),
+    true,
+  );
 });
 const file = (name) =>
   new File(["SYNTHETIC_PRIVATE_BYTES_NOT_PERSISTED"], name, {

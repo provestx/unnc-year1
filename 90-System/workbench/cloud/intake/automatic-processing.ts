@@ -134,9 +134,12 @@ export function intakeRecordFacts(record: IntakeRecord) {
           // claiming that only the first eight were supplied.
           visualPagesProvided:
             record.visualPreparation?.state === "ready" ||
-            (record.largePdfPreparation?.state === "ready" && Array.isArray(record.largePdfPreparation.images) &&
+            (record.largePdfPreparation?.state === "ready" &&
+              Array.isArray(record.largePdfPreparation.images) &&
               record.largePdfPreparation.images.length === document.unitCount &&
-              record.largePdfPreparation.images.every((image, index) => image.page === index + 1))
+              record.largePdfPreparation.images.every(
+                (image, index) => image.page === index + 1,
+              ))
               ? null
               : (document.visualPageCount ?? null),
         }

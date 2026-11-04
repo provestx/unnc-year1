@@ -146,7 +146,10 @@ export async function ensureConfiguredProductionRuntime(
   )
     throw new Error("Production bindings unavailable");
   const largeUpload = configuredLargeUpload(env);
-  if (largeUpload && (!largeUpload.largeOfficeParser || !largeUpload.largeImageParser))
+  if (
+    largeUpload &&
+    (!largeUpload.largeOfficeParser || !largeUpload.largeImageParser)
+  )
     throw new Error("Large upload format bindings unavailable");
   const selectedProvider = env.MODEL_PROVIDER ?? "deepseek";
   const existing = stage2Runtime(env);
@@ -241,8 +244,12 @@ export async function ensureConfiguredProductionRuntime(
                 largeUploadBucket: largeUpload.largeUploadBucket,
                 isolatedLargeOriginals: true,
                 largePdfParser: largeUpload.largePdfParser,
-                ...(largeUpload.largeOfficeParser ? { largeOfficeParser: largeUpload.largeOfficeParser } : {}),
-                ...(largeUpload.largeImageParser ? { largeImageParser: largeUpload.largeImageParser } : {}),
+                ...(largeUpload.largeOfficeParser
+                  ? { largeOfficeParser: largeUpload.largeOfficeParser }
+                  : {}),
+                ...(largeUpload.largeImageParser
+                  ? { largeImageParser: largeUpload.largeImageParser }
+                  : {}),
               }
             : {}),
         });

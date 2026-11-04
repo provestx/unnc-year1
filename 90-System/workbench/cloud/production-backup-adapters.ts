@@ -841,25 +841,43 @@ async function objectBytes(
     return fail("CAPTURE_INCOMPLETE");
   return bytes;
 }
-async function objectDigest(object: R2ObjectBody, maxBytes: number, gate?: BackupMutationGate): Promise<string> {
-  if (!Number.isSafeInteger(object.size) || object.size < 0 || object.size > maxBytes) return fail("CAPTURE_INCOMPLETE");
-  const reader = object.body.getReader(), digest = streamingSha256.create();
+async function objectDigest(
+  object: R2ObjectBody,
+  maxBytes: number,
+  gate?: BackupMutationGate,
+): Promise<string> {
+  if (
+    !Number.isSafeInteger(object.size) ||
+    object.size < 0 ||
+    object.size > maxBytes
+  )
+    return fail("CAPTURE_INCOMPLETE");
+  const reader = object.body.getReader(),
+    digest = streamingSha256.create();
   let length = 0;
   try {
     for (;;) {
       const part = await io(gate, () => reader.read());
       if (part.done) break;
-      if (!(part.value instanceof Uint8Array)) return fail("CAPTURE_INCOMPLETE");
+      if (!(part.value instanceof Uint8Array))
+        return fail("CAPTURE_INCOMPLETE");
       length += part.value.byteLength;
-      if (length > maxBytes || length > object.size) return fail("CAPTURE_INCOMPLETE");
+      if (length > maxBytes || length > object.size)
+        return fail("CAPTURE_INCOMPLETE");
       digest.update(part.value);
     }
     if (length !== object.size) return fail("CAPTURE_INCOMPLETE");
     return bytesToHex(digest.digest());
   } catch (error) {
-    try { await io(gate, () => reader.cancel()); } catch { /* Preserve the capture failure. */ }
+    try {
+      await io(gate, () => reader.cancel());
+    } catch {
+      /* Preserve the capture failure. */
+    }
     throw error;
-  } finally { reader.releaseLock(); }
+  } finally {
+    reader.releaseLock();
+  }
 }
 export function createR2BackupStoragePort(config: {
   bucket: R2Bucket;
@@ -939,7 +957,8 @@ export function createR2BackupStoragePort(config: {
         if (!object || object.key !== entry.key || entry.size !== object.size)
           return fail("CAPTURE_INCOMPLETE");
         const metadata = objectMetadata(object);
-        if (encode(metadata).byteLength > limits.maxTotalBytes) return fail("CAPTURE_INCOMPLETE");
+        if (encode(metadata).byteLength > limits.maxTotalBytes)
+          return fail("CAPTURE_INCOMPLETE");
         totalBytes += object.size;
         if (totalBytes > limits.maxTotalBytes)
           return fail("CAPTURE_INCOMPLETE");

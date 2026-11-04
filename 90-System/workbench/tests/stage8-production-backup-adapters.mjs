@@ -35,7 +35,12 @@ const api = await import(
 const adapters = await import(
   pathToFileURL(path.join(temp, "production-backup-adapters.mjs"))
 );
-const { createAuthenticatedOriginalResolver, createAuthenticatedOriginalVerifierFactory } = await import(pathToFileURL(path.join(temp, "production-backup-original-resolver.mjs")));
+const {
+  createAuthenticatedOriginalResolver,
+  createAuthenticatedOriginalVerifierFactory,
+} = await import(
+  pathToFileURL(path.join(temp, "production-backup-original-resolver.mjs"))
+);
 const sourceRevision = "ea4ecf991f31c244a8bb6353e3bb3d2e6b38df3a";
 const canonical = api.productionBackupCanonicalJson;
 const bytes = (value) => new TextEncoder().encode(canonical(value));
@@ -1435,69 +1440,202 @@ test("recovery refuses current source or target drift, missing artifact and reop
 
 test("protected coordinator binds a chunked original to database references and guarded restore", async (t) => {
   const f = await fixture(t);
-  const owner = crypto.randomUUID(), id = crypto.randomUUID(), original = `original/${owner}/${id}`;
-  const large = new Uint8Array(512).fill(37), sha256 = hash(large);
-  await f.sourceDb.prepare("INSERT INTO material_originals VALUES(?,?,?)").bind("large-fixture", original, sha256).run();
+  const owner = crypto.randomUUID(),
+    id = crypto.randomUUID(),
+    original = `original/${owner}/${id}`;
+  const large = new Uint8Array(512).fill(37),
+    sha256 = hash(large);
+  await f.sourceDb
+    .prepare("INSERT INTO material_originals VALUES(?,?,?)")
+    .bind("large-fixture", original, sha256)
+    .run();
   await f.originals.put(original, large, objectOptions);
   // Node's Miniflare proxy strips FixedLengthStream length metadata. Buffer
   // this 512-byte synthetic object only at the test proxy boundary.
   const source = bucketView(f.originals);
-  const target = bucketView(f.targetOriginals, { async put(key, stream, options) {
-    return f.targetOriginals.put(key, stream instanceof ReadableStream ? await new Response(stream).arrayBuffer() : stream, options);
-  } });
-  f.options.source.originals = adapters.createR2BackupStoragePort(f.storageConfig(source, "source", "originals"));
-  f.options.target.originals = adapters.createR2BackupStoragePort(f.storageConfig(target, "target", "originals"));
+  const target = bucketView(f.targetOriginals, {
+    async put(key, stream, options) {
+      return f.targetOriginals.put(
+        key,
+        stream instanceof ReadableStream
+          ? await new Response(stream).arrayBuffer()
+          : stream,
+        options,
+      );
+    },
+  });
+  f.options.source.originals = adapters.createR2BackupStoragePort(
+    f.storageConfig(source, "source", "originals"),
+  );
+  f.options.target.originals = adapters.createR2BackupStoragePort(
+    f.storageConfig(target, "target", "originals"),
+  );
   let guarded = 0;
   f.options.artifact.limits = { maxObjectBytes: 128 };
-  f.options.artifact.largeOriginals = { source, target, maxTotalBytes: 1024, async restore(key, digest, gate, action) {
-    assert.equal(key, original); assert.equal(digest, sha256); guarded++;
-    return gate.run(action);
-  } };
+  f.options.artifact.largeOriginals = {
+    source,
+    target,
+    maxTotalBytes: 1024,
+    async restore(key, digest, gate, action) {
+      assert.equal(key, original);
+      assert.equal(digest, sha256);
+      guarded++;
+      return gate.run(action);
+    },
+  };
   const old = globalThis.FixedLengthStream;
-  globalThis.FixedLengthStream = class extends TransformStream { constructor() { super(); } };
+  globalThis.FixedLengthStream = class extends TransformStream {
+    constructor() {
+      super();
+    }
+  };
   try {
     f.options.artifact.largeOriginals.maxTotalBytes = 511;
-    await reject(api.createProtectedProductionBackupCoordinator(f.options).captureAndRestore({ sourceRevision }), "CAPTURE_LIMIT");
+    await reject(
+      api
+        .createProtectedProductionBackupCoordinator(f.options)
+        .captureAndRestore({ sourceRevision }),
+      "CAPTURE_LIMIT",
+    );
     await targetIsEmpty(f);
     f.options.artifact.largeOriginals.maxTotalBytes = 1024;
-    const coordinator = api.createProtectedProductionBackupCoordinator(f.options);
+    const coordinator = api.createProtectedProductionBackupCoordinator(
+      f.options,
+    );
     const proof = await coordinator.captureAndRestore({ sourceRevision });
     assert.equal(guarded, 1);
     const summary = await coordinator.verify(proof, f.expected);
     assert.equal(summary.objectCount, 4);
-    assert.equal(hash(new Uint8Array(await (await f.targetOriginals.get(original)).arrayBuffer())), sha256);
-    const requestHash = hash(bytes({ key: original, sha256 })), sourceImage = await f.options.source.database.capture();
+    assert.equal(
+      hash(
+        new Uint8Array(
+          await (await f.targetOriginals.get(original)).arrayBuffer(),
+        ),
+      ),
+      sha256,
+    );
+    const requestHash = hash(bytes({ key: original, sha256 })),
+      sourceImage = await f.options.source.database.capture();
     const decode = (raw) => JSON.parse(new TextDecoder().decode(raw));
-    const snapshotSha = hash(bytes({ schema: decode(sourceImage.schemaBytes), tables: sourceImage.tables.map((table) => ({ name: table.name,
-      columns: [...table.columns], rows: decode(table.rowsBytes) })), foreignKeyViolations: sourceImage.foreignKeyViolations }));
-    const resolved = await coordinator.resolveProtectedLargeOriginal(summary, requestHash, snapshotSha);
-    assert.equal(resolved.original.ownerId, owner); assert.equal(resolved.original.originalId, id);
+    const snapshotSha = hash(
+      bytes({
+        schema: decode(sourceImage.schemaBytes),
+        tables: sourceImage.tables.map((table) => ({
+          name: table.name,
+          columns: [...table.columns],
+          rows: decode(table.rowsBytes),
+        })),
+        foreignKeyViolations: sourceImage.foreignKeyViolations,
+      }),
+    );
+    const resolved = await coordinator.resolveProtectedLargeOriginal(
+      summary,
+      requestHash,
+      snapshotSha,
+    );
+    assert.equal(resolved.original.ownerId, owner);
+    assert.equal(resolved.original.originalId, id);
     assert.equal(resolved.original.serverSha256, sha256);
-    await assert.rejects(coordinator.resolveProtectedLargeOriginal(summary, "0".repeat(64), snapshotSha));
-    await assert.rejects(coordinator.resolveProtectedLargeOriginal(summary, requestHash, "0".repeat(64)));
-    await assert.rejects(coordinator.resolveProtectedLargeOriginal({ ...summary, contentSha256: "0".repeat(64) }, requestHash, snapshotSha));
+    await assert.rejects(
+      coordinator.resolveProtectedLargeOriginal(
+        summary,
+        "0".repeat(64),
+        snapshotSha,
+      ),
+    );
+    await assert.rejects(
+      coordinator.resolveProtectedLargeOriginal(
+        summary,
+        requestHash,
+        "0".repeat(64),
+      ),
+    );
+    await assert.rejects(
+      coordinator.resolveProtectedLargeOriginal(
+        { ...summary, contentSha256: "0".repeat(64) },
+        requestHash,
+        snapshotSha,
+      ),
+    );
     const targetIdentity = f.options.target.originals.identity;
-    const scope = { operationId: crypto.randomUUID(), snapshotSha256: snapshotSha, epoch: await f.options.epoch.read(),
-      resources: [{ role: "target-originals", resourceId: targetIdentity.resourceId, namespace: targetIdentity.namespace ?? null }] };
-    const preparedBody = { format: "unnc-production-backup-prepared-v1", phase: "core-prepared", operationId: scope.operationId,
-      sourceRevision, scopeHash: hash(bytes(scope)), snapshotSha256: scope.snapshotSha256, core: summary, grantsProductionAdmission: false };
-    let record = bytes({ ...preparedBody, preparedSha256: hash(bytes(preparedBody)) });
-    const resolver = createAuthenticatedOriginalResolver({ async readOperation() { return record; }, coordinator, maxRecordBytes: 65536 });
-    assert.equal((await resolver(requestHash, scope)).original.serverSha256, sha256);
-    const factory = createAuthenticatedOriginalVerifierFactory({ async readOperation() { return record; }, coordinator, maxRecordBytes: 65536,
-      target: { bucket: target, resourceId: targetIdentity.resourceId, namespace: targetIdentity.namespace ?? null }, epoch: () => f.options.epoch.read() });
+    const scope = {
+      operationId: crypto.randomUUID(),
+      snapshotSha256: snapshotSha,
+      epoch: await f.options.epoch.read(),
+      resources: [
+        {
+          role: "target-originals",
+          resourceId: targetIdentity.resourceId,
+          namespace: targetIdentity.namespace ?? null,
+        },
+      ],
+    };
+    const preparedBody = {
+      format: "unnc-production-backup-prepared-v1",
+      phase: "core-prepared",
+      operationId: scope.operationId,
+      sourceRevision,
+      scopeHash: hash(bytes(scope)),
+      snapshotSha256: scope.snapshotSha256,
+      core: summary,
+      grantsProductionAdmission: false,
+    };
+    let record = bytes({
+      ...preparedBody,
+      preparedSha256: hash(bytes(preparedBody)),
+    });
+    const resolver = createAuthenticatedOriginalResolver({
+      async readOperation() {
+        return record;
+      },
+      coordinator,
+      maxRecordBytes: 65536,
+    });
+    assert.equal(
+      (await resolver(requestHash, scope)).original.serverSha256,
+      sha256,
+    );
+    const factory = createAuthenticatedOriginalVerifierFactory({
+      async readOperation() {
+        return record;
+      },
+      coordinator,
+      maxRecordBytes: 65536,
+      target: {
+        bucket: target,
+        resourceId: targetIdentity.resourceId,
+        namespace: targetIdentity.namespace ?? null,
+      },
+      epoch: () => f.options.epoch.read(),
+    });
     const verifier = factory({ run: (work) => work() });
-    const input = { scope, scopeHash: hash(bytes(scope)), write: { writeId: `restore-large-original:${requestHash}`, resourceId: targetIdentity.resourceId,
-      namespace: targetIdentity.namespace ?? null, requestHash, condition: "create-only" } };
+    const input = {
+      scope,
+      scopeHash: hash(bytes(scope)),
+      write: {
+        writeId: `restore-large-original:${requestHash}`,
+        resourceId: targetIdentity.resourceId,
+        namespace: targetIdentity.namespace ?? null,
+        requestHash,
+        condition: "create-only",
+      },
+    };
     await reject(verifier.prepare(input), "TARGET_NOT_EMPTY");
-    await assert.rejects(resolver(requestHash, { ...scope, operationId: crypto.randomUUID() }));
+    await assert.rejects(
+      resolver(requestHash, { ...scope, operationId: crypto.randomUUID() }),
+    );
     record = bytes({ ...preparedBody, preparedSha256: "0".repeat(64) });
     await assert.rejects(resolver(requestHash, scope));
-    const rows = await f.targetDb.prepare("SELECT sha256 FROM material_originals WHERE id='large-fixture'").first();
+    const rows = await f.targetDb
+      .prepare("SELECT sha256 FROM material_originals WHERE id='large-fixture'")
+      .first();
     assert.equal(rows.sha256, sha256);
-    const chunks = (await f.originals.list({ prefix: `${f.ref}/large-` })).objects;
+    const chunks = (await f.originals.list({ prefix: `${f.ref}/large-` }))
+      .objects;
     assert.ok(chunks.length >= 2);
     await f.originals.put(chunks[0].key, Uint8Array.of(1, 2, 3), objectOptions);
     await assert.rejects(coordinator.verify(proof, f.expected));
-  } finally { globalThis.FixedLengthStream = old; }
+  } finally {
+    globalThis.FixedLengthStream = old;
+  }
 });

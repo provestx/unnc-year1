@@ -77,16 +77,27 @@ export type LegacyAssetsProducerSession = BackupMutationGate & {
 // A session is usable only within its native exclusive-scope callback. This
 // witness cannot be fabricated from a matching scope object or retained after
 // the callback returns. The native provider still must be genuinely installed.
-const activeProducerSessions = new WeakMap<object, ReadonlyMap<string, BackupResourceIdentity>>();
-export async function assertActiveLegacyAssetsProducerSession(session: LegacyAssetsProducerSession): Promise<void> {
+const activeProducerSessions = new WeakMap<
+  object,
+  ReadonlyMap<string, BackupResourceIdentity>
+>();
+export async function assertActiveLegacyAssetsProducerSession(
+  session: LegacyAssetsProducerSession,
+): Promise<void> {
   if (!session || !activeProducerSessions.has(session)) fail("GATE_REVOKED");
   await session.check();
   if (!activeProducerSessions.has(session)) fail("GATE_REVOKED");
 }
-export async function assertLegacyAssetsSessionResource(session: LegacyAssetsProducerSession, role: string, resourceId: string, handle: object): Promise<void> {
+export async function assertLegacyAssetsSessionResource(
+  session: LegacyAssetsProducerSession,
+  role: string,
+  resourceId: string,
+  handle: object,
+): Promise<void> {
   await assertActiveLegacyAssetsProducerSession(session);
   const bound = activeProducerSessions.get(session)?.get(role);
-  if (!bound || bound.resourceId !== resourceId || bound.handle !== handle) fail("INVALID_PORT");
+  if (!bound || bound.resourceId !== resourceId || bound.handle !== handle)
+    fail("INVALID_PORT");
 }
 export type NativeAssetsFenceEvidence = {
   recordBytes: Uint8Array;
@@ -1191,7 +1202,10 @@ export function createProductionLegacyAssetsProducer(
                 mutate: write,
               });
               issuedSession = session;
-              activeProducerSessions.set(session, new Map(declared.map(({ role, identity }) => [role, identity])));
+              activeProducerSessions.set(
+                session,
+                new Map(declared.map(({ role, identity }) => [role, identity])),
+              );
               const result = await work(port, session);
               await check();
               return result;
