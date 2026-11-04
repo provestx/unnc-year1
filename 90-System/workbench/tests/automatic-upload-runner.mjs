@@ -611,7 +611,7 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(f.jobs.length, 0);
   });
 
-  test(`${runtime}: one staged follow-up advances the next upload serially and skips uncertain work`, async (t) => {
+  test(`${runtime}: one staged follow-up advances one remaining upload and skips uncertain work`, async (t) => {
     let active = 0,
       peak = 0;
     const f = await setup(t, runtime, {
@@ -626,7 +626,8 @@ for (const runtime of ["SQLite", "D1"]) {
       },
     });
     const first = await f.upload(false),
-      second = await f.upload(false);
+      second = await f.upload(false),
+      remaining = await f.upload(false);
     await f.api.reconcileScheduledStage2(
       f.env,
       "* * * * *",
@@ -638,6 +639,10 @@ for (const runtime of ["SQLite", "D1"]) {
     );
     assert.equal(
       (await f.repository.load(second.intakeId)).status.state,
+      "committed",
+    );
+    assert.equal(
+      (await f.repository.load(remaining.intakeId)).status.state,
       "staged",
     );
     await f.api.reconcileScheduledStage2(
@@ -646,11 +651,11 @@ for (const runtime of ["SQLite", "D1"]) {
       "automatic_upload_staged",
     );
     assert.equal(
-      (await f.repository.load(second.intakeId)).status.state,
+      (await f.repository.load(remaining.intakeId)).status.state,
       "committed",
     );
-    assert.equal(f.calls(), 2);
-    assert.equal(peak, 1);
+    assert.equal(f.calls(), 3);
+    assert.equal(peak, 2);
     for (const candidate of [
       {
         status: {
