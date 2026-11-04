@@ -7,6 +7,7 @@ import {
   READ_SCOPE_REQUEST,
   READ_SCOPE_OWNER,
   READ_SCOPE_GRANT,
+  PrivateReadScopeError,
 } from "../private-read-scope";
 import { z } from "zod";
 import { uuid } from "../stage2-contracts";
@@ -155,13 +156,17 @@ export async function readSharedCourseCatalog(
           response.headers.get(READ_SCOPE_GRANT) ?? "",
         );
       } catch {
-        throw new Error("课程目录身份无法确认");
+        throw Object.assign(new PrivateReadScopeError(), {
+          message: "课程目录身份无法确认",
+        });
       }
       if (
         response.headers.get(READ_SCOPE_OWNER) !== scope.accountId ||
         grant !== scope.grantRevision
       )
-        throw new Error("课程目录身份无法确认");
+        throw Object.assign(new PrivateReadScopeError(), {
+          message: "课程目录身份无法确认",
+        });
       const value = catalogSchema.parse(
         await boundedLearningJson(
           response,

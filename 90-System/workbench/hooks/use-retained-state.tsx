@@ -254,6 +254,10 @@ export function useMemoryRead<T>(
     const discardForKey = discard.current;
     entry.background = () => {
       const version = selectedEntry.version;
+      const revision = cache?.revision;
+      const epoch = cache?.accountId
+        ? deviceReadEpoch(cache.accountId)
+        : undefined;
       void startMemoryRead(
         cache,
         selectedEntry,
@@ -263,6 +267,9 @@ export function useMemoryRead<T>(
         if (
           selectedEntry.version !== version ||
           cache?.disposed ||
+          (cache && cache.memoryReads.get(key) !== selectedEntry) ||
+          (cache && cache.revision !== revision) ||
+          (cache?.accountId && deviceReadEpoch(cache.accountId) !== epoch) ||
           !discardForKey?.(error)
         )
           return;
@@ -417,6 +424,8 @@ export function useIdleMemoryWarm<T>(
   load: (signal: AbortSignal) => Promise<T>,
   enabled: boolean,
   timeoutMs: number,
+  discardOnError?: (error: unknown) => boolean,
+  onDiscard?: (previous: T | undefined) => void,
 ) {
   const cache = useContext(Context);
   useEffect(() => {
@@ -443,7 +452,26 @@ export function useIdleMemoryWarm<T>(
     const selected = entry;
     const background = () => {
       selected.coldWarm = false;
-      void startMemoryRead(cache, selected, load, timeoutMs).catch(() => {});
+      const version = selected.version;
+      const revision = cache.revision;
+      const epoch = deviceReadEpoch(accountId);
+      void startMemoryRead(cache, selected, load, timeoutMs).catch((error) => {
+        if (
+          cache.disposed ||
+          cache.memoryReads.get(key) !== selected ||
+          selected.version !== version ||
+          cache.revision !== revision ||
+          deviceReadEpoch(accountId) !== epoch ||
+          !discardOnError?.(error)
+        )
+          return;
+        const previous = selected.value as T | undefined;
+        selected.value = undefined;
+        selected.savedAt = 0;
+        selected.dirty = true;
+        onDiscard?.(previous);
+        for (const notify of selected.listeners) notify(undefined, error);
+      });
     };
     if (!selected.background) {
       selected.background = background;
@@ -462,7 +490,35 @@ export function useIdleMemoryWarm<T>(
         }
       }
     };
-  }, [cache, key, accountId, load, enabled, timeoutMs]);
+  }, [
+    cache,
+    key,
+    accountId,
+    load,
+    enabled,
+    timeoutMs,
+    discardOnError,
+    onDiscard,
+  ]);
+}
+
+// Only the exact retained object produced by the failed background source may
+// be removed; a newer foreground result must survive.
+export function useRetainedCompareClear(key: string) {
+  const cache = useContext(Context);
+  return useCallback(
+    (expected: unknown) => {
+      if (
+        !cache ||
+        cache.disposed ||
+        expected === undefined ||
+        cache.entries.get(key) !== expected
+      )
+        return;
+      cache.entries.delete(key);
+    },
+    [cache, key],
+  );
 }
 
 // A consumer supplies one bounded, schema-validating GET loader. Loaded queries
