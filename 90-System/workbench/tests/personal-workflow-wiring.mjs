@@ -594,20 +594,13 @@ test("container preparation reuses the candidate checkpoint and stays closed", a
   assert.equal((await runPersonalReleaseWorkflow(healthOptions)).status, "container-health-verified");
   assert.equal(JSON.parse(fs.readFileSync(path.join(f.directory, "personal-context.json"))).phase, "container-health-verified");
 });
-test("candidate workflow saves the checkpoint and gates closed selection and health", () => {
+test("current workflow dispatches coordinated closed provisioning under the shared release lock", () => {
   const workflow = fs.readFileSync(new URL("../../../.github/workflows/publish-site.yml", import.meta.url), "utf8");
-  const job = workflow.split("  large-worker-candidate:")[1].split(/^  [a-z][a-z0-9_-]*:\s*$/m)[0];
-  assert.match(job, /needs: validate_build/);
-  assert.match(job, /group: publish-site/);
-  assert.match(job, /personal-release-workflow\.mjs large-prepare/);
-  assert.match(job, /personal-release-workflow\.mjs large-images/);
-  assert.match(job, /personal-release-workflow\.mjs large-candidate/);
-  assert.match(job, /personal-release-workflow\.mjs large-containers/);
-  assert.match(job, /personal-release-workflow\.mjs large-select/);
-  assert.match(job, /personal-release-workflow\.mjs large-health/);
-  assert.match(job, /if: always\(\) && steps\.prepare\.outcome == 'success'/);
-  assert.match(job, /large-worker-checkpoint-\$\{\{ github\.run_id \}\}/);
-  assert.doesNotMatch(job, /large-upload-0024|versions deploy|release-1-1\.mjs(?! --verify-build)/);
+  const job = workflow.split("  large-provision:")[1].split(/^  [a-z][a-z0-9_-]*:\s*$/m)[0];
+  assert.match(workflow, /group: publish-site/);
+  assert.match(job, /github.ref == 'refs\/heads\/main'/);
+  assert.match(job, /run-large-provision-release\.mjs/);
+  assert.doesNotMatch(job, /large-upload-0024|personal-release-workflow\.mjs/);
 });
 test("explicit reopen restores an originally absent maintenance row after successful publication", async (t) => {
   const f = fixture(t);
@@ -723,26 +716,9 @@ test("default D1 adapter uses only the original fixed production DB and one comp
     ],
   );
 });
-test("ordinary workflow removes historical personal replay and keeps only main read-only preflight", () => {
-  const workflow = fs.readFileSync(
-    new URL("../../../.github/workflows/publish-site.yml", import.meta.url),
-    "utf8",
-  );
-  const preflight = workflow
-    .split("  personal-preflight:")[1]
-    .split(/\n  [a-zA-Z][a-zA-Z0-9_-]*:/)[0];
-  assert.match(preflight, /personal-release-workflow.mjs preflight/);
-  assert.match(preflight, /github.ref == 'refs\/heads\/main'/);
-  assert.doesNotMatch(
-    preflight,
-    /lease\.mjs|release-backup\.mjs|--close|audit\//,
-  );
-  assert.doesNotMatch(
-    workflow,
-    /personal-release-workflow.mjs (?:prepare|publish|resume)/,
-  );
-  assert.doesNotMatch(
-    workflow,
-    /- personal\n|unvalidated_draft409:|unvalidated_timeout_ui:/,
-  );
+test("ordinary deployment and closed provisioning have separate dispatch gates", () => {
+  const workflow = fs.readFileSync(new URL("../../../.github/workflows/publish-site.yml", import.meta.url), "utf8");
+  assert.match(workflow, /inputs\.release_kind == 'code'/);
+  assert.match(workflow, /inputs\.release_kind == 'large-provision'/);
+  assert.doesNotMatch(workflow, /personal-release-workflow\.mjs (?:prepare|publish|resume)/);
 });
