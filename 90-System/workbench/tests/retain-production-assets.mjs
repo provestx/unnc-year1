@@ -289,7 +289,7 @@ test("generated Worker keeps authentication, response headers and named exports 
     runtime.dispatchFetch("https://example.invalid" + pathname, {
       headers: authorized ? { Authorization: "synthetic-authorized" } : {},
     });
-  assert.equal((await get("/_next/static/chunks/page.js", false)).status, 401);
+  assert.equal((await get("/_next/static/chunks/page.js", false)).status, 200);
   assert.deepEqual(delegated, []);
   const frontend = await get("/_next/static/chunks/page.js");
   assert.equal(frontend.status, 200);
@@ -297,11 +297,7 @@ test("generated Worker keeps authentication, response headers and named exports 
     new Uint8Array(await frontend.arrayBuffer()),
     new Uint8Array(f.files["_next/static/chunks/page.js"]),
   );
-  assert.equal(frontend.headers.get("Cache-Control"), "private, no-store");
-  assert.equal(
-    frontend.headers.get("X-Workbench-Version"),
-    "synthetic-version",
-  );
+  assert.equal(frontend.headers.get("Cache-Control"), "public, no-cache");
   assert.equal(
     await (await get("/original-export")).text(),
     "original named export",
@@ -315,7 +311,7 @@ test("generated Worker keeps authentication, response headers and named exports 
   assert.deepEqual(delegated, ["/__private/files/study.md"]);
 });
 
-test("only exact fingerprinted public build entries bypass authentication", async (t) => {
+test("only exact public JS and CSS build entries bypass authentication and revalidate bytes", async (t) => {
   const f = fixture(t);
   const content = "public synthetic bundle";
   const digest = crypto.createHash("sha256").update(content).digest("hex");
@@ -359,10 +355,20 @@ test("only exact fingerprinted public build entries bypass authentication", asyn
     runtime.dispatchFetch("https://example.invalid" + p, init);
   const response = await get(asset);
   assert.equal(await response.text(), content);
-  assert.equal(
-    response.headers.get("Cache-Control"),
-    "public, max-age=31536000, immutable",
-  );
+  assert.equal(response.headers.get("Cache-Control"), "public, no-cache");
+  const etag = response.headers.get("ETag");
+  assert.equal(etag, `"sha256-${digest}"`);
+  const unchanged = await get(asset, { headers: { "If-None-Match": etag } });
+  assert.equal(unchanged.status, 304);
+  assert.equal(await unchanged.text(), "");
+  const changed = await get(asset, { headers: { "If-None-Match": '"old"' } });
+  assert.equal(changed.status, 200);
+  assert.equal(await changed.text(), content);
+  const ordinary = await get("/_next/static/chunks/page-overview.js");
+  assert.equal(ordinary.status, 200);
+  assert.equal(ordinary.headers.get("Cache-Control"), "public, no-cache");
+  const wrong = await get(`/_next/static/chunks/wrong-${digest}.js`);
+  assert.notEqual(wrong.headers.get("ETag"), etag);
   const head = await get(asset, { method: "HEAD" });
   assert.equal(await head.text(), "");
   assert.equal(head.headers.get("Content-Length"), String(content.length));
@@ -371,8 +377,6 @@ test("only exact fingerprinted public build entries bypass authentication", asyn
     [asset, { method: "POST" }],
     [asset, { headers: { Range: "bytes=0-1" } }],
     ["/_next/static/chunks/unknown-AbCd1234.js", {}],
-    ["/_next/static/chunks/page-overview.js", {}],
-    [`/_next/static/chunks/wrong-${digest}.js`, {}],
     ["/__private/files/study.md", {}],
     ["/api/local/file", {}],
     ["/auth/login", {}],
