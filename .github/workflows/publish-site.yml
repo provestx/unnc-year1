@@ -88,11 +88,6 @@ on:
         type: boolean
         default: false
         required: false
-      combined_openai_records:
-        description: "Only the approved combined-source release may refresh model records"
-        type: boolean
-        default: false
-        required: false
       email_test_recipient:
         description: "Single authorized test recipient for restricted email binding"
         type: string
@@ -342,40 +337,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Identify this exact one-time source-record update
-        id: combined_source_records
-        if: inputs.release_kind == 'code'
-        shell: bash
-        env:
-          REQUEST_COMBINED_SOURCE_RECORDS: ${{ inputs.combined_openai_records && 'true' || 'false' }}
-        run: |
-          node --input-type=module <<'NODE'
-          import { execFileSync } from 'node:child_process';
-          import { createHash } from 'node:crypto';
-          import { appendFileSync } from 'node:fs';
-          const scopes = new Map([
-            ['9dbfb539b1d7dcc0397131d8e0c032a4a9992841', 'a7e0fefd7d06c31bdc402ad7b388658e7aba764a3c7f31b7ef9d019c08e8213f'],
-            ['74bda939bb8d4dbd80f318d80322a6f7218fea42', '58806d16949fa7043e213eec1e6fd00706079b1aa39bea7db188081f30baa752'],
-            ['8a5ad8b7790365f0118b20c9c531174c34b9cd81', 'def8733ec9ed245d45aaefbdc905476df1eca4b224ca488acb30371caba170d9'],
-            ['40a88707145eb33e719c9f7297973107a987c0b7', '2e8c357ea38315d6cc72654aed79f94323d881761e37206dbc57e33450a3a65e'],
-            ['b4bf22be747eab3e8cd16724d6e62b1ccece208d', '6bf494be67726adc9917360f04f93b361b61863277f8e37bfd1607397ec45248'],
-          ]);
-          const git = (args) => execFileSync('git', args, {encoding:'utf8'});
-          const base = git(['rev-parse', 'HEAD^']).trim();
-          const expected = scopes.get(base);
-          if (!expected) {
-            if (process.env.REQUEST_COMBINED_SOURCE_RECORDS === 'true') throw Error('Unexpected combined release parent');
-            appendFileSync(process.env.GITHUB_OUTPUT, 'refresh=false\n');
-            process.exit(0);
-          }
-          if (process.env.REQUEST_COMBINED_SOURCE_RECORDS !== 'true') throw Error('Combined source records must be explicitly selected');
-          const patch = git(['diff', '--no-ext-diff', '--no-color', '--no-renames', '--binary', '--full-index', base, 'HEAD']);
-          if (patch.split(expected).length !== 2) throw Error('Unexpected scoped source patch');
-          const normalized = patch.replace(/^index [a-f0-9]{40}\.\.[a-f0-9]{40}(?: \d+)?$/gm, 'index <normalized>');
-          const digest = createHash('sha256').update(normalized.replace(expected, '<scope-hash>')).digest('hex');
-          if (digest !== expected) throw Error('Scoped source patch differs from authorized release');
-          appendFileSync(process.env.GITHUB_OUTPUT, 'refresh=true\n');
-          NODE
       - name: Resolve backup directory in runner step context
         env:
           RELEASE_BACKUP_PATH: ${{ runner.temp }}/release-backup
@@ -436,13 +397,12 @@ jobs:
       # No new DDL in the ordinary code release. Production uses workbench_migration_journal;
       # never replay the historical migration directory into the existing DB.
       - name: Prepare and publish the approved OpenAI evidence records
-        if: steps.combined_source_records.outputs.refresh == 'true' || inputs.release_kind == 'openai-email-once' || inputs.release_kind == 'invite-openai-once' || inputs.release_kind == 'grade-fix-once' || inputs.release_kind == 'learning-email-20261102-once' || inputs.release_kind == 'tutorial-guide-20261102-once' || inputs.release_kind == 'fixes-1-20-20261102-once' || inputs.release_kind == 'recall-followup-20261102-once' || inputs.release_kind == 'guided-valid-feedback-20261102-once' || inputs.release_kind == 'learning-batch-20261102-once' || inputs.release_kind == 'temporary-unlimited-20261102-once' || inputs.release_kind == 'audit-fixes-20261102-once' || inputs.release_kind == 'archived-ocr-20261102-once' || inputs.release_kind == 'regeneration-denied-20261103-once' || inputs.release_kind == 'provider-diagnostic-20261103-once' || inputs.release_kind == 'one-time-openai-diagnostic-20261103-once' || inputs.release_kind == 'scheduled-openai-diagnostic-20261103-once' || inputs.release_kind == 'cleanup-openai-diagnostic-20261103-once' || inputs.release_kind == 'rejected-question-retry-20261103-once' || inputs.release_kind == 'queue-read-deadline-20261103-once' || inputs.release_kind == 'long-question-evidence-20261103-once' || inputs.release_kind == 'compact-question-evidence-20261103-once' || inputs.release_kind == 'background-question-queue-20261103-once' || inputs.release_kind == 'today-loading-20261103-once' || inputs.release_kind == 'archived-scan-pipeline-20261103-once' || inputs.release_kind == 'queue-archive-refresh-20261103-once' || inputs.release_kind == 'grade-identity-20261103-once' || inputs.release_kind == 'verified-assets-save-20261103-once' || inputs.release_kind == 'intake-stage-timing-20261103-once' || inputs.release_kind == 'idle-prefetch-20261103-once' || inputs.release_kind == 'grade-readbacks-20261103-once' || inputs.release_kind == 'serial-upload-wakeup-20261103-once' || inputs.release_kind == 'intake-guard-read-20261103-once' || inputs.release_kind == 'background-question-compat-20261103-once'
+        if: inputs.release_kind == 'openai-email-once' || inputs.release_kind == 'invite-openai-once' || inputs.release_kind == 'grade-fix-once' || inputs.release_kind == 'learning-email-20261102-once' || inputs.release_kind == 'tutorial-guide-20261102-once' || inputs.release_kind == 'fixes-1-20-20261102-once' || inputs.release_kind == 'recall-followup-20261102-once' || inputs.release_kind == 'guided-valid-feedback-20261102-once' || inputs.release_kind == 'learning-batch-20261102-once' || inputs.release_kind == 'temporary-unlimited-20261102-once' || inputs.release_kind == 'audit-fixes-20261102-once' || inputs.release_kind == 'archived-ocr-20261102-once' || inputs.release_kind == 'regeneration-denied-20261103-once' || inputs.release_kind == 'provider-diagnostic-20261103-once' || inputs.release_kind == 'one-time-openai-diagnostic-20261103-once' || inputs.release_kind == 'scheduled-openai-diagnostic-20261103-once' || inputs.release_kind == 'cleanup-openai-diagnostic-20261103-once' || inputs.release_kind == 'rejected-question-retry-20261103-once' || inputs.release_kind == 'queue-read-deadline-20261103-once' || inputs.release_kind == 'long-question-evidence-20261103-once' || inputs.release_kind == 'compact-question-evidence-20261103-once' || inputs.release_kind == 'background-question-queue-20261103-once' || inputs.release_kind == 'today-loading-20261103-once' || inputs.release_kind == 'archived-scan-pipeline-20261103-once' || inputs.release_kind == 'queue-archive-refresh-20261103-once' || inputs.release_kind == 'grade-identity-20261103-once' || inputs.release_kind == 'verified-assets-save-20261103-once' || inputs.release_kind == 'intake-stage-timing-20261103-once' || inputs.release_kind == 'idle-prefetch-20261103-once' || inputs.release_kind == 'grade-readbacks-20261103-once' || inputs.release_kind == 'serial-upload-wakeup-20261103-once' || inputs.release_kind == 'intake-guard-read-20261103-once' || inputs.release_kind == 'background-question-compat-20261103-once'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           GH_TOKEN: ${{ github.token }}
           OPENAI_RECORDS_PATH: ${{ runner.temp }}/openai-release-records
           RELEASE_SOURCE_SHA: ${{ steps.ci.outputs.source-sha }}
-          RELEASE_VALIDATION_SCOPE: ${{ steps.combined_source_records.outputs.refresh == 'true' && 'combined-source-records-20261104-once' || env.RELEASE_VALIDATION_SCOPE }}
         run: node scripts/release-openai-records.mjs
       - name: Apply the selected maintenance policy, retain assets and select version
         id: release
@@ -455,7 +415,6 @@ jobs:
           RELEASE_VALIDATION_RUN_ATTEMPT: ${{ steps.ci.outputs.run-attempt }}
           RELEASE_EXPECTED_PRIOR_RUN_ID: ${{ inputs.reuse_prior_validation && steps.ci.outputs.run-id || '' }}
           RELEASE_EXPECTED_PRIOR_RUN_ATTEMPT: ${{ inputs.reuse_prior_validation && steps.ci.outputs.run-attempt || '' }}
-          RELEASE_OPENAI_REFRESH_ONCE: ${{ steps.combined_source_records.outputs.refresh == 'true' && 'true' || 'false' }}
         run: node scripts/release-1-1.mjs
       - name: Keep maintenance enabled if the release command failed or was interrupted
         # Retain the existing maintenance failure policy.

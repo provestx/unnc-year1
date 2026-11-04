@@ -36,6 +36,51 @@ test("PR build receives the checked-out head even when the runner event SHA is a
   assert.equal(result.stdout, head);
 });
 
+test("ordinary code release inherits model configuration without historical source-record refresh", () => {
+  const w = workflow("publish-site");
+  assert.equal(
+    w.on.workflow_dispatch.inputs.combined_openai_records,
+    undefined,
+  );
+  assert.equal(
+    w.jobs.publish.steps.some((step) => step.id === "combined_source_records"),
+    false,
+  );
+  const records = w.jobs.publish.steps.find(
+    (step) => step.run === "node scripts/release-openai-records.mjs",
+  );
+  assert.ok(records.if.includes("inputs.release_kind == 'openai-email-once'"));
+  assert.ok(!records.if.includes("combined_source_records"));
+  const moduleUrl = new URL(
+    "../scripts/release-candidate-config.mjs",
+    import.meta.url,
+  ).href;
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `import {releaseVariables} from ${JSON.stringify(moduleUrl)}; console.log(JSON.stringify(releaseVariables));`,
+    ],
+    {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        RELEASE_VALIDATION_SCOPE: "targeted-main",
+        RELEASE_OPENAI_REFRESH_ONCE: "true",
+      },
+    },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  const variables = JSON.parse(result.stdout);
+  for (const name of [
+    "MODEL_PROVIDER",
+    "OPENAI_MODEL_REVIEW_ID",
+    "OPENAI_REVIEW_SOURCE_REVISION",
+  ])
+    assert.equal(Object.hasOwn(variables, name), false);
+});
+
 test("single dispatch waits for validation; only production owns non-preempting recovery mutex", () => {
   const w = workflow("publish-site");
   const recovery = workflow("emergency-rollback");
