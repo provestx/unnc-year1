@@ -20,7 +20,9 @@ export function BackgroundUploadList({
   const entries = background.entries.filter(
     (entry) =>
       !entry.acknowledged &&
-      (entry.continuationPending || !entry.intakeId || !serverIntakeIds.includes(entry.intakeId)),
+      (entry.continuationPending ||
+        !entry.intakeId ||
+        !serverIntakeIds.includes(entry.intakeId)),
   );
   const confirmations = background.confirmations.filter(
     (entry) => entry.phase !== "confirmed",
@@ -65,7 +67,9 @@ export function BackgroundUploadList({
                     data-guide-local-action
                     onClick={() => background.retry(entry.localId)}
                   >
-                    {entry.continuationPending ? "继续交接扫描页" : "重试本次上传"}
+                    {entry.continuationPending
+                      ? "继续交接扫描页"
+                      : "重试本次上传"}
                   </Button>
                 ) : (
                   <label className="background-upload-reselect">

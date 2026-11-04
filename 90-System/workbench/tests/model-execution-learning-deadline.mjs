@@ -1080,10 +1080,15 @@ test("executor timings separate provider headers/body/settlement/ledger without 
 
 test("provider rejection persists request ID without changing uncertain billing", async (t) => {
   const f = await fixture(t, {
-    purpose: "intake_draft", timeoutMs: 5000,
+    purpose: "intake_draft",
+    timeoutMs: 5000,
     transport: async (_body, _signal, beforeSend) => {
       beforeSend();
-      throw new api.ProviderHttpError(403, "permission_denied", "req_1234567890abcdef");
+      throw new api.ProviderHttpError(
+        403,
+        "permission_denied",
+        "req_1234567890abcdef",
+      );
     },
   });
   await assert.rejects(f.execute(), { code: "UNAVAILABLE" });

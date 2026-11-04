@@ -200,21 +200,40 @@ export async function publishRelease({
   try {
     await assertLease();
     active = await readActive();
-    if (["email-6f-once", "openai-email-once", "invite-openai-once", "grade-fix-once"].includes(process.env.RELEASE_VALIDATION_SCOPE)) {
+    if (
+      [
+        "email-6f-once",
+        "openai-email-once",
+        "invite-openai-once",
+        "grade-fix-once",
+      ].includes(process.env.RELEASE_VALIDATION_SCOPE)
+    ) {
       const enabled = active.version.resources.bindings.find(
         (row) => row.name === "EMAIL_VERIFICATION_ENABLED",
       );
-      if (["openai-email-once", "invite-openai-once", "grade-fix-once"].includes(process.env.RELEASE_VALIDATION_SCOPE) &&
-          !["OPENAI_API_KEY", "EMAIL_CODE_SECRET"].every(name =>
-            active.version.resources.bindings.some(row => row.name === name && row.type === "secret_text")))
-        throw new Error("Both approved secrets must already exist on the active version");
+      if (
+        ["openai-email-once", "invite-openai-once", "grade-fix-once"].includes(
+          process.env.RELEASE_VALIDATION_SCOPE,
+        ) &&
+        !["OPENAI_API_KEY", "EMAIL_CODE_SECRET"].every((name) =>
+          active.version.resources.bindings.some(
+            (row) => row.name === name && row.type === "secret_text",
+          ),
+        )
+      )
+        throw new Error(
+          "Both approved secrets must already exist on the active version",
+        );
       if (
         process.env.RELEASE_ADD_EMAIL_BINDING !== "true" ||
         (process.env.RELEASE_VALIDATION_SCOPE !== "grade-fix-once" &&
           (process.env.RELEASE_EMAIL_TEST_RECIPIENT !== "provestx@gmail.com" ||
-           (enabled && (enabled.type !== "plain_text" || enabled.text !== "false")))) ||
-        (process.env.RELEASE_VALIDATION_SCOPE === "grade-fix-once" && enabled &&
-          (enabled.type !== "plain_text" || !["true", "false"].includes(enabled.text)))
+            (enabled &&
+              (enabled.type !== "plain_text" || enabled.text !== "false")))) ||
+        (process.env.RELEASE_VALIDATION_SCOPE === "grade-fix-once" &&
+          enabled &&
+          (enabled.type !== "plain_text" ||
+            !["true", "false"].includes(enabled.text)))
       )
         throw new Error(
           "Email release configuration does not match the selected scope",
@@ -319,7 +338,43 @@ export async function publishRelease({
     if (!unvalidated) {
       phase = readOnly ? "read-only-release-smoke" : "ordinary-account-smoke";
       smokeResult = readOnly
-        ? await readOnlySmoke({ expectedCommit: sha, maintenance: true, versionOnly: ["grade-fix-once", "learning-email-20261102-once", "tutorial-guide-20261102-once", "fixes-1-20-20261102-once", "recall-followup-20261102-once", "guided-valid-feedback-20261102-once", "learning-batch-20261102-once", "temporary-unlimited-20261102-once", "audit-fixes-20261102-once", "archived-ocr-20261102-once", "regeneration-denied-20261103-once", "provider-diagnostic-20261103-once", "one-time-openai-diagnostic-20261103-once", "scheduled-openai-diagnostic-20261103-once", "cleanup-openai-diagnostic-20261103-once", "rejected-question-retry-20261103-once", "queue-read-deadline-20261103-once", "long-question-evidence-20261103-once", "compact-question-evidence-20261103-once", "background-question-queue-20261103-once", "today-loading-20261103-once", "intake-guard-read-20261103-once", "serial-upload-wakeup-20261103-once", "grade-readbacks-20261103-once", "idle-prefetch-20261103-once", "intake-stage-timing-20261103-once", "verified-assets-save-20261103-once", "grade-identity-20261103-once", "queue-archive-refresh-20261103-once", "archived-scan-pipeline-20261103-once", "background-question-compat-20261103-once"].includes(process.env.RELEASE_VALIDATION_SCOPE) })
+        ? await readOnlySmoke({
+            expectedCommit: sha,
+            maintenance: true,
+            versionOnly: [
+              "grade-fix-once",
+              "learning-email-20261102-once",
+              "tutorial-guide-20261102-once",
+              "fixes-1-20-20261102-once",
+              "recall-followup-20261102-once",
+              "guided-valid-feedback-20261102-once",
+              "learning-batch-20261102-once",
+              "temporary-unlimited-20261102-once",
+              "audit-fixes-20261102-once",
+              "archived-ocr-20261102-once",
+              "regeneration-denied-20261103-once",
+              "provider-diagnostic-20261103-once",
+              "one-time-openai-diagnostic-20261103-once",
+              "scheduled-openai-diagnostic-20261103-once",
+              "cleanup-openai-diagnostic-20261103-once",
+              "rejected-question-retry-20261103-once",
+              "queue-read-deadline-20261103-once",
+              "long-question-evidence-20261103-once",
+              "compact-question-evidence-20261103-once",
+              "background-question-queue-20261103-once",
+              "today-loading-20261103-once",
+              "intake-guard-read-20261103-once",
+              "serial-upload-wakeup-20261103-once",
+              "grade-readbacks-20261103-once",
+              "idle-prefetch-20261103-once",
+              "intake-stage-timing-20261103-once",
+              "verified-assets-save-20261103-once",
+              "grade-identity-20261103-once",
+              "queue-archive-refresh-20261103-once",
+              "archived-scan-pipeline-20261103-once",
+              "background-question-compat-20261103-once",
+            ].includes(process.env.RELEASE_VALIDATION_SCOPE),
+          })
         : await smoke({
             credentials,
             expectedCommit: sha,
@@ -343,7 +398,43 @@ export async function publishRelease({
       phase = "reopen-maintenance";
       await maintenance(guardedQuery, false);
       phase = "verify-reopened-access";
-      await readOnlySmoke({ expectedCommit: sha, maintenance: false, versionOnly: ["grade-fix-once", "learning-email-20261102-once", "tutorial-guide-20261102-once", "fixes-1-20-20261102-once", "recall-followup-20261102-once", "guided-valid-feedback-20261102-once", "learning-batch-20261102-once", "temporary-unlimited-20261102-once", "audit-fixes-20261102-once", "archived-ocr-20261102-once", "regeneration-denied-20261103-once", "provider-diagnostic-20261103-once", "one-time-openai-diagnostic-20261103-once", "scheduled-openai-diagnostic-20261103-once", "cleanup-openai-diagnostic-20261103-once", "rejected-question-retry-20261103-once", "queue-read-deadline-20261103-once", "long-question-evidence-20261103-once", "compact-question-evidence-20261103-once", "background-question-queue-20261103-once", "today-loading-20261103-once", "intake-guard-read-20261103-once", "serial-upload-wakeup-20261103-once", "grade-readbacks-20261103-once", "idle-prefetch-20261103-once", "intake-stage-timing-20261103-once", "verified-assets-save-20261103-once", "grade-identity-20261103-once", "queue-archive-refresh-20261103-once", "archived-scan-pipeline-20261103-once", "background-question-compat-20261103-once"].includes(process.env.RELEASE_VALIDATION_SCOPE) });
+      await readOnlySmoke({
+        expectedCommit: sha,
+        maintenance: false,
+        versionOnly: [
+          "grade-fix-once",
+          "learning-email-20261102-once",
+          "tutorial-guide-20261102-once",
+          "fixes-1-20-20261102-once",
+          "recall-followup-20261102-once",
+          "guided-valid-feedback-20261102-once",
+          "learning-batch-20261102-once",
+          "temporary-unlimited-20261102-once",
+          "audit-fixes-20261102-once",
+          "archived-ocr-20261102-once",
+          "regeneration-denied-20261103-once",
+          "provider-diagnostic-20261103-once",
+          "one-time-openai-diagnostic-20261103-once",
+          "scheduled-openai-diagnostic-20261103-once",
+          "cleanup-openai-diagnostic-20261103-once",
+          "rejected-question-retry-20261103-once",
+          "queue-read-deadline-20261103-once",
+          "long-question-evidence-20261103-once",
+          "compact-question-evidence-20261103-once",
+          "background-question-queue-20261103-once",
+          "today-loading-20261103-once",
+          "intake-guard-read-20261103-once",
+          "serial-upload-wakeup-20261103-once",
+          "grade-readbacks-20261103-once",
+          "idle-prefetch-20261103-once",
+          "intake-stage-timing-20261103-once",
+          "verified-assets-save-20261103-once",
+          "grade-identity-20261103-once",
+          "queue-archive-refresh-20261103-once",
+          "archived-scan-pipeline-20261103-once",
+          "background-question-compat-20261103-once",
+        ].includes(process.env.RELEASE_VALIDATION_SCOPE),
+      });
       await assertLease();
       await assertMain();
       if ((await readActive()).id !== candidate)
@@ -362,25 +453,73 @@ export async function publishRelease({
             prHeadSha: promotion?.prHeadSha,
             ...validation,
           }
-        : ["grade-fix-once", "learning-email-20261102-once", "tutorial-guide-20261102-once", "fixes-1-20-20261102-once", "recall-followup-20261102-once", "guided-valid-feedback-20261102-once", "learning-batch-20261102-once", "temporary-unlimited-20261102-once", "audit-fixes-20261102-once", "archived-ocr-20261102-once", "regeneration-denied-20261103-once", "provider-diagnostic-20261103-once", "one-time-openai-diagnostic-20261103-once", "scheduled-openai-diagnostic-20261103-once", "cleanup-openai-diagnostic-20261103-once", "rejected-question-retry-20261103-once", "queue-read-deadline-20261103-once", "long-question-evidence-20261103-once", "compact-question-evidence-20261103-once", "background-question-queue-20261103-once", "today-loading-20261103-once", "intake-guard-read-20261103-once", "serial-upload-wakeup-20261103-once", "grade-readbacks-20261103-once", "idle-prefetch-20261103-once", "intake-stage-timing-20261103-once", "verified-assets-save-20261103-once", "grade-identity-20261103-once", "queue-archive-refresh-20261103-once", "archived-scan-pipeline-20261103-once", "background-question-compat-20261103-once"].includes(process.env.RELEASE_VALIDATION_SCOPE)
-          ? { buildSourceSha: sha, testsRunInRelease: false, integrationTestedInRelease: false }
-          : process.env.RELEASE_VALIDATION_SCOPE === "invite-openai-once"
-          ? { buildSourceSha: sha, testsRunInRelease: false, invitationChangesTestedInRelease: false }
-          : process.env.RELEASE_VALIDATION_SCOPE === "openai-email-once"
-          ? { buildSourceSha: sha, testsRunInRelease: false, priorEmailTestSourceSha: "6f67419627c96874043c4061827b8c728a31f599", combinedChangesTestedInRelease: false }
-          : process.env.RELEASE_VALIDATION_SCOPE === "email-6f-once"
+        : [
+              "grade-fix-once",
+              "learning-email-20261102-once",
+              "tutorial-guide-20261102-once",
+              "fixes-1-20-20261102-once",
+              "recall-followup-20261102-once",
+              "guided-valid-feedback-20261102-once",
+              "learning-batch-20261102-once",
+              "temporary-unlimited-20261102-once",
+              "audit-fixes-20261102-once",
+              "archived-ocr-20261102-once",
+              "regeneration-denied-20261103-once",
+              "provider-diagnostic-20261103-once",
+              "one-time-openai-diagnostic-20261103-once",
+              "scheduled-openai-diagnostic-20261103-once",
+              "cleanup-openai-diagnostic-20261103-once",
+              "rejected-question-retry-20261103-once",
+              "queue-read-deadline-20261103-once",
+              "long-question-evidence-20261103-once",
+              "compact-question-evidence-20261103-once",
+              "background-question-queue-20261103-once",
+              "today-loading-20261103-once",
+              "intake-guard-read-20261103-once",
+              "serial-upload-wakeup-20261103-once",
+              "grade-readbacks-20261103-once",
+              "idle-prefetch-20261103-once",
+              "intake-stage-timing-20261103-once",
+              "verified-assets-save-20261103-once",
+              "grade-identity-20261103-once",
+              "queue-archive-refresh-20261103-once",
+              "archived-scan-pipeline-20261103-once",
+              "background-question-compat-20261103-once",
+            ].includes(process.env.RELEASE_VALIDATION_SCOPE)
           ? {
               buildSourceSha: sha,
-              priorTestSourceSha: "6f67419627c96874043c4061827b8c728a31f599",
               testsRunInRelease: false,
+              integrationTestedInRelease: false,
             }
-          : process.env.RELEASE_VALIDATION_SCOPE === "repair-9faf-once"
+          : process.env.RELEASE_VALIDATION_SCOPE === "invite-openai-once"
             ? {
                 buildSourceSha: sha,
-                priorTestSourceSha: "9fafc4cbb6fad1edd779849ef7db8323af0d42d3",
                 testsRunInRelease: false,
+                invitationChangesTestedInRelease: false,
               }
-            : { testedSourceSha: sha }),
+            : process.env.RELEASE_VALIDATION_SCOPE === "openai-email-once"
+              ? {
+                  buildSourceSha: sha,
+                  testsRunInRelease: false,
+                  priorEmailTestSourceSha:
+                    "6f67419627c96874043c4061827b8c728a31f599",
+                  combinedChangesTestedInRelease: false,
+                }
+              : process.env.RELEASE_VALIDATION_SCOPE === "email-6f-once"
+                ? {
+                    buildSourceSha: sha,
+                    priorTestSourceSha:
+                      "6f67419627c96874043c4061827b8c728a31f599",
+                    testsRunInRelease: false,
+                  }
+                : process.env.RELEASE_VALIDATION_SCOPE === "repair-9faf-once"
+                  ? {
+                      buildSourceSha: sha,
+                      priorTestSourceSha:
+                        "9fafc4cbb6fad1edd779849ef7db8323af0d42d3",
+                      testsRunInRelease: false,
+                    }
+                  : { testedSourceSha: sha }),
       promotedMainSha: mainSha,
       sourceTree: tree,
       maintenance:
@@ -535,17 +674,49 @@ if (
         process.env.GITHUB_STEP_SUMMARY,
         unvalidated
           ? `1.1 已发布但未经验证，等待 owner 验收：本次构建 main ${result.buildSourceSha}，PR head ${result.prHeadSha}，tree ${result.sourceTree}；validationScope=unvalidated，testsRun=false，fullRegression=false；未运行 GitHub CI 或学术/AI smoke；${preserveMaintenance ? "完整维护设置只读核对，未改动；真实样本另行验证。" : "维护全程开启。验收后由 owner 本人开放网站。"}\n`
-          : ["grade-fix-once", "learning-email-20261102-once", "tutorial-guide-20261102-once", "fixes-1-20-20261102-once", "recall-followup-20261102-once", "guided-valid-feedback-20261102-once", "learning-batch-20261102-once", "temporary-unlimited-20261102-once", "audit-fixes-20261102-once", "archived-ocr-20261102-once", "regeneration-denied-20261103-once", "provider-diagnostic-20261103-once", "one-time-openai-diagnostic-20261103-once", "scheduled-openai-diagnostic-20261103-once", "cleanup-openai-diagnostic-20261103-once", "rejected-question-retry-20261103-once", "queue-read-deadline-20261103-once", "long-question-evidence-20261103-once", "compact-question-evidence-20261103-once", "background-question-queue-20261103-once", "today-loading-20261103-once", "intake-guard-read-20261103-once", "serial-upload-wakeup-20261103-once", "grade-readbacks-20261103-once", "idle-prefetch-20261103-once", "intake-stage-timing-20261103-once", "verified-assets-save-20261103-once", "grade-identity-20261103-once", "queue-archive-refresh-20261103-once", "archived-scan-pipeline-20261103-once", "background-question-compat-20261103-once"].includes(process.env.RELEASE_VALIDATION_SCOPE)
+          : [
+                "grade-fix-once",
+                "learning-email-20261102-once",
+                "tutorial-guide-20261102-once",
+                "fixes-1-20-20261102-once",
+                "recall-followup-20261102-once",
+                "guided-valid-feedback-20261102-once",
+                "learning-batch-20261102-once",
+                "temporary-unlimited-20261102-once",
+                "audit-fixes-20261102-once",
+                "archived-ocr-20261102-once",
+                "regeneration-denied-20261103-once",
+                "provider-diagnostic-20261103-once",
+                "one-time-openai-diagnostic-20261103-once",
+                "scheduled-openai-diagnostic-20261103-once",
+                "cleanup-openai-diagnostic-20261103-once",
+                "rejected-question-retry-20261103-once",
+                "queue-read-deadline-20261103-once",
+                "long-question-evidence-20261103-once",
+                "compact-question-evidence-20261103-once",
+                "background-question-queue-20261103-once",
+                "today-loading-20261103-once",
+                "intake-guard-read-20261103-once",
+                "serial-upload-wakeup-20261103-once",
+                "grade-readbacks-20261103-once",
+                "idle-prefetch-20261103-once",
+                "intake-stage-timing-20261103-once",
+                "verified-assets-save-20261103-once",
+                "grade-identity-20261103-once",
+                "queue-archive-refresh-20261103-once",
+                "archived-scan-pipeline-20261103-once",
+                "background-question-compat-20261103-once",
+              ].includes(process.env.RELEASE_VALIDATION_SCOPE)
             ? `Learning and email release ${result.commit}; no tests run in release; only version and maintenance read back; maintenance ${result.maintenance}. No AI or email sent.\n`
             : process.env.RELEASE_VALIDATION_SCOPE === "invite-openai-once"
-            ? `Invitation release ${result.commit}; no tests run in release; earlier evidence remains scoped to original sources; maintenance ${result.maintenance}. No email or AI sent.\n`
-            : process.env.RELEASE_VALIDATION_SCOPE === "openai-email-once"
-            ? `Combined release ${result.commit}; no tests run in release; prior evidence remains scoped to its original sources; maintenance ${result.maintenance}. No email or AI sent.\n`
-            : process.env.RELEASE_VALIDATION_SCOPE === "email-6f-once"
-            ? `1.1 已发布：本次构建 main ${result.commit}；复用 6f674196 的 11 项本地测试，发布脚本未运行新测试；维护状态 ${result.maintenance}。验证码入口保持关闭，未发送邮件。\n`
-            : process.env.RELEASE_VALIDATION_SCOPE === "repair-9faf-once"
-              ? `1.1 已发布：本次构建 main ${result.commit}；复用 9fafc4c 的 7 项本地测试，发布脚本未运行新的测试；版本、页面及接口只读冒烟通过；维护状态 ${result.maintenance}。未登录账号，未运行学术流程或 AI。\n`
-              : `1.1 已发布：受测 source ${result.commit}，提升 main ${result.promotedMainSha}；版本、页面及接口只读冒烟通过；维护状态 ${result.maintenance}。未登录账号，未运行学术流程或 AI，未创建/注销账号。\n`,
+              ? `Invitation release ${result.commit}; no tests run in release; earlier evidence remains scoped to original sources; maintenance ${result.maintenance}. No email or AI sent.\n`
+              : process.env.RELEASE_VALIDATION_SCOPE === "openai-email-once"
+                ? `Combined release ${result.commit}; no tests run in release; prior evidence remains scoped to its original sources; maintenance ${result.maintenance}. No email or AI sent.\n`
+                : process.env.RELEASE_VALIDATION_SCOPE === "email-6f-once"
+                  ? `1.1 已发布：本次构建 main ${result.commit}；复用 6f674196 的 11 项本地测试，发布脚本未运行新测试；维护状态 ${result.maintenance}。验证码入口保持关闭，未发送邮件。\n`
+                  : process.env.RELEASE_VALIDATION_SCOPE === "repair-9faf-once"
+                    ? `1.1 已发布：本次构建 main ${result.commit}；复用 9fafc4c 的 7 项本地测试，发布脚本未运行新的测试；版本、页面及接口只读冒烟通过；维护状态 ${result.maintenance}。未登录账号，未运行学术流程或 AI。\n`
+                    : `1.1 已发布：受测 source ${result.commit}，提升 main ${result.promotedMainSha}；版本、页面及接口只读冒烟通过；维护状态 ${result.maintenance}。未登录账号，未运行学术流程或 AI，未创建/注销账号。\n`,
       );
       console.log(JSON.stringify(result));
     }

@@ -39,7 +39,10 @@ function fixture() {
     CREATE TABLE material_intakes(intake_id TEXT,owner_id TEXT,state TEXT,payload TEXT);`);
   sqlite.exec(
     fs.readFileSync(
-      path.join(app, "cloud/migrations/stage3-drafts/0023-archived-ocr-revisions.sql"),
+      path.join(
+        app,
+        "cloud/migrations/stage3-drafts/0023-archived-ocr-revisions.sql",
+      ),
       "utf8",
     ),
   );

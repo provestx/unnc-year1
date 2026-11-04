@@ -1,6 +1,10 @@
 "use client";
 import { useShortFormPending } from "../../hooks/use-short-form-navigation";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  STORAGE_UNAVAILABLE,
+  useStorageSnapshot,
+} from "../../hooks/use-storage-snapshot";
 import {
   CONTRACT_VERSION,
   uuid,
@@ -54,6 +58,8 @@ export function CourseCreator({
   const [journalBroken, setJournalBroken] = useState(false);
   const [journalUnavailable, setJournalUnavailable] = useState(false);
   const storageKey = `course-create:v1:${accountId}`;
+  const snapshot = useStorageSnapshot("session", storageKey);
+  const [restoredKey, setRestoredKey] = useState<string | null>(null);
   const lock = useRef(false);
   const alive = useRef(true);
   useEffect(() => {
@@ -62,7 +68,8 @@ export function CourseCreator({
       alive.current = false;
     };
   }, []);
-  useEffect(() => {
+  if (snapshot !== undefined && restoredKey !== storageKey) {
+    setRestoredKey(storageKey);
     setJournalReady(false);
     setJournalBroken(false);
     setJournalUnavailable(false);
@@ -72,14 +79,15 @@ export function CourseCreator({
     setAcademicYear(suggestion?.academicYear ?? `${year}-${year + 1}`);
     setTerm(suggestion?.term ?? "other");
     try {
-      const saved = sessionStorage.getItem(storageKey);
+      if (snapshot === STORAGE_UNAVAILABLE)
+        throw new Error("Storage unavailable");
+      const saved = snapshot;
       if (saved) {
         const parsed = courseCreationSchema.safeParse(JSON.parse(saved));
         if (!parsed.success) {
           setJournalBroken(true);
         } else {
           setPending(parsed.data);
-          markPending(true);
           setName(parsed.data.name);
           setCode(parsed.data.code ?? "");
           setAcademicYear(parsed.data.academicYear);
@@ -92,7 +100,10 @@ export function CourseCreator({
       else setJournalUnavailable(true);
     }
     setJournalReady(true);
-  }, [storageKey]);
+  }
+  useLayoutEffect(() => {
+    markPending(Boolean(pending));
+  }, [pending, storageKey, markPending]);
   useEffect(() => {
     onDraftChange?.(
       name || code || pending

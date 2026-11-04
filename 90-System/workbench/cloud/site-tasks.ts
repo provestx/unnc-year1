@@ -414,7 +414,6 @@ export async function overlaySiteTasks(
             JOIN material_task_links l ON l.owner_id=? AND l.task_id=q.taskId
             LEFT JOIN material_lifecycle m ON m.owner_id=l.owner_id
               AND m.version_id=l.material_version_id
-            ${hasManualUnlinks ? `WHERE ${manualLinkActive("l")}` : ""}
             GROUP BY l.task_id
           ), manual AS (
             SELECT l.task_id,
@@ -423,6 +422,7 @@ export async function overlaySiteTasks(
             JOIN task_manual_material_links l ON l.owner_id=? AND l.task_id=q.taskId
             LEFT JOIN material_lifecycle m ON m.owner_id=l.owner_id
               AND m.version_id=l.material_version_id
+            ${hasManualUnlinks ? `WHERE ${manualLinkActive("l")}` : ""}
             GROUP BY l.task_id
           )
           SELECT q.taskId,

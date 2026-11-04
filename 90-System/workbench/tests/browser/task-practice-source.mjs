@@ -40,7 +40,10 @@ try {
     `/api/local/v2/materials/original?originalId=${original}#page=3`,
   );
   assert.match(await page.locator("#linked").innerText(), /第 3 页、第 5 页/);
-  assert.match(await page.locator("#linked").innerText(), /可能还有更多资料未显示/);
+  assert.match(
+    await page.locator("#linked").innerText(),
+    /可能还有更多资料未显示/,
+  );
   assert.equal(
     (
       await page.request.get(

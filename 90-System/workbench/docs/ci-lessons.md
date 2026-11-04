@@ -632,3 +632,22 @@
 - 最小修复仅更新该集成夹具：旧接口404、本人原件描述与字节完整、他人描述不可读、贡献者零新增；保留模型结算、原件隔离、历史快照不变和幂等断言。不恢复已取消的共享功能、不修改产品权限或测试预算。新候选的受影响用例与正式构建结果分别以实际运行记录为准。
 
 - 后续最终 main run [40292437993](https://github.com/provestx/unnc-year1/actions/runs/40292437993)，实际 checkout `04718280fb0a464800e63bb3763f652a08d85173`：199项 Node、类型、lint、格式及 Worker 构建通过，但真实本地 PDF 冒烟在 confirm 返回503。已确认其自建一次性数据库仅初始化到0012，遗漏新版资料确认依赖的0013个人资料表；共用 native fixture 已正确追加0013，这个独立 smoke fixture 未同步。最小修复仅为本地 smoke schema 追加既有 personalMaterialsSchemaPlan，保留实际上传、隔离、维护和幂等原断言，绝不在该测试远程迁移。原失败 run 不记成功；后续焦点检查尚未运行，发布构建产物尚未上传，生产尚未备份/迁移/部署。
+
+## 2026-11-03：复习详情资料格式 PR 的现有检查失败
+
+- PR #295 候选／实际 checkout `20b876b56897bcb57eeb3ee2d0b37fab08d461b3`：格式 run [41682139139](https://github.com/provestx/unnc-year1/actions/runs/41682139139) 报告 103 个文件；功能 run [41682139077](https://github.com/provestx/unnc-year1/actions/runs/41682139077) 在 lint 阶段报告 40 errors / 46 warnings，后续选择的回归未运行。
+- 已核对该 PR 的任务详情文件：主线该文件格式检查也失败；候选和主线该文件单独 lint 均无报告。不能据此认定所有其他失败均为旧问题。本地 TypeScript 和资料格式定向用例通过，不代表 CI 后续回归通过。
+
+## 2026-11-03：重叠题目来源候选的全仓检查失败
+
+- PR #296 候选 `ad6428a7e705f72ebbdb86297bc2e2f89e062fb2`：格式 run [41682462747](https://github.com/provestx/unnc-year1/actions/runs/41682462747) 报告 103 个文件；功能 run [41682466177](https://github.com/provestx/unnc-year1/actions/runs/41682466177) 在 lint 阶段报告 40 errors / 46 warnings，后续 Node 和浏览器回归未运行。
+- 与主线同树 `09c6043c` 比较，103 个格式失败文件完全相同；本 PR 修改的验证和测试文件单独 lint 在主线和候选均无报告，其余受检代码未变化。已运行定向来源校验和 TypeScript；不将 CI 后续回归记为通过。
+
+## 2026-11-04：邮箱验证迁移后的相关检查
+
+- PR #297 run [41781824508](https://github.com/provestx/unnc-year1/actions/runs/41781824508)，实际 checkout `4f9fed7919180ccd83ab0119a8aa1208f8ef9980`。格式、类型、lint 与构建通过，相关 Node 失败；浏览器步骤未运行，不计通过。
+- 已确认的失败包括维护与密码重置测试夹具仍使用旧用户名登录或缺少邮箱表、预检工作流测试截取了后续无关 job，以及 Office 测试仍要求拒绝未引用的嵌入对象；后者现有解析路径会忽略其内容，其他主动内容与路径拒绝断言仍须保留。另有密码重置文件超时，确切原因及修改后的完整 CI 结果待确认。
+- 该 Node 文件本地完整运行 34 项用时约 66 秒；CI 中它与其他文件同批受到五分钟进程时限约束。候选执行器将每批从 20 个文件拆为 10 个，保留全部选中文件、原超时和失败时未完成记录；是否消除 CI 超时仍须看新运行，不能将本地结果记为 CI 通过。
+- PR #298 run [41784896439](https://github.com/provestx/unnc-year1/actions/runs/41784896439)，候选 `e9a2334fdb38c3504a890bd30a00dc1370bfd3e9` 的两项登录 challenge 失败：共享维护 fixture 已创建邮箱表，原登录 fixture 又重复执行相同迁移。移除重复初始化并保留真实登录、CSRF、过期和拒绝断言后，本地两项通过；该 run 的后续测试未执行。
+- PR #297 run [41786783178](https://github.com/provestx/unnc-year1/actions/runs/41786783178)，候选 `54b75211c4d7b6fe1e0da856dbfdd910621597f8` 的 `phase15-production-bootstrap` 在确认任务后读取本人任务返回 503。隔离 fixture 只加载到 0012，缺少当前任务投影依赖的 `0015-task-manual-material.sql`；补齐既有本地 schema 后，原确认回执、费用、个人隔离与原件断言通过。生产未执行迁移，CI 后续范围尚未执行。
+- 本地整个装配测试文件 25 项中 24 项通过；一项 SQLite 用例遇到本地连接关闭（`fetch failed`），同一用例单独重跑通过，原因尚不确定，不能将整文件记为通过。

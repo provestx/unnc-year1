@@ -49,7 +49,11 @@ export const intakeDocumentSchema = z
 export type IntakeDocument = z.infer<typeof intakeDocumentSchema>;
 export const uuid = z.string().uuid();
 export const uploadAutoProcessSchema = z
-  .object({ courseId: uuid, generateExercises: z.boolean(), reviewBeforeArchive: z.literal(true).optional() })
+  .object({
+    courseId: uuid,
+    generateExercises: z.boolean(),
+    reviewBeforeArchive: z.literal(true).optional(),
+  })
   .strict();
 export type UploadAutoProcessInput = z.infer<typeof uploadAutoProcessSchema>;
 export const uploadQueueQuerySchema = z
@@ -158,12 +162,26 @@ export const stage2WorkJobSchema = z.discriminatedUnion("kind", [
 export type Stage2WorkJob = z.infer<typeof stage2WorkJobSchema>;
 export const taskIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,120}$/);
 export const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
-export const visualProgressSchema = z.object({
-  contractVersion: z.literal(CONTRACT_VERSION), intakeId: uuid, revision: uuid,
-  uploadOperationId: uuid, originalSha256: sha256,
-  state: z.enum(["staged", "parsing", "collecting", "ready", "unneeded", "failed"]),
-  stagedThrough: z.number().int().min(8).max(2000), totalPages: z.number().int().min(1).max(2000).nullable(), resumable: z.boolean(),
-}).strict();
+export const visualProgressSchema = z
+  .object({
+    contractVersion: z.literal(CONTRACT_VERSION),
+    intakeId: uuid,
+    revision: uuid,
+    uploadOperationId: uuid,
+    originalSha256: sha256,
+    state: z.enum([
+      "staged",
+      "parsing",
+      "collecting",
+      "ready",
+      "unneeded",
+      "failed",
+    ]),
+    stagedThrough: z.number().int().min(8).max(2000),
+    totalPages: z.number().int().min(1).max(2000).nullable(),
+    resumable: z.boolean(),
+  })
+  .strict();
 export const regenerateQuestionsSchema = z
   .object({
     contractVersion: z.literal(CONTRACT_VERSION),
@@ -171,21 +189,52 @@ export const regenerateQuestionsSchema = z
     materialVersionId: uuid,
   })
   .strict();
-export const archivedOcrProgressSchema = z.object({
-  revisionId: uuid, operationId: uuid, materialVersionId: uuid,
-  state: z.enum(["preparing", "queued", "running", "unknown", "failed", "complete"]),
-  pageCount: z.number().int().min(1).max(2000), stagedPages: z.number().int().min(0).max(2000),
-  resumable: z.boolean(),
-  hasQuestions: z.boolean().optional(),
-}).strict();
+export const archivedOcrProgressSchema = z
+  .object({
+    revisionId: uuid,
+    operationId: uuid,
+    materialVersionId: uuid,
+    state: z.enum([
+      "preparing",
+      "queued",
+      "running",
+      "unknown",
+      "failed",
+      "complete",
+    ]),
+    pageCount: z.number().int().min(1).max(2000),
+    stagedPages: z.number().int().min(0).max(2000),
+    resumable: z.boolean(),
+    hasQuestions: z.boolean().optional(),
+  })
+  .strict();
 export type ArchivedOcrProgress = z.infer<typeof archivedOcrProgressSchema>;
-export const pdfAnnotationsSchema = z.object({
-  version:z.literal(1),
-  entries:z.array(z.object({page:z.number().int().min(1).max(2000),text:z.string().min(1).max(4000)}).strict()).max(200),
-  handwritingPages:z.array(z.number().int().min(1).max(2000)).max(2000),
-  partial:z.boolean(),
-}).strict().refine((value)=>value.entries.reduce((total,item)=>total+item.text.length,0)<=50000 &&
-  value.handwritingPages.every((page,index)=>index===0 || page>value.handwritingPages[index-1]));
+export const pdfAnnotationsSchema = z
+  .object({
+    version: z.literal(1),
+    entries: z
+      .array(
+        z
+          .object({
+            page: z.number().int().min(1).max(2000),
+            text: z.string().min(1).max(4000),
+          })
+          .strict(),
+      )
+      .max(200),
+    handwritingPages: z.array(z.number().int().min(1).max(2000)).max(2000),
+    partial: z.boolean(),
+  })
+  .strict()
+  .refine(
+    (value) =>
+      value.entries.reduce((total, item) => total + item.text.length, 0) <=
+        50000 &&
+      value.handwritingPages.every(
+        (page, index) =>
+          index === 0 || page > value.handwritingPages[index - 1],
+      ),
+  );
 const revision = z.string().min(1).max(120);
 const shortText = z.string().min(1).max(200);
 const timestamp = z.string().datetime({ offset: true });
@@ -451,7 +500,13 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
     capability: "own:uploads:write",
     scope: "self",
   },
-  { method:"GET", path:"/api/local/v2/intake/pdf-annotations", module:"B", capability:"own:uploads:write", scope:"self" },
+  {
+    method: "GET",
+    path: "/api/local/v2/intake/pdf-annotations",
+    module: "B",
+    capability: "own:uploads:write",
+    scope: "self",
+  },
   {
     method: "POST",
     path: "/api/local/v2/intake/visual-resume",
@@ -557,11 +612,41 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
     capability: "own:uploads:write",
     scope: "self",
   },
-  { method: "GET", path: "/api/local/v2/materials/archived-ocr", module: "B", capability: "own:uploads:write", scope: "self" },
-  { method: "POST", path: "/api/local/v2/materials/archived-ocr", module: "B", capability: "own:uploads:write", scope: "self" },
-  { method: "POST", path: "/api/local/v2/materials/archived-ocr-page", module: "B", capability: "own:uploads:write", scope: "self" },
-  { method: "POST", path: "/api/local/v2/materials/archived-ocr-advance", module: "B", capability: "own:uploads:write", scope: "self" },
-  { method:"GET", path:"/api/local/v2/materials/pdf-annotations", module:"B", capability:"own:uploads:write", scope:"self" },
+  {
+    method: "GET",
+    path: "/api/local/v2/materials/archived-ocr",
+    module: "B",
+    capability: "own:uploads:write",
+    scope: "self",
+  },
+  {
+    method: "POST",
+    path: "/api/local/v2/materials/archived-ocr",
+    module: "B",
+    capability: "own:uploads:write",
+    scope: "self",
+  },
+  {
+    method: "POST",
+    path: "/api/local/v2/materials/archived-ocr-page",
+    module: "B",
+    capability: "own:uploads:write",
+    scope: "self",
+  },
+  {
+    method: "POST",
+    path: "/api/local/v2/materials/archived-ocr-advance",
+    module: "B",
+    capability: "own:uploads:write",
+    scope: "self",
+  },
+  {
+    method: "GET",
+    path: "/api/local/v2/materials/pdf-annotations",
+    module: "B",
+    capability: "own:uploads:write",
+    scope: "self",
+  },
   {
     method: "POST",
     path: "/api/local/v2/materials/regenerate-questions",
@@ -935,7 +1020,11 @@ export type InitialQuestionSet = {
   setId: string;
   materialVersionId: string;
   revision: string;
-  provenance: "existing_verified" | "generated_verified" | "private_original" | "private_ocr";
+  provenance:
+    | "existing_verified"
+    | "generated_verified"
+    | "private_original"
+    | "private_ocr";
   questions: readonly {
     questionId: string;
     prompt: string;
@@ -1101,12 +1190,34 @@ export interface DraftValidationPort {
   ): Promise<AiDraft>;
 }
 export interface IntakePort {
-  pdfAnnotations?(principal:TrustedPrincipal,intakeId:string):Promise<z.infer<typeof pdfAnnotationsSchema>|null>;
-  materialPdfAnnotations?(principal:TrustedPrincipal,versionId:string):Promise<z.infer<typeof pdfAnnotationsSchema>|null>;
-  archivedOcrStatus?(principal: TrustedPrincipal, versionId: string): Promise<ArchivedOcrProgress | null>;
-  archivedOcrStart?(principal: TrustedPrincipal, versionId: string, operationId: string): Promise<ArchivedOcrProgress>;
-  archivedOcrPage?(principal: TrustedPrincipal, revisionId: string, page: number, bytes: Uint8Array): Promise<ArchivedOcrProgress>;
-  archivedOcrAdvance?(principal: TrustedPrincipal, revisionId: string, retryUnsent: boolean): Promise<ArchivedOcrProgress>;
+  pdfAnnotations?(
+    principal: TrustedPrincipal,
+    intakeId: string,
+  ): Promise<z.infer<typeof pdfAnnotationsSchema> | null>;
+  materialPdfAnnotations?(
+    principal: TrustedPrincipal,
+    versionId: string,
+  ): Promise<z.infer<typeof pdfAnnotationsSchema> | null>;
+  archivedOcrStatus?(
+    principal: TrustedPrincipal,
+    versionId: string,
+  ): Promise<ArchivedOcrProgress | null>;
+  archivedOcrStart?(
+    principal: TrustedPrincipal,
+    versionId: string,
+    operationId: string,
+  ): Promise<ArchivedOcrProgress>;
+  archivedOcrPage?(
+    principal: TrustedPrincipal,
+    revisionId: string,
+    page: number,
+    bytes: Uint8Array,
+  ): Promise<ArchivedOcrProgress>;
+  archivedOcrAdvance?(
+    principal: TrustedPrincipal,
+    revisionId: string,
+    retryUnsent: boolean,
+  ): Promise<ArchivedOcrProgress>;
   enqueue?(
     principal: TrustedPrincipal,
     input: z.infer<typeof enqueueIntakeSchema>,
@@ -1150,11 +1261,25 @@ export interface IntakePort {
       visualContinuation?: true;
     },
   ): Promise<IntakeStatus>;
-  visualProgress?(principal: TrustedPrincipal, intakeId: string): Promise<z.infer<typeof visualProgressSchema>>;
-  resumeVisual?(principal: TrustedPrincipal, input: Operation & { intakeId: string }): Promise<IntakeStatus>;
-  stageVisualContinuation?(principal: TrustedPrincipal, input: {
-    contractVersion: typeof CONTRACT_VERSION; operationId: string; intakeId: string; expectedRevision: string; firstPage: number; images: Uint8Array[];
-  }): Promise<IntakeStatus>;
+  visualProgress?(
+    principal: TrustedPrincipal,
+    intakeId: string,
+  ): Promise<z.infer<typeof visualProgressSchema>>;
+  resumeVisual?(
+    principal: TrustedPrincipal,
+    input: Operation & { intakeId: string },
+  ): Promise<IntakeStatus>;
+  stageVisualContinuation?(
+    principal: TrustedPrincipal,
+    input: {
+      contractVersion: typeof CONTRACT_VERSION;
+      operationId: string;
+      intakeId: string;
+      expectedRevision: string;
+      firstPage: number;
+      images: Uint8Array[];
+    },
+  ): Promise<IntakeStatus>;
   status(
     principal: TrustedPrincipal,
     intakeId: string,

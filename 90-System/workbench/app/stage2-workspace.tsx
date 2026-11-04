@@ -620,7 +620,9 @@ function WorkspaceSession({
     libraryRetry,
   ]);
   const libraryReadKeyRef = useRef(libraryReadKey);
-  libraryReadKeyRef.current = libraryReadKey;
+  useLayoutEffect(() => {
+    libraryReadKeyRef.current = libraryReadKey;
+  }, [libraryReadKey]);
   const [moreMaterialsBusy, setMoreMaterialsBusy] = useState(false);
   const [moreMaterialsError, setMoreMaterialsError] = useState("");
   const [hasMoreMaterials, setHasMoreMaterials] = useState(false);
@@ -1453,36 +1455,76 @@ function WorkspaceSession({
             )}
           {hasMoreMaterials && library.length > 0 && (
             <div>
-              <Button type="button" variant="outline" disabled={moreMaterialsBusy} onClick={() => {
-                const key = libraryReadKey;
-                const before = library[library.length - 1].materialVersionId;
-                setMoreMaterialsBusy(true);
-                setMoreMaterialsError("");
-                void fetch(`/api/local/v2/materials/mine?before=${encodeURIComponent(before)}`, {
-                  signal: AbortSignal.timeout(30000), credentials: "same-origin", cache: "no-store",
-                  headers: { "X-Workbench-Material-Course": "1", "X-Workbench-Material-Details": "1" },
-                }).then(async (response) => {
-                  if (!response.ok) throw Error();
-                  return z.object({ contractVersion: z.literal("unnc-stage2-v1"), materials: ownedMaterialSchema.array().max(1000) }).strict().parse(await response.json()).materials;
-                }).then((items) => {
-                  if (libraryReadKeyRef.current !== key) return;
-                  const existing = new Set(library.map((item) => item.materialVersionId));
-                  const fresh = items.filter((item) => !existing.has(item.materialVersionId));
-                  if (items.length && !fresh.length) {
-                    setMoreMaterialsError("较早资料未能继续读取，请稍后重试。");
-                    return;
-                  }
-                  setLibrary((current) => {
-                    const seen = new Set(current.map((item) => item.materialVersionId));
-                    return [...current, ...fresh.filter((item) => !seen.has(item.materialVersionId))];
-                  });
-                  setHasMoreMaterials(items.length === 1000);
-                }).catch(() => {
-                  if (libraryReadKeyRef.current === key) setMoreMaterialsError("较早资料读取未完成，请重试。");
-                }).finally(() => {
-                  if (libraryReadKeyRef.current === key) setMoreMaterialsBusy(false);
-                });
-              }}>{moreMaterialsBusy ? "正在读取较早资料…" : "加载较早资料"}</Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={moreMaterialsBusy}
+                onClick={() => {
+                  const key = libraryReadKey;
+                  const before = library[library.length - 1].materialVersionId;
+                  setMoreMaterialsBusy(true);
+                  setMoreMaterialsError("");
+                  void fetch(
+                    `/api/local/v2/materials/mine?before=${encodeURIComponent(before)}`,
+                    {
+                      signal: AbortSignal.timeout(30000),
+                      credentials: "same-origin",
+                      cache: "no-store",
+                      headers: {
+                        "X-Workbench-Material-Course": "1",
+                        "X-Workbench-Material-Details": "1",
+                      },
+                    },
+                  )
+                    .then(async (response) => {
+                      if (!response.ok) throw Error();
+                      return z
+                        .object({
+                          contractVersion: z.literal("unnc-stage2-v1"),
+                          materials: ownedMaterialSchema.array().max(1000),
+                        })
+                        .strict()
+                        .parse(await response.json()).materials;
+                    })
+                    .then((items) => {
+                      if (libraryReadKeyRef.current !== key) return;
+                      const existing = new Set(
+                        library.map((item) => item.materialVersionId),
+                      );
+                      const fresh = items.filter(
+                        (item) => !existing.has(item.materialVersionId),
+                      );
+                      if (items.length && !fresh.length) {
+                        setMoreMaterialsError(
+                          "较早资料未能继续读取，请稍后重试。",
+                        );
+                        return;
+                      }
+                      setLibrary((current) => {
+                        const seen = new Set(
+                          current.map((item) => item.materialVersionId),
+                        );
+                        return [
+                          ...current,
+                          ...fresh.filter(
+                            (item) => !seen.has(item.materialVersionId),
+                          ),
+                        ];
+                      });
+                      setHasMoreMaterials(items.length === 1000);
+                    })
+                    .catch(() => {
+                      if (libraryReadKeyRef.current === key)
+                        setMoreMaterialsError("较早资料读取未完成，请重试。");
+                    })
+                    .finally(() => {
+                      if (libraryReadKeyRef.current === key)
+                        setMoreMaterialsBusy(false);
+                    });
+                }}
+              >
+                {moreMaterialsBusy ? "正在读取较早资料…" : "加载较早资料"}
+              </Button>
               {moreMaterialsError && <p role="alert">{moreMaterialsError}</p>}
             </div>
           )}

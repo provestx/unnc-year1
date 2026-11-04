@@ -1931,36 +1931,43 @@ export async function accountAuth(
       const [resetAuthority, token, email, owner] = await Promise.all([
         passwordResetAuthority(env.DB, identity).catch(() => null),
         csrfToken(identity),
-        env.DB.prepare("SELECT email FROM verified_account_emails WHERE user_id=?")
-          .bind(identity.id).first<{ email: string }>()
-          .then((row) => row?.email ?? null).catch(() => undefined),
+        env.DB.prepare(
+          "SELECT email FROM verified_account_emails WHERE user_id=?",
+        )
+          .bind(identity.id)
+          .first<{ email: string }>()
+          .then((row) => row?.email ?? null)
+          .catch(() => undefined),
         sender && identity.role === "user" && !identity.legacy
-          ? env.DB.prepare("SELECT 1 FROM platform_owner WHERE singleton=1 AND user_id=?")
-              .bind(identity.id).first()
+          ? env.DB.prepare(
+              "SELECT 1 FROM platform_owner WHERE singleton=1 AND user_id=?",
+            )
+              .bind(identity.id)
+              .first()
           : Promise.resolve(null),
       ]);
       return {
         response: accountJson({
-                account: {
-                  id: identity.id,
-                  username: identity.username,
-                  role: identity.role,
-                  canResetPasswords: !!resetAuthority,
-                  ...(env.STAGE2_ACCESS_ENABLED === "true"
-                    ? {
-                        usernameNormalized:
-                          identity.usernameNormalized ?? identity.username,
-                        usernameDisplay: identity.username,
-                      }
-                    : {}),
-                },
-                csrfToken: token,
-                accountPreview: identity.role === "user",
-                modelProvider: modelProviderName(env.MODEL_PROVIDER),
-                verifiedEmail: email,
-                emailMockAvailable: sender,
-                emailInvitesAvailable: Boolean(owner),
-              }),
+          account: {
+            id: identity.id,
+            username: identity.username,
+            role: identity.role,
+            canResetPasswords: !!resetAuthority,
+            ...(env.STAGE2_ACCESS_ENABLED === "true"
+              ? {
+                  usernameNormalized:
+                    identity.usernameNormalized ?? identity.username,
+                  usernameDisplay: identity.username,
+                }
+              : {}),
+          },
+          csrfToken: token,
+          accountPreview: identity.role === "user",
+          modelProvider: modelProviderName(env.MODEL_PROVIDER),
+          verifiedEmail: email,
+          emailMockAvailable: sender,
+          emailInvitesAvailable: Boolean(owner),
+        }),
       };
     }
     if (path === "/auth/logout") {

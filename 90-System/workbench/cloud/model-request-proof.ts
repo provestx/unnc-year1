@@ -635,6 +635,7 @@ export async function revalidatePreparedModelAuthority(
 export type ModelRequestInput = {
   domainBinding?: { requestHash: string; sourceFingerprint: string };
   disablePromptCache?: true;
+  legacyRecallReasoning?: true;
   structuredRecallPairs?: readonly { answerId: string; questionId: string }[];
   actor: TrustedPrincipal;
   purpose: ModelPurpose;
@@ -676,6 +677,7 @@ function modelBody(
   content: unknown,
   disablePromptCache?: true,
   structuredRecallPairs?: ModelRequestInput["structuredRecallPairs"],
+  legacyRecallReasoning?: true,
 ) {
   const isOpenAI = state.evidence.provider === "openai";
   return JSON.stringify({
@@ -687,8 +689,7 @@ function modelBody(
     ...(isOpenAI
       ? {
           reasoning_effort:
-            purpose === "intake_draft" &&
-            template.id !== INTAKE_RECALL_ONLY_TEMPLATE_ID
+            purpose === "intake_draft" && !legacyRecallReasoning
               ? "none"
               : "low",
         }
@@ -770,6 +771,7 @@ export async function prepareModelRequest(
         (key) =>
           key !== "domainBinding" &&
           key !== "disablePromptCache" &&
+          key !== "legacyRecallReasoning" &&
           key !== "structuredRecallPairs",
       )
       .sort()
@@ -787,6 +789,14 @@ export async function prepareModelRequest(
     (state.evidence.provider !== "openai" ||
       input.purpose !== "private_learning_grade" ||
       input.source.kind !== "text")
+  )
+    fail("INVALID_INPUT");
+  if (
+    input.legacyRecallReasoning !== undefined &&
+    (input.legacyRecallReasoning !== true ||
+      state.evidence.provider !== "openai" ||
+      input.purpose !== "intake_draft" ||
+      input.templateId !== INTAKE_RECALL_ONLY_TEMPLATE_ID)
   )
     fail("INVALID_INPUT");
   if (input.structuredRecallPairs && input.source.kind === "text") {
@@ -950,6 +960,7 @@ export async function prepareModelRequest(
     content,
     input.disablePromptCache,
     input.structuredRecallPairs,
+    input.legacyRecallReasoning,
   );
   const inputBytes = encoder.encode(body).length;
   if (

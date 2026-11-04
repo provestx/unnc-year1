@@ -164,7 +164,11 @@ function safeText(
   )
     fail(code, "forbidden_text");
 }
-function boundedOutput(raw: unknown, code: ErrorCode, maxCharacters: number = INTAKE_AI_LIMITS.outputCharacters) {
+function boundedOutput(
+  raw: unknown,
+  code: ErrorCode,
+  maxCharacters: number = INTAKE_AI_LIMITS.outputCharacters,
+) {
   let characters = 0;
   let nodes = 0;
   const seen = new Set<object>();
@@ -172,8 +176,7 @@ function boundedOutput(raw: unknown, code: ErrorCode, maxCharacters: number = IN
     if (++nodes > 6000 || depth > 8) fail(code, "output_bound");
     if (typeof value === "string") {
       characters += value.length;
-      if (characters > maxCharacters)
-        fail(code, "output_bound");
+      if (characters > maxCharacters) fail(code, "output_bound");
       const sourceExcerpt =
         /^(?:draft\.)?(?:classification\.evidence\.\d+|tasks\.\d+\.evidence\.\d+|recallQuestions\.\d+\.sources\.\d+)\.excerpt$/.test(
           path.join("."),
@@ -241,12 +244,27 @@ export function validateDraftInput(
     metadata?.success &&
     metadata.data.unitCount !== null &&
     metadata.data.unitCount !== input.extractedPages.length &&
-    input.textBatch === undefined && input.visualBatch === undefined
+    input.textBatch === undefined &&
+    input.visualBatch === undefined
   )
     fail("INVALID_INPUT");
-  if (input.visualBatch && (input.textBatch || !uuid.safeParse(input.visualBatch.parentOperationId).success || !Number.isSafeInteger(input.visualBatch.index) || input.visualBatch.index < 0 || input.visualBatch.index > 999 || unit !== "page" || !metadata?.success || metadata.data.mediaType !== "application/pdf" ||
-      input.extractedPages.length > 2 || input.extractedPages.some((page, index) => page.page !== input.visualBatch!.index * 2 + index + 1) ||
-      input.extractedPages.at(-1)!.page > (metadata.data.unitCount ?? 0))) fail("INVALID_INPUT");
+  if (
+    input.visualBatch &&
+    (input.textBatch ||
+      !uuid.safeParse(input.visualBatch.parentOperationId).success ||
+      !Number.isSafeInteger(input.visualBatch.index) ||
+      input.visualBatch.index < 0 ||
+      input.visualBatch.index > 999 ||
+      unit !== "page" ||
+      !metadata?.success ||
+      metadata.data.mediaType !== "application/pdf" ||
+      input.extractedPages.length > 2 ||
+      input.extractedPages.some(
+        (page, index) => page.page !== input.visualBatch!.index * 2 + index + 1,
+      ) ||
+      input.extractedPages.at(-1)!.page > (metadata.data.unitCount ?? 0))
+  )
+    fail("INVALID_INPUT");
   let total = 0;
   for (const source of input.extractedPages) {
     if (
@@ -403,15 +421,37 @@ export class StrictDraftValidator implements DraftValidationPort {
   async validate(raw: unknown, input: DraftInput): Promise<AiDraft> {
     validateDraftInput(input, INTAKE_AI_LIMITS.parsedCharacters);
     boundedOutput(raw, "UNSAFE_OUTPUT");
-    if (raw && typeof raw === "object" && !Array.isArray(raw) && Array.isArray((raw as Record<string, unknown>).recallQuestions)) {
-      const supplied = (raw as Record<string, unknown>).recallQuestions as unknown[];
-      if (supplied.length > 8 && supplied.length <= 64 && input.generateExercises !== false && input.generationIntent !== "recall_questions") {
-        const base = await this.validate({ ...raw as Record<string, unknown>, recallQuestions: [] }, input);
+    if (
+      raw &&
+      typeof raw === "object" &&
+      !Array.isArray(raw) &&
+      Array.isArray((raw as Record<string, unknown>).recallQuestions)
+    ) {
+      const supplied = (raw as Record<string, unknown>)
+        .recallQuestions as unknown[];
+      if (
+        supplied.length > 8 &&
+        supplied.length <= 64 &&
+        input.generateExercises !== false &&
+        input.generationIntent !== "recall_questions"
+      ) {
+        const base = await this.validate(
+          { ...(raw as Record<string, unknown>), recallQuestions: [] },
+          input,
+        );
         const retained: NonNullable<AiDraft["recallQuestions"]> = [];
         const prompts = new Set<string>();
-        for (let offset = 0; offset < supplied.length && retained.length < 8; offset += 8) {
-          const part = await this.validate({ ...base, recallQuestions: supplied.slice(offset, offset + 8) }, input);
-          for (const warning of part.warnings) base.warnings = withOptionalRecallWarning(base.warnings, warning);
+        for (
+          let offset = 0;
+          offset < supplied.length && retained.length < 8;
+          offset += 8
+        ) {
+          const part = await this.validate(
+            { ...base, recallQuestions: supplied.slice(offset, offset + 8) },
+            input,
+          );
+          for (const warning of part.warnings)
+            base.warnings = withOptionalRecallWarning(base.warnings, warning);
           for (const question of part.recallQuestions ?? []) {
             if (retained.length === 8 || prompts.has(question.prompt)) continue;
             prompts.add(question.prompt);
@@ -421,7 +461,11 @@ export class StrictDraftValidator implements DraftValidationPort {
         const omitted = supplied.length - retained.length;
         if (retained.length) base.recallQuestions = retained;
         else delete base.recallQuestions;
-        if (omitted) base.warnings = withOptionalRecallWarning(base.warnings, `有 ${omitted} 道练习因核对或数量限制未保留。`);
+        if (omitted)
+          base.warnings = withOptionalRecallWarning(
+            base.warnings,
+            `有 ${omitted} 道练习因核对或数量限制未保留。`,
+          );
         boundedOutput(base, "UNSAFE_OUTPUT");
         return base;
       }
@@ -580,7 +624,9 @@ const recallQuestionEnvelopeSchema = z
 const extendedRecallQuestionSchema =
   recallQuestionsDraftSchema.shape.recallQuestions.element.extend({
     sources: z
-      .array(recallSourceEvidence.extend({ excerpt: z.string().min(1).max(8000) }))
+      .array(
+        recallSourceEvidence.extend({ excerpt: z.string().min(1).max(8000) }),
+      )
       .min(1)
       .max(4),
   });
@@ -612,7 +658,7 @@ function splitLongRecallEvidence(
   const split = (items: Source[]): Source[] | null => {
     const result: Source[] = [];
     for (const source of items) {
-      for (let start = 0; start < source.excerpt.length; ) {
+      for (let start = 0; start < source.excerpt.length;) {
         let end = Math.min(start + 2000, source.excerpt.length);
         if (
           end < source.excerpt.length &&
@@ -659,8 +705,30 @@ function splitLongRecallEvidence(
   const joined: Source[] = [];
   for (const source of compact) {
     const previous = joined.at(-1);
-    const combined = previous && previous.excerpt + source.excerpt;
     const page = input.extractedPages.find((item) => item.page === source.page);
+    let combined = previous && previous.excerpt + source.excerpt;
+    if (
+      previous &&
+      page &&
+      previous.page === source.page &&
+      (previous.unit ?? "page") === (source.unit ?? "page")
+    ) {
+      // Preserve every quoted character while avoiding duplicate slots for
+      // consecutive quotations that overlap in the original page.
+      for (
+        let overlap = Math.min(previous.excerpt.length, source.excerpt.length);
+        overlap > 0;
+        overlap--
+      ) {
+        if (previous.excerpt.endsWith(source.excerpt.slice(0, overlap))) {
+          const candidate = previous.excerpt + source.excerpt.slice(overlap);
+          if (candidate.length <= 8000 && page.text.includes(candidate)) {
+            combined = candidate;
+            break;
+          }
+        }
+      }
+    }
     if (
       previous &&
       combined &&
@@ -679,10 +747,17 @@ function splitLongRecallEvidence(
 }
 const trustedRecallCounts = new WeakMap<object, number>();
 const limitedRecallOutputs = new WeakSet<object>();
-export const MODEL_LENGTH_WARNING = "模型达到输出长度上限，结果可能未完整，请核对已生成内容。";
-export function markLimitedRecallOutput(value: object) { limitedRecallOutputs.add(value); }
+export const MODEL_LENGTH_WARNING =
+  "模型达到输出长度上限，结果可能未完整，请核对已生成内容。";
+export function markLimitedRecallOutput(value: object) {
+  limitedRecallOutputs.add(value);
+}
 export function isLimitedRecallOutput(value: unknown) {
-  return value !== null && typeof value === "object" && limitedRecallOutputs.has(value);
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    limitedRecallOutputs.has(value)
+  );
 }
 export function trustedRecallDiscardedCount(
   value: unknown,
@@ -705,10 +780,7 @@ export async function validateRecallQuestionsDraft(
   if (!parsed.success)
     unsafeModelSchema("business_schema", parsed.error.issues);
   const schema = recallQuestionsDraftSchema.shape.recallQuestions.element;
-  const matchers = new Map<
-    number,
-    ReturnType<typeof literalEvidenceMatcher>
-  >();
+  const matchers = new Map<number, ReturnType<typeof literalEvidenceMatcher>>();
   const candidates = parsed.data.recallQuestions.flatMap((item) => {
     const question = schema.safeParse(
       splitLongRecallEvidence(item, input, matchers),
@@ -720,13 +792,27 @@ export async function validateRecallQuestionsDraft(
   // with no classifier or task fields accepted from this model response.
   const retained: NonNullable<AiDraft["recallQuestions"]> = [];
   const prompts = new Set<string>();
-  for (let offset = 0; offset < candidates.length && retained.length < 8; offset += 8) {
+  for (
+    let offset = 0;
+    offset < candidates.length && retained.length < 8;
+    offset += 8
+  ) {
     const validated = await draftValidator.validate(
       {
         schemaVersion: parsed.data.schemaVersion,
         recallQuestions: candidates.slice(offset, offset + 8),
-        classification: { courseId: null, academicYear: null, term: null, officialWeek: null, materialType: "other", title: "Recall questions", confidence: "low", evidence: [] },
-        tasks: [], warnings: [],
+        classification: {
+          courseId: null,
+          academicYear: null,
+          term: null,
+          officialWeek: null,
+          materialType: "other",
+          title: "Recall questions",
+          confidence: "low",
+          evidence: [],
+        },
+        tasks: [],
+        warnings: [],
       },
       { ...input, generationIntent: undefined },
     );
@@ -737,7 +823,8 @@ export async function validateRecallQuestionsDraft(
     }
   }
   if (!retained.length) fail("UNSAFE_OUTPUT", "business_question");
-  const discardedQuestionCount = parsed.data.recallQuestions.length - retained.length;
+  const discardedQuestionCount =
+    parsed.data.recallQuestions.length - retained.length;
   return {
     schemaVersion: parsed.data.schemaVersion,
     recallQuestions: retained,
@@ -787,20 +874,33 @@ export async function restoreValidatedRecallReceipt(
 export async function validateVisualDraft(raw: unknown, input: DraftInput) {
   // OCR text and generated draft are separate bounded products. The exact
   // serialized response remains subject to the existing 128 kB byte limit.
-  boundedOutput(raw, "UNSAFE_OUTPUT", INTAKE_AI_LIMITS.outputCharacters + INTAKE_AI_LIMITS.screenshotTextCharacters);
+  boundedOutput(
+    raw,
+    "UNSAFE_OUTPUT",
+    INTAKE_AI_LIMITS.outputCharacters +
+      INTAKE_AI_LIMITS.screenshotTextCharacters,
+  );
   const scanned =
     input.document?.mediaType === "application/pdf" &&
     input.document.visualPageCount ===
       Math.min(input.document.unitCount ?? 0, 8);
   const batched = Boolean(input.visualBatch);
-  const count = batched ? input.extractedPages.length : scanned ? input.document!.visualPageCount! : 1;
+  const count = batched
+    ? input.extractedPages.length
+    : scanned
+      ? input.document!.visualPageCount!
+      : 1;
   const value = z
     .object({
       visualPages: z
         .array(
           z
             .object({
-              page: z.number().int().min(1).max(batched ? 2000 : count),
+              page: z
+                .number()
+                .int()
+                .min(1)
+                .max(batched ? 2000 : count),
               unit: z.literal(scanned || batched ? "page" : "image"),
               text: z
                 .string()
@@ -816,34 +916,59 @@ export async function validateVisualDraft(raw: unknown, input: DraftInput) {
     .strict()
     .safeParse(raw);
   if (!value.success) unsafeModelSchema("visual_schema", value.error.issues);
-  if (value.data.visualPages.reduce((total, page) => total + page.text.length, 0) > INTAKE_AI_LIMITS.screenshotTextCharacters)
+  if (
+    value.data.visualPages.reduce(
+      (total, page) => total + page.text.length,
+      0,
+    ) > INTAKE_AI_LIMITS.screenshotTextCharacters
+  )
     fail("UNSAFE_OUTPUT", "output_bound");
   if (!scanned && !batched && input.document?.sourceUnit !== "image")
     fail("UNSAFE_OUTPUT", "visual_context");
   if (
-    (!batched && !value.data.visualPages.some((page) => page.text) &&
+    (!batched &&
+      !value.data.visualPages.some((page) => page.text) &&
       !input.extractedPages.some((page) => page.text.trim())) ||
-    value.data.visualPages.some((page, index) => page.page !== (batched ? input.extractedPages[index].page : index + 1))
+    value.data.visualPages.some(
+      (page, index) =>
+        page.page !== (batched ? input.extractedPages[index].page : index + 1),
+    )
   )
     fail("UNSAFE_OUTPUT", "visual_pages");
-  if (batched && !value.data.visualPages.some((page) => page.text) &&
-      !input.extractedPages.some((page) => page.text.trim())) {
+  if (
+    batched &&
+    !value.data.visualPages.some((page) => page.text) &&
+    !input.extractedPages.some((page) => page.text.trim())
+  ) {
     // No source exists in this child, so discard its model-authored draft.
     // The caller excludes this neutral placeholder from the merged draft.
-    return { visualPages: value.data.visualPages, draft: {
-      schemaVersion: CONTRACT_VERSION,
-      classification: { courseId: null, academicYear: null, term: null, officialWeek: null,
-        materialType: "other" as const, title: "未识别到文字", confidence: "low" as const, evidence: [] },
-      tasks: [], warnings: [],
-    } };
+    return {
+      visualPages: value.data.visualPages,
+      draft: {
+        schemaVersion: CONTRACT_VERSION,
+        classification: {
+          courseId: null,
+          academicYear: null,
+          term: null,
+          officialWeek: null,
+          materialType: "other" as const,
+          title: "未识别到文字",
+          confidence: "low" as const,
+          evidence: [],
+        },
+        tasks: [],
+        warnings: [],
+      },
+    };
   }
   const context = {
     ...input,
-    extractedPages: scanned || batched
-      ? input.extractedPages.map((page, index) =>
-          page.text.trim() ? page : (value.data.visualPages[index] ?? page),
-        )
-      : value.data.visualPages,
+    extractedPages:
+      scanned || batched
+        ? input.extractedPages.map((page, index) =>
+            page.text.trim() ? page : (value.data.visualPages[index] ?? page),
+          )
+        : value.data.visualPages,
   };
   return {
     visualPages: value.data.visualPages,

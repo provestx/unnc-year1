@@ -62,6 +62,17 @@ function OwnedRecords({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
+  const readKey = JSON.stringify([sessionId, retry]);
+  const [previousReadKey, setPreviousReadKey] = useState(readKey);
+  if (previousReadKey !== readKey) {
+    setPreviousReadKey(readKey);
+    setOlderLoading(false);
+    setOlderError("");
+    setOlderCursor(null);
+    setOlderAvailable(false);
+    setLoading(true);
+    setError("");
+  }
   const [selection, setSelection] = useRetainedState(
     "understanding:history-selection:" + accountId,
     () => ({ sessionId, version: 0 }),
@@ -85,13 +96,7 @@ function OwnedRecords({
     let active = true;
     readEpoch.current++;
     olderRequest.current?.abort();
-    setOlderLoading(false);
-    setOlderError("");
-    setOlderCursor(null);
-    setOlderAvailable(false);
     void (async () => {
-      setLoading(true);
-      setError("");
       try {
         if (sessionId) {
           uuid.parse(sessionId);

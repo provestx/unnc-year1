@@ -16,10 +16,22 @@ export const COURSE_PREFERENCES_MIGRATION = Object.freeze({
 });
 
 export function coursePreferencesSchemaPlan(
-  readSql = () => fs.readFileSync(new URL("../" + COURSE_PREFERENCES_MIGRATION.path, import.meta.url), "utf8"),
+  readSql = () =>
+    fs.readFileSync(
+      new URL("../" + COURSE_PREFERENCES_MIGRATION.path, import.meta.url),
+      "utf8",
+    ),
 ) {
   const sql = readSql();
-  if (typeof sql !== "string" || createHash("sha256").update(sql).digest("hex") !== COURSE_PREFERENCES_MIGRATION.sha256)
+  if (
+    typeof sql !== "string" ||
+    createHash("sha256").update(sql).digest("hex") !==
+      COURSE_PREFERENCES_MIGRATION.sha256
+  )
     throw Error("Course preferences migration SQL hash drift");
-  return Object.freeze({ ...COURSE_PREFERENCES_MIGRATION, sql, executable: false });
+  return Object.freeze({
+    ...COURSE_PREFERENCES_MIGRATION,
+    sql,
+    executable: false,
+  });
 }

@@ -26,7 +26,10 @@ import {
   automaticConsent,
 } from "./intake/automatic-processing";
 import { automaticRunnerChecks } from "./intake/automatic-runner-lease";
-import { D1DraftAttemptLedger, validateDraftAttemptStart } from "./intake/ledger";
+import {
+  D1DraftAttemptLedger,
+  validateDraftAttemptStart,
+} from "./intake/ledger";
 import { D1DailyUsage } from "./intake/daily-usage";
 import {
   APPROVED_PLATFORM_AI_LIMITS,
@@ -79,7 +82,12 @@ import {
   INTAKE_RECALL_ONLY_SYSTEM_PROMPT,
 } from "./intake/deepseek";
 import { R2PrivateStorage } from "./intake/adapters";
-import { inspectDocument, inspectOriginalDocument, deriveAnimatedPngStill, deriveMotionJpegStill } from "../lib/intake/parsing";
+import {
+  inspectDocument,
+  inspectOriginalDocument,
+  deriveAnimatedPngStill,
+  deriveMotionJpegStill,
+} from "../lib/intake/parsing";
 import { bindReviewedLegacyCompletion } from "./model-egress";
 import { bytesHash } from "../lib/intake/primitives";
 import {
@@ -423,7 +431,13 @@ export async function createProductionModelDomainPorts(
     await assertMaintenanceOpen(db);
     if (input.archivedOcrRevisionId) {
       if (!env.MATERIAL_ORIGINALS) return disabled();
-      const resolved = await resolveArchivedOcrModelSource({ db, storage: new R2PrivateStorage(env.MATERIAL_ORIGINALS), input, capturedOnly, now: now() });
+      const resolved = await resolveArchivedOcrModelSource({
+        db,
+        storage: new R2PrivateStorage(env.MATERIAL_ORIGINALS),
+        input,
+        capturedOnly,
+        now: now(),
+      });
       intakeRequests.set(resolved.context.attemptId, input);
       generationChecks.set(resolved.context.attemptId, resolved.checks);
       return resolved.context;
@@ -459,7 +473,8 @@ export async function createProductionModelDomainPorts(
     const batch = input.textBatch;
     const visualBatch = input.visualBatch;
     if (batch && visualBatch) return forbidden();
-    let selectedVisual: Awaited<ReturnType<typeof resolveVisualBatch>> | undefined;
+    let selectedVisual:
+      Awaited<ReturnType<typeof resolveVisualBatch>> | undefined;
     let batchPages: DraftInput["extractedPages"] | null = null;
     if (batch) {
       const plan = record.textBatches;
@@ -487,19 +502,53 @@ export async function createProductionModelDomainPorts(
     if (visualBatch) {
       const plan = record.visualBatches;
       const preparation = record.visualPreparation;
-      if (!plan || !preparation || preparation.state !== "ready" || !record.images ||
-          record.images.length !== 8 || plan.ownerId !== row.owner_id || plan.intakeId !== input.intakeId ||
-          plan.parentOperationId !== visualBatch.parentOperationId || plan.parentOperationId !== status.modelJob?.operationId ||
-          plan.originalSha256 !== record.original.serverSha256 || plan.sourceHash !== await requestHash(record.pages)) return forbidden();
-      selectedVisual = await resolveVisualBatch(plan, record.byteLength, visualBatch.index, capturedOnly);
+      if (
+        !plan ||
+        !preparation ||
+        preparation.state !== "ready" ||
+        !record.images ||
+        record.images.length !== 8 ||
+        plan.ownerId !== row.owner_id ||
+        plan.intakeId !== input.intakeId ||
+        plan.parentOperationId !== visualBatch.parentOperationId ||
+        plan.parentOperationId !== status.modelJob?.operationId ||
+        plan.originalSha256 !== record.original.serverSha256 ||
+        plan.sourceHash !== (await requestHash(record.pages))
+      )
+        return forbidden();
+      selectedVisual = await resolveVisualBatch(
+        plan,
+        record.byteLength,
+        visualBatch.index,
+        capturedOnly,
+      );
       if (selectedVisual.operationId !== input.operationId) return forbidden();
       const expected = [
         ...record.images.map((image, index) => ({ page: index + 1, ...image })),
-        ...preparation.images.map(({ page, sha256, byteLength, mediaType }) => ({ page, sha256, byteLength, mediaType })),
+        ...preparation.images.map(
+          ({ page, sha256, byteLength, mediaType }) => ({
+            page,
+            sha256,
+            byteLength,
+            mediaType,
+          }),
+        ),
       ];
-      if (await requestHash(plan.batches.flatMap((item) => item.images)) !== await requestHash(expected)) return forbidden();
-      batchPages = selectedVisual.images.map((image) => record.pages[image.page - 1]);
-      if (batchPages.some((page, index) => !page || page.page !== selectedVisual!.images[index].page)) return forbidden();
+      if (
+        (await requestHash(plan.batches.flatMap((item) => item.images))) !==
+        (await requestHash(expected))
+      )
+        return forbidden();
+      batchPages = selectedVisual.images.map(
+        (image) => record.pages[image.page - 1],
+      );
+      if (
+        batchPages.some(
+          (page, index) =>
+            !page || page.page !== selectedVisual!.images[index].page,
+        )
+      )
+        return forbidden();
     }
     const recoveryOnly =
       capturedOnly &&
@@ -512,7 +561,9 @@ export async function createProductionModelDomainPorts(
         !!marker &&
         uuid.safeParse(marker.workingRevision).success &&
         marker.operationId ===
-          (batch?.parentOperationId ?? visualBatch?.parentOperationId ?? input.operationId) &&
+          (batch?.parentOperationId ??
+            visualBatch?.parentOperationId ??
+            input.operationId) &&
         marker.attempt === status.attempt) ||
         (!!(batch || visualBatch) && status.state === "awaiting_confirmation"));
     if (
@@ -524,12 +575,17 @@ export async function createProductionModelDomainPorts(
       row.state !== status.state ||
       row.revision !== status.revision ||
       row.attempt !== status.attempt ||
-      (!batch && !visualBatch && (record.textBatches?.parentOperationId === input.operationId || record.visualBatches?.parentOperationId === input.operationId)) ||
+      (!batch &&
+        !visualBatch &&
+        (record.textBatches?.parentOperationId === input.operationId ||
+          record.visualBatches?.parentOperationId === input.operationId)) ||
       (status.state !== "awaiting_confirmation" && !committedQuestions) ||
       !status.modelJob ||
       (!live && !recoveryOnly) ||
       status.modelJob.operationId !==
-        (batch?.parentOperationId ?? visualBatch?.parentOperationId ?? input.operationId) ||
+        (batch?.parentOperationId ??
+          visualBatch?.parentOperationId ??
+          input.operationId) ||
       status.modelJob.revision !== status.revision ||
       status.modelJob.attempt !== status.attempt ||
       !record.parsedRevision ||
@@ -593,9 +649,9 @@ export async function createProductionModelDomainPorts(
         ? record.textBatches!.workingRevision
         : visualBatch
           ? record.visualBatches!.workingRevision
-        : recoveryOnly
-          ? marker!.workingRevision
-          : status.revision,
+          : recoveryOnly
+            ? marker!.workingRevision
+            : status.revision,
       attempt: status.attempt,
     });
     let checks: ReturnType<typeof privateOriginalSnapshotChecks> = [];
@@ -635,7 +691,9 @@ export async function createProductionModelDomainPorts(
       });
     }
     let image: IntakeModelContext["image"];
-    let images: IntakeModelContext["images"], imagesSha256: string | undefined, derivedStill = false;
+    let images: IntakeModelContext["images"],
+      imagesSha256: string | undefined,
+      derivedStill = false;
     if (
       !committedQuestions &&
       (status.document?.sourceUnit === "image" ||
@@ -662,15 +720,40 @@ export async function createProductionModelDomainPorts(
         if (visualBatch && selectedVisual) {
           const meta = selectedVisual.images;
           imagesSha256 = await requestHash(meta);
-          images = await Promise.all(meta.map(async (expected) => {
-            const extra = expected.page > 8 ? record.visualPreparation!.images[expected.page - 9] : undefined;
-            const ref = extra ? `visual/${record.ownerId}/${input.intakeId}/continuation/${expected.page}-${expected.sha256}` : visualImageRef(record.ownerId, input.intakeId, expected.page);
-            if (extra && (extra.privateRef !== ref || extra.page !== expected.page || extra.sha256 !== expected.sha256 || extra.byteLength !== expected.byteLength || extra.mediaType !== expected.mediaType)) return forbidden();
-            const imageBytes = await storage.get(ref);
-            if (!imageBytes || imageBytes.length !== expected.byteLength || await bytesHash(imageBytes) !== expected.sha256 ||
-                inspectDocument(imageBytes, expected.mediaType === "image/png" ? "image.png" : "image.jpg").mediaType !== expected.mediaType) return forbidden();
-            return { bytes: imageBytes, mediaType: expected.mediaType };
-          }));
+          images = await Promise.all(
+            meta.map(async (expected) => {
+              const extra =
+                expected.page > 8
+                  ? record.visualPreparation!.images[expected.page - 9]
+                  : undefined;
+              const ref = extra
+                ? `visual/${record.ownerId}/${input.intakeId}/continuation/${expected.page}-${expected.sha256}`
+                : visualImageRef(record.ownerId, input.intakeId, expected.page);
+              if (
+                extra &&
+                (extra.privateRef !== ref ||
+                  extra.page !== expected.page ||
+                  extra.sha256 !== expected.sha256 ||
+                  extra.byteLength !== expected.byteLength ||
+                  extra.mediaType !== expected.mediaType)
+              )
+                return forbidden();
+              const imageBytes = await storage.get(ref);
+              if (
+                !imageBytes ||
+                imageBytes.length !== expected.byteLength ||
+                (await bytesHash(imageBytes)) !== expected.sha256 ||
+                inspectDocument(
+                  imageBytes,
+                  expected.mediaType === "image/png"
+                    ? "image.png"
+                    : "image.jpg",
+                ).mediaType !== expected.mediaType
+              )
+                return forbidden();
+              return { bytes: imageBytes, mediaType: expected.mediaType };
+            }),
+          );
         } else if (status.document.visualPageCount !== undefined) {
           if (
             !Array.isArray(record.images) ||
@@ -708,12 +791,21 @@ export async function createProductionModelDomainPorts(
             }),
           );
         } else if (verified.defaultImageDerived) {
-          const still = verified.mediaType === "image/png" ? deriveAnimatedPngStill(bytes) : deriveMotionJpegStill(bytes);
+          const still =
+            verified.mediaType === "image/png"
+              ? deriveAnimatedPngStill(bytes)
+              : deriveMotionJpegStill(bytes);
           if (!still) return forbidden();
           derivedStill = true;
           const mediaType = verified.mediaType as "image/png" | "image/jpeg";
           images = [{ bytes: still, mediaType }];
-          imagesSha256 = await requestHash([{ sha256: await bytesHash(still), byteLength: still.length, mediaType }]);
+          imagesSha256 = await requestHash([
+            {
+              sha256: await bytesHash(still),
+              byteLength: still.length,
+              mediaType,
+            },
+          ]);
         } else
           image = {
             bytes,
@@ -741,7 +833,9 @@ export async function createProductionModelDomainPorts(
         ? { committedQuestionGeneration: true as const }
         : {}),
       ...(recoveryOnly ? { recoveryOnly: true as const } : {}),
-      ...((batch || visualBatch) && capturedOnly ? { captureLookup: true as const } : {}),
+      ...((batch || visualBatch) && capturedOnly
+        ? { captureLookup: true as const }
+        : {}),
       ...(image ? { image } : {}),
       ...(images ? { images, imagesSha256 } : {}),
       ...(derivedStill ? { derivedStill: true as const } : {}),
@@ -923,21 +1017,49 @@ export async function createProductionModelDomainPorts(
       const start = validateDraftAttemptStart(raw);
       const input = intakeRequests.get(start.attemptId);
       if (!input?.archivedOcrRevisionId) return super.begin(start);
-      if (!input.visualBatch || input.intakeId !== start.intakeId || input.operationId !== start.operationId) return forbidden();
+      if (
+        !input.visualBatch ||
+        input.intakeId !== start.intakeId ||
+        input.operationId !== start.operationId
+      )
+        return forbidden();
       const context = await resolveIntake(input);
       if (context.attemptId !== start.attemptId) return forbidden();
       const checks = generationChecks.get(start.attemptId) ?? [];
       const statements = [
-        ...checks.map((check) => db.prepare(`SELECT CASE WHEN ((${check.sql})=1) THEN 1 ELSE json('MODEL_OCR_SOURCE_REJECTED') END`).bind(...check.bindings)),
-        db.prepare(`INSERT INTO material_model_calls(attempt_id,intake_id,state,payload)
+        ...checks.map((check) =>
+          db
+            .prepare(
+              `SELECT CASE WHEN ((${check.sql})=1) THEN 1 ELSE json('MODEL_OCR_SOURCE_REJECTED') END`,
+            )
+            .bind(...check.bindings),
+        ),
+        db
+          .prepare(
+            `INSERT INTO material_model_calls(attempt_id,intake_id,state,payload)
           SELECT ?,?,'pending',? WHERE EXISTS(SELECT 1 FROM material_ocr_revisions WHERE revision_id=? AND owner_id=? AND intake_id=? AND state='running'
             AND json_extract(payload,'$.workDeadline')>? AND json_extract(payload,'$.checkpoint.plan.parentOperationId')=?
             AND json_extract(payload,'$.checkpoint.plan.batches[' || CAST(? AS INTEGER) || '].operationId')=?
             AND json_extract(payload,'$.checkpoint.plan.batches[' || CAST(? AS INTEGER) || '].state')='pending'
-            AND NOT EXISTS(SELECT 1 FROM json_each(payload,'$.checkpoint.plan.batches') earlier WHERE CAST(earlier.key AS INTEGER)<? AND json_extract(earlier.value,'$.state')!='complete'))`)
-          .bind(start.attemptId,start.intakeId,JSON.stringify(start),input.archivedOcrRevisionId,account(context.actor),start.intakeId,
-            new Date(now()).toISOString(),input.visualBatch.parentOperationId,input.visualBatch.index,start.operationId ?? null,input.visualBatch.index,input.visualBatch.index),
-        db.prepare("SELECT CASE WHEN changes()=1 THEN 1 ELSE json('MODEL_OCR_BEGIN_REJECTED') END"),
+            AND NOT EXISTS(SELECT 1 FROM json_each(payload,'$.checkpoint.plan.batches') earlier WHERE CAST(earlier.key AS INTEGER)<? AND json_extract(earlier.value,'$.state')!='complete'))`,
+          )
+          .bind(
+            start.attemptId,
+            start.intakeId,
+            JSON.stringify(start),
+            input.archivedOcrRevisionId,
+            account(context.actor),
+            start.intakeId,
+            new Date(now()).toISOString(),
+            input.visualBatch.parentOperationId,
+            input.visualBatch.index,
+            start.operationId ?? null,
+            input.visualBatch.index,
+            input.visualBatch.index,
+          ),
+        db.prepare(
+          "SELECT CASE WHEN changes()=1 THEN 1 ELSE json('MODEL_OCR_BEGIN_REJECTED') END",
+        ),
       ];
       const results = await db.batch(statements);
       if (results.some((result) => !result.success)) return forbidden();
@@ -967,34 +1089,50 @@ export async function createProductionModelDomainPorts(
       const sourceBatch = input.textBatch ?? input.visualBatch;
       const planKey = input.visualBatch ? "visualBatches" : "textBatches";
       const checks = [
-        ...(input.archivedOcrRevisionId ? [{
-          sql: `SELECT CASE WHEN EXISTS(SELECT 1 FROM material_ocr_revisions WHERE revision_id=? AND owner_id=? AND intake_id=? AND state='running'
+        ...(input.archivedOcrRevisionId
+          ? [
+              {
+                sql: `SELECT CASE WHEN EXISTS(SELECT 1 FROM material_ocr_revisions WHERE revision_id=? AND owner_id=? AND intake_id=? AND state='running'
             AND json_extract(payload,'$.workDeadline')>? AND json_extract(payload,'$.checkpoint.plan.parentOperationId')=?
             AND json_extract(payload,'$.checkpoint.plan.batches[' || CAST(? AS INTEGER) || '].operationId')=?
             AND json_extract(payload,'$.checkpoint.plan.batches[' || CAST(? AS INTEGER) || '].state')='pending')
             AND EXISTS(SELECT 1 FROM material_model_calls WHERE attempt_id=? AND intake_id=? AND state='pending' AND payload=?)
             THEN 1 ELSE json('MODEL_OCR_SEND_REJECTED') END AS verified`,
-          bindings: [input.archivedOcrRevisionId, account(context.actor), start.intakeId, new Date(now()).toISOString(),
-            input.visualBatch?.parentOperationId ?? null, input.visualBatch?.index ?? null, start.operationId ?? null,
-            input.visualBatch?.index ?? null, start.attemptId, start.intakeId, pending.payload],
-        }] : [{
-          sql: `SELECT CASE WHEN EXISTS(SELECT 1 FROM material_intakes WHERE intake_id=? AND owner_id=? AND (state='awaiting_confirmation' AND json_extract(payload,'$.status.retentionUntil')>? OR state='committed' AND json_extract(payload,'$.status.modelJob.intent')='recall_questions') AND json_extract(payload,'$.status.modelJob.state')='running' AND json_extract(payload,'$.status.modelJob.operationId')=? AND (? IS NULL OR (json_extract(payload,'$.${planKey}.parentOperationId')=? AND json_extract(payload,'$.${planKey}.batches[' || CAST(? AS INTEGER) || '].operationId')=? AND json_extract(payload,'$.${planKey}.batches[' || CAST(? AS INTEGER) || '].state')='pending')) AND json_extract(payload,'$.status.modelJob.revision')=revision AND json_extract(payload,'$.status.modelJob.attempt')=attempt AND json_extract(payload,'$.workDeadline')>?) AND EXISTS(SELECT 1 FROM material_model_calls WHERE attempt_id=? AND intake_id=? AND state='pending' AND payload=?) THEN 1 ELSE json('MODEL_INTAKE_SEND_REJECTED') END AS verified`,
-          bindings: [
-            start.intakeId,
-            account(context.actor),
-            new Date(now()).toISOString(),
-            sourceBatch?.parentOperationId ?? start.operationId ?? null,
-            sourceBatch?.index ?? null,
-            sourceBatch?.parentOperationId ?? null,
-            sourceBatch?.index ?? null,
-            start.operationId ?? null,
-            sourceBatch?.index ?? null,
-            new Date(now()).toISOString(),
-            start.attemptId,
-            start.intakeId,
-            pending.payload,
-          ],
-        }]),
+                bindings: [
+                  input.archivedOcrRevisionId,
+                  account(context.actor),
+                  start.intakeId,
+                  new Date(now()).toISOString(),
+                  input.visualBatch?.parentOperationId ?? null,
+                  input.visualBatch?.index ?? null,
+                  start.operationId ?? null,
+                  input.visualBatch?.index ?? null,
+                  start.attemptId,
+                  start.intakeId,
+                  pending.payload,
+                ],
+              },
+            ]
+          : [
+              {
+                sql: `SELECT CASE WHEN EXISTS(SELECT 1 FROM material_intakes WHERE intake_id=? AND owner_id=? AND (state='awaiting_confirmation' AND json_extract(payload,'$.status.retentionUntil')>? OR state='committed' AND json_extract(payload,'$.status.modelJob.intent')='recall_questions') AND json_extract(payload,'$.status.modelJob.state')='running' AND json_extract(payload,'$.status.modelJob.operationId')=? AND (? IS NULL OR (json_extract(payload,'$.${planKey}.parentOperationId')=? AND json_extract(payload,'$.${planKey}.batches[' || CAST(? AS INTEGER) || '].operationId')=? AND json_extract(payload,'$.${planKey}.batches[' || CAST(? AS INTEGER) || '].state')='pending')) AND json_extract(payload,'$.status.modelJob.revision')=revision AND json_extract(payload,'$.status.modelJob.attempt')=attempt AND json_extract(payload,'$.workDeadline')>?) AND EXISTS(SELECT 1 FROM material_model_calls WHERE attempt_id=? AND intake_id=? AND state='pending' AND payload=?) THEN 1 ELSE json('MODEL_INTAKE_SEND_REJECTED') END AS verified`,
+                bindings: [
+                  start.intakeId,
+                  account(context.actor),
+                  new Date(now()).toISOString(),
+                  sourceBatch?.parentOperationId ?? start.operationId ?? null,
+                  sourceBatch?.index ?? null,
+                  sourceBatch?.parentOperationId ?? null,
+                  sourceBatch?.index ?? null,
+                  start.operationId ?? null,
+                  sourceBatch?.index ?? null,
+                  new Date(now()).toISOString(),
+                  start.attemptId,
+                  start.intakeId,
+                  pending.payload,
+                ],
+              },
+            ]),
         ...(generationChecks.get(start.attemptId) ?? []),
       ];
       const results = await db.batch(

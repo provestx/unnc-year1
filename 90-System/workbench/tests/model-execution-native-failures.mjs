@@ -326,9 +326,11 @@ for (const phase of [
         for (const entry of result.logs) {
           assert.ok(
             Object.keys(entry).every((key) =>
-              ["step", "phase", "code", "status"].includes(key),
+              ["step", "phase", "code", "status", "operationId"].includes(key),
             ),
           );
+          if ("operationId" in entry)
+            assert.match(entry.operationId, /^[a-f0-9-]{36}$/);
           assert.ok(
             [
               "send_authorization",

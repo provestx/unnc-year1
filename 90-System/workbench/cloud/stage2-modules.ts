@@ -219,11 +219,18 @@ export function createStage2Modules(
     parseTimeoutMs: options.parseTimeoutMs,
   });
   const archivedOcr = new ArchivedOcrPreparation({
-    db, storage, materialLifecycle: Boolean(options.materialLifecycle),
+    db,
+    storage,
+    materialLifecycle: Boolean(options.materialLifecycle),
     identityChecks: (principal) => ports.identity.transactionChecks(principal),
   });
-  const archivedOcrRunner = new ArchivedOcrRunner({db,storage,provider,validator:draftValidator,
-    identityChecks:(principal)=>ports.identity.transactionChecks(principal)});
+  const archivedOcrRunner = new ArchivedOcrRunner({
+    db,
+    storage,
+    provider,
+    validator: draftValidator,
+    identityChecks: (principal) => ports.identity.transactionChecks(principal),
+  });
   const materials = new MaterialService(repository, storage);
   const privateSource =
     options.privateLearningSource ??
@@ -455,37 +462,68 @@ export function createStage2Modules(
       safe(async () => {
         const fresh = await ports.identity.revalidate(actor);
         if (!privateSource.library) throw new IntakeError("UNAVAILABLE", 503);
-        const items = await privateSource.library(fresh, undefined, beforeVersionId);
+        const items = await privateSource.library(
+          fresh,
+          undefined,
+          beforeVersionId,
+        );
         await ports.identity.revalidate(actor);
         return items;
       }),
     intake: {
-      pdfAnnotations:(actor,id)=>safe(async()=>{const fresh=await ports.identity.revalidate(actor);const value=await intake.pdfAnnotations(fresh,id);await ports.identity.revalidate(actor);return value;}),
-      materialPdfAnnotations:(actor,id)=>safe(async()=>{const fresh=await ports.identity.revalidate(actor);const value=await intake.materialPdfAnnotations(fresh,id);await ports.identity.revalidate(actor);return value;}),
-      archivedOcrStatus: (actor, versionId) => safe(async () => {
-        const fresh = await ports.identity.revalidate(actor);
-        const revision = await archivedOcr.status(fresh, versionId);
-        await ports.identity.revalidate(actor);
-        return revision ? archivedOcr.progress(revision) : null;
-      }),
-      archivedOcrStart: (actor, versionId, operationId) => safe(async () => {
-        const fresh = await ports.identity.revalidate(actor);
-        const revision = await archivedOcr.start(fresh, versionId, operationId);
-        await ports.identity.revalidate(actor);
-        return archivedOcr.progress(revision);
-      }),
-      archivedOcrPage: (actor, revisionId, page, bytes) => safe(async () => {
-        const fresh = await ports.identity.revalidate(actor);
-        const revision = await archivedOcr.stagePage(fresh, revisionId, page, bytes);
-        await ports.identity.revalidate(actor);
-        return archivedOcr.progress(revision);
-      }),
-      archivedOcrAdvance: (actor, revisionId, retryUnsent) => safe(async () => {
-        const fresh = await ports.identity.revalidate(actor);
-        const revision = retryUnsent ? await archivedOcrRunner.retryUnsent(fresh, revisionId) : await archivedOcrRunner.step(fresh, revisionId);
-        await ports.identity.revalidate(actor);
-        return archivedOcr.progress(revision);
-      }),
+      pdfAnnotations: (actor, id) =>
+        safe(async () => {
+          const fresh = await ports.identity.revalidate(actor);
+          const value = await intake.pdfAnnotations(fresh, id);
+          await ports.identity.revalidate(actor);
+          return value;
+        }),
+      materialPdfAnnotations: (actor, id) =>
+        safe(async () => {
+          const fresh = await ports.identity.revalidate(actor);
+          const value = await intake.materialPdfAnnotations(fresh, id);
+          await ports.identity.revalidate(actor);
+          return value;
+        }),
+      archivedOcrStatus: (actor, versionId) =>
+        safe(async () => {
+          const fresh = await ports.identity.revalidate(actor);
+          const revision = await archivedOcr.status(fresh, versionId);
+          await ports.identity.revalidate(actor);
+          return revision ? archivedOcr.progress(revision) : null;
+        }),
+      archivedOcrStart: (actor, versionId, operationId) =>
+        safe(async () => {
+          const fresh = await ports.identity.revalidate(actor);
+          const revision = await archivedOcr.start(
+            fresh,
+            versionId,
+            operationId,
+          );
+          await ports.identity.revalidate(actor);
+          return archivedOcr.progress(revision);
+        }),
+      archivedOcrPage: (actor, revisionId, page, bytes) =>
+        safe(async () => {
+          const fresh = await ports.identity.revalidate(actor);
+          const revision = await archivedOcr.stagePage(
+            fresh,
+            revisionId,
+            page,
+            bytes,
+          );
+          await ports.identity.revalidate(actor);
+          return archivedOcr.progress(revision);
+        }),
+      archivedOcrAdvance: (actor, revisionId, retryUnsent) =>
+        safe(async () => {
+          const fresh = await ports.identity.revalidate(actor);
+          const revision = retryUnsent
+            ? await archivedOcrRunner.retryUnsent(fresh, revisionId)
+            : await archivedOcrRunner.step(fresh, revisionId);
+          await ports.identity.revalidate(actor);
+          return archivedOcr.progress(revision);
+        }),
       enqueue: (actor, input) => safe(() => intake.enqueue(actor, input)),
       review: (actor, query) => safe(() => intake.review(actor, query)),
       legacy: (actor, query) => safe(() => intake.legacy(actor, query)),
@@ -504,9 +542,12 @@ export function createStage2Modules(
           return result;
         }),
       upload: (actor, input) => safe(() => intake.upload(actor, input)),
-      visualProgress: (actor, id) => safe(() => intake.visualProgress(actor, id)),
-      resumeVisual: (actor, input) => safe(() => intake.resumeVisual(actor, input)),
-      stageVisualContinuation: (actor, input) => safe(() => intake.stageVisualContinuation(actor, input)),
+      visualProgress: (actor, id) =>
+        safe(() => intake.visualProgress(actor, id)),
+      resumeVisual: (actor, input) =>
+        safe(() => intake.resumeVisual(actor, input)),
+      stageVisualContinuation: (actor, input) =>
+        safe(() => intake.stageVisualContinuation(actor, input)),
       status: (actor, id, includeFacts) =>
         safe(() => intake.status(actor, id, includeFacts)),
       draft: (actor, input) =>
@@ -597,6 +638,7 @@ export function createStage2Modules(
     background: {
       async learning(dryRun) {
         if (!modules.learning) return [];
+        const learning = modules.learning;
         if (!dryRun) await assertMaintenanceOpen(db);
         const eligible = `FROM private_learning_sessions WHERE state='active'
           AND (json_extract(payload,'$.mode') IS NOT 'drill' OR EXISTS (
@@ -667,58 +709,67 @@ export function createStage2Modules(
           if (!rows.success) throw new AccessError("UNAVAILABLE", 503, true);
           if (dryRun) return rows.results.map((row) => row.session_id);
           if (!rows.results.length) break;
-          for (const row of rows.results) {
-            cursor = row;
-            attempts++;
-            let actor: Awaited<ReturnType<typeof acceptedLearningPrincipal>> =
-              null;
-            try {
-              actor = await acceptedLearningPrincipal(
-                db,
-                row.session_id,
-                row.operation_id,
-              );
-              if (!actor) continue;
-              await modules.learning.executeGrade(
-                actor,
-                row.session_id,
-                row.operation_id,
-              );
-              completed.push(row.session_id);
-            } catch (error) {
-              // A durable running/UNKNOWN claim is never re-sent by this scanner.
-              const code = (error as { code?: unknown })?.code;
-              // A validated job can only apply its stored result, never send AI.
-              // Its unavailable source must keep that result and all guards, but
-              // need not occupy an execution slot for the rest of this sweep.
-              if (
-                row.job_state === "validated" &&
-                code === "SOURCE_UNAVAILABLE"
-              )
-                attempts--;
-              if (actor) {
-                try {
-                  await modules.learning.rejectQueuedGrade(
-                    actor,
-                    row.session_id,
-                    row.operation_id,
-                    typeof code === "string" ? code : "UNAVAILABLE",
-                  );
-                } catch {
-                  /* Concurrent claim/revocation stays fenced for read-only recovery. */
+          // Each row has its own durable claim and budget reservation. Allow
+          // the two bounded slots to wait for their providers independently;
+          // never let a slow model request hold the other accepted job.
+          cursor = rows.results[rows.results.length - 1];
+          attempts += rows.results.length;
+          const outcomes = await Promise.all(
+            rows.results.map(async (row) => {
+              let actor: Awaited<ReturnType<typeof acceptedLearningPrincipal>> =
+                null;
+              try {
+                actor = await acceptedLearningPrincipal(
+                  db,
+                  row.session_id,
+                  row.operation_id,
+                );
+                if (!actor) return { completed: false, freeSlot: false };
+                await learning.executeGrade(
+                  actor,
+                  row.session_id,
+                  row.operation_id,
+                );
+                return { completed: true, freeSlot: false };
+              } catch (error) {
+                // A durable running/UNKNOWN claim is never re-sent by this scanner.
+                const code = (error as { code?: unknown })?.code;
+                // A validated job can only apply its stored result, never send AI.
+                // Its unavailable source must keep that result and all guards, but
+                // need not occupy an execution slot for the rest of this sweep.
+                const freeSlot =
+                  row.job_state === "validated" &&
+                  code === "SOURCE_UNAVAILABLE";
+                if (actor) {
+                  try {
+                    await learning.rejectQueuedGrade(
+                      actor,
+                      row.session_id,
+                      row.operation_id,
+                      typeof code === "string" ? code : "UNAVAILABLE",
+                    );
+                  } catch {
+                    /* Concurrent claim/revocation stays fenced for read-only recovery. */
+                  }
                 }
+                console.warn(
+                  JSON.stringify({
+                    step: "learning_background",
+                    code:
+                      typeof code === "string" && /^[A-Z_]{1,40}$/.test(code)
+                        ? code
+                        : "UNAVAILABLE",
+                  }),
+                );
+                return { completed: false, freeSlot };
               }
-              console.warn(
-                JSON.stringify({
-                  step: "learning_background",
-                  code:
-                    typeof code === "string" && /^[A-Z_]{1,40}$/.test(code)
-                      ? code
-                      : "UNAVAILABLE",
-                }),
-              );
-            }
-          }
+            }),
+          );
+          outcomes.forEach((outcome, index) => {
+            if (outcome.freeSlot) attempts--;
+            if (outcome.completed)
+              completed.push(rows.results[index].session_id);
+          });
         }
         if (!dryRun && cursor.session_id && cursorReadable) {
           try {

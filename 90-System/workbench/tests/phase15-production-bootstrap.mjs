@@ -805,10 +805,10 @@ test("isolated complete bootstrap settles response usage through the HTTP port t
     ).json(),
     receipt,
   );
-  assert.equal(
-    (await (await call(ALICE, "/api/local/data")).json()).tasks[0].title,
-    input.tasks[0].title,
-  );
+  const ownDataResponse = await call(ALICE, "/api/local/data");
+  const ownData = await ownDataResponse.json();
+  assert.equal(ownDataResponse.status, 200, JSON.stringify(ownData));
+  assert.equal(ownData.tasks[0].title, input.tasks[0].title);
   assert.equal(
     (await (await call(BOB, "/api/local/data")).json()).tasks.length,
     0,

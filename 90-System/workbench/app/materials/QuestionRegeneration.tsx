@@ -99,8 +99,13 @@ function BoundQuestionRegeneration(props: Props) {
     void Promise.resolve().then(() => {
       if (!active) return;
       let id: string | null = null;
-      try { id = localStorage.getItem(operationKey); } catch {}
-      if (!id) try { id = sessionStorage.getItem(operationKey); } catch {}
+      try {
+        id = localStorage.getItem(operationKey);
+      } catch {}
+      if (!id)
+        try {
+          id = sessionStorage.getItem(operationKey);
+        } catch {}
       if (uuid.safeParse(id).success) {
         operation.current = id;
         setPending(true);
@@ -230,7 +235,9 @@ function BoundQuestionRegeneration(props: Props) {
         setCanRecoverCaptured(false);
         setCanRetryRejected(false);
         setPending(true);
-        setMessage("AI 服务商拒绝了其中一批请求。已完成的批次和费用记录已保留；请联系支持核对，系统不会重复生成。");
+        setMessage(
+          "AI 服务商拒绝了其中一批请求。已完成的批次和费用记录已保留；请联系支持核对，系统不会重复生成。",
+        );
         return;
       }
       if (status.providerRejection === "access_denied") {

@@ -52,9 +52,18 @@ for (const [name, corrupt, reason] of [
     const grade = await code.strictGradeValidator.validate(value, request);
     assert.equal(grade.items.length, 1);
     assert.equal(grade.items[0].answerId, request.answers[1].answerId);
-    assert.deepEqual(grade.failures, [
-      { answerId: request.answers[0].answerId, questionId: "SYN-Q1", reason },
-    ]);
+    assert.deepEqual(
+      grade.failures.map(({ answerId, questionId, reason }) => ({
+        answerId,
+        questionId,
+        reason,
+      })),
+      [{ answerId: request.answers[0].answerId, questionId: "SYN-Q1", reason }],
+    );
+    if (reason === "invalid") {
+      assert.equal(typeof grade.failures[0].formatRaw, "string");
+      assert.ok(grade.failures[0].formatRaw.length <= 4000);
+    }
     assert.deepEqual(value, before);
     assert.equal(request.answers[0].text, "SYNTHETIC_WRITTEN_ANSWER_SYN-Q1");
     assert.deepEqual(
@@ -88,9 +97,28 @@ for (const value of [
     "unparseable root never becomes a successful per-question result " +
       JSON.stringify(value),
     async () => {
-      await rejects(
-        code.strictGradeValidator.validate(value, makeRequest()),
-        "UNSAFE_OUTPUT",
+      const request = makeRequest();
+      const grade = await code.strictGradeValidator.validate(value, request);
+      assert.deepEqual(grade.items, []);
+      assert.deepEqual(
+        grade.failures.map(({ answerId, questionId, reason }) => ({
+          answerId,
+          questionId,
+          reason,
+        })),
+        request.answers.map(({ answerId, questionId }) => ({
+          answerId,
+          questionId,
+          reason: "missing",
+        })),
+      );
+      if (grade.formatUnmatched) {
+        assert.equal(typeof grade.formatUnmatched.raw, "string");
+        assert.ok(grade.formatUnmatched.raw.length <= 4000);
+      }
+      assert.deepEqual(
+        await code.strictGradeValidator.validate(grade, request),
+        grade,
       );
     },
   );

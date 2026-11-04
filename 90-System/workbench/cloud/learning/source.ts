@@ -77,7 +77,8 @@ export async function resolveLearningSource(
   const safeQuestions = questions as VerifiedSource["questions"];
   await assertLearningSourceText(
     safeQuestions,
-    parsed.data.provenance === "private_original" || parsed.data.provenance === "private_ocr",
+    parsed.data.provenance === "private_original" ||
+      parsed.data.provenance === "private_ocr",
   );
   assertLearningSourceSignal(signal);
   const qualificationRevision =

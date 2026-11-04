@@ -171,7 +171,9 @@ export function gradingReport(session: LearningSession): GradingReport {
   return {
     ownerId: session.ownerId,
     materialVersionId: session.source.selection.materialVersionId,
-    ...(session.source.selection.setRevision.startsWith("private-ocr-v1:") ? {sourceKind:"ocr" as const} : {}),
+    ...(session.source.selection.setRevision.startsWith("private-ocr-v1:")
+      ? { sourceKind: "ocr" as const }
+      : {}),
     sessionId: session.sessionId,
     revision: session.revision,
     updatedAt: session.updatedAt,

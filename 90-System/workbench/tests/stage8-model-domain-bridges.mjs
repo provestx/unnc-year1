@@ -35,6 +35,7 @@ await build({
       'export {PrivateLearningService} from "./cloud/learning/service.ts";',
       'export {IntakeError, ModelNotSentError} from "./lib/intake/errors.ts";',
       'export {isLimitedRecallOutput, trustedRecallDiscardedCount} from "./lib/intake/validation.ts";',
+      'export {validateRecallQuestionsDraft} from "./lib/intake/validation.ts";',
     ].join("\n"),
     resolveDir: app,
     loader: "ts",
@@ -1311,6 +1312,464 @@ test("Luna synthetic initial questions preserve literal source evidence", async 
     output,
   );
   assert.equal(calls, 1);
+});
+
+test("new Luna question generation uses the same reasoning mode as upload", async (t) => {
+  const f = await fixture(t),
+    e = clone(evidence),
+    opts = f.options();
+  e.settlement.peakUncachedInputMicrosPerMillion = 5_000_000;
+  e.settlement.peakOutputMicrosPerMillion = 6_000_000;
+  const template = {
+    id: "intake-recall-only-v1",
+    purpose: "intake_draft",
+    text: "SYNTHETIC recall",
+  };
+  const authority = api.createSyntheticModelProofAuthority(
+    { ...e, provider: "openai" },
+    [...templates, template],
+  );
+  let sends = 0;
+  const pair = f.bridge({
+    authority,
+    templates: { ...opts.templates, intakeRecall: template.id },
+    resolveIntake: async () => ({
+      ...f.resolved,
+      committedQuestionGeneration: true,
+    }),
+    execution: {
+      ...opts.execution,
+      guard: f.guard(f.store, {
+        priceRevision: e.priceVersion,
+        syntheticCnyMicrosPerUsd: 7_000_000,
+      }),
+      transport: async (body) => {
+        sends++;
+        assert.equal(JSON.parse(body).reasoning_effort, "none");
+        return Response.json({
+          model: "gpt-6-luna",
+          choices: [
+            {
+              index: 0,
+              finish_reason: "stop",
+              message: {
+                role: "assistant",
+                refusal: null,
+                content: JSON.stringify({
+                  schemaVersion: "unnc-stage2-v1",
+                  recallQuestions: [
+                    {
+                      prompt: "What is prepared?",
+                      sources: [
+                        {
+                          page: 1,
+                          unit: "page",
+                          excerpt: "Prepare chapter two.",
+                        },
+                      ],
+                    },
+                  ],
+                }),
+              },
+            },
+          ],
+          usage: {
+            prompt_tokens: 1000,
+            completion_tokens: 10,
+            total_tokens: 1010,
+          },
+        });
+      },
+      verifySettlement: async () => ({
+        currency: "CNY",
+        chargedCostMicros: 3553,
+        settlementRef: "synthetic",
+      }),
+    },
+  });
+  const input = { ...f.intake, generationIntent: "recall_questions" };
+  assert.equal(
+    (await pair.draftProvider.classify(input)).recallQuestions.length,
+    1,
+  );
+  assert.equal(
+    (await pair.draftProvider.classify(input)).recallQuestions.length,
+    1,
+  );
+  assert.equal(sends, 1);
+});
+
+test("new Luna question without independent zero-send proof retains its reservation", async (t) => {
+  const f = await fixture(t),
+    e = clone(evidence),
+    opts = f.options();
+  e.settlement.peakUncachedInputMicrosPerMillion = 5_000_000;
+  e.settlement.peakOutputMicrosPerMillion = 6_000_000;
+  const template = {
+    id: "intake-recall-only-v1",
+    purpose: "intake_draft",
+    text: "SYNTHETIC recall",
+  };
+  const authority = api.createSyntheticModelProofAuthority(
+    { ...e, provider: "openai" },
+    [...templates, template],
+  );
+  let sends = 0;
+  const pair = f.bridge({
+    authority,
+    templates: { ...opts.templates, intakeRecall: template.id },
+    resolveIntake: async () => ({
+      ...f.resolved,
+      committedQuestionGeneration: true,
+    }),
+    execution: {
+      ...opts.execution,
+      guard: f.guard(f.store, {
+        priceRevision: e.priceVersion,
+        syntheticCnyMicrosPerUsd: 7_000_000,
+      }),
+      transport: async () => {
+        sends++;
+        throw new api.ModelNotSentError();
+      },
+    },
+  });
+  await assert.rejects(
+    () =>
+      pair.draftProvider.classify({
+        ...f.intake,
+        generationIntent: "recall_questions",
+      }),
+    (error) => !(error instanceof api.ModelNotSentError),
+  );
+  const pool = await f.pool();
+  assert.equal(pool.reservations.length, 1);
+  assert.equal(pool.reservations[0].state, "unknown");
+  assert.equal(sends, 1);
+});
+
+test("old Luna question operation keeps its original request hash and is never resent", async (t) => {
+  const f = await fixture(t),
+    e = clone(evidence),
+    opts = f.options();
+  e.settlement.peakUncachedInputMicrosPerMillion = 5_000_000;
+  e.settlement.peakOutputMicrosPerMillion = 6_000_000;
+  const template = {
+    id: "intake-recall-only-v1",
+    purpose: "intake_draft",
+    text: "SYNTHETIC recall",
+  };
+  const authority = api.createSyntheticModelProofAuthority(
+    { ...e, provider: "openai" },
+    [...templates, template],
+  );
+  const input = { ...f.intake, generationIntent: "recall_questions" };
+  const text = JSON.stringify({
+    domain: "unnc-intake-model-v1",
+    actorHash: await api.requestHash(f.resolved.actor),
+    intakeId: input.intakeId,
+    extractedPages: input.extractedPages.map(({ page, text, unit }) => ({
+      page,
+      text,
+      unit,
+    })),
+    document: input.document,
+    generationIntent: input.generationIntent,
+    courses: input.courses,
+    operationId: input.operationId,
+  });
+  const request = {
+    actor: f.resolved.actor,
+    purpose: "intake_draft",
+    operationId: f.resolved.operationId,
+    attemptId: f.resolved.attemptId,
+    resource: { kind: "intake", id: input.intakeId },
+    templateId: template.id,
+    maxOutputTokens: 512,
+    source: { kind: "text", text, originalSha256: f.resolved.originalSha256 },
+  };
+  const previous = await api.prepareModelRequest(
+    authority,
+    { ...request, legacyRecallReasoning: true },
+    epoch,
+  );
+  const aligned = await api.prepareModelRequest(authority, request, epoch);
+  assert.notEqual(previous.requestHash, aligned.requestHash);
+  const key = `execution.${f.resolved.actor.accountId}.${input.operationId}`;
+  const saved = JSON.stringify({
+    requestHash: previous.requestHash,
+    actorHash: await api.modelActorHash(f.resolved.actor),
+    attemptId: f.resolved.attemptId,
+    state: "unknown",
+  });
+  assert.equal(await f.store.compareAndSwap(key, null, saved), true);
+  let sends = 0;
+  const pair = f.bridge({
+    authority,
+    templates: { ...opts.templates, intakeRecall: template.id },
+    resolveIntake: async () => ({
+      ...f.resolved,
+      committedQuestionGeneration: true,
+    }),
+    execution: {
+      ...opts.execution,
+      guard: f.guard(f.store, {
+        priceRevision: e.priceVersion,
+        syntheticCnyMicrosPerUsd: 7_000_000,
+      }),
+      transport: async () => {
+        sends++;
+        throw new Error("must not send");
+      },
+    },
+  });
+  await assert.rejects(
+    () => pair.draftProvider.classify(input),
+    (error) => error.code !== "IDEMPOTENCY_CONFLICT",
+  );
+  assert.equal(await f.store.read(key), saved);
+  assert.equal(sends, 0);
+  await f.db
+    .prepare("DELETE FROM workbench_snapshot WHERE id=?")
+    .bind(`stage2-budget:${key}`)
+    .run();
+  let injected = false;
+  const racingStore = {
+    async read(id) {
+      if (id === key && !injected) {
+        injected = true;
+        assert.equal(await f.store.compareAndSwap(key, null, saved), true);
+        return null;
+      }
+      return f.store.read(id);
+    },
+    compareAndSwap: (...args) => f.store.compareAndSwap(...args),
+  };
+  const racing = f.bridge({
+    authority,
+    templates: { ...opts.templates, intakeRecall: template.id },
+    resolveIntake: async () => ({
+      ...f.resolved,
+      committedQuestionGeneration: true,
+    }),
+    execution: {
+      ...opts.execution,
+      store: racingStore,
+      guard: f.guard(racingStore, {
+        priceRevision: e.priceVersion,
+        syntheticCnyMicrosPerUsd: 7_000_000,
+      }),
+      transport: async () => {
+        sends++;
+        throw new Error("must not send");
+      },
+    },
+  });
+  await assert.rejects(
+    () => racing.draftProvider.classify(input),
+    (error) => error.code === "IDEMPOTENCY_CONFLICT",
+  );
+  assert.equal(await f.store.read(key), saved);
+  assert.equal(sends, 0);
+  const cannotPrepare = f.bridge({
+    authority,
+    templates: { ...opts.templates, intakeRecall: template.id },
+    outputTokens: { ...opts.outputTokens, intake: 513 },
+    resolveIntake: async () => ({
+      ...f.resolved,
+      committedQuestionGeneration: true,
+    }),
+    execution: {
+      ...opts.execution,
+      transport: async () => {
+        sends++;
+        throw new Error("must not send");
+      },
+    },
+  });
+  await assert.rejects(
+    () => cannotPrepare.draftProvider.classify(input),
+    (error) => !(error instanceof api.ModelNotSentError),
+  );
+  assert.equal(await f.store.read(key), saved);
+  assert.equal(sends, 0);
+});
+
+test("completed old Luna question capture recovers without another charge or send", async (t) => {
+  const f = await fixture(t),
+    e = clone(evidence),
+    opts = f.options();
+  e.settlement.peakUncachedInputMicrosPerMillion = 5_000_000;
+  e.settlement.peakOutputMicrosPerMillion = 6_000_000;
+  const template = {
+    id: "intake-recall-only-v1",
+    purpose: "intake_draft",
+    text: "SYNTHETIC recall",
+  };
+  const authority = api.createSyntheticModelProofAuthority(
+    { ...e, provider: "openai" },
+    [...templates, template],
+  );
+  const input = { ...f.intake, generationIntent: "recall_questions" };
+  const text = JSON.stringify({
+    domain: "unnc-intake-model-v1",
+    actorHash: await api.requestHash(f.resolved.actor),
+    intakeId: input.intakeId,
+    extractedPages: input.extractedPages.map(({ page, text, unit }) => ({
+      page,
+      text,
+      unit,
+    })),
+    document: input.document,
+    generationIntent: input.generationIntent,
+    courses: input.courses,
+    operationId: input.operationId,
+  });
+  const request = {
+    actor: f.resolved.actor,
+    purpose: "intake_draft",
+    operationId: f.resolved.operationId,
+    attemptId: f.resolved.attemptId,
+    resource: { kind: "intake", id: input.intakeId },
+    templateId: template.id,
+    maxOutputTokens: 512,
+    source: { kind: "text", text, originalSha256: f.resolved.originalSha256 },
+    legacyRecallReasoning: true,
+  };
+  const prepared = await api.prepareModelRequest(authority, request, epoch);
+  const guard = f.guard(f.store, {
+    priceRevision: e.priceVersion,
+    syntheticCnyMicrosPerUsd: 7_000_000,
+  });
+  let sends = 0;
+  const output = {
+    schemaVersion: "unnc-stage2-v1",
+    recallQuestions: [
+      {
+        prompt: "What is prepared?",
+        sources: [{ page: 1, unit: "page", excerpt: "Prepare chapter two." }],
+      },
+    ],
+  };
+  const executor = api.createSyntheticModelExecutor({
+    ...opts.execution,
+    guard,
+    revalidate: async () => {},
+    validateOutput: async (value) =>
+      api.validateRecallQuestionsDraft(value, input),
+    transport: async (body) => {
+      sends++;
+      assert.equal(JSON.parse(body).reasoning_effort, "low");
+      return Response.json({
+        model: "gpt-6-luna",
+        choices: [
+          {
+            index: 0,
+            finish_reason: "stop",
+            message: {
+              role: "assistant",
+              refusal: null,
+              content: JSON.stringify(output),
+            },
+          },
+        ],
+        usage: {
+          prompt_tokens: 1000,
+          completion_tokens: 10,
+          total_tokens: 1010,
+        },
+      });
+    },
+    verifySettlement: async () => ({
+      currency: "CNY",
+      chargedCostMicros: 3553,
+      settlementRef: "synthetic",
+    }),
+  });
+  const quote = api.quoteModelRequest(prepared, epoch);
+  const permit = api.issueModelExecutionPermit(
+    quote,
+    new Date(epoch + 60000).toISOString(),
+    epoch,
+  );
+  await executor.execute(prepared, quote, permit);
+  const before = await f.store.read("platform-ai-budget");
+  const pair = f.bridge({
+    authority,
+    templates: { ...opts.templates, intakeRecall: template.id },
+    resolveIntake: async () => ({
+      ...f.resolved,
+      committedQuestionGeneration: true,
+    }),
+    execution: {
+      ...opts.execution,
+      guard,
+      transport: async () => {
+        sends++;
+        throw new Error("must not resend");
+      },
+      verifySettlement: async () => ({
+        currency: "CNY",
+        chargedCostMicros: 3553,
+        settlementRef: "synthetic",
+      }),
+    },
+  });
+  assert.equal(
+    (await pair.draftProvider.classify(input, true)).recallQuestions.length,
+    1,
+  );
+  assert.equal(await f.store.read("platform-ai-budget"), before);
+  assert.equal(sends, 1);
+});
+
+test("unavailable Luna operation lookup cannot be declared not sent", async (t) => {
+  const f = await fixture(t),
+    e = clone(evidence),
+    opts = f.options();
+  e.settlement.peakUncachedInputMicrosPerMillion = 5_000_000;
+  e.settlement.peakOutputMicrosPerMillion = 6_000_000;
+  const template = {
+    id: "intake-recall-only-v1",
+    purpose: "intake_draft",
+    text: "SYNTHETIC recall",
+  };
+  const authority = api.createSyntheticModelProofAuthority(
+    { ...e, provider: "openai" },
+    [...templates, template],
+  );
+  const store = {
+    read: async () => {
+      throw new Error("synthetic read failure");
+    },
+    compareAndSwap: (...args) => f.store.compareAndSwap(...args),
+  };
+  let sends = 0;
+  const pair = f.bridge({
+    authority,
+    templates: { ...opts.templates, intakeRecall: template.id },
+    resolveIntake: async () => ({
+      ...f.resolved,
+      committedQuestionGeneration: true,
+    }),
+    execution: {
+      ...opts.execution,
+      store,
+      transport: async () => {
+        sends++;
+        throw new Error("must not send");
+      },
+    },
+  });
+  await assert.rejects(
+    () =>
+      pair.draftProvider.classify({
+        ...f.intake,
+        generationIntent: "recall_questions",
+      }),
+    (error) => !(error instanceof api.ModelNotSentError),
+  );
+  assert.equal(sends, 0);
 });
 
 test("Luna synthetic guided follow-up uses the saved question and answer", async (t) => {

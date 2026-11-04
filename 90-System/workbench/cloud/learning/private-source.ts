@@ -293,14 +293,24 @@ export async function readPrivateOriginalSnapshot(
     )
       throw denied();
     assertLearningSourceSignal(options.signal);
-    const lifecycle = options.materialLifecycle
-      ? await db
-          .prepare(
-            "SELECT revision,state FROM material_lifecycle WHERE owner_id=? AND version_id=?",
-          )
-          .bind(ownerId, versionId)
-          .first<{ revision: string; state: string }>()
-      : null;
+    // Both reads are scoped to the already validated owner and version. Keep
+    // their results private until all lifecycle/source checks have passed.
+    const [lifecycle, name] = await Promise.all([
+      options.materialLifecycle
+        ? db
+            .prepare(
+              "SELECT revision,state FROM material_lifecycle WHERE owner_id=? AND version_id=?",
+            )
+            .bind(ownerId, versionId)
+            .first<{ revision: string; state: string }>()
+        : Promise.resolve(null),
+      db
+        .prepare(
+          "SELECT display_name FROM material_display_names WHERE owner_id=? AND version_id=?",
+        )
+        .bind(ownerId, versionId)
+        .first<{ display_name: string }>(),
+    ]);
     assertLearningSourceSignal(options.signal);
     if (
       lifecycle &&
@@ -351,13 +361,6 @@ export async function readPrivateOriginalSnapshot(
       ownerId,
       row,
     });
-    assertLearningSourceSignal(options.signal);
-    const name = await db
-      .prepare(
-        "SELECT display_name FROM material_display_names WHERE owner_id=? AND version_id=?",
-      )
-      .bind(ownerId, versionId)
-      .first<{ display_name: string }>();
     assertLearningSourceSignal(options.signal);
     return {
       row,
@@ -433,14 +436,33 @@ export async function privateOriginalQuestionSet(
   };
 }
 
-export async function privateOcrQuestionSet(db:D1Database, snapshot:PrivateOriginalSnapshot, signal?:AbortSignal) {
+export async function privateOcrQuestionSet(
+  db: D1Database,
+  snapshot: PrivateOriginalSnapshot,
+  signal?: AbortSignal,
+) {
   assertLearningSourceSignal(signal);
-  const ocr=await readCompletedOcrSource(db,snapshot);
+  const ocr = await readCompletedOcrSource(db, snapshot);
   assertLearningSourceSignal(signal);
   if (!ocr || !ocr.questions.length) return null;
-  const set=await privateOriginalQuestionSet({...snapshot,sourceDigest:ocr.digest,pages:ocr.pages,recallQuestions:ocr.questions},signal);
+  const set = await privateOriginalQuestionSet(
+    {
+      ...snapshot,
+      sourceDigest: ocr.digest,
+      pages: ocr.pages,
+      recallQuestions: ocr.questions,
+    },
+    signal,
+  );
   if (!set) return null;
-  return {set:{...set,revision:`private-ocr-v1:${ocr.digest}`,provenance:"private_ocr" as const},checks:ocr.checks};
+  return {
+    set: {
+      ...set,
+      revision: `private-ocr-v1:${ocr.digest}`,
+      provenance: "private_ocr" as const,
+    },
+    checks: ocr.checks,
+  };
 }
 
 export function privateOriginalSnapshotChecks(
@@ -509,8 +531,10 @@ export function createD1PrivateLearningSource(
   ): Promise<LearningSourceSnapshot | null> => {
     assertLearningSourceSignal(signal);
     if (!snapshot) return null;
-    const initialQuestions = (await privateOriginalQuestionSet(snapshot, signal)) ??
-      (await privateOcrQuestionSet(db, snapshot, signal))?.set ?? null;
+    const initialQuestions =
+      (await privateOriginalQuestionSet(snapshot, signal)) ??
+      (await privateOcrQuestionSet(db, snapshot, signal))?.set ??
+      null;
     assertLearningSourceSignal(signal);
     return {
       availability: {
@@ -794,7 +818,9 @@ export function createD1PrivateLearningSource(
       versionId: string,
     ): Promise<InitialQuestionSet | null> {
       const snapshot = await load(principal, versionId);
-      return snapshot ? (await describe(snapshot))?.initialQuestions ?? null : null;
+      return snapshot
+        ? ((await describe(snapshot))?.initialQuestions ?? null)
+        : null;
     },
     async learningSourceRevision(
       principal: TrustedPrincipal,

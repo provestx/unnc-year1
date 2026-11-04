@@ -642,10 +642,13 @@ test("disabled/unsafe drafts never display or become tasks; validated manual zer
 });
 test("picture-only slides retain the original for manual archive without a model call", async () => {
   const { zipSync, strToU8 } = require("fflate");
-  const content = "http://schemas.openxmlformats.org/package/2006/content-types";
+  const content =
+    "http://schemas.openxmlformats.org/package/2006/content-types";
   const rel = "http://schemas.openxmlformats.org/package/2006/relationships";
-  const officeRel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-  const presentation = "http://schemas.openxmlformats.org/presentationml/2006/main";
+  const officeRel =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+  const presentation =
+    "http://schemas.openxmlformats.org/presentationml/2006/main";
   const parts = {
     "[Content_Types].xml": `<Types xmlns="${content}"><Default Extension="png" ContentType="image/png"/><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/></Types>`,
     "_rels/.rels": `<Relationships xmlns="${rel}"><Relationship Id="root" Type="${officeRel}/officeDocument" Target="ppt/presentation.xml"/></Relationships>`,
@@ -653,19 +656,42 @@ test("picture-only slides retain the original for manual archive without a model
     "ppt/_rels/presentation.xml.rels": `<Relationships xmlns="${rel}"><Relationship Id="one" Type="${officeRel}/slide" Target="slides/slide1.xml"/></Relationships>`,
     "ppt/slides/slide1.xml": `<p:sld xmlns:p="${presentation}" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="${officeRel}"><p:cSld><p:spTree><p:pic><p:blipFill><a:blip r:embed="img"/></p:blipFill></p:pic></p:spTree></p:cSld></p:sld>`,
     "ppt/slides/_rels/slide1.xml.rels": `<Relationships xmlns="${rel}"><Relationship Id="img" Type="${officeRel}/image" Target="../media/image1.png"/></Relationships>`,
-    "ppt/media/image1.png": Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC", "base64")),
+    "ppt/media/image1.png": Uint8Array.from(
+      Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC",
+        "base64",
+      ),
+    ),
   };
-  const bytes = zipSync(Object.fromEntries(Object.entries(parts).map(([name, value]) => [name, typeof value === "string" ? strToU8(value) : value])), { level: 0 });
-  parser = createIntakeDocumentParser(); service = create();
-  const uploaded = await service.upload(principal(), { operationId: crypto.randomUUID(), filename: "synthetic.pptx", bytes });
-  await service.process({ intakeId: uploaded.intakeId, revision: uploaded.revision, attempt: uploaded.attempt });
+  const bytes = zipSync(
+    Object.fromEntries(
+      Object.entries(parts).map(([name, value]) => [
+        name,
+        typeof value === "string" ? strToU8(value) : value,
+      ]),
+    ),
+    { level: 0 },
+  );
+  parser = createIntakeDocumentParser();
+  service = create();
+  const uploaded = await service.upload(principal(), {
+    operationId: crypto.randomUUID(),
+    filename: "synthetic.pptx",
+    bytes,
+  });
+  await service.process({
+    intakeId: uploaded.intakeId,
+    revision: uploaded.revision,
+    attempt: uploaded.attempt,
+  });
   const ready = await service.status(principal(), uploaded.intakeId);
   assert.equal(ready.state, "awaiting_confirmation");
   assert.equal(ready.document.sourceUnit, "slide");
   const failed = await service.draft(principal(), operation(ready));
   assert.equal(failed.modelJob.state, "failed");
   assert.equal(calls, 0);
-  const input = confirmation(failed); input.classification.evidence = [];
+  const input = confirmation(failed);
+  input.classification.evidence = [];
   const result = await service.confirm(principal(), input);
   assert.equal(result.saved, true);
   assert.deepEqual(result.taskIds, []);
@@ -674,32 +700,100 @@ test("picture-only slides retain the original for manual archive without a model
   assert.match(stored.sourceWarnings[0], /幻灯片图片未识别/);
 });
 test("PDF text annotations remain separate and owner-scoped through archive", async () => {
-  const annotations={version:1,entries:[{page:1,text:"Synthetic margin note."}],handwritingPages:[1],partial:false};
-  parser={async parse(){return {mediaType:"application/pdf",sourceUnit:"page",pages:[{page:1,unit:"page",text:source}],pdfAnnotations:annotations};}};
-  service=create();
-  const readyStatus=await ready();
-  assert.deepEqual(await service.pdfAnnotations(principal(),readyStatus.intakeId),annotations);
-  await assert.rejects(service.pdfAnnotations(principal(bobId),readyStatus.intakeId));
-  const receipt=await service.confirm(principal(),confirmation(readyStatus));
-  d1.db.exec("CREATE TABLE material_display_names(owner_id TEXT,version_id TEXT,display_name TEXT)");
-  assert.deepEqual(await service.materialPdfAnnotations(principal(),receipt.materialVersionId),annotations);
-  await assert.rejects(service.materialPdfAnnotations(principal(bobId),receipt.materialVersionId));
-  const stored=await repo.load(readyStatus.intakeId);
-  assert.equal(stored.pages[0].text,source);
-  assert.equal(stored.pages[0].text.includes("Synthetic margin note."),false);
+  const annotations = {
+    version: 1,
+    entries: [{ page: 1, text: "Synthetic margin note." }],
+    handwritingPages: [1],
+    partial: false,
+  };
+  parser = {
+    async parse() {
+      return {
+        mediaType: "application/pdf",
+        sourceUnit: "page",
+        pages: [{ page: 1, unit: "page", text: source }],
+        pdfAnnotations: annotations,
+      };
+    },
+  };
+  service = create();
+  const readyStatus = await ready();
+  assert.deepEqual(
+    await service.pdfAnnotations(principal(), readyStatus.intakeId),
+    annotations,
+  );
+  await assert.rejects(
+    service.pdfAnnotations(principal(bobId), readyStatus.intakeId),
+  );
+  const receipt = await service.confirm(principal(), confirmation(readyStatus));
+  d1.db.exec(
+    "CREATE TABLE material_display_names(owner_id TEXT,version_id TEXT,display_name TEXT)",
+  );
+  assert.deepEqual(
+    await service.materialPdfAnnotations(
+      principal(),
+      receipt.materialVersionId,
+    ),
+    annotations,
+  );
+  await assert.rejects(
+    service.materialPdfAnnotations(principal(bobId), receipt.materialVersionId),
+  );
+  const stored = await repo.load(readyStatus.intakeId);
+  assert.equal(stored.pages[0].text, source);
+  assert.equal(stored.pages[0].text.includes("Synthetic margin note."), false);
 });
 test("legacy archived PDF comments are read from the original without rewriting its historic source", async () => {
-  const readyStatus=await ready();
-  const receipt=await service.confirm(principal(),confirmation(readyStatus));
-  d1.db.exec("CREATE TABLE material_display_names(owner_id TEXT,version_id TEXT,display_name TEXT)");
-  const before=await readPrivateOriginalSnapshot(d1,aliceId,receipt.materialVersionId);
-  const originalPayload=(await d1.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(readyStatus.intakeId).first()).payload;
-  const annotations={version:1,entries:[{page:1,text:"Legacy synthetic margin note."}],handwritingPages:[1],partial:false};
-  parser.parse=async()=>({mediaType:"application/pdf",sourceUnit:"page",pages:[{page:1,unit:"page",text:source}],pdfAnnotations:annotations});
-  assert.deepEqual(await service.materialPdfAnnotations(principal(),receipt.materialVersionId),annotations);
-  const after=await readPrivateOriginalSnapshot(d1,aliceId,receipt.materialVersionId);
-  assert.equal(after.sourceDigest,before.sourceDigest);
-  assert.equal((await d1.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(readyStatus.intakeId).first()).payload,originalPayload);
+  const readyStatus = await ready();
+  const receipt = await service.confirm(principal(), confirmation(readyStatus));
+  d1.db.exec(
+    "CREATE TABLE material_display_names(owner_id TEXT,version_id TEXT,display_name TEXT)",
+  );
+  const before = await readPrivateOriginalSnapshot(
+    d1,
+    aliceId,
+    receipt.materialVersionId,
+  );
+  const originalPayload = (
+    await d1
+      .prepare("SELECT payload FROM material_intakes WHERE intake_id=?")
+      .bind(readyStatus.intakeId)
+      .first()
+  ).payload;
+  const annotations = {
+    version: 1,
+    entries: [{ page: 1, text: "Legacy synthetic margin note." }],
+    handwritingPages: [1],
+    partial: false,
+  };
+  parser.parse = async () => ({
+    mediaType: "application/pdf",
+    sourceUnit: "page",
+    pages: [{ page: 1, unit: "page", text: source }],
+    pdfAnnotations: annotations,
+  });
+  assert.deepEqual(
+    await service.materialPdfAnnotations(
+      principal(),
+      receipt.materialVersionId,
+    ),
+    annotations,
+  );
+  const after = await readPrivateOriginalSnapshot(
+    d1,
+    aliceId,
+    receipt.materialVersionId,
+  );
+  assert.equal(after.sourceDigest, before.sourceDigest);
+  assert.equal(
+    (
+      await d1
+        .prepare("SELECT payload FROM material_intakes WHERE intake_id=?")
+        .bind(readyStatus.intakeId)
+        .first()
+    ).payload,
+    originalPayload,
+  );
 });
 test("large parsed source rejected by recognition can still be manually archived without tasks", async () => {
   parser.parse = async () => ({
@@ -810,24 +904,68 @@ test("cancel fences a late parser; resume revalidates bytes instead of restoring
   );
 });
 test("JPEG with video retains the original and records static-frame coverage", async () => {
-  const still = Uint8Array.from([255,216,255,192,0,11,8,0,1,0,1,1,1,17,0,255,218,0,8,1,1,0,0,63,0,1,255,217]);
-  const bytes = Uint8Array.from(Buffer.concat([Buffer.from(still), Buffer.from([0,0,0,16,102,116,121,112,105,115,111,109,0,0,0,0]), Buffer.from([0,0,0,12,109,100,97,116,1,2,3,4])]));
-  parser.parse = (...args) => createIntakeDocumentParser({ deferImageRecognition: true }).parse(...args);
-  const uploaded = await service.upload(principal(), { operationId: crypto.randomUUID(), filename: "synthetic.jpg", bytes });
-  assert.equal(await service.process({ intakeId: uploaded.intakeId, revision: uploaded.revision, attempt: uploaded.attempt }), true);
+  const still = Uint8Array.from([
+    255, 216, 255, 192, 0, 11, 8, 0, 1, 0, 1, 1, 1, 17, 0, 255, 218, 0, 8, 1, 1,
+    0, 0, 63, 0, 1, 255, 217,
+  ]);
+  const bytes = Uint8Array.from(
+    Buffer.concat([
+      Buffer.from(still),
+      Buffer.from([
+        0, 0, 0, 16, 102, 116, 121, 112, 105, 115, 111, 109, 0, 0, 0, 0,
+      ]),
+      Buffer.from([0, 0, 0, 12, 109, 100, 97, 116, 1, 2, 3, 4]),
+    ]),
+  );
+  parser.parse = (...args) =>
+    createIntakeDocumentParser({ deferImageRecognition: true }).parse(...args);
+  const uploaded = await service.upload(principal(), {
+    operationId: crypto.randomUUID(),
+    filename: "synthetic.jpg",
+    bytes,
+  });
+  assert.equal(
+    await service.process({
+      intakeId: uploaded.intakeId,
+      revision: uploaded.revision,
+      attempt: uploaded.attempt,
+    }),
+    true,
+  );
   const record = await repo.load(uploaded.intakeId);
   assert.deepEqual(await storage.get(record.original.privateStorageKey), bytes);
-  assert.deepEqual(record.sourceWarnings, ["动态图像仅使用静态默认画面，请对照原件。"]);
+  assert.deepEqual(record.sourceWarnings, [
+    "动态图像仅使用静态默认画面，请对照原件。",
+  ]);
   assert.equal(record.status.document.sourceUnit, "image");
 });
 test("animated PNG upload retains the original and records static-frame coverage", async () => {
-  const bytes = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAABAAAAAQAAAAAAAAAAAAEACgAAWn8w0AAAAA1JREFUeJxj+M/A8B8ABQAB/4mZPR0AAAAaZmNUTAAAAAEAAAABAAAAAQAAAAAAAAAAAAEACgAAwQzaBAAAABFmZEFUAAAAAnicY2Bg+P8fAAMCAf/1e6XXAAAAAElFTkSuQmCC", "base64"));
-  parser.parse = (...args) => createIntakeDocumentParser({ deferImageRecognition: true }).parse(...args);
-  const uploaded = await service.upload(principal(), { operationId: crypto.randomUUID(), filename: "synthetic.png", bytes });
-  assert.equal(await service.process({ intakeId: uploaded.intakeId, revision: uploaded.revision, attempt: uploaded.attempt }), true);
+  const bytes = Uint8Array.from(
+    Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAABAAAAAQAAAAAAAAAAAAEACgAAWn8w0AAAAA1JREFUeJxj+M/A8B8ABQAB/4mZPR0AAAAaZmNUTAAAAAEAAAABAAAAAQAAAAAAAAAAAAEACgAAwQzaBAAAABFmZEFUAAAAAnicY2Bg+P8fAAMCAf/1e6XXAAAAAElFTkSuQmCC",
+      "base64",
+    ),
+  );
+  parser.parse = (...args) =>
+    createIntakeDocumentParser({ deferImageRecognition: true }).parse(...args);
+  const uploaded = await service.upload(principal(), {
+    operationId: crypto.randomUUID(),
+    filename: "synthetic.png",
+    bytes,
+  });
+  assert.equal(
+    await service.process({
+      intakeId: uploaded.intakeId,
+      revision: uploaded.revision,
+      attempt: uploaded.attempt,
+    }),
+    true,
+  );
   const record = await repo.load(uploaded.intakeId);
   assert.deepEqual(await storage.get(record.original.privateStorageKey), bytes);
-  assert.deepEqual(record.sourceWarnings, ["动态图像仅使用静态默认画面，请对照原件。"]);
+  assert.deepEqual(record.sourceWarnings, [
+    "动态图像仅使用静态默认画面，请对照原件。",
+  ]);
   assert.equal(record.status.document.sourceUnit, "image");
 });
 test("explicit recovery after temporary parser exhaustion starts a new bounded parse cycle", async () => {
@@ -865,17 +1003,39 @@ test("explicit recovery after temporary parser exhaustion starts a new bounded p
   );
 });
 test("explicit resume permits another bounded parse after prior format rejection", async () => {
-  parser.parse = async () => { throw Error("synthetic parser failure"); };
-  const uploaded = await service.upload(principal(), { operationId: crypto.randomUUID(), filename: "synthetic.pdf", bytes: pdfBytes });
-  await service.process({ intakeId: uploaded.intakeId, revision: uploaded.revision, attempt: uploaded.attempt });
+  parser.parse = async () => {
+    throw Error("synthetic parser failure");
+  };
+  const uploaded = await service.upload(principal(), {
+    operationId: crypto.randomUUID(),
+    filename: "synthetic.pdf",
+    bytes: pdfBytes,
+  });
+  await service.process({
+    intakeId: uploaded.intakeId,
+    revision: uploaded.revision,
+    attempt: uploaded.attempt,
+  });
   const failed = await repo.load(uploaded.intakeId);
   failed.parseAttempts = 3;
   failed.status.failure = { code: "INVALID_INPUT", retryable: false };
-  d1.db.prepare("UPDATE material_intakes SET payload=? WHERE intake_id=?").run(JSON.stringify(failed), uploaded.intakeId);
+  d1.db
+    .prepare("UPDATE material_intakes SET payload=? WHERE intake_id=?")
+    .run(JSON.stringify(failed), uploaded.intakeId);
   const resumed = await service.resume(principal(), operation(failed.status));
   assert.equal((await repo.load(uploaded.intakeId)).parseAttempts, 0);
-  parser.parse = async () => ({ mediaType: "application/pdf", pages: [{ page: 1, text: source }] });
-  assert.equal(await service.process({ intakeId: resumed.intakeId, revision: resumed.revision, attempt: resumed.attempt }), true);
+  parser.parse = async () => ({
+    mediaType: "application/pdf",
+    pages: [{ page: 1, text: source }],
+  });
+  assert.equal(
+    await service.process({
+      intakeId: resumed.intakeId,
+      revision: resumed.revision,
+      attempt: resumed.attempt,
+    }),
+    true,
+  );
 });
 test("cancel fences a late model and cannot commit; stale cancel replay stays the original receipt", async () => {
   let unblock;

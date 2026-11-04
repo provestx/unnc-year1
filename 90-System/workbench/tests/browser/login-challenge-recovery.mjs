@@ -8,6 +8,10 @@ import { fixture } from "../fixtures/ordinary-maintenance-fixture.mjs";
 import { ALICE, OWNER } from "../fixtures/stage2-runtime-fixture.mjs";
 
 const password = "synthetic-login-only-2026";
+const loginEmails = {
+  alice_demo: "alice_demo@example.invalid",
+  provest: "owner_demo@example.invalid",
+};
 async function open(t, { maintenance = false } = {}) {
   let f;
   const calls = [],
@@ -18,7 +22,13 @@ async function open(t, { maintenance = false } = {}) {
       for await (const chunk of incoming) chunks.push(chunk);
       const bytes = Buffer.concat(chunks);
       const url = new URL(incoming.url, origin);
-      calls.push({ method: incoming.method, path: url.pathname });
+      calls.push({
+        method: incoming.method,
+        path: url.pathname,
+        hasSessionCookie: /(?:^|;\s*)__Host-workbench=/.test(
+          incoming.headers.cookie || "",
+        ),
+      });
       if (
         url.pathname === "/auth/login" &&
         incoming.method === "GET" &&
@@ -116,7 +126,8 @@ async function open(t, { maintenance = false } = {}) {
   });
   const enter = async (username = "alice_demo") => {
     await page.goto(origin + "/auth/login?returnTo=%2Fcourses");
-    await page.locator('[name="username"]').fill(username);
+    assert.ok(loginEmails[username], "Known synthetic account required");
+    await page.getByLabel("邮箱", { exact: true }).fill(loginEmails[username]);
     await page.locator('[name="password"]').fill(password);
   };
   const posts = () =>
@@ -234,8 +245,8 @@ test("a challenge invalidated during submission refreshes without replaying the 
     .waitFor();
   assert.equal(x.posts().length, 1);
   assert.equal(
-    await x.page.locator('[name="username"]').inputValue(),
-    "alice_demo",
+    await x.page.getByLabel("邮箱", { exact: true }).inputValue(),
+    loginEmails.alice_demo,
   );
   assert.equal(
     await x.page.locator('[name="password"]').inputValue(),
@@ -268,7 +279,7 @@ test("back navigation and explicit challenge refresh preserve a valid return des
   await x.enter();
   await x.page.goto(x.origin + "/auth/register");
   await x.page.goBack();
-  await x.page.locator('[name="username"]').fill("alice_demo");
+  await x.page.getByLabel("邮箱", { exact: true }).fill(loginEmails.alice_demo);
   await x.page.locator('[name="password"]').fill(password);
   await x.click();
   await x.page
@@ -300,4 +311,27 @@ test("maintenance keeps native provest login working with an old signed admin co
   assert.equal(me.account.canResetPasswords, true);
   assert.equal(x.posts().length, 1);
   assert.equal((await x.f.api.readSiteMaintenance(x.f.DB)).enabled, true);
+});
+
+test("retired preview cookie cannot authenticate or read private learning history", async (t) => {
+  const x = await open(t);
+  await x.context.addCookies([
+    {
+      name: "__Host-workbench",
+      value: await x.f.api.sessionToken(x.f.env.SESSION_SECRET, "preview"),
+      url: x.origin.replace("http:", "https:"),
+      secure: true,
+      httpOnly: true,
+      sameSite: "Strict",
+    },
+  ]);
+  const me = await x.context.request.get(x.origin + "/auth/me");
+  assert.equal(me.status(), 401);
+  const history = await x.context.request.get(x.origin + "/api/local/history");
+  const historyCall = x.calls.find(
+    (call) => call.path === "/api/local/history",
+  );
+  assert.equal(historyCall?.hasSessionCookie, true);
+  assert.ok([401, 403].includes(history.status()));
+  assert.doesNotMatch(await history.text(), /ALICE_ONLY_SYNTHETIC/);
 });

@@ -51,21 +51,38 @@ export function publicFingerprintedAsset(request, entries) {
   const entry = entries.get(url.pathname);
   if (
     !entry ||
-    entry.verifiedContentHash !== true ||
+    !/^\/_next\/static\/(?:chunks|css)\/[A-Za-z0-9_./-]+\.(?:js|css)$/.test(
+      url.pathname,
+    ) ||
     !(url.pathname.endsWith(".css")
       ? entry.contentType.startsWith("text/css")
       : entry.contentType.startsWith("text/javascript"))
   )
     return null;
-  return new Response(request.method === "HEAD" ? null : entry.body, {
-    headers: {
-      "Content-Type": entry.contentType,
-      "Content-Length": String(entry.body.byteLength),
-      "Cache-Control": "public, max-age=31536000, immutable",
-      "X-Content-Type-Options": "nosniff",
-      "X-Robots-Tag": "noindex, nofollow",
+  // Each response revalidates the digest of this exact build's public bytes.
+  // No filename convention is treated as proof of immutability.
+  const etag = `"sha256-${entry.sha256}"`;
+  const validators = (request.headers.get("If-None-Match") ?? "")
+    .split(",")
+    .map((v) => v.trim().replace(/^W\//, ""));
+  const notModified = validators.includes(etag) || validators.includes("*");
+  const headers = {
+    "Content-Type": entry.contentType,
+    "Cache-Control": "public, no-cache",
+    ETag: etag,
+    "X-Content-Type-Options": "nosniff",
+    "X-Robots-Tag": "noindex, nofollow",
+    ...(!notModified
+      ? { "Content-Length": String(entry.body.byteLength) }
+      : {}),
+  };
+  return new Response(
+    notModified || request.method === "HEAD" ? null : entry.body,
+    {
+      status: notModified ? 304 : 200,
+      headers,
     },
-  });
+  );
 }
 
 // This proxy is passed into the original Worker; its authentication and private
@@ -121,18 +138,7 @@ function publicAssets(clientDirectory) {
     if (!contentType) throw new Error("未确认公共资源类型，停止：" + url);
     const body = fs.readFileSync(checkedFile(clientDirectory, relative));
     const digest = sha256(body);
-    // A filename is immutable only if it contains this exact file's full
-    // SHA-256. Vite's shorter bundler hashes are not byte-verifiable here.
-    const verifiedContentHash = new RegExp(
-      `^/_next/static/(?:chunks|css)/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+-${digest}\\.(?:js|css)$`,
-    ).test(url);
-    assets.push({
-      url,
-      body,
-      contentType,
-      sha256: digest,
-      verifiedContentHash,
-    });
+    assets.push({ url, body, contentType, sha256: digest });
   }
   function walk(relative) {
     const dir = checkedFile(clientDirectory, relative, "directory");
@@ -259,8 +265,8 @@ export function prepareRetainedAssets(configPath) {
     .join("\n");
   const entries = assets
     .map(
-      ({ url, contentType, verifiedContentHash }, index) =>
-        `[${JSON.stringify(url)}, {body: asset${index}, contentType: ${JSON.stringify(contentType)}, verifiedContentHash: ${verifiedContentHash}}]`,
+      ({ url, contentType, sha256: digest }, index) =>
+        `[${JSON.stringify(url)}, {body: asset${index}, contentType: ${JSON.stringify(contentType)}, sha256: ${JSON.stringify(digest)}}]`,
     )
     .join(",\n");
   const runtime = `${imports}\nconst publicStaticFiles = ${JSON.stringify(STATIC_FILES)};\n${isPublicAssetPath.toString()}\nexport ${publicFingerprintedAsset.toString()}\nexport const frontendAssets = new Map([${entries}]);\nexport ${createRetainedAssetProxy.toString()}\n`;

@@ -342,7 +342,9 @@ function logExecutionFailure(
       ...(error instanceof ProviderHttpError && error.providerRequestId
         ? { providerRequestId: error.providerRequestId }
         : {}),
-      ...(operationId && /^[a-f0-9-]{36}$/.test(operationId) ? { operationId } : {}),
+      ...(operationId && /^[a-f0-9-]{36}$/.test(operationId)
+        ? { operationId }
+        : {}),
       ...(phase === "response_validation" && validationStage
         ? { validationStage, ...modelOutputDiagnostic(error) }
         : {}),
@@ -1375,7 +1377,12 @@ function executor(
           preflightPhase = "preflight_timeout";
         else if (error instanceof ModelPermitExpiredError)
           preflightPhase = "permit_expiry";
-        logExecutionFailure(preflightPhase, error, validationStage, state.operationId);
+        logExecutionFailure(
+          preflightPhase,
+          error,
+          validationStage,
+          state.operationId,
+        );
         if (!transportStarted) blocked = sessionFailure(error);
         const finishedAt = new Date(now()).toISOString();
         let notSent = false;

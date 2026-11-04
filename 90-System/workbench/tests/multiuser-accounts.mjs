@@ -8,6 +8,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
+import { resetAccessSchema } from "./stage2-access-reset-fixture.mjs";
 
 const app = path.resolve(import.meta.dirname, "..");
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-multiuser-tests-"));
@@ -18,7 +19,13 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
 const KDF_COUNT = Symbol.for("unnc.test.registration-scrypt-count");
 const originalKdfCount = globalThis[KDF_COUNT];
 await build({
-  entryPoints: [path.join(app, "cloud/handler.ts")],
+  stdin: {
+    contents:
+      'export {cloudRequest,sessionToken,digest} from "./cloud/handler.ts";export {installLocalEmailMock} from "./cloud/local-email-mock.ts";',
+    resolveDir: app,
+    sourcefile: "multiuser-current-fixture.ts",
+    loader: "ts",
+  },
   outfile: path.join(temp, "handler.mjs"),
   bundle: true,
   platform: "node",
@@ -51,9 +58,13 @@ await build({
     },
   ],
 });
-const { cloudRequest, sessionToken, digest } = await import(
-  pathToFileURL(path.join(temp, "handler.mjs"))
-);
+const { cloudRequest, sessionToken, digest, installLocalEmailMock } =
+  await import(pathToFileURL(path.join(temp, "handler.mjs")));
+const localMessages = [];
+const productionMessages = [];
+installLocalEmailMock(async (message) => {
+  localMessages.push(message);
+});
 const schema =
   fs.readFileSync(path.join(app, "cloud/schema.sql"), "utf8") +
   "\n" +
@@ -78,7 +89,9 @@ const ADMIN_QUESTION = "CALC-W03-RQ01";
 const ADMIN_FILE = "synthetic-admin/Week03/recall-answers.md";
 const ADMIN_NOTION =
   "https://app.notion.com/p/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-let sql, baseEnv, ipCounter, externalCalls, assetReads;
+let sql, baseEnv, ipCounter, externalCalls, assetReads, legacyTableNames;
+let localVerificationReady = false,
+  localFormCounter = 0;
 
 // D1's batch is atomic. The fake deliberately retains UNIQUE and FK constraints
 // so duplicate registrations and failed batches exercise the real SQL behavior.
@@ -350,7 +363,18 @@ beforeEach(async () => {
   sql = new DatabaseSync(":memory:");
   sql.exec("PRAGMA foreign_keys=ON");
   sql.exec(schema);
+  localVerificationReady = false;
+  localFormCounter = 0;
+  localMessages.length = 0;
+  productionMessages.length = 0;
   seedLegacy();
+  legacyTableNames = sql
+    .prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'auth_%' AND name NOT LIKE 'user_%' ORDER BY name",
+    )
+    .all()
+    .map((row) => row.name);
+  enableCurrentEmailSchema();
   ipCounter = 0;
   externalCalls = 0;
   assetReads = [];
@@ -360,6 +384,14 @@ beforeEach(async () => {
     ACCOUNTS_ENABLED: "true",
     REGISTRATION_PASSWORD_HASH: await digest(REGISTRATION_PASSWORD),
     SESSION_SECRET: "synthetic-test-only-key",
+    EMAIL_VERIFICATION_ENABLED: "true",
+    EMAIL_CODE_SECRET: "unit-test-only-verification-key-never-deployed",
+    EMAIL_FROM: "noreply@unncstudy.online",
+    EMAIL: {
+      async send(message) {
+        productionMessages.push(message);
+      },
+    },
     LOGIN_PASSWORD_HASH: await digest(ADMIN_PASSWORD),
     PREVIEW_PASSWORD_HASH: await digest(PREVIEW_PASSWORD),
     ASSETS: {
@@ -455,8 +487,62 @@ function csrfInput(html) {
   }
   return "";
 }
-async function form(route, env = baseEnv) {
-  const page = await call(route, { env });
+function enableCurrentEmailSchema() {
+  if (localVerificationReady) return;
+  sql.exec(resetAccessSchema);
+  for (const name of [
+    "0016-email-verification.sql",
+    "0017-invitation-verification.sql",
+    "0019-registration-email-verification.sql",
+  ])
+    sql.exec(fs.readFileSync(path.join(app, "cloud/migrations", name), "utf8"));
+  localVerificationReady = true;
+}
+async function form(route, env = baseEnv, registrationEmail) {
+  let page = await call(route, { env });
+  let verifiedEmail, proof;
+  if (new URL(route, origin).pathname === "/auth/register") {
+    enableCurrentEmailSchema();
+    verifiedEmail =
+      registrationEmail ?? `account${++localFormCounter}@nottingham.edu.cn`;
+    const requestCode = await call("/auth/registration-verification", {
+      env,
+      method: "POST",
+      cookie: cookieValue(page, "__Host-workbench-csrf"),
+      body: new URLSearchParams({
+        csrfToken: csrfInput(page.text),
+        action: "issue",
+        email: verifiedEmail,
+      }).toString(),
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "CF-Connecting-IP": `198.51.100.${++ipCounter}`,
+      },
+    });
+    assert.match(requestCode.text, /请求已提交/);
+    const message = productionMessages.findLast(
+      (item) => item.to === verifiedEmail,
+    );
+    const code = message?.text.match(/\b\d{6}\b/)?.[0];
+    assert.ok(code, "synthetic mail contains a verification code");
+    page = await call("/auth/registration-verification", {
+      env,
+      method: "POST",
+      cookie: cookieValue(requestCode, "__Host-workbench-csrf"),
+      body: new URLSearchParams({
+        csrfToken: csrfInput(requestCode.text),
+        action: "verify",
+        email: verifiedEmail,
+        code,
+      }).toString(),
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "CF-Connecting-IP": `198.51.100.${++ipCounter}`,
+      },
+    });
+    proof = page.text.match(/name="ordinaryProof" value="([a-f0-9]{64})"/)?.[1];
+    assert.ok(proof);
+  }
   assert.equal(page.status, 200, page.text);
   const csrf = csrfInput(page.text),
     cookie = cookieValue(page, "__Host-workbench-csrf");
@@ -470,7 +556,7 @@ async function form(route, env = baseEnv) {
     page.headers.get("Content-Security-Policy") || "",
     /form-action 'self'/,
   );
-  return { page, csrf, cookie };
+  return { page, csrf, cookie, verifiedEmail, proof };
 }
 async function submit(
   route,
@@ -479,24 +565,46 @@ async function submit(
     password = PASSWORD,
     confirmPassword = password,
     registrationPassword = REGISTRATION_PASSWORD,
-    studentEmail = STUDENT_EMAIL,
+    studentEmail,
     env = baseEnv,
     ip,
     authCookie = "",
     extra = {},
   } = {},
 ) {
-  const f = await form(route, env);
+  const requestedSchoolEmail =
+    typeof studentEmail === "string" &&
+    /^[^\s@]+@nottingham\.edu\.cn$/i.test(studentEmail.trim())
+      ? studentEmail.trim().toLowerCase()
+      : undefined;
+  const f = await form(route, env, requestedSchoolEmail);
   return call(route, {
     env,
     method: "POST",
     cookie: [f.cookie, authCookie].filter(Boolean).join("; "),
     body: new URLSearchParams({
       username,
+      ...(route === "/auth/login"
+        ? {
+            loginEmail:
+              sql
+                .prepare(
+                  "SELECT COALESCE(v.email,u.student_email) AS student_email FROM auth_users u LEFT JOIN verified_account_emails v ON v.user_id=u.id WHERE u.username=? COLLATE NOCASE",
+                )
+                .get(username)?.student_email ||
+              (["admin", "preview"].includes(username) || username.includes("@")
+                ? username
+                : username + "@nottingham.edu.cn"),
+          }
+        : {}),
       password,
       confirmPassword,
       ...(route === "/auth/register"
-        ? { registrationPassword, studentEmail }
+        ? {
+            registrationPassword,
+            studentEmail: studentEmail ?? f.verifiedEmail,
+            ordinaryProof: f.proof,
+          }
         : {}),
       csrfToken: f.csrf,
       ...extra,
@@ -589,18 +697,58 @@ const localEnv = () => ({
   ACCOUNTS_ENABLED: undefined,
   ACCOUNT_PREVIEW: "isolated-local",
   ACCOUNT_PREVIEW_HTTP_ORIGIN: localOrigin,
+  EMAIL_VERIFICATION_PREVIEW: "isolated-local",
+  EMAIL_CODE_SECRET: "synthetic-multiuser-fixture-only-secret",
 });
 async function localForm(env = localEnv()) {
-  const page = await call("/auth/register", {
+  enableCurrentEmailSchema();
+  const email = `local${++localFormCounter}@nottingham.edu.cn`;
+  const initial = await call("/auth/register", {
     env,
     requestOrigin: localOrigin,
   });
-  assert.equal(page.status, 200);
+  assert.equal(initial.status, 200);
+  const requestCode = await call("/auth/registration-verification", {
+    env,
+    requestOrigin: localOrigin,
+    method: "POST",
+    cookie: cookieValue(initial, "workbench-local-csrf"),
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      csrfToken: csrfInput(initial.text),
+      action: "issue",
+      email,
+    }).toString(),
+  });
+  assert.match(requestCode.text, /请求已提交/);
+  const message = localMessages.find(
+    (item) => item.email === email && item.purpose === "bind-email",
+  );
+  assert.ok(message?.code);
+  const page = await call("/auth/registration-verification", {
+    env,
+    requestOrigin: localOrigin,
+    method: "POST",
+    cookie: cookieValue(requestCode, "workbench-local-csrf"),
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      csrfToken: csrfInput(requestCode.text),
+      action: "verify",
+      email,
+      code: message.code,
+    }).toString(),
+  });
+  const proof = page.text.match(
+    /name="ordinaryProof" value="([a-f0-9]{64})"/,
+  )?.[1];
+  assert.ok(proof);
   return {
     page,
     env,
     csrf: csrfInput(page.text),
     cookie: cookieValue(page, "workbench-local-csrf"),
+    email,
+    proof,
   };
 }
 function localSubmit(f, extra = {}) {
@@ -615,10 +763,11 @@ function localSubmit(f, extra = {}) {
     },
     body: new URLSearchParams({
       username: "local_browser",
-      studentEmail: STUDENT_EMAIL,
+      studentEmail: f.email,
       password: PASSWORD,
       confirmPassword: PASSWORD,
       registrationPassword: REGISTRATION_PASSWORD,
+      ordinaryProof: f.proof,
       csrfToken: f.csrf,
     }).toString(),
     ...extra,
@@ -694,7 +843,7 @@ test("local session issuance, reading, rotation and deletion use the same indepe
     cookie: current + "; " + cookieValue(page, "workbench-local-csrf"),
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
-      username: "local_browser",
+      loginEmail: f.email,
       password: PASSWORD,
       csrfToken: csrfInput(page.text),
     }).toString(),
@@ -747,18 +896,17 @@ test("local Cookie never authenticates HTTPS, other origins or production and se
       env: { ...f.env, ACCOUNT_PREVIEW: undefined, ACCOUNTS_ENABLED: "true" },
       requestOrigin: localOrigin,
     },
-  ])
-    assert.equal(
-      (await call("/api/local/data", { ...opts, cookie: local })).status,
-      401,
-    );
-  const secure = await register("secure_separate");
+  ]) {
+    const denied = await call("/api/local/data", { ...opts, cookie: local });
+    assert.ok([401, 404].includes(denied.status));
+  }
+  const secureCookie = local.replace(/^workbench-local=/, "__Host-workbench=");
   assert.equal(
     (
       await call("/auth/me", {
         env: f.env,
         requestOrigin: localOrigin,
-        cookie: secure.cookie,
+        cookie: secureCookie,
       })
     ).status,
     401,
@@ -864,14 +1012,11 @@ test("another auth tab replaces the form Cookie: stale page fails closed and a f
   assert.match(fresh.page.text, /pageshow[\s\S]*persisted[\s\S]*reload/);
 });
 function legacyState() {
-  const names = sql
-    .prepare(
-      "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'auth_%' AND name NOT LIKE 'user_%' ORDER BY name",
-    )
-    .all()
-    .map((r) => r.name);
   return Object.fromEntries(
-    names.map((name) => [name, sql.prepare(`SELECT * FROM ${name}`).all()]),
+    legacyTableNames.map((name) => [
+      name,
+      sql.prepare(`SELECT * FROM ${name}`).all(),
+    ]),
   );
 }
 function accountState() {
@@ -1621,13 +1766,11 @@ test("new passwords accept 8 to 128 printable ASCII characters and symbols, whil
   }
 });
 
-test("registration requires a valid basic ASCII student email and stores its trimmed value without guessing a school domain", async () => {
+test("ordinary registration requires a verified school email and stores its trimmed value", async () => {
   const before = accountState(),
     legacy = legacyState(),
-    maximumEmail =
-      "a".repeat(64) +
-      "@" +
-      ["b".repeat(63), "c".repeat(63), "d".repeat(61)].join(".");
+    maximumEmail = "a".repeat(64) + "@nottingham.edu.cn",
+    trimmedEmail = "student.trim@nottingham.edu.cn";
   for (const [index, studentEmail] of [
     "",
     "no-at-sign",
@@ -1667,16 +1810,16 @@ test("registration requires a valid basic ASCII student email and stores its tri
   assert.equal(globalThis[KDF_COUNT], 0);
   assert.deepEqual(accountState(), before);
   const trimmed = await register("email_trim", {
-    studentEmail: "  " + STUDENT_EMAIL + "  ",
+    studentEmail: "  " + trimmedEmail + "  ",
   });
   assert.equal(
     sql
       .prepare("SELECT student_email FROM auth_users WHERE id=?")
       .get(trimmed.me.account.id).student_email,
-    STUDENT_EMAIL,
+    trimmedEmail,
   );
   const maximum = await register("email_max", { studentEmail: maximumEmail });
-  assert.equal(maximumEmail.length, 254);
+  assert.equal(maximumEmail.split("@")[0].length, 64);
   assert.equal(
     sql
       .prepare("SELECT student_email FROM auth_users WHERE id=?")
@@ -1684,7 +1827,7 @@ test("registration requires a valid basic ASCII student email and stores its tri
     maximumEmail,
   );
   const distinct = await register("email_plus", {
-    studentEmail: "synthetic.student+course@another.invalid",
+    studentEmail: "synthetic.student+course@nottingham.edu.cn",
   });
   assert.notEqual(distinct.me.account.id, trimmed.me.account.id);
   assert.deepEqual(legacyState(), legacy);
@@ -1851,7 +1994,8 @@ test("prelogin CSRF requires exact Origin, matching cookie, stored nonce, correc
       ...(route === "/auth/register"
         ? {
             registrationPassword: REGISTRATION_PASSWORD,
-            studentEmail: STUDENT_EMAIL,
+            studentEmail: f.verifiedEmail,
+            ordinaryProof: f.proof,
           }
         : {}),
       csrfToken: f.csrf,
@@ -1917,7 +2061,8 @@ test("prelogin CSRF requires exact Origin, matching cookie, stored nonce, correc
       password: PASSWORD,
       confirmPassword: PASSWORD,
       registrationPassword: REGISTRATION_PASSWORD,
-      studentEmail: STUDENT_EMAIL,
+      studentEmail: f.verifiedEmail,
+      ordinaryProof: f.proof,
       csrfToken: f.csrf,
     }).toString(),
     options = {
@@ -3025,14 +3170,14 @@ test("browser wrong-login and duplicate-registration errors have accessible reop
       password: PASSWORD,
       status: 409,
       retryUsername: "browser_new",
-      returnTo: "/courses",
-      destination: "/courses",
+      returnTo: "/",
+      destination: "/",
     },
     ...[
-      ["admin", ADMIN_PASSWORD, "//evil.invalid/tasks/ID"],
-      ["admin", ADMIN_PASSWORD, "/auth/login?returnTo=/tasks/ID"],
-      ["preview", PREVIEW_PASSWORD, "/\\evil.invalid/tasks/ID"],
-      ["preview", PREVIEW_PASSWORD, "/tasks/ID\n"],
+      ["browser_retry", PASSWORD, "//evil.invalid/tasks/ID"],
+      ["browser_retry", PASSWORD, "/auth/login?returnTo=/tasks/ID"],
+      ["browser_retry", PASSWORD, "/\\evil.invalid/tasks/ID"],
+      ["browser_retry", PASSWORD, "/tasks/ID\n"],
     ].map(([username, retryPassword, returnTo]) => ({
       route: "/auth/login",
       username,
@@ -3054,12 +3199,22 @@ test("browser wrong-login and duplicate-registration errors have accessible reop
       ),
       fields = {
         username: scenario.username,
+        ...(scenario.route === "/auth/login"
+          ? {
+              loginEmail: sql
+                .prepare(
+                  "SELECT email FROM verified_account_emails WHERE user_id=(SELECT id FROM auth_users WHERE username=?)",
+                )
+                .get(scenario.username).email,
+            }
+          : {}),
         password: scenario.password,
         confirmPassword: scenario.password,
         ...(scenario.route === "/auth/register"
           ? {
               registrationPassword: REGISTRATION_PASSWORD,
-              studentEmail: STUDENT_EMAIL,
+              studentEmail: f.verifiedEmail,
+              ordinaryProof: f.proof,
             }
           : {}),
         csrfToken: f.csrf,
@@ -3081,6 +3236,7 @@ test("browser wrong-login and duplicate-registration errors have accessible reop
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
         Accept: "text/html,application/xhtml+xml",
+        "CF-Connecting-IP": `198.51.100.${++ipCounter}`,
       },
     });
     assert.equal(browser.status, scenario.status, browser.text);
@@ -3124,12 +3280,22 @@ test("browser wrong-login and duplicate-registration errors have accessible reop
       cookie: fresh.cookie,
       body: new URLSearchParams({
         username: scenario.retryUsername,
+        ...(scenario.route === "/auth/login"
+          ? {
+              loginEmail: sql
+                .prepare(
+                  "SELECT email FROM verified_account_emails WHERE user_id=(SELECT id FROM auth_users WHERE username=?)",
+                )
+                .get(scenario.retryUsername).email,
+            }
+          : {}),
         password: scenario.retryPassword || PASSWORD,
         confirmPassword: scenario.retryPassword || PASSWORD,
         ...(scenario.route === "/auth/register"
           ? {
               registrationPassword: REGISTRATION_PASSWORD,
-              studentEmail: STUDENT_EMAIL,
+              studentEmail: fresh.verifiedEmail,
+              ordinaryProof: fresh.proof,
             }
           : {}),
         csrfToken: fresh.csrf,
@@ -3138,6 +3304,7 @@ test("browser wrong-login and duplicate-registration errors have accessible reop
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
         Accept: "text/html",
+        "CF-Connecting-IP": `198.51.100.${++ipCounter}`,
       },
     });
     assert.equal(recovered.status, 303, recovered.text);
@@ -3275,6 +3442,11 @@ test("concurrent ordinary logins queue for the bounded KDF budget instead of fai
 
 test("an overfull KDF queue answers busy before spending the form token or rate budget, and the same form then succeeds", async () => {
   await register("queue_late");
+  const loginEmail = sql
+    .prepare(
+      "SELECT email FROM verified_account_emails WHERE user_id=(SELECT id FROM auth_users WHERE username=?)",
+    )
+    .get("queue_late").email;
   const release = holdKdf();
   let waiting = [];
   try {
@@ -3289,7 +3461,7 @@ test("an overfull KDF queue answers busy before spending the form token or rate 
         method: "POST",
         cookie: f.cookie,
         body: new URLSearchParams({
-          username: "queue_late",
+          loginEmail,
           password: PASSWORD,
           csrfToken: f.csrf,
         }).toString(),
@@ -3307,7 +3479,7 @@ test("an overfull KDF queue answers busy before spending the form token or rate 
     assert.equal(
       sql
         .prepare("SELECT count(*) AS n FROM auth_rate_limits WHERE id=?")
-        .get(await digest("login:queue_late")).n,
+        .get(await digest("login:" + loginEmail)).n,
       0,
     );
     release();
@@ -3319,7 +3491,7 @@ test("an overfull KDF queue answers busy before spending the form token or rate 
     assert.equal(
       sql
         .prepare("SELECT count(*) AS n FROM auth_rate_limits WHERE id=?")
-        .get(await digest("login:queue_late")).n,
+        .get(await digest("login:" + loginEmail)).n,
       1,
     );
     assert.match(

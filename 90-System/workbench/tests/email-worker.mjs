@@ -161,6 +161,15 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
     const [tables, ...triggers] = migration.split(/(?=CREATE TRIGGER )/);
     await apply(tables);
     await DB.batch(triggers.map((x) => DB.prepare(x.trim())));
+    for (const file of [
+      "cloud/migrations/0017-invitation-verification.sql",
+      "cloud/migrations/0019-registration-email-verification.sql",
+    ])
+      await apply(
+        fs
+          .readFileSync(path.join(app, file), "utf8")
+          .replace(/^\s*--.*$/gm, ""),
+      );
     await DB.prepare("INSERT INTO auth_users VALUES(?,?,?,'user',?,?)")
       .bind(
         id,
@@ -251,14 +260,14 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
     );
     const nonexistent = await requestRecovery(
       "nobody",
-      "old@synthetic.invalid",
+      "absent@synthetic.invalid",
     );
     const protectedOwner = await requestRecovery(
       "provest",
       "owner@synthetic.invalid",
     );
     for (const response of [unverified, nonexistent, protectedOwner])
-      assert.match(response.text, /如果账号和已验证邮箱匹配/);
+      assert.match(response.text, /如果邮箱符合找回条件/);
     await new Promise((r) => setTimeout(r, 100));
     assert.equal(JSON.parse((await call("/__synthetic_mail")).text).length, 0);
     assert.equal(
@@ -274,7 +283,11 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
     const login = await call("/auth/login", {
       method: "POST",
       cookie: formCookie,
-      fields: { username: "student", password: old, csrfToken: csrf(page) },
+      fields: {
+        loginEmail: "old@synthetic.invalid",
+        password: old,
+        csrfToken: csrf(page),
+      },
     });
     assert.equal(login.status, 303);
     const session = getCookie(login, "workbench-local");
@@ -298,7 +311,11 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
     const bobLogin = await call("/auth/login", {
       method: "POST",
       cookie: getCookie(bobLoginPage, "workbench-local-csrf"),
-      fields: { username: "bob", password: old, csrfToken: csrf(bobLoginPage) },
+      fields: {
+        loginEmail: "bob@synthetic.invalid",
+        password: old,
+        csrfToken: csrf(bobLoginPage),
+      },
     });
     const bobSession = getCookie(bobLogin, "workbench-local");
     const bobPage = await call("/auth/email-binding", { cookie: bobSession });
@@ -324,7 +341,7 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
       method: "POST",
       cookie: getCookie(secondLoginPage, "workbench-local-csrf"),
       fields: {
-        username: "student",
+        loginEmail: "new@synthetic.invalid",
         password: old,
         csrfToken: csrf(secondLoginPage),
       },
@@ -354,7 +371,7 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
         email: "new@synthetic.invalid",
       },
     });
-    assert.match(result.text, /如果账号和已验证邮箱匹配/);
+    assert.match(result.text, /如果邮箱符合找回条件/);
     for (let i = 0; i < 30; i++) {
       mail = JSON.parse((await call("/__synthetic_mail")).text);
       if (mail.length === 2) break;
@@ -478,12 +495,12 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
     for (let i = 0; i < 6; i++)
       assert.match(
         (await requestRecovery("ratelimit", "rate@synthetic.invalid")).text,
-        /如果账号和已验证邮箱匹配/,
+        /如果邮箱符合找回条件/,
       );
     const bucket = await DB.prepare(
       "SELECT attempts FROM auth_rate_limits WHERE id=?",
     )
-      .bind(await tokenHash("email-issue:user:ratelimit"))
+      .bind(await tokenHash("email-issue:user-email:rate@synthetic.invalid"))
       .first();
     assert.equal(bucket.attempts, 5);
     const browser = await chromium.launch({
@@ -494,7 +511,7 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
       await runtime.ready;
       const page = await browser.newPage();
       await page.goto(origin + "/auth/login");
-      await page.locator("[name=username]").fill("charlie");
+      await page.locator("[name=loginEmail]").fill("charlie@synthetic.invalid");
       await page.locator("[name=password]").fill(old);
       await page.locator("button").click();
       await page.waitForURL(origin + "/");
@@ -502,6 +519,10 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
       await page.locator("[name=email]").fill("browser@synthetic.invalid");
       await page.locator("[name=password]").fill(old);
       await page.locator("button[value=issue]").click();
+      await page
+        .locator("[role=status]")
+        .filter({ hasText: "请求已提交" })
+        .waitFor();
       assert.match(
         await page.locator("[role=status]").innerText(),
         /请求已提交/,
@@ -511,6 +532,10 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
       ).json();
       await page.locator("[name=code]").fill(browserMail.at(-1).code);
       await page.locator("button[value=confirm]").click();
+      await page
+        .locator("[role=status]")
+        .filter({ hasText: "邮箱已验证" })
+        .waitFor();
       assert.match(
         await page.locator("[role=status]").innerText(),
         /邮箱已验证/,
@@ -526,12 +551,15 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
       });
       await page.goto(origin + "/auth/login");
       await page.getByRole("link", { name: "忘记密码" }).click();
-      await page.locator("[name=username]").fill("charlie");
       await page.locator("[name=email]").fill("browser@synthetic.invalid");
       await page.locator("button[value=issue]").click();
+      await page
+        .locator("[role=status]")
+        .filter({ hasText: "如果邮箱符合找回条件" })
+        .waitFor();
       assert.match(
         await page.locator("[role=status]").innerText(),
-        /如果账号和已验证邮箱匹配/,
+        /如果邮箱符合找回条件/,
       );
       let received;
       for (let i = 0; i < 30; i++) {
@@ -551,9 +579,10 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
       await page.locator("[name=password]").fill(next);
       await page.locator("[name=confirmPassword]").fill(next);
       await page.locator("button[value=redeem]").click();
+      await page.locator("h1").filter({ hasText: "密码已更新" }).waitFor();
       assert.match(await page.locator("h1").innerText(), /密码已更新/);
       await page.goto(origin + "/auth/login");
-      await page.locator("[name=username]").fill("provest");
+      await page.locator("[name=loginEmail]").fill("owner@synthetic.invalid");
       await page.locator("[name=password]").fill(old);
       await page.locator("button").click();
       await page.waitForURL(origin + "/");
@@ -562,12 +591,23 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
         .locator("[name=email]")
         .fill("browser-invite@synthetic.invalid");
       await page.locator("button[value=issue]").click();
+      await page
+        .locator("[role=status]")
+        .filter({ hasText: "邀请已创建" })
+        .waitFor();
       assert.match(
         await page.locator("[role=status]").innerText(),
         /邀请已创建/,
       );
-      assert.match(await page.locator("code").innerText(), /^[a-f0-9]{64}$/);
+      const firstInvite = new URL(await page.locator("code").innerText());
+      assert.equal(firstInvite.origin, origin);
+      assert.equal(firstInvite.pathname, "/auth/invitation");
+      assert.match(firstInvite.hash, /^#invite=[a-f0-9]{64}$/);
       await page.locator("button[value=revoke]").click();
+      await page
+        .locator("[role=status]")
+        .filter({ hasText: "邀请已撤销" })
+        .waitFor();
       assert.match(
         await page.locator("[role=status]").innerText(),
         /邀请已撤销/,
@@ -576,7 +616,14 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
         .locator("[name=email]")
         .fill("browser-guest@synthetic.invalid");
       await page.locator("button[value=issue]").click();
-      const browserInvite = await page.locator("code").innerText();
+      await page
+        .locator("[role=status]")
+        .filter({ hasText: "邀请已创建" })
+        .waitFor();
+      const browserInvite = new URL(await page.locator("code").innerText());
+      assert.equal(browserInvite.origin, origin);
+      assert.equal(browserInvite.pathname, "/auth/invitation");
+      assert.match(browserInvite.hash, /^#invite=[a-f0-9]{64}$/);
       await page.evaluate(async () => {
         const me = await (await fetch("/auth/me")).json();
         await fetch("/auth/logout", {
@@ -584,36 +631,52 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
           headers: { "X-Workbench-CSRF": me.csrfToken },
         });
       });
-      await page.goto(origin + "/auth/register");
-      await page.locator("[name=username]").fill("browserguest");
+      await page.goto(browserInvite.href);
+      await page.getByRole("button", { name: "向指定邮箱发送验证码" }).click();
       await page
-        .locator("[name=studentEmail]")
-        .fill("browser-guest@synthetic.invalid");
+        .locator("[role=status]")
+        .filter({ hasText: "请求已提交" })
+        .waitFor();
+      let inviteCode;
+      for (let i = 0; i < 30; i++) {
+        const messages = await (
+          await page.request.get(origin + "/__synthetic_mail")
+        ).json();
+        inviteCode = messages.find(
+          (m) =>
+            m.email === "browser-guest@synthetic.invalid" &&
+            m.purpose === "bind-email",
+        )?.code;
+        if (inviteCode) break;
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      assert.ok(inviteCode);
+      await page.locator("[name=code]").fill(inviteCode);
+      await page.getByRole("button", { name: "验证后设置密码" }).click();
+      await page
+        .locator("[name=invitationProof]")
+        .waitFor({ state: "attached" });
+      assert.equal(
+        await page.locator("[name=studentEmail]").inputValue(),
+        "browser-guest@synthetic.invalid",
+      );
+      assert.equal(
+        await page.locator("[name=studentEmail]").getAttribute("readonly"),
+        "",
+      );
+      await page.locator("[name=username]").fill("browserguest");
       await page.locator("[name=password]").fill(old);
       await page.locator("[name=confirmPassword]").fill(old);
       await page.locator("[name=registrationPassword]").fill(beta);
-      await page.locator("[name=registrationInvite]").fill(browserInvite);
-      await page.locator("button").click();
-      await page.waitForURL(origin + "/auth/email-binding");
       await page
-        .locator("[name=email]")
-        .fill("browser-guest@synthetic.invalid");
-      await page.locator("[name=password]").fill(old);
-      await page.locator("button[value=issue]").click();
-      const inviteMail = await (
-        await page.request.get(origin + "/__synthetic_mail")
+        .locator("button[type=submit], form button:not([type])")
+        .first()
+        .click();
+      await page.waitForURL(origin + "/");
+      const guestMe = await (
+        await page.request.get(origin + "/auth/me")
       ).json();
-      const inviteCode = inviteMail.find(
-        (m) =>
-          m.email === "browser-guest@synthetic.invalid" &&
-          m.purpose === "bind-email",
-      ).code;
-      await page.locator("[name=code]").fill(inviteCode);
-      await page.locator("button[value=confirm]").click();
-      assert.match(
-        await page.locator("[role=status]").innerText(),
-        /邮箱已验证/,
-      );
+      assert.equal(guestMe.account.username.toLowerCase(), "browserguest");
     } finally {
       await browser.close();
     }
@@ -626,7 +689,7 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
       method: "POST",
       cookie: getCookie(ownerLoginPage, "workbench-local-csrf"),
       fields: {
-        username: "provest",
+        loginEmail: "owner@synthetic.invalid",
         password: old,
         csrfToken: csrf(ownerLoginPage),
       },
@@ -645,9 +708,45 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
         email: "guest@synthetic.invalid",
       },
     });
-    const invite = created.text.match(/<code>([a-f0-9]{64})<\/code>/)?.[1];
+    const invite = created.text.match(/#invite=([a-f0-9]{64})<\/code>/)?.[1];
     assert.ok(invite);
-    async function registration(username, email, token) {
+    async function issueInvitationCode(token) {
+      const p = await call("/auth/invitation");
+      return call("/auth/invitation", {
+        method: "POST",
+        cookie: getCookie(p, "workbench-local-csrf"),
+        fields: { csrfToken: csrf(p), action: "issue", invitation: token },
+      });
+    }
+    const issuedInvite = await issueInvitationCode(invite);
+    assert.match(issuedInvite.text, /请求已提交/);
+    const invitationMail = JSON.parse(
+      (await call("/__synthetic_mail")).text,
+    ).find(
+      (m) =>
+        m.email === "guest@synthetic.invalid" && m.purpose === "bind-email",
+    );
+    assert.ok(invitationMail?.code);
+    const verifiedInvite = await call("/auth/invitation", {
+      method: "POST",
+      cookie: getCookie(issuedInvite, "workbench-local-csrf"),
+      fields: {
+        csrfToken: csrf(issuedInvite),
+        action: "verify",
+        invitation: invite,
+        code: invitationMail.code,
+      },
+    });
+    const invitationProof = verifiedInvite.text.match(
+      /name="invitationProof" value="([a-f0-9]{64})"/,
+    )?.[1];
+    assert.ok(invitationProof);
+    async function registration(
+      username,
+      email,
+      token,
+      proof = invitationProof,
+    ) {
       const p = await call("/auth/register");
       return call("/auth/register", {
         method: "POST",
@@ -660,6 +759,7 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
           confirmPassword: old,
           registrationPassword: beta,
           registrationInvite: token,
+          invitationProof: proof,
         },
       });
     }
@@ -689,61 +789,199 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
       "workbench-local",
     );
     assert.ok(guestSession);
-    const pending = await call("/", { cookie: guestSession });
-    assert.equal(pending.status, 303);
-    assert.equal(pending.headers.get("Location"), "/auth/email-binding");
-    assert.equal(
-      (await call("/api/local/v2/tasks", { cookie: guestSession })).status,
-      403,
-    );
+    assert.equal((await call("/", { cookie: guestSession })).status, 200);
     assert.equal(
       (await call("/__synthetic_disabled_tasks", { cookie: guestSession }))
         .status,
-      403,
+      503, // V2 tasks are not configured in this isolated Worker; fail closed.
     );
     const otherHost = await runtime.dispatchFetch(`http://127.0.0.1:${port}/`, {
       headers: { Cookie: guestSession },
     });
     assert.equal(otherHost.status, 404);
-    let guestPage = await call("/auth/email-binding", { cookie: guestSession });
-    const wrongTarget = await call("/auth/email-binding", {
-      method: "POST",
+    const guestPage = await call("/auth/email-binding", {
       cookie: guestSession,
+    });
+    const guestBinding = await DB.prepare(
+      "SELECT email FROM verified_account_emails WHERE user_id=(SELECT claimed_by FROM registration_email_invites WHERE email=?)",
+    )
+      .bind("guest@synthetic.invalid")
+      .first();
+    assert.equal(guestBinding.email, "guest@synthetic.invalid");
+    // Current ordinary registration requires an actual one-time school-email
+    // proof. The adapter and addresses are synthetic; no message leaves workerd.
+    async function verifiedSchoolForm(email) {
+      const initial = await call("/auth/register");
+      const requested = await call("/auth/registration-verification", {
+        method: "POST",
+        cookie: getCookie(initial, "workbench-local-csrf"),
+        fields: { csrfToken: csrf(initial), action: "issue", email },
+      });
+      assert.match(requested.text, /请求已提交/);
+      const message = JSON.parse((await call("/__synthetic_mail")).text).find(
+        (item) => item.email === email && item.purpose === "bind-email",
+      );
+      assert.match(message?.code ?? "", /^\d{6}$/);
+      const verified = await call("/auth/registration-verification", {
+        method: "POST",
+        cookie: getCookie(requested, "workbench-local-csrf"),
+        fields: {
+          csrfToken: csrf(requested),
+          action: "verify",
+          email,
+          code: message.code,
+        },
+      });
+      const proof = verified.text.match(
+        /name="ordinaryProof" value="([a-f0-9]{64})"/,
+      )?.[1];
+      assert.ok(proof);
+      return { verified, proof };
+    }
+    async function registerSchool(username, email) {
+      const { verified, proof } = await verifiedSchoolForm(email);
+      const fields = {
+        csrfToken: csrf(verified),
+        username,
+        studentEmail: email,
+        password: old,
+        confirmPassword: old,
+        registrationPassword: beta,
+        ordinaryProof: proof,
+      };
+      const cookie = getCookie(verified, "workbench-local-csrf");
+      const crossOrigin = await call("/auth/register", {
+        method: "POST",
+        cookie,
+        fields,
+        extraHeaders: { Origin: "https://attacker.invalid" },
+      });
+      assert.equal(crossOrigin.status, 403);
+      const attempts = await Promise.all([
+        call("/auth/register", { method: "POST", cookie, fields }),
+        call("/auth/register", { method: "POST", cookie, fields }),
+      ]);
+      assert.equal(
+        attempts.filter((attempt) => attempt.status === 303).length,
+        1,
+      );
+      const created = attempts.find((attempt) => attempt.status === 303);
+      const replayPage = await call("/auth/register");
+      const replay = await call("/auth/register", {
+        method: "POST",
+        cookie: getCookie(replayPage, "workbench-local-csrf"),
+        fields: {
+          ...fields,
+          username: username + "2",
+          csrfToken: csrf(replayPage),
+        },
+      });
+      assert.notEqual(replay.status, 303);
+      return getCookie(created, "workbench-local");
+    }
+    const schoolA = await registerSchool(
+      "schoolcasea",
+      "school-a@nottingham.edu.cn",
+    );
+    const schoolB = await registerSchool(
+      "schoolcaseb",
+      "school-b@nottingham.edu.cn",
+    );
+    const meA = JSON.parse((await call("/auth/me", { cookie: schoolA })).text);
+    const meB = JSON.parse((await call("/auth/me", { cookie: schoolB })).text);
+    assert.equal(meA.account.username, "schoolcasea");
+    assert.equal(meB.account.username, "schoolcaseb");
+    assert.notEqual(meA.account.id, meB.account.id);
+    assert.notEqual(schoolA, schoolB);
+    const crossLogout = await call("/auth/logout", {
+      method: "POST",
+      cookie: schoolA,
+      extraHeaders: { "X-Workbench-CSRF": meB.csrfToken },
+    });
+    assert.equal(crossLogout.status, 403);
+    assert.equal((await call("/auth/me", { cookie: schoolA })).status, 200);
+    assert.equal((await call("/auth/me", { cookie: schoolB })).status, 200);
+    for (const [id, marker] of [
+      [meA.account.id, "SYNTHETIC_SCHOOL_A_ONLY"],
+      [meB.account.id, "SYNTHETIC_SCHOOL_B_ONLY"],
+    ]) {
+      const row = await DB.prepare(
+        "SELECT payload FROM user_workbench_snapshots WHERE user_id=?",
+      )
+        .bind(id)
+        .first();
+      assert.ok(row);
+      const snapshot = JSON.parse(row.payload);
+      snapshot.project = marker;
+      await DB.prepare(
+        "UPDATE user_workbench_snapshots SET payload=? WHERE user_id=?",
+      )
+        .bind(JSON.stringify(snapshot), id)
+        .run();
+    }
+    for (const [cookie, ownId, foreign, foreignId] of [
+      [schoolA, meA.account.id, "SYNTHETIC_SCHOOL_B_ONLY", meB.account.id],
+      [schoolB, meB.account.id, "SYNTHETIC_SCHOOL_A_ONLY", meA.account.id],
+    ]) {
+      const data = await call(
+        "/api/local/data?owner=personal&role=admin&user_id=" +
+          encodeURIComponent(foreignId),
+        {
+          cookie,
+          extraHeaders: { "X-User-Id": foreignId, "X-Role": "admin" },
+        },
+      );
+      assert.equal(data.status, 200);
+      assert.equal(JSON.parse(data.text).account.id, ownId);
+      assert.equal(data.text.includes(foreign), false);
+    }
+    const wrongLoginPage = await call("/auth/login");
+    const oldUsernameLogin = await call("/auth/login", {
+      method: "POST",
+      cookie: getCookie(wrongLoginPage, "workbench-local-csrf"),
       fields: {
-        csrfToken: csrf(guestPage),
-        action: "issue",
-        email: "other@synthetic.invalid",
+        csrfToken: csrf(wrongLoginPage),
+        loginEmail: "schoolcasea",
         password: old,
       },
     });
-    assert.match(wrongTarget.text, /验证未完成/);
-    const guestIssue = await call("/auth/email-binding", {
+    assert.equal(oldUsernameLogin.status, 401);
+    assert.equal(getCookie(oldUsernameLogin, "workbench-local"), undefined);
+    const rotationPage = await call("/auth/login");
+    const rotated = await call("/auth/login", {
       method: "POST",
-      cookie: guestSession,
+      cookie: schoolA + "; " + getCookie(rotationPage, "workbench-local-csrf"),
       fields: {
-        csrfToken: csrf(guestPage),
-        action: "issue",
-        email: "guest@synthetic.invalid",
+        csrfToken: csrf(rotationPage),
+        loginEmail: "school-a@nottingham.edu.cn",
         password: old,
       },
     });
-    assert.match(guestIssue.text, /请求已提交/);
-    const allMail = JSON.parse((await call("/__synthetic_mail")).text);
-    const guestCode = allMail.find(
-      (m) =>
-        m.email === "guest@synthetic.invalid" && m.purpose === "bind-email",
-    ).code;
-    const verified = await call("/auth/email-binding", {
-      method: "POST",
-      cookie: guestSession,
-      fields: {
-        csrfToken: csrf(guestPage),
-        action: "confirm",
-        code: guestCode,
-      },
-    });
-    assert.match(verified.text, /邮箱已验证/);
-    assert.equal((await call("/", { cookie: guestSession })).status, 200);
+    assert.equal(rotated.status, 303);
+    const rotatedCookie = getCookie(rotated, "workbench-local");
+    assert.ok(rotatedCookie);
+    assert.notEqual(rotatedCookie, schoolA);
+    assert.equal((await call("/auth/me", { cookie: schoolA })).status, 401);
+    assert.equal((await call("/auth/me", { cookie: schoolB })).status, 200);
+    const rotatedMe = JSON.parse(
+      (await call("/auth/me", { cookie: rotatedCookie })).text,
+    );
+    assert.equal(rotatedMe.account.id, meA.account.id);
+    assert.equal(
+      (
+        await call("/auth/logout", {
+          method: "POST",
+          cookie: rotatedCookie,
+          extraHeaders: { "X-Workbench-CSRF": rotatedMe.csrfToken },
+        })
+      ).status,
+      303,
+    );
+    assert.equal(
+      (await call("/auth/me", { cookie: rotatedCookie })).status,
+      401,
+    );
+    assert.equal((await call("/auth/me", { cookie: schoolB })).status, 200);
     assert.equal(
       (await call("/auth/email-invites", { cookie: guestSession })).status,
       403,
@@ -811,7 +1049,7 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
       },
     });
     const revokedToken = another.text.match(
-      /<code>([a-f0-9]{64})<\/code>/,
+      /#invite=([a-f0-9]{64})<\/code>/,
     )?.[1];
     assert.ok(revokedToken);
     const revokedRow = await DB.prepare(
@@ -829,6 +1067,14 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
       },
     });
     assert.match(revoked.text, /邀请已撤销/);
+    const rejectedRevoked = await issueInvitationCode(revokedToken);
+    assert.match(rejectedRevoked.text, /验证码请求未完成/);
+    assert.equal(
+      JSON.parse((await call("/__synthetic_mail")).text).some(
+        (m) => m.email === "revoked@synthetic.invalid",
+      ),
+      false,
+    );
     assert.notEqual(
       (
         await registration(
@@ -849,7 +1095,7 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
       },
     });
     const expiredToken = expiredInvite.text.match(
-      /<code>([a-f0-9]{64})<\/code>/,
+      /#invite=([a-f0-9]{64})<\/code>/,
     )?.[1];
     assert.ok(expiredToken);
     const earlier = Date.now() - 10000;
@@ -858,6 +1104,14 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
     )
       .bind(earlier, earlier + 1000, "expired@synthetic.invalid")
       .run();
+    const rejectedExpired = await issueInvitationCode(expiredToken);
+    assert.match(rejectedExpired.text, /验证码请求未完成/);
+    assert.equal(
+      JSON.parse((await call("/__synthetic_mail")).text).some(
+        (m) => m.email === "expired@synthetic.invalid",
+      ),
+      false,
+    );
     assert.notEqual(
       (
         await registration(

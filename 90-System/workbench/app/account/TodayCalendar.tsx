@@ -357,12 +357,12 @@ export function TodayCalendar({
       calendar?.reviewVerified
         ? calendar.reviews
         : provenance && calendar
-        ? calendar.reviews.filter(
-            (item) =>
-              sourceIndex.sessions.has(item.sessionId) &&
-              sourceIndex.titles.has(item.materialVersionId),
-          )
-        : [],
+          ? calendar.reviews.filter(
+              (item) =>
+                sourceIndex.sessions.has(item.sessionId) &&
+                sourceIndex.titles.has(item.materialVersionId),
+            )
+          : [],
     [provenance, calendar, sourceIndex],
   );
   // Only discard an unsubmitted edit when a complete projection for its
