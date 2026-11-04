@@ -72,6 +72,7 @@ assert.ok(
       "remaining",
       "bfcache",
       "mismatch",
+      "focus-stability",
       "shell-tail",
     ].includes(onlyCase),
   "Unknown targeted test case",
@@ -446,7 +447,13 @@ async function check(name, run, id) {
   if (
     onlyCase &&
     (onlyCase === "remaining"
-      ? !["bfcache", "timeout", "logout", "maintenance"].includes(id)
+      ? ![
+          "bfcache",
+          "focus-stability",
+          "timeout",
+          "logout",
+          "maintenance",
+        ].includes(id)
       : onlyCase === "shell-tail"
         ? !["timeout", "logout", "maintenance"].includes(id)
         : onlyCase !== id)
@@ -1667,6 +1674,61 @@ try {
     "bfcache",
   );
   await check(
+    "已确认会话焦点复核不会重读今日页面",
+    async () => {
+      const { context, page } = await aliceTab();
+      try {
+        await page.goto(origin + "/");
+        await page.locator(".today-workspace").waitFor();
+        await page.waitForTimeout(3000);
+        await suppressTabEvents(page);
+        const reads = [];
+        page.on("request", (request) => {
+          const path = new URL(request.url()).pathname;
+          if (
+            path === "/api/local/data" ||
+            path === "/api/local/tasks/data" ||
+            /\/api\/local\/v2\/learning\/(calendar|calendar-provenance|review-plan|task-deadlines|history)$/.test(
+              path,
+            )
+          )
+            reads.push(path);
+        });
+        await page.evaluate(() => {
+          window.originalToday = document.querySelector(".today-workspace");
+        });
+        const verified = page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname === "/auth/me" &&
+            response.status() === 200,
+        );
+        await trigger(page, "focus");
+        await verified;
+        await page.waitForTimeout(1500);
+        assert.deepEqual(reads, []);
+        assert.equal(
+          await page.evaluate(
+            () =>
+              document.querySelector(".today-workspace") ===
+              window.originalToday,
+          ),
+          true,
+        );
+        assert.equal(
+          await page
+            .getByText("先显示设备保存的任务与课程，正在后台核对最新状态。", {
+              exact: true,
+            })
+            .count(),
+          0,
+        );
+      } finally {
+        await context.close();
+      }
+    },
+    "focus-stability",
+  );
+  await check(
     "60 秒节流静默复核保留 PDF portal 与输入：超时不遮罩，单次新复核确认异号才清空",
     async () => {
       const normal = await alicePdfTab(),
@@ -1948,7 +2010,7 @@ try {
               ? 3
               : onlyCase
                 ? 1
-                : 10,
+                : 11,
         ...(onlyCase ? { targetedCase: onlyCase } : {}),
         failed,
         checks,

@@ -1276,7 +1276,7 @@ function WorkbenchContent() {
   // The server remains the authority for the date. The local clock only
   // triggers a fresh read when Beijing's day appears to have changed.
   useEffect(() => {
-    if (!data?.today || !accountSession) return;
+    if (!data?.today || !accountSession?.account.id) return;
     let running = false;
     let active = true;
     const check = () => {
@@ -1314,7 +1314,7 @@ function WorkbenchContent() {
       clearInterval(timer);
       clearTimeout(midnightTimer);
     };
-  }, [data?.today, accountSession, refreshTasks]);
+  }, [data?.today, accountSession?.account.id, refreshTasks]);
 
   const reviewTaskRefreshScope = useRef("");
   const reviewTaskGeneration = useRef(0);
@@ -1391,7 +1391,7 @@ function WorkbenchContent() {
       )
     )
       invalidatePrivateReads(session.account.id, ["tasks:"]);
-  }, [uploadScopeKey, accountSession]);
+  }, [uploadScopeKey, accountSession?.account.id, accountSession?.csrfToken]);
   useEffect(() => {
     if (materialChange?.scope === stage2ScopeKey) onReviewTasksChanged();
   }, [materialChange, stage2ScopeKey, onReviewTasksChanged]);
@@ -1721,7 +1721,11 @@ function WorkbenchContent() {
             confirmedWorkspace.current = freshWorkspace;
             cacheTaskWorkspace(session.account.id, freshWorkspace);
           }
-          setStage2Confirmation(access);
+          setStage2Confirmation((previous) =>
+            JSON.stringify(previous) === JSON.stringify(access)
+              ? previous
+              : access,
+          );
           if (access) {
             const confirmedAccess = access;
             void fetch("/api/local/v2/model-status", {
@@ -1740,7 +1744,9 @@ function WorkbenchContent() {
                   previous?.owner === confirmedAccess.owner &&
                   previous.principal.grantRevision ===
                     confirmedAccess.principal.grantRevision
-                    ? { ...previous, mode }
+                    ? previous.mode === mode
+                      ? previous
+                      : { ...previous, mode }
                     : previous,
                 );
               })
@@ -1756,12 +1762,18 @@ function WorkbenchContent() {
                   previous?.owner === confirmedAccess.owner &&
                   previous.principal.grantRevision ===
                     confirmedAccess.principal.grantRevision
-                    ? { ...previous, mode: "disabled" }
+                    ? previous.mode === "disabled"
+                      ? previous
+                      : { ...previous, mode: "disabled" }
                     : previous,
                 );
               });
           }
-          setAccountSession(session);
+          setAccountSession((previous) =>
+            JSON.stringify(previous) === JSON.stringify(session)
+              ? previous
+              : session,
+          );
           setSessionUnconfirmed(false);
           setSessionValidationPending(false);
           if (!identityAnnounced.current) {
