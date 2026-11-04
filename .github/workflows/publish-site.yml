@@ -322,9 +322,33 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Identify this exact one-time source-record update
+        id: combined_source_records
+        if: inputs.release_kind == 'code'
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import { execFileSync } from 'node:child_process';
+          import { createHash } from 'node:crypto';
+          import { appendFileSync } from 'node:fs';
+          const base = '10fce6615fbe62786a17d9bdbfff45f41cd45378';
+          const expected = '09e8943a4f100274a05f2282dd6412f0efc19d034fd29f0c1a5eea0bbb2314a0';
+          const git = (args) => execFileSync('git', args, {encoding:'utf8'});
+          if (git(['rev-parse', 'HEAD^']).trim() !== base) {
+            appendFileSync(process.env.GITHUB_OUTPUT, 'refresh=false\n');
+            process.exit(0);
+          }
+          const patch = git(['diff', '--no-ext-diff', '--no-color', '--no-renames', '--binary', '--full-index', base, 'HEAD']);
+          if (patch.split(expected).length !== 2) throw Error('Unexpected scoped source patch');
+          const normalized = patch.replace(/^index [a-f0-9]{40}\.\.[a-f0-9]{40}(?: \d+)?$/gm, 'index <normalized>');
+          const digest = createHash('sha256').update(normalized.replace(expected, '<scope-hash>')).digest('hex');
+          if (digest !== expected) throw Error('Scoped source patch differs from authorized release');
+          appendFileSync(process.env.GITHUB_OUTPUT, 'refresh=true\n');
+          NODE
       - name: Resolve backup directory in runner step context
         env:
           RELEASE_BACKUP_PATH: ${{ runner.temp }}/release-backup
@@ -375,12 +399,13 @@ jobs:
       # No new DDL in the ordinary code release. Production uses workbench_migration_journal;
       # never replay the historical migration directory into the existing DB.
       - name: Prepare and publish the approved OpenAI evidence records
-        if: inputs.release_kind == 'openai-email-once' || inputs.release_kind == 'invite-openai-once' || inputs.release_kind == 'grade-fix-once' || inputs.release_kind == 'learning-email-20261102-once' || inputs.release_kind == 'tutorial-guide-20261102-once' || inputs.release_kind == 'fixes-1-20-20261102-once' || inputs.release_kind == 'recall-followup-20261102-once' || inputs.release_kind == 'guided-valid-feedback-20261102-once' || inputs.release_kind == 'learning-batch-20261102-once' || inputs.release_kind == 'temporary-unlimited-20261102-once' || inputs.release_kind == 'audit-fixes-20261102-once' || inputs.release_kind == 'archived-ocr-20261102-once' || inputs.release_kind == 'regeneration-denied-20261103-once' || inputs.release_kind == 'provider-diagnostic-20261103-once' || inputs.release_kind == 'one-time-openai-diagnostic-20261103-once' || inputs.release_kind == 'scheduled-openai-diagnostic-20261103-once' || inputs.release_kind == 'cleanup-openai-diagnostic-20261103-once' || inputs.release_kind == 'rejected-question-retry-20261103-once' || inputs.release_kind == 'queue-read-deadline-20261103-once' || inputs.release_kind == 'long-question-evidence-20261103-once' || inputs.release_kind == 'compact-question-evidence-20261103-once' || inputs.release_kind == 'background-question-queue-20261103-once' || inputs.release_kind == 'today-loading-20261103-once' || inputs.release_kind == 'archived-scan-pipeline-20261103-once' || inputs.release_kind == 'queue-archive-refresh-20261103-once' || inputs.release_kind == 'grade-identity-20261103-once' || inputs.release_kind == 'verified-assets-save-20261103-once' || inputs.release_kind == 'intake-stage-timing-20261103-once' || inputs.release_kind == 'idle-prefetch-20261103-once' || inputs.release_kind == 'grade-readbacks-20261103-once' || inputs.release_kind == 'serial-upload-wakeup-20261103-once' || inputs.release_kind == 'intake-guard-read-20261103-once' || inputs.release_kind == 'background-question-compat-20261103-once'
+        if: steps.combined_source_records.outputs.refresh == 'true' || inputs.release_kind == 'openai-email-once' || inputs.release_kind == 'invite-openai-once' || inputs.release_kind == 'grade-fix-once' || inputs.release_kind == 'learning-email-20261102-once' || inputs.release_kind == 'tutorial-guide-20261102-once' || inputs.release_kind == 'fixes-1-20-20261102-once' || inputs.release_kind == 'recall-followup-20261102-once' || inputs.release_kind == 'guided-valid-feedback-20261102-once' || inputs.release_kind == 'learning-batch-20261102-once' || inputs.release_kind == 'temporary-unlimited-20261102-once' || inputs.release_kind == 'audit-fixes-20261102-once' || inputs.release_kind == 'archived-ocr-20261102-once' || inputs.release_kind == 'regeneration-denied-20261103-once' || inputs.release_kind == 'provider-diagnostic-20261103-once' || inputs.release_kind == 'one-time-openai-diagnostic-20261103-once' || inputs.release_kind == 'scheduled-openai-diagnostic-20261103-once' || inputs.release_kind == 'cleanup-openai-diagnostic-20261103-once' || inputs.release_kind == 'rejected-question-retry-20261103-once' || inputs.release_kind == 'queue-read-deadline-20261103-once' || inputs.release_kind == 'long-question-evidence-20261103-once' || inputs.release_kind == 'compact-question-evidence-20261103-once' || inputs.release_kind == 'background-question-queue-20261103-once' || inputs.release_kind == 'today-loading-20261103-once' || inputs.release_kind == 'archived-scan-pipeline-20261103-once' || inputs.release_kind == 'queue-archive-refresh-20261103-once' || inputs.release_kind == 'grade-identity-20261103-once' || inputs.release_kind == 'verified-assets-save-20261103-once' || inputs.release_kind == 'intake-stage-timing-20261103-once' || inputs.release_kind == 'idle-prefetch-20261103-once' || inputs.release_kind == 'grade-readbacks-20261103-once' || inputs.release_kind == 'serial-upload-wakeup-20261103-once' || inputs.release_kind == 'intake-guard-read-20261103-once' || inputs.release_kind == 'background-question-compat-20261103-once'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           GH_TOKEN: ${{ github.token }}
           OPENAI_RECORDS_PATH: ${{ runner.temp }}/openai-release-records
           RELEASE_SOURCE_SHA: ${{ steps.ci.outputs.source-sha }}
+          RELEASE_VALIDATION_SCOPE: ${{ steps.combined_source_records.outputs.refresh == 'true' && 'combined-source-records-20261104-once' || env.RELEASE_VALIDATION_SCOPE }}
         run: node scripts/release-openai-records.mjs
       - name: Apply the selected maintenance policy, retain assets and select version
         id: release
@@ -389,6 +414,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           RELEASE_SOURCE_SHA: ${{ steps.ci.outputs.source-sha }}
           RELEASE_SOURCE_TREE: ${{ steps.ci.outputs.tree }}
+          RELEASE_OPENAI_REFRESH_ONCE: ${{ steps.combined_source_records.outputs.refresh == 'true' && 'true' || 'false' }}
         run: node scripts/release-1-1.mjs
       - name: Keep maintenance enabled if the release command failed or was interrupted
         # Retain the existing maintenance failure policy.

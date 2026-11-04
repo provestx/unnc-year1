@@ -97,6 +97,7 @@ const invitationRelease = [
   "queue-archive-refresh-20261103-once",
   "archived-scan-pipeline-20261103-once",
   "background-question-compat-20261103-once",
+  "combined-source-records-20261104-once",
 ].includes(process.env.RELEASE_VALIDATION_SCOPE);
 const approvalId = invitationRelease
   ? `openai-luna-usd-20261101-${sourceRevision}`

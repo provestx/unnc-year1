@@ -41,6 +41,7 @@ if (
     "queue-archive-refresh-20261103-once",
     "archived-scan-pipeline-20261103-once",
     "background-question-compat-20261103-once",
+    "combined-source-records-20261104-once",
   ].includes(process.env.RELEASE_VALIDATION_SCOPE) ||
   ([
     "learning-email-20261102-once",
@@ -73,6 +74,7 @@ if (
     "queue-archive-refresh-20261103-once",
     "archived-scan-pipeline-20261103-once",
     "background-question-compat-20261103-once",
+    "combined-source-records-20261104-once",
   ].includes(process.env.RELEASE_VALIDATION_SCOPE)
     ? process.env.RELEASE_ADD_EMAIL_BINDING !== "false"
     : process.env.RELEASE_ADD_EMAIL_BINDING !== "true") ||
@@ -108,6 +110,7 @@ if (
     "queue-archive-refresh-20261103-once",
     "archived-scan-pipeline-20261103-once",
     "background-question-compat-20261103-once",
+    "combined-source-records-20261104-once",
   ].includes(process.env.RELEASE_VALIDATION_SCOPE) &&
     process.env.RELEASE_EMAIL_TEST_RECIPIENT !== "provestx@gmail.com")
 )
@@ -184,6 +187,7 @@ if (
       "queue-archive-refresh-20261103-once",
       "archived-scan-pipeline-20261103-once",
       "background-question-compat-20261103-once",
+      "combined-source-records-20261104-once",
     ].includes(process.env.RELEASE_VALIDATION_SCOPE)
       ? !["true", "false"].includes(enabled.text)
       : enabled.text !== "false"))
@@ -240,6 +244,7 @@ if (
       "queue-archive-refresh-20261103-once",
       "archived-scan-pipeline-20261103-once",
       "background-question-compat-20261103-once",
+      "combined-source-records-20261104-once",
     ].includes(process.env.RELEASE_VALIDATION_SCOPE)
       ? `openai-luna-usd-20261101-${sha}`
       : "openai-luna-usd-20261101") ||
