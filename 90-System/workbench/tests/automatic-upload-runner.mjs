@@ -1073,6 +1073,37 @@ for (const runtime of ["SQLite", "D1"]) {
     }
   });
 
+  test(`${runtime}: unregistered legacy model calls cannot open parallel cutover`, async (t) => {
+    const f = await setup(t, runtime, { syntheticParallelEnabled: false });
+    const upload = await f.upload();
+    const attempts = [crypto.randomUUID(), crypto.randomUUID()];
+    for (const [index, state] of ["pending", "unknown"].entries()) {
+      await f.DB.prepare(
+        "INSERT INTO material_model_calls(attempt_id,intake_id,state,payload) VALUES(?,?,?,?)",
+      )
+        .bind(attempts[index], upload.intakeId, state, "{}")
+        .run();
+    }
+    // Legacy question execution may have no v1 runner lease at all. A missing
+    // execution registration does not mean its provider work has completed.
+    const lease = await f.DB.prepare(
+      "SELECT payload FROM workbench_snapshot WHERE id=?",
+    )
+      .bind("automatic-upload-runner:v1")
+      .first();
+    assert.equal(lease, null);
+    assert.equal(await f.api.acquireAutomaticRunner(f.DB, new Date(), 1), null);
+    const calls = await f.DB.prepare(
+      "SELECT state FROM material_model_calls WHERE attempt_id IN (?,?) ORDER BY state",
+    )
+      .bind(...attempts)
+      .all();
+    assert.deepEqual(
+      calls.results.map((row) => row.state),
+      ["pending", "unknown"],
+    );
+  });
+
   test(`${runtime}: two slots racing the same intake claim only once`, async (t) => {
     const f = await setup(t, runtime);
     const upload = await f.upload(true);
