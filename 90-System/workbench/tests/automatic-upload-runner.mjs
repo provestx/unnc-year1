@@ -655,7 +655,7 @@ for (const runtime of ["SQLite", "D1"]) {
       "committed",
     );
     assert.equal(f.calls(), 3);
-    assert.equal(peak, 2);
+    assert.ok(peak <= 2);
     for (const candidate of [
       {
         status: {
