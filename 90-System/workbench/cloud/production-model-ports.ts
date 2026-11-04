@@ -76,6 +76,9 @@ import { createProductionDeepSeekTransport } from "./production-deepseek";
 import {
   deepSeekUsageCostMicros,
   INTAKE_SYSTEM_PROMPT,
+  INTAKE_LEGACY_SYSTEM_PROMPT,
+  INTAKE_RECALL_ONLY_LEGACY_TEMPLATE_ID,
+  INTAKE_RECALL_ONLY_LEGACY_SYSTEM_PROMPT,
   INTAKE_NO_EXERCISES_SYSTEM_PROMPT,
   INTAKE_NO_EXERCISES_TEMPLATE_ID,
   INTAKE_RECALL_ONLY_TEMPLATE_ID,
@@ -138,7 +141,17 @@ export type ProductionModelDomainOptions = {
 
 export function managedProductionModelTemplates(): ModelTemplate[] {
   return [
-    { id: "intake-v1", purpose: "intake_draft", text: INTAKE_SYSTEM_PROMPT },
+    {
+      id: "intake-v1",
+      purpose: "intake_draft",
+      text: INTAKE_LEGACY_SYSTEM_PROMPT,
+    },
+    { id: "intake-v2", purpose: "intake_draft", text: INTAKE_SYSTEM_PROMPT },
+    {
+      id: INTAKE_RECALL_ONLY_LEGACY_TEMPLATE_ID,
+      purpose: "intake_draft",
+      text: INTAKE_RECALL_ONLY_LEGACY_SYSTEM_PROMPT,
+    },
     {
       id: INTAKE_RECALL_ONLY_TEMPLATE_ID,
       purpose: "intake_draft",
@@ -1170,7 +1183,12 @@ export async function createProductionModelDomainPorts(
           [
             INTAKE_NO_EXERCISES_TEMPLATE_ID,
             INTAKE_RECALL_ONLY_TEMPLATE_ID,
+            INTAKE_RECALL_ONLY_LEGACY_TEMPLATE_ID,
           ].includes(t.id)
+        ) &&
+        !(
+          t.id === "intake-v1" &&
+          options.templates.some((item) => item.id === "intake-v2")
         ) &&
         !(
           t.id === "learning-v1" &&
@@ -1282,6 +1300,12 @@ export async function createProductionModelDomainPorts(
         ? {
             intakeNoExercises: INTAKE_NO_EXERCISES_TEMPLATE_ID,
             intakeRecall: INTAKE_RECALL_ONLY_TEMPLATE_ID,
+            ...(options.templates.some((t) => t.id === "intake-v2")
+              ? {
+                  intakeLegacy: "intake-v1",
+                  intakeRecallLegacy: INTAKE_RECALL_ONLY_LEGACY_TEMPLATE_ID,
+                }
+              : {}),
           }
         : {}),
       learning: template("private_learning_grade"),

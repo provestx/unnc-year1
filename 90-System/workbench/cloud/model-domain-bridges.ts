@@ -107,6 +107,8 @@ export type ModelDomainBridgeOptions = {
     intake: string;
     intakeNoExercises?: string;
     intakeRecall?: string;
+    intakeLegacy?: string;
+    intakeRecallLegacy?: string;
     learning: string;
     learningLegacy?: string;
   };
@@ -599,78 +601,94 @@ function bridge(
                   originalSha256: resolved.originalSha256,
                 },
         };
-        let previous: string | null = null;
-        if (alignedRecall) {
-          // An existing operation is bound to its exact original provider body.
-          // Recover old low-reasoning captures with that body; only new calls use
-          // the same non-reasoning mode as initial upload recognition.
-          const deadline = AbortSignal.timeout(
-            options.execution.intakeTimeoutMs ??
-              options.execution.timeoutMs ??
-              15000,
-          );
-          const readSignal = signal
-            ? AbortSignal.any([signal, deadline])
-            : deadline;
-          let stopRead: (() => void) | undefined;
-          try {
-            if (readSignal.aborted)
-              throw new IntakeError("UNAVAILABLE", 503, true);
-            const stopped = new Promise<never>((_resolve, reject) => {
-              stopRead = () =>
-                reject(new IntakeError("UNAVAILABLE", 503, true));
-              readSignal.addEventListener("abort", stopRead, { once: true });
-              if (readSignal.aborted) stopRead();
-            });
-            previous = await Promise.race([
-              options.execution.store.read(
-                `execution.${account(resolved.actor)}.${resolved.operationId}`,
-              ),
-              stopped,
-            ]);
-          } catch (error) {
-            executionEntered = true; // A previous provider dispatch cannot be ruled out.
-            throw error;
-          } finally {
-            if (stopRead) readSignal.removeEventListener("abort", stopRead);
-          }
-        }
-        let aligned: PreparedModelRequest | undefined;
-        let preparationFailure: unknown;
+        let previous: string | null;
+        const deadline = AbortSignal.timeout(
+          options.execution.intakeTimeoutMs ??
+            options.execution.timeoutMs ??
+            15000,
+        );
+        const readSignal = signal
+          ? AbortSignal.any([signal, deadline])
+          : deadline;
+        let stopRead: (() => void) | undefined;
         try {
-          aligned = await prepareModelRequest(
-            options.authority,
-            requestInput,
-            now(),
-          );
+          const stopped = new Promise<never>((_resolve, reject) => {
+            stopRead = () => reject(new IntakeError("UNAVAILABLE", 503, true));
+            readSignal.addEventListener("abort", stopRead, { once: true });
+            if (readSignal.aborted) stopRead();
+          });
+          previous = await Promise.race([
+            options.execution.store.read(
+              `execution.${account(resolved.actor)}.${resolved.operationId}`,
+            ),
+            stopped,
+          ]);
         } catch (error) {
-          if (previous === null) throw error;
-          preparationFailure = error;
+          executionEntered = true;
+          throw error;
+        } finally {
+          if (stopRead) readSignal.removeEventListener("abort", stopRead);
         }
-        let prepared = aligned;
+        let priorHash: unknown;
         if (previous !== null) {
-          let priorHash: unknown;
+          executionEntered = true;
           if (previous.length <= 600000) {
             try {
               priorHash = JSON.parse(previous).requestHash;
             } catch {
-              /* Executor rejects invalid stored state. */
-            }
-          }
-          if (!aligned || priorHash !== aligned.requestHash) {
-            try {
-              prepared = await prepareModelRequest(
-                options.authority,
-                { ...requestInput, legacyRecallReasoning: true },
-                now(),
-              );
-            } catch (error) {
-              throw preparationFailure ?? error;
+              /* fail closed */
             }
           }
         }
+        const legacyTemplate =
+          input.generationIntent === "recall_questions"
+            ? options.templates.intakeRecallLegacy
+            : input.generateExercises === false
+              ? undefined
+              : options.templates.intakeLegacy;
+        const templateIds =
+          previous !== null && legacyTemplate
+            ? [templateId, legacyTemplate]
+            : [templateId];
+        let prepared: PreparedModelRequest | undefined;
+        for (const candidateTemplate of templateIds) {
+          for (const legacyReasoning of alignedRecall
+            ? [false, true]
+            : [false]) {
+            let candidate: PreparedModelRequest;
+            try {
+              candidate = await prepareModelRequest(
+                options.authority,
+                {
+                  ...requestInput,
+                  templateId: candidateTemplate,
+                  ...(legacyReasoning
+                    ? { legacyRecallReasoning: true as const }
+                    : {}),
+                },
+                now(),
+              );
+            } catch (error) {
+              if (
+                error instanceof IntakeError &&
+                error.failureReason === "request_bytes"
+              )
+                continue;
+              throw error;
+            }
+            if (previous === null || candidate.requestHash === priorHash) {
+              prepared = candidate;
+              break;
+            }
+          }
+          if (prepared) break;
+        }
         if (!prepared)
-          throw preparationFailure ?? new IntakeError("UNAVAILABLE", 503, true);
+          throw new IntakeError(
+            previous === null ? "UNAVAILABLE" : "IDEMPOTENCY_CONFLICT",
+            previous === null ? 503 : 409,
+            previous === null,
+          );
         contexts.set(prepared, {
           kind: "intake",
           input: { ...input, signal },

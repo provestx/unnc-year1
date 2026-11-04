@@ -1618,7 +1618,15 @@ test("completed old Luna question capture recovers without another charge or sen
   };
   const authority = api.createSyntheticModelProofAuthority(
     { ...e, provider: "openai" },
-    [...templates, template],
+    [
+      ...templates,
+      template,
+      {
+        id: "intake-recall-only-v2",
+        purpose: "intake_draft",
+        text: "SYNTHETIC current recall",
+      },
+    ],
   );
   const input = { ...f.intake, generationIntent: "recall_questions" };
   const text = JSON.stringify({
@@ -1706,7 +1714,11 @@ test("completed old Luna question capture recovers without another charge or sen
   const before = await f.store.read("platform-ai-budget");
   const pair = f.bridge({
     authority,
-    templates: { ...opts.templates, intakeRecall: template.id },
+    templates: {
+      ...opts.templates,
+      intakeRecall: "intake-recall-only-v2",
+      intakeRecallLegacy: template.id,
+    },
     resolveIntake: async () => ({
       ...f.resolved,
       committedQuestionGeneration: true,
@@ -3160,4 +3172,33 @@ test("recall partial feedback crosses executor validation and durable receipt re
     output,
   );
   assert.equal(calls, 1);
+});
+
+test("old material template recovers after upgrade without another provider send", async (t) => {
+  const f = await fixture(t);
+  const current = {
+    id: "intake-v2-test",
+    purpose: "intake_draft",
+    text: "SYNTHETIC updated intake prompt",
+  };
+  const authority = api.createSyntheticModelProofAuthority(evidence, [
+    ...templates,
+    current,
+  ]);
+  const oldBridge = f.bridge({ authority });
+  const before = await oldBridge.draftProvider.classify(f.intake);
+  assert.equal(f.sends(), 1);
+  const upgraded = f.bridge({
+    authority,
+    templates: {
+      ...f.options().templates,
+      intake: current.id,
+      intakeLegacy: "domain-intake_draft",
+    },
+  });
+  assert.deepEqual(
+    await upgraded.draftProvider.recoverCaptured(f.intake),
+    before,
+  );
+  assert.equal(f.sends(), 1);
 });
