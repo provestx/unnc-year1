@@ -651,3 +651,9 @@
 - PR #298 run [41784896439](https://github.com/provestx/unnc-year1/actions/runs/41784896439)，候选 `e9a2334fdb38c3504a890bd30a00dc1370bfd3e9` 的两项登录 challenge 失败：共享维护 fixture 已创建邮箱表，原登录 fixture 又重复执行相同迁移。移除重复初始化并保留真实登录、CSRF、过期和拒绝断言后，本地两项通过；该 run 的后续测试未执行。
 - PR #297 run [41786783178](https://github.com/provestx/unnc-year1/actions/runs/41786783178)，候选 `54b75211c4d7b6fe1e0da856dbfdd910621597f8` 的 `phase15-production-bootstrap` 在确认任务后读取本人任务返回 503。隔离 fixture 只加载到 0012，缺少当前任务投影依赖的 `0015-task-manual-material.sql`；补齐既有本地 schema 后，原确认回执、费用、个人隔离与原件断言通过。生产未执行迁移，CI 后续范围尚未执行。
 - 本地整个装配测试文件 25 项中 24 项通过；一项 SQLite 用例遇到本地连接关闭（`fetch failed`），同一用例单独重跑通过，原因尚不确定，不能将整文件记为通过。
+
+## 2026-11-04：PR305 美元已结算额度候选格式检查
+
+- 格式 run [41798239580](https://github.com/provestx/unnc-year1/actions/runs/41798239580)，候选及实际 checkout `315a477279147e3f617441d1d2cf6caa64d0215e`；Prettier 对 `cloud/production-model-ports.ts` 报错，其余结果以对应 run 为准。未把该 run 记为通过。
+- 已对该文件运行锁定版本 Prettier；本地完整格式检查通过。关联的 Node 本地测试首轮有一项旧错误类型断言失败，原始 `10fce661` 上可复现：服务端已返回证明未发送的 `ModelNotSentError`，夹具仍期待旧名称。更新断言并保留错误码、状态与可重试断言后，45 项定向测试通过。
+- feature run [41798239600](https://github.com/provestx/unnc-year1/actions/runs/41798239600) 另行执行；结果以该 run 和实际 checkout 为准，不能将旧候选证据记作新候选实测。未部署。
