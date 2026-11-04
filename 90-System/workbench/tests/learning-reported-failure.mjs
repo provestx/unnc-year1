@@ -173,10 +173,12 @@ async function fixture(t, fault, runtime) {
           finish_reason: "stop",
           message: {
             role: "assistant",
-            // Reproduce the observed validation STAGE without claiming these
-            // synthetic bytes were present in the unavailable live response.
+            // A non-text envelope is rejected after usage is reported. Ordinary
+            // recall's malformed text now remains visible as an ungraded item.
             content:
-              '```json\n{"schemaVersion":"unnc-private-grade-v1","items":',
+              fault === "malformed_content"
+                ? '```json\n{"schemaVersion":"unnc-private-grade-v1","items":'
+                : null,
           },
         },
       ],
@@ -218,7 +220,7 @@ async function fixture(t, fault, runtime) {
 
 for (const runtime of ["SQLite", "D1"])
   for (const fault of ["none", "persist_ack", "ledger_ack"])
-    test(`${runtime}: reported output rejection reaches service only after acknowledged execution and actual learning ledger settlement (${fault})`, async (t) => {
+    test(`${runtime}: reported invalid envelope reaches service only after acknowledged execution and actual learning ledger settlement (${fault})`, async (t) => {
       const f = await fixture(t, fault, runtime);
       const reported = fault === "none";
       await assert.rejects(
@@ -274,8 +276,8 @@ for (const runtime of ["SQLite", "D1"])
       assert.equal(execution.state, "unknown");
       assert.equal(execution.failurePhase, "response_validation");
       assert.deepEqual(execution.failureDiagnostic, {
-        validationStage: "inner_json",
-        reason: "json_structure",
+        validationStage: "envelope",
+        reason: "envelope_content",
       });
       assert.equal(execution.result.billing, "reported");
       assert.equal(execution.receipt, undefined);
@@ -316,3 +318,69 @@ for (const runtime of ["SQLite", "D1"])
         f.oldRows,
       );
     });
+
+for (const runtime of ["SQLite", "D1"])
+  test(`${runtime}: malformed recall text preserves failure and reported usage without a second send`, async (t) => {
+    const f = await fixture(t, "malformed_content", runtime);
+    const first = await f.service.executeGrade(
+      f.actor,
+      f.queued.sessionId,
+      f.queued.operationId,
+    );
+    assert.equal(first.state, "complete");
+    const row = await f
+      .nativePrepare(
+        "SELECT payload FROM private_learning_sessions WHERE owner_id=? AND session_id=?",
+      )
+      .bind(ALICE, f.queued.sessionId)
+      .first();
+    const session = JSON.parse(row.payload);
+    assert.equal(session.job.state, "complete");
+    assert.equal(session.job.delivery, "returned");
+    assert.equal(session.answers[0].text, f.answer);
+    assert.equal(session.answers[0].grade, null);
+    assert.equal(session.job.validatedGrade.items.length, 0);
+    assert.equal(session.job.validatedGrade.failures.length, 1);
+    assert.equal(session.job.validatedGrade.failures[0].reason, "missing");
+    assert.equal(
+      typeof session.job.validatedGrade.formatUnmatched.raw,
+      "string",
+    );
+    const usage = await f
+      .nativePrepare(
+        "SELECT state,charged_cost_micros FROM ai_daily_usage WHERE attempt_id NOT IN (?,?) AND state!='imported'",
+      )
+      .bind(...f.oldUnknown)
+      .first();
+    assert.deepEqual(
+      { state: usage.state, charged: usage.charged_cost_micros },
+      { state: "settled", charged: 2080 },
+    );
+    const replay = await f.service.executeGrade(
+      f.actor,
+      f.queued.sessionId,
+      f.queued.operationId,
+    );
+    assert.equal(replay.state, "complete");
+    assert.equal(f.sends(), 1);
+    assert.deepEqual(
+      await f
+        .nativePrepare(
+          "SELECT state,charged_cost_micros FROM ai_daily_usage WHERE attempt_id NOT IN (?,?) AND state!='imported'",
+        )
+        .bind(...f.oldUnknown)
+        .first(),
+      usage,
+    );
+    assert.deepEqual(
+      await Promise.all(
+        f.oldUnknown.map((id) =>
+          f
+            .nativePrepare("SELECT * FROM ai_daily_usage WHERE attempt_id=?")
+            .bind(id)
+            .first(),
+        ),
+      ),
+      f.oldRows,
+    );
+  });
