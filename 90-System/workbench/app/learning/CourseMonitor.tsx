@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   useIdleMemoryWarm,
   useMemoryRead,
@@ -65,6 +65,22 @@ async function loadMonitor(signal: AbortSignal): Promise<CourseMonitoring> {
     ).monitor;
 }
 
+async function loadMonitorCourses(
+  accountId: string,
+  grantRevision: string,
+  csrfToken: string,
+  signal: AbortSignal,
+  force = false,
+) {
+  return coursesSchema.parse(
+    await readSharedCourseCatalog(
+      { accountId, grantRevision, csrfToken },
+      signal,
+      { force },
+    ),
+  ).courses;
+}
+
 export function WarmCourseMonitor({
   principal,
   csrfToken,
@@ -73,11 +89,26 @@ export function WarmCourseMonitor({
   csrfToken: string;
 }) {
   const accountId = principal.kind === "account" ? principal.accountId : "";
+  const grantRevision =
+    principal.kind === "account" ? principal.grantRevision : "";
+  const loadCourses = useCallback(
+    (signal: AbortSignal) =>
+      loadMonitorCourses(accountId, grantRevision, csrfToken, signal),
+    [accountId, grantRevision, csrfToken],
+  );
+  const eligible = canUsePrivateLearning(principal) && Boolean(csrfToken);
   useIdleMemoryWarm(
     `learning:monitor:${accountId}`,
     accountId,
     loadMonitor,
-    canUsePrivateLearning(principal) && Boolean(csrfToken),
+    eligible,
+    30_000,
+  );
+  useIdleMemoryWarm(
+    `courses:monitor:${accountId}`,
+    accountId,
+    loadCourses,
+    eligible,
     30_000,
   );
   return null;
@@ -156,17 +187,13 @@ export function CourseMonitor({
         throw new Error("Course access unavailable");
       const force = forceCourseRead.current;
       forceCourseRead.current = false;
-      return coursesSchema.parse(
-        await readSharedCourseCatalog(
-          {
-            accountId: principal.accountId,
-            grantRevision: principal.grantRevision,
-            csrfToken,
-          },
-          signal,
-          { force },
-        ),
-      ).courses;
+      return loadMonitorCourses(
+        principal.accountId,
+        principal.grantRevision,
+        csrfToken,
+        signal,
+        force,
+      );
     },
     {
       enabled: eligible,
