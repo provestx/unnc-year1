@@ -27,7 +27,7 @@ export function prepareContainerApplicationRequests({ version, images } = {}) {
 export async function verifyPrivateContainerReadiness({ probe } = {}) {
   if (typeof probe !== "function") throw Error("Private readiness transport unavailable");
   for (const { kind, binding } of services) {
-    const response = await probe(binding, { signal: AbortSignal.timeout(15000) });
+    const response = await probe(binding, { signal: AbortSignal.timeout(30000) });
     if (!(response instanceof Response) || response.status !== 200 || !response.body)
       throw Error(`Private ${kind} container readiness not confirmed`);
     const reader = response.body.getReader(), bytes = [];
@@ -42,4 +42,16 @@ export async function verifyPrivateContainerReadiness({ probe } = {}) {
     } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
   }
   return { allPrivateContainersReady: true, uploadEnabled: false, fullUploadVerified: false };
+}
+
+// Only a Wrangler dev server bound to the runner's loopback is accepted.
+export function createLoopbackHealthProbe({ port, request = fetch } = {}) {
+  if (!Number.isSafeInteger(port) || port < 1 || port > 65535 || typeof request !== "function")
+    throw Error("Loopback probe transport unavailable");
+  const paths = { LARGE_PDF_CONTAINER: "pdf", LARGE_OFFICE_CONTAINER: "office", LARGE_IMAGE_CONTAINER: "image" };
+  return async (binding, { signal } = {}) => {
+    const kind = paths[binding];
+    if (!kind) throw Error("Unknown private health binding");
+    return request(`http://127.0.0.1:${port}/ready/${kind}`, { method: "GET", redirect: "error", cache: "no-store", signal });
+  };
 }
