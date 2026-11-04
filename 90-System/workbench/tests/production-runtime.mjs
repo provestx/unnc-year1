@@ -86,12 +86,20 @@ function maintenanceDb(payload = null) {
 }
 test("identity route never waits for or reads AI assembly", async () => {
   const env = {
-    ACCOUNTS_ENABLED: "true", STAGE2_ACCESS_ENABLED: "true", MODEL_PROVIDER: "openai",
+    ACCOUNTS_ENABLED: "true",
+    STAGE2_ACCESS_ENABLED: "true",
+    MODEL_PROVIDER: "openai",
     DB: maintenanceDb(),
-    get MATERIAL_ORIGINALS() { throw new Error("AI assembly must not be read"); },
+    get MATERIAL_ORIGINALS() {
+      throw new Error("AI assembly must not be read");
+    },
     onCloudRequest: () => new Response("identity reached"),
   };
-  const result = await worker.fetch(new Request("https://workbench.invalid/api/local/v2/me"), env, {});
+  const result = await worker.fetch(
+    new Request("https://workbench.invalid/api/local/v2/me"),
+    env,
+    {},
+  );
   assert.equal(result.status, 200);
   assert.equal(await result.text(), "identity reached");
 });
