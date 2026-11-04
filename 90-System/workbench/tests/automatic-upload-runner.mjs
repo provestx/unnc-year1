@@ -949,8 +949,10 @@ for (const runtime of ["SQLite", "D1"]) {
         return trustedDraft(input);
       },
     });
-    const a = await f.upload(true, COURSE_ID, ALICE);
-    const b = await f.upload(true, COURSE_ID, BOB);
+    const [a, b] = await Promise.all([
+      f.upload(true, COURSE_ID, ALICE),
+      f.upload(true, COURSE_ID, BOB),
+    ]);
     const running = f.runAutomatic();
     try {
       await Promise.race([
