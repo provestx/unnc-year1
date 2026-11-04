@@ -1570,7 +1570,7 @@ function WorkbenchContent() {
       if (silentRetry) clearTimeout(silentRetry);
       silentRetry = null;
       lastSessionValidation.current = Date.now();
-      if (!silent) {
+      if (!silent && !confirmedSession.current) {
         concealSession();
         setSessionValidationPending(true);
       }
@@ -1581,7 +1581,12 @@ function WorkbenchContent() {
       const current = () => active && sequence === validationSequence;
       const unavailable = () => {
         if (!current() || sessionEnded.current) return;
-        if (silent && confirmedSession.current) {
+        if (
+          confirmedSession.current &&
+          !document.documentElement.hasAttribute(
+            "data-workbench-session-hidden",
+          )
+        ) {
           // A transport failure adds no new identity evidence. Keep only the
           // previously confirmed account/scope and its mounted drafts usable;
           // every write still revalidates the current cookie/CSRF on the server.
