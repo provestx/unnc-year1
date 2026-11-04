@@ -308,7 +308,7 @@ try {
           ),
         owner,
       );
-    // A different tab can archive or restore while an older read is in flight.
+    // A confirmed write can change the data while an older read is in flight.
     held = true;
     const staleArrival = new Promise((r) => (arrive = r));
     await invalidateLearning();

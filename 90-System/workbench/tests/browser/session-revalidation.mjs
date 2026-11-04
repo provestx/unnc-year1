@@ -1597,6 +1597,11 @@ try {
     async () => {
       const { context, page } = await alicePdfTab();
       let hits = 0;
+      let workspaceReads = 0;
+      page.on("request", (request) => {
+        if (new URL(request.url()).pathname === "/api/local/data")
+          workspaceReads++;
+      });
       const fault = async (route) => {
         hits++;
         await route.fulfill({ status: 503, json: { error: "Unavailable" } });
@@ -1618,6 +1623,11 @@ try {
         );
         await second;
         assert.equal(hits, 2, "The background check retries once");
+        assert.equal(
+          workspaceReads,
+          0,
+          "bfcache must not reload the workspace",
+        );
         await silentPending(page);
         const input = page.getByLabel("跳转页码", { exact: true });
         await input.fill("8");
@@ -1631,6 +1641,19 @@ try {
         await trigger(page, "focus");
         await recovered;
         assert.equal(await input.inputValue(), "8");
+        const restored = page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname === "/auth/me" &&
+            response.status() === 200,
+        );
+        await trigger(page, "pageshow");
+        await restored;
+        await page.waitForTimeout(200);
+        assert.equal(
+          workspaceReads,
+          0,
+          "successful bfcache validation must not reload the workspace",
+        );
         cases.push({
           trigger: "pageshow",
           fault: "HTTP 503",

@@ -64,7 +64,9 @@ try {
         body: JSON.stringify({ error: "synthetic unavailable" }),
       });
     }
-    const response = await route.fetch();
+    const headers = await route.request().allHeaders();
+    delete headers["if-none-match"];
+    const response = await route.fetch({ headers });
     const json = await response.json();
     if (hold) {
       hold = false;

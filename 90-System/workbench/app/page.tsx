@@ -2230,15 +2230,17 @@ function WorkbenchContent() {
                 showControls={view === "sync"}
                 onBlocked={setMaintenanceBlocked}
               />
-              {data?.readWarnings?.map((warning, i) => (
-                <p
-                  key={warning.area + ":" + i}
-                  role="status"
-                  className="sync-warning"
-                >
-                  {warning.message}
-                </p>
-              ))}
+              {data?.readWarnings
+                ?.filter((warning) => warning.area !== "device-cache")
+                .map((warning, i) => (
+                  <p
+                    key={warning.area + ":" + i}
+                    role="status"
+                    className="sync-warning"
+                  >
+                    {warning.message}
+                  </p>
+                ))}
               {taskReadError && (
                 <div role="alert" className="error-box">
                   任务状态读取失败：{taskReadError}。上次有效任务仍保留。
