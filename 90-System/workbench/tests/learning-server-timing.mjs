@@ -110,7 +110,7 @@ test("session read and quota read overlap without weakening receipt or result ch
     console.log(
       "SYNTHETIC_GRADING_STAGE " + JSON.stringify({ path, elapsedMs, events }),
     );
-    observations.push([...events]);
+    observations.push({ path, events: [...events] });
     assert.equal(response.status, 200, JSON.stringify(body));
     return body;
   };
@@ -138,11 +138,19 @@ test("session read and quota read overlap without weakening receipt or result ch
   assert.equal(report.session.job.state, "complete");
   assert.ok(report.session.answers[0].grade);
   assert.equal(f.counters.sends, 1);
-  for (const observation of observations)
-    assert.ok(
-      observation.indexOf("quota-start") < observation.indexOf("read-end"),
-      "quota must start before the independent session read finishes",
-    );
+  for (const observation of observations) {
+    if (observation.path === "answer") {
+      assert.ok(observation.events.includes("read-end"));
+      assert.equal(observation.events.includes("quota-start"), false);
+    } else {
+      assert.ok(
+        observation.events.indexOf("quota-start") >= 0 &&
+          observation.events.indexOf("quota-start") <
+            observation.events.lastIndexOf("read-end"),
+        "quota must start before the independent session read finishes",
+      );
+    }
+  }
 });
 
 test("delayed synthetic model is called once and its validated result is persisted before report read", async (t) => {
@@ -202,14 +210,16 @@ for (const failedRead of ["session", "quota"]) {
       ...mutation(opened),
       questionId: "SYN-Q1",
       answer: "SYNTHETIC_REPLAY",
-      draft: true,
+      draft: failedRead === "session",
     };
     let fail = true;
+    let sessionReads = 0;
     const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     const learning = Object.create(f.service);
     learning.readSession = async (...args) => {
+      sessionReads++;
       await delay(failedRead === "session" ? 60 : 5);
-      if (fail && failedRead === "session")
+      if (fail && failedRead === "session" && sessionReads > 1)
         throw Error("synthetic read failure");
       return f.service.readSession(...args);
     };
@@ -613,7 +623,7 @@ for (const mode of ["success", "lost-response", "broken-logger"])
       assert.ok(gradeLog.counts[metric] >= 1, metric);
     const saveLog = logs.find((entry) => entry.route === "answer");
     assert.ok(saveLog.counts.readback >= 1);
-    assert.ok(saveLog.counts.quota >= 1);
+    assert.equal(saveLog.counts.quota ?? 0, 0);
     const serialized =
       JSON.stringify(logs) + gradedResponse.headers.get("Server-Timing");
     for (const marker of [
