@@ -808,6 +808,99 @@ test("local Worker binding and password recovery use synthetic mail and revoke s
       .bind("guest@synthetic.invalid")
       .first();
     assert.equal(guestBinding.email, "guest@synthetic.invalid");
+    // Current ordinary registration requires an actual one-time school-email
+    // proof. The adapter and addresses are synthetic; no message leaves workerd.
+    async function verifiedSchoolForm(email) {
+      const initial = await call("/auth/register");
+      const requested = await call("/auth/registration-verification", {
+        method: "POST",
+        cookie: getCookie(initial, "workbench-local-csrf"),
+        fields: { csrfToken: csrf(initial), action: "issue", email },
+      });
+      assert.match(requested.text, /请求已提交/);
+      const message = JSON.parse((await call("/__synthetic_mail")).text).find(
+        (item) => item.email === email && item.purpose === "bind-email",
+      );
+      assert.match(message?.code ?? "", /^\d{6}$/);
+      const verified = await call("/auth/registration-verification", {
+        method: "POST",
+        cookie: getCookie(requested, "workbench-local-csrf"),
+        fields: {
+          csrfToken: csrf(requested),
+          action: "verify",
+          email,
+          code: message.code,
+        },
+      });
+      const proof = verified.text.match(
+        /name="ordinaryProof" value="([a-f0-9]{64})"/,
+      )?.[1];
+      assert.ok(proof);
+      return { verified, proof };
+    }
+    async function registerSchool(username, email) {
+      const { verified, proof } = await verifiedSchoolForm(email);
+      const fields = {
+        csrfToken: csrf(verified),
+        username,
+        studentEmail: email,
+        password: old,
+        confirmPassword: old,
+        registrationPassword: beta,
+        ordinaryProof: proof,
+      };
+      const cookie = getCookie(verified, "workbench-local-csrf");
+      const crossOrigin = await call("/auth/register", {
+        method: "POST",
+        cookie,
+        fields,
+        extraHeaders: { Origin: "https://attacker.invalid" },
+      });
+      assert.equal(crossOrigin.status, 403);
+      const attempts = await Promise.all([
+        call("/auth/register", { method: "POST", cookie, fields }),
+        call("/auth/register", { method: "POST", cookie, fields }),
+      ]);
+      assert.equal(
+        attempts.filter((attempt) => attempt.status === 303).length,
+        1,
+      );
+      const created = attempts.find((attempt) => attempt.status === 303);
+      const replayPage = await call("/auth/register");
+      const replay = await call("/auth/register", {
+        method: "POST",
+        cookie: getCookie(replayPage, "workbench-local-csrf"),
+        fields: {
+          ...fields,
+          username: username + "2",
+          csrfToken: csrf(replayPage),
+        },
+      });
+      assert.notEqual(replay.status, 303);
+      return getCookie(created, "workbench-local");
+    }
+    const schoolA = await registerSchool(
+      "schoolcasea",
+      "school-a@nottingham.edu.cn",
+    );
+    const schoolB = await registerSchool(
+      "schoolcaseb",
+      "school-b@nottingham.edu.cn",
+    );
+    const meA = JSON.parse((await call("/auth/me", { cookie: schoolA })).text);
+    const meB = JSON.parse((await call("/auth/me", { cookie: schoolB })).text);
+    assert.equal(meA.account.username, "schoolcasea");
+    assert.equal(meB.account.username, "schoolcaseb");
+    assert.notEqual(meA.account.id, meB.account.id);
+    assert.notEqual(schoolA, schoolB);
+    const crossLogout = await call("/auth/logout", {
+      method: "POST",
+      cookie: schoolA,
+      extraHeaders: { "X-Workbench-CSRF": meB.csrfToken },
+    });
+    assert.equal(crossLogout.status, 403);
+    assert.equal((await call("/auth/me", { cookie: schoolA })).status, 200);
+    assert.equal((await call("/auth/me", { cookie: schoolB })).status, 200);
     assert.equal(
       (await call("/auth/email-invites", { cookie: guestSession })).status,
       403,
