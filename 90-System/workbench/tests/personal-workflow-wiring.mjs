@@ -517,7 +517,8 @@ test("publish reuses the one saved backup, applies once, publishes read-only, an
 });
 test("large candidate uses the existing checkpoint without migration or traffic selection", async (t) => {
   const f = fixture(t);
-  await runPersonalReleaseWorkflow({ ...f.options, mode: "prepare" });
+  await f.options.backup({ directory: f.directory });
+  assert.equal((await runPersonalReleaseWorkflow({ ...f.options, mode: "large-prepare" })).status, "large-candidate-prepared");
   const id = "11111111-1111-4111-8111-111111111111";
   const uploadLargeCandidate = async ({ sha: candidateSha, verifySource, checkpoint }) => {
     await verifySource(candidateSha);
@@ -530,6 +531,7 @@ test("large candidate uses the existing checkpoint without migration or traffic 
   assert.equal(result.trafficSelected, false);
   assert.equal(f.calls.includes("migrate"), false);
   assert.equal(f.calls.includes("publish"), false);
+  assert.equal(f.calls.includes("close"), false);
   assert.equal(JSON.parse(fs.readFileSync(path.join(f.directory, "personal-context.json"))).candidateVersionId, id);
   await assert.rejects(runPersonalReleaseWorkflow({ ...f.options, mode: "large-candidate", uploadLargeCandidate }), /ALREADY_STARTED/);
 });
@@ -548,6 +550,17 @@ test("uncertain large candidate upload remains checkpointed and cannot be replay
   assert.equal(calls, 1);
   assert.equal(f.calls.includes("migrate"), false);
   assert.equal(f.calls.includes("publish"), false);
+});
+test("candidate-only workflow saves the checkpoint and never selects production traffic", () => {
+  const workflow = fs.readFileSync(new URL("../../../.github/workflows/publish-site.yml", import.meta.url), "utf8");
+  const job = workflow.split("  large-worker-candidate:")[1].split(/^  [a-z][a-z0-9_-]*:\s*$/m)[0];
+  assert.match(job, /needs: validate_build/);
+  assert.match(job, /group: publish-site/);
+  assert.match(job, /personal-release-workflow\.mjs large-prepare/);
+  assert.match(job, /personal-release-workflow\.mjs large-candidate/);
+  assert.match(job, /if: always\(\) && steps\.prepare\.outcome == 'success'/);
+  assert.match(job, /large-worker-checkpoint-\$\{\{ github\.run_id \}\}/);
+  assert.doesNotMatch(job, /large-upload-0024|versions deploy|release-1-1\.mjs(?! --verify-build)/);
 });
 test("explicit reopen restores an originally absent maintenance row after successful publication", async (t) => {
   const f = fixture(t);

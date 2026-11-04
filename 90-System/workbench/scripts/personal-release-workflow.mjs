@@ -104,7 +104,7 @@ function verifySource({ mode, expectedSha, env, checkout }) {
     !/^[a-f0-9]{40}$/.test(expectedSha ?? "") ||
     expectedSha !== env.GITHUB_SHA ||
     checkout() !== expectedSha ||
-    !["preflight", "prepare", "publish", "resume", "large-candidate"].includes(mode)
+    !["preflight", "prepare", "publish", "resume", "large-prepare", "large-candidate"].includes(mode)
   )
     throw Error("PERSONAL_WORKFLOW_SOURCE_MISMATCH");
 }
@@ -203,6 +203,19 @@ export async function runPersonalReleaseWorkflow({
       verifyArtifact: verifyBuild,
       verifyOriginalRun,
     });
+  }
+  if (mode === "large-prepare") {
+    if (fs.existsSync(contextFile)) throw Error("PERSONAL_PREPARATION_ALREADY_EXISTS");
+    const db = await database(read), query = (sql, params = []) => db.prepare(sql).bind(...params).all();
+    await studyLease("assert", owner, { query });
+    const recovery = JSON.parse(fs.readFileSync(path.join(directory, "recovery.json"), "utf8"));
+    if (recovery.databaseId !== target.databaseId || recovery.sha !== expectedSha ||
+        typeof recovery.recovery?.bookmark !== "string" || !recovery.recovery.bookmark || !fs.statSync(file).size)
+      throw Error("PERSONAL_BACKUP_IDENTITY_MISMATCH");
+    const context = { ...source, contextVersion: 2, phase: "prepared", buildHash, runId,
+      lease: { owner, runId }, recovery: { artifactSha256: digest(fs.readFileSync(file)) } };
+    fs.writeFileSync(contextFile, JSON.stringify(context) + "\n", { mode: 0o600, flag: "wx" });
+    return { status: "large-candidate-prepared", sourceRevision: source.sha, featureEnabled: false };
   }
   if (mode === "prepare") {
     if (fs.existsSync(contextFile) || fs.existsSync(file))
