@@ -91,14 +91,22 @@ export class RoutineFire extends DurableObject<CloudEnv> {
       let delayMs = 5000;
       if (wake && pending && processed.includes(pending.intakeId) &&
           Number.isSafeInteger(pending.completedBatches) && pending.completedBatches > 0) {
-        // Continue immediately only after durable progress. A stalled job
-        // keeps the existing five-second backoff and cannot form a hot loop.
+        // A single bounded marker avoids per-upload accumulation. On a
+        // different upload allow at most one immediate wake per five seconds;
+        // same-upload progress may continue immediately.
         try {
-          const key = `visual-progress:${pending.intakeId}`;
-          const prior = await this.ctx.storage.get<number>(key);
-          if (prior === undefined || prior < pending.completedBatches)
+          const key = "visual-progress:v2";
+          const prior = await this.ctx.storage.get<{ intakeId: string; completedBatches: number; lastImmediateAt: number }>(key);
+          const now = Date.now();
+          const same = prior?.intakeId === pending.intakeId;
+          if ((!prior || (same && prior.completedBatches < pending.completedBatches) ||
+              (!same && Number.isFinite(prior.lastImmediateAt) && now - prior.lastImmediateAt >= 5000)))
             delayMs = 1;
-          await this.ctx.storage.put(key, pending.completedBatches);
+          await this.ctx.storage.put(key, {
+            intakeId: pending.intakeId,
+            completedBatches: pending.completedBatches,
+            lastImmediateAt: delayMs === 1 ? now : prior?.lastImmediateAt ?? now,
+          });
         } catch {
           // Optimization state is optional; never turn a storage error into a
           // tight wake loop or prevent the ordinary delayed continuation.
