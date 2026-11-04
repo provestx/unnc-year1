@@ -120,11 +120,21 @@ test("diagnostics distinguish JSON, envelope, schema, exact evidence and forbidd
   );
   const wrongType = draft();
   wrongType.recallQuestions[0].sources[0].page = "PRIVATE_VALUE";
-  await rejected(() => api.draftValidator.validate(wrongType, input), {
-    reason: "business_schema",
-    schemaPath: "recallQuestions.[].sources.[].page",
-    schemaIssue: "type",
-  });
+  const partial = await api.draftValidator.validate(wrongType, input);
+  assert.equal(partial.recallQuestions?.length ?? 0, 0);
+  assert.ok(partial.warnings.length > 0);
+  await rejected(
+    () =>
+      api.draftValidator.validate(wrongType, {
+        ...input,
+        generateExercises: false,
+      }),
+    {
+      reason: "business_schema",
+      schemaPath: "recallQuestions.[].sources.[].page",
+      schemaIssue: "type",
+    },
+  );
   const mismatch = draft();
   mismatch.classification.evidence[0].excerpt = "PRIVATE_UNGROUNDED_EXCERPT";
   await rejected(() => api.draftValidator.validate(mismatch, input), {
