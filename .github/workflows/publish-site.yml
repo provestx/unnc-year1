@@ -10,10 +10,11 @@ on:
           - large-health
           - large-provision
           - large-migrate
+          - large-activate
         default: code
         required: true
       expected_sha:
-        description: Exact reviewed main SHA for large-migrate
+        description: Exact reviewed main SHA for large-migrate or large-activate
         type: string
         required: false
 permissions:
@@ -147,3 +148,32 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node ../cloud-backup/lease.mjs release
+
+  large-activate:
+    if: github.ref == 'refs/heads/main' && inputs.release_kind == 'large-activate'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: 90-System/workbench
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: 90-System/workbench/package-lock.json
+      - run: npm run install:ci
+      - name: Build exact activation candidate
+        run: npm run build
+        env:
+          CLOUDFLARE_DEPLOY: "1"
+          CLOUDFLARE_CF_FETCH_ENABLED: "false"
+      - name: Activate after coordinated checks
+        run: node scripts/run-large-activation-release.mjs
+        env:
+          EXPECTED_RELEASE_SHA: ${{ inputs.expected_sha }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          GH_TOKEN: ${{ github.token }}

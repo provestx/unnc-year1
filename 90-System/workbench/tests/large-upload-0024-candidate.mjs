@@ -57,6 +57,15 @@ test("initial-only workflow refuses an existing 0024 and does not dispatch a new
   assert.equal(batches, 0);
   assert.equal(f.sql.prepare("SELECT id FROM auth_users").get().id, "synthetic-preserved");
 });
+test("read-only verification never applies a missing migration", async (t) => {
+  const f = await fixture(t); let batches = 0;
+  const observed = { prepare: f.db.prepare, async batch(ops) { batches++; return f.db.batch(ops); } };
+  await assert.rejects(f.migrateLargeUploads(observed, { ...f.options, readOnly: true }), /outcome unconfirmed/);
+  assert.equal(batches, 0);
+  await f.migrateLargeUploads(f.db, f.options);
+  assert.equal((await f.migrateLargeUploads(observed, { ...f.options, readOnly: true })).state, "already-applied-readback-confirmed");
+  assert.equal(batches, 0);
+});
 test("0024 candidate rejects a bad lease, changed schema and predecessor receipt", async (t) => {
   const f = await fixture(t);
   await assert.rejects(f.migrateLargeUploads(f.db, { ...f.options, leaseOwner: "other" }), /outcome unconfirmed/);

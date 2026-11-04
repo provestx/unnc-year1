@@ -16,7 +16,10 @@ export async function assertNoUnfinishedLargeRelease({ query = d1 } = {}) {
   } catch {
     throw Error("Large release checkpoint invalid");
   }
-  if (!record || record.phase !== "container-health-verified")
+  if (
+    !record ||
+    !["container-health-verified", "activation-verified"].includes(record.phase)
+  )
     throw Error(
       "Unfinished large release requires reconciliation before ordinary deployment",
     );
