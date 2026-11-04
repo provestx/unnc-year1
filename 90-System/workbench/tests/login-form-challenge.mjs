@@ -1,14 +1,43 @@
 // Real auth guard and disposable D1; synthetic credentials, no production reads.
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { fixture } from "./fixtures/ordinary-maintenance-fixture.mjs";
+import { ALICE } from "./fixtures/stage2-runtime-fixture.mjs";
+import { hashPassword } from "../cloud/account-crypto.mjs";
+
+async function currentEmailFixture(t) {
+  const f = await fixture(t);
+  const migration = fs
+    .readFileSync(
+      new URL(
+        "../cloud/migrations/0016-email-verification.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    )
+    .replace(/^\s*--.*$/gm, "");
+  const [tables, ...triggers] = migration.split(/(?=CREATE TRIGGER )/);
+  for (const statement of tables
+    .split(";")
+    .map((sql) => sql.trim())
+    .filter(Boolean))
+    await f.run(statement);
+  for (const trigger of triggers) await f.run(trigger.trim());
+  await f.run(
+    "UPDATE auth_users SET password_hash=? WHERE id=?",
+    await hashPassword("synthetic-admin-only"),
+    ALICE,
+  );
+  return f;
+}
 
 test("expired, overwritten and consumed challenges remain 403 with an explicit renewal marker", async (t) => {
-  const f = await fixture(t);
+  const f = await currentEmailFixture(t);
   await f.setMaintenance(false);
   for (const variant of ["expired", "overwritten", "consumed"]) {
     const form = await f.form("/auth/login", {
-      username: "admin",
+      loginEmail: "alice_demo@example.invalid",
       password: "synthetic-admin-only",
     });
     if (variant === "expired")
@@ -33,11 +62,11 @@ test("expired, overwritten and consumed challenges remain 403 with an explicit r
 });
 
 test("cross-origin, malformed forms and wrong credentials never claim a renewable challenge rejection", async (t) => {
-  const f = await fixture(t);
+  const f = await currentEmailFixture(t);
   await f.setMaintenance(false);
   for (const variant of ["cross-origin", "duplicate", "password"]) {
     const form = await f.form("/auth/login", {
-      username: "admin",
+      loginEmail: "alice_demo@example.invalid",
       password:
         variant === "password"
           ? "synthetic-wrong-only"
