@@ -163,7 +163,7 @@ for (const size of ["full", "intermediate", "jpeg"]) test(`synthetic ${size} lar
   const api = await stage2Api(t, { additionalExports: 'export {stageLargeUpload} from "./lib/intake/large-upload-client.ts";' });
   const f = await runtimeFixture(t, { runtime: "SQLite", api,
     beforeRuntime: ({ DB }) => DB.exec(fs.readFileSync(path.join(app, "cloud/migrations/stage2-drafts/0024-large-upload.sql"), "utf8")),
-    extendModules(ports, options, { api: assembly, DB }) { return assembly.createStage2Modules(DB, ports, { ...options, largeUploads: true, largeUploadBucket: bucket, largeImageParser: fetcher }); } });
+    extendModules(ports, options, { api: assembly, DB }) { return assembly.createStage2Modules(DB, ports, { ...options, largeUploads: true, largeUploadBucket: bucket, isolatedLargeOriginals: true, largeImageParser: fetcher }); } });
   let sourceBytes;
   if (size === "full") sourceBytes = syntheticPng;
   else if (size === "intermediate") sourceBytes = await sharp({ create: { width: 2000, height: 1500, channels: 3, background: "white" } }).png({ compressionLevel: 0 }).toBuffer();
@@ -197,6 +197,7 @@ for (const size of ["full", "intermediate", "jpeg"]) test(`synthetic ${size} lar
     assert.equal(ready.document.mediaType, size === "jpeg" ? "image/jpeg" : "image/png");
     const row = await f.DB.prepare("SELECT payload FROM material_intakes WHERE owner_id=?").bind(ALICE).first();
     const stored = JSON.parse(row.payload); assert.equal(stored.pages[0].text, ""); assert.ok(stored.sourceWarnings.includes("大图片已转换为预览用于识别，请对照原件。"));
+    assert.equal(stored.original.privateStorageKey, `original/large/${ALICE}/${stored.original.originalId}`);
     const originalId = ready.receipt.originalId;
     assert.equal((await f.call(BOB, "/materials/original?originalId=" + originalId)).status, 404);
     const confirm = await f.call(ALICE, "/intake/confirm", { method: "POST", input: { contractVersion: "unnc-stage2-v1", operationId: crypto.randomUUID(), intakeId, expectedRevision: ready.revision, draftRevision: ready.revision,
