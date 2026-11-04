@@ -580,6 +580,12 @@ test("container preparation reuses the candidate checkpoint and stays closed", a
   assert.equal(JSON.parse(fs.readFileSync(path.join(f.directory, "personal-context.json"))).phase, "container-applications-verified");
   await assert.rejects(runPersonalReleaseWorkflow(options), /CANDIDATE_UNCONFIRMED/);
   assert.equal(created, 1); assert.equal(f.calls.includes("migrate"), false); assert.equal(f.calls.includes("publish"), false);
+  const healthOptions = { ...f.options, mode: "large-health", readActiveForLarge: async () => ({ id: activeId, version: candidate }),
+    runLargeHealth: async () => ({ allPrivateContainersReady: true, uploadEnabled: false, fullUploadVerified: false }) };
+  await assert.rejects(runPersonalReleaseWorkflow(healthOptions), /ACTIVE_CANDIDATE_UNCONFIRMED/);
+  healthOptions.readActiveForLarge = async () => ({ id: candidateId, version: candidate });
+  assert.equal((await runPersonalReleaseWorkflow(healthOptions)).status, "container-health-verified");
+  assert.equal(JSON.parse(fs.readFileSync(path.join(f.directory, "personal-context.json"))).phase, "container-health-verified");
 });
 test("candidate-only workflow saves the checkpoint and never selects production traffic", () => {
   const workflow = fs.readFileSync(new URL("../../../.github/workflows/publish-site.yml", import.meta.url), "utf8");

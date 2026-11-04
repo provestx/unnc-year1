@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 import proxy from "../cloud/large-health-local-proxy.mjs";
 import { largeHealthProbeConfig } from "../scripts/large-health-probe-config.mjs";
 import { createLoopbackHealthProbe, verifyPrivateContainerReadiness } from "../scripts/large-container-application-candidate.mjs";
+import { runLargePrivateHealth } from "../scripts/run-large-private-health.mjs";
 const app = path.resolve(import.meta.dirname, ".."), require = createRequire(path.join(app, "package.json"));
 const { build } = createRequire(require.resolve("wrangler/package.json"))("esbuild");
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "large-private-health-"));
@@ -47,4 +48,12 @@ test("loopback transport forwards only fixed paths to the named private service"
   assert.equal((await verifyPrivateContainerReadiness({ probe })).allPrivateContainersReady, true);
   assert.equal((await proxy.fetch(new Request("http://127.0.0.1:1234/other"), env)).status, 404);
   assert.throws(() => createLoopbackHealthProbe({ port: 0 }));
+});
+test("the loopback runner closes its proxy on success and failure", async () => {
+  let stops = 0;
+  const start = async () => ({ port: 1234, stop: async () => { stops++; } });
+  const request = async () => new Response("ready");
+  assert.equal((await runLargePrivateHealth({ start, request })).allPrivateContainersReady, true);
+  await assert.rejects(runLargePrivateHealth({ start, request: async () => new Response("unavailable", { status: 503 }) }));
+  assert.equal(stops, 2);
 });

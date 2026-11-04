@@ -104,7 +104,7 @@ function verifySource({ mode, expectedSha, env, checkout }) {
     !/^[a-f0-9]{40}$/.test(expectedSha ?? "") ||
     expectedSha !== env.GITHUB_SHA ||
     checkout() !== expectedSha ||
-    !["preflight", "prepare", "publish", "resume", "large-prepare", "large-images", "large-candidate", "large-containers"].includes(mode)
+    !["preflight", "prepare", "publish", "resume", "large-prepare", "large-images", "large-candidate", "large-containers", "large-health"].includes(mode)
   )
     throw Error("PERSONAL_WORKFLOW_SOURCE_MISMATCH");
 }
@@ -137,6 +137,7 @@ export async function runPersonalReleaseWorkflow({
   createLargeContainers,
   readLargeCandidate,
   readActiveForLarge,
+  runLargeHealth,
   checkout = () =>
     execFileSync("git", ["rev-parse", "HEAD"], {
       cwd: root,
@@ -381,6 +382,27 @@ export async function runPersonalReleaseWorkflow({
       throw Error("PERSONAL_LARGE_CONTAINERS_UNCONFIRMED");
     await checkpoint({ phase: "container-applications-verified", applications: result.applications });
     return { status: "container-applications-verified", featureEnabled: false, containerHealthVerified: false, trafficSelected: false };
+  }
+  if (mode === "large-health") {
+    if (saved.phase !== "container-applications-verified" || !Array.isArray(saved.applications) || saved.applications.length !== 3)
+      throw Error("PERSONAL_LARGE_CONTAINERS_UNCONFIRMED");
+    const promoted = await verifyMain({ sha: source.mainSha, repository: env.GITHUB_REPOSITORY, token: env.GH_TOKEN }, env);
+    if (promoted.mainSha !== source.mainSha || promoted.sha !== source.sha || promoted.tree !== source.tree)
+      throw Error("PERSONAL_REMOTE_SOURCE_CHANGED");
+    const { readActiveVersion } = await import("./release-retained-upload.mjs");
+    const { inspectLargeUploadResourceBindings } = await import("./large-upload-resource-check.mjs");
+    const active = await (readActiveForLarge ?? (() => readActiveVersion(read)))();
+    const check = inspectLargeUploadResourceBindings(active.version);
+    if (active.id !== saved.candidateVersionId || active.version.annotations?.["workers/message"] !== `UNNC Study 1.1 ${source.sha}` ||
+        !check.bindingsReady || !check.switchesDisabled) throw Error("PERSONAL_LARGE_ACTIVE_CANDIDATE_UNCONFIRMED");
+    await checkpoint({ phase: "container-health-starting" });
+    await studyLease("assert", owner, { query });
+    const runHealth = runLargeHealth ?? (await import("./run-large-private-health.mjs")).runLargePrivateHealth;
+    const result = await runHealth();
+    if (result?.allPrivateContainersReady !== true || result.uploadEnabled !== false || result.fullUploadVerified !== false)
+      throw Error("PERSONAL_LARGE_HEALTH_UNCONFIRMED");
+    await checkpoint({ phase: "container-health-verified" });
+    return { status: "container-health-verified", featureEnabled: false, fullUploadVerified: false };
   }
   if (migrationDigest(await snapshot(db)) !== saved.recovery.snapshotHash)
     throw Error("PERSONAL_PRESTATE_CHANGED");
