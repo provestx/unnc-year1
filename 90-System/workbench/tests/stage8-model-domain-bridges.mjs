@@ -349,9 +349,11 @@ async function fixture(t, runtime = "SQLite") {
     const payload = JSON.parse(JSON.parse(body).messages[1].content).source;
     const domain = JSON.parse(payload);
     bodies.push(domain);
-    return envelope(
-      domain.domain === "unnc-intake-model-v1" ? draft(domain) : grade(domain),
-    );
+    if (domain.domain === "unnc-intake-model-v1")
+      return envelope(draft(domain));
+    const modelOutput = grade(domain);
+    for (const item of modelOutput.items) delete item.sources;
+    return envelope(modelOutput);
   };
   const options = () => ({
     authority,
@@ -3148,6 +3150,7 @@ test("recall partial feedback crosses executor validation and durable receipt re
           JSON.parse(JSON.parse(body).messages[1].content).source,
         );
         const output = grade(domain);
+        for (const item of output.items) delete item.sources;
         output.items[0].feedback = "";
         return envelope(output);
       },
@@ -3165,6 +3168,17 @@ test("recall partial feedback crosses executor validation and durable receipt re
       answerId: f.learning.answers[0].answerId,
       questionId: "Q1",
       reason: "invalid",
+      formatRaw: JSON.stringify(
+        {
+          verdict: "correct",
+          errorKind: "none",
+          feedback: "",
+          nextPrompt: "Apply the synthetic concept.",
+        },
+        null,
+        2,
+      ),
+      formatTruncated: false,
     },
   ]);
   assert.deepEqual(
