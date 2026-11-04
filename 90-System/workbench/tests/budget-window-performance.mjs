@@ -546,3 +546,36 @@ test("USD cumulative limits are suspended only inside the window and remain reco
   assert.equal(f.row(first).reserved_cost_micros, 5_000_000);
   assert.equal(f.row(second).reserved_cost_micros, 5_000_000);
 });
+
+test("USD limits follow Beijing day and month while unresolved holds persist", async (t) => {
+  const f = fixture(t, "2026-11-30T15:59:59Z");
+  const makeUsd = (cost = 5_000_000) => {
+    const attemptId = crypto.randomUUID();
+    return request({
+      attemptId,
+      purpose: "upload",
+      questions: 0,
+      reservedCostMicros: cost,
+      budgetBinding: code.encodeBudgetBinding({
+        attemptId,
+        intakeId: crypto.randomUUID(),
+        budgetStage: "standard",
+        model: "gpt-6-luna",
+        budgetCurrency: "USD",
+        quoteCostMicros: cost,
+        inputBytes: 1,
+        maxOutputTokens: 1,
+      }),
+    });
+  };
+  const hold = makeUsd();
+  await f.ledger.reserve(hold);
+  await denied(f.ledger.reserve(makeUsd(1)));
+  f.clock("2026-11-30T16:00:00Z");
+  await denied(f.ledger.reserve(makeUsd(1)));
+  await f.ledger.settle(hold, { billing: "not_sent" });
+  const next = makeUsd();
+  await f.ledger.reserve(next);
+  assert.equal(f.row(next).day, "2026-12-01");
+  await denied(f.ledger.reserve(makeUsd(1)));
+});
