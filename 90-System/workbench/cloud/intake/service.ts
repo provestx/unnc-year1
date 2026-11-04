@@ -1617,6 +1617,36 @@ export class IntakeService implements IntakePort {
       record,
     );
   }
+  // Restore may give an identical object a new R2 version. Rebind only after
+  // rehashing the owner-bound original under the current automatic lease. The
+  // source hash, page plan, operation IDs and capture states never change.
+  async rebindLargePdfOriginal(authority: AutomaticIntakeAuthority, record: IntakeRecord): Promise<IntakeRecord> {
+    const context = automaticAuthorityContext(authority, this.options.repository, record);
+    const prep = record.largePdfPreparation, large = this.options.largeOriginalStorage;
+    if (!prep || record.status.modelJob?.state === "complete") return record;
+    if (!large || prep.originalSha256 !== record.original.serverSha256 || record.original.ownerId !== record.ownerId ||
+        prep.sourceHash !== await requestHash(record.pages) || !["collecting", "ready"].includes(prep.state))
+      throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+    const original = { ownerId: record.ownerId, originalId: record.original.originalId, byteLength: record.byteLength,
+      serverSha256: record.original.serverSha256, ...(isIsolatedLargeOriginal(record.ownerId, record.original.originalId, record.original.privateStorageKey) ? { isolated: true as const } : {}) };
+    if (record.original.privateStorageKey !== `original/${original.isolated ? "large/" : ""}${record.ownerId}/${record.original.originalId}`)
+      throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+    if (await large.matchesVerifiedVersion(original, prep.originalVersion)) return record;
+    const controller = new AbortController();
+    try {
+      const proof = await this.withTimeout(large.verifyOriginal(original, controller.signal), controller);
+      if (!proof) throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+      const version = large.verifiedVersion(original, proof), next = this.next(record);
+      next.largePdfPreparation = { ...prep, originalVersion: version };
+      if (next.status.modelJob) {
+        if (next.status.modelJob.revision !== record.status.revision) throw new IntakeError("REVISION_CONFLICT", 409);
+        next.status.modelJob.revision = next.status.revision;
+      }
+      if (!(await this.options.repository.change(record, next, undefined, context.executionChecks)))
+        throw new IntakeError("REVISION_CONFLICT", 409);
+      return next;
+    } finally { controller.abort(); }
+  }
   async process(
     job: ParseJob,
     requestOperation?: IntakeOperation,
@@ -1763,7 +1793,10 @@ export class IntakeService implements IntakePort {
       )
         throw new IntakeError("INVALID_INPUT");
       const sourceWarnings = [...(document.warnings ?? [])];
-      const preparingVisual = Boolean(largeDocument && document.mediaType === "application/pdf" && document.hasImageObjects && !document.derivedVisualPages &&
+      // Text extraction and pdfimages cannot detect vector diagrams. Every
+      // large PDF without the existing short-scan path therefore needs page
+      // renderings to preserve visual content, subject to batch/cost limits.
+      const preparingVisual = Boolean(largeDocument && document.mediaType === "application/pdf" && !document.derivedVisualPages &&
         automaticChecks.length > 0 && previous.autoProcess && this.options.largePdfParser && originalVersion && hasReviewedIntakeRecovery(this.options.provider));
       const derivedVisuals = document.derivedVisualPages;
       if (derivedVisuals && (!largeDocument || document.mediaType !== "application/pdf" || previous.images ||
@@ -1830,7 +1863,7 @@ export class IntakeService implements IntakePort {
         preparing.largePdfPreparation = { version: 1, originalSha256: previous.original.serverSha256, originalVersion,
           sourceHash: await requestHash(preparing.pages), state: "collecting", images: [] };
         preparing.status.document = intakeDocumentSchema.parse({ mediaType: "application/pdf", sourceUnit: "page",
-          unitCount: preparing.pages.length, visualPageCount: Math.min(preparing.pages.length, 8) });
+          unitCount: preparing.pages.length });
         preparing.workDeadline = null;
         return this.options.repository.change(previous, preparing, undefined, automaticChecks);
       }
@@ -1947,6 +1980,8 @@ export class IntakeService implements IntakePort {
             ...(isIsolatedLargeOriginal(complete.ownerId, complete.original.originalId, complete.original.privateStorageKey) ? { isolated: true as const } : {}) }, prep.originalVersion)))
         throw new IntakeError("SOURCE_UNAVAILABLE", 403);
       const count = complete.pages.length, ready = this.next(complete, "awaiting_confirmation");
+      ready.status.document = intakeDocumentSchema.parse({ mediaType: "application/pdf", sourceUnit: "page",
+        unitCount: count, visualPageCount: Math.min(count, 8) });
       ready.images = complete.largePdfPreparation!.images.slice(0, Math.min(count, 8)).map(({ sha256, byteLength, mediaType }) => ({ sha256, byteLength, mediaType }));
       ready.parsedRevision = ready.status.revision; ready.workDeadline = null;
       ready.status.receipt = { receiptId: crypto.randomUUID(), intakeId: ready.status.intakeId, accountId: ready.ownerId,

@@ -158,30 +158,38 @@ export async function runAutomaticUploads(
         await finish(claimed, "needs_review", "MODEL_DISABLED");
         break;
       }
-      const authority = await authorizeAutomaticIntake(repository, claimed);
+      let currentRecord = claimed;
+      let authority = await authorizeAutomaticIntake(repository, currentRecord);
+      if (stage === "parse" || stage === "recognize") {
+        const rebound = await service.rebindLargePdfOriginal(authority, currentRecord);
+        if (rebound !== currentRecord) {
+          currentRecord = rebound;
+          authority = await authorizeAutomaticIntake(repository, currentRecord);
+        }
+      }
       if (stage === "parse")
         await measureIntake("parse_total", true, () =>
-          service.parseAutomatic(authority, claimed),
+          service.parseAutomatic(authority, currentRecord),
         );
       else if (stage === "recognize") {
         if (resumableBatch)
           await measureIntake("recognize_total", true, () =>
-            service.recoverAutomaticBatches(authority, claimed),
+            service.recoverAutomaticBatches(authority, currentRecord),
           );
         else if (
-          claimed.visualBatches &&
-          claimed.status.modelJob?.state === "queued"
+          currentRecord.visualBatches &&
+          currentRecord.status.modelJob?.state === "queued"
         )
           await measureIntake("recognize_total", true, () =>
-            service.continueAutomaticVisualBatches(authority, claimed),
+            service.continueAutomaticVisualBatches(authority, currentRecord),
           );
         else
           await measureIntake("recognize_total", true, () =>
-            service.recognizeAutomatic(authority, claimed),
+            service.recognizeAutomatic(authority, currentRecord),
           );
       } else
         await measureIntake("archive_total", true, () =>
-          service.confirmAutomatic(authority, claimed),
+          service.confirmAutomatic(authority, currentRecord),
         );
       const latest = await repository.load(id);
       if (

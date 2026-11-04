@@ -198,7 +198,7 @@ test("background preparation resumes mixed PDF across bounded windows before mod
   const baseline = await (await fetch(url + "/parse", { method: "POST", headers, body })).json();
   const row = await f.DB.prepare("SELECT payload FROM material_intakes WHERE intake_id=?").bind(uploaded.intakeId).first(), record = JSON.parse(row.payload);
   record.status.state = "parsing"; record.status.revision = crypto.randomUUID(); record.status.receipt = null;
-  record.status.document = { mediaType: "application/pdf", sourceUnit: "page", unitCount: 33, visualPageCount: 8 };
+  record.status.document = { mediaType: "application/pdf", sourceUnit: "page", unitCount: 33 };
   record.filename = "mixed.pdf"; record.byteLength = body.length; record.original.serverSha256 = sha;
   record.original.privateStorageKey = `original/large/${record.ownerId}/${record.original.originalId}`;
   record.pages = baseline.pages.map((page) => ({ ...page, unit: "page" })); record.workDeadline = null;
@@ -217,11 +217,28 @@ test("background preparation resumes mixed PDF across bounded windows before mod
     assert.equal(await service.continueLargePdfPreparation(record, []), true);
     const pending = await repository.load(uploaded.intakeId);
     assert.equal(pending.status.state, "parsing"); assert.equal(pending.largePdfPreparation.images.length, 32); assert.equal(pending.workDeadline, null);
+    assert.equal(pending.status.document.visualPageCount, undefined);
     assert.equal(await service.continueLargePdfPreparation(pending, []), true);
     const ready = await repository.load(uploaded.intakeId);
     assert.equal(ready.status.state, "awaiting_confirmation"); assert.equal(ready.largePdfPreparation.state, "ready");
-    assert.equal(ready.largePdfPreparation.images.length, 33); assert.equal(ready.status.modelJob.state, "queued");
+    assert.equal(ready.largePdfPreparation.images.length, 33); assert.equal(ready.status.document.visualPageCount, 8); assert.equal(ready.status.modelJob.state, "queued");
   } finally { globalThis.FixedLengthStream = old; }
+});
+
+test("derived page storage rejects the first byte beyond the separate 32 MiB document limit", async (t) => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "large-pdf-quota-")); t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  const entry = path.join(temp, "entry.mjs"), output = path.join(temp, "bundle.mjs");
+  fs.writeFileSync(entry, `export {LargePdfPreparationWriter} from ${JSON.stringify(path.join(app, "cloud/intake/large-pdf-preparation.ts"))};export {requestHash} from ${JSON.stringify(path.join(app, "lib/intake/primitives.ts"))};`);
+  await build({ entryPoints: [entry], outfile: output, bundle: true, platform: "node", format: "esm" });
+  const api = await import(pathToFileURL(output)), pages = Array.from({ length: 135 }, (_, i) => ({ page: i + 1, text: "", unit: "page" }));
+  const remaining = 32 * 1024 * 1024 - 134 * 250_000, bytes = new Uint8Array(remaining + 1);
+  const sha256 = Buffer.from(await crypto.subtle.digest("SHA-256", bytes)).toString("hex");
+  const record = { ownerId: crypto.randomUUID(), original: { serverSha256: "a".repeat(64) }, pages,
+    status: { intakeId: crypto.randomUUID(), state: "parsing" }, largePdfPreparation: { version: 1, originalSha256: "a".repeat(64),
+      originalVersion: "fixture", sourceHash: await api.requestHash(pages), state: "collecting", images: Array.from({ length: 134 }, (_, i) => ({ page: i + 1, byteLength: 250_000 })) } };
+  let writes = 0; const writer = new api.LargePdfPreparationWriter(record, { async largePdfDerivedCapacity() { throw Error("must not reach storage"); } }, { async put() { writes++; } }, [], "fixture");
+  await assert.rejects(writer.append({ page: 135, sha256, byteLength: bytes.length, mediaType: "image/jpeg" }, bytes), (error) => error.status === 413);
+  assert.equal(writes, 0); assert.equal(remaining, 54_432);
 });
 
 test("nine-page scans are not silently presented as fully recognized", async (t) => {
