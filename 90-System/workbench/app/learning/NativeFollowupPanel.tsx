@@ -199,69 +199,87 @@ function BoundFollowupPanel({
     }
     if (retainedGrade.current?.sessionId === id) retainedGrade.current = null;
   };
-  const retainDraft = (value: LearningSession, text: string) => {
-    try {
-      const key = draftKey(value.sessionId);
-      if (text) {
-        const entries = Object.keys(sessionStorage)
-          .filter((entry) => entry.startsWith("learning:followup-draft:"))
-          .map((entry) => {
-            try {
-              return {
-                key: entry,
-                updatedAt:
-                  JSON.parse(sessionStorage.getItem(entry) || "null")
-                    ?.updatedAt || 0,
-              };
-            } catch {
-              return { key: entry, updatedAt: 0 };
-            }
-          })
-          .sort((a, b) => a.updatedAt - b.updatedAt);
-        for (const entry of entries) {
-          if (Date.now() - entry.updatedAt >= 86400000)
-            sessionStorage.removeItem(entry.key);
-        }
-        const retained = entries.filter(
-          (entry) =>
-            sessionStorage.getItem(entry.key) !== null && entry.key !== key,
-        );
-        while (retained.length >= 20)
-          sessionStorage.removeItem(retained.shift()!.key);
-        sessionStorage.setItem(
-          key,
-          JSON.stringify({
-            text,
-            scroll: window.scrollY,
-            updatedAt: Date.now(),
-          }),
-        );
-      } else sessionStorage.removeItem(key);
-      setLocalDraftSaved(Boolean(text));
-    } catch {
-      setLocalDraftSaved(false);
-    }
-  };
-  useEffect(() => {
-    if (!active || !session?.sessionId) return;
-    const key = `learning:followup-draft:${accountId}:${session.sessionId}`;
-    const retainPosition = () => {
+  const retainDraft = useCallback(
+    (value: LearningSession, text: string) => {
       try {
-        const raw = sessionStorage.getItem(key);
-        if (raw)
+        const key = draftKey(value.sessionId);
+        if (text) {
+          const allKeys = Object.keys(sessionStorage).filter((entry) =>
+            entry.startsWith("learning:followup-draft:"),
+          );
+          if (
+            allKeys.length >= 20 ||
+            allKeys.some((k) => k.endsWith(":expired"))
+          ) {
+            const entries = allKeys
+              .map((entry) => {
+                try {
+                  return {
+                    key: entry,
+                    updatedAt:
+                      JSON.parse(sessionStorage.getItem(entry) || "null")
+                        ?.updatedAt || 0,
+                  };
+                } catch {
+                  return { key: entry, updatedAt: 0 };
+                }
+              })
+              .sort((a, b) => a.updatedAt - b.updatedAt);
+            for (const entry of entries) {
+              if (Date.now() - entry.updatedAt >= 86400000)
+                sessionStorage.removeItem(entry.key);
+            }
+            const retained = entries.filter(
+              (entry) =>
+                sessionStorage.getItem(entry.key) !== null && entry.key !== key,
+            );
+            while (retained.length >= 20)
+              sessionStorage.removeItem(retained.shift()!.key);
+          }
           sessionStorage.setItem(
             key,
             JSON.stringify({
-              ...JSON.parse(raw),
+              text,
               scroll: window.scrollY,
+              updatedAt: Date.now(),
             }),
           );
+        } else sessionStorage.removeItem(key);
+        setLocalDraftSaved(Boolean(text));
       } catch {
-        /* Storage may be unavailable; the in-memory draft remains. */
+        setLocalDraftSaved(false);
       }
+    },
+    [accountId],
+  );
+
+  useEffect(() => {
+    if (!active || !session?.sessionId) return;
+    const key = `learning:followup-draft:${accountId}:${session.sessionId}`;
+    let scrollTimer: ReturnType<typeof setTimeout> | null = null;
+    const retainPosition = () => {
+      if (scrollTimer) clearTimeout(scrollTimer);
+      scrollTimer = setTimeout(() => {
+        try {
+          const raw = sessionStorage.getItem(key);
+          if (raw)
+            sessionStorage.setItem(
+              key,
+              JSON.stringify({
+                ...JSON.parse(raw),
+                scroll: window.scrollY,
+              }),
+            );
+        } catch {
+          /* Storage may be unavailable; the in-memory draft remains. */
+        }
+      }, 250);
     };
     window.addEventListener("scroll", retainPosition, { passive: true });
-    return () => window.removeEventListener("scroll", retainPosition);
+    return () => {
+      if (scrollTimer) clearTimeout(scrollTimer);
+      window.removeEventListener("scroll", retainPosition);
+    };
   }, [active, accountId, session?.sessionId]);
   useEffect(() => {
     const clear = () => {
@@ -654,11 +672,15 @@ function BoundFollowupPanel({
     let watching = true;
     let failures = 0;
     let stopped = false;
+    let pollCount = 0;
     let timer: ReturnType<typeof setTimeout>;
     let deadline = Date.now() + 180000;
     const current = () => watching && live(scope);
     const schedule = () => {
-      if (current()) timer = setTimeout(read, 3000);
+      if (!current()) return;
+      const delay = pollCount === 0 ? 800 : pollCount === 1 ? 1500 : 3000;
+      pollCount++;
+      timer = setTimeout(read, delay);
     };
     const read = async () => {
       if (!current()) return;
@@ -1046,8 +1068,9 @@ function BoundFollowupPanel({
           sessionId: saved.sessionId,
           expectedRevision: saved.revision,
         });
+      } else {
+        void refresh(scope);
       }
-      void refresh(scope);
     });
   };
   const confirmOriginalGrade = async (scope: Scope) => {
@@ -1934,7 +1957,9 @@ function BoundFollowupPanel({
                 </p>
                 {answer.grade ? (
                   <div>
-                    <strong>
+                    <strong
+                      className={`followup-verdict followup-verdict-${answer.grade.verdict}`}
+                    >
                       {
                         {
                           correct: "正确",
@@ -1991,7 +2016,7 @@ function BoundFollowupPanel({
                   retainDraft(session, event.target.value);
                 }}
               />
-              <span className="followup-caption">
+              <span className="followup-caption followup-char-count">
                 输入长度 {draft.length}/8000（按浏览器输入长度计算）。
               </span>
               {draft.length >= 8000 && (
@@ -2043,6 +2068,7 @@ function BoundFollowupPanel({
                 </button>
                 <button
                   type="button"
+                  className="followup-auxiliary-action"
                   disabled={
                     locked ||
                     !writable ||
@@ -2087,6 +2113,7 @@ function BoundFollowupPanel({
               session.guided.state !== "passed" && (
                 <button
                   type="button"
+                  className="followup-auxiliary-action"
                   disabled={
                     locked ||
                     session.readOnly ||
