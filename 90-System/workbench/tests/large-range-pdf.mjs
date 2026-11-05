@@ -4,7 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { syntheticPdf } from "./fixtures/synthetic-large-pdf.mjs";
-import { extractLargePdfRangeText } from "../cloud/intake/large-range-pdf.ts";
+import { largeRangeApi } from "./fixtures/large-range-api.mjs";
+const { extractLargePdfRangeText } = await largeRangeApi();
 
 for (const scanned of [false, true]) {
   test(`range PDF candidate preserves ${scanned ? "scan incompleteness" : "text"} for 100 MB fixture`, async () => {

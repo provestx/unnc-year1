@@ -4,14 +4,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { screenshotPng } from "./fixtures/stage2-dataset.mjs";
-import {
+import { largeRangeApi } from "./fixtures/large-range-api.mjs";
+const {
   inspectLargeStaticPngRanges,
   inspectLargeStaticJpegRanges,
   inspectLargeJpegRanges,
-} from "../cloud/intake/large-range-image.ts";
-import { renderLargeStaticImageInBrowser } from "../cloud/intake/large-range-image-browser.ts";
-import { withLargeRangeImageParser } from "../cloud/intake/large-range-image-parser.ts";
-import { createBrowserRunRangeRenderers } from "../cloud/intake/large-range-browser-run.ts";
+  renderLargeStaticImageInBrowser,
+  withLargeRangeImageParser,
+  createBrowserRunRangeRenderers,
+} = await largeRangeApi();
 import { chromium } from "playwright";
 import { createCanvas } from "@napi-rs/canvas";
 

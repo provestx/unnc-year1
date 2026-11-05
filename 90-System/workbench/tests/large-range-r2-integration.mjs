@@ -6,14 +6,15 @@ import os from "node:os";
 import path from "node:path";
 import { Miniflare, NoOpLog } from "miniflare";
 import { officeSample } from "./fixtures/stage2-dataset.mjs";
-import {
+import { largeRangeApi } from "./fixtures/large-range-api.mjs";
+const {
   R2LargeUploadStorage,
   isolatedLargeOriginalKey,
-} from "../cloud/intake/large-upload-storage.ts";
-import { verifiedLargeRangeSource } from "../cloud/intake/verified-large-range-source.ts";
-import { inspectLargeOfficeRanges } from "../cloud/intake/large-range-office.ts";
-import { withLargeRangeOfficeParser } from "../cloud/intake/large-range-office-parser.ts";
-import { extractLargePdfRangeText } from "../cloud/intake/large-range-pdf.ts";
+  verifiedLargeRangeSource,
+  inspectLargeOfficeRanges,
+  withLargeRangeOfficeParser,
+  extractLargePdfRangeText,
+} = await largeRangeApi();
 import { syntheticPdf } from "./fixtures/synthetic-large-pdf.mjs";
 
 test("verified original cache reuses only the same owner, bytes and current immutable version", async () => {

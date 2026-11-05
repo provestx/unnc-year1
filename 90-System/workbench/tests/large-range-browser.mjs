@@ -7,7 +7,8 @@ import { createHash } from "node:crypto";
 import { chromium } from "playwright";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { syntheticPdf } from "./fixtures/synthetic-large-pdf.mjs";
-import { renderLargePdfPageInBrowser } from "../cloud/intake/large-range-browser.ts";
+import { largeRangeApi } from "./fixtures/large-range-api.mjs";
+const { renderLargePdfPageInBrowser } = await largeRangeApi();
 
 test(
   "private intercepted browser renders a 100 MB synthetic scanned PDF",

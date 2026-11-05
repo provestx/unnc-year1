@@ -11,6 +11,17 @@ const sha = /^[a-f0-9]{40}$/;
 const suite = /^tests\/(?:[^/]+|preflight\/[^/]+)\.mjs$/;
 const code = /\.(?:[cm]?[jt]sx?|json|sql|css|yml)$/;
 const domains = [
+  [
+    /^(?:cloud\/intake\/(?:large-range-|verified-large-range-source|large-upload-storage)|tests\/fixtures\/large-range-api)/,
+    [
+      "large-range-browser",
+      "large-range-image",
+      "large-range-office",
+      "large-range-pdf",
+      "large-range-preparation",
+      "large-range-r2-integration",
+    ],
+  ],
   // Route allowlists are imported by every account/server fixture. Exercise
   // the route contract, native account guard and retained static consumers;
   // global fixture assembly is not evidence of an affected feature domain.

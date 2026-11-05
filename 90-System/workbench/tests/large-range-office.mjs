@@ -5,11 +5,9 @@ import os from "node:os";
 import path from "node:path";
 import { Zip, ZipPassThrough, unzipSync, zipSync } from "fflate";
 import { officeSample, SOURCE } from "./fixtures/stage2-dataset.mjs";
-import { inspectLargeOfficeRanges } from "../cloud/intake/large-range-office.ts";
-import {
-  parseDocument,
-  parseLargeOfficeRanges,
-} from "../lib/intake/parsing.ts";
+import { largeRangeApi } from "./fixtures/large-range-api.mjs";
+const { inspectLargeOfficeRanges, parseDocument, parseLargeOfficeRanges } =
+  await largeRangeApi();
 
 test("range Office reads bounded single-disk ZIP64 and rejects forged locator", async () => {
   const original = Buffer.from(officeSample("docx")),
