@@ -8,6 +8,7 @@ import {
   unregisterExistingOwnerCandidate,
   registerCandidateOperation,
   completeCandidateOperation,
+  readCompletedCandidateOperation,
 } from "./range-candidate-registration.mjs";
 
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
@@ -169,6 +170,7 @@ export async function verifyRuntimeOwnerCandidateAcceptance({
   unregisterOwner = unregisterExistingOwnerCandidate,
   registerOperation = registerCandidateOperation,
   complete = completeCandidateOperation,
+  readCompletion = readCompletedCandidateOperation,
   makeRouteAssertion = createStagedWriteRouteAssertion,
   pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   timeoutMs = 20 * 60_000,
@@ -309,6 +311,21 @@ export async function verifyRuntimeOwnerCandidateAcceptance({
       result,
       assertLease,
     });
+    const committed = await readCompletion({
+      sourceSha,
+      candidateVersionId,
+      runId,
+      leaseOwner,
+      accountId,
+      operationId,
+      assertLease,
+    });
+    if (
+      committed?.intakeId !== result.intakeId ||
+      committed?.materialVersionId !== result.materialVersionId ||
+      committed?.originalSha256 !== result.originalSha256
+    )
+      throw Error("Candidate completion readback unconfirmed");
     await unregisterOwner({
       accountId,
       expiresAt: registration?.expiresAt,

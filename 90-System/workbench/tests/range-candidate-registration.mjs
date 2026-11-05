@@ -7,6 +7,7 @@ import {
   completeCandidateOperation,
   registerExistingOwnerCandidate,
   unregisterExistingOwnerCandidate,
+  readCompletedCandidateOperation,
 } from "../scripts/range-candidate-registration.mjs";
 
 test("candidate registration creates one new run-bound operation under the exact live lease", async (t) => {
@@ -147,6 +148,27 @@ test("candidate registration creates one new run-bound operation under the exact
         .get(`range-candidate:run:${runId}`).payload,
     ).state,
     "complete",
+  );
+  assert.deepEqual(
+    await readCompletedCandidateOperation({ ...input, operationId: id }),
+    { intakeId, materialVersionId, originalSha256 },
+  );
+  assert.equal(
+    await readCompletedCandidateOperation({
+      ...input,
+      operationId: randomUUID(),
+    }),
+    null,
+  );
+  db.prepare("UPDATE study_writer_lease SET expires_at=? WHERE id='study'").run(
+    Date.now() - 1,
+  );
+  assert.equal(
+    await readCompletedCandidateOperation({ ...input, operationId: id }),
+    null,
+  );
+  db.prepare("UPDATE study_writer_lease SET expires_at=? WHERE id='study'").run(
+    Date.now() + 60000,
   );
   const nextId = await registerCandidateOperation({
     ...input,

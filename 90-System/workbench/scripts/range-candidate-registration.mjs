@@ -255,3 +255,85 @@ export async function completeCandidateOperation({
     );
   await assertLease();
 }
+
+// Read only a completion previously committed by completeCandidateOperation.
+// A browser claim by itself is never treated as a completed receipt.
+export async function readCompletedCandidateOperation({
+  sourceSha,
+  candidateVersionId,
+  runId,
+  leaseOwner,
+  accountId,
+  operationId,
+  assertLease,
+  query = d1,
+} = {}) {
+  const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+  if (
+    !/^[a-f0-9]{40}$/.test(sourceSha ?? "") ||
+    !uuid.test(candidateVersionId ?? "") ||
+    !uuid.test(accountId ?? "") ||
+    !uuid.test(operationId ?? "") ||
+    !/^[1-9][0-9]*$/.test(runId ?? "") ||
+    !/^[a-zA-Z0-9_:.-]{1,120}$/.test(leaseOwner ?? "") ||
+    typeof assertLease !== "function"
+  )
+    throw Error("Candidate receipt identity invalid");
+  await assertLease();
+  const row = await query(
+    `SELECT c.payload FROM task_sync_state c
+    JOIN task_sync_state e ON e.id=? AND json_valid(e.payload)
+    JOIN study_writer_lease l ON l.id='study' AND l.owner=? AND l.expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER)
+    JOIN task_sync_state mnt ON mnt.id='site:maintenance' AND json_valid(mnt.payload) AND json_extract(mnt.payload,'$.enabled')=1
+    WHERE c.id=? AND json_valid(c.payload) AND json_extract(c.payload,'$.state')='complete'
+    AND json_extract(e.payload,'$.sourceSha')=? AND json_extract(e.payload,'$.candidateId')=? AND json_extract(e.payload,'$.runId')=? AND json_extract(e.payload,'$.leaseOwner')=?
+    AND json_extract(c.payload,'$.sourceSha')=? AND json_extract(c.payload,'$.candidateId')=? AND json_extract(c.payload,'$.runId')=? AND json_extract(c.payload,'$.leaseOwner')=? AND json_extract(c.payload,'$.accountId')=? AND json_extract(c.payload,'$.operationId')=?
+    AND EXISTS(SELECT 1 FROM material_large_upload_operations m JOIN material_intakes i ON i.owner_id=m.owner_id AND i.intake_id=json_extract(m.payload,'$.publishedIntakeId')
+      WHERE m.owner_id=? AND m.operation_id=? AND json_valid(m.payload) AND json_valid(i.payload) AND i.state='committed'
+      AND i.intake_id=json_extract(c.payload,'$.intakeId') AND json_extract(i.payload,'$.autoProcess.uploadOperationId')=m.operation_id
+      AND json_extract(i.payload,'$.status.receipt.materialVersionId')=json_extract(c.payload,'$.materialVersionId')
+      AND json_extract(i.payload,'$.status.receipt.serverSha256')=json_extract(c.payload,'$.originalSha256')
+      AND json_extract(i.payload,'$.status.receipt.byteLength')=100000000)`,
+    [
+      `scan-cutover:release-evidence:v1:${runId}`,
+      leaseOwner,
+      `range-candidate:run:${runId}`,
+      sourceSha,
+      candidateVersionId,
+      runId,
+      leaseOwner,
+      sourceSha,
+      candidateVersionId,
+      runId,
+      leaseOwner,
+      accountId,
+      operationId,
+      accountId,
+      operationId,
+    ],
+  );
+  if (!Array.isArray(row?.results) || row.results.length > 1)
+    throw Error("Candidate receipt read unconfirmed");
+  if (!row.results.length) return null;
+  let payload;
+  try {
+    payload = JSON.parse(row.results[0].payload);
+  } catch {
+    throw Error("Candidate receipt invalid");
+  }
+  if (
+    payload.version !== 1 ||
+    !uuid.test(payload.intakeId ?? "") ||
+    !uuid.test(payload.materialVersionId ?? "") ||
+    !/^[a-f0-9]{64}$/.test(payload.originalSha256 ?? "") ||
+    Object.keys(payload).sort().join(",") !==
+      "accountId,candidateId,intakeId,leaseOwner,materialVersionId,operationId,originalSha256,runId,sourceSha,state,version"
+  )
+    throw Error("Candidate receipt invalid");
+  await assertLease();
+  return Object.freeze({
+    intakeId: payload.intakeId,
+    materialVersionId: payload.materialVersionId,
+    originalSha256: payload.originalSha256,
+  });
+}

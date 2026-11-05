@@ -70,6 +70,11 @@ function fixture(path = "/api/local/v2/intake/large-part") {
     complete: async () => {
       completed++;
     },
+    readCompletion: async () => ({
+      intakeId: operation,
+      materialVersionId: operation,
+      originalSha256: "b".repeat(64),
+    }),
     makeRouteAssertion: () => async () => {
       verifications++;
     },
