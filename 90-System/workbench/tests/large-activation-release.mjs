@@ -284,6 +284,10 @@ async function cutoverFixture() {
 
 async function rangeCutoverFixture() {
   const x = await cutoverFixture();
+  x.args.request = async () => ({
+    status: 503,
+    headers: new Headers({ "X-Workbench-Maintenance": "1" }),
+  });
   x.args.env.RANGE_ACTIVATION_ENABLED = "true";
   x.args.verifyRangeEndToEnd = async () => ({
     sourceSha: sha,
@@ -294,7 +298,23 @@ async function rangeCutoverFixture() {
     rangeConfiguration: true,
     syntheticModel: true,
   });
-  x.args.verifyCandidateAcceptance = async ({ sourceSha, candidateVersionId, activeVersionId, leaseOwner, runId }) => ({ sourceSha, candidateVersionId, activeVersionId, leaseOwner, runId, actualCandidateVerified: true, uploadBytes: 100_000_000, archived: true, retrieved: true });
+  x.args.verifyCandidateAcceptance = async ({
+    sourceSha,
+    candidateVersionId,
+    activeVersionId,
+    leaseOwner,
+    runId,
+  }) => ({
+    sourceSha,
+    candidateVersionId,
+    activeVersionId,
+    leaseOwner,
+    runId,
+    actualCandidateVerified: true,
+    uploadBytes: 100_000_000,
+    archived: true,
+    retrieved: true,
+  });
   x.version.resources.bindings = [
     {
       name: "DB",
@@ -359,6 +379,16 @@ test("range cutover uses verified browser evidence, 0024 and fence without conta
   assert.equal(x.posts(), 1);
 });
 
+test("range cutover rejects an unexpectedly open maintenance homepage", async () => {
+  const x = await rangeCutoverFixture();
+  x.args.request = async () => ({ status: 200, headers: new Headers() });
+  await assert.rejects(
+    runLargeActivation(x.args),
+    /Activated homepage unavailable/,
+  );
+  assert.equal((await x.checkpoint()).phase, "activation-selection-starting");
+});
+
 test("range cutover stops before upload when remote acceptance is missing or wrong", async () => {
   for (const evidence of [
     undefined,
@@ -395,15 +425,31 @@ test("range cutover cannot use capability probe as end-to-end acceptance", async
 });
 
 test("range cutover leaves 0% staged when candidate acceptance is missing or mismatched", async () => {
-  for (const acceptance of [undefined, async () => ({ actualCandidateVerified: true, candidateVersionId: closed })]) {
+  for (const acceptance of [
+    null,
+    async () => ({ actualCandidateVerified: true, candidateVersionId: closed }),
+  ]) {
     const x = await rangeCutoverFixture();
     x.args.verifyCandidateAcceptance = acceptance;
     let selected = false;
-    x.args.select = async () => { selected = true; };
-    await assert.rejects(runLargeActivation(x.args), /candidate acceptance (unavailable|unconfirmed)/);
+    x.args.select = async () => {
+      selected = true;
+    };
+    await assert.rejects(
+      runLargeActivation(x.args),
+      /candidate acceptance (unavailable|unconfirmed)/,
+    );
     assert.equal(selected, false);
     assert.equal((await x.checkpoint()).phase, "cutover-fence-confirmed");
   }
+});
+
+test("default candidate acceptance requires an existing smoke session before production writes", async () => {
+  const x = await rangeCutoverFixture();
+  delete x.args.verifyCandidateAcceptance;
+  await assert.rejects(runLargeActivation(x.args), /Registered smoke session/);
+  assert.equal(x.posts(), 0);
+  assert.equal((await x.checkpoint()).phase, "range-ready");
 });
 
 test("range cutover requires a matching closed checkpoint and parallel cutover", async () => {

@@ -11,6 +11,23 @@ import {
   createStagedWriteRouteAssertion,
 } from "./range-candidate-request.mjs";
 
+export function assertRangeAcceptanceInputs(env = process.env) {
+  const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+  if (
+    !uuid.test(env.RANGE_ACCEPTANCE_ACCOUNT_ID ?? "") ||
+    !uuid.test(env.RANGE_ACCEPTANCE_COURSE_ID ?? "") ||
+    !/^__Host-workbench=v2\.[a-f0-9]{64}$/.test(
+      env.RANGE_ACCEPTANCE_COOKIE ?? "",
+    ) ||
+    typeof env.RANGE_ACCEPTANCE_CSRF !== "string" ||
+    !env.RANGE_ACCEPTANCE_CSRF ||
+    env.RANGE_ACCEPTANCE_CSRF.length > 1024
+  )
+    throw Error(
+      "Registered smoke session and persisted acceptance input required",
+    );
+}
+
 export async function verifyRangeCandidateAcceptance({
   sourceSha,
   candidateVersionId,
@@ -20,6 +37,7 @@ export async function verifyRangeCandidateAcceptance({
   assertLease,
   env = process.env,
 } = {}) {
+  assertRangeAcceptanceInputs(env);
   const accountId = env.RANGE_ACCEPTANCE_ACCOUNT_ID;
   const courseId = env.RANGE_ACCEPTANCE_COURSE_ID;
   const cookie = env.RANGE_ACCEPTANCE_COOKIE;
@@ -36,8 +54,6 @@ export async function verifyRangeCandidateAcceptance({
     throw Error(
       "Registered smoke session and persisted acceptance input required",
     );
-  if (!/^__Host-workbench=v2\.[a-f0-9]{64}$/.test(cookie))
-    throw Error("Native smoke session required");
   const verify = createStagedWriteRouteAssertion({
     sourceSha,
     activeVersionId,
@@ -88,11 +104,11 @@ export async function verifyRangeCandidateAcceptance({
     format: "esm",
     write: false,
   });
-  const module = await import(
+  const acceptanceModule = await import(
     "data:text/javascript;base64," +
       Buffer.from(bundle.outputFiles[0].contents).toString("base64")
   );
-  const result = await module.acceptRangeCandidate({
+  const result = await acceptanceModule.acceptRangeCandidate({
     file,
     operationId,
     runId,

@@ -27,6 +27,10 @@ import {
 import { runRangeBrowserAcceptance } from "./range-browser-acceptance.mjs";
 import { verifyLocalRangeIntegration } from "./range-local-integration-evidence.mjs";
 import {
+  assertRangeAcceptanceInputs,
+  verifyRangeCandidateAcceptance,
+} from "./range-candidate-acceptance.mjs";
+import {
   serializeRangeActivation,
   validateRangeActivatedCandidate,
 } from "./serialize-range-activation.mjs";
@@ -165,7 +169,7 @@ export async function runLargeActivation({
   health = runLargePrivateHealth,
   verifyRangeAcceptance = runRangeBrowserAcceptance,
   verifyRangeEndToEnd = verifyLocalRangeIntegration,
-  verifyCandidateAcceptance,
+  verifyCandidateAcceptance = verifyRangeCandidateAcceptance,
   build = prepare,
   post = (artifact) =>
     cloudflare(
@@ -201,6 +205,8 @@ export async function runLargeActivation({
   const rangeMode = env.RANGE_ACTIVATION_ENABLED === "true";
   if (rangeMode && !scanCutover)
     throw Error("Range activation requires the parallel cutover");
+  if (rangeMode && verifyCandidateAcceptance === verifyRangeCandidateAcceptance)
+    assertRangeAcceptanceInputs(env);
   // A Browser Run capability probe is not proof of the assembled upload,
   // vision, archive and retrieval chain. Keep production activation closed
   // until that full chain has a trusted acceptance path.
@@ -569,7 +575,9 @@ export async function runLargeActivation({
       state = await update(state, { phase: "cutover-fence-confirmed" });
       if (rangeMode) {
         if (typeof verifyCandidateAcceptance !== "function")
-          throw Error("Staged candidate acceptance unavailable; traffic remains unchanged");
+          throw Error(
+            "Staged candidate acceptance unavailable; traffic remains unchanged",
+          );
         const acceptance = await verifyCandidateAcceptance({
           sourceSha: sha,
           candidateVersionId: uploaded.id,
@@ -579,8 +587,20 @@ export async function runLargeActivation({
           assertLease,
           env,
         });
-        if (acceptance?.sourceSha !== sha || acceptance.candidateVersionId !== uploaded.id || acceptance.activeVersionId !== before.id || acceptance.leaseOwner !== owner || acceptance.runId !== env.GITHUB_RUN_ID || acceptance.actualCandidateVerified !== true || acceptance.uploadBytes !== 100_000_000 || acceptance.archived !== true || acceptance.retrieved !== true)
-          throw Error("Staged candidate acceptance unconfirmed; traffic remains unchanged");
+        if (
+          acceptance?.sourceSha !== sha ||
+          acceptance.candidateVersionId !== uploaded.id ||
+          acceptance.activeVersionId !== before.id ||
+          acceptance.leaseOwner !== owner ||
+          acceptance.runId !== env.GITHUB_RUN_ID ||
+          acceptance.actualCandidateVerified !== true ||
+          acceptance.uploadBytes !== 100_000_000 ||
+          acceptance.archived !== true ||
+          acceptance.retrieved !== true
+        )
+          throw Error(
+            "Staged candidate acceptance unconfirmed; traffic remains unchanged",
+          );
         await finalFenceCheck();
       }
       fs.rmSync(dir, { recursive: true, force: true });
@@ -602,7 +622,13 @@ export async function runLargeActivation({
       redirect: "manual",
       signal: AbortSignal.timeout(30000),
     });
-    if (homepage.status !== 200) throw Error("Activated homepage unavailable");
+    if (
+      rangeMode
+        ? homepage.status !== 503 ||
+          homepage.headers?.get("X-Workbench-Maintenance") !== "1"
+        : homepage.status !== 200
+    )
+      throw Error("Activated homepage unavailable");
     await assertLease();
     await update(state, {
       phase: "activation-verified",
