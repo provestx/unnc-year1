@@ -35,7 +35,9 @@ test("current-material understanding preserves drafts and exact pending operatio
   );
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
   const sourceText =
-    "Synthetic source: the output doubles when the input doubles and the constant stays fixed.";
+    "Synthetic source: the output doubles when the input doubles and the constant stays fixed. "
+      .repeat(20)
+      .trim();
   const hash = createHash("sha256").update(sourceText).digest("hex");
   const initial = structuredClone(initialSet);
   initial.questions = [initial.questions[0]];
@@ -94,6 +96,8 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     answerOperations = [],
     sessionOperations = [];
   let loseGradeResponse = true;
+  let overriddenJob = null;
+  let overriddenSessionId = "";
   let holdSessionId = "";
   let nextOpenGate;
   const holdNextOpen = () => {
@@ -192,6 +196,8 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
           }
         }
         const session = await f.service.readSession(f.alice, sessionId);
+        if (overriddenJob && sessionId === overriddenSessionId)
+          session.job = { ...session.job, ...overriddenJob };
         let delayed = false;
         if (sessionId === holdSessionId) {
           holdSessionId = "";
@@ -302,6 +308,13 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   await page.goto(`http://127.0.0.1:${server.address().port}`);
   await page.getByRole("button", { name: "帮我理解", exact: true }).click();
   await page.getByRole("button", { name: "使用这一段" }).waitFor();
+  await page.getByRole("button", { name: "跳到提问输入框" }).click();
+  assert.equal(
+    await page
+      .getByLabel("针对当前资料的问题")
+      .evaluate((el) => document.activeElement === el),
+    true,
+  );
   await page
     .getByLabel("针对当前资料的问题")
     .fill("Why must the constant stay fixed?");
@@ -318,9 +331,20 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     await page.getByLabel("针对当前资料的问题").inputValue(),
     "Why must the constant stay fixed?",
   );
-  await page.getByRole("button", { name: "使用这一段" }).click();
+  await page.locator(".understanding-source blockquote").evaluate((node) => {
+    const range = document.createRange();
+    range.setStart(node.firstChild, 0);
+    range.setEnd(node.firstChild, 33);
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    node.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
+  });
+  await page
+    .getByText("已选择：Synthetic source: the output doub", { exact: true })
+    .waitFor();
   assert.match(await page.getByLabel("资料原文").innerText(), /第 3 张幻灯片/);
-  assert.equal(await page.getByRole("link", { name: "返回原资料" }).count(), 1);
+  assert.equal(await page.getByRole("link", { name: "查看原资料" }).count(), 1);
   await page.getByRole("button", { name: "生成合成讲解" }).click();
   await page
     .getByRole("alert")
@@ -340,6 +364,17 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   await page.getByRole("button", { name: "离开资料" }).click();
   await page.getByRole("button", { name: "回到资料" }).click();
   await page.getByLabel("AI解释", { exact: true }).waitFor();
+  const usedSource = page.locator(".understanding-used-source");
+  assert.match(await usedSource.innerText(), /选中的文字/);
+  assert.equal(
+    await usedSource.locator("blockquote").first().innerText(),
+    "Synthetic source: the output doub",
+  );
+  assert.match(await usedSource.innerText(), /第 3 张幻灯片/);
+  assert.match(
+    await usedSource.innerText(),
+    /Synthetic source: the output doubles/,
+  );
   await page.getByRole("button", { name: "核对／重试同一操作" }).click();
   await page
     .getByRole("button", { name: "重新读取当前状态", exact: true })
@@ -432,10 +467,13 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   await page.getByRole("button", { name: "继续追问" }).click();
   await page.getByLabel("继续追问").fill("Why does this condition matter?");
   await page.getByRole("button", { name: "生成追问讲解" }).click();
-  await page
-    .getByText(/针对上次讲解继续追问：Why does this condition matter/)
-    .waitFor();
+  await page.getByText(/你的追问：Why does this condition matter/).waitFor();
   await page.getByLabel("AI解释", { exact: true }).waitFor();
+  await page.getByText("本次携带的上次上下文", { exact: true }).click();
+  assert.match(
+    await page.locator(".understanding-question").innerText(),
+    /不包含完整对话/,
+  );
   assert.equal(modelRequests.at(-1).understanding.checkPrompt, undefined);
   assert.match(
     modelRequests.at(-1).understanding.question,
@@ -573,14 +611,10 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     "What changes in this case?",
   );
   await page.getByRole("button", { name: "生成追问讲解" }).click();
-  await page
-    .getByText(/针对上次讲解继续追问：What changes in this case/)
-    .waitFor();
+  await page.getByText(/你的追问：What changes in this case/).waitFor();
   await page.getByRole("button", { name: "离开资料" }).click();
   await page.getByRole("button", { name: "回到资料" }).click();
-  await page
-    .getByText(/针对上次讲解继续追问：What changes in this case/)
-    .waitFor();
+  await page.getByText(/你的追问：What changes in this case/).waitFor();
   assert.equal(f.counters.sends, 7);
   await page.evaluate((id) => {
     window.recordId = id;
@@ -606,9 +640,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
       ),
     recordId,
   );
-  await page
-    .getByText(/针对上次讲解继续追问：Why does this condition matter/)
-    .waitFor();
+  await page.getByText(/你的追问：Why does this condition matter/).waitFor();
   const selectedUrl = await page
     .getByRole("link", { name: "查看这次理解记录" })
     .getAttribute("href");
@@ -618,9 +650,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     JSON.stringify(sessionOperations.slice(-12)),
   );
   assert.equal(
-    await page
-      .getByText(/针对上次讲解继续追问：What changes in this case/)
-      .count(),
+    await page.getByText(/你的追问：What changes in this case/).count(),
     0,
   );
   await page.getByRole("button", { name: "继续追问" }).click();
@@ -727,6 +757,59 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     "Keep this new draft after navigation.",
   );
   assert.equal(await page.getByLabel("AI解释", { exact: true }).count(), 0);
+
+  overriddenSessionId = originalId;
+  overriddenJob = {
+    state: "failed",
+    delivery: "not_sent",
+    failureCode: "USAGE_LIMIT",
+  };
+  await page.evaluate((id) => {
+    window.recordId = id;
+  }, originalId);
+  await page.getByRole("button", { name: "进入记录" }).click();
+  await page.getByText(/额度不足，本次未发送/).waitFor();
+  const sendsBeforeStatus = f.counters.sends;
+  overriddenJob = {
+    state: "failed",
+    delivery: "possibly_sent",
+    failureCode: "UNAVAILABLE",
+  };
+  await page
+    .getByRole("button", { name: "重新读取当前状态", exact: true })
+    .click();
+  await page.getByText(/模型投递或结果仍待确认/).waitFor();
+  assert.equal(
+    await page.getByRole("button", { name: "保存并检查我的理解" }).isDisabled(),
+    true,
+  );
+  overriddenJob = {
+    state: "queued",
+    delivery: "possibly_sent",
+    failureCode: "UNAVAILABLE",
+  };
+  await page
+    .getByRole("button", { name: "重新读取当前状态", exact: true })
+    .click();
+  await page.getByText(/模型投递或结果仍待确认/).waitFor();
+  assert.equal(
+    await page.getByText("等待生成讲解", { exact: true }).count(),
+    0,
+  );
+  overriddenJob = {
+    state: "failed",
+    delivery: "returned",
+    failureCode: "UNSAFE_OUTPUT",
+  };
+  await page
+    .getByRole("button", { name: "重新读取当前状态", exact: true })
+    .click();
+  await page.getByText(/本次结果不可用/).waitFor();
+  assert.equal(
+    f.counters.sends,
+    sendsBeforeStatus,
+    "status reads never resend the model",
+  );
 
   assert.equal(
     await page.evaluate(

@@ -89,6 +89,21 @@
   overflow-wrap: anywhere;
   margin: 8px 0;
 }
+.understanding-used-source blockquote {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 8px 0;
+  padding-left: 16px;
+  border-left: 3px solid var(--border, #dce6df);
+}
+.understanding-jump-question {
+  display: none;
+}
+@media (max-width: 600px) {
+  .understanding-jump-question {
+    display: inline-flex;
+  }
+}
 .understanding-muted {
   color: var(--muted-foreground, #64776c);
   font-size: 0.9em;

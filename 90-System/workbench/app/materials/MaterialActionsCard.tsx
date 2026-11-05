@@ -462,6 +462,13 @@ export function MaterialActionsCard({
               originalId={material.originalId ?? undefined}
               mode={mode}
               onViewRecord={onUnderstandingRecord}
+              onPrepareQuestions={
+                onPractice &&
+                principal.kind === "account" &&
+                principal.capabilities.includes("own:uploads:write")
+                  ? () => practice("recall")
+                  : undefined
+              }
               onProtectionChange={protectUnderstanding}
             />
           </div>
