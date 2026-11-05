@@ -108,11 +108,22 @@ export async function verifiedDispatchFence(db: D1Database): Promise<boolean> {
 
 // Operator-invoked only; not called by request handlers or deployment. The
 // maintenance check, inventory, marker and SQLite triggers share one D1 batch.
-export async function installDispatchFence(db: D1Database): Promise<void> {
+export async function installDispatchFence(
+  db: D1Database,
+  guards: readonly D1PreparedStatement[] = [],
+): Promise<void> {
   // Retry is read-only when an earlier attempt committed successfully. Never
   // infer success from a lost response or install over a partial fence.
-  if (await verifiedDispatchFence(db)) return;
+  if (await verifiedDispatchFence(db)) {
+    if (guards.length) {
+      const results = await db.batch([...guards]);
+      if (results.some((result) => !result.success))
+        throw new Error("DISPATCH_FENCE_AUTHORITY_UNCONFIRMED");
+    }
+    return;
+  }
   const statements = [
+    ...guards,
     db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM task_sync_state WHERE id='site:maintenance'
       AND CASE WHEN json_valid(payload) THEN json_extract(payload,'$.enabled')=1 ELSE 0 END)
       THEN 1 ELSE json('MAINTENANCE_REQUIRED') END AS verified`),
@@ -137,9 +148,73 @@ export async function installDispatchFence(db: D1Database): Promise<void> {
   } catch (error) {
     // The transaction may have committed despite a lost response, or a
     // concurrent installer may have won. Only exact readback is success.
-    if (await verifiedDispatchFence(db)) return;
+    if (await verifiedDispatchFence(db)) {
+      if (guards.length) {
+        const results = await db.batch([...guards]);
+        if (results.some((result) => !result.success)) throw error;
+      }
+      return;
+    }
     throw error;
   }
   if (!(await verifiedDispatchFence(db)))
     throw new Error("DISPATCH_FENCE_INSTALL_UNCONFIRMED");
+}
+
+// This entry is only for a server-authenticated owner. The release evidence is
+// written by the existing publisher while it holds the shared study lease. The
+// session, exact evidence and lease are rechecked inside the D1 transaction.
+export const DISPATCH_CUTOVER_EVIDENCE_ID = "scan-cutover:release-evidence:v1";
+const cutoverHandoffSchema = z
+  .object({
+    candidateId: uuid,
+    sourceSha: z.string().regex(/^[a-f0-9]{40}$/),
+    backupSha256: sha256,
+    artifactId: z.string().regex(/^[1-9][0-9]*$/),
+    runId: z.string().regex(/^[1-9][0-9]*$/),
+    leaseOwner: z.string().regex(/^[a-zA-Z0-9_:.-]{1,120}$/),
+  })
+  .strict();
+export async function installOwnerDispatchFence(
+  db: D1Database,
+  actual: { versionId?: string; sourceSha?: string },
+  raw: unknown,
+  owner: { id: string; revision: string; sessionHash: string },
+): Promise<void> {
+  const parsed = cutoverHandoffSchema.safeParse(raw);
+  if (
+    !parsed.success ||
+    actual.versionId !== parsed.data.candidateId ||
+    actual.sourceSha !== parsed.data.sourceSha ||
+    !uuid.safeParse(owner.id).success ||
+    !z.string().min(1).max(128).safeParse(owner.revision).success ||
+    !sha256.safeParse(owner.sessionHash).success
+  )
+    throw new IntakeError("FORBIDDEN", 403);
+  const data = parsed.data;
+  const payload = JSON.stringify({ version: 1, ...data });
+  const now =
+    "(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
+  const guard = db
+    .prepare(
+      `SELECT CASE WHEN EXISTS(
+    SELECT 1 FROM platform_owner o JOIN auth_sessions s ON s.user_id=o.user_id
+      JOIN auth_users u ON u.id=o.user_id
+      JOIN task_sync_state r ON r.id=? AND r.payload=?
+      JOIN study_writer_lease l ON l.id='study' AND l.owner=? AND l.expires_at>${now}
+    WHERE o.singleton=1 AND o.user_id=? AND o.revision=? AND s.token_hash=?
+      AND s.role='user' AND u.role='user' AND s.expires_at>${now}
+      AND s.last_seen_at>${now}-86400000 AND s.created_at<=${now}
+      AND s.expires_at<=s.created_at+604800000
+    ) THEN 1 ELSE json('CUTOVER_AUTHORITY_UNCONFIRMED') END AS verified`,
+    )
+    .bind(
+      DISPATCH_CUTOVER_EVIDENCE_ID,
+      payload,
+      data.leaseOwner,
+      owner.id,
+      owner.revision,
+      owner.sessionHash,
+    );
+  await installDispatchFence(db, [guard]);
 }

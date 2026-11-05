@@ -411,3 +411,94 @@ test("D1: the fence stops the actual legacy daily-usage send transition", async 
   await db.prepare("DROP TRIGGER model_dispatch_fence_update").run();
   await assert.rejects(api.parallelIntakeReady(db), { code: "UNAVAILABLE" });
 });
+
+test("owner handoff binds actual version, current session, backup evidence and live lease to installation", async (t) => {
+  const api = await stage2Api(t, {
+    additionalExports:
+      'export {installOwnerDispatchFence} from "./cloud/intake/dispatch-cutover.ts";',
+  });
+  const sql = new DatabaseSync(":memory:");
+  t.after(() => sql.close());
+  const db = sqliteDriver(sql);
+  sql.exec(`CREATE TABLE workbench_snapshot(id TEXT PRIMARY KEY,payload TEXT NOT NULL);
+    CREATE TABLE task_sync_state(id TEXT PRIMARY KEY,payload TEXT NOT NULL);
+    CREATE TABLE study_writer_lease(id TEXT PRIMARY KEY,owner TEXT NOT NULL,expires_at INTEGER NOT NULL);
+    CREATE TABLE auth_users(id TEXT PRIMARY KEY,role TEXT NOT NULL);
+    CREATE TABLE auth_sessions(user_id TEXT,token_hash TEXT,role TEXT,created_at INTEGER,last_seen_at INTEGER,expires_at INTEGER);
+    CREATE TABLE platform_owner(singleton INTEGER PRIMARY KEY,user_id TEXT,revision TEXT);`);
+  sql.exec(
+    fs.readFileSync(
+      new URL("../cloud/migrations/0012-ai-daily-usage.sql", import.meta.url),
+      "utf8",
+    ),
+  );
+  const now = Date.now(),
+    owner = {
+      id: crypto.randomUUID(),
+      revision: crypto.randomUUID(),
+      sessionHash: "a".repeat(64),
+    };
+  const handoff = {
+    candidateId: crypto.randomUUID(),
+    sourceSha: "b".repeat(40),
+    backupSha256: "c".repeat(64),
+    artifactId: "123",
+    runId: "456",
+    leaseOwner: "cutover:456",
+  };
+  const actual = {
+    versionId: handoff.candidateId,
+    sourceSha: handoff.sourceSha,
+  };
+  sql
+    .prepare("INSERT INTO task_sync_state VALUES('site:maintenance',?)")
+    .run('{"enabled":true}');
+  sql.prepare("INSERT INTO auth_users VALUES(?,'user')").run(owner.id);
+  sql
+    .prepare("INSERT INTO platform_owner VALUES(1,?,?)")
+    .run(owner.id, owner.revision);
+  sql
+    .prepare("INSERT INTO auth_sessions VALUES(?,?,'user',?,?,?)")
+    .run(owner.id, owner.sessionHash, now - 1000, now, now + 60000);
+  sql
+    .prepare("INSERT INTO study_writer_lease VALUES('study',?,?)")
+    .run(handoff.leaseOwner, now + 60000);
+  const installed = () =>
+    sql
+      .prepare(
+        "SELECT count(*) n FROM sqlite_schema WHERE type='trigger' AND name='model_dispatch_fence_update'",
+      )
+      .get().n;
+  await assert.rejects(
+    api.installOwnerDispatchFence(
+      db,
+      { ...actual, versionId: crypto.randomUUID() },
+      handoff,
+      owner,
+    ),
+  );
+  await assert.rejects(
+    api.installOwnerDispatchFence(db, actual, handoff, owner),
+  ); // no publisher evidence
+  assert.equal(installed(), 0);
+  sql
+    .prepare(
+      "INSERT INTO task_sync_state VALUES('scan-cutover:release-evidence:v1',?)",
+    )
+    .run(JSON.stringify({ version: 1, ...handoff }));
+  sql.prepare("UPDATE study_writer_lease SET expires_at=?").run(now - 1);
+  await assert.rejects(
+    api.installOwnerDispatchFence(db, actual, handoff, owner),
+  );
+  assert.equal(installed(), 0);
+  sql.prepare("UPDATE study_writer_lease SET expires_at=?").run(now + 60000);
+  await assert.rejects(
+    api.installOwnerDispatchFence(db, actual, handoff, {
+      ...owner,
+      sessionHash: "d".repeat(64),
+    }),
+  );
+  assert.equal(installed(), 0);
+  await api.installOwnerDispatchFence(db, actual, handoff, owner);
+  assert.equal(installed(), 1);
+});

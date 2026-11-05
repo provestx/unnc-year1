@@ -538,3 +538,87 @@ test("old admin sessions cannot read or change maintenance settings or bypass a 
     200,
   );
 });
+
+test("cutover owner endpoint checks maintenance, CSRF, runtime version, evidence and lease", async (t) => {
+  const f = await fixture(t);
+  await f.setMaintenance(true);
+  const handoff = {
+    candidateId: crypto.randomUUID(),
+    sourceSha: "a".repeat(40),
+    backupSha256: "b".repeat(64),
+    artifactId: "123",
+    runId: "456",
+    leaseOwner: "release:456",
+  };
+  const runtime = {
+    versionId: handoff.candidateId,
+    sourceSha: handoff.sourceSha,
+  };
+  const me = await (await f.call("/auth/me", { actor: OWNER })).json();
+  const options = {
+    actor: OWNER,
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Workbench-CSRF": me.csrfToken,
+    },
+    body: JSON.stringify(handoff),
+    runtime,
+  };
+  const path = "/api/local/v2/admin/dispatch-cutover";
+  assert.equal((await f.call(path, { ...options, actor: ALICE })).status, 403);
+  assert.equal(
+    (
+      await f.call(path, {
+        ...options,
+        headers: { "Content-Type": "application/json" },
+      })
+    ).status,
+    403,
+  );
+  assert.equal(
+    (
+      await f.call(path, {
+        ...options,
+        runtime: { ...runtime, versionId: crypto.randomUUID() },
+      })
+    ).status,
+    503,
+  );
+  assert.equal((await f.call(path, options)).status, 503);
+  await f.run(
+    "CREATE TABLE IF NOT EXISTS study_writer_lease (id TEXT PRIMARY KEY,owner TEXT NOT NULL,expires_at INTEGER NOT NULL)",
+  );
+  await f.run(
+    "INSERT INTO study_writer_lease VALUES('study',?,?)",
+    handoff.leaseOwner,
+    Date.now() + 60000,
+  );
+  await f.run(
+    "INSERT INTO task_sync_state VALUES('scan-cutover:release-evidence:v1',?)",
+    JSON.stringify({ version: 1, ...handoff }),
+  );
+  f.intercept(() =>
+    f.run(
+      "UPDATE platform_owner SET revision='changed-during-cutover' WHERE singleton=1",
+    ),
+  );
+  assert.equal((await f.call(path, options)).status, 503);
+  assert.equal(
+    await f.DB.prepare(
+      "SELECT name FROM sqlite_schema WHERE type='trigger' AND name='model_dispatch_fence_update'",
+    ).first(),
+    null,
+  );
+  await f.run(
+    "UPDATE platform_owner SET revision='synthetic-owner-1' WHERE singleton=1",
+  );
+  const response = await f.call(path, options);
+  assert.equal(response.status, 200, await response.clone().text());
+  assert.equal((await response.json()).versionId, handoff.candidateId);
+  assert.ok(
+    await f.DB.prepare(
+      "SELECT name FROM sqlite_schema WHERE type='trigger' AND name='model_dispatch_fence_update'",
+    ).first(),
+  );
+});

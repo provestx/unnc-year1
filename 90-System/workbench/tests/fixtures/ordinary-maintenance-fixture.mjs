@@ -137,8 +137,12 @@ export async function fixture(
     });
   const call = async (path, options = {}) => {
     const req = request(path, options);
-    return api.withSiteMaintenanceRequest(req, f.env, api.sessionRole, () =>
-      api.cloudRequest(req, f.env),
+    return api.withSiteMaintenanceRequest(
+      req,
+      f.env,
+      api.sessionRole,
+      () => api.cloudRequest(req, f.env),
+      options.runtime,
     );
   };
   const batch = f.DB.batch.bind(f.DB);
