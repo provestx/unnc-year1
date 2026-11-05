@@ -94,3 +94,32 @@ export async function extractLargePdfRangeText(
     await task?.destroy().catch(() => {});
   }
 }
+
+// Only assemble alongside a trusted visual renderer. Text is not accepted as
+// evidence that a PDF lacks diagrams, scans or other visual material.
+export function withLargeRangePdfParser(base: DocumentParser): DocumentParser {
+  return {
+    parse: base.parse.bind(base),
+    async parseRange(source, filename, options) {
+      if (!/\.pdf$/i.test(filename)) {
+        if (base.parseRange) return base.parseRange(source, filename, options);
+        throw new IntakeError("INVALID_INPUT");
+      }
+      const result = await extractLargePdfRangeText(
+        source,
+        filename,
+        options.signal,
+      );
+      if (result.visualVerificationRequired !== true)
+        throw new IntakeError("UNAVAILABLE", 503);
+      return {
+        ...result.document,
+        sourceUnit: "page",
+        pages: result.document.pages.map((page) => ({
+          ...page,
+          unit: "page" as const,
+        })),
+      };
+    },
+  };
+}

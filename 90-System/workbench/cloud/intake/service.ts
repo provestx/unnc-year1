@@ -96,6 +96,7 @@ import {
 } from "./large-pdf-preparation";
 import { streamLargePdfVisuals } from "./large-pdf-stream";
 import { verifiedLargeRangeSource } from "./verified-large-range-source";
+import type { LargeRangePdfRenderer } from "./large-range-browser";
 import {
   createVisualBatchState,
   resolveVisualBatch,
@@ -179,6 +180,7 @@ type Options = {
   parser: DocumentParser;
   largeOriginalStorage?: R2LargeUploadStorage;
   largePdfParser?: { fetch(request: Request): Promise<Response> };
+  largePdfRangeRenderer?: LargeRangePdfRenderer;
   allowLargeOffice?: boolean;
   allowLargeImages?: boolean;
   provider: DraftProviderPort;
@@ -2152,10 +2154,15 @@ export class IntakeService implements IntakePort {
         !document.derivedVisualPages &&
         automaticChecks.length > 0 &&
         previous.autoProcess &&
-        this.options.largePdfParser &&
+        (this.options.largePdfParser || this.options.largePdfRangeRenderer) &&
         originalVersion &&
         hasReviewedIntakeRecovery(this.options.provider),
       );
+      // The range parser never proves that text includes visual content. Until
+      // manual uploads have a resumable visual-preparation path, do not publish
+      // their text-only result as if the original PDF had been fully handled.
+      if (largeDocument && document.mediaType === "application/pdf" && this.options.largePdfRangeRenderer && !preparingVisual)
+        throw new IntakeError("UNAVAILABLE", 503, false);
       const derivedVisuals = document.derivedVisualPages;
       if (
         derivedVisuals &&
@@ -2355,10 +2362,11 @@ export class IntakeService implements IntakePort {
   ): Promise<boolean> {
     const large = this.options.largeOriginalStorage,
       fetcher = this.options.largePdfParser,
+      rangeRenderer = this.options.largePdfRangeRenderer,
       prep = previous.largePdfPreparation;
     if (
       !large ||
-      !fetcher ||
+      (!fetcher && !rangeRenderer) ||
       !prep ||
       prep.state !== "collecting" ||
       !previous.pages.length ||
@@ -2402,21 +2410,16 @@ export class IntakeService implements IntakePort {
       );
       if (
         !proof ||
+        prep.originalSha256 !== started.original.serverSha256 ||
         large.verifiedVersion(original, proof) !== prep.originalVersion
       )
         throw new IntakeError("SOURCE_UNAVAILABLE", 403);
-      const reader = {
-        byteLength: original.byteLength,
-        serverSha256: original.serverSha256,
-        read: (offset: number, length: number) =>
-          large.readOriginalRange(
-            original,
-            proof,
-            offset,
-            length,
-            controller.signal,
-          ),
-      };
+      const reader = verifiedLargeRangeSource(
+        large,
+        original,
+        proof,
+        controller.signal,
+      );
       writer = new LargePdfPreparationWriter(
         started,
         this.options.repository,
@@ -2428,22 +2431,53 @@ export class IntakeService implements IntakePort {
         offset = prep.images.length;
       // If every page was committed before a lost completion receipt, replay
       // the last window and require the renderer's final receipt again.
+      const windowSize = rangeRenderer ? 2 : 32;
       const first =
-        offset === count ? Math.floor((count - 1) / 32) * 32 + 1 : offset + 1;
-      const last = Math.min(count, first + 31);
-      const result = await this.withTimeout(
-        streamLargePdfVisuals(
-          reader,
-          started.filename,
-          fetcher,
-          controller.signal,
-          (meta, bytes) => writer!.append(meta, bytes),
-          { first, last },
-        ),
-        controller,
-      );
-      if ((await requestHash(result.pages)) !== prep.sourceHash)
-        throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+        offset === count
+          ? Math.floor((count - 1) / windowSize) * windowSize + 1
+          : offset + 1;
+      const last = Math.min(count, first + windowSize - 1);
+      if (rangeRenderer) {
+        for (let page = first; page <= last; page++) {
+          const visual = await this.withTimeout(
+            rangeRenderer.render(reader, page, controller.signal),
+            controller,
+          );
+          if (
+            visual.page !== page ||
+            visual.pageCount !== count ||
+            visual.mediaType !== "image/jpeg" ||
+            !(visual.bytes instanceof Uint8Array) ||
+            visual.bytes.length < 1 ||
+            visual.bytes.length > 250_000 ||
+            (await bytesHash(visual.bytes)) !== visual.sha256
+          )
+            throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+          await writer.append(
+            {
+              page,
+              sha256: visual.sha256,
+              byteLength: visual.bytes.length,
+              mediaType: "image/jpeg",
+            },
+            visual.bytes,
+          );
+        }
+      } else {
+        const result = await this.withTimeout(
+          streamLargePdfVisuals(
+            reader,
+            started.filename,
+            fetcher!,
+            controller.signal,
+            (meta, bytes) => writer!.append(meta, bytes),
+            { first, last },
+          ),
+          controller,
+        );
+        if ((await requestHash(result.pages)) !== prep.sourceHash)
+          throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+      }
       const current = writer.record;
       if (current.largePdfPreparation!.images.length < count) {
         const pending = this.next(current);
