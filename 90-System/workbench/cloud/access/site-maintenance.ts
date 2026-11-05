@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { candidateOriginalProof } from "./candidate-original-proof";
 import { z } from "zod";
 import {
   resolveAccountIdentity,
@@ -605,6 +606,117 @@ export async function withSiteMaintenanceRequest<T>(
       );
     }
   }
+  if (
+    path === "/api/local/v2/materials/original" &&
+    runtime?.candidateRequest
+  ) {
+    if (
+      !state.enabled ||
+      !smoke ||
+      !identity ||
+      !runtime.versionId ||
+      !runtime.sourceSha ||
+      request.method !== "GET"
+    )
+      return new Response(null, { status: 404, headers });
+    try {
+      const runId = z
+        .string()
+        .regex(/^[1-9][0-9]*$/)
+        .parse(request.headers.get("X-Range-Acceptance-Run"));
+      const leaseOwner = z
+        .string()
+        .regex(/^[a-zA-Z0-9_:.-]{1,120}$/)
+        .parse(request.headers.get("X-Range-Acceptance-Lease"));
+      const operationId = uuid.parse(
+        request.headers.get("X-Range-Acceptance-Operation"),
+      );
+      const originalId = uuid.parse(
+        new URL(request.url).searchParams.get("originalId"),
+      );
+      const candidate = {
+        runId,
+        leaseOwner,
+        operationId,
+        versionId: runtime.versionId,
+        sourceSha: runtime.sourceSha,
+      };
+      const permission = smokePermission(env.DB, { ...smoke, candidate });
+      const metadata = await env.DB.prepare(
+        `SELECT i.intake_id, json_extract(i.payload,'$.status.receipt.materialVersionId') material_version_id,
+        json_extract(i.payload,'$.status.receipt.serverSha256') digest FROM material_large_upload_operations m
+        JOIN material_intakes i ON i.owner_id=m.owner_id AND i.intake_id=json_extract(m.payload,'$.publishedIntakeId')
+        WHERE ${permission.sql} AND m.owner_id=? AND m.operation_id=? AND json_valid(m.payload) AND i.state='committed' AND json_valid(i.payload)
+        AND json_extract(i.payload,'$.autoProcess.uploadOperationId')=m.operation_id AND json_extract(i.payload,'$.status.receipt.originalId')=?
+        AND json_extract(i.payload,'$.status.receipt.byteLength')=100000000`,
+      )
+        .bind(...permission.bindings, smoke.accountId, operationId, originalId)
+        .first<{
+          intake_id: string;
+          material_version_id: string;
+          digest: string;
+        }>();
+      if (
+        !metadata ||
+        !uuid.safeParse(metadata.intake_id).success ||
+        !uuid.safeParse(metadata.material_version_id).success ||
+        !/^[a-f0-9]{64}$/.test(metadata.digest)
+      )
+        throw Error("original");
+      next.set(env.DB, {
+        state,
+        permission: {
+          ...smoke,
+          candidate: { ...candidate, intakeId: metadata.intake_id },
+        },
+      });
+      const response = await contexts.run(next, async () => {
+        await assertSiteMaintenanceOpen(env.DB);
+        return work();
+      });
+      if (!(response instanceof Response)) throw Error("response");
+      const payload = JSON.stringify({
+        sourceSha: runtime.sourceSha,
+        candidateId: runtime.versionId,
+        runId,
+        leaseOwner,
+        accountId: smoke.accountId,
+        operationId,
+        intakeId: metadata.intake_id,
+        materialVersionId: metadata.material_version_id,
+        originalId,
+        originalSha256: metadata.digest,
+        byteLength: 100000000,
+      });
+      const key = `range-candidate:original-proof:${runId}`;
+      return candidateOriginalProof(
+        response,
+        { byteLength: 100000000, sha256: metadata.digest },
+        async () => {
+          try {
+            await env.DB.prepare(
+              `INSERT INTO task_sync_state(id,payload) SELECT ?,? WHERE ${permission.sql} ON CONFLICT(id) DO NOTHING`,
+            )
+              .bind(key, payload, ...permission.bindings)
+              .run();
+          } catch {
+            /* Read back the exact proof after an uncertain response. */
+          }
+          const row = await env.DB.prepare(
+            "SELECT payload FROM task_sync_state WHERE id=?",
+          )
+            .bind(key)
+            .first<{ payload: string }>();
+          if (row?.payload !== payload) throw Error("proof");
+        },
+      );
+    } catch {
+      return Response.json(
+        { error: "验收原件未确认" },
+        { status: 503, headers },
+      );
+    }
+  }
   if (path === "/api/local/v2/intake/candidate-receipt") {
     if (
       !state.enabled ||
@@ -685,12 +797,28 @@ export async function withSiteMaintenanceRequest<T>(
           WHERE m.owner_id=? AND m.operation_id=? AND json_valid(m.payload) AND i.intake_id=? AND i.state='committed' AND json_valid(i.payload)
           AND json_extract(i.payload,'$.autoProcess.uploadOperationId')=m.operation_id AND json_extract(i.payload,'$.status.receipt.materialVersionId')=?
           AND json_extract(i.payload,'$.status.receipt.serverSha256')=? AND json_extract(i.payload,'$.status.receipt.byteLength')=100000000)
+          AND EXISTS(SELECT 1 FROM task_sync_state p WHERE p.id=? AND json_valid(p.payload)
+            AND json_extract(p.payload,'$.sourceSha')=? AND json_extract(p.payload,'$.candidateId')=?
+            AND json_extract(p.payload,'$.runId')=? AND json_extract(p.payload,'$.leaseOwner')=?
+            AND json_extract(p.payload,'$.accountId')=? AND json_extract(p.payload,'$.operationId')=?
+            AND json_extract(p.payload,'$.intakeId')=? AND json_extract(p.payload,'$.materialVersionId')=?
+            AND json_extract(p.payload,'$.originalSha256')=? AND json_extract(p.payload,'$.byteLength')=100000000)
           ON CONFLICT(id) DO NOTHING`,
         )
           .bind(
             key,
             payload,
             ...permission.bindings,
+            smoke.accountId,
+            input.operationId,
+            input.intakeId,
+            input.materialVersionId,
+            input.originalSha256,
+            `range-candidate:original-proof:${input.runId}`,
+            runtime.sourceSha,
+            runtime.versionId,
+            input.runId,
+            input.leaseOwner,
             smoke.accountId,
             input.operationId,
             input.intakeId,

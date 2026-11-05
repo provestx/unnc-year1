@@ -134,6 +134,7 @@ export function startRuntimeAcceptance(input: Options) {
           `unncstudy-workbench="${input.candidateVersionId}"`,
         );
         headers.set("X-Range-Acceptance-Run", input.runId);
+        headers.set("X-Range-Acceptance-Operation", input.operationId);
         headers.set("X-Range-Acceptance-Lease", input.leaseOwner);
         headers.set("Cache-Control", "no-cache, no-store");
         let response: Response;

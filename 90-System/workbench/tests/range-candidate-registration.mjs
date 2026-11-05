@@ -125,6 +125,25 @@ test("candidate registration creates one new run-bound operation under the exact
     }),
     /completion unconfirmed/,
   );
+  await assert.rejects(
+    completeCandidateOperation({ ...input, operationId: id, result }),
+    /completion unconfirmed/,
+  );
+  put.run(
+    `range-candidate:original-proof:${runId}`,
+    JSON.stringify({
+      sourceSha,
+      candidateId: candidateVersionId,
+      runId,
+      leaseOwner,
+      accountId,
+      operationId: id,
+      intakeId,
+      materialVersionId,
+      originalSha256,
+      byteLength: 100000000,
+    }),
+  );
   let updates = 0;
   const lostCompletionResponse = async (sql, args) => {
     const value = await query(sql, args);

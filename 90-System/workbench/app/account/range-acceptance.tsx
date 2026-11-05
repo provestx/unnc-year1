@@ -1,0 +1,116 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { z } from "zod";
+import { startRuntimeAcceptance } from "../../lib/intake/range-runtime-acceptance";
+
+const id = z.string().uuid();
+const contextSchema = z
+  .object({
+    sourceSha: z.string().regex(/^[a-f0-9]{40}$/),
+    candidateVersionId: id,
+    runId: z.string().regex(/^[1-9][0-9]*$/),
+    leaseOwner: z.string().regex(/^[a-zA-Z0-9_:.-]{1,120}$/),
+    accountId: id,
+    operationId: id,
+  })
+  .strict();
+const allowed = new Set([
+  "/api/local/v2/intake/large-start",
+  "/api/local/v2/intake/large-part",
+  "/api/local/v2/intake/large-finish",
+  "/api/local/v2/intake/large-publish",
+  "/api/local/v2/intake/candidate-advance",
+  "/api/local/v2/intake/candidate-receipt",
+]);
+
+// This appears only in owner maintenance controls. The candidate Worker still
+// checks the actual version, owner session, operation and lease for every write.
+export function RangeAcceptance() {
+  const [context, setContext] = useState("");
+  const [course, setCourse] = useState("");
+  const [state, setState] = useState("等待发布任务信息");
+  const [started, setStarted] = useState(false);
+  const controlRef = useRef<ReturnType<typeof startRuntimeAcceptance> | null>(
+    null,
+  );
+  useEffect(
+    () => () => {
+      controlRef.current?.cancel();
+    },
+    [],
+  );
+  async function run() {
+    if (started) return;
+    let input: z.infer<typeof contextSchema>;
+    try {
+      const value = JSON.parse(context);
+      input = contextSchema.parse(value?.rangeAcceptance ?? value);
+      id.parse(course.trim());
+    } catch {
+      setState("发布任务信息或课程 ID 无效，请检查后再开始。");
+      return;
+    }
+    setStarted(true);
+    setState("正在验证，请保持页面打开。");
+    let last = 0;
+    try {
+      const control = startRuntimeAcceptance({
+        ...input,
+        courseId: course.trim(),
+      });
+      controlRef.current = control;
+      const deadline = Date.now() + 14 * 60_000;
+      while (Date.now() < deadline) {
+        const status = control.status();
+        if (status.state === "failed") throw Error("failed");
+        if (status.state === "done") {
+          setState("验收回执已提交，发布任务将继续核对。");
+          return;
+        }
+        if (status.state === "waiting") {
+          if (
+            status.sequence !== last + 1 ||
+            !status.path ||
+            !allowed.has(status.path) ||
+            !control.permit(status.sequence)
+          )
+            throw Error("unexpected");
+          last = status.sequence;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 250));
+      }
+      throw Error("timeout");
+    } catch {
+      controlRef.current?.cancel();
+      setState("验收未确认。请先核对发布记录，不要重复提交。");
+    }
+  }
+  return (
+    <section aria-label="候选验收" className="space-y-2">
+      <h3>候选验收</h3>
+      <p>粘贴当前发布任务提供的验收信息，并填写测试课程 ID。</p>
+      <label className="block">
+        验收信息
+        <textarea
+          className="block w-full rounded border p-2"
+          value={context}
+          disabled={started}
+          onChange={(event) => setContext(event.target.value)}
+        />
+      </label>
+      <label className="block">
+        测试课程 ID
+        <input
+          className="block w-full rounded border p-2"
+          value={course}
+          disabled={started}
+          onChange={(event) => setCourse(event.target.value)}
+        />
+      </label>
+      <button type="button" disabled={started} onClick={() => void run()}>
+        开始验收
+      </button>
+      <p role="status">{state}</p>
+    </section>
+  );
+}

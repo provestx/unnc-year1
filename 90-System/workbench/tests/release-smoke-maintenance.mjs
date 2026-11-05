@@ -2,6 +2,7 @@
 // workflow's server-side D1 action; no header, username or env flag grants it.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { stage2Api } from "./fixtures/stage2-api.mjs";
 import {
   runtimeFixture,
@@ -496,8 +497,12 @@ test("candidate advancement requires maintenance, registered smoke identity, csr
   assert.deepEqual(calls, []);
   assert.equal((await invoke(ALICE)).status, 200);
   assert.deepEqual(calls, [[ALICE, intakeId]]);
+  const originalId = crypto.randomUUID(),
+    chunk = new Uint8Array(1_000_000).fill(42),
+    hasher = createHash("sha256");
+  for (let i = 0; i < 100; i++) hasher.update(chunk);
   const materialVersionId = crypto.randomUUID(),
-    digest = "b".repeat(64),
+    digest = hasher.digest("hex"),
     revision = crypto.randomUUID(),
     retentionUntil = "2030-01-01T00:00:00.000Z";
   await f.run(
@@ -517,6 +522,7 @@ test("candidate advancement requires maintenance, registered smoke identity, csr
         retentionUntil,
         receipt: {
           materialVersionId,
+          originalId,
           serverSha256: digest,
           byteLength: 100000000,
         },
@@ -553,6 +559,44 @@ test("candidate advancement requires maintenance, registered smoke identity, csr
     200,
   );
   assert.notEqual((await sendReceipt({}, false)).status, 200);
+  assert.notEqual((await sendReceipt()).status, 200);
+  const originalRequest = new Request(
+    `https://workbench.invalid/api/local/v2/materials/original?originalId=${originalId}`,
+    {
+      headers: {
+        Cookie: "__Host-workbench=" + f.tokens.get(ALICE),
+        "X-Range-Acceptance-Run": runId,
+        "X-Range-Acceptance-Lease": leaseOwner,
+        "X-Range-Acceptance-Operation": operationId,
+      },
+    },
+  );
+  let remaining = 100;
+  const originalResponse = await f.api.withSiteMaintenanceRequest(
+    originalRequest,
+    f.env,
+    f.api.sessionRole,
+    async () =>
+      new Response(
+        new ReadableStream({
+          pull(controller) {
+            if (remaining-- > 0) controller.enqueue(chunk);
+            else controller.close();
+          },
+        }),
+        { headers: { "Content-Length": "100000000" } },
+      ),
+    { candidateRequest: true, versionId, sourceSha },
+  );
+  assert.equal(originalResponse.status, 200);
+  const reader = originalResponse.body.getReader();
+  let count = 0;
+  for (;;) {
+    const part = await reader.read();
+    if (part.done) break;
+    count += part.value.byteLength;
+  }
+  assert.equal(count, 100000000);
   assert.equal((await sendReceipt()).status, 200);
   const receiptRow = await f.DB.prepare(
     "SELECT payload FROM task_sync_state WHERE id=?",

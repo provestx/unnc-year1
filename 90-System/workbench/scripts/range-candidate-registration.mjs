@@ -230,11 +230,27 @@ export async function completeCandidateOperation({
     AND EXISTS(SELECT 1 FROM material_large_upload_operations m JOIN material_intakes i ON i.owner_id=m.owner_id AND i.intake_id=json_extract(m.payload,'$.publishedIntakeId')
       WHERE m.owner_id=? AND m.operation_id=? AND json_valid(m.payload) AND i.intake_id=? AND i.state='committed' AND json_valid(i.payload)
       AND json_extract(i.payload,'$.autoProcess.uploadOperationId')=m.operation_id AND json_extract(i.payload,'$.status.receipt.materialVersionId')=?
-      AND json_extract(i.payload,'$.status.receipt.serverSha256')=? AND json_extract(i.payload,'$.status.receipt.byteLength')=100000000)`,
+      AND json_extract(i.payload,'$.status.receipt.serverSha256')=? AND json_extract(i.payload,'$.status.receipt.byteLength')=100000000)
+    AND EXISTS(SELECT 1 FROM task_sync_state p WHERE p.id=? AND json_valid(p.payload)
+      AND json_extract(p.payload,'$.sourceSha')=? AND json_extract(p.payload,'$.candidateId')=?
+      AND json_extract(p.payload,'$.runId')=? AND json_extract(p.payload,'$.leaseOwner')=?
+      AND json_extract(p.payload,'$.accountId')=? AND json_extract(p.payload,'$.operationId')=?
+      AND json_extract(p.payload,'$.intakeId')=? AND json_extract(p.payload,'$.materialVersionId')=?
+      AND json_extract(p.payload,'$.originalSha256')=? AND json_extract(p.payload,'$.byteLength')=100000000)`,
       [
         completed,
         key,
         JSON.stringify(initial),
+        leaseOwner,
+        accountId,
+        operationId,
+        result.intakeId,
+        result.materialVersionId,
+        result.originalSha256,
+        `range-candidate:original-proof:${runId}`,
+        sourceSha,
+        candidateVersionId,
+        runId,
         leaseOwner,
         accountId,
         operationId,
@@ -293,7 +309,13 @@ export async function readCompletedCandidateOperation({
       AND i.intake_id=json_extract(c.payload,'$.intakeId') AND json_extract(i.payload,'$.autoProcess.uploadOperationId')=m.operation_id
       AND json_extract(i.payload,'$.status.receipt.materialVersionId')=json_extract(c.payload,'$.materialVersionId')
       AND json_extract(i.payload,'$.status.receipt.serverSha256')=json_extract(c.payload,'$.originalSha256')
-      AND json_extract(i.payload,'$.status.receipt.byteLength')=100000000)`,
+      AND json_extract(i.payload,'$.status.receipt.byteLength')=100000000)
+    AND EXISTS(SELECT 1 FROM task_sync_state p WHERE p.id=? AND json_valid(p.payload)
+      AND json_extract(p.payload,'$.sourceSha')=json_extract(c.payload,'$.sourceSha') AND json_extract(p.payload,'$.candidateId')=json_extract(c.payload,'$.candidateId')
+      AND json_extract(p.payload,'$.runId')=json_extract(c.payload,'$.runId') AND json_extract(p.payload,'$.leaseOwner')=json_extract(c.payload,'$.leaseOwner')
+      AND json_extract(p.payload,'$.accountId')=json_extract(c.payload,'$.accountId') AND json_extract(p.payload,'$.operationId')=json_extract(c.payload,'$.operationId')
+      AND json_extract(p.payload,'$.intakeId')=json_extract(c.payload,'$.intakeId') AND json_extract(p.payload,'$.materialVersionId')=json_extract(c.payload,'$.materialVersionId')
+      AND json_extract(p.payload,'$.originalSha256')=json_extract(c.payload,'$.originalSha256') AND json_extract(p.payload,'$.byteLength')=100000000)`,
     [
       `scan-cutover:release-evidence:v1:${runId}`,
       leaseOwner,
@@ -310,6 +332,7 @@ export async function readCompletedCandidateOperation({
       operationId,
       accountId,
       operationId,
+      `range-candidate:original-proof:${runId}`,
     ],
   );
   if (!Array.isArray(row?.results) || row.results.length > 1)
