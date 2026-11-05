@@ -560,7 +560,12 @@ test("successful boot is shared once and internal receipts skip unused SUM witho
     (s) =>
       s.startsWith("SELECT *,attempt_id") && s.includes("WHERE attempt_id=?"),
   );
-  assert.equal(f.trace.filter((s) => s.includes("AS verified")).length, 4);
+  const verifiers = f.trace.filter((s) => s.includes("AS verified"));
+  assert.equal(verifiers.length, 5);
+  assert.equal(
+    verifiers.filter((s) => s.includes("DISPATCH_FENCE_CONFLICT")).length,
+    1,
+  );
   assert.equal(
     f.trace.filter((s) =>
       s.startsWith("SELECT COALESCE(SUM(CASE WHEN principal_key="),
@@ -570,6 +575,8 @@ test("successful boot is shared once and internal receipts skip unused SUM witho
   assert.equal(f.row(r).charged_cost_micros, 42);
   // One marker read plus fresh match/readback pairs for each state transition.
   assert.equal(markers.length, 7);
+  // This fixture opts into the legacy bounded ledger rather than the
+  // production adapter's disabled monetary ceilings.
   const receipt = await f.ledger.reserve(r);
   assert.equal(receipt.remaining.dailyCostMicros, 10_000_000 - 42);
 });
@@ -675,8 +682,12 @@ test("runtime guard cycle uses fresh single-row validation and never computes un
     s.startsWith("SELECT COALESCE(SUM(CASE WHEN principal_key="),
   );
   assert.equal(aggregate.length, 0);
-  // Includes immutable import verification and every atomic mutation verifier.
-  assert.equal(selects.length, 19);
+  // Includes immutable import, dispatch-fence and atomic mutation verifiers.
+  assert.equal(selects.length, 20);
+  assert.equal(
+    selects.filter((s) => s.includes("DISPATCH_FENCE_CONFLICT")).length,
+    1,
+  );
   console.log(
     JSON.stringify({
       budgetCycleSelectStatements: selects.length,
