@@ -35,7 +35,10 @@ import {
   issueTemporaryRegistryRead,
 } from "./verify-large-registry-images.mjs";
 import { verifyLegacyUploadContract } from "./verify-legacy-upload-contract.mjs";
-import { verifyLargeApplicationNamesAvailable } from "./large-container-inventory.mjs";
+import {
+  verifyLargeApplicationNamesAvailable,
+  verifyEmptyLargeApplicationInventory,
+} from "./large-container-inventory.mjs";
 import { prepareContainerApplicationRequests } from "./large-container-application-candidate.mjs";
 import fs from "node:fs";
 import os from "node:os";
@@ -88,7 +91,8 @@ export function durableLargeCheckpoint({ query = d1, owner, sha, runId }) {
         prior?.phase !== "container-create-starting" ||
         prior.kind !== "pdf" ||
         prior.name !== "unnc-study-large-pdf" ||
-        !/^[a-f0-9]{64}$/.test(prior.requestSha256 ?? "") ||
+        (prior.requestSha256 !== undefined &&
+          !/^[a-f0-9]{64}$/.test(prior.requestSha256)) ||
         prior.runId !== expectedRunId ||
         !/^[1-9][0-9]*$/.test(expectedRunId ?? "") ||
         expectedRunId === runId ||
@@ -102,7 +106,22 @@ export function durableLargeCheckpoint({ query = d1, owner, sha, runId }) {
       )
         throw Error("Rejected creation checkpoint mismatch");
       await verifyFailure(prior);
-      await check(prior);
+      const requestEvidence = await check(prior);
+      if (
+        !requestEvidence ||
+        !/^[a-f0-9]{64}$/.test(
+          requestEvidence.reconstructedRequestSha256 ?? "",
+        ) ||
+        requestEvidence.originalRequestHashRecorded !==
+          (prior.requestSha256 !== undefined) ||
+        requestEvidence.requestEvidenceMethod !==
+          (prior.requestSha256 === undefined
+            ? "legacy-source-reconstruction"
+            : "recorded-hash") ||
+        (prior.requestSha256 !== undefined &&
+          prior.requestSha256 !== requestEvidence.reconstructedRequestSha256)
+      )
+        throw Error("Recovery request evidence unavailable");
       current = original;
       await write(
         {
@@ -113,6 +132,7 @@ export function durableLargeCheckpoint({ query = d1, owner, sha, runId }) {
           rejectedContainerRecovery: {
             priorCheckpoint: prior,
             status: 400,
+            ...requestEvidence,
             recoveryRunId: runId,
             recoverySourceSha: sha,
             observedAt: new Date().toISOString(),
@@ -399,6 +419,47 @@ export function verifyContainerRecoveryInputs(oldSha, newSha) {
   }
 }
 
+// This recognizes the older create implementation, which saved the intent
+// before serializing the fixed request and did not persist a request hash.
+export function verifyLegacyContainerRequestCode(
+  oldSha,
+  { run = execFileSync } = {},
+) {
+  if (!sourcePattern.test(oldSha ?? "")) throw Error("Legacy source invalid");
+  let source;
+  try {
+    source = run(
+      "git",
+      [
+        "show",
+        `${oldSha}:90-System/workbench/scripts/large-release-cloudflare-adapter.mjs`,
+      ],
+      { encoding: "utf8", maxBuffer: 1024 * 1024 },
+    );
+  } catch {
+    throw Error("Legacy container source unavailable");
+  }
+  const expected = `const specs = prepareContainerApplicationRequests({ version, images });
+  await assertLease();
+  await assertAvailable(specs);
+  const result = [];
+  for (const { kind, request } of specs) {
+    await assertLease();
+    await checkpoint({
+      phase: "container-create-starting",
+      kind,
+      name: request.name,
+    });
+    // No retry: response loss is uncertain and requires reconciliation.
+    const created = await read("/containers/applications", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(request),
+    });`;
+  if (source.includes("requestSha256") || source.split(expected).length !== 2)
+    throw Error("Legacy container request contract unavailable");
+}
+
 export async function runLargeProvisionRelease({
   env = process.env,
   query = d1,
@@ -418,11 +479,13 @@ export async function runLargeProvisionRelease({
   verifyBackup = verifyScanCutoverBackup,
   verifyImages = verifyLargeRegistryImages,
   verifyContainers = verifyLargeApplicationNamesAvailable,
+  verifyEmptyContainers = verifyEmptyLargeApplicationInventory,
   officialReadState,
   verifyLegacy = verifyLegacyUploadContract,
   verifyRecoveryImages,
   verifyRejectedRun = verifyRejectedContainerRun,
   verifyContainerInputs = verifyContainerRecoveryInputs,
+  verifyLegacyContainer = verifyLegacyContainerRequestCode,
 } = {}) {
   const sha = env.GITHUB_SHA;
   await releasePhase("dispatch", async () => {
@@ -532,9 +595,11 @@ export async function runLargeProvisionRelease({
           await assertMaintenance();
           await checkBackup();
           await verifyContainerInputs(prior.sourceSha, sha);
+          if (prior.requestSha256 === undefined)
+            await verifyLegacyContainer(prior.sourceSha);
           if (
             (await recoveryImageCheck(prior.images)) !== true ||
-            (await verifyContainers()) !== true
+            (await verifyEmptyContainers()) !== true
           )
             throw Error("Recovery resources unavailable");
           const state = await readState();
@@ -553,11 +618,13 @@ export async function runLargeProvisionRelease({
           const request = specs.find(
             (item) => item.kind === prior.kind,
           )?.request;
+          if (!request) throw Error("Rejected container request unavailable");
+          const reconstructedRequestSha256 = createHash("sha256")
+            .update(JSON.stringify(request))
+            .digest("hex");
           if (
-            !request ||
-            createHash("sha256")
-              .update(JSON.stringify(request))
-              .digest("hex") !== prior.requestSha256
+            prior.requestSha256 !== undefined &&
+            reconstructedRequestSha256 !== prior.requestSha256
           )
             throw Error("Rejected container request changed or unconfirmed");
           const checks = compareLargeUploadBindingTransition(
@@ -577,6 +644,14 @@ export async function runLargeProvisionRelease({
           const again = await readState();
           if (!isDeepStrictEqual(again, state))
             throw Error("Recovery baseline changed");
+          return {
+            reconstructedRequestSha256,
+            originalRequestHashRecorded: prior.requestSha256 !== undefined,
+            requestEvidenceMethod:
+              prior.requestSha256 === undefined
+                ? "legacy-source-reconstruction"
+                : "recorded-hash",
+          };
         },
       });
       images = {
@@ -725,6 +800,8 @@ export async function runLargeProvisionRelease({
         !isDeepStrictEqual(latest.active.version.resources, version.resources)
       )
         throw Error("Recovery baseline changed before creation");
+      if ((await verifyEmptyContainers()) !== true)
+        throw Error("Recovery container inventory changed");
     }
     const apps = await releasePhase("container-create", () =>
       create({

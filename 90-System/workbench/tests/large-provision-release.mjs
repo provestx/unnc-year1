@@ -171,6 +171,7 @@ test("confirmed 400 recovery preserves evidence and makes a single coordinated a
     "evidence",
     "version",
     "missing-hash",
+    "legacy-unverified",
     "wrong-hash",
   ]) {
     const f = fixture();
@@ -200,7 +201,8 @@ test("confirmed 400 recovery preserves evidence and makes a single coordinated a
         .update(JSON.stringify(request))
         .digest("hex"),
     };
-    if (mode === "missing-hash") delete prior.requestSha256;
+    if (["missing-hash", "legacy-unverified"].includes(mode))
+      delete prior.requestSha256;
     if (mode === "wrong-hash") prior.requestSha256 = "f".repeat(64);
     f.sql
       .prepare("INSERT INTO task_sync_state VALUES(?,?)")
@@ -224,8 +226,12 @@ test("confirmed 400 recovery preserves evidence and makes a single coordinated a
       assert.deepEqual(record, prior);
     };
     f.options.verifyContainerInputs = async () => {};
+    f.options.verifyLegacyContainer = async () => {
+      if (mode === "legacy-unverified") throw Error("legacy contract changed");
+    };
     f.options.verifyRecoveryImages = async () => true;
     f.options.verifyContainers = async () => true;
+    f.options.verifyEmptyContainers = async () => true;
     f.options.officialReadState = async () => ({
       active: { id: current, version: after },
       latestVersionId: mode === "version" ? previous : current,
@@ -246,7 +252,7 @@ test("confirmed 400 recovery preserves evidence and makes a single coordinated a
         featureEnabled: false,
       };
     };
-    if (mode !== "success")
+    if (!["success", "missing-hash"].includes(mode))
       await assert.rejects(runLargeProvisionRelease(f.options));
     else
       assert.equal(
@@ -258,12 +264,22 @@ test("confirmed 400 recovery preserves evidence and makes a single coordinated a
         .prepare("SELECT payload FROM task_sync_state WHERE id=?")
         .get("release:large-container-provision:v1").payload,
     );
-    if (["evidence", "version", "missing-hash", "wrong-hash"].includes(mode)) {
+    if (
+      ["evidence", "version", "legacy-unverified", "wrong-hash"].includes(mode)
+    ) {
       assert.deepEqual(saved, prior);
       assert.equal(calls, 0);
     } else {
       assert.deepEqual(saved.rejectedContainerRecovery.priorCheckpoint, prior);
       assert.equal(saved.rejectedContainerRecovery.status, 400);
+      assert.equal(
+        saved.rejectedContainerRecovery.originalRequestHashRecorded,
+        mode !== "missing-hash",
+      );
+      assert.equal(
+        saved.rejectedContainerRecovery.reconstructedRequestSha256,
+        createHash("sha256").update(JSON.stringify(request)).digest("hex"),
+      );
       assert.equal(calls, 1);
     }
     if (mode === "unknown") {

@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 const allowed = new Set([
   ".github/workflows/publish-site.yml",
   "90-System/workbench/scripts/large-closed-source.mjs",
+  "90-System/workbench/scripts/large-container-inventory.mjs",
   "90-System/workbench/scripts/large-release-cloudflare-adapter.mjs",
   "90-System/workbench/scripts/release-safe-diagnostics.mjs",
   "90-System/workbench/scripts/run-large-provision-release.mjs",
@@ -13,6 +14,7 @@ const allowed = new Set([
   "90-System/workbench/scripts/run-large-activation-release.mjs",
   "90-System/workbench/scripts/run-large-health-release.mjs",
   "90-System/workbench/tests/large-closed-source.mjs",
+  "90-System/workbench/tests/large-container-inventory.mjs",
   "90-System/workbench/tests/large-provision-release.mjs",
   "90-System/workbench/tests/large-release-cloudflare-adapter.mjs",
   "90-System/workbench/tests/release-safe-diagnostics.mjs",
@@ -41,7 +43,15 @@ export function closedWorkerSource(
     !/^[1-9][0-9]*$/.test(recovery.recoveryRunId ?? "") ||
     prior?.phase !== "container-create-starting" ||
     prior.sourceSha !== old ||
-    !/^[a-f0-9]{64}$/.test(prior.requestSha256 ?? "") ||
+    !/^[a-f0-9]{64}$/.test(recovery.reconstructedRequestSha256 ?? "") ||
+    recovery.originalRequestHashRecorded !==
+      (prior.requestSha256 !== undefined) ||
+    recovery.requestEvidenceMethod !==
+      (prior.requestSha256 === undefined
+        ? "legacy-source-reconstruction"
+        : "recorded-hash") ||
+    (prior.requestSha256 !== undefined &&
+      prior.requestSha256 !== recovery.reconstructedRequestSha256) ||
     prior.candidateVersionId !== checkpoint.candidateVersionId ||
     prior.kind !== "pdf" ||
     prior.name !== "unnc-study-large-pdf"

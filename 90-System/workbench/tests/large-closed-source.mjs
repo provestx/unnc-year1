@@ -19,6 +19,9 @@ test("recovered closed source requires bound evidence and only release files may
     candidateVersionId: id,
     rejectedContainerRecovery: {
       status: 400,
+      originalRequestHashRecorded: true,
+      requestEvidenceMethod: "recorded-hash",
+      reconstructedRequestSha256: "d".repeat(64),
       recoverySourceSha: current,
       recoveryRunId: "123",
       priorCheckpoint: prior,
@@ -32,6 +35,14 @@ test("recovered closed source requires bound evidence and only release files may
     }),
     old,
   );
+  const legacy = structuredClone(checkpoint);
+  delete legacy.rejectedContainerRecovery.priorCheckpoint.requestSha256;
+  legacy.rejectedContainerRecovery.originalRequestHashRecorded = false;
+  legacy.rejectedContainerRecovery.requestEvidenceMethod =
+    "legacy-source-reconstruction";
+  assert.equal(closedWorkerSource(legacy, current, { run: runner("") }), old);
+  legacy.rejectedContainerRecovery.originalRequestHashRecorded = true;
+  assert.throws(() => closedWorkerSource(legacy, current, { run: runner("") }));
   assert.throws(() =>
     closedWorkerSource(checkpoint, current, {
       run: runner("90-System/workbench/app/page.tsx\0"),

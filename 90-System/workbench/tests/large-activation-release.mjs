@@ -180,6 +180,9 @@ test("activation binds a recovered old worker to the exact current release", asy
     sourceSha: old,
     rejectedContainerRecovery: {
       status: 400,
+      originalRequestHashRecorded: true,
+      requestEvidenceMethod: "recorded-hash",
+      reconstructedRequestSha256: "d".repeat(64),
       recoverySourceSha: sha,
       recoveryRunId: "122",
       priorCheckpoint: prior,
