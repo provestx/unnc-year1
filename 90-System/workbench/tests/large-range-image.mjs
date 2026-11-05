@@ -7,12 +7,162 @@ import { screenshotPng } from "./fixtures/stage2-dataset.mjs";
 import {
   inspectLargeStaticPngRanges,
   inspectLargeStaticJpegRanges,
+  inspectLargeJpegRanges,
 } from "../cloud/intake/large-range-image.ts";
 import { renderLargeStaticImageInBrowser } from "../cloud/intake/large-range-image-browser.ts";
 import { withLargeRangeImageParser } from "../cloud/intake/large-range-image-parser.ts";
 import { createBrowserRunRangeRenderers } from "../cloud/intake/large-range-browser-run.ts";
 import { chromium } from "playwright";
 import { createCanvas } from "@napi-rs/canvas";
+
+const asRange = (bytes) => ({
+  byteLength: bytes.length,
+  serverSha256: "a".repeat(64),
+  async read(offset, length) {
+    return bytes.subarray(offset, offset + length);
+  },
+});
+function pngChunk(type, data) {
+  const bytes = Buffer.alloc(data.length + 12);
+  bytes.writeUInt32BE(data.length);
+  bytes.write(type, 4);
+  bytes.set(data, 8);
+  let crc = 0xffffffff;
+  for (const byte of bytes.subarray(4, bytes.length - 4)) {
+    crc ^= byte;
+    for (let i = 0; i < 8; i++)
+      crc = crc & 1 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1;
+  }
+  bytes.writeUInt32BE((crc ^ 0xffffffff) >>> 0, bytes.length - 4);
+  return bytes;
+}
+function animatedPng() {
+  const png = Buffer.from(screenshotPng()),
+    control = Buffer.alloc(8),
+    first = Buffer.alloc(26),
+    second = Buffer.alloc(26);
+  control.writeUInt32BE(2, 0);
+  first.writeUInt32BE(1, 4);
+  first.writeUInt32BE(1, 8);
+  second.writeUInt32BE(1, 0);
+  second.writeUInt32BE(1, 4);
+  second.writeUInt32BE(1, 8);
+  const length = png.readUInt32BE(33),
+    data = Buffer.alloc(4 + length);
+  data.writeUInt32BE(2);
+  png.copy(data, 4, 41, 41 + length);
+  return Buffer.concat([
+    png.subarray(0, 33),
+    pngChunk("acTL", control),
+    pngChunk("fcTL", first),
+    png.subarray(33, png.length - 12),
+    pngChunk("fcTL", second),
+    pngChunk("fdAT", data),
+    png.subarray(png.length - 12),
+  ]);
+}
+test("animated PNG and motion JPEG expose only checked static image bytes", async (t) => {
+  const png = animatedPng(),
+    signal = new AbortController().signal;
+  const indexed = await inspectLargeStaticPngRanges(
+    asRange(png),
+    "animated.png",
+    signal,
+    true,
+  );
+  assert.equal(indexed.derivedAnimation, true);
+  assert.deepEqual(
+    Buffer.concat(
+      indexed.segments.map(({ start, end }) => png.subarray(start, end)),
+    ),
+    Buffer.from(screenshotPng()),
+  );
+  const invalid = Buffer.from(png);
+  invalid[invalid.length - 14] ^= 1;
+  await assert.rejects(
+    inspectLargeStaticPngRanges(asRange(invalid), "animated.png", signal, true),
+  );
+  const canvas = createCanvas(16, 16),
+    jpeg = canvas.toBuffer("image/jpeg"),
+    ftyp = Buffer.alloc(16),
+    mdat = Buffer.alloc(12);
+  ftyp.writeUInt32BE(16);
+  ftyp.write("ftyp", 4);
+  ftyp.write("isom", 8);
+  mdat.writeUInt32BE(12);
+  mdat.write("mdat", 4);
+  mdat.writeUInt32BE(0xffd9ffd9, 8);
+  const motion = Buffer.concat([jpeg, Buffer.alloc(3), ftyp, mdat]),
+    jpegIndex = await inspectLargeJpegRanges(
+      asRange(motion),
+      "motion.jpg",
+      signal,
+    );
+  assert.equal(jpegIndex.derivedAnimation, true);
+  assert.deepEqual(jpegIndex.segments, [{ start: 0, end: jpeg.length }]);
+  // Metadata may contain EOI-like bytes before the actual image end.
+  const metadata = Buffer.from([255, 225, 0, 6, 255, 217, 0, 0]);
+  const embedded = Buffer.concat([
+    jpeg.subarray(0, 2),
+    metadata,
+    jpeg.subarray(2),
+    ftyp,
+    mdat,
+  ]);
+  const embeddedIndex = await inspectLargeJpegRanges(
+    asRange(embedded),
+    "embedded.jpg",
+    signal,
+  );
+  assert.deepEqual(embeddedIndex.segments, [
+    { start: 0, end: jpeg.length + metadata.length },
+  ]);
+  const broken = Buffer.from(motion);
+  broken.write("xxxx", jpeg.length + 3 + 4);
+  await assert.rejects(
+    inspectLargeJpegRanges(asRange(broken), "motion.jpg", signal),
+  );
+  if (!fs.existsSync("/usr/bin/chromium"))
+    return t.skip("local Chromium unavailable");
+  const browser = await chromium.launch({
+    executablePath: "/usr/bin/chromium",
+    headless: true,
+  });
+  try {
+    for (const [bytes, name] of [
+      [png, "animated.png"],
+      [motion, "motion.jpg"],
+    ]) {
+      const preview = await renderLargeStaticImageInBrowser(
+        browser,
+        asRange(bytes),
+        name,
+        signal,
+      );
+      assert.equal(preview.derivedAnimation, true);
+      const base = {
+          async parse() {
+            throw Error("unexpected");
+          },
+        },
+        renderer = {
+          async render() {
+            return preview;
+          },
+        };
+      const parsed = await withLargeRangeImageParser(base, renderer).parseRange(
+        asRange(bytes),
+        name,
+        { signal },
+      );
+      assert.ok(
+        parsed.warnings.includes("动态图像仅使用静态默认画面，请对照原件。"),
+      );
+    }
+  } finally {
+    await browser.close();
+  }
+});
 
 test("Browser Run adapter closes launched sessions on success, failure and cancellation", async (t) => {
   if (!fs.existsSync("/usr/bin/chromium"))
@@ -276,7 +426,7 @@ test("range PNG inspection rejects corrupted, animated and non-PNG inputs", asyn
     ),
   );
 });
-test("range JPEG inspection and browser preview handle a 100 MB synthetic static image", async () => {
+test("range JPEG inspection and browser preview handle 100 MB synthetic static and motion images", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "range-jpeg-")),
     file = path.join(dir, "source.jpg"),
     fd = fs.openSync(file, "wx");
@@ -284,7 +434,7 @@ test("range JPEG inspection and browser preview handle a 100 MB synthetic static
     const canvas = createCanvas(16, 16);
     canvas.getContext("2d").fillRect(0, 0, 16, 16);
     const base = canvas.toBuffer("image/jpeg"),
-      target = 100_000_000;
+      target = 99_999_972;
     fs.writeSync(fd, base.subarray(0, 2));
     let remaining = target - base.length;
     while (remaining) {
@@ -340,6 +490,24 @@ test("range JPEG inspection and browser preview handle a 100 MB synthetic static
           );
           assert.equal(preview.sourceMediaType, "image/jpeg");
           assert.ok(preview.bytes.length <= 250_000);
+          const ftyp = Buffer.alloc(16),
+            mdat = Buffer.alloc(12);
+          ftyp.writeUInt32BE(16);
+          ftyp.write("ftyp", 4);
+          ftyp.write("isom", 8);
+          mdat.writeUInt32BE(12);
+          mdat.write("mdat", 4);
+          fs.appendFileSync(file, Buffer.concat([ftyp, mdat]));
+          source.byteLength = 100_000_000;
+          calls = 0;
+          const motion = await renderLargeStaticImageInBrowser(
+            browser,
+            source,
+            "x.jpg",
+            new AbortController().signal,
+          );
+          assert.equal(motion.derivedAnimation, true);
+          assert.ok(calls < 4096);
         } finally {
           await browser.close();
         }

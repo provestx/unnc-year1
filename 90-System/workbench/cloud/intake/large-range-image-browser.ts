@@ -5,13 +5,21 @@ import { inspectDocument } from "../../lib/intake/parsing";
 import type { DocumentParser } from "./ports";
 import {
   inspectLargeStaticPngRanges,
-  inspectLargeStaticJpegRanges,
+  inspectLargeJpegRanges,
 } from "./large-range-image";
 
 type Source = Parameters<NonNullable<DocumentParser["parseRange"]>>[0];
 export type LargeRangeImageRenderer = {
-  render(source: Source, filename: string, signal: AbortSignal): Promise<{
-    bytes: Uint8Array; mediaType: "image/jpeg"; sourceMediaType: "image/png" | "image/jpeg"; sha256: string;
+  render(
+    source: Source,
+    filename: string,
+    signal: AbortSignal,
+  ): Promise<{
+    bytes: Uint8Array;
+    mediaType: "image/jpeg";
+    sourceMediaType: "image/png" | "image/jpeg";
+    sha256: string;
+    derivedAnimation?: true;
   }>;
 };
 const origin = "https://range-image.invalid";
@@ -28,12 +36,14 @@ export async function renderLargeStaticImageInBrowser(
   mediaType: "image/jpeg";
   sourceMediaType: "image/png" | "image/jpeg";
   sha256: string;
+  derivedAnimation?: true;
 }> {
   if (!browser || typeof browser.newContext !== "function" || signal.aborted)
     throw new IntakeError("INVALID_INPUT");
   const original = /\.png$/i.test(filename)
-    ? await inspectLargeStaticPngRanges(source, filename, signal)
-    : await inspectLargeStaticJpegRanges(source, filename, signal);
+    ? await inspectLargeStaticPngRanges(source, filename, signal, true)
+    : await inspectLargeJpegRanges(source, filename, signal);
+  const segments = original.segments ?? [{ start: 0, end: source.byteLength }];
   let context: BrowserContext | undefined,
     expired = false,
     requests = 0,
@@ -94,7 +104,10 @@ export async function renderLargeStaticImageInBrowser(
           length < 1 ||
           length > 1024 * 1024 ||
           end > source.byteLength ||
-          ++requests > 100 ||
+          !segments.some(
+            (segment) => start >= segment.start && end <= segment.end,
+          ) ||
+          ++requests > 2048 ||
           (transferred += length) > source.byteLength
         )
           return await route.abort();
@@ -122,16 +135,21 @@ export async function renderLargeStaticImageInBrowser(
       waitUntil: "domcontentloaded",
     });
     const result = await page.evaluate(
-      async ({ size, width, height, mediaType }) => {
+      async ({ segments, width, height, mediaType }) => {
         const chunks: ArrayBuffer[] = [];
-        for (let start = 0; start < size; start += 1024 * 1024) {
-          const end = Math.min(start + 1024 * 1024, size),
-            response = await fetch(`/range?start=${start}&end=${end}`);
-          if (!response.ok) throw Error();
-          const bytes = await response.arrayBuffer();
-          if (bytes.byteLength !== end - start) throw Error();
-          chunks.push(bytes);
-        }
+        for (const segment of segments)
+          for (
+            let start = segment.start;
+            start < segment.end;
+            start += 1024 * 1024
+          ) {
+            const end = Math.min(start + 1024 * 1024, segment.end),
+              response = await fetch(`/range?start=${start}&end=${end}`);
+            if (!response.ok) throw Error();
+            const bytes = await response.arrayBuffer();
+            if (bytes.byteLength !== end - start) throw Error();
+            chunks.push(bytes);
+          }
         const image = await createImageBitmap(
           new Blob(chunks, { type: mediaType }),
         );
@@ -159,7 +177,7 @@ export async function renderLargeStaticImageInBrowser(
         }
       },
       {
-        size: source.byteLength,
+        segments,
         width: original.width,
         height: original.height,
         mediaType: original.mediaType,
@@ -188,6 +206,7 @@ export async function renderLargeStaticImageInBrowser(
       mediaType: "image/jpeg",
       sourceMediaType: original.mediaType,
       sha256: await bytesHash(bytes),
+      ...(original.derivedAnimation ? { derivedAnimation: true as const } : {}),
     };
   } catch (error) {
     if (error instanceof IntakeError) throw error;

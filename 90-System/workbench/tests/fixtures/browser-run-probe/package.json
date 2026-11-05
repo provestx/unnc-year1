@@ -1,0 +1,8 @@
+{
+  "name": "unnc-isolated-browser-run-probe",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@cloudflare/playwright": "1.3.6"
+  }
+}
