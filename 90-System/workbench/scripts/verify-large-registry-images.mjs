@@ -67,7 +67,11 @@ export async function issueTemporaryRegistryRead({ runWrangler } = {}) {
       config,
     ]);
     credentials = JSON.parse(result.stdout);
-  } catch {
+  } catch (error) {
+    if ([401, 403].includes(error?.httpStatus))
+      throw Error("Temporary registry authentication rejected");
+    if (error?.httpStatus === 429)
+      throw Error("Temporary registry rate limited");
     throw Error("Temporary registry authentication unavailable");
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
@@ -129,10 +133,10 @@ export async function verifyLargeRegistryImagesWithTemporaryRead(
     } catch {
       throw Error("Remote image digest unavailable");
     }
-    if (
-      !response.ok ||
-      response.headers.get("docker-content-digest") !== digest
-    )
+    if ([401, 403].includes(response.status))
+      throw Error("Temporary registry authentication rejected");
+    if (!response.ok) throw Error("Remote image digest unavailable");
+    if (response.headers.get("docker-content-digest") !== digest)
       throw Error("Remote image digest mismatch");
   }
   return true;

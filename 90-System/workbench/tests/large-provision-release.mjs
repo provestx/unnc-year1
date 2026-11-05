@@ -138,19 +138,28 @@ test("one coordinated run checkpoints each phase and leaves uploads closed", asy
     ).phase,
     "container-health-verified",
   );
-  await assert.rejects(runLargeProvisionRelease(f.options), /checkpoint/);
+  await assert.rejects(
+    runLargeProvisionRelease(f.options),
+    (error) => error.phase === "checkpoint-write",
+  );
   assert.equal(f.events.filter((event) => event === "stage").length, 1);
 });
 test("uncertain container creation blocks selection and later reruns", async () => {
   const f = fixture({ failCreate: true });
-  await assert.rejects(runLargeProvisionRelease(f.options), /response lost/);
+  await assert.rejects(
+    runLargeProvisionRelease(f.options),
+    (error) => error.phase === "container-create",
+  );
   assert.equal(
     JSON.parse(
       f.sql.prepare("SELECT payload FROM task_sync_state").get().payload,
     ).phase,
     "container-create-starting",
   );
-  await assert.rejects(runLargeProvisionRelease(f.options), /checkpoint/);
+  await assert.rejects(
+    runLargeProvisionRelease(f.options),
+    (error) => error.phase === "checkpoint-write",
+  );
   assert.equal(f.events.includes("select"), false);
 });
 
@@ -184,7 +193,7 @@ test("failed health leaves the closed version selected and blocks ordinary deplo
   };
   await assert.rejects(
     runLargeProvisionRelease(f.options),
-    /container not ready/,
+    (error) => error.phase === "health",
   );
   const record = JSON.parse(
     f.sql.prepare("SELECT payload FROM task_sync_state").get().payload,
@@ -264,7 +273,7 @@ test("official path never starts after an unresolved previous upload", async () 
   };
   await assert.rejects(
     runLargeProvisionRelease(f.options),
-    /reconciliation|checkpoint/,
+    (error) => error.phase === "checkpoint-validate",
   );
   assert.equal(calls, 0);
   assert.equal(f.events.includes("stage"), false);

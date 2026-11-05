@@ -191,7 +191,8 @@ test("changed baseline, missing image and ambiguous deployment readback remain b
   };
   await assert.rejects(
     coordinateOfficialLargeMigration(changed.opts),
-    /baseline changed/,
+    (error) =>
+      error.phase === "baseline-recheck" && error.code === "BASELINE_MISMATCH",
   );
   assert.equal(changed.getCalls(), 0);
   const uncertain = fixture(),
@@ -203,7 +204,9 @@ test("changed baseline, missing image and ambiguous deployment readback remain b
   };
   await assert.rejects(
     coordinateOfficialLargeMigration(uncertain.opts),
-    /readback unconfirmed/,
+    (error) =>
+      error.phase === "migration-readback" &&
+      error.code === "MIGRATION_READBACK_UNCONFIRMED",
   );
   assert.equal(uncertain.getCalls(), 1);
   assert.equal(uncertain.getState().phase, "official-migration-starting");
@@ -226,7 +229,8 @@ test("recovered migration refuses any change to the recorded old active version 
     });
     await assert.rejects(
       coordinateOfficialLargeMigration(f.opts),
-      /baseline changed/,
+      (error) =>
+        error.phase === "baseline-read" && error.code === "BASELINE_MISMATCH",
     );
     assert.equal(f.getCalls(), 0);
   }

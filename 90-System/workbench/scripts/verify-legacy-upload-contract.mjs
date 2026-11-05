@@ -20,30 +20,40 @@ export function verifyLegacyUploadContract(
   if (oldSha !== legacySha || !/^[a-f0-9]{40}$/.test(newSha ?? ""))
     throw Error("Historical upload contract unverified");
   for (const [file, expected] of Object.entries(files)) {
-    const bytes = run("git", ["show", `${oldSha}:${file}`], {
-      maxBuffer: 5_000_000,
-    });
+    let bytes;
+    try {
+      bytes = run("git", ["show", `${oldSha}:${file}`], {
+        maxBuffer: 5_000_000,
+      });
+    } catch {
+      throw Error("Historical upload source unavailable");
+    }
     if (createHash("sha256").update(bytes).digest("hex") !== expected)
       throw Error("Historical upload source changed");
   }
   // The old pushed images must still match all potential parser and build inputs.
-  run(
-    "git",
-    [
-      "diff",
-      "--exit-code",
-      "--quiet",
-      oldSha,
-      newSha,
-      "--",
-      "90-System/workbench/services",
-      "90-System/workbench/lib",
-      "90-System/workbench/package-lock.json",
-      "90-System/workbench/scripts/prepare-large-office-context.mjs",
-      "90-System/workbench/scripts/prepare-large-image-context.mjs",
-      "90-System/workbench/scripts/prepare-large-container-candidate.mjs",
-    ],
-    { stdio: "ignore" },
-  );
+  try {
+    run(
+      "git",
+      [
+        "diff",
+        "--exit-code",
+        "--quiet",
+        oldSha,
+        newSha,
+        "--",
+        "90-System/workbench/services",
+        "90-System/workbench/lib",
+        "90-System/workbench/package-lock.json",
+        "90-System/workbench/scripts/prepare-large-office-context.mjs",
+        "90-System/workbench/scripts/prepare-large-image-context.mjs",
+        "90-System/workbench/scripts/prepare-large-container-candidate.mjs",
+      ],
+      { stdio: "ignore" },
+    );
+  } catch (error) {
+    if (error?.status === 1) throw Error("Image build inputs differ");
+    throw Error("Image input history unavailable");
+  }
   return true;
 }

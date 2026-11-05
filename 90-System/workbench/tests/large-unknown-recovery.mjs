@@ -169,3 +169,28 @@ test("a fresh lease can resume before dispatch while preserving prior attempts, 
     f.db.close();
   }
 });
+
+test("recovery reports the failing image-auth stage without exposing provider text", async () => {
+  const f = fixture();
+  try {
+    f.args.verifyImages = async () => {
+      throw Error("Temporary registry authentication rejected");
+    };
+    await assert.rejects(
+      f.checkpoint.recoverUnknown(f.args),
+      (error) =>
+        error.phase === "image-verification" &&
+        error.code === "REGISTRY_AUTH_REJECTED",
+    );
+    const saved = JSON.parse(
+      f.db
+        .prepare(
+          "SELECT payload FROM task_sync_state WHERE id='release:large-container-provision:v1'",
+        )
+        .get().payload,
+    );
+    assert.deepEqual(saved, f.previous);
+  } finally {
+    f.db.close();
+  }
+});

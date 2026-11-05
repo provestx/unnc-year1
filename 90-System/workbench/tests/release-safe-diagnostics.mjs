@@ -438,3 +438,69 @@ test("actual CLI preflights and summaries identify failures without leaking JSON
     /phase=write-summary; code=EVIDENCE_FILE_MISSING/,
   );
 });
+
+import {
+  releasePhase,
+  SafeReleaseDiagnostic,
+} from "../scripts/release-safe-diagnostics.mjs";
+test("diagnostics expose only fixed stage and safe code, never raw secrets", async () => {
+  const logs = [];
+  await assert.rejects(
+    releasePhase(
+      "image-verification",
+      async () => {
+        throw Object.assign(new Error("Authorization: synthetic-secret"), {
+          httpStatus: 403,
+        });
+      },
+      { log: (line) => logs.push(line) },
+    ),
+    (error) =>
+      error instanceof SafeReleaseDiagnostic &&
+      error.phase === "image-verification" &&
+      error.code === "PROVIDER_HTTP_403" &&
+      !String(error).includes("synthetic-secret"),
+  );
+  assert.equal(logs.length, 2);
+  assert.ok(logs.every((line) => !line.includes("synthetic-secret")));
+  assert.deepEqual(JSON.parse(logs[1]), {
+    event: "release-step",
+    phase: "image-verification",
+    outcome: "failed",
+    code: "PROVIDER_HTTP_403",
+  });
+});
+test("known and unknown failures remain distinct without exposing input", async () => {
+  const logs = [];
+  await assert.rejects(
+    releasePhase(
+      "legacy-contract",
+      async () => {
+        throw Error("Image build inputs differ");
+      },
+      { log: (line) => logs.push(line) },
+    ),
+    (error) => error.code === "IMAGE_SOURCE_CHANGED",
+  );
+  await assert.rejects(
+    releasePhase(
+      "backup",
+      async () => {
+        throw Object.assign(Error("private/path"), { code: "ENOENT" });
+      },
+      { log: (line) => logs.push(line) },
+    ),
+    (error) => error.code === "BACKUP_FILES_MISSING",
+  );
+  await assert.rejects(
+    releasePhase(
+      "checkpoint-read",
+      async () => {
+        throw Error("private input");
+      },
+      { log: (line) => logs.push(line) },
+    ),
+    (error) => error.code === "UNCONFIRMED",
+  );
+  assert.ok(logs.every((line) => !line.includes("private")));
+});
