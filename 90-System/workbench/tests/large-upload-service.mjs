@@ -139,6 +139,87 @@ test("start failure diagnostics identify the phase without exposing private inpu
   }
 });
 
+test("late R2 part after lease loss remains pending and cannot be acknowledged", async () => {
+  const d1 = sqliteD1(),
+    who = principal(),
+    courseId = randomUUID();
+  try {
+    d1.db.exec(
+      "CREATE TABLE auth_users(id TEXT PRIMARY KEY);CREATE TABLE material_intakes(owner_id TEXT,payload TEXT);CREATE TABLE material_ocr_artifacts(owner_id TEXT,byte_length INTEGER,created_at TEXT);CREATE TABLE study_writer_lease(id TEXT PRIMARY KEY,owner TEXT,expires_at INTEGER)",
+    );
+    d1.db.exec(
+      fs.readFileSync(
+        path.join(app, "cloud/migrations/stage2-drafts/0024-large-upload.sql"),
+        "utf8",
+      ),
+    );
+    d1.db.prepare("INSERT INTO auth_users VALUES(?)").run(who.accountId);
+    d1.db
+      .prepare("INSERT INTO study_writer_lease VALUES('study','candidate',?)")
+      .run(Date.now() + 60000);
+    let unblock, started;
+    const inFlight = new Promise((resolve) => {
+      started = resolve;
+    });
+    const proceed = new Promise((resolve) => {
+      unblock = resolve;
+    });
+    const writes = [];
+    const bucket = {
+      async createMultipartUpload() {
+        return { uploadId: "synthetic-upload" };
+      },
+      resumeMultipartUpload(key) {
+        return {
+          async uploadPart(number, bytes) {
+            started();
+            await proceed;
+            writes.push({ key, number });
+            return { partNumber: number, etag: digest(bytes) };
+          },
+        };
+      },
+    };
+    const repo = new D1LargeUploadRepository(d1, async () => [
+      {
+        sql: "SELECT CASE WHEN EXISTS(SELECT 1 FROM study_writer_lease WHERE id='study' AND owner='candidate' AND expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER)) THEN 1 ELSE 0 END",
+        bindings: [],
+      },
+    ]);
+    const service = new LargeUploadService(
+      repo,
+      new R2LargeUploadStorage(bucket),
+    );
+    const bytes = Uint8Array.of(1, 2, 3),
+      hash = digest(bytes);
+    const input = {
+      operationId: randomUUID(),
+      filename: "synthetic.pdf",
+      byteLength: bytes.length,
+      originalSha256: hash,
+      courseId,
+      generateExercises: false,
+      reviewBeforeArchive: false,
+    };
+    const initial = await service.start(who, input);
+    const pending = service.part(who, input, 1, hash, bytes);
+    await inFlight;
+    d1.db
+      .prepare("UPDATE study_writer_lease SET expires_at=? WHERE id='study'")
+      .run(Date.now() - 1);
+    unblock();
+    await assert.rejects(pending);
+    const saved = await repo.read(who.accountId, input.operationId);
+    assert.equal(saved.state, "writing");
+    assert.equal(saved.parts.length, 0);
+    assert.equal(saved.pending.partNumber, 1);
+    assert.equal(writes.length, 1);
+    assert.match(writes[0].key, new RegExp(initial.attemptId));
+  } finally {
+    d1.db.close();
+  }
+});
+
 test("authorized multipart staging persists claims, rejects cross-owner access, and verifies before completion", async () => {
   const d1 = sqliteD1(),
     sessions = new Map(),

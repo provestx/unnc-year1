@@ -6,6 +6,29 @@ import { Miniflare, NoOpLog } from "miniflare";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { prepareRangeBrowserProbe } from "../scripts/prepare-range-browser-probe.mjs";
+import { safeRangeProbeFailure } from "../scripts/range-browser-acceptance.mjs";
+
+test("probe failure reports only fixed diagnostic categories", () => {
+  assert.equal(
+    safeRangeProbeFailure("pdf", {
+      ok: false,
+      stage: "browser_launch",
+      errorKind: "TimeoutError",
+      elapsedMs: 123,
+      secret: "PRIVATE",
+    }),
+    "Remote probe pdf failed at browser_launch (TimeoutError; 123 ms)",
+  );
+  assert.equal(
+    safeRangeProbeFailure("pdf", {
+      ok: false,
+      stage: "PRIVATE",
+      errorKind: "error",
+      elapsedMs: 1,
+    }),
+    "Remote probe request failed; diagnostic unavailable",
+  );
+});
 
 test("isolated fixed-input probe bundles reviewed assets and parses synthetic Office without remote access", async (t) => {
   const probe = await prepareRangeBrowserProbe();

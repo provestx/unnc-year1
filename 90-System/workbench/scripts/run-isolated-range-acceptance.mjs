@@ -57,10 +57,18 @@ if (
 ) {
   try {
     console.log(JSON.stringify(await runIsolatedRangeAcceptance()));
-  } catch {
-    console.error(
-      "Isolated range browser acceptance unavailable or failed; no deployment was attempted.",
-    );
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (
+      /^Remote probe (?:pdf|docx|pptx|image) failed at (?:pdf_assets|renderer_setup|browser_launch|pdf_render|image_render|office_parse) \((?:TypeError|RangeError|AbortError|TimeoutError|error); (?:0|[1-9][0-9]{0,5}) ms\)$/.test(
+        message,
+      )
+    )
+      console.error(message);
+    else
+      console.error(
+        "Isolated range browser acceptance unavailable or failed; no deployment was attempted.",
+      );
     process.exitCode = 1;
   }
 }

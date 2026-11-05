@@ -47,6 +47,36 @@ export function validateRangeProbeResults(results) {
     throw Error("Range browser synthetic acceptance failed");
 }
 
+export function safeRangeProbeFailure(format, value) {
+  const formats = ["pdf", "docx", "pptx", "image"];
+  const stages = [
+    "pdf_assets",
+    "renderer_setup",
+    "browser_launch",
+    "pdf_render",
+    "image_render",
+    "office_parse",
+  ];
+  const kinds = [
+    "TypeError",
+    "RangeError",
+    "AbortError",
+    "TimeoutError",
+    "error",
+  ];
+  if (
+    !formats.includes(format) ||
+    value?.ok !== false ||
+    !stages.includes(value.stage) ||
+    !kinds.includes(value.errorKind) ||
+    !Number.isSafeInteger(value.elapsedMs) ||
+    value.elapsedMs < 0 ||
+    value.elapsedMs > 120000
+  )
+    return "Remote probe request failed; diagnostic unavailable";
+  return `Remote probe ${format} failed at ${value.stage} (${value.errorKind}; ${value.elapsedMs} ms)`;
+}
+
 export async function runRangeBrowserAcceptance({
   sourceSha,
   activeVersionId,
@@ -156,7 +186,44 @@ export async function runRangeBrowserAcceptance({
         signal: AbortSignal.timeout(90000),
         redirect: "error",
       });
-      if (!response.ok || exited) throw Error("Remote probe request failed");
+      if (!response.ok || exited) {
+        let diagnostic;
+        if (
+          !exited &&
+          Number(response.headers.get("content-length") ?? 0) <= 2048
+        ) {
+          try {
+            const reader = response.body?.getReader();
+            const parts = [];
+            let size = 0;
+            if (reader) {
+              try {
+                for (;;) {
+                  const part = await reader.read();
+                  if (part.done) break;
+                  size += part.value.byteLength;
+                  if (size > 2048) {
+                    await reader.cancel();
+                    break;
+                  }
+                  parts.push(part.value);
+                }
+              } finally {
+                reader.releaseLock();
+              }
+              if (size <= 2048)
+                diagnostic = JSON.parse(
+                  Buffer.concat(parts.map((v) => Buffer.from(v))).toString(
+                    "utf8",
+                  ),
+                );
+            }
+          } catch {
+            /* Only fixed categories are printable. */
+          }
+        }
+        throw Error(safeRangeProbeFailure(name, diagnostic));
+      }
       results[name] = await response.json();
     }
     validateRangeProbeResults(results);

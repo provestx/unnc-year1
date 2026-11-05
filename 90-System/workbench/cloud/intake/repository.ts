@@ -1726,18 +1726,22 @@ export class IntakeRepository implements MaterialReadRepository {
       )
       .run();
   }
-  async stageLargeArtifact(record: IntakeRecord): Promise<void> {
-    await this.db
-      .prepare(
-        "INSERT INTO material_intake_artifacts(artifact_id,intake_id,owner_id,private_ref,retention_until,state,formal_ref) VALUES(?,NULL,?,?,?,'pending',NULL) ON CONFLICT(artifact_id) DO NOTHING",
-      )
-      .bind(
-        record.original.originalId,
-        record.ownerId,
-        record.original.privateStorageKey,
-        record.status.retentionUntil,
-      )
-      .run();
+  async stageLargeArtifact(
+    record: IntakeRecord,
+    checks: readonly Statement[] = [],
+  ): Promise<void> {
+    await this.batch([
+      ...checks.map((check) => checkpoint(`(${check.sql})=1`, check.bindings)),
+      {
+        sql: "INSERT INTO material_intake_artifacts(artifact_id,intake_id,owner_id,private_ref,retention_until,state,formal_ref) VALUES(?,NULL,?,?,?,'pending',NULL) ON CONFLICT(artifact_id) DO NOTHING",
+        bindings: [
+          record.original.originalId,
+          record.ownerId,
+          record.original.privateStorageKey,
+          record.status.retentionUntil,
+        ],
+      },
+    ]);
     const row = await this.db
       .prepare(
         "SELECT owner_id,private_ref,retention_until,state,intake_id,formal_ref FROM material_intake_artifacts WHERE artifact_id=?",

@@ -713,7 +713,7 @@ export class IntakeService implements IntakePort {
       workDeadline: null,
     };
     beforeDatabaseDispatch?.();
-    await this.options.repository.stageLargeArtifact(record);
+    await this.options.repository.stageLargeArtifact(record, consentChecks);
     const promoted = await largeStorage.promote(session, proof);
     try {
       await this.options.repository.create(

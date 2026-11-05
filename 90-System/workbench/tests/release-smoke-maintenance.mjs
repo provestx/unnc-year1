@@ -393,6 +393,31 @@ test("candidate advancement requires maintenance, registered smoke identity, csr
   );
   const calls = [];
   let expireDuring = false;
+  async function upload(candidateRequest, op = operationId) {
+    const req = await f.scopedRequest(ALICE, "/intake/large-start", {
+      method: "POST",
+      input: { operationId: op },
+    });
+    req.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(ALICE));
+    req.headers.set("X-Range-Acceptance-Run", runId);
+    req.headers.set("X-Range-Acceptance-Lease", leaseOwner);
+    return f.api.withSiteMaintenanceRequest(
+      req,
+      f.env,
+      f.api.sessionRole,
+      async () => {
+        assert.equal((await f.api.siteMaintenanceOpenChecks(f.DB)).length, 1);
+        calls.push(["upload", op]);
+        return new Response("candidate upload");
+      },
+      { candidateRequest, versionId, sourceSha },
+    );
+  }
+  assert.notEqual((await upload(false)).status, 200);
+  assert.notEqual((await upload(true, crypto.randomUUID())).status, 200);
+  assert.equal((await upload(true)).status, 200);
+  assert.deepEqual(calls, [["upload", operationId]]);
+  calls.length = 0;
   async function invoke(
     actor,
     candidateRequest = true,

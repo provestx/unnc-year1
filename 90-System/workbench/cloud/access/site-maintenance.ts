@@ -35,7 +35,7 @@ type SmokeContext = {
     sourceSha: string;
     versionId: string;
     operationId: string;
-    intakeId: string;
+    intakeId?: string;
   };
 };
 const currentTime =
@@ -52,10 +52,10 @@ function smokePermission(db: D1Database, smoke: SmokeContext) {
       AND s.token_hash=? AND s.role='user' AND ${currentSession}
       ${
         smoke.candidate
-          ? `AND EXISTS(SELECT 1 FROM task_sync_state mnt WHERE mnt.id='site:maintenance' AND json_valid(mnt.payload) AND json_extract(mnt.payload,'$.enabled')=1) AND EXISTS(SELECT 1 FROM study_writer_lease l JOIN task_sync_state e ON e.id=? JOIN task_sync_state c ON c.id=? JOIN material_large_upload_operations m ON m.owner_id=u.id AND m.operation_id=? WHERE l.id='study' AND l.owner=? AND l.expires_at>${currentTime}
+          ? `AND EXISTS(SELECT 1 FROM task_sync_state mnt WHERE mnt.id='site:maintenance' AND json_valid(mnt.payload) AND json_extract(mnt.payload,'$.enabled')=1) AND EXISTS(SELECT 1 FROM study_writer_lease l JOIN task_sync_state e ON e.id=? JOIN task_sync_state c ON c.id=? WHERE l.id='study' AND l.owner=? AND l.expires_at>${currentTime}
         AND json_valid(e.payload) AND json_extract(e.payload,'$.runId')=? AND json_extract(e.payload,'$.leaseOwner')=? AND json_extract(e.payload,'$.candidateId')=? AND json_extract(e.payload,'$.sourceSha')=?
-        AND json_valid(c.payload) AND json_extract(c.payload,'$.runId')=? AND json_extract(c.payload,'$.leaseOwner')=? AND json_extract(c.payload,'$.candidateId')=? AND json_extract(c.payload,'$.sourceSha')=? AND json_extract(c.payload,'$.accountId')=u.id AND json_extract(c.payload,'$.operationId')=m.operation_id
-        AND json_valid(m.payload) AND json_extract(m.payload,'$.publishedIntakeId')=?)`
+        AND json_valid(c.payload) AND json_extract(c.payload,'$.runId')=? AND json_extract(c.payload,'$.leaseOwner')=? AND json_extract(c.payload,'$.candidateId')=? AND json_extract(c.payload,'$.sourceSha')=? AND json_extract(c.payload,'$.accountId')=u.id AND json_extract(c.payload,'$.operationId')=?
+        ${smoke.candidate.intakeId ? "AND EXISTS(SELECT 1 FROM material_large_upload_operations m WHERE m.owner_id=u.id AND m.operation_id=? AND json_valid(m.payload) AND json_extract(m.payload,'$.publishedIntakeId')=?)" : ""})`
           : ""
       }
       ${accountLifecycleEnabled(db) ? "AND NOT EXISTS(SELECT 1 FROM account_lifecycle a WHERE a.user_id=u.id AND a.state!='active')" : ""})`,
@@ -68,17 +68,19 @@ function smokePermission(db: D1Database, smoke: SmokeContext) {
         ? [
             `scan-cutover:release-evidence:v1:${smoke.candidate.runId}`,
             `range-candidate:run:${smoke.candidate.runId}`,
+            smoke.candidate.leaseOwner,
+            smoke.candidate.runId,
+            smoke.candidate.leaseOwner,
+            smoke.candidate.versionId,
+            smoke.candidate.sourceSha,
+            smoke.candidate.runId,
+            smoke.candidate.leaseOwner,
+            smoke.candidate.versionId,
+            smoke.candidate.sourceSha,
             smoke.candidate.operationId,
-            smoke.candidate.leaseOwner,
-            smoke.candidate.runId,
-            smoke.candidate.leaseOwner,
-            smoke.candidate.versionId,
-            smoke.candidate.sourceSha,
-            smoke.candidate.runId,
-            smoke.candidate.leaseOwner,
-            smoke.candidate.versionId,
-            smoke.candidate.sourceSha,
-            smoke.candidate.intakeId,
+            ...(smoke.candidate.intakeId
+              ? [smoke.candidate.operationId, smoke.candidate.intakeId]
+              : []),
           ]
         : []),
     ],
@@ -500,6 +502,85 @@ export async function withSiteMaintenanceRequest<T>(
     permission: admin || smoke || false,
     state,
   });
+  // A smoke upload in maintenance must be the registered operation on the
+  // exact candidate. Ordinary active-version routes cannot create the same
+  // operation and later present it as candidate evidence.
+  if (
+    state.enabled &&
+    smoke &&
+    path.startsWith("/api/local/v2/intake/large-")
+  ) {
+    if (!runtime?.candidateRequest || !runtime.versionId || !runtime.sourceSha)
+      return new Response(null, { status: 404, headers });
+    try {
+      const runId = request.headers.get("X-Range-Acceptance-Run") ?? "";
+      const leaseOwner = request.headers.get("X-Range-Acceptance-Lease") ?? "";
+      let operation: unknown;
+      if (request.method === "GET" && path.endsWith("/large-status"))
+        operation = new URL(request.url).searchParams.get("operationId");
+      else if (request.method === "POST" && path.endsWith("/large-part"))
+        operation = request.headers.get("X-Upload-Operation");
+      else if (
+        request.method === "POST" &&
+        ["/large-start", "/large-finish", "/large-publish"].some((suffix) =>
+          path.endsWith(suffix),
+        )
+      ) {
+        const reader = request.clone().body?.getReader();
+        if (!reader) throw new Error("body");
+        const chunks: ArrayBuffer[] = [];
+        let length = 0;
+        try {
+          for (;;) {
+            const part = await reader.read();
+            if (part.done) break;
+            length += part.value.byteLength;
+            if (length > 2048) {
+              void reader.cancel();
+              throw new Error("size");
+            }
+            chunks.push(Uint8Array.from(part.value).buffer);
+          }
+        } finally {
+          reader.releaseLock();
+        }
+        const body = JSON.parse(
+          new TextDecoder("utf-8", { fatal: true }).decode(
+            await new Blob(chunks).arrayBuffer(),
+          ),
+        );
+        operation = body?.operationId;
+      } else throw new Error("method");
+      const input = z
+        .object({
+          runId: z.string().regex(/^[1-9][0-9]*$/),
+          leaseOwner: z.string().regex(/^[a-zA-Z0-9_:.-]{1,120}$/),
+          operationId: uuid,
+        })
+        .strict()
+        .parse({ runId, leaseOwner, operationId: operation });
+      next.set(env.DB, {
+        state,
+        permission: {
+          ...smoke,
+          candidate: {
+            ...input,
+            versionId: runtime.versionId,
+            sourceSha: runtime.sourceSha,
+          },
+        },
+      });
+      return await contexts.run(next, async () => {
+        await assertSiteMaintenanceOpen(env.DB);
+        return work();
+      });
+    } catch {
+      return Response.json(
+        { error: "验收任务未确认" },
+        { status: 503, headers },
+      );
+    }
+  }
   if (path === "/api/local/v2/intake/candidate-advance") {
     if (
       !state.enabled ||

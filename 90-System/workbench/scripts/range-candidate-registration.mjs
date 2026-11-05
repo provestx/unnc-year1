@@ -32,29 +32,36 @@ export async function registerCandidateOperation({
     leaseOwner,
     accountId,
     operationId,
+    state: "active",
   });
   await assertLease();
-  await query(
-    `INSERT INTO task_sync_state(id,payload) SELECT ?,? WHERE
+  try {
+    await query(
+      `INSERT INTO task_sync_state(id,payload) SELECT ?,? WHERE
     EXISTS(SELECT 1 FROM study_writer_lease WHERE id='study' AND owner=? AND expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER))
     AND EXISTS(SELECT 1 FROM task_sync_state WHERE id='site:maintenance' AND json_valid(payload) AND json_extract(payload,'$.enabled')=1)
     AND EXISTS(SELECT 1 FROM task_sync_state s JOIN auth_users u ON u.id=? WHERE s.id='site:release-smoke' AND json_valid(s.payload) AND json_extract(s.payload,'$.accountId')=u.id AND json_extract(s.payload,'$.username')='release_smoke' AND julianday(json_extract(s.payload,'$.expiresAt'))>julianday('now') AND u.username='release_smoke' AND u.role='user')
     AND EXISTS(SELECT 1 FROM task_sync_state WHERE id=? AND json_valid(payload) AND json_extract(payload,'$.sourceSha')=? AND json_extract(payload,'$.candidateId')=? AND json_extract(payload,'$.runId')=? AND json_extract(payload,'$.leaseOwner')=?)
-    AND NOT EXISTS(SELECT 1 FROM material_large_upload_operations WHERE owner_id=? AND operation_id=?) ON CONFLICT(id) DO NOTHING`,
-    [
-      key,
-      payload,
-      leaseOwner,
-      accountId,
-      `scan-cutover:release-evidence:v1:${runId}`,
-      sourceSha,
-      candidateVersionId,
-      runId,
-      leaseOwner,
-      accountId,
-      operationId,
-    ],
-  );
+    AND NOT EXISTS(SELECT 1 FROM material_large_upload_operations WHERE owner_id=? AND operation_id=?)
+    AND NOT EXISTS(SELECT 1 FROM task_sync_state p WHERE p.id LIKE 'range-candidate:run:%' AND CASE WHEN json_valid(p.payload) THEN COALESCE(json_extract(p.payload,'$.state'),'unknown')!='complete' ELSE 1 END)
+    ON CONFLICT(id) DO NOTHING`,
+      [
+        key,
+        payload,
+        leaseOwner,
+        accountId,
+        `scan-cutover:release-evidence:v1:${runId}`,
+        sourceSha,
+        candidateVersionId,
+        runId,
+        leaseOwner,
+        accountId,
+        operationId,
+      ],
+    );
+  } catch {
+    // The insert may have committed. Check the exact result, never resend it.
+  }
   const row = await query("SELECT payload FROM task_sync_state WHERE id=?", [
     key,
   ]);
@@ -64,4 +71,89 @@ export async function registerCandidateOperation({
     );
   await assertLease();
   return operationId;
+}
+
+// Do not mark a run complete on a client claim alone. Link the committed
+// intake and its original to the newly registered operation in the same D1
+// update while the shared lease is live. A lost response is reconciled by
+// reading this exact payload, never by sending the upload again.
+export async function completeCandidateOperation({
+  sourceSha,
+  candidateVersionId,
+  runId,
+  leaseOwner,
+  accountId,
+  operationId,
+  result,
+  assertLease,
+  query = d1,
+} = {}) {
+  const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+  if (
+    !/^[a-f0-9]{40}$/.test(sourceSha ?? "") ||
+    !uuid.test(candidateVersionId ?? "") ||
+    !uuid.test(accountId ?? "") ||
+    !uuid.test(operationId ?? "") ||
+    !uuid.test(result?.intakeId ?? "") ||
+    !uuid.test(result?.materialVersionId ?? "") ||
+    !/^[a-f0-9]{64}$/.test(result?.originalSha256 ?? "") ||
+    result?.uploadBytes !== 100_000_000 ||
+    result?.archived !== true ||
+    result?.retrieved !== true ||
+    !/^[1-9][0-9]*$/.test(runId ?? "") ||
+    !/^[a-zA-Z0-9_:.-]{1,120}$/.test(leaseOwner ?? "") ||
+    typeof assertLease !== "function"
+  )
+    throw Error("Candidate completion identity invalid");
+  const key = `range-candidate:run:${runId}`;
+  const initial = {
+    version: 1,
+    sourceSha,
+    candidateId: candidateVersionId,
+    runId,
+    leaseOwner,
+    accountId,
+    operationId,
+    state: "active",
+  };
+  const completed = JSON.stringify({
+    ...initial,
+    state: "complete",
+    intakeId: result.intakeId,
+    materialVersionId: result.materialVersionId,
+    originalSha256: result.originalSha256,
+  });
+  await assertLease();
+  try {
+    await query(
+      `UPDATE task_sync_state SET payload=? WHERE id=? AND payload=?
+    AND EXISTS(SELECT 1 FROM study_writer_lease WHERE id='study' AND owner=? AND expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER))
+    AND EXISTS(SELECT 1 FROM task_sync_state WHERE id='site:maintenance' AND json_valid(payload) AND json_extract(payload,'$.enabled')=1)
+    AND EXISTS(SELECT 1 FROM material_large_upload_operations m JOIN material_intakes i ON i.owner_id=m.owner_id AND i.intake_id=json_extract(m.payload,'$.publishedIntakeId')
+      WHERE m.owner_id=? AND m.operation_id=? AND json_valid(m.payload) AND i.intake_id=? AND i.state='committed' AND json_valid(i.payload)
+      AND json_extract(i.payload,'$.autoProcess.uploadOperationId')=m.operation_id AND json_extract(i.payload,'$.status.receipt.materialVersionId')=?
+      AND json_extract(i.payload,'$.status.receipt.serverSha256')=? AND json_extract(i.payload,'$.status.receipt.byteLength')=100000000)`,
+      [
+        completed,
+        key,
+        JSON.stringify(initial),
+        leaseOwner,
+        accountId,
+        operationId,
+        result.intakeId,
+        result.materialVersionId,
+        result.originalSha256,
+      ],
+    );
+  } catch {
+    // The update may have committed. Check the exact result, never resend it.
+  }
+  const row = await query("SELECT payload FROM task_sync_state WHERE id=?", [
+    key,
+  ]);
+  if (row?.results?.length !== 1 || row.results[0].payload !== completed)
+    throw Error(
+      "Candidate completion unconfirmed; reconcile without resending",
+    );
+  await assertLease();
 }

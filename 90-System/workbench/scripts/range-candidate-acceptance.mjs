@@ -2,7 +2,10 @@
 // application. Credentials are supplied only in memory by the release runner.
 import { createRequire } from "node:module";
 import { mixedPdfPages } from "../tests/fixtures/synthetic-large-pdf.mjs";
-import { registerCandidateOperation } from "./range-candidate-registration.mjs";
+import {
+  registerCandidateOperation,
+  completeCandidateOperation,
+} from "./range-candidate-registration.mjs";
 import {
   createRangeCandidateRequest,
   createStagedWriteRouteAssertion,
@@ -65,6 +68,8 @@ export async function verifyRangeCandidateAcceptance({
       const headers = new Headers(init.headers);
       headers.set("Cookie", cookie);
       headers.set("Origin", url.origin);
+      headers.set("X-Range-Acceptance-Run", runId);
+      headers.set("X-Range-Acceptance-Lease", leaseOwner);
       return fetch(url, { ...init, headers });
     },
   });
@@ -97,6 +102,16 @@ export async function verifyRangeCandidateAcceptance({
     csrfToken,
     signal: AbortSignal.timeout(20 * 60_000),
     fetch: fetcher,
+  });
+  await completeCandidateOperation({
+    sourceSha,
+    candidateVersionId,
+    runId,
+    leaseOwner,
+    accountId,
+    operationId,
+    result,
+    assertLease,
   });
   await assertLease();
   return Object.freeze({
