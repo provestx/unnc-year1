@@ -1,9 +1,48 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { runLargeProvisionRelease } from "../scripts/run-large-provision-release.mjs";
+import {
+  runLargeProvisionRelease,
+  verifyRejectedContainerRun,
+} from "../scripts/run-large-provision-release.mjs";
 
 const sha = "a".repeat(40);
+test("historical response proof requires the exact failed run and 400 stage", () => {
+  const prior = { runId: "122", sourceSha: sha };
+  const metadata = {
+    status: "completed",
+    conclusion: "failure",
+    event: "workflow_dispatch",
+    workflowName: "Publish site",
+    headSha: sha,
+    jobs: [{ name: "large-provision", conclusion: "failure" }],
+  };
+  const log =
+    'large-provision\tjob\t{"event":"release-step","phase":"container-create","outcome":"started"}\nlarge-provision\tjob\t{"event":"release-step","phase":"container-create","outcome":"failed","code":"PROVIDER_HTTP_400"}';
+  const run = (_file, args) =>
+    args[0] === "api"
+      ? JSON.stringify({ run_attempt: 1, head_sha: sha })
+      : args.includes("--json")
+        ? JSON.stringify(metadata)
+        : log;
+  verifyRejectedContainerRun(prior, { run });
+  assert.throws(() =>
+    verifyRejectedContainerRun(prior, {
+      run: (_file, args) =>
+        args[0] === "api"
+          ? JSON.stringify({ run_attempt: 1, head_sha: sha })
+          : args.includes("--json")
+            ? JSON.stringify(metadata)
+            : log.replace("400", "403"),
+    }),
+  );
+  assert.throws(() =>
+    verifyRejectedContainerRun(
+      { ...prior, sourceSha: "b".repeat(40) },
+      { run },
+    ),
+  );
+});
 const env = {
   GITHUB_ACTIONS: "true",
   GITHUB_EVENT_NAME: "workflow_dispatch",
@@ -122,6 +161,93 @@ function fixture({ failCreate = false } = {}) {
   };
   return { options, events, sql };
 }
+test("confirmed 400 recovery preserves evidence and makes a single coordinated attempt", async () => {
+  for (const mode of ["success", "unknown", "evidence", "version"]) {
+    const f = fixture();
+    const previous = "11111111-1111-4111-8111-111111111111";
+    const current = "22222222-2222-4222-8222-222222222222";
+    const prior = {
+      phase: "container-create-starting",
+      kind: "pdf",
+      name: "unnc-study-large-pdf",
+      runId: "122",
+      owner: "old",
+      sourceSha: sha,
+      activeVersionId: previous,
+      candidateVersionId: current,
+      images: { pdf: "p", office: "o", image: "i" },
+    };
+    f.sql
+      .prepare("INSERT INTO task_sync_state VALUES(?,?)")
+      .run("release:large-container-provision:v1", JSON.stringify(prior));
+    f.sql
+      .prepare("INSERT INTO task_sync_state VALUES('site:maintenance',?)")
+      .run('{"enabled":true}');
+    let calls = 0;
+    f.options.env = {
+      ...env,
+      OFFICIAL_DO_MIGRATION_ENABLED: "true",
+      RECOVER_REJECTED_CONTAINER: "true",
+      FAILED_PROVISION_RUN_ID: "122",
+      UNNC_LEASE_OWNER: "release:123",
+      RELEASE_BACKUP_ARTIFACT_ID: "456",
+      RELEASE_BACKUP_DIR: "synthetic",
+    };
+    f.options.verifyBackup = async () => {};
+    f.options.verifyRejectedRun = async (record) => {
+      if (mode === "evidence") throw Error("prior response unknown");
+      assert.deepEqual(record, prior);
+    };
+    f.options.verifyContainerInputs = async () => {};
+    f.options.verifyRecoveryImages = async () => true;
+    f.options.verifyContainers = async () => true;
+    f.options.officialReadState = async () => ({
+      active: { id: current, version: after },
+      latestVersionId: mode === "version" ? previous : current,
+      migrationTag: "v4-large-image",
+    });
+    f.options.candidate = async (id) => (id === previous ? before : after);
+    f.options.active = async () => ({ id: current, version: after });
+    f.options.create = async ({ checkpoint }) => {
+      calls++;
+      await checkpoint({
+        phase: "container-create-starting",
+        kind: "pdf",
+        name: "unnc-study-large-pdf",
+      });
+      if (mode === "unknown") throw Error("response lost");
+      return {
+        applications: [{ kind: "pdf" }, { kind: "office" }, { kind: "image" }],
+        featureEnabled: false,
+      };
+    };
+    if (mode !== "success")
+      await assert.rejects(runLargeProvisionRelease(f.options));
+    else
+      assert.equal(
+        (await runLargeProvisionRelease(f.options)).containerHealthVerified,
+        true,
+      );
+    const saved = JSON.parse(
+      f.sql
+        .prepare("SELECT payload FROM task_sync_state WHERE id=?")
+        .get("release:large-container-provision:v1").payload,
+    );
+    if (mode === "evidence" || mode === "version") {
+      assert.deepEqual(saved, prior);
+      assert.equal(calls, 0);
+    } else {
+      assert.deepEqual(saved.rejectedContainerRecovery.priorCheckpoint, prior);
+      assert.equal(saved.rejectedContainerRecovery.status, 400);
+      assert.equal(calls, 1);
+    }
+    if (mode === "unknown") {
+      await assert.rejects(runLargeProvisionRelease(f.options));
+      assert.equal(calls, 1);
+    }
+    f.sql.close();
+  }
+});
 test("one coordinated run checkpoints each phase and leaves uploads closed", async () => {
   const f = fixture();
   assert.deepEqual(await runLargeProvisionRelease(f.options), {

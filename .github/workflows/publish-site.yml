@@ -23,6 +23,11 @@ on:
         type: boolean
         default: false
         required: false
+      recover_rejected_container:
+        description: Recover a confirmed rejected container creation once
+        type: boolean
+        default: false
+        required: false
       failed_provision_run_id:
         description: Exact failed provisioning run ID for recovery
         type: string
@@ -81,6 +86,9 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
   large-provision:
     if: github.ref == 'refs/heads/main' && inputs.release_kind == 'large-provision'
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     env:
@@ -141,6 +149,7 @@ jobs:
         env:
           OFFICIAL_DO_MIGRATION_ENABLED: "true"
           RECOVER_UNKNOWN_UPLOAD: ${{ inputs.recover_unknown_upload }}
+          RECOVER_REJECTED_CONTAINER: ${{ inputs.recover_rejected_container }}
           FAILED_PROVISION_RUN_ID: ${{ inputs.failed_provision_run_id }}
           EXPECTED_ACTIVE_VERSION: ${{ inputs.expected_active_version }}
           RELEASE_BACKUP_ARTIFACT_ID: ${{ steps.backup.outputs.artifact-id }}

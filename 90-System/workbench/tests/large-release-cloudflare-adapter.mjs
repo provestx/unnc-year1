@@ -179,4 +179,22 @@ test("container creation uses fixed provider calls with a durable checkpoint and
   assert.equal(rejected[1].requestSha256, rejected[0].requestSha256);
   assert.equal(rejected[1].httpStatus, 400);
   assert.deepEqual(rejected[1].providerCodes, [1001]);
+  const denied = [];
+  let deniedCalls = 0;
+  await assert.rejects(
+    createLargeContainerApplications({
+      ...options,
+      checkpoint: async (row) => denied.push(row),
+      read: async () => {
+        deniedCalls++;
+        throw Object.assign(new ReleaseOperationError("forbidden"), {
+          httpStatus: 403,
+          serviceCodes: [10000],
+        });
+      },
+    }),
+  );
+  assert.equal(deniedCalls, 1);
+  assert.equal(denied.at(-1).httpStatus, 403);
+  assert.equal(denied.at(-1).phase, "container-create-rejected");
 });

@@ -69,6 +69,58 @@ export function durableLargeCheckpoint({ query = d1, owner, sha, runId }) {
     async start() {
       await write({ sourceSha: sha, runId, owner, phase: "started" }, true);
     },
+    async recoverRejectedContainer({ expectedRunId, verifyFailure, check }) {
+      const row = await query(
+        "SELECT payload FROM task_sync_state WHERE id=?",
+        [checkpointKey],
+      );
+      if (row?.results?.length !== 1)
+        throw Error("Recovery checkpoint unavailable");
+      const original = row.results[0].payload;
+      let prior;
+      try {
+        prior = JSON.parse(original);
+      } catch {
+        throw Error("Recovery checkpoint invalid");
+      }
+      if (
+        prior?.phase !== "container-create-starting" ||
+        prior.kind !== "pdf" ||
+        prior.name !== "unnc-study-large-pdf" ||
+        prior.runId !== expectedRunId ||
+        !/^[1-9][0-9]*$/.test(expectedRunId ?? "") ||
+        expectedRunId === runId ||
+        !sourcePattern.test(prior.sourceSha ?? "") ||
+        !prior.images ||
+        !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(
+          prior.candidateVersionId ?? "",
+        ) ||
+        typeof verifyFailure !== "function" ||
+        typeof check !== "function"
+      )
+        throw Error("Rejected creation checkpoint mismatch");
+      await verifyFailure(prior);
+      await check(prior);
+      current = original;
+      await write(
+        {
+          ...prior,
+          owner,
+          runId,
+          phase: "container-recovery-authorized",
+          rejectedContainerRecovery: {
+            priorCheckpoint: prior,
+            status: 400,
+            recoveryRunId: runId,
+            recoverySourceSha: sha,
+            observedAt: new Date().toISOString(),
+          },
+        },
+        false,
+        true,
+      );
+      return prior;
+    },
     async recoverUnknown({
       expectedRunId,
       expectedActiveVersion,
@@ -249,6 +301,102 @@ export async function verifyMain(sha, env, request = fetch) {
     throw Error("Remote main changed or cannot be verified");
 }
 
+// The historical checkpoint predates persisted response codes. Bind the
+// completed GitHub run's single failed creation phase to its recorded source.
+export function verifyRejectedContainerRun(prior, { run = execFileSync } = {}) {
+  let metadata, runDetails, log;
+  try {
+    metadata = JSON.parse(
+      run(
+        "gh",
+        [
+          "run",
+          "view",
+          prior.runId,
+          "--repo",
+          "provestx/unnc-year1",
+          "--json",
+          "status,conclusion,headSha,event,workflowName,jobs",
+        ],
+        { encoding: "utf8", timeout: 30000, maxBuffer: 2_000_000 },
+      ),
+    );
+    runDetails = JSON.parse(
+      run(
+        "gh",
+        ["api", `repos/provestx/unnc-year1/actions/runs/${prior.runId}`],
+        { encoding: "utf8", timeout: 30000, maxBuffer: 2_000_000 },
+      ),
+    );
+    log = run(
+      "gh",
+      [
+        "run",
+        "view",
+        prior.runId,
+        "--repo",
+        "provestx/unnc-year1",
+        "--log-failed",
+      ],
+      { encoding: "utf8", timeout: 30000, maxBuffer: 10_000_000 },
+    );
+  } catch {
+    throw Error("Prior run evidence unavailable");
+  }
+  const job =
+    metadata?.jobs?.filter((item) => item.name === "large-provision") ?? [];
+  if (
+    metadata?.status !== "completed" ||
+    metadata.conclusion !== "failure" ||
+    metadata.event !== "workflow_dispatch" ||
+    metadata.workflowName !== "Publish site" ||
+    metadata.headSha !== prior.sourceSha ||
+    runDetails?.run_attempt !== 1 ||
+    runDetails.head_sha !== prior.sourceSha ||
+    job.length !== 1 ||
+    job[0].conclusion !== "failure"
+  )
+    throw Error("Prior run evidence mismatch");
+  const lines = log
+    .split("\n")
+    .filter(
+      (line) =>
+        line.startsWith("large-provision\t") &&
+        line.includes('"event":"release-step"') &&
+        line.includes('"phase":"container-create"'),
+    );
+  if (
+    lines.length !== 2 ||
+    !lines[0].includes('"outcome":"started"') ||
+    !lines[1].includes('"outcome":"failed","code":"PROVIDER_HTTP_400"')
+  )
+    throw Error("Prior container response unconfirmed");
+}
+
+export function verifyContainerRecoveryInputs(oldSha, newSha) {
+  try {
+    execFileSync(
+      "git",
+      [
+        "diff",
+        "--quiet",
+        oldSha,
+        newSha,
+        "--",
+        "90-System/workbench/services",
+        "90-System/workbench/lib",
+        "90-System/workbench/package-lock.json",
+        "90-System/workbench/scripts/large-container-application-candidate.mjs",
+        "90-System/workbench/scripts/prepare-large-office-context.mjs",
+        "90-System/workbench/scripts/prepare-large-image-context.mjs",
+      ],
+      { stdio: "ignore" },
+    );
+  } catch {
+    throw Error("Recovery image or request inputs changed");
+  }
+}
+
 export async function runLargeProvisionRelease({
   env = process.env,
   query = d1,
@@ -271,6 +419,8 @@ export async function runLargeProvisionRelease({
   officialReadState,
   verifyLegacy = verifyLegacyUploadContract,
   verifyRecoveryImages,
+  verifyRejectedRun = verifyRejectedContainerRun,
+  verifyContainerInputs = verifyContainerRecoveryInputs,
 } = {}) {
   const sha = env.GITHUB_SHA;
   await releasePhase("dispatch", async () => {
@@ -340,6 +490,10 @@ export async function runLargeProvisionRelease({
         }),
       );
     const recovery = official && env.RECOVER_UNKNOWN_UPLOAD === "true";
+    const containerRecovery =
+      official && env.RECOVER_REJECTED_CONTAINER === "true";
+    if (recovery && containerRecovery)
+      throw Error("Conflicting recovery modes");
     const readState =
       officialReadState ??
       (official
@@ -351,7 +505,7 @@ export async function runLargeProvisionRelease({
         : undefined);
     let images, recoveryImageCheck;
     if (official) {
-      if (!recovery)
+      if (!recovery && !containerRecovery)
         await releasePhase("checkpoint-validate", () =>
           assertNoUnfinishedLargeRelease({ query }),
         );
@@ -359,7 +513,62 @@ export async function runLargeProvisionRelease({
       await assertMaintenance();
       await checkBackup();
     }
-    if (recovery) {
+    let recoveredContainer;
+    if (containerRecovery) {
+      recoveryImageCheck =
+        verifyRecoveryImages ??
+        ((refs) =>
+          verifyLargeRegistryImagesWithTemporaryRead(refs, {
+            issue: () => issueTemporaryRegistryRead({ runWrangler: wrangler }),
+          }));
+      recoveredContainer = await checkpoint.recoverRejectedContainer({
+        expectedRunId: env.FAILED_PROVISION_RUN_ID,
+        verifyFailure: verifyRejectedRun,
+        check: async (prior) => {
+          await verifySource(sha);
+          await assertLease();
+          await assertMaintenance();
+          await checkBackup();
+          await verifyContainerInputs(prior.sourceSha, sha);
+          if (
+            (await recoveryImageCheck(prior.images)) !== true ||
+            (await verifyContainers()) !== true
+          )
+            throw Error("Recovery resources unavailable");
+          const state = await readState();
+          if (
+            state.active?.id !== prior.candidateVersionId ||
+            state.latestVersionId !== prior.candidateVersionId ||
+            state.migrationTag !== "v4-large-image" ||
+            state.active.version?.annotations?.["workers/message"] !==
+              `UNNC Study 1.1 ${prior.sourceSha}`
+          )
+            throw Error("Recovery active version changed");
+          const checks = compareLargeUploadBindingTransition(
+            await candidate(prior.activeVersionId),
+            state.active.version,
+          );
+          if (
+            !checks.noUnexpectedAdditions ||
+            !checks.existingNamesAndTypesRetained ||
+            !checks.knownResourceCoordinatesRetained ||
+            !checks.bindingsReady ||
+            !checks.switchesDisabled
+          )
+            throw Error("Recovery bindings unavailable");
+          await assertMaintenance();
+          await assertLease();
+          const again = await readState();
+          if (!isDeepStrictEqual(again, state))
+            throw Error("Recovery baseline changed");
+        },
+      });
+      images = {
+        sourceSha: recoveredContainer.sourceSha,
+        images: recoveredContainer.images,
+        featureSwitchChanged: false,
+      };
+    } else if (recovery) {
       recoveryImageCheck =
         verifyRecoveryImages ??
         ((refs) =>
@@ -404,27 +613,37 @@ export async function runLargeProvisionRelease({
         checkpoint.update({ phase: "images-staged", images: images.images }),
       );
     }
-    const result = official
-      ? await releasePhase("migration-prepare", () =>
-          officialMigrate({
-            env: runtimeEnv,
+    const result = recoveredContainer
+      ? {
+          candidateVersionId: recoveredContainer.candidateVersionId,
+          previousActive: {
+            id: recoveredContainer.activeVersionId,
+            version: await candidate(recoveredContainer.activeVersionId),
+          },
+          featureEnabled: false,
+          trafficSelected: true,
+        }
+      : official
+        ? await releasePhase("migration-prepare", () =>
+            officialMigrate({
+              env: runtimeEnv,
+              sha,
+              checkpoint,
+              assertLease,
+              verifySource,
+              assertMaintenance,
+              verifyImages: recovery ? recoveryImageCheck : verifyImages,
+              verifyContainers,
+              verifyBackup: checkBackup,
+              readState,
+            }),
+          )
+        : await upload({
             sha,
-            checkpoint,
-            assertLease,
+            env: runtimeEnv,
             verifySource,
-            assertMaintenance,
-            verifyImages: recovery ? recoveryImageCheck : verifyImages,
-            verifyContainers,
-            verifyBackup: checkBackup,
-            readState,
-          }),
-        )
-      : await upload({
-          sha,
-          env: runtimeEnv,
-          verifySource,
-          checkpoint: checkpoint.update,
-        });
+            checkpoint: checkpoint.update,
+          });
     const { before, version } = await releasePhase(
       "migration-readback",
       async () => {
@@ -438,7 +657,8 @@ export async function runLargeProvisionRelease({
         const version = await candidate(result.candidateVersionId);
         if (
           before.id !== checkpoint.state().activeVersionId ||
-          version.annotations?.["workers/message"] !== `UNNC Study 1.1 ${sha}`
+          version.annotations?.["workers/message"] !==
+            `UNNC Study 1.1 ${recoveredContainer?.sourceSha ?? sha}`
         )
           throw Error("Active baseline or candidate source changed");
         const originalAssets = before.version.resources?.script_runtime?.assets;
@@ -478,12 +698,29 @@ export async function runLargeProvisionRelease({
         return { before, version };
       },
     );
+    if (recoveredContainer) {
+      await assertLease();
+      await assertMaintenance();
+      const latest = await readState();
+      if (
+        latest.active?.id !== recoveredContainer.candidateVersionId ||
+        latest.latestVersionId !== recoveredContainer.candidateVersionId ||
+        latest.migrationTag !== "v4-large-image" ||
+        !isDeepStrictEqual(latest.active.version.resources, version.resources)
+      )
+        throw Error("Recovery baseline changed before creation");
+    }
     const apps = await releasePhase("container-create", () =>
       create({
         env: runtimeEnv,
         version,
         images: images.images,
-        assertLease,
+        assertLease: recoveredContainer
+          ? async () => {
+              await assertLease();
+              await assertMaintenance();
+            }
+          : assertLease,
         checkpoint: checkpoint.update,
       }),
     );
