@@ -45,6 +45,22 @@ test("historical response proof requires the exact failed run and 400 stage", ()
       { run },
     ),
   );
+  const rejected = {
+    ...prior,
+    phase: "container-create-rejected",
+    rejectedContainerRecovery: { recoverySourceSha: sha },
+  };
+  const recordedRun = (_file, args) =>
+    args[0] === "api"
+      ? JSON.stringify({ run_attempt: 1, head_sha: sha })
+      : args.includes("--json")
+        ? JSON.stringify(metadata)
+        : log.replace(
+            '"PROVIDER_HTTP_400"}',
+            '"PROVIDER_HTTP_400","providerCodes":[1607]}',
+          );
+  verifyRejectedContainerRun(rejected, { run: recordedRun });
+  assert.throws(() => verifyRejectedContainerRun(rejected, { run }));
 });
 const env = {
   GITHUB_ACTIONS: "true",
@@ -173,6 +189,10 @@ test("confirmed 400 recovery preserves evidence and makes a single coordinated a
     "missing-hash",
     "legacy-unverified",
     "wrong-hash",
+    "retry-1607",
+    "retry-denied",
+    "retry-duplicate",
+    "retry-changed-hash",
   ]) {
     const f = fixture();
     const previous = "11111111-1111-4111-8111-111111111111";
@@ -204,6 +224,28 @@ test("confirmed 400 recovery preserves evidence and makes a single coordinated a
     if (["missing-hash", "legacy-unverified"].includes(mode))
       delete prior.requestSha256;
     if (mode === "wrong-hash") prior.requestSha256 = "f".repeat(64);
+    if (mode.startsWith("retry-")) {
+      const original = { ...prior };
+      delete original.requestSha256;
+      Object.assign(prior, {
+        phase: "container-create-rejected",
+        httpStatus: mode === "retry-denied" ? 403 : 400,
+        providerCodes: mode === "retry-denied" ? [10000] : [1607],
+        rejectedContainerRecovery: {
+          status: 400,
+          recoveryRunId: prior.runId,
+          recoverySourceSha: sha,
+          priorCheckpoint: original,
+          originalRequestHashRecorded: false,
+          requestEvidenceMethod: "legacy-source-reconstruction",
+          reconstructedRequestSha256:
+            mode === "retry-changed-hash"
+              ? "f".repeat(64)
+              : prior.requestSha256,
+          ...(mode === "retry-duplicate" ? { additionalRetry: true } : {}),
+        },
+      });
+    }
     f.sql
       .prepare("INSERT INTO task_sync_state VALUES(?,?)")
       .run("release:large-container-provision:v1", JSON.stringify(prior));
@@ -252,7 +294,7 @@ test("confirmed 400 recovery preserves evidence and makes a single coordinated a
         featureEnabled: false,
       };
     };
-    if (!["success", "missing-hash"].includes(mode))
+    if (!["success", "missing-hash", "retry-1607"].includes(mode))
       await assert.rejects(runLargeProvisionRelease(f.options));
     else
       assert.equal(
@@ -265,22 +307,42 @@ test("confirmed 400 recovery preserves evidence and makes a single coordinated a
         .get("release:large-container-provision:v1").payload,
     );
     if (
-      ["evidence", "version", "legacy-unverified", "wrong-hash"].includes(mode)
+      [
+        "evidence",
+        "version",
+        "legacy-unverified",
+        "wrong-hash",
+        "retry-denied",
+        "retry-duplicate",
+        "retry-changed-hash",
+      ].includes(mode)
     ) {
       assert.deepEqual(saved, prior);
       assert.equal(calls, 0);
     } else {
-      assert.deepEqual(saved.rejectedContainerRecovery.priorCheckpoint, prior);
+      assert.deepEqual(
+        saved.rejectedContainerRecovery.priorCheckpoint,
+        mode === "retry-1607"
+          ? prior.rejectedContainerRecovery.priorCheckpoint
+          : prior,
+      );
       assert.equal(saved.rejectedContainerRecovery.status, 400);
       assert.equal(
         saved.rejectedContainerRecovery.originalRequestHashRecorded,
-        mode !== "missing-hash",
+        !["missing-hash", "retry-1607"].includes(mode),
       );
       assert.equal(
         saved.rejectedContainerRecovery.reconstructedRequestSha256,
         createHash("sha256").update(JSON.stringify(request)).digest("hex"),
       );
       assert.equal(calls, 1);
+      if (mode === "retry-1607") {
+        assert.equal(saved.rejectedContainerRecovery.additionalRetry, true);
+        assert.deepEqual(
+          saved.rejectedContainerRecovery.previousRejectedCheckpoint,
+          prior,
+        );
+      }
     }
     if (mode === "unknown") {
       await assert.rejects(runLargeProvisionRelease(f.options));

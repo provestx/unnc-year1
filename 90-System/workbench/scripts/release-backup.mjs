@@ -11,6 +11,54 @@ export const workerName = "unncstudy-workbench";
 export const databaseId = "9ff1205b-a4b4-4462-8b10-1c04bdb70fe6";
 export const productionOrigin = "https://unncstudy.online";
 export class ReleaseOperationError extends Error {}
+// Provider messages may contain arbitrary account information or credentials.
+// Return only fixed, non-identifying terms, never a message substring or value.
+export const containerDiagnosticTerms = Object.freeze([
+  "account",
+  "authentication",
+  "authorization",
+  "billing",
+  "capacity",
+  "configuration",
+  "container",
+  "digest",
+  "disabled",
+  "duplicate",
+  "image",
+  "instance",
+  "invalid",
+  "limit",
+  "maximum",
+  "minimum",
+  "missing",
+  "name",
+  "namespace",
+  "permission",
+  "policy",
+  "quota",
+  "registry",
+  "subscription",
+  "unsupported",
+  "validation",
+  "version",
+  "forbidden",
+  "unauthorized",
+]);
+export function containerErrorTerms(errors) {
+  if (!Array.isArray(errors)) return [];
+  const messages = errors
+    .slice(0, 5)
+    .map((item) =>
+      typeof item?.message === "string"
+        ? item.message.slice(0, 2000).toLowerCase()
+        : "",
+    )
+    .join(" ");
+  const words = new Set(messages.match(/[a-z]+/g) ?? []);
+  return containerDiagnosticTerms.filter(
+    (term) => words.has(term) || words.has(`${term}s`),
+  );
+}
 export async function cloudflare(route, init = {}, request = fetch) {
   const response = await request(
     `https://api.cloudflare.com/client/v4/accounts/${accountId}${route}`,
@@ -33,7 +81,13 @@ export async function cloudflare(route, init = {}, request = fetch) {
       new ReleaseOperationError(
         `Cloudflare ${init.method ?? "GET"} failed: HTTP ${response.status}; codes ${serviceCodes.join(",")}`,
       ),
-      { httpStatus: response.status, serviceCodes },
+      {
+        httpStatus: response.status,
+        serviceCodes,
+        ...(route === "/containers/applications" && init.method === "POST"
+          ? { serviceMessageTerms: containerErrorTerms(body.errors) }
+          : {}),
+      },
     );
   }
   return body.result;
