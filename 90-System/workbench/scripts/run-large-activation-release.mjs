@@ -20,7 +20,10 @@ import { verifyMain } from "./run-large-provision-release.mjs";
 import { largeReleaseCheckpointKey } from "./large-release-interlock.mjs";
 import { checkLargeActivation } from "./large-activation-preflight.mjs";
 import { checkRangeActivationReadiness } from "./range-activation-readiness.mjs";
-import { checkRangeActivation } from "./range-activation-preflight.mjs";
+import {
+  checkRangeActivation,
+  assertRangeAcceptance,
+} from "./range-activation-preflight.mjs";
 import {
   serializeRangeActivation,
   validateRangeActivatedCandidate,
@@ -263,8 +266,6 @@ export async function runLargeActivation({
       ["cutover-zero-selected", "cutover-fence-confirmed"].includes(
         checkpoint.phase,
       );
-    if (rangeMode && resume)
-      throw Error("Range activation resume requires reconciliation");
     const validate = (before, after) =>
       rangeMode
         ? validateRangeActivatedCandidate(before, after, sha)
@@ -278,9 +279,11 @@ export async function runLargeActivation({
         checkpoint.activationRunId === env.GITHUB_RUN_ID ||
         !/^[a-zA-Z0-9_:.-]{1,120}$/.test(checkpoint.activationOwner ?? "") ||
         checkpoint.activationOwner === owner ||
-        !checkpoint.images ||
-        !Array.isArray(checkpoint.applications) ||
-        checkpoint.applications.length !== 3
+        (rangeMode
+          ? checkpoint.sourceSha !== sha
+          : !checkpoint.images ||
+            !Array.isArray(checkpoint.applications) ||
+            checkpoint.applications.length !== 3)
       )
         throw Error("Previous cutover checkpoint cannot be resumed");
       await assertLease();
@@ -296,25 +299,31 @@ export async function runLargeActivation({
         `UNNC Study 1.1 ${workerSha}`
       )
         throw Error("Previous active source changed");
-      validateActivatedCandidate(
-        before.version,
-        staged.candidate.version,
-        sha,
-        true,
-      );
+      validate(before, staged.candidate.version);
       await readMigration();
-      await verifyApps({
-        version: before.version,
-        images: checkpoint.images,
-        applications: checkpoint.applications,
-      });
-      const ready = await health();
-      if (
-        ready?.allPrivateContainersReady !== true ||
-        ready.uploadEnabled !== false ||
-        ready.fullUploadVerified !== false
-      )
-        throw Error("Container health unconfirmed");
+      if (rangeMode) {
+        await checkRangeActivationReadiness({
+          db,
+          leaseOwner: owner,
+          sourceRevision: sha,
+          assertLease,
+          inspectMigration: migration,
+        });
+        await assertRangeAcceptance(verifyRangeAcceptance, sha, before.id);
+      } else {
+        await verifyApps({
+          version: before.version,
+          images: checkpoint.images,
+          applications: checkpoint.applications,
+        });
+        const ready = await health();
+        if (
+          ready?.allPrivateContainersReady !== true ||
+          ready.uploadEnabled !== false ||
+          ready.fullUploadVerified !== false
+        )
+          throw Error("Container health unconfirmed");
+      }
       const history = checkpoint.cutoverResumeHistory ?? [];
       if (
         !Array.isArray(history) ||

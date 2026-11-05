@@ -4,6 +4,24 @@ import { isDeepStrictEqual } from "node:util";
 import { assertClosedRangeCandidate } from "./serialize-range-activation.mjs";
 import { checkRangeActivationReadiness } from "./range-activation-readiness.mjs";
 
+export async function assertRangeAcceptance(verifyAcceptance, sha, activeId) {
+  if (typeof verifyAcceptance !== "function")
+    throw new Error("Range activation evidence unavailable");
+  const evidence = await verifyAcceptance({
+    sourceSha: sha,
+    activeVersionId: activeId,
+  });
+  if (
+    evidence?.sourceSha !== sha ||
+    evidence?.activeVersionId !== activeId ||
+    evidence.pdf !== true ||
+    evidence.office !== true ||
+    evidence.image !== true ||
+    evidence.remote !== true
+  )
+    throw new Error("Remote range acceptance unconfirmed");
+}
+
 export async function checkRangeActivation({
   sha,
   owner,
@@ -47,19 +65,7 @@ export async function checkRangeActivation({
     assertLease,
     inspectMigration,
   });
-  const evidence = await verifyAcceptance({
-    sourceSha: sha,
-    activeVersionId: active.id,
-  });
-  if (
-    evidence?.sourceSha !== sha ||
-    evidence?.activeVersionId !== active.id ||
-    evidence.pdf !== true ||
-    evidence.office !== true ||
-    evidence.image !== true ||
-    evidence.remote !== true
-  )
-    throw new Error("Remote range acceptance unconfirmed");
+  await assertRangeAcceptance(verifyAcceptance, sha, active.id);
   await assertLease(owner);
   await verifySource(sha);
   const after = await readActive(),

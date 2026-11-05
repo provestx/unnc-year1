@@ -412,6 +412,65 @@ test("range cutover rejects changed retained resources before selection", async 
   );
   assert.equal((await x.checkpoint()).phase, "activation-uploaded");
 });
+
+test("range cutover resumes verified zero-traffic candidate without re-uploading", async () => {
+  const x = await rangeCutoverFixture();
+  x.args.confirmFence = async () => false;
+  await assert.rejects(
+    runLargeActivation(x.args),
+    /Owner fence installation not confirmed/,
+  );
+  assert.equal((await x.checkpoint()).phase, "cutover-zero-selected");
+  x.args.env = {
+    ...x.args.env,
+    GITHUB_RUN_ID: "124",
+    UNNC_LEASE_OWNER: "release:124",
+    RELEASE_BACKUP_ARTIFACT_ID: "457",
+  };
+  x.args.readStaged = async () => ({
+    active: await x.args.readActive(),
+    candidate: { id: enabled, version: x.candidate },
+  });
+  x.args.recordEvidence = async () => ({
+    candidateId: enabled,
+    sourceSha: sha,
+    backupSha256: "c".repeat(64),
+    artifactId: "457",
+    runId: "124",
+    leaseOwner: "release:124",
+  });
+  x.args.stageZero = async () => assert.fail("must not restage");
+  x.args.confirmFence = async () => true;
+  await runLargeActivation(x.args);
+  assert.equal(x.posts(), 1);
+  const checkpoint = await x.checkpoint();
+  assert.equal(checkpoint.phase, "activation-verified");
+  assert.equal(checkpoint.cutoverResumeHistory[0].runId, "123");
+});
+
+test("range resume refuses missing remote acceptance and does not select", async () => {
+  const x = await rangeCutoverFixture();
+  x.args.confirmFence = async () => false;
+  await assert.rejects(
+    runLargeActivation(x.args),
+    /Owner fence installation not confirmed/,
+  );
+  x.args.env = {
+    ...x.args.env,
+    GITHUB_RUN_ID: "124",
+    UNNC_LEASE_OWNER: "release:124",
+    RELEASE_BACKUP_ARTIFACT_ID: "457",
+  };
+  x.args.readStaged = async () => ({
+    active: await x.args.readActive(),
+    candidate: { id: enabled, version: x.candidate },
+  });
+  x.args.verifyRangeAcceptance = undefined;
+  x.args.select = async () => assert.fail("must not select");
+  await assert.rejects(runLargeActivation(x.args), /evidence unavailable/);
+  assert.equal(x.posts(), 1);
+  assert.equal((await x.checkpoint()).phase, "cutover-zero-selected");
+});
 test("cutover activates only after staged version, backup and owner fence confirmation", async () => {
   const x = await cutoverFixture(),
     calls = [];
