@@ -176,7 +176,7 @@ for (const runtime of ["SQLite", "D1"]) {
 test("D1: the fence stops the actual legacy daily-usage send transition", async (t) => {
   const api = await stage2Api(t, {
     additionalExports:
-      'export {D1DailyUsage} from "./cloud/intake/daily-usage.ts";',
+      'export {D1DailyUsage} from "./cloud/intake/daily-usage.ts";export {installDispatchFence,verifiedDispatchFence} from "./cloud/intake/dispatch-cutover.ts";export {parallelIntakeReady} from "./cloud/intake/automatic-runner-lease.ts";',
   });
   const mf = new Miniflare({
     modules: true,
@@ -198,6 +198,11 @@ test("D1: the fence stops the actual legacy daily-usage send transition", async 
   await db
     .prepare(
       "CREATE TABLE workbench_snapshot(id TEXT PRIMARY KEY,payload TEXT NOT NULL)",
+    )
+    .run();
+  await db
+    .prepare(
+      "CREATE TABLE task_sync_state(id TEXT PRIMARY KEY,payload TEXT NOT NULL)",
     )
     .run();
   const schema = fs
@@ -235,16 +240,97 @@ test("D1: the fence stops the actual legacy daily-usage send transition", async 
     questions: 0,
     reservedCostMicros: 1000,
   };
+  assert.equal(await api.parallelIntakeReady(db), false);
   await ledger.reserve(request);
-  await db.batch([
-    db.prepare(
-      "CREATE TABLE synthetic_cutover_permits(attempt_id TEXT PRIMARY KEY,request_hash TEXT NOT NULL)",
-    ),
-    db.prepare(`CREATE TRIGGER synthetic_old_dispatch_fence BEFORE UPDATE OF state ON ai_daily_usage
-      WHEN OLD.state='reserved' AND NEW.state='sent' AND NOT EXISTS
-        (SELECT 1 FROM synthetic_cutover_permits p WHERE p.attempt_id=NEW.attempt_id AND p.request_hash=NEW.request_hash)
-      BEGIN SELECT RAISE(ABORT,'OLD_DISPATCH_FENCED'); END`),
-  ]);
+  const beforeStart = performance.now();
+  for (let i = 0; i < 3; i++)
+    await ledger.reserve({ ...request, attemptId: crypto.randomUUID() });
+  const beforeMs = performance.now() - beforeStart;
+  await assert.rejects(api.installDispatchFence(db));
+  assert.equal(
+    await db
+      .prepare(
+        "SELECT id FROM workbench_snapshot WHERE id='model-dispatch-fence:v1'",
+      )
+      .first(),
+    null,
+  );
+  await db
+    .prepare(
+      "INSERT INTO task_sync_state VALUES('site:maintenance','{\"enabled\":true}')",
+    )
+    .run();
+  const pending = crypto.randomUUID();
+  await db
+    .prepare(
+      "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,state) VALUES(?, '2026-11-05', ?, 'upload', ?, 0, 999, 'unknown')",
+    )
+    .bind(pending, request.principalKey, "c".repeat(64))
+    .run();
+  // A failure at the final marker write rolls back both DDL and inventory.
+  await db
+    .prepare(
+      "INSERT INTO workbench_snapshot VALUES('model-dispatch-fence:v1','{\"conflict\":true}')",
+    )
+    .run();
+  await assert.rejects(api.installDispatchFence(db));
+  assert.equal(
+    await db
+      .prepare(
+        "SELECT name FROM sqlite_schema WHERE name='model_dispatch_fence_update'",
+      )
+      .first(),
+    null,
+  );
+  assert.equal(
+    await db
+      .prepare("SELECT id FROM workbench_snapshot WHERE id=?")
+      .bind(`model-dispatch-legacy:${pending}`)
+      .first(),
+    null,
+  );
+  await db
+    .prepare(
+      "DELETE FROM workbench_snapshot WHERE id='model-dispatch-fence:v1'",
+    )
+    .run();
+  // A third potentially outstanding legacy attempt blocks the cutover atomically.
+  const extra = [crypto.randomUUID(), crypto.randomUUID()];
+  for (const id of extra)
+    await db
+      .prepare(
+        "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,state) VALUES(?, '2026-11-05', ?, 'upload', ?, 0, 1, 'sent')",
+      )
+      .bind(id, request.principalKey, "d".repeat(64))
+      .run();
+  await assert.rejects(api.installDispatchFence(db));
+  assert.equal(
+    await db
+      .prepare(
+        "SELECT name FROM sqlite_schema WHERE name='model_dispatch_fence_update'",
+      )
+      .first(),
+    null,
+  );
+  for (const id of extra)
+    await db
+      .prepare("DELETE FROM ai_daily_usage WHERE attempt_id=?")
+      .bind(id)
+      .run();
+  await api.installDispatchFence(db);
+  assert.equal(await api.parallelIntakeReady(db), true);
+  const snapshot = await db
+    .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+    .bind(`model-dispatch-legacy:${pending}`)
+    .first();
+  assert.equal(JSON.parse(snapshot.payload).reservedCostMicros, 999);
+  const afterStart = performance.now();
+  for (let i = 0; i < 3; i++)
+    await ledger.reserve({ ...request, attemptId: crypto.randomUUID() });
+  const afterMs = performance.now() - afterStart;
+  process.stdout.write(
+    `synthetic D1 reserve: 3 before ${beforeMs.toFixed(1)} ms, 3 after ${afterMs.toFixed(1)} ms\n`,
+  );
   await assert.rejects(ledger.beforeSend(request), { code: "ATTEMPT_REPLAY" });
   const row = await db
     .prepare("SELECT state,sent_at FROM ai_daily_usage WHERE attempt_id=?")
@@ -252,4 +338,47 @@ test("D1: the fence stops the actual legacy daily-usage send transition", async 
     .first();
   assert.equal(row.state, "reserved");
   assert.equal(row.sent_at, null);
+  const other = {
+    ...request,
+    principalKey: `native:${crypto.randomUUID()}`,
+    attemptId: crypto.randomUUID(),
+  };
+  await ledger.reserve(other);
+  await ledger.beforeSend(other);
+  const newRow = await db
+    .prepare(
+      "SELECT state,principal_key FROM ai_daily_usage WHERE attempt_id=?",
+    )
+    .bind(other.attemptId)
+    .first();
+  assert.equal(newRow.state, "sent");
+  assert.equal(newRow.principal_key, other.principalKey);
+  await ledger.settle(other, { billing: "unknown" });
+  assert.equal(
+    await db
+      .prepare("SELECT id FROM workbench_snapshot WHERE id=?")
+      .bind(`model-dispatch-permit:${other.attemptId}`)
+      .first(),
+    null,
+  );
+  await assert.rejects(ledger.beforeSend(other), { code: "ATTEMPT_REPLAY" });
+  const hundred = {
+    ...other,
+    attemptId: crypto.randomUUID(),
+    purpose: "practice",
+    questions: 100,
+  };
+  await ledger.reserve(hundred);
+  const over = { ...hundred, attemptId: crypto.randomUUID(), questions: 1 };
+  await assert.rejects(ledger.reserve(over), { code: "USAGE_LIMIT" });
+  assert.equal(
+    await db
+      .prepare("SELECT id FROM workbench_snapshot WHERE id=?")
+      .bind(`model-dispatch-permit:${over.attemptId}`)
+      .first(),
+    null,
+  );
+  // An installed but damaged fence cannot silently fall back to serial mode.
+  await db.prepare("DROP TRIGGER model_dispatch_fence_update").run();
+  await assert.rejects(api.parallelIntakeReady(db), { code: "UNAVAILABLE" });
 });

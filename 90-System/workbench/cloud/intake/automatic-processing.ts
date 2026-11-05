@@ -241,10 +241,11 @@ export function automaticQueueItem(
 export function recoverableSingleScan(
   record: IntakeRecord,
   now: Date,
+  fenceReady = false,
 ): boolean {
   const job = record.status.modelJob;
   return (
-    parallelIntakeRolloutReady() &&
+    (fenceReady || parallelIntakeRolloutReady()) &&
     !record.textBatches &&
     !record.visualBatches &&
     (job?.state === "unknown" ||
@@ -257,10 +258,11 @@ export function recoverableSingleScan(
 export function automaticClaim(
   record: IntakeRecord,
   now: Date,
+  fenceReady = false,
 ): IntakeRecord | null {
   const intent = automaticIntent(record);
   const resumableBatch =
-    recoverableSingleScan(record, now) ||
+    recoverableSingleScan(record, now, fenceReady) ||
     (!!(record.textBatches || record.visualBatches) &&
       (record.textBatches ?? record.visualBatches)!.parentOperationId ===
         record.status.modelJob?.operationId &&

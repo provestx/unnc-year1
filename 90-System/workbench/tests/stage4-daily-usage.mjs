@@ -306,6 +306,32 @@ const request = (change = {}) => ({
 });
 const denied = (promise, error = "USAGE_LIMIT") =>
   assert.rejects(promise, { code: error });
+test("D1 daily ledger registers new dispatch permits atomically and fences an older reserved attempt", async (t) => {
+  const f = fixture(t, { disableMonetaryLimits: true });
+  const old = request({ purpose: "upload", questions: 0 });
+  await f.ledger.reserve(old);
+  f.db.db.exec(`
+    CREATE TRIGGER synthetic_permit_precedes_attempt BEFORE INSERT ON workbench_snapshot
+      WHEN NEW.id LIKE 'model-dispatch-permit:%' AND EXISTS
+        (SELECT 1 FROM ai_daily_usage WHERE attempt_id=substr(NEW.id,23))
+      BEGIN SELECT RAISE(ABORT,'LEGACY_ATTEMPT'); END;
+    CREATE TRIGGER synthetic_dispatch_fence BEFORE UPDATE OF state ON ai_daily_usage
+      WHEN OLD.state='reserved' AND NEW.state='sent' AND NOT EXISTS
+        (SELECT 1 FROM workbench_snapshot p WHERE p.id='model-dispatch-permit:'||NEW.attempt_id
+          AND json_extract(p.payload,'$.requestHash')=NEW.request_hash
+          AND json_extract(p.payload,'$.principalKey')=NEW.principal_key)
+      BEGIN SELECT RAISE(ABORT,'OLD_DISPATCH_FENCED'); END;
+    INSERT INTO workbench_snapshot VALUES('model-dispatch-fence:v1','{"version":1}');
+  `);
+  await assert.rejects(f.ledger.beforeSend(old), { code: "ATTEMPT_REPLAY" });
+  const fresh = request({ principalKey: `native:${bobId}`, purpose: "upload", questions: 0 });
+  await f.ledger.reserve(fresh);
+  assert.ok(f.db.db.prepare("SELECT payload FROM workbench_snapshot WHERE id=?").get(`model-dispatch-permit:${fresh.attemptId}`));
+  await f.ledger.beforeSend(fresh);
+  assert.equal(f.db.db.prepare("SELECT state FROM ai_daily_usage WHERE attempt_id=?").get(fresh.attemptId).state, "sent");
+  assert.equal(f.db.db.prepare("SELECT state FROM ai_daily_usage WHERE attempt_id=?").get(old.attemptId).state, "reserved");
+});
+
 test("disabled monetary ceilings preserve question limits, recorded costs and unknown no-retry", async (t) => {
   const f = fixture(t, { disableMonetaryLimits: true, settledUsdLimits: true });
   f.db.db

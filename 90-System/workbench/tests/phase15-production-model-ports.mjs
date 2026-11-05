@@ -16,7 +16,7 @@ const apiFor = (t, syntheticParallelEnabled = false) =>
   stage2Api(t, {
     syntheticParallelEnabled,
     additionalExports:
-      'export {stageLargeUpload} from "./lib/intake/large-upload-client.ts";export {IntakeService} from "./cloud/intake/service.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {R2LargeUploadStorage} from "./cloud/intake/large-upload-storage.ts";export {withLargePdfParser} from "./cloud/intake/large-pdf-parser.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export {planPreparedLargePdf} from "./cloud/intake/large-pdf-preparation.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";export {acceptedLearningPrincipal} from "./cloud/learning/background-authority.ts";export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-execution.ts";export {createDeepSeekDraftProvider} from "./cloud/intake/deepseek.ts";export {createD1PrivateLearningSource} from "./cloud/learning/private-source.ts";export {ArchivedOcrPreparation} from "./cloud/learning/ocr-preparation.ts";export {ArchivedOcrRunner} from "./cloud/learning/ocr-runner.ts";export {draftValidator} from "./lib/intake/validation.ts";export {learningModelHash} from "./cloud/learning/model.ts";export {PrivateLearningService} from "./cloud/learning/service.ts";export {D1LearningRepository} from "./cloud/learning/repository.ts";export {createD1LearningCommitGuard} from "./cloud/learning/commit-guard.ts";export * from "./cloud/intake/daily-usage.ts";export {readAccountAuthority} from "./cloud/access/grants.ts";',
+      'export {installDispatchFence,verifiedDispatchFence} from "./cloud/intake/dispatch-cutover.ts";export {stageLargeUpload} from "./lib/intake/large-upload-client.ts";export {IntakeService} from "./cloud/intake/service.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {R2LargeUploadStorage} from "./cloud/intake/large-upload-storage.ts";export {withLargePdfParser} from "./cloud/intake/large-pdf-parser.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export {planPreparedLargePdf} from "./cloud/intake/large-pdf-preparation.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";export {acceptedLearningPrincipal} from "./cloud/learning/background-authority.ts";export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-execution.ts";export {createDeepSeekDraftProvider} from "./cloud/intake/deepseek.ts";export {createD1PrivateLearningSource} from "./cloud/learning/private-source.ts";export {ArchivedOcrPreparation} from "./cloud/learning/ocr-preparation.ts";export {ArchivedOcrRunner} from "./cloud/learning/ocr-runner.ts";export {draftValidator} from "./lib/intake/validation.ts";export {learningModelHash} from "./cloud/learning/model.ts";export {PrivateLearningService} from "./cloud/learning/service.ts";export {D1LearningRepository} from "./cloud/learning/repository.ts";export {createD1LearningCommitGuard} from "./cloud/learning/commit-guard.ts";export * from "./cloud/intake/daily-usage.ts";export {readAccountAuthority} from "./cloud/access/grants.ts";',
   });
 const draft = (input) => ({
   schemaVersion: "unnc-stage2-v1",
@@ -3414,7 +3414,14 @@ test("D1: parallel users retain billing and isolation through large PDF rebind a
   const { createLargePdfServer } =
     await import("../services/large-pdf/server.mjs");
   const fs = await import("node:fs");
-  const f = await setup(t, { syntheticParallelEnabled: true });
+  const f = await setup(t);
+  await f.run(
+    "INSERT INTO task_sync_state(id,payload) VALUES('site:maintenance',?)",
+    JSON.stringify({ enabled: true }),
+  );
+  await f.api.installDispatchFence(f.DB);
+  assert.equal(await f.api.verifiedDispatchFence(f.DB), true);
+  await f.run("DELETE FROM task_sync_state WHERE id='site:maintenance'");
   for (const statement of fs
     .readFileSync(
       new URL(

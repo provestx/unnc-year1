@@ -1,5 +1,13 @@
 import { z } from "zod";
 import {
+  DISPATCH_FENCE_ID,
+  DISPATCH_PERMIT_PREFIX,
+  DISPATCH_LEGACY_PREFIX,
+  DISPATCH_FENCE_TRIGGERS,
+  dispatchLegacySchema,
+  dispatchPermitSchema,
+} from "./intake/dispatch-cutover";
+import {
   DURABLE_SCAN_BATCH_SLOTS_KEY,
   durableScanBatchSlotsSchema,
 } from "./intake/durable-batch-slots";
@@ -172,6 +180,7 @@ export async function legacyAssetArtifactScope(input: {
 
 export type ApplicationBackupProjectionOptions = {
   schemaProfile: ApplicationSchemaProfile;
+  dispatchFence?: true;
   // Explicitly extend the chosen frozen profile; the release integrator must
   // first add any intervening schema profile rather than bypassing its tables.
   archivedOcr?: true;
@@ -198,6 +207,7 @@ export type ApplicationBackupProjectionOptions = {
 export type ApplicationBackupCoverage = {
   complete: boolean;
   schemaProfile: ApplicationSchemaProfile;
+  dispatchFence?: true;
   archivedOcr?: true;
   largeUploads?: true;
   mirroredUploads?: true;
@@ -548,6 +558,11 @@ export function createApplicationBackupProjection(
       "scoped-email-0020-v1",
       "course-preferences-v1",
     ].includes(options?.schemaProfile) ||
+    (options.dispatchFence !== undefined && options.dispatchFence !== true) ||
+    (options.dispatchFence &&
+      options.schemaProfile !== "course-preferences-v1" &&
+      options.schemaProfile !== "daily-0012-v1" &&
+      options.schemaProfile !== "email-0016-v1") ||
     (options.archivedOcr !== undefined && options.archivedOcr !== true) ||
     (options.largeUploads !== undefined && options.largeUploads !== true) ||
     (options.mirroredUploads !== undefined &&
@@ -669,6 +684,21 @@ export function createApplicationBackupProjection(
     ...baseSchema,
     ...(options.archivedOcr ? archivedOcrSchema : {}),
     ...(options.largeUploads ? largeUploadSchema : {}),
+    ...(options.dispatchFence
+      ? Object.fromEntries(
+          Object.keys(DISPATCH_FENCE_TRIGGERS).map((name) => [
+            name,
+            {
+              type: "trigger",
+              tableName:
+                name === "model_dispatch_permit_precedes_attempt"
+                  ? "workbench_snapshot"
+                  : "ai_daily_usage",
+              sha256: "",
+            },
+          ]),
+        )
+      : {}),
   };
   const profileJobTables = jobTables.filter((n) =>
     Object.hasOwn(profileColumns, n),
@@ -888,11 +918,19 @@ export function createApplicationBackupProjection(
         item.name === "task_manual_material_links" &&
         sqlHash ===
           "74e10bab512de1766a516f6fb4a155bb2649761d909c7fcbbcf1f10b8a347e62";
+      const cutoverSql = options.dispatchFence
+        ? DISPATCH_FENCE_TRIGGERS[
+            item.name as keyof typeof DISPATCH_FENCE_TRIGGERS
+          ]
+        : undefined;
+      const expectedHash = cutoverSql
+        ? await digest(new TextEncoder().encode(normalizedSql(cutoverSql)))
+        : expected?.sha256;
       if (
         !expected ||
         expected.type !== item.type ||
         expected.tableName !== item.tableName ||
-        (sqlHash !== expected.sha256 && !knownProduction0015)
+        (sqlHash !== expectedHash && !knownProduction0015)
       )
         fail();
     }
@@ -1279,6 +1317,37 @@ export function createApplicationBackupProjection(
         const id = string(row.id),
           p = json(row.payload);
         if (id === "personal") break;
+        if (id === DISPATCH_FENCE_ID) {
+          if (
+            !options.dispatchFence ||
+            !z
+              .object({ version: z.literal(1) })
+              .strict()
+              .safeParse(p).success
+          )
+            fail();
+          break;
+        }
+        if (id.startsWith(DISPATCH_PERMIT_PREFIX)) {
+          const permit = dispatchPermitSchema.safeParse(p);
+          if (
+            !options.dispatchFence ||
+            !permit.success ||
+            id !== `${DISPATCH_PERMIT_PREFIX}${permit.data.attemptId}`
+          )
+            fail();
+          break;
+        }
+        if (id.startsWith(DISPATCH_LEGACY_PREFIX)) {
+          const legacy = dispatchLegacySchema.safeParse(p);
+          if (
+            !options.dispatchFence ||
+            !legacy.success ||
+            id !== `${DISPATCH_LEGACY_PREFIX}${legacy.data.attemptId}`
+          )
+            fail();
+          break;
+        }
         if (
           id === "automatic-upload-runner:v1" ||
           id === "automatic-upload-runner:v1:slot:1"
@@ -2258,6 +2327,73 @@ export function createApplicationBackupProjection(
       checkScopedEmailRows(snapshot);
     if (options.schemaProfile === "course-preferences-v1")
       checkCoursePreferenceRows(snapshot);
+    if (
+      options.dispatchFence &&
+      snapshot.tables
+        .find((table) => table.name === "workbench_snapshot")
+        ?.rows.filter((row) => row.id === DISPATCH_FENCE_ID).length !== 1
+    )
+      fail();
+    const permitRows =
+      snapshot.tables
+        .find((table) => table.name === "workbench_snapshot")
+        ?.rows.filter(
+          (row) =>
+            typeof row.id === "string" &&
+            row.id.startsWith(DISPATCH_PERMIT_PREFIX),
+        ) ?? [];
+    if (permitRows.length) {
+      const fence = snapshot.tables
+        .find((table) => table.name === "workbench_snapshot")
+        ?.rows.find((row) => row.id === DISPATCH_FENCE_ID);
+      const daily = snapshot.tables.find(
+        (table) => table.name === "ai_daily_usage",
+      );
+      if (!fence || !daily) fail();
+      for (const row of permitRows) {
+        const permit = dispatchPermitSchema.safeParse(json(row.payload));
+        if (
+          !permit.success ||
+          !daily.rows.some(
+            (usage) =>
+              usage.attempt_id === permit.data.attemptId &&
+              usage.principal_key === permit.data.principalKey &&
+              usage.request_hash === permit.data.requestHash,
+          )
+        )
+          fail();
+      }
+    }
+    const legacyRows =
+      snapshot.tables
+        .find((table) => table.name === "workbench_snapshot")
+        ?.rows.filter(
+          (row) =>
+            typeof row.id === "string" &&
+            row.id.startsWith(DISPATCH_LEGACY_PREFIX),
+        ) ?? [];
+    if (legacyRows.length) {
+      const fence = snapshot.tables
+        .find((table) => table.name === "workbench_snapshot")
+        ?.rows.find((row) => row.id === DISPATCH_FENCE_ID);
+      const daily = snapshot.tables.find(
+        (table) => table.name === "ai_daily_usage",
+      );
+      if (!fence || !daily) fail();
+      for (const row of legacyRows) {
+        const legacy = dispatchLegacySchema.safeParse(json(row.payload));
+        if (
+          !legacy.success ||
+          !daily.rows.some(
+            (usage) =>
+              usage.attempt_id === legacy.data.attemptId &&
+              usage.principal_key === legacy.data.principalKey &&
+              usage.request_hash === legacy.data.requestHash,
+          )
+        )
+          fail();
+      }
+    }
     const refs = new Map<string, BackupObjectReference>(),
       assetKeys = new Set<string>();
     let jobs = 0;
@@ -2279,6 +2415,7 @@ export function createApplicationBackupProjection(
     return {
       complete: legacyAssets.state === "covered",
       schemaProfile: options.schemaProfile,
+      ...(options.dispatchFence ? { dispatchFence: true as const } : {}),
       ...(options.archivedOcr ? { archivedOcr: true as const } : {}),
       ...(options.largeUploads ? { largeUploads: true as const } : {}),
       ...(options.mirroredUploads ? { mirroredUploads: true as const } : {}),

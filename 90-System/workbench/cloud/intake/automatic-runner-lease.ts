@@ -2,6 +2,7 @@ import { z } from "zod";
 import { uuid } from "../../lib/stage2-contracts";
 import { IntakeError } from "../../lib/intake/errors";
 import type { Statement } from "./repository";
+import { verifiedDispatchFence } from "./dispatch-cutover";
 
 // Old workers do not register question-generation execution. A new empty
 // registry or an expired v1 lease therefore cannot authorize the second slot.
@@ -9,6 +10,9 @@ import type { Statement } from "./repository";
 // drained and preserves UNKNOWN sends; no mutable setting can bypass it.
 export function parallelIntakeRolloutReady(): boolean {
   return false;
+}
+export async function parallelIntakeReady(db: D1Database): Promise<boolean> {
+  return parallelIntakeRolloutReady() || verifiedDispatchFence(db);
 }
 
 const KEY = "automatic-upload-runner:v1";
@@ -29,7 +33,7 @@ export async function acquireAutomaticRunner(
   slot: 0 | 1 = 0,
   primary?: AutomaticRunnerLease,
 ): Promise<AutomaticRunnerLease | null> {
-  if (slot === 1 && (!parallelIntakeRolloutReady() || !primary)) return null;
+  if (slot === 1 && (!(await parallelIntakeReady(db)) || !primary)) return null;
   const key = slot === 0 ? KEY : SECOND_KEY;
   const row = await db
     .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")

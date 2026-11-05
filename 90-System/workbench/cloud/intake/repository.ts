@@ -21,7 +21,7 @@ import {
   DURABLE_SCAN_BATCH_SLOTS_KEY,
   type SettledScanSlotTransition,
 } from "./durable-batch-slots";
-import { parallelIntakeRolloutReady } from "./automatic-runner-lease";
+import { parallelIntakeReady } from "./automatic-runner-lease";
 import {
   coursePreferenceCheck,
   parseCoursePreference,
@@ -428,10 +428,12 @@ export class IntakeRepository implements MaterialReadRepository {
   async automaticCandidates(
     now: Date,
     limit = 4,
+    verifiedFence?: boolean,
   ): Promise<readonly IntakeRecord[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 4)
       throw new IntakeError("INVALID_INPUT", 422);
-    const paidSingle = parallelIntakeRolloutReady()
+    const fenceReady = verifiedFence ?? (await parallelIntakeReady(this.db));
+    const paidSingle = fenceReady
       ? `(
       json_type(material_intakes.payload,'$.textBatches') IS NULL AND json_type(material_intakes.payload,'$.visualBatches') IS NULL AND
       EXISTS(SELECT 1 FROM workbench_snapshot s, json_each(s.payload,'$.slots') slot
@@ -445,7 +447,7 @@ export class IntakeRepository implements MaterialReadRepository {
         AND json_extract(e.payload,'$.attemptId')=json_extract(slot.value,'$.attemptId')
         AND json_extract(e.payload,'$.state')='unknown' AND json_extract(e.payload,'$.result.billing')='reported'))`
       : "0";
-    const completedSingle = parallelIntakeRolloutReady()
+    const completedSingle = fenceReady
       ? `(
       json_type(material_intakes.payload,'$.textBatches') IS NULL AND json_type(material_intakes.payload,'$.visualBatches') IS NULL AND
       EXISTS(SELECT 1 FROM workbench_snapshot e WHERE e.id='stage2-budget:execution.' || json_extract(material_intakes.payload,'$.ownerId') || '.' || json_extract(material_intakes.payload,'$.status.modelJob.operationId')
@@ -530,7 +532,11 @@ export class IntakeRepository implements MaterialReadRepository {
     previous: IntakeRecord,
     now: Date,
   ): Promise<IntakeRecord | null> {
-    const next = automaticClaim(previous, now);
+    const next = automaticClaim(
+      previous,
+      now,
+      await parallelIntakeReady(this.db),
+    );
     return next && (await this.compareAutomatic(previous, next)) ? next : null;
   }
   async operation(

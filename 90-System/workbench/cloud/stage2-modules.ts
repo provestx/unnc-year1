@@ -25,7 +25,7 @@ import { withLargeOfficeParser } from "./intake/large-office-parser";
 import { withLargeImageParser } from "./intake/large-image-parser";
 import { IntakeService } from "./intake/service";
 import { runAutomaticUploads } from "./intake/automatic-runner";
-import { parallelIntakeRolloutReady } from "./intake/automatic-runner-lease";
+import { parallelIntakeReady } from "./intake/automatic-runner-lease";
 import { MaterialService } from "./materials/service";
 import { createD1LearningCommitGuard } from "./learning/commit-guard";
 import { D1LearningRepository } from "./learning/repository";
@@ -1032,7 +1032,7 @@ export function createStage2Modules(
         return completed;
       },
       async automatic(dryRun = true) {
-        if (!parallelIntakeRolloutReady()) {
+        if (!(await parallelIntakeReady(db))) {
           const uploads = await runAutomaticUploads(repository, intake, dryRun);
           const questions = await intake.runPendingQuestionBatches(dryRun);
           return [...uploads, ...questions];

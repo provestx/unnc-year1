@@ -223,6 +223,11 @@ export interface BudgetStateStore {
 
 // Existing supplied D1 only, separate private keys, no schema/resource creation.
 const d1Stores = new WeakMap<object, D1Database>();
+export function budgetStoreDatabase(
+  store: BudgetStateStore,
+): D1Database | undefined {
+  return d1Stores.get(store);
+}
 const guardBindings = new WeakMap<
   object,
   {

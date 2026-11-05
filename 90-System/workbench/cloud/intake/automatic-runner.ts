@@ -11,6 +11,7 @@ import {
   recoverableSingleScan,
 } from "./automatic-processing";
 import {
+  parallelIntakeReady,
   acquireAutomaticRunner,
   automaticRunnerChecks,
   releaseAutomaticRunner,
@@ -29,8 +30,13 @@ export async function runAutomaticUploads(
   dryRun = true,
   stagedOnly = false,
 ): Promise<readonly string[]> {
+  const fenceReady = await parallelIntakeReady(repository.db);
   const candidates = (
-    await repository.automaticCandidates(new Date(), stagedOnly ? 1 : 2)
+    await repository.automaticCandidates(
+      new Date(),
+      stagedOnly ? 1 : 2,
+      fenceReady,
+    )
   ).filter(
     (candidate) =>
       !stagedOnly ||
@@ -62,6 +68,7 @@ export async function runAutomaticUploads(
           index === 0 ? primary : secondary!,
           index === 0,
           stagedOnly,
+          fenceReady,
         ),
       ),
     );
@@ -77,7 +84,15 @@ export async function runAutomaticUploads(
         latest.autoProcess?.state === "queued" &&
         !latest.autoProcess.lease
       )
-        await runOneAutomaticUpload(repository, service, latest, primary, true);
+        await runOneAutomaticUpload(
+          repository,
+          service,
+          latest,
+          primary,
+          true,
+          false,
+          fenceReady,
+        );
     }
     return results.flatMap((result) =>
       result.status === "fulfilled" ? result.value : [],
@@ -98,6 +113,7 @@ async function runOneAutomaticUpload(
   runner: AutomaticRunnerLease,
   primary: boolean,
   stagedOnly = false,
+  fenceReady = false,
 ): Promise<readonly string[]> {
   const id = candidate.status.intakeId;
   const guards = async () => {
@@ -150,7 +166,11 @@ async function runOneAutomaticUpload(
         break;
       const intent = automaticIntent(record),
         job = record.status.modelJob;
-      const resumableSingle = recoverableSingleScan(record, new Date());
+      const resumableSingle = recoverableSingleScan(
+        record,
+        new Date(),
+        fenceReady,
+      );
       const resumableBatch =
         !!(record.textBatches || record.visualBatches) &&
         (record.textBatches ?? record.visualBatches)!.parentOperationId ===
@@ -173,7 +193,7 @@ async function runOneAutomaticUpload(
       )
         break;
       if (record.status.state === "failed" || job?.state === "failed") {
-        const claimed = automaticClaim(record, new Date());
+        const claimed = automaticClaim(record, new Date(), fenceReady);
         if (claimed) {
           claimed.autoProcess!.lease!.runnerToken = runner.token;
           if (await repository.compareAutomatic(record, claimed, checks)) {
@@ -207,7 +227,7 @@ async function runOneAutomaticUpload(
       if (stage === "archive" && !primary) break;
       if (stage !== "parse" && record.visualPreparation?.state === "collecting")
         break;
-      const claimed = automaticClaim(record, new Date());
+      const claimed = automaticClaim(record, new Date(), fenceReady);
       if (!claimed) break;
       claimed.autoProcess!.lease!.runnerToken = runner.token;
       claimed.autoProcess!.stage = stage;

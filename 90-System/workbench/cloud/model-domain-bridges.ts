@@ -10,7 +10,11 @@ import {
 } from "../lib/stage2-contracts";
 import { account, requestHash } from "../lib/intake/primitives";
 import { IntakeError, ModelNotSentError } from "../lib/intake/errors";
-import { parallelIntakeRolloutReady } from "./intake/automatic-runner-lease";
+import {
+  parallelIntakeReady,
+  parallelIntakeRolloutReady,
+} from "./intake/automatic-runner-lease";
+import { budgetStoreDatabase } from "./intake/budget";
 import {
   withDurableScanBatchSlot,
   type DurableScanOperationIdentity,
@@ -716,25 +720,28 @@ function bridge(
         });
         executionEntered = true;
         executorInvoked = true;
-        const receipt =
-          parallelIntakeRolloutReady() &&
+        const storeDb = budgetStoreDatabase(options.execution.store);
+        const useDurableSlot =
           resolved.automaticAuthorizationHash &&
-          input.generationIntent !== "recall_questions"
-            ? await withDurableScanBatchSlot(
-                options.execution.store,
-                {
-                  ownerId: account(resolved.actor),
-                  intakeId: input.intakeId,
-                  operationId: resolved.operationId,
-                  attemptId: resolved.attemptId,
-                },
-                capturedOnly,
-                () => send(prepared, signal, capturedOnly),
-                (error) =>
-                  consumeSettledIntakeFailure(error, executor, prepared),
-                !input.textBatch && !input.visualBatch,
-              )
-            : await send(prepared, signal, capturedOnly);
+          input.generationIntent !== "recall_questions" &&
+          (storeDb
+            ? await parallelIntakeReady(storeDb)
+            : parallelIntakeRolloutReady());
+        const receipt = useDurableSlot
+          ? await withDurableScanBatchSlot(
+              options.execution.store,
+              {
+                ownerId: account(resolved.actor),
+                intakeId: input.intakeId,
+                operationId: resolved.operationId,
+                attemptId: resolved.attemptId,
+              },
+              capturedOnly,
+              () => send(prepared, signal, capturedOnly),
+              (error) => consumeSettledIntakeFailure(error, executor, prepared),
+              !input.textBatch && !input.visualBatch,
+            )
+          : await send(prepared, signal, capturedOnly);
         const captured = JSON.parse(receipt.capture.rawResponse) as {
           choices?: { finish_reason?: unknown }[];
         };
