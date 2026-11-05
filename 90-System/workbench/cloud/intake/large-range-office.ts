@@ -1,9 +1,11 @@
 import { IntakeError } from "../../lib/intake/errors";
 import type { DocumentParser } from "./ports";
+import { Inflate } from "fflate";
 
 type Source = Parameters<NonNullable<DocumentParser["parseRange"]>>[0];
 type Entry = {
   name: string;
+  rawName: string;
   offset: number;
   compressed: number;
   expanded: number;
@@ -23,6 +25,7 @@ export async function inspectLargeOfficeRanges(
   signal: AbortSignal,
 ): Promise<{
   entries: readonly Entry[];
+  centralOffset: number;
   fullIntegrityVerificationRequired: true;
 }> {
   if (
@@ -148,6 +151,7 @@ export async function inspectLargeOfficeRanges(
       throw limit();
     entries.push({
       name,
+      rawName: raw,
       offset,
       compressed,
       expanded,
@@ -161,5 +165,141 @@ export async function inspectLargeOfficeRanges(
   if (pos !== central.length) throw bad();
   // The caller cannot treat this as extraction. Local-header matching, CRC,
   // decompression bounds and OOXML content validation remain mandatory.
-  return { entries, fullIntegrityVerificationRequired: true };
+  return { entries, centralOffset, fullIntegrityVerificationRequired: true };
+}
+
+const crcTable = Uint32Array.from({ length: 256 }, (_, value) => {
+  let n = value;
+  for (let i = 0; i < 8; i++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1;
+  return n >>> 0;
+});
+function updateCrc(crc: number, bytes: Uint8Array): number {
+  for (const byte of bytes)
+    crc = (crcTable[(crc ^ byte) & 255] ^ (crc >>> 8)) >>> 0;
+  return crc;
+}
+
+// Internal to the experimental parser. Never treat central-directory metadata
+// as content until every local header, range and CRC has been verified.
+export async function readValidatedLargeOfficeParts(
+  source: Source,
+  filename: string,
+  signal: AbortSignal,
+): Promise<Map<string, Uint8Array>> {
+  const { entries, centralOffset } = await inspectLargeOfficeRanges(
+    source,
+    filename,
+    signal,
+  );
+  const prefix = await source.read(0, 4);
+  if (
+    prefix.length !== 4 ||
+    prefix[0] !== 80 ||
+    prefix[1] !== 75 ||
+    prefix[2] !== 3 ||
+    prefix[3] !== 4
+  )
+    throw bad();
+  const read = async (offset: number, length: number) => {
+    if (
+      signal.aborted ||
+      !Number.isSafeInteger(offset) ||
+      !Number.isSafeInteger(length) ||
+      offset < 0 ||
+      length < 1 ||
+      length > 1024 * 1024 ||
+      offset + length > centralOffset
+    )
+      throw bad();
+    const bytes = await source.read(offset, length);
+    if (
+      signal.aborted ||
+      !(bytes instanceof Uint8Array) ||
+      bytes.length !== length
+    )
+      throw new IntakeError("UNAVAILABLE", 503, true);
+    return bytes;
+  };
+  const decoder = new TextDecoder("utf-8", { fatal: true }),
+    parts = new Map<string, Uint8Array>(),
+    ranges: [number, number][] = [];
+  let retained = 0;
+  for (const entry of entries) {
+    const header = await read(entry.offset, 30),
+      view = new DataView(header.buffer, header.byteOffset, header.byteLength);
+    if (
+      view.getUint32(0, true) !== 0x04034b50 ||
+      view.getUint16(6, true) !== entry.flags ||
+      view.getUint16(8, true) !== entry.method
+    )
+      throw bad();
+    const nameLength = view.getUint16(26, true),
+      extraLength = view.getUint16(28, true),
+      start = entry.offset + 30 + nameLength + extraLength,
+      end = start + entry.compressed;
+    if (!nameLength || end > centralOffset) throw bad();
+    let localName: string;
+    try {
+      localName = decoder.decode(await read(entry.offset + 30, nameLength));
+    } catch {
+      throw bad();
+    }
+    if (localName !== entry.rawName) throw bad();
+    if (
+      !(entry.flags & 8) &&
+      (view.getUint32(14, true) !== entry.crc ||
+        view.getUint32(18, true) !== entry.compressed ||
+        view.getUint32(22, true) !== entry.expanded)
+    )
+      throw bad();
+    ranges.push([entry.offset, end]);
+    const discard =
+      /^(?:word|ppt)\/media\/[^/]+\.(?:png|jpe?g)$/i.test(entry.name) &&
+      entry.expanded > 8 * 1024 * 1024;
+    if (!discard && (retained += entry.expanded) > 16 * 1024 * 1024)
+      throw limit();
+    let crc = 0xffffffff,
+      size = 0;
+    const chunks: Uint8Array[] = [];
+    const accept = (chunk: Uint8Array) => {
+      size += chunk.length;
+      if (size > entry.expanded || (!discard && size > 8 * 1024 * 1024))
+        throw limit();
+      crc = updateCrc(crc, chunk);
+      if (!discard) chunks.push(chunk.slice());
+    };
+    if (entry.method === 0 && entry.compressed !== entry.expanded) throw bad();
+    const inflater = entry.method === 8 ? new Inflate(accept) : null;
+    try {
+      for (let at = 0; at < entry.compressed; at += 65536) {
+        const length = Math.min(65536, entry.compressed - at),
+          bytes = await read(start + at, length);
+        if (inflater) {
+          for (let p = 0; p < bytes.length; p += 1024)
+            inflater.push(
+              bytes.subarray(p, Math.min(bytes.length, p + 1024)),
+              at + p + 1024 >= entry.compressed,
+            );
+        } else accept(bytes);
+      }
+      if (inflater && entry.compressed === 0)
+        inflater.push(new Uint8Array(), true);
+    } catch (error) {
+      if (error instanceof IntakeError) throw error;
+      throw bad();
+    }
+    if (size !== entry.expanded || (crc ^ 0xffffffff) >>> 0 !== entry.crc)
+      throw bad();
+    const data = new Uint8Array(discard ? 0 : size);
+    let at = 0;
+    for (const chunk of chunks) {
+      data.set(chunk, at);
+      at += chunk.length;
+    }
+    parts.set(entry.name, data);
+  }
+  ranges.sort((a, b) => a[0] - b[0]);
+  for (let i = 1; i < ranges.length; i++)
+    if (ranges[i][0] < ranges[i - 1][1]) throw bad();
+  return parts;
 }

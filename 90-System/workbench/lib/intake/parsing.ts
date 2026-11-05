@@ -6,6 +6,7 @@ import type {
   PdfAnnotations,
 } from "../../cloud/intake/ports";
 import { IntakeError } from "./errors";
+import { readValidatedLargeOfficeParts } from "../../cloud/intake/large-range-office";
 
 // Technical resource limits, not an AI spending allowance. Callers authenticate
 // and enforce stream limits before passing bytes to this private parser.
@@ -3147,6 +3148,95 @@ function officePages(
   return pages;
 }
 
+function extractOfficeParts(
+  parts: Map<string, Uint8Array>,
+  extension: "docx" | "pptx",
+  budget: Budget,
+): ExtractedDocument {
+  const context = officeContext(parts, budget, true);
+  const baseWarnings = validateOffice(context, extension, budget);
+  let warnings = new Set(baseWarnings);
+  let pages = officePages(context, extension, budget, warnings);
+  if (
+    pages.reduce((sum, page) => sum + page.text.length, 0) >
+    budget.limits.maxTextChars
+  ) {
+    const bodyWarnings = new Set(baseWarnings);
+    const bodyOnly = officePages(
+      context,
+      extension,
+      budget,
+      bodyWarnings,
+      false,
+    );
+    if (
+      bodyOnly.reduce((sum, page) => sum + page.text.length, 0) <=
+      budget.limits.maxTextChars
+    ) {
+      pages = bodyOnly;
+      warnings = bodyWarnings;
+      warnings.add(
+        "脚注、尾注或演讲者备注超出处理范围，未完整提取，请对照原件。",
+      );
+    }
+  }
+  checkPages(
+    pages,
+    budget,
+    extension === "pptx" &&
+      [...warnings].some((warning) =>
+        warning.startsWith("幻灯片图片未识别（第 "),
+      ),
+  );
+  return {
+    mediaType:
+      extension === "pptx"
+        ? "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+        : "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    pages,
+    ...(warnings.size ? { warnings: [...warnings] } : {}),
+    unitKind: extension === "pptx" ? "slide" : "document",
+    fidelity: [
+      "ooxml_text_only",
+      "images_equations_notes_and_layout_omitted",
+      ...(extension === "docx" ? ["docx_not_paginated"] : []),
+    ],
+    cleanliness: "unverified",
+  };
+}
+
+// The caller supplies the same owner-bound, version-verified reader used by
+// ordinary large uploads. ZIP64 is rejected by the range parser for now.
+export async function parseLargeOfficeRanges(
+  source: Parameters<NonNullable<DocumentParser["parseRange"]>>[0],
+  filename: string,
+  signal: AbortSignal,
+): Promise<ExtractedDocument> {
+  const extension = filenameExtension(filename);
+  if (extension !== "docx" && extension !== "pptx") throw bad();
+  const options: ParserOptions = { signal };
+  isolatedOfficeOptions.add(options);
+  try {
+    const limits = limitsFor(options);
+    return await timed(
+      limits,
+      async (budget) => {
+        const parts = await readValidatedLargeOfficeParts(
+          source,
+          filename,
+          budget.signal,
+        );
+        budget.check();
+        return extractOfficeParts(parts, extension, budget);
+      },
+      undefined,
+      signal,
+    );
+  } finally {
+    isolatedOfficeOptions.delete(options);
+  }
+}
+
 /** Standalone multi-format adapter. Frozen IntakePort/MaterialVersion remain
  * PDF-only. DOCX evidence uses ONE document unit, not invented rendered pages.
  * Office extraction can omit images, equations, notes/comments, hidden/review text
@@ -3174,59 +3264,11 @@ export async function parseDocument(
         (extension === "pptx" || extension === "docx") &&
         starts(bytes, [80, 75, 3, 4])
       ) {
-        const context = officeContext(unzipOffice(bytes, budget), budget, true);
-        const baseWarnings = validateOffice(context, extension, budget);
-        let warnings = new Set(baseWarnings);
-        let pages = officePages(context, extension, budget, warnings);
-        if (
-          pages.reduce((sum, page) => sum + page.text.length, 0) >
-          budget.limits.maxTextChars
-        ) {
-          const bodyWarnings = new Set(baseWarnings);
-          const bodyOnly = officePages(
-            context,
-            extension,
-            budget,
-            bodyWarnings,
-            false,
-          );
-          if (
-            bodyOnly.reduce((sum, page) => sum + page.text.length, 0) <=
-            budget.limits.maxTextChars
-          ) {
-            pages = bodyOnly;
-            warnings = bodyWarnings;
-            warnings.add(
-              "脚注、尾注或演讲者备注超出处理范围，未完整提取，请对照原件。",
-            );
-          }
-        }
-        // A picture-only slide deck is still a valid original. Preserve it
-        // for manual classification while explicitly reporting that its images
-        // have not been recognized; never fabricate source text.
-        checkPages(
-          pages,
+        return extractOfficeParts(
+          unzipOffice(bytes, budget),
+          extension,
           budget,
-          extension === "pptx" &&
-            [...warnings].some((warning) =>
-              warning.startsWith("幻灯片图片未识别（第 "),
-            ),
         );
-        return {
-          mediaType:
-            extension === "pptx"
-              ? "application/vnd.openxmlformats-officedocument.presentationml.presentation"
-              : "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-          pages,
-          ...(warnings.size ? { warnings: [...warnings] } : {}),
-          unitKind: extension === "pptx" ? "slide" : "document",
-          fidelity: [
-            "ooxml_text_only",
-            "images_equations_notes_and_layout_omitted",
-            ...(extension === "docx" ? ["docx_not_paginated"] : []),
-          ],
-          cleanliness: "unverified",
-        };
       }
       const inspection = inspectOriginalDocument(bytes, filename, options);
       budget.check();

@@ -4,8 +4,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Zip, ZipPassThrough, unzipSync, zipSync } from "fflate";
-import { officeSample } from "./fixtures/stage2-dataset.mjs";
+import { officeSample, SOURCE } from "./fixtures/stage2-dataset.mjs";
 import { inspectLargeOfficeRanges } from "../cloud/intake/large-range-office.ts";
+import {
+  parseDocument,
+  parseLargeOfficeRanges,
+} from "../lib/intake/parsing.ts";
 
 for (const kind of ["docx", "pptx"]) {
   test(`range Office preflight indexes large ${kind} without claiming integrity`, async () => {
@@ -66,6 +70,38 @@ for (const kind of ["docx", "pptx"]) {
           ),
         );
         assert.ok(readBytes < 100_000);
+        const parsed = await parseLargeOfficeRanges(
+          source,
+          `source.${kind}`,
+          new AbortController().signal,
+        );
+        assert.match(parsed.pages[0].text, new RegExp(SOURCE));
+        assert.equal(parsed.cleanliness, "unverified");
+        assert.ok(readBytes > 99_000_000);
+        const image = result.entries.find((entry) =>
+          entry.name.endsWith("synthetic.jpg"),
+        );
+        const rawHeader = new Uint8Array(30);
+        await handle.read(rawHeader, 0, rawHeader.length, image.offset);
+        const view = new DataView(rawHeader.buffer);
+        const dataStart =
+          image.offset +
+          30 +
+          view.getUint16(26, true) +
+          view.getUint16(28, true);
+        const writer = await fs.promises.open(file, "r+");
+        try {
+          await writer.write(Uint8Array.of(43), 0, 1, dataStart);
+        } finally {
+          await writer.close();
+        }
+        await assert.rejects(
+          parseLargeOfficeRanges(
+            source,
+            `source.${kind}`,
+            new AbortController().signal,
+          ),
+        );
       } finally {
         await handle.close();
       }
@@ -110,4 +146,21 @@ test("range Office preflight rejects active content, decompression bombs and can
       abort.signal,
     ),
   );
+});
+test("range Office extraction agrees with the existing parser for ordinary valid inputs", async () => {
+  for (const kind of ["docx", "pptx"]) {
+    const bytes = officeSample(kind),
+      source = {
+        byteLength: bytes.length,
+        serverSha256: "a".repeat(64),
+        read: async (offset, length) => bytes.subarray(offset, offset + length),
+      };
+    const actual = await parseLargeOfficeRanges(
+      source,
+      `fixture.${kind}`,
+      new AbortController().signal,
+    );
+    const expected = await parseDocument(bytes, `fixture.${kind}`);
+    assert.deepEqual(actual, expected);
+  }
 });

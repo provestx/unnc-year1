@@ -21,6 +21,7 @@ import { D1LargeUploadRepository } from "./intake/large-upload-repository";
 import { R2LargeUploadStorage } from "./intake/large-upload-storage";
 import { LargeUploadService } from "./intake/large-upload-service";
 import { withLargePdfParser } from "./intake/large-pdf-parser";
+import { withLargeRangeOfficeParser } from "./intake/large-range-office-parser";
 import { withLargeOfficeParser } from "./intake/large-office-parser";
 import { withLargeImageParser } from "./intake/large-image-parser";
 import { IntakeService } from "./intake/service";
@@ -152,12 +153,22 @@ export function createStage2Modules(
     };
     largePdfParser?: { fetch(request: Request): Promise<Response> };
     largeOfficeParser?: { fetch(request: Request): Promise<Response> };
+    largeOfficeRangeParser?: boolean;
     largeImageParser?: { fetch(request: Request): Promise<Response> };
     parseTimeoutMs?: number;
     requestDrivenIntake?: boolean;
     enqueueWork?: (job: Stage2WorkJob) => Promise<void>;
   },
 ): Stage2Package {
+  if (options.largeOfficeRangeParser && options.largeOfficeParser)
+    throw new IntakeError("INVALID_INPUT");
+  if (
+    options.largeOfficeRangeParser &&
+    (!options.largeUploads ||
+      !options.largeUploadBucket ||
+      !options.largeUploadGuard)
+  )
+    throw new IntakeError("UNAVAILABLE", 503);
   if (options.largeUploads && !options.largeUploadBucket)
     throw new IntakeError("UNAVAILABLE", 503);
   if (
@@ -247,9 +258,11 @@ export function createStage2Modules(
   const pdfParser = options.largePdfParser
     ? withLargePdfParser(options.parser, options.largePdfParser)
     : options.parser;
-  const officeParser = options.largeOfficeParser
-    ? withLargeOfficeParser(pdfParser, options.largeOfficeParser)
-    : pdfParser;
+  const officeParser = options.largeOfficeRangeParser
+    ? withLargeRangeOfficeParser(pdfParser)
+    : options.largeOfficeParser
+      ? withLargeOfficeParser(pdfParser, options.largeOfficeParser)
+      : pdfParser;
   const intake = new IntakeService({
     repository,
     storage,
@@ -259,7 +272,9 @@ export function createStage2Modules(
     ...(options.largePdfParser
       ? { largePdfParser: options.largePdfParser }
       : {}),
-    allowLargeOffice: Boolean(options.largeOfficeParser),
+    allowLargeOffice: Boolean(
+      options.largeOfficeParser || options.largeOfficeRangeParser,
+    ),
     allowLargeImages: Boolean(options.largeImageParser),
     ...(options.largeUploads && options.largeUploadBucket
       ? {
@@ -464,11 +479,11 @@ export function createStage2Modules(
           principal,
           state,
           largeStorage,
-          Boolean(options.largeOfficeParser),
+          Boolean(options.largeOfficeParser || options.largeOfficeRangeParser),
           Boolean(options.largeImageParser),
           beforeDatabaseDispatch,
         ),
-      Boolean(options.largeOfficeParser),
+      Boolean(options.largeOfficeParser || options.largeOfficeRangeParser),
       Boolean(options.largeImageParser),
       false,
       beforeDatabaseDispatch,
@@ -681,7 +696,9 @@ export function createStage2Modules(
       ? {
           largeUploadFormats: {
             pdf: Boolean(options.largePdfParser),
-            office: Boolean(options.largeOfficeParser),
+            office: Boolean(
+              options.largeOfficeParser || options.largeOfficeRangeParser,
+            ),
             image: Boolean(options.largeImageParser),
           },
           ...(guardedLargeUploadDispatch

@@ -12,6 +12,7 @@ import {
 } from "../cloud/intake/large-upload-storage.ts";
 import { verifiedLargeRangeSource } from "../cloud/intake/verified-large-range-source.ts";
 import { inspectLargeOfficeRanges } from "../cloud/intake/large-range-office.ts";
+import { withLargeRangeOfficeParser } from "../cloud/intake/large-range-office-parser.ts";
 import { extractLargePdfRangeText } from "../cloud/intake/large-range-pdf.ts";
 import { syntheticPdf } from "./fixtures/synthetic-large-pdf.mjs";
 
@@ -58,6 +59,17 @@ test("range Office candidate uses immutable owner-bound R2 proof and rejects sub
     new AbortController().signal,
   );
   assert.equal(result.fullIntegrityVerificationRequired, true);
+  const parser = withLargeRangeOfficeParser({
+    async parse() {
+      throw Error("unexpected whole-file parse");
+    },
+  });
+  const parsedOffice = await parser.parseRange(source, "fixture.docx", {
+    signal: new AbortController().signal,
+    allowEmptyPdf: false,
+  });
+  assert.equal(parsedOffice.sourceUnit, "document");
+  assert.ok(parsedOffice.pages[0].text.length > 0);
   const other = { ...original, ownerId: randomUUID() };
   const wrongOwner = verifiedLargeRangeSource(
     storage,

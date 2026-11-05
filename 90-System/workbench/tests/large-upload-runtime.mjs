@@ -7,7 +7,13 @@ import {
   ALICE,
   BOB,
 } from "./fixtures/stage2-runtime-fixture.mjs";
-import { COURSE, COURSE_ID, textPdf } from "./fixtures/stage2-dataset.mjs";
+import {
+  COURSE,
+  COURSE_ID,
+  textPdf,
+  officeSample,
+} from "./fixtures/stage2-dataset.mjs";
+import { unzipSync, zipSync } from "fflate";
 import { stage2Api } from "./fixtures/stage2-api.mjs";
 
 test("large-upload runtime dispatches writes through its installed guard", async (t) => {
@@ -576,156 +582,178 @@ test("verified staged PDF publishes once and preserves the owner and operation",
   }
 });
 
-test("an exact 20 MiB isolated original uses the verified bounded parser", async (t) => {
-  const mf = new Miniflare({
-    modules: true,
-    script: "export default {fetch(){return new Response('synthetic')}}",
-    compatibilityDate: "2026-05-15",
-    host: "127.0.0.1",
-    port: 0,
-    inspectorPort: 0,
-    cf: false,
-    log: new NoOpLog(),
-    r2Buckets: ["ORIGINALS"],
-    r2Persist: false,
-    outboundService: () => {
-      throw Error("external requests forbidden");
-    },
-  });
-  t.after(() => mf.dispose());
-  const r2 = await mf.getR2Bucket("ORIGINALS");
-  const bucket = {
-    get: (...args) => r2.get(...args),
-    createMultipartUpload: (...args) => r2.createMultipartUpload(...args),
-    resumeMultipartUpload: (...args) => r2.resumeMultipartUpload(...args),
-    // Buffer only the synthetic Node-to-Miniflare bridge, not Worker code.
-    put: async (key, stream, options) =>
-      r2.put(key, await new Response(stream).arrayBuffer(), options),
-  };
-  let calls = 0;
-  const parser = {
-    async parse() {
-      throw Error("whole-file parser must not run");
-    },
-    async parseRange(source, filename, options) {
-      calls++;
-      assert.equal(filename, "synthetic.pdf");
-      assert.equal(options.signal.aborted, false);
-      assert.equal(source.byteLength, 20 * 1024 * 1024);
-      assert.deepEqual(await source.read(0, 4), Uint8Array.of(42, 42, 42, 42));
-      assert.deepEqual(
-        await source.read(source.byteLength - 3, 3),
-        Uint8Array.of(42, 42, 42),
-      );
-      await assert.rejects(source.read(0, 1024 * 1024 + 1));
-      return {
-        mediaType: "application/pdf",
-        sourceUnit: "page",
-        pages: [{ page: 1, text: "synthetic bounded reader result" }],
-      };
-    },
-  };
-  const api = await stage2Api(t, {
-    additionalExports:
-      'export {stageLargeUpload} from "./lib/intake/large-upload-client.ts"; export {createGuardedLargeUploadDispatch} from "./cloud/intake/large-upload-writer-guard.ts";',
-  });
-  const f = await runtimeFixture(t, {
-    runtime: "SQLite",
-    api,
-    parser,
-    beforeRuntime: ({ DB }) =>
-      DB.exec(
-        fs.readFileSync(
-          new URL(
-            "../cloud/migrations/stage2-drafts/0024-large-upload.sql",
-            import.meta.url,
-          ),
-          "utf8",
-        ),
-      ),
-    extendModules(ports, options, { api: assembly, DB }) {
-      return assembly.createStage2Modules(DB, ports, {
-        ...options,
-        largeUploads: true,
-        largeUploadBucket: bucket,
-        isolatedLargeOriginals: true,
-        largeUploadGuard: {
-          createDispatch(dependencies) {
-            return api.createGuardedLargeUploadDispatch({
-              ...dependencies,
-              guard: {
-                async admitWriter() {
-                  return {};
-                },
-                async checkWriter() {},
-                async finishWriter() {},
-              },
-              async admission() {
-                return {
-                  writerId: "synthetic",
-                  requestId: crypto.randomUUID(),
-                  resources: [
-                    { role: "source-database" },
-                    { role: "source-originals" },
-                  ],
-                  epoch: {},
-                };
-              },
-            });
-          },
-        },
-      });
-    },
-  });
-  const file = new File(
-    [new Uint8Array(20 * 1024 * 1024).fill(42)],
-    "synthetic.pdf",
-    { type: "application/pdf" },
-  );
-  const operationId = crypto.randomUUID(),
-    originalFetch = globalThis.fetch,
-    oldFixed = globalThis.FixedLengthStream;
-  globalThis.FixedLengthStream = class extends TransformStream {
-    constructor() {
-      super();
-    }
-  };
-  try {
-    globalThis.fetch = async (url, init) => {
-      const headers = { ...init.headers };
-      delete headers["X-Workbench-CSRF"];
-      return api.cloudRequest(
-        await f.request(ALICE, String(url), {
-          method: init.method,
-          form: init.body,
-          headers,
-        }),
-        f.env,
-      );
+for (const kind of ["pdf", "docx", "pptx"])
+  test(`isolated ${kind} original uses the verified bounded parser`, async (t) => {
+    const mf = new Miniflare({
+      modules: true,
+      script: "export default {fetch(){return new Response('synthetic')}}",
+      compatibilityDate: "2026-05-15",
+      host: "127.0.0.1",
+      port: 0,
+      inspectorPort: 0,
+      cf: false,
+      log: new NoOpLog(),
+      r2Buckets: ["ORIGINALS"],
+      r2Persist: false,
+      outboundService: () => {
+        throw Error("external requests forbidden");
+      },
+    });
+    t.after(() => mf.dispose());
+    const r2 = await mf.getR2Bucket("ORIGINALS");
+    const bucket = {
+      get: (...args) => r2.get(...args),
+      createMultipartUpload: (...args) => r2.createMultipartUpload(...args),
+      resumeMultipartUpload: (...args) => r2.resumeMultipartUpload(...args),
+      // Buffer only the synthetic Node-to-Miniflare bridge, not Worker code.
+      put: async (key, stream, options) =>
+        r2.put(key, await new Response(stream).arrayBuffer(), options),
     };
-    const staged = await api.stageLargeUpload(file, {
-      operationId,
-      courseId: COURSE_ID,
-      generateExercises: false,
-      reviewBeforeArchive: true,
-      csrfToken: "fixture",
-      signal: new AbortController().signal,
+    let calls = 0;
+    const parser = {
+      async parse() {
+        throw Error("whole-file parser must not run");
+      },
+      async parseRange(source, filename, options) {
+        calls++;
+        assert.equal(filename, "synthetic.pdf");
+        assert.equal(options.signal.aborted, false);
+        assert.equal(source.byteLength, 20 * 1024 * 1024);
+        assert.deepEqual(
+          await source.read(0, 4),
+          Uint8Array.of(42, 42, 42, 42),
+        );
+        assert.deepEqual(
+          await source.read(source.byteLength - 3, 3),
+          Uint8Array.of(42, 42, 42),
+        );
+        await assert.rejects(source.read(0, 1024 * 1024 + 1));
+        return {
+          mediaType: "application/pdf",
+          sourceUnit: "page",
+          pages: [{ page: 1, text: "synthetic bounded reader result" }],
+        };
+      },
+    };
+    const api = await stage2Api(t, {
+      additionalExports:
+        'export {stageLargeUpload} from "./lib/intake/large-upload-client.ts"; export {createGuardedLargeUploadDispatch} from "./cloud/intake/large-upload-writer-guard.ts";',
     });
-    assert.equal(staged.state, "verified");
-    const published = await f.call(ALICE, "/intake/large-publish", {
-      method: "POST",
-      input: { contractVersion: "unnc-stage2-v1", operationId },
+    const f = await runtimeFixture(t, {
+      runtime: "SQLite",
+      api,
+      parser,
+      beforeRuntime: ({ DB }) =>
+        DB.exec(
+          fs.readFileSync(
+            new URL(
+              "../cloud/migrations/stage2-drafts/0024-large-upload.sql",
+              import.meta.url,
+            ),
+            "utf8",
+          ),
+        ),
+      extendModules(ports, options, { api: assembly, DB }) {
+        return assembly.createStage2Modules(DB, ports, {
+          ...options,
+          largeUploads: true,
+          ...(kind !== "pdf" ? { largeOfficeRangeParser: true } : {}),
+          largeUploadBucket: bucket,
+          isolatedLargeOriginals: true,
+          largeUploadGuard: {
+            createDispatch(dependencies) {
+              return api.createGuardedLargeUploadDispatch({
+                ...dependencies,
+                guard: {
+                  async admitWriter() {
+                    return {};
+                  },
+                  async checkWriter() {},
+                  async finishWriter() {},
+                },
+                async admission() {
+                  return {
+                    writerId: "synthetic",
+                    requestId: crypto.randomUUID(),
+                    resources: [
+                      { role: "source-database" },
+                      { role: "source-originals" },
+                    ],
+                    epoch: {},
+                  };
+                },
+              });
+            },
+          },
+        });
+      },
     });
-    assert.equal(published.status, 200, await published.clone().text());
-    const { intakeId } = await published.json();
-    assert.equal(f.jobs.length, 1);
-    await f.instance.process(f.jobs.shift());
-    const response = await f.call(ALICE, "/intake/status?intakeId=" + intakeId);
-    assert.equal(response.status, 200, await response.clone().text());
-    assert.equal((await response.json()).state, "awaiting_confirmation");
-    assert.equal(calls, 1);
-  } finally {
-    globalThis.fetch = originalFetch;
-    globalThis.FixedLengthStream = oldFixed;
-  }
-});
+    let bytes, name, type;
+    if (kind === "pdf") {
+      bytes = new Uint8Array(20 * 1024 * 1024).fill(42);
+      name = "synthetic.pdf";
+      type = "application/pdf";
+    } else {
+      const parts = unzipSync(officeSample(kind));
+      parts[`${kind === "docx" ? "word" : "ppt"}/media/synthetic.jpg`] =
+        new Uint8Array(21 * 1024 * 1024).fill(42);
+      bytes = zipSync(parts, { level: 0 });
+      name = `synthetic.${kind}`;
+      type =
+        kind === "docx"
+          ? "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+          : "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+    }
+    const file = new File([bytes], name, { type });
+    const operationId = crypto.randomUUID(),
+      originalFetch = globalThis.fetch,
+      oldFixed = globalThis.FixedLengthStream;
+    globalThis.FixedLengthStream = class extends TransformStream {
+      constructor() {
+        super();
+      }
+    };
+    try {
+      globalThis.fetch = async (url, init) => {
+        const headers = { ...init.headers };
+        delete headers["X-Workbench-CSRF"];
+        return api.cloudRequest(
+          await f.request(ALICE, String(url), {
+            method: init.method,
+            form: init.body,
+            headers,
+          }),
+          f.env,
+        );
+      };
+      const staged = await api.stageLargeUpload(file, {
+        operationId,
+        courseId: COURSE_ID,
+        generateExercises: false,
+        reviewBeforeArchive: true,
+        csrfToken: "fixture",
+        signal: new AbortController().signal,
+      });
+      assert.equal(staged.state, "verified");
+      const published = await f.call(ALICE, "/intake/large-publish", {
+        method: "POST",
+        input: { contractVersion: "unnc-stage2-v1", operationId },
+      });
+      assert.equal(published.status, 200, await published.clone().text());
+      const { intakeId } = await published.json();
+      const foreign = await f.call(BOB, "/intake/status?intakeId=" + intakeId);
+      assert.ok([403, 404].includes(foreign.status));
+      assert.equal(f.jobs.length, 1);
+      await f.instance.process(f.jobs.shift());
+      const response = await f.call(
+        ALICE,
+        "/intake/status?intakeId=" + intakeId,
+      );
+      assert.equal(response.status, 200, await response.clone().text());
+      assert.equal((await response.json()).state, "awaiting_confirmation");
+      assert.equal(calls, kind === "pdf" ? 1 : 0);
+    } finally {
+      globalThis.fetch = originalFetch;
+      globalThis.FixedLengthStream = oldFixed;
+    }
+  });
