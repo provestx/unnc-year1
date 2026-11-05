@@ -42,6 +42,11 @@ async function fixture(t, kind) {
     .run();
   await db
     .prepare(
+      "CREATE TABLE completions(operation TEXT PRIMARY KEY, token TEXT NOT NULL)",
+    )
+    .run();
+  await db
+    .prepare(
       "INSERT INTO slots VALUES(0,'free',NULL,NULL),(1,'free',NULL,NULL)",
     )
     .run();
@@ -66,9 +71,9 @@ async function fixture(t, kind) {
   const release = async (id, operation, token, proof) => {
     const result = await db
       .prepare(
-        "UPDATE slots SET state='free',operation=NULL,token=NULL WHERE id=? AND operation=? AND token=? AND state IN ('reserved','unknown') AND EXISTS(SELECT 1 FROM captures WHERE operation=? AND proof=?)",
+        "UPDATE slots SET state='free',operation=NULL,token=NULL WHERE id=? AND operation=? AND token=? AND state IN ('reserved','unknown') AND EXISTS(SELECT 1 FROM captures WHERE operation=? AND proof=?) AND EXISTS(SELECT 1 FROM completions WHERE operation=? AND token=?)",
       )
-      .bind(id, operation, token, operation, proof)
+      .bind(id, operation, token, operation, proof, operation, token)
       .run();
     return result.meta.changes === 1;
   };
@@ -105,6 +110,15 @@ for (const kind of ["SQLite", "D1"]) {
       await f.release(1, "synthetic-d", "wrong-token", "proof-d"),
       false,
     );
+    assert.equal(
+      await f.release(1, "synthetic-d", "token-d", "proof-d"),
+      false,
+      "a captured result alone does not prove its worker is finished",
+    );
+    await f.db
+      .prepare("INSERT INTO completions VALUES(?,?)")
+      .bind("synthetic-d", "token-d")
+      .run();
     assert.equal(await f.release(1, "synthetic-d", "token-d", "proof-d"), true);
     assert.equal(await f.claim(1, "synthetic-e", "token-e"), true);
     assert.equal(await f.claim(0, "synthetic-f", "token-f"), false);
