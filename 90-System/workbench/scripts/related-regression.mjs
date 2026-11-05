@@ -12,6 +12,15 @@ const suite = /^tests\/(?:[^/]+|preflight\/[^/]+)\.mjs$/;
 const code = /\.(?:[cm]?[jt]sx?|json|sql|css|yml)$/;
 const domains = [
   [
+    /^scripts\/(?:release-range-browser-binding|release-retained-upload|deploy-quick)\.mjs$/,
+    [
+      "release-range-browser-binding",
+      "release-upload-isolation",
+      "release-1-1",
+      "deploy-quick",
+    ],
+  ],
+  [
     /^(?:cloud\/(?:production-backup-(?:execution|bindings)|routine-fire|worker)\.ts|cloud\/intake\/large-upload-writer-guard\.ts)$/,
     [
       "phase13-native-backup-guard",

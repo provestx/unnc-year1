@@ -28,7 +28,10 @@ export async function deployQuick({
   migrate = wrangler,
   request = fetch,
   assertReleaseReady = assertNoUnfinishedLargeRelease,
+  prepareRangeBrowser = false,
 } = {}) {
+  if (typeof prepareRangeBrowser !== "boolean")
+    throw new Error("Range browser preparation unavailable");
   const owner = `quick:${randomUUID()}`;
   const acquired = await lock("acquire", owner);
   if (!acquired.held)
@@ -54,7 +57,11 @@ export async function deployQuick({
     ]);
     await lock("assert", owner);
     const current = await active();
-    const id = await upload({ active: current, sha });
+    const id = await upload({
+      active: current,
+      sha,
+      ...(prepareRangeBrowser ? { prepareRangeBrowser: true } : {}),
+    });
     await lock("assert", owner);
     await select(id, config);
     const response = await request(productionOrigin + "/", {

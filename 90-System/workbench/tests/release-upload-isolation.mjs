@@ -150,6 +150,7 @@ fs.writeFileSync(args[args.indexOf('--outfile')+1],'--local-boundary\\r\\nConten
     sha,
     configPath,
     validation: true,
+    prepareRangeBrowser: true,
   });
   const probe = JSON.parse(fs.readFileSync("child-probe.json", "utf8"));
   assert.ok(
@@ -169,6 +170,14 @@ fs.writeFileSync(args[args.indexOf('--outfile')+1],'--local-boundary\\r\\nConten
     headers: { "Content-Type": result.contentType },
   }).formData();
   const metadata = JSON.parse(form.get("metadata"));
+  assert.deepEqual(
+    metadata.bindings.find((row) => row.name === "RANGE_BROWSER"),
+    { name: "RANGE_BROWSER", type: "browser" },
+  );
+  assert.deepEqual(
+    metadata.bindings.find((row) => row.name === "LARGE_RANGE_UPLOADS_ENABLED"),
+    { name: "LARGE_RANGE_UPLOADS_ENABLED", type: "plain_text", text: "false" },
+  );
   assert.equal(metadata.annotations["workers/message"], validationMessage(sha));
   assert.doesNotMatch(
     metadata.annotations["workers/message"],

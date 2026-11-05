@@ -118,3 +118,22 @@ test("unfinished large provisioning blocks migrations and normal deployment", as
   );
   assert.deepEqual(calls, ["acquire", "release"]);
 });
+
+test("explicit range browser preparation is passed to retained upload without enabling it", async () => {
+  let seen;
+  await deployQuick({
+    sha: "a".repeat(40),
+    prepareRangeBrowser: true,
+    assertReleaseReady: async () => {},
+    lock: async () => ({ held: true }),
+    migrate: async () => {},
+    active: async () => ({ id: "synthetic" }),
+    upload: async (input) => {
+      seen = input;
+      return "new";
+    },
+    select: async () => {},
+    request: async () => ({ status: 200 }),
+  });
+  assert.equal(seen.prepareRangeBrowser, true);
+});
