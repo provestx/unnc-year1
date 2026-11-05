@@ -225,6 +225,24 @@ type ReportedFailure = Readonly<{
   status: number;
 }>;
 const reportedFailures = new WeakMap<object, ReportedFailure>();
+const settledIntakeFailures = new WeakMap<
+  object,
+  { executor: ModelExecutor; request: PreparedModelRequest }
+>();
+// This in-process proof is minted only after the execution state and native
+// ledger acknowledge a reported-charge failure for this exact request.
+export function consumeSettledIntakeFailure(
+  error: unknown,
+  executor: ModelExecutor,
+  request: PreparedModelRequest,
+): boolean {
+  if (!error || typeof error !== "object") return false;
+  const proof = settledIntakeFailures.get(error);
+  if (!proof || proof.executor !== executor || proof.request !== request)
+    return false;
+  settledIntakeFailures.delete(error);
+  return true;
+}
 // Only an acknowledged execution/ledger failure can supply this provenance.
 // Copied errors, public billing fields and another request/executor cannot.
 export function consumeReportedModelFailure(
@@ -992,6 +1010,20 @@ function executor(
         await persistExecution(raw, saved);
         return finishCaptured(entry, saved);
       }
+      if (
+        state.purpose === "intake_draft" &&
+        record?.state === "unknown" &&
+        record.result?.billing === "reported"
+      ) {
+        await observed("ledger_finish", () => ledger.finish(record!.result!));
+        const error =
+          record.failurePhase === "response_validation" &&
+          record.result.code === "UNSAFE_OUTPUT"
+            ? new IntakeError("UNSAFE_OUTPUT", 422)
+            : new IntakeError("UNAVAILABLE", 503, true);
+        settledIntakeFailures.set(error, { executor: port, request });
+        throw error;
+      }
       if (control?.capturedOnly || control?.recoveryOnly) return uncertain();
       // A pre-send crash, lost reserve/dispatch acknowledgment or unknown charge
       // never authorizes another provider attempt on this operation.
@@ -1001,13 +1033,6 @@ function executor(
       ) {
         await observed("ledger_finish", () => ledger.finish(record!.result!));
         if (record.state === "not_sent") throw new ModelNotSentError();
-        if (
-          state.purpose === "intake_draft" &&
-          record.failurePhase === "response_validation" &&
-          record.result.billing === "reported" &&
-          record.result.code === "UNSAFE_OUTPUT"
-        )
-          throw new IntakeError("UNSAFE_OUTPUT", 422);
         return uncertain();
       }
       if (record) return uncertain();
@@ -1455,15 +1480,22 @@ function executor(
       }
       if (!receipt) {
         if (result.billing === "not_sent") throw new ModelNotSentError();
-        if (blocked) throw blocked;
+        if (blocked) {
+          if (state.purpose === "intake_draft" && result.billing === "reported")
+            settledIntakeFailures.set(blocked, { executor: port, request });
+          throw blocked;
+        }
         // Execution and billing/native ledger acknowledgments both completed.
         // This returned validation failure grants no refund or another send.
         if (
           state.purpose === "intake_draft" &&
           result.billing === "reported" &&
           result.code === "UNSAFE_OUTPUT"
-        )
-          throw new IntakeError("UNSAFE_OUTPUT", 422);
+        ) {
+          const error = new IntakeError("UNSAFE_OUTPUT", 422);
+          settledIntakeFailures.set(error, { executor: port, request });
+          throw error;
+        }
         if (
           state.purpose === "private_learning_grade" &&
           result.billing === "reported"
@@ -1483,6 +1515,11 @@ function executor(
             realm,
             ...reportedFailure,
           });
+          throw error;
+        }
+        if (state.purpose === "intake_draft" && result.billing === "reported") {
+          const error = new IntakeError("UNAVAILABLE", 503, true);
+          settledIntakeFailures.set(error, { executor: port, request });
           throw error;
         }
         return uncertain();

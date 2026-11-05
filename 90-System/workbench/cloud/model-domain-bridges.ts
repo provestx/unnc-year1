@@ -66,6 +66,7 @@ import {
   modelExecutorBinding,
   resolveVerifiedOcrSource,
   consumeReportedModelFailure,
+  consumeSettledIntakeFailure,
   type ModelExecutionOptions,
   type ModelExecutor,
 } from "./model-execution";
@@ -693,6 +694,8 @@ function bridge(
                 },
                 capturedOnly,
                 () => send(prepared, signal, capturedOnly),
+                (error) =>
+                  consumeSettledIntakeFailure(error, executor, prepared),
               )
             : await send(prepared, signal, capturedOnly);
         const captured = JSON.parse(receipt.capture.rawResponse) as {

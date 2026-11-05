@@ -17,7 +17,7 @@ export type DurableScanBatchIdentity = z.infer<typeof identitySchema>;
 const slotSchema = identitySchema
   .extend({
     token: uuid,
-    state: z.enum(["held", "unknown", "complete", "not_sent"]),
+    state: z.enum(["held", "unknown", "complete", "not_sent", "failed"]),
     responseHash: sha256.optional(),
   })
   .strict()
@@ -84,6 +84,7 @@ export async function withDurableScanBatchSlot(
   identity: DurableScanBatchIdentity,
   capturedOnly: boolean,
   work: () => Promise<ModelExecutionReceipt>,
+  settledFailure: (error: unknown) => boolean = () => false,
 ): Promise<ModelExecutionReceipt> {
   const id = identitySchema.parse(identity);
   let claimed: Slot | undefined;
@@ -123,7 +124,7 @@ export async function withDurableScanBatchSlot(
   }
   if (!claimed) throw new IntakeError("UNAVAILABLE", 503, true);
   const finish = async (
-    state: "unknown" | "complete" | "not_sent",
+    state: "unknown" | "complete" | "not_sent" | "failed",
     responseHash?: string,
   ) => {
     for (let tries = 0; tries < 8; tries++) {
@@ -163,7 +164,13 @@ export async function withDurableScanBatchSlot(
   } catch (error) {
     // Only the reviewed executor's acknowledged zero-send error permits release.
     // Timeouts, cancellation, lost ACKs and malformed receipts all stay occupied.
-    await finish(error instanceof ModelNotSentError ? "not_sent" : "unknown");
+    await finish(
+      error instanceof ModelNotSentError
+        ? "not_sent"
+        : settledFailure(error)
+          ? "failed"
+          : "unknown",
+    );
     throw error;
   }
 }

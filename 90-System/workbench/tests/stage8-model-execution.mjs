@@ -22,7 +22,7 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
 await build({
   stdin: {
     contents:
-      'export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-execution.ts";export * from "./cloud/intake/budget.ts";export * from "./cloud/intake/ledger.ts";export * from "./cloud/intake/automatic-runner-lease.ts";export * from "./cloud/intake/durable-batch-slots.ts";export {ModelNotSentError} from "./lib/intake/errors.ts";export {INTAKE_RECALL_ONLY_TEMPLATE_ID} from "./cloud/intake/deepseek.ts";',
+      'export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-execution.ts";export * from "./cloud/intake/budget.ts";export * from "./cloud/intake/ledger.ts";export * from "./cloud/intake/automatic-runner-lease.ts";export * from "./cloud/intake/durable-batch-slots.ts";export {ModelNotSentError, IntakeError} from "./lib/intake/errors.ts";export {INTAKE_RECALL_ONLY_TEMPLATE_ID} from "./cloud/intake/deepseek.ts";',
     resolveDir: app,
     loader: "ts",
   },
@@ -1456,6 +1456,128 @@ for (const runtime of ["SQLite", "D1"])
   });
 
 for (const runtime of ["SQLite", "D1"]) {
+  test(`${runtime}: paid rejected scan releases only on ledger acknowledgement and never resends`, async (t) => {
+    const f = await fixture(t, runtime),
+      first = await f.prepare(),
+      second = await f.prepare();
+    const identity = (r) => ({
+      ownerId: r.raw.actor.accountId,
+      intakeId: r.raw.resource.id,
+      operationId: r.raw.operationId,
+      attemptId: r.raw.attemptId,
+    });
+    let sends = 0;
+    const badLedger = {
+      begin: f.intakeLedger.begin.bind(f.intakeLedger),
+      finish: async () => {
+        throw Error("SYNTHETIC_LOST_ACK");
+      },
+    };
+    const failing = f.executor({
+      intakeLedger: badLedger,
+      transport: async (_body, _signal, markSent) => {
+        markSent();
+        sends++;
+        return response();
+      },
+      validateOutput: async () => {
+        throw new api.IntakeError("UNSAFE_OUTPUT", 422);
+      },
+    });
+    const proof = (runner, r) => (error) =>
+      api.consumeSettledIntakeFailure(error, runner, r.prepared);
+    await assert.rejects(
+      api.withDurableScanBatchSlot(
+        f.store,
+        identity(first),
+        false,
+        () => execute(failing, first),
+        proof(failing, first),
+      ),
+    );
+    let slots = JSON.parse(
+      await f.store.read(api.DURABLE_SCAN_BATCH_SLOTS_KEY),
+    ).slots;
+    assert.equal(
+      slots.find((s) => s?.attemptId === first.raw.attemptId).state,
+      "unknown",
+    );
+    const other = f.executor();
+    await api.withDurableScanBatchSlot(
+      f.store,
+      identity(second),
+      false,
+      () => execute(other, second),
+      proof(other, second),
+    );
+    assert.notEqual(first.raw.actor.accountId, second.raw.actor.accountId);
+    const recovery = f.executor();
+    await assert.rejects(
+      api.withDurableScanBatchSlot(
+        f.store,
+        identity(first),
+        true,
+        () =>
+          recovery.execute(first.prepared, first.quote, first.permit, {
+            capturedOnly: true,
+            recoveryOnly: true,
+          }),
+        proof(recovery, first),
+      ),
+      rejected("UNSAFE_OUTPUT"),
+    );
+    slots = JSON.parse(
+      await f.store.read(api.DURABLE_SCAN_BATCH_SLOTS_KEY),
+    ).slots;
+    assert.equal(
+      slots.find((s) => s?.attemptId === first.raw.attemptId).state,
+      "failed",
+    );
+    await assert.rejects(
+      api.withDurableScanBatchSlot(
+        f.store,
+        identity(first),
+        false,
+        () => execute(recovery, first),
+        proof(recovery, first),
+      ),
+      rejected("UNSAFE_OUTPUT"),
+    );
+    assert.equal(sends, 1, "failed and recovered operation must never resend");
+    const third = await f.prepare();
+    const immediate = f.executor({
+      validateOutput: async () => {
+        throw new api.IntakeError("UNSAFE_OUTPUT", 422);
+      },
+    });
+    await assert.rejects(
+      api.withDurableScanBatchSlot(
+        f.store,
+        identity(third),
+        false,
+        () => execute(immediate, third),
+        (error) => {
+          assert.equal(
+            api.consumeSettledIntakeFailure(error, immediate, second.prepared),
+            false,
+          );
+          return api.consumeSettledIntakeFailure(
+            error,
+            immediate,
+            third.prepared,
+          );
+        },
+      ),
+      rejected("UNSAFE_OUTPUT"),
+    );
+    slots = JSON.parse(
+      await f.store.read(api.DURABLE_SCAN_BATCH_SLOTS_KEY),
+    ).slots;
+    assert.equal(
+      slots.find((s) => s?.attemptId === third.raw.attemptId).state,
+      "failed",
+    );
+  });
   test(`${runtime}: conflicting scan identity cannot poison slots or start work`, async (t) => {
     const f = await fixture(t, runtime),
       first = await f.prepare();
