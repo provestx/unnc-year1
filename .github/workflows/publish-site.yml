@@ -126,7 +126,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: large-provision-backup-${{ github.run_id }}
-          path: ${{ runner.temp }}/large-provision-backup/
+          path: |
+            ${{ runner.temp }}/large-provision-backup/database.sql
+            ${{ runner.temp }}/large-provision-backup/recovery.json
           if-no-files-found: error
           retention-days: 7
       - name: Read back same-run backup artifact
@@ -279,7 +281,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: large-activation-backup-${{ github.run_id }}
-          path: ${{ runner.temp }}/large-activation-backup/
+          path: |
+            ${{ runner.temp }}/large-activation-backup/database.sql
+            ${{ runner.temp }}/large-activation-backup/recovery.json
           if-no-files-found: error
           retention-days: 7
       - name: Read back same-run backup artifact
