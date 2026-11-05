@@ -109,6 +109,9 @@ export async function verifiedDispatchFence(db: D1Database): Promise<boolean> {
 // Operator-invoked only; not called by request handlers or deployment. The
 // maintenance check, inventory, marker and SQLite triggers share one D1 batch.
 export async function installDispatchFence(db: D1Database): Promise<void> {
+  // Retry is read-only when an earlier attempt committed successfully. Never
+  // infer success from a lost response or install over a partial fence.
+  if (await verifiedDispatchFence(db)) return;
   const statements = [
     db.prepare(`SELECT CASE WHEN EXISTS(SELECT 1 FROM task_sync_state WHERE id='site:maintenance'
       AND CASE WHEN json_valid(payload) THEN json_extract(payload,'$.enabled')=1 ELSE 0 END)
@@ -127,7 +130,16 @@ export async function installDispatchFence(db: D1Database): Promise<void> {
       .prepare("INSERT INTO workbench_snapshot(id,payload) VALUES(?,?)")
       .bind(DISPATCH_FENCE_ID, DISPATCH_FENCE_PAYLOAD),
   ];
-  const results = await db.batch(statements);
-  if (results.some((result) => !result.success))
-    throw new Error("DISPATCH_FENCE_INSTALL_FAILED");
+  try {
+    const results = await db.batch(statements);
+    if (results.some((result) => !result.success))
+      throw new Error("DISPATCH_FENCE_INSTALL_FAILED");
+  } catch (error) {
+    // The transaction may have committed despite a lost response, or a
+    // concurrent installer may have won. Only exact readback is success.
+    if (await verifiedDispatchFence(db)) return;
+    throw error;
+  }
+  if (!(await verifiedDispatchFence(db)))
+    throw new Error("DISPATCH_FENCE_INSTALL_UNCONFIRMED");
 }

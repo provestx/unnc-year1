@@ -267,7 +267,7 @@ test("D1: the fence stops the actual legacy daily-usage send transition", async 
     )
     .bind(pending, request.principalKey, "c".repeat(64))
     .run();
-  // A failure at the final marker write rolls back both DDL and inventory.
+  // An invalid preexisting marker refuses installation before mutation.
   await db
     .prepare(
       "INSERT INTO workbench_snapshot VALUES('model-dispatch-fence:v1','{\"conflict\":true}')",
@@ -317,7 +317,36 @@ test("D1: the fence stops the actual legacy daily-usage send transition", async 
       .prepare("DELETE FROM ai_daily_usage WHERE attempt_id=?")
       .bind(id)
       .run();
-  await api.installDispatchFence(db);
+  const failAfterDdl = {
+    prepare: db.prepare.bind(db),
+    batch: (statements) =>
+      db.batch([...statements, db.prepare("SELECT json('invalid')")]),
+  };
+  await assert.rejects(api.installDispatchFence(failAfterDdl));
+  assert.equal(
+    await db
+      .prepare(
+        "SELECT name FROM sqlite_schema WHERE name='model_dispatch_fence_update'",
+      )
+      .first(),
+    null,
+  );
+  assert.equal(
+    await db
+      .prepare("SELECT id FROM workbench_snapshot WHERE id=?")
+      .bind(`model-dispatch-legacy:${pending}`)
+      .first(),
+    null,
+  );
+  const lostResponse = {
+    prepare: db.prepare.bind(db),
+    async batch(statements) {
+      await db.batch(statements);
+      throw Error("synthetic lost response");
+    },
+  };
+  await api.installDispatchFence(lostResponse);
+  await api.installDispatchFence(db); // exact readback: idempotent retry
   assert.equal(await api.parallelIntakeReady(db), true);
   const snapshot = await db
     .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
