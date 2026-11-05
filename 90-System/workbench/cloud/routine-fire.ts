@@ -4,6 +4,7 @@ import type { CloudEnv } from "./handler";
 import { AUTOMATIC_UPLOAD_WAKEUP } from "./intake/automatic-wakeup";
 import { LEARNING_GRADE_WAKEUP } from "./learning/background-wakeup";
 import { ensureConfiguredProductionRuntime } from "./production-assembly";
+import type { RangeEnvironment } from "./production-range-entry";
 import {
   reconcileScheduledStage2,
   reconcileAcceptedLearning,
@@ -40,13 +41,32 @@ export class RoutineFire extends DurableObject<CloudEnv> {
       await this.ctx.storage.setAlarm(Date.now() + 1);
   }
   async alarm(): Promise<void> {
+    const env = this.env as CloudEnv & RangeEnvironment;
+    if (env.LARGE_RANGE_UPLOADS_ENABLED !== "true") return this.alarmCore();
+    const entry = await import("./production-range-entry");
+    const execution = await entry.installedProductionBackupExecution(
+      env,
+      "alarm",
+    );
+    const { runBackupGuardedExecution } =
+      await import("./production-backup-execution");
+    return runBackupGuardedExecution(execution, async () => this.alarmCore());
+  }
+  private async alarmCore(): Promise<void> {
+    const env = this.env as CloudEnv & RangeEnvironment;
+    const range =
+      env.LARGE_RANGE_UPLOADS_ENABLED === "true"
+        ? await (
+            await import("./production-range-entry")
+          ).installedProductionRangeInfrastructure(env)
+        : undefined;
     if (this.isLearningScheduler()) {
-      await ensureConfiguredProductionRuntime(this.env, appCommit);
+      await ensureConfiguredProductionRuntime(this.env, appCommit, range);
       await reconcileAcceptedLearning(this.env);
       return;
     }
     if (!this.isUploadScheduler()) return;
-    await ensureConfiguredProductionRuntime(this.env, appCommit);
+    await ensureConfiguredProductionRuntime(this.env, appCommit, range);
     // Same maintenance, account/course/source checks, global D1 runner lease,
     // atomic budget and sent/UNKNOWN guards as the unchanged minute fallback.
     let processed = await reconcileScheduledStage2(

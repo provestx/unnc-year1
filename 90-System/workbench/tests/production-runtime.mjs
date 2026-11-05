@@ -246,6 +246,7 @@ test("public build metadata returns the exact version and full commit before aut
   const env = new Proxy(
     {
       ACCOUNTS_ENABLED: "true",
+      LARGE_RANGE_UPLOADS_ENABLED: "true",
       onCloudRequest() {
         assert.fail("public metadata entered authentication");
       },

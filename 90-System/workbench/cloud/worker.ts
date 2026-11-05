@@ -50,7 +50,7 @@ function versioned(response: Response) {
     headers,
   });
 }
-export default {
+const implementation = {
   async scheduled(_event: ScheduledController, env: CloudEnv) {
     // Website tasks are saved directly in D1. Existing cron configuration
     // must not reintroduce external task reads or writes.
@@ -228,5 +228,67 @@ export default {
         ),
       );
     }
+  },
+};
+
+export default {
+  async scheduled(event: ScheduledController, env: CloudEnv) {
+    if (
+      (env as CloudEnv & RangeEnvironment)?.LARGE_RANGE_UPLOADS_ENABLED !==
+      "true"
+    )
+      return implementation.scheduled(event, env);
+    try {
+      const entry = await import("./production-range-entry");
+      const execution = await entry.installedProductionBackupExecution(
+        env as CloudEnv & RangeEnvironment,
+        "scheduled",
+      );
+      const { runBackupGuardedExecution } =
+        await import("./production-backup-execution");
+      return await runBackupGuardedExecution(execution, async () =>
+        implementation.scheduled(event, env),
+      );
+    } catch {
+      console.warn("BACKUP_GUARDED_SCHEDULE_UNCONFIRMED");
+    }
+  },
+  async queue(batch: MessageBatch<unknown>, env: CloudEnv) {
+    if (
+      (env as CloudEnv & RangeEnvironment)?.LARGE_RANGE_UPLOADS_ENABLED !==
+      "true"
+    )
+      return implementation.queue(batch, env);
+    const entry = await import("./production-range-entry");
+    const execution = await entry.installedProductionBackupExecution(
+      env as CloudEnv & RangeEnvironment,
+      "queue",
+    );
+    const { runBackupGuardedExecution } =
+      await import("./production-backup-execution");
+    return runBackupGuardedExecution(execution, async () =>
+      implementation.queue(batch, env),
+    );
+  },
+  async fetch(request: Request, env: CloudEnv, ctx: ExecutionContext) {
+    // This build-only endpoint returns before authentication, D1 and R2 and is
+    // needed to identify the running version even while a backup is draining.
+    if (new URL(request.url).pathname === "/api/public/app-version")
+      return implementation.fetch(request, env, ctx);
+    if (
+      (env as CloudEnv & RangeEnvironment)?.LARGE_RANGE_UPLOADS_ENABLED !==
+      "true"
+    )
+      return implementation.fetch(request, env, ctx);
+    const entry = await import("./production-range-entry");
+    const execution = await entry.installedProductionBackupExecution(
+      env as CloudEnv & RangeEnvironment,
+      "request",
+    );
+    const { runBackupGuardedRequest } =
+      await import("./production-backup-execution");
+    return runBackupGuardedRequest(execution, ctx, (scoped) =>
+      implementation.fetch(request, env, scoped),
+    );
   },
 };

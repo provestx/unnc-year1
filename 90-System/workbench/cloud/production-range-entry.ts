@@ -14,7 +14,17 @@ export type RangeEnvironment = {
   MATERIAL_ORIGINALS?: R2Bucket;
   RANGE_BROWSER?: BrowserWorker;
 };
-const installed = new WeakMap<object, Promise<ConfiguredRangeInfrastructure>>();
+type ExecutionKind = "request" | "scheduled" | "queue" | "alarm";
+const installed = new WeakMap<
+  object,
+  {
+    infrastructure: Promise<ConfiguredRangeInfrastructure>;
+    guard: ProductionBackupGuardService;
+    executionAdmission(
+      kind: ExecutionKind,
+    ): Promise<ProductionBackupGuardWriterInput>;
+  }
+>();
 const fullyEnrolled = new WeakSet<object>();
 
 // This is intentionally closed until the actual release and backup paths can
@@ -34,6 +44,9 @@ export async function registerInstalledProductionRangeGuard(
     admission(
       principal: TrustedPrincipal,
     ): Promise<ProductionBackupGuardWriterInput>;
+    executionAdmission(
+      kind: ExecutionKind,
+    ): Promise<ProductionBackupGuardWriterInput>;
   },
 ): Promise<void> {
   if (
@@ -41,6 +54,7 @@ export async function registerInstalledProductionRangeGuard(
     env.LARGE_RANGE_UPLOADS_ENABLED !== "true" ||
     !env.MATERIAL_ORIGINALS ||
     !env.RANGE_BROWSER ||
+    typeof input.executionAdmission !== "function" ||
     installed.has(env)
   )
     throw new Error("Range backup writer enrollment unavailable");
@@ -53,7 +67,11 @@ export async function registerInstalledProductionRangeGuard(
     guard: input.guard,
     admission: input.admission,
   });
-  installed.set(env, pending);
+  installed.set(env, {
+    infrastructure: pending,
+    guard: input.guard,
+    executionAdmission: input.executionAdmission,
+  });
   try {
     await pending;
   } catch (error) {
@@ -66,8 +84,26 @@ export async function installedProductionRangeInfrastructure(
   env: RangeEnvironment,
 ): Promise<ConfiguredRangeInfrastructure | undefined> {
   if (env.LARGE_RANGE_UPLOADS_ENABLED !== "true") return undefined;
-  const infrastructure = installed.get(env);
-  if (!productionBackupWritersEnrolled(env) || !infrastructure)
+  const state = installed.get(env);
+  if (!productionBackupWritersEnrolled(env) || !state)
     throw new Error("Range backup writer enrollment unavailable");
-  return infrastructure;
+  return state.infrastructure;
+}
+
+export async function installedProductionBackupExecution(
+  env: RangeEnvironment,
+  kind: ExecutionKind,
+) {
+  const state = installed.get(env);
+  if (
+    env.LARGE_RANGE_UPLOADS_ENABLED !== "true" ||
+    !productionBackupWritersEnrolled(env) ||
+    !state
+  )
+    throw new Error("Range backup writer enrollment unavailable");
+  const admission = await state.executionAdmission(kind);
+  const roles = new Set(admission.resources.map((resource) => resource.role));
+  if (!roles.has("source-database") || !roles.has("source-originals"))
+    throw new Error("Range backup writer resource coverage unavailable");
+  return { guard: state.guard, admission };
 }

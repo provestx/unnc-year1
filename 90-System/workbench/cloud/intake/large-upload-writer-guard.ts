@@ -9,6 +9,7 @@ import {
 import { R2LargeUploadStorage } from "./large-upload-storage";
 import { dispatchLargeUpload } from "./large-upload-api";
 import { LargeUploadService } from "./large-upload-service";
+import { currentBackupExecutionGate } from "../production-backup-execution";
 
 // Candidate for an installed, server-owned guard. Hold the durable writer
 // ticket over the WHOLE service operation, including its D1 transitions and
@@ -111,6 +112,15 @@ export function createGuardedLargeUploadDispatch(input: {
       currentGate.markExternalDispatch();
     };
     const service = await input.service(principal, storage, marker);
+    const inherited = currentBackupExecutionGate(input.guard);
+    if (inherited) {
+      currentGate = inherited;
+      try {
+        return await dispatchLargeUpload(request, principal, service);
+      } finally {
+        currentGate = null;
+      }
+    }
     const admission = await input.admission(principal);
     const roles = new Set(
       admission?.resources?.map((resource) => resource.role),

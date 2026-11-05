@@ -12,6 +12,15 @@ const suite = /^tests\/(?:[^/]+|preflight\/[^/]+)\.mjs$/;
 const code = /\.(?:[cm]?[jt]sx?|json|sql|css|yml)$/;
 const domains = [
   [
+    /^(?:cloud\/(?:production-backup-execution|routine-fire|worker)\.ts|cloud\/intake\/large-upload-writer-guard\.ts)$/,
+    [
+      "phase13-native-backup-guard",
+      "automatic-upload-wakeup",
+      "large-upload-runtime",
+      "production-runtime",
+    ],
+  ],
+  [
     /^(?:build\/range-pdf-assets-plugin\.mjs|cloud\/(?:production-range-entry|range-pdf-assets\.d)\.ts)$/,
     [
       "range-pdf-build-assets",
