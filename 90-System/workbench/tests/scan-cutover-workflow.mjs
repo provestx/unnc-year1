@@ -30,6 +30,10 @@ test("large activation backs up and downloads the same-run artifact before the g
     download = steps[ordered[3]],
     activate = steps[ordered[4]];
   assert.equal(upload.uses, "actions/upload-artifact@v4");
+  assert.deepEqual(upload.with.path.trim().split("\n"), [
+    "${{ runner.temp }}/large-activation-backup/database.sql",
+    "${{ runner.temp }}/large-activation-backup/recovery.json",
+  ]);
   assert.equal(download.uses, "actions/download-artifact@v4");
   assert.equal(download.with.name, upload.with.name);
   assert.equal(download.with["github-token"], undefined);
@@ -65,6 +69,10 @@ test("large provision backs up under the existing lease before official migratio
     ordered,
   );
   assert.equal(steps[ordered[2]].with.name, steps[ordered[3]].with.name);
+  assert.deepEqual(steps[ordered[2]].with.path.trim().split("\n"), [
+    "${{ runner.temp }}/large-provision-backup/database.sql",
+    "${{ runner.temp }}/large-provision-backup/recovery.json",
+  ]);
   assert.equal(steps[ordered[3]].with["github-token"], undefined);
   assert.equal(steps[ordered[4]].env.OFFICIAL_DO_MIGRATION_ENABLED, "true");
   assert.equal(workflow.permissions.actions, undefined);
