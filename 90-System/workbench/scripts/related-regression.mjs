@@ -12,6 +12,10 @@ const suite = /^tests\/(?:[^/]+|preflight\/[^/]+)\.mjs$/;
 const code = /\.(?:[cm]?[jt]sx?|json|sql|css|yml)$/;
 const domains = [
   [
+    /^scripts\/range-runtime-owner-identity\.mjs$/,
+    ["range-runtime-owner-identity"],
+  ],
+  [
     /^(?:scripts\/(?:prepare-range-browser-probe|range-browser-acceptance|run-isolated-range-acceptance|range-local-integration-evidence)\.mjs|tests\/fixtures\/browser-run-probe\/range-worker\.ts)$/,
     [
       "range-browser-probe",
