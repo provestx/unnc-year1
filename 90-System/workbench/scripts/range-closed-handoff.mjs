@@ -19,10 +19,16 @@ import { verifyScanCutoverBackup } from "./record-scan-cutover-evidence.mjs";
 import {
   readActiveVersion,
   readUploadedCandidate,
+  readZeroTrafficCandidate,
   uploadRetained,
   selectVersion,
 } from "./release-retained-upload.mjs";
-import { assertClosedRangeCandidate } from "./serialize-range-activation.mjs";
+import {
+  assertClosedRangeCandidate,
+  validateRangeActivatedCandidate,
+} from "./serialize-range-activation.mjs";
+import { personalDatabase } from "./personal-release-workflow.mjs";
+import { migrateLargeUploads } from "./large-upload-0024.mjs";
 
 // Recovery is limited to release-script changes over the exact closed Worker.
 // The previous migration run must have failed and released its lease; no
@@ -106,6 +112,91 @@ export function verifyFailedMigrationRun(
   )
     throw Error("Previous migration outcome unconfirmed");
 }
+export function verifyCutoverRecoverySource(
+  oldSha,
+  newSha,
+  { run = execFileSync } = {},
+) {
+  if (
+    !/^[a-f0-9]{40}$/.test(oldSha ?? "") ||
+    !/^[a-f0-9]{40}$/.test(newSha ?? "")
+  )
+    throw Error("Cutover recovery source unavailable");
+  const allowed = new Set([
+    ".github/workflows/publish-site.yml",
+    "90-System/workbench/app/account/site-maintenance.tsx",
+    "90-System/workbench/app/account/owner-dispatch-cutover.tsx",
+    "90-System/workbench/lib/intake/owner-dispatch-cutover.ts",
+    "90-System/workbench/scripts/range-closed-handoff.mjs",
+    "90-System/workbench/scripts/large-upload-0024.mjs",
+    "90-System/workbench/scripts/confirm-scan-cutover.mjs",
+    "90-System/workbench/tests/large-upload-0024-candidate.mjs",
+    "90-System/workbench/tests/range-closed-handoff.mjs",
+    "90-System/workbench/tests/owner-dispatch-cutover.mjs",
+    "90-System/workbench/tests/owner-dispatch-cutover-browser.mjs",
+    "90-System/workbench/docs/ci-lessons.md",
+  ]);
+  try {
+    run("git", ["merge-base", "--is-ancestor", oldSha, newSha], {
+      stdio: "ignore",
+    });
+    const names = run(
+      "git",
+      ["diff", "--name-only", "-z", oldSha, newSha, "--"],
+      { encoding: "utf8", maxBuffer: 1024 * 1024 },
+    )
+      .split("\0")
+      .filter(Boolean);
+    if (names.some((name) => !allowed.has(name))) throw Error("diff");
+  } catch {
+    throw Error("Cutover recovery source changes unconfirmed");
+  }
+}
+export function verifyFailedActivationRun(
+  previous,
+  { run = execFileSync } = {},
+) {
+  let metadata;
+  try {
+    metadata = JSON.parse(
+      run(
+        "gh",
+        [
+          "run",
+          "view",
+          previous.activationRunId,
+          "--repo",
+          "provestx/unnc-year1",
+          "--json",
+          "status,conclusion,headSha,event,workflowName,jobs",
+        ],
+        { encoding: "utf8", timeout: 30000, maxBuffer: 2000000 },
+      ),
+    );
+  } catch {
+    throw Error("Previous activation run unavailable");
+  }
+  const jobs =
+    metadata?.jobs?.filter((item) => item.name === "large-activate") ?? [];
+  if (
+    metadata?.status !== "completed" ||
+    metadata.conclusion !== "failure" ||
+    metadata.event !== "workflow_dispatch" ||
+    metadata.workflowName !== "Publish site" ||
+    metadata.headSha !== previous.sourceSha ||
+    jobs.length !== 1 ||
+    jobs[0].steps?.filter(
+      (step) =>
+        step.name === "Activate after coordinated checks" &&
+        step.conclusion === "failure",
+    ).length !== 1 ||
+    jobs[0].steps?.filter(
+      (step) =>
+        step.name === "Release own lease" && step.conclusion === "success",
+    ).length !== 1
+  )
+    throw Error("Previous activation outcome unconfirmed");
+}
 export async function runRangeClosedHandoff({
   env = process.env,
   query = d1,
@@ -114,6 +205,11 @@ export async function runRangeClosedHandoff({
   verifyRejected = verifyRejectedContainerRun,
   verifyMigrationRun = verifyFailedMigrationRun,
   verifyRecoverySource = verifyMigrationRecoverySource,
+  verifyCutoverSource = verifyCutoverRecoverySource,
+  verifyActivationRun = verifyFailedActivationRun,
+  database = personalDatabase,
+  inspectMigration = migrateLargeUploads,
+  readStaged = readZeroTrafficCandidate,
   verifyInventory = verifyEmptyLargeApplicationInventory,
   verifyBackup = verifyScanCutoverBackup,
   readActive = readActiveVersion,
@@ -182,7 +278,14 @@ export async function runRangeClosedHandoff({
   }
   const recoveryRun = env.RECOVER_MIGRATION_0024_RUN_ID ?? "";
   const recovering = recoveryRun !== "";
-  const rejected = recovering ? prior?.rangeHandoff?.priorCheckpoint : prior;
+  const cutoverRun = env.RECOVER_CUTOVER_RUN_ID ?? "";
+  const recoveringCutover = cutoverRun !== "";
+  if (recovering && recoveringCutover)
+    throw Error("Only one recovery mode allowed");
+  const rejected =
+    recovering || recoveringCutover
+      ? prior?.rangeHandoff?.priorCheckpoint
+      : prior;
   if (
     rejected?.phase !== "container-create-rejected" ||
     rejected.httpStatus !== 400 ||
@@ -221,13 +324,82 @@ export async function runRangeClosedHandoff({
     await verifyRecoverySource(prior.sourceSha, sha);
     await assertMigrationAbsent();
   }
+  let recoveryDb;
+  const assertCutoverStable = async () => {
+    const result = await query(`SELECT
+      (SELECT COUNT(*) FROM workbench_migration_journal WHERE migration_id='0024') AS journal_count,
+      (SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name='material_large_upload_operations') AS table_count,
+      (SELECT COUNT(*) FROM workbench_snapshot WHERE id='model-dispatch-fence:v1') AS marker_count,
+      (SELECT COUNT(*) FROM sqlite_schema WHERE name IN ('model_dispatch_permit_precedes_attempt','model_dispatch_fence_update','model_dispatch_fence_insert','model_dispatch_permit_finish')) AS trigger_count`);
+    const row = result?.results?.[0];
+    if (
+      result?.results?.length !== 1 ||
+      row.journal_count !== 1 ||
+      row.table_count !== 1 ||
+      row.marker_count !== 0 ||
+      row.trigger_count !== 0
+    )
+      throw Error("Cutover or migration outcome requires reconciliation");
+    const migration = await inspectMigration(recoveryDb, {
+      leaseOwner: owner,
+      sourceRevision: sha,
+      readOnly: true,
+    });
+    if (
+      migration?.state !== "already-applied-readback-confirmed" ||
+      migration.migration !== "0024"
+    )
+      throw Error("0024 receipt unconfirmed");
+  };
+  let oldStaged;
+  if (recoveringCutover) {
+    if (
+      !/^[1-9][0-9]*$/.test(cutoverRun) ||
+      prior.phase !== "cutover-zero-selected" ||
+      prior.activationRunId !== cutoverRun ||
+      !/^[a-f0-9]{40}$/.test(prior.sourceSha ?? "") ||
+      prior.activationOwner === owner ||
+      prior.migration0024Verified !== true ||
+      !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(
+        prior.activationVersionId ?? "",
+      )
+    )
+      throw Error("Interrupted cutover checkpoint unconfirmed");
+    await verifyActivationRun(prior);
+    await verifyCutoverSource(prior.sourceSha, sha);
+    recoveryDb = await database(undefined, { diagnostics: true });
+    await assertCutoverStable();
+    oldStaged = await readStaged(
+      prior.candidateVersionId,
+      prior.activationVersionId,
+    );
+    assertClosedRangeCandidate(oldStaged.active, prior.sourceSha);
+    if (oldStaged.candidate?.id !== prior.activationVersionId)
+      throw Error("Previous staged candidate unavailable");
+    validateRangeActivatedCandidate(
+      oldStaged.active,
+      oldStaged.candidate.version,
+      prior.sourceSha,
+    );
+  }
   await verifyRejected(rejected);
   if ((await verifyInventory()) !== true)
     throw Error("Container inventory unconfirmed");
-  const before = await readActive();
+  // During a confirmed 100%/0% deployment readActiveVersion deliberately
+  // rejects the two-version shape. Reuse the exact staged readback until the
+  // newly selected closed version has replaced that deployment.
+  const activeBaseline = async () =>
+    recoveringCutover
+      ? (await readStaged(prior.candidateVersionId, prior.activationVersionId))
+          .active
+      : readActive();
+  const before = recoveringCutover ? oldStaged.active : await readActive();
   if (before.id !== prior.candidateVersionId)
     throw Error("Previous candidate is no longer active");
-  if (recovering) assertClosedRangeCandidate(before, prior.sourceSha);
+  if (recovering || recoveringCutover)
+    assertClosedRangeCandidate(before, prior.sourceSha);
+  if (recoveringCutover && !isDeepStrictEqual(before, oldStaged.active))
+    throw Error("Previous staged baseline changed");
   const backupSha256 = await backup();
   if (!/^[a-f0-9]{64}$/.test(backupSha256 ?? ""))
     throw Error("Handoff backup unconfirmed");
@@ -235,8 +407,13 @@ export async function runRangeClosedHandoff({
   await verifySource(sha, env);
   await maintenance();
   if (
-    !isDeepStrictEqual(await readActive(), before) ||
-    (await read()) !== previous
+    !isDeepStrictEqual(await activeBaseline(), before) ||
+    (await read()) !== previous ||
+    (recoveringCutover &&
+      !isDeepStrictEqual(
+        await readStaged(prior.candidateVersionId, prior.activationVersionId),
+        oldStaged,
+      ))
   )
     throw Error("Handoff baseline changed");
   let raw = previous,
@@ -246,9 +423,18 @@ export async function runRangeClosedHandoff({
       activeVersionId: before.id,
       runId,
       owner,
+      ...(recoveringCutover
+        ? {
+            migration0024Verified: true,
+            migrationRunId: prior.migrationRunId,
+            migrationBackupSha256: prior.migrationBackupSha256,
+            migrationBackupArtifactId: prior.migrationBackupArtifactId,
+          }
+        : {}),
       rangeHandoff: {
         priorCheckpoint: rejected,
         ...(recovering ? { priorMigrationAttempt: prior } : {}),
+        ...(recoveringCutover ? { priorCutoverAttempt: prior } : {}),
         backupSha256,
         backupArtifactId: env.RELEASE_BACKUP_ARTIFACT_ID,
       },
@@ -256,7 +442,7 @@ export async function runRangeClosedHandoff({
   const write = async (next) => {
     const payload = JSON.stringify(next);
     await query(
-      `UPDATE task_sync_state SET payload=? WHERE id=? AND payload=? AND EXISTS(SELECT 1 FROM study_writer_lease WHERE id='study' AND owner=? AND expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER))${recovering ? " AND NOT EXISTS(SELECT 1 FROM workbench_migration_journal WHERE migration_id='0024') AND NOT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='material_large_upload_operations')" : ""}`,
+      `UPDATE task_sync_state SET payload=? WHERE id=? AND payload=? AND EXISTS(SELECT 1 FROM study_writer_lease WHERE id='study' AND owner=? AND expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER))${recovering ? " AND NOT EXISTS(SELECT 1 FROM workbench_migration_journal WHERE migration_id='0024') AND NOT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='material_large_upload_operations')" : ""}${recoveringCutover ? " AND EXISTS(SELECT 1 FROM workbench_migration_journal WHERE migration_id='0024') AND EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='material_large_upload_operations') AND NOT EXISTS(SELECT 1 FROM workbench_snapshot WHERE id='model-dispatch-fence:v1') AND NOT EXISTS(SELECT 1 FROM sqlite_schema WHERE name IN ('model_dispatch_permit_precedes_attempt','model_dispatch_fence_update','model_dispatch_fence_insert','model_dispatch_permit_finish'))" : ""}`,
       [payload, largeReleaseCheckpointKey, raw, owner],
     );
     if ((await read()) !== payload) throw Error("Handoff checkpoint changed");
@@ -274,6 +460,7 @@ export async function runRangeClosedHandoff({
       await maintenance();
       await backup();
       if (recovering) await assertMigrationAbsent();
+      if (recoveringCutover) await assertCutoverStable();
       await write({ ...state, phase: "range-closed-upload-starting" });
     },
     onUploaded: async (id) => {
@@ -298,7 +485,15 @@ export async function runRangeClosedHandoff({
   await maintenance();
   await backup();
   if (recovering) await assertMigrationAbsent();
-  if (!isDeepStrictEqual(await readActive(), before))
+  if (recoveringCutover) await assertCutoverStable();
+  if (
+    !isDeepStrictEqual(await activeBaseline(), before) ||
+    (recoveringCutover &&
+      !isDeepStrictEqual(
+        await readStaged(prior.candidateVersionId, prior.activationVersionId),
+        oldStaged,
+      ))
+  )
     throw Error("Handoff active baseline changed");
   await write({ ...state, phase: "range-closed-selection-starting" });
   try {

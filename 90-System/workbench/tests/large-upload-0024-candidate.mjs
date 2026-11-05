@@ -10,6 +10,7 @@ import { DatabaseSync } from "node:sqlite";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { sqliteDriver } from "./fixtures/stage2-runtime-fixture.mjs";
+import { stage2Api } from "./fixtures/stage2-api.mjs";
 import {
   fixedErasure,
   fixedErasureSetup,
@@ -40,6 +41,9 @@ async function fixture(t, { erasureBefore23 = false } = {}) {
   );
   for (const definition of reviewedMigrationJournalDefinitions())
     sql.exec(definition.sql);
+  sql.exec(
+    "CREATE TABLE workbench_snapshot(id TEXT PRIMARY KEY,payload TEXT); CREATE TABLE ai_daily_usage(attempt_id TEXT, state TEXT, request_hash TEXT, principal_key TEXT)",
+  );
   sql.exec(`CREATE TABLE private_learning_operations(owner_id TEXT,route TEXT,operation_id TEXT,session_id TEXT,revision TEXT,evidence TEXT);
     CREATE TABLE private_learning_sessions(owner_id TEXT,session_id TEXT,payload TEXT);
     CREATE TRIGGER private_learning_operations_immutable_update BEFORE UPDATE ON private_learning_operations BEGIN SELECT RAISE(ABORT, 'private-learning-operation-evidence-is-immutable'); END;
@@ -595,5 +599,56 @@ test("0024 rejects a Wrangler ledger changed between preflight and transaction",
       )
       .get().n,
     0,
+  );
+});
+
+async function installSyntheticDispatchFence(t, f) {
+  const { DISPATCH_FENCE_TRIGGERS } = await stage2Api(t, {
+    additionalExports:
+      'export {DISPATCH_FENCE_TRIGGERS} from "./cloud/intake/dispatch-cutover.ts";',
+  });
+  for (const sql of Object.values(DISPATCH_FENCE_TRIGGERS)) f.sql.exec(sql);
+  f.sql
+    .prepare("INSERT INTO workbench_snapshot VALUES(?,?)")
+    .run("model-dispatch-fence:v1", JSON.stringify({ version: 1 }));
+}
+test("0024 readback accepts only the exact later dispatch fence", async (t) => {
+  const f = await fixture(t);
+  await f.migrateLargeUploads(f.db, f.options);
+  await installSyntheticDispatchFence(t, f);
+  assert.equal(
+    (await f.migrateLargeUploads(f.db, { ...f.options, readOnly: true })).state,
+    "already-applied-readback-confirmed",
+  );
+  f.sql.exec(
+    "DROP TRIGGER model_dispatch_fence_insert; CREATE TRIGGER model_dispatch_fence_insert BEFORE INSERT ON ai_daily_usage BEGIN SELECT 1; END",
+  );
+  await assert.rejects(
+    f.migrateLargeUploads(f.db, { ...f.options, readOnly: true }),
+    /outcome unconfirmed/,
+  );
+});
+test("0024 rejects partial fence and never applies an initial migration behind a fence", async (t) => {
+  const a = await fixture(t);
+  await installSyntheticDispatchFence(t, a);
+  await assert.rejects(
+    a.migrateLargeUploads(a.db, a.options),
+    /outcome unconfirmed/,
+  );
+  assert.equal(
+    a.sql
+      .prepare(
+        "SELECT count(*) n FROM sqlite_schema WHERE name='material_large_upload_operations'",
+      )
+      .get().n,
+    0,
+  );
+  const b = await fixture(t);
+  await b.migrateLargeUploads(b.db, b.options);
+  await installSyntheticDispatchFence(t, b);
+  b.sql.exec("DROP TRIGGER model_dispatch_fence_insert");
+  await assert.rejects(
+    b.migrateLargeUploads(b.db, { ...b.options, readOnly: true }),
+    /outcome unconfirmed/,
   );
 });
