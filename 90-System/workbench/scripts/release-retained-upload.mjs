@@ -37,6 +37,56 @@ export async function readActiveVersion(read = cloudflare) {
     throw new Error("Active version has no retained production assets");
   return { id, version };
 }
+// Readback for a staged, zero-traffic candidate. This function does not
+// create a deployment or change routing and never accepts a partial split.
+export async function readZeroTrafficCandidate(
+  activeId,
+  candidateId,
+  read = cloudflare,
+) {
+  if (
+    ![activeId, candidateId].every((id) =>
+      /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id ?? ""),
+    ) ||
+    activeId === candidateId
+  )
+    throw new Error("Exact distinct version IDs required");
+  const deployment = (await read(`${workerRoute}/deployments`))
+    .deployments?.[0];
+  const versions = deployment?.versions;
+  if (
+    !Array.isArray(versions) ||
+    versions.length !== 2 ||
+    versions.filter(
+      (item) => item.version_id === activeId && item.percentage === 100,
+    ).length !== 1 ||
+    versions.filter(
+      (item) => item.version_id === candidateId && item.percentage === 0,
+    ).length !== 1
+  )
+    throw new Error("Zero-traffic candidate deployment not confirmed");
+  const [active, candidate] = await Promise.all(
+    [activeId, candidateId].map((id) =>
+      read(`${workerRoute}/versions/${encodeURIComponent(id)}`),
+    ),
+  );
+  if (
+    ![active, candidate].every(
+      (version) =>
+        Array.isArray(version?.resources?.bindings) &&
+        version?.resources?.script_runtime?.assets,
+    )
+  )
+    throw new Error("Staged version resources unavailable");
+  const again = (await read(`${workerRoute}/deployments`)).deployments?.[0];
+  if (JSON.stringify(again?.versions) !== JSON.stringify(versions))
+    throw new Error("Deployment changed during readback");
+  return {
+    active: { id: activeId, version: active },
+    candidate: { id: candidateId, version: candidate },
+  };
+}
+
 export async function serializeRetained({
   active,
   sha,
