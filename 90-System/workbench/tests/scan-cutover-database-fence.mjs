@@ -61,7 +61,7 @@ for (const runtime of ["SQLite", "D1"]) {
     // failure leaves the old database untouched. New permits are server-owned.
     await db.batch([
       db.prepare(
-        "CREATE TABLE synthetic_cutover_permits(attempt_id TEXT PRIMARY KEY,request_hash TEXT NOT NULL)",
+        "CREATE TABLE synthetic_cutover_permits(attempt_id TEXT PRIMARY KEY,request_hash TEXT NOT NULL,principal_key TEXT NOT NULL)",
       ),
       db.prepare(`CREATE TRIGGER synthetic_permit_precedes_attempt BEFORE INSERT ON synthetic_cutover_permits
         WHEN EXISTS (SELECT 1 FROM ai_daily_usage u WHERE u.attempt_id=NEW.attempt_id)
@@ -74,7 +74,11 @@ for (const runtime of ["SQLite", "D1"]) {
       ),
       db.prepare(`CREATE TRIGGER synthetic_old_dispatch_fence BEFORE UPDATE OF state ON ai_daily_usage
         WHEN OLD.state='reserved' AND NEW.state='sent' AND NOT EXISTS
-          (SELECT 1 FROM synthetic_cutover_permits p WHERE p.attempt_id=NEW.attempt_id AND p.request_hash=NEW.request_hash)
+          (SELECT 1 FROM synthetic_cutover_permits p WHERE p.attempt_id=NEW.attempt_id AND p.request_hash=NEW.request_hash AND p.principal_key=NEW.principal_key)
+        BEGIN SELECT RAISE(ABORT,'OLD_DISPATCH_FENCED'); END`),
+      db.prepare(`CREATE TRIGGER synthetic_no_sent_insert BEFORE INSERT ON ai_daily_usage
+        WHEN NEW.state='sent' AND NOT EXISTS (SELECT 1 FROM synthetic_cutover_permits p
+          WHERE p.attempt_id=NEW.attempt_id AND p.request_hash=NEW.request_hash AND p.principal_key=NEW.principal_key)
         BEGIN SELECT RAISE(ABORT,'OLD_DISPATCH_FENCED'); END`),
     ]);
     const legacy = await db
@@ -103,9 +107,9 @@ for (const runtime of ["SQLite", "D1"]) {
     await assert.rejects(
       db
         .prepare(
-          "INSERT INTO synthetic_cutover_permits VALUES('old-delayed',?)",
+          "INSERT INTO synthetic_cutover_permits VALUES('old-delayed',?,?)",
         )
-        .bind("a".repeat(64))
+        .bind("a".repeat(64), alice)
         .run(),
     );
     assert.equal(
@@ -118,6 +122,7 @@ for (const runtime of ["SQLite", "D1"]) {
       ).state,
       "reserved",
     );
+    await assert.rejects(add("old-direct", alice, "sent").run());
     // Already-sent legacy work remains accounted for and can settle; the
     // fence does not pretend it cancelled a provider request.
     await db
@@ -128,13 +133,21 @@ for (const runtime of ["SQLite", "D1"]) {
     // The new path allocates its permit and reservation in one transaction.
     await db.batch([
       db
-        .prepare("INSERT INTO synthetic_cutover_permits VALUES('new-bob',?)")
-        .bind("a".repeat(64)),
+        .prepare("INSERT INTO synthetic_cutover_permits VALUES('new-bob',?,?)")
+        .bind("a".repeat(64), bob),
       add("new-bob", bob, "prepared"),
       db.prepare(
         "UPDATE ai_daily_usage SET state='reserved' WHERE attempt_id='new-bob' AND state='prepared'",
       ),
     ]);
+    await assert.rejects(
+      db
+        .prepare(
+          "UPDATE ai_daily_usage SET principal_key=?,state='sent' WHERE attempt_id='new-bob'",
+        )
+        .bind(alice)
+        .run(),
+    );
     await db
       .prepare(
         "UPDATE ai_daily_usage SET state='sent' WHERE attempt_id='new-bob' AND state='reserved'",
