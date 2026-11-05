@@ -96,7 +96,9 @@ async function fixture(t, { fetchWire } = {}) {
     );
   const call = (path, options) => dispatch(request(path, options));
   const form = async (path, fields) => {
-    const page = await call(path);
+    // Registration now begins with email verification; the one-use form
+    // challenge itself is shared with the native login form.
+    const page = await call(path === "/auth/register" ? "/auth/login" : path);
     assert.equal(page.status, 200);
     const csrf = (await page.text()).match(
       /name="csrfToken" value="([a-f0-9]+)"/,
@@ -176,7 +178,7 @@ test("reserved smoke registration is rejected but trusted workflow native creati
     0,
   );
   await f.run(
-    "UPDATE auth_users SET username='release_smoke',password_hash=? WHERE id=?",
+    "UPDATE auth_users SET username='release_smoke',password_hash=?,student_email='smoke@nottingham.edu.cn' WHERE id=?",
     await f.api.hashPassword("synthetic-smoke-password"),
     ALICE,
   );
@@ -184,14 +186,17 @@ test("reserved smoke registration is rejected but trusted workflow native creati
     "UPDATE account_profiles SET display_username='release_smoke' WHERE user_id=?",
     ALICE,
   );
+  await f.run(
+    "CREATE TABLE verified_account_emails(user_id TEXT PRIMARY KEY,email TEXT NOT NULL,revision TEXT NOT NULL,verified_at INTEGER NOT NULL)",
+  );
   await f.set(state);
   // A real native login remains reachable; without workflow registration its
   // matching name alone still cannot perform maintained business writes.
   const login = await f.form("/auth/login", {
-    username: "release_smoke",
+    loginEmail: "smoke@nottingham.edu.cn",
     password: "synthetic-smoke-password",
   });
-  assert.equal(login.status, 303);
+  assert.equal(login.status, 303, await login.clone().text());
   const cookie = login.headers.get("Set-Cookie").split(";")[0];
   const me = await f.call("/auth/me", { cookie });
   assert.equal(me.status, 200);

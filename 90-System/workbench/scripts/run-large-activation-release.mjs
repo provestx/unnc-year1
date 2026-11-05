@@ -27,9 +27,10 @@ import {
 import { runRangeBrowserAcceptance } from "./range-browser-acceptance.mjs";
 import { verifyLocalRangeIntegration } from "./range-local-integration-evidence.mjs";
 import {
-  assertRangeAcceptanceInputs,
-  verifyRangeCandidateAcceptance,
-} from "./range-candidate-acceptance.mjs";
+  readOwnerBrowserIdentity,
+  verifyOwnerBrowserCandidateAcceptance,
+} from "./range-owner-browser-acceptance.mjs";
+import { connectOwnerBrowserPage } from "./range-owner-browser-connect.mjs";
 import {
   serializeRangeActivation,
   validateRangeActivatedCandidate,
@@ -169,7 +170,9 @@ export async function runLargeActivation({
   health = runLargePrivateHealth,
   verifyRangeAcceptance = runRangeBrowserAcceptance,
   verifyRangeEndToEnd = verifyLocalRangeIntegration,
-  verifyCandidateAcceptance = verifyRangeCandidateAcceptance,
+  verifyCandidateAcceptance = verifyOwnerBrowserCandidateAcceptance,
+  candidatePage,
+  candidateCourseId,
   build = prepare,
   post = (artifact) =>
     cloudflare(
@@ -205,8 +208,17 @@ export async function runLargeActivation({
   const rangeMode = env.RANGE_ACTIVATION_ENABLED === "true";
   if (rangeMode && !scanCutover)
     throw Error("Range activation requires the parallel cutover");
-  if (rangeMode && verifyCandidateAcceptance === verifyRangeCandidateAcceptance)
-    assertRangeAcceptanceInputs(env);
+  if (
+    rangeMode &&
+    verifyCandidateAcceptance === verifyOwnerBrowserCandidateAcceptance &&
+    (!candidatePage || !uuid.test(candidateCourseId ?? ""))
+  )
+    throw Error("Authenticated owner browser and course required");
+  if (
+    rangeMode &&
+    verifyCandidateAcceptance === verifyOwnerBrowserCandidateAcceptance
+  )
+    await readOwnerBrowserIdentity(candidatePage);
   // A Browser Run capability probe is not proof of the assembled upload,
   // vision, archive and retrieval chain. Keep production activation closed
   // until that full chain has a trusted acceptance path.
@@ -586,6 +598,8 @@ export async function runLargeActivation({
           runId: env.GITHUB_RUN_ID,
           assertLease,
           env,
+          page: candidatePage,
+          courseId: candidateCourseId,
         });
         if (
           acceptance?.sourceSha !== sha ||
@@ -652,7 +666,26 @@ if (
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   try {
-    console.log(JSON.stringify(await runLargeActivation()));
+    requireDispatch(process.env);
+    if (
+      process.env.RANGE_ACTIVATION_ENABLED === "true" &&
+      !uuid.test(process.env.RANGE_ACCEPTANCE_COURSE_ID ?? "")
+    )
+      throw Error("Existing owner course required");
+    const candidatePage =
+      process.env.RANGE_ACTIVATION_ENABLED === "true"
+        ? await connectOwnerBrowserPage({
+            endpoint: process.env.RANGE_ACCEPTANCE_CDP_URL,
+          })
+        : undefined;
+    console.log(
+      JSON.stringify(
+        await runLargeActivation({
+          candidatePage,
+          candidateCourseId: process.env.RANGE_ACCEPTANCE_COURSE_ID,
+        }),
+      ),
+    );
   } catch {
     console.error(
       "Activation stopped or outcome uncertain. Reconcile checkpoint and active version before retrying; no automatic rollback was attempted.",

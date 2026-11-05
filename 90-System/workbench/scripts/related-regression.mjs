@@ -21,6 +21,14 @@ const domains = [
     ],
   ],
   [
+    /^scripts\/range-owner-browser-(?:acceptance|connect)\.mjs$/,
+    [
+      "range-owner-browser-acceptance",
+      "range-owner-browser-connect",
+      "large-activation-release",
+    ],
+  ],
+  [
     /^scripts\/(?:range-closed-handoff|large-upload-0024-workflow)\.mjs$/,
     ["range-closed-handoff", "large-migration-workflow"],
   ],

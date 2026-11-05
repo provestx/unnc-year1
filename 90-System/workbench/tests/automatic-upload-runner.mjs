@@ -781,8 +781,12 @@ for (const runtime of ["SQLite", "D1"]) {
     ]) {
       const repo = {
         automaticCandidates: async () => [candidate],
-        get db() {
-          throw Error("must not acquire lease");
+        db: {
+          prepare(sql) {
+            if (/^\s*(?:insert|update|delete|replace)/i.test(sql))
+              throw Error("must not acquire lease");
+            return f.repository.db.prepare(sql);
+          },
         },
       };
       assert.deepEqual(

@@ -359,7 +359,13 @@ export function createStage2Runtime(
         access.request(request),
       );
       if (!response) return null;
-      if (modules.learningBackground) {
+      if (
+        modules.learningBackground &&
+        response.ok &&
+        request.method === "POST" &&
+        new URL(request.url).pathname === "/api/local/v2/learning/grade" &&
+        request.headers.get("X-Learning-Execution") === "background"
+      ) {
         const wakeup = notifyLearningGradeWakeup(
           request,
           response,

@@ -65,6 +65,40 @@ export async function registerExistingOwnerCandidate({
   return { accountId, expiresAt: JSON.parse(payload).expiresAt };
 }
 
+// Remove only the exact temporary owner registration made by this run. Never
+// touch account rows, sessions or a registration that changed concurrently.
+export async function unregisterExistingOwnerCandidate({
+  accountId,
+  expiresAt,
+  leaseOwner,
+  assertLease,
+  query = d1,
+} = {}) {
+  if (
+    !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(accountId ?? "") ||
+    !Number.isFinite(Date.parse(expiresAt ?? "")) ||
+    !/^[a-zA-Z0-9_:.-]{1,120}$/.test(leaseOwner ?? "") ||
+    typeof assertLease !== "function"
+  )
+    throw Error("Candidate owner registration identity invalid");
+  const payload = JSON.stringify({ accountId, username: "provest", expiresAt });
+  await assertLease();
+  try {
+    await query(
+      "DELETE FROM task_sync_state WHERE id='site:release-smoke' AND payload=? AND EXISTS(SELECT 1 FROM study_writer_lease WHERE id='study' AND owner=? AND expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER))",
+      [payload, leaseOwner],
+    );
+  } catch {
+    /* Resolve an uncertain delete by reading the row. */
+  }
+  const row = await query("SELECT payload FROM task_sync_state WHERE id=?", [
+    "site:release-smoke",
+  ]);
+  if (!Array.isArray(row?.results) || row.results.length !== 0)
+    throw Error("Candidate owner registration removal unconfirmed");
+  await assertLease();
+}
+
 // One new operation per release run. A pre-existing registration is never
 // reused: an interrupted upload must be reconciled, not silently resent.
 export async function registerCandidateOperation({

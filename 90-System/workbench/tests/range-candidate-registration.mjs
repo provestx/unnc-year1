@@ -6,6 +6,7 @@ import {
   registerCandidateOperation,
   completeCandidateOperation,
   registerExistingOwnerCandidate,
+  unregisterExistingOwnerCandidate,
 } from "../scripts/range-candidate-registration.mjs";
 
 test("candidate registration creates one new run-bound operation under the exact live lease", async (t) => {
@@ -279,5 +280,38 @@ test("existing provest owner can be registered for a bounded candidate without c
         .get().payload,
     ).accountId,
     accountId,
+  );
+  await assert.rejects(
+    unregisterExistingOwnerCandidate({
+      accountId,
+      expiresAt: new Date(Date.now() + 60000).toISOString(),
+      leaseOwner,
+      assertLease: async () => {},
+      query,
+    }),
+    /removal unconfirmed/,
+  );
+  assert.equal(
+    db
+      .prepare(
+        "SELECT count(*) n FROM task_sync_state WHERE id='site:release-smoke'",
+      )
+      .get().n,
+    1,
+  );
+  await unregisterExistingOwnerCandidate({
+    accountId,
+    expiresAt: result.expiresAt,
+    leaseOwner,
+    assertLease: async () => {},
+    query,
+  });
+  assert.equal(
+    db
+      .prepare(
+        "SELECT count(*) n FROM task_sync_state WHERE id='site:release-smoke'",
+      )
+      .get().n,
+    0,
   );
 });
