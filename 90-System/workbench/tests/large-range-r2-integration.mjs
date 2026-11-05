@@ -16,6 +16,64 @@ import { withLargeRangeOfficeParser } from "../cloud/intake/large-range-office-p
 import { extractLargePdfRangeText } from "../cloud/intake/large-range-pdf.ts";
 import { syntheticPdf } from "./fixtures/synthetic-large-pdf.mjs";
 
+test("verified original cache reuses only the same owner, bytes and current immutable version", async () => {
+  let bytes = Buffer.alloc(1024 * 1024, 42),
+    version = "v1",
+    gets = 0,
+    heads = 0;
+  const bucket = {
+    async head() {
+      heads++;
+      return { size: bytes.length, version };
+    },
+    async get(_key, options) {
+      gets++;
+      const data = options?.range
+        ? bytes.subarray(
+            options.range.offset,
+            options.range.offset + options.range.length,
+          )
+        : bytes;
+      return {
+        size: bytes.length,
+        version,
+        body: new ReadableStream({
+          start(c) {
+            c.enqueue(data);
+            c.close();
+          },
+        }),
+      };
+    },
+  };
+  const original = {
+    ownerId: randomUUID(),
+    originalId: randomUUID(),
+    byteLength: bytes.length,
+    serverSha256: createHash("sha256").update(bytes).digest("hex"),
+    isolated: true,
+  };
+  const storage = new R2LargeUploadStorage(bucket);
+  assert.ok(await storage.verifyOriginal(original));
+  assert.ok(await storage.verifyOriginal(original));
+  assert.equal(gets, 1);
+  assert.equal(heads, 1);
+  version = "v2";
+  assert.ok(await storage.verifyOriginal(original));
+  assert.equal(gets, 2);
+  const oldProof = await storage.verifyOriginal(original);
+  version = "v3";
+  bytes = Buffer.alloc(bytes.length, 43);
+  assert.equal(await storage.verifyOriginal(original), null);
+  await assert.rejects(storage.readOriginalRange(original, oldProof, 0, 2));
+  assert.equal(
+    await storage.verifyOriginal({ ...original, ownerId: randomUUID() }),
+    null,
+  );
+  const fresh = new R2LargeUploadStorage(bucket);
+  assert.equal(await fresh.verifyOriginal(original), null);
+});
+
 test("range Office candidate uses immutable owner-bound R2 proof and rejects substitution", async (t) => {
   const mf = new Miniflare({
     modules: true,
