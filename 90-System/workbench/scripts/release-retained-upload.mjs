@@ -87,6 +87,61 @@ export async function readZeroTrafficCandidate(
   };
 }
 
+// The caller must journal before the write and hold the existing study lease.
+// A rejected or uncertain deploy is not retried here; reconcile readback first.
+export async function stageZeroTrafficCandidate({
+  activeId,
+  candidateId,
+  config,
+  assertLease,
+  assertBackup,
+  assertMaintenance,
+  verifyCandidate,
+  recordDispatch,
+  read = cloudflare,
+  run = wrangler,
+} = {}) {
+  if (
+    typeof assertLease !== "function" ||
+    typeof assertBackup !== "function" ||
+    typeof assertMaintenance !== "function" ||
+    typeof verifyCandidate !== "function" ||
+    typeof recordDispatch !== "function" ||
+    typeof config !== "string" ||
+    !config
+  )
+    throw new Error("Staging authority unavailable");
+  const validId = (id) =>
+    /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id ?? "");
+  if (!validId(activeId) || !validId(candidateId) || activeId === candidateId)
+    throw new Error("Exact distinct version IDs required");
+  await assertLease();
+  const baseline = await readActiveVersion(read);
+  if (baseline.id !== activeId) throw new Error("Active baseline changed");
+  await assertBackup();
+  await assertMaintenance();
+  await verifyCandidate({ active: baseline, candidateId });
+  await recordDispatch({
+    activeId,
+    candidateId,
+    phase: "zero-traffic-selection-starting",
+  });
+  await assertLease();
+  await assertMaintenance();
+  await assertBackup();
+  await run([
+    "versions",
+    "deploy",
+    `${activeId}@100%`,
+    `${candidateId}@0%`,
+    "--config",
+    config,
+    "--yes",
+  ]);
+  await assertLease();
+  return readZeroTrafficCandidate(activeId, candidateId, read);
+}
+
 export async function serializeRetained({
   active,
   sha,
