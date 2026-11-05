@@ -1017,6 +1017,8 @@ export type IntakeStatus = {
   receipt: UploadReceipt | null; // No verified receipt before byte/type validation.
   document?: IntakeDocument; // Missing only for legacy PDF status; server supplied.
   modelJob?: z.infer<typeof modelJobSchema>;
+  /** Server-projected, owner-authorized continuation of manual PDF preparation. */
+  manualPdfPreparation?: { ready: boolean };
   draft: { revision: string; value: AiDraft } | null; // Validated + safety cleared only.
   generatedQuestions?: {
     operationId: string;

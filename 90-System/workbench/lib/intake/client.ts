@@ -88,6 +88,7 @@ const statusSchema = z
       .optional(),
     retentionExpired: z.boolean().optional(),
     modelJob: modelJobSchema.optional(),
+    manualPdfPreparation: z.object({ ready: z.boolean() }).strict().optional(),
     draft: z.object({ revision, value: aiDraftSchema }).strict().nullable(),
     generatedQuestions: z
       .object({
@@ -715,6 +716,7 @@ export class ForegroundIntakeChain {
   private readonly initial: IntakeStatus;
   private readonly parseAttempt: number;
   private parseSent = false;
+  private manualPdfRevision: string | null = null;
   private modelSent = false;
   private halted = false;
   private done = false;
@@ -857,6 +859,24 @@ export class ForegroundIntakeChain {
       !status.modelJob
     ) {
       this.parseSent = true;
+      this.outstanding = {
+        contractVersion: CONTRACT_VERSION,
+        operationId: this.newOperationId(),
+        intakeId: status.intakeId,
+        expectedRevision: status.revision,
+      };
+      return copy(this.outstanding);
+    }
+    if (
+      this.parseSent &&
+      !this.queued &&
+      status.state === "parsing" &&
+      status.manualPdfPreparation?.ready === true &&
+      status.attempt === this.parseAttempt &&
+      !status.modelJob &&
+      status.revision !== this.manualPdfRevision
+    ) {
+      this.manualPdfRevision = status.revision;
       this.outstanding = {
         contractVersion: CONTRACT_VERSION,
         operationId: this.newOperationId(),

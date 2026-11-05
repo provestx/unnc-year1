@@ -3003,6 +3003,18 @@ for (const dimension of [1800, 2700])
       {
         ...f.options,
         policy,
+        ...(dimension === 2700 ? { largeImageRangeRenderer: {
+          async render(source, filename, signal) {
+            assert.equal(filename, "synthetic.png");
+            assert.equal(signal.aborted, false);
+            previews++;
+            const chunks = [];
+            for (let offset = 0; offset < source.byteLength; offset += 1024 * 1024)
+              chunks.push(Buffer.from(await source.read(offset, Math.min(1024 * 1024, source.byteLength - offset))));
+            assert.equal(Buffer.from(await crypto.subtle.digest("SHA-256", Buffer.concat(chunks))).toString("hex"), originalSha);
+            return { sourceMediaType: "image/png", mediaType: "image/jpeg", bytes: new Uint8Array(preview), sha256: Buffer.from(await crypto.subtle.digest("SHA-256", preview)).toString("hex") };
+          },
+        } } : {}),
         fetch: async (_url, init) => {
           sends++;
           const wire = JSON.parse(init.body);

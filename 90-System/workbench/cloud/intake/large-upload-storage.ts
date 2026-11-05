@@ -217,6 +217,9 @@ export async function largeUploadOriginalId(
 }
 
 export class R2LargeUploadStorage {
+  // Instance-local only: a restart or eviction always performs full hashing.
+  // Every reuse checks the immutable R2 version before issuing a fresh proof.
+  private readonly verifiedOriginalVersions = new Map<string, string>();
   constructor(
     private readonly bucket: R2Bucket,
     private readonly beforeWrite?: () => Promise<void>,
@@ -547,7 +550,26 @@ export class R2LargeUploadStorage {
     signal?: AbortSignal,
   ): Promise<VerifiedOriginal | null> {
     if (signal?.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
-    const object = await this.bucket.get(largeOriginalKey(original));
+    const key = largeOriginalKey(original),
+      binding = originalBinding(original),
+      cached = this.verifiedOriginalVersions.get(binding);
+    if (cached) {
+      const object = await this.bucket.head(key);
+      if (signal?.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
+      if (object?.size === original.byteLength && object.version === cached) {
+        this.verifiedOriginalVersions.delete(binding);
+        this.verifiedOriginalVersions.set(binding, cached);
+        const proof = Object.freeze({}) as VerifiedOriginal;
+        verifiedOriginals.set(proof, {
+          binding,
+          version: cached,
+          bucket: this.bucket,
+        });
+        return proof;
+      }
+      this.verifiedOriginalVersions.delete(binding);
+    }
+    const object = await this.bucket.get(key);
     if (!object) return null;
     if (
       object.size !== original.byteLength ||
@@ -584,10 +606,16 @@ export class R2LargeUploadStorage {
         return null;
       const proof = Object.freeze({}) as VerifiedOriginal;
       verifiedOriginals.set(proof, {
-        binding: originalBinding(original),
+        binding,
         version: object.version,
         bucket: this.bucket,
       });
+      this.verifiedOriginalVersions.delete(binding);
+      this.verifiedOriginalVersions.set(binding, object.version);
+      if (this.verifiedOriginalVersions.size > 32)
+        this.verifiedOriginalVersions.delete(
+          this.verifiedOriginalVersions.keys().next().value!,
+        );
       return proof;
     } finally {
       signal?.removeEventListener("abort", cancel);
