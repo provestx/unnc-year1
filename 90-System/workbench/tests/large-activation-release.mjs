@@ -294,6 +294,7 @@ async function rangeCutoverFixture() {
     rangeConfiguration: true,
     syntheticModel: true,
   });
+  x.args.verifyCandidateAcceptance = async ({ sourceSha, candidateVersionId, activeVersionId, leaseOwner, runId }) => ({ sourceSha, candidateVersionId, activeVersionId, leaseOwner, runId, actualCandidateVerified: true, uploadBytes: 100_000_000, archived: true, retrieved: true });
   x.version.resources.bindings = [
     {
       name: "DB",
@@ -391,6 +392,18 @@ test("range cutover cannot use capability probe as end-to-end acceptance", async
   );
   assert.equal(x.posts(), 0);
   assert.equal((await x.checkpoint()).phase, "range-ready");
+});
+
+test("range cutover leaves 0% staged when candidate acceptance is missing or mismatched", async () => {
+  for (const acceptance of [undefined, async () => ({ actualCandidateVerified: true, candidateVersionId: closed })]) {
+    const x = await rangeCutoverFixture();
+    x.args.verifyCandidateAcceptance = acceptance;
+    let selected = false;
+    x.args.select = async () => { selected = true; };
+    await assert.rejects(runLargeActivation(x.args), /candidate acceptance (unavailable|unconfirmed)/);
+    assert.equal(selected, false);
+    assert.equal((await x.checkpoint()).phase, "cutover-fence-confirmed");
+  }
 });
 
 test("range cutover requires a matching closed checkpoint and parallel cutover", async () => {

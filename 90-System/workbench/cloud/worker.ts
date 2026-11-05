@@ -37,11 +37,14 @@ async function ensureWorkerProductionRuntime(env: CloudEnv) {
   }
   return ensureConfiguredProductionRuntime(env, appCommit, range);
 }
-function versioned(response: Response) {
+function versioned(response: Response, workerVersionId?: string) {
   const headers = new Headers(response.headers);
   headers.set("X-Workbench-Version", appVersion);
   if (appCommit) headers.set("X-Workbench-Commit", appCommit);
   else headers.delete("X-Workbench-Commit");
+  if (/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(workerVersionId ?? ""))
+    headers.set("X-Workbench-Worker-Version", workerVersionId!);
+  else headers.delete("X-Workbench-Worker-Version");
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
@@ -99,11 +102,12 @@ const implementation = {
     await consumeStage2ParseBatch(batch, env);
   },
   async fetch(request: Request, env: CloudEnv, ctx: ExecutionContext) {
+    const respond = (response: Response) => versioned(response, (env as CloudEnv & { WORKER_VERSION_METADATA?: { id?: string } }).WORKER_VERSION_METADATA?.id);
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/practice/mastery") {
       url.pathname = "/practice/recall";
       url.searchParams.set("previous", "practice");
-      return versioned(Response.redirect(url.toString(), 308));
+      return respond(Response.redirect(url.toString(), 308));
     }
     if (
       !isolatedAccountMode(env) &&
@@ -111,13 +115,13 @@ const implementation = {
       !["localhost", "127.0.0.1"].includes(url.hostname)
     ) {
       url.protocol = "https:";
-      return versioned(Response.redirect(url.toString(), 308));
+      return respond(Response.redirect(url.toString(), 308));
     }
     if (url.pathname === "/api/public/app-version") {
       const allowed = request.method === "GET";
       // This public build-only response runs before authentication and never
       // reads D1, creates a form token or depends on a session/secret.
-      return versioned(
+      return respond(
         new Response(
           JSON.stringify(
             allowed
@@ -156,7 +160,7 @@ const implementation = {
       logIntakeFailure("assembly", error);
     }
     try {
-      return versioned(
+      return respond(
         await withSiteMaintenanceRequest(
           request,
           env,
@@ -167,7 +171,7 @@ const implementation = {
               env,
               ctx.waitUntil?.bind(ctx),
             );
-            if (response) return versioned(response);
+            if (response) return respond(response);
             const path = url.pathname;
             const pageRequest = isAppPage(path)
               ? new Request(new URL("/" + url.search, url), request)
@@ -183,7 +187,7 @@ const implementation = {
             headers.set("Cache-Control", "private, no-store");
             headers.set("Vary", "Cookie");
             headers.set("X-Content-Type-Options", "nosniff");
-            return versioned(
+            return respond(
               new Response(result.body, { status: result.status, headers }),
             );
           },
@@ -200,7 +204,7 @@ const implementation = {
       if (error instanceof ReleaseMaintenanceError && env.DB) {
         const state = await readSiteMaintenance(env.DB).catch(() => null);
         if (state?.enabled)
-          return versioned(
+          return respond(
             siteMaintenanceResponse(
               state,
               !url.pathname.startsWith("/api/"),
@@ -208,7 +212,7 @@ const implementation = {
             ),
           );
       }
-      return versioned(
+      return respond(
         new Response(
           request.method === "HEAD"
             ? null

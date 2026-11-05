@@ -165,6 +165,7 @@ export async function runLargeActivation({
   health = runLargePrivateHealth,
   verifyRangeAcceptance = runRangeBrowserAcceptance,
   verifyRangeEndToEnd = verifyLocalRangeIntegration,
+  verifyCandidateAcceptance,
   build = prepare,
   post = (artifact) =>
     cloudflare(
@@ -566,6 +567,20 @@ export async function runLargeActivation({
         }
       };
       state = await update(state, { phase: "cutover-fence-confirmed" });
+      if (rangeMode) {
+        if (typeof verifyCandidateAcceptance !== "function")
+          throw Error("Staged candidate acceptance unavailable; traffic remains unchanged");
+        const acceptance = await verifyCandidateAcceptance({
+          sourceSha: sha,
+          candidateVersionId: uploaded.id,
+          activeVersionId: before.id,
+          leaseOwner: owner,
+          runId: env.GITHUB_RUN_ID,
+        });
+        if (acceptance?.sourceSha !== sha || acceptance.candidateVersionId !== uploaded.id || acceptance.activeVersionId !== before.id || acceptance.leaseOwner !== owner || acceptance.runId !== env.GITHUB_RUN_ID || acceptance.actualCandidateVerified !== true || acceptance.uploadBytes !== 100_000_000 || acceptance.archived !== true || acceptance.retrieved !== true)
+          throw Error("Staged candidate acceptance unconfirmed; traffic remains unchanged");
+        await finalFenceCheck();
+      }
       fs.rmSync(dir, { recursive: true, force: true });
       dir = undefined;
     }
