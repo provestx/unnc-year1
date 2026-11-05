@@ -1,7 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { runRangeClosedHandoff } from "../scripts/range-closed-handoff.mjs";
+import {
+  runRangeClosedHandoff,
+  verifyFailedMigrationRun,
+  verifyMigrationRecoverySource,
+} from "../scripts/range-closed-handoff.mjs";
 import { largeReleaseCheckpointKey } from "../scripts/large-release-interlock.mjs";
 import { personalReleaseTargets as target } from "../scripts/personal-release-targets.mjs";
 
@@ -99,7 +103,15 @@ function fixture() {
       current = selected;
     },
   };
-  return { args, prior, query };
+  return {
+    args,
+    prior,
+    query,
+    sql,
+    setCurrent: (value) => {
+      current = value;
+    },
+  };
 }
 test("handoff journals both writes and preserves the old rejected checkpoint", async () => {
   const x = fixture();
@@ -145,4 +157,137 @@ test("uncertain selection is not repeated and remains interlocked", async () => 
     "range-closed-selection-starting",
   );
   await assert.rejects(runRangeClosedHandoff(x.args), /checkpoint required/);
+});
+
+async function recoveryFixture() {
+  const x = fixture(),
+    oldSha = "b".repeat(40);
+  x.sql.exec("CREATE TABLE workbench_migration_journal(migration_id TEXT)");
+  const checkpoint = {
+    phase: "migration-0024-starting",
+    sourceSha: oldSha,
+    candidateVersionId: oldId,
+    migrationRunId: "99",
+    migrationOwner: "old-owner",
+    migrationBackupSha256: "d".repeat(64),
+    migrationBackupArtifactId: "88",
+    rangeHandoff: { priorCheckpoint: x.prior },
+  };
+  x.sql
+    .prepare("UPDATE task_sync_state SET payload=? WHERE id=?")
+    .run(JSON.stringify(checkpoint), largeReleaseCheckpointKey);
+  const version = structuredClone(await x.args.readCandidate(newId));
+  version.annotations["workers/message"] = `UNNC Study 1.1 ${oldSha}`;
+  x.setCurrent({ id: oldId, version });
+  x.args.env.RECOVER_MIGRATION_0024_RUN_ID = "99";
+  x.args.verifyMigrationRun = async () => {};
+  x.args.verifyRecoverySource = async () => {};
+  return { ...x, checkpoint };
+}
+test("interrupted 0024 recovery preserves old history and refreshes closed version without migration", async () => {
+  const x = await recoveryFixture();
+  const result = await runRangeClosedHandoff(x.args);
+  assert.equal(result.phase, "range-ready");
+  const record = JSON.parse(
+    (
+      await x.query("SELECT payload FROM task_sync_state WHERE id=?", [
+        largeReleaseCheckpointKey,
+      ])
+    ).results[0].payload,
+  );
+  assert.deepEqual(record.rangeHandoff.priorMigrationAttempt, x.checkpoint);
+  assert.deepEqual(record.rangeHandoff.priorCheckpoint, x.prior);
+  assert.equal(
+    x.sql
+      .prepare(
+        "SELECT count(*) n FROM workbench_migration_journal WHERE migration_id='0024'",
+      )
+      .get().n,
+    0,
+  );
+});
+test("0024 recovery refuses an existing table or journal without altering checkpoint", async () => {
+  for (const change of [
+    "CREATE TABLE material_large_upload_operations(id TEXT)",
+    "INSERT INTO workbench_migration_journal VALUES('0024')",
+  ]) {
+    const x = await recoveryFixture();
+    x.sql.exec(change);
+    await assert.rejects(runRangeClosedHandoff(x.args), /0024 result differs/);
+    assert.deepEqual(
+      JSON.parse(
+        (
+          await x.query("SELECT payload FROM task_sync_state WHERE id=?", [
+            largeReleaseCheckpointKey,
+          ])
+        ).results[0].payload,
+      ),
+      x.checkpoint,
+    );
+  }
+});
+test("0024 recovery checkpoint CAS blocks a late table before any upload", async () => {
+  const x = await recoveryFixture(),
+    query = x.args.query;
+  let uploads = 0;
+  x.args.upload = async () => {
+    uploads++;
+    throw Error("unexpected");
+  };
+  x.args.query = async (statement, params) => {
+    if (statement.startsWith("UPDATE task_sync_state SET payload="))
+      x.sql.exec("CREATE TABLE material_large_upload_operations(id TEXT)");
+    return query(statement, params);
+  };
+  await assert.rejects(runRangeClosedHandoff(x.args), /checkpoint changed/);
+  assert.equal(uploads, 0);
+});
+test("0024 recovery requires the exact failed run and restricts source changes", () => {
+  const old = "b".repeat(40),
+    next = "a".repeat(40),
+    previous = { migrationRunId: "99", sourceSha: old };
+  const metadata = {
+    status: "completed",
+    conclusion: "failure",
+    event: "workflow_dispatch",
+    workflowName: "Publish site",
+    headSha: old,
+    jobs: [
+      {
+        name: "large-migrate",
+        steps: [
+          {
+            name: "Apply and read back initial 0024 migration",
+            conclusion: "failure",
+          },
+          { name: "Release own lease", conclusion: "success" },
+        ],
+      },
+    ],
+  };
+  assert.doesNotThrow(() =>
+    verifyFailedMigrationRun(previous, { run: () => JSON.stringify(metadata) }),
+  );
+  assert.throws(
+    () =>
+      verifyFailedMigrationRun(previous, {
+        run: () => JSON.stringify({ ...metadata, status: "in_progress" }),
+      }),
+    /unconfirmed/,
+  );
+  const runner = (program, args) =>
+    args[0] === "diff"
+      ? "90-System/workbench/scripts/large-upload-0024.mjs\0"
+      : "";
+  assert.doesNotThrow(() =>
+    verifyMigrationRecoverySource(old, next, { run: runner }),
+  );
+  assert.throws(
+    () =>
+      verifyMigrationRecoverySource(old, next, {
+        run: (program, args) =>
+          args[0] === "diff" ? "90-System/workbench/cloud/worker.ts\0" : "",
+      }),
+    /unconfirmed/,
+  );
 });

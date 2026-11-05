@@ -11,9 +11,15 @@ import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { sqliteDriver } from "./fixtures/stage2-runtime-fixture.mjs";
 import {
+  fixedErasure,
+  fixedErasureSetup,
+  fixedErasureTombstoneGuards,
+} from "../cloud/learning/fixed-erasure.ts";
+import {
   migrationCatalog,
   migrationDigest,
   migrationSchemaHash,
+  reviewedMigrationJournalDefinitions,
 } from "../scripts/production-migration-ledger.mjs";
 import { migrateLargeUploads as pinnedMigrateLargeUploads } from "../scripts/large-upload-0024.mjs";
 const app = path.resolve(import.meta.dirname, ".."),
@@ -26,12 +32,20 @@ const before22 =
 const hash22 =
     "2b1988ebb15cbece03247c33d75def953bead597549f91d2b2f8e2df3abf435f",
   hash23 = "9422955c9ee260c71ee179edba0c32c8089aef075ad19e4954e05cb9a2756873";
-async function fixture(t) {
+async function fixture(t, { erasureBefore23 = false } = {}) {
   const sql = new DatabaseSync(":memory:");
   t.after(() => sql.close());
   sql.exec(
-    "CREATE TABLE auth_users(id TEXT PRIMARY KEY); INSERT INTO auth_users VALUES('synthetic-preserved'); CREATE TABLE workbench_migration_journal(migration_id TEXT PRIMARY KEY,sql_hash TEXT,approval_hash TEXT,operation_hash TEXT,before_schema_hash TEXT,after_schema_hash TEXT,closed_revision TEXT,receipt TEXT); CREATE TABLE study_writer_lease(id TEXT PRIMARY KEY,owner TEXT,expires_at INTEGER); INSERT INTO study_writer_lease VALUES('study','synthetic-lease',9999999999999)",
+    "CREATE TABLE auth_users(id TEXT PRIMARY KEY); INSERT INTO auth_users VALUES('synthetic-preserved'); CREATE TABLE study_writer_lease(id TEXT PRIMARY KEY,owner TEXT,expires_at INTEGER); INSERT INTO study_writer_lease VALUES('study','synthetic-lease',9999999999999)",
   );
+  for (const definition of reviewedMigrationJournalDefinitions())
+    sql.exec(definition.sql);
+  sql.exec(`CREATE TABLE private_learning_operations(owner_id TEXT,route TEXT,operation_id TEXT,session_id TEXT,revision TEXT,evidence TEXT);
+    CREATE TABLE private_learning_sessions(owner_id TEXT,session_id TEXT,payload TEXT);
+    CREATE TRIGGER private_learning_operations_immutable_update BEFORE UPDATE ON private_learning_operations BEGIN SELECT RAISE(ABORT, 'private-learning-operation-evidence-is-immutable'); END;
+    CREATE TRIGGER private_learning_operations_immutable_delete BEFORE DELETE ON private_learning_operations BEGIN SELECT RAISE(ABORT, 'private-learning-operation-evidence-is-immutable'); END;
+    CREATE TRIGGER private_learning_operations_immutable_replace BEFORE INSERT ON private_learning_operations WHEN EXISTS ( SELECT 1 FROM private_learning_operations WHERE owner_id = NEW.owner_id AND ( (route = NEW.route AND operation_id = NEW.operation_id) OR (session_id = NEW.session_id AND revision = NEW.revision) ) ) BEGIN SELECT RAISE(ABORT, 'private-learning-operation-evidence-is-immutable'); END;`);
+  if (erasureBefore23) installCompletedErasure({ sql });
   const db = sqliteDriver(sql),
     before23 = migrationSchemaHash(await migrationCatalog(db));
   const ocr = fs.readFileSync(
@@ -229,7 +243,12 @@ test("0024 candidate rejects a bad lease, changed schema and predecessor receipt
     /outcome unconfirmed/,
   );
   f.sql.exec(
-    "DROP TABLE unexpected_schema; UPDATE workbench_migration_journal SET operation_hash='wrong' WHERE migration_id='0023'",
+    "DROP TABLE unexpected_schema; DROP TRIGGER workbench_migration_journal_update_immutable; UPDATE workbench_migration_journal SET operation_hash='wrong' WHERE migration_id='0023'",
+  );
+  f.sql.exec(
+    reviewedMigrationJournalDefinitions().find(
+      (d) => d.name === "workbench_migration_journal_update_immutable",
+    ).sql,
   );
   await assert.rejects(
     f.migrateLargeUploads(f.db, f.options),
@@ -310,6 +329,269 @@ test("0024 candidate fails closed when the catalog changes before its transactio
     f.sql
       .prepare(
         "SELECT count(*) n FROM workbench_migration_journal WHERE migration_id='0024'",
+      )
+      .get().n,
+    0,
+  );
+});
+
+function installCompletedErasure(f) {
+  for (const sql of fixedErasureSetup) f.sql.exec(sql);
+  const sourceSha = "c".repeat(40),
+    now = "2026-10-25T00:00:00.000Z";
+  f.sql
+    .prepare(
+      "INSERT INTO private_learning_fixed_erasure(manifest_sha,owner_id,source_sha,state,created_at,deadline_ms,completed_at,receipt) VALUES(?,?,?,'approved',?,1,NULL,NULL)",
+    )
+    .run(fixedErasure.manifestSha256, fixedErasure.ownerId, sourceSha, now);
+  const receipt = JSON.stringify({
+    status: "erased",
+    ownerId: fixedErasure.ownerId,
+    manifestSha256: fixedErasure.manifestSha256,
+    sessions: fixedErasure.sessionIds.length,
+    sourceSha,
+  });
+  f.sql
+    .prepare(
+      "UPDATE private_learning_fixed_erasure SET state='complete',completed_at=?,receipt=?",
+    )
+    .run(now, receipt);
+  for (const sql of fixedErasureTombstoneGuards) f.sql.exec(sql);
+}
+test("0024 accepts only the exact completed fixed erasure profile and preserves it", async (t) => {
+  const f = await fixture(t);
+  const historical = f.sql
+    .prepare(
+      "SELECT after_schema_hash FROM workbench_migration_journal WHERE migration_id='0023'",
+    )
+    .get().after_schema_hash;
+  installCompletedErasure(f);
+  const actualBefore = migrationSchemaHash(await migrationCatalog(f.db));
+  assert.notEqual(actualBefore, historical);
+  const result = await f.migrateLargeUploads(f.db, f.options);
+  assert.equal(result.state, "applied-readback-confirmed");
+  assert.equal(
+    f.sql
+      .prepare(
+        "SELECT before_schema_hash FROM workbench_migration_journal WHERE migration_id='0024'",
+      )
+      .get().before_schema_hash,
+    actualBefore,
+  );
+  assert.equal(
+    f.sql
+      .prepare(
+        "SELECT count(*) n FROM sqlite_schema WHERE name LIKE 'private_learning_erased_no_%'",
+      )
+      .get().n,
+    3,
+  );
+  assert.equal(
+    f.sql.prepare("SELECT state FROM private_learning_fixed_erasure").get()
+      .state,
+    "complete",
+  );
+});
+test("0024 rejects a tampered or incomplete fixed erasure profile without writes", async (t) => {
+  const f = await fixture(t);
+  installCompletedErasure(f);
+  f.sql.exec(
+    "DROP TRIGGER private_learning_erased_no_update; CREATE TRIGGER private_learning_erased_no_update BEFORE UPDATE ON private_learning_sessions BEGIN SELECT 1; END",
+  );
+  await assert.rejects(
+    f.migrateLargeUploads(f.db, f.options),
+    /unavailable or outcome unconfirmed/,
+  );
+  assert.equal(
+    f.sql
+      .prepare(
+        "SELECT count(*) n FROM sqlite_schema WHERE name='material_large_upload_operations'",
+      )
+      .get().n,
+    0,
+  );
+});
+
+test("0024 rejects partial erasure setup and other unreviewed schema", async (t) => {
+  const f = await fixture(t);
+  installCompletedErasure(f);
+  f.sql.exec("DROP TRIGGER private_learning_erased_no_delete");
+  await assert.rejects(
+    f.migrateLargeUploads(f.db, f.options),
+    /unavailable or outcome unconfirmed/,
+  );
+  assert.equal(
+    f.sql
+      .prepare(
+        "SELECT count(*) n FROM sqlite_schema WHERE name='material_large_upload_operations'",
+      )
+      .get().n,
+    0,
+  );
+  f.sql.exec(
+    fixedErasureTombstoneGuards.find((sql) =>
+      sql.includes("private_learning_erased_no_delete"),
+    ),
+  );
+  f.sql.exec("CREATE TABLE unexpected_schema(id TEXT)");
+  await assert.rejects(
+    f.migrateLargeUploads(f.db, f.options),
+    /unavailable or outcome unconfirmed/,
+  );
+  assert.equal(
+    f.sql
+      .prepare(
+        "SELECT count(*) n FROM sqlite_schema WHERE name='material_large_upload_operations'",
+      )
+      .get().n,
+    0,
+  );
+});
+
+test("0024 rejects missing or modified migration journal definitions", async (t) => {
+  for (const change of [
+    "DROP TRIGGER workbench_migration_journal_delete_immutable",
+    "DROP TRIGGER workbench_migration_journal_update_immutable; CREATE TRIGGER workbench_migration_journal_update_immutable BEFORE UPDATE ON workbench_migration_journal BEGIN SELECT 1; END",
+    "ALTER TABLE workbench_migration_journal ADD COLUMN unexpected TEXT",
+  ]) {
+    const f = await fixture(t);
+    f.sql.exec(change);
+    await assert.rejects(
+      f.migrateLargeUploads(f.db, f.options),
+      /outcome unconfirmed/,
+    );
+    assert.equal(
+      f.sql
+        .prepare(
+          "SELECT count(*) n FROM sqlite_schema WHERE name='material_large_upload_operations'",
+        )
+        .get().n,
+      0,
+    );
+  }
+});
+test("0024 rejects a journal trigger changed after preflight", async (t) => {
+  const f = await fixture(t);
+  let batches = 0;
+  const concurrent = {
+    prepare: f.db.prepare,
+    async batch(ops) {
+      batches++;
+      f.sql.exec("DROP TRIGGER workbench_migration_journal_delete_immutable");
+      return f.db.batch(ops);
+    },
+  };
+  await assert.rejects(
+    f.migrateLargeUploads(concurrent, f.options),
+    /outcome unconfirmed/,
+  );
+  assert.equal(batches, 1);
+  assert.equal(
+    f.sql
+      .prepare(
+        "SELECT count(*) n FROM sqlite_schema WHERE name='material_large_upload_operations'",
+      )
+      .get().n,
+    0,
+  );
+});
+
+test("0024 retains fixed erasure objects already included in the 0023 baseline", async (t) => {
+  const f = await fixture(t, { erasureBefore23: true });
+  const expected = f.sql
+    .prepare(
+      "SELECT after_schema_hash FROM workbench_migration_journal WHERE migration_id='0023'",
+    )
+    .get().after_schema_hash;
+  assert.equal(migrationSchemaHash(await migrationCatalog(f.db)), expected);
+  assert.equal(
+    (await f.migrateLargeUploads(f.db, f.options)).state,
+    "applied-readback-confirmed",
+  );
+  assert.equal(
+    f.sql
+      .prepare(
+        "SELECT before_schema_hash FROM workbench_migration_journal WHERE migration_id='0024'",
+      )
+      .get().before_schema_hash,
+    expected,
+  );
+});
+
+function installEmptyWranglerLedger(f) {
+  f.sql.exec(`CREATE TABLE d1_migrations(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT UNIQUE,
+    applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+  )`);
+}
+test("0024 preserves the exact empty Wrangler ledger added after 0023", async (t) => {
+  const f = await fixture(t, { erasureBefore23: true });
+  const historical = f.sql
+    .prepare(
+      "SELECT after_schema_hash FROM workbench_migration_journal WHERE migration_id='0023'",
+    )
+    .get().after_schema_hash;
+  installEmptyWranglerLedger(f);
+  const current = migrationSchemaHash(await migrationCatalog(f.db));
+  assert.notEqual(current, historical);
+  assert.equal(
+    (await f.migrateLargeUploads(f.db, f.options)).state,
+    "applied-readback-confirmed",
+  );
+  assert.equal(
+    f.sql.prepare("SELECT count(*) n FROM d1_migrations").get().n,
+    0,
+  );
+  assert.equal(
+    f.sql
+      .prepare(
+        "SELECT before_schema_hash FROM workbench_migration_journal WHERE migration_id='0024'",
+      )
+      .get().before_schema_hash,
+    current,
+  );
+});
+test("0024 rejects a populated or altered Wrangler ledger without modifying it", async (t) => {
+  const a = await fixture(t);
+  installEmptyWranglerLedger(a);
+  a.sql.exec("INSERT INTO d1_migrations(name) VALUES('unrelated.sql')");
+  await assert.rejects(
+    a.migrateLargeUploads(a.db, a.options),
+    /outcome unconfirmed/,
+  );
+  assert.equal(
+    a.sql.prepare("SELECT count(*) n FROM d1_migrations").get().n,
+    1,
+  );
+  const b = await fixture(t);
+  b.sql.exec("CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY,name TEXT)");
+  await assert.rejects(
+    b.migrateLargeUploads(b.db, b.options),
+    /outcome unconfirmed/,
+  );
+});
+test("0024 rejects a Wrangler ledger changed between preflight and transaction", async (t) => {
+  const f = await fixture(t);
+  installEmptyWranglerLedger(f);
+  let batches = 0;
+  const concurrent = {
+    prepare: f.db.prepare,
+    async batch(ops) {
+      batches++;
+      f.sql.exec("INSERT INTO d1_migrations(name) VALUES('changed.sql')");
+      return f.db.batch(ops);
+    },
+  };
+  await assert.rejects(
+    f.migrateLargeUploads(concurrent, f.options),
+    /outcome unconfirmed/,
+  );
+  assert.equal(batches, 1);
+  assert.equal(
+    f.sql
+      .prepare(
+        "SELECT count(*) n FROM sqlite_schema WHERE name='material_large_upload_operations'",
       )
       .get().n,
     0,
