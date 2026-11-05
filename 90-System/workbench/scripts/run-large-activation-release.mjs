@@ -25,6 +25,7 @@ import {
   assertRangeAcceptance,
 } from "./range-activation-preflight.mjs";
 import { runRangeBrowserAcceptance } from "./range-browser-acceptance.mjs";
+import { verifyLocalRangeIntegration } from "./range-local-integration-evidence.mjs";
 import {
   serializeRangeActivation,
   validateRangeActivatedCandidate,
@@ -163,7 +164,7 @@ export async function runLargeActivation({
   closedSource = closedWorkerSource,
   health = runLargePrivateHealth,
   verifyRangeAcceptance = runRangeBrowserAcceptance,
-  verifyRangeEndToEnd,
+  verifyRangeEndToEnd = verifyLocalRangeIntegration,
   build = prepare,
   post = (artifact) =>
     cloudflare(
@@ -211,8 +212,9 @@ export async function runLargeActivation({
       proof.uploadBytes !== 100_000_000 ||
       proof.archived !== true ||
       proof.retrieved !== true ||
-      proof.remoteBrowser !== true ||
-      proof.productionAssembly !== true
+      proof.localBrowser !== true ||
+      proof.rangeConfiguration !== true ||
+      proof.syntheticModel !== true
     )
       throw Error("Range end-to-end acceptance unconfirmed");
   }

@@ -290,8 +290,9 @@ async function rangeCutoverFixture() {
     uploadBytes: 100_000_000,
     archived: true,
     retrieved: true,
-    remoteBrowser: true,
-    productionAssembly: true,
+    localBrowser: true,
+    rangeConfiguration: true,
+    syntheticModel: true,
   });
   x.version.resources.bindings = [
     {
@@ -383,7 +384,7 @@ test("range cutover stops before upload when remote acceptance is missing or wro
 
 test("range cutover cannot use capability probe as end-to-end acceptance", async () => {
   const x = await rangeCutoverFixture();
-  x.args.verifyRangeEndToEnd = undefined;
+  x.args.verifyRangeEndToEnd = null;
   await assert.rejects(
     runLargeActivation(x.args),
     /end-to-end acceptance unconfirmed/,

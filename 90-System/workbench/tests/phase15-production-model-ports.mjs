@@ -16,7 +16,7 @@ const apiFor = (t, syntheticParallelEnabled = false) =>
   stage2Api(t, {
     syntheticParallelEnabled,
     additionalExports:
-      'export {installDispatchFence,verifiedDispatchFence} from "./cloud/intake/dispatch-cutover.ts";export {stageLargeUpload} from "./lib/intake/large-upload-client.ts";export {IntakeService} from "./cloud/intake/service.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {R2LargeUploadStorage} from "./cloud/intake/large-upload-storage.ts";export {withLargePdfParser} from "./cloud/intake/large-pdf-parser.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export {planPreparedLargePdf} from "./cloud/intake/large-pdf-preparation.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";export {acceptedLearningPrincipal} from "./cloud/learning/background-authority.ts";export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-execution.ts";export {createDeepSeekDraftProvider} from "./cloud/intake/deepseek.ts";export {createD1PrivateLearningSource} from "./cloud/learning/private-source.ts";export {ArchivedOcrPreparation} from "./cloud/learning/ocr-preparation.ts";export {ArchivedOcrRunner} from "./cloud/learning/ocr-runner.ts";export {draftValidator} from "./lib/intake/validation.ts";export {learningModelHash} from "./cloud/learning/model.ts";export {PrivateLearningService} from "./cloud/learning/service.ts";export {D1LearningRepository} from "./cloud/learning/repository.ts";export {createD1LearningCommitGuard} from "./cloud/learning/commit-guard.ts";export * from "./cloud/intake/daily-usage.ts";export {readAccountAuthority} from "./cloud/access/grants.ts";',
+      'export {configuredLargeUpload} from "./cloud/production-large-upload.ts";export {withLargeRangePdfParser} from "./cloud/intake/large-range-pdf.ts";export {renderLargePdfPageInBrowser} from "./cloud/intake/large-range-browser.ts";export {installDispatchFence,verifiedDispatchFence} from "./cloud/intake/dispatch-cutover.ts";export {stageLargeUpload} from "./lib/intake/large-upload-client.ts";export {IntakeService} from "./cloud/intake/service.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {R2LargeUploadStorage} from "./cloud/intake/large-upload-storage.ts";export {withLargePdfParser} from "./cloud/intake/large-pdf-parser.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export {planPreparedLargePdf} from "./cloud/intake/large-pdf-preparation.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";export {acceptedLearningPrincipal} from "./cloud/learning/background-authority.ts";export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-execution.ts";export {createDeepSeekDraftProvider} from "./cloud/intake/deepseek.ts";export {createD1PrivateLearningSource} from "./cloud/learning/private-source.ts";export {ArchivedOcrPreparation} from "./cloud/learning/ocr-preparation.ts";export {ArchivedOcrRunner} from "./cloud/learning/ocr-runner.ts";export {draftValidator} from "./lib/intake/validation.ts";export {learningModelHash} from "./cloud/learning/model.ts";export {PrivateLearningService} from "./cloud/learning/service.ts";export {D1LearningRepository} from "./cloud/learning/repository.ts";export {createD1LearningCommitGuard} from "./cloud/learning/commit-guard.ts";export * from "./cloud/intake/daily-usage.ts";export {readAccountAuthority} from "./cloud/access/grants.ts";',
   });
 const draft = (input) => ({
   schemaVersion: "unnc-stage2-v1",
@@ -3003,18 +3003,48 @@ for (const dimension of [1800, 2700])
       {
         ...f.options,
         policy,
-        ...(dimension === 2700 ? { largeImageRangeRenderer: {
-          async render(source, filename, signal) {
-            assert.equal(filename, "synthetic.png");
-            assert.equal(signal.aborted, false);
-            previews++;
-            const chunks = [];
-            for (let offset = 0; offset < source.byteLength; offset += 1024 * 1024)
-              chunks.push(Buffer.from(await source.read(offset, Math.min(1024 * 1024, source.byteLength - offset))));
-            assert.equal(Buffer.from(await crypto.subtle.digest("SHA-256", Buffer.concat(chunks))).toString("hex"), originalSha);
-            return { sourceMediaType: "image/png", mediaType: "image/jpeg", bytes: new Uint8Array(preview), sha256: Buffer.from(await crypto.subtle.digest("SHA-256", preview)).toString("hex") };
-          },
-        } } : {}),
+        ...(dimension === 2700
+          ? {
+              largeImageRangeRenderer: {
+                async render(source, filename, signal) {
+                  assert.equal(filename, "synthetic.png");
+                  assert.equal(signal.aborted, false);
+                  previews++;
+                  const chunks = [];
+                  for (
+                    let offset = 0;
+                    offset < source.byteLength;
+                    offset += 1024 * 1024
+                  )
+                    chunks.push(
+                      Buffer.from(
+                        await source.read(
+                          offset,
+                          Math.min(1024 * 1024, source.byteLength - offset),
+                        ),
+                      ),
+                    );
+                  assert.equal(
+                    Buffer.from(
+                      await crypto.subtle.digest(
+                        "SHA-256",
+                        Buffer.concat(chunks),
+                      ),
+                    ).toString("hex"),
+                    originalSha,
+                  );
+                  return {
+                    sourceMediaType: "image/png",
+                    mediaType: "image/jpeg",
+                    bytes: new Uint8Array(preview),
+                    sha256: Buffer.from(
+                      await crypto.subtle.digest("SHA-256", preview),
+                    ).toString("hex"),
+                  };
+                },
+              },
+            }
+          : {}),
         fetch: async (_url, init) => {
           sends++;
           const wire = JSON.parse(init.body);
@@ -3876,7 +3906,7 @@ test("D1: parallel users retain billing and isolation through large PDF rebind a
   }
 });
 
-test("D1: 100 MB mixed PDF goes from multipart upload through reviewed recognition and archive", async (t) => {
+async function run100MbMixedPdf(t, useRange) {
   const { mixedPdfPages } = await import("./fixtures/synthetic-large-pdf.mjs"),
     { createLargePdfServer } = await import("../services/large-pdf/server.mjs");
   const { Miniflare, NoOpLog } = await import("miniflare"),
@@ -3899,10 +3929,11 @@ test("D1: 100 MB mixed PDF goes from multipart upload through reviewed recogniti
     await f.run(statement);
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "mixed-100mb-full-"));
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
-  const sampleLength = mixedPdfPages(10, 10_000_000).length,
+  const pageCount = useRange ? 2 : 10;
+  const sampleLength = mixedPdfPages(pageCount, 10_000_000).length,
     padding = 10_000_000 + 100_000_000 - sampleLength,
     filePath = path.join(temp, "mixed.pdf");
-  fs.writeFileSync(filePath, mixedPdfPages(10, padding));
+  fs.writeFileSync(filePath, mixedPdfPages(pageCount, padding));
   assert.equal(fs.statSync(filePath).size, 100_000_000);
   const mf = new Miniflare({
     modules: true,
@@ -3941,9 +3972,11 @@ test("D1: 100 MB mixed PDF goes from multipart upload through reviewed recogniti
       await r2.delete(key);
     },
   };
-  const server = createLargePdfServer();
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const server = useRange ? null : createLargePdfServer();
+  if (server) {
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    t.after(() => new Promise((resolve) => server.close(resolve)));
+  }
   const nativeFetch = globalThis.fetch,
     fetcher = {
       fetch: (request) =>
@@ -3958,6 +3991,45 @@ test("D1: 100 MB mixed PDF goes from multipart upload through reviewed recogniti
           },
         ),
     };
+  let renderer;
+  if (useRange) {
+    const { chromium } = await import("playwright");
+    const { createHash } = await import("node:crypto");
+    const executablePath = [
+      "/usr/bin/chromium",
+      "/usr/bin/google-chrome",
+      "/usr/bin/google-chrome-stable",
+    ].find((file) => fs.existsSync(file));
+    if (!executablePath) throw Error("Local Chromium or Chrome unavailable");
+    const browser = await chromium.launch({
+      executablePath,
+      headless: true,
+    });
+    t.after(() => browser.close());
+    const pdfModule = fs.readFileSync(
+        "node_modules/pdfjs-dist/legacy/build/pdf.mjs",
+      ),
+      pdfWorker = fs.readFileSync(
+        "node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
+      );
+    const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
+    const assets = {
+      pdfModule,
+      pdfWorker,
+      pdfModuleSha256: digest(pdfModule),
+      pdfWorkerSha256: digest(pdfWorker),
+    };
+    renderer = {
+      render: (source, page, signal) =>
+        f.api.renderLargePdfPageInBrowser(
+          browser,
+          source,
+          assets,
+          page,
+          signal,
+        ),
+    };
+  }
   const env = {
       DB: f.DB,
       ASSETS: {
@@ -3991,7 +4063,18 @@ test("D1: 100 MB mixed PDF goes from multipart upload through reviewed recogniti
         largeUploads: true,
         largeUploadBucket: bucket,
         isolatedLargeOriginals: true,
-        largePdfParser: fetcher,
+        ...(useRange
+          ? f.api.configuredLargeUpload(
+              {
+                LARGE_UPLOADS_ENABLED: "true",
+                LARGE_OFFICE_UPLOADS_ENABLED: "true",
+                LARGE_IMAGE_UPLOADS_ENABLED: "true",
+                LARGE_RANGE_UPLOADS_ENABLED: "true",
+                MATERIAL_ORIGINALS: bucket,
+              },
+              { bucket, pdfRenderer: renderer, imageRenderer: renderer },
+            )
+          : { largePdfParser: fetcher }),
         requestDrivenIntake: true,
       }),
   });
@@ -4085,7 +4168,10 @@ test("D1: 100 MB mixed PDF goes from multipart upload through reviewed recogniti
               tasks: [],
               warnings: [],
               recallQuestions: [
-                { prompt: `What is on page ${first.page}?`, sources: evidence },
+                {
+                  prompt: `What is on page ${first.page}?`,
+                  sources: evidence,
+                },
               ],
             };
           return Response.json({
@@ -4108,21 +4194,35 @@ test("D1: 100 MB mixed PDF goes from multipart upload through reviewed recogniti
         },
       },
     );
+    let lostRangeResponse = false;
     const wrapper = {
       provider: pair.draftProvider.provider,
       mode: "approved_live",
-      classify: (input) => pair.draftProvider.classify(input),
+      async classify(input) {
+        const result = await pair.draftProvider.classify(input);
+        if (useRange && !lostRangeResponse) {
+          lostRangeResponse = true;
+          throw Error("synthetic response loss after durable capture");
+        }
+        return result;
+      },
     };
     f.api.bindReviewedIntakeRecovery(wrapper, pair, async () => {});
-    const repository = new f.api.IntakeRepository(f.DB, { largeUploads: true }),
+    const repository = new f.api.IntakeRepository(f.DB, {
+        largeUploads: true,
+      }),
       service = new f.api.IntakeService({
         repository,
         storage,
-        parser: f.api.withLargePdfParser(
-          f.api.createIntakeDocumentParser(),
-          fetcher,
-        ),
-        largePdfParser: fetcher,
+        parser: useRange
+          ? f.api.withLargeRangePdfParser(f.api.createIntakeDocumentParser())
+          : f.api.withLargePdfParser(
+              f.api.createIntakeDocumentParser(),
+              fetcher,
+            ),
+        ...(useRange
+          ? { largePdfRangeRenderer: renderer }
+          : { largePdfParser: fetcher }),
         largeOriginalStorage: new f.api.R2LargeUploadStorage(bucket),
         provider: wrapper,
         validator: f.api.draftValidator,
@@ -4130,14 +4230,17 @@ test("D1: 100 MB mixed PDF goes from multipart upload through reviewed recogniti
         autoDraft: true,
         requestDrivenIntake: true,
       });
-    let current;
+    let current,
+      sawRangeUnknown = false;
     for (let i = 0; i < 12; i++) {
       await f.api.runAutomaticUploads(repository, service, false);
       current = await repository.load(intakeId);
+      if (useRange && current.status.modelJob?.state === "unknown")
+        sawRangeUnknown = true;
       if (
         current.status.modelJob?.state === "complete" ||
         current.status.state === "failed" ||
-        current.status.modelJob?.state === "unknown"
+        (!useRange && current.status.modelJob?.state === "unknown")
       )
         break;
     }
@@ -4151,7 +4254,8 @@ test("D1: 100 MB mixed PDF goes from multipart upload through reviewed recogniti
         auto: current.autoProcess,
       }),
     );
-    assert.equal(sends, 5);
+    assert.equal(sends, useRange ? 1 : 5);
+    if (useRange) assert.equal(sawRangeUnknown, true);
     assert.equal(current.byteLength, 100_000_000);
     assert.match(current.pages[1].text, /Synthetic scan page 2/);
     const statusResponse = await call(`/intake/status?intakeId=${intakeId}`, {
@@ -4203,7 +4307,29 @@ test("D1: 100 MB mixed PDF goes from multipart upload through reviewed recogniti
       new TextDecoder().decode(firstChunk.value.subarray(0, 4)),
       "%PDF",
     );
-    await reader.cancel();
+    if (useRange) {
+      const { createHash } = await import("node:crypto");
+      const digest = createHash("sha256");
+      digest.update(firstChunk.value);
+      let count = firstChunk.value.length;
+      for (;;) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        count += chunk.value.length;
+        digest.update(chunk.value);
+      }
+      assert.equal(count, 100_000_000);
+      assert.equal(digest.digest("hex"), staged.originalSha256);
+      assert.equal(
+        (
+          await f.call(
+            BOB,
+            `/materials/original?originalId=${current.status.receipt.originalId}`,
+          )
+        ).status,
+        404,
+      );
+    } else await reader.cancel();
     process.stdout.write(
       `synthetic 100 MB mixed PDF: ${current.pages.length} pages, ${derivedBytes} derived bytes, ${sends} synthetic model sends\n`,
     );
@@ -4211,4 +4337,9 @@ test("D1: 100 MB mixed PDF goes from multipart upload through reviewed recogniti
     globalThis.fetch = oldFetch;
     globalThis.FixedLengthStream = oldFixed;
   }
-});
+}
+
+test("D1: 100 MB mixed PDF container goes from multipart upload through reviewed recognition and archive", (t) =>
+  run100MbMixedPdf(t, false));
+test("D1: 100 MB mixed PDF range goes from multipart upload through reviewed recognition and archive", (t) =>
+  run100MbMixedPdf(t, true));
