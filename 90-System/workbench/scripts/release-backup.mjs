@@ -125,6 +125,43 @@ export function releaseConfig(directory, { migrationsDir } = {}) {
   );
   return file;
 }
+// Output can contain SQL, account information or secrets. Expose only fixed
+// diagnostic categories and fixed HTTP status labels; never raw command text.
+export function classifyExportFailure(error) {
+  const captured = [error?.stderr, error?.stdout, error?.message]
+    .filter((part) => typeof part === "string")
+    .map((part) => part.slice(0, 100_000))
+    .join(" ")
+    .toLowerCase();
+  const categories = [];
+  for (const [label, pattern] of [
+    [
+      "authentication",
+      /\b(authentication|unauthenticated|unauthorized|invalid token)\b/,
+    ],
+    ["permission", /\b(permission|forbidden|access denied|not authorized)\b/],
+    ["timeout", /\b(timeout|timed out|etimedout|deadline)\b/],
+    [
+      "network",
+      /\b(network|connection|fetch failed|econnreset|econnrefused|enotfound)\b/,
+    ],
+    ["rate-limit", /\b(rate.limit|too many requests|throttl\w*)\b/],
+    [
+      "configuration",
+      /\b(configuration|missing binding|database not found|invalid database)\b/,
+    ],
+    ["storage", /\b(disk full|enospc|no space left)\b/],
+  ])
+    if (pattern.test(captured)) categories.push(label);
+  for (const code of [401, 403, 404, 408, 429, 500, 502, 503, 504])
+    if (
+      new RegExp(`\\b(?:http|status(?: code)?)\\s*[:=]?\\s*${code}\\b`).test(
+        captured,
+      )
+    )
+      categories.push(`http-${code}`);
+  return categories.length ? categories.join(",") : "unclassified";
+}
 export async function wrangler(
   args,
   execute = promisify(execFile),
@@ -148,8 +185,12 @@ export async function wrangler(
     );
   } catch (error) {
     // Wrangler errors can contain request bodies; never print captured output.
+    const detail =
+      args[0] === "d1" && args[1] === "export"
+        ? `; diagnostic categories: ${classifyExportFailure(error)}`
+        : "";
     throw new ReleaseOperationError(
-      `Wrangler ${args.slice(0, 3).join(" ")} failed (${typeof error.code === "number" ? `exit ${error.code}` : "command error"}); private command output suppressed`,
+      `Wrangler ${args.slice(0, 3).join(" ")} failed (${typeof error.code === "number" ? `exit ${error.code}` : "command error"}); private command output suppressed${detail}`,
     );
   }
 }
