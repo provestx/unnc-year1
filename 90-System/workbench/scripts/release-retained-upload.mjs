@@ -397,6 +397,7 @@ export async function uploadRetained({
       ? closedRangeCandidateConfiguration(active.version, candidate, {
           addEmailBinding,
           emailRecipient,
+          sourceSha: sha,
         })
       : candidateConfiguration(active.version, candidate, {
           addEmailBinding,

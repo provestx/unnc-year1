@@ -924,6 +924,7 @@ test("real retained upload prepares a closed browser binding and verifies readba
         return { id: candidateId };
       }
       return {
+        annotations: { "workers/message": `UNNC Study 1.1 ${sha}` },
         resources: {
           bindings: [
             ...active.version.resources.bindings.map((row) =>

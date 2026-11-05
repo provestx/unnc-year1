@@ -38,6 +38,12 @@ export function closedRangeCandidateConfiguration(
   options = {},
 ) {
   try {
+    if (
+      !/^[a-f0-9]{40}$/.test(options.sourceSha ?? "") ||
+      candidate?.annotations?.["workers/message"] !==
+        `UNNC Study 1.1 ${options.sourceSha}`
+    )
+      return false;
     const oldBindings = before.resources.bindings;
     const newBindings = candidate.resources.bindings;
     const old = inspect(oldBindings),

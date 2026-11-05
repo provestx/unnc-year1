@@ -19,7 +19,9 @@ const closed = {
   type: "plain_text",
   text: "false",
 };
+const sha = "a".repeat(40);
 const version = (bindings) => ({
+  annotations: { "workers/message": `UNNC Study 1.1 ${sha}` },
   resources: {
     bindings,
     script_runtime: { assets: { run_worker_first: true } },
@@ -40,6 +42,7 @@ test("closed range proposal adds only the browser and false switch", () => {
     closedRangeCandidateConfiguration(
       version(base),
       version([...base, browser, closed]),
+      { sourceSha: sha },
     ),
     true,
   );
@@ -47,6 +50,7 @@ test("closed range proposal adds only the browser and false switch", () => {
     closedRangeCandidateConfiguration(
       version(base),
       version([...base, browser, { ...closed, text: "true" }]),
+      { sourceSha: sha },
     ),
     false,
   );
@@ -54,6 +58,7 @@ test("closed range proposal adds only the browser and false switch", () => {
     closedRangeCandidateConfiguration(
       version(base),
       version([...base, { ...browser, type: "service" }, closed]),
+      { sourceSha: sha },
     ),
     false,
   );
@@ -67,6 +72,23 @@ test("closed range proposal adds only the browser and false switch", () => {
         browser,
         closed,
       ]),
+      { sourceSha: sha },
+    ),
+    false,
+  );
+  assert.equal(
+    closedRangeCandidateConfiguration(
+      version(base),
+      version([...base, browser, closed]),
+      { sourceSha: "b".repeat(40) },
+    ),
+    false,
+  );
+  assert.equal(
+    closedRangeCandidateConfiguration(
+      version(base),
+      { ...version([...base, browser, closed]), annotations: {} },
+      { sourceSha: sha },
     ),
     false,
   );
@@ -104,6 +126,7 @@ test("existing exact browser and closed switch are inherited", () => {
     closedRangeCandidateConfiguration(
       version(existing),
       version(structuredClone(existing)),
+      { sourceSha: sha },
     ),
     true,
   );
