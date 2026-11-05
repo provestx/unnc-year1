@@ -1222,6 +1222,46 @@ test("late grant/source invalidation or permit expiry after dispatch keeps reser
     await assert.rejects(execute(f.executor(), r), rejected("UNAVAILABLE"));
   }
 });
+test("a stale final maintenance observation cannot prove that legacy transport is stopped", async (t) => {
+  const f = await fixture(t),
+    r = await f.prepare();
+  let checks = 0,
+    closed = false,
+    sends = 0,
+    observed,
+    release;
+  const entered = new Promise((resolve) => (observed = resolve));
+  const paused = new Promise((resolve) => (release = resolve));
+  const runner = f.executor({
+    revalidate: async () => {
+      checks++;
+      if (checks === 3) {
+        const wasOpen = !closed;
+        observed();
+        await paused;
+        if (!wasOpen) throw Error("MAINTENANCE_CLOSED");
+      }
+    },
+    transport: async () => {
+      assert.equal(closed, true);
+      sends++;
+      return response();
+    },
+  });
+  const running = execute(runner, r);
+  try {
+    await entered;
+    closed = true;
+  } finally {
+    release();
+  }
+  await running;
+  assert.equal(
+    sends,
+    1,
+    "a previously observed open state can outlive closure",
+  );
+});
 test("unknown response/usage/settlement and unsafe duplicate JSON retain full reservation and never replay send", async (t) => {
   for (const condition of [
     "transport_loss",
