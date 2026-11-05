@@ -42,7 +42,7 @@ async function bucketSnapshot(bucket) {
 const apiFor = (t) =>
   stage2Api(t, {
     additionalExports:
-      'export * from "./cloud/access/site-maintenance.ts";export * from "./cloud/production-assembly.ts";export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/production-deepseek.ts";export * from "./cloud/model-request-proof.ts";export {hasNativeAccountPolicy} from "./cloud/accounts.ts";export {sessionRole} from "./cloud/handler.ts";',
+      'export * from "./cloud/access/site-maintenance.ts";export * from "./cloud/production-assembly.ts";export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/production-deepseek.ts";export * from "./cloud/model-request-proof.ts";export {hasNativeAccountPolicy} from "./cloud/accounts.ts";export {sessionRole} from "./cloud/handler.ts";export {createProductionRangeInfrastructure} from "./cloud/production-range-infrastructure.ts";',
   });
 const setting = (enabled) => ({
   enabled,
@@ -393,6 +393,7 @@ test("configured range runtime fails closed without infrastructure and shares th
     r2Buckets,
   });
   await learningSchema(f);
+  for (const sql of largeUploadSchemaPlan().statements) await f.run(sql);
   Object.assign(f.env, {
     ACCOUNT_PREVIEW: undefined,
     ACCOUNT_PREVIEW_HTTP_ORIGIN: undefined,
@@ -409,35 +410,73 @@ test("configured range runtime fails closed without infrastructure and shares th
     /Range upload infrastructure unavailable/,
   );
   assert.equal(api.stage2Runtime(f.env), undefined);
-  const pdfRenderer = {
-    async render() {
-      throw Error("no render on construction");
-    },
-  };
-  const imageRenderer = {
-    async render() {
-      throw Error("no render on construction");
-    },
-  };
-  const writerGuard = {
-    createDispatch() {
-      return async () => {
-        throw Error("no dispatch in this test");
-      };
-    },
-  };
-  const infrastructure = {
+  const pdfModule = Uint8Array.of(1, 2),
+    pdfWorker = Uint8Array.of(3, 4);
+  const infrastructure = await api.createProductionRangeInfrastructure({
     bucket: f.env.MATERIAL_ORIGINALS,
-    pdfRenderer,
-    imageRenderer,
-    writerGuard,
-  };
+    browserBinding: {},
+    async launch() {
+      throw Error("no render on construction");
+    },
+    pdfAssets: {
+      pdfModule,
+      pdfWorker,
+      pdfModuleSha256: await api.bytesHash(pdfModule),
+      pdfWorkerSha256: await api.bytesHash(pdfWorker),
+    },
+  });
+  assert.equal(infrastructure.writerGuard, undefined);
+  const imageRenderer = infrastructure.imageRenderer;
   const runtime = await api.ensureConfiguredProductionRuntime(
     f.env,
     undefined,
     infrastructure,
   );
   assert.equal(api.stage2Runtime(f.env), runtime);
+  const operationId = crypto.randomUUID();
+  const start = await f.request(ALICE, "/intake/large-start", {
+    method: "POST",
+    input: {
+      contractVersion: "unnc-stage2-v1",
+      operationId,
+      filename: "synthetic.pdf",
+      byteLength: 3,
+      originalSha256: "a".repeat(64),
+      courseId: COURSE.courseId,
+      generateExercises: false,
+      reviewBeforeArchive: true,
+    },
+  });
+  start.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(ALICE));
+  const started = await runtime.request(start);
+  assert.equal(started.status, 200, await started.clone().text());
+  assert.equal((await started.json()).state, "uploading");
+  const other = await f.request(
+    BOB,
+    "/intake/large-status?operationId=" + operationId,
+  );
+  other.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(BOB));
+  assert.equal((await runtime.request(other)).status, 404);
+  await f.run(
+    "INSERT INTO task_sync_state(id,payload) VALUES('site:maintenance',?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
+    JSON.stringify(setting(true)),
+  );
+  const closed = await f.request(ALICE, "/intake/large-start", {
+    method: "POST",
+    input: {
+      contractVersion: "unnc-stage2-v1",
+      operationId: crypto.randomUUID(),
+      filename: "closed.pdf",
+      byteLength: 3,
+      originalSha256: "a".repeat(64),
+      courseId: COURSE.courseId,
+      generateExercises: false,
+      reviewBeforeArchive: true,
+    },
+  });
+  closed.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(ALICE));
+  assert.equal((await runtime.request(closed)).status, 503);
+
   assert.equal(
     await api.ensureConfiguredProductionRuntime(
       f.env,
@@ -747,7 +786,10 @@ test("configured production wiring parses a private original, recognizes real qu
       type: recognition ? "disabled" : "enabled",
     });
     assert.equal(body.reasoning_effort, recognition ? undefined : "low");
-    assert.equal(body.max_tokens, 8192);
+    assert.equal(
+      body.max_tokens,
+      !recognition && input.answers.length === 1 ? 6144 : 8192,
+    );
     sends.push(input);
     const output =
       input.domain === "unnc-intake-model-v1"
@@ -937,32 +979,8 @@ test("configured production wiring parses a private original, recognizes real qu
       answer: "The next best alternative forgone.",
     },
   });
-  // PR116 requires a confirmed current answer for every selected question.
-  // A partial round must fail before either model dispatch or quota reservation.
-  const partial = await call(
-    ALICE,
-    "/learning/grade",
-    {
-      method: "POST",
-      input: {
-        contractVersion: "unnc-stage2-v1",
-        operationId: crypto.randomUUID(),
-        sessionId: opened.receipt.sessionId,
-        expectedRevision: saved.receipt.revision,
-      },
-    },
-    422,
-  );
-  assert.equal(partial.error.code, "INVALID_INPUT");
-  assert.equal(sends.length, 1, "A partial round never dispatches grading");
-  assert.equal(
-    (
-      await f.DB.prepare(
-        "SELECT COUNT(*) AS n FROM ai_daily_usage WHERE purpose='practice'",
-      ).first()
-    ).n,
-    0,
-  );
+  // This end-to-end case exercises one complete round. Per-question
+  // submission and untouched questions are covered by learning-partial-feedback.
   for (const questionId of source.questionIds.slice(1)) {
     saved = await call(ALICE, "/learning/answer", {
       method: "POST",
@@ -1119,28 +1137,24 @@ test("configured production wiring parses a private original, recognizes real qu
     intakeId: bobStatus.intakeId,
     expectedRevision: bobStatus.revision,
   };
-  const limited = await call(BOB, "/intake/draft", {
+  // Monetary ceilings are disabled. Previously recorded costs do not block
+  // this explicit retry, and replay must not send it a second time.
+  const retried = await call(BOB, "/intake/draft", {
     method: "POST",
     input: retryInput,
   });
-  assert.deepEqual(limited.failure, { code: "USAGE_LIMIT", retryable: true });
-  assert.equal(limited.modelJob.state, "failed");
-  assert.deepEqual(limited.draft, bobStatus.draft);
-  assert.deepEqual(limited.receipt, bobStatus.receipt);
+  assert.equal(retried.failure, null);
+  assert.equal(retried.modelJob.state, "complete");
+  assert.equal(sends.length, 4);
   assert.deepEqual(
     await bucketSnapshot(f.r2.MATERIAL_ORIGINALS),
     objectsBeforeLimit,
   );
-  assert.equal(
-    sends.length,
-    3,
-    "refused upload recognition sends no model request",
-  );
   assert.deepEqual(
     await call(BOB, "/intake/draft", { method: "POST", input: retryInput }),
-    limited,
+    retried,
   );
-  assert.equal(sends.length, 3, "same refused operation is a receipt replay");
+  assert.equal(sends.length, 4, "replay never sends recognition twice");
   assert.equal(
     (
       await f.DB.prepare(
@@ -1150,21 +1164,6 @@ test("configured production wiring parses a private original, recognizes real qu
     0,
   );
   await f.run("DELETE FROM ai_daily_usage WHERE attempt_id=?", capAttempt);
-  const retried = await call(BOB, "/intake/draft", {
-    method: "POST",
-    input: {
-      ...retryInput,
-      operationId: crypto.randomUUID(),
-      expectedRevision: limited.revision,
-    },
-  });
-  assert.equal(retried.failure, null);
-  assert.equal(retried.modelJob.state, "complete");
-  assert.equal(
-    sends.length,
-    4,
-    "a new explicit operation may send once after allowance becomes available",
-  );
   const bobConfirmed = await call(BOB, "/intake/confirm", {
     method: "POST",
     input: f.confirmation(retried),
@@ -1384,25 +1383,23 @@ test("configured production wiring parses a private original, recognizes real qu
     7_000_000 - practiceSpent,
   );
   const reserveGrade = await answerOne(BOB, bobSource);
-  const reserved = await call(
-    BOB,
-    "/learning/grade",
-    {
-      method: "POST",
-      input: reserveGrade,
-    },
-    429,
+  const reserved = await call(BOB, "/learning/grade", {
+    method: "POST",
+    input: reserveGrade,
+  });
+  assert.ok(reserved.receipt);
+  assert.equal(
+    sends.length,
+    7,
+    "recorded monetary spending does not block grading",
   );
-  assert.equal(reserved.error.code, "USAGE_LIMIT");
-  assert.equal(sends.length, 6, "the upload reserve cannot fund practice");
   const reserveSession = await call(
     BOB,
     "/learning/session?sessionId=" + reserveGrade.sessionId,
   );
-  assert.equal(reserveSession.remaining.practiceCostMicros, 0);
   assert.ok(reserveSession.remaining.questions > 0);
-  assert.equal(reserveSession.session.job.delivery, "not_sent");
-  assert.equal(reserveSession.session.answers[0].grade, null);
+  assert.equal(reserveSession.session.job.state, "complete");
+  assert.equal(reserveSession.session.answers[0].grade.verdict, "correct");
   const reserveForm = new FormData();
   reserveForm.set("contractVersion", "unnc-stage2-v1");
   reserveForm.set("operationId", crypto.randomUUID());
@@ -1428,7 +1425,7 @@ test("configured production wiring parses a private original, recognizes real qu
     "/intake/status?intakeId=" + reserveUpload.intakeId,
   );
   assert.equal(reserveStaged.state, "staged");
-  assert.equal(sends.length, 6, "Background and GET must not dispatch AI");
+  assert.equal(sends.length, 7, "Background and GET must not dispatch AI");
   const reserveParsed = await call(BOB, "/intake/draft", {
     method: "POST",
     input: {
@@ -1443,7 +1440,7 @@ test("configured production wiring parses a private original, recognizes real qu
     "queued",
     JSON.stringify(reserveParsed),
   );
-  assert.equal(sends.length, 6, "Foreground parse must not dispatch the model");
+  assert.equal(sends.length, 7, "Foreground parse must not dispatch the model");
   await call(BOB, "/intake/draft", {
     method: "POST",
     input: {
@@ -1461,8 +1458,8 @@ test("configured production wiring parses a private original, recognizes real qu
   assert.equal(reserveStatus.draft.value.recallQuestions.length, 5);
   assert.equal(
     sends.length,
-    7,
-    "upload recognition still uses its protected reserve",
+    8,
+    "upload recognition proceeds with monetary ceilings disabled",
   );
   assert.ok(
     (await bucketSnapshot(f.r2.MATERIAL_ORIGINALS)).length >

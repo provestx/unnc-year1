@@ -159,9 +159,21 @@ export function createStage2Modules(
     throw new IntakeError("INVALID_INPUT");
   if (options.largeImageRangeRenderer && options.largeImageParser)
     throw new IntakeError("INVALID_INPUT");
-  if (options.largeImageRangeRenderer && options.modelDomainPorts && !matchesLargeRangeImageRenderer(options.modelDomainPorts, options.largeImageRangeRenderer))
+  if (
+    options.largeImageRangeRenderer &&
+    options.modelDomainPorts &&
+    !matchesLargeRangeImageRenderer(
+      options.modelDomainPorts,
+      options.largeImageRangeRenderer,
+    )
+  )
     throw new IntakeError("UNAVAILABLE", 503);
-  if (options.largeImageRangeRenderer && (!options.largeUploads || !options.largeUploadBucket || !options.largeUploadGuard || typeof options.largeImageRangeRenderer.render !== "function"))
+  if (
+    options.largeImageRangeRenderer &&
+    (!options.largeUploads ||
+      !options.largeUploadBucket ||
+      typeof options.largeImageRangeRenderer.render !== "function")
+  )
     throw new IntakeError("UNAVAILABLE", 503);
   if (options.largePdfRangeRenderer && options.largePdfParser)
     throw new IntakeError("INVALID_INPUT");
@@ -169,15 +181,12 @@ export function createStage2Modules(
     options.largePdfRangeRenderer &&
     (!options.largeUploads ||
       !options.largeUploadBucket ||
-      !options.largeUploadGuard ||
       typeof options.largePdfRangeRenderer.render !== "function")
   )
     throw new IntakeError("UNAVAILABLE", 503);
   if (
     options.largeOfficeRangeParser &&
-    (!options.largeUploads ||
-      !options.largeUploadBucket ||
-      !options.largeUploadGuard)
+    (!options.largeUploads || !options.largeUploadBucket)
   )
     throw new IntakeError("UNAVAILABLE", 503);
   if (options.largeUploads && !options.largeUploadBucket)
@@ -293,7 +302,9 @@ export function createStage2Modules(
     allowLargeOffice: Boolean(
       options.largeOfficeParser || options.largeOfficeRangeParser,
     ),
-    allowLargeImages: Boolean(options.largeImageParser || options.largeImageRangeRenderer),
+    allowLargeImages: Boolean(
+      options.largeImageParser || options.largeImageRangeRenderer,
+    ),
     ...(options.largeUploads && options.largeUploadBucket
       ? {
           largeOriginalStorage: new R2LargeUploadStorage(
@@ -694,7 +705,9 @@ export function createStage2Modules(
             office: Boolean(
               options.largeOfficeParser || options.largeOfficeRangeParser,
             ),
-            image: Boolean(options.largeImageParser || options.largeImageRangeRenderer),
+            image: Boolean(
+              options.largeImageParser || options.largeImageRangeRenderer,
+            ),
           },
           ...(guardedLargeUploadDispatch
             ? { largeUploadDispatch: guardedLargeUploadDispatch }
