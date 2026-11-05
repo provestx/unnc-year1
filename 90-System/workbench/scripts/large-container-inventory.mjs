@@ -72,3 +72,51 @@ export async function assertLargeContainerInventoryAvailable(
   }
   throw Error("Container inventory pagination limit reached");
 }
+
+// Before a DO namespace exists, check the complete provider inventory for the
+// three reserved names. Namespace collisions are checked again after migration.
+export async function verifyLargeApplicationNamesAvailable({
+  request = fetch,
+  token = process.env.CLOUDFLARE_API_TOKEN,
+} = {}) {
+  if (typeof token !== "string" || !token)
+    throw Error("Container inventory check unavailable");
+  const names = new Set([
+      "unnc-study-large-pdf",
+      "unnc-study-large-office",
+      "unnc-study-large-image",
+    ]),
+    seen = new Set();
+  let pageToken;
+  for (let page = 0; page < 50; page++) {
+    const url = new URL(
+      `https://api.cloudflare.com/client/v4/accounts/${accountId}/containers/applications`,
+    );
+    url.searchParams.set("per_page", "100");
+    if (pageToken) url.searchParams.set("page_token", pageToken);
+    const response = await request(url, {
+      headers: { Authorization: `Bearer ${token}` },
+      redirect: "error",
+      signal: AbortSignal.timeout(30000),
+    });
+    const body = await response.json();
+    if (
+      !response.ok ||
+      body?.success !== true ||
+      !Array.isArray(body.result) ||
+      !body.result_info ||
+      typeof body.result_info !== "object"
+    )
+      throw Error("Container inventory response unavailable");
+    for (const item of body.result)
+      if (!item || typeof item.name !== "string" || names.has(item.name))
+        throw Error("Container application inventory ambiguous or occupied");
+    const next = body.result_info.next_page_token;
+    if (next === undefined || next === null || next === "") return true;
+    if (typeof next !== "string" || next.length > 2048 || seen.has(next))
+      throw Error("Container inventory pagination ambiguous");
+    seen.add(next);
+    pageToken = next;
+  }
+  throw Error("Container inventory pagination limit reached");
+}

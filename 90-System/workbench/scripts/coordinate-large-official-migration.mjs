@@ -82,6 +82,15 @@ export async function coordinateOfficialLargeMigration({
     !before.migrationTag
   )
     throw Error("Exact active baseline unavailable");
+  if (
+    state.recoveredUnknownUpload &&
+    (state.recoveredUnknownUpload.outcome !== "unknown" ||
+      state.recoveredUnknownUpload.decision !==
+        "user-approved-distinct-official-migration" ||
+      state.recoveredUnknownUpload.priorActiveVersionId !== before.active.id ||
+      state.recoveredUnknownUpload.priorMigrationTag !== before.migrationTag)
+  )
+    throw Error("Recovered upload baseline changed");
   const artifact = await serialize({
     active: before.active,
     sha,

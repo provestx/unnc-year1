@@ -210,3 +210,24 @@ test("changed baseline, missing image and ambiguous deployment readback remain b
   await assert.rejects(coordinateOfficialLargeMigration(uncertain.opts));
   assert.equal(uncertain.getCalls(), 1);
 });
+
+test("recovered migration refuses any change to the recorded old active version or migration tag", async () => {
+  for (const change of [
+    { priorActiveVersionId: newId, priorMigrationTag: "v1" },
+    { priorActiveVersionId: oldId, priorMigrationTag: "wrong" },
+  ]) {
+    const f = fixture();
+    await f.opts.checkpoint.update({
+      recoveredUnknownUpload: {
+        ...change,
+        outcome: "unknown",
+        decision: "user-approved-distinct-official-migration",
+      },
+    });
+    await assert.rejects(
+      coordinateOfficialLargeMigration(f.opts),
+      /baseline changed/,
+    );
+    assert.equal(f.getCalls(), 0);
+  }
+});

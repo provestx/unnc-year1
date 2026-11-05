@@ -9,12 +9,26 @@ on:
           - code
           - large-health
           - large-provision
+          - large-observe
           - large-migrate
           - large-activate
         default: code
         required: true
       expected_sha:
         description: Exact reviewed main SHA for large-migrate or large-activate
+        type: string
+        required: false
+      recover_unknown_upload:
+        description: Explicitly recover the documented old version-upload incident
+        type: boolean
+        default: false
+        required: false
+      failed_provision_run_id:
+        description: Exact failed provisioning run ID for recovery
+        type: string
+        required: false
+      expected_active_version:
+        description: Full active Worker version ID for recovery
         type: string
         required: false
 permissions:
@@ -69,6 +83,9 @@ jobs:
     if: github.ref == 'refs/heads/main' && inputs.release_kind == 'large-provision'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    env:
+      UNNC_LEASE_OWNER: large-provision-${{ github.run_id }}-${{ github.run_attempt }}
+      EXPECTED_RELEASE_SHA: ${{ github.sha }}
     defaults:
       run:
         working-directory: 90-System/workbench
@@ -76,6 +93,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -87,9 +105,75 @@ jobs:
         env:
           CLOUDFLARE_DEPLOY: "1"
           CLOUDFLARE_CF_FETCH_ENABLED: "false"
+      - name: Resolve backup directories
+        env:
+          BACKUP_PATH: ${{ runner.temp }}/large-provision-backup
+          VERIFIED_PATH: ${{ runner.temp }}/large-provision-readback
+        run: |
+          echo "RELEASE_BACKUP_DIR=$BACKUP_PATH" >> "$GITHUB_ENV"
+          echo "RELEASE_VERIFIED_BACKUP_DIR=$VERIFIED_PATH" >> "$GITHUB_ENV"
+      - name: Acquire shared study lease
+        id: lease
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node ../cloud-backup/lease.mjs acquire
+      - name: Capture D1 recovery backup
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/release-backup.mjs
+      - name: Save private recovery artifact
+        id: backup
+        uses: actions/upload-artifact@v4
+        with:
+          name: large-provision-backup-${{ github.run_id }}
+          path: ${{ runner.temp }}/large-provision-backup/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Read back same-run backup artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: large-provision-backup-${{ github.run_id }}
+          path: ${{ runner.temp }}/large-provision-readback/
       - name: Provision closed parsers and verify private health
         run: node scripts/run-large-provision-release.mjs
         env:
+          OFFICIAL_DO_MIGRATION_ENABLED: "true"
+          RECOVER_UNKNOWN_UPLOAD: ${{ inputs.recover_unknown_upload }}
+          FAILED_PROVISION_RUN_ID: ${{ inputs.failed_provision_run_id }}
+          EXPECTED_ACTIVE_VERSION: ${{ inputs.expected_active_version }}
+          RELEASE_BACKUP_ARTIFACT_ID: ${{ steps.backup.outputs.artifact-id }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+      - name: Release own lease
+        if: always() && steps.lease.outcome == 'success'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node ../cloud-backup/lease.mjs release
+
+  large-observe:
+    if: github.ref == 'refs/heads/main' && inputs.release_kind == 'large-observe'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: 90-System/workbench
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: 90-System/workbench/package-lock.json
+      - run: npm run install:ci
+      - name: Record unresolved upload observation
+        run: node scripts/run-large-upload-observation.mjs
+        env:
+          EXPECTED_RELEASE_SHA: ${{ inputs.expected_sha }}
+          FAILED_PROVISION_RUN_ID: ${{ inputs.failed_provision_run_id }}
+          EXPECTED_ACTIVE_VERSION: ${{ inputs.expected_active_version }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           GH_TOKEN: ${{ github.token }}
 
