@@ -5,6 +5,8 @@ import {
   runRangeClosedHandoff,
   verifyFailedMigrationRun,
   verifyMigrationRecoverySource,
+  verifyFailedActivationRun,
+  verifyCutoverRecoverySource,
 } from "../scripts/range-closed-handoff.mjs";
 import { largeReleaseCheckpointKey } from "../scripts/large-release-interlock.mjs";
 import { personalReleaseTargets as target } from "../scripts/personal-release-targets.mjs";
@@ -285,6 +287,188 @@ test("0024 recovery requires the exact failed run and restricts source changes",
   assert.throws(
     () =>
       verifyMigrationRecoverySource(old, next, {
+        run: (program, args) =>
+          args[0] === "diff" ? "90-System/workbench/cloud/worker.ts\0" : "",
+      }),
+    /unconfirmed/,
+  );
+});
+
+async function cutoverRecoveryFixture() {
+  const x = fixture(),
+    oldSha = "b".repeat(40),
+    stageId = "33333333-3333-4333-8333-333333333333";
+  x.sql.exec(
+    "CREATE TABLE workbench_migration_journal(migration_id TEXT); INSERT INTO workbench_migration_journal VALUES('0024'); CREATE TABLE material_large_upload_operations(id TEXT); CREATE TABLE workbench_snapshot(id TEXT PRIMARY KEY,payload TEXT)",
+  );
+  const checkpoint = {
+    phase: "cutover-zero-selected",
+    sourceSha: oldSha,
+    candidateVersionId: oldId,
+    activationVersionId: stageId,
+    activationRunId: "99",
+    activationOwner: "old-owner",
+    migration0024Verified: true,
+    migrationRunId: "88",
+    migrationBackupSha256: "d".repeat(64),
+    migrationBackupArtifactId: "77",
+    rangeHandoff: { priorCheckpoint: x.prior },
+  };
+  x.sql
+    .prepare("UPDATE task_sync_state SET payload=? WHERE id=?")
+    .run(JSON.stringify(checkpoint), largeReleaseCheckpointKey);
+  const version = structuredClone(await x.args.readCandidate(newId));
+  version.annotations["workers/message"] = `UNNC Study 1.1 ${oldSha}`;
+  version.resources.script_runtime = { assets: { run_worker_first: true } };
+  const before = { id: oldId, version },
+    next = structuredClone(version);
+  next.resources.bindings = next.resources.bindings
+    .filter((b) => b.name !== "LARGE_RANGE_UPLOADS_ENABLED")
+    .concat(
+      [
+        "LARGE_UPLOADS_ENABLED",
+        "LARGE_OFFICE_UPLOADS_ENABLED",
+        "LARGE_IMAGE_UPLOADS_ENABLED",
+        "LARGE_RANGE_UPLOADS_ENABLED",
+      ].map((name) => ({ name, type: "plain_text", text: "true" })),
+      [{ name: "WORKER_VERSION_METADATA", type: "version_metadata" }],
+    );
+  const staged = { active: before, candidate: { id: stageId, version: next } };
+  x.setCurrent(before);
+  const ordinaryRead = x.args.readActive;
+  x.args.readActive = async () => {
+    const value = await ordinaryRead();
+    if (value.id === oldId)
+      throw Error("A split deployment needs an explicit rollback decision");
+    return value;
+  };
+  x.args.env.RECOVER_CUTOVER_RUN_ID = "99";
+  x.args.verifyActivationRun = async () => {};
+  x.args.verifyCutoverSource = async () => {};
+  x.args.database = async () => ({});
+  x.args.inspectMigration = async () => ({
+    state: "already-applied-readback-confirmed",
+    migration: "0024",
+  });
+  x.args.readStaged = async () => structuredClone(staged);
+  return { ...x, checkpoint, staged };
+}
+test("failed owner handoff refreshes the closed version and preserves migration history", async () => {
+  const x = await cutoverRecoveryFixture();
+  const result = await runRangeClosedHandoff(x.args);
+  assert.equal(result.phase, "range-ready");
+  const record = JSON.parse(
+    (
+      await x.query("SELECT payload FROM task_sync_state WHERE id=?", [
+        largeReleaseCheckpointKey,
+      ])
+    ).results[0].payload,
+  );
+  assert.deepEqual(record.rangeHandoff.priorCutoverAttempt, x.checkpoint);
+  assert.equal(record.migration0024Verified, true);
+  assert.equal(record.migrationRunId, "88");
+});
+test("cutover recovery refuses an installed fence or missing migration", async () => {
+  for (const mutation of [
+    "INSERT INTO workbench_snapshot VALUES('model-dispatch-fence:v1','{}')",
+    "DELETE FROM workbench_migration_journal WHERE migration_id='0024'",
+  ]) {
+    const x = await cutoverRecoveryFixture();
+    x.sql.exec(mutation);
+    await assert.rejects(
+      runRangeClosedHandoff(x.args),
+      /requires reconciliation/,
+    );
+    assert.deepEqual(
+      JSON.parse(
+        (
+          await x.query("SELECT payload FROM task_sync_state WHERE id=?", [
+            largeReleaseCheckpointKey,
+          ])
+        ).results[0].payload,
+      ),
+      x.checkpoint,
+    );
+  }
+});
+test("cutover recovery refuses an unconfirmed migration receipt or changed 0% candidate", async () => {
+  const x = await cutoverRecoveryFixture();
+  x.args.inspectMigration = async () => ({ state: "unknown" });
+  await assert.rejects(
+    runRangeClosedHandoff(x.args),
+    /0024 receipt unconfirmed/,
+  );
+  const y = await cutoverRecoveryFixture();
+  y.args.readStaged = async () => ({
+    ...y.staged,
+    candidate: { ...y.staged.candidate, id: newId },
+  });
+  await assert.rejects(
+    runRangeClosedHandoff(y.args),
+    /staged candidate unavailable/,
+  );
+});
+test("cutover recovery refuses a fence installed at checkpoint commit", async () => {
+  const x = await cutoverRecoveryFixture(),
+    query = x.args.query;
+  let uploads = 0;
+  x.args.upload = async () => {
+    uploads++;
+    throw Error("unexpected");
+  };
+  x.args.query = async (sql, params) => {
+    if (sql.startsWith("UPDATE task_sync_state SET payload="))
+      x.sql.exec(
+        "INSERT INTO workbench_snapshot VALUES('model-dispatch-fence:v1','{}')",
+      );
+    return query(sql, params);
+  };
+  await assert.rejects(runRangeClosedHandoff(x.args), /checkpoint changed/);
+  assert.equal(uploads, 0);
+});
+test("cutover recovery requires exact failed run and only reviewed UI source", () => {
+  const old = "b".repeat(40),
+    next = "a".repeat(40),
+    previous = { activationRunId: "99", sourceSha: old };
+  const metadata = {
+    status: "completed",
+    conclusion: "failure",
+    event: "workflow_dispatch",
+    workflowName: "Publish site",
+    headSha: old,
+    jobs: [
+      {
+        name: "large-activate",
+        steps: [
+          { name: "Activate after coordinated checks", conclusion: "failure" },
+          { name: "Release own lease", conclusion: "success" },
+        ],
+      },
+    ],
+  };
+  assert.doesNotThrow(() =>
+    verifyFailedActivationRun(previous, {
+      run: () => JSON.stringify(metadata),
+    }),
+  );
+  assert.throws(
+    () =>
+      verifyFailedActivationRun(previous, {
+        run: () => JSON.stringify({ ...metadata, status: "in_progress" }),
+      }),
+    /unconfirmed/,
+  );
+  assert.doesNotThrow(() =>
+    verifyCutoverRecoverySource(old, next, {
+      run: (program, args) =>
+        args[0] === "diff"
+          ? "90-System/workbench/app/account/owner-dispatch-cutover.tsx\0"
+          : "",
+    }),
+  );
+  assert.throws(
+    () =>
+      verifyCutoverRecoverySource(old, next, {
         run: (program, args) =>
           args[0] === "diff" ? "90-System/workbench/cloud/worker.ts\0" : "",
       }),

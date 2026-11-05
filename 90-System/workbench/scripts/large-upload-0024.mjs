@@ -9,6 +9,7 @@ import {
 } from "./production-migration-ledger.mjs";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import { dispatchFenceDefinitionHashes } from "./confirm-scan-cutover.mjs";
 import {
   fixedErasure,
   fixedErasureSetup,
@@ -207,7 +208,39 @@ export async function migrateLargeUploads(
     )
       return fail();
   }
-  const baseline = catalog.filter((row) => row.name !== plan.table),
+  const done = entries.find((row) => row.migration_id === "0024");
+  const fenceNames = Object.keys(dispatchFenceDefinitionHashes);
+  const fenceObjects = catalog.filter((row) => fenceNames.includes(row.name));
+  const fenceMarker = await db
+    .prepare(
+      "SELECT payload FROM workbench_snapshot WHERE id='model-dispatch-fence:v1'",
+    )
+    .first();
+  let receiptCatalog = catalog;
+  if (fenceObjects.length || fenceMarker) {
+    // Only an already-applied migration may be read back with a later,
+    // fully verified dispatch fence. Initial migration never accepts one.
+    if (
+      !done ||
+      !readOnly ||
+      requireNew ||
+      fenceObjects.length !== fenceNames.length ||
+      fenceMarker?.payload !== JSON.stringify({ version: 1 })
+    )
+      return fail();
+    for (const item of fenceObjects) {
+      if (
+        item.type !== "trigger" ||
+        typeof item.sql !== "string" ||
+        createHash("sha256")
+          .update(item.sql.replace(/\s+/g, " ").replace(/;\s*$/, "").trim())
+          .digest("hex") !== dispatchFenceDefinitionHashes[item.name]
+      )
+        return fail();
+    }
+    receiptCatalog = catalog.filter((row) => !fenceNames.includes(row.name));
+  }
+  const baseline = receiptCatalog.filter((row) => row.name !== plan.table),
     before = migrationSchemaHash(baseline);
   const predecessor23 = entries.find((row) => row.migration_id === "0023");
   let historicalBaseline = baseline,
@@ -286,12 +319,11 @@ export async function migrateLargeUploads(
     ...baseline,
     { name: plan.table, type: "table", sql: plan.statements[0] },
   ]);
-  const done = entries.find((row) => row.migration_id === "0024");
   if (done) {
     // The initial release uses a D1-only backup: do not treat it as a backup
     // of any large uploads that might already exist on a later invocation.
     if (requireNew) fail();
-    if (migrationSchemaHash(catalog) !== after) fail();
+    if (migrationSchemaHash(receiptCatalog) !== after) fail();
     const receipt = verifiedReceipt(done, "0024", plan.sha256, before, after);
     return {
       state: "already-applied-readback-confirmed",

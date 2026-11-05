@@ -1,7 +1,7 @@
 // Read-only release checkpoint: never re-dispatch model work or mutate D1.
 import { createHash } from "node:crypto";
 import { d1 } from "../../cloud-backup/cloud-api.mjs";
-const hashes = Object.freeze({
+export const dispatchFenceDefinitionHashes = Object.freeze({
   model_dispatch_permit_precedes_attempt:
     "72cadf9db3235ea4decd4da59226932f3d6b371a9df39547388084b00aaf0ce5",
   model_dispatch_fence_update:
@@ -41,10 +41,10 @@ export async function confirmScanCutover(receipt, { query = d1 } = {}) {
     result.results.every(
       ({ name, sql }) =>
         typeof sql === "string" &&
-        Object.hasOwn(hashes, name) &&
+        Object.hasOwn(dispatchFenceDefinitionHashes, name) &&
         createHash("sha256")
           .update(sql.replace(/\s+/g, " ").replace(/;\s*$/, "").trim())
-          .digest("hex") === hashes[name],
+          .digest("hex") === dispatchFenceDefinitionHashes[name],
     )
   );
 }

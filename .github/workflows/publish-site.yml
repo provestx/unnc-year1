@@ -39,6 +39,10 @@ on:
         type: boolean
         default: false
         required: false
+      recover_cutover_run_id:
+        description: Exact failed owner cutover run ID for guarded recovery
+        type: string
+        required: false
       recover_migration_0024_run_id:
         description: Exact failed 0024 run ID for guarded recovery
         type: string
@@ -345,6 +349,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           GH_TOKEN: ${{ github.token }}
           RECOVER_MIGRATION_0024_RUN_ID: ${{ inputs.recover_migration_0024_run_id }}
+          RECOVER_CUTOVER_RUN_ID: ${{ inputs.recover_cutover_run_id }}
       - name: Release own lease
         if: always() && steps.lease.outcome == 'success'
         env:
