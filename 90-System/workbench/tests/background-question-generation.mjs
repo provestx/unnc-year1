@@ -15,7 +15,7 @@ import { unzipSync, zipSync, strToU8 } from "fflate";
 const apiFor = (t) =>
   stage2Api(t, {
     additionalExports:
-      'export * from "./cloud/access/site-maintenance.ts";export * from "./cloud/production-assembly.ts";export * from "./cloud/production-deepseek.ts";export * from "./cloud/model-request-proof.ts";export {hasNativeAccountPolicy} from "./cloud/accounts.ts";export {sessionRole} from "./cloud/handler.ts";export {temporaryQuotaActive} from "./cloud/intake/quota-window.ts";',
+      'export * from "./cloud/access/site-maintenance.ts";export * from "./cloud/production-assembly.ts";export * from "./cloud/production-deepseek.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/intake/automatic-runner-lease.ts";export {hasNativeAccountPolicy} from "./cloud/accounts.ts";export {sessionRole} from "./cloud/handler.ts";export {temporaryQuotaActive} from "./cloud/intake/quota-window.ts";',
   });
 async function learningSchema(f) {
   for (const name of [
@@ -65,7 +65,13 @@ test("queued regeneration stays account-scoped and completes in background", asy
     rejectRecall = false,
     rejectRecallAt = 0,
     addUnrelatedCourse = false,
-    includeInvalidQuestion = false;
+    includeInvalidQuestion = false,
+    recallGate = null,
+    onRecallStarted = () => {},
+    mixedGate = null,
+    onMixedStarted = () => {},
+    expireOnReadIntake = null,
+    runnerExpired = false;
   const previousFetch = globalThis.fetch;
   t.after(() => {
     globalThis.fetch = previousFetch;
@@ -80,6 +86,14 @@ test("queued regeneration stays account-scoped and completes in background", asy
     });
     assert.equal(body.reasoning_effort, recallOnly ? "low" : undefined);
     sends.push(input);
+    if (mixedGate) {
+      onMixedStarted();
+      await mixedGate;
+    }
+    if (recallOnly && recallGate) {
+      onRecallStarted();
+      await recallGate;
+    }
     if (recallOnly && rejectRecallAt > 0 && --rejectRecallAt === 0)
       return Response.json(
         { error: { code: "synthetic_rejection" } },
@@ -186,11 +200,53 @@ test("queued regeneration stays account-scoped and completes in background", asy
       usage: { prompt_tokens: 1000, completion_tokens: 10, total_tokens: 1010 },
     });
   };
+  const originals = new Proxy(f.r2.MATERIAL_ORIGINALS, {
+    get(target, key) {
+      if (key === "get")
+        return async (name) => {
+          if (expireOnReadIntake && !runnerExpired) {
+            const row = await f.DB.prepare(
+              "SELECT payload FROM material_intakes WHERE intake_id=?",
+            )
+              .bind(expireOnReadIntake)
+              .first();
+            const token =
+              row && JSON.parse(row.payload).questionRecovery?.runnerToken;
+            if (token) {
+              const slots = await f.DB.prepare(
+                "SELECT id,payload FROM workbench_snapshot WHERE id IN (?,?)",
+              )
+                .bind(
+                  "automatic-upload-runner:v1",
+                  "automatic-upload-runner:v1:slot:1",
+                )
+                .all();
+              const slot = slots.results.find(
+                (value) => JSON.parse(value.payload).token === token,
+              );
+              assert.ok(slot);
+              const lease = JSON.parse(slot.payload);
+              lease.until = new Date(Date.now() - 1000).toISOString();
+              await f.run(
+                "UPDATE workbench_snapshot SET payload=? WHERE id=? AND payload=?",
+                JSON.stringify(lease),
+                slot.id,
+                slot.payload,
+              );
+              runnerExpired = true;
+            }
+          }
+          return target.get(name);
+        };
+      const value = Reflect.get(target, key, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
   Object.assign(f.env, {
     ACCOUNT_PREVIEW: undefined,
     ACCOUNT_PREVIEW_HTTP_ORIGIN: undefined,
     STAGE2_ACCESS_ENABLED: "true",
-    MATERIAL_ORIGINALS: f.r2.MATERIAL_ORIGINALS,
+    MATERIAL_ORIGINALS: originals,
     MATERIAL_CLEAN: f.r2.MATERIAL_CLEAN,
     GRADER_API_KEY: "SYNTHETIC_ONLY",
   });
@@ -303,6 +359,220 @@ test("queued regeneration stays account-scoped and completes in background", asy
   assert.equal(sends.length, before + 1);
   assert.ok(status.draft.value.recallQuestions.length);
 
+  // Distinct archived originals can generate in parallel while sharing the
+  // same two execution slots and retaining independent operation receipts.
+  const parallelA = await uploadWithoutQuestions(
+    "Parallel archived question A",
+  );
+  const parallelB = await uploadWithoutQuestions(
+    "Parallel archived question B",
+  );
+  const parallelC = await uploadWithoutQuestions(
+    "Parallel archived question C",
+  );
+  const parallelInputs = [parallelA, parallelB, parallelC].map((source) => ({
+    ...input,
+    operationId: crypto.randomUUID(),
+    materialVersionId: source.receipt.materialVersionId,
+  }));
+  for (const entry of parallelInputs)
+    await call(ALICE, "/materials/regenerate-questions", {
+      method: "POST",
+      input: entry,
+    });
+  let releaseRecall,
+    bothStarted,
+    activeRecall = 0;
+  recallGate = new Promise((resolve) => (releaseRecall = resolve));
+  const ready = new Promise((resolve) => (bothStarted = resolve));
+  onRecallStarted = () => {
+    if (++activeRecall === 2) bothStarted();
+  };
+  const beforeParallel = sends.length;
+  const runParallel = runtime.automatic(false);
+  try {
+    await Promise.race([
+      ready,
+      new Promise((_, reject) =>
+        setTimeout(
+          () => reject(new Error("two question requests did not start")),
+          15000,
+        ).unref(),
+      ),
+    ]);
+    assert.equal(sends.length, beforeParallel + 2);
+    assert.equal(await api.acquireAutomaticRunner(f.DB), null);
+    assert.equal(await api.acquireAutomaticRunner(f.DB, new Date(), 1), null);
+    const slots = await f.DB.prepare(
+      "SELECT payload FROM workbench_snapshot WHERE id IN (?,?)",
+    )
+      .bind("automatic-upload-runner:v1", "automatic-upload-runner:v1:slot:1")
+      .all();
+    const publicStatus = await call(
+      ALICE,
+      "/materials/regenerate-questions?" +
+        new URLSearchParams(parallelInputs[0]),
+      { headers: { "X-Workbench-Question-Status": "question-status-v3" } },
+    );
+    for (const slot of slots.results) {
+      assert.equal(
+        JSON.stringify(sends.slice(beforeParallel)).includes(
+          JSON.parse(slot.payload).token,
+        ),
+        false,
+        "private slot token must not enter model input",
+      );
+      assert.equal(
+        JSON.stringify(publicStatus).includes(JSON.parse(slot.payload).token),
+        false,
+        "private slot token must not enter status output",
+      );
+    }
+    assert.deepEqual(await runtime.automatic(false), []);
+    assert.equal(
+      sends.length,
+      beforeParallel + 2,
+      "a concurrent wake must not resend either job",
+    );
+  } finally {
+    releaseRecall();
+    recallGate = null;
+    onRecallStarted = () => {};
+  }
+  await runParallel;
+  for (const entry of parallelInputs.slice(0, 2)) {
+    const result = await call(
+      ALICE,
+      "/materials/regenerate-questions?" + new URLSearchParams(entry),
+      { headers: { "X-Workbench-Question-Status": "question-status-v3" } },
+    );
+    assert.equal(result.modelJob.state, "complete");
+    assert.ok(result.draft.value.recallQuestions.length);
+  }
+  const thirdBefore = await call(
+    ALICE,
+    "/materials/regenerate-questions?" + new URLSearchParams(parallelInputs[2]),
+    { headers: { "X-Workbench-Question-Status": "question-status-v3" } },
+  );
+  assert.equal(thirdBefore.modelJob.state, "queued");
+  await runtime.automatic(false);
+  const thirdAfter = await call(
+    ALICE,
+    "/materials/regenerate-questions?" + new URLSearchParams(parallelInputs[2]),
+    { headers: { "X-Workbench-Question-Status": "question-status-v3" } },
+  );
+  assert.equal(thirdAfter.modelJob.state, "complete");
+  assert.equal(sends.length, beforeParallel + 3);
+
+  // One fresh upload and one archived-material question job can overlap,
+  // while occupying the same two slots and keeping their own receipts.
+  const mixedSource = await uploadWithoutQuestions(
+    "Mixed archived question source",
+  );
+  const mixedInput = {
+    ...input,
+    operationId: crypto.randomUUID(),
+    materialVersionId: mixedSource.receipt.materialVersionId,
+  };
+  await call(ALICE, "/materials/regenerate-questions", {
+    method: "POST",
+    input: mixedInput,
+  });
+  const courseId = (await call(ALICE, "/courses")).courses[0].courseId;
+  const mixedForm = new FormData();
+  mixedForm.set("contractVersion", "unnc-stage2-v1");
+  mixedForm.set("operationId", crypto.randomUUID());
+  mixedForm.set("filename", "mixed-upload.pdf");
+  mixedForm.set(
+    "file",
+    new Blob([textPdf("Mixed uploaded material. " + prose)]),
+    "mixed-upload.pdf",
+  );
+  mixedForm.set("processingMode", "automatic");
+  mixedForm.set("courseId", courseId);
+  mixedForm.set("generateExercises", "true");
+  const mixedUpload = await call(ALICE, "/intake/upload", {
+    method: "POST",
+    form: mixedForm,
+  });
+  let releaseMixed,
+    bothMixed,
+    mixedStarted = 0;
+  mixedGate = new Promise((resolve) => (releaseMixed = resolve));
+  const mixedReady = new Promise((resolve) => (bothMixed = resolve));
+  onMixedStarted = () => {
+    if (++mixedStarted === 2) bothMixed();
+  };
+  const beforeMixed = sends.length;
+  const runningMixed = runtime.automatic(false);
+  try {
+    await Promise.race([
+      mixedReady,
+      new Promise((_, reject) =>
+        setTimeout(
+          () => reject(new Error("mixed jobs did not overlap")),
+          15000,
+        ).unref(),
+      ),
+    ]);
+    assert.equal(sends.length, beforeMixed + 2);
+    assert.equal(await api.acquireAutomaticRunner(f.DB), null);
+    assert.equal(await api.acquireAutomaticRunner(f.DB, new Date(), 1), null);
+  } finally {
+    releaseMixed();
+    mixedGate = null;
+    onMixedStarted = () => {};
+  }
+  await runningMixed;
+  const mixedResult = await call(
+    ALICE,
+    "/materials/regenerate-questions?" + new URLSearchParams(mixedInput),
+    { headers: { "X-Workbench-Question-Status": "question-status-v3" } },
+  );
+  assert.equal(mixedResult.modelJob.state, "complete");
+  const mixedStored = await f.DB.prepare(
+    "SELECT owner_id,payload FROM material_intakes WHERE intake_id=?",
+  )
+    .bind(mixedUpload.intakeId)
+    .first();
+  assert.equal(mixedStored.owner_id, ALICE);
+  assert.equal(
+    JSON.parse(mixedStored.payload).status.modelJob.state,
+    "complete",
+  );
+
+  const expiredSource = await uploadWithoutQuestions(
+    "Expired runner before model send",
+  );
+  const expiredInput = {
+    ...input,
+    operationId: crypto.randomUUID(),
+    materialVersionId: expiredSource.receipt.materialVersionId,
+  };
+  await call(ALICE, "/materials/regenerate-questions", {
+    method: "POST",
+    input: expiredInput,
+  });
+  const beforeExpiry = sends.length;
+  expireOnReadIntake = expiredSource.receipt.intakeId;
+  try {
+    await runtime.automatic(false);
+  } finally {
+    expireOnReadIntake = null;
+  }
+  assert.equal(runnerExpired, true);
+  assert.equal(
+    sends.length,
+    beforeExpiry,
+    "expired shared slot must block model send",
+  );
+  await runtime.automatic(false);
+  assert.equal(
+    sends.length,
+    beforeExpiry,
+    "an expired worker cannot trigger a blind resend",
+  );
+
   const rejectedSource = await uploadWithoutQuestions(
     "Rejected background question generation",
   );
@@ -311,6 +581,7 @@ test("queued regeneration stays account-scoped and completes in background", asy
     operationId: crypto.randomUUID(),
     materialVersionId: rejectedSource.receipt.materialVersionId,
   };
+
   rejectRecall = true;
   await call(ALICE, "/materials/regenerate-questions", {
     method: "POST",
@@ -534,6 +805,13 @@ test("queued regeneration stays account-scoped and completes in background", asy
     staleInput.materialVersionId,
   );
   const beforeSkip = sends.length;
+  const staleCallsBefore = (
+    await f.DB.prepare(
+      "SELECT count(*) AS n FROM material_model_calls WHERE intake_id=?",
+    )
+      .bind(staleSource.receipt.intakeId)
+      .first()
+  ).n;
   const staleBefore = JSON.parse(
     (
       await f.DB.prepare(
@@ -545,9 +823,20 @@ test("queued regeneration stays account-scoped and completes in background", asy
   );
   await runtime.automatic(false);
   assert.equal(
+    (
+      await f.DB.prepare(
+        "SELECT count(*) AS n FROM material_model_calls WHERE intake_id=?",
+      )
+        .bind(staleSource.receipt.intakeId)
+        .first()
+    ).n,
+    staleCallsBefore,
+    "revoked source must not create a provider attempt",
+  );
+  assert.equal(
     sends.length,
-    beforeSkip,
-    "revoked source must not invoke the provider",
+    beforeSkip + 1,
+    "the independent valid source may run concurrently",
   );
   const staleAfter = JSON.parse(
     (
@@ -558,6 +847,7 @@ test("queued regeneration stays account-scoped and completes in background", asy
         .first()
     ).payload,
   );
+
   assert.ok(staleAfter.touchedAt > staleBefore.touchedAt);
   delete staleAfter.touchedAt;
   delete staleBefore.touchedAt;

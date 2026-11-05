@@ -10,6 +10,11 @@ import {
 } from "../lib/stage2-contracts";
 import { account, requestHash } from "../lib/intake/primitives";
 import { IntakeError, ModelNotSentError } from "../lib/intake/errors";
+import { parallelIntakeRolloutReady } from "./intake/automatic-runner-lease";
+import {
+  withDurableScanBatchSlot,
+  type DurableScanOperationIdentity,
+} from "./intake/durable-batch-slots";
 import { planSourceBatches } from "../lib/intake/batch-planning";
 import {
   validateDraftInput,
@@ -64,6 +69,8 @@ import {
   modelExecutorBinding,
   resolveVerifiedOcrSource,
   consumeReportedModelFailure,
+  consumeSettledIntakeFailure,
+  recoverSettledIntakeScanSlot,
   type ModelExecutionOptions,
   type ModelExecutor,
 } from "./model-execution";
@@ -75,6 +82,7 @@ export type IntakeModelContext = {
   captureLookup?: true;
   generateExercises?: boolean;
   automaticAuthorizationHash?: string;
+  questionRunnerHash?: string;
   actor: TrustedPrincipal;
   operationId: string;
   attemptId: string;
@@ -158,6 +166,13 @@ const ports = new WeakMap<
 const reviewedCaptureRecoveries = new WeakMap<
   DraftProviderPort,
   (input: DraftInput) => Promise<unknown>
+>();
+const reviewedSettledScanRecoveries = new WeakMap<
+  DraftProviderPort,
+  (
+    identity: DurableScanOperationIdentity,
+    actor: TrustedPrincipal,
+  ) => ReturnType<typeof recoverSettledIntakeScanSlot>
 >();
 const reviewedTextPlanners = new WeakMap<
   DraftProviderPort,
@@ -465,6 +480,8 @@ function bridge(
           !sha256.safeParse(resolved.originalSha256).success ||
           (resolved.automaticAuthorizationHash !== undefined &&
             !sha256.safeParse(resolved.automaticAuthorizationHash).success) ||
+          (resolved.questionRunnerHash !== undefined &&
+            !sha256.safeParse(resolved.questionRunnerHash).success) ||
           (resolved.generateExercises ?? true) !==
             (input.generateExercises ?? true) ||
           (resolved.committedQuestionGeneration === true) !==
@@ -699,7 +716,25 @@ function bridge(
         });
         executionEntered = true;
         executorInvoked = true;
-        const receipt = await send(prepared, signal, capturedOnly);
+        const receipt =
+          parallelIntakeRolloutReady() &&
+          resolved.automaticAuthorizationHash &&
+          input.generationIntent !== "recall_questions"
+            ? await withDurableScanBatchSlot(
+                options.execution.store,
+                {
+                  ownerId: account(resolved.actor),
+                  intakeId: input.intakeId,
+                  operationId: resolved.operationId,
+                  attemptId: resolved.attemptId,
+                },
+                capturedOnly,
+                () => send(prepared, signal, capturedOnly),
+                (error) =>
+                  consumeSettledIntakeFailure(error, executor, prepared),
+                !input.textBatch && !input.visualBatch,
+              )
+            : await send(prepared, signal, capturedOnly);
         const captured = JSON.parse(receipt.capture.rawResponse) as {
           choices?: { finish_reason?: unknown }[];
         };
@@ -1063,6 +1098,16 @@ export function bindReviewedIntakeRecovery(
     await checkMaintenance();
     return output;
   });
+  reviewedSettledScanRecoveries.set(wrapper, async (identity, actor) => {
+    await checkMaintenance();
+    const code = await recoverSettledIntakeScanSlot(
+      pair.executor,
+      actor,
+      identity,
+    );
+    await checkMaintenance();
+    return code;
+  });
   reviewedTextPlanners.set(wrapper, async (input, actor, originalSha256) => {
     await checkMaintenance();
     return planIntakeTextBatches(pair, input, actor, originalSha256);
@@ -1159,6 +1204,15 @@ export function recoverReviewedIntakeCapture(
   const recover = reviewedCaptureRecoveries.get(provider);
   if (!recover) throw new IntakeError("MODEL_DISABLED", 503);
   return recover(input);
+}
+export function recoverReviewedSettledScan(
+  provider: DraftProviderPort,
+  identity: DurableScanOperationIdentity,
+  actor: TrustedPrincipal,
+): ReturnType<typeof recoverSettledIntakeScanSlot> {
+  const recover = reviewedSettledScanRecoveries.get(provider);
+  if (!recover) throw new IntakeError("MODEL_DISABLED", 503);
+  return recover(identity, actor);
 }
 export async function modelDomainPortsBinding(pair: ModelDomainPorts) {
   const registered = ports.get(pair);

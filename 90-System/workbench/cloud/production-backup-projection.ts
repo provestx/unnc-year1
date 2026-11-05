@@ -1,5 +1,9 @@
 import { z } from "zod";
 import {
+  DURABLE_SCAN_BATCH_SLOTS_KEY,
+  durableScanBatchSlotsSchema,
+} from "./intake/durable-batch-slots";
+import {
   LEARNING_SWEEP_CURSOR_KEY,
   learningSweepCursorSchema,
 } from "../lib/learning/sweep-cursor";
@@ -1275,6 +1279,31 @@ export function createApplicationBackupProjection(
         const id = string(row.id),
           p = json(row.payload);
         if (id === "personal") break;
+        if (
+          id === "automatic-upload-runner:v1" ||
+          id === "automatic-upload-runner:v1:slot:1"
+        ) {
+          const runner = z
+            .object({
+              schemaVersion: z.literal("automatic-upload-runner-v1"),
+              token: uuid,
+              until: z.string().datetime({ offset: true }),
+              parentToken: uuid.optional(),
+            })
+            .strict()
+            .safeParse(p);
+          if (
+            !runner.success ||
+            (id === "automatic-upload-runner:v1" && runner.data.parentToken) ||
+            (id === "automatic-upload-runner:v1:slot:1" &&
+              !runner.data.parentToken)
+          )
+            fail();
+          // A lease is evidence of work that may still be in flight; an
+          // expired timestamp alone is not proof that the worker stopped.
+          add("automatic-upload-runner", "in-flight", 0, runner.data.token);
+          break;
+        }
         if (id === LEARNING_SWEEP_CURSOR_KEY) {
           if (!learningSweepCursorSchema.safeParse(p).success) fail();
           break;
@@ -1563,6 +1592,14 @@ export function createApplicationBackupProjection(
               execution[2],
               p.requestHash,
             );
+          break;
+        }
+        if (id === `stage2-budget:${DURABLE_SCAN_BATCH_SLOTS_KEY}`) {
+          const parsed = durableScanBatchSlotsSchema.safeParse(p);
+          if (!parsed.success) fail();
+          for (const slot of parsed.data.slots)
+            if (slot && (slot.state === "held" || slot.state === "unknown"))
+              add("scan-batch-slot", "in-flight", 0, slot.operationId);
           break;
         }
         if (id.startsWith("stage2-budget:")) {

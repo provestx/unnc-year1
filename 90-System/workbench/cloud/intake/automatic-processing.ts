@@ -12,6 +12,7 @@ import {
 import { intakeReviewReasons } from "../../lib/intake/review";
 import { IntakeError } from "../../lib/intake/errors";
 import type { IntakeRecord } from "./ports";
+import { parallelIntakeRolloutReady } from "./automatic-runner-lease";
 
 const timestamp = z.string().datetime({ offset: true });
 export const automaticUploadIntentSchema = z
@@ -237,19 +238,36 @@ export function automaticQueueItem(
   });
 }
 
+export function recoverableSingleScan(
+  record: IntakeRecord,
+  now: Date,
+): boolean {
+  const job = record.status.modelJob;
+  return (
+    parallelIntakeRolloutReady() &&
+    !record.textBatches &&
+    !record.visualBatches &&
+    (job?.state === "unknown" ||
+      (job?.state === "running" &&
+        !!record.workDeadline &&
+        Date.parse(record.workDeadline) <= now.getTime()))
+  );
+}
+
 export function automaticClaim(
   record: IntakeRecord,
   now: Date,
 ): IntakeRecord | null {
   const intent = automaticIntent(record);
   const resumableBatch =
-    !!(record.textBatches || record.visualBatches) &&
-    (record.textBatches ?? record.visualBatches)!.parentOperationId ===
-      record.status.modelJob?.operationId &&
-    (record.status.modelJob?.state === "unknown" ||
-      (record.status.modelJob?.state === "running" &&
-        !!record.workDeadline &&
-        Date.parse(record.workDeadline) <= now.getTime()));
+    recoverableSingleScan(record, now) ||
+    (!!(record.textBatches || record.visualBatches) &&
+      (record.textBatches ?? record.visualBatches)!.parentOperationId ===
+        record.status.modelJob?.operationId &&
+      (record.status.modelJob?.state === "unknown" ||
+        (record.status.modelJob?.state === "running" &&
+          !!record.workDeadline &&
+          Date.parse(record.workDeadline) <= now.getTime())));
   if (
     !intent ||
     intent.revokedAt ||

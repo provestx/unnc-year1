@@ -18,6 +18,11 @@ import {
   type PromotedLargeUpload,
 } from "./large-upload-storage";
 import {
+  DURABLE_SCAN_BATCH_SLOTS_KEY,
+  type SettledScanSlotTransition,
+} from "./durable-batch-slots";
+import { parallelIntakeRolloutReady } from "./automatic-runner-lease";
+import {
   coursePreferenceCheck,
   parseCoursePreference,
   readOwnedCoursePreferences,
@@ -426,18 +431,38 @@ export class IntakeRepository implements MaterialReadRepository {
   ): Promise<readonly IntakeRecord[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 4)
       throw new IntakeError("INVALID_INPUT", 422);
+    const paidSingle = parallelIntakeRolloutReady()
+      ? `(
+      json_type(material_intakes.payload,'$.textBatches') IS NULL AND json_type(material_intakes.payload,'$.visualBatches') IS NULL AND
+      EXISTS(SELECT 1 FROM workbench_snapshot s, json_each(s.payload,'$.slots') slot
+        JOIN workbench_snapshot e ON e.id='stage2-budget:execution.' || json_extract(slot.value,'$.ownerId') || '.' || json_extract(slot.value,'$.operationId')
+        JOIN material_model_calls c ON c.attempt_id=json_extract(slot.value,'$.attemptId') AND c.intake_id=material_intakes.intake_id
+        WHERE s.id='stage2-budget:scan-batch-slots-v1' AND json_valid(s.payload) AND json_valid(e.payload)
+        AND json_extract(slot.value,'$.state') IN ('held','unknown')
+        AND json_extract(slot.value,'$.ownerId')=json_extract(material_intakes.payload,'$.ownerId')
+        AND json_extract(slot.value,'$.intakeId')=material_intakes.intake_id
+        AND json_extract(slot.value,'$.operationId')=json_extract(material_intakes.payload,'$.status.modelJob.operationId')
+        AND json_extract(e.payload,'$.attemptId')=json_extract(slot.value,'$.attemptId')
+        AND json_extract(e.payload,'$.state')='unknown' AND json_extract(e.payload,'$.result.billing')='reported'))`
+      : "0";
+    const completedSingle = parallelIntakeRolloutReady()
+      ? `(
+      json_type(material_intakes.payload,'$.textBatches') IS NULL AND json_type(material_intakes.payload,'$.visualBatches') IS NULL AND
+      EXISTS(SELECT 1 FROM workbench_snapshot e WHERE e.id='stage2-budget:execution.' || json_extract(material_intakes.payload,'$.ownerId') || '.' || json_extract(material_intakes.payload,'$.status.modelJob.operationId')
+        AND json_valid(e.payload) AND json_extract(e.payload,'$.state')='complete' AND json_type(e.payload,'$.receipt')='object'))`
+      : "0";
     const rows = await this.db
       .prepare(
         `SELECT payload FROM material_intakes WHERE
       json_extract(payload,'$.autoProcess.version')=1
       AND json_extract(payload,'$.autoProcess.revokedAt') IS NULL
       AND (json_extract(payload,'$.autoProcess.state') IN ('queued','processing') OR
-        (json_extract(payload,'$.autoProcess.state')='unknown' AND (json_type(payload,'$.textBatches')='object' OR json_type(payload,'$.visualBatches')='object') AND json_extract(payload,'$.status.modelJob.state')='unknown'))
+        (json_extract(payload,'$.autoProcess.state')='unknown' AND (json_type(payload,'$.textBatches')='object' OR json_type(payload,'$.visualBatches')='object' OR ${paidSingle} OR ${completedSingle}) AND json_extract(payload,'$.status.modelJob.state') IN ('unknown','running')))
       AND state IN ('staged','validating','parsing','awaiting_confirmation')
       AND retention_until>?
       AND (state!='awaiting_confirmation' OR json_type(payload,'$.visualPreparation') IS NULL OR json_extract(payload,'$.visualPreparation.state') IN ('unneeded','ready'))
       AND (COALESCE(json_extract(payload,'$.status.modelJob.state'),'') NOT IN ('running','unknown') OR
-        ((json_type(payload,'$.textBatches')='object' OR json_type(payload,'$.visualBatches')='object') AND
+        ((json_type(payload,'$.textBatches')='object' OR json_type(payload,'$.visualBatches')='object' OR ${paidSingle} OR ${completedSingle}) AND
          (json_extract(payload,'$.status.modelJob.state')='unknown' OR
           (json_extract(payload,'$.status.modelJob.state')='running' AND json_extract(payload,'$.workDeadline')<=?))))
       AND (json_extract(payload,'$.autoProcess.lease.until') IS NULL OR json_extract(payload,'$.autoProcess.lease.until')<=?)
@@ -802,9 +827,29 @@ export class IntakeRepository implements MaterialReadRepository {
     next: IntakeRecord,
     op?: IntakeOperation,
     checks: readonly Statement[] = [],
+    settledSlot?: SettledScanSlotTransition,
   ): Promise<boolean> {
     const writes = [
       ...checks.map((check) => checkpoint(`(${check.sql})=1`, check.bindings)),
+      ...(settledSlot
+        ? [
+            {
+              sql: "UPDATE workbench_snapshot SET payload=? WHERE id=? AND payload=?",
+              bindings: [
+                settledSlot.after,
+                `stage2-budget:${DURABLE_SCAN_BATCH_SLOTS_KEY}`,
+                settledSlot.before,
+              ],
+            },
+            checkpoint(
+              "EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=?)",
+              [
+                `stage2-budget:${DURABLE_SCAN_BATCH_SLOTS_KEY}`,
+                settledSlot.after,
+              ],
+            ),
+          ]
+        : []),
       this.cas(previous, next),
       this.recordCheckpoint(next),
     ];

@@ -12,10 +12,11 @@ import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
 import { textPdf, screenshotPng } from "./fixtures/stage2-dataset.mjs";
 import { stage3Fixture } from "./fixtures/stage3-runtime-fixture.mjs";
 
-const apiFor = (t) =>
+const apiFor = (t, syntheticParallelEnabled = false) =>
   stage2Api(t, {
+    syntheticParallelEnabled,
     additionalExports:
-      'export {stageLargeUpload} from "./lib/intake/large-upload-client.ts";export {IntakeService} from "./cloud/intake/service.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {R2LargeUploadStorage} from "./cloud/intake/large-upload-storage.ts";export {withLargePdfParser} from "./cloud/intake/large-pdf-parser.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export {planPreparedLargePdf} from "./cloud/intake/large-pdf-preparation.ts";export {acceptedLearningPrincipal} from "./cloud/learning/background-authority.ts";export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-execution.ts";export {createDeepSeekDraftProvider} from "./cloud/intake/deepseek.ts";export {createD1PrivateLearningSource} from "./cloud/learning/private-source.ts";export {ArchivedOcrPreparation} from "./cloud/learning/ocr-preparation.ts";export {ArchivedOcrRunner} from "./cloud/learning/ocr-runner.ts";export {draftValidator} from "./lib/intake/validation.ts";export {learningModelHash} from "./cloud/learning/model.ts";export {PrivateLearningService} from "./cloud/learning/service.ts";export {D1LearningRepository} from "./cloud/learning/repository.ts";export {createD1LearningCommitGuard} from "./cloud/learning/commit-guard.ts";export * from "./cloud/intake/daily-usage.ts";export {readAccountAuthority} from "./cloud/access/grants.ts";',
+      'export {stageLargeUpload} from "./lib/intake/large-upload-client.ts";export {IntakeService} from "./cloud/intake/service.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {R2LargeUploadStorage} from "./cloud/intake/large-upload-storage.ts";export {withLargePdfParser} from "./cloud/intake/large-pdf-parser.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export {planPreparedLargePdf} from "./cloud/intake/large-pdf-preparation.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";export {acceptedLearningPrincipal} from "./cloud/learning/background-authority.ts";export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-execution.ts";export {createDeepSeekDraftProvider} from "./cloud/intake/deepseek.ts";export {createD1PrivateLearningSource} from "./cloud/learning/private-source.ts";export {ArchivedOcrPreparation} from "./cloud/learning/ocr-preparation.ts";export {ArchivedOcrRunner} from "./cloud/learning/ocr-runner.ts";export {draftValidator} from "./lib/intake/validation.ts";export {learningModelHash} from "./cloud/learning/model.ts";export {PrivateLearningService} from "./cloud/learning/service.ts";export {D1LearningRepository} from "./cloud/learning/repository.ts";export {createD1LearningCommitGuard} from "./cloud/learning/commit-guard.ts";export * from "./cloud/intake/daily-usage.ts";export {readAccountAuthority} from "./cloud/access/grants.ts";',
   });
 const draft = (input) => ({
   schemaVersion: "unnc-stage2-v1",
@@ -88,9 +89,10 @@ async function setup(
     },
     finishReason = "stop",
     content,
+    syntheticParallelEnabled = false,
   } = {},
 ) {
-  const api = await apiFor(t);
+  const api = await apiFor(t, syntheticParallelEnabled);
   const f = await runtimeFixture(t, {
     api,
     runtime: "D1",
@@ -851,8 +853,383 @@ function automaticIntent(record, generateExercises, principal, course) {
   };
 }
 
+test("D1: scheduler recovers a single paid scan failure without sending again", async (t) => {
+  const f = await setup(t, {
+    syntheticParallelEnabled: true,
+    content: '{"invalid":true}',
+  });
+  f.api.bindAccountLifecycle(f.DB, []);
+  f.api.bindSiteMaintenance(f.DB);
+  const input = await f.input();
+  const request = { ...input, generateExercises: true };
+  const { principal } = await f.api.readAccountAuthority(f.DB, ALICE);
+  const row = await f.DB.prepare(
+    "SELECT payload FROM material_intakes WHERE intake_id=?",
+  )
+    .bind(input.intakeId)
+    .first();
+  const record = JSON.parse(row.payload);
+  const intent = automaticIntent(record, true, principal, input.courses[0]);
+  intent.uploadRequestHash = await f.api.requestHash({
+    contractVersion: "unnc-stage2-v1",
+    operationId: intent.uploadOperationId,
+    filename: record.filename,
+    serverSha256: record.original.serverSha256,
+    byteLength: record.byteLength,
+    ...(record.images?.length ? { images: record.images } : {}),
+    autoProcess: { courseId: intent.courseId, generateExercises: true },
+  });
+  record.autoProcess = intent;
+  await f.run(
+    "UPDATE material_intakes SET payload=? WHERE intake_id=?",
+    JSON.stringify(record),
+    input.intakeId,
+  );
+  await f.run(
+    "INSERT INTO material_intake_operations(actor_id,route,operation_id,request_hash,state,receipt,intake_id) VALUES(?,?,?,?,?,?,?)",
+    ALICE,
+    "/intake/upload",
+    intent.uploadOperationId,
+    intent.uploadRequestHash,
+    "complete",
+    "{}",
+    input.intakeId,
+  );
+  await f.run(
+    "INSERT INTO material_intake_operations(actor_id,route,operation_id,request_hash,state,receipt,intake_id) VALUES(?,?,?,?,?,?,?)",
+    ALICE,
+    "/intake/draft",
+    input.operationId,
+    "a".repeat(64),
+    "pending",
+    null,
+    input.intakeId,
+  );
+  let ledger;
+  f.beforeResponse(async () => {
+    ledger = await f.DB.prepare(
+      "SELECT attempt_id,payload FROM material_model_calls WHERE intake_id=?",
+    )
+      .bind(input.intakeId)
+      .first();
+    const altered = JSON.parse(ledger.payload);
+    altered.approvalId = "synthetic-conflict";
+    await f.run(
+      "UPDATE material_model_calls SET payload=? WHERE attempt_id=?",
+      JSON.stringify(altered),
+      ledger.attempt_id,
+    );
+  });
+  await assert.rejects(f.pair.draftProvider.classify(request), (error) => {
+    assert.ok(ledger, `model did not start: ${error.code} ${error.message}`);
+    return true;
+  });
+  assert.ok(ledger);
+  await f.run(
+    "UPDATE material_model_calls SET payload=? WHERE attempt_id=?",
+    ledger.payload,
+    ledger.attempt_id,
+  );
+  await f.alter(input, (current) => {
+    current.status.modelJob.state = "unknown";
+    current.status.failure = { code: "UNAVAILABLE", retryable: true };
+    current.workDeadline = null;
+    current.autoProcess.state = "unknown";
+    current.autoProcess.lease = null;
+  });
+  const provider = {
+    provider: f.pair.draftProvider.provider,
+    mode: "approved_live",
+    classify: f.pair.draftProvider.classify,
+  };
+  f.api.bindReviewedIntakeRecovery(provider, f.pair, () =>
+    f.api.assertMaintenanceOpen(f.DB),
+  );
+  const repository = new f.api.IntakeRepository(f.DB, {
+    materialLifecycle: true,
+  });
+  const service = new f.api.IntakeService({
+    repository,
+    provider,
+    validator: f.api.draftValidator,
+  });
+  const change = repository.change.bind(repository);
+  let interrupted = false;
+  let concurrentSlot = false;
+  repository.change = async (...args) => {
+    if (!interrupted && args[4]) {
+      interrupted = true;
+      // Force the operation checkpoint to fail after the slot update and job CAS.
+      args[2] = { ...args[2], requestHash: "b".repeat(64) };
+    } else if (interrupted && !concurrentSlot && args[4]) {
+      concurrentSlot = true;
+      const key = "stage2-budget:scan-batch-slots-v1";
+      const row = await f.DB.prepare(
+        "SELECT payload FROM workbench_snapshot WHERE id=?",
+      )
+        .bind(key)
+        .first();
+      const state = JSON.parse(row.payload);
+      const free = state.slots.findIndex((s) => s === null);
+      assert.notEqual(free, -1);
+      state.slots[free] = {
+        ownerId: BOB,
+        intakeId: crypto.randomUUID(),
+        operationId: crypto.randomUUID(),
+        attemptId: crypto.randomUUID(),
+        token: crypto.randomUUID(),
+        state: "complete",
+        responseHash: "b".repeat(64),
+      };
+      await f.run(
+        "UPDATE workbench_snapshot SET payload=? WHERE id=?",
+        JSON.stringify(state),
+        key,
+      );
+    }
+    return change(...args);
+  };
+  await f.api.runAutomaticUploads(repository, service, false);
+  assert.equal(interrupted, true);
+  assert.equal(
+    (await repository.load(input.intakeId)).status.modelJob.state,
+    "unknown",
+  );
+  assert.equal(
+    (await repository.operation(ALICE, "/intake/draft", input.operationId))
+      .state,
+    "pending",
+  );
+  const interruptedSlots = JSON.parse(
+    (
+      await f.DB.prepare(
+        "SELECT payload FROM workbench_snapshot WHERE id='stage2-budget:scan-batch-slots-v1'",
+      ).first()
+    ).payload,
+  );
+  assert.equal(
+    interruptedSlots.slots.find((s) => s?.intakeId === input.intakeId).state,
+    "unknown",
+  );
+  await f.api.runAutomaticUploads(repository, service, false);
+  assert.equal(concurrentSlot, true);
+  assert.equal(
+    (await repository.load(input.intakeId)).status.modelJob.state,
+    "unknown",
+  );
+  await f.api.runAutomaticUploads(repository, service, false);
+  const after = await repository.load(input.intakeId);
+  assert.equal(after.status.modelJob.state, "failed");
+  assert.equal(after.status.failure.code, "UNSAFE_OUTPUT");
+  assert.equal(f.sends(), 1);
+  const slots = JSON.parse(
+    (
+      await f.DB.prepare(
+        "SELECT payload FROM workbench_snapshot WHERE id='stage2-budget:scan-batch-slots-v1'",
+      ).first()
+    ).payload,
+  );
+  assert.equal(
+    slots.slots.find((s) => s?.intakeId === input.intakeId).state,
+    "failed",
+  );
+  assert.equal(slots.slots.find((s) => s?.ownerId === BOB).state, "complete");
+  const released = slots.slots.findIndex((s) => s?.intakeId === input.intakeId);
+  slots.slots[released] = {
+    ownerId: BOB,
+    intakeId: crypto.randomUUID(),
+    operationId: crypto.randomUUID(),
+    attemptId: crypto.randomUUID(),
+    token: crypto.randomUUID(),
+    state: "held",
+  };
+  await f.run(
+    "UPDATE workbench_snapshot SET payload=? WHERE id='stage2-budget:scan-batch-slots-v1'",
+    JSON.stringify(slots),
+  );
+  await f.api.runAutomaticUploads(repository, service, false);
+  assert.equal(
+    (await repository.load(input.intakeId)).status.modelJob.state,
+    "failed",
+  );
+  assert.equal(
+    f.sends(),
+    1,
+    "slot reuse cannot cause the prior operation to resend",
+  );
+});
+
+test("D1: scheduler restores a completed single scan after slot reuse and failed commit", async (t) => {
+  const f = await setup(t, { syntheticParallelEnabled: true });
+  f.api.bindAccountLifecycle(f.DB, []);
+  f.api.bindSiteMaintenance(f.DB);
+  const input = await f.input();
+  const request = { ...input, generateExercises: true };
+  const { principal } = await f.api.readAccountAuthority(f.DB, ALICE);
+  const row = await f.DB.prepare(
+    "SELECT payload FROM material_intakes WHERE intake_id=?",
+  )
+    .bind(input.intakeId)
+    .first();
+  const record = JSON.parse(row.payload);
+  const intent = automaticIntent(record, true, principal, input.courses[0]);
+  intent.uploadRequestHash = await f.api.requestHash({
+    contractVersion: "unnc-stage2-v1",
+    operationId: intent.uploadOperationId,
+    filename: record.filename,
+    serverSha256: record.original.serverSha256,
+    byteLength: record.byteLength,
+    ...(record.images?.length ? { images: record.images } : {}),
+    autoProcess: { courseId: intent.courseId, generateExercises: true },
+  });
+  record.autoProcess = intent;
+  await f.run(
+    "UPDATE material_intakes SET payload=? WHERE intake_id=?",
+    JSON.stringify(record),
+    input.intakeId,
+  );
+  await f.run(
+    "INSERT INTO material_intake_operations(actor_id,route,operation_id,request_hash,state,receipt,intake_id) VALUES(?,?,?,?,?,?,?)",
+    ALICE,
+    "/intake/upload",
+    intent.uploadOperationId,
+    intent.uploadRequestHash,
+    "complete",
+    "{}",
+    input.intakeId,
+  );
+  await f.run(
+    "INSERT INTO material_intake_operations(actor_id,route,operation_id,request_hash,state,receipt,intake_id) VALUES(?,?,?,?,?,?,?)",
+    ALICE,
+    "/intake/draft",
+    input.operationId,
+    "a".repeat(64),
+    "pending",
+    null,
+    input.intakeId,
+  );
+  const first = await f.pair.draftProvider.classify(request);
+  assert.equal(f.sends(), 1);
+  const key = "stage2-budget:scan-batch-slots-v1";
+  const slots = JSON.parse(
+    (
+      await f.DB.prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+        .bind(key)
+        .first()
+    ).payload,
+  );
+  const index = slots.slots.findIndex((s) => s?.intakeId === input.intakeId);
+  assert.equal(slots.slots[index].state, "complete");
+  slots.slots[index] = {
+    ownerId: BOB,
+    intakeId: crypto.randomUUID(),
+    operationId: crypto.randomUUID(),
+    attemptId: crypto.randomUUID(),
+    token: crypto.randomUUID(),
+    state: "held",
+  };
+  await f.run(
+    "UPDATE workbench_snapshot SET payload=? WHERE id=?",
+    JSON.stringify(slots),
+    key,
+  );
+  await f.alter(input, (current) => {
+    current.status.modelJob.state = "unknown";
+    current.workDeadline = null;
+    current.autoProcess.state = "unknown";
+    current.autoProcess.lease = null;
+  });
+  const provider = {
+    provider: f.pair.draftProvider.provider,
+    mode: "approved_live",
+    classify: f.pair.draftProvider.classify,
+  };
+  f.api.bindReviewedIntakeRecovery(provider, f.pair, () =>
+    f.api.assertMaintenanceOpen(f.DB),
+  );
+  const repository = new f.api.IntakeRepository(f.DB, {
+    materialLifecycle: true,
+  });
+  const service = new f.api.IntakeService({
+    repository,
+    provider,
+    validator: f.api.draftValidator,
+  });
+  const change = repository.change.bind(repository);
+  let interrupted = false;
+  repository.change = async (...args) => {
+    if (!interrupted && args[2]?.receipt?.modelJob?.state === "complete") {
+      interrupted = true;
+      // Fail the operation checkpoint after the job CAS in the same batch.
+      args[2] = { ...args[2], requestHash: "b".repeat(64) };
+    }
+    return change(...args);
+  };
+  const executionKey = `stage2-budget:execution.${ALICE}.${input.operationId}`;
+  const savedExecution = (
+    await f.DB.prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+      .bind(executionKey)
+      .first()
+  ).payload;
+  const foreignExecution = JSON.parse(savedExecution);
+  foreignExecution.actorHash = await f.api.modelActorHash(
+    (await f.api.readAccountAuthority(f.DB, BOB)).principal,
+  );
+  await f.run(
+    "UPDATE workbench_snapshot SET payload=? WHERE id=?",
+    JSON.stringify(foreignExecution),
+    executionKey,
+  );
+  await f.api.runAutomaticUploads(repository, service, false);
+  assert.equal(
+    interrupted,
+    false,
+    "another account's receipt cannot reach the job commit",
+  );
+  assert.notEqual(
+    (await repository.load(input.intakeId)).status.modelJob.state,
+    "complete",
+  );
+  await f.run(
+    "UPDATE workbench_snapshot SET payload=? WHERE id=?",
+    savedExecution,
+    executionKey,
+  );
+  await f.alter(input, (current) => {
+    current.workDeadline = new Date(Date.now() - 1000).toISOString();
+  });
+  await f.api.runAutomaticUploads(repository, service, false);
+  assert.equal(interrupted, true);
+  assert.notEqual(
+    (await repository.load(input.intakeId)).status.modelJob.state,
+    "complete",
+  );
+  assert.equal(
+    (await repository.operation(ALICE, "/intake/draft", input.operationId))
+      .state,
+    "pending",
+  );
+  await f.alter(input, (current) => {
+    current.workDeadline = new Date(Date.now() - 1000).toISOString();
+  });
+  await f.api.runAutomaticUploads(repository, service, false);
+  const after = await repository.load(input.intakeId);
+  assert.equal(after.status.modelJob.state, "complete");
+  assert.deepEqual(after.draft.value, first);
+  assert.equal(f.sends(), 1, "recovery and failed commit never send again");
+  const finalSlots = JSON.parse(
+    (
+      await f.DB.prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+        .bind(key)
+        .first()
+    ).payload,
+  );
+  assert.equal(finalSlots.slots[index].ownerId, BOB);
+  assert.equal(finalSlots.slots[index].state, "held");
+});
+
 test("D1: configured recognition-only choice comes from the persisted intake, uses its trusted template and revalidates replay", async (t) => {
-  const f = await setup(t);
+  const f = await setup(t, { syntheticParallelEnabled: true });
   const input = await f.input();
   const { principal } = await f.api.readAccountAuthority(f.DB, ALICE);
   await f.alter(input, (record) => {
@@ -890,6 +1267,18 @@ test("D1: configured recognition-only choice comes from the persisted intake, us
   assert.equal(f.keyReads(), 0);
   const request = { ...input, generateExercises: false };
   const result = await pair.draftProvider.classify(request);
+  const slots = await f.DB.prepare(
+    "SELECT payload FROM workbench_snapshot WHERE id=?",
+  )
+    .bind("stage2-budget:scan-batch-slots-v1")
+    .first();
+  assert.ok(slots, "the actual automatic model bridge persisted a batch slot");
+  assert.ok(
+    JSON.parse(slots.payload).slots.some(
+      (slot) =>
+        slot?.state === "complete" && /^[a-f0-9]{64}$/.test(slot.responseHash),
+    ),
+  );
   assert.equal(result.classification.courseId, input.courses[0].courseId);
   assert.equal(
     result.tasks.length,
