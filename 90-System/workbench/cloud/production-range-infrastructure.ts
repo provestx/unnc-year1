@@ -2,17 +2,9 @@ import type { Browser } from "playwright";
 import { bytesHash } from "../lib/intake/primitives";
 import { createBrowserRunRangeRenderers } from "./intake/large-range-browser-run";
 import type { LargeRangePdfEngineAssets } from "./intake/large-range-browser";
-import { createGuardedLargeUploadDispatch } from "./intake/large-upload-writer-guard";
-import type {
-  ProductionBackupGuardService,
-  ProductionBackupGuardWriterInput,
-} from "./production-backup-guard";
-import type { TrustedPrincipal } from "../lib/stage2-contracts";
 import type { ConfiguredRangeInfrastructure } from "./production-large-upload";
 
-// The caller is the installed server-owned production runtime, not an HTTP
-// request. The supplied fixed-group guard must already cover every writer of
-// the relevant D1 and R2 resources; this factory cannot establish enrollment.
+// Created only by the server runtime from its existing R2 and Browser bindings.
 export async function createProductionRangeInfrastructure<Binding>(input: {
   bucket: R2Bucket;
   browserBinding: Binding;
@@ -21,19 +13,11 @@ export async function createProductionRangeInfrastructure<Binding>(input: {
     options: { guardrails: { allowedDomains: string[] } },
   ): Promise<Browser>;
   pdfAssets: LargeRangePdfEngineAssets;
-  guard: ProductionBackupGuardService;
-  admission(
-    principal: TrustedPrincipal,
-  ): Promise<ProductionBackupGuardWriterInput>;
 }): Promise<ConfiguredRangeInfrastructure> {
   if (
     !input.bucket ||
     !input.browserBinding ||
     typeof input.launch !== "function" ||
-    typeof input.guard?.admitWriter !== "function" ||
-    typeof input.guard?.checkWriter !== "function" ||
-    typeof input.guard?.finishWriter !== "function" ||
-    typeof input.admission !== "function" ||
     !(input.pdfAssets?.pdfModule instanceof Uint8Array) ||
     !(input.pdfAssets.pdfWorker instanceof Uint8Array) ||
     !input.pdfAssets.pdfModule.length ||
@@ -65,16 +49,5 @@ export async function createProductionRangeInfrastructure<Binding>(input: {
     bucket: input.bucket,
     pdfRenderer: renderers.pdf,
     imageRenderer: renderers.image,
-    writerGuard: {
-      createDispatch(dependencies) {
-        if (dependencies.bucket !== input.bucket)
-          throw new Error("Range upload bucket changed");
-        return createGuardedLargeUploadDispatch({
-          ...dependencies,
-          guard: input.guard,
-          admission: input.admission,
-        });
-      },
-    },
   };
 }

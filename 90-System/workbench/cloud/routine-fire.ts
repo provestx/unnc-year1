@@ -41,21 +41,10 @@ export class RoutineFire extends DurableObject<CloudEnv> {
       await this.ctx.storage.setAlarm(Date.now() + 1);
   }
   async alarm(): Promise<void> {
-    const env = this.env as CloudEnv & RangeEnvironment;
-    if (env.LARGE_RANGE_UPLOADS_ENABLED !== "true") return this.alarmCore();
-    const entry = await import("./production-range-entry");
-    const execution = await entry.installedProductionBackupExecution(
-      env,
-      "alarm",
-    );
-    const { runBackupGuardedExecution } =
-      await import("./production-backup-execution");
-    return runBackupGuardedExecution(execution, async () =>
-      this.alarmCore(execution.environment as CloudEnv),
-    );
+    return this.alarmCore();
   }
-  private async alarmCore(environment: CloudEnv = this.env): Promise<void> {
-    const env = environment as CloudEnv & RangeEnvironment;
+  private async alarmCore(): Promise<void> {
+    const env = this.env as CloudEnv & RangeEnvironment;
     const range =
       env.LARGE_RANGE_UPLOADS_ENABLED === "true"
         ? await (

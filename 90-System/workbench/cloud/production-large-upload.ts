@@ -3,13 +3,12 @@ import type { LargeRangePdfRenderer } from "./intake/large-range-browser";
 import type { LargeRangeImageRenderer } from "./intake/large-range-image-browser";
 import type { createStage2Modules } from "./stage2-modules";
 
-// Only trusted server assembly may supply this capability. It must contain the
-// installed fixed-resource writer guard, never a client-provided substitute.
+// Only the server assembly may supply the existing bound bucket and renderers.
 export type ConfiguredRangeInfrastructure = {
   bucket: R2Bucket;
   pdfRenderer: LargeRangePdfRenderer;
   imageRenderer: LargeRangeImageRenderer;
-  writerGuard: NonNullable<
+  writerGuard?: NonNullable<
     Parameters<typeof createStage2Modules>[2]["largeUploadGuard"]
   >;
 };
@@ -39,7 +38,8 @@ export function configuredLargeUpload(
       env.LARGE_IMAGE_UPLOADS_ENABLED !== "true" ||
       typeof range.pdfRenderer?.render !== "function" ||
       typeof range.imageRenderer?.render !== "function" ||
-      typeof range.writerGuard?.createDispatch !== "function"
+      (range.writerGuard !== undefined &&
+        typeof range.writerGuard.createDispatch !== "function")
     )
       throw new Error("Range upload infrastructure unavailable");
     return {
@@ -49,7 +49,7 @@ export function configuredLargeUpload(
       largePdfRangeRenderer: range.pdfRenderer,
       largeOfficeRangeParser: true as const,
       largeImageRangeRenderer: range.imageRenderer,
-      largeUploadGuard: range.writerGuard,
+      ...(range.writerGuard ? { largeUploadGuard: range.writerGuard } : {}),
       largeOriginalStorage: new R2LargeUploadStorage(range.bucket),
     };
   }

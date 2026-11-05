@@ -33,8 +33,6 @@ async function ensureWorkerProductionRuntime(env: CloudEnv) {
   let range;
   if (rangeEnabled) {
     const entry = await import("./production-range-entry");
-    if (typeof entry.registerInstalledProductionRangeGuard !== "function")
-      throw new Error("Range backup writer enrollment unavailable");
     range = await entry.installedProductionRangeInfrastructure(rangeEnv);
   }
   return ensureConfiguredProductionRuntime(env, appCommit, range);
@@ -231,64 +229,4 @@ const implementation = {
   },
 };
 
-export default {
-  async scheduled(event: ScheduledController, env: CloudEnv) {
-    if (
-      (env as CloudEnv & RangeEnvironment)?.LARGE_RANGE_UPLOADS_ENABLED !==
-      "true"
-    )
-      return implementation.scheduled(event, env);
-    try {
-      const entry = await import("./production-range-entry");
-      const execution = await entry.installedProductionBackupExecution(
-        env as CloudEnv & RangeEnvironment,
-        "scheduled",
-      );
-      const { runBackupGuardedExecution } =
-        await import("./production-backup-execution");
-      return await runBackupGuardedExecution(execution, async () =>
-        implementation.scheduled(event, execution.environment as CloudEnv),
-      );
-    } catch {
-      console.warn("BACKUP_GUARDED_SCHEDULE_UNCONFIRMED");
-    }
-  },
-  async queue(batch: MessageBatch<unknown>, env: CloudEnv) {
-    if (
-      (env as CloudEnv & RangeEnvironment)?.LARGE_RANGE_UPLOADS_ENABLED !==
-      "true"
-    )
-      return implementation.queue(batch, env);
-    const entry = await import("./production-range-entry");
-    const execution = await entry.installedProductionBackupExecution(
-      env as CloudEnv & RangeEnvironment,
-      "queue",
-    );
-    const { runBackupGuardedExecution } =
-      await import("./production-backup-execution");
-    return runBackupGuardedExecution(execution, async () =>
-      implementation.queue(batch, execution.environment as CloudEnv),
-    );
-  },
-  async fetch(request: Request, env: CloudEnv, ctx: ExecutionContext) {
-    // This build-only endpoint returns before authentication, D1 and R2 and is
-    // needed to identify the running version even while a backup is draining.
-    if (new URL(request.url).pathname === "/api/public/app-version")
-      return implementation.fetch(request, env, ctx);
-    if (
-      (env as CloudEnv & RangeEnvironment)?.LARGE_RANGE_UPLOADS_ENABLED !==
-      "true"
-    )
-      return implementation.fetch(request, env, ctx);
-    const entry = await import("./production-range-entry");
-    const execution = await entry.installedProductionBackupExecution(
-      env as CloudEnv & RangeEnvironment,
-      "request",
-    );
-    const { runBackupGuardedRequest } =
-      await import("./production-backup-execution");
-    return runBackupGuardedRequest(execution, ctx, (scoped) =>
-      implementation.fetch(request, execution.environment as CloudEnv, scoped),
-    );
-  },
-};
+export default implementation;

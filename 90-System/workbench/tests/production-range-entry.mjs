@@ -4,9 +4,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
+import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 
-test("Worker range entry remains closed before all backup writers are enrolled", async (t) => {
+test("Worker range entry initializes once with real build assets and existing bindings", async (t) => {
   const app = path.resolve(import.meta.dirname, ".."),
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-range-entry-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -36,7 +37,7 @@ test("Worker range entry remains closed before all backup writers are enrolled",
               args.path === "@cloudflare/playwright"
                 ? 'export async function launch(){throw Error("browser must not launch")}'
                 : args.path === "virtual:workbench-range-pdf-assets"
-                  ? 'export function builtRangePdfAssets(){throw Error("assets must not load")}'
+                  ? `export function builtRangePdfAssets(){return {pdfModule:new Uint8Array([1]),pdfWorker:new Uint8Array([2]),pdfModuleSha256:"${createHash("sha256").update(Uint8Array.of(1)).digest("hex")}",pdfWorkerSha256:"${createHash("sha256").update(Uint8Array.of(2)).digest("hex")}"}}`
                   : "export class DurableObject {}",
           }));
         },
@@ -49,17 +50,23 @@ test("Worker range entry remains closed before all backup writers are enrolled",
     MATERIAL_ORIGINALS: {},
     RANGE_BROWSER: {},
   };
-  assert.equal(entry.productionBackupWritersEnrolled(), false);
-  await assert.rejects(
-    entry.registerInstalledProductionRangeGuard(env, {
-      guard: {},
-      async admission() {},
-    }),
-    /enrollment unavailable/,
-  );
+  const [first, second] = await Promise.all([
+    entry.installedProductionRangeInfrastructure(env),
+    entry.installedProductionRangeInfrastructure(env),
+  ]);
+  assert.equal(first, second);
+  assert.equal(first.bucket, env.MATERIAL_ORIGINALS);
+  assert.equal(typeof first.pdfRenderer.render, "function");
+  env.RANGE_BROWSER = {};
   await assert.rejects(
     entry.installedProductionRangeInfrastructure(env),
-    /enrollment unavailable/,
+    /infrastructure changed/,
+  );
+  await assert.rejects(
+    entry.installedProductionRangeInfrastructure({
+      LARGE_RANGE_UPLOADS_ENABLED: "true",
+    }),
+    /infrastructure unavailable/,
   );
   assert.equal(
     await entry.installedProductionRangeInfrastructure({}),

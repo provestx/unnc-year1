@@ -163,7 +163,7 @@ test("configured production refuses incomplete large upload format bindings", as
   assert.equal(containerCalls, 0);
 });
 
-test("range assembly requires the identical bucket, renderers and installed writer guard", async (t) => {
+test("range assembly requires the identical bucket and both renderers", async (t) => {
   const api = await stage2Api(t, {
     additionalExports:
       'export {configuredLargeUpload} from "./cloud/production-large-upload.ts";',
@@ -193,9 +193,18 @@ test("range assembly requires the identical bucket, renderers and installed writ
       }),
     /Range upload infrastructure unavailable/,
   );
+  assert.equal(
+    api.configuredLargeUpload(env, { bucket, pdfRenderer, imageRenderer }).kind,
+    "range",
+  );
   assert.throws(
     () =>
-      api.configuredLargeUpload(env, { bucket, pdfRenderer, imageRenderer }),
+      api.configuredLargeUpload(env, {
+        bucket,
+        pdfRenderer,
+        imageRenderer,
+        writerGuard: {},
+      }),
     /Range upload infrastructure unavailable/,
   );
   const value = api.configuredLargeUpload(env, {
@@ -220,7 +229,7 @@ test("range assembly requires the identical bucket, renderers and installed writ
   );
 });
 
-test("range infrastructure verifies engine assets and builds only a guarded dispatch", async (t) => {
+test("range infrastructure verifies engine assets without a global writer guard", async (t) => {
   const api = await stage2Api(t, {
     additionalExports:
       'export {createProductionRangeInfrastructure} from "./cloud/production-range-infrastructure.ts";export {configuredLargeUpload} from "./cloud/production-large-upload.ts";',
@@ -228,12 +237,7 @@ test("range infrastructure verifies engine assets and builds only a guarded disp
   const module = Uint8Array.of(1, 2),
     worker = Uint8Array.of(3, 4),
     hash = (value) => api.bytesHash(value);
-  const bucket = {},
-    guard = {
-      async admitWriter() {},
-      async checkWriter() {},
-      async finishWriter() {},
-    };
+  const bucket = {};
   let browserContexts = 0;
   const input = {
     bucket,
@@ -246,10 +250,6 @@ test("range infrastructure verifies engine assets and builds only a guarded disp
         },
         async close() {},
       };
-    },
-    guard,
-    async admission() {
-      throw Error("unexpected admission");
     },
     pdfAssets: {
       pdfModule: module,
@@ -266,7 +266,7 @@ test("range infrastructure verifies engine assets and builds only a guarded disp
     /integrity failure/,
   );
   await assert.rejects(
-    api.createProductionRangeInfrastructure({ ...input, guard: {} }),
+    api.createProductionRangeInfrastructure({ ...input, browserBinding: null }),
     /infrastructure unavailable/,
   );
   const infrastructure = await api.createProductionRangeInfrastructure(input);
@@ -300,14 +300,5 @@ test("range infrastructure verifies engine assets and builds only a guarded disp
     infrastructure,
   );
   assert.equal(value.kind, "range");
-  assert.equal(typeof value.largeUploadGuard.createDispatch, "function");
-  assert.throws(
-    () =>
-      value.largeUploadGuard.createDispatch({
-        bucket: {},
-        beforeWrite() {},
-        service() {},
-      }),
-    /bucket changed/,
-  );
+  assert.equal(value.largeUploadGuard, undefined);
 });
