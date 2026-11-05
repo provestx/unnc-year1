@@ -18,9 +18,14 @@ const allowed = new Set([
   "/api/local/v2/intake/large-finish",
   "/api/local/v2/intake/large-publish",
   "/api/local/v2/intake/candidate-advance",
+  "/api/local/v2/intake/candidate-receipt",
 ]);
 
-async function openBrowser(endpoint, request = fetch, Socket = WebSocket) {
+export async function openBrowser(
+  endpoint,
+  request = fetch,
+  Socket = WebSocket,
+) {
   let address;
   try {
     address = new URL(endpoint);

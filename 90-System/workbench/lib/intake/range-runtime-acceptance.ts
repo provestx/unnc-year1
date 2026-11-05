@@ -188,6 +188,26 @@ export function startRuntimeAcceptance(input: Options) {
         signal: AbortSignal.timeout(20 * 60_000),
         fetch: guardedFetch,
       });
+      const receipt = await guardedFetch(
+        "/api/local/v2/intake/candidate-receipt",
+        {
+          method: "POST",
+          credentials: "same-origin",
+          cache: "no-store",
+          redirect: "error",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Workbench-CSRF": session.csrfToken,
+          },
+          body: JSON.stringify({
+            ...result,
+            operationId: input.operationId,
+            runId: input.runId,
+            leaseOwner: input.leaseOwner,
+          }),
+        },
+      );
+      if (!receipt.ok) throw Error("receipt");
       state.result = result;
       state.state = "done";
     } catch {

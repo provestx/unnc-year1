@@ -496,6 +496,70 @@ test("candidate advancement requires maintenance, registered smoke identity, csr
   assert.deepEqual(calls, []);
   assert.equal((await invoke(ALICE)).status, 200);
   assert.deepEqual(calls, [[ALICE, intakeId]]);
+  const materialVersionId = crypto.randomUUID(),
+    digest = "b".repeat(64),
+    revision = crypto.randomUUID(),
+    retentionUntil = "2030-01-01T00:00:00.000Z";
+  await f.run(
+    "INSERT INTO material_intakes(intake_id,owner_id,state,revision,attempt,retention_until,payload) VALUES(?,?,'committed',?,0,?,?)",
+    intakeId,
+    ALICE,
+    revision,
+    retentionUntil,
+    JSON.stringify({
+      ownerId: ALICE,
+      autoProcess: { uploadOperationId: operationId },
+      status: {
+        intakeId,
+        state: "committed",
+        revision,
+        attempt: 0,
+        retentionUntil,
+        receipt: {
+          materialVersionId,
+          serverSha256: digest,
+          byteLength: 100000000,
+        },
+      },
+    }),
+  );
+  const sendReceipt = async (changes = {}, candidateRequest = true) => {
+    const req = await f.scopedRequest(ALICE, "/intake/candidate-receipt", {
+      method: "POST",
+      input: {
+        runId,
+        leaseOwner,
+        operationId,
+        intakeId,
+        materialVersionId,
+        originalSha256: digest,
+        uploadBytes: 100000000,
+        archived: true,
+        retrieved: true,
+        ...changes,
+      },
+    });
+    req.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(ALICE));
+    return f.api.withSiteMaintenanceRequest(
+      req,
+      f.env,
+      f.api.sessionRole,
+      async () => new Response("unexpected", { status: 418 }),
+      { candidateRequest, versionId, sourceSha },
+    );
+  };
+  assert.notEqual(
+    (await sendReceipt({ originalSha256: "c".repeat(64) })).status,
+    200,
+  );
+  assert.notEqual((await sendReceipt({}, false)).status, 200);
+  assert.equal((await sendReceipt()).status, 200);
+  const receiptRow = await f.DB.prepare(
+    "SELECT payload FROM task_sync_state WHERE id=?",
+  )
+    .bind(`range-candidate:receipt:${runId}`)
+    .first();
+  assert.equal(JSON.parse(receiptRow.payload).originalSha256, digest);
   expireDuring = true;
   assert.notEqual((await invoke(ALICE)).status, 200);
   assert.equal(calls.length, 1);

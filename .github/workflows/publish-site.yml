@@ -411,6 +411,7 @@ jobs:
         env:
           SCAN_CUTOVER_ENABLED: "true"
           RANGE_ACTIVATION_ENABLED: ${{ inputs.activate_range }}
+          RANGE_REMOTE_ACCEPTANCE: ${{ inputs.activate_range }}
           RELEASE_BACKUP_ARTIFACT_ID: ${{ steps.backup.outputs.artifact-id }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           GH_TOKEN: ${{ github.token }}

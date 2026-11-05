@@ -26,6 +26,7 @@ import {
 } from "./range-activation-preflight.mjs";
 import { runRangeBrowserAcceptance } from "./range-browser-acceptance.mjs";
 import { verifyLocalRangeIntegration } from "./range-local-integration-evidence.mjs";
+import { verifyRemoteReceipt } from "./range-remote-receipt.mjs";
 import { verifyRuntimeOwnerCandidateAcceptance } from "./range-runtime-owner-acceptance.mjs";
 import {
   serializeRangeActivation,
@@ -233,6 +234,9 @@ export async function runLargeActivation({
     throw Error("Range activation requires the parallel cutover");
   const candidateAcceptance =
     verifyCandidateAcceptance ??
+    (rangeMode && env.RANGE_REMOTE_ACCEPTANCE === "true"
+      ? verifyRemoteReceipt
+      : undefined) ??
     (rangeMode ? runtimeCandidateVerifier(env) : undefined);
   if (rangeMode && typeof candidateAcceptance !== "function")
     throw Error("Credential-free staged candidate acceptance unavailable");

@@ -605,6 +605,116 @@ export async function withSiteMaintenanceRequest<T>(
       );
     }
   }
+  if (path === "/api/local/v2/intake/candidate-receipt") {
+    if (
+      !state.enabled ||
+      !smoke ||
+      !identity ||
+      !runtime?.candidateRequest ||
+      !runtime.versionId ||
+      !runtime.sourceSha ||
+      request.method !== "POST"
+    )
+      return new Response(null, { status: 404, headers });
+    try {
+      await mutationOrigin(request);
+      if (!(await validAccountCsrf(request, identity))) throw new Error("csrf");
+      const reader = request.body?.getReader();
+      if (!reader || Number(request.headers.get("Content-Length") ?? 0) > 2048)
+        throw new Error("body");
+      const chunks: ArrayBuffer[] = [];
+      let length = 0;
+      try {
+        for (;;) {
+          const part = await reader.read();
+          if (part.done) break;
+          length += part.value.byteLength;
+          if (length > 2048) {
+            await reader.cancel();
+            throw new Error("size");
+          }
+          chunks.push(Uint8Array.from(part.value).buffer);
+        }
+      } finally {
+        reader.releaseLock();
+      }
+      const input = z
+        .object({
+          runId: z.string().regex(/^[1-9][0-9]*$/),
+          leaseOwner: z.string().regex(/^[a-zA-Z0-9_:.-]{1,120}$/),
+          operationId: uuid,
+          intakeId: uuid,
+          materialVersionId: uuid,
+          originalSha256: z.string().regex(/^[a-f0-9]{64}$/),
+          uploadBytes: z.literal(100_000_000),
+          archived: z.literal(true),
+          retrieved: z.literal(true),
+        })
+        .strict()
+        .parse(
+          JSON.parse(
+            new TextDecoder("utf-8", { fatal: true }).decode(
+              await new Blob(chunks).arrayBuffer(),
+            ),
+          ),
+        );
+      const candidate = {
+        runId: input.runId,
+        leaseOwner: input.leaseOwner,
+        operationId: input.operationId,
+        intakeId: input.intakeId,
+        sourceSha: runtime.sourceSha,
+        versionId: runtime.versionId,
+      };
+      const permission = smokePermission(env.DB, { ...smoke, candidate });
+      const key = `range-candidate:receipt:${input.runId}`;
+      const payload = JSON.stringify({
+        ...input,
+        sourceSha: runtime.sourceSha,
+        candidateId: runtime.versionId,
+        accountId: smoke.accountId,
+      });
+      // The existing mutation-time permission predicate binds the actual Worker,
+      // active operation, session, lease, maintenance and immutable evidence.
+      // The receipt only records metadata; the publisher independently completes
+      // the operation after reading back the committed intake and original.
+      try {
+        await env.DB.prepare(
+          `INSERT INTO task_sync_state(id,payload) SELECT ?,? WHERE ${permission.sql}
+          AND EXISTS(SELECT 1 FROM material_large_upload_operations m JOIN material_intakes i ON i.owner_id=m.owner_id AND i.intake_id=json_extract(m.payload,'$.publishedIntakeId')
+          WHERE m.owner_id=? AND m.operation_id=? AND json_valid(m.payload) AND i.intake_id=? AND i.state='committed' AND json_valid(i.payload)
+          AND json_extract(i.payload,'$.autoProcess.uploadOperationId')=m.operation_id AND json_extract(i.payload,'$.status.receipt.materialVersionId')=?
+          AND json_extract(i.payload,'$.status.receipt.serverSha256')=? AND json_extract(i.payload,'$.status.receipt.byteLength')=100000000)
+          ON CONFLICT(id) DO NOTHING`,
+        )
+          .bind(
+            key,
+            payload,
+            ...permission.bindings,
+            smoke.accountId,
+            input.operationId,
+            input.intakeId,
+            input.materialVersionId,
+            input.originalSha256,
+          )
+          .run();
+      } catch {
+        /* Resolve unknown result by exact readback, never reinsert. */
+      }
+      const row = await env.DB.prepare(
+        "SELECT payload FROM task_sync_state WHERE id=?",
+      )
+        .bind(key)
+        .first<{ payload: string }>();
+      if (row?.payload !== payload) throw new Error("receipt");
+      return Response.json({ recorded: true }, { headers });
+    } catch {
+      return Response.json(
+        { error: "验收回执未确认" },
+        { status: 503, headers },
+      );
+    }
+  }
   if (path === "/api/local/v2/intake/candidate-advance") {
     if (
       !state.enabled ||
