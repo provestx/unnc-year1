@@ -45,6 +45,7 @@ function fixture(change = {}) {
       route: () => async () => {
         routes++;
       },
+      recover: async () => null,
       registerOwner: async () => ({ expiresAt: "2030-01-01T00:00:00.000Z" }),
       register: async () => operationId,
       complete: async () => {
@@ -83,4 +84,26 @@ test("publisher refuses a completion that cannot be read back", async () => {
   f.input.readComplete = async () => null;
   await assert.rejects(verifyRemoteReceipt(f.input), /completion unconfirmed/);
   assert.equal(f.counts().unregisterCount, 0);
+});
+
+test("publisher reuses a recovered operation without registering or uploading again", async () => {
+  const f = fixture();
+  let registered = false;
+  f.input.registerOwner = async () => {
+    registered = true;
+    throw Error("unexpected registration");
+  };
+  f.input.recover = async () => ({
+    intakeId,
+    materialVersionId,
+    originalSha256,
+    uploadBytes: 100_000_000,
+    archived: true,
+    retrieved: true,
+    previousRunId: "41",
+  });
+  const result = await verifyRemoteReceipt(f.input);
+  assert.equal(result.previousRunId, "41");
+  assert.equal(result.actualCandidateVerified, true);
+  assert.equal(registered, false);
 });

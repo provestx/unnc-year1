@@ -1,3 +1,4 @@
+import { recoverPriorCandidate } from "./range-candidate-recovery.mjs";
 import { d1 } from "../../cloud-backup/cloud-api.mjs";
 import { createStagedWriteRouteAssertion } from "./range-candidate-request.mjs";
 import {
@@ -17,6 +18,7 @@ export async function verifyRemoteReceipt({
   assertLease,
   query = d1,
   route = createStagedWriteRouteAssertion,
+  recover = recoverPriorCandidate,
   registerOwner = registerExistingOwnerCandidate,
   unregisterOwner = unregisterExistingOwnerCandidate,
   register = registerCandidateOperation,
@@ -49,6 +51,27 @@ export async function verifyRemoteReceipt({
     accountId,
     assertLease,
   };
+  const previous = await recover({
+    sourceSha,
+    candidateVersionId,
+    runId,
+    leaseOwner,
+    accountId,
+    assertLease,
+    query,
+  });
+  if (previous) {
+    await verify({ sourceSha, candidateVersionId });
+    return {
+      ...previous,
+      sourceSha,
+      candidateVersionId,
+      activeVersionId,
+      runId,
+      leaseOwner,
+      actualCandidateVerified: true,
+    };
+  }
   const registration = await registerOwner(context);
   const operationId = await register(context);
   if (!uuid.test(operationId ?? ""))
