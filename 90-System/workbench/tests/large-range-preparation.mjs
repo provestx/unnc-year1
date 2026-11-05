@@ -2,7 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createCanvas } from "@napi-rs/canvas";
-import { runtimeFixture, ALICE } from "./fixtures/stage2-runtime-fixture.mjs";
+import {
+  runtimeFixture,
+  ALICE,
+  BOB,
+} from "./fixtures/stage2-runtime-fixture.mjs";
 import { stage2Api } from "./fixtures/stage2-api.mjs";
 import { mixedPdfPages } from "./fixtures/synthetic-large-pdf.mjs";
 
@@ -36,6 +40,10 @@ test("range PDF visual preparation commits bounded pages against the verified or
   record.status.state = "parsing";
   record.status.revision = crypto.randomUUID();
   record.status.receipt = null;
+  record.status.draft = null;
+  delete record.status.modelJob;
+  record.draft = null;
+  delete record.autoProcess;
   record.status.document = {
     mediaType: "application/pdf",
     sourceUnit: "page",
@@ -64,6 +72,18 @@ test("range PDF visual preparation commits bounded pages against the verified or
     record.status.revision,
     JSON.stringify(record),
     uploaded.intakeId,
+  );
+  const originalRow = await f.DB.prepare(
+    "SELECT payload FROM material_originals WHERE original_id=?",
+  )
+    .bind(record.original.originalId)
+    .first();
+  const original = JSON.parse(originalRow.payload);
+  original.original = record.original;
+  await f.run(
+    "UPDATE material_originals SET payload=? WHERE original_id=?",
+    JSON.stringify(original),
+    record.original.originalId,
   );
   const bucket = {
     async head() {
@@ -111,7 +131,7 @@ test("range PDF visual preparation commits bounded pages against the verified or
       };
     },
   };
-  const repository = new api.IntakeRepository(f.DB),
+  const repository = new api.IntakeRepository(f.DB, { largeUploads: true }),
     service = new api.IntakeService({
       repository,
       storage: f.storage,
@@ -122,12 +142,45 @@ test("range PDF visual preparation commits bounded pages against the verified or
       validator: {},
       tasks: {},
       autoDraft: true,
+      requestDrivenIntake: true,
     });
-  assert.equal(await service.continueLargePdfPreparation(record, []), true);
+  const principal = (id) => ({
+    kind: "account",
+    accountId: id,
+    dataOwner: id,
+    username: "Synthetic",
+    role: "user",
+    capabilities: ["own:uploads:write"],
+    grantRevision: "fixture",
+  });
+  const request = (revision) => ({
+    contractVersion: "unnc-stage2-v1",
+    operationId: crypto.randomUUID(),
+    intakeId: uploaded.intakeId,
+    expectedRevision: revision,
+  });
+  await assert.rejects(
+    service.draft(principal(BOB), request(record.status.revision)),
+  );
+  const firstRequest = request(record.status.revision);
+  const first = await service.draft(principal(ALICE), firstRequest);
+  assert.deepEqual(first.manualPdfPreparation, { ready: true });
+  assert.deepEqual(await service.draft(principal(ALICE), firstRequest), first);
+  assert.deepEqual(pages, [1, 2]);
   const pending = await repository.load(uploaded.intakeId);
   assert.equal(pending.status.state, "parsing");
   assert.equal(pending.largePdfPreparation.images.length, 2);
-  assert.equal(await service.continueLargePdfPreparation(pending, []), true);
+  await assert.rejects(
+    service.draft(principal(ALICE), {
+      ...firstRequest,
+      expectedRevision: pending.status.revision,
+    }),
+    (error) => error.code === "IDEMPOTENCY_CONFLICT",
+  );
+  await assert.rejects(
+    service.draft(principal(ALICE), request(record.status.revision)),
+  );
+  await service.draft(principal(ALICE), request(pending.status.revision));
   const ready = await repository.load(uploaded.intakeId);
   assert.equal(ready.status.state, "awaiting_confirmation");
   assert.equal(ready.largePdfPreparation.state, "ready");

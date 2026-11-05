@@ -1830,7 +1830,9 @@ test("ZIP archive resource limits precede decompression and actual output exceed
   );
   const bomb = officeFixture({
     ...officeParts("docx"),
-    "word/bomb.xml": "a".repeat(300_000),
+    // The parser permits a bounded amount of highly compressible Office XML;
+    // exceed that allowance so this fixture exercises the resource guard.
+    "word/bomb.xml": "a".repeat(1_100_000),
   });
   await assert.rejects(
     p.parseDocument(bomb, "x.docx"),

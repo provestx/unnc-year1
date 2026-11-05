@@ -5,7 +5,7 @@ import { inspectDocument } from "../../lib/intake/parsing";
 import type { DocumentParser } from "./ports";
 
 type Source = Parameters<NonNullable<DocumentParser["parseRange"]>>[0];
-type EngineAssets = {
+export type LargeRangePdfEngineAssets = {
   pdfModule: Uint8Array;
   pdfWorker: Uint8Array;
   pdfModuleSha256: string;
@@ -33,7 +33,7 @@ const origin = "https://range-render.invalid";
 export async function renderLargePdfPageInBrowser(
   browser: Browser,
   source: Source,
-  assets: EngineAssets,
+  assets: LargeRangePdfEngineAssets,
   pageNumber: number,
   signal: AbortSignal,
 ): Promise<{

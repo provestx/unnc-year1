@@ -10,23 +10,139 @@ import {
 } from "../cloud/intake/large-range-image.ts";
 import { renderLargeStaticImageInBrowser } from "../cloud/intake/large-range-image-browser.ts";
 import { withLargeRangeImageParser } from "../cloud/intake/large-range-image-parser.ts";
+import { createBrowserRunRangeRenderers } from "../cloud/intake/large-range-browser-run.ts";
 import { chromium } from "playwright";
 import { createCanvas } from "@napi-rs/canvas";
 
+test("Browser Run adapter closes launched sessions on success, failure and cancellation", async (t) => {
+  if (!fs.existsSync("/usr/bin/chromium"))
+    return t.skip("local Chromium unavailable");
+  const bytes = screenshotPng(),
+    binding = {},
+    calls = [];
+  const source = {
+    byteLength: bytes.length,
+    serverSha256: "a".repeat(64),
+    async read(offset, length) {
+      return bytes.subarray(offset, offset + length);
+    },
+  };
+  const renderers = createBrowserRunRangeRenderers(
+    binding,
+    async (arg, options) => {
+      assert.equal(arg, binding);
+      assert.deepEqual(options, { guardrails: { allowedDomains: [] } });
+      const browser = await chromium.launch({
+        executablePath: "/usr/bin/chromium",
+        headless: true,
+      });
+      calls.push(browser);
+      return browser;
+    },
+    {
+      pdfModule: new Uint8Array(),
+      pdfWorker: new Uint8Array(),
+      pdfModuleSha256: "",
+      pdfWorkerSha256: "",
+    },
+  );
+  assert.equal(
+    (
+      await renderers.image.render(
+        source,
+        "x.png",
+        new AbortController().signal,
+      )
+    ).sourceMediaType,
+    "image/png",
+  );
+  assert.equal(calls[0].isConnected(), false);
+  await assert.rejects(
+    renderers.pdf.render(source, 1, new AbortController().signal),
+  );
+  assert.equal(calls[1].isConnected(), false);
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(
+    renderers.image.render(source, "x.png", controller.signal),
+  );
+  assert.equal(calls.length, 2);
+});
+
+test("Browser Run adapter closes a browser that opens after cancellation", async () => {
+  let finishLaunch,
+    closed = false;
+  const renderers = createBrowserRunRangeRenderers(
+    {},
+    () =>
+      new Promise((resolve) => {
+        finishLaunch = resolve;
+      }),
+    {
+      pdfModule: new Uint8Array(),
+      pdfWorker: new Uint8Array(),
+      pdfModuleSha256: "",
+      pdfWorkerSha256: "",
+    },
+  );
+  const controller = new AbortController();
+  const work = renderers.image.render({}, "x.png", controller.signal);
+  controller.abort();
+  await assert.rejects(work);
+  finishLaunch({
+    async close() {
+      closed = true;
+    },
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(closed, true);
+});
+
 test("image parser accepts verified preview and rejects a substituted preview", async (t) => {
-  if (!fs.existsSync("/usr/bin/chromium")) return t.skip("local Chromium unavailable");
+  if (!fs.existsSync("/usr/bin/chromium"))
+    return t.skip("local Chromium unavailable");
   const bytes = screenshotPng();
-  const source = { byteLength: bytes.length, serverSha256: "a".repeat(64), async read(offset, length) { return bytes.subarray(offset, offset + length); } };
-  const browser = await chromium.launch({ executablePath: "/usr/bin/chromium", headless: true });
+  const source = {
+    byteLength: bytes.length,
+    serverSha256: "a".repeat(64),
+    async read(offset, length) {
+      return bytes.subarray(offset, offset + length);
+    },
+  };
+  const browser = await chromium.launch({
+    executablePath: "/usr/bin/chromium",
+    headless: true,
+  });
   try {
-    const base = { async parse() { throw new Error("unexpected fallback"); } };
-    const renderer = { render: (s, filename, signal) => renderLargeStaticImageInBrowser(browser, s, filename, signal) };
-    const parsed = await withLargeRangeImageParser(base, renderer).parseRange(source, "source.png", { signal: new AbortController().signal });
+    const base = {
+      async parse() {
+        throw new Error("unexpected fallback");
+      },
+    };
+    const renderer = {
+      render: (s, filename, signal) =>
+        renderLargeStaticImageInBrowser(browser, s, filename, signal),
+    };
+    const parsed = await withLargeRangeImageParser(base, renderer).parseRange(
+      source,
+      "source.png",
+      { signal: new AbortController().signal },
+    );
     assert.equal(parsed.mediaType, "image/png");
     assert.equal(parsed.sourceUnit, "image");
-    const bad = { async render(...args) { return { ...(await renderer.render(...args)), sha256: "0".repeat(64) }; } };
-    await assert.rejects(withLargeRangeImageParser(base, bad).parseRange(source, "source.png", { signal: new AbortController().signal }));
-  } finally { await browser.close(); }
+    const bad = {
+      async render(...args) {
+        return { ...(await renderer.render(...args)), sha256: "0".repeat(64) };
+      },
+    };
+    await assert.rejects(
+      withLargeRangeImageParser(base, bad).parseRange(source, "source.png", {
+        signal: new AbortController().signal,
+      }),
+    );
+  } finally {
+    await browser.close();
+  }
 });
 
 test("range PNG inspection validates a 100 MB synthetic original without buffering it", async () => {

@@ -11,6 +11,149 @@ import {
   parseLargeOfficeRanges,
 } from "../lib/intake/parsing.ts";
 
+test("range Office reads bounded single-disk ZIP64 and rejects forged locator", async () => {
+  const original = Buffer.from(officeSample("docx")),
+    eocd = original.length - 22;
+  assert.equal(original.readUInt32LE(eocd), 0x06054b50);
+  const directory = Buffer.alloc(56),
+    locator = Buffer.alloc(20),
+    end = Buffer.from(original.subarray(eocd));
+  directory.writeUInt32LE(0x06064b50, 0);
+  directory.writeBigUInt64LE(44n, 4);
+  directory.writeUInt16LE(45, 12);
+  directory.writeUInt16LE(45, 14);
+  directory.writeBigUInt64LE(BigInt(original.readUInt16LE(eocd + 10)), 24);
+  directory.writeBigUInt64LE(BigInt(original.readUInt16LE(eocd + 10)), 32);
+  directory.writeBigUInt64LE(BigInt(original.readUInt32LE(eocd + 12)), 40);
+  directory.writeBigUInt64LE(BigInt(original.readUInt32LE(eocd + 16)), 48);
+  locator.writeUInt32LE(0x07064b50, 0);
+  locator.writeBigUInt64LE(BigInt(eocd), 8);
+  locator.writeUInt32LE(1, 16);
+  end.writeUInt16LE(65535, 8);
+  end.writeUInt16LE(65535, 10);
+  end.writeUInt32LE(0xffffffff, 12);
+  end.writeUInt32LE(0xffffffff, 16);
+  const bytes = Buffer.concat([
+    original.subarray(0, eocd),
+    directory,
+    locator,
+    end,
+  ]);
+  const source = {
+    byteLength: bytes.length,
+    serverSha256: "a".repeat(64),
+    async read(offset, length) {
+      return bytes.subarray(offset, offset + length);
+    },
+  };
+  const actual = await parseLargeOfficeRanges(
+    source,
+    "synthetic.docx",
+    new AbortController().signal,
+  );
+  const expected = await parseDocument(original, "synthetic.docx");
+  assert.deepEqual(actual.pages, expected.pages);
+  bytes.writeUInt32LE(2, eocd + 56 + 16);
+  await assert.rejects(
+    parseLargeOfficeRanges(
+      source,
+      "synthetic.docx",
+      new AbortController().signal,
+    ),
+  );
+});
+
+test("range Office verifies ZIP64 central entry sizes and offset", async () => {
+  const original = Buffer.from(officeSample("docx")),
+    eocd = original.length - 22,
+    start = original.readUInt32LE(eocd + 16),
+    records = [];
+  let cursor = start,
+    changed = false;
+  while (cursor < eocd) {
+    const n = original.readUInt16LE(cursor + 28),
+      x = original.readUInt16LE(cursor + 30),
+      c = original.readUInt16LE(cursor + 32),
+      end = cursor + 46 + n + x + c;
+    let record = Buffer.from(original.subarray(cursor, end));
+    if (record.subarray(46, 46 + n).toString() === "word/document.xml") {
+      const extra = Buffer.alloc(28);
+      extra.writeUInt16LE(1, 0);
+      extra.writeUInt16LE(24, 2);
+      extra.writeBigUInt64LE(BigInt(record.readUInt32LE(24)), 4);
+      extra.writeBigUInt64LE(BigInt(record.readUInt32LE(20)), 12);
+      extra.writeBigUInt64LE(BigInt(record.readUInt32LE(42)), 20);
+      record.writeUInt32LE(0xffffffff, 20);
+      record.writeUInt32LE(0xffffffff, 24);
+      record.writeUInt32LE(0xffffffff, 42);
+      record.writeUInt16LE(x + 28, 30);
+      record = Buffer.concat([
+        record.subarray(0, 46 + n + x),
+        extra,
+        record.subarray(46 + n + x),
+      ]);
+      changed = true;
+    }
+    records.push(record);
+    cursor = end;
+  }
+  assert.equal(changed, true);
+  const tail = Buffer.from(original.subarray(eocd));
+  tail.writeUInt32LE(original.readUInt32LE(eocd + 12) + 28, 12);
+  const bytes = Buffer.concat([original.subarray(0, start), ...records, tail]);
+  const source = {
+    byteLength: bytes.length,
+    serverSha256: "a".repeat(64),
+    async read(offset, length) {
+      return bytes.subarray(offset, offset + length);
+    },
+  };
+  assert.deepEqual(
+    (
+      await parseLargeOfficeRanges(
+        source,
+        "x.docx",
+        new AbortController().signal,
+      )
+    ).pages,
+    (await parseDocument(original, "x.docx")).pages,
+  );
+  const nameAt = bytes.indexOf(Buffer.from("word/document.xml"), start);
+  bytes.writeBigUInt64LE(999999n, nameAt + "word/document.xml".length + 4);
+  await assert.rejects(
+    parseLargeOfficeRanges(source, "x.docx", new AbortController().signal),
+  );
+});
+
+test("range Office verifies ZIP64 local sizes even with a regular directory", async () => {
+  const bytes = Buffer.from(
+    "UEsDBBQAAAAIADBbYl2sbhJangAAANwAAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbF2PsQ7CMBBDf6XKitqrGBhQ24UdGPiBU3JtI5pLlBwF/p4EpA6Mlu1nubu9A6Xq5RZOvZpFwhEg6ZkcpsYH4uyMPjqULOMEAfUdJ4J92x5AexZiqaUw1NBdVorRGqquGOWMjnoFTx8NGK8fLiebTFPV6Vcry73CEBarUaxnWNn8bdZ+HK2mrV9oIXpNKVme3NJsjkPLu4KHoYPvqeEDUEsDBBQAAAAIADBbYl1LHr73hwAAAPAAAAALAAAAX3JlbHMvLnJlbHONzzsOAiEQBuCrEA6ws1pYGKCysTV7AQLDIy6PDBj19lJYrMbCcuaffH9GXHDVPZbcQqyNPdKam+Sh93oEaCZg0m0qFfNIXKGk+xjJQ9Xmqj3Cfp4PQFuDK7E12dlKTjvOlmfFf+TiXDR4KuaWMPcfBV8XQ9bksUt+L2TBvtfTYDkoAR8PqhdQSwMELQAAAAgAAAAhAN2ejMr//////////xEAFAB3b3JkL2RvY3VtZW50LnhtbAEAEACeAAAAAAAAAHsAAAAAAAAARc4xDsIwDAXQq1Q9AK4Q6hCF7GzMbCEJbaU6jmxXgdvTlIHlfdnWl2yriRQ2TFm7N65ZTL32s2oxABLmhF5OVFLeby9i9LqPPEEljoUpJJElT7jCeRhGQL/k3tlqnhQ/LUuDG+oet/t46YQ2DslC2zT5sBz+WvD/yH0BUEsBAhQDFAAAAAgAMFtiXaxuElqeAAAA3AAAABMAAAAAAAAAAAAAAIABAAAAAFtDb250ZW50X1R5cGVzXS54bWxQSwECFAMUAAAACAAwW2JdSx6+94cAAADwAAAACwAAAAAAAAAAAAAAgAHPAAAAX3JlbHMvLnJlbHNQSwECLQMtAAAACAAAACEA3Z6MynsAAACeAAAAEQAAAAAAAAAAAAAAgAF/AQAAd29yZC9kb2N1bWVudC54bWxQSwUGAAAAAAMAAwC5AAAAPQIAAAAA",
+    "base64",
+  );
+  const source = {
+    byteLength: bytes.length,
+    serverSha256: "a".repeat(64),
+    async read(offset, length) {
+      return bytes.subarray(offset, offset + length);
+    },
+  };
+  assert.equal(
+    (
+      await parseLargeOfficeRanges(
+        source,
+        "x.docx",
+        new AbortController().signal,
+      )
+    ).pages[0].text,
+    "ZIP64 source",
+  );
+  const nameAt = bytes.indexOf(Buffer.from("word/document.xml"));
+  bytes[nameAt + "word/document.xml".length + 4] ^= 1;
+  await assert.rejects(
+    parseLargeOfficeRanges(source, "x.docx", new AbortController().signal),
+  );
+});
+
 for (const kind of ["docx", "pptx"]) {
   test(`range Office preflight indexes large ${kind} without claiming integrity`, async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "office-ranges-"));

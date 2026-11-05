@@ -18,7 +18,7 @@ const limit = () => new IntakeError("INVALID_INPUT", 413);
 
 // This candidate indexes a verified immutable source; it does not return
 // document text or establish entry CRC, OOXML safety or rendering fidelity.
-// ZIP64 is deliberately rejected until its range validation is implemented.
+// ZIP64 metadata is accepted only after bounded single-disk validation.
 export async function inspectLargeOfficeRanges(
   source: Source,
   filename: string,
@@ -80,16 +80,66 @@ export async function inspectLargeOfficeRanges(
     }
   if (eocd < 0 || v.getUint16(eocd + 4, true) || v.getUint16(eocd + 6, true))
     throw bad();
-  const count = v.getUint16(eocd + 10, true),
-    centralSize = v.getUint32(eocd + 12, true),
-    centralOffset = v.getUint32(eocd + 16, true);
+  const ordinaryDiskCount = v.getUint16(eocd + 8, true),
+    ordinaryCount = v.getUint16(eocd + 10, true),
+    ordinarySize = v.getUint32(eocd + 12, true),
+    ordinaryOffset = v.getUint32(eocd + 16, true);
+  let count = ordinaryCount,
+    centralSize = ordinarySize,
+    centralOffset = ordinaryOffset,
+    centralEnd = source.byteLength - tailLength + eocd;
+  const read64 = (view: DataView, position: number) => {
+    const value = view.getBigUint64(position, true);
+    if (value > BigInt(Number.MAX_SAFE_INTEGER)) throw limit();
+    return Number(value);
+  };
+  if (
+    ordinaryDiskCount === 65535 ||
+    ordinaryCount === 65535 ||
+    ordinarySize === 0xffffffff ||
+    ordinaryOffset === 0xffffffff
+  ) {
+    const locatorAt = centralEnd - 20;
+    if (locatorAt < 0) throw bad();
+    const locator = await read(locatorAt, 20),
+      l = new DataView(locator.buffer);
+    if (
+      l.getUint32(0, true) !== 0x07064b50 ||
+      l.getUint32(4, true) !== 0 ||
+      l.getUint32(16, true) !== 1
+    )
+      throw bad();
+    const zip64At = read64(l, 8);
+    if (zip64At + 56 > locatorAt) throw bad();
+    const zip64 = await read(zip64At, 56),
+      z = new DataView(zip64.buffer);
+    if (
+      z.getUint32(0, true) !== 0x06064b50 ||
+      read64(z, 4) < 44 ||
+      zip64At + 12 + read64(z, 4) !== locatorAt ||
+      z.getUint32(16, true) ||
+      z.getUint32(20, true)
+    )
+      throw bad();
+    const diskCount = read64(z, 24);
+    count = read64(z, 32);
+    centralSize = read64(z, 40);
+    centralOffset = read64(z, 48);
+    centralEnd = zip64At;
+    if (
+      diskCount !== count ||
+      (ordinaryDiskCount !== 65535 && ordinaryDiskCount !== count) ||
+      (ordinaryCount !== 65535 && ordinaryCount !== count) ||
+      (ordinarySize !== 0xffffffff && ordinarySize !== centralSize) ||
+      (ordinaryOffset !== 0xffffffff && ordinaryOffset !== centralOffset)
+    )
+      throw bad();
+  }
   if (
     !count ||
-    count === 65535 ||
-    count !== v.getUint16(eocd + 8, true) ||
-    centralSize === 0xffffffff ||
-    centralOffset === 0xffffffff ||
-    centralOffset + centralSize !== source.byteLength - tailLength + eocd
+    (centralEnd === source.byteLength - tailLength + eocd &&
+      count !== ordinaryDiskCount) ||
+    centralOffset + centralSize !== centralEnd
   )
     throw bad();
   if (count > 4096 || centralSize > 2 * 1024 * 1024) throw limit();
@@ -119,10 +169,36 @@ export async function inspectLargeOfficeRanges(
       throw bad();
     }
     const flags = d.getUint16(pos + 8, true),
-      method = d.getUint16(pos + 10, true),
-      compressed = d.getUint32(pos + 20, true),
+      method = d.getUint16(pos + 10, true);
+    let compressed = d.getUint32(pos + 20, true),
       expanded = d.getUint32(pos + 24, true),
       offset = d.getUint32(pos + 42, true);
+    let extraAt = pos + 46 + nameLength,
+      foundZip64 = false;
+    const extraEnd = extraAt + extra;
+    while (extraAt < extraEnd) {
+      if (extraAt + 4 > extraEnd) throw bad();
+      const id = d.getUint16(extraAt, true),
+        size = d.getUint16(extraAt + 2, true);
+      extraAt += 4;
+      if (extraAt + size > extraEnd) throw bad();
+      if (id === 1) {
+        if (foundZip64) throw bad();
+        foundZip64 = true;
+        let p = extraAt;
+        const next = () => {
+          if (p + 8 > extraAt + size) throw bad();
+          const value = read64(d, p);
+          p += 8;
+          return value;
+        };
+        if (expanded === 0xffffffff) expanded = next();
+        if (compressed === 0xffffffff) compressed = next();
+        if (offset === 0xffffffff) offset = next();
+        if (p !== extraAt + size) throw bad();
+      }
+      extraAt += size;
+    }
     if (
       !name ||
       name.length > 240 ||
@@ -245,13 +321,46 @@ export async function readValidatedLargeOfficeParts(
       throw bad();
     }
     if (localName !== entry.rawName) throw bad();
-    if (
-      !(entry.flags & 8) &&
-      (view.getUint32(14, true) !== entry.crc ||
-        view.getUint32(18, true) !== entry.compressed ||
-        view.getUint32(22, true) !== entry.expanded)
-    )
-      throw bad();
+    if (!(entry.flags & 8)) {
+      let compressed = view.getUint32(18, true),
+        expanded = view.getUint32(22, true);
+      if (compressed === 0xffffffff || expanded === 0xffffffff) {
+        if (!extraLength) throw bad();
+        const extra = await read(entry.offset + 30 + nameLength, extraLength),
+          x = new DataView(extra.buffer, extra.byteOffset, extra.byteLength);
+        let at = 0,
+          seen = false;
+        while (at < extra.length) {
+          if (at + 4 > extra.length) throw bad();
+          const id = x.getUint16(at, true),
+            length = x.getUint16(at + 2, true);
+          at += 4;
+          if (at + length > extra.length) throw bad();
+          if (id === 1) {
+            if (seen) throw bad();
+            seen = true;
+            let p = at;
+            const next = () => {
+              if (p + 8 > at + length) throw bad();
+              const n = x.getBigUint64(p, true);
+              p += 8;
+              if (n > BigInt(Number.MAX_SAFE_INTEGER)) throw limit();
+              return Number(n);
+            };
+            if (expanded === 0xffffffff) expanded = next();
+            if (compressed === 0xffffffff) compressed = next();
+            if (p !== at + length) throw bad();
+          }
+          at += length;
+        }
+      }
+      if (
+        view.getUint32(14, true) !== entry.crc ||
+        compressed !== entry.compressed ||
+        expanded !== entry.expanded
+      )
+        throw bad();
+    }
     ranges.push([entry.offset, end]);
     const discard =
       /^(?:word|ppt)\/media\/[^/]+\.(?:png|jpe?g)$/i.test(entry.name) &&

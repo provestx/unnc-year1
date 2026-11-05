@@ -386,7 +386,7 @@ export class IntakeService implements IntakePort {
         this.options.requestDrivenIntake &&
         ["validating", "parsing"].includes(current.status.state)
       )
-        return clone(current.status);
+        return this.statusSnapshot(current);
       const job = current.status.modelJob;
       if (
         current.workDeadline &&
@@ -410,6 +410,11 @@ export class IntakeService implements IntakePort {
     if (op.state !== "complete") return null;
     const status = validatedStatus(op.receipt, owner, input.intakeId);
     this.validateOriginalLink({ ...current, status });
+    if (
+      status.state === "parsing" &&
+      current.status.revision === status.revision
+    )
+      return this.statusSnapshot(current);
     return clone(status);
   }
   private async replayConflict(
@@ -1616,6 +1621,18 @@ export class IntakeService implements IntakePort {
   private statusSnapshot(record: IntakeRecord): IntakeStatus {
     const status = clone(record.status);
     if (
+      this.options.largePdfRangeRenderer &&
+      !record.autoProcess &&
+      status.state === "parsing" &&
+      record.largePdfPreparation &&
+      ["collecting", "ready"].includes(record.largePdfPreparation.state)
+    )
+      status.manualPdfPreparation = {
+        ready:
+          !record.workDeadline ||
+          Date.parse(record.workDeadline) <= this.now().getTime(),
+      };
+    if (
       (status.state === "awaiting_confirmation" ||
         (status.state === "committed" &&
           status.modelJob?.intent === "recall_questions")) &&
@@ -1927,8 +1944,10 @@ export class IntakeService implements IntakePort {
       previous.status.attempt !== job.attempt ||
       !(
         ["staged", "validating"].includes(previous.status.state) ||
-        (automaticChecks.length &&
-          previous.autoProcess &&
+        (((automaticChecks.length && previous.autoProcess) ||
+          (requestOperation &&
+            !previous.autoProcess &&
+            this.options.largePdfRangeRenderer)) &&
           previous.status.state === "parsing" &&
           ((!previous.workDeadline &&
             ["collecting", "ready"].includes(
@@ -1971,14 +1990,36 @@ export class IntakeService implements IntakePort {
       previous = resumed;
     }
     if (previous.largePdfPreparation?.state === "collecting") {
-      if (!automaticChecks.length || !previous.autoProcess)
+      if (
+        (!automaticChecks.length || !previous.autoProcess) &&
+        !(
+          requestOperation &&
+          !previous.autoProcess &&
+          this.options.largePdfRangeRenderer
+        )
+      )
         throw new IntakeError("FORBIDDEN", 403);
-      return this.continueLargePdfPreparation(previous, automaticChecks);
+      return this.continueLargePdfPreparation(
+        previous,
+        automaticChecks,
+        !previous.autoProcess ? requestOperation : undefined,
+      );
     }
     if (previous.largePdfPreparation?.state === "ready") {
-      if (!automaticChecks.length || !previous.autoProcess)
+      if (
+        (!automaticChecks.length || !previous.autoProcess) &&
+        !(
+          requestOperation &&
+          !previous.autoProcess &&
+          this.options.largePdfRangeRenderer
+        )
+      )
         throw new IntakeError("FORBIDDEN", 403);
-      return this.finishLargePdfPreparation(previous, automaticChecks);
+      return this.finishLargePdfPreparation(
+        previous,
+        automaticChecks,
+        !previous.autoProcess ? requestOperation : undefined,
+      );
     }
     if (previous.parseAttempts >= (this.options.maxAttempts || 3))
       return this.fail(
@@ -2152,8 +2193,10 @@ export class IntakeService implements IntakePort {
         largeDocument &&
         document.mediaType === "application/pdf" &&
         !document.derivedVisualPages &&
-        automaticChecks.length > 0 &&
-        previous.autoProcess &&
+        ((automaticChecks.length > 0 && previous.autoProcess) ||
+          (requestOperation &&
+            !previous.autoProcess &&
+            this.options.largePdfRangeRenderer)) &&
         (this.options.largePdfParser || this.options.largePdfRangeRenderer) &&
         originalVersion &&
         hasReviewedIntakeRecovery(this.options.provider),
@@ -2161,7 +2204,12 @@ export class IntakeService implements IntakePort {
       // The range parser never proves that text includes visual content. Until
       // manual uploads have a resumable visual-preparation path, do not publish
       // their text-only result as if the original PDF had been fully handled.
-      if (largeDocument && document.mediaType === "application/pdf" && this.options.largePdfRangeRenderer && !preparingVisual)
+      if (
+        largeDocument &&
+        document.mediaType === "application/pdf" &&
+        this.options.largePdfRangeRenderer &&
+        !preparingVisual
+      )
         throw new IntakeError("UNAVAILABLE", 503, false);
       const derivedVisuals = document.derivedVisualPages;
       if (
@@ -2359,6 +2407,7 @@ export class IntakeService implements IntakePort {
   private async continueLargePdfPreparation(
     previous: IntakeRecord,
     checks: readonly Statement[],
+    requestOperation?: IntakeOperation,
   ): Promise<boolean> {
     const large = this.options.largeOriginalStorage,
       fetcher = this.options.largePdfParser,
@@ -2382,7 +2431,7 @@ export class IntakeService implements IntakePort {
       !(await this.options.repository.change(
         previous,
         started,
-        undefined,
+        requestOperation,
         checks,
       ))
     )
@@ -2503,6 +2552,7 @@ export class IntakeService implements IntakePort {
   private async finishLargePdfPreparation(
     complete: IntakeRecord,
     checks: readonly Statement[],
+    requestOperation?: IntakeOperation,
   ): Promise<boolean> {
     const prep = complete.largePdfPreparation,
       large = this.options.largeOriginalStorage;
@@ -2566,7 +2616,14 @@ export class IntakeService implements IntakePort {
         revision: ready.status.revision,
         attempt: ready.status.attempt,
       };
-    return this.options.repository.change(complete, ready, undefined, checks);
+    return this.options.repository.change(
+      complete,
+      ready,
+      requestOperation
+        ? { ...requestOperation, state: "complete", receipt: ready.status }
+        : undefined,
+      checks,
+    );
   }
   private async withTimeout<T>(
     work: Promise<T>,
@@ -2655,7 +2712,13 @@ export class IntakeService implements IntakePort {
     this.unexpired(previous);
     if (
       previous.status.state === "staged" ||
-      (previous.status.state === "validating" && !previous.workDeadline)
+      (previous.status.state === "validating" && !previous.workDeadline) ||
+      (previous.status.state === "parsing" &&
+        !previous.autoProcess &&
+        this.options.largePdfRangeRenderer &&
+        previous.largePdfPreparation &&
+        (!previous.workDeadline ||
+          Date.parse(previous.workDeadline) <= this.now().getTime()))
     ) {
       if (previous.status.revision !== input.expectedRevision)
         return this.replayConflict(
