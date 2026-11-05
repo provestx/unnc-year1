@@ -3395,12 +3395,12 @@ test("D1: prepared mixed PDF batch uses stored visuals and immutable version wit
   assert.equal(originalReads, 0);
 });
 
-test("D1: automatic mixed vector PDF reaches reviewed synthetic visual batches without duplicate sends", async (t) => {
+test("D1: parallel users retain billing and isolation through large PDF rebind and recovery", async (t) => {
   const { mixedPdfPages } = await import("./fixtures/synthetic-large-pdf.mjs");
   const { createLargePdfServer } =
     await import("../services/large-pdf/server.mjs");
   const fs = await import("node:fs");
-  const f = await setup(t);
+  const f = await setup(t, { syntheticParallelEnabled: true });
   for (const statement of fs
     .readFileSync(
       new URL(
@@ -3437,6 +3437,28 @@ test("D1: automatic mixed vector PDF reaches reviewed synthetic visual batches w
   });
   assert.equal(upload.status, 200, await upload.clone().text());
   const { intakeId } = await upload.json();
+  const otherForm = new FormData();
+  for (const [key, value] of Object.entries({
+    contractVersion: "unnc-stage2-v1",
+    operationId: crypto.randomUUID(),
+    filename: "other.pdf",
+    processingMode: "automatic",
+    courseId: course.courseId,
+    generateExercises: "true",
+    reviewBeforeArchive: "true",
+  }))
+    otherForm.set(key, value);
+  otherForm.set(
+    "file",
+    new Blob([textPdf("Second account synthetic source.")]),
+    "other.pdf",
+  );
+  const otherUpload = await f.call(BOB, "/intake/upload", {
+    method: "POST",
+    form: otherForm,
+  });
+  assert.equal(otherUpload.status, 200, await otherUpload.clone().text());
+  const otherIntakeId = (await otherUpload.json()).intakeId;
   const body = mixedPdfPages(10, 21 * 1024 * 1024, true),
     sourceSha = Buffer.from(
       await crypto.subtle.digest("SHA-256", body),
@@ -3564,10 +3586,17 @@ test("D1: automatic mixed vector PDF reaches reviewed synthetic visual batches w
   };
   const policy = {
     ...f.options.policy,
-    intakeIds: [intakeId],
+    intakeIds: [intakeId, otherIntakeId],
     maxInputBytes: 11444908,
   };
   await seedReviewedPool(f, { policy });
+  let firstAlice = false,
+    firstBob = false,
+    releaseBoth;
+  const bothInFlight = new Promise((resolve) => {
+    releaseBoth = resolve;
+  });
+  const sentByOwner = new Map();
   const pair = await f.api.createProductionModelDomainPorts(
     { ...f.env, MATERIAL_ORIGINALS: bucket, LARGE_UPLOADS_ENABLED: "true" },
     {
@@ -3578,8 +3607,28 @@ test("D1: automatic mixed vector PDF reaches reviewed synthetic visual batches w
         const wire = JSON.parse(init.body),
           message = wire.messages[1].content;
         const input = JSON.parse(
-          JSON.parse(message[0].text.split("\n")[0]).source.split("\n")[0],
+          JSON.parse(
+            (Array.isArray(message) ? message[0].text : message).split("\n")[0],
+          ).source.split("\n")[0],
         );
+        assert.ok([intakeId, otherIntakeId].includes(input.intakeId));
+        sentByOwner.set(
+          input.intakeId,
+          (sentByOwner.get(input.intakeId) ?? 0) + 1,
+        );
+        if (input.intakeId === intakeId) firstAlice = true;
+        if (input.intakeId === otherIntakeId) firstBob = true;
+        if (firstAlice && firstBob) releaseBoth();
+        await Promise.race([
+          bothInFlight,
+          new Promise((_, reject) => {
+            const timer = setTimeout(
+              () => reject(Error("two user model calls did not overlap")),
+              30000,
+            );
+            timer.unref();
+          }),
+        ]);
         const visualPages = input.extractedPages.map((page) => ({
           page: page.page,
           unit: "page",
@@ -3618,7 +3667,11 @@ test("D1: automatic mixed vector PDF reaches reviewed synthetic visual batches w
               finish_reason: "stop",
               message: {
                 role: "assistant",
-                content: JSON.stringify({ visualPages, draft: value }),
+                content: JSON.stringify(
+                  Array.isArray(message)
+                    ? { visualPages, draft: value }
+                    : value,
+                ),
               },
             },
           ],
@@ -3637,7 +3690,7 @@ test("D1: automatic mixed vector PDF reaches reviewed synthetic visual batches w
     mode: "approved_live",
     async classify(input) {
       const result = await pair.draftProvider.classify(input);
-      if (!lostReply) {
+      if (!lostReply && input.intakeId === intakeId) {
         lostReply = true;
         throw Error("synthetic response loss after durable capture");
       }
@@ -3700,10 +3753,62 @@ test("D1: automatic mixed vector PDF reaches reviewed synthetic visual batches w
       }),
     );
     assert.equal(current.pages.length, 10);
+    assert.equal(current.ownerId, ALICE);
     assert.match(current.pages[1].text, /Synthetic scan page 2/);
     assert.equal(current.autoProcess.state, "needs_review");
     assert.equal(sawUnknown, true);
-    assert.equal(sends, 5);
+    assert.equal(sends, 6);
+    assert.equal(sentByOwner.get(intakeId), 5);
+    assert.equal(sentByOwner.get(otherIntakeId), 1);
+    assert.ok(firstAlice && firstBob, "different users actually overlapped");
+    const other = await repository.load(otherIntakeId);
+    assert.equal(other.ownerId, BOB);
+    assert.equal(other.status.modelJob?.state, "complete");
+    assert.equal(
+      (await f.call(BOB, `/intake/status?intakeId=${intakeId}`)).status,
+      404,
+    );
+    assert.equal(
+      (await f.call(ALICE, `/intake/status?intakeId=${otherIntakeId}`)).status,
+      404,
+    );
+    const calls = await f.DB.prepare(
+      "SELECT intake_id,state,payload FROM material_model_calls WHERE intake_id IN (?,?)",
+    )
+      .bind(intakeId, otherIntakeId)
+      .all();
+    assert.equal(calls.results.length, 6);
+    assert.ok(
+      calls.results.every(
+        (call) =>
+          call.state === "complete" &&
+          JSON.parse(call.payload).billing === "reported",
+      ),
+    );
+    const charges = await f.DB.prepare(
+      "SELECT principal_key,state,charged_cost_micros FROM ai_daily_usage WHERE principal_key IN (?,?)",
+    )
+      .bind(`native:${ALICE}`, `native:${BOB}`)
+      .all();
+    assert.equal(charges.results.length, 6);
+    assert.equal(
+      charges.results.filter(
+        (charge) => charge.principal_key === `native:${ALICE}`,
+      ).length,
+      5,
+    );
+    assert.equal(
+      charges.results.filter(
+        (charge) => charge.principal_key === `native:${BOB}`,
+      ).length,
+      1,
+    );
+    assert.ok(
+      charges.results.every(
+        (charge) =>
+          charge.state === "settled" && charge.charged_cost_micros > 0,
+      ),
+    );
     assert.ok(originalReads > 0);
     assert.equal(current.largePdfPreparation.originalVersion, "restored-v2");
     const actor = (await f.api.readAccountAuthority(f.DB, ALICE)).principal;
