@@ -165,9 +165,10 @@ test("image container configuration requires verified prepared contexts and rema
     fs.rmSync(office.directory, { recursive: true, force: true });
   }
 });
-test("bounded preview decodes actual synthetic pixels and preserves the original", async () => {
-  const full = process.env.LARGE_IMAGE_PREVIEW_FULL === "1",
-    width = full ? 6000 : 3000,
+async function makeSyntheticPng(
+  full = process.env.LARGE_IMAGE_PREVIEW_FULL === "1",
+) {
+  const width = full ? 6000 : 3000,
     height = full ? 5500 : 2500;
   const pixels = randomFillSync(Buffer.allocUnsafe(width * height * 3));
   let input = await sharp(pixels, { raw: { width, height, channels: 3 } })
@@ -189,6 +190,14 @@ test("bounded preview decodes actual synthetic pixels and preserves the original
     input.copy(padded, end + extra, end);
     input = padded;
   }
+  return { input, width, height };
+}
+async function getSyntheticPng() {
+  if (!syntheticPng) syntheticPng = (await makeSyntheticPng()).input;
+  return syntheticPng;
+}
+test("bounded preview decodes actual synthetic pixels and preserves the original", async () => {
+  const { input, width, height } = await makeSyntheticPng();
   assert.ok(input.length > 20 * 1024 * 1024 && input.length <= 100_000_000);
   const sourceHash = digest(input),
     result = await createLargeStaticImagePreview(input, "synthetic.png");
@@ -211,6 +220,7 @@ test("bounded preview decodes actual synthetic pixels and preserves the original
   assert.equal(metadata.icc, undefined);
 });
 test("private image service binds preview to verified source and removes its input", async () => {
+  await getSyntheticPng();
   const files = path.join(directory, "private"),
     prior = process.env.TMPDIR;
   fs.mkdirSync(files);
@@ -529,7 +539,7 @@ for (const size of ["full", "intermediate", "jpeg"])
       },
     });
     let sourceBytes;
-    if (size === "full") sourceBytes = syntheticPng;
+    if (size === "full") sourceBytes = await getSyntheticPng();
     else if (size === "intermediate")
       sourceBytes = await sharp({
         create: { width: 2000, height: 1500, channels: 3, background: "white" },
