@@ -5,6 +5,7 @@ import fs from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { Miniflare, NoOpLog } from "miniflare";
 import { sqliteDriver } from "./fixtures/stage2-runtime-fixture.mjs";
+import { stage2Api } from "./fixtures/stage2-api.mjs";
 
 for (const runtime of ["SQLite", "D1"]) {
   test(`${runtime}: a database send fence blocks old reserved attempts while accounting for pre-fence sends`, async (t) => {
@@ -158,3 +159,84 @@ for (const runtime of ["SQLite", "D1"]) {
     );
   });
 }
+
+test("D1: the fence stops the actual legacy daily-usage send transition", async (t) => {
+  const api = await stage2Api(t, {
+    additionalExports:
+      'export {D1DailyUsage} from "./cloud/intake/daily-usage.ts";',
+  });
+  const mf = new Miniflare({
+    modules: true,
+    script: "export default {fetch(){return new Response('synthetic')}}",
+    compatibilityDate: "2026-05-15",
+    host: "127.0.0.1",
+    port: 0,
+    inspectorPort: 0,
+    cf: false,
+    log: new NoOpLog(),
+    d1Databases: { DB: "cutover-actual-ledger" },
+    d1Persist: false,
+    outboundService: () => {
+      throw Error("OUTBOUND_DISABLED");
+    },
+  });
+  t.after(() => mf.dispose());
+  const db = await mf.getD1Database("DB");
+  await db
+    .prepare(
+      "CREATE TABLE workbench_snapshot(id TEXT PRIMARY KEY,payload TEXT NOT NULL)",
+    )
+    .run();
+  const schema = fs
+    .readFileSync(
+      new URL("../cloud/migrations/0012-ai-daily-usage.sql", import.meta.url),
+      "utf8",
+    )
+    .replace(/^--.*$/gm, "");
+  for (const statement of schema
+    .split(";")
+    .map((s) => s.trim())
+    .filter(Boolean))
+    await db.prepare(statement).run();
+  await db
+    .prepare("INSERT INTO workbench_snapshot VALUES(?,?)")
+    .bind(
+      "stage2-budget:platform-ai-budget",
+      JSON.stringify({
+        schemaVersion: "platform-ai-budget-v2",
+        policyHash: "a".repeat(64),
+        revision: 0,
+        reservations: [],
+      }),
+    )
+    .run();
+  const ledger = new api.D1DailyUsage(db, {
+    now: () => new Date("2026-11-05T12:00:00Z"),
+    disableMonetaryLimits: true,
+  });
+  const request = {
+    principalKey: `native:${crypto.randomUUID()}`,
+    attemptId: crypto.randomUUID(),
+    requestHash: "b".repeat(64),
+    purpose: "upload",
+    questions: 0,
+    reservedCostMicros: 1000,
+  };
+  await ledger.reserve(request);
+  await db.batch([
+    db.prepare(
+      "CREATE TABLE synthetic_cutover_permits(attempt_id TEXT PRIMARY KEY,request_hash TEXT NOT NULL)",
+    ),
+    db.prepare(`CREATE TRIGGER synthetic_old_dispatch_fence BEFORE UPDATE OF state ON ai_daily_usage
+      WHEN OLD.state='reserved' AND NEW.state='sent' AND NOT EXISTS
+        (SELECT 1 FROM synthetic_cutover_permits p WHERE p.attempt_id=NEW.attempt_id AND p.request_hash=NEW.request_hash)
+      BEGIN SELECT RAISE(ABORT,'OLD_DISPATCH_FENCED'); END`),
+  ]);
+  await assert.rejects(ledger.beforeSend(request), { code: "ATTEMPT_REPLAY" });
+  const row = await db
+    .prepare("SELECT state,sent_at FROM ai_daily_usage WHERE attempt_id=?")
+    .bind(request.attemptId)
+    .first();
+  assert.equal(row.state, "reserved");
+  assert.equal(row.sent_at, null);
+});
