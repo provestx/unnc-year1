@@ -443,6 +443,40 @@ import {
   releasePhase,
   SafeReleaseDiagnostic,
 } from "../scripts/release-safe-diagnostics.mjs";
+test("provider errors report bounded numeric service codes without response text", async () => {
+  const logs = [];
+  const failure = Object.assign(new ReleaseOperationError("private response"), {
+    httpStatus: 400,
+    serviceCodes: [1234, "secret", 0, 9999999],
+  });
+  await assert.rejects(
+    releasePhase(
+      "container-create",
+      () =>
+        releasePhase(
+          "migration-prepare",
+          async () => {
+            throw failure;
+          },
+          { log: (line) => logs.push(line) },
+        ),
+      { log: (line) => logs.push(line) },
+    ),
+    (error) =>
+      error.code === "PROVIDER_HTTP_400" &&
+      error.providerCodes.join(",") === "1234",
+  );
+  const failures = logs
+    .map((line) => JSON.parse(line))
+    .filter((line) => line.outcome === "failed");
+  assert.equal(failures.length, 2);
+  assert.ok(
+    failures.every((line) => JSON.stringify(line.providerCodes) === "[1234]"),
+  );
+  assert.ok(
+    logs.every((line) => !line.includes("private") && !line.includes("secret")),
+  );
+});
 test("diagnostics expose only fixed stage and safe code, never raw secrets", async () => {
   const logs = [];
   await assert.rejects(

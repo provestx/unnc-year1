@@ -452,10 +452,18 @@ const provisionKnown = new Map([
   ],
 ]);
 export class SafeReleaseDiagnostic extends Error {
-  constructor(phase, code) {
+  constructor(phase, code, providerCodes = []) {
     super("Release step failed");
     this.phase = phase;
     this.code = code;
+    this.providerCodes = Array.isArray(providerCodes)
+      ? providerCodes
+          .filter(
+            (value) =>
+              Number.isSafeInteger(value) && value >= 1000 && value <= 999999,
+          )
+          .slice(0, 8)
+      : [];
   }
 }
 export async function releasePhase(phase, work, { log = console.log } = {}) {
@@ -485,13 +493,32 @@ export async function releasePhase(phase, work, { log = console.log } = {}) {
     } catch {
       /* Foreign error accessors never escape the safe fallback. */
     }
-    const diagnostic = nested ?? new SafeReleaseDiagnostic(phase, code);
+    let providerCodes = [];
+    try {
+      if (
+        error instanceof ReleaseOperationError &&
+        Array.isArray(error.serviceCodes)
+      )
+        providerCodes = error.serviceCodes
+          .filter(
+            (value) =>
+              Number.isSafeInteger(value) && value >= 1000 && value <= 999999,
+          )
+          .slice(0, 8);
+    } catch {
+      /* Foreign values cannot escape the diagnostic allowlist. */
+    }
+    const diagnostic =
+      nested ?? new SafeReleaseDiagnostic(phase, code, providerCodes);
     log(
       JSON.stringify({
         event: "release-step",
         phase: diagnostic.phase,
         outcome: "failed",
         code: diagnostic.code,
+        ...(diagnostic.providerCodes.length
+          ? { providerCodes: diagnostic.providerCodes }
+          : {}),
       }),
     );
     throw diagnostic;
