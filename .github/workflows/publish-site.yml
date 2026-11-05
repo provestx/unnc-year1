@@ -153,6 +153,9 @@ jobs:
     if: github.ref == 'refs/heads/main' && inputs.release_kind == 'large-activate'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      UNNC_LEASE_OWNER: large-activation-${{ github.run_id }}-${{ github.run_attempt }}
+      EXPECTED_RELEASE_SHA: ${{ inputs.expected_sha }}
     defaults:
       run:
         working-directory: 90-System/workbench
@@ -171,9 +174,44 @@ jobs:
         env:
           CLOUDFLARE_DEPLOY: "1"
           CLOUDFLARE_CF_FETCH_ENABLED: "false"
+      - name: Resolve backup directories
+        env:
+          BACKUP_PATH: ${{ runner.temp }}/large-activation-backup
+          VERIFIED_PATH: ${{ runner.temp }}/large-activation-readback
+        run: |
+          echo "RELEASE_BACKUP_DIR=$BACKUP_PATH" >> "$GITHUB_ENV"
+          echo "RELEASE_VERIFIED_BACKUP_DIR=$VERIFIED_PATH" >> "$GITHUB_ENV"
+      - name: Acquire shared study lease
+        id: lease
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node ../cloud-backup/lease.mjs acquire
+      - name: Capture D1 recovery backup
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/release-backup.mjs
+      - name: Save private recovery artifact
+        id: backup
+        uses: actions/upload-artifact@v4
+        with:
+          name: large-activation-backup-${{ github.run_id }}
+          path: ${{ runner.temp }}/large-activation-backup/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Read back same-run backup artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: large-activation-backup-${{ github.run_id }}
+          path: ${{ runner.temp }}/large-activation-readback/
       - name: Activate after coordinated checks
         run: node scripts/run-large-activation-release.mjs
         env:
-          EXPECTED_RELEASE_SHA: ${{ inputs.expected_sha }}
+          SCAN_CUTOVER_ENABLED: "true"
+          RELEASE_BACKUP_ARTIFACT_ID: ${{ steps.backup.outputs.artifact-id }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           GH_TOKEN: ${{ github.token }}
+      - name: Release own lease
+        if: always() && steps.lease.outcome == 'success'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node ../cloud-backup/lease.mjs release

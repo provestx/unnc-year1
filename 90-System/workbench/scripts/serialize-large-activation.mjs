@@ -8,7 +8,14 @@ const flags = [
   "LARGE_OFFICE_UPLOADS_ENABLED",
   "LARGE_IMAGE_UPLOADS_ENABLED",
 ];
-export async function serializeLargeActivation({ retained, active, sha } = {}) {
+export async function serializeLargeActivation({
+  retained,
+  active,
+  sha,
+  includeDispatchMetadata = false,
+} = {}) {
+  if (typeof includeDispatchMetadata !== "boolean")
+    throw Error("Invalid dispatch metadata option");
   if (
     !/^[a-f0-9]{40}$/.test(sha ?? "") ||
     !(retained?.bytes instanceof Uint8Array) ||
@@ -52,9 +59,17 @@ export async function serializeLargeActivation({ retained, active, sha } = {}) {
     )
   )
     throw Error("Retained candidate did not preserve the closed baseline");
+  if (
+    includeDispatchMetadata &&
+    bindings.some((binding) => binding.name === "WORKER_VERSION_METADATA")
+  )
+    throw Error("Version metadata binding already exists");
   metadata.bindings = [
     ...metadata.bindings.filter((item) => !flags.includes(item.name)),
     ...flags.map((name) => ({ name, type: "plain_text", text: "true" })),
+    ...(includeDispatchMetadata
+      ? [{ name: "WORKER_VERSION_METADATA", type: "version_metadata" }]
+      : []),
   ];
   form.set("metadata", JSON.stringify(metadata));
   const encoded = new Response(form);

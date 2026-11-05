@@ -28,7 +28,14 @@ import {
   readUploadedCandidate,
   selectVersion,
   serializeRetained,
+  stageZeroTrafficCandidate,
+  readZeroTrafficCandidate,
 } from "./release-retained-upload.mjs";
+import {
+  recordScanCutoverEvidence,
+  verifyScanCutoverBackup,
+} from "./record-scan-cutover-evidence.mjs";
+import { confirmScanCutover } from "./confirm-scan-cutover.mjs";
 import { serializeLargeActivation } from "./serialize-large-activation.mjs";
 import {
   compareLargeUploadBindingTransition,
@@ -41,8 +48,31 @@ const flags = new Set([
   "LARGE_OFFICE_UPLOADS_ENABLED",
   "LARGE_IMAGE_UPLOADS_ENABLED",
 ]);
-export function validateActivatedCandidate(before, after, sha) {
-  const cmp = compareLargeUploadBindingTransition(before, after);
+export function validateActivatedCandidate(
+  before,
+  after,
+  sha,
+  scanCutover = false,
+) {
+  let comparable = after;
+  if (scanCutover) {
+    const metadata = after.resources.bindings.filter(
+      (row) => row.name === "WORKER_VERSION_METADATA",
+    );
+    if (
+      metadata.length !== 1 ||
+      metadata[0].type !== "version_metadata" ||
+      before.resources.bindings.some(
+        (row) => row.name === "WORKER_VERSION_METADATA",
+      )
+    )
+      throw Error("Candidate version metadata unconfirmed");
+    comparable = structuredClone(after);
+    comparable.resources.bindings = comparable.resources.bindings.filter(
+      (row) => row.name !== "WORKER_VERSION_METADATA",
+    );
+  }
+  const cmp = compareLargeUploadBindingTransition(before, comparable);
   const ready = inspectLargeUploadResourceBindings(after);
   const old = before.resources.bindings,
     next = after.resources.bindings;
@@ -79,7 +109,7 @@ export function validateActivatedCandidate(before, after, sha) {
     throw Error("Activation candidate readback differs from closed baseline");
 }
 
-async function prepare({ active, sha }) {
+async function prepare({ active, sha, scanCutover = false }) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "large-activation-build-"));
   try {
     fs.cpSync("dist/server", path.join(dir, "server"), { recursive: true });
@@ -90,7 +120,12 @@ async function prepare({ active, sha }) {
       configPath: path.join(dir, "server/wrangler.json"),
       preserveMaintenance: true,
     });
-    return await serializeLargeActivation({ retained, active, sha });
+    return await serializeLargeActivation({
+      retained,
+      active,
+      sha,
+      includeDispatchMetadata: scanCutover,
+    });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -121,6 +156,12 @@ export async function runLargeActivation({
   readCandidate = readUploadedCandidate,
   select = selectVersion,
   request = fetch,
+  stageZero = stageZeroTrafficCandidate,
+  readStaged = readZeroTrafficCandidate,
+  verifyBackup = verifyScanCutoverBackup,
+  recordEvidence = recordScanCutoverEvidence,
+  confirmFence = confirmScanCutover,
+  pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 } = {}) {
   requireDispatch(env);
   const sha = env.GITHUB_SHA;
@@ -133,7 +174,16 @@ export async function runLargeActivation({
     !env.GH_TOKEN
   )
     throw Error("Exact reviewed first-run source required");
-  const owner = `large-activation:${randomUUID()}`;
+  const scanCutover = env.SCAN_CUTOVER_ENABLED === "true";
+  const owner = scanCutover
+    ? env.UNNC_LEASE_OWNER
+    : `large-activation:${randomUUID()}`;
+  if (
+    scanCutover &&
+    (!/^[a-zA-Z0-9_:.-]{1,120}$/.test(owner ?? "") ||
+      !/^[1-9][0-9]*$/.test(env.RELEASE_BACKUP_ARTIFACT_ID ?? ""))
+  )
+    throw Error("Cutover backup authority unavailable");
   const acquired = await lock("acquire", owner);
   if (!acquired.held) throw Error("Shared lease unavailable");
   const assertLease = () => lock("assert", owner);
@@ -158,7 +208,7 @@ export async function runLargeActivation({
       throw Error("Activation checkpoint changed");
     return next;
   };
-  let dir;
+  let dir, finalFenceCheck;
   try {
     const db = await dbFactory(undefined, { diagnostics: true });
     const readMigration = () =>
@@ -179,7 +229,7 @@ export async function runLargeActivation({
       checkpoint = await readCheckpoint();
     if (before.id !== proof.activeVersionId)
       throw Error("Active version changed");
-    const artifact = await build({ active: before, sha });
+    const artifact = await build({ active: before, sha, scanCutover });
     if (
       artifact?.deployable !== false ||
       artifact.activeVersionId !== before.id ||
@@ -204,7 +254,7 @@ export async function runLargeActivation({
       activationVersionId: uploaded.id,
     });
     const candidate = await readCandidate(uploaded.id);
-    validateActivatedCandidate(before.version, candidate, sha);
+    validateActivatedCandidate(before.version, candidate, sha, scanCutover);
     await assertLease();
     await verifySource(sha);
     const current = await readActive();
@@ -237,8 +287,90 @@ export async function runLargeActivation({
       )
     )
       throw Error("Active baseline changed before selection");
+    if (scanCutover) {
+      dir = fs.mkdtempSync(path.join(os.tmpdir(), "large-cutover-stage-"));
+      const config = releaseConfig(dir);
+      const assertMaintenance = async () => {
+        const result = await query(
+          "SELECT payload FROM task_sync_state WHERE id='site:maintenance'",
+        );
+        let value;
+        try {
+          value = JSON.parse(result.results?.[0]?.payload ?? "null");
+        } catch {
+          /* closed below */
+        }
+        if (value?.enabled !== true)
+          throw Error("Site maintenance unconfirmed");
+      };
+      const backupOptions = {
+        env,
+        directory: env.RELEASE_BACKUP_DIR,
+        artifactId: env.RELEASE_BACKUP_ARTIFACT_ID,
+        lock,
+      };
+      await stageZero({
+        activeId: before.id,
+        candidateId: uploaded.id,
+        config,
+        assertLease,
+        assertMaintenance,
+        assertBackup: () => verifyBackup(backupOptions),
+        verifyCandidate: async () =>
+          validateActivatedCandidate(
+            before.version,
+            await readCandidate(uploaded.id),
+            sha,
+            true,
+          ),
+        recordDispatch: async () => {
+          state = await update(state, {
+            phase: "cutover-zero-selection-starting",
+          });
+        },
+      });
+      state = await update(state, { phase: "cutover-zero-selected" });
+      const receipt = await recordEvidence({
+        ...backupOptions,
+        activeId: before.id,
+        candidateId: uploaded.id,
+        query,
+        staged: readStaged,
+      });
+      console.log(
+        JSON.stringify({ event: "scan-cutover-await-owner", handoff: receipt }),
+      );
+      let confirmed = false;
+      for (let attempt = 0; attempt < 60; attempt++) {
+        await assertLease();
+        await assertMaintenance();
+        await readStaged(before.id, uploaded.id);
+        if (await confirmFence(receipt, { query })) {
+          confirmed = true;
+          break;
+        }
+        await pause(10000);
+      }
+      if (!confirmed) throw Error("Owner fence installation not confirmed");
+      await verifyBackup(backupOptions);
+      await readStaged(before.id, uploaded.id);
+      if (!(await confirmFence(receipt, { query })))
+        throw Error("Fence changed before selection");
+      finalFenceCheck = async () => {
+        await assertLease();
+        await assertMaintenance();
+        await verifyBackup(backupOptions);
+        await readStaged(before.id, uploaded.id);
+        if (!(await confirmFence(receipt, { query })))
+          throw Error("Fence changed before selection");
+      };
+      state = await update(state, { phase: "cutover-fence-confirmed" });
+      fs.rmSync(dir, { recursive: true, force: true });
+      dir = undefined;
+    }
     state = await update(state, { phase: "activation-selection-starting" });
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "large-activation-select-"));
+    if (scanCutover) await finalFenceCheck();
     try {
       await select(uploaded.id, releaseConfig(dir));
     } catch {
@@ -247,7 +379,12 @@ export async function runLargeActivation({
     const selected = await readActive();
     if (selected.id !== uploaded.id)
       throw Error("Activation selection outcome unconfirmed");
-    validateActivatedCandidate(before.version, selected.version, sha);
+    validateActivatedCandidate(
+      before.version,
+      selected.version,
+      sha,
+      scanCutover,
+    );
     const homepage = await request(productionOrigin + "/", {
       redirect: "manual",
       signal: AbortSignal.timeout(30000),

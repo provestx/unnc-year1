@@ -85,3 +85,34 @@ test("rejects enabled or ambiguous baseline and tampered retained metadata", asy
   };
   await assert.rejects(serializeLargeActivation({ ...z, sha }));
 });
+
+test("cutover candidate explicitly includes version metadata without changing credentials", async () => {
+  const { active, retained } = await fixture();
+  const result = await serializeLargeActivation({
+    active,
+    retained,
+    sha,
+    includeDispatchMetadata: true,
+  });
+  const form = await new Response(result.bytes, {
+    headers: { "Content-Type": result.contentType },
+  }).formData();
+  const metadata = JSON.parse(form.get("metadata"));
+  assert.deepEqual(
+    metadata.bindings.filter((item) => item.name === "WORKER_VERSION_METADATA"),
+    [{ name: "WORKER_VERSION_METADATA", type: "version_metadata" }],
+  );
+  const conflict = await fixture();
+  conflict.active.version.resources.bindings.push({
+    name: "WORKER_VERSION_METADATA",
+    type: "plain_text",
+    text: "bad",
+  });
+  await assert.rejects(
+    serializeLargeActivation({
+      ...conflict,
+      sha,
+      includeDispatchMetadata: true,
+    }),
+  );
+});

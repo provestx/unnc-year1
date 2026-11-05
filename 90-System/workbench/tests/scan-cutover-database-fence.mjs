@@ -502,3 +502,120 @@ test("owner handoff binds actual version, current session, backup evidence and l
   await api.installOwnerDispatchFence(db, actual, handoff, owner);
   assert.equal(installed(), 1);
 });
+
+test("synthetic full handoff records downloaded backup, installs as owner and confirms fence", async (t) => {
+  const { recordScanCutoverEvidence } =
+    await import("../scripts/record-scan-cutover-evidence.mjs");
+  const { confirmScanCutover } =
+    await import("../scripts/confirm-scan-cutover.mjs");
+  const { databaseId } = await import("../scripts/release-backup.mjs");
+  const os = await import("node:os"),
+    path = await import("node:path");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "full-handoff-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const backup = path.join(root, "backup"),
+    downloaded = path.join(root, "downloaded");
+  fs.mkdirSync(backup);
+  fs.mkdirSync(downloaded);
+  const sha = "b".repeat(40),
+    candidateId = crypto.randomUUID(),
+    activeId = crypto.randomUUID();
+  fs.writeFileSync(path.join(backup, "database.sql"), "synthetic sql");
+  fs.writeFileSync(
+    path.join(backup, "recovery.json"),
+    JSON.stringify({
+      databaseId,
+      sha,
+      capturedAt: new Date().toISOString(),
+      recovery: { bookmark: "synthetic" },
+    }),
+  );
+  for (const file of ["database.sql", "recovery.json"])
+    fs.copyFileSync(path.join(backup, file), path.join(downloaded, file));
+  const env = {
+    GITHUB_ACTIONS: "true",
+    GITHUB_EVENT_NAME: "workflow_dispatch",
+    GITHUB_REF: "refs/heads/main",
+    GITHUB_SHA: sha,
+    EXPECTED_RELEASE_SHA: sha,
+    GITHUB_RUN_ID: "123",
+    GITHUB_RUN_ATTEMPT: "1",
+    UNNC_LEASE_OWNER: "release:123",
+    RELEASE_BACKUP_ARTIFACT_ID: "456",
+    RELEASE_VERIFIED_BACKUP_DIR: downloaded,
+  };
+  const api = await stage2Api(t, {
+    additionalExports:
+      'export {installOwnerDispatchFence} from "./cloud/intake/dispatch-cutover.ts";',
+  });
+  const sql = new DatabaseSync(":memory:");
+  t.after(() => sql.close());
+  const db = sqliteDriver(sql);
+  sql.exec(
+    `CREATE TABLE workbench_snapshot(id TEXT PRIMARY KEY,payload TEXT NOT NULL);CREATE TABLE task_sync_state(id TEXT PRIMARY KEY,payload TEXT NOT NULL);CREATE TABLE study_writer_lease(id TEXT PRIMARY KEY,owner TEXT NOT NULL,expires_at INTEGER NOT NULL);CREATE TABLE auth_users(id TEXT PRIMARY KEY,role TEXT NOT NULL);CREATE TABLE auth_sessions(user_id TEXT,token_hash TEXT,role TEXT,created_at INTEGER,last_seen_at INTEGER,expires_at INTEGER);CREATE TABLE platform_owner(singleton INTEGER PRIMARY KEY,user_id TEXT,revision TEXT);`,
+  );
+  sql.exec(
+    fs.readFileSync(
+      new URL("../cloud/migrations/0012-ai-daily-usage.sql", import.meta.url),
+      "utf8",
+    ),
+  );
+  const now = Date.now(),
+    owner = {
+      id: crypto.randomUUID(),
+      revision: crypto.randomUUID(),
+      sessionHash: "a".repeat(64),
+    };
+  sql
+    .prepare("INSERT INTO task_sync_state VALUES('site:maintenance',?)")
+    .run('{"enabled":true}');
+  sql
+    .prepare("INSERT INTO study_writer_lease VALUES('study',?,?)")
+    .run(env.UNNC_LEASE_OWNER, now + 60000);
+  sql.prepare("INSERT INTO auth_users VALUES(?,'user')").run(owner.id);
+  sql
+    .prepare("INSERT INTO auth_sessions VALUES(?,?,'user',?,?,?)")
+    .run(owner.id, owner.sessionHash, now - 1000, now, now + 60000);
+  sql
+    .prepare("INSERT INTO platform_owner VALUES(1,?,?)")
+    .run(owner.id, owner.revision);
+  const query = async (text, params = []) => {
+    const statement = sql.prepare(text);
+    return {
+      results: /^\s*SELECT/i.test(text)
+        ? statement.all(...params)
+        : (statement.run(...params), []),
+    };
+  };
+  const receipt = await recordScanCutoverEvidence({
+    env,
+    directory: backup,
+    activeId,
+    candidateId,
+    artifactId: "456",
+    query,
+    lock: async () => ({ held: true }),
+    staged: async () => ({
+      candidate: {
+        version: {
+          annotations: { "workers/message": `UNNC Study 1.1 ${sha}` },
+          resources: {
+            bindings: [
+              { name: "WORKER_VERSION_METADATA", type: "version_metadata" },
+            ],
+          },
+        },
+      },
+    }),
+  });
+  assert.equal(await confirmScanCutover(receipt, { query }), false);
+  await api.installOwnerDispatchFence(
+    db,
+    { versionId: candidateId, sourceSha: sha },
+    receipt,
+    owner,
+  );
+  assert.equal(await confirmScanCutover(receipt, { query }), true);
+  sql.exec("DROP TRIGGER model_dispatch_fence_update");
+  assert.equal(await confirmScanCutover(receipt, { query }), false);
+});

@@ -205,3 +205,97 @@ test("homepage failure keeps activation unresolved after selection", async () =>
   assert.equal((await x.checkpoint()).phase, "activation-selection-starting");
   await assert.rejects(assertNoUnfinishedLargeRelease({ query: x.query }));
 });
+
+async function cutoverFixture() {
+  const x = fixture();
+  x.args.env = {
+    ...env,
+    SCAN_CUTOVER_ENABLED: "true",
+    UNNC_LEASE_OWNER: "release:123",
+    RELEASE_BACKUP_ARTIFACT_ID: "456",
+    RELEASE_BACKUP_DIR: "synthetic",
+  };
+  x.candidate.resources.bindings.push({
+    name: "WORKER_VERSION_METADATA",
+    type: "version_metadata",
+  });
+  await x.query("INSERT INTO task_sync_state VALUES('site:maintenance',?)", [
+    '{"enabled":true}',
+  ]);
+  x.args.stageZero = async (options) => {
+    await options.assertBackup();
+    await options.assertMaintenance();
+    await options.verifyCandidate();
+    await options.recordDispatch();
+  };
+  x.args.readStaged = async () => ({
+    candidate: { id: enabled, version: x.candidate },
+  });
+  x.args.verifyBackup = async () => "b".repeat(64);
+  x.args.recordEvidence = async () => ({
+    candidateId: enabled,
+    sourceSha: sha,
+    backupSha256: "b".repeat(64),
+    artifactId: "456",
+    runId: "123",
+    leaseOwner: "release:123",
+  });
+  x.args.confirmFence = async () => true;
+  x.args.pause = async () => {};
+  return x;
+}
+test("cutover activates only after staged version, backup and owner fence confirmation", async () => {
+  const x = await cutoverFixture(),
+    calls = [];
+  const oldStage = x.args.stageZero,
+    oldSelect = x.args.select;
+  x.args.stageZero = async (options) => {
+    calls.push("stage");
+    return oldStage(options);
+  };
+  x.args.confirmFence = async () => {
+    calls.push("fence");
+    return true;
+  };
+  x.args.select = async (...args) => {
+    calls.push("select");
+    return oldSelect(...args);
+  };
+  const result = await runLargeActivation(x.args);
+  assert.equal(result.candidateVersionId, enabled);
+  assert.ok(calls.indexOf("stage") < calls.indexOf("fence"));
+  assert.ok(calls.lastIndexOf("fence") < calls.indexOf("select"));
+});
+test("cutover never selects when backup, version or owner fence cannot be confirmed", async () => {
+  for (const failure of ["backup", "version", "fence"]) {
+    const x = await cutoverFixture();
+    let selected = false;
+    x.args.select = async () => {
+      selected = true;
+    };
+    if (failure === "backup")
+      x.args.verifyBackup = async () => {
+        throw Error("missing backup");
+      };
+    if (failure === "version")
+      x.args.readStaged = async () => {
+        throw Error("staged version changed");
+      };
+    if (failure === "fence") x.args.confirmFence = async () => false;
+    await assert.rejects(runLargeActivation(x.args));
+    assert.equal(selected, false, failure);
+  }
+});
+
+test("fence changing immediately before selection prevents cutover", async () => {
+  const x = await cutoverFixture();
+  let checks = 0,
+    selected = false;
+  x.args.confirmFence = async () => ++checks < 3;
+  x.args.select = async () => {
+    selected = true;
+  };
+  await assert.rejects(runLargeActivation(x.args), /Fence changed/);
+  assert.equal(selected, false);
+  assert.equal((await x.checkpoint()).phase, "activation-selection-starting");
+});

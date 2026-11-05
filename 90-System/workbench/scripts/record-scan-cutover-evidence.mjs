@@ -10,15 +10,11 @@ import { requireDispatch, databaseId } from "./release-backup.mjs";
 import { readZeroTrafficCandidate } from "./release-retained-upload.mjs";
 import { verifyScanBackupArtifact } from "./verify-scan-backup-artifact.mjs";
 
-export async function recordScanCutoverEvidence({
+export async function verifyScanCutoverBackup({
   env = process.env,
   directory,
-  activeId,
-  candidateId,
   artifactId,
-  query = d1,
   lock = lease,
-  staged = readZeroTrafficCandidate,
   verifyArtifact = verifyScanBackupArtifact,
 } = {}) {
   requireDispatch(env);
@@ -31,11 +27,10 @@ export async function recordScanCutoverEvidence({
     !/^[1-9][0-9]*$/.test(runId ?? "") ||
     env.GITHUB_RUN_ATTEMPT !== "1" ||
     !/^[1-9][0-9]*$/.test(artifactId ?? "") ||
-    !/^[a-zA-Z0-9_:.-]{1,120}$/.test(leaseOwner ?? "")
+    !/^[a-zA-Z0-9_:.-]{1,120}$/.test(leaseOwner ?? "") ||
+    typeof verifyArtifact !== "function"
   )
-    throw Error("Exact first-run release authority required");
-  if (typeof verifyArtifact !== "function")
-    throw Error("Artifact verification required");
+    throw Error("Backup authority unavailable");
   if (typeof directory !== "string" || !directory)
     throw Error("Backup directory required");
   const recovery = JSON.parse(
@@ -71,6 +66,42 @@ export async function recordScanCutoverEvidence({
     })) !== true
   )
     throw Error("Uploaded backup artifact not confirmed");
+  return backupSha256;
+}
+
+export async function recordScanCutoverEvidence({
+  env = process.env,
+  directory,
+  activeId,
+  candidateId,
+  artifactId,
+  query = d1,
+  lock = lease,
+  staged = readZeroTrafficCandidate,
+  verifyArtifact = verifyScanBackupArtifact,
+} = {}) {
+  requireDispatch(env);
+  const sourceSha = env.GITHUB_SHA,
+    runId = env.GITHUB_RUN_ID,
+    leaseOwner = env.UNNC_LEASE_OWNER;
+  if (
+    !/^[a-f0-9]{40}$/.test(sourceSha ?? "") ||
+    env.EXPECTED_RELEASE_SHA !== sourceSha ||
+    !/^[1-9][0-9]*$/.test(runId ?? "") ||
+    env.GITHUB_RUN_ATTEMPT !== "1" ||
+    !/^[1-9][0-9]*$/.test(artifactId ?? "") ||
+    !/^[a-zA-Z0-9_:.-]{1,120}$/.test(leaseOwner ?? "")
+  )
+    throw Error("Exact first-run release authority required");
+  if (typeof verifyArtifact !== "function")
+    throw Error("Artifact verification required");
+  const backupSha256 = await verifyScanCutoverBackup({
+    env,
+    directory,
+    artifactId,
+    lock,
+    verifyArtifact,
+  });
   const current = await staged(activeId, candidateId);
   if (
     current.candidate.version.annotations?.["workers/message"] !==
