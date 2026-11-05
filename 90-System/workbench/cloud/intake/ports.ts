@@ -101,6 +101,7 @@ export type IntakeRecord = {
     workingRevision: string;
     attempt: number;
     authorizationRevision?: string;
+    runnerToken?: string;
   };
   failureDiagnostic?: {
     revision: string;

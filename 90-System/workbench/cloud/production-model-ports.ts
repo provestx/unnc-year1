@@ -669,6 +669,7 @@ export async function createProductionModelDomainPorts(
     if (!current) return forbidden();
     account(current.principal, "own:uploads:write");
     let automaticAuthorizationHash: string | undefined;
+    let questionRunnerHash: string | undefined;
     if (automatic) {
       if (
         automatic.state !== "processing" ||
@@ -688,6 +689,13 @@ export async function createProductionModelDomainPorts(
         runnerToken: automatic.lease.runnerToken ?? null,
         coursePayload: course.payload,
         courseScope: course.scopePayload,
+      });
+    } else if (committedQuestions && marker?.runnerToken) {
+      // Bind prepared model work to the same slot across revalidation without
+      // adding the private runner token to the model input.
+      questionRunnerHash = await requestHash({
+        domain: "background-question-runner-v1",
+        runnerToken: marker.runnerToken,
       });
     }
     const hash = await requestHash({
@@ -754,6 +762,10 @@ export async function createProductionModelDomainPorts(
       checks = privateOriginalSnapshotChecks(snapshot, {
         materialLifecycle: true,
       });
+      // The persisted marker binds scheduled work to its shared runner slot.
+      // Include the slot in the transactional send authorization checks.
+      if (marker?.runnerToken)
+        checks.push(...(await automaticRunnerChecks(db, marker.runnerToken)));
     }
     let image: IntakeModelContext["image"];
     let images: IntakeModelContext["images"],
@@ -1027,6 +1039,7 @@ export async function createProductionModelDomainPorts(
     const context = {
       generateExercises,
       ...(automaticAuthorizationHash ? { automaticAuthorizationHash } : {}),
+      ...(questionRunnerHash ? { questionRunnerHash } : {}),
       actor: current.principal,
       operationId: input.operationId,
       attemptId: `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`,
@@ -1459,6 +1472,7 @@ export async function createProductionModelDomainPorts(
         current.generateExercises !== context.generateExercises ||
         current.automaticAuthorizationHash !==
           context.automaticAuthorizationHash ||
+        current.questionRunnerHash !== context.questionRunnerHash ||
         current.committedQuestionGeneration !==
           context.committedQuestionGeneration ||
         current.recoveryOnly !== context.recoveryOnly ||

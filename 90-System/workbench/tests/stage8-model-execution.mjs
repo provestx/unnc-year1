@@ -22,7 +22,7 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
 await build({
   stdin: {
     contents:
-      'export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-execution.ts";export * from "./cloud/intake/budget.ts";export * from "./cloud/intake/ledger.ts";export {INTAKE_RECALL_ONLY_TEMPLATE_ID} from "./cloud/intake/deepseek.ts";',
+      'export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-execution.ts";export * from "./cloud/intake/budget.ts";export * from "./cloud/intake/ledger.ts";export * from "./cloud/intake/automatic-runner-lease.ts";export {INTAKE_RECALL_ONLY_TEMPLATE_ID} from "./cloud/intake/deepseek.ts";',
     resolveDir: app,
     loader: "ts",
   },
@@ -275,7 +275,11 @@ async function fixture(t, runtime = "SQLite") {
     requests.push(raw);
     return { raw, prepared, quote, permit };
   }
-  function guard(customStore = store, syntheticLunaPricing) {
+  function guard(
+    customStore = store,
+    syntheticLunaPricing,
+    policyOverrides = {},
+  ) {
     const { timeZone, ...limits } = api.APPROVED_PLATFORM_AI_LIMITS;
     assert.equal(timeZone, "Asia/Shanghai");
     return new api.FiniteBudgetGuard({
@@ -297,6 +301,7 @@ async function fixture(t, runtime = "SQLite") {
         perCallCostMicros: 1000000,
         maxInputBytes: 256000,
         maxOutputTokens: 64,
+        ...policyOverrides,
       },
       store: customStore,
       syntheticLunaPricing,
@@ -1221,6 +1226,134 @@ test("late grant/source invalidation or permit expiry after dispatch keeps reser
     assert.equal((await f.pool()).reservations[0].reservedCostMicros, 1000000);
     await assert.rejects(execute(f.executor(), r), rejected("UNAVAILABLE"));
   }
+});
+for (const runtime of ["SQLite", "D1"])
+  test(`${runtime}: lease expiry with live calls keeps real reservations and rejects over-budget work`, async (t) => {
+    const f = await fixture(t, runtime);
+    const first = await f.prepare(),
+      second = await f.prepare(),
+      third = await f.prepare();
+    const policy = { maxTotalCostMicros: 2000000, maxDailyCostMicros: 2000000 };
+    let started = 0,
+      release,
+      markFirst,
+      markSecond;
+    const gate = new Promise((resolve) => (release = resolve));
+    const oldStarted = new Promise((resolve) => (markFirst = resolve));
+    const newStarted = new Promise((resolve) => (markSecond = resolve));
+    const transport = async (_body, _signal, markSent) => {
+      markSent();
+      const index = ++started;
+      if (index === 1) markFirst();
+      if (index === 2) markSecond();
+      await gate;
+      if (index === 1) throw Error("SYNTHETIC_LOST_RESPONSE");
+      return response();
+    };
+    const executor = () =>
+      f.executor({ guard: f.guard(undefined, undefined, policy), transport });
+    const legacy = await api.acquireAutomaticRunner(f.db);
+    assert.ok(legacy);
+    const oldCall = execute(executor(), first);
+    // Handle the expected lost response immediately, not as an unhandled rejection.
+    const oldResult = oldCall.then(
+      () => null,
+      (error) => error,
+    );
+    let newCall;
+    try {
+      await oldStarted;
+      const row = await f.db
+        .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+        .bind("automatic-upload-runner:v1")
+        .first();
+      const expired = {
+        ...JSON.parse(row.payload),
+        until: new Date(Date.now() - 1000).toISOString(),
+      };
+      await f.db
+        .prepare(
+          "UPDATE workbench_snapshot SET payload=? WHERE id=? AND payload=?",
+        )
+        .bind(
+          JSON.stringify(expired),
+          "automatic-upload-runner:v1",
+          row.payload,
+        )
+        .run();
+      const next = await api.acquireAutomaticRunner(f.db);
+      assert.ok(
+        next,
+        "legacy-compatible key is reacquired while old transport is pending",
+      );
+      newCall = execute(executor(), second);
+      await newStarted;
+      await assert.rejects(execute(executor(), third));
+      assert.equal(
+        started,
+        2,
+        "insufficient budget blocks the third transport",
+      );
+      const held = await f.pool();
+      assert.equal(held.reservations.length, 2);
+      assert.equal(
+        held.reservations.reduce((sum, x) => sum + x.reservedCostMicros, 0),
+        2000000,
+      );
+      await api.releaseAutomaticRunner(f.db, next);
+    } finally {
+      release();
+    }
+    assert.ok(await oldResult, "lost response stays uncertain");
+    await newCall;
+    const after = await f.pool();
+    assert.equal(
+      after.reservations.find((x) => x.attemptId === first.raw.attemptId).state,
+      "unknown",
+    );
+    await assert.rejects(execute(executor(), first));
+    assert.equal(started, 2, "uncertain operation was not resent");
+  });
+
+test("a stale final maintenance observation cannot prove that legacy transport is stopped", async (t) => {
+  const f = await fixture(t),
+    r = await f.prepare();
+  let checks = 0,
+    closed = false,
+    sends = 0,
+    observed,
+    release;
+  const entered = new Promise((resolve) => (observed = resolve));
+  const paused = new Promise((resolve) => (release = resolve));
+  const runner = f.executor({
+    revalidate: async () => {
+      checks++;
+      if (checks === 3) {
+        const wasOpen = !closed;
+        observed();
+        await paused;
+        if (!wasOpen) throw Error("MAINTENANCE_CLOSED");
+      }
+    },
+    transport: async () => {
+      assert.equal(closed, true);
+      sends++;
+      return response();
+    },
+  });
+  const running = execute(runner, r);
+  try {
+    await entered;
+    closed = true;
+  } finally {
+    release();
+  }
+  await running;
+  assert.equal(
+    sends,
+    1,
+    "a previously observed open state can outlive closure",
+  );
 });
 test("unknown response/usage/settlement and unsafe duplicate JSON retain full reservation and never replay send", async (t) => {
   for (const condition of [

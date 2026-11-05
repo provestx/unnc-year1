@@ -13,36 +13,92 @@ import {
   acquireAutomaticRunner,
   automaticRunnerChecks,
   releaseAutomaticRunner,
+  type AutomaticRunnerLease,
 } from "./automatic-runner-lease";
 import type { IntakeRepository } from "./repository";
 import type { IntakeService } from "./service";
 import type { IntakeRecord } from "./ports";
 import { measureIntake, observeIntakeQueue } from "./timing";
 
-// One opted-in upload per scheduled invocation. Legacy outboxes and every
-// sent/uncertain model job stay outside this executor, even after a lost worker.
+// Two distinct opted-in uploads at most. Each still requires its own slot,
+// intake claim and durable model-send fences.
 export async function runAutomaticUploads(
   repository: IntakeRepository,
   service: IntakeService,
   dryRun = true,
   stagedOnly = false,
 ): Promise<readonly string[]> {
-  const [candidate] = await repository.automaticCandidates(new Date(), 1);
-  if (!candidate) return [];
-  // A bounded follow-up may start only a fresh, explicitly queued upload.
-  // UNKNOWN or partially processed records never become new sends here.
-  if (
-    stagedOnly &&
-    (candidate.status.state !== "staged" ||
-      candidate.autoProcess?.state !== "queued" ||
-      candidate.status.modelJob != null)
-  )
-    return [];
-  const id = candidate.status.intakeId;
-  if (dryRun) return [id];
+  const candidates = (
+    await repository.automaticCandidates(new Date(), stagedOnly ? 1 : 2)
+  ).filter(
+    (candidate) =>
+      !stagedOnly ||
+      (candidate.status.state === "staged" &&
+        candidate.autoProcess?.state === "queued" &&
+        candidate.status.modelJob == null),
+  );
+  if (!candidates.length) return [];
+  if (dryRun) return [candidates[0].status.intakeId];
   await assertMaintenanceOpen(repository.db);
-  const runner = await acquireAutomaticRunner(repository.db);
-  if (!runner) return [];
+  const primary = await acquireAutomaticRunner(repository.db);
+  if (!primary) return [];
+  let secondary: AutomaticRunnerLease | null = null;
+  try {
+    if (candidates.length > 1)
+      secondary = await acquireAutomaticRunner(
+        repository.db,
+        new Date(),
+        1,
+        primary,
+      );
+    const selected = secondary ? candidates : candidates.slice(0, 1);
+    const results = await Promise.allSettled(
+      selected.map((candidate, index) =>
+        runOneAutomaticUpload(
+          repository,
+          service,
+          candidate,
+          index === 0 ? primary : secondary!,
+          index === 0,
+          stagedOnly,
+        ),
+      ),
+    );
+    const failure = results.find((result) => result.status === "rejected");
+    if (failure?.status === "rejected") throw failure.reason;
+    // Keep the primary lease across both tasks and deferred archive; the
+    // legacy executor cannot acquire it while its companion is active.
+    for (const candidate of selected) {
+      const latest = await repository.load(candidate.status.intakeId);
+      if (
+        latest?.status.state === "awaiting_confirmation" &&
+        latest.status.modelJob?.state === "complete" &&
+        latest.autoProcess?.state === "queued" &&
+        !latest.autoProcess.lease
+      )
+        await runOneAutomaticUpload(repository, service, latest, primary, true);
+    }
+    return results.flatMap((result) =>
+      result.status === "fulfilled" ? result.value : [],
+    );
+  } finally {
+    try {
+      if (secondary) await releaseAutomaticRunner(repository.db, secondary);
+    } finally {
+      await releaseAutomaticRunner(repository.db, primary);
+    }
+  }
+}
+
+async function runOneAutomaticUpload(
+  repository: IntakeRepository,
+  service: IntakeService,
+  candidate: IntakeRecord,
+  runner: AutomaticRunnerLease,
+  primary: boolean,
+  stagedOnly = false,
+): Promise<readonly string[]> {
+  const id = candidate.status.intakeId;
   const guards = async () => {
     const [maintenance, lease] = await Promise.all([
       maintenanceOpenChecks(repository.db),
@@ -144,6 +200,8 @@ export async function runAutomaticUploads(
           : job?.state === "complete"
             ? "archive"
             : null;
+      // Only the primary slot updates the shared confirmation snapshot.
+      if (stage === "archive" && !primary) break;
       if (stage !== "parse" && record.visualPreparation?.state === "collecting")
         break;
       const claimed = automaticClaim(record, new Date());
@@ -194,6 +252,7 @@ export async function runAutomaticUploads(
         await measureIntake("archive_total", true, () =>
           service.confirmAutomatic(authority, currentRecord),
         );
+
       const latest = await repository.load(id);
       if (
         !latest ||
@@ -263,7 +322,5 @@ export async function runAutomaticUploads(
       }
     }
     return [id];
-  } finally {
-    await releaseAutomaticRunner(repository.db, runner);
   }
 }

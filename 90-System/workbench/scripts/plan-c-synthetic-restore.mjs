@@ -580,6 +580,11 @@ function verifyNoPendingWork(snapshot) {
     }
   };
   for (const row of t.workbench_snapshot) {
+    if (
+      row.id === "automatic-upload-runner:v1" ||
+      row.id === "automatic-upload-runner:v1:slot:1"
+    )
+      fail("PENDING_OR_UNKNOWN_WORK");
     if (!String(row.id).startsWith("stage2-budget:")) continue;
     const payload = parse(row.payload);
     if (String(row.id).startsWith("stage2-budget:execution."))

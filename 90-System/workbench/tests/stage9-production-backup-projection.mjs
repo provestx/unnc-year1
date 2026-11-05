@@ -3358,6 +3358,56 @@ for (const profile of [
     }
   });
 
+test("automatic runner slots are exact bounded in-flight backup records", async (t) => {
+  const image = fixture(t).snapshot(),
+    p = projection();
+  const slots = [
+    "automatic-upload-runner:v1",
+    "automatic-upload-runner:v1:slot:1",
+  ];
+  const parentToken = id();
+  for (const key of slots)
+    table(image, "workbench_snapshot").rows.push({
+      id: key,
+      payload: canonical({
+        schemaVersion: "automatic-upload-runner-v1",
+        token: key === slots[0] ? parentToken : id(),
+        until: "2026-10-29T00:00:00.000Z",
+        ...(key === slots[1] ? { parentToken } : {}),
+      }),
+    });
+  const jobs = await projectTable(p, image, "workbench_snapshot");
+  for (const key of slots)
+    assert.ok(
+      jobs.some(
+        (job) =>
+          decode(job.payloadBytes).row.id === key && job.state === "in-flight",
+      ),
+    );
+  for (const invalid of [
+    {
+      id: "automatic-upload-runner:v1:slot:2",
+      payload: canonical({
+        schemaVersion: "automatic-upload-runner-v1",
+        token: id(),
+        until: "2026-10-29T00:00:00.000Z",
+      }),
+    },
+    {
+      id: slots[0],
+      payload: canonical({
+        schemaVersion: "automatic-upload-runner-v1",
+        token: id(),
+        until: "invalid",
+      }),
+    },
+  ]) {
+    const bad = fixture(t).snapshot();
+    table(bad, "workbench_snapshot").rows.push(invalid);
+    await reject(projectTable(p, bad, "workbench_snapshot"));
+  }
+});
+
 test("grading sweep cursor is a bounded backup-compatible hint, never a model job", async (t) => {
   const f = fixture(t),
     image = f.snapshot(),

@@ -126,6 +126,7 @@ import {
 import { readAccountAuthority } from "../access/grants";
 import { accountLifecycleChecks } from "../access/account-lifecycle";
 import { maintenanceOpenChecks } from "../access/release-maintenance";
+import { automaticRunnerChecks } from "./automatic-runner-lease";
 import {
   automaticAuthorityContext,
   authorizeAutomaticIntake,
@@ -2891,6 +2892,8 @@ export class IntakeService implements IntakePort {
     principal: TrustedPrincipal,
     record: IntakeRecord,
     background: boolean,
+    runnerToken?: string,
+    requireBinding = true,
   ): Promise<readonly Statement[]> {
     if (!background)
       return (await this.options.confirmationIdentityChecks?.(principal)) ?? [];
@@ -2909,7 +2912,16 @@ export class IntakeService implements IntakePort {
       !current.principal.capabilities.includes("own:uploads:write")
     )
       throw new IntakeError("FORBIDDEN", 403);
+    if (
+      runnerToken &&
+      requireBinding &&
+      record.questionRecovery?.runnerToken !== runnerToken
+    )
+      throw new IntakeError("FORBIDDEN", 403);
     return [
+      ...(runnerToken
+        ? await automaticRunnerChecks(this.options.repository.db, runnerToken)
+        : []),
       ...(await maintenanceOpenChecks(this.options.repository.db)),
       ...(await accountLifecycleChecks(this.options.repository.db, owner)),
       {
@@ -2922,6 +2934,7 @@ export class IntakeService implements IntakePort {
     principal: TrustedPrincipal,
     raw: z.infer<typeof regenerateQuestionsSchema>,
     background = false,
+    runnerToken?: string,
   ): Promise<IntakeStatus> {
     const input = regenerateQuestionsSchema.parse(raw);
     const owner = account(principal, "own:uploads:write");
@@ -2988,6 +3001,9 @@ export class IntakeService implements IntakePort {
       )
         throw new IntakeError("UNAVAILABLE", 503, false);
       const next = this.next(previous);
+      next.questionRecovery = { ...marker };
+      if (runnerToken) next.questionRecovery.runnerToken = runnerToken;
+      else delete next.questionRecovery.runnerToken;
       next.status.failure = null;
       next.status.modelJob = {
         ...job,
@@ -3002,7 +3018,13 @@ export class IntakeService implements IntakePort {
           source,
           this.options.repository.options,
         ),
-        ...(await this.questionIdentityChecks(principal, previous, background)),
+        ...(await this.questionIdentityChecks(
+          principal,
+          previous,
+          background,
+          runnerToken,
+          false,
+        )),
         {
           sql: "SELECT CASE WHEN EXISTS(SELECT 1 FROM material_intake_operations WHERE actor_id=? AND route=? AND operation_id=? AND request_hash=? AND state=? AND receipt IS ? AND intake_id=?) THEN 1 ELSE 0 END",
           bindings: [
@@ -3035,6 +3057,8 @@ export class IntakeService implements IntakePort {
         undefined,
         true,
         background,
+        false,
+        runnerToken,
       );
     }
     const controller = new AbortController();
@@ -3216,6 +3240,7 @@ export class IntakeService implements IntakePort {
   async continueQuestionBatches(
     principal: TrustedPrincipal,
     raw: z.infer<typeof regenerateQuestionsSchema>,
+    runnerToken?: string,
   ): Promise<IntakeStatus> {
     const input = regenerateQuestionsSchema.parse(raw);
     const owner = account(principal, "own:uploads:write");
@@ -3271,6 +3296,9 @@ export class IntakeService implements IntakePort {
     )
       throw new IntakeError("SOURCE_UNAVAILABLE", 403);
     const next = this.next(record);
+    next.questionRecovery = { ...marker };
+    if (runnerToken) next.questionRecovery.runnerToken = runnerToken;
+    else delete next.questionRecovery.runnerToken;
     next.status.modelJob = {
       ...job,
       state: "running",
@@ -3281,7 +3309,13 @@ export class IntakeService implements IntakePort {
     ).toISOString();
     const checks = [
       ...privateOriginalSnapshotChecks(source, this.options.repository.options),
-      ...(await this.questionIdentityChecks(principal, record, true)),
+      ...(await this.questionIdentityChecks(
+        principal,
+        record,
+        true,
+        runnerToken,
+        false,
+      )),
       {
         sql: "SELECT CASE WHEN EXISTS(SELECT 1 FROM material_intake_operations WHERE actor_id=? AND route=? AND operation_id=? AND request_hash=? AND state='complete' AND receipt IS ? AND intake_id=?) THEN 1 ELSE 0 END",
         bindings: [
@@ -3309,6 +3343,8 @@ export class IntakeService implements IntakePort {
       undefined,
       false,
       true,
+      false,
+      runnerToken,
     );
   }
   async recognizeAutomatic(
@@ -3772,6 +3808,7 @@ export class IntakeService implements IntakePort {
     recoveryOnly = false,
     background = false,
     captureFirst = false,
+    runnerToken?: string,
   ): Promise<IntakeStatus> {
     let current = initial;
     const owner = account(principal, "own:uploads:write");
@@ -3824,6 +3861,7 @@ export class IntakeService implements IntakePort {
             principal,
             current,
             background,
+            runnerToken,
           )),
         ];
       }
@@ -3903,6 +3941,7 @@ export class IntakeService implements IntakePort {
           revision: next.status.revision,
         };
         next.workDeadline = null;
+        if (next.questionRecovery) delete next.questionRecovery.runnerToken;
         const op = this.op(
           owner,
           routes.regenerate,

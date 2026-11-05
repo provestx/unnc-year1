@@ -1275,6 +1275,31 @@ export function createApplicationBackupProjection(
         const id = string(row.id),
           p = json(row.payload);
         if (id === "personal") break;
+        if (
+          id === "automatic-upload-runner:v1" ||
+          id === "automatic-upload-runner:v1:slot:1"
+        ) {
+          const runner = z
+            .object({
+              schemaVersion: z.literal("automatic-upload-runner-v1"),
+              token: uuid,
+              until: z.string().datetime({ offset: true }),
+              parentToken: uuid.optional(),
+            })
+            .strict()
+            .safeParse(p);
+          if (
+            !runner.success ||
+            (id === "automatic-upload-runner:v1" && runner.data.parentToken) ||
+            (id === "automatic-upload-runner:v1:slot:1" &&
+              !runner.data.parentToken)
+          )
+            fail();
+          // A lease is evidence of work that may still be in flight; an
+          // expired timestamp alone is not proof that the worker stopped.
+          add("automatic-upload-runner", "in-flight", 0, runner.data.token);
+          break;
+        }
         if (id === LEARNING_SWEEP_CURSOR_KEY) {
           if (!learningSweepCursorSchema.safeParse(p).success) fail();
           break;
