@@ -295,12 +295,12 @@ test("image parser accepts verified preview and rejects a substituted preview", 
   }
 });
 
-test("range PNG inspection validates a 100 MB synthetic original without buffering it", async () => {
+test("range PNG inspection validates a 100 MB synthetic animated original without buffering it", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "range-png-")),
     file = path.join(dir, "source.png"),
     fd = fs.openSync(file, "wx");
   try {
-    const original = screenshotPng(),
+    const original = animatedPng(),
       target = 100_000_000,
       padding = target - original.length - 12;
     fs.writeSync(fd, original.subarray(0, original.length - 12));
@@ -346,14 +346,15 @@ test("range PNG inspection validates a 100 MB synthetic original without bufferi
           return bytes;
         },
       };
-      assert.deepEqual(
-        await inspectLargeStaticPngRanges(
-          source,
-          "x.png",
-          new AbortController().signal,
-        ),
-        { width: 1, height: 1, mediaType: "image/png" },
+      const indexed = await inspectLargeStaticPngRanges(
+        source,
+        "x.png",
+        new AbortController().signal,
+        true,
       );
+      assert.equal(indexed.width, 1);
+      assert.equal(indexed.height, 1);
+      assert.equal(indexed.derivedAnimation, true);
       assert.ok(maxRead <= 65536);
       if (fs.existsSync("/usr/bin/chromium")) {
         const browser = await chromium.launch({
@@ -368,6 +369,7 @@ test("range PNG inspection validates a 100 MB synthetic original without bufferi
             new AbortController().signal,
           );
           assert.equal(preview.sourceMediaType, "image/png");
+          assert.equal(preview.derivedAnimation, true);
           assert.equal(preview.mediaType, "image/jpeg");
           assert.ok(
             preview.bytes.length > 0 && preview.bytes.length <= 250_000,
