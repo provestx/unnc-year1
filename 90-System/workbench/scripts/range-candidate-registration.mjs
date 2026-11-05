@@ -31,6 +31,47 @@ export async function registerExistingOwnerCandidate({
     username: "provest",
     expiresAt: new Date(now + 30 * 60_000).toISOString(),
   });
+  const markerKey = `range-candidate:registration:${runId}`;
+  const marker = JSON.stringify({
+    version: 1,
+    sourceSha,
+    candidateId: candidateVersionId,
+    runId,
+    leaseOwner,
+    accountId,
+    registration: payload,
+  });
+  await assertLease();
+  try {
+    await query(
+      `INSERT INTO task_sync_state(id,payload) SELECT ?,? WHERE
+      EXISTS(SELECT 1 FROM study_writer_lease WHERE id='study' AND owner=? AND expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER))
+      AND EXISTS(SELECT 1 FROM task_sync_state WHERE id='site:maintenance' AND json_valid(payload) AND json_extract(payload,'$.enabled')=1)
+      AND EXISTS(SELECT 1 FROM auth_users u JOIN platform_owner o ON o.user_id=u.id AND o.singleton=1 WHERE u.id=? AND u.username='provest' AND u.role='user')
+      AND EXISTS(SELECT 1 FROM task_sync_state WHERE id=? AND json_valid(payload) AND json_extract(payload,'$.sourceSha')=? AND json_extract(payload,'$.candidateId')=? AND json_extract(payload,'$.runId')=? AND json_extract(payload,'$.leaseOwner')=?)
+      AND NOT EXISTS(SELECT 1 FROM task_sync_state WHERE id='site:release-smoke') ON CONFLICT(id) DO NOTHING`,
+      [
+        markerKey,
+        marker,
+        leaseOwner,
+        accountId,
+        `scan-cutover:release-evidence:v1:${runId}`,
+        sourceSha,
+        candidateVersionId,
+        runId,
+        leaseOwner,
+      ],
+    );
+  } catch {
+    /* Resolve uncertain write by exact readback. */
+  }
+  const marked = await query("SELECT payload FROM task_sync_state WHERE id=?", [
+    markerKey,
+  ]);
+  if (marked?.results?.length !== 1 || marked.results[0].payload !== marker)
+    throw Error(
+      "Candidate owner registration unconfirmed; preserve existing registration",
+    );
   await assertLease();
   try {
     await query(

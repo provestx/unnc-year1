@@ -131,7 +131,7 @@ test("new lease reuses complete prior result without another upload", async (t) 
         )
         .get().payload,
     ).state,
-    "active",
+    "complete",
   );
 });
 test("unknown prior outcome blocks recovery without changing records", async (t) => {
@@ -156,4 +156,187 @@ test("changed archived result and lost lease cannot be recovered", async (t) => 
     .prepare("UPDATE study_writer_lease SET expires_at=?")
     .run(Date.now() - 1);
   await assert.rejects(recoverPriorCandidate(f.input), /recovery unconfirmed/);
+});
+
+test("recovery removes only the exact run-attributed temporary registration", async (t) => {
+  const f = fixture(t);
+  f.addEvidence();
+  const p = f.previous,
+    registration = JSON.stringify({
+      accountId: p.accountId,
+      username: "provest",
+      expiresAt: new Date(Date.now() + 60000).toISOString(),
+    });
+  f.db
+    .prepare("INSERT INTO task_sync_state VALUES(?,?)")
+    .run("site:release-smoke", registration);
+  f.put(`range-candidate:registration:${p.runId}`, {
+    version: 1,
+    sourceSha: p.sourceSha,
+    candidateId: p.candidateId,
+    runId: p.runId,
+    leaseOwner: p.leaseOwner,
+    accountId: p.accountId,
+    registration,
+  });
+  await recoverPriorCandidate(f.input);
+  assert.equal(
+    f.db
+      .prepare(
+        "SELECT count(*) n FROM task_sync_state WHERE id='site:release-smoke'",
+      )
+      .get().n,
+    0,
+  );
+  assert.equal(
+    f.db
+      .prepare("SELECT count(*) n FROM task_sync_state WHERE id=?")
+      .get(`range-candidate:registration:${p.runId}`).n,
+    1,
+  );
+  assert.equal((await recoverPriorCandidate(f.input)).previousRunId, p.runId);
+});
+test("recovery preserves a registration without attributable provenance", async (t) => {
+  const f = fixture(t);
+  f.addEvidence();
+  const registration = JSON.stringify({
+    accountId: f.previous.accountId,
+    username: "provest",
+    expiresAt: new Date(Date.now() + 60000).toISOString(),
+  });
+  f.db
+    .prepare("INSERT INTO task_sync_state VALUES(?,?)")
+    .run("site:release-smoke", registration);
+  await assert.rejects(recoverPriorCandidate(f.input), /ownership unconfirmed/);
+  assert.equal(
+    f.db
+      .prepare(
+        "SELECT payload FROM task_sync_state WHERE id='site:release-smoke'",
+      )
+      .get().payload,
+    registration,
+  );
+});
+
+test("orphan owner registration is removed only when no old operation exists", async (t) => {
+  const f = fixture(t),
+    p = f.previous;
+  f.db
+    .prepare("DELETE FROM task_sync_state WHERE id=?")
+    .run(`range-candidate:run:${p.runId}`);
+  const registration = JSON.stringify({
+    accountId: p.accountId,
+    username: "provest",
+    expiresAt: new Date(Date.now() + 60000).toISOString(),
+  });
+  f.db
+    .prepare("INSERT INTO task_sync_state VALUES(?,?)")
+    .run("site:release-smoke", registration);
+  f.put(`range-candidate:registration:${p.runId}`, {
+    version: 1,
+    sourceSha: p.sourceSha,
+    candidateId: p.candidateId,
+    runId: p.runId,
+    leaseOwner: p.leaseOwner,
+    accountId: p.accountId,
+    registration,
+  });
+  assert.equal(await recoverPriorCandidate(f.input), null);
+  assert.equal(
+    f.db
+      .prepare(
+        "SELECT count(*) n FROM task_sync_state WHERE id='site:release-smoke'",
+      )
+      .get().n,
+    0,
+  );
+  assert.equal(
+    f.db
+      .prepare(
+        "SELECT count(*) n FROM task_sync_state WHERE id='range-candidate:registration-recovery:43'",
+      )
+      .get().n,
+    1,
+  );
+});
+
+test("late discovered operation prevents orphan cleanup and retry", async (t) => {
+  const f = fixture(t),
+    p = f.previous;
+  f.db
+    .prepare("DELETE FROM task_sync_state WHERE id=?")
+    .run(`range-candidate:run:${p.runId}`);
+  const registration = JSON.stringify({
+    accountId: p.accountId,
+    username: "provest",
+    expiresAt: new Date(Date.now() + 60000).toISOString(),
+  });
+  f.db
+    .prepare("INSERT INTO task_sync_state VALUES(?,?)")
+    .run("site:release-smoke", registration);
+  f.put(`range-candidate:registration:${p.runId}`, {
+    version: 1,
+    sourceSha: p.sourceSha,
+    candidateId: p.candidateId,
+    runId: p.runId,
+    leaseOwner: p.leaseOwner,
+    accountId: p.accountId,
+    registration,
+  });
+  const query = f.input.query;
+  f.input.query = async (sql, args) => {
+    if (sql.startsWith("INSERT INTO task_sync_state"))
+      f.put(`range-candidate:run:${p.runId}`, p);
+    return query(sql, args);
+  };
+  await assert.rejects(recoverPriorCandidate(f.input), /audit unconfirmed/);
+  assert.equal(
+    f.db
+      .prepare(
+        "SELECT payload FROM task_sync_state WHERE id='site:release-smoke'",
+      )
+      .get().payload,
+    registration,
+  );
+});
+
+test("lost terminal and cleanup responses are resolved by readback without a repeated write", async (t) => {
+  const f = fixture(t),
+    p = f.previous;
+  f.addEvidence();
+  const registration = JSON.stringify({
+    accountId: p.accountId,
+    username: "provest",
+    expiresAt: new Date(Date.now() + 60000).toISOString(),
+  });
+  f.db
+    .prepare("INSERT INTO task_sync_state VALUES(?,?)")
+    .run("site:release-smoke", registration);
+  f.put(`range-candidate:registration:${p.runId}`, {
+    version: 1,
+    sourceSha: p.sourceSha,
+    candidateId: p.candidateId,
+    runId: p.runId,
+    leaseOwner: p.leaseOwner,
+    accountId: p.accountId,
+    registration,
+  });
+  const query = f.input.query;
+  let updates = 0,
+    deletes = 0;
+  f.input.query = async (sql, args) => {
+    const result = await query(sql, args);
+    if (sql.startsWith("UPDATE task_sync_state")) {
+      updates++;
+      throw Error("lost");
+    }
+    if (sql.startsWith("DELETE FROM task_sync_state")) {
+      deletes++;
+      throw Error("lost");
+    }
+    return result;
+  };
+  assert.equal((await recoverPriorCandidate(f.input)).previousRunId, p.runId);
+  assert.equal(updates, 1);
+  assert.equal(deletes, 1);
 });
