@@ -14,6 +14,10 @@ const identitySchema = z
   })
   .strict();
 export type DurableScanBatchIdentity = z.infer<typeof identitySchema>;
+export type DurableScanOperationIdentity = Omit<
+  DurableScanBatchIdentity,
+  "attemptId"
+>;
 const slotSchema = identitySchema
   .extend({
     token: uuid,
@@ -74,6 +78,46 @@ async function read(store: BudgetStateStore) {
   } catch {
     throw new IntakeError("UNAVAILABLE", 503, true);
   }
+}
+
+// Recovery never starts model work. The caller must independently verify and
+// settle the exact attempt before this slot can be released.
+export async function recoverSettledScanSlot(
+  store: BudgetStateStore,
+  identity: DurableScanOperationIdentity,
+  settle: (attemptId: string) => Promise<void>,
+) {
+  const current = await read(store);
+  const slot = current.value.slots.find(
+    (s) =>
+      s &&
+      active(s) &&
+      s.ownerId === identity.ownerId &&
+      s.intakeId === identity.intakeId &&
+      s.operationId === identity.operationId,
+  );
+  if (!slot) throw new IntakeError("UNAVAILABLE", 503, true);
+  await settle(slot.attemptId);
+  for (let tries = 0; tries < 8; tries++) {
+    const latest = await read(store);
+    const index = latest.value.slots.findIndex(
+      (s) => s?.token === slot.token && same(s, slot),
+    );
+    if (index < 0) throw new IntakeError("UNAVAILABLE", 503, true);
+    const found = latest.value.slots[index]!;
+    if (found.state === "failed") return;
+    if (!active(found)) throw new IntakeError("UNAVAILABLE", 503, true);
+    latest.value.slots[index] = { ...found, state: "failed" };
+    if (
+      await store.compareAndSwap(
+        DURABLE_SCAN_BATCH_SLOTS_KEY,
+        latest.raw,
+        JSON.stringify(durableScanBatchSlotsSchema.parse(latest.value)),
+      )
+    )
+      return;
+  }
+  throw new IntakeError("UNAVAILABLE", 503, true);
 }
 
 // Internal server-only wrapper: work must be the reviewed model executor. A

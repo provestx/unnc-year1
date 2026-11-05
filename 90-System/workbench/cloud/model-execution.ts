@@ -1,4 +1,8 @@
 import type { ModelUsage } from "../lib/workbench-types";
+import {
+  recoverSettledScanSlot,
+  type DurableScanOperationIdentity,
+} from "./intake/durable-batch-slots";
 import { bytesHash, requestHash } from "../lib/intake/primitives";
 import {
   IntakeError,
@@ -214,6 +218,64 @@ const executorResources = new WeakMap<
   object,
   Readonly<ModelExecutionOptions>
 >();
+// Read and settle an existing reported failure only; this never prepares or
+// dispatches a model request. The caller must hold the intake authority fence.
+export async function recoverSettledIntakeAttempt(
+  executor: ModelExecutor,
+  actor: RequestState["actor"],
+  identity: {
+    ownerId: string;
+    intakeId: string;
+    operationId: string;
+    attemptId: string;
+  },
+): Promise<"UNSAFE_OUTPUT" | "UNAVAILABLE"> {
+  const options = executorResources.get(executor);
+  if (
+    !options?.intakeLedger ||
+    actor.kind !== "account" ||
+    actor.accountId !== identity.ownerId
+  )
+    throw new IntakeError("FORBIDDEN", 403);
+  const record = snapshot(
+    await options.store.read(
+      `execution.${identity.ownerId}.${identity.operationId}`,
+    ),
+  );
+  const result = record?.result as DraftAttemptResult | undefined;
+  if (
+    !record ||
+    record.state !== "unknown" ||
+    record.actorHash !== (await modelActorHash(actor)) ||
+    record.attemptId !== identity.attemptId ||
+    !result ||
+    result.attemptId !== identity.attemptId ||
+    result.intakeId !== identity.intakeId ||
+    result.operationId !== identity.operationId ||
+    result.billing !== "reported" ||
+    result.outcome === "succeeded" ||
+    !result.usage
+  )
+    throw new IntakeError("UNAVAILABLE", 503, true);
+  await options.guard.wrapLedger(options.intakeLedger).finish(result);
+  return result.code === "UNSAFE_OUTPUT" ? "UNSAFE_OUTPUT" : "UNAVAILABLE";
+}
+export async function recoverSettledIntakeScanSlot(
+  executor: ModelExecutor,
+  actor: RequestState["actor"],
+  identity: DurableScanOperationIdentity,
+) {
+  const options = executorResources.get(executor);
+  if (!options) throw new IntakeError("MODEL_DISABLED", 503);
+  let code: "UNSAFE_OUTPUT" | "UNAVAILABLE" = "UNAVAILABLE";
+  await recoverSettledScanSlot(options.store, identity, async (attemptId) => {
+    code = await recoverSettledIntakeAttempt(executor, actor, {
+      ...identity,
+      attemptId,
+    });
+  });
+  return code;
+}
 type ReportedFailure = Readonly<{
   executor: ModelExecutor;
   request: PreparedModelRequest;

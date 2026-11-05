@@ -1030,6 +1030,96 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.ok(!bobItems.some((item) => item.intakeId === a.intakeId));
   });
 
+  test(`${runtime}: scheduler selects only a single scan with matching reported failure`, async (t) => {
+    const f = await setup(t, runtime);
+    const a = await f.upload(false, COURSE_ID, ALICE),
+      b = await f.upload(false, COURSE_ID, BOB);
+    const ra = await f.repository.load(a.intakeId),
+      rb = await f.repository.load(b.intakeId);
+    for (const record of [ra, rb]) {
+      record.status.state = "awaiting_confirmation";
+      record.status.modelJob = {
+        operationId: crypto.randomUUID(),
+        state: "unknown",
+        revision: record.status.revision,
+        attempt: record.status.attempt,
+      };
+      record.autoProcess.state = "unknown";
+      record.autoProcess.lease = null;
+      await f.persist(record);
+    }
+    const attempt = crypto.randomUUID();
+    const slot = {
+      ownerId: ALICE,
+      intakeId: a.intakeId,
+      operationId: ra.status.modelJob.operationId,
+      attemptId: attempt,
+      token: crypto.randomUUID(),
+      state: "unknown",
+    };
+    const unknown = {
+      ownerId: BOB,
+      intakeId: b.intakeId,
+      operationId: rb.status.modelJob.operationId,
+      attemptId: crypto.randomUUID(),
+      token: crypto.randomUUID(),
+      state: "unknown",
+    };
+    await f.run(
+      "INSERT INTO workbench_snapshot(id,payload) VALUES(?,?)",
+      "stage2-budget:scan-batch-slots-v1",
+      JSON.stringify({
+        schemaVersion: "scan-batch-slots-v1",
+        slots: [slot, unknown],
+      }),
+    );
+    await f.run(
+      "INSERT INTO workbench_snapshot(id,payload) VALUES(?,?)",
+      `stage2-budget:execution.${ALICE}.${slot.operationId}`,
+      JSON.stringify({
+        state: "unknown",
+        attemptId: attempt,
+        result: { billing: "reported" },
+      }),
+    );
+    await f.run(
+      "INSERT INTO material_model_calls(attempt_id,intake_id,state,payload) VALUES(?,?,?,?)",
+      attempt,
+      a.intakeId,
+      "pending",
+      "{}",
+    );
+    await f.run(
+      "INSERT INTO workbench_snapshot(id,payload) VALUES(?,?)",
+      `stage2-budget:execution.${BOB}.${unknown.operationId}`,
+      JSON.stringify({
+        state: "unknown",
+        attemptId: unknown.attemptId,
+        result: { billing: "unknown" },
+      }),
+    );
+    await f.run(
+      "INSERT INTO material_model_calls(attempt_id,intake_id,state,payload) VALUES(?,?,?,?)",
+      unknown.attemptId,
+      b.intakeId,
+      "pending",
+      "{}",
+    );
+    const seen = [];
+    const service = {
+      async recoverAutomaticSingleFailure(_authority, record) {
+        seen.push([record.ownerId, record.status.intakeId]);
+      },
+    };
+    await f.api.runAutomaticUploads(f.repository, service, false);
+    assert.deepEqual(seen, [[ALICE, a.intakeId]]);
+    assert.equal(
+      (await f.repository.load(b.intakeId)).autoProcess.state,
+      "unknown",
+    );
+    assert.equal(f.calls(), 0);
+  });
+
   test(`${runtime}: uncertain legacy work remains untouched while another account scans`, async (t) => {
     let release, bothStarted;
     const gate = new Promise((resolve) => (release = resolve));

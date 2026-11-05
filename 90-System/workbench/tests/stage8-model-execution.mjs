@@ -1513,6 +1513,26 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.notEqual(first.raw.actor.accountId, second.raw.actor.accountId);
     const recovery = f.executor();
     await assert.rejects(
+      api.recoverSettledIntakeScanSlot(
+        recovery,
+        second.raw.actor,
+        identity(first),
+      ),
+      rejected("FORBIDDEN"),
+    );
+    slots = JSON.parse(
+      await f.store.read(api.DURABLE_SCAN_BATCH_SLOTS_KEY),
+    ).slots;
+    assert.equal(
+      slots.find((s) => s?.attemptId === first.raw.attemptId).state,
+      "unknown",
+    );
+    await api.recoverSettledIntakeScanSlot(
+      recovery,
+      first.raw.actor,
+      identity(first),
+    );
+    await assert.rejects(
       api.withDurableScanBatchSlot(
         f.store,
         identity(first),
@@ -1715,6 +1735,10 @@ for (const runtime of ["SQLite", "D1"]) {
       api.withDurableScanBatchSlot(f.store, identity, false, () =>
         execute(runner, first),
       ),
+      rejected("UNAVAILABLE"),
+    );
+    await assert.rejects(
+      api.recoverSettledIntakeScanSlot(runner, first.raw.actor, identity),
       rejected("UNAVAILABLE"),
     );
     const state = JSON.parse(

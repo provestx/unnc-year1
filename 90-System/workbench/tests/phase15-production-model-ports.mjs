@@ -16,7 +16,7 @@ const apiFor = (t, syntheticParallelEnabled = false) =>
   stage2Api(t, {
     syntheticParallelEnabled,
     additionalExports:
-      'export {acceptedLearningPrincipal} from "./cloud/learning/background-authority.ts";export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-execution.ts";export {createDeepSeekDraftProvider} from "./cloud/intake/deepseek.ts";export {createD1PrivateLearningSource} from "./cloud/learning/private-source.ts";export {ArchivedOcrPreparation} from "./cloud/learning/ocr-preparation.ts";export {ArchivedOcrRunner} from "./cloud/learning/ocr-runner.ts";export {draftValidator} from "./lib/intake/validation.ts";export {learningModelHash} from "./cloud/learning/model.ts";export {PrivateLearningService} from "./cloud/learning/service.ts";export {D1LearningRepository} from "./cloud/learning/repository.ts";export {createD1LearningCommitGuard} from "./cloud/learning/commit-guard.ts";export * from "./cloud/intake/daily-usage.ts";export {readAccountAuthority} from "./cloud/access/grants.ts";',
+      'export {acceptedLearningPrincipal} from "./cloud/learning/background-authority.ts";export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-execution.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {IntakeService} from "./cloud/intake/service.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";export {createDeepSeekDraftProvider} from "./cloud/intake/deepseek.ts";export {createD1PrivateLearningSource} from "./cloud/learning/private-source.ts";export {ArchivedOcrPreparation} from "./cloud/learning/ocr-preparation.ts";export {ArchivedOcrRunner} from "./cloud/learning/ocr-runner.ts";export {draftValidator} from "./lib/intake/validation.ts";export {learningModelHash} from "./cloud/learning/model.ts";export {PrivateLearningService} from "./cloud/learning/service.ts";export {D1LearningRepository} from "./cloud/learning/repository.ts";export {createD1LearningCommitGuard} from "./cloud/learning/commit-guard.ts";export * from "./cloud/intake/daily-usage.ts";export {readAccountAuthority} from "./cloud/access/grants.ts";',
   });
 const draft = (input) => ({
   schemaVersion: "unnc-stage2-v1",
@@ -841,6 +841,124 @@ function automaticIntent(record, generateExercises, principal, course) {
     },
   };
 }
+
+test("D1: scheduler recovers a single paid scan failure without sending again", async (t) => {
+  const f = await setup(t, {
+    syntheticParallelEnabled: true,
+    content: '{"invalid":true}',
+  });
+  f.api.bindAccountLifecycle(f.DB, []);
+  f.api.bindSiteMaintenance(f.DB);
+  const input = await f.input();
+  const request = { ...input, generateExercises: true };
+  const { principal } = await f.api.readAccountAuthority(f.DB, ALICE);
+  const row = await f.DB.prepare(
+    "SELECT payload FROM material_intakes WHERE intake_id=?",
+  )
+    .bind(input.intakeId)
+    .first();
+  const record = JSON.parse(row.payload);
+  const intent = automaticIntent(record, true, principal, input.courses[0]);
+  intent.uploadRequestHash = await f.api.requestHash({
+    contractVersion: "unnc-stage2-v1",
+    operationId: intent.uploadOperationId,
+    filename: record.filename,
+    serverSha256: record.original.serverSha256,
+    byteLength: record.byteLength,
+    ...(record.images?.length ? { images: record.images } : {}),
+    autoProcess: { courseId: intent.courseId, generateExercises: true },
+  });
+  record.autoProcess = intent;
+  await f.run(
+    "UPDATE material_intakes SET payload=? WHERE intake_id=?",
+    JSON.stringify(record),
+    input.intakeId,
+  );
+  await f.run(
+    "INSERT INTO material_intake_operations(actor_id,route,operation_id,request_hash,state,receipt,intake_id) VALUES(?,?,?,?,?,?,?)",
+    ALICE,
+    "/intake/upload",
+    intent.uploadOperationId,
+    intent.uploadRequestHash,
+    "complete",
+    "{}",
+    input.intakeId,
+  );
+  await f.run(
+    "INSERT INTO material_intake_operations(actor_id,route,operation_id,request_hash,state,receipt,intake_id) VALUES(?,?,?,?,?,?,?)",
+    ALICE,
+    "/intake/draft",
+    input.operationId,
+    "a".repeat(64),
+    "pending",
+    null,
+    input.intakeId,
+  );
+  let ledger;
+  f.beforeResponse(async () => {
+    ledger = await f.DB.prepare(
+      "SELECT attempt_id,payload FROM material_model_calls WHERE intake_id=?",
+    )
+      .bind(input.intakeId)
+      .first();
+    const altered = JSON.parse(ledger.payload);
+    altered.approvalId = "synthetic-conflict";
+    await f.run(
+      "UPDATE material_model_calls SET payload=? WHERE attempt_id=?",
+      JSON.stringify(altered),
+      ledger.attempt_id,
+    );
+  });
+  await assert.rejects(f.pair.draftProvider.classify(request), (error) => {
+    assert.ok(ledger, `model did not start: ${error.code} ${error.message}`);
+    return true;
+  });
+  assert.ok(ledger);
+  await f.run(
+    "UPDATE material_model_calls SET payload=? WHERE attempt_id=?",
+    ledger.payload,
+    ledger.attempt_id,
+  );
+  await f.alter(input, (current) => {
+    current.status.modelJob.state = "unknown";
+    current.status.failure = { code: "UNAVAILABLE", retryable: true };
+    current.workDeadline = null;
+    current.autoProcess.state = "unknown";
+    current.autoProcess.lease = null;
+  });
+  const provider = {
+    provider: f.pair.draftProvider.provider,
+    mode: "approved_live",
+    classify: f.pair.draftProvider.classify,
+  };
+  f.api.bindReviewedIntakeRecovery(provider, f.pair, () =>
+    f.api.assertMaintenanceOpen(f.DB),
+  );
+  const repository = new f.api.IntakeRepository(f.DB, {
+    materialLifecycle: true,
+  });
+  const service = new f.api.IntakeService({
+    repository,
+    provider,
+    validator: f.api.draftValidator,
+  });
+  await f.api.runAutomaticUploads(repository, service, false);
+  const after = await repository.load(input.intakeId);
+  assert.equal(after.status.modelJob.state, "failed");
+  assert.equal(after.status.failure.code, "UNSAFE_OUTPUT");
+  assert.equal(f.sends(), 1);
+  const slots = JSON.parse(
+    (
+      await f.DB.prepare(
+        "SELECT payload FROM workbench_snapshot WHERE id='stage2-budget:scan-batch-slots-v1'",
+      ).first()
+    ).payload,
+  );
+  assert.equal(
+    slots.slots.find((s) => s?.intakeId === input.intakeId).state,
+    "failed",
+  );
+});
 
 test("D1: configured recognition-only choice comes from the persisted intake, uses its trusted template and revalidates replay", async (t) => {
   const f = await setup(t, { syntheticParallelEnabled: true });

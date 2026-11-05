@@ -66,6 +66,7 @@ import { withOptionalRecallWarning } from "../../lib/intake/optional-recall";
 import {
   hasReviewedIntakeRecovery,
   recoverReviewedIntakeCapture,
+  recoverReviewedSettledScan,
   planReviewedIntakeTextBatches,
 } from "../model-domain-bridges";
 import {
@@ -2757,6 +2758,75 @@ export class IntakeService implements IntakePort {
       false,
       true,
     );
+  }
+  async recoverAutomaticSingleFailure(
+    authority: AutomaticIntakeAuthority,
+    record: IntakeRecord,
+  ): Promise<IntakeStatus> {
+    const context = automaticAuthorityContext(
+      authority,
+      this.options.repository,
+      record,
+    );
+    const job = record.status.modelJob;
+    const expired =
+      job?.state === "running" &&
+      !!record.workDeadline &&
+      Date.parse(record.workDeadline) <= this.now().getTime();
+    if (
+      !job ||
+      (job.state !== "unknown" && !expired) ||
+      record.textBatches ||
+      record.visualBatches ||
+      record.status.state !== "awaiting_confirmation" ||
+      job.revision !== record.status.revision ||
+      job.attempt !== record.status.attempt ||
+      !hasReviewedIntakeRecovery(this.options.provider)
+    )
+      throw new IntakeError("REVISION_CONFLICT", 409);
+    validatedStatus(record.status, record.ownerId, record.status.intakeId);
+    this.validateOriginalLink(record);
+    const op = await this.options.repository.operation(
+      record.ownerId,
+      routes.draft,
+      job.operationId,
+    );
+    if (!op || op.intakeId !== record.status.intakeId)
+      throw new IntakeError("UNAVAILABLE", 503);
+    const code = await recoverReviewedSettledScan(
+      this.options.provider,
+      {
+        ownerId: record.ownerId,
+        intakeId: record.status.intakeId,
+        operationId: job.operationId,
+      },
+      context.principal,
+    );
+    const next = this.next(record);
+    next.workDeadline = null;
+    next.status.failure = { code, retryable: false };
+    next.status.modelJob = {
+      ...job,
+      state: "failed",
+      revision: next.status.revision,
+    };
+    const result = this.op(
+      record.ownerId,
+      routes.draft,
+      job.operationId,
+      op.requestHash,
+      next.status,
+    );
+    if (
+      !(await this.options.repository.change(
+        record,
+        next,
+        result,
+        context.checks,
+      ))
+    )
+      throw new IntakeError("REVISION_CONFLICT", 409);
+    return clone(next.status);
   }
   private async processVisualBatches(
     principal: TrustedPrincipal,

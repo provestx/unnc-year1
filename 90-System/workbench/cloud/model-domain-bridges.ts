@@ -11,7 +11,10 @@ import {
 import { account, requestHash } from "../lib/intake/primitives";
 import { IntakeError, ModelNotSentError } from "../lib/intake/errors";
 import { parallelIntakeRolloutReady } from "./intake/automatic-runner-lease";
-import { withDurableScanBatchSlot } from "./intake/durable-batch-slots";
+import {
+  withDurableScanBatchSlot,
+  type DurableScanOperationIdentity,
+} from "./intake/durable-batch-slots";
 import { planSourceBatches } from "../lib/intake/batch-planning";
 import {
   validateDraftInput,
@@ -67,6 +70,7 @@ import {
   resolveVerifiedOcrSource,
   consumeReportedModelFailure,
   consumeSettledIntakeFailure,
+  recoverSettledIntakeScanSlot,
   type ModelExecutionOptions,
   type ModelExecutor,
 } from "./model-execution";
@@ -156,6 +160,13 @@ const ports = new WeakMap<
 const reviewedCaptureRecoveries = new WeakMap<
   DraftProviderPort,
   (input: DraftInput) => Promise<unknown>
+>();
+const reviewedSettledScanRecoveries = new WeakMap<
+  DraftProviderPort,
+  (
+    identity: DurableScanOperationIdentity,
+    actor: TrustedPrincipal,
+  ) => Promise<"UNSAFE_OUTPUT" | "UNAVAILABLE">
 >();
 const reviewedTextPlanners = new WeakMap<
   DraftProviderPort,
@@ -1035,6 +1046,16 @@ export function bindReviewedIntakeRecovery(
     await checkMaintenance();
     return output;
   });
+  reviewedSettledScanRecoveries.set(wrapper, async (identity, actor) => {
+    await checkMaintenance();
+    const code = await recoverSettledIntakeScanSlot(
+      pair.executor,
+      actor,
+      identity,
+    );
+    await checkMaintenance();
+    return code;
+  });
   reviewedTextPlanners.set(wrapper, async (input, actor, originalSha256) => {
     await checkMaintenance();
     return planIntakeTextBatches(pair, input, actor, originalSha256);
@@ -1131,6 +1152,15 @@ export function recoverReviewedIntakeCapture(
   const recover = reviewedCaptureRecoveries.get(provider);
   if (!recover) throw new IntakeError("MODEL_DISABLED", 503);
   return recover(input);
+}
+export function recoverReviewedSettledScan(
+  provider: DraftProviderPort,
+  identity: DurableScanOperationIdentity,
+  actor: TrustedPrincipal,
+): Promise<"UNSAFE_OUTPUT" | "UNAVAILABLE"> {
+  const recover = reviewedSettledScanRecoveries.get(provider);
+  if (!recover) throw new IntakeError("MODEL_DISABLED", 503);
+  return recover(identity, actor);
 }
 export async function modelDomainPortsBinding(pair: ModelDomainPorts) {
   const registered = ports.get(pair);

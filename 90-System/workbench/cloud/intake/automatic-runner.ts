@@ -8,6 +8,7 @@ import {
   AutomaticReviewRequired,
   automaticClaim,
   automaticIntent,
+  recoverableSingleScan,
 } from "./automatic-processing";
 import {
   acquireAutomaticRunner,
@@ -149,6 +150,7 @@ async function runOneAutomaticUpload(
         break;
       const intent = automaticIntent(record),
         job = record.status.modelJob;
+      const resumableSingle = recoverableSingleScan(record, new Date());
       const resumableBatch =
         !!(record.textBatches || record.visualBatches) &&
         (record.textBatches ?? record.visualBatches)!.parentOperationId ===
@@ -166,7 +168,8 @@ async function runOneAutomaticUpload(
         break;
       if (
         (job?.state === "running" || job?.state === "unknown") &&
-        !resumableBatch
+        !resumableBatch &&
+        !resumableSingle
       )
         break;
       if (record.status.state === "failed" || job?.state === "failed") {
@@ -195,7 +198,7 @@ async function runOneAutomaticUpload(
         break;
       const stage = parse
         ? "parse"
-        : job?.state === "queued" || resumableBatch
+        : job?.state === "queued" || resumableBatch || resumableSingle
           ? "recognize"
           : job?.state === "complete"
             ? "archive"
@@ -222,7 +225,11 @@ async function runOneAutomaticUpload(
           service.parseAutomatic(authority, claimed),
         );
       else if (stage === "recognize") {
-        if (resumableBatch)
+        if (resumableSingle)
+          await measureIntake("recognize_total", true, () =>
+            service.recoverAutomaticSingleFailure(authority, claimed),
+          );
+        else if (resumableBatch)
           await measureIntake("recognize_total", true, () =>
             service.recoverAutomaticBatches(authority, claimed),
           );
