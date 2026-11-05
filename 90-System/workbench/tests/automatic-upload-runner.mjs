@@ -1299,6 +1299,65 @@ for (const runtime of ["SQLite", "D1"]) {
     if (successor) await f.api.releaseAutomaticRunner(f.DB, successor);
   });
 
+  test(`${runtime}: expired cohort permits a third distinct synthetic request`, async (t) => {
+    let release, twoReady, thirdReady;
+    const gate = new Promise((resolve) => (release = resolve));
+    const two = new Promise((resolve) => (twoReady = resolve));
+    const three = new Promise((resolve) => (thirdReady = resolve));
+    const attempts = [];
+    const f = await setup(t, runtime, {
+      async classify(input) {
+        attempts.push(input.intakeId);
+        if (attempts.length === 2) twoReady();
+        if (attempts.length === 3) thirdReady();
+        await gate;
+        return trustedDraft(input);
+      },
+    });
+    await Promise.all([
+      f.upload(true, COURSE_ID, ALICE),
+      f.upload(true, COURSE_ID, BOB),
+      f.upload(true, COURSE_ID, ALICE),
+    ]);
+    const first = f.runAutomatic();
+    let second;
+    const timeout = () =>
+      new Promise((_, reject) =>
+        setTimeout(
+          () => reject(Error("provider start not reached")),
+          15000,
+        ).unref(),
+      );
+    try {
+      await Promise.race([two, timeout()]);
+      for (const key of [
+        "automatic-upload-runner:v1",
+        "automatic-upload-runner:v1:slot:1",
+      ]) {
+        const row = await f.DB.prepare(
+          "SELECT payload FROM workbench_snapshot WHERE id=?",
+        )
+          .bind(key)
+          .first();
+        const lease = JSON.parse(row.payload);
+        lease.until = new Date(Date.now() - 1000).toISOString();
+        await f.DB.prepare(
+          "UPDATE workbench_snapshot SET payload=? WHERE id=? AND payload=?",
+        )
+          .bind(JSON.stringify(lease), key, row.payload)
+          .run();
+      }
+      second = f.runAutomatic();
+      await Promise.race([three, timeout()]);
+      assert.equal(attempts.length, 3);
+      assert.equal(new Set(attempts).size, 3, "no job was dispatched twice");
+    } finally {
+      release();
+    }
+    await Promise.all([first, second]);
+    assert.equal(f.calls(), 3);
+  });
+
   test(`${runtime}: cohort keeps legacy-compatible primary until its secondary finishes`, async (t) => {
     let releaseSecond, markSecond;
     const secondStarted = new Promise((resolve) => (markSecond = resolve));
