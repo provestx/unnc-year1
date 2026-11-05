@@ -15,12 +15,13 @@ export type RangeEnvironment = {
   RANGE_BROWSER?: BrowserWorker;
 };
 const installed = new WeakMap<object, Promise<ConfiguredRangeInfrastructure>>();
+const fullyEnrolled = new WeakSet<object>();
 
 // This is intentionally closed until the actual release and backup paths can
 // prove that *all* writers of the fixed D1/R2 group use the same guard. A new
 // guard or an empty registration cannot establish coverage of old writers.
-export function productionBackupWritersEnrolled(): boolean {
-  return false;
+export function productionBackupWritersEnrolled(env?: object): boolean {
+  return !!env && fullyEnrolled.has(env);
 }
 
 // Server initialization only; no route accepts these objects from a client.
@@ -36,7 +37,7 @@ export async function registerInstalledProductionRangeGuard(
   },
 ): Promise<void> {
   if (
-    !productionBackupWritersEnrolled() ||
+    !productionBackupWritersEnrolled(env) ||
     env.LARGE_RANGE_UPLOADS_ENABLED !== "true" ||
     !env.MATERIAL_ORIGINALS ||
     !env.RANGE_BROWSER ||
@@ -66,7 +67,7 @@ export async function installedProductionRangeInfrastructure(
 ): Promise<ConfiguredRangeInfrastructure | undefined> {
   if (env.LARGE_RANGE_UPLOADS_ENABLED !== "true") return undefined;
   const infrastructure = installed.get(env);
-  if (!productionBackupWritersEnrolled() || !infrastructure)
+  if (!productionBackupWritersEnrolled(env) || !infrastructure)
     throw new Error("Range backup writer enrollment unavailable");
   return infrastructure;
 }

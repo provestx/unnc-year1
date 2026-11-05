@@ -30,11 +30,13 @@ import type { RangeEnvironment } from "./production-range-entry";
 async function ensureWorkerProductionRuntime(env: CloudEnv) {
   const rangeEnv = env as CloudEnv & RangeEnvironment;
   const rangeEnabled = rangeEnv.LARGE_RANGE_UPLOADS_ENABLED === "true";
-  const range = rangeEnabled
-    ? await (
-        await import("./production-range-entry")
-      ).installedProductionRangeInfrastructure(rangeEnv)
-    : undefined;
+  let range;
+  if (rangeEnabled) {
+    const entry = await import("./production-range-entry");
+    if (typeof entry.registerInstalledProductionRangeGuard !== "function")
+      throw new Error("Range backup writer enrollment unavailable");
+    range = await entry.installedProductionRangeInfrastructure(rangeEnv);
+  }
   return ensureConfiguredProductionRuntime(env, appCommit, range);
 }
 function versioned(response: Response) {
