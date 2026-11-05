@@ -87,8 +87,39 @@ export function durableLargeCheckpoint({ query = d1, owner, sha, runId }) {
       } catch {
         throw Error("Recovery checkpoint invalid");
       }
+      const repeated = prior?.phase === "container-create-rejected";
+      const previousRecovery = prior?.rejectedContainerRecovery;
       if (
-        prior?.phase !== "container-create-starting" ||
+        repeated &&
+        (prior.httpStatus !== 400 ||
+          !isDeepStrictEqual(prior.providerCodes, [1607]) ||
+          previousRecovery?.status !== 400 ||
+          previousRecovery.additionalRetry === true ||
+          previousRecovery.recoveryRunId !== prior.runId ||
+          !sourcePattern.test(previousRecovery.recoverySourceSha ?? "") ||
+          previousRecovery.reconstructedRequestSha256 !== prior.requestSha256 ||
+          previousRecovery.originalRequestHashRecorded !==
+            (previousRecovery.priorCheckpoint?.requestSha256 !== undefined) ||
+          previousRecovery.requestEvidenceMethod !==
+            (previousRecovery.priorCheckpoint?.requestSha256 === undefined
+              ? "legacy-source-reconstruction"
+              : "recorded-hash") ||
+          (previousRecovery.priorCheckpoint?.requestSha256 !== undefined &&
+            previousRecovery.priorCheckpoint.requestSha256 !==
+              prior.requestSha256) ||
+          previousRecovery.priorCheckpoint?.phase !==
+            "container-create-starting" ||
+          previousRecovery.priorCheckpoint?.kind !== "pdf" ||
+          previousRecovery.priorCheckpoint?.name !== "unnc-study-large-pdf" ||
+          previousRecovery.priorCheckpoint?.sourceSha !== prior.sourceSha ||
+          previousRecovery.priorCheckpoint?.candidateVersionId !==
+            prior.candidateVersionId)
+      )
+        throw Error("Prior rejected creation cannot be resumed");
+      if (
+        !["container-create-starting", "container-create-rejected"].includes(
+          prior?.phase,
+        ) ||
         prior.kind !== "pdf" ||
         prior.name !== "unnc-study-large-pdf" ||
         (prior.requestSha256 !== undefined &&
@@ -130,9 +161,21 @@ export function durableLargeCheckpoint({ query = d1, owner, sha, runId }) {
           runId,
           phase: "container-recovery-authorized",
           rejectedContainerRecovery: {
-            priorCheckpoint: prior,
+            priorCheckpoint: repeated
+              ? previousRecovery.priorCheckpoint
+              : prior,
             status: 400,
-            ...requestEvidence,
+            ...(repeated
+              ? {
+                  reconstructedRequestSha256:
+                    previousRecovery.reconstructedRequestSha256,
+                  originalRequestHashRecorded:
+                    previousRecovery.originalRequestHashRecorded,
+                  requestEvidenceMethod: previousRecovery.requestEvidenceMethod,
+                  previousRejectedCheckpoint: prior,
+                  additionalRetry: true,
+                }
+              : requestEvidence),
             recoveryRunId: runId,
             recoverySourceSha: sha,
             observedAt: new Date().toISOString(),
@@ -372,9 +415,12 @@ export function verifyRejectedContainerRun(prior, { run = execFileSync } = {}) {
     metadata.conclusion !== "failure" ||
     metadata.event !== "workflow_dispatch" ||
     metadata.workflowName !== "Publish site" ||
-    metadata.headSha !== prior.sourceSha ||
+    metadata.headSha !==
+      (prior.phase === "container-create-rejected"
+        ? prior.rejectedContainerRecovery?.recoverySourceSha
+        : prior.sourceSha) ||
     runDetails?.run_attempt !== 1 ||
-    runDetails.head_sha !== prior.sourceSha ||
+    runDetails.head_sha !== metadata.headSha ||
     job.length !== 1 ||
     job[0].conclusion !== "failure"
   )
@@ -393,6 +439,16 @@ export function verifyRejectedContainerRun(prior, { run = execFileSync } = {}) {
     !lines[1].includes('"outcome":"failed","code":"PROVIDER_HTTP_400"')
   )
     throw Error("Prior container response unconfirmed");
+  if (prior.phase === "container-create-rejected") {
+    let data;
+    try {
+      data = JSON.parse(lines[1].slice(lines[1].indexOf("{")));
+    } catch {
+      throw Error("Prior container response unconfirmed");
+    }
+    if (!isDeepStrictEqual(data.providerCodes, [1607]))
+      throw Error("Prior container error code unconfirmed");
+  }
 }
 
 export function verifyContainerRecoveryInputs(oldSha, newSha) {
