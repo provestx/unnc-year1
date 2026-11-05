@@ -137,7 +137,8 @@ try {
     .fill("Synthetic saved answer for question two.");
   await page
     .getByRole("region", { name: "回忆练习作答页" })
-    .getByText("作答已自动保存并确认", { exact: true })
+    .locator(".practice-save-feedback-message")
+    .filter({ hasText: "作答已自动保存并确认" })
     .waitFor();
   // Only these transient phase reads are frozen. Never enqueue/replay a job.
   current = await api("learning/session?sessionId=" + opened.receipt.sessionId);
@@ -152,13 +153,32 @@ try {
       answerIds: snapshot.session.answers.map((answer) => answer.answerId),
       delivery: state === "queued" ? "not_sent" : "possibly_sent",
     };
-    await page.route("**/api/local/v2/learning/session?*", async (route) => {
+    await page.route("**/api/local/v2/learning/history", async (route) => {
       // Preserve the real authenticated response's owner/grant binding. Only
       // the declared transient job state is synthetic; no job is submitted.
       const response = await route.fetch();
       assert.equal(response.status(), 200);
+      const history = await response.json();
+      const entry = history.history.find(
+        (item) => item.sessionId === snapshot.session.sessionId,
+      );
+      const status = state === "running" ? "grading" : state;
+      entry.summary.status = status;
+      entry.summary.jobOperationId = operationId;
+      entry.summary.continuation = {
+        ...entry.summary.continuation,
+        status,
+        label: {
+          queued: "排队批改中",
+          grading: "批改中",
+          unknown: "批改结果待确认",
+        }[status],
+        position: null,
+        action: "report",
+        actionLabel: "查看本轮批改状态",
+      };
       try {
-        await route.fulfill({ response, json: snapshot });
+        await route.fulfill({ response, json: history });
       } catch (error) {
         // Navigation may cancel the request while its authenticated read is in flight.
         if (!String(error).includes("Route is already handled")) throw error;
@@ -180,7 +200,7 @@ try {
       "/practice/reports/" + current.session.sessionId,
     );
     assert.equal(new URL(page.url()).searchParams.get("rop"), operationId);
-    await page.unroute("**/api/local/v2/learning/session?*");
+    await page.unroute("**/api/local/v2/learning/history");
   }
   await page.route("**/api/local/v2/learning/history", (route) =>
     route.fulfill({ status: 503, body: "Synthetic read failure" }),

@@ -409,6 +409,10 @@ export type LearningHistorySummary = {
   hasFeedback: boolean;
   sourceAvailable: boolean;
   readOnly: boolean;
+  continuation?: ReturnType<
+    typeof import("./continuation").learningContinuation
+  >;
+  jobOperationId?: string | null;
 };
 // Internal projection: source evidence stays on the server; no answer body is
 // needed by the service to enrich the public recovery list.
@@ -423,6 +427,10 @@ export type LearningHistorySnapshot = {
   gradedQuestions?: number;
   totalQuestions: number;
   hasFeedback: boolean;
+  continuation?: ReturnType<
+    typeof import("./continuation").learningContinuation
+  >;
+  jobOperationId?: string | null;
 };
 export interface LearningRepository {
   tutorialComplete?(ownerId: string): Promise<boolean>;
