@@ -242,6 +242,51 @@ test(
 );
 
 test(
+  "legacy raw bindings remain writable during a guard lease and separate resources isolate them",
+  { timeout: 30000 },
+  async (t) => {
+    const f = await fixture(t);
+    const acquired = await f.rpc("acquire", {
+      acquireId: id(),
+      scope: f.scope,
+      scopeHash: f.scopeHash,
+    });
+    assert.ok(acquired.leaseId);
+    const key = `synthetic/legacy-${id()}`;
+    const row = `legacy-${id()}`;
+    await f.sourceBucket().put(key, Uint8Array.of(1, 2, 3));
+    await f
+      .sourceDb()
+      .prepare("INSERT INTO synthetic_only(id) VALUES(?)")
+      .bind(row)
+      .run();
+    assert.ok(await f.sourceBucket().get(key));
+    assert.equal(await f.targetBucket().get(key), null);
+    assert.equal(
+      (
+        await f
+          .sourceDb()
+          .prepare("SELECT COUNT(*) AS n FROM synthetic_only WHERE id=?")
+          .bind(row)
+          .first()
+      ).n,
+      1,
+    );
+    assert.equal(
+      (
+        await f
+          .targetDb()
+          .prepare("SELECT COUNT(*) AS n FROM synthetic_only WHERE id=?")
+          .bind(row)
+          .first()
+      ).n,
+      0,
+    );
+    assert.equal((await f.rpc("readRelease", acquired.leaseId)).state, "held");
+  },
+);
+
+test(
   "entrypoint ticket covers D1 and delayed R2 work throughout backup drain",
   { timeout: 30000 },
   async (t) => {
