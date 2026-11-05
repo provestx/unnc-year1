@@ -14,6 +14,11 @@ on:
           - large-activate
         default: code
         required: true
+      prepare_range_browser:
+        description: Add Browser Run binding with range uploads kept disabled (code release only)
+        type: boolean
+        default: false
+        required: false
       expected_sha:
         description: Exact reviewed main SHA for large-migrate or large-activate
         type: string
@@ -63,6 +68,7 @@ jobs:
         run: npm run deploy:quick
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          UNNC_PREPARE_RANGE_BROWSER: ${{ inputs.prepare_range_browser }}
   large-health:
     if: github.ref == 'refs/heads/main' && inputs.release_kind == 'large-health'
     runs-on: ubuntu-24.04

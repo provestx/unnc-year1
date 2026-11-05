@@ -77,12 +77,20 @@ export async function deployQuick({
   }
 }
 
+export function rangeBrowserPreparationFromEnv(env = process.env) {
+  const value = env.UNNC_PREPARE_RANGE_BROWSER;
+  if (value === undefined || value === "false" || value === "") return false;
+  if (value === "true") return true;
+  throw new Error("Invalid range browser preparation setting");
+}
+
 if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   if (!process.env.CLOUDFLARE_API_TOKEN)
     throw new Error("CLOUDFLARE_API_TOKEN is required");
+  const prepareRangeBrowser = rangeBrowserPreparationFromEnv();
   const build = spawnSync(
     process.platform === "win32" ? "npm.cmd" : "npm",
     ["run", "build"],
@@ -97,5 +105,11 @@ if (
   );
   if (build.error) throw build.error;
   if (build.status !== 0) process.exit(build.status ?? 1);
-  console.log(JSON.stringify(await deployQuick()));
+  console.log(
+    JSON.stringify(
+      await deployQuick({
+        prepareRangeBrowser,
+      }),
+    ),
+  );
 }

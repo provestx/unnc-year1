@@ -12,9 +12,10 @@ const suite = /^tests\/(?:[^/]+|preflight\/[^/]+)\.mjs$/;
 const code = /\.(?:[cm]?[jt]sx?|json|sql|css|yml)$/;
 const domains = [
   [
-    /^scripts\/(?:release-range-browser-binding|release-retained-upload|deploy-quick)\.mjs$/,
+    /^scripts\/(?:release-range-browser-binding|release-retained-upload|deploy-quick|range-activation-readiness)\.mjs$/,
     [
       "release-range-browser-binding",
+      "range-activation-readiness",
       "release-upload-isolation",
       "release-1-1",
       "deploy-quick",

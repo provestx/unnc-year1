@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { deployQuick } from "../scripts/deploy-quick.mjs";
+import {
+  deployQuick,
+  rangeBrowserPreparationFromEnv,
+} from "../scripts/deploy-quick.mjs";
 
 test("quick deployment retains the active version's assets and checks the homepage", async () => {
   const calls = [];
@@ -136,4 +139,20 @@ test("explicit range browser preparation is passed to retained upload without en
     request: async () => ({ status: 200 }),
   });
   assert.equal(seen.prepareRangeBrowser, true);
+});
+
+test("workflow browser preparation is explicit and defaults closed", () => {
+  assert.equal(rangeBrowserPreparationFromEnv({}), false);
+  assert.equal(
+    rangeBrowserPreparationFromEnv({ UNNC_PREPARE_RANGE_BROWSER: "false" }),
+    false,
+  );
+  assert.equal(
+    rangeBrowserPreparationFromEnv({ UNNC_PREPARE_RANGE_BROWSER: "true" }),
+    true,
+  );
+  assert.throws(
+    () => rangeBrowserPreparationFromEnv({ UNNC_PREPARE_RANGE_BROWSER: "yes" }),
+    /Invalid/,
+  );
 });

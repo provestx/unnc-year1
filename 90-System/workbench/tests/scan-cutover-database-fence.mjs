@@ -676,6 +676,35 @@ test("synthetic full handoff records downloaded backup, installs as owner and co
   );
   assert.equal(await confirmScanCutover(receipt, { query }), false);
   assert.equal(await confirmScanCutover(nextReceipt, { query }), true);
+  const { checkRangeActivationReadiness } =
+    await import("../scripts/range-activation-readiness.mjs");
+  const readinessInput = {
+    db,
+    leaseOwner: nextEnv.UNNC_LEASE_OWNER,
+    sourceRevision: sha,
+    requireParallel: true,
+    cutoverReceipt: nextReceipt,
+    async assertLease(expected) {
+      assert.equal(
+        sql
+          .prepare("SELECT owner FROM study_writer_lease WHERE id='study'")
+          .get().owner,
+        expected,
+      );
+    },
+    async inspectMigration() {
+      return { state: "already-applied-readback-confirmed", migration: "0024" };
+    },
+    confirmFence: (receipt) => confirmScanCutover(receipt, { query }),
+  };
+  assert.equal(
+    (await checkRangeActivationReadiness(readinessInput)).parallelFenceVerified,
+    true,
+  );
   sql.exec("DROP TRIGGER model_dispatch_fence_update");
+  await assert.rejects(
+    checkRangeActivationReadiness(readinessInput),
+    /cutover/,
+  );
   assert.equal(await confirmScanCutover(nextReceipt, { query }), false);
 });
