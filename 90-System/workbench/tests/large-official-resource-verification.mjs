@@ -130,6 +130,16 @@ test("fresh runner uses a short-lived pull-only token in memory and verifies exa
   );
   assert.equal(heads, 3);
   await assert.rejects(
+    issueTemporaryRegistryRead({
+      runWrangler: async () => {
+        throw Object.assign(new Error("synthetic-secret"), { httpStatus: 403 });
+      },
+    }),
+    (error) =>
+      error.message === "Temporary registry authentication rejected" &&
+      !String(error).includes("synthetic-secret"),
+  );
+  await assert.rejects(
     verifyLargeRegistryImagesWithTemporaryRead(images, {
       issue,
       request: async () =>

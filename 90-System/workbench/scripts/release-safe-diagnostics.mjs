@@ -366,3 +366,134 @@ export function releaseFailureText(error, phase) {
   }
   return lines.join("; ");
 }
+
+// Log only fixed phase names and whitelisted classifications; never error text,
+// request bodies, registry output, environment values or credentials.
+const provisionPhases = new Set([
+  "dispatch",
+  "source",
+  "lease",
+  "backup",
+  "maintenance",
+  "checkpoint-read",
+  "checkpoint-validate",
+  "legacy-contract",
+  "image-verification",
+  "container-inventory",
+  "baseline-read",
+  "baseline-recheck",
+  "checkpoint-write",
+  "image-stage",
+  "migration-prepare",
+  "migration-validate",
+  "migration-deploy",
+  "migration-readback",
+  "container-create",
+  "container-verify",
+  "health",
+  "lease-release",
+]);
+const provisionKnown = new Map([
+  [
+    "Temporary registry authentication unavailable",
+    "REGISTRY_AUTH_UNAVAILABLE",
+  ],
+  ["Remote image digest unavailable", "REGISTRY_READ_UNAVAILABLE"],
+  ["Remote image digest mismatch", "REGISTRY_DIGEST_MISMATCH"],
+  ["Image digest invalid", "IMAGE_DIGEST_INVALID"],
+  ["Image inventory invalid", "IMAGE_INVENTORY_INVALID"],
+  ["Historical upload contract unverified", "LEGACY_CONTRACT_UNVERIFIED"],
+  ["Historical upload source changed", "LEGACY_SOURCE_MISMATCH"],
+  ["Historical upload source unavailable", "LEGACY_SOURCE_UNAVAILABLE"],
+  ["Image build inputs differ", "IMAGE_SOURCE_CHANGED"],
+  ["Image input history unavailable", "IMAGE_SOURCE_UNAVAILABLE"],
+  ["Temporary registry authentication rejected", "REGISTRY_AUTH_REJECTED"],
+  ["Temporary registry rate limited", "REGISTRY_RATE_LIMITED"],
+  ["Image verification unconfirmed", "IMAGE_UNCONFIRMED"],
+  ["Container inventory unconfirmed", "CONTAINER_INVENTORY_UNCONFIRMED"],
+  ["Another production operation holds the study lease", "LEASE_UNAVAILABLE"],
+  ["Backup authority unavailable", "BACKUP_AUTH_UNAVAILABLE"],
+  ["Backup receipt unavailable", "BACKUP_RECEIPT_INVALID"],
+  ["Uploaded backup artifact not confirmed", "BACKUP_ARTIFACT_UNCONFIRMED"],
+  ["Unknown upload checkpoint unavailable", "CHECKPOINT_UNAVAILABLE"],
+  ["Unknown upload checkpoint invalid", "CHECKPOINT_INVALID"],
+  ["Unknown upload checkpoint does not match", "CHECKPOINT_MISMATCH"],
+  ["Unknown upload compatibility not established", "COMPATIBILITY_UNCONFIRMED"],
+  ["Migration baseline changed", "BASELINE_MISMATCH"],
+  ["Recovered upload baseline changed", "BASELINE_MISMATCH"],
+  ["Official migration readback unconfirmed", "MIGRATION_READBACK_UNCONFIRMED"],
+  ["Unknown or incomplete prior upload blocks migration", "CHECKPOINT_BLOCKED"],
+  ["Unsafe direct migration metadata", "MIGRATION_METADATA_INVALID"],
+  [
+    "Unfinished large release requires reconciliation before ordinary deployment",
+    "CHECKPOINT_BLOCKED",
+  ],
+  ["Unknown upload baseline changed", "BASELINE_MISMATCH"],
+  ["Recovery history requires reconciliation", "HISTORY_CONFLICT"],
+  ["Site maintenance unconfirmed", "MAINTENANCE_UNCONFIRMED"],
+  [
+    "Container inventory response unavailable",
+    "CONTAINER_INVENTORY_UNAVAILABLE",
+  ],
+  [
+    "Container application inventory ambiguous or occupied",
+    "CONTAINER_INVENTORY_CONFLICT",
+  ],
+  ["Container inventory pagination ambiguous", "CONTAINER_INVENTORY_INVALID"],
+  ["Remote main changed or cannot be verified", "SOURCE_UNCONFIRMED"],
+  ["Exact first-run source required", "SOURCE_INVALID"],
+  [
+    "Official migration backup authority unavailable",
+    "BACKUP_AUTH_UNAVAILABLE",
+  ],
+  [
+    "Large provisioning checkpoint unavailable or changed",
+    "CHECKPOINT_CHANGED",
+  ],
+]);
+export class SafeReleaseDiagnostic extends Error {
+  constructor(phase, code) {
+    super("Release step failed");
+    this.phase = phase;
+    this.code = code;
+  }
+}
+export async function releasePhase(phase, work, { log = console.log } = {}) {
+  if (!provisionPhases.has(phase) || typeof work !== "function")
+    throw new Error("Invalid release diagnostic phase");
+  log(JSON.stringify({ event: "release-step", phase, outcome: "started" }));
+  try {
+    const result = await work();
+    log(JSON.stringify({ event: "release-step", phase, outcome: "complete" }));
+    return result;
+  } catch (error) {
+    const nested = error instanceof SafeReleaseDiagnostic ? error : null;
+    let code = "UNCONFIRMED";
+    try {
+      code =
+        nested?.code ??
+        provisionKnown.get(error instanceof Error ? error.message : "") ??
+        (error?.code === "ENOENT" && phase === "backup"
+          ? "BACKUP_FILES_MISSING"
+          : undefined) ??
+        (Number.isInteger(error?.httpStatus) &&
+        [400, 401, 403, 404, 409, 422, 429, 500, 502, 503, 504].includes(
+          error.httpStatus,
+        )
+          ? `PROVIDER_HTTP_${error.httpStatus}`
+          : "UNCONFIRMED");
+    } catch {
+      /* Foreign error accessors never escape the safe fallback. */
+    }
+    const diagnostic = nested ?? new SafeReleaseDiagnostic(phase, code);
+    log(
+      JSON.stringify({
+        event: "release-step",
+        phase: diagnostic.phase,
+        outcome: "failed",
+        code: diagnostic.code,
+      }),
+    );
+    throw diagnostic;
+  }
+}

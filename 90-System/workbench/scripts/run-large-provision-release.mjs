@@ -1,4 +1,8 @@
 import { randomUUID } from "node:crypto";
+import {
+  releasePhase,
+  SafeReleaseDiagnostic,
+} from "./release-safe-diagnostics.mjs";
 import { isDeepStrictEqual } from "node:util";
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
@@ -76,122 +80,146 @@ export function durableLargeCheckpoint({ query = d1, owner, sha, runId }) {
       verifySource,
       assertMaintenance,
     }) {
-      const row = await query(
-        "SELECT payload FROM task_sync_state WHERE id=?",
-        [checkpointKey],
-      );
-      if (row.results?.length !== 1)
-        throw Error("Unknown upload checkpoint unavailable");
+      const row = await releasePhase("checkpoint-read", async () => {
+        const result = await query(
+          "SELECT payload FROM task_sync_state WHERE id=?",
+          [checkpointKey],
+        );
+        if (result.results?.length !== 1)
+          throw Error("Unknown upload checkpoint unavailable");
+        return result;
+      });
       const original = row.results[0].payload;
-      let prior;
-      try {
-        prior = JSON.parse(original);
-      } catch {
-        throw Error("Unknown upload checkpoint invalid");
-      }
-      const isResumption =
-        prior.phase === "images-staged" &&
-        prior.sourceSha === sha &&
-        prior.recoveredUnknownUpload?.outcome === "unknown" &&
-        prior.recoveredUnknownUpload?.decision ===
-          "user-approved-distinct-official-migration";
-      const unknown = isResumption
-        ? prior.recoveredUnknownUpload.checkpoint
-        : prior;
-      const attempts = isResumption ? (prior.recoveryAttempts ?? []) : [];
-      if (
-        !Array.isArray(attempts) ||
-        attempts.length >= 20 ||
-        (isResumption &&
-          (prior.runId === runId ||
-            prior.owner === owner ||
-            !/^[1-9][0-9]*$/.test(prior.runId ?? "") ||
-            !/^[a-zA-Z0-9_:.-]{1,120}$/.test(prior.owner ?? "")))
-      )
-        throw Error("Recovery history requires reconciliation");
-      if (
-        unknown?.phase !== "upload-starting" ||
-        unknown.runId !== expectedRunId ||
-        unknown.activeVersionId !== expectedActiveVersion ||
-        !/^[1-9][0-9]*$/.test(expectedRunId ?? "") ||
-        !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(
-          expectedActiveVersion ?? "",
-        ) ||
-        !unknown.images ||
-        Object.keys(unknown.images).sort().join(",") !== "image,office,pdf" ||
-        (isResumption &&
-          (!isDeepStrictEqual(prior.images, unknown.images) ||
-            prior.recoveredUnknownUpload.priorRunId !== expectedRunId ||
-            prior.recoveredUnknownUpload.priorActiveVersionId !==
-              expectedActiveVersion))
-      )
-        throw Error("Unknown upload checkpoint does not match");
-      await verifySource(sha);
-      await assertMaintenance();
-      await verifyBackup();
-      if (
-        (await verifyLegacy(unknown.sourceSha, sha)) !== true ||
-        (await verifyImages(unknown.images)) !== true ||
-        (await verifyContainers()) !== true
-      )
-        throw Error("Unknown upload compatibility not established");
-      const first = await readState();
-      if (
-        first.active?.id !== expectedActiveVersion ||
-        first.latestVersionId !== expectedActiveVersion ||
-        typeof first.migrationTag !== "string" ||
-        !first.migrationTag ||
-        first.migrationTag === "v4-large-image" ||
-        (isResumption &&
-          prior.recoveredUnknownUpload.priorMigrationTag !== first.migrationTag)
-      )
-        throw Error("Unknown upload baseline changed");
-      await verifySource(sha);
-      await assertMaintenance();
-      await verifyBackup();
-      const second = await readState();
-      if (
-        second.active?.id !== first.active.id ||
-        second.latestVersionId !== first.latestVersionId ||
-        second.migrationTag !== first.migrationTag ||
-        !isDeepStrictEqual(
-          second.active.version?.resources,
-          first.active.version?.resources,
-        )
-      )
-        throw Error("Unknown upload baseline changed");
-      current = original;
-      await write(
-        {
-          sourceSha: sha,
-          runId,
-          owner,
-          phase: "images-staged",
-          images: unknown.images,
-          ...(isResumption
-            ? {
-                recoveryAttempts: [
-                  ...attempts,
-                  {
-                    runId: prior.runId,
-                    owner: prior.owner,
-                    phase: prior.phase,
-                  },
-                ],
-              }
-            : {}),
-          recoveredUnknownUpload: {
-            checkpoint: unknown,
-            priorRunId: expectedRunId,
-            priorActiveVersionId: expectedActiveVersion,
-            priorMigrationTag: first.migrationTag,
-            outcome: "unknown",
-            decision: "user-approved-distinct-official-migration",
-            observedAt: new Date().toISOString(),
-          },
+      const { prior, isResumption, unknown, attempts } = await releasePhase(
+        "checkpoint-validate",
+        async () => {
+          let prior;
+          try {
+            prior = JSON.parse(original);
+          } catch {
+            throw Error("Unknown upload checkpoint invalid");
+          }
+          const isResumption =
+            prior.phase === "images-staged" &&
+            prior.sourceSha === sha &&
+            prior.recoveredUnknownUpload?.outcome === "unknown" &&
+            prior.recoveredUnknownUpload?.decision ===
+              "user-approved-distinct-official-migration";
+          const unknown = isResumption
+            ? prior.recoveredUnknownUpload.checkpoint
+            : prior;
+          const attempts = isResumption ? (prior.recoveryAttempts ?? []) : [];
+          if (
+            !Array.isArray(attempts) ||
+            attempts.length >= 20 ||
+            (isResumption &&
+              (prior.runId === runId ||
+                prior.owner === owner ||
+                !/^[1-9][0-9]*$/.test(prior.runId ?? "") ||
+                !/^[a-zA-Z0-9_:.-]{1,120}$/.test(prior.owner ?? "")))
+          )
+            throw Error("Recovery history requires reconciliation");
+          if (
+            unknown?.phase !== "upload-starting" ||
+            unknown.runId !== expectedRunId ||
+            unknown.activeVersionId !== expectedActiveVersion ||
+            !/^[1-9][0-9]*$/.test(expectedRunId ?? "") ||
+            !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(
+              expectedActiveVersion ?? "",
+            ) ||
+            !unknown.images ||
+            Object.keys(unknown.images).sort().join(",") !==
+              "image,office,pdf" ||
+            (isResumption &&
+              (!isDeepStrictEqual(prior.images, unknown.images) ||
+                prior.recoveredUnknownUpload.priorRunId !== expectedRunId ||
+                prior.recoveredUnknownUpload.priorActiveVersionId !==
+                  expectedActiveVersion))
+          )
+            throw Error("Unknown upload checkpoint does not match");
+          return { prior, isResumption, unknown, attempts };
         },
-        false,
-        true,
+      );
+      await releasePhase("source", () => verifySource(sha));
+      await releasePhase("maintenance", assertMaintenance);
+      await releasePhase("backup", verifyBackup);
+      await releasePhase("legacy-contract", async () => {
+        if ((await verifyLegacy(unknown.sourceSha, sha)) !== true)
+          throw Error("Unknown upload compatibility not established");
+      });
+      await releasePhase("image-verification", async () => {
+        if ((await verifyImages(unknown.images)) !== true)
+          throw Error("Image verification unconfirmed");
+      });
+      await releasePhase("container-inventory", async () => {
+        if ((await verifyContainers()) !== true)
+          throw Error("Container inventory unconfirmed");
+      });
+      const first = await releasePhase("baseline-read", async () => {
+        const first = await readState();
+        if (
+          first.active?.id !== expectedActiveVersion ||
+          first.latestVersionId !== expectedActiveVersion ||
+          typeof first.migrationTag !== "string" ||
+          !first.migrationTag ||
+          first.migrationTag === "v4-large-image" ||
+          (isResumption &&
+            prior.recoveredUnknownUpload.priorMigrationTag !==
+              first.migrationTag)
+        )
+          throw Error("Unknown upload baseline changed");
+        return first;
+      });
+      await releasePhase("source", () => verifySource(sha));
+      await releasePhase("maintenance", assertMaintenance);
+      await releasePhase("backup", verifyBackup);
+      await releasePhase("baseline-recheck", async () => {
+        const second = await readState();
+        if (
+          second.active?.id !== first.active.id ||
+          second.latestVersionId !== first.latestVersionId ||
+          second.migrationTag !== first.migrationTag ||
+          !isDeepStrictEqual(
+            second.active.version?.resources,
+            first.active.version?.resources,
+          )
+        )
+          throw Error("Unknown upload baseline changed");
+      });
+      current = original;
+      await releasePhase("checkpoint-write", () =>
+        write(
+          {
+            sourceSha: sha,
+            runId,
+            owner,
+            phase: "images-staged",
+            images: unknown.images,
+            ...(isResumption
+              ? {
+                  recoveryAttempts: [
+                    ...attempts,
+                    {
+                      runId: prior.runId,
+                      owner: prior.owner,
+                      phase: prior.phase,
+                    },
+                  ],
+                }
+              : {}),
+            recoveredUnknownUpload: {
+              checkpoint: unknown,
+              priorRunId: expectedRunId,
+              priorActiveVersionId: expectedActiveVersion,
+              priorMigrationTag: first.migrationTag,
+              outcome: "unknown",
+              decision: "user-approved-distinct-official-migration",
+              observedAt: new Date().toISOString(),
+            },
+          },
+          false,
+          true,
+        ),
       );
     },
     state() {
@@ -244,37 +272,43 @@ export async function runLargeProvisionRelease({
   verifyLegacy = verifyLegacyUploadContract,
   verifyRecoveryImages,
 } = {}) {
-  requireDispatch(env);
   const sha = env.GITHUB_SHA;
-  if (
-    !sourcePattern.test(sha ?? "") ||
-    checkout() !== sha ||
-    !/^[1-9][0-9]*$/.test(env.GITHUB_RUN_ID ?? "") ||
-    env.GITHUB_RUN_ATTEMPT !== "1" ||
-    !env.GH_TOKEN
-  )
-    throw Error("Exact first-run source required");
-  await verifySource(sha);
+  await releasePhase("dispatch", async () => {
+    requireDispatch(env);
+    if (
+      !sourcePattern.test(sha ?? "") ||
+      checkout() !== sha ||
+      !/^[1-9][0-9]*$/.test(env.GITHUB_RUN_ID ?? "") ||
+      env.GITHUB_RUN_ATTEMPT !== "1" ||
+      !env.GH_TOKEN
+    )
+      throw Error("Exact first-run source required");
+  });
+  await releasePhase("source", () => verifySource(sha));
   const official = env.OFFICIAL_DO_MIGRATION_ENABLED === "true";
   const owner = official
     ? env.UNNC_LEASE_OWNER
     : `large-provision:${randomUUID()}`;
-  if (
-    official &&
-    (!/^[a-zA-Z0-9_:.-]{1,120}$/.test(owner ?? "") ||
-      !/^[1-9][0-9]*$/.test(env.RELEASE_BACKUP_ARTIFACT_ID ?? ""))
-  )
-    throw Error("Official migration backup authority unavailable");
-  const acquired = await lock("acquire", owner);
-  if (!acquired.held)
-    throw Error("Another production operation holds the study lease");
+  await releasePhase("dispatch", async () => {
+    if (
+      official &&
+      (!/^[a-zA-Z0-9_:.-]{1,120}$/.test(owner ?? "") ||
+        !/^[1-9][0-9]*$/.test(env.RELEASE_BACKUP_ARTIFACT_ID ?? ""))
+    )
+      throw Error("Official migration backup authority unavailable");
+  });
+  await releasePhase("lease", async () => {
+    const acquired = await lock("acquire", owner);
+    if (!acquired.held)
+      throw Error("Another production operation holds the study lease");
+  });
   const checkpoint = durableLargeCheckpoint({
     query,
     owner,
     sha,
     runId: env.GITHUB_RUN_ID,
   });
-  const assertLease = () => lock("assert", owner);
+  const assertLease = () => releasePhase("lease", () => lock("assert", owner));
   const runtimeEnv = {
     ...env,
     UNNC_LEASE_OWNER: owner,
@@ -282,25 +316,29 @@ export async function runLargeProvisionRelease({
   };
   let directory;
   try {
-    const assertMaintenance = async () => {
-      const result = await query(
-        "SELECT payload FROM task_sync_state WHERE id='site:maintenance'",
-      );
-      let value;
-      try {
-        value = JSON.parse(result.results?.[0]?.payload ?? "null");
-      } catch {
-        /* closed below */
-      }
-      if (value?.enabled !== true) throw Error("Site maintenance unconfirmed");
-    };
-    const checkBackup = () =>
-      verifyBackup({
-        env: runtimeEnv,
-        directory: env.RELEASE_BACKUP_DIR,
-        artifactId: env.RELEASE_BACKUP_ARTIFACT_ID,
-        lock,
+    const assertMaintenance = () =>
+      releasePhase("maintenance", async () => {
+        const result = await query(
+          "SELECT payload FROM task_sync_state WHERE id='site:maintenance'",
+        );
+        let value;
+        try {
+          value = JSON.parse(result.results?.[0]?.payload ?? "null");
+        } catch {
+          /* closed below */
+        }
+        if (value?.enabled !== true)
+          throw Error("Site maintenance unconfirmed");
       });
+    const checkBackup = () =>
+      releasePhase("backup", () =>
+        verifyBackup({
+          env: runtimeEnv,
+          directory: env.RELEASE_BACKUP_DIR,
+          artifactId: env.RELEASE_BACKUP_ARTIFACT_ID,
+          lock,
+        }),
+      );
     const recovery = official && env.RECOVER_UNKNOWN_UPLOAD === "true";
     const readState =
       officialReadState ??
@@ -313,7 +351,10 @@ export async function runLargeProvisionRelease({
         : undefined);
     let images, recoveryImageCheck;
     if (official) {
-      if (!recovery) await assertNoUnfinishedLargeRelease({ query });
+      if (!recovery)
+        await releasePhase("checkpoint-validate", () =>
+          assertNoUnfinishedLargeRelease({ query }),
+        );
       await assertLease();
       await assertMaintenance();
       await checkBackup();
@@ -342,116 +383,142 @@ export async function runLargeProvisionRelease({
         featureSwitchChanged: false,
       };
     } else {
-      await checkpoint.start();
-      images = await stage({
-        env: runtimeEnv,
-        collectDigests: true,
-        assertLease,
-        checkpoint: checkpoint.update,
+      await releasePhase("checkpoint-write", () => checkpoint.start());
+      images = await releasePhase("image-stage", () =>
+        stage({
+          env: runtimeEnv,
+          collectDigests: true,
+          assertLease,
+          checkpoint: checkpoint.update,
+        }),
+      );
+      await releasePhase("image-stage", async () => {
+        if (
+          images.sourceSha !== sha ||
+          !images.images ||
+          images.featureSwitchChanged !== false
+        )
+          throw Error("Image staging unconfirmed");
       });
-      if (
-        images.sourceSha !== sha ||
-        !images.images ||
-        images.featureSwitchChanged !== false
-      )
-        throw Error("Image staging unconfirmed");
-      await checkpoint.update({
-        phase: "images-staged",
-        images: images.images,
-      });
+      await releasePhase("checkpoint-write", () =>
+        checkpoint.update({ phase: "images-staged", images: images.images }),
+      );
     }
     const result = official
-      ? await officialMigrate({
-          env: runtimeEnv,
-          sha,
-          checkpoint,
-          assertLease,
-          verifySource,
-          assertMaintenance,
-          verifyImages: recovery ? recoveryImageCheck : verifyImages,
-          verifyContainers,
-          verifyBackup: checkBackup,
-          readState,
-        })
+      ? await releasePhase("migration-prepare", () =>
+          officialMigrate({
+            env: runtimeEnv,
+            sha,
+            checkpoint,
+            assertLease,
+            verifySource,
+            assertMaintenance,
+            verifyImages: recovery ? recoveryImageCheck : verifyImages,
+            verifyContainers,
+            verifyBackup: checkBackup,
+            readState,
+          }),
+        )
       : await upload({
           sha,
           env: runtimeEnv,
           verifySource,
           checkpoint: checkpoint.update,
         });
-    if (
-      !result?.candidateVersionId ||
-      result.featureEnabled !== false ||
-      result.trafficSelected !== official
-    )
-      throw Error("Closed Worker deployment unconfirmed");
-    const before = official ? result.previousActive : await active();
-    const version = await candidate(result.candidateVersionId);
-    if (
-      before.id !== checkpoint.state().activeVersionId ||
-      version.annotations?.["workers/message"] !== `UNNC Study 1.1 ${sha}`
-    )
-      throw Error("Active baseline or candidate source changed");
-    const originalAssets = before.version.resources?.script_runtime?.assets;
-    const candidateAssets = version.resources?.script_runtime?.assets;
-    const retained = (assets) =>
-      Object.fromEntries(
-        Object.entries(assets).filter(
-          ([key]) =>
-            !["run_worker_first", "raw_run_worker_first"].includes(key),
-        ),
-      );
-    if (
-      !originalAssets ||
-      !candidateAssets ||
-      !isDeepStrictEqual(retained(originalAssets), retained(candidateAssets)) ||
-      !(
-        candidateAssets.run_worker_first === true ||
-        candidateAssets.raw_run_worker_first === true
-      )
-    )
-      throw Error("Candidate did not preserve private assets and routing");
-    const comparison = compareLargeUploadBindingTransition(
-      before.version,
-      version,
+    const { before, version } = await releasePhase(
+      "migration-readback",
+      async () => {
+        if (
+          !result?.candidateVersionId ||
+          result.featureEnabled !== false ||
+          result.trafficSelected !== official
+        )
+          throw Error("Closed Worker deployment unconfirmed");
+        const before = official ? result.previousActive : await active();
+        const version = await candidate(result.candidateVersionId);
+        if (
+          before.id !== checkpoint.state().activeVersionId ||
+          version.annotations?.["workers/message"] !== `UNNC Study 1.1 ${sha}`
+        )
+          throw Error("Active baseline or candidate source changed");
+        const originalAssets = before.version.resources?.script_runtime?.assets;
+        const candidateAssets = version.resources?.script_runtime?.assets;
+        const retained = (assets) =>
+          Object.fromEntries(
+            Object.entries(assets).filter(
+              ([key]) =>
+                !["run_worker_first", "raw_run_worker_first"].includes(key),
+            ),
+          );
+        if (
+          !originalAssets ||
+          !candidateAssets ||
+          !isDeepStrictEqual(
+            retained(originalAssets),
+            retained(candidateAssets),
+          ) ||
+          !(
+            candidateAssets.run_worker_first === true ||
+            candidateAssets.raw_run_worker_first === true
+          )
+        )
+          throw Error("Candidate did not preserve private assets and routing");
+        const comparison = compareLargeUploadBindingTransition(
+          before.version,
+          version,
+        );
+        if (
+          !comparison.noUnexpectedAdditions ||
+          !comparison.existingNamesAndTypesRetained ||
+          !comparison.knownResourceCoordinatesRetained ||
+          !comparison.bindingsReady ||
+          !comparison.switchesDisabled
+        )
+          throw Error("Closed candidate binding verification failed");
+        return { before, version };
+      },
     );
-    if (
-      !comparison.noUnexpectedAdditions ||
-      !comparison.existingNamesAndTypesRetained ||
-      !comparison.knownResourceCoordinatesRetained ||
-      !comparison.bindingsReady ||
-      !comparison.switchesDisabled
-    )
-      throw Error("Closed candidate binding verification failed");
-    const apps = await create({
-      env: runtimeEnv,
-      version,
-      images: images.images,
-      assertLease,
-      checkpoint: checkpoint.update,
+    const apps = await releasePhase("container-create", () =>
+      create({
+        env: runtimeEnv,
+        version,
+        images: images.images,
+        assertLease,
+        checkpoint: checkpoint.update,
+      }),
+    );
+    await releasePhase("container-verify", async () => {
+      if (
+        !Array.isArray(apps?.applications) ||
+        apps.applications.length !== 3 ||
+        apps.featureEnabled !== false
+      )
+        throw Error("Container applications unconfirmed");
     });
-    if (
-      !Array.isArray(apps?.applications) ||
-      apps.applications.length !== 3 ||
-      apps.featureEnabled !== false
-    )
-      throw Error("Container applications unconfirmed");
-    await checkpoint.update({
-      phase: "container-applications-verified",
-      applications: apps.applications,
-    });
-    await verifyApps({
-      version,
-      images: images.images,
-      applications: apps.applications,
-    });
-    await verifySource(sha);
+    await releasePhase("checkpoint-write", () =>
+      checkpoint.update({
+        phase: "container-applications-verified",
+        applications: apps.applications,
+      }),
+    );
+    await releasePhase("container-verify", () =>
+      verifyApps({
+        version,
+        images: images.images,
+        applications: apps.applications,
+      }),
+    );
+    await releasePhase("source", () => verifySource(sha));
     await assertLease();
-    const latest = await active();
-    if (latest.id !== (official ? result.candidateVersionId : before.id))
-      throw Error("Active Worker changed before selection");
+    await releasePhase("baseline-recheck", async () => {
+      const latest = await active();
+      if (latest.id !== (official ? result.candidateVersionId : before.id))
+        throw Error("Active Worker changed before selection");
+    });
     if (!official) {
-      await checkpoint.update({ phase: "closed-selection-starting" });
+      await releasePhase("checkpoint-write", () =>
+        checkpoint.update({ phase: "closed-selection-starting" }),
+      );
       directory = fs.mkdtempSync(
         path.join(os.tmpdir(), "large-release-select-"),
       );
@@ -461,32 +528,47 @@ export async function runLargeProvisionRelease({
         /* Readback determines whether selection happened. */
       }
     }
-    const selected = await active();
-    if (selected.id !== result.candidateVersionId)
-      throw Error("Closed selection outcome unconfirmed");
-    await checkpoint.update({ phase: "closed-candidate-selected" });
+    await releasePhase("migration-readback", async () => {
+      const selected = await active();
+      if (selected.id !== result.candidateVersionId)
+        throw Error("Closed selection outcome unconfirmed");
+    });
+    await releasePhase("checkpoint-write", () =>
+      checkpoint.update({ phase: "closed-candidate-selected" }),
+    );
     await assertLease();
-    await checkpoint.update({ phase: "container-health-starting" });
+    await releasePhase("checkpoint-write", () =>
+      checkpoint.update({ phase: "container-health-starting" }),
+    );
     let ready;
     try {
-      ready = await health();
-      if (
-        ready?.allPrivateContainersReady !== true ||
-        ready.uploadEnabled !== false ||
-        ready.fullUploadVerified !== false
-      )
-        throw Error("Private container readiness unconfirmed");
+      ready = await releasePhase("health", async () => {
+        const result = await health();
+        if (
+          result?.allPrivateContainersReady !== true ||
+          result.uploadEnabled !== false ||
+          result.fullUploadVerified !== false
+        )
+          throw Error("Private container readiness unconfirmed");
+        return result;
+      });
     } catch (error) {
       // The closed candidate may already serve traffic. Do not automatically
       // roll back; persist both version IDs and block ordinary releases until
       // an authorized operator checks the active version and reconciles it.
-      await checkpoint.update({ phase: "container-health-failed" });
+      await releasePhase("checkpoint-write", () =>
+        checkpoint.update({ phase: "container-health-failed" }),
+      );
       throw error;
     }
     await assertLease();
-    if ((await active()).id !== result.candidateVersionId)
-      throw Error("Active Worker changed during health check");
-    await checkpoint.update({ phase: "container-health-verified" });
+    await releasePhase("baseline-recheck", async () => {
+      if ((await active()).id !== result.candidateVersionId)
+        throw Error("Active Worker changed during health check");
+    });
+    await releasePhase("checkpoint-write", () =>
+      checkpoint.update({ phase: "container-health-verified" }),
+    );
     return {
       containerHealthVerified: true,
       featureEnabled: false,
@@ -495,7 +577,7 @@ export async function runLargeProvisionRelease({
     };
   } finally {
     if (directory) fs.rmSync(directory, { recursive: true, force: true });
-    await lock("release", owner);
+    await releasePhase("lease-release", () => lock("release", owner));
   }
 }
 
@@ -505,7 +587,15 @@ if (
 ) {
   try {
     console.log(JSON.stringify(await runLargeProvisionRelease()));
-  } catch {
+  } catch (error) {
+    if (error instanceof SafeReleaseDiagnostic)
+      console.error(
+        JSON.stringify({
+          event: "release-stopped",
+          phase: error.phase,
+          code: error.code,
+        }),
+      );
     console.error(
       "Large provisioning stopped or has an uncertain outcome. The closed candidate may serve traffic. Inspect the durable checkpoint, active and previous version, and applications. If the same candidate and source are active, the large-health workflow can recheck readiness and reconcile; otherwise stop for operator review. Do not delete the checkpoint or retry provisioning blindly. Ordinary deployment stays blocked; no automatic rollback was attempted.",
     );
