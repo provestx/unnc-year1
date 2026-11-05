@@ -242,3 +242,36 @@ test("closed candidate retains an enabled maintenance binding and refuses change
   };
   await assert.rejects(coordinateLargeWorkerCandidate(g.opts), /maintenance/);
 });
+
+test("a definite provider rejection is journaled without retry, while uncertain failure remains unknown", async () => {
+  const { ReleaseOperationError } =
+    await import("../scripts/release-backup.mjs");
+  const f = await fixture();
+  const error = Object.assign(
+    new ReleaseOperationError("synthetic rejection"),
+    { httpStatus: 422, serviceCodes: [10211] },
+  );
+  f.opts.postCandidate = async () => {
+    f.calls.push(1);
+    throw error;
+  };
+  await assert.rejects(coordinateLargeWorkerCandidate(f.opts));
+  assert.equal(f.calls.length, 1);
+  assert.deepEqual(
+    f.states.map((row) => row.phase),
+    ["upload-starting", "upload-rejected"],
+  );
+  assert.equal(f.states.at(-1).httpStatus, 422);
+  assert.deepEqual(f.states.at(-1).serviceCodes, [10211]);
+  const g = await fixture();
+  g.opts.postCandidate = async () => {
+    g.calls.push(1);
+    throw Error("network uncertain");
+  };
+  await assert.rejects(coordinateLargeWorkerCandidate(g.opts));
+  assert.equal(g.calls.length, 1);
+  assert.deepEqual(
+    g.states.map((row) => row.phase),
+    ["upload-starting"],
+  );
+});
