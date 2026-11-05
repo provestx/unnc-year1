@@ -200,3 +200,191 @@ test("failed health leaves the closed version selected and blocks ordinary deplo
     /reconciliation/,
   );
 });
+
+test("official migration path preserves the closed selected worker and runs application health checks", async () => {
+  const f = fixture();
+  f.options.env = {
+    ...env,
+    OFFICIAL_DO_MIGRATION_ENABLED: "true",
+    UNNC_LEASE_OWNER: "release:123",
+    RELEASE_BACKUP_ARTIFACT_ID: "456",
+    RELEASE_BACKUP_DIR: "synthetic",
+  };
+  f.sql
+    .prepare("INSERT INTO task_sync_state VALUES('site:maintenance',?)")
+    .run('{"enabled":true}');
+  let calls = 0;
+  f.options.officialReadState = async () => ({});
+  f.options.verifyBackup = async () => {};
+  f.options.officialMigrate = async ({
+    checkpoint,
+    assertMaintenance,
+    verifyBackup,
+  }) => {
+    calls++;
+    await assertMaintenance();
+    await verifyBackup();
+    await checkpoint.update({
+      phase: "official-migration-selected",
+      activeVersionId: "initial",
+      candidateVersionId: "candidate",
+    });
+    await f.options.select();
+    return {
+      candidateVersionId: "candidate",
+      previousActive: { id: "initial", version: before },
+      featureEnabled: false,
+      trafficSelected: true,
+    };
+  };
+  const result = await runLargeProvisionRelease(f.options);
+  assert.equal(result.containerHealthVerified, true);
+  assert.equal(result.featureEnabled, false);
+  assert.equal(calls, 1);
+  assert.ok(f.events.indexOf("create") < f.events.indexOf("health"));
+  assert.equal(f.events.filter((event) => event === "select").length, 1);
+});
+
+test("official path never starts after an unresolved previous upload", async () => {
+  const f = fixture();
+  f.options.env = {
+    ...env,
+    OFFICIAL_DO_MIGRATION_ENABLED: "true",
+    UNNC_LEASE_OWNER: "release:123",
+    RELEASE_BACKUP_ARTIFACT_ID: "456",
+  };
+  f.sql
+    .prepare(
+      "INSERT INTO task_sync_state VALUES('release:large-container-provision:v1',?)",
+    )
+    .run(JSON.stringify({ phase: "upload-starting" }));
+  let calls = 0;
+  f.options.officialMigrate = async () => {
+    calls++;
+  };
+  await assert.rejects(
+    runLargeProvisionRelease(f.options),
+    /reconciliation|checkpoint/,
+  );
+  assert.equal(calls, 0);
+  assert.equal(f.events.includes("stage"), false);
+});
+
+test("official provision rejects missing backup and open maintenance before building images", async () => {
+  for (const mode of ["backup", "maintenance"]) {
+    const f = fixture();
+    f.options.env = {
+      ...env,
+      OFFICIAL_DO_MIGRATION_ENABLED: "true",
+      UNNC_LEASE_OWNER: "release:123",
+      RELEASE_BACKUP_ARTIFACT_ID: "456",
+    };
+    f.sql
+      .prepare("INSERT INTO task_sync_state VALUES('site:maintenance',?)")
+      .run(JSON.stringify({ enabled: mode !== "maintenance" }));
+    f.options.verifyBackup = async () => {
+      if (mode === "backup") throw Error("backup missing");
+    };
+    await assert.rejects(runLargeProvisionRelease(f.options));
+    assert.equal(f.events.includes("stage"), false);
+    assert.equal(
+      f.sql
+        .prepare(
+          "SELECT count(*) n FROM task_sync_state WHERE id='release:large-container-provision:v1'",
+        )
+        .get().n,
+      0,
+    );
+  }
+});
+
+test("explicit recovery preserves unknown upload evidence and uses a distinct official deployment", async () => {
+  const f = fixture(),
+    oldId = "11111111-1111-4111-8111-111111111111",
+    newId = "22222222-2222-4222-8222-222222222222",
+    oldSha = "ec11424af44cd02cdb99e3dfb4fefccb82c4ab2f";
+  const { accountId } = await import("../scripts/release-backup.mjs");
+  const images = Object.fromEntries(
+    ["pdf", "office", "image"].map((kind) => [
+      kind,
+      `registry.cloudflare.com/${accountId}/unnc-${kind}@sha256:${"a".repeat(64)}`,
+    ]),
+  );
+  const original = {
+    phase: "upload-starting",
+    sourceSha: oldSha,
+    runId: "122",
+    owner: "old",
+    activeVersionId: oldId,
+    images,
+  };
+  f.sql
+    .prepare(
+      "INSERT INTO task_sync_state VALUES('release:large-container-provision:v1',?)",
+    )
+    .run(JSON.stringify(original));
+  f.sql
+    .prepare("INSERT INTO task_sync_state VALUES('site:maintenance',?)")
+    .run('{"enabled":true}');
+  f.options.env = {
+    ...env,
+    OFFICIAL_DO_MIGRATION_ENABLED: "true",
+    RECOVER_UNKNOWN_UPLOAD: "true",
+    UNNC_LEASE_OWNER: "release:123",
+    RELEASE_BACKUP_ARTIFACT_ID: "456",
+    FAILED_PROVISION_RUN_ID: "122",
+    EXPECTED_ACTIVE_VERSION: oldId,
+  };
+  let selected = false,
+    official = 0;
+  const oldVersion = {
+    ...before,
+    annotations: { "workers/message": `UNNC Study 1.1 ${sha}` },
+  };
+  f.options.active = async () => ({
+    id: selected ? newId : oldId,
+    version: selected ? after : oldVersion,
+  });
+  f.options.candidate = async () => after;
+  f.options.officialReadState = async () => ({
+    active: { id: oldId, version: oldVersion },
+    latestVersionId: oldId,
+    migrationTag: "v1",
+  });
+  f.options.verifyLegacy = () => true;
+  f.options.verifyRecoveryImages = async () => true;
+  f.options.verifyContainers = async () => true;
+  f.options.verifyBackup = async () => {};
+  f.options.officialMigrate = async ({ checkpoint }) => {
+    official++;
+    const snapshot = checkpoint.state();
+    assert.equal(snapshot.recoveredUnknownUpload.outcome, "unknown");
+    assert.deepEqual(snapshot.recoveredUnknownUpload.checkpoint, original);
+    await checkpoint.update({
+      phase: "official-migration-selected",
+      activeVersionId: oldId,
+      candidateVersionId: newId,
+    });
+    selected = true;
+    return {
+      candidateVersionId: newId,
+      previousActive: { id: oldId, version: oldVersion },
+      featureEnabled: false,
+      trafficSelected: true,
+    };
+  };
+  f.options.select = async () =>
+    assert.fail("old version-upload must not be selected or retried");
+  const result = await runLargeProvisionRelease(f.options);
+  assert.equal(result.containerHealthVerified, true);
+  assert.equal(official, 1);
+  assert.equal(f.events.includes("stage"), false);
+  const final = JSON.parse(
+    f.sql
+      .prepare(
+        "SELECT payload FROM task_sync_state WHERE id='release:large-container-provision:v1'",
+      )
+      .get().payload,
+  );
+  assert.deepEqual(final.recoveredUnknownUpload.checkpoint, original);
+});

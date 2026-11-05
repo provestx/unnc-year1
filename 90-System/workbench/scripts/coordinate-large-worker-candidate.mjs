@@ -2,6 +2,7 @@
 // network or production credentials are selected by this module.
 import { serializeRetainedLargeWorker } from "./serialize-large-worker-candidate.mjs";
 import { compareLargeUploadBindingTransition } from "./large-upload-resource-check.mjs";
+import { ReleaseOperationError } from "./release-backup.mjs";
 import {
   bindingDeclarations,
   requiredFlags,
@@ -135,11 +136,32 @@ export async function coordinateLargeWorkerCandidate({
   await assertLease();
   // A rejection or lost response is not retried here. The durable checkpoint
   // remains upload-starting until an authorized operator reconciles the result.
-  const result = await postCandidate({
-    bytes: artifact.bytes,
-    contentType: artifact.contentType,
-    strictInheritance: true,
-  });
+  let result;
+  try {
+    result = await postCandidate({
+      bytes: artifact.bytes,
+      contentType: artifact.contentType,
+      strictInheritance: true,
+    });
+  } catch (error) {
+    // Preserve a concrete provider rejection for operator reconciliation.
+    // Timeouts, network errors and 5xx remain unknown and are never retried.
+    if (
+      error instanceof ReleaseOperationError &&
+      [400, 401, 403, 404, 422].includes(error.httpStatus)
+    ) {
+      await checkpoint({
+        phase: "upload-rejected",
+        sourceSha: sha,
+        activeVersionId: before.active.id,
+        httpStatus: error.httpStatus,
+        serviceCodes: Array.isArray(error.serviceCodes)
+          ? error.serviceCodes.filter(Number.isSafeInteger).slice(0, 10)
+          : [],
+      });
+    }
+    throw error;
+  }
   if (!uuid.test(result?.id ?? ""))
     throw Error("Worker upload outcome unconfirmed");
   await checkpoint({

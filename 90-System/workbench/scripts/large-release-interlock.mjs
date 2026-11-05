@@ -1,4 +1,5 @@
 import { d1 } from "../../cloud-backup/cloud-api.mjs";
+import { accountId } from "./release-backup.mjs";
 export const largeReleaseCheckpointKey = "release:large-container-provision:v1";
 
 // An interrupted provisioning attempt must be reconciled before any ordinary
@@ -91,4 +92,128 @@ export async function reconcileLargeHealth({
   )
     throw Error("Large release reconciliation not confirmed");
   return true;
+}
+
+// Manual investigation only. It records a verified observation under the
+// existing lease but intentionally leaves upload-starting blocking all writes.
+// A version-list observation is not proof that an earlier request terminated.
+export async function recordUnknownUploadObservation({
+  query = d1,
+  owner,
+  runId,
+  sha,
+  expectedActiveVersion,
+  expectedRunId,
+  readState,
+  verifySource,
+  verifyImages,
+  verifyContainers,
+} = {}) {
+  const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+  if (
+    !/^[a-zA-Z0-9_:.-]{1,120}$/.test(owner ?? "") ||
+    !/^[1-9][0-9]*$/.test(runId ?? "") ||
+    !/^[1-9][0-9]*$/.test(expectedRunId ?? "") ||
+    runId === expectedRunId ||
+    !/^[a-f0-9]{40}$/.test(sha ?? "") ||
+    !uuid.test(expectedActiveVersion ?? "") ||
+    [readState, verifySource, verifyImages, verifyContainers].some(
+      (f) => typeof f !== "function",
+    )
+  )
+    throw Error("Exact recovery authority and readers required");
+  const key = largeReleaseCheckpointKey;
+  const first = await query("SELECT payload FROM task_sync_state WHERE id=?", [
+    key,
+  ]);
+  if (first.results?.length !== 1)
+    throw Error("Recovery checkpoint unavailable");
+  const previous = first.results[0].payload;
+  let record;
+  try {
+    record = JSON.parse(previous);
+  } catch {
+    throw Error("Recovery checkpoint invalid");
+  }
+  if (
+    record.phase !== "upload-starting" ||
+    record.sourceSha !== sha ||
+    record.runId !== expectedRunId ||
+    record.activeVersionId !== expectedActiveVersion ||
+    !record.images ||
+    Object.keys(record.images).sort().join(",") !== "image,office,pdf"
+  )
+    throw Error("Recovery checkpoint mismatch");
+  for (const kind of ["pdf", "office", "image"])
+    if (
+      !new RegExp(
+        `^registry\\.cloudflare\\.com/${accountId}/unnc-${kind}@sha256:[a-f0-9]{64}$`,
+      ).test(record.images[kind] ?? "")
+    )
+      throw Error("Image digest unconfirmed");
+  const history = record.uploadObservations ?? [];
+  if (
+    !Array.isArray(history) ||
+    history.length >= 20 ||
+    history.some((item) => item?.runId === runId)
+  )
+    throw Error("Recovery history conflict");
+  await verifySource(sha);
+  const before = await readState();
+  if (
+    before.active?.id !== expectedActiveVersion ||
+    before.latestVersionId !== expectedActiveVersion ||
+    typeof before.migrationTag !== "string" ||
+    !before.migrationTag
+  )
+    throw Error("Active or latest Worker version changed");
+  if (
+    (await verifyImages(record.images)) !== true ||
+    (await verifyContainers()) !== true
+  )
+    throw Error("Image or container inventory unconfirmed");
+  await verifySource(sha);
+  const after = await readState();
+  if (
+    after.active?.id !== before.active.id ||
+    after.latestVersionId !== before.latestVersionId ||
+    after.migrationTag !== before.migrationTag ||
+    JSON.stringify(after.active.version?.resources) !==
+      JSON.stringify(before.active.version?.resources)
+  )
+    throw Error("Worker baseline changed during recovery inspection");
+  const observation = {
+    runId,
+    owner,
+    activeVersionId: expectedActiveVersion,
+    latestVersionId: after.latestVersionId,
+    migrationTag: after.migrationTag,
+    images: record.images,
+    outcome: "upload-result-unknown",
+    observedAt: new Date().toISOString(),
+  };
+  const payload = JSON.stringify({
+    ...record,
+    uploadObservations: [...history, observation],
+  });
+  await query(
+    `UPDATE task_sync_state SET payload=? WHERE id=? AND payload=?
+    AND EXISTS(SELECT 1 FROM study_writer_lease WHERE id='study' AND owner=? AND expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER))
+    AND EXISTS(SELECT 1 FROM task_sync_state WHERE id='site:maintenance' AND CASE WHEN json_valid(payload) THEN json_extract(payload,'$.enabled')=1 ELSE 0 END)`,
+    [payload, key, previous, owner],
+  );
+  const confirmed = await query(
+    "SELECT payload FROM task_sync_state WHERE id=?",
+    [key],
+  );
+  if (
+    confirmed.results?.length !== 1 ||
+    confirmed.results[0].payload !== payload
+  )
+    throw Error("Recovery observation not confirmed");
+  return {
+    phase: "upload-starting",
+    outcome: "upload-result-unknown",
+    retryAllowed: false,
+  };
 }
