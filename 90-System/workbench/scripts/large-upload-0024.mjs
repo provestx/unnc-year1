@@ -122,6 +122,29 @@ export async function priorCatalogForFixedErasure(db, catalog) {
     return fail();
   return catalog.filter((row) => !names.has(row.name));
 }
+// Wrangler's empty bookkeeping table may have been created after 0023.
+// It is never dropped or modified: only the exact table and empty contents may
+// be omitted from the historical comparison, and the live transaction fences it.
+async function priorCatalogWithoutEmptyWrangler(db, catalog) {
+  const rows = catalog.filter((row) => row.name === "d1_migrations");
+  if (rows.length !== 1 || rows[0].type !== "table") return null;
+  const expected = {
+    name: "d1_migrations",
+    type: "table",
+    sql: `CREATE TABLE d1_migrations(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT UNIQUE,
+    applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+  )`,
+  };
+  if (migrationSchemaHash(rows) !== migrationSchemaHash([expected]))
+    return null;
+  const count = await db
+    .prepare("SELECT COUNT(*) AS n FROM d1_migrations")
+    .first();
+  if (count?.n !== 0) return null;
+  return catalog.filter((row) => row.name !== "d1_migrations");
+}
 export async function migrateLargeUploads(
   db,
   { leaseOwner, sourceRevision, requireNew = false, readOnly = false } = {},
@@ -187,10 +210,28 @@ export async function migrateLargeUploads(
   const baseline = catalog.filter((row) => row.name !== plan.table),
     before = migrationSchemaHash(baseline);
   const predecessor23 = entries.find((row) => row.migration_id === "0023");
-  const historicalBaseline =
-    migrationSchemaHash(baseline) === predecessor23.after_schema_hash
-      ? baseline
-      : await priorCatalogForFixedErasure(db, baseline);
+  let historicalBaseline = baseline,
+    omittedWrangler = false;
+  if (
+    migrationSchemaHash(historicalBaseline) !== predecessor23.after_schema_hash
+  ) {
+    const noWrangler = await priorCatalogWithoutEmptyWrangler(db, baseline);
+    if (
+      noWrangler &&
+      migrationSchemaHash(noWrangler) === predecessor23.after_schema_hash
+    ) {
+      historicalBaseline = noWrangler;
+      omittedWrangler = true;
+    } else {
+      const noErasure = await priorCatalogForFixedErasure(db, baseline);
+      if (migrationSchemaHash(noErasure) === predecessor23.after_schema_hash)
+        historicalBaseline = noErasure;
+      else if (noWrangler) {
+        historicalBaseline = await priorCatalogForFixedErasure(db, noWrangler);
+        omittedWrangler = true;
+      }
+    }
+  }
   const historicalHash = migrationSchemaHash(historicalBaseline);
   if (historicalHash !== predecessor23.after_schema_hash) return fail();
   const ocrSql = readFileSync(
@@ -297,6 +338,9 @@ export async function migrateLargeUploads(
   ];
   const ops = [
     fence(),
+    ...(omittedWrangler
+      ? [guard(db, "(SELECT COUNT(*) FROM d1_migrations)=0")]
+      : []),
     guard(
       db,
       "NOT EXISTS(SELECT 1 FROM workbench_migration_journal WHERE migration_id>='0024')",
@@ -336,6 +380,9 @@ export async function migrateLargeUploads(
         leaseOwner,
         receipt,
       ),
+    ...(omittedWrangler
+      ? [guard(db, "(SELECT COUNT(*) FROM d1_migrations)=0")]
+      : []),
     fence(),
   ];
   try {

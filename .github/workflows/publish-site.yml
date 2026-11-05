@@ -39,6 +39,10 @@ on:
         type: boolean
         default: false
         required: false
+      recover_migration_0024_run_id:
+        description: Exact failed 0024 run ID for guarded recovery
+        type: string
+        required: false
       failed_provision_run_id:
         description: Exact failed provisioning run ID for recovery
         type: string
@@ -340,6 +344,7 @@ jobs:
           RELEASE_BACKUP_ARTIFACT_ID: ${{ steps.backup.outputs.artifact-id }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           GH_TOKEN: ${{ github.token }}
+          RECOVER_MIGRATION_0024_RUN_ID: ${{ inputs.recover_migration_0024_run_id }}
       - name: Release own lease
         if: always() && steps.lease.outcome == 'success'
         env:

@@ -517,3 +517,83 @@ test("0024 retains fixed erasure objects already included in the 0023 baseline",
     expected,
   );
 });
+
+function installEmptyWranglerLedger(f) {
+  f.sql.exec(`CREATE TABLE d1_migrations(
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT UNIQUE,
+    applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+  )`);
+}
+test("0024 preserves the exact empty Wrangler ledger added after 0023", async (t) => {
+  const f = await fixture(t, { erasureBefore23: true });
+  const historical = f.sql
+    .prepare(
+      "SELECT after_schema_hash FROM workbench_migration_journal WHERE migration_id='0023'",
+    )
+    .get().after_schema_hash;
+  installEmptyWranglerLedger(f);
+  const current = migrationSchemaHash(await migrationCatalog(f.db));
+  assert.notEqual(current, historical);
+  assert.equal(
+    (await f.migrateLargeUploads(f.db, f.options)).state,
+    "applied-readback-confirmed",
+  );
+  assert.equal(
+    f.sql.prepare("SELECT count(*) n FROM d1_migrations").get().n,
+    0,
+  );
+  assert.equal(
+    f.sql
+      .prepare(
+        "SELECT before_schema_hash FROM workbench_migration_journal WHERE migration_id='0024'",
+      )
+      .get().before_schema_hash,
+    current,
+  );
+});
+test("0024 rejects a populated or altered Wrangler ledger without modifying it", async (t) => {
+  const a = await fixture(t);
+  installEmptyWranglerLedger(a);
+  a.sql.exec("INSERT INTO d1_migrations(name) VALUES('unrelated.sql')");
+  await assert.rejects(
+    a.migrateLargeUploads(a.db, a.options),
+    /outcome unconfirmed/,
+  );
+  assert.equal(
+    a.sql.prepare("SELECT count(*) n FROM d1_migrations").get().n,
+    1,
+  );
+  const b = await fixture(t);
+  b.sql.exec("CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY,name TEXT)");
+  await assert.rejects(
+    b.migrateLargeUploads(b.db, b.options),
+    /outcome unconfirmed/,
+  );
+});
+test("0024 rejects a Wrangler ledger changed between preflight and transaction", async (t) => {
+  const f = await fixture(t);
+  installEmptyWranglerLedger(f);
+  let batches = 0;
+  const concurrent = {
+    prepare: f.db.prepare,
+    async batch(ops) {
+      batches++;
+      f.sql.exec("INSERT INTO d1_migrations(name) VALUES('changed.sql')");
+      return f.db.batch(ops);
+    },
+  };
+  await assert.rejects(
+    f.migrateLargeUploads(concurrent, f.options),
+    /outcome unconfirmed/,
+  );
+  assert.equal(batches, 1);
+  assert.equal(
+    f.sql
+      .prepare(
+        "SELECT count(*) n FROM sqlite_schema WHERE name='material_large_upload_operations'",
+      )
+      .get().n,
+    0,
+  );
+});

@@ -24,12 +24,96 @@ import {
 } from "./release-retained-upload.mjs";
 import { assertClosedRangeCandidate } from "./serialize-range-activation.mjs";
 
+// Recovery is limited to release-script changes over the exact closed Worker.
+// The previous migration run must have failed and released its lease; no
+// candidate migration is sent by this handoff.
+export function verifyMigrationRecoverySource(
+  oldSha,
+  newSha,
+  { run = execFileSync } = {},
+) {
+  if (
+    !/^[a-f0-9]{40}$/.test(oldSha ?? "") ||
+    !/^[a-f0-9]{40}$/.test(newSha ?? "")
+  )
+    throw Error("Migration recovery source unavailable");
+  const allowed = new Set([
+    ".github/workflows/publish-site.yml",
+    "90-System/workbench/scripts/large-upload-0024.mjs",
+    "90-System/workbench/scripts/range-closed-handoff.mjs",
+    "90-System/workbench/tests/large-upload-0024-candidate.mjs",
+    "90-System/workbench/tests/range-closed-handoff.mjs",
+    "90-System/workbench/docs/ci-lessons.md",
+  ]);
+  try {
+    run("git", ["merge-base", "--is-ancestor", oldSha, newSha], {
+      stdio: "ignore",
+    });
+    const names = run(
+      "git",
+      ["diff", "--name-only", "-z", oldSha, newSha, "--"],
+      { encoding: "utf8", maxBuffer: 1024 * 1024 },
+    )
+      .split("\0")
+      .filter(Boolean);
+    if (names.some((name) => !allowed.has(name))) throw Error("diff");
+  } catch {
+    throw Error("Migration recovery source changes unconfirmed");
+  }
+}
+export function verifyFailedMigrationRun(
+  previous,
+  { run = execFileSync } = {},
+) {
+  let metadata;
+  try {
+    metadata = JSON.parse(
+      run(
+        "gh",
+        [
+          "run",
+          "view",
+          previous.migrationRunId,
+          "--repo",
+          "provestx/unnc-year1",
+          "--json",
+          "status,conclusion,headSha,event,workflowName,jobs",
+        ],
+        { encoding: "utf8", timeout: 30000, maxBuffer: 2000000 },
+      ),
+    );
+  } catch {
+    throw Error("Previous migration run unavailable");
+  }
+  const jobs =
+    metadata?.jobs?.filter((item) => item.name === "large-migrate") ?? [];
+  if (
+    metadata?.status !== "completed" ||
+    metadata.conclusion !== "failure" ||
+    metadata.event !== "workflow_dispatch" ||
+    metadata.workflowName !== "Publish site" ||
+    metadata.headSha !== previous.sourceSha ||
+    jobs.length !== 1 ||
+    jobs[0].steps?.filter(
+      (step) =>
+        step.name === "Apply and read back initial 0024 migration" &&
+        step.conclusion === "failure",
+    ).length !== 1 ||
+    jobs[0].steps?.filter(
+      (step) =>
+        step.name === "Release own lease" && step.conclusion === "success",
+    ).length !== 1
+  )
+    throw Error("Previous migration outcome unconfirmed");
+}
 export async function runRangeClosedHandoff({
   env = process.env,
   query = d1,
   lock = lease,
   verifySource = verifyMain,
   verifyRejected = verifyRejectedContainerRun,
+  verifyMigrationRun = verifyFailedMigrationRun,
+  verifyRecoverySource = verifyMigrationRecoverySource,
   verifyInventory = verifyEmptyLargeApplicationInventory,
   verifyBackup = verifyScanCutoverBackup,
   readActive = readActiveVersion,
@@ -96,19 +180,54 @@ export async function runRangeClosedHandoff({
   } catch {
     throw Error("Handoff checkpoint invalid");
   }
+  const recoveryRun = env.RECOVER_MIGRATION_0024_RUN_ID ?? "";
+  const recovering = recoveryRun !== "";
+  const rejected = recovering ? prior?.rangeHandoff?.priorCheckpoint : prior;
   if (
-    prior?.phase !== "container-create-rejected" ||
-    prior.httpStatus !== 400 ||
-    !/^[1-9][0-9]*$/.test(prior.runId ?? "") ||
-    !/^[a-f0-9]{40}$/.test(prior.sourceSha ?? "")
+    rejected?.phase !== "container-create-rejected" ||
+    rejected.httpStatus !== 400 ||
+    !/^[1-9][0-9]*$/.test(rejected.runId ?? "") ||
+    !/^[a-f0-9]{40}$/.test(rejected.sourceSha ?? "")
   )
     throw Error("Confirmed rejected container checkpoint required");
-  await verifyRejected(prior);
+  const assertMigrationAbsent = async () => {
+    const journal = await query(
+      "SELECT count(*) AS n FROM workbench_migration_journal WHERE migration_id='0024'",
+    );
+    const table = await query(
+      "SELECT count(*) AS n FROM sqlite_schema WHERE name='material_large_upload_operations'",
+    );
+    if (
+      journal?.results?.length !== 1 ||
+      journal.results[0].n !== 0 ||
+      table?.results?.length !== 1 ||
+      table.results[0].n !== 0
+    )
+      throw Error("0024 result differs; reconcile without resending");
+  };
+  if (recovering) {
+    if (
+      !/^[1-9][0-9]*$/.test(recoveryRun) ||
+      prior.phase !== "migration-0024-starting" ||
+      prior.migrationRunId !== recoveryRun ||
+      !/^[a-f0-9]{40}$/.test(prior.sourceSha ?? "") ||
+      prior.migrationOwner === owner ||
+      prior.migration0024Verified === true ||
+      !/^[a-f0-9]{64}$/.test(prior.migrationBackupSha256 ?? "") ||
+      !/^[1-9][0-9]*$/.test(prior.migrationBackupArtifactId ?? "")
+    )
+      throw Error("Interrupted migration checkpoint unconfirmed");
+    await verifyMigrationRun(prior);
+    await verifyRecoverySource(prior.sourceSha, sha);
+    await assertMigrationAbsent();
+  }
+  await verifyRejected(rejected);
   if ((await verifyInventory()) !== true)
     throw Error("Container inventory unconfirmed");
   const before = await readActive();
   if (before.id !== prior.candidateVersionId)
-    throw Error("Rejected candidate is no longer active");
+    throw Error("Previous candidate is no longer active");
+  if (recovering) assertClosedRangeCandidate(before, prior.sourceSha);
   const backupSha256 = await backup();
   if (!/^[a-f0-9]{64}$/.test(backupSha256 ?? ""))
     throw Error("Handoff backup unconfirmed");
@@ -128,7 +247,8 @@ export async function runRangeClosedHandoff({
       runId,
       owner,
       rangeHandoff: {
-        priorCheckpoint: prior,
+        priorCheckpoint: rejected,
+        ...(recovering ? { priorMigrationAttempt: prior } : {}),
         backupSha256,
         backupArtifactId: env.RELEASE_BACKUP_ARTIFACT_ID,
       },
@@ -136,7 +256,7 @@ export async function runRangeClosedHandoff({
   const write = async (next) => {
     const payload = JSON.stringify(next);
     await query(
-      "UPDATE task_sync_state SET payload=? WHERE id=? AND payload=? AND EXISTS(SELECT 1 FROM study_writer_lease WHERE id='study' AND owner=? AND expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER))",
+      `UPDATE task_sync_state SET payload=? WHERE id=? AND payload=? AND EXISTS(SELECT 1 FROM study_writer_lease WHERE id='study' AND owner=? AND expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER))${recovering ? " AND NOT EXISTS(SELECT 1 FROM workbench_migration_journal WHERE migration_id='0024') AND NOT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='material_large_upload_operations')" : ""}`,
       [payload, largeReleaseCheckpointKey, raw, owner],
     );
     if ((await read()) !== payload) throw Error("Handoff checkpoint changed");
@@ -153,6 +273,7 @@ export async function runRangeClosedHandoff({
       await lock("assert", owner);
       await maintenance();
       await backup();
+      if (recovering) await assertMigrationAbsent();
       await write({ ...state, phase: "range-closed-upload-starting" });
     },
     onUploaded: async (id) => {
@@ -176,6 +297,7 @@ export async function runRangeClosedHandoff({
   await verifySource(sha, env);
   await maintenance();
   await backup();
+  if (recovering) await assertMigrationAbsent();
   if (!isDeepStrictEqual(await readActive(), before))
     throw Error("Handoff active baseline changed");
   await write({ ...state, phase: "range-closed-selection-starting" });
