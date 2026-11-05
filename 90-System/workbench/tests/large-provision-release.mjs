@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
+import { createHash } from "node:crypto";
+import { accountId } from "../scripts/release-backup.mjs";
+import { prepareContainerApplicationRequests } from "../scripts/large-container-application-candidate.mjs";
 import {
   runLargeProvisionRelease,
   verifyRejectedContainerRun,
@@ -69,7 +72,7 @@ const after = {
       name: `LARGE_${name}_CONTAINER`,
       type: "durable_object_namespace",
       class_name: `Large${type}Container`,
-      namespace_id: String(i),
+      namespace_id: String(i + 1).repeat(32),
     })),
     script_runtime: { assets: { foo: "retained", run_worker_first: true } },
   },
@@ -162,10 +165,27 @@ function fixture({ failCreate = false } = {}) {
   return { options, events, sql };
 }
 test("confirmed 400 recovery preserves evidence and makes a single coordinated attempt", async () => {
-  for (const mode of ["success", "unknown", "evidence", "version"]) {
+  for (const mode of [
+    "success",
+    "unknown",
+    "evidence",
+    "version",
+    "missing-hash",
+    "wrong-hash",
+  ]) {
     const f = fixture();
     const previous = "11111111-1111-4111-8111-111111111111";
     const current = "22222222-2222-4222-8222-222222222222";
+    const images = Object.fromEntries(
+      ["pdf", "office", "image"].map((kind) => [
+        kind,
+        `registry.cloudflare.com/${accountId}/unnc-${kind}@sha256:${"b".repeat(64)}`,
+      ]),
+    );
+    const request = prepareContainerApplicationRequests({
+      version: after,
+      images,
+    })[0].request;
     const prior = {
       phase: "container-create-starting",
       kind: "pdf",
@@ -175,8 +195,13 @@ test("confirmed 400 recovery preserves evidence and makes a single coordinated a
       sourceSha: sha,
       activeVersionId: previous,
       candidateVersionId: current,
-      images: { pdf: "p", office: "o", image: "i" },
+      images,
+      requestSha256: createHash("sha256")
+        .update(JSON.stringify(request))
+        .digest("hex"),
     };
+    if (mode === "missing-hash") delete prior.requestSha256;
+    if (mode === "wrong-hash") prior.requestSha256 = "f".repeat(64);
     f.sql
       .prepare("INSERT INTO task_sync_state VALUES(?,?)")
       .run("release:large-container-provision:v1", JSON.stringify(prior));
@@ -233,7 +258,7 @@ test("confirmed 400 recovery preserves evidence and makes a single coordinated a
         .prepare("SELECT payload FROM task_sync_state WHERE id=?")
         .get("release:large-container-provision:v1").payload,
     );
-    if (mode === "evidence" || mode === "version") {
+    if (["evidence", "version", "missing-hash", "wrong-hash"].includes(mode)) {
       assert.deepEqual(saved, prior);
       assert.equal(calls, 0);
     } else {

@@ -2,6 +2,7 @@
 // and hold the shared lease. This does not authorize or select a version.
 import { isDeepStrictEqual } from "node:util";
 import { inspectLargeUploadResourceBindings } from "./large-upload-resource-check.mjs";
+import { closedWorkerSource } from "./large-closed-source.mjs";
 
 export async function checkLargeActivation({
   sha,
@@ -12,6 +13,7 @@ export async function checkLargeActivation({
   readMigration,
   verifyApps,
   checkHealth,
+  closedSource = closedWorkerSource,
 } = {}) {
   if (
     !/^[a-f0-9]{40}$/.test(sha ?? "") ||
@@ -34,14 +36,18 @@ export async function checkLargeActivation({
   if (
     !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id ?? "") ||
     checkpoint?.phase !== "container-health-verified" ||
-    checkpoint.sourceSha !== sha ||
     checkpoint.candidateVersionId !== id ||
     !checkpoint.images ||
     !Array.isArray(checkpoint.applications) ||
-    checkpoint.applications.length !== 3 ||
-    active.version?.annotations?.["workers/message"] !== `UNNC Study 1.1 ${sha}`
+    checkpoint.applications.length !== 3
   )
     throw Error("Closed active candidate or health checkpoint unconfirmed");
+  const workerSha = closedSource(checkpoint, sha);
+  if (
+    active.version?.annotations?.["workers/message"] !==
+    `UNNC Study 1.1 ${workerSha}`
+  )
+    throw Error("Closed active source unconfirmed");
   const bindings = inspectLargeUploadResourceBindings(active.version);
   const originals = active.version.resources.bindings.find(
     (row) => row.name === "MATERIAL_ORIGINALS",

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHash } from "node:crypto";
 import {
   releasePhase,
   SafeReleaseDiagnostic,
@@ -36,6 +36,7 @@ import {
 } from "./verify-large-registry-images.mjs";
 import { verifyLegacyUploadContract } from "./verify-legacy-upload-contract.mjs";
 import { verifyLargeApplicationNamesAvailable } from "./large-container-inventory.mjs";
+import { prepareContainerApplicationRequests } from "./large-container-application-candidate.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -87,6 +88,7 @@ export function durableLargeCheckpoint({ query = d1, owner, sha, runId }) {
         prior?.phase !== "container-create-starting" ||
         prior.kind !== "pdf" ||
         prior.name !== "unnc-study-large-pdf" ||
+        !/^[a-f0-9]{64}$/.test(prior.requestSha256 ?? "") ||
         prior.runId !== expectedRunId ||
         !/^[1-9][0-9]*$/.test(expectedRunId ?? "") ||
         expectedRunId === runId ||
@@ -544,6 +546,20 @@ export async function runLargeProvisionRelease({
               `UNNC Study 1.1 ${prior.sourceSha}`
           )
             throw Error("Recovery active version changed");
+          const specs = prepareContainerApplicationRequests({
+            version: state.active.version,
+            images: prior.images,
+          });
+          const request = specs.find(
+            (item) => item.kind === prior.kind,
+          )?.request;
+          if (
+            !request ||
+            createHash("sha256")
+              .update(JSON.stringify(request))
+              .digest("hex") !== prior.requestSha256
+          )
+            throw Error("Rejected container request changed or unconfirmed");
           const checks = compareLargeUploadBindingTransition(
             await candidate(prior.activeVersionId),
             state.active.version,
