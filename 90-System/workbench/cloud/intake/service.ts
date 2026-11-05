@@ -95,6 +95,7 @@ import {
   LargePdfPreparationWriter,
 } from "./large-pdf-preparation";
 import { streamLargePdfVisuals } from "./large-pdf-stream";
+import { verifiedLargeRangeSource } from "./verified-large-range-source";
 import {
   createVisualBatchState,
   resolveVisualBatch,
@@ -2066,32 +2067,12 @@ export class IntakeService implements IntakePort {
             "source_unavailable",
           );
         originalVersion = storage.verifiedVersion(source, proof);
-        let calls = 0,
-          total = 0;
-        const reader = {
-          byteLength: source.byteLength,
-          serverSha256: source.serverSha256,
-          async read(offset: number, length: number) {
-            if (
-              controller.signal.aborted ||
-              ++calls > 4096 ||
-              !Number.isSafeInteger(length) ||
-              length < 1 ||
-              (total += length) > 512 * 1024 * 1024
-            )
-              throw new IntakeError("UNAVAILABLE", 503, false);
-            const value = await storage.readOriginalRange(
-              source,
-              proof,
-              offset,
-              length,
-              controller.signal,
-            );
-            if (controller.signal.aborted)
-              throw new IntakeError("UNAVAILABLE", 503, true);
-            return value;
-          },
-        };
+        const reader = verifiedLargeRangeSource(
+          storage,
+          source,
+          proof,
+          controller.signal,
+        );
         const filename = previous.filename,
           allowEmptyPdf = true;
         parse = () =>
