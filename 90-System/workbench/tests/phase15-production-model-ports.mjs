@@ -4127,7 +4127,26 @@ test("D1: 100 MB mixed PDF goes from multipart upload through reviewed recogniti
       },
     });
     assert.equal(confirmation.status, 200, await confirmation.clone().text());
-    assert.equal((await confirmation.json()).saved, true);
+    const savedReceipt = await confirmation.json();
+    assert.equal(savedReceipt.saved, true);
+    const archivedStatus = await call(
+      `/intake/status?intakeId=${intakeId}`,
+      {},
+    );
+    assert.equal(archivedStatus.status, 200);
+    assert.equal((await archivedStatus.json()).state, "committed");
+    const originalResponse = await call(
+      `/materials/original?originalId=${current.status.receipt.originalId}`,
+      {},
+    );
+    assert.equal(originalResponse.status, 200);
+    const reader = originalResponse.body.getReader();
+    const firstChunk = await reader.read();
+    assert.equal(
+      new TextDecoder().decode(firstChunk.value.subarray(0, 4)),
+      "%PDF",
+    );
+    await reader.cancel();
     process.stdout.write(
       `synthetic 100 MB mixed PDF: ${current.pages.length} pages, ${derivedBytes} derived bytes, ${sends} synthetic model sends\n`,
     );
