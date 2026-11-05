@@ -32,7 +32,7 @@ const before22 =
 const hash22 =
     "2b1988ebb15cbece03247c33d75def953bead597549f91d2b2f8e2df3abf435f",
   hash23 = "9422955c9ee260c71ee179edba0c32c8089aef075ad19e4954e05cb9a2756873";
-async function fixture(t) {
+async function fixture(t, { erasureBefore23 = false } = {}) {
   const sql = new DatabaseSync(":memory:");
   t.after(() => sql.close());
   sql.exec(
@@ -45,6 +45,7 @@ async function fixture(t) {
     CREATE TRIGGER private_learning_operations_immutable_update BEFORE UPDATE ON private_learning_operations BEGIN SELECT RAISE(ABORT, 'private-learning-operation-evidence-is-immutable'); END;
     CREATE TRIGGER private_learning_operations_immutable_delete BEFORE DELETE ON private_learning_operations BEGIN SELECT RAISE(ABORT, 'private-learning-operation-evidence-is-immutable'); END;
     CREATE TRIGGER private_learning_operations_immutable_replace BEFORE INSERT ON private_learning_operations WHEN EXISTS ( SELECT 1 FROM private_learning_operations WHERE owner_id = NEW.owner_id AND ( (route = NEW.route AND operation_id = NEW.operation_id) OR (session_id = NEW.session_id AND revision = NEW.revision) ) ) BEGIN SELECT RAISE(ABORT, 'private-learning-operation-evidence-is-immutable'); END;`);
+  if (erasureBefore23) installCompletedErasure({ sql });
   const db = sqliteDriver(sql),
     before23 = migrationSchemaHash(await migrationCatalog(db));
   const ocr = fs.readFileSync(
@@ -492,5 +493,27 @@ test("0024 rejects a journal trigger changed after preflight", async (t) => {
       )
       .get().n,
     0,
+  );
+});
+
+test("0024 retains fixed erasure objects already included in the 0023 baseline", async (t) => {
+  const f = await fixture(t, { erasureBefore23: true });
+  const expected = f.sql
+    .prepare(
+      "SELECT after_schema_hash FROM workbench_migration_journal WHERE migration_id='0023'",
+    )
+    .get().after_schema_hash;
+  assert.equal(migrationSchemaHash(await migrationCatalog(f.db)), expected);
+  assert.equal(
+    (await f.migrateLargeUploads(f.db, f.options)).state,
+    "applied-readback-confirmed",
+  );
+  assert.equal(
+    f.sql
+      .prepare(
+        "SELECT before_schema_hash FROM workbench_migration_journal WHERE migration_id='0024'",
+      )
+      .get().before_schema_hash,
+    expected,
   );
 });

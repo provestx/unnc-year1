@@ -186,8 +186,13 @@ export async function migrateLargeUploads(
   }
   const baseline = catalog.filter((row) => row.name !== plan.table),
     before = migrationSchemaHash(baseline);
-  const historicalBaseline = await priorCatalogForFixedErasure(db, baseline);
+  const predecessor23 = entries.find((row) => row.migration_id === "0023");
+  const historicalBaseline =
+    migrationSchemaHash(baseline) === predecessor23.after_schema_hash
+      ? baseline
+      : await priorCatalogForFixedErasure(db, baseline);
   const historicalHash = migrationSchemaHash(historicalBaseline);
+  if (historicalHash !== predecessor23.after_schema_hash) return fail();
   const ocrSql = readFileSync(
     new URL(
       "../cloud/migrations/stage3-drafts/0023-archived-ocr-revisions.sql",
