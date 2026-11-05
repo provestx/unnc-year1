@@ -356,6 +356,7 @@ export async function uploadRetained({
   addEmailBinding = false,
   emailRecipient,
   prepareRangeBrowser = false,
+  preserveMaintenance = false,
 }) {
   const multipart = await serializeRetained({
     active,
@@ -365,6 +366,7 @@ export async function uploadRetained({
     addEmailBinding,
     emailRecipient,
     prepareRangeBrowser,
+    preserveMaintenance,
   });
   await onUploadStarted();
   let result;
@@ -398,10 +400,12 @@ export async function uploadRetained({
           addEmailBinding,
           emailRecipient,
           sourceSha: sha,
+          preserveMaintenance,
         })
       : candidateConfiguration(active.version, candidate, {
           addEmailBinding,
           emailRecipient,
+          preserveMaintenance,
         }).valid)
   )
     throw new Error("Uploaded candidate configuration did not read back");

@@ -11,6 +11,7 @@ on:
           - large-provision
           - large-observe
           - large-migrate
+          - large-range-prepare
           - large-activate
         default: code
         required: true
@@ -20,7 +21,7 @@ on:
         default: false
         required: false
       activate_range:
-        description: Activate the reviewed range path (large-activate only)
+        description: Use the reviewed range path (large-migrate or large-activate)
         type: boolean
         default: false
         required: false
@@ -248,6 +249,7 @@ jobs:
           retention-days: 7
       - name: Apply and read back initial 0024 migration
         env:
+          RANGE_MIGRATION_ENABLED: ${{ inputs.activate_range }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           GH_TOKEN: ${{ github.token }}
         run: node scripts/large-upload-0024-workflow.mjs
@@ -257,8 +259,83 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: node ../cloud-backup/lease.mjs release
 
+  large-range-prepare:
+    if: github.ref == 'refs/heads/main' && inputs.release_kind == 'large-range-prepare'
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      UNNC_LEASE_OWNER: range-handoff-${{ github.run_id }}-${{ github.run_attempt }}
+      EXPECTED_RELEASE_SHA: ${{ inputs.expected_sha }}
+    defaults:
+      run:
+        working-directory: 90-System/workbench
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: 90-System/workbench/package-lock.json
+      - run: npm run install:ci
+      - name: Build closed range candidate
+        run: npm run build
+        env:
+          CLOUDFLARE_DEPLOY: "1"
+          CLOUDFLARE_CF_FETCH_ENABLED: "false"
+      - name: Resolve backup directories
+        env:
+          BACKUP_PATH: ${{ runner.temp }}/range-handoff-backup
+          VERIFIED_PATH: ${{ runner.temp }}/range-handoff-readback
+        run: |
+          echo "RELEASE_BACKUP_DIR=$BACKUP_PATH" >> "$GITHUB_ENV"
+          echo "RELEASE_VERIFIED_BACKUP_DIR=$VERIFIED_PATH" >> "$GITHUB_ENV"
+      - name: Acquire shared study lease
+        id: lease
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node ../cloud-backup/lease.mjs acquire
+      - name: Capture D1 recovery backup
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/release-backup.mjs
+      - name: Save private recovery artifact
+        id: backup
+        uses: actions/upload-artifact@v4
+        with:
+          name: range-handoff-backup-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/range-handoff-backup/database.sql
+            ${{ runner.temp }}/range-handoff-backup/recovery.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Read back same-run backup artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: range-handoff-backup-${{ github.run_id }}
+          path: ${{ runner.temp }}/range-handoff-readback/
+      - name: Reconcile rejected container and select closed range candidate
+        run: node scripts/range-closed-handoff.mjs
+        env:
+          RELEASE_BACKUP_ARTIFACT_ID: ${{ steps.backup.outputs.artifact-id }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+      - name: Release own lease
+        if: always() && steps.lease.outcome == 'success'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node ../cloud-backup/lease.mjs release
+
   large-activate:
     if: github.ref == 'refs/heads/main' && inputs.release_kind == 'large-activate'
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -268,11 +345,6 @@ jobs:
       run:
         working-directory: 90-System/workbench
     steps:
-      - name: Require a trusted remote range acceptance reader
-        if: inputs.activate_range
-        run: |
-          echo 'Range activation remains unavailable until its remote acceptance reader and checkpoint handoff are installed.' >&2
-          exit 1
       - uses: actions/checkout@v4
         with:
           persist-credentials: false

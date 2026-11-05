@@ -363,7 +363,7 @@ test("range cutover stops before upload when remote acceptance is missing or wro
   ]) {
     const x = await rangeCutoverFixture();
     x.args.verifyRangeAcceptance =
-      evidence === undefined ? undefined : async () => evidence;
+      evidence === undefined ? null : async () => evidence;
     await assert.rejects(
       runLargeActivation(x.args),
       /Range activation evidence unavailable|Remote range acceptance unconfirmed/,
@@ -465,7 +465,7 @@ test("range resume refuses missing remote acceptance and does not select", async
     active: await x.args.readActive(),
     candidate: { id: enabled, version: x.candidate },
   });
-  x.args.verifyRangeAcceptance = undefined;
+  x.args.verifyRangeAcceptance = null;
   x.args.select = async () => assert.fail("must not select");
   await assert.rejects(runLargeActivation(x.args), /evidence unavailable/);
   assert.equal(x.posts(), 1);

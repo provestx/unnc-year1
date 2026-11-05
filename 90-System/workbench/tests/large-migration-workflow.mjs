@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { runLargeMigration } from "../scripts/large-upload-0024-workflow.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { closedWorkerSource } from "../scripts/large-closed-source.mjs";
+import { personalReleaseTargets as target } from "../scripts/personal-release-targets.mjs";
 import {
   assertNoUnfinishedLargeRelease,
   largeReleaseCheckpointKey,
@@ -185,4 +186,63 @@ test("rejects unsafe input, changing version and failed guards before migration"
     await assert.rejects(runLargeMigration(x.args));
     assert.equal(x.calls.includes("migrate"), false);
   }
+});
+
+test("range migration preserves rejected container history and records verified 0024", async () => {
+  const x = fixture();
+  const id = "11111111-1111-4111-8111-111111111111";
+  x.env.RANGE_MIGRATION_ENABLED = "true";
+  x.version.resources.bindings = [
+    {
+      name: "DB",
+      type: "d1",
+      id: target.databaseId,
+      database_id: target.databaseId,
+    },
+    {
+      name: "MATERIAL_ORIGINALS",
+      type: "r2_bucket",
+      bucket_name: target.originals,
+    },
+    { name: "MATERIAL_CLEAN", type: "r2_bucket", bucket_name: target.clean },
+    { name: "ASSETS", type: "assets" },
+    { name: "RANGE_BROWSER", type: "browser" },
+    { name: "LARGE_RANGE_UPLOADS_ENABLED", type: "plain_text", text: "false" },
+  ];
+  x.args.active = async () => ({ id, version: x.version });
+  const priorCheckpoint = {
+    phase: "container-create-rejected",
+    httpStatus: 400,
+    sourceSha: "b".repeat(40),
+    runId: "122",
+  };
+  await x.query("UPDATE task_sync_state SET payload=? WHERE id=?", [
+    JSON.stringify({
+      phase: "range-ready",
+      sourceSha: sha,
+      candidateVersionId: id,
+      rangeHandoff: { priorCheckpoint },
+    }),
+    largeReleaseCheckpointKey,
+  ]);
+  await x.query("INSERT INTO task_sync_state VALUES(?,?)", [
+    "site:maintenance",
+    JSON.stringify({ enabled: true }),
+  ]);
+  await runLargeMigration(x.args);
+  const row = await x.query("SELECT payload FROM task_sync_state WHERE id=?", [
+    largeReleaseCheckpointKey,
+  ]);
+  const record = JSON.parse(row.results[0].payload);
+  assert.equal(record.phase, "range-ready");
+  assert.equal(record.migration0024Verified, true);
+  assert.deepEqual(record.rangeHandoff.priorCheckpoint, priorCheckpoint);
+  assert.equal(x.calls.includes("interlock"), false);
+});
+
+test("range migration rejects unrelated checkpoints before writes", async () => {
+  const x = fixture();
+  x.env.RANGE_MIGRATION_ENABLED = "true";
+  await assert.rejects(runLargeMigration(x.args));
+  assert.equal(x.calls.includes("migrate"), false);
 });

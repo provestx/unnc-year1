@@ -24,6 +24,7 @@ import {
   checkRangeActivation,
   assertRangeAcceptance,
 } from "./range-activation-preflight.mjs";
+import { runRangeBrowserAcceptance } from "./range-browser-acceptance.mjs";
 import {
   serializeRangeActivation,
   validateRangeActivatedCandidate,
@@ -161,7 +162,7 @@ export async function runLargeActivation({
   verifyApps = verifyLargeContainerApplications,
   closedSource = closedWorkerSource,
   health = runLargePrivateHealth,
-  verifyRangeAcceptance,
+  verifyRangeAcceptance = runRangeBrowserAcceptance,
   build = prepare,
   post = (artifact) =>
     cloudflare(
@@ -232,6 +233,14 @@ export async function runLargeActivation({
   };
   let dir, finalFenceCheck;
   try {
+    let acceptance;
+    const verifyRangeOnce =
+      typeof verifyRangeAcceptance === "function"
+        ? (identity) => {
+            if (!acceptance) acceptance = verifyRangeAcceptance(identity);
+            return acceptance;
+          }
+        : undefined;
     const db = await dbFactory(undefined, { diagnostics: true });
     const readMigration = () =>
       migration(db, { leaseOwner: owner, sourceRevision: sha, readOnly: true });
@@ -246,7 +255,7 @@ export async function runLargeActivation({
             readActive,
             readCheckpoint,
             inspectMigration: migration,
-            verifyAcceptance: verifyRangeAcceptance,
+            verifyAcceptance: verifyRangeOnce,
           })
         : checkLargeActivation({
             sha,
@@ -309,7 +318,7 @@ export async function runLargeActivation({
           assertLease,
           inspectMigration: migration,
         });
-        await assertRangeAcceptance(verifyRangeAcceptance, sha, before.id);
+        await assertRangeAcceptance(verifyRangeOnce, sha, before.id);
       } else {
         await verifyApps({
           version: before.version,

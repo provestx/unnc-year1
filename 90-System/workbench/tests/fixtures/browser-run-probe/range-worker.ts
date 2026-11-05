@@ -49,8 +49,17 @@ async function fixedSource(bytes: Uint8Array) {
   };
 }
 export default {
-  async fetch(request: Request, env: { SYNTHETIC_BROWSER: unknown }) {
+  async fetch(
+    request: Request,
+    env: { SYNTHETIC_BROWSER: unknown; PROBE_NONCE?: string },
+  ) {
     const path = new URL(request.url).pathname;
+    if (
+      request.method === "GET" &&
+      /^[a-f0-9]{64}$/.test(env.PROBE_NONCE ?? "") &&
+      path === `/__ready/${env.PROBE_NONCE}`
+    )
+      return new Response(env.PROBE_NONCE);
     if (
       request.method !== "GET" ||
       !["/pdf", "/docx", "/pptx", "/image"].includes(path)

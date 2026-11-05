@@ -3,9 +3,10 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
+import { accountId } from "./release-backup.mjs";
 const app = path.resolve(import.meta.dirname, "..");
 const require = createRequire(path.join(app, "package.json"));
 const { build } = createRequire(require.resolve("wrangler/package.json"))(
@@ -65,10 +66,12 @@ export async function prepareRangeBrowserProbe() {
       JSON.stringify(
         {
           name: "unnc-isolated-browser-run-probe",
+          account_id: accountId,
           main: "worker.mjs",
           compatibility_date: "2026-05-15",
           compatibility_flags: ["nodejs_compat"],
           browser: { binding: "SYNTHETIC_BROWSER", remote: true },
+          vars: { PROBE_NONCE: randomBytes(32).toString("hex") },
           workers_dev: false,
           preview_urls: false,
         },
