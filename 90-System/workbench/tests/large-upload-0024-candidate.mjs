@@ -19,6 +19,7 @@ import {
   migrationCatalog,
   migrationDigest,
   migrationSchemaHash,
+  reviewedMigrationJournalDefinitions,
 } from "../scripts/production-migration-ledger.mjs";
 import { migrateLargeUploads as pinnedMigrateLargeUploads } from "../scripts/large-upload-0024.mjs";
 const app = path.resolve(import.meta.dirname, ".."),
@@ -35,8 +36,10 @@ async function fixture(t) {
   const sql = new DatabaseSync(":memory:");
   t.after(() => sql.close());
   sql.exec(
-    "CREATE TABLE auth_users(id TEXT PRIMARY KEY); INSERT INTO auth_users VALUES('synthetic-preserved'); CREATE TABLE workbench_migration_journal(migration_id TEXT PRIMARY KEY,sql_hash TEXT,approval_hash TEXT,operation_hash TEXT,before_schema_hash TEXT,after_schema_hash TEXT,closed_revision TEXT,receipt TEXT); CREATE TABLE study_writer_lease(id TEXT PRIMARY KEY,owner TEXT,expires_at INTEGER); INSERT INTO study_writer_lease VALUES('study','synthetic-lease',9999999999999)",
+    "CREATE TABLE auth_users(id TEXT PRIMARY KEY); INSERT INTO auth_users VALUES('synthetic-preserved'); CREATE TABLE study_writer_lease(id TEXT PRIMARY KEY,owner TEXT,expires_at INTEGER); INSERT INTO study_writer_lease VALUES('study','synthetic-lease',9999999999999)",
   );
+  for (const definition of reviewedMigrationJournalDefinitions())
+    sql.exec(definition.sql);
   sql.exec(`CREATE TABLE private_learning_operations(owner_id TEXT,route TEXT,operation_id TEXT,session_id TEXT,revision TEXT,evidence TEXT);
     CREATE TABLE private_learning_sessions(owner_id TEXT,session_id TEXT,payload TEXT);
     CREATE TRIGGER private_learning_operations_immutable_update BEFORE UPDATE ON private_learning_operations BEGIN SELECT RAISE(ABORT, 'private-learning-operation-evidence-is-immutable'); END;
@@ -239,7 +242,12 @@ test("0024 candidate rejects a bad lease, changed schema and predecessor receipt
     /outcome unconfirmed/,
   );
   f.sql.exec(
-    "DROP TABLE unexpected_schema; UPDATE workbench_migration_journal SET operation_hash='wrong' WHERE migration_id='0023'",
+    "DROP TABLE unexpected_schema; DROP TRIGGER workbench_migration_journal_update_immutable; UPDATE workbench_migration_journal SET operation_hash='wrong' WHERE migration_id='0023'",
+  );
+  f.sql.exec(
+    reviewedMigrationJournalDefinitions().find(
+      (d) => d.name === "workbench_migration_journal_update_immutable",
+    ).sql,
   );
   await assert.rejects(
     f.migrateLargeUploads(f.db, f.options),
@@ -429,6 +437,54 @@ test("0024 rejects partial erasure setup and other unreviewed schema", async (t)
     f.migrateLargeUploads(f.db, f.options),
     /unavailable or outcome unconfirmed/,
   );
+  assert.equal(
+    f.sql
+      .prepare(
+        "SELECT count(*) n FROM sqlite_schema WHERE name='material_large_upload_operations'",
+      )
+      .get().n,
+    0,
+  );
+});
+
+test("0024 rejects missing or modified migration journal definitions", async (t) => {
+  for (const change of [
+    "DROP TRIGGER workbench_migration_journal_delete_immutable",
+    "DROP TRIGGER workbench_migration_journal_update_immutable; CREATE TRIGGER workbench_migration_journal_update_immutable BEFORE UPDATE ON workbench_migration_journal BEGIN SELECT 1; END",
+    "ALTER TABLE workbench_migration_journal ADD COLUMN unexpected TEXT",
+  ]) {
+    const f = await fixture(t);
+    f.sql.exec(change);
+    await assert.rejects(
+      f.migrateLargeUploads(f.db, f.options),
+      /outcome unconfirmed/,
+    );
+    assert.equal(
+      f.sql
+        .prepare(
+          "SELECT count(*) n FROM sqlite_schema WHERE name='material_large_upload_operations'",
+        )
+        .get().n,
+      0,
+    );
+  }
+});
+test("0024 rejects a journal trigger changed after preflight", async (t) => {
+  const f = await fixture(t);
+  let batches = 0;
+  const concurrent = {
+    prepare: f.db.prepare,
+    async batch(ops) {
+      batches++;
+      f.sql.exec("DROP TRIGGER workbench_migration_journal_delete_immutable");
+      return f.db.batch(ops);
+    },
+  };
+  await assert.rejects(
+    f.migrateLargeUploads(concurrent, f.options),
+    /outcome unconfirmed/,
+  );
+  assert.equal(batches, 1);
   assert.equal(
     f.sql
       .prepare(

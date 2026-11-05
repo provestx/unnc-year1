@@ -5,6 +5,7 @@ import {
   migrationCatalog,
   migrationDigest,
   migrationSchemaHash,
+  reviewedMigrationJournalDefinitions,
 } from "./production-migration-ledger.mjs";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -162,8 +163,28 @@ export async function migrateLargeUploads(
     BEFORE_22,
     BEFORE_23,
   );
-  const catalog = await migrationCatalog(db),
-    baseline = catalog.filter((row) => row.name !== plan.table),
+  const catalog = await migrationCatalog(db);
+  // The history hash intentionally omits these internal objects. Validate
+  // them separately, then the transaction's complete catalog guards bind
+  // every exact observed definition before any migration statement.
+  const normalizeJournal = (sql) =>
+    typeof sql === "string"
+      ? sql
+          .replace(/\bIF\s+NOT\s+EXISTS\b/gi, "")
+          .replace(/\s+/g, " ")
+          .replace(/;\s*$/, "")
+          .trim()
+      : "";
+  for (const definition of reviewedMigrationJournalDefinitions()) {
+    const matches = catalog.filter((row) => row.name === definition.name);
+    if (
+      matches.length !== 1 ||
+      matches[0].type !== definition.type ||
+      normalizeJournal(matches[0].sql) !== normalizeJournal(definition.sql)
+    )
+      return fail();
+  }
+  const baseline = catalog.filter((row) => row.name !== plan.table),
     before = migrationSchemaHash(baseline);
   const historicalBaseline = await priorCatalogForFixedErasure(db, baseline);
   const historicalHash = migrationSchemaHash(historicalBaseline);
