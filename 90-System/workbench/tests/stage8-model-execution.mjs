@@ -1527,10 +1527,21 @@ for (const runtime of ["SQLite", "D1"]) {
       slots.find((s) => s?.attemptId === first.raw.attemptId).state,
       "unknown",
     );
-    await api.recoverSettledIntakeScanSlot(
+    const recovered = await api.recoverSettledIntakeScanSlot(
       recovery,
       first.raw.actor,
       identity(first),
+    );
+    assert.equal(
+      await f.store.read(api.DURABLE_SCAN_BATCH_SLOTS_KEY),
+      recovered.transition.before,
+      "preparing recovery must not release a slot before the job transaction",
+    );
+    assert.equal(
+      JSON.parse(recovered.transition.after).slots.find(
+        (s) => s?.attemptId === first.raw.attemptId,
+      ).state,
+      "failed",
     );
     await assert.rejects(
       api.withDurableScanBatchSlot(
@@ -1587,6 +1598,7 @@ for (const runtime of ["SQLite", "D1"]) {
             third.prepared,
           );
         },
+        true,
       ),
       rejected("UNSAFE_OUTPUT"),
     );
@@ -1595,6 +1607,17 @@ for (const runtime of ["SQLite", "D1"]) {
     ).slots;
     assert.equal(
       slots.find((s) => s?.attemptId === third.raw.attemptId).state,
+      "unknown",
+    );
+    const deferred = await api.recoverSettledIntakeScanSlot(
+      immediate,
+      third.raw.actor,
+      identity(third),
+    );
+    assert.equal(
+      JSON.parse(deferred.transition.after).slots.find(
+        (s) => s?.attemptId === third.raw.attemptId,
+      ).state,
       "failed",
     );
   });

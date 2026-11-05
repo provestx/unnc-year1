@@ -7,6 +7,10 @@ import type {
   TaskGatePredicate,
 } from "../../lib/stage2-contracts";
 import { IntakeError } from "../../lib/intake/errors";
+import {
+  DURABLE_SCAN_BATCH_SLOTS_KEY,
+  type SettledScanSlotTransition,
+} from "./durable-batch-slots";
 import { parallelIntakeRolloutReady } from "./automatic-runner-lease";
 import {
   coursePreferenceCheck,
@@ -744,9 +748,29 @@ export class IntakeRepository implements MaterialReadRepository {
     next: IntakeRecord,
     op?: IntakeOperation,
     checks: readonly Statement[] = [],
+    settledSlot?: SettledScanSlotTransition,
   ): Promise<boolean> {
     const writes = [
       ...checks.map((check) => checkpoint(`(${check.sql})=1`, check.bindings)),
+      ...(settledSlot
+        ? [
+            {
+              sql: "UPDATE workbench_snapshot SET payload=? WHERE id=? AND payload=?",
+              bindings: [
+                settledSlot.after,
+                `stage2-budget:${DURABLE_SCAN_BATCH_SLOTS_KEY}`,
+                settledSlot.before,
+              ],
+            },
+            checkpoint(
+              "EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=?)",
+              [
+                `stage2-budget:${DURABLE_SCAN_BATCH_SLOTS_KEY}`,
+                settledSlot.after,
+              ],
+            ),
+          ]
+        : []),
       this.cas(previous, next),
       this.recordCheckpoint(next),
     ];

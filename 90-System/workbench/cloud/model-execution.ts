@@ -268,13 +268,17 @@ export async function recoverSettledIntakeScanSlot(
   const options = executorResources.get(executor);
   if (!options) throw new IntakeError("MODEL_DISABLED", 503);
   let code: "UNSAFE_OUTPUT" | "UNAVAILABLE" = "UNAVAILABLE";
-  await recoverSettledScanSlot(options.store, identity, async (attemptId) => {
-    code = await recoverSettledIntakeAttempt(executor, actor, {
-      ...identity,
-      attemptId,
-    });
-  });
-  return code;
+  const transition = await recoverSettledScanSlot(
+    options.store,
+    identity,
+    async (attemptId) => {
+      code = await recoverSettledIntakeAttempt(executor, actor, {
+        ...identity,
+        attemptId,
+      });
+    },
+  );
+  return { code, transition };
 }
 type ReportedFailure = Readonly<{
   executor: ModelExecutor;

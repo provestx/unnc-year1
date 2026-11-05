@@ -1,5 +1,9 @@
 import { intakeReviewReasons } from "../../lib/intake/review";
 import { measureIntake } from "./timing";
+import {
+  DURABLE_SCAN_BATCH_SLOTS_KEY,
+  durableScanBatchSlotsSchema,
+} from "./durable-batch-slots";
 import { z } from "zod";
 import { coursePreferenceCheck } from "../materials/course-preferences";
 import { createHash } from "node:crypto";
@@ -2793,7 +2797,7 @@ export class IntakeService implements IntakePort {
     );
     if (!op || op.intakeId !== record.status.intakeId)
       throw new IntakeError("UNAVAILABLE", 503);
-    const code = await recoverReviewedSettledScan(
+    const recovered = await recoverReviewedSettledScan(
       this.options.provider,
       {
         ownerId: record.ownerId,
@@ -2804,7 +2808,7 @@ export class IntakeService implements IntakePort {
     );
     const next = this.next(record);
     next.workDeadline = null;
-    next.status.failure = { code, retryable: false };
+    next.status.failure = { code: recovered.code, retryable: false };
     next.status.modelJob = {
       ...job,
       state: "failed",
@@ -2823,6 +2827,7 @@ export class IntakeService implements IntakePort {
         next,
         result,
         context.checks,
+        recovered.transition,
       ))
     )
       throw new IntakeError("REVISION_CONFLICT", 409);
@@ -3956,6 +3961,34 @@ export class IntakeService implements IntakePort {
               providerStarted ? 422 : 503,
               !providerStarted,
             );
+      let heldSingle = false;
+      if (
+        automatic &&
+        !working.textBatches &&
+        !working.visualBatches &&
+        !notSent
+      ) {
+        try {
+          const row = await this.options.repository.db
+            .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+            .bind(`stage2-budget:${DURABLE_SCAN_BATCH_SLOTS_KEY}`)
+            .first<{ payload: string }>();
+          if (row)
+            heldSingle = durableScanBatchSlotsSchema
+              .parse(JSON.parse(row.payload))
+              .slots.some(
+                (slot) =>
+                  slot &&
+                  (slot.state === "held" || slot.state === "unknown") &&
+                  slot.ownerId === owner &&
+                  slot.intakeId === input.intakeId &&
+                  slot.operationId === input.operationId,
+              );
+        } catch {
+          // A failed slot read cannot prove that the paid attempt was released.
+          heldSingle = true;
+        }
+      }
       next.status.failure = { code: safe.code, retryable: safe.retryable };
       if (notSent && (regenerate || safe.failureReason))
         next.failureDiagnostic = {
@@ -3976,7 +4009,7 @@ export class IntakeService implements IntakePort {
         ...working.status.modelJob,
         state:
           this.options.provider.mode === "approved_live" &&
-          safe.code === "UNAVAILABLE" &&
+          (safe.code === "UNAVAILABLE" || heldSingle) &&
           !notSent
             ? "unknown"
             : "failed",

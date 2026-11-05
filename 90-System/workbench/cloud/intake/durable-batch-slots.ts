@@ -18,6 +18,7 @@ export type DurableScanOperationIdentity = Omit<
   DurableScanBatchIdentity,
   "attemptId"
 >;
+export type SettledScanSlotTransition = { before: string; after: string };
 const slotSchema = identitySchema
   .extend({
     token: uuid,
@@ -98,26 +99,19 @@ export async function recoverSettledScanSlot(
   );
   if (!slot) throw new IntakeError("UNAVAILABLE", 503, true);
   await settle(slot.attemptId);
-  for (let tries = 0; tries < 8; tries++) {
-    const latest = await read(store);
-    const index = latest.value.slots.findIndex(
-      (s) => s?.token === slot.token && same(s, slot),
-    );
-    if (index < 0) throw new IntakeError("UNAVAILABLE", 503, true);
-    const found = latest.value.slots[index]!;
-    if (found.state === "failed") return;
-    if (!active(found)) throw new IntakeError("UNAVAILABLE", 503, true);
-    latest.value.slots[index] = { ...found, state: "failed" };
-    if (
-      await store.compareAndSwap(
-        DURABLE_SCAN_BATCH_SLOTS_KEY,
-        latest.raw,
-        JSON.stringify(durableScanBatchSlotsSchema.parse(latest.value)),
-      )
-    )
-      return;
-  }
-  throw new IntakeError("UNAVAILABLE", 503, true);
+  const latest = await read(store);
+  const index = latest.value.slots.findIndex(
+    (s) => s?.token === slot.token && same(s, slot),
+  );
+  if (index < 0 || latest.raw === null)
+    throw new IntakeError("UNAVAILABLE", 503, true);
+  const found = latest.value.slots[index]!;
+  if (!active(found)) throw new IntakeError("UNAVAILABLE", 503, true);
+  latest.value.slots[index] = { ...found, state: "failed" };
+  return {
+    before: latest.raw,
+    after: JSON.stringify(durableScanBatchSlotsSchema.parse(latest.value)),
+  } satisfies SettledScanSlotTransition;
 }
 
 // Internal server-only wrapper: work must be the reviewed model executor. A
@@ -129,6 +123,7 @@ export async function withDurableScanBatchSlot(
   capturedOnly: boolean,
   work: () => Promise<ModelExecutionReceipt>,
   settledFailure: (error: unknown) => boolean = () => false,
+  deferSettledFailure = false,
 ): Promise<ModelExecutionReceipt> {
   const id = identitySchema.parse(identity);
   let claimed: Slot | undefined;
@@ -211,7 +206,7 @@ export async function withDurableScanBatchSlot(
     await finish(
       error instanceof ModelNotSentError
         ? "not_sent"
-        : settledFailure(error)
+        : settledFailure(error) && !deferSettledFailure
           ? "failed"
           : "unknown",
     );

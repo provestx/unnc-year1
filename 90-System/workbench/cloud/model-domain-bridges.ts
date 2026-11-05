@@ -166,7 +166,7 @@ const reviewedSettledScanRecoveries = new WeakMap<
   (
     identity: DurableScanOperationIdentity,
     actor: TrustedPrincipal,
-  ) => Promise<"UNSAFE_OUTPUT" | "UNAVAILABLE">
+  ) => ReturnType<typeof recoverSettledIntakeScanSlot>
 >();
 const reviewedTextPlanners = new WeakMap<
   DraftProviderPort,
@@ -707,6 +707,7 @@ function bridge(
                 () => send(prepared, signal, capturedOnly),
                 (error) =>
                   consumeSettledIntakeFailure(error, executor, prepared),
+                !input.textBatch && !input.visualBatch,
               )
             : await send(prepared, signal, capturedOnly);
         const captured = JSON.parse(receipt.capture.rawResponse) as {
@@ -1157,7 +1158,7 @@ export function recoverReviewedSettledScan(
   provider: DraftProviderPort,
   identity: DurableScanOperationIdentity,
   actor: TrustedPrincipal,
-): Promise<"UNSAFE_OUTPUT" | "UNAVAILABLE"> {
+): ReturnType<typeof recoverSettledIntakeScanSlot> {
   const recover = reviewedSettledScanRecoveries.get(provider);
   if (!recover) throw new IntakeError("MODEL_DISABLED", 503);
   return recover(identity, actor);

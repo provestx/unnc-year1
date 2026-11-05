@@ -942,6 +942,64 @@ test("D1: scheduler recovers a single paid scan failure without sending again", 
     provider,
     validator: f.api.draftValidator,
   });
+  const change = repository.change.bind(repository);
+  let interrupted = false;
+  let concurrentSlot = false;
+  repository.change = async (...args) => {
+    if (!interrupted && args[4]) {
+      interrupted = true;
+      args[3] = [...args[3], { sql: "SELECT 0", bindings: [] }];
+    } else if (interrupted && !concurrentSlot && args[4]) {
+      concurrentSlot = true;
+      const key = "stage2-budget:scan-batch-slots-v1";
+      const row = await f.DB.prepare(
+        "SELECT payload FROM workbench_snapshot WHERE id=?",
+      )
+        .bind(key)
+        .first();
+      const state = JSON.parse(row.payload);
+      const free = state.slots.findIndex((s) => s === null);
+      assert.notEqual(free, -1);
+      state.slots[free] = {
+        ownerId: BOB,
+        intakeId: crypto.randomUUID(),
+        operationId: crypto.randomUUID(),
+        attemptId: crypto.randomUUID(),
+        token: crypto.randomUUID(),
+        state: "complete",
+        responseHash: "b".repeat(64),
+      };
+      await f.run(
+        "UPDATE workbench_snapshot SET payload=? WHERE id=?",
+        JSON.stringify(state),
+        key,
+      );
+    }
+    return change(...args);
+  };
+  await f.api.runAutomaticUploads(repository, service, false);
+  assert.equal(interrupted, true);
+  assert.equal(
+    (await repository.load(input.intakeId)).status.modelJob.state,
+    "unknown",
+  );
+  const interruptedSlots = JSON.parse(
+    (
+      await f.DB.prepare(
+        "SELECT payload FROM workbench_snapshot WHERE id='stage2-budget:scan-batch-slots-v1'",
+      ).first()
+    ).payload,
+  );
+  assert.equal(
+    interruptedSlots.slots.find((s) => s?.intakeId === input.intakeId).state,
+    "unknown",
+  );
+  await f.api.runAutomaticUploads(repository, service, false);
+  assert.equal(concurrentSlot, true);
+  assert.equal(
+    (await repository.load(input.intakeId)).status.modelJob.state,
+    "unknown",
+  );
   await f.api.runAutomaticUploads(repository, service, false);
   const after = await repository.load(input.intakeId);
   assert.equal(after.status.modelJob.state, "failed");
@@ -957,6 +1015,30 @@ test("D1: scheduler recovers a single paid scan failure without sending again", 
   assert.equal(
     slots.slots.find((s) => s?.intakeId === input.intakeId).state,
     "failed",
+  );
+  assert.equal(slots.slots.find((s) => s?.ownerId === BOB).state, "complete");
+  const released = slots.slots.findIndex((s) => s?.intakeId === input.intakeId);
+  slots.slots[released] = {
+    ownerId: BOB,
+    intakeId: crypto.randomUUID(),
+    operationId: crypto.randomUUID(),
+    attemptId: crypto.randomUUID(),
+    token: crypto.randomUUID(),
+    state: "held",
+  };
+  await f.run(
+    "UPDATE workbench_snapshot SET payload=? WHERE id='stage2-budget:scan-batch-slots-v1'",
+    JSON.stringify(slots),
+  );
+  await f.api.runAutomaticUploads(repository, service, false);
+  assert.equal(
+    (await repository.load(input.intakeId)).status.modelJob.state,
+    "failed",
+  );
+  assert.equal(
+    f.sends(),
+    1,
+    "slot reuse cannot cause the prior operation to resend",
   );
 });
 
