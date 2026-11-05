@@ -10,6 +10,8 @@ import {
 } from "../lib/stage2-contracts";
 import { account, requestHash } from "../lib/intake/primitives";
 import { IntakeError, ModelNotSentError } from "../lib/intake/errors";
+import { parallelIntakeRolloutReady } from "./intake/automatic-runner-lease";
+import { withDurableScanBatchSlot } from "./intake/durable-batch-slots";
 import { planSourceBatches } from "../lib/intake/batch-planning";
 import {
   validateDraftInput,
@@ -677,7 +679,22 @@ function bridge(
         });
         executionEntered = true;
         executorInvoked = true;
-        const receipt = await send(prepared, signal, capturedOnly);
+        const receipt =
+          parallelIntakeRolloutReady() &&
+          resolved.automaticAuthorizationHash &&
+          input.generationIntent !== "recall_questions"
+            ? await withDurableScanBatchSlot(
+                options.execution.store,
+                {
+                  ownerId: account(resolved.actor),
+                  intakeId: input.intakeId,
+                  operationId: resolved.operationId,
+                  attemptId: resolved.attemptId,
+                },
+                capturedOnly,
+                () => send(prepared, signal, capturedOnly),
+              )
+            : await send(prepared, signal, capturedOnly);
         const captured = JSON.parse(receipt.capture.rawResponse) as {
           choices?: { finish_reason?: unknown }[];
         };

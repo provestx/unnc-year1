@@ -3408,6 +3408,36 @@ test("automatic runner slots are exact bounded in-flight backup records", async 
   }
 });
 
+test("durable scan slots with unknown work project as in-flight", async (t) => {
+  const image = fixture(t).snapshot(),
+    p = projection();
+  const key = "stage2-budget:scan-batch-slots-v1";
+  table(image, "workbench_snapshot").rows.push({
+    id: key,
+    payload: canonical({
+      schemaVersion: "scan-batch-slots-v1",
+      slots: [
+        {
+          ownerId: id(),
+          intakeId: id(),
+          operationId: id(),
+          attemptId: id(),
+          token: id(),
+          state: "unknown",
+        },
+        null,
+      ],
+    }),
+  });
+  const jobs = await projectTable(p, image, "workbench_snapshot");
+  assert.ok(
+    jobs.some(
+      (job) =>
+        decode(job.payloadBytes).row.id === key && job.state === "in-flight",
+    ),
+  );
+});
+
 test("grading sweep cursor is a bounded backup-compatible hint, never a model job", async (t) => {
   const f = fixture(t),
     image = f.snapshot(),

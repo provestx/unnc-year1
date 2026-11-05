@@ -1,5 +1,9 @@
 import { z } from "zod";
 import {
+  DURABLE_SCAN_BATCH_SLOTS_KEY,
+  durableScanBatchSlotsSchema,
+} from "./intake/durable-batch-slots";
+import {
   LEARNING_SWEEP_CURSOR_KEY,
   learningSweepCursorSchema,
 } from "../lib/learning/sweep-cursor";
@@ -1513,6 +1517,14 @@ export function createApplicationBackupProjection(
               execution[2],
               p.requestHash,
             );
+          break;
+        }
+        if (id === `stage2-budget:${DURABLE_SCAN_BATCH_SLOTS_KEY}`) {
+          const parsed = durableScanBatchSlotsSchema.safeParse(p);
+          if (!parsed.success) fail();
+          for (const slot of parsed.data.slots)
+            if (slot && (slot.state === "held" || slot.state === "unknown"))
+              add("scan-batch-slot", "in-flight", 0, slot.operationId);
           break;
         }
         if (id.startsWith("stage2-budget:")) {

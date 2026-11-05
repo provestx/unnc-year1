@@ -585,6 +585,8 @@ function verifyNoPendingWork(snapshot) {
       row.id === "automatic-upload-runner:v1:slot:1"
     )
       fail("PENDING_OR_UNKNOWN_WORK");
+    if (row.id === "stage2-budget:scan-batch-slots-v1")
+      fail("PENDING_OR_UNKNOWN_WORK");
     if (!String(row.id).startsWith("stage2-budget:")) continue;
     const payload = parse(row.payload);
     if (String(row.id).startsWith("stage2-budget:execution."))

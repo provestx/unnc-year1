@@ -12,8 +12,9 @@ import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
 import { textPdf, screenshotPng } from "./fixtures/stage2-dataset.mjs";
 import { stage3Fixture } from "./fixtures/stage3-runtime-fixture.mjs";
 
-const apiFor = (t) =>
+const apiFor = (t, syntheticParallelEnabled = false) =>
   stage2Api(t, {
+    syntheticParallelEnabled,
     additionalExports:
       'export {acceptedLearningPrincipal} from "./cloud/learning/background-authority.ts";export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-execution.ts";export {createDeepSeekDraftProvider} from "./cloud/intake/deepseek.ts";export {createD1PrivateLearningSource} from "./cloud/learning/private-source.ts";export {ArchivedOcrPreparation} from "./cloud/learning/ocr-preparation.ts";export {ArchivedOcrRunner} from "./cloud/learning/ocr-runner.ts";export {draftValidator} from "./lib/intake/validation.ts";export {learningModelHash} from "./cloud/learning/model.ts";export {PrivateLearningService} from "./cloud/learning/service.ts";export {D1LearningRepository} from "./cloud/learning/repository.ts";export {createD1LearningCommitGuard} from "./cloud/learning/commit-guard.ts";export * from "./cloud/intake/daily-usage.ts";export {readAccountAuthority} from "./cloud/access/grants.ts";',
   });
@@ -88,9 +89,10 @@ async function setup(
     },
     finishReason = "stop",
     content,
+    syntheticParallelEnabled = false,
   } = {},
 ) {
-  const api = await apiFor(t);
+  const api = await apiFor(t, syntheticParallelEnabled);
   const f = await runtimeFixture(t, {
     api,
     runtime: "D1",
@@ -841,7 +843,7 @@ function automaticIntent(record, generateExercises, principal, course) {
 }
 
 test("D1: configured recognition-only choice comes from the persisted intake, uses its trusted template and revalidates replay", async (t) => {
-  const f = await setup(t);
+  const f = await setup(t, { syntheticParallelEnabled: true });
   const input = await f.input();
   const { principal } = await f.api.readAccountAuthority(f.DB, ALICE);
   await f.alter(input, (record) => {
@@ -879,6 +881,18 @@ test("D1: configured recognition-only choice comes from the persisted intake, us
   assert.equal(f.keyReads(), 0);
   const request = { ...input, generateExercises: false };
   const result = await pair.draftProvider.classify(request);
+  const slots = await f.DB.prepare(
+    "SELECT payload FROM workbench_snapshot WHERE id=?",
+  )
+    .bind("stage2-budget:scan-batch-slots-v1")
+    .first();
+  assert.ok(slots, "the actual automatic model bridge persisted a batch slot");
+  assert.ok(
+    JSON.parse(slots.payload).slots.some(
+      (slot) =>
+        slot?.state === "complete" && /^[a-f0-9]{64}$/.test(slot.responseHash),
+    ),
+  );
   assert.equal(result.classification.courseId, input.courses[0].courseId);
   assert.equal(
     result.tasks.length,

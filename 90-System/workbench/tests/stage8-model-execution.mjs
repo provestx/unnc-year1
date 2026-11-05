@@ -22,7 +22,7 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
 await build({
   stdin: {
     contents:
-      'export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-execution.ts";export * from "./cloud/intake/budget.ts";export * from "./cloud/intake/ledger.ts";export * from "./cloud/intake/automatic-runner-lease.ts";export {INTAKE_RECALL_ONLY_TEMPLATE_ID} from "./cloud/intake/deepseek.ts";',
+      'export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-execution.ts";export * from "./cloud/intake/budget.ts";export * from "./cloud/intake/ledger.ts";export * from "./cloud/intake/automatic-runner-lease.ts";export * from "./cloud/intake/durable-batch-slots.ts";export {ModelNotSentError} from "./lib/intake/errors.ts";export {INTAKE_RECALL_ONLY_TEMPLATE_ID} from "./cloud/intake/deepseek.ts";',
     resolveDir: app,
     loader: "ts",
   },
@@ -1355,6 +1355,256 @@ test("a stale final maintenance observation cannot prove that legacy transport i
     "a previously observed open state can outlive closure",
   );
 });
+for (const runtime of ["SQLite", "D1"])
+  test(`${runtime}: durable scan batches retain uncertain work and free only verified outcomes`, async (t) => {
+    const f = await fixture(t, runtime);
+    const first = await f.prepare(),
+      second = await f.prepare(),
+      third = await f.prepare();
+    const ident = (r) => ({
+      ownerId: r.raw.actor.accountId,
+      intakeId: r.raw.resource.id,
+      operationId: r.raw.operationId,
+      attemptId: r.raw.attemptId,
+    });
+    let releaseFirst,
+      releaseSecond,
+      markFirst,
+      markSecond,
+      sends = 0;
+    const firstGate = new Promise((resolve) => (releaseFirst = resolve));
+    const secondGate = new Promise((resolve) => (releaseSecond = resolve));
+    const firstStarted = new Promise((resolve) => (markFirst = resolve));
+    const secondStarted = new Promise((resolve) => (markSecond = resolve));
+    const worker = (r, gate, started, lose = false) => {
+      const executor = f.executor({
+        transport: async (_body, _signal, markSent) => {
+          markSent();
+          sends++;
+          started();
+          await gate;
+          if (lose) throw Error("SYNTHETIC_RESPONSE_LOST");
+          return response();
+        },
+      });
+      return api.withDurableScanBatchSlot(f.store, ident(r), false, () =>
+        execute(executor, r),
+      );
+    };
+    const a = worker(first, firstGate, markFirst);
+    const b = worker(second, secondGate, markSecond, true);
+    const bResult = b.then(
+      () => null,
+      (error) => error,
+    );
+    try {
+      await Promise.all([firstStarted, secondStarted]);
+      await assert.rejects(
+        api.withDurableScanBatchSlot(f.store, ident(third), false, () =>
+          execute(f.executor(), third),
+        ),
+        api.ModelNotSentError,
+      );
+      assert.equal(
+        sends,
+        2,
+        "third job never enters transport while both slots are held",
+      );
+      releaseFirst();
+      await a;
+      const before = JSON.parse(
+        await f.store.read(api.DURABLE_SCAN_BATCH_SLOTS_KEY),
+      );
+      assert.ok(
+        before.slots.some(
+          (slot) =>
+            slot?.attemptId === first.raw.attemptId &&
+            slot.state === "complete",
+        ),
+      );
+      await api.withDurableScanBatchSlot(f.store, ident(third), false, () =>
+        execute(f.executor(), third),
+      );
+      releaseSecond();
+      assert.ok(await bResult);
+      const state = JSON.parse(
+        await f.store.read(api.DURABLE_SCAN_BATCH_SLOTS_KEY),
+      );
+      assert.equal(
+        state.slots.find((slot) => slot?.attemptId === second.raw.attemptId)
+          .state,
+        "unknown",
+      );
+      const beforeRecovery = f.sends();
+      await assert.rejects(
+        api.withDurableScanBatchSlot(f.store, ident(second), true, () =>
+          f.executor().execute(second.prepared, second.quote, second.permit, {
+            capturedOnly: true,
+          }),
+        ),
+      );
+      assert.equal(
+        f.sends(),
+        beforeRecovery,
+        "capture-only recovery cannot resend",
+      );
+    } finally {
+      releaseFirst();
+      releaseSecond();
+      await Promise.allSettled([a, b]);
+    }
+  });
+
+for (const runtime of ["SQLite", "D1"]) {
+  test(`${runtime}: conflicting scan identity cannot poison slots or start work`, async (t) => {
+    const f = await fixture(t, runtime),
+      first = await f.prepare();
+    const identity = {
+      ownerId: first.raw.actor.accountId,
+      intakeId: first.raw.resource.id,
+      operationId: first.raw.operationId,
+      attemptId: first.raw.attemptId,
+    };
+    let release, entered;
+    const pending = new Promise((resolve) => (release = resolve));
+    const started = new Promise((resolve) => (entered = resolve));
+    const runner = f.executor({
+      transport: async (_body, _signal, markSent) => {
+        markSent();
+        entered();
+        await pending;
+        return response();
+      },
+    });
+    const work = api.withDurableScanBatchSlot(f.store, identity, false, () =>
+      execute(runner, first),
+    );
+    try {
+      await started;
+      for (const bad of [
+        { ...identity, ownerId: crypto.randomUUID() },
+        { ...identity, attemptId: crypto.randomUUID() },
+      ])
+        await assert.rejects(
+          api.withDurableScanBatchSlot(f.store, bad, false, () => {
+            throw Error("must not execute");
+          }),
+          rejected("IDEMPOTENCY_CONFLICT"),
+        );
+      api.durableScanBatchSlotsSchema.parse(
+        JSON.parse(await f.store.read(api.DURABLE_SCAN_BATCH_SLOTS_KEY)),
+      );
+    } finally {
+      release();
+    }
+    await work;
+  });
+  test(`${runtime}: timeout and interrupted recovery hold slot until validated late result`, async (t) => {
+    const f = await fixture(t, runtime),
+      first = await f.prepare(),
+      other = await f.prepare();
+    const ident = (r) => ({
+      ownerId: r.raw.actor.accountId,
+      intakeId: r.raw.resource.id,
+      operationId: r.raw.operationId,
+      attemptId: r.raw.attemptId,
+    });
+    let release, started;
+    const pending = new Promise((resolve) => (release = resolve));
+    const entered = new Promise((resolve) => (started = resolve));
+    let sends = 0;
+    const runner = f.executor({
+      transport: async (_body, _signal, markSent) => {
+        markSent();
+        sends++;
+        started();
+        await pending;
+        return response();
+      },
+    });
+    const work = api.withDurableScanBatchSlot(
+      f.store,
+      ident(first),
+      false,
+      () => execute(runner, first),
+    );
+    try {
+      await entered;
+      await assert.rejects(
+        Promise.race([
+          work,
+          new Promise((_, reject) =>
+            setTimeout(() => reject(Error("SYNTHETIC_TIMEOUT")), 10),
+          ),
+        ]),
+      );
+      let state = JSON.parse(
+        await f.store.read(api.DURABLE_SCAN_BATCH_SLOTS_KEY),
+      );
+      assert.equal(
+        state.slots.find((slot) => slot?.attemptId === first.raw.attemptId)
+          .state,
+        "held",
+      );
+      await assert.rejects(
+        api.withDurableScanBatchSlot(f.store, ident(first), true, () =>
+          f.executor().execute(first.prepared, first.quote, first.permit, {
+            capturedOnly: true,
+          }),
+        ),
+      );
+      state = JSON.parse(await f.store.read(api.DURABLE_SCAN_BATCH_SLOTS_KEY));
+      assert.equal(
+        state.slots.find((slot) => slot?.attemptId === first.raw.attemptId)
+          .state,
+        "unknown",
+      );
+      await api.withDurableScanBatchSlot(f.store, ident(other), false, () =>
+        execute(f.executor(), other),
+      );
+    } finally {
+      release();
+    }
+    await work;
+    const state = JSON.parse(
+      await f.store.read(api.DURABLE_SCAN_BATCH_SLOTS_KEY),
+    );
+    assert.equal(
+      state.slots.find((slot) => slot?.attemptId === first.raw.attemptId).state,
+      "complete",
+    );
+    assert.equal(sends, 1, "late success was the original send");
+  });
+  test(`${runtime}: transport failure without zero-send proof keeps its durable slot`, async (t) => {
+    const f = await fixture(t, runtime),
+      first = await f.prepare();
+    const identity = {
+      ownerId: first.raw.actor.accountId,
+      intakeId: first.raw.resource.id,
+      operationId: first.raw.operationId,
+      attemptId: first.raw.attemptId,
+    };
+    const runner = f.executor({
+      transport: async () => {
+        throw new api.ModelNotSentError();
+      },
+    });
+    await assert.rejects(
+      api.withDurableScanBatchSlot(f.store, identity, false, () =>
+        execute(runner, first),
+      ),
+      rejected("UNAVAILABLE"),
+    );
+    const state = JSON.parse(
+      await f.store.read(api.DURABLE_SCAN_BATCH_SLOTS_KEY),
+    );
+    assert.equal(
+      state.slots.find((slot) => slot?.attemptId === first.raw.attemptId).state,
+      "unknown",
+    );
+  });
+}
+
 test("a completed audit row with unknown billing is not a trusted completion receipt", async (t) => {
   const f = await fixture(t),
     r = await f.prepare();
