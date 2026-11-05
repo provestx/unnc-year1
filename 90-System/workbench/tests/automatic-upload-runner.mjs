@@ -1211,6 +1211,31 @@ for (const runtime of ["SQLite", "D1"]) {
     await f.api.releaseAutomaticRunner(f.DB, replacement);
   });
 
+  test(`${runtime}: a non-expiring v1 lease blocks legacy reacquisition until explicit release`, async (t) => {
+    const f = await setup(t, runtime, { syntheticParallelEnabled: false });
+    const primary = await f.api.acquireAutomaticRunner(f.DB);
+    assert.ok(primary);
+    const held = { ...primary, until: "9999-12-31T23:59:59.999Z" };
+    const changed = await f.DB.prepare(
+      "UPDATE workbench_snapshot SET payload=? WHERE id=? AND payload=?",
+    )
+      .bind(
+        JSON.stringify(held),
+        "automatic-upload-runner:v1",
+        JSON.stringify(primary),
+      )
+      .run();
+    assert.equal(changed.meta.changes, 1);
+    assert.equal(
+      await f.api.acquireAutomaticRunner(f.DB, new Date(Date.now() + 86400000)),
+      null,
+    );
+    await f.api.releaseAutomaticRunner(f.DB, held);
+    const next = await f.api.acquireAutomaticRunner(f.DB);
+    assert.ok(next);
+    await f.api.releaseAutomaticRunner(f.DB, next);
+  });
+
   test(`${runtime}: expired cohort cannot prove in-flight providers have stopped`, async (t) => {
     let release, markBoth;
     const both = new Promise((resolve) => (markBoth = resolve));
