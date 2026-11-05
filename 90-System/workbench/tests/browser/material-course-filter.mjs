@@ -232,7 +232,8 @@ const server = http.createServer(async (req, res) => {
     });
   if (
     url.pathname === "/api/local/v2/materials/initial-questions" &&
-    scenario.startsWith("/delete-understanding")
+    (scenario.startsWith("/delete-understanding") ||
+      scenario === "/empty-understanding")
   ) {
     const text = "SYNTHETIC_UNDERSTANDING_SOURCE";
     const source = {
@@ -250,7 +251,9 @@ const server = http.createServer(async (req, res) => {
           questionId: "Q1",
           prompt: "Synthetic question",
           sources: [source],
-          sourceText: [{ ...source, text }],
+          ...(scenario === "/empty-understanding"
+            ? {}
+            : { sourceText: [{ ...source, text }] }),
         },
       ],
     });
@@ -1418,6 +1421,32 @@ test("material card retains a newer history operation even when its protection t
       undefined,
     );
     assert.equal(confirmations, 1);
+    assert.deepEqual(f.errors, []);
+  } finally {
+    await f.context.close();
+  }
+});
+
+test("empty understanding source opens preparation for the same material", async () => {
+  const f = await open("empty-understanding");
+  try {
+    await f.page.evaluate(() => window.__enable());
+    await f.page
+      .getByRole("button", { name: "B-misleading-name.pdf", exact: true })
+      .click();
+    await f.page
+      .getByRole("dialog")
+      .getByRole("button", { name: "帮我理解", exact: true })
+      .click();
+    await f.page
+      .getByRole("button", { name: "前往生成练习题", exact: true })
+      .click();
+    assert.deepEqual(await f.page.evaluate(() => window.__practice), {
+      id: undefined,
+      mode: "recall",
+      materialVersionId: material,
+    });
+    assert.deepEqual(f.external, []);
     assert.deepEqual(f.errors, []);
   } finally {
     await f.context.close();

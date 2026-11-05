@@ -12,6 +12,7 @@ import type { LearningSession } from "../../lib/learning/domain";
 import { learningHistoryStatusLabels } from "../../lib/learning/history-status";
 import { uuid, type TrustedPrincipal } from "../../lib/stage2-contracts";
 import "./understanding-records.css";
+import { unpackUnderstandingFollowup } from "../../lib/learning/understanding";
 
 type Props = {
   principal: TrustedPrincipal;
@@ -211,7 +212,10 @@ function OwnedRecords({
           {history.map((entry) => (
             <li key={entry.sessionId}>
               <strong>
-                {entry.summary?.understandingQuestion ??
+                {unpackUnderstandingFollowup(
+                  entry.summary?.understandingQuestion ?? "",
+                )?.question ??
+                  entry.summary?.understandingQuestion ??
                   "理解问题（提问摘要暂不可用）"}
               </strong>
               <p>{entry.summary?.materialTitle ?? "资料名称暂不可用"}</p>
