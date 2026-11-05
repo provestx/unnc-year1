@@ -659,6 +659,30 @@ test("reviewed Luna root uses injected transport and independently settled CNY e
   review.templates = binding.facts.authority.templates;
   review.evidence.maxOutputTokens = 8192;
   review.evidenceDigest = await f.api.requestHash(review.evidence);
+  // Managed OpenAI uses the USD runtime policy. Keep the reviewed-CNY test
+  // above, and explicitly verify it cannot be substituted into managed mode.
+  await assert.rejects(
+    () =>
+      f.api.createConfiguredProductionModelDomainPorts(env, services, {
+        approvalId: review.approvalId,
+        sourceRevision: review.sourceRevision,
+        root,
+      }),
+    (error) => error.code === "MODEL_DISABLED",
+  );
+  review.evidence.priceVersion = "synthetic-usd-v1";
+  review.evidence.settlement = {
+    ...review.evidence.settlement,
+    currency: "USD",
+    peakUncachedInputMicrosPerMillion: 1_100_000,
+    peakOutputMicrosPerMillion: 1_650_000,
+    roundingQuantumMicros: 1,
+    minimumChargeMicros: 0,
+    fixedRequestChargeMicros: 0,
+  };
+  delete review.evidence.settlement.fxRevision;
+  delete review.evidence.settlement.fxCnyMicrosPerUsdUpper;
+  review.evidenceDigest = await f.api.requestHash(review.evidence);
   const managed = await f.api.createConfiguredProductionModelDomainPorts(
     env,
     services,
