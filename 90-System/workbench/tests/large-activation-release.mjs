@@ -285,6 +285,14 @@ async function cutoverFixture() {
 async function rangeCutoverFixture() {
   const x = await cutoverFixture();
   x.args.env.RANGE_ACTIVATION_ENABLED = "true";
+  x.args.verifyRangeEndToEnd = async () => ({
+    sourceSha: sha,
+    uploadBytes: 100_000_000,
+    archived: true,
+    retrieved: true,
+    remoteBrowser: true,
+    productionAssembly: true,
+  });
   x.version.resources.bindings = [
     {
       name: "DB",
@@ -371,6 +379,17 @@ test("range cutover stops before upload when remote acceptance is missing or wro
     assert.equal(x.posts(), 0);
     assert.equal((await x.checkpoint()).phase, "range-ready");
   }
+});
+
+test("range cutover cannot use capability probe as end-to-end acceptance", async () => {
+  const x = await rangeCutoverFixture();
+  x.args.verifyRangeEndToEnd = undefined;
+  await assert.rejects(
+    runLargeActivation(x.args),
+    /end-to-end acceptance unconfirmed/,
+  );
+  assert.equal(x.posts(), 0);
+  assert.equal((await x.checkpoint()).phase, "range-ready");
 });
 
 test("range cutover requires a matching closed checkpoint and parallel cutover", async () => {

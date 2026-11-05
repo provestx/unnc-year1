@@ -163,6 +163,7 @@ export async function runLargeActivation({
   closedSource = closedWorkerSource,
   health = runLargePrivateHealth,
   verifyRangeAcceptance = runRangeBrowserAcceptance,
+  verifyRangeEndToEnd,
   build = prepare,
   post = (artifact) =>
     cloudflare(
@@ -198,6 +199,23 @@ export async function runLargeActivation({
   const rangeMode = env.RANGE_ACTIVATION_ENABLED === "true";
   if (rangeMode && !scanCutover)
     throw Error("Range activation requires the parallel cutover");
+  // A Browser Run capability probe is not proof of the assembled upload,
+  // vision, archive and retrieval chain. Keep production activation closed
+  // until that full chain has a trusted acceptance path.
+  if (rangeMode) {
+    if (typeof verifyRangeEndToEnd !== "function")
+      throw Error("Range end-to-end acceptance unconfirmed");
+    const proof = await verifyRangeEndToEnd({ sourceSha: sha });
+    if (
+      proof?.sourceSha !== sha ||
+      proof.uploadBytes !== 100_000_000 ||
+      proof.archived !== true ||
+      proof.retrieved !== true ||
+      proof.remoteBrowser !== true ||
+      proof.productionAssembly !== true
+    )
+      throw Error("Range end-to-end acceptance unconfirmed");
+  }
   const owner = scanCutover
     ? env.UNNC_LEASE_OWNER
     : `large-activation:${randomUUID()}`;

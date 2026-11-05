@@ -20,6 +20,7 @@ function fixture() {
     GITHUB_RUN_ATTEMPT: "1",
     GITHUB_RUN_ID: "123",
     UNNC_LEASE_OWNER: "synthetic-lease",
+    RELEASE_BACKUP_ARTIFACT_ID: "456",
   };
   const version = {
     annotations: { "workers/message": `UNNC Study 1.1 ${sha}` },
@@ -69,6 +70,7 @@ function fixture() {
     database: async () => ({}),
     verifySource: async () => {},
     query,
+    verifyBackup: async () => "d".repeat(64),
     migrate: async (_db, options) => {
       calls.push("migrate");
       assert.deepEqual(options, {
@@ -155,6 +157,28 @@ test("uncertain migration keeps intent and blocks ordinary publishing", async ()
     "migration-0024-starting",
   );
   await assert.rejects(runLargeMigration(x.args), /checkpoint required/);
+});
+test("migration requires a same-run verified backup and rechecks it before execution", async () => {
+  const missing = fixture();
+  missing.args.verifyBackup = async () => {
+    throw Error("backup unavailable");
+  };
+  await assert.rejects(runLargeMigration(missing.args), /backup unavailable/);
+  assert.equal(missing.calls.includes("migrate"), false);
+  const changed = fixture();
+  let checks = 0;
+  changed.args.verifyBackup = async () =>
+    (++checks === 1 ? "d" : "e").repeat(64);
+  await assert.rejects(runLargeMigration(changed.args), /backup changed/);
+  assert.equal(changed.calls.includes("migrate"), false);
+  const row = await changed.query(
+    "SELECT payload FROM task_sync_state WHERE id=?",
+    [largeReleaseCheckpointKey],
+  );
+  assert.equal(
+    JSON.parse(row.results[0].payload).phase,
+    "migration-0024-starting",
+  );
 });
 test("rejects unsafe input, changing version and failed guards before migration", async () => {
   for (const mutate of [

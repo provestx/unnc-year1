@@ -59,6 +59,7 @@ const domains = [
     /^cloud\/production-(?:range-infrastructure|large-upload|assembly|model-ports)\.ts$/,
     [
       "production-large-upload",
+      "large-range-end-to-end",
       "runtime-configuration-1-1",
       "large-upload-runtime",
     ],
