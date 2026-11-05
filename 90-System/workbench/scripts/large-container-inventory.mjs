@@ -78,6 +78,7 @@ export async function assertLargeContainerInventoryAvailable(
 export async function verifyLargeApplicationNamesAvailable({
   request = fetch,
   token = process.env.CLOUDFLARE_API_TOKEN,
+  requireEmpty = false,
 } = {}) {
   if (typeof token !== "string" || !token)
     throw Error("Container inventory check unavailable");
@@ -109,7 +110,12 @@ export async function verifyLargeApplicationNamesAvailable({
     )
       throw Error("Container inventory response unavailable");
     for (const item of body.result)
-      if (!item || typeof item.name !== "string" || names.has(item.name))
+      if (
+        requireEmpty ||
+        !item ||
+        typeof item.name !== "string" ||
+        names.has(item.name)
+      )
         throw Error("Container application inventory ambiguous or occupied");
     const next = body.result_info.next_page_token;
     if (next === undefined || next === null || next === "") return true;
@@ -119,4 +125,11 @@ export async function verifyLargeApplicationNamesAvailable({
     pageToken = next;
   }
   throw Error("Container inventory pagination limit reached");
+}
+
+export async function verifyEmptyLargeApplicationInventory(options = {}) {
+  return verifyLargeApplicationNamesAvailable({
+    ...options,
+    requireEmpty: true,
+  });
 }

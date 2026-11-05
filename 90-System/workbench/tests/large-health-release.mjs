@@ -44,6 +44,7 @@ function fixture({ changed = false, enabled = false, held = true } = {}) {
     calls,
     options: {
       env,
+      query: async () => ({ results: [] }),
       lock: async (action) => {
         calls.push(action);
         return { held };
@@ -74,6 +75,33 @@ test("health uses the deployment lease around a closed active version", async ()
     "assert",
     "release",
   ]);
+});
+test("health keeps the recovered worker source when reconciling", async () => {
+  const f = fixture(),
+    old = "b".repeat(40),
+    v = version();
+  v.annotations["workers/message"] = `UNNC Study 1.1 ${old}`;
+  f.options.query = async () => ({
+    results: [
+      {
+        payload: JSON.stringify({
+          sourceSha: old,
+          candidateVersionId: "initial",
+        }),
+      },
+    ],
+  });
+  f.options.closedSource = (record, current) => {
+    assert.equal(current, sha);
+    return record.sourceSha;
+  };
+  f.options.active = async () => ({ id: "initial", version: v });
+  let seen;
+  f.options.reconcile = async (arg) => {
+    seen = arg.sha;
+  };
+  await runLargeHealthRelease(f.options);
+  assert.equal(seen, old);
 });
 
 test("enabled flags and concurrent version changes fail closed", async () => {

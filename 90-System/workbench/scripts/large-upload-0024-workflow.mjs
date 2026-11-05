@@ -12,6 +12,7 @@ import {
 import { lease } from "../../cloud-backup/lease.mjs";
 import { d1 } from "../../cloud-backup/cloud-api.mjs";
 import { verifyMain } from "./run-large-provision-release.mjs";
+import { closedWorkerSource } from "./large-closed-source.mjs";
 
 export async function runLargeMigration({
   env = process.env,
@@ -22,6 +23,7 @@ export async function runLargeMigration({
   migrate = migrateLargeUploads,
   verifySource = verifyMain,
   query = d1,
+  closedSource = closedWorkerSource,
 } = {}) {
   requireDispatch(env);
   const sourceRevision = env.EXPECTED_RELEASE_SHA,
@@ -39,12 +41,7 @@ export async function runLargeMigration({
   await assertInterlock();
   const before = await active();
   const bindings = inspectLargeUploadResourceBindings(before.version);
-  if (
-    !bindings.bindingsReady ||
-    !bindings.switchesDisabled ||
-    before.version.annotations?.["workers/message"] !==
-      `UNNC Study 1.1 ${sourceRevision}`
-  )
+  if (!bindings.bindingsReady || !bindings.switchesDisabled)
     throw Error("Closed candidate not confirmed");
   const db = await database(undefined, { diagnostics: true });
   await lock("assert", owner);
@@ -71,10 +68,15 @@ export async function runLargeMigration({
   }
   if (
     record?.phase !== "container-health-verified" ||
-    record.sourceSha !== sourceRevision ||
     record.candidateVersionId !== before.id
   )
     throw Error("Closed healthy candidate checkpoint required");
+  const workerSha = closedSource(record, sourceRevision);
+  if (
+    before.version.annotations?.["workers/message"] !==
+    `UNNC Study 1.1 ${workerSha}`
+  )
+    throw Error("Closed candidate source unconfirmed");
   const write = async (old, value) => {
     const payload = JSON.stringify(value);
     await query(
