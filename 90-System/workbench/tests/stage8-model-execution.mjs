@@ -1355,6 +1355,41 @@ test("a stale final maintenance observation cannot prove that legacy transport i
     "a previously observed open state can outlive closure",
   );
 });
+test("a completed audit row with unknown billing is not a trusted completion receipt", async (t) => {
+  const f = await fixture(t),
+    r = await f.prepare();
+  let sends = 0;
+  const runner = f.executor({
+    transport: async (_body, _signal, markStarted) => {
+      markStarted();
+      sends++;
+      throw Error("SYNTHETIC_RESPONSE_LOST_AFTER_SEND");
+    },
+  });
+  await assert.rejects(execute(runner, r));
+  const row = await f.db
+    .prepare(
+      "SELECT state,payload FROM material_model_calls WHERE attempt_id=?",
+    )
+    .bind(r.raw.attemptId)
+    .first();
+  assert.equal(
+    row.state,
+    "complete",
+    "audit writing may complete even when provider outcome is unknown",
+  );
+  assert.equal(JSON.parse(row.payload).billing, "unknown");
+  const execution = JSON.parse(
+    await f.store.read(
+      `execution.${r.raw.actor.accountId}.${r.raw.operationId}`,
+    ),
+  );
+  assert.equal(execution.state, "unknown");
+  assert.equal((await f.pool()).reservations[0].state, "unknown");
+  await assert.rejects(execute(f.executor(), r));
+  assert.equal(sends, 1, "the unknown attempt is never resent");
+});
+
 test("unknown response/usage/settlement and unsafe duplicate JSON retain full reservation and never replay send", async (t) => {
   for (const condition of [
     "transport_loss",
