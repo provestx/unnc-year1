@@ -102,6 +102,12 @@ test("acceptance only returns proof after 100 MB archive and identical original 
       return Response.json(progress("verified"));
     if (url.endsWith("large-publish")) return Response.json(status());
     if (url.endsWith("candidate-advance")) {
+      assert.deepEqual(JSON.parse(init.body), {
+        intakeId,
+        operationId,
+        runId: "123",
+        leaseOwner: "release:123",
+      });
       committed = true;
       return Response.json({ intakeId, processed: true });
     }
@@ -131,6 +137,8 @@ test("acceptance only returns proof after 100 MB archive and identical original 
   const result = await acceptRangeCandidate({
     file,
     operationId,
+    runId: "123",
+    leaseOwner: "release:123",
     accountId,
     courseId,
     csrfToken: "synthetic",
@@ -149,6 +157,8 @@ test("acceptance only returns proof after 100 MB archive and identical original 
     acceptRangeCandidate({
       file,
       operationId,
+      runId: "123",
+      leaseOwner: "release:123",
       accountId,
       courseId,
       csrfToken: "synthetic",

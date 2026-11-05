@@ -2,6 +2,7 @@
 // application. Credentials are supplied only in memory by the release runner.
 import { createRequire } from "node:module";
 import { mixedPdfPages } from "../tests/fixtures/synthetic-large-pdf.mjs";
+import { registerCandidateOperation } from "./range-candidate-registration.mjs";
 import {
   createRangeCandidateRequest,
   createStagedWriteRouteAssertion,
@@ -18,13 +19,11 @@ export async function verifyRangeCandidateAcceptance({
 } = {}) {
   const accountId = env.RANGE_ACCEPTANCE_ACCOUNT_ID;
   const courseId = env.RANGE_ACCEPTANCE_COURSE_ID;
-  const operationId = env.RANGE_ACCEPTANCE_OPERATION_ID;
   const cookie = env.RANGE_ACCEPTANCE_COOKIE;
   const csrfToken = env.RANGE_ACCEPTANCE_CSRF;
   if (
     !accountId ||
     !courseId ||
-    !operationId ||
     !cookie ||
     !csrfToken ||
     !leaseOwner ||
@@ -36,19 +35,27 @@ export async function verifyRangeCandidateAcceptance({
     );
   if (!/^__Host-workbench=v2\.[a-f0-9]{64}$/.test(cookie))
     throw Error("Native smoke session required");
-  await assertLease();
+  const verify = createStagedWriteRouteAssertion({
+    sourceSha,
+    activeVersionId,
+    candidateVersionId,
+    assertLease,
+  });
+  await verify({ sourceSha, candidateVersionId });
+  const operationId = await registerCandidateOperation({
+    sourceSha,
+    candidateVersionId,
+    runId,
+    leaseOwner,
+    accountId,
+    assertLease,
+  });
   const sampleLength = mixedPdfPages(2, 10_000_000).length;
   const bytes = mixedPdfPages(2, 10_000_000 + 100_000_000 - sampleLength);
   if (bytes.length !== 100_000_000)
     throw Error("Synthetic 100 MB PDF unavailable");
   const file = new File([bytes], "candidate-acceptance.pdf", {
     type: "application/pdf",
-  });
-  const verify = createStagedWriteRouteAssertion({
-    sourceSha,
-    activeVersionId,
-    candidateVersionId,
-    assertLease,
   });
   const send = createRangeCandidateRequest({
     sourceSha,
@@ -83,6 +90,8 @@ export async function verifyRangeCandidateAcceptance({
   const result = await module.acceptRangeCandidate({
     file,
     operationId,
+    runId,
+    leaseOwner,
     courseId,
     accountId,
     csrfToken,

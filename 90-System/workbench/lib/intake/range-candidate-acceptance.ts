@@ -10,6 +10,8 @@ import { hashLargeUploadFile, stageLargeUpload } from "./large-upload-client";
 export async function acceptRangeCandidate(input: {
   file: File;
   operationId: string;
+  runId: string;
+  leaseOwner: string;
   courseId: string;
   accountId: string;
   csrfToken: string;
@@ -22,6 +24,8 @@ export async function acceptRangeCandidate(input: {
     !uuid.safeParse(input.accountId).success ||
     !uuid.safeParse(input.operationId).success ||
     !uuid.safeParse(input.courseId).success ||
+    !/^[1-9][0-9]*$/.test(input.runId) ||
+    !/^[a-zA-Z0-9_:.-]{1,120}$/.test(input.leaseOwner) ||
     !input.csrfToken
   )
     throw new Error("Candidate acceptance input invalid");
@@ -68,7 +72,12 @@ export async function acceptRangeCandidate(input: {
           "Content-Type": "application/json",
           "X-Workbench-CSRF": input.csrfToken,
         },
-        body: JSON.stringify({ intakeId: status.intakeId }),
+        body: JSON.stringify({
+          intakeId: status.intakeId,
+          operationId: input.operationId,
+          runId: input.runId,
+          leaseOwner: input.leaseOwner,
+        }),
       },
     );
     if (

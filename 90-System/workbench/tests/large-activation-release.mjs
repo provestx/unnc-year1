@@ -400,7 +400,7 @@ test("range cutover leaves 0% staged when candidate acceptance is missing or mis
     x.args.verifyCandidateAcceptance = acceptance;
     let selected = false;
     x.args.select = async () => { selected = true; };
-    await assert.rejects(runLargeActivation(x.args), /candidate acceptance (unavailable|unconfirmed)|Registered smoke session/);
+    await assert.rejects(runLargeActivation(x.args), /candidate acceptance (unavailable|unconfirmed)/);
     assert.equal(selected, false);
     assert.equal((await x.checkpoint()).phase, "cutover-fence-confirmed");
   }

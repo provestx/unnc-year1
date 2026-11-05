@@ -29,6 +29,14 @@ type SmokeContext = {
   accountId: string;
   sessionHash: string;
   registration: string;
+  candidate?: {
+    runId: string;
+    leaseOwner: string;
+    sourceSha: string;
+    versionId: string;
+    operationId: string;
+    intakeId: string;
+  };
 };
 const currentTime =
   "(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
@@ -42,12 +50,37 @@ function smokePermission(db: D1Database, smoke: SmokeContext) {
       AND julianday(json_extract(r.payload,'$.expiresAt'))>julianday('now')
       AND u.username='release_smoke' AND u.role='user'
       AND s.token_hash=? AND s.role='user' AND ${currentSession}
+      ${
+        smoke.candidate
+          ? `AND EXISTS(SELECT 1 FROM task_sync_state mnt WHERE mnt.id='site:maintenance' AND json_valid(mnt.payload) AND json_extract(mnt.payload,'$.enabled')=1) AND EXISTS(SELECT 1 FROM study_writer_lease l JOIN task_sync_state e ON e.id=? JOIN task_sync_state c ON c.id=? JOIN material_large_upload_operations m ON m.owner_id=u.id AND m.operation_id=? WHERE l.id='study' AND l.owner=? AND l.expires_at>${currentTime}
+        AND json_valid(e.payload) AND json_extract(e.payload,'$.runId')=? AND json_extract(e.payload,'$.leaseOwner')=? AND json_extract(e.payload,'$.candidateId')=? AND json_extract(e.payload,'$.sourceSha')=?
+        AND json_valid(c.payload) AND json_extract(c.payload,'$.runId')=? AND json_extract(c.payload,'$.leaseOwner')=? AND json_extract(c.payload,'$.candidateId')=? AND json_extract(c.payload,'$.sourceSha')=? AND json_extract(c.payload,'$.accountId')=u.id AND json_extract(c.payload,'$.operationId')=m.operation_id
+        AND json_valid(m.payload) AND json_extract(m.payload,'$.publishedIntakeId')=?)`
+          : ""
+      }
       ${accountLifecycleEnabled(db) ? "AND NOT EXISTS(SELECT 1 FROM account_lifecycle a WHERE a.user_id=u.id AND a.state!='active')" : ""})`,
     bindings: [
       smoke.accountId,
       RELEASE_SMOKE_KEY,
       smoke.registration,
       smoke.sessionHash,
+      ...(smoke.candidate
+        ? [
+            `scan-cutover:release-evidence:v1:${smoke.candidate.runId}`,
+            `range-candidate:run:${smoke.candidate.runId}`,
+            smoke.candidate.operationId,
+            smoke.candidate.leaseOwner,
+            smoke.candidate.runId,
+            smoke.candidate.leaseOwner,
+            smoke.candidate.versionId,
+            smoke.candidate.sourceSha,
+            smoke.candidate.runId,
+            smoke.candidate.leaseOwner,
+            smoke.candidate.versionId,
+            smoke.candidate.sourceSha,
+            smoke.candidate.intakeId,
+          ]
+        : []),
     ],
   };
 }
@@ -130,6 +163,13 @@ export function siteMaintenanceOpenChecks(
     typeof context === "object" && context !== null
       ? smokePermission(db, context)
       : null;
+  if (typeof context === "object" && context?.candidate && smoke)
+    return [
+      {
+        sql: `SELECT CASE WHEN EXISTS(SELECT 1 FROM task_sync_state WHERE id=? AND CASE WHEN json_valid(payload) THEN json_extract(payload,'$.enabled')=1 ELSE 0 END) AND ${smoke.sql} THEN 1 ELSE 0 END`,
+        bindings: [SITE_MAINTENANCE_KEY, ...smoke.bindings],
+      },
+    ];
   return [
     {
       sql: `SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM task_sync_state WHERE id=?) OR EXISTS(SELECT 1 FROM task_sync_state WHERE id=? AND CASE WHEN json_valid(payload) THEN json_type(payload,'$.enabled')='false' ELSE 0 END)${smoke ? " OR " + smoke.sql : ""} THEN 1 ELSE 0 END`,
@@ -494,7 +534,12 @@ export async function withSiteMaintenanceRequest<T>(
         reader.releaseLock();
       }
       const input = z
-        .object({ intakeId: uuid })
+        .object({
+          intakeId: uuid,
+          operationId: uuid,
+          runId: z.string().regex(/^[1-9][0-9]*$/),
+          leaseOwner: z.string().regex(/^[a-zA-Z0-9_:.-]{1,120}$/),
+        })
         .strict()
         .parse(
           JSON.parse(
@@ -503,9 +548,22 @@ export async function withSiteMaintenanceRequest<T>(
             ),
           ),
         );
-      const completed = await contexts.run(next, () =>
-        runtime.advanceCandidate!(smoke!.accountId, input.intakeId),
-      );
+      if (!runtime.versionId || !runtime.sourceSha) throw new Error("version");
+      next.set(env.DB, {
+        state,
+        permission: {
+          ...smoke,
+          candidate: {
+            ...input,
+            sourceSha: runtime.sourceSha,
+            versionId: runtime.versionId,
+          },
+        },
+      });
+      const completed = await contexts.run(next, async () => {
+        await assertSiteMaintenanceOpen(env.DB);
+        return runtime.advanceCandidate!(smoke!.accountId, input.intakeId);
+      });
       return Response.json(
         {
           intakeId: input.intakeId,

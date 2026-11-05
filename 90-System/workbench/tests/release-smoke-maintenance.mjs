@@ -361,11 +361,47 @@ test("candidate advancement requires maintenance, registered smoke identity, csr
   await f.set(state);
   await f.register();
   const intakeId = crypto.randomUUID();
+  const operationId = crypto.randomUUID(),
+    runId = "123",
+    leaseOwner = "test:123",
+    versionId = crypto.randomUUID(),
+    sourceSha = "a".repeat(40);
+  const binding = { runId, leaseOwner, candidateId: versionId, sourceSha };
+  await f.run(
+    "CREATE TABLE IF NOT EXISTS material_large_upload_operations(owner_id TEXT,operation_id TEXT,payload TEXT)",
+  );
+  await f.run(
+    "INSERT INTO material_large_upload_operations(owner_id,operation_id,payload) VALUES(?,?,?)",
+    ALICE,
+    operationId,
+    JSON.stringify({ publishedIntakeId: intakeId }),
+  );
+  await f.run(
+    "INSERT INTO study_writer_lease(id,owner,expires_at) VALUES('study',?,?)",
+    leaseOwner,
+    Date.now() + 60000,
+  );
+  await f.run(
+    "INSERT INTO task_sync_state(id,payload) VALUES(?,?)",
+    `scan-cutover:release-evidence:v1:${runId}`,
+    JSON.stringify(binding),
+  );
+  await f.run(
+    "INSERT INTO task_sync_state(id,payload) VALUES(?,?)",
+    `range-candidate:run:${runId}`,
+    JSON.stringify({ ...binding, accountId: ALICE, operationId }),
+  );
   const calls = [];
-  async function invoke(actor, candidateRequest = true, badCsrf = false) {
+  let expireDuring = false;
+  async function invoke(
+    actor,
+    candidateRequest = true,
+    badCsrf = false,
+    change = {},
+  ) {
     const req = await f.scopedRequest(actor, "/intake/candidate-advance", {
       method: "POST",
-      input: { intakeId },
+      input: { intakeId, operationId, runId, leaseOwner, ...change },
     });
     req.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(actor));
     if (badCsrf) req.headers.set("X-Workbench-CSRF", "invalid");
@@ -376,7 +412,21 @@ test("candidate advancement requires maintenance, registered smoke identity, csr
       async () => new Response("unexpected", { status: 418 }),
       {
         candidateRequest,
+        versionId,
+        sourceSha,
         advanceCandidate: async (owner, id) => {
+          if (expireDuring) {
+            const checks = f.api.siteMaintenanceOpenChecks(f.DB);
+            await f.run(
+              "UPDATE study_writer_lease SET expires_at=? WHERE id='study'",
+              Date.now() - 1,
+            );
+            const value = await f.DB.prepare(checks[0].sql)
+              .bind(...checks[0].bindings)
+              .first();
+            assert.equal(Object.values(value)[0], 0);
+            await f.api.assertMaintenanceOpen(f.DB);
+          }
           calls.push([owner, id]);
           return [id];
         },
@@ -386,9 +436,22 @@ test("candidate advancement requires maintenance, registered smoke identity, csr
   assert.notEqual((await invoke(BOB)).status, 200);
   assert.notEqual((await invoke(ALICE, false)).status, 200);
   assert.notEqual((await invoke(ALICE, true, true)).status, 200);
+  assert.notEqual(
+    (await invoke(ALICE, true, false, { intakeId: crypto.randomUUID() }))
+      .status,
+    200,
+  );
+  assert.notEqual(
+    (await invoke(ALICE, true, false, { operationId: crypto.randomUUID() }))
+      .status,
+    200,
+  );
   assert.deepEqual(calls, []);
   assert.equal((await invoke(ALICE)).status, 200);
   assert.deepEqual(calls, [[ALICE, intakeId]]);
+  expireDuring = true;
+  assert.notEqual((await invoke(ALICE)).status, 200);
+  assert.equal(calls.length, 1);
   await f.run(
     "DELETE FROM task_sync_state WHERE id=?",
     f.api.RELEASE_SMOKE_KEY,

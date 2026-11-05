@@ -25,7 +25,6 @@ import {
   assertRangeAcceptance,
 } from "./range-activation-preflight.mjs";
 import { runRangeBrowserAcceptance } from "./range-browser-acceptance.mjs";
-import { verifyRangeCandidateAcceptance } from "./range-candidate-acceptance.mjs";
 import { verifyLocalRangeIntegration } from "./range-local-integration-evidence.mjs";
 import {
   serializeRangeActivation,
@@ -166,7 +165,7 @@ export async function runLargeActivation({
   health = runLargePrivateHealth,
   verifyRangeAcceptance = runRangeBrowserAcceptance,
   verifyRangeEndToEnd = verifyLocalRangeIntegration,
-  verifyCandidateAcceptance = verifyRangeCandidateAcceptance,
+  verifyCandidateAcceptance,
   build = prepare,
   post = (artifact) =>
     cloudflare(
