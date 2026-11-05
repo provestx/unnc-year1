@@ -1,5 +1,10 @@
 <!-- 总纲：这个项目的一切进步要为了做到更好的人文关怀。 -->
 
+## 2026-11-05：理解功能 PR 的相关检查遇到自动上传测试替身漂移
+
+- [42064584114](https://github.com/provestx/unnc-year1/actions/runs/42064584114)，候选与实际 checkout `8b102dc70f8036c32496c9697bafc259353e9b17`，基线 `311106ac4a83fe72ba9df2679232b285e22cfa01`：格式、安装、类型、lint 和构建通过。宽覆盖 Node 批次中的 `automatic-upload-runner` 为 198/200，SQLite 与 D1 各一项失败；后续 351 个 Node 文件及浏览器步骤未运行，不计为通过。
+- 已确认失败于测试替身的 `db` getter，而非租约 SQL：主线的 `runAutomaticUploads` 现在先把数据库对象传给围栏就绪检查；该合成 fixture 已启用并行开关，围栏检查短路，旧 getter 却在参数求值时抛错。将替身改为允许读取对象、但任何 `prepare` 都立即抛错，继续验证不读取数据库、不获取租约；不修改调度、围栏或生产权限行为。本地两项 SQLite/D1 定向验证通过；后续候选检查另行核对。
+
 ## 2026-11-04：精细追问候选相关检查失败
 
 - [41859506742](https://github.com/provestx/unnc-year1/actions/runs/41859506742)，候选 `c1e12728`：构建及格式通过，相关 Node 批次 59/61；浏览器批次尚未执行。精细追问提交去掉刷新后，候选题和历史读取也被跳过，`learning-background-refresh` 断言失败；恢复必要后台刷新，不将其当作多余的会话读取。
