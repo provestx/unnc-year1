@@ -1235,6 +1235,53 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(f.calls(), 0);
   });
 
+  test(`${runtime}: an already selected worker can start after an empty ledger observation`, async (t) => {
+    const f = await setup(t, runtime, { syntheticParallelEnabled: false });
+    const uploaded = await f.upload(true, COURSE_ID, ALICE);
+    const original = f.repository.compareAutomatic.bind(f.repository);
+    let signalSelected, releaseWorker;
+    const selected = new Promise((resolve) => (signalSelected = resolve));
+    const paused = new Promise((resolve) => (releaseWorker = resolve));
+    let first = true;
+    f.repository.compareAutomatic = async (...args) => {
+      if (first) {
+        first = false;
+        signalSelected();
+        await paused;
+      }
+      return original(...args);
+    };
+    const oldWork = f.api.runAutomaticUploads(f.repository, f.direct, false);
+    try {
+      await selected;
+      assert.equal(
+        (
+          await f.DB.prepare(
+            "SELECT count(*) AS n FROM material_model_calls",
+          ).first()
+        ).n,
+        0,
+      );
+      assert.equal(f.calls(), 0);
+      assert.equal(
+        await f.api.acquireAutomaticRunner(f.DB, new Date(), 1),
+        null,
+      );
+    } finally {
+      releaseWorker();
+    }
+    await oldWork;
+    assert.equal(
+      f.calls(),
+      1,
+      "the previously selected worker continued after the observation",
+    );
+    assert.equal(
+      (await f.repository.load(uploaded.intakeId)).status.state,
+      "committed",
+    );
+  });
+
   test(`${runtime}: two slots racing the same intake claim only once`, async (t) => {
     const f = await setup(t, runtime);
     const upload = await f.upload(true);
