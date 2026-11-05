@@ -150,8 +150,9 @@ try {
     (task) =>
       document.activeElement?.dataset?.taskOpen === task.id &&
       !!document.activeElement?.closest(".today-calendar") &&
-      document.activeElement?.textContent?.includes(task.title),
-    receipt.task,
+      document.activeElement?.querySelector(".calendar-review-title")
+        ?.textContent === task.displayTitle,
+    { id: receipt.task.id, displayTitle: `复测 · ${source.filename}` },
   );
   assert.ok(await (await firstRequest).response());
   await calendar.locator(`[data-task-open="${receipt.task.id}"]`).click();
