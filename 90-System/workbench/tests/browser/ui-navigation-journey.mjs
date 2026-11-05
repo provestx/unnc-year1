@@ -74,7 +74,7 @@ try {
     await page
       .getByRole("heading", { name: "建一门课，开始整理资料" })
       .waitFor();
-    await page.getByRole("region", { name: "新建课程", exact: true }).waitFor();
+    await page.getByRole("button", { name: "新建课程", exact: true }).waitFor();
     assert.equal(
       await page
         .getByRole("checkbox", { name: "全选当前页", exact: true })

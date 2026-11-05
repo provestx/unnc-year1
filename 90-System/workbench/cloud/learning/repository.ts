@@ -5,6 +5,7 @@ import { ReviewPreferenceStore } from "./review-preferences";
 import type { ReviewPreferencesRequest } from "../../lib/learning/review-preferences";
 import { storedRecallModeSchema } from "../../lib/learning/legacy-mode";
 import { learningHistoryStatus } from "../../lib/learning/history-status";
+import { learningContinuation } from "../../lib/learning/continuation";
 import { timeLearning } from "./timing";
 import { z } from "zod";
 import { sha256, uuid } from "../../lib/stage2-contracts";
@@ -1070,6 +1071,8 @@ export class D1LearningRepository implements LearningRepository {
           },
           source: session.source,
           status: learningHistoryStatus(session),
+          continuation: learningContinuation(session),
+          jobOperationId: session.job?.operationId ?? null,
           ...(session.guided
             ? {
                 followupPrompt: Array.from(session.guided.prompt)

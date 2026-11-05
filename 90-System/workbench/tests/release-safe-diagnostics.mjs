@@ -443,6 +443,49 @@ import {
   releasePhase,
   SafeReleaseDiagnostic,
 } from "../scripts/release-safe-diagnostics.mjs";
+import { cloudflare } from "../scripts/release-backup.mjs";
+test("container error diagnostics emit fixed terms without provider secrets", async () => {
+  const logs = [];
+  const response = async () =>
+    Response.json(
+      {
+        success: false,
+        errors: [
+          {
+            code: 1607,
+            message:
+              "Invalid image registry token=synthetic-secret https://private.example/a?key=secret account hidden-account",
+          },
+        ],
+      },
+      { status: 400 },
+    );
+  await assert.rejects(
+    releasePhase(
+      "container-create",
+      () =>
+        cloudflare("/containers/applications", { method: "POST" }, response),
+      { log: (line) => logs.push(line) },
+    ),
+  );
+  const result = JSON.parse(logs.at(-1));
+  assert.deepEqual(result.providerCodes, [1607]);
+  assert.deepEqual(result.providerMessageTerms, [
+    "account",
+    "image",
+    "invalid",
+    "registry",
+  ]);
+  assert.ok(
+    logs.every(
+      (line) => !/synthetic-secret|private\.example|hidden-account/.test(line),
+    ),
+  );
+  await assert.rejects(
+    cloudflare("/other", { method: "POST" }, response),
+    (error) => !Object.hasOwn(error, "serviceMessageTerms"),
+  );
+});
 test("diagnostics expose only fixed stage and safe code, never raw secrets", async () => {
   const logs = [];
   await assert.rejects(
@@ -503,4 +546,24 @@ test("known and unknown failures remain distinct without exposing input", async 
     (error) => error.code === "UNCONFIRMED",
   );
   assert.ok(logs.every((line) => !line.includes("private")));
+});
+test("provider failures expose only bounded numeric service codes", async () => {
+  const logs = [];
+  await assert.rejects(
+    releasePhase(
+      "container-create",
+      async () => {
+        throw Object.assign(Error("private response"), {
+          httpStatus: 400,
+          serviceCodes: [12345, "secret", -1, 12345, 9999999999],
+        });
+      },
+      { log: (line) => logs.push(line) },
+    ),
+    (error) => error.code === "PROVIDER_HTTP_400",
+  );
+  assert.deepEqual(JSON.parse(logs[1]).providerCodes, [12345]);
+  assert.ok(
+    logs.every((line) => !line.includes("secret") && !line.includes("private")),
+  );
 });

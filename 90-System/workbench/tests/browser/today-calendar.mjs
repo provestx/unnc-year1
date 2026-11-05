@@ -127,20 +127,33 @@ try {
   const receipt = await arranged.json();
   await calendar.locator(`[data-task-open="${receipt.task.id}"]`).waitFor();
   await calendar.locator(`[data-task-open="${receipt.task.id}"]`).click();
+  const refreshReview = () =>
+    page.evaluate((accountId) => {
+      window.dispatchEvent(
+        new CustomEvent("workbench-private-write", {
+          detail: {
+            accountId,
+            prefixes: ["learning:"],
+            writePath: "/api/local/v2/learning/arrange-review",
+          },
+        }),
+      );
+    }, session.account.id);
   let firstIntercepted;
-  const firstRequest = new Promise((resolve) => {
-    firstIntercepted = resolve;
-  });
+  const firstResponse = page.waitForResponse(
+    (response) => response.request() === firstIntercepted,
+  );
   await page.route(
     "**/api/local/v2/learning/review-plan?*",
     async (route) => {
-      firstIntercepted(route.request());
+      firstIntercepted = route.request();
       await new Promise((resolve) => setTimeout(resolve, 800));
       await route.continue();
     },
     { times: 1 },
   );
   await page.getByRole("button", { name: "返回首页", exact: true }).click();
+  await refreshReview();
   await calendar.waitFor();
   assert.equal(
     await calendar.locator(".calendar-summary h3").innerText(),
@@ -150,26 +163,30 @@ try {
     (task) =>
       document.activeElement?.dataset?.taskOpen === task.id &&
       !!document.activeElement?.closest(".today-calendar") &&
-      document.activeElement?.textContent?.includes(task.title),
-    receipt.task,
+      document.activeElement?.querySelector(".calendar-review-title")
+        ?.textContent === task.displayTitle,
+    { id: receipt.task.id, displayTitle: `复测 · ${source.filename}` },
   );
-  assert.ok(await (await firstRequest).response());
+  assert.ok((await firstResponse).ok());
   await calendar.locator(`[data-task-open="${receipt.task.id}"]`).click();
+  let secondIntercepted;
   await page.route(
     "**/api/local/v2/learning/review-plan?*",
     async (route) => {
+      secondIntercepted = route.request();
       await new Promise((resolve) => setTimeout(resolve, 800));
       await route.continue();
     },
     { times: 1 },
   );
-  const delayedReview = page.waitForResponse((response) =>
-    new URL(response.url()).pathname.endsWith("/learning/review-plan"),
+  const delayedReview = page.waitForResponse(
+    (response) => response.request() === secondIntercepted,
   );
   await page.getByRole("button", { name: "返回首页", exact: true }).click();
+  await refreshReview();
   const tasksTab = calendar.locator(".calendar-day.is-selected:visible");
   await tasksTab.click();
-  await delayedReview;
+  assert.ok((await delayedReview).ok());
   await page.evaluate(
     () =>
       new Promise((resolve) =>
@@ -253,7 +270,7 @@ try {
     .locator(`[data-task-open="${receipt.task.id}"]`)
     .waitFor();
   await undatedReview
-    .getByRole("button", { name: "调整复习日期", exact: true })
+    .getByRole("button", { name: "调整日期", exact: true })
     .click();
   const editor = calendar.getByRole("region", {
     name: "调整复习日期",

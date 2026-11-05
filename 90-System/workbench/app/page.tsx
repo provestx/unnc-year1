@@ -6,6 +6,8 @@ import {
   PERSONAL_MATERIAL_FORMAT,
 } from "@/lib/materials/wire-format";
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useId,
@@ -13,6 +15,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type ComponentType,
 } from "react";
 import { flushSync } from "react-dom";
 import {
@@ -44,8 +47,6 @@ import {
   SidebarTrigger,
 } from "@/components/ui/sidebar";
 import { Button } from "@/components/ui/button";
-import { CoursesView } from "./courses-view";
-import { AccountTasksView } from "./account/tasks-view";
 import {
   WorkbenchNavigation,
   WorkbenchSettingsLink,
@@ -66,14 +67,8 @@ import { FirstPracticeProvider } from "./account/first-practice-state";
 import { BackgroundIntakeUploadProvider } from "../hooks/use-background-intake-uploads";
 import { FirstUseGuide } from "./account/FirstUseGuide";
 import { ContinueLearning } from "./account/ContinueLearning";
-import { AccountStatusView } from "./account/status-view";
-import { AccountManagement } from "./account/management-view";
-import { GradingReportPage } from "./learning/GradingReportPage";
-import { PrivateLearningPanel } from "./learning/PrivateLearningPanel";
-import { UnderstandingRecords } from "./learning/UnderstandingRecords";
 import { SiteMaintenance } from "./account/site-maintenance";
-import { Stage2Workspace, type MaterialChange } from "./stage2-workspace";
-import { ProcessingQueue } from "./intake/ProcessingQueue";
+import type { MaterialChange } from "./stage2-workspace";
 import {
   useStage2Access,
   readStage2Access,
@@ -81,8 +76,6 @@ import {
   Stage2IdentityError,
   type Stage2Access,
 } from "../hooks/use-stage2-access";
-import { HistoryView } from "./history-view";
-import { TaskDetailView } from "./task-detail-view";
 import { WorkbenchLoadingScreen } from "@/components/workbench-loading-screen";
 import {
   WorkbenchPageTransition,
@@ -111,6 +104,85 @@ import "./course-workspace.css";
 import "./practice-workspace.css";
 import "./today-workspace.css";
 import "./paper-workbench.css";
+function lazyView<P extends object>(
+  load: () => Promise<{ default: ComponentType<P> }>,
+) {
+  const View = lazy(load);
+  return function LazyView(props: P) {
+    return (
+      <Suspense fallback={<p role="status">正在加载…</p>}>
+        <View {...props} />
+      </Suspense>
+    );
+  };
+}
+const CoursesView = lazyView<
+  Parameters<typeof import("./courses-view").CoursesView>[0]
+>(() => import("./courses-view").then((m) => ({ default: m.CoursesView })));
+const AccountTasksView = lazyView<
+  Parameters<typeof import("./account/tasks-view").AccountTasksView>[0]
+>(() =>
+  import("./account/tasks-view").then((m) => ({ default: m.AccountTasksView })),
+);
+const AccountStatusView = lazyView<
+  Parameters<typeof import("./account/status-view").AccountStatusView>[0]
+>(() =>
+  import("./account/status-view").then((m) => ({
+    default: m.AccountStatusView,
+  })),
+);
+const AccountManagement = lazyView<
+  Parameters<typeof import("./account/management-view").AccountManagement>[0]
+>(() =>
+  import("./account/management-view").then((m) => ({
+    default: m.AccountManagement,
+  })),
+);
+const GradingReportPage = lazyView<
+  Parameters<typeof import("./learning/GradingReportPage").GradingReportPage>[0]
+>(() =>
+  import("./learning/GradingReportPage").then((m) => ({
+    default: m.GradingReportPage,
+  })),
+);
+const PrivateLearningPanel = lazyView<
+  Parameters<
+    typeof import("./learning/PrivateLearningPanel").PrivateLearningPanel
+  >[0]
+>(() =>
+  import("./learning/PrivateLearningPanel").then((m) => ({
+    default: m.PrivateLearningPanel,
+  })),
+);
+const UnderstandingRecords = lazyView<
+  Parameters<
+    typeof import("./learning/UnderstandingRecords").UnderstandingRecords
+  >[0]
+>(() =>
+  import("./learning/UnderstandingRecords").then((m) => ({
+    default: m.UnderstandingRecords,
+  })),
+);
+const Stage2Workspace = lazyView<
+  Parameters<typeof import("./stage2-workspace").Stage2Workspace>[0]
+>(() =>
+  import("./stage2-workspace").then((m) => ({ default: m.Stage2Workspace })),
+);
+const ProcessingQueue = lazyView<
+  Parameters<typeof import("./intake/ProcessingQueue").ProcessingQueue>[0]
+>(() =>
+  import("./intake/ProcessingQueue").then((m) => ({
+    default: m.ProcessingQueue,
+  })),
+);
+const HistoryView = lazyView<
+  Parameters<typeof import("./history-view").HistoryView>[0]
+>(() => import("./history-view").then((m) => ({ default: m.HistoryView })));
+const TaskDetailView = lazyView<
+  Parameters<typeof import("./task-detail-view").TaskDetailView>[0]
+>(() =>
+  import("./task-detail-view").then((m) => ({ default: m.TaskDetailView })),
+);
 const nav = [
   { id: "today", label: "今天", icon: CalendarDays },
   { id: "tasks", label: "任务中心", icon: CalendarDays },
@@ -188,6 +260,7 @@ function WorkbenchContent() {
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
     [taskReadError, setTaskReadError] = useState("");
+  const [taskShellOnly, setTaskShellOnly] = useState(false);
   const [maintenanceBlocked, setMaintenanceBlocked] = useState(false);
   const [calendarChecking, setCalendarChecking] = useState(false);
   const [calendarView, setCalendarView] = useState<{
@@ -894,6 +967,14 @@ function WorkbenchContent() {
     uploadRequest?.scope === uploadScopeKey &&
     uploadRequest.view === view &&
     uploadRequest.open;
+  const [workspaceScope, setWorkspaceScope] = useState<string | null>(null);
+  const workspaceNeeded =
+    uploadOpen ||
+    tutorialMode ||
+    ["courses", "practice", "report", "processing", "monitor"].includes(view);
+  const retainWorkspace = workspaceNeeded || workspaceScope === uploadScopeKey;
+  if (workspaceNeeded && workspaceScope !== uploadScopeKey)
+    setWorkspaceScope(uploadScopeKey);
   const onUploadOpenChange = useCallback(
     (open: boolean) => {
       if (open && view !== "today" && !protections.current.intake)
@@ -939,6 +1020,7 @@ function WorkbenchContent() {
     // Clear the private tree before document navigation can stall rendering.
     flushSync(() => {
       setData(null);
+      setTaskShellOnly(false);
       setAccountSession(null);
       setStage2Confirmation(null);
       setPrivateCourses(null);
@@ -1130,6 +1212,7 @@ function WorkbenchContent() {
         if (sequence === readSequence.current && !sessionEnded.current) {
           if (d.account) sessionIdentity.current = d.account.id;
           setData(d);
+          setTaskShellOnly(false);
           const currentSession = confirmedAccountSession.current;
           if (
             confirmedSession.current &&
@@ -1270,8 +1353,16 @@ function WorkbenchContent() {
       return false;
     } finally {
       clearTimeout(timeout);
+      // A task mutation can supersede the initial full read. Keep loading the
+      // catalog after the lightweight shell rather than leaving it incomplete.
+      if (
+        taskShellOnly &&
+        sequence === readSequence.current &&
+        !sessionEnded.current
+      )
+        void refresh(false);
     }
-  }, [login]);
+  }, [login, refresh, taskShellOnly]);
 
   // The server remains the authority for the date. The local clock only
   // triggers a fresh read when Beijing's day appears to have changed.
@@ -1705,7 +1796,8 @@ function WorkbenchContent() {
             confirmedReadScope.current = nextReadScope;
           }
           const cachedWorkspace = readTaskWorkspace(session.account.id);
-          if (cachedWorkspace)
+          if (cachedWorkspace) {
+            setTaskShellOnly(false);
             setData(
               (current) =>
                 current ?? {
@@ -1713,6 +1805,7 @@ function WorkbenchContent() {
                   userRole: session.account.role,
                 },
             );
+          }
           confirmedSession.current = true;
           confirmedAccountSession.current = session;
           const freshWorkspace = pendingWorkspace.current;
@@ -1720,6 +1813,72 @@ function WorkbenchContent() {
           if (freshWorkspace?.account?.id === session.account.id) {
             confirmedWorkspace.current = freshWorkspace;
             cacheTaskWorkspace(session.account.id, freshWorkspace);
+          }
+          // A fresh task-only read can reveal Today while the full catalog is
+          // still loading. It is never cached as a complete workspace and may
+          // not replace a confirmed full or device-cached snapshot.
+          if (!cachedWorkspace && !freshWorkspace && access) {
+            const sequence = readSequence.current;
+            void fetch("/api/local/tasks/data", {
+              cache: "no-store",
+              credentials: "same-origin",
+              signal: AbortSignal.timeout(20000),
+            })
+              .then(async (response) => {
+                if (response.status === 401 || response.status === 403) {
+                  if (active && sequence === readSequence.current) login();
+                  return;
+                }
+                if (!response.ok) return;
+                const value = (await response.json()) as Partial<Data>;
+                if (
+                  !active ||
+                  sessionEnded.current ||
+                  sequence !== readSequence.current ||
+                  confirmedWorkspace.current ||
+                  confirmedAccountSession.current?.account.id !==
+                    session.account.id ||
+                  confirmedAccountSession.current?.csrfToken !==
+                    session.csrfToken ||
+                  confirmedReadScope.current?.grantRevision !==
+                    access.principal.grantRevision ||
+                  value.account?.id !== session.account.id ||
+                  !Array.isArray(value.tasks) ||
+                  !value.sync ||
+                  typeof value.today !== "string" ||
+                  !value.today ||
+                  typeof value.end !== "string" ||
+                  typeof value.readAt !== "string"
+                )
+                  return;
+                setTaskShellOnly(true);
+                setData(
+                  (current) =>
+                    current ?? {
+                      today: value.today!,
+                      end: value.end!,
+                      readAt: value.readAt!,
+                      week: "未登记",
+                      project: "我的课程空间",
+                      storageMode: "cloud",
+                      account: value.account,
+                      userRole: "user",
+                      accountPreview: true,
+                      courses: [],
+                      questions: [],
+                      sessions: [],
+                      feedback: [],
+                      recordings: null,
+                      cloudSync: null,
+                      tasks: value.tasks!,
+                      taskSync: value.taskSync,
+                      sync: value.sync!,
+                    },
+                );
+              })
+              .catch(() => {
+                /* Full workspace read remains authoritative. */
+              });
           }
           setStage2Confirmation((previous) =>
             JSON.stringify(previous) === JSON.stringify(access)
@@ -2267,7 +2426,9 @@ function WorkbenchContent() {
                   {leaveNotice}
                 </p>
               )}
-              {!data ? null : (
+              {taskShellOnly && view !== "today" ? (
+                <p role="status">{error || "正在读取课程与资料…"}</p>
+              ) : !data ? null : (
                 <WorkbenchPageTransition
                   location={location}
                   cacheScope={uploadScopeKey}
@@ -2784,7 +2945,7 @@ function WorkbenchContent() {
                         onBeforeWithdraw={async () => true}
                       />
                     )}
-                  {stage2 && accountSession?.csrfToken && (
+                  {stage2 && accountSession?.csrfToken && retainWorkspace && (
                     <CourseWorkspaceSurface
                       target={view === "courses" ? courseMaterialSlot : null}
                       hidden={

@@ -730,6 +730,7 @@ async function dispatch(
                 sessionId: input.beforeSessionId,
               }
             : undefined,
+          request.headers.get("X-Learning-Continuation") === "1",
         ),
       });
     }

@@ -1,6 +1,9 @@
 // Fixed diagnostic vocabulary only. Never log driver messages, paths, payloads,
 // response bodies, Error stacks or JSON parser excerpts outside this allowlist.
-import { ReleaseOperationError } from "./release-backup.mjs";
+import {
+  ReleaseOperationError,
+  containerDiagnosticTerms,
+} from "./release-backup.mjs";
 const phases = new Set([
   "authorize-dispatch",
   "verify-source",
@@ -469,6 +472,8 @@ export async function releasePhase(phase, work, { log = console.log } = {}) {
   } catch (error) {
     const nested = error instanceof SafeReleaseDiagnostic ? error : null;
     let code = "UNCONFIRMED";
+    let providerCodes;
+    let providerMessageTerms;
     try {
       code =
         nested?.code ??
@@ -482,6 +487,29 @@ export async function releasePhase(phase, work, { log = console.log } = {}) {
         )
           ? `PROVIDER_HTTP_${error.httpStatus}`
           : "UNCONFIRMED");
+      if (
+        /^PROVIDER_HTTP_\d{3}$/.test(code) &&
+        Array.isArray(error?.serviceCodes)
+      ) {
+        const codes = error.serviceCodes.filter(
+          (value) =>
+            Number.isSafeInteger(value) && value > 0 && value <= 999999999,
+        );
+        if (codes.length) providerCodes = [...new Set(codes)].slice(0, 10);
+      }
+      if (
+        phase === "container-create" &&
+        error instanceof ReleaseOperationError &&
+        Array.isArray(error.serviceMessageTerms)
+      ) {
+        const allowed = new Set(containerDiagnosticTerms);
+        const terms = [
+          ...new Set(
+            error.serviceMessageTerms.filter((term) => allowed.has(term)),
+          ),
+        ];
+        if (terms.length) providerMessageTerms = terms.slice(0, 30);
+      }
     } catch {
       /* Foreign error accessors never escape the safe fallback. */
     }
@@ -492,6 +520,8 @@ export async function releasePhase(phase, work, { log = console.log } = {}) {
         phase: diagnostic.phase,
         outcome: "failed",
         code: diagnostic.code,
+        ...(providerCodes ? { providerCodes } : {}),
+        ...(providerMessageTerms ? { providerMessageTerms } : {}),
       }),
     );
     throw diagnostic;

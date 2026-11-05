@@ -149,6 +149,18 @@ const historyEntry = z
         followupPrompt: z.string().min(1).max(360).optional(),
         sourceAvailable: z.boolean(),
         readOnly: z.boolean(),
+        continuation: z
+          .object({
+            status: z.enum(learningHistoryStatuses),
+            label: z.string().min(1).max(120),
+            detail: z.string().min(1).max(200),
+            position: z.string().max(120).nullable(),
+            action: z.enum(["history", "report", "resume"]),
+            actionLabel: z.string().min(1).max(120),
+          })
+          .strict()
+          .optional(),
+        jobOperationId: uuid.nullable().optional(),
       })
       .strict()
       .refine(
@@ -413,6 +425,7 @@ export function createLearningClient(options: {
               "X-Learning-History": understandingHistory
                 ? "understanding-summary"
                 : "summary",
+              "X-Learning-Continuation": "1",
             },
           }
         : {}),

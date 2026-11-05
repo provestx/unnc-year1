@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { runLargeMigration } from "../scripts/large-upload-0024-workflow.mjs";
 import { DatabaseSync } from "node:sqlite";
+import { closedWorkerSource } from "../scripts/large-closed-source.mjs";
 import {
   assertNoUnfinishedLargeRelease,
   largeReleaseCheckpointKey,
@@ -99,6 +100,44 @@ test("migration uses closed matching source, lease and new-only mode", async () 
     "lease",
   ]);
   await assertNoUnfinishedLargeRelease({ query: x.query });
+});
+test("migration retains the recovered Worker's older verified source identity", async () => {
+  const x = fixture(),
+    old = "b".repeat(40);
+  const previous = {
+    phase: "container-create-starting",
+    requestSha256: "d".repeat(64),
+    sourceSha: old,
+    candidateVersionId: "synthetic",
+    kind: "pdf",
+    name: "unnc-study-large-pdf",
+  };
+  const record = {
+    phase: "container-health-verified",
+    sourceSha: old,
+    candidateVersionId: "synthetic",
+    rejectedContainerRecovery: {
+      status: 400,
+      originalRequestHashRecorded: true,
+      requestEvidenceMethod: "recorded-hash",
+      reconstructedRequestSha256: "d".repeat(64),
+      recoverySourceSha: sha,
+      recoveryRunId: "122",
+      priorCheckpoint: previous,
+    },
+  };
+  await x.query("UPDATE task_sync_state SET payload=? WHERE id=?", [
+    JSON.stringify(record),
+    largeReleaseCheckpointKey,
+  ]);
+  x.version.annotations["workers/message"] = `UNNC Study 1.1 ${old}`;
+  x.args.closedSource = (checkpoint, current) =>
+    closedWorkerSource(checkpoint, current, { run: () => "" });
+  assert.equal((await runLargeMigration(x.args)).sourceRevision, sha);
+  const row = await x.query("SELECT payload FROM task_sync_state WHERE id=?", [
+    largeReleaseCheckpointKey,
+  ]);
+  assert.equal(JSON.parse(row.results[0].payload).sourceSha, old);
 });
 test("uncertain migration keeps intent and blocks ordinary publishing", async () => {
   const x = fixture();

@@ -56,6 +56,10 @@ export const browserRegressionNames = Object.freeze([
   "monitor-cold-warm",
   "history-background-identity",
   "large-upload-selection",
+  "today-calendar",
+  "calendar-independent-reads",
+  "today-first-paint",
+  "learning-continuation",
 ]);
 export function selectBrowserRegression(cwd = process.cwd()) {
   const files = browserRegressionNames.map(

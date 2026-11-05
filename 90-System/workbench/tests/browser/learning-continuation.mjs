@@ -137,7 +137,8 @@ try {
     .fill("Synthetic saved answer for question two.");
   await page
     .getByRole("region", { name: "回忆练习作答页" })
-    .getByText("作答已自动保存并确认", { exact: true })
+    .locator(".practice-save-feedback-message")
+    .filter({ hasText: "作答已自动保存并确认" })
     .waitFor();
   // Only these transient phase reads are frozen. Never enqueue/replay a job.
   current = await api("learning/session?sessionId=" + opened.receipt.sessionId);
@@ -152,13 +153,32 @@ try {
       answerIds: snapshot.session.answers.map((answer) => answer.answerId),
       delivery: state === "queued" ? "not_sent" : "possibly_sent",
     };
-    await page.route("**/api/local/v2/learning/session?*", async (route) => {
+    await page.route("**/api/local/v2/learning/history", async (route) => {
       // Preserve the real authenticated response's owner/grant binding. Only
       // the declared transient job state is synthetic; no job is submitted.
       const response = await route.fetch();
       assert.equal(response.status(), 200);
+      const history = await response.json();
+      const entry = history.history.find(
+        (item) => item.sessionId === snapshot.session.sessionId,
+      );
+      const status = state === "running" ? "grading" : state;
+      entry.summary.status = status;
+      entry.summary.jobOperationId = operationId;
+      entry.summary.continuation = {
+        ...entry.summary.continuation,
+        status,
+        label: {
+          queued: "排队批改中",
+          grading: "批改中",
+          unknown: "批改结果待确认",
+        }[status],
+        position: null,
+        action: "report",
+        actionLabel: "查看本轮批改状态",
+      };
       try {
-        await route.fulfill({ response, json: snapshot });
+        await route.fulfill({ response, json: history });
       } catch (error) {
         // Navigation may cancel the request while its authenticated read is in flight.
         if (!String(error).includes("Route is already handled")) throw error;
@@ -180,7 +200,7 @@ try {
       "/practice/reports/" + current.session.sessionId,
     );
     assert.equal(new URL(page.url()).searchParams.get("rop"), operationId);
-    await page.unroute("**/api/local/v2/learning/session?*");
+    await page.unroute("**/api/local/v2/learning/history");
   }
   await page.route("**/api/local/v2/learning/history", (route) =>
     route.fulfill({ status: 503, body: "Synthetic read failure" }),
@@ -233,6 +253,9 @@ try {
     name: "掌握情况",
     exact: true,
   });
+  // The monitor opens on the review-needed filter; this synthetic result has
+  // no review-needed questions, so inspect all questions for its evidence.
+  await evidencePanel.getByRole("button", { name: /^全部题目/ }).click();
   await evidencePanel.locator(".monitor-evidence > li").first().waitFor();
   const evidenceCount = await evidencePanel
     .locator(".monitor-evidence > li")
@@ -488,7 +511,8 @@ try {
   await page.getByRole("button", { name: "重试自动保存", exact: true }).click();
   await page
     .getByRole("region", { name: "回忆练习作答页" })
-    .getByText("作答已自动保存并确认", { exact: true })
+    .locator(".practice-save-feedback-message")
+    .filter({ hasText: "作答已自动保存并确认" })
     .waitFor();
   conflictSession = (
     await api("learning/session?sessionId=" + conflictSessionId)
@@ -523,7 +547,8 @@ try {
   await firstEditor.fill("");
   await page
     .getByRole("region", { name: "回忆练习作答页" })
-    .getByText("作答已自动保存并确认", { exact: true })
+    .locator(".practice-save-feedback-message")
+    .filter({ hasText: "作答已自动保存并确认" })
     .waitFor();
   let releaseReply, committed;
   const replyGate = new Promise((resolve) => {
@@ -549,7 +574,8 @@ try {
   releaseReply();
   await page
     .getByRole("region", { name: "回忆练习作答页" })
-    .getByText("作答已自动保存并确认", { exact: true })
+    .locator(".practice-save-feedback-message")
+    .filter({ hasText: "作答已自动保存并确认" })
     .waitFor();
   await page.unroute("**/api/local/v2/learning/answer", holdAnswerReply);
   conflictSession = (
@@ -610,7 +636,8 @@ try {
   }
   await page
     .getByRole("region", { name: "回忆练习作答页" })
-    .getByText("作答已自动保存并确认", { exact: true })
+    .locator(".practice-save-feedback-message")
+    .filter({ hasText: "作答已自动保存并确认" })
     .waitFor();
   await page.unroute("**/api/local/v2/learning/answer", loseSaveReplies);
   assert.equal(retryBodies.length, 3);

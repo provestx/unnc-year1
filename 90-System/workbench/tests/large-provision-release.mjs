@@ -1,9 +1,67 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { runLargeProvisionRelease } from "../scripts/run-large-provision-release.mjs";
+import { createHash } from "node:crypto";
+import { accountId } from "../scripts/release-backup.mjs";
+import { prepareContainerApplicationRequests } from "../scripts/large-container-application-candidate.mjs";
+import {
+  runLargeProvisionRelease,
+  verifyRejectedContainerRun,
+} from "../scripts/run-large-provision-release.mjs";
 
 const sha = "a".repeat(40);
+test("historical response proof requires the exact failed run and 400 stage", () => {
+  const prior = { runId: "122", sourceSha: sha };
+  const metadata = {
+    status: "completed",
+    conclusion: "failure",
+    event: "workflow_dispatch",
+    workflowName: "Publish site",
+    headSha: sha,
+    jobs: [{ name: "large-provision", conclusion: "failure" }],
+  };
+  const log =
+    'large-provision\tjob\t{"event":"release-step","phase":"container-create","outcome":"started"}\nlarge-provision\tjob\t{"event":"release-step","phase":"container-create","outcome":"failed","code":"PROVIDER_HTTP_400"}';
+  const run = (_file, args) =>
+    args[0] === "api"
+      ? JSON.stringify({ run_attempt: 1, head_sha: sha })
+      : args.includes("--json")
+        ? JSON.stringify(metadata)
+        : log;
+  verifyRejectedContainerRun(prior, { run });
+  assert.throws(() =>
+    verifyRejectedContainerRun(prior, {
+      run: (_file, args) =>
+        args[0] === "api"
+          ? JSON.stringify({ run_attempt: 1, head_sha: sha })
+          : args.includes("--json")
+            ? JSON.stringify(metadata)
+            : log.replace("400", "403"),
+    }),
+  );
+  assert.throws(() =>
+    verifyRejectedContainerRun(
+      { ...prior, sourceSha: "b".repeat(40) },
+      { run },
+    ),
+  );
+  const rejected = {
+    ...prior,
+    phase: "container-create-rejected",
+    rejectedContainerRecovery: { recoverySourceSha: sha },
+  };
+  const recordedRun = (_file, args) =>
+    args[0] === "api"
+      ? JSON.stringify({ run_attempt: 1, head_sha: sha })
+      : args.includes("--json")
+        ? JSON.stringify(metadata)
+        : log.replace(
+            '"PROVIDER_HTTP_400"}',
+            '"PROVIDER_HTTP_400","providerCodes":[1607]}',
+          );
+  verifyRejectedContainerRun(rejected, { run: recordedRun });
+  assert.throws(() => verifyRejectedContainerRun(rejected, { run }));
+});
 const env = {
   GITHUB_ACTIONS: "true",
   GITHUB_EVENT_NAME: "workflow_dispatch",
@@ -30,7 +88,7 @@ const after = {
       name: `LARGE_${name}_CONTAINER`,
       type: "durable_object_namespace",
       class_name: `Large${type}Container`,
-      namespace_id: String(i),
+      namespace_id: String(i + 1).repeat(32),
     })),
     script_runtime: { assets: { foo: "retained", run_worker_first: true } },
   },
@@ -122,6 +180,177 @@ function fixture({ failCreate = false } = {}) {
   };
   return { options, events, sql };
 }
+test("confirmed 400 recovery preserves evidence and makes a single coordinated attempt", async () => {
+  for (const mode of [
+    "success",
+    "unknown",
+    "evidence",
+    "version",
+    "missing-hash",
+    "legacy-unverified",
+    "wrong-hash",
+    "retry-1607",
+    "retry-denied",
+    "retry-duplicate",
+    "retry-changed-hash",
+  ]) {
+    const f = fixture();
+    const previous = "11111111-1111-4111-8111-111111111111";
+    const current = "22222222-2222-4222-8222-222222222222";
+    const images = Object.fromEntries(
+      ["pdf", "office", "image"].map((kind) => [
+        kind,
+        `registry.cloudflare.com/${accountId}/unnc-${kind}@sha256:${"b".repeat(64)}`,
+      ]),
+    );
+    const request = prepareContainerApplicationRequests({
+      version: after,
+      images,
+    })[0].request;
+    const prior = {
+      phase: "container-create-starting",
+      kind: "pdf",
+      name: "unnc-study-large-pdf",
+      runId: "122",
+      owner: "old",
+      sourceSha: sha,
+      activeVersionId: previous,
+      candidateVersionId: current,
+      images,
+      requestSha256: createHash("sha256")
+        .update(JSON.stringify(request))
+        .digest("hex"),
+    };
+    if (["missing-hash", "legacy-unverified"].includes(mode))
+      delete prior.requestSha256;
+    if (mode === "wrong-hash") prior.requestSha256 = "f".repeat(64);
+    if (mode.startsWith("retry-")) {
+      const original = { ...prior };
+      delete original.requestSha256;
+      Object.assign(prior, {
+        phase: "container-create-rejected",
+        httpStatus: mode === "retry-denied" ? 403 : 400,
+        providerCodes: mode === "retry-denied" ? [10000] : [1607],
+        rejectedContainerRecovery: {
+          status: 400,
+          recoveryRunId: prior.runId,
+          recoverySourceSha: sha,
+          priorCheckpoint: original,
+          originalRequestHashRecorded: false,
+          requestEvidenceMethod: "legacy-source-reconstruction",
+          reconstructedRequestSha256:
+            mode === "retry-changed-hash"
+              ? "f".repeat(64)
+              : prior.requestSha256,
+          ...(mode === "retry-duplicate" ? { additionalRetry: true } : {}),
+        },
+      });
+    }
+    f.sql
+      .prepare("INSERT INTO task_sync_state VALUES(?,?)")
+      .run("release:large-container-provision:v1", JSON.stringify(prior));
+    f.sql
+      .prepare("INSERT INTO task_sync_state VALUES('site:maintenance',?)")
+      .run('{"enabled":true}');
+    let calls = 0;
+    f.options.env = {
+      ...env,
+      OFFICIAL_DO_MIGRATION_ENABLED: "true",
+      RECOVER_REJECTED_CONTAINER: "true",
+      FAILED_PROVISION_RUN_ID: "122",
+      UNNC_LEASE_OWNER: "release:123",
+      RELEASE_BACKUP_ARTIFACT_ID: "456",
+      RELEASE_BACKUP_DIR: "synthetic",
+    };
+    f.options.verifyBackup = async () => {};
+    f.options.verifyRejectedRun = async (record) => {
+      if (mode === "evidence") throw Error("prior response unknown");
+      assert.deepEqual(record, prior);
+    };
+    f.options.verifyContainerInputs = async () => {};
+    f.options.verifyLegacyContainer = async () => {
+      if (mode === "legacy-unverified") throw Error("legacy contract changed");
+    };
+    f.options.verifyRecoveryImages = async () => true;
+    f.options.verifyContainers = async () => true;
+    f.options.verifyEmptyContainers = async () => true;
+    f.options.officialReadState = async () => ({
+      active: { id: current, version: after },
+      latestVersionId: mode === "version" ? previous : current,
+      migrationTag: "v4-large-image",
+    });
+    f.options.candidate = async (id) => (id === previous ? before : after);
+    f.options.active = async () => ({ id: current, version: after });
+    f.options.create = async ({ checkpoint }) => {
+      calls++;
+      await checkpoint({
+        phase: "container-create-starting",
+        kind: "pdf",
+        name: "unnc-study-large-pdf",
+      });
+      if (mode === "unknown") throw Error("response lost");
+      return {
+        applications: [{ kind: "pdf" }, { kind: "office" }, { kind: "image" }],
+        featureEnabled: false,
+      };
+    };
+    if (!["success", "missing-hash", "retry-1607"].includes(mode))
+      await assert.rejects(runLargeProvisionRelease(f.options));
+    else
+      assert.equal(
+        (await runLargeProvisionRelease(f.options)).containerHealthVerified,
+        true,
+      );
+    const saved = JSON.parse(
+      f.sql
+        .prepare("SELECT payload FROM task_sync_state WHERE id=?")
+        .get("release:large-container-provision:v1").payload,
+    );
+    if (
+      [
+        "evidence",
+        "version",
+        "legacy-unverified",
+        "wrong-hash",
+        "retry-denied",
+        "retry-duplicate",
+        "retry-changed-hash",
+      ].includes(mode)
+    ) {
+      assert.deepEqual(saved, prior);
+      assert.equal(calls, 0);
+    } else {
+      assert.deepEqual(
+        saved.rejectedContainerRecovery.priorCheckpoint,
+        mode === "retry-1607"
+          ? prior.rejectedContainerRecovery.priorCheckpoint
+          : prior,
+      );
+      assert.equal(saved.rejectedContainerRecovery.status, 400);
+      assert.equal(
+        saved.rejectedContainerRecovery.originalRequestHashRecorded,
+        !["missing-hash", "retry-1607"].includes(mode),
+      );
+      assert.equal(
+        saved.rejectedContainerRecovery.reconstructedRequestSha256,
+        createHash("sha256").update(JSON.stringify(request)).digest("hex"),
+      );
+      assert.equal(calls, 1);
+      if (mode === "retry-1607") {
+        assert.equal(saved.rejectedContainerRecovery.additionalRetry, true);
+        assert.deepEqual(
+          saved.rejectedContainerRecovery.previousRejectedCheckpoint,
+          prior,
+        );
+      }
+    }
+    if (mode === "unknown") {
+      await assert.rejects(runLargeProvisionRelease(f.options));
+      assert.equal(calls, 1);
+    }
+    f.sql.close();
+  }
+});
 test("one coordinated run checkpoints each phase and leaves uploads closed", async () => {
   const f = fixture();
   assert.deepEqual(await runLargeProvisionRelease(f.options), {

@@ -19,6 +19,7 @@ import {
 import { verifyMain } from "./run-large-provision-release.mjs";
 import { largeReleaseCheckpointKey } from "./large-release-interlock.mjs";
 import { checkLargeActivation } from "./large-activation-preflight.mjs";
+import { closedWorkerSource } from "./large-closed-source.mjs";
 import { migrateLargeUploads } from "./large-upload-0024.mjs";
 import { personalDatabase } from "./personal-release-workflow.mjs";
 import { verifyLargeContainerApplications } from "./large-release-cloudflare-adapter.mjs";
@@ -142,6 +143,7 @@ export async function runLargeActivation({
   dbFactory = personalDatabase,
   migration = migrateLargeUploads,
   verifyApps = verifyLargeContainerApplications,
+  closedSource = closedWorkerSource,
   health = runLargePrivateHealth,
   build = prepare,
   post = (artifact) =>
@@ -223,8 +225,10 @@ export async function runLargeActivation({
         readMigration,
         verifyApps,
         checkHealth: health,
+        closedSource,
       });
     const checkpoint = await readCheckpoint();
+    const workerSha = closedSource(checkpoint, sha);
     const resume =
       scanCutover &&
       ["cutover-zero-selected", "cutover-fence-confirmed"].includes(
@@ -233,7 +237,6 @@ export async function runLargeActivation({
     let before, state, uploaded;
     if (resume) {
       if (
-        checkpoint.sourceSha !== sha ||
         !uuid.test(checkpoint.candidateVersionId ?? "") ||
         !uuid.test(checkpoint.activationVersionId ?? "") ||
         !/^[1-9][0-9]*$/.test(checkpoint.activationRunId ?? "") ||
@@ -255,7 +258,7 @@ export async function runLargeActivation({
       uploaded = { id: checkpoint.activationVersionId };
       if (
         before.version.annotations?.["workers/message"] !==
-        `UNNC Study 1.1 ${sha}`
+        `UNNC Study 1.1 ${workerSha}`
       )
         throw Error("Previous active source changed");
       validateActivatedCandidate(
@@ -499,7 +502,11 @@ export async function runLargeActivation({
     });
     if (homepage.status !== 200) throw Error("Activated homepage unavailable");
     await assertLease();
-    await update(state, { phase: "activation-verified" });
+    await update(state, {
+      phase: "activation-verified",
+      sourceSha: sha,
+      activatedFromSourceSha: workerSha,
+    });
     return {
       sourceSha: sha,
       candidateVersionId: uploaded.id,

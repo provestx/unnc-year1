@@ -2014,6 +2014,7 @@ export class PrivateLearningService {
           nextCursor: FollowupHistoryCursor | null;
         }
       | { updatedAt: string; sessionId: string },
+    includeContinuation = false,
   ) {
     const page =
       pagination && "nextCursor" in pagination ? pagination : undefined;
@@ -2131,6 +2132,9 @@ export class PrivateLearningService {
           hasFeedback: row.hasFeedback,
           sourceAvailable: false,
           readOnly: true,
+          ...(includeContinuation && row.jobOperationId !== undefined
+            ? { jobOperationId: row.jobOperationId }
+            : {}),
         };
         // This owner-scoped display name does not depend on the current
         // question set matching the one used by a historical session.
@@ -2178,6 +2182,11 @@ export class PrivateLearningService {
             error.code !== "SOURCE_UNAVAILABLE"
           )
             throw error;
+        }
+        if (includeContinuation && row.continuation) {
+          summary.continuation = summary.readOnly
+            ? { ...row.continuation, action: "history" }
+            : row.continuation;
         }
         return { ...row.entry, summary };
       }),

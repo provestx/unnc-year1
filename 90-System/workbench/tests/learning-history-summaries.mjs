@@ -154,6 +154,46 @@ test("old history callers pay no metadata cost; missing title is explicit; sourc
   );
 });
 
+test("opt-in continuation summary preserves the saved position without disclosing answers", async (t) => {
+  const f = await setup(t);
+  const first = await answered(f, f.alice, "SYN-Q1", selection.questionIds);
+  const service = withMetadata(f);
+  const old = await service.readHistory(f.alice, 50, true);
+  assert.equal(old[0].summary.continuation, undefined);
+  const history = await service.readHistory(
+    f.alice,
+    50,
+    true,
+    false,
+    undefined,
+    true,
+  );
+  const entry = history.find((item) => item.sessionId === first.sessionId);
+  assert.equal(entry.revision, first.revision);
+  assert.equal(entry.summary.continuation.position, "第 2/2 题");
+  assert.equal(entry.summary.continuation.action, "resume");
+  assert.equal(entry.summary.jobOperationId, null);
+  assert.equal(
+    JSON.stringify(history).includes("SYNTHETIC_ANSWER_ONLY"),
+    false,
+  );
+  await f.eligible(false);
+  const revoked = await service.readHistory(
+    f.alice,
+    50,
+    true,
+    false,
+    undefined,
+    true,
+  );
+  assert.equal(revoked[0].summary.sourceAvailable, false);
+  assert.equal(revoked[0].summary.continuation.action, "history");
+  assert.deepEqual(
+    await service.readHistory(f.bob, 50, true, false, undefined, true),
+    [],
+  );
+});
+
 test("display-only title never changes an existing verified source fingerprint", async (t) => {
   const f = await setup(t);
   const saved = await answered(f);

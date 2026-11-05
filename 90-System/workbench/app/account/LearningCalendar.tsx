@@ -313,7 +313,11 @@ function OwnedLearningCalendar({
   useEffect(() => {
     if (!range || writeBlocked || calendarWriteBlocked(writeScope)) return;
     const controller = new AbortController();
+    const reads = monthReads.current;
     let sourceReceived = false;
+    let calendarSource: CalendarProvenance | undefined;
+    let fallbackSource: CalendarProvenance | undefined;
+    let reconciling = false;
     readController.current = controller;
     void Promise.resolve().then(() => {
       if (controller.signal.aborted) return;
@@ -393,10 +397,94 @@ function OwnedLearningCalendar({
               parse,
               signal,
             ),
-          15_000,
+          // Calendar provenance can authorize task actions. A retained value
+          // may provide its ETag, but must be revalidated before reuse.
+          path === "calendar" ? 0 : 15_000,
         )
         .then((result) => result.value);
     };
+    let sourceReadStarted = false;
+    function reconcileSources() {
+      if (
+        reconciling ||
+        !calendarSource ||
+        !fallbackSource ||
+        JSON.stringify(calendarSource) === JSON.stringify(fallbackSource)
+      )
+        return;
+      // Neither endpoint supplies an ordered revision. A read begun after both
+      // responses is the only safe tie-breaker for overlapping snapshots.
+      reconciling = true;
+      actionProvenance.current = null;
+      setResult((current) =>
+        current?.range === range
+          ? { ...current, value: { ...current.value, provenance: undefined } }
+          : current,
+      );
+      startProvenance(true);
+    }
+    function startProvenance(reconcile = false) {
+      if (
+        (sourceReadStarted && !reconcile) ||
+        controller.signal.aborted ||
+        calendarWriteBlocked(writeScope)
+      )
+        return;
+      sourceReadStarted = true;
+      void monthReads.current
+        .load(
+          "calendar-provenance",
+          (signal) =>
+            conditionalRead(
+              "calendar-provenance",
+              "/api/local/v2/learning/calendar-provenance",
+              (data) => {
+                const value = provenanceResponseSchema.parse(data);
+                if (value.provenance.ownerId !== accountId) {
+                  monthReads.current.clear();
+                  actionProvenance.current = null;
+                  setResult(null);
+                  setDeadlineSnapshot(null);
+                  controller.abort();
+                  setError(true);
+                  window.dispatchEvent(
+                    new Event("workbench-private-read-mismatch"),
+                  );
+                  throw Error();
+                }
+                return value;
+              },
+              signal,
+            ),
+          0,
+        )
+        .then(({ value }) => {
+          if (controller.signal.aborted || calendarWriteBlocked(writeScope))
+            return;
+          sourceReceived = true;
+          setSourceError(false);
+          if (!reconcile) fallbackSource = value.provenance;
+          actionProvenance.current = value.provenance;
+          setResult((current) =>
+            current?.range === range
+              ? {
+                  ...current,
+                  value: { ...current.value, provenance: value.provenance },
+                }
+              : current,
+          );
+          if (!reconcile) reconcileSources();
+        })
+        .catch(() => {
+          // A failed fallback cannot invent source visibility. The calendar
+          // response can still supply its own authorized provenance.
+          if (!controller.signal.aborted) setSourceError(true);
+        });
+    }
+    // Calendar already contains an independently authorized source projection.
+    // Keep a bounded independent fallback so a slow activity read cannot hold
+    // up task visibility, and a failed calendar cannot suppress the source read.
+    const sourceTimer = setTimeout(startProvenance, 150);
     void read("calendar", (data) => {
       const value = responseSchema.parse(data);
       if (
@@ -420,6 +508,11 @@ function OwnedLearningCalendar({
         if (controller.signal.aborted) return;
         const value = data.calendar;
         if (!controller.signal.aborted && !calendarWriteBlocked(writeScope)) {
+          if (value.provenance) {
+            clearTimeout(sourceTimer);
+            setSourceError(false);
+            calendarSource = value.provenance;
+          } else startProvenance();
           if (!sourceReceived && value.provenance)
             actionProvenance.current = value.provenance;
           setVerified((current) => ({ ...current, calendar: true }));
@@ -438,10 +531,13 @@ function OwnedLearningCalendar({
                 }
               : current,
           );
+          reconcileSources();
         }
       })
       .catch(() => {
         if (!controller.signal.aborted && !calendarWriteBlocked(writeScope)) {
+          clearTimeout(sourceTimer);
+          startProvenance();
           setError(true);
           setResult((current) =>
             current?.range === range
@@ -452,53 +548,6 @@ function OwnedLearningCalendar({
               : current,
           );
         }
-      });
-    void monthReads.current
-      .load(
-        "calendar-provenance",
-        (signal) =>
-          conditionalRead(
-            "calendar-provenance",
-            "/api/local/v2/learning/calendar-provenance",
-            (data) => {
-              const value = provenanceResponseSchema.parse(data);
-              if (value.provenance.ownerId !== accountId) {
-                monthReads.current.clear();
-                actionProvenance.current = null;
-                setResult(null);
-                setDeadlineSnapshot(null);
-                controller.abort();
-                setError(true);
-                window.dispatchEvent(
-                  new Event("workbench-private-read-mismatch"),
-                );
-                throw Error();
-              }
-              return value;
-            },
-            signal,
-          ),
-        15_000,
-      )
-      .then(({ value }) => {
-        if (controller.signal.aborted || calendarWriteBlocked(writeScope))
-          return;
-        sourceReceived = true;
-        setSourceError(false);
-        actionProvenance.current = value.provenance;
-        setResult((current) =>
-          current?.range === range
-            ? {
-                ...current,
-                value: { ...current.value, provenance: value.provenance },
-              }
-            : current,
-        );
-      })
-      .catch(() => {
-        // Older servers have no separate route; their calendar response carries
-        // provenance. A failed source read must not invent source visibility.
-        if (!controller.signal.aborted) setSourceError(true);
       });
     void read("review-plan", (data) => {
       const value = reviewResponseSchema.parse(data);
@@ -562,7 +611,11 @@ function OwnedLearningCalendar({
           setDeadlineSnapshot(null);
       });
     return () => {
+      clearTimeout(sourceTimer);
       controller.abort();
+      // Do not let a later range or data generation join an earlier read.
+      // Confirmed values remain available only as conditional-read candidates.
+      reads.abort();
       if (readController.current === controller) readController.current = null;
     };
   }, [range, revision, writeBlocked, writeScope, accountId]);

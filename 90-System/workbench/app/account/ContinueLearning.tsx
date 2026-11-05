@@ -26,7 +26,9 @@ type ContinuationSnapshot = {
   mode: string;
   updatedAt: string;
   job: { operationId?: string } | null;
-  continuation: ReturnType<typeof learningContinuation>;
+  continuation: NonNullable<
+    NonNullable<LearningHistory[number]["summary"]>["continuation"]
+  >;
   remaining: number;
 };
 
@@ -101,7 +103,24 @@ export function ContinueLearning({
         return { state: "unavailable" as const, choices: active, result: null };
       const cached = previousSession.get();
       let session: ContinuationSnapshot;
-      if (
+      if (latest.summary.continuation) {
+        session = {
+          sessionId: latest.sessionId,
+          revision: latest.revision,
+          materialVersionId: latest.summary.materialVersionId,
+          readOnly: latest.summary.readOnly,
+          mode: latest.mode ?? "recall",
+          updatedAt: latest.updatedAt,
+          job: latest.summary.jobOperationId
+            ? { operationId: latest.summary.jobOperationId }
+            : null,
+          continuation: latest.summary.continuation,
+          remaining:
+            latest.summary.totalQuestions -
+            latest.summary.answeredQuestions -
+            (latest.summary.dontKnowQuestions ?? 0),
+        };
+      } else if (
         cached &&
         cached.sessionId === latest.sessionId &&
         cached.revision === latest.revision &&
