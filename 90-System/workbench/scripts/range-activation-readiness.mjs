@@ -10,6 +10,7 @@ export async function checkRangeActivationReadiness({
   assertLease,
   requireParallel = false,
   cutoverReceipt,
+  candidateVersionId,
   inspectMigration = migrateLargeUploads,
   confirmFence = confirmScanCutover,
 } = {}) {
@@ -39,6 +40,10 @@ export async function checkRangeActivationReadiness({
       !cutoverReceipt ||
       cutoverReceipt.leaseOwner !== leaseOwner ||
       cutoverReceipt.sourceSha !== sourceRevision ||
+      !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(
+        candidateVersionId ?? "",
+      ) ||
+      cutoverReceipt.candidateId !== candidateVersionId ||
       !(await confirmFence(cutoverReceipt))
     )
       throw new Error("Parallel scan cutover is unconfirmed");

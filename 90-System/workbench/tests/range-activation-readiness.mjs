@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { checkRangeActivationReadiness } from "../scripts/range-activation-readiness.mjs";
 const owner = "synthetic:lease",
-  sha = "a".repeat(40);
+  sha = "a".repeat(40),
+  candidateId = "22222222-2222-4222-8222-222222222222";
 const fixture = () => {
   const calls = [];
   const db = {};
@@ -59,7 +60,8 @@ test("parallel readiness requires exact receipt, matching lease and verified fen
     checkRangeActivationReadiness({
       ...f.input,
       requireParallel: true,
-      cutoverReceipt: { leaseOwner: "other", sourceSha: sha },
+      candidateVersionId: candidateId,
+      cutoverReceipt: { leaseOwner: "other", sourceSha: sha, candidateId },
     }),
     /cutover/,
   );
@@ -67,7 +69,12 @@ test("parallel readiness requires exact receipt, matching lease and verified fen
     checkRangeActivationReadiness({
       ...f.input,
       requireParallel: true,
-      cutoverReceipt: { leaseOwner: owner, sourceSha: "b".repeat(40) },
+      candidateVersionId: candidateId,
+      cutoverReceipt: {
+        leaseOwner: owner,
+        sourceSha: "b".repeat(40),
+        candidateId,
+      },
     }),
     /cutover/,
   );
@@ -75,8 +82,22 @@ test("parallel readiness requires exact receipt, matching lease and verified fen
     checkRangeActivationReadiness({
       ...f.input,
       requireParallel: true,
-      cutoverReceipt: { leaseOwner: owner, sourceSha: sha },
+      candidateVersionId: candidateId,
+      cutoverReceipt: { leaseOwner: owner, sourceSha: sha, candidateId },
       confirmFence: async () => false,
+    }),
+    /cutover/,
+  );
+  await assert.rejects(
+    checkRangeActivationReadiness({
+      ...f.input,
+      requireParallel: true,
+      candidateVersionId: candidateId,
+      cutoverReceipt: {
+        leaseOwner: owner,
+        sourceSha: sha,
+        candidateId: "11111111-1111-4111-8111-111111111111",
+      },
     }),
     /cutover/,
   );
@@ -85,7 +106,8 @@ test("parallel readiness requires exact receipt, matching lease and verified fen
       await checkRangeActivationReadiness({
         ...f.input,
         requireParallel: true,
-        cutoverReceipt: { leaseOwner: owner, sourceSha: sha },
+        candidateVersionId: candidateId,
+        cutoverReceipt: { leaseOwner: owner, sourceSha: sha, candidateId },
       })
     ).parallelFenceVerified,
     true,

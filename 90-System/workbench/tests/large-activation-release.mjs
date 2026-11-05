@@ -336,6 +336,31 @@ test("fence changing immediately before selection prevents cutover", async () =>
   assert.equal((await x.checkpoint()).phase, "activation-selection-starting");
 });
 
+test("0024 becoming unconfirmed after fence installation prevents traffic selection", async () => {
+  const x = await cutoverFixture();
+  let fenceChecks = 0,
+    selected = false;
+  x.args.confirmFence = async () => {
+    fenceChecks++;
+    return true;
+  };
+  x.args.migration = async (_db, options) => {
+    assert.equal(options.readOnly, true);
+    return fenceChecks >= 2
+      ? { state: "unconfirmed", migration: "0024" }
+      : {
+          state: "already-applied-readback-confirmed",
+          migration: "0024",
+          sourceRevision: sha,
+        };
+  };
+  x.args.select = async () => {
+    selected = true;
+  };
+  await assert.rejects(runLargeActivation(x.args), /migration unconfirmed/);
+  assert.equal(selected, false);
+});
+
 test("a fresh run safely resumes a timed-out zero-traffic candidate without re-uploading", async () => {
   const x = await cutoverFixture();
   x.args.confirmFence = async () => false;

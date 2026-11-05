@@ -683,6 +683,7 @@ test("synthetic full handoff records downloaded backup, installs as owner and co
     leaseOwner: nextEnv.UNNC_LEASE_OWNER,
     sourceRevision: sha,
     requireParallel: true,
+    candidateVersionId: candidateId,
     cutoverReceipt: nextReceipt,
     async assertLease(expected) {
       assert.equal(

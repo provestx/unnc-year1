@@ -19,6 +19,7 @@ import {
 import { verifyMain } from "./run-large-provision-release.mjs";
 import { largeReleaseCheckpointKey } from "./large-release-interlock.mjs";
 import { checkLargeActivation } from "./large-activation-preflight.mjs";
+import { checkRangeActivationReadiness } from "./range-activation-readiness.mjs";
 import { closedWorkerSource } from "./large-closed-source.mjs";
 import { migrateLargeUploads } from "./large-upload-0024.mjs";
 import { personalDatabase } from "./personal-release-workflow.mjs";
@@ -472,8 +473,23 @@ export async function runLargeActivation({
         await assertMaintenance();
         await verifyBackup(backupOptions);
         await readStaged(before.id, uploaded.id);
-        if (!(await confirmFence(receipt, { query })))
-          throw Error("Fence changed before selection");
+        try {
+          await checkRangeActivationReadiness({
+            db,
+            leaseOwner: owner,
+            sourceRevision: sha,
+            assertLease,
+            requireParallel: true,
+            cutoverReceipt: receipt,
+            candidateVersionId: uploaded.id,
+            inspectMigration: migration,
+            confirmFence: (current) => confirmFence(current, { query }),
+          });
+        } catch {
+          throw Error(
+            "Fence changed or migration unconfirmed before selection",
+          );
+        }
       };
       state = await update(state, { phase: "cutover-fence-confirmed" });
       fs.rmSync(dir, { recursive: true, force: true });
