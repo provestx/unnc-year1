@@ -12,8 +12,12 @@ const suite = /^tests\/(?:[^/]+|preflight\/[^/]+)\.mjs$/;
 const code = /\.(?:[cm]?[jt]sx?|json|sql|css|yml)$/;
 const domains = [
   [
-    /^(?:scripts\/(?:prepare-range-browser-probe|range-browser-acceptance)\.mjs|tests\/fixtures\/browser-run-probe\/range-worker\.ts)$/,
-    ["range-browser-probe", "range-browser-acceptance"],
+    /^(?:scripts\/(?:prepare-range-browser-probe|range-browser-acceptance|run-isolated-range-acceptance)\.mjs|tests\/fixtures\/browser-run-probe\/range-worker\.ts)$/,
+    [
+      "range-browser-probe",
+      "range-browser-acceptance",
+      "isolated-range-acceptance",
+    ],
   ],
   [
     /^scripts\/(?:range-closed-handoff|large-upload-0024-workflow)\.mjs$/,
