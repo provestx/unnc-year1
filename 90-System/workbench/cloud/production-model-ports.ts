@@ -189,7 +189,10 @@ Check the student's own answers against the supplied verified source and questio
 
 export function createConfiguredProductionModelDomainPorts(
   env: Parameters<typeof createProductionModelDomainPorts>[0],
-  ports: Pick<ProductionModelDomainOptions, "identity" | "materials">,
+  ports: Pick<
+    ProductionModelDomainOptions,
+    "identity" | "materials" | "largeImageRangeRenderer"
+  >,
   review?: {
     approvalId: string;
     sourceRevision: string;
@@ -882,7 +885,9 @@ export async function createProductionModelDomainPorts(
           if (
             env.LARGE_UPLOADS_ENABLED !== "true" ||
             env.LARGE_IMAGE_UPLOADS_ENABLED !== "true" ||
-            (!rangeRenderer && (typeof namespace?.get !== "function" || typeof namespace.idFromName !== "function"))
+            (!rangeRenderer &&
+              (typeof namespace?.get !== "function" ||
+                typeof namespace.idFromName !== "function"))
           )
             return disabled();
           const large = new R2LargeUploadStorage(env.MATERIAL_ORIGINALS),
@@ -896,17 +901,38 @@ export async function createProductionModelDomainPorts(
           const imageSignal = signal ?? new AbortController().signal;
           const proof = await large.verifyOriginal(original, imageSignal);
           if (!proof) return forbidden();
-          const source = verifiedLargeRangeSource(large, original, proof, imageSignal);
+          const source = verifiedLargeRangeSource(
+            large,
+            original,
+            proof,
+            imageSignal,
+          );
           const preview = rangeRenderer
             ? await rangeRenderer.render(source, record.filename, imageSignal)
-            : await readLargeImagePreview(source, record.filename, {
-                fetch: (request: Request) => namespace!.get(namespace!.idFromName("large-image-parser-v1")).fetch(request),
-              }, imageSignal);
+            : await readLargeImagePreview(
+                source,
+                record.filename,
+                {
+                  fetch: (request: Request) =>
+                    namespace!
+                      .get(namespace!.idFromName("large-image-parser-v1"))
+                      .fetch(request),
+                },
+                imageSignal,
+              );
           if (preview.sourceMediaType !== status.document.mediaType)
             return forbidden();
-          if (rangeRenderer && (preview.mediaType !== "image/jpeg" || !(preview.bytes instanceof Uint8Array) ||
-              !preview.bytes.length || preview.bytes.length > 250_000 || !("sha256" in preview) ||
-              (await bytesHash(preview.bytes)) !== preview.sha256 || inspectDocument(preview.bytes, "preview.jpg").mediaType !== "image/jpeg"))
+          if (
+            rangeRenderer &&
+            (preview.mediaType !== "image/jpeg" ||
+              !(preview.bytes instanceof Uint8Array) ||
+              !preview.bytes.length ||
+              preview.bytes.length > 250_000 ||
+              !("sha256" in preview) ||
+              (await bytesHash(preview.bytes)) !== preview.sha256 ||
+              inspectDocument(preview.bytes, "preview.jpg").mediaType !==
+                "image/jpeg")
+          )
             return forbidden();
           derivedStill = true;
           images = [{ bytes: preview.bytes, mediaType: preview.mediaType }];
@@ -1538,6 +1564,7 @@ export async function createProductionModelDomainPorts(
         usage,
       );
     });
-  if (options.largeImageRangeRenderer) bindLargeRangeImageRenderer(pair, options.largeImageRangeRenderer);
+  if (options.largeImageRangeRenderer)
+    bindLargeRangeImageRenderer(pair, options.largeImageRangeRenderer);
   return pair;
 }

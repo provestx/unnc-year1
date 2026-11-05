@@ -12,6 +12,14 @@ const suite = /^tests\/(?:[^/]+|preflight\/[^/]+)\.mjs$/;
 const code = /\.(?:[cm]?[jt]sx?|json|sql|css|yml)$/;
 const domains = [
   [
+    /^cloud\/production-(?:range-infrastructure|large-upload|assembly|model-ports)\.ts$/,
+    [
+      "production-large-upload",
+      "runtime-configuration-1-1",
+      "large-upload-runtime",
+    ],
+  ],
+  [
     /^(?:cloud\/intake\/(?:large-range-|verified-large-range-source|large-upload-storage)|tests\/fixtures\/large-range-api)/,
     [
       "large-range-browser",

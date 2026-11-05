@@ -384,6 +384,76 @@ test("configured production runtime constructs without reading any R2 release re
   );
 });
 
+test("configured range runtime fails closed without infrastructure and shares the same reviewed image renderer", async (t) => {
+  const api = await apiFor(t);
+  const f = await runtimeFixture(t, {
+    api,
+    runtime: "D1",
+    enabled: false,
+    r2Buckets,
+  });
+  await learningSchema(f);
+  Object.assign(f.env, {
+    ACCOUNT_PREVIEW: undefined,
+    ACCOUNT_PREVIEW_HTTP_ORIGIN: undefined,
+    STAGE2_ACCESS_ENABLED: "true",
+    MATERIAL_ORIGINALS: f.r2.MATERIAL_ORIGINALS,
+    MATERIAL_CLEAN: f.r2.MATERIAL_CLEAN,
+    LARGE_UPLOADS_ENABLED: "true",
+    LARGE_RANGE_UPLOADS_ENABLED: "true",
+    LARGE_OFFICE_UPLOADS_ENABLED: "true",
+    LARGE_IMAGE_UPLOADS_ENABLED: "true",
+  });
+  await assert.rejects(
+    api.ensureConfiguredProductionRuntime(f.env),
+    /Range upload infrastructure unavailable/,
+  );
+  assert.equal(api.stage2Runtime(f.env), undefined);
+  const pdfRenderer = {
+    async render() {
+      throw Error("no render on construction");
+    },
+  };
+  const imageRenderer = {
+    async render() {
+      throw Error("no render on construction");
+    },
+  };
+  const writerGuard = {
+    createDispatch() {
+      return async () => {
+        throw Error("no dispatch in this test");
+      };
+    },
+  };
+  const infrastructure = {
+    bucket: f.env.MATERIAL_ORIGINALS,
+    pdfRenderer,
+    imageRenderer,
+    writerGuard,
+  };
+  const runtime = await api.ensureConfiguredProductionRuntime(
+    f.env,
+    undefined,
+    infrastructure,
+  );
+  assert.equal(api.stage2Runtime(f.env), runtime);
+  assert.equal(
+    await api.ensureConfiguredProductionRuntime(
+      f.env,
+      undefined,
+      infrastructure,
+    ),
+    runtime,
+  );
+  await assert.rejects(
+    api.ensureConfiguredProductionRuntime(f.env, undefined, {
+      ...infrastructure,
+      imageRenderer: { ...imageRenderer },
+    }),
+  );
+});
+
 test("configured production stages and publishes an isolated synthetic original", async (t) => {
   const api = await apiFor(t);
   const f = await runtimeFixture(t, {
