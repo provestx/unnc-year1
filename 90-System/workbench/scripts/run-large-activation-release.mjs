@@ -20,6 +20,11 @@ import { verifyMain } from "./run-large-provision-release.mjs";
 import { largeReleaseCheckpointKey } from "./large-release-interlock.mjs";
 import { checkLargeActivation } from "./large-activation-preflight.mjs";
 import { checkRangeActivationReadiness } from "./range-activation-readiness.mjs";
+import { checkRangeActivation } from "./range-activation-preflight.mjs";
+import {
+  serializeRangeActivation,
+  validateRangeActivatedCandidate,
+} from "./serialize-range-activation.mjs";
 import { closedWorkerSource } from "./large-closed-source.mjs";
 import { migrateLargeUploads } from "./large-upload-0024.mjs";
 import { personalDatabase } from "./personal-release-workflow.mjs";
@@ -111,7 +116,12 @@ export function validateActivatedCandidate(
     throw Error("Activation candidate readback differs from closed baseline");
 }
 
-async function prepare({ active, sha, scanCutover = false }) {
+async function prepare({
+  active,
+  sha,
+  scanCutover = false,
+  rangeMode = false,
+}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "large-activation-build-"));
   try {
     fs.cpSync("dist/server", path.join(dir, "server"), { recursive: true });
@@ -122,6 +132,8 @@ async function prepare({ active, sha, scanCutover = false }) {
       configPath: path.join(dir, "server/wrangler.json"),
       preserveMaintenance: true,
     });
+    if (rangeMode)
+      return await serializeRangeActivation({ retained, active, sha });
     return await serializeLargeActivation({
       retained,
       active,
@@ -146,6 +158,7 @@ export async function runLargeActivation({
   verifyApps = verifyLargeContainerApplications,
   closedSource = closedWorkerSource,
   health = runLargePrivateHealth,
+  verifyRangeAcceptance,
   build = prepare,
   post = (artifact) =>
     cloudflare(
@@ -178,6 +191,9 @@ export async function runLargeActivation({
   )
     throw Error("Exact reviewed first-run source required");
   const scanCutover = env.SCAN_CUTOVER_ENABLED === "true";
+  const rangeMode = env.RANGE_ACTIVATION_ENABLED === "true";
+  if (rangeMode && !scanCutover)
+    throw Error("Range activation requires the parallel cutover");
   const owner = scanCutover
     ? env.UNNC_LEASE_OWNER
     : `large-activation:${randomUUID()}`;
@@ -217,24 +233,42 @@ export async function runLargeActivation({
     const readMigration = () =>
       migration(db, { leaseOwner: owner, sourceRevision: sha, readOnly: true });
     const preflight = () =>
-      checkLargeActivation({
-        sha,
-        assertLease,
-        verifySource,
-        readActive,
-        readCheckpoint,
-        readMigration,
-        verifyApps,
-        checkHealth: health,
-        closedSource,
-      });
+      rangeMode
+        ? checkRangeActivation({
+            sha,
+            owner,
+            db,
+            assertLease,
+            verifySource,
+            readActive,
+            readCheckpoint,
+            inspectMigration: migration,
+            verifyAcceptance: verifyRangeAcceptance,
+          })
+        : checkLargeActivation({
+            sha,
+            assertLease,
+            verifySource,
+            readActive,
+            readCheckpoint,
+            readMigration,
+            verifyApps,
+            checkHealth: health,
+            closedSource,
+          });
     const checkpoint = await readCheckpoint();
-    const workerSha = closedSource(checkpoint, sha);
+    const workerSha = rangeMode ? sha : closedSource(checkpoint, sha);
     const resume =
       scanCutover &&
       ["cutover-zero-selected", "cutover-fence-confirmed"].includes(
         checkpoint.phase,
       );
+    if (rangeMode && resume)
+      throw Error("Range activation resume requires reconciliation");
+    const validate = (before, after) =>
+      rangeMode
+        ? validateRangeActivatedCandidate(before, after, sha)
+        : validateActivatedCandidate(before.version, after, sha, scanCutover);
     let before, state, uploaded;
     if (resume) {
       if (
@@ -338,7 +372,12 @@ export async function runLargeActivation({
       before = await readActive();
       if (before.id !== proof.activeVersionId)
         throw Error("Active version changed");
-      const artifact = await build({ active: before, sha, scanCutover });
+      const artifact = await build({
+        active: before,
+        sha,
+        scanCutover,
+        rangeMode,
+      });
       if (
         artifact?.deployable !== false ||
         artifact.activeVersionId !== before.id ||
@@ -363,7 +402,7 @@ export async function runLargeActivation({
         activationVersionId: uploaded.id,
       });
       const candidate = await readCandidate(uploaded.id);
-      validateActivatedCandidate(before.version, candidate, sha, scanCutover);
+      validate(before, candidate);
       await assertLease();
       await verifySource(sha);
       const current = await readActive();
@@ -373,18 +412,20 @@ export async function runLargeActivation({
       )
         throw Error("Active baseline changed");
       await readMigration();
-      await verifyApps({
-        version: before.version,
-        images: checkpoint.images,
-        applications: checkpoint.applications,
-      });
-      const ready = await health();
-      if (
-        ready?.allPrivateContainersReady !== true ||
-        ready.uploadEnabled !== false ||
-        ready.fullUploadVerified !== false
-      )
-        throw Error("Container health unconfirmed");
+      if (!rangeMode) {
+        await verifyApps({
+          version: before.version,
+          images: checkpoint.images,
+          applications: checkpoint.applications,
+        });
+        const ready = await health();
+        if (
+          ready?.allPrivateContainersReady !== true ||
+          ready.uploadEnabled !== false ||
+          ready.fullUploadVerified !== false
+        )
+          throw Error("Container health unconfirmed");
+      }
       await assertLease();
       await verifySource(sha);
       const selectionBaseline = await readActive();
@@ -428,12 +469,7 @@ export async function runLargeActivation({
           assertMaintenance,
           assertBackup: () => verifyBackup(backupOptions),
           verifyCandidate: async () =>
-            validateActivatedCandidate(
-              before.version,
-              await readCandidate(uploaded.id),
-              sha,
-              true,
-            ),
+            validate(before, await readCandidate(uploaded.id)),
           recordDispatch: async () => {
             state = await update(state, {
               phase: "cutover-zero-selection-starting",
@@ -506,12 +542,7 @@ export async function runLargeActivation({
     const selected = await readActive();
     if (selected.id !== uploaded.id)
       throw Error("Activation selection outcome unconfirmed");
-    validateActivatedCandidate(
-      before.version,
-      selected.version,
-      sha,
-      scanCutover,
-    );
+    validate(before, selected.version);
     const homepage = await request(productionOrigin + "/", {
       redirect: "manual",
       signal: AbortSignal.timeout(30000),

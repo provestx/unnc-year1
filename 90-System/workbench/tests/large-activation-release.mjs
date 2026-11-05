@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { closedWorkerSource } from "../scripts/large-closed-source.mjs";
 import { runLargeActivation } from "../scripts/run-large-activation-release.mjs";
+import { personalReleaseTargets as target } from "../scripts/personal-release-targets.mjs";
 import {
   assertNoUnfinishedLargeRelease,
   largeReleaseCheckpointKey,
@@ -280,6 +281,137 @@ async function cutoverFixture() {
   x.args.pause = async () => {};
   return x;
 }
+
+async function rangeCutoverFixture() {
+  const x = await cutoverFixture();
+  x.args.env.RANGE_ACTIVATION_ENABLED = "true";
+  x.version.resources.bindings = [
+    {
+      name: "DB",
+      type: "d1",
+      id: target.databaseId,
+      database_id: target.databaseId,
+    },
+    {
+      name: "MATERIAL_ORIGINALS",
+      type: "r2_bucket",
+      bucket_name: target.originals,
+    },
+    { name: "MATERIAL_CLEAN", type: "r2_bucket", bucket_name: target.clean },
+    { name: "ASSETS", type: "assets" },
+    { name: "RANGE_BROWSER", type: "browser" },
+    { name: "LARGE_RANGE_UPLOADS_ENABLED", type: "plain_text", text: "false" },
+    { name: "STAGE2_MAINTENANCE_ENABLED", type: "plain_text", text: "true" },
+  ];
+  x.candidate.resources.bindings = [
+    ...structuredClone(
+      x.version.resources.bindings.filter(
+        (b) => b.name !== "LARGE_RANGE_UPLOADS_ENABLED",
+      ),
+    ),
+    ...[
+      "LARGE_UPLOADS_ENABLED",
+      "LARGE_OFFICE_UPLOADS_ENABLED",
+      "LARGE_IMAGE_UPLOADS_ENABLED",
+      "LARGE_RANGE_UPLOADS_ENABLED",
+    ].map((name) => ({ name, type: "plain_text", text: "true" })),
+    { name: "WORKER_VERSION_METADATA", type: "version_metadata" },
+  ];
+  await x.query("UPDATE task_sync_state SET payload=? WHERE id=?", [
+    JSON.stringify({
+      phase: "range-ready",
+      sourceSha: sha,
+      candidateVersionId: closed,
+    }),
+    largeReleaseCheckpointKey,
+  ]);
+  x.args.verifyRangeAcceptance = async () => ({
+    sourceSha: sha,
+    activeVersionId: closed,
+    pdf: true,
+    office: true,
+    image: true,
+    remote: true,
+  });
+  x.args.verifyApps = async () =>
+    assert.fail("range must not call container verification");
+  x.args.health = async () =>
+    assert.fail("range must not call container health");
+  return x;
+}
+
+test("range cutover uses verified browser evidence, 0024 and fence without container calls", async () => {
+  const x = await rangeCutoverFixture();
+  const result = await runLargeActivation(x.args);
+  assert.equal(result.featureEnabled, true);
+  assert.equal(result.fullUploadVerified, false);
+  assert.equal((await x.checkpoint()).phase, "activation-verified");
+  assert.equal(x.posts(), 1);
+});
+
+test("range cutover stops before upload when remote acceptance is missing or wrong", async () => {
+  for (const evidence of [
+    undefined,
+    {
+      sourceSha: sha,
+      activeVersionId: closed,
+      pdf: true,
+      office: true,
+      image: true,
+      remote: false,
+    },
+  ]) {
+    const x = await rangeCutoverFixture();
+    x.args.verifyRangeAcceptance =
+      evidence === undefined ? undefined : async () => evidence;
+    await assert.rejects(
+      runLargeActivation(x.args),
+      /Range activation evidence unavailable|Remote range acceptance unconfirmed/,
+    );
+    assert.equal(x.posts(), 0);
+    assert.equal((await x.checkpoint()).phase, "range-ready");
+  }
+});
+
+test("range cutover requires a matching closed checkpoint and parallel cutover", async () => {
+  const withoutFence = await rangeCutoverFixture();
+  withoutFence.args.env.SCAN_CUTOVER_ENABLED = "false";
+  await assert.rejects(
+    runLargeActivation(withoutFence.args),
+    /requires the parallel cutover/,
+  );
+  assert.equal(withoutFence.posts(), 0);
+
+  const wrongCheckpoint = await rangeCutoverFixture();
+  await wrongCheckpoint.query(
+    "UPDATE task_sync_state SET payload=? WHERE id=?",
+    [
+      JSON.stringify({
+        phase: "range-ready",
+        sourceSha: "b".repeat(40),
+        candidateVersionId: closed,
+      }),
+      largeReleaseCheckpointKey,
+    ],
+  );
+  await assert.rejects(
+    runLargeActivation(wrongCheckpoint.args),
+    /checkpoint unconfirmed/,
+  );
+  assert.equal(wrongCheckpoint.posts(), 0);
+});
+
+test("range cutover rejects changed retained resources before selection", async () => {
+  const x = await rangeCutoverFixture();
+  x.candidate.resources.bindings.find(
+    (b) => b.name === "MATERIAL_ORIGINALS",
+  ).bucket_name = "other";
+  await assert.rejects(
+    runLargeActivation(x.args),
+    /Range activation retained bindings changed/,
+  );
+  assert.equal((await x.checkpoint()).phase, "activation-uploaded");
+});
 test("cutover activates only after staged version, backup and owner fence confirmation", async () => {
   const x = await cutoverFixture(),
     calls = [];

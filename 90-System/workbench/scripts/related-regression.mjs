@@ -16,10 +16,12 @@ const domains = [
     ["range-browser-probe"],
   ],
   [
-    /^scripts\/(?:release-range-browser-binding|release-retained-upload|deploy-quick|range-activation-readiness|serialize-range-activation|range-acceptance-source)\.mjs$/,
+    /^scripts\/(?:release-range-browser-binding|release-retained-upload|deploy-quick|range-activation-preflight|range-activation-readiness|serialize-range-activation|range-acceptance-source|run-large-activation-release)\.mjs$/,
     [
       "release-range-browser-binding",
       "range-activation-readiness",
+      "large-activation-release",
+      "large-activation-preflight",
       "range-acceptance-source",
       "serialize-range-activation",
       "release-upload-isolation",

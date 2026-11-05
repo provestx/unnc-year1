@@ -12,16 +12,9 @@ const flags = [
 ];
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 
-export async function serializeRangeActivation({ retained, active, sha } = {}) {
-  if (
-    !/^[a-f0-9]{40}$/.test(sha ?? "") ||
-    !uuid.test(active?.id ?? "") ||
-    !(retained?.bytes instanceof Uint8Array) ||
-    !/^multipart\/form-data; boundary=[A-Za-z0-9_-]+$/.test(
-      retained?.contentType ?? "",
-    )
-  )
-    throw new Error("Range activation candidate unavailable");
+export function assertClosedRangeCandidate(active, sha) {
+  if (!/^[a-f0-9]{40}$/.test(sha ?? "") || !uuid.test(active?.id ?? ""))
+    throw new Error("Closed range candidate unconfirmed");
   const bindings = active.version?.resources?.bindings;
   if (
     !Array.isArray(bindings) ||
@@ -48,6 +41,19 @@ export async function serializeRangeActivation({ retained, active, sha } = {}) {
     byName("LARGE_RANGE_UPLOADS_ENABLED")?.text !== "false"
   )
     throw new Error("Closed range bindings unconfirmed");
+  return bindings;
+}
+
+export async function serializeRangeActivation({ retained, active, sha } = {}) {
+  if (
+    !(retained?.bytes instanceof Uint8Array) ||
+    !/^multipart\/form-data; boundary=[A-Za-z0-9_-]+$/.test(
+      retained?.contentType ?? "",
+    )
+  )
+    throw new Error("Range activation candidate unavailable");
+  const bindings = assertClosedRangeCandidate(active, sha);
+  const byName = (name) => bindings.find((row) => row.name === name);
   const form = await new Response(retained.bytes, {
     headers: { "Content-Type": retained.contentType },
   }).formData();
@@ -92,4 +98,69 @@ export async function serializeRangeActivation({ retained, active, sha } = {}) {
     activeVersionId: active.id,
     deployable: false,
   };
+}
+
+// Provider readback must preserve the closed candidate's resources and enable
+// exactly the reviewed range switches. This does not prove browser acceptance.
+export function validateRangeActivatedCandidate(before, after, sha) {
+  const old = assertClosedRangeCandidate(before, sha);
+  const next = after?.resources?.bindings;
+  if (
+    !Array.isArray(next) ||
+    next.some((row) => !row || typeof row.name !== "string") ||
+    new Set(next.map((row) => row.name)).size !== next.length ||
+    after.annotations?.["workers/message"] !== `UNNC Study 1.1 ${sha}`
+  )
+    throw new Error("Range activation readback unconfirmed");
+  const lookup = (name) => next.find((row) => row.name === name);
+  if (
+    flags.some(
+      (name) =>
+        lookup(name)?.type !== "plain_text" || lookup(name)?.text !== "true",
+    )
+  )
+    throw new Error("Range activation switches unconfirmed");
+  const meta = old.find((row) => row.name === "WORKER_VERSION_METADATA");
+  const expectedNames = new Set([
+    ...old.map((row) => row.name),
+    ...flags,
+    "WORKER_VERSION_METADATA",
+  ]);
+  if (
+    next.length !== expectedNames.size ||
+    next.some((row) => !expectedNames.has(row.name)) ||
+    lookup("WORKER_VERSION_METADATA")?.type !== "version_metadata" ||
+    (meta && !isDeepStrictEqual(meta, lookup("WORKER_VERSION_METADATA"))) ||
+    old.some(
+      (row) =>
+        !flags.includes(row.name) && !isDeepStrictEqual(row, lookup(row.name)),
+    )
+  )
+    throw new Error("Range activation retained bindings changed");
+  const assets = (version) => version?.resources?.script_runtime?.assets;
+  const beforeAssets = assets(before.version),
+    afterAssets = assets(after);
+  if (
+    !beforeAssets ||
+    !afterAssets ||
+    !isDeepStrictEqual(
+      Object.fromEntries(
+        Object.entries(beforeAssets).filter(
+          ([key]) =>
+            !["run_worker_first", "raw_run_worker_first"].includes(key),
+        ),
+      ),
+      Object.fromEntries(
+        Object.entries(afterAssets).filter(
+          ([key]) =>
+            !["run_worker_first", "raw_run_worker_first"].includes(key),
+        ),
+      ),
+    ) ||
+    !(
+      afterAssets.run_worker_first === true ||
+      afterAssets.raw_run_worker_first === true
+    )
+  )
+    throw new Error("Range activation retained assets changed");
 }
