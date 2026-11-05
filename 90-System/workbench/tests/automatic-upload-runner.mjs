@@ -1282,6 +1282,48 @@ for (const runtime of ["SQLite", "D1"]) {
     );
   });
 
+  test(`${runtime}: legacy v1 claimant and new slot atomically compete for one intake`, async (t) => {
+    const f = await setup(t, runtime);
+    const upload = await f.upload(true);
+    const legacy = await f.api.acquireAutomaticRunner(f.DB);
+    assert.ok(legacy);
+    const previous = await f.repository.load(upload.intakeId);
+    const claim = f.api.automaticClaim(previous, new Date());
+    assert.ok(claim);
+    claim.autoProcess.lease.runnerToken = legacy.token;
+    claim.autoProcess.stage = "parse";
+    const guards = await f.api.automaticRunnerChecks(f.DB, legacy.token);
+    const original = f.repository.compareAutomatic.bind(f.repository);
+    let arrived = 0,
+      successes = 0,
+      release;
+    const gate = new Promise((resolve) => (release = resolve));
+    f.repository.compareAutomatic = async (...args) => {
+      if (arrived < 2) {
+        arrived++;
+        if (arrived === 2) release();
+        await gate;
+        const won = await original(...args);
+        if (won) successes++;
+        return won;
+      }
+      return original(...args);
+    };
+    const timer = setTimeout(release, 15000);
+    try {
+      await Promise.all([
+        f.repository.compareAutomatic(previous, claim, guards),
+        f.api.runAutomaticUploads(f.repository, f.direct, false),
+      ]);
+    } finally {
+      clearTimeout(timer);
+      await f.api.releaseAutomaticRunner(f.DB, legacy);
+    }
+    assert.equal(arrived, 2);
+    assert.equal(successes, 1, "one unchanged intake has one winning claimant");
+    assert.ok(f.calls() <= 1, "the loser cannot send a duplicate request");
+  });
+
   test(`${runtime}: two slots racing the same intake claim only once`, async (t) => {
     const f = await setup(t, runtime);
     const upload = await f.upload(true);
