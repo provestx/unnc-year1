@@ -5,7 +5,10 @@ import {
   createLargeContainerApplications,
   verifyLargeContainerApplications,
 } from "../scripts/large-release-cloudflare-adapter.mjs";
-import { accountId } from "../scripts/release-backup.mjs";
+import {
+  accountId,
+  ReleaseOperationError,
+} from "../scripts/release-backup.mjs";
 const id = "11111111-1111-4111-8111-111111111111";
 const env = {
   GITHUB_ACTIONS: "true",
@@ -150,4 +153,30 @@ test("container creation uses fixed provider calls with a durable checkpoint and
     uncertain.map((row) => row.phase),
     ["container-create-starting"],
   );
+  assert.match(uncertain[0].requestSha256, /^[a-f0-9]{64}$/);
+  const rejected = [];
+  const providerError = Object.assign(new ReleaseOperationError("private"), {
+    httpStatus: 400,
+    serviceCodes: [1001, "private", 1001],
+  });
+  let postCount = 0;
+  await assert.rejects(
+    createLargeContainerApplications({
+      ...options,
+      checkpoint: async (row) => rejected.push(row),
+      read: async () => {
+        postCount++;
+        throw providerError;
+      },
+    }),
+    (error) => error === providerError,
+  );
+  assert.equal(postCount, 1);
+  assert.deepEqual(
+    rejected.map((row) => row.phase),
+    ["container-create-starting", "container-create-rejected"],
+  );
+  assert.equal(rejected[1].requestSha256, rejected[0].requestSha256);
+  assert.equal(rejected[1].httpStatus, 400);
+  assert.deepEqual(rejected[1].providerCodes, [1001]);
 });
