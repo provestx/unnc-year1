@@ -178,6 +178,10 @@ fs.writeFileSync(args[args.indexOf('--outfile')+1],'--local-boundary\\r\\nConten
     metadata.bindings.find((row) => row.name === "LARGE_RANGE_UPLOADS_ENABLED"),
     { name: "LARGE_RANGE_UPLOADS_ENABLED", type: "plain_text", text: "false" },
   );
+  assert.deepEqual(
+    metadata.bindings.find((row) => row.name === "WORKER_VERSION_METADATA"),
+    { name: "WORKER_VERSION_METADATA", type: "version_metadata" },
+  );
   assert.equal(metadata.annotations["workers/message"], validationMessage(sha));
   assert.doesNotMatch(
     metadata.annotations["workers/message"],

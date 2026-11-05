@@ -27,6 +27,7 @@ import { ReleaseMaintenanceError } from "../lib/access/release-maintenance";
 import { runFixedErasure } from "./learning/fixed-erasure";
 import { cleanupExpiredInviteVerification } from "./invite-verification-cleanup";
 import type { RangeEnvironment } from "./production-range-entry";
+import { routeRangeCandidateRequest } from "./range-candidate-gateway";
 async function ensureWorkerProductionRuntime(env: CloudEnv) {
   const rangeEnv = env as CloudEnv & RangeEnvironment;
   const rangeEnabled = rangeEnv.LARGE_RANGE_UPLOADS_ENABLED === "true";
@@ -42,7 +43,9 @@ function versioned(response: Response, workerVersionId?: string) {
   headers.set("X-Workbench-Version", appVersion);
   if (appCommit) headers.set("X-Workbench-Commit", appCommit);
   else headers.delete("X-Workbench-Commit");
-  if (/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(workerVersionId ?? ""))
+  if (
+    /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(workerVersionId ?? "")
+  )
     headers.set("X-Workbench-Worker-Version", workerVersionId!);
   else headers.delete("X-Workbench-Worker-Version");
   return new Response(response.body, {
@@ -102,7 +105,20 @@ const implementation = {
     await consumeStage2ParseBatch(batch, env);
   },
   async fetch(request: Request, env: CloudEnv, ctx: ExecutionContext) {
-    const respond = (response: Response) => versioned(response, (env as CloudEnv & { WORKER_VERSION_METADATA?: { id?: string } }).WORKER_VERSION_METADATA?.id);
+    const candidate = routeRangeCandidateRequest(request, {
+      versionId: (
+        env as CloudEnv & { WORKER_VERSION_METADATA?: { id?: string } }
+      ).WORKER_VERSION_METADATA?.id,
+      sourceSha: appCommit || undefined,
+    });
+    if (candidate instanceof Response) return candidate;
+    if (candidate instanceof Request) request = candidate;
+    const respond = (response: Response) =>
+      versioned(
+        response,
+        (env as CloudEnv & { WORKER_VERSION_METADATA?: { id?: string } })
+          .WORKER_VERSION_METADATA?.id,
+      );
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/practice/mastery") {
       url.pathname = "/practice/recall";

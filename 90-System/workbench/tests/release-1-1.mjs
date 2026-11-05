@@ -894,6 +894,10 @@ test("real Wrangler serialization retains assets and inherits every existing bin
 test("real retained upload prepares a closed browser binding and verifies readback", async (t) => {
   const { active, configPath } = retainedUploadFixture(t);
   const browser = { name: "RANGE_BROWSER", type: "browser" };
+  const versionMetadata = {
+    name: "WORKER_VERSION_METADATA",
+    type: "version_metadata",
+  };
   const flag = {
     name: "LARGE_RANGE_UPLOADS_ENABLED",
     type: "plain_text",
@@ -921,6 +925,10 @@ test("real retained upload prepares a closed browser binding and verifies readba
           metadata.bindings.find((row) => row.name === flag.name),
           flag,
         );
+        assert.deepEqual(
+          metadata.bindings.find((row) => row.name === versionMetadata.name),
+          versionMetadata,
+        );
         return { id: candidateId };
       }
       return {
@@ -938,6 +946,7 @@ test("real retained upload prepares a closed browser binding and verifies readba
             ),
             browser,
             flag,
+            versionMetadata,
           ],
           script_runtime: { assets: { run_worker_first: true } },
         },

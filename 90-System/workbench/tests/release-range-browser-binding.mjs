@@ -14,6 +14,7 @@ const base = [
   ...flags,
 ];
 const browser = { name: "RANGE_BROWSER", type: "browser" };
+const metadata = { name: "WORKER_VERSION_METADATA", type: "version_metadata" };
 const closed = {
   name: "LARGE_RANGE_UPLOADS_ENABLED",
   type: "plain_text",
@@ -38,10 +39,14 @@ test("closed range proposal adds only the browser and false switch", () => {
     declarations.find((row) => row.name === closed.name),
     closed,
   );
+  assert.deepEqual(
+    declarations.find((row) => row.name === metadata.name),
+    metadata,
+  );
   assert.equal(
     closedRangeCandidateConfiguration(
       version(base),
-      version([...base, browser, closed]),
+      version([...base, browser, closed, metadata]),
       { sourceSha: sha },
     ),
     true,
@@ -49,7 +54,7 @@ test("closed range proposal adds only the browser and false switch", () => {
   assert.equal(
     closedRangeCandidateConfiguration(
       version(base),
-      version([...base, browser, { ...closed, text: "true" }]),
+      version([...base, browser, { ...closed, text: "true" }, metadata]),
       { sourceSha: sha },
     ),
     false,
@@ -57,7 +62,7 @@ test("closed range proposal adds only the browser and false switch", () => {
   assert.equal(
     closedRangeCandidateConfiguration(
       version(base),
-      version([...base, { ...browser, type: "service" }, closed]),
+      version([...base, { ...browser, type: "service" }, closed, metadata]),
       { sourceSha: sha },
     ),
     false,
@@ -71,6 +76,7 @@ test("closed range proposal adds only the browser and false switch", () => {
         ),
         browser,
         closed,
+        metadata,
       ]),
       { sourceSha: sha },
     ),
@@ -79,7 +85,7 @@ test("closed range proposal adds only the browser and false switch", () => {
   assert.equal(
     closedRangeCandidateConfiguration(
       version(base),
-      version([...base, browser, closed]),
+      version([...base, browser, closed, metadata]),
       { sourceSha: "b".repeat(40) },
     ),
     false,
@@ -87,7 +93,7 @@ test("closed range proposal adds only the browser and false switch", () => {
   assert.equal(
     closedRangeCandidateConfiguration(
       version(base),
-      { ...version([...base, browser, closed]), annotations: {} },
+      { ...version([...base, browser, closed, metadata]), annotations: {} },
       { sourceSha: sha },
     ),
     false,
@@ -112,7 +118,7 @@ test("closed range proposal adds only the browser and false switch", () => {
 });
 
 test("existing exact browser and closed switch are inherited", () => {
-  const existing = [...base, browser, closed];
+  const existing = [...base, browser, closed, metadata];
   const declarations = closedRangeBindingDeclarations(existing);
   assert.deepEqual(
     declarations.find((row) => row.name === browser.name),
