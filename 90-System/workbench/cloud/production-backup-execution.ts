@@ -24,11 +24,11 @@ const scope = new AsyncLocalStorage<{
 // outer request ticket and a second admission for the same physical work.
 export function currentBackupExecutionGate(
   guard: ProductionBackupGuardService,
+  requiredRoles: readonly string[] = ["source-database", "source-originals"],
 ): ProductionBackupWriterGate | null {
   const current = scope.getStore();
   return current?.guard === guard &&
-    current.roles.has("source-database") &&
-    current.roles.has("source-originals")
+    requiredRoles.every((role) => current.roles.has(role))
     ? current.gate
     : null;
 }
@@ -39,49 +39,53 @@ export function runBackupGuardedExecution<T>(
   input: Execution,
   work: GuardedWork<T>,
 ): Promise<T> {
-  return withProductionBackupGuardWriter(input.guard, input.admission, (gate) =>
-    gate.run(async () => {
-      const pending: Promise<unknown>[] = [];
-      let accepting = true,
-        result!: T,
-        failure: unknown,
-        failed = false;
-      const waitUntil = (promise: Promise<unknown>) => {
-        if (!accepting || !promise || typeof promise.then !== "function")
-          throw new Error("Backup execution is closed");
-        // Attach a handler immediately; a rejected continuation still prevents release.
-        const tracked = Promise.resolve(promise).catch((error) => {
-          if (!failed) {
-            failed = true;
-            failure = error;
-          }
-        });
-        pending.push(tracked);
-      };
-      try {
-        result = await scope.run(
-          {
-            guard: input.guard,
-            roles: new Set(
-              input.admission.resources.map((resource) => resource.role),
-            ),
-            gate,
-          },
-          () => work(waitUntil),
-        );
-      } catch (error) {
-        failed = true;
-        failure = error;
-      }
-      for (let at = 0; at < pending.length;) {
-        const group = pending.slice(at);
-        at = pending.length;
-        await Promise.all(group);
-      }
-      accepting = false;
-      if (failed) throw failure;
-      return result;
-    }),
+  return withProductionBackupGuardWriter(
+    input.guard,
+    input.admission,
+    (gate) =>
+      gate.run(async () => {
+        const pending: Promise<unknown>[] = [];
+        let accepting = true,
+          result!: T,
+          failure: unknown,
+          failed = false;
+        const waitUntil = (promise: Promise<unknown>) => {
+          if (!accepting || !promise || typeof promise.then !== "function")
+            throw new Error("Backup execution is closed");
+          // Attach a handler immediately; a rejected continuation still prevents release.
+          const tracked = Promise.resolve(promise).catch((error) => {
+            if (!failed) {
+              failed = true;
+              failure = error;
+            }
+          });
+          pending.push(tracked);
+        };
+        try {
+          result = await scope.run(
+            {
+              guard: input.guard,
+              roles: new Set(
+                input.admission.resources.map((resource) => resource.role),
+              ),
+              gate,
+            },
+            () => work(waitUntil),
+          );
+        } catch (error) {
+          failed = true;
+          failure = error;
+        }
+        for (let at = 0; at < pending.length;) {
+          const group = pending.slice(at);
+          at = pending.length;
+          await Promise.all(group);
+        }
+        accepting = false;
+        if (failed) throw failure;
+        return result;
+      }),
+    1024,
   );
 }
 
@@ -127,6 +131,8 @@ export async function runBackupGuardedRequest(
       throw new Error("Backup response unavailable");
     if (!response.body) {
       resolveResponse(response);
+      if (response.status >= 400)
+        throw new Error("Backup response outcome not confirmed");
       return;
     }
     const reader = response.body.getReader();
@@ -164,6 +170,8 @@ export async function runBackupGuardedRequest(
       }),
     );
     await complete;
+    if (response.status >= 400)
+      throw new Error("Backup response outcome not confirmed");
   });
   lifecycle.then(finishHold, (error) => {
     rejectResponse(error);

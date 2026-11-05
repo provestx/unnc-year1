@@ -247,7 +247,7 @@ export default {
       const { runBackupGuardedExecution } =
         await import("./production-backup-execution");
       return await runBackupGuardedExecution(execution, async () =>
-        implementation.scheduled(event, env),
+        implementation.scheduled(event, execution.environment as CloudEnv),
       );
     } catch {
       console.warn("BACKUP_GUARDED_SCHEDULE_UNCONFIRMED");
@@ -267,7 +267,7 @@ export default {
     const { runBackupGuardedExecution } =
       await import("./production-backup-execution");
     return runBackupGuardedExecution(execution, async () =>
-      implementation.queue(batch, env),
+      implementation.queue(batch, execution.environment as CloudEnv),
     );
   },
   async fetch(request: Request, env: CloudEnv, ctx: ExecutionContext) {
@@ -288,7 +288,7 @@ export default {
     const { runBackupGuardedRequest } =
       await import("./production-backup-execution");
     return runBackupGuardedRequest(execution, ctx, (scoped) =>
-      implementation.fetch(request, env, scoped),
+      implementation.fetch(request, execution.environment as CloudEnv, scoped),
     );
   },
 };

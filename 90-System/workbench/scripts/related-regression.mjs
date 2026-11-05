@@ -12,7 +12,7 @@ const suite = /^tests\/(?:[^/]+|preflight\/[^/]+)\.mjs$/;
 const code = /\.(?:[cm]?[jt]sx?|json|sql|css|yml)$/;
 const domains = [
   [
-    /^(?:cloud\/(?:production-backup-execution|routine-fire|worker)\.ts|cloud\/intake\/large-upload-writer-guard\.ts)$/,
+    /^(?:cloud\/(?:production-backup-(?:execution|bindings)|routine-fire|worker)\.ts|cloud\/intake\/large-upload-writer-guard\.ts)$/,
     [
       "phase13-native-backup-guard",
       "automatic-upload-wakeup",

@@ -185,6 +185,7 @@ export async function buildPhase13(t) {
         'export * from "./cloud/production-backup-large.ts";',
         'export * from "./cloud/intake/large-upload-storage.ts";',
         'export * from "./cloud/production-backup-execution.ts";',
+        'export * from "./cloud/production-backup-bindings.ts";',
       ].join("\n"),
       resolveDir: app,
       loader: "ts",

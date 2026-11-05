@@ -1,6 +1,7 @@
 import { launch, type BrowserWorker } from "@cloudflare/playwright";
 import type { Browser } from "playwright";
 import { builtRangePdfAssets } from "virtual:workbench-range-pdf-assets";
+import { createBackupGuardedBindings } from "./production-backup-bindings";
 import { createProductionRangeInfrastructure } from "./production-range-infrastructure";
 import type { ConfiguredRangeInfrastructure } from "./production-large-upload";
 import type {
@@ -11,7 +12,9 @@ import type { TrustedPrincipal } from "../lib/stage2-contracts";
 
 export type RangeEnvironment = {
   LARGE_RANGE_UPLOADS_ENABLED?: string;
+  DB?: D1Database;
   MATERIAL_ORIGINALS?: R2Bucket;
+  MATERIAL_CLEAN?: R2Bucket;
   RANGE_BROWSER?: BrowserWorker;
 };
 type ExecutionKind = "request" | "scheduled" | "queue" | "alarm";
@@ -20,6 +23,7 @@ const installed = new WeakMap<
   {
     infrastructure: Promise<ConfiguredRangeInfrastructure>;
     guard: ProductionBackupGuardService;
+    environment: RangeEnvironment;
     executionAdmission(
       kind: ExecutionKind,
     ): Promise<ProductionBackupGuardWriterInput>;
@@ -52,14 +56,30 @@ export async function registerInstalledProductionRangeGuard(
   if (
     !productionBackupWritersEnrolled(env) ||
     env.LARGE_RANGE_UPLOADS_ENABLED !== "true" ||
+    !env.DB ||
     !env.MATERIAL_ORIGINALS ||
+    !env.MATERIAL_CLEAN ||
     !env.RANGE_BROWSER ||
     typeof input.executionAdmission !== "function" ||
     installed.has(env)
   )
     throw new Error("Range backup writer enrollment unavailable");
+  const bindings = createBackupGuardedBindings({
+    guard: input.guard,
+    db: env.DB,
+    originals: env.MATERIAL_ORIGINALS,
+    clean: env.MATERIAL_CLEAN,
+  });
+  const guardedEnv = new Proxy(env, {
+    get(target, key, receiver) {
+      if (key === "DB") return bindings.db;
+      if (key === "MATERIAL_ORIGINALS") return bindings.originals;
+      if (key === "MATERIAL_CLEAN") return bindings.clean;
+      return Reflect.get(target, key, receiver);
+    },
+  });
   const pending = createProductionRangeInfrastructure({
-    bucket: env.MATERIAL_ORIGINALS,
+    bucket: bindings.originals,
     browserBinding: env.RANGE_BROWSER,
     launch: async (binding, options) =>
       (await launch(binding, options)) as unknown as Browser,
@@ -67,15 +87,21 @@ export async function registerInstalledProductionRangeGuard(
     guard: input.guard,
     admission: input.admission,
   });
-  installed.set(env, {
+  const state = {
     infrastructure: pending,
     guard: input.guard,
+    environment: guardedEnv,
     executionAdmission: input.executionAdmission,
-  });
+  };
+  installed.set(env, state);
+  installed.set(guardedEnv, state);
+  fullyEnrolled.add(guardedEnv);
   try {
     await pending;
   } catch (error) {
     installed.delete(env);
+    installed.delete(guardedEnv);
+    fullyEnrolled.delete(guardedEnv);
     throw error;
   }
 }
@@ -103,7 +129,11 @@ export async function installedProductionBackupExecution(
     throw new Error("Range backup writer enrollment unavailable");
   const admission = await state.executionAdmission(kind);
   const roles = new Set(admission.resources.map((resource) => resource.role));
-  if (!roles.has("source-database") || !roles.has("source-originals"))
+  if (
+    !roles.has("source-database") ||
+    !roles.has("source-originals") ||
+    !roles.has("source-clean")
+  )
     throw new Error("Range backup writer resource coverage unavailable");
-  return { guard: state.guard, admission };
+  return { guard: state.guard, admission, environment: state.environment };
 }

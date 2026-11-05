@@ -50,10 +50,12 @@ export class RoutineFire extends DurableObject<CloudEnv> {
     );
     const { runBackupGuardedExecution } =
       await import("./production-backup-execution");
-    return runBackupGuardedExecution(execution, async () => this.alarmCore());
+    return runBackupGuardedExecution(execution, async () =>
+      this.alarmCore(execution.environment as CloudEnv),
+    );
   }
-  private async alarmCore(): Promise<void> {
-    const env = this.env as CloudEnv & RangeEnvironment;
+  private async alarmCore(environment: CloudEnv = this.env): Promise<void> {
+    const env = environment as CloudEnv & RangeEnvironment;
     const range =
       env.LARGE_RANGE_UPLOADS_ENABLED === "true"
         ? await (
@@ -61,16 +63,16 @@ export class RoutineFire extends DurableObject<CloudEnv> {
           ).installedProductionRangeInfrastructure(env)
         : undefined;
     if (this.isLearningScheduler()) {
-      await ensureConfiguredProductionRuntime(this.env, appCommit, range);
-      await reconcileAcceptedLearning(this.env);
+      await ensureConfiguredProductionRuntime(env, appCommit, range);
+      await reconcileAcceptedLearning(env);
       return;
     }
     if (!this.isUploadScheduler()) return;
-    await ensureConfiguredProductionRuntime(this.env, appCommit, range);
+    await ensureConfiguredProductionRuntime(env, appCommit, range);
     // Same maintenance, account/course/source checks, global D1 runner lease,
     // atomic budget and sent/UNKNOWN guards as the unchanged minute fallback.
     let processed = await reconcileScheduledStage2(
-      this.env,
+      env,
       "* * * * *",
       "automatic_upload",
     );
@@ -79,7 +81,7 @@ export class RoutineFire extends DurableObject<CloudEnv> {
     // This avoids leaving the next staged item idle until the minute cron.
     if (Array.isArray(processed) && processed.length) {
       const next = await reconcileScheduledStage2(
-        this.env,
+        env,
         "* * * * *",
         "automatic_upload_staged",
       );
@@ -89,7 +91,7 @@ export class RoutineFire extends DurableObject<CloudEnv> {
     // queued work without relying solely on an optional minute cron. Unknown
     // outcomes are excluded: they must never trigger repeated blind sends.
     if (Array.isArray(processed) && processed.length) {
-      const pending = await this.env.DB.prepare(
+      const pending = await env.DB.prepare(
         `SELECT intake_id AS intakeId,
         json_extract(payload,'$.status.modelJob.state') AS jobState,
         (SELECT COUNT(*) FROM json_each(payload,'$.visualBatches.batches') batch WHERE json_extract(batch.value,'$.state')='complete') AS completedBatches,
