@@ -11,6 +11,11 @@ import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { sqliteDriver } from "./fixtures/stage2-runtime-fixture.mjs";
 import {
+  fixedErasure,
+  fixedErasureSetup,
+  fixedErasureTombstoneGuards,
+} from "../cloud/learning/fixed-erasure.ts";
+import {
   migrationCatalog,
   migrationDigest,
   migrationSchemaHash,
@@ -32,6 +37,11 @@ async function fixture(t) {
   sql.exec(
     "CREATE TABLE auth_users(id TEXT PRIMARY KEY); INSERT INTO auth_users VALUES('synthetic-preserved'); CREATE TABLE workbench_migration_journal(migration_id TEXT PRIMARY KEY,sql_hash TEXT,approval_hash TEXT,operation_hash TEXT,before_schema_hash TEXT,after_schema_hash TEXT,closed_revision TEXT,receipt TEXT); CREATE TABLE study_writer_lease(id TEXT PRIMARY KEY,owner TEXT,expires_at INTEGER); INSERT INTO study_writer_lease VALUES('study','synthetic-lease',9999999999999)",
   );
+  sql.exec(`CREATE TABLE private_learning_operations(owner_id TEXT,route TEXT,operation_id TEXT,session_id TEXT,revision TEXT,evidence TEXT);
+    CREATE TABLE private_learning_sessions(owner_id TEXT,session_id TEXT,payload TEXT);
+    CREATE TRIGGER private_learning_operations_immutable_update BEFORE UPDATE ON private_learning_operations BEGIN SELECT RAISE(ABORT, 'private-learning-operation-evidence-is-immutable'); END;
+    CREATE TRIGGER private_learning_operations_immutable_delete BEFORE DELETE ON private_learning_operations BEGIN SELECT RAISE(ABORT, 'private-learning-operation-evidence-is-immutable'); END;
+    CREATE TRIGGER private_learning_operations_immutable_replace BEFORE INSERT ON private_learning_operations WHEN EXISTS ( SELECT 1 FROM private_learning_operations WHERE owner_id = NEW.owner_id AND ( (route = NEW.route AND operation_id = NEW.operation_id) OR (session_id = NEW.session_id AND revision = NEW.revision) ) ) BEGIN SELECT RAISE(ABORT, 'private-learning-operation-evidence-is-immutable'); END;`);
   const db = sqliteDriver(sql),
     before23 = migrationSchemaHash(await migrationCatalog(db));
   const ocr = fs.readFileSync(
@@ -310,6 +320,119 @@ test("0024 candidate fails closed when the catalog changes before its transactio
     f.sql
       .prepare(
         "SELECT count(*) n FROM workbench_migration_journal WHERE migration_id='0024'",
+      )
+      .get().n,
+    0,
+  );
+});
+
+function installCompletedErasure(f) {
+  for (const sql of fixedErasureSetup) f.sql.exec(sql);
+  const sourceSha = "c".repeat(40),
+    now = "2026-10-25T00:00:00.000Z";
+  f.sql
+    .prepare(
+      "INSERT INTO private_learning_fixed_erasure(manifest_sha,owner_id,source_sha,state,created_at,deadline_ms,completed_at,receipt) VALUES(?,?,?,'approved',?,1,NULL,NULL)",
+    )
+    .run(fixedErasure.manifestSha256, fixedErasure.ownerId, sourceSha, now);
+  const receipt = JSON.stringify({
+    status: "erased",
+    ownerId: fixedErasure.ownerId,
+    manifestSha256: fixedErasure.manifestSha256,
+    sessions: fixedErasure.sessionIds.length,
+    sourceSha,
+  });
+  f.sql
+    .prepare(
+      "UPDATE private_learning_fixed_erasure SET state='complete',completed_at=?,receipt=?",
+    )
+    .run(now, receipt);
+  for (const sql of fixedErasureTombstoneGuards) f.sql.exec(sql);
+}
+test("0024 accepts only the exact completed fixed erasure profile and preserves it", async (t) => {
+  const f = await fixture(t);
+  const historical = f.sql
+    .prepare(
+      "SELECT after_schema_hash FROM workbench_migration_journal WHERE migration_id='0023'",
+    )
+    .get().after_schema_hash;
+  installCompletedErasure(f);
+  const actualBefore = migrationSchemaHash(await migrationCatalog(f.db));
+  assert.notEqual(actualBefore, historical);
+  const result = await f.migrateLargeUploads(f.db, f.options);
+  assert.equal(result.state, "applied-readback-confirmed");
+  assert.equal(
+    f.sql
+      .prepare(
+        "SELECT before_schema_hash FROM workbench_migration_journal WHERE migration_id='0024'",
+      )
+      .get().before_schema_hash,
+    actualBefore,
+  );
+  assert.equal(
+    f.sql
+      .prepare(
+        "SELECT count(*) n FROM sqlite_schema WHERE name LIKE 'private_learning_erased_no_%'",
+      )
+      .get().n,
+    3,
+  );
+  assert.equal(
+    f.sql.prepare("SELECT state FROM private_learning_fixed_erasure").get()
+      .state,
+    "complete",
+  );
+});
+test("0024 rejects a tampered or incomplete fixed erasure profile without writes", async (t) => {
+  const f = await fixture(t);
+  installCompletedErasure(f);
+  f.sql.exec(
+    "DROP TRIGGER private_learning_erased_no_update; CREATE TRIGGER private_learning_erased_no_update BEFORE UPDATE ON private_learning_sessions BEGIN SELECT 1; END",
+  );
+  await assert.rejects(
+    f.migrateLargeUploads(f.db, f.options),
+    /unavailable or outcome unconfirmed/,
+  );
+  assert.equal(
+    f.sql
+      .prepare(
+        "SELECT count(*) n FROM sqlite_schema WHERE name='material_large_upload_operations'",
+      )
+      .get().n,
+    0,
+  );
+});
+
+test("0024 rejects partial erasure setup and other unreviewed schema", async (t) => {
+  const f = await fixture(t);
+  installCompletedErasure(f);
+  f.sql.exec("DROP TRIGGER private_learning_erased_no_delete");
+  await assert.rejects(
+    f.migrateLargeUploads(f.db, f.options),
+    /unavailable or outcome unconfirmed/,
+  );
+  assert.equal(
+    f.sql
+      .prepare(
+        "SELECT count(*) n FROM sqlite_schema WHERE name='material_large_upload_operations'",
+      )
+      .get().n,
+    0,
+  );
+  f.sql.exec(
+    fixedErasureTombstoneGuards.find((sql) =>
+      sql.includes("private_learning_erased_no_delete"),
+    ),
+  );
+  f.sql.exec("CREATE TABLE unexpected_schema(id TEXT)");
+  await assert.rejects(
+    f.migrateLargeUploads(f.db, f.options),
+    /unavailable or outcome unconfirmed/,
+  );
+  assert.equal(
+    f.sql
+      .prepare(
+        "SELECT count(*) n FROM sqlite_schema WHERE name='material_large_upload_operations'",
       )
       .get().n,
     0,

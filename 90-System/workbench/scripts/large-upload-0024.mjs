@@ -8,6 +8,12 @@ import {
 } from "./production-migration-ledger.mjs";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
+import {
+  fixedErasure,
+  fixedErasureSetup,
+  fixedErasureTombstoneGuards,
+  verifyFixedErasureSetup,
+} from "../cloud/learning/fixed-erasure.ts";
 const JOURNAL_HASH =
   "68960595a80e174fd72b9b49976aaa45d9eb17fdb304fa309af6b38fa3269965";
 const HASH_22 =
@@ -62,6 +68,59 @@ function verifiedReceipt(row, id, hash, before, after) {
     return fail();
   return receipt;
 }
+// The approved fixed erasure adds seven permanent audit/tombstone objects
+// without a numbered migration. Validate every definition and the completed
+// erasure receipt before reconstructing the earlier 0023 catalog. The actual
+// current catalog remains the guard and before-hash for the 0024 transaction.
+export async function priorCatalogForFixedErasure(db, catalog) {
+  const definitions = [
+    ...fixedErasureSetup,
+    ...fixedErasureTombstoneGuards,
+  ].map((sql) => {
+    const m = sql.match(/^CREATE\s+(TABLE|TRIGGER)\s+([a-z_][a-z0-9_]*)\b/i);
+    if (!m) return fail();
+    return { name: m[2], type: m[1].toLowerCase(), sql };
+  });
+  const names = new Set(definitions.map((x) => x.name));
+  const present = catalog.filter((row) => names.has(row.name));
+  if (!present.length) return catalog;
+  if (
+    present.length !== definitions.length ||
+    new Set(present.map((x) => x.name)).size !== definitions.length ||
+    !(await verifyFixedErasureSetup(db))
+  )
+    return fail();
+  for (const definition of definitions) {
+    const actual = present.find((row) => row.name === definition.name);
+    if (
+      !actual ||
+      migrationSchemaHash([actual]) !== migrationSchemaHash([definition])
+    )
+      return fail();
+  }
+  const row = await db
+    .prepare(
+      "SELECT state, receipt FROM private_learning_fixed_erasure WHERE manifest_sha=? AND owner_id=?",
+    )
+    .bind(fixedErasure.manifestSha256, fixedErasure.ownerId)
+    .first();
+  let receipt;
+  try {
+    receipt = JSON.parse(row?.receipt ?? "null");
+  } catch {
+    return fail();
+  }
+  if (
+    row?.state !== "complete" ||
+    receipt?.status !== "erased" ||
+    receipt?.ownerId !== fixedErasure.ownerId ||
+    receipt?.manifestSha256 !== fixedErasure.manifestSha256 ||
+    receipt?.sessions !== fixedErasure.sessionIds.length ||
+    !/^[a-f0-9]{40}$/.test(receipt?.sourceSha ?? "")
+  )
+    return fail();
+  return catalog.filter((row) => !names.has(row.name));
+}
 export async function migrateLargeUploads(
   db,
   { leaseOwner, sourceRevision, requireNew = false, readOnly = false } = {},
@@ -106,6 +165,8 @@ export async function migrateLargeUploads(
   const catalog = await migrationCatalog(db),
     baseline = catalog.filter((row) => row.name !== plan.table),
     before = migrationSchemaHash(baseline);
+  const historicalBaseline = await priorCatalogForFixedErasure(db, baseline);
+  const historicalHash = migrationSchemaHash(historicalBaseline);
   const ocrSql = readFileSync(
     new URL(
       "../cloud/migrations/stage3-drafts/0023-archived-ocr-revisions.sql",
@@ -139,12 +200,12 @@ export async function migrateLargeUploads(
       fail();
     return { name: match[2], type: match[1].toLowerCase(), sql };
   });
-  const beforeOcr = baseline.filter(
+  const beforeOcr = historicalBaseline.filter(
     (row) => !ocrObjects.some(([name]) => name === row.name),
   );
   if (
     migrationSchemaHash(beforeOcr) !== BEFORE_23 ||
-    migrationSchemaHash([...beforeOcr, ...ocrDefinitions]) !== before
+    migrationSchemaHash([...beforeOcr, ...ocrDefinitions]) !== historicalHash
   )
     fail();
   verifiedReceipt(
@@ -152,7 +213,7 @@ export async function migrateLargeUploads(
     "0023",
     HASH_23,
     BEFORE_23,
-    before,
+    historicalHash,
   );
   const after = migrationSchemaHash([
     ...baseline,
