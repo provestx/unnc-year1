@@ -224,6 +224,7 @@ const server = http.createServer(async (req, res) => {
       materials: deletedScenarios.has(scenario)
         ? [lifecycle(material, scenario)]
         : [],
+      ...(url.searchParams.has("page") ? { nextCursor: null } : {}),
     });
   if (url.pathname === "/api/local/v2/materials/lifecycle")
     return json({
@@ -1491,23 +1492,86 @@ for (const entry of ["card", "inline"])
         name: entry === "card" ? "删除资料" : "删除此资料",
         exact: true,
       });
-      let confirmations = 0;
-      page.on("dialog", async (dialog) => {
-        confirmations++;
-        assert.match(dialog.message(), /未保存/);
-        await (confirmations === 1 ? dialog.dismiss() : dialog.accept());
-      });
       const before = mutations.length;
+      if (entry === "card") {
+        const back = page.getByRole("button", {
+          name: "返回资料操作",
+          exact: true,
+        });
+        page.once("dialog", async (dialog) => {
+          assert.match(dialog.message(), /尚未保存、核对/);
+          await dialog.dismiss();
+        });
+        await back.click();
+        assert.equal(mutations.length, before);
+        assert.equal(
+          await question.inputValue(),
+          "SYNTHETIC_UNDERSTANDING_DRAFT",
+        );
+        page.once("dialog", async (dialog) => {
+          assert.match(dialog.message(), /尚未保存、核对/);
+          await dialog.accept();
+        });
+        await back.click();
+        await page
+          .getByRole("dialog")
+          .getByRole("button", { name: "帮我理解", exact: true })
+          .click();
+        assert.equal(
+          await question.inputValue(),
+          "SYNTHETIC_UNDERSTANDING_DRAFT",
+        );
+        page.once("dialog", async (dialog) => {
+          assert.match(dialog.message(), /尚未保存、核对/);
+          await dialog.accept();
+        });
+        await back.click();
+      }
+      page.once("dialog", async (dialog) => {
+        assert.match(
+          dialog.message(),
+          entry === "inline" ? /未保存/ : /确认移入回收站/,
+        );
+        await dialog.dismiss();
+      });
       await remove.click();
       assert.equal(mutations.length, before);
-      assert.equal(
-        await question.inputValue(),
-        "SYNTHETIC_UNDERSTANDING_DRAFT",
+      if (entry === "inline")
+        assert.equal(
+          await question.inputValue(),
+          "SYNTHETIC_UNDERSTANDING_DRAFT",
+        );
+      page.once("dialog", async (dialog) => {
+        assert.match(
+          dialog.message(),
+          entry === "inline" ? /未保存/ : /确认移入回收站/,
+        );
+        await dialog.accept();
+      });
+      const conflict = page.waitForResponse(
+        (response) =>
+          response.url().endsWith("/api/local/v2/materials/withdraw") &&
+          response.status() === 409,
       );
+      const readback =
+        entry === "card"
+          ? page.waitForResponse(
+              (response) =>
+                new URL(response.url()).pathname ===
+                  "/api/local/v2/materials/lifecycle" &&
+                response.status() === 200,
+            )
+          : null;
       await remove.click();
+      await conflict;
       if (entry === "card") {
+        const current = await (await readback).json();
+        assert.equal(current.lifecycle.state, "withdrawn");
         await page.getByRole("dialog").waitFor({ state: "detached" });
         await page.getByText("资料回收站", { exact: true }).click();
+        await page
+          .getByRole("button", { name: "刷新本人回收站", exact: true })
+          .click();
         await page
           .getByRole("button", { name: "恢复到本人资料", exact: true })
           .click();
@@ -1552,7 +1616,6 @@ for (const entry of ["card", "inline"])
         1,
         "cancel sends nothing and 409 readback/restore never resends withdrawal",
       );
-      assert.equal(confirmations, 2);
       assert.deepEqual(f.errors, []);
     } finally {
       await f.context.close();
