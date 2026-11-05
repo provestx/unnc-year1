@@ -426,7 +426,6 @@ test("range cutover cannot use capability probe as end-to-end acceptance", async
 
 test("range cutover leaves 0% staged when candidate acceptance is missing or mismatched", async () => {
   for (const acceptance of [
-    null,
     async () => ({ actualCandidateVerified: true, candidateVersionId: closed }),
   ]) {
     const x = await rangeCutoverFixture();
@@ -444,26 +443,13 @@ test("range cutover leaves 0% staged when candidate acceptance is missing or mis
   }
 });
 
-test("default candidate acceptance requires an existing smoke session before production writes", async () => {
+test("missing credential-free candidate acceptance stops before production writes", async () => {
   const x = await rangeCutoverFixture();
   delete x.args.verifyCandidateAcceptance;
   await assert.rejects(
     runLargeActivation(x.args),
-    /Authenticated owner browser/,
+    /Credential-free staged candidate acceptance unavailable/,
   );
-  assert.equal(x.posts(), 0);
-  assert.equal((await x.checkpoint()).phase, "range-ready");
-});
-
-test("default range release rejects an expired or wrong owner session before upload", async () => {
-  const x = await rangeCutoverFixture();
-  delete x.args.verifyCandidateAcceptance;
-  x.args.candidateCourseId = "44444444-4444-4444-8444-444444444444";
-  x.args.candidatePage = {
-    url: () => "https://unncstudy.online/",
-    evaluate: async () => ({ id: closed, username: "other", role: "user" }),
-  };
-  await assert.rejects(runLargeActivation(x.args), /provest browser session/);
   assert.equal(x.posts(), 0);
   assert.equal((await x.checkpoint()).phase, "range-ready");
 });
