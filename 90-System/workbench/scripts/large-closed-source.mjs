@@ -8,6 +8,7 @@ const allowed = new Set([
   "90-System/workbench/scripts/large-container-inventory.mjs",
   "90-System/workbench/scripts/large-release-cloudflare-adapter.mjs",
   "90-System/workbench/scripts/release-safe-diagnostics.mjs",
+  "90-System/workbench/scripts/release-backup.mjs",
   "90-System/workbench/scripts/run-large-provision-release.mjs",
   "90-System/workbench/scripts/large-upload-0024-workflow.mjs",
   "90-System/workbench/scripts/large-activation-preflight.mjs",
