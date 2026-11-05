@@ -948,7 +948,8 @@ test("D1: scheduler recovers a single paid scan failure without sending again", 
   repository.change = async (...args) => {
     if (!interrupted && args[4]) {
       interrupted = true;
-      args[3] = [...args[3], { sql: "SELECT 0", bindings: [] }];
+      // Force the operation checkpoint to fail after the slot update and job CAS.
+      args[2] = { ...args[2], requestHash: "b".repeat(64) };
     } else if (interrupted && !concurrentSlot && args[4]) {
       concurrentSlot = true;
       const key = "stage2-budget:scan-batch-slots-v1";
@@ -982,6 +983,11 @@ test("D1: scheduler recovers a single paid scan failure without sending again", 
   assert.equal(
     (await repository.load(input.intakeId)).status.modelJob.state,
     "unknown",
+  );
+  assert.equal(
+    (await repository.operation(ALICE, "/intake/draft", input.operationId))
+      .state,
+    "pending",
   );
   const interruptedSlots = JSON.parse(
     (
