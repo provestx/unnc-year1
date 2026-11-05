@@ -409,6 +409,7 @@ export async function createProductionModelDomainPorts(
     ledger: new D1DailyUsage(db, {
       now: () => new Date(now()),
       settledUsdLimits: true,
+      disableMonetaryLimits: true,
     }),
     async resolve(input: ApprovalRequest | ResourceApprovalRequest) {
       if ("resource" in input) {

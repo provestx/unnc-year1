@@ -127,8 +127,8 @@ export function ArchivedOcrControl({
         setMessage(
           error instanceof IntakeClientError && error.code === "USAGE_LIMIT"
             ? preparingPages
-              ? "今日上传额度不足，原资料和已准备页面已保留，可稍后继续。"
-              : "AI 额度暂不足，原资料和已完成批次已保留。"
+              ? "AI 服务当前无法受理，原资料和已准备页面已保留，可稍后继续。"
+              : "AI 服务当前无法受理，原资料和已完成批次已保留。"
             : "处理暂未完成，请稍后查看进度。已保留这次操作，不会重复发送。",
         );
     } finally {

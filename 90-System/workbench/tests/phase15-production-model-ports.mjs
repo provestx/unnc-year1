@@ -496,6 +496,17 @@ test("D1 production root synthetic Luna intake uses real authorization, budget a
     },
   );
   assert.throws(() => f.api.assertModelDomainPorts(pair, "reviewed"));
+  // Synthetic historical spend exceeds the previous site day/month money
+  // ceilings; the production adapter must still preserve and settle new usage.
+  await f.DB.prepare(
+    "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,charged_cost_micros,state) VALUES(?,date('now','+8 hours'),?,'upload',?,0,100000000,100000000,'settled')",
+  )
+    .bind(
+      crypto.randomUUID(),
+      `native:${f.aliceId ?? "11111111-1111-4111-8111-111111111111"}`,
+      "c".repeat(64),
+    )
+    .run();
   const input = await f.input();
   const result = await pair.draftProvider.classify(input);
   assert.equal(result.tasks[0].title, "Review the synthetic source");
