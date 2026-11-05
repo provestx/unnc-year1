@@ -145,6 +145,103 @@ test(
 );
 
 test(
+  "fully guarded error responses release only after writes complete without an unconfirmed failure",
+  { timeout: 30000 },
+  async (t) => {
+    const f = await fixture(t),
+      open = { ...f.epoch, state: "open", manifestHash: null };
+    await f.setEpoch(open);
+    const resources = f.resources.filter((r) =>
+      ["source-originals", "source-clean", "source-database"].includes(r.role),
+    );
+    const bindings = f.api.createBackupGuardedBindings({
+      guard: f.service,
+      db: f.sourceDb(),
+      originals: f.sourceBucket(),
+      clean: f.targetBucket(),
+    });
+    const run = async (fail) => {
+      const admission = {
+        writerId: f.config.writerIds[0],
+        requestId: id(),
+        resources,
+        epoch: open,
+      };
+      const pending = [];
+      const ctx = {
+        waitUntil(promise) {
+          pending.push(promise);
+          promise.catch(() => {});
+        },
+      };
+      const response = await f.api.runBackupGuardedRequest(
+        { guard: f.service, admission, confirmedGuardedBindings: true },
+        ctx,
+        async () => {
+          await bindings.db
+            .prepare("INSERT INTO synthetic_only(id) VALUES(?)")
+            .bind(admission.requestId)
+            .run();
+          if (fail) {
+            try {
+              await bindings.db
+                .prepare("INSERT INTO synthetic_only(id) VALUES(?)")
+                .bind(admission.requestId)
+                .run();
+            } catch {}
+          }
+          return new Response("error", { status: 400 });
+        },
+      );
+      assert.equal(response.status, 400);
+      await response.text();
+      if (fail) await assert.rejects(pending[0]);
+      else await pending[0];
+      return findRecord(await f.inspect(), `writer:${admission.requestId}`)
+        .state;
+    };
+    assert.equal(await run(false), "complete");
+    assert.equal(await run(true), "pending");
+    const admission = {
+      writerId: f.config.writerIds[0],
+      requestId: id(),
+      resources,
+      epoch: open,
+    };
+    const rawDb = f.sourceDb();
+    const failedDb = new Proxy(rawDb, {
+      get(target, key) {
+        if (key === "batch") return async () => [{ success: false }];
+        const value = Reflect.get(target, key, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const failedBindings = f.api.createBackupGuardedBindings({
+      guard: f.service,
+      db: failedDb,
+      originals: f.sourceBucket(),
+      clean: f.targetBucket(),
+    });
+    await assert.rejects(
+      f.api.runBackupGuardedExecution(
+        { guard: f.service, admission },
+        async () => {
+          try {
+            await failedBindings.db.batch([
+              failedBindings.db.prepare("SELECT 1"),
+            ]);
+          } catch {}
+        },
+      ),
+    );
+    assert.equal(
+      findRecord(await f.inspect(), `writer:${admission.requestId}`).state,
+      "pending",
+    );
+  },
+);
+
+test(
   "entrypoint ticket covers D1 and delayed R2 work throughout backup drain",
   { timeout: 30000 },
   async (t) => {

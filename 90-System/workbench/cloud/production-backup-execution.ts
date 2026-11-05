@@ -12,6 +12,8 @@ type GuardedWork<T> = (
 type Execution = {
   guard: ProductionBackupGuardService;
   admission: ProductionBackupGuardWriterInput;
+  // Set only by the trusted registry after all D1/R2 writers are enrolled.
+  confirmedGuardedBindings?: boolean;
 };
 const scope = new AsyncLocalStorage<{
   guard: ProductionBackupGuardService;
@@ -131,7 +133,7 @@ export async function runBackupGuardedRequest(
       throw new Error("Backup response unavailable");
     if (!response.body) {
       resolveResponse(response);
-      if (response.status >= 400)
+      if (response.status >= 400 && !input.confirmedGuardedBindings)
         throw new Error("Backup response outcome not confirmed");
       return;
     }
@@ -170,7 +172,7 @@ export async function runBackupGuardedRequest(
       }),
     );
     await complete;
-    if (response.status >= 400)
+    if (response.status >= 400 && !input.confirmedGuardedBindings)
       throw new Error("Backup response outcome not confirmed");
   });
   lifecycle.then(finishHold, (error) => {

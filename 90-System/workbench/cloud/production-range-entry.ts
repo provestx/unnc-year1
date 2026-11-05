@@ -135,5 +135,10 @@ export async function installedProductionBackupExecution(
     !roles.has("source-clean")
   )
     throw new Error("Range backup writer resource coverage unavailable");
-  return { guard: state.guard, admission, environment: state.environment };
+  return {
+    guard: state.guard,
+    admission,
+    environment: state.environment,
+    confirmedGuardedBindings: true as const,
+  };
 }

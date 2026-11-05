@@ -23,6 +23,20 @@ export function createBackupGuardedBindings(input: {
     if (!value) throw new Error("Backup guarded execution unavailable");
     return value;
   };
+  const confirmedResult = (result: unknown): unknown => {
+    const results = Array.isArray(result) ? result : [result];
+    if (
+      results.some(
+        (item) =>
+          item !== null &&
+          typeof item === "object" &&
+          "success" in item &&
+          item.success === false,
+      )
+    )
+      throw new Error("Backup guarded database result unconfirmed");
+    return result;
+  };
   const statements = new WeakMap<object, object>();
   const statement = (target: object): object => {
     const proxy = new Proxy(Object.create(null), {
@@ -34,9 +48,12 @@ export function createBackupGuardedBindings(input: {
             statement(Reflect.apply(value, target, args));
         if (["run", "all", "first", "raw"].includes(String(key)))
           return (...args: unknown[]) =>
-            gate("source-database").run(
-              async () => await Reflect.apply(value, target, args),
-            );
+            gate("source-database").run(async () => {
+              const result = await Reflect.apply(value, target, args);
+              return key === "run" || key === "all"
+                ? confirmedResult(result)
+                : result;
+            });
         return () => {
           throw new Error("Unsupported backup guarded statement method");
         };
@@ -63,17 +80,18 @@ export function createBackupGuardedBindings(input: {
               items.some((item) => !statements.has(item))
             )
               throw new Error("Backup statement scope unavailable");
-            return gate("source-database").run(
-              async () =>
+            return gate("source-database").run(async () =>
+              confirmedResult(
                 await Reflect.apply(value, target, [
                   items.map((item) => statements.get(item)),
                 ]),
+              ),
             );
           };
         if (key === "exec")
           return (...args: unknown[]) =>
-            gate("source-database").run(
-              async () => await Reflect.apply(value, target, args),
+            gate("source-database").run(async () =>
+              confirmedResult(await Reflect.apply(value, target, args)),
             );
         if (["dump", "getBookmark"].includes(String(key)))
           return (...args: unknown[]) => Reflect.apply(value, target, args);
