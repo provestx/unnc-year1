@@ -21,6 +21,7 @@ test("isolated fixed-input probe bundles reviewed assets and parses synthetic Of
     remote: true,
   });
   assert.equal(config.workers_dev, false);
+  assert.match(config.vars.PROBE_NONCE, /^[a-f0-9]{64}$/);
   const require = createRequire(path.resolve("package.json"));
   const { build } = createRequire(require.resolve("wrangler/package.json"))(
     "esbuild",
@@ -43,7 +44,7 @@ test("isolated fixed-input probe bundles reviewed assets and parses synthetic Of
           }));
           b.onLoad({ filter: /.*/, namespace: "synthetic" }, () => ({
             contents:
-              "export async function launch(){throw Error('Browser unavailable')}",
+              "export async function launch(){throw Error('SYNTHETIC_SECRET_MUST_NOT_LEAK')}",
           }));
         },
       },
@@ -76,7 +77,10 @@ test("isolated fixed-input probe bundles reviewed assets and parses synthetic Of
     ],
     compatibilityDate: "2026-05-15",
     compatibilityFlags: ["nodejs_compat"],
-    bindings: { SYNTHETIC_BROWSER: "unavailable" },
+    bindings: {
+      SYNTHETIC_BROWSER: "unavailable",
+      PROBE_NONCE: config.vars.PROBE_NONCE,
+    },
     log: new NoOpLog(),
     outboundService() {
       outbound++;
@@ -84,6 +88,22 @@ test("isolated fixed-input probe bundles reviewed assets and parses synthetic Of
     },
   });
   t.after(() => mf.dispose());
+  assert.equal(
+    (
+      await mf.dispatchFetch(
+        `https://synthetic.invalid/__ready/${config.vars.PROBE_NONCE}`,
+      )
+    ).status,
+    200,
+  );
+  assert.equal(
+    (
+      await mf.dispatchFetch(
+        `https://synthetic.invalid/__ready/${"0".repeat(64)}`,
+      )
+    ).status,
+    404,
+  );
   for (const format of ["docx", "pptx"]) {
     const response = await mf.dispatchFetch(
       `https://synthetic.invalid/${format}`,
@@ -109,5 +129,24 @@ test("isolated fixed-input probe bundles reviewed assets and parses synthetic Of
     (await mf.dispatchFetch("https://synthetic.invalid/other")).status,
     404,
   );
+  for (const format of ["pdf", "image"]) {
+    const response = await mf.dispatchFetch(
+      `https://synthetic.invalid/${format}`,
+    );
+    assert.equal(response.status, 503);
+    const body = await response.json();
+    assert.deepEqual(Object.keys(body).sort(), [
+      "elapsedMs",
+      "errorKind",
+      "ok",
+      "stage",
+    ]);
+    assert.equal(body.ok, false);
+    assert.equal(body.stage, "browser_launch");
+    assert.equal(body.errorKind, "error");
+    assert.ok(Number.isInteger(body.elapsedMs));
+    assert.doesNotMatch(JSON.stringify(body), /SYNTHETIC_SECRET_MUST_NOT_LEAK/);
+  }
+
   assert.equal(outbound, 0);
 });

@@ -65,10 +65,13 @@ export default {
       !["/pdf", "/docx", "/pptx", "/image"].includes(path)
     )
       return new Response("Not found", { status: 404 });
+    let stage = "prepare";
+    const started = performance.now();
     try {
       if (path === "/docx" || path === "/pptx") {
         const extension = path.slice(1),
           source = await fixedSource(officeSample(extension));
+        stage = "office_parse";
         const value = await parseLargeOfficeRanges(
           source,
           `synthetic.${extension}`,
@@ -83,10 +86,27 @@ export default {
           ),
         });
       }
-      const assets = builtRangePdfAssets();
+      stage = "pdf_assets";
+      // PNG does not need the 3.5 MB PDF engine. Keep the probe's image path
+      // identical to the previously successful standalone image probe.
+      const assets =
+        path === "/pdf"
+          ? builtRangePdfAssets()
+          : {
+              pdfModule: new Uint8Array(),
+              pdfWorker: new Uint8Array(),
+              pdfModuleSha256: "",
+              pdfWorkerSha256: "",
+            };
+      stage = "renderer_setup";
       const renderer = createBrowserRunRangeRenderers(
         env.SYNTHETIC_BROWSER,
-        (binding, options) => launch(binding as never, options) as never,
+        async (binding, options) => {
+          stage = "browser_launch";
+          const browser = await launch(binding as never, options);
+          stage = path === "/pdf" ? "pdf_render" : "image_render";
+          return browser as never;
+        },
         assets,
       );
       if (path === "/pdf") {
@@ -122,9 +142,25 @@ export default {
         previewType: value.mediaType,
         previewBytes: value.bytes.length,
       });
-    } catch {
+    } catch (error) {
+      // Only fixed stage/error categories are returned. Provider error text,
+      // stack, URLs, request headers, assets, credentials and source bytes are
+      // never exposed by this synthetic-only route.
+      const name = error instanceof Error ? error.name : "unknown";
+      const errorKind = [
+        "TypeError",
+        "RangeError",
+        "AbortError",
+        "TimeoutError",
+      ].includes(name)
+        ? name
+        : "error";
+      const elapsedMs = Math.min(
+        120000,
+        Math.max(0, Math.round(performance.now() - started)),
+      );
       return Response.json(
-        { ok: false, stage: path.slice(1) },
+        { ok: false, stage, errorKind, elapsedMs },
         { status: 503 },
       );
     }

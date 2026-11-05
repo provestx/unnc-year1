@@ -29,7 +29,7 @@ export function rangePdfAssetsPlugin() {
       const hashes = files.map((file) =>
         createHash("sha256").update(file).digest("hex"),
       );
-      return `const decode = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));\nexport function builtRangePdfAssets() { return { pdfModule: decode(${JSON.stringify(encoded[0])}), pdfWorker: decode(${JSON.stringify(encoded[1])}), pdfModuleSha256: ${JSON.stringify(hashes[0])}, pdfWorkerSha256: ${JSON.stringify(hashes[1])} }; }\n`;
+      return `const decode = s => new Uint8Array(Buffer.from(s, "base64"));\nexport function builtRangePdfAssets() { return { pdfModule: decode(${JSON.stringify(encoded[0])}), pdfWorker: decode(${JSON.stringify(encoded[1])}), pdfModuleSha256: ${JSON.stringify(hashes[0])}, pdfWorkerSha256: ${JSON.stringify(hashes[1])} }; }\n`;
     },
   };
 }

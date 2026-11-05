@@ -19,6 +19,12 @@ test("build embeds the installed PDF engine with verified exact bytes", async (t
   const { builtRangePdfAssets } = await import(pathToFileURL(file));
   const assets = builtRangePdfAssets(),
     require = createRequire(import.meta.url);
+  const another = builtRangePdfAssets();
+  assert.notEqual(assets.pdfModule.buffer, another.pdfModule.buffer);
+  const originalFirst = another.pdfModule[0];
+  assets.pdfModule[0] ^= 255;
+  assert.equal(another.pdfModule[0], originalFirst);
+  assets.pdfModule[0] ^= 255;
   for (const [key, name] of [
     ["pdfModule", "pdfjs-dist/legacy/build/pdf.mjs"],
     ["pdfWorker", "pdfjs-dist/legacy/build/pdf.worker.mjs"],

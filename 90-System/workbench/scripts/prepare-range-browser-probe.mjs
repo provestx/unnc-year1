@@ -48,7 +48,7 @@ export async function prepareRangeBrowserProbe() {
               () => ({ path: "pdf-assets", namespace: "probe" }),
             );
             builder.onLoad({ filter: /.*/, namespace: "probe" }, () => ({
-              contents: `const d=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));export function builtRangePdfAssets(){return {pdfModule:d(${JSON.stringify(encoded[0])}),pdfWorker:d(${JSON.stringify(encoded[1])}),pdfModuleSha256:${JSON.stringify(hashes[0])},pdfWorkerSha256:${JSON.stringify(hashes[1])}}}`,
+              contents: `const d=s=>new Uint8Array(Buffer.from(s,"base64"));export function builtRangePdfAssets(){return {pdfModule:d(${JSON.stringify(encoded[0])}),pdfWorker:d(${JSON.stringify(encoded[1])}),pdfModuleSha256:${JSON.stringify(hashes[0])},pdfWorkerSha256:${JSON.stringify(hashes[1])}}}`,
               loader: "js",
             }));
           },
