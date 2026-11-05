@@ -1358,6 +1358,79 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(f.calls(), 3);
   });
 
+  test(`${runtime}: repeated expiry can accumulate five distinct in-flight synthetic requests`, async (t) => {
+    let release;
+    const gate = new Promise((resolve) => (release = resolve));
+    const attempts = [];
+    const f = await setup(t, runtime, {
+      async classify(input) {
+        attempts.push(input.intakeId);
+        await gate;
+        return trustedDraft(input);
+      },
+    });
+    const entries = await Promise.all([
+      f.upload(true, COURSE_ID, ALICE),
+      f.upload(true, COURSE_ID, BOB),
+      f.upload(true, COURSE_ID, ALICE),
+      f.upload(true, COURSE_ID, BOB),
+      f.upload(true, COURSE_ID, ALICE),
+    ]);
+    const runs = [];
+    const waitFor = async (count) => {
+      const deadline = Date.now() + 15000;
+      while (attempts.length < count) {
+        if (Date.now() >= deadline)
+          throw Error(`only ${attempts.length} of ${count} requests started`);
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+    };
+    const expire = async () => {
+      for (const key of [
+        "automatic-upload-runner:v1",
+        "automatic-upload-runner:v1:slot:1",
+      ]) {
+        const row = await f.DB.prepare(
+          "SELECT payload FROM workbench_snapshot WHERE id=?",
+        )
+          .bind(key)
+          .first();
+        assert.ok(row);
+        const lease = JSON.parse(row.payload);
+        lease.until = new Date(Date.now() - 1000).toISOString();
+        await f.DB.prepare(
+          "UPDATE workbench_snapshot SET payload=? WHERE id=? AND payload=?",
+        )
+          .bind(JSON.stringify(lease), key, row.payload)
+          .run();
+      }
+    };
+    try {
+      runs.push(f.runAutomatic());
+      await waitFor(2);
+      await expire();
+      runs.push(f.runAutomatic());
+      await waitFor(4);
+      await expire();
+      runs.push(f.runAutomatic());
+      await waitFor(5);
+      assert.equal(
+        new Set(attempts).size,
+        5,
+        "each in-flight request belongs to a different intake",
+      );
+      assert.equal(f.calls(), 5);
+    } finally {
+      release();
+      await Promise.allSettled(runs);
+    }
+    for (const [index, entry] of entries.entries()) {
+      const record = await f.repository.load(entry.intakeId);
+      assert.equal(record.ownerId, index % 2 ? BOB : ALICE);
+    }
+    assert.equal(f.calls(), 5, "the test did not resend an operation");
+  });
+
   test(`${runtime}: cohort keeps legacy-compatible primary until its secondary finishes`, async (t) => {
     let releaseSecond, markSecond;
     const secondStarted = new Promise((resolve) => (markSecond = resolve));
