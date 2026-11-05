@@ -26,6 +26,7 @@ import {
 } from "./range-activation-preflight.mjs";
 import { runRangeBrowserAcceptance } from "./range-browser-acceptance.mjs";
 import { verifyLocalRangeIntegration } from "./range-local-integration-evidence.mjs";
+import { verifyRuntimeOwnerCandidateAcceptance } from "./range-runtime-owner-acceptance.mjs";
 import {
   serializeRangeActivation,
   validateRangeActivatedCandidate,
@@ -60,6 +61,35 @@ const flags = new Set([
   "LARGE_OFFICE_UPLOADS_ENABLED",
   "LARGE_IMAGE_UPLOADS_ENABLED",
 ]);
+// This adapter is available only when the publisher and the existing browser
+// are on the same host. A hosted workflow without that session stays blocked.
+export function runtimeCandidateVerifier(
+  env,
+  verify = verifyRuntimeOwnerCandidateAcceptance,
+) {
+  const endpoint = env.RANGE_OWNER_BROWSER_ENDPOINT;
+  const courseId = env.RANGE_OWNER_COURSE_ID;
+  if (!endpoint && !courseId) return undefined;
+  let address;
+  try {
+    address = new URL(endpoint);
+  } catch {
+    throw Error("Local owner browser endpoint required");
+  }
+  if (
+    address.protocol !== "http:" ||
+    !["127.0.0.1", "localhost", "[::1]"].includes(address.hostname) ||
+    !address.port ||
+    address.username ||
+    address.password ||
+    address.pathname !== "/" ||
+    address.search ||
+    address.hash ||
+    !uuid.test(courseId ?? "")
+  )
+    throw Error("Local owner browser and course identity required");
+  return (context) => verify({ ...context, endpoint: address.href, courseId });
+}
 export function validateActivatedCandidate(
   before,
   after,
@@ -201,7 +231,10 @@ export async function runLargeActivation({
   const rangeMode = env.RANGE_ACTIVATION_ENABLED === "true";
   if (rangeMode && !scanCutover)
     throw Error("Range activation requires the parallel cutover");
-  if (rangeMode && typeof verifyCandidateAcceptance !== "function")
+  const candidateAcceptance =
+    verifyCandidateAcceptance ??
+    (rangeMode ? runtimeCandidateVerifier(env) : undefined);
+  if (rangeMode && typeof candidateAcceptance !== "function")
     throw Error("Credential-free staged candidate acceptance unavailable");
   // A Browser Run capability probe is not proof of the assembled upload,
   // vision, archive and retrieval chain. Keep production activation closed
@@ -570,11 +603,11 @@ export async function runLargeActivation({
       };
       state = await update(state, { phase: "cutover-fence-confirmed" });
       if (rangeMode) {
-        if (typeof verifyCandidateAcceptance !== "function")
+        if (typeof candidateAcceptance !== "function")
           throw Error(
             "Staged candidate acceptance unavailable; traffic remains unchanged",
           );
-        const acceptance = await verifyCandidateAcceptance({
+        const acceptance = await candidateAcceptance({
           sourceSha: sha,
           candidateVersionId: uploaded.id,
           activeVersionId: before.id,
