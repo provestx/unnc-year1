@@ -32,7 +32,7 @@ await build({
         b.onResolve(
           {
             filter:
-              /^(virtual:workbench-version|vinext\/server\/(?:app-router-entry|fetch-handler)|cloudflare:workers)$/,
+              /^(virtual:workbench-version|virtual:workbench-range-pdf-assets|vinext\/server\/(?:app-router-entry|fetch-handler)|cloudflare:workers)$/,
           },
           (args) => ({ path: args.path, namespace: "runtime-mock" }),
         );
@@ -45,12 +45,14 @@ await build({
           resolveDir: app,
           contents:
             args.path === "cloudflare:workers"
-              ? "export class DurableObject {} export class WorkerEntrypoint {}"
+              ? "export class DurableObject {} export class WorkerEntrypoint {} export const env={}"
               : args.path === "virtual:workbench-version"
                 ? `export default 'v0.4.1';export const appCommit=${JSON.stringify(syntheticCommit)}`
-                : args.path.startsWith("vinext/server/")
-                  ? "export default {fetch:async()=>new Response('synthetic framework')}"
-                  : `export {sessionRole} from ${JSON.stringify(path.join(app, "cloud/handler.ts"))};export const cloudRequest=async(request,env)=>env.onCloudRequest?env.onCloudRequest(request):null`,
+                : args.path === "virtual:workbench-range-pdf-assets"
+                  ? "export function builtRangePdfAssets(){throw Error('not installed')}"
+                  : args.path.startsWith("vinext/server/")
+                    ? "export default {fetch:async()=>new Response('synthetic framework')}"
+                    : `export {sessionRole} from ${JSON.stringify(path.join(app, "cloud/handler.ts"))};export const cloudRequest=async(request,env)=>env.onCloudRequest?env.onCloudRequest(request):null`,
         }));
       },
     },

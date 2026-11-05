@@ -26,6 +26,17 @@ import { logIntakeFailure } from "../lib/intake/errors";
 import { ReleaseMaintenanceError } from "../lib/access/release-maintenance";
 import { runFixedErasure } from "./learning/fixed-erasure";
 import { cleanupExpiredInviteVerification } from "./invite-verification-cleanup";
+import type { RangeEnvironment } from "./production-range-entry";
+async function ensureWorkerProductionRuntime(env: CloudEnv) {
+  const rangeEnv = env as CloudEnv & RangeEnvironment;
+  const rangeEnabled = rangeEnv.LARGE_RANGE_UPLOADS_ENABLED === "true";
+  const range = rangeEnabled
+    ? await (
+        await import("./production-range-entry")
+      ).installedProductionRangeInfrastructure(rangeEnv)
+    : undefined;
+  return ensureConfiguredProductionRuntime(env, appCommit, range);
+}
 function versioned(response: Response) {
   const headers = new Headers(response.headers);
   headers.set("X-Workbench-Version", appVersion);
@@ -52,7 +63,7 @@ export default {
     try {
       if (env?.DB) bindSiteMaintenance(env.DB);
       const runtime = env
-        ? await ensureConfiguredProductionRuntime(env, appCommit)
+        ? await ensureWorkerProductionRuntime(env)
         : undefined;
       erasureRuntimeReady =
         Boolean(runtime) &&
@@ -80,7 +91,7 @@ export default {
   async queue(batch: MessageBatch<unknown>, env: CloudEnv) {
     try {
       if (env?.DB) bindSiteMaintenance(env.DB);
-      await ensureConfiguredProductionRuntime(env, appCommit);
+      await ensureWorkerProductionRuntime(env);
     } catch {
       // A failed assembly leaves no published runtime. The consumer retries
       // valid references and acknowledges only malformed messages.
@@ -139,7 +150,7 @@ export default {
           configureNativeAccountPolicy(env.DB);
           bindAccountLifecycle(env.DB, []);
         }
-      } else await ensureConfiguredProductionRuntime(env, appCommit);
+      } else await ensureWorkerProductionRuntime(env);
     } catch (error) {
       // Preserve existing cloud authentication when a module is unavailable.
       logIntakeFailure("assembly", error);

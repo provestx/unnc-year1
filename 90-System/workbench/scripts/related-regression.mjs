@@ -12,6 +12,15 @@ const suite = /^tests\/(?:[^/]+|preflight\/[^/]+)\.mjs$/;
 const code = /\.(?:[cm]?[jt]sx?|json|sql|css|yml)$/;
 const domains = [
   [
+    /^(?:build\/range-pdf-assets-plugin\.mjs|cloud\/(?:production-range-entry|range-pdf-assets\.d)\.ts)$/,
+    [
+      "range-pdf-build-assets",
+      "production-range-entry",
+      "production-runtime",
+      "fixed-learning-erasure",
+    ],
+  ],
+  [
     /^cloud\/production-(?:range-infrastructure|large-upload|assembly|model-ports)\.ts$/,
     [
       "production-large-upload",

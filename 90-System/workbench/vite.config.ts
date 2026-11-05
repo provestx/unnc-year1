@@ -8,6 +8,7 @@ import { readExecutionProfile } from "./scripts/execution-profile.mjs";
 import { sites } from "./build/sites-vite-plugin";
 import { connectorPreview } from "./build/connector-preview-plugin.mjs";
 import fs from "node:fs";
+import { rangePdfAssetsPlugin } from "./build/range-pdf-assets-plugin.mjs";
 
 const cloudBuild = process.env.CLOUDFLARE_DEPLOY === "1";
 const cloudSettings =
@@ -81,6 +82,7 @@ export default defineConfig(async ({ command }) => {
         : {}),
     },
     plugins: [
+      rangePdfAssetsPlugin(),
       localWorkbench(),
       quotesPlugin(),
       versionPlugin(),
