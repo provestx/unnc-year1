@@ -25,6 +25,37 @@ import path from "node:path";
 
 const checkpointKey = largeReleaseCheckpointKey;
 const sourcePattern = /^[a-f0-9]{40}$/;
+const safeProvisionErrors = new Set([
+  "Worker metadata unavailable",
+  "Durable Object migration tag unavailable",
+  "Worker baseline not confirmed",
+  "Worker baseline changed before upload",
+  "Exact active/latest version and previously observed migration tag required",
+  "Existing binding or class conflicts with large upload candidate",
+  "Large upload switches must be explicitly off or absent",
+  "Prepared Worker metadata changed before upload",
+  "Worker upload outcome unconfirmed",
+  "Uploaded Worker bindings did not read back; do not select traffic",
+]);
+
+// Never print request bodies, binding values, tokens or provider error text.
+export function safeProvisionFailure(error) {
+  const result = { event: "large-provision-failure" };
+  if (safeProvisionErrors.has(error?.message)) result.reason = error.message;
+  if (
+    Number.isInteger(error?.httpStatus) &&
+    error.httpStatus >= 400 &&
+    error.httpStatus <= 599
+  )
+    result.httpStatus = error.httpStatus;
+  if (Array.isArray(error?.serviceCodes)) {
+    const codes = error.serviceCodes.filter(
+      (code) => Number.isSafeInteger(code) && code > 0 && code <= 999999,
+    );
+    if (codes.length) result.serviceCodes = codes.slice(0, 8);
+  }
+  return result;
+}
 const leaseCondition =
   "EXISTS(SELECT 1 FROM study_writer_lease WHERE id='study' AND owner=? AND expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER))";
 
@@ -266,7 +297,8 @@ if (
 ) {
   try {
     console.log(JSON.stringify(await runLargeProvisionRelease()));
-  } catch {
+  } catch (error) {
+    console.error(JSON.stringify(safeProvisionFailure(error)));
     console.error(
       "Large provisioning stopped or has an uncertain outcome. The closed candidate may serve traffic. Inspect the durable checkpoint, active and previous version, and applications. If the same candidate and source are active, the large-health workflow can recheck readiness and reconcile; otherwise stop for operator review. Do not delete the checkpoint or retry provisioning blindly. Ordinary deployment stays blocked; no automatic rollback was attempted.",
     );

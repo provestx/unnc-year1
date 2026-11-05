@@ -1,7 +1,35 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { runLargeProvisionRelease } from "../scripts/run-large-provision-release.mjs";
+import {
+  runLargeProvisionRelease,
+  safeProvisionFailure,
+} from "../scripts/run-large-provision-release.mjs";
+
+test("provision failure diagnostics retain safe status without exposing provider text", () => {
+  assert.deepEqual(
+    safeProvisionFailure({
+      message: "secret request body",
+      httpStatus: 403,
+      serviceCodes: [10000, "secret", -1],
+    }),
+    {
+      event: "large-provision-failure",
+      httpStatus: 403,
+      serviceCodes: [10000],
+    },
+  );
+  assert.deepEqual(
+    safeProvisionFailure(new Error("Worker baseline not confirmed")),
+    {
+      event: "large-provision-failure",
+      reason: "Worker baseline not confirmed",
+    },
+  );
+  assert.deepEqual(safeProvisionFailure(new Error("sensitive binding")), {
+    event: "large-provision-failure",
+  });
+});
 
 const sha = "a".repeat(40);
 const env = {
