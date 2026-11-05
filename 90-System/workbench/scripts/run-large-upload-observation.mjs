@@ -3,13 +3,16 @@
 import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import { requireDispatch } from "./release-backup.mjs";
+import { requireDispatch, wrangler } from "./release-backup.mjs";
 import { lease } from "../../cloud-backup/lease.mjs";
 import { d1 } from "../../cloud-backup/cloud-api.mjs";
 import { verifyMain } from "./run-large-provision-release.mjs";
 import { largeReleaseCloudflareAdapter } from "./large-release-cloudflare-adapter.mjs";
 import { recordUnknownUploadObservation } from "./large-release-interlock.mjs";
-import { verifyLargeRegistryImages } from "./verify-large-registry-images.mjs";
+import {
+  verifyLargeRegistryImagesWithTemporaryRead,
+  issueTemporaryRegistryRead,
+} from "./verify-large-registry-images.mjs";
 import { verifyLargeApplicationNamesAvailable } from "./large-container-inventory.mjs";
 export async function runLargeUploadObservation({
   env = process.env,
@@ -59,7 +62,12 @@ export async function runLargeUploadObservation({
         },
         verifySource: async () => {},
       }).readState;
-    const images = verifyImages ?? verifyLargeRegistryImages;
+    const images =
+      verifyImages ??
+      ((refs) =>
+        verifyLargeRegistryImagesWithTemporaryRead(refs, {
+          issue: () => issueTemporaryRegistryRead({ runWrangler: wrangler }),
+        }));
     const containers =
       verifyContainers ?? (() => verifyLargeApplicationNamesAvailable());
     return await recordUnknownUploadObservation({

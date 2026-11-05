@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { accountId } from "../scripts/release-backup.mjs";
 import { verifyLargeApplicationNamesAvailable } from "../scripts/large-container-inventory.mjs";
 import { verifyLargeRegistryImages } from "../scripts/verify-large-registry-images.mjs";
@@ -58,5 +59,85 @@ test("container names require complete, unoccupied paginated provider inventory"
       token: "synthetic",
       request: async () => Response.json({ success: true, result: [] }),
     }),
+  );
+});
+
+test("fresh runner uses a short-lived pull-only token in memory and verifies exactly three remote digests", async () => {
+  const {
+    issueTemporaryRegistryRead,
+    verifyLargeRegistryImagesWithTemporaryRead,
+  } = await import("../scripts/verify-large-registry-images.mjs");
+  let commands = 0,
+    heads = 0,
+    configPath;
+  const runWrangler = async (args) => {
+    commands++;
+    assert.deepEqual(args.slice(0, 8), [
+      "containers",
+      "registries",
+      "credentials",
+      "registry.cloudflare.com",
+      "--pull",
+      "--expiration-minutes",
+      "5",
+      "--json",
+    ]);
+    assert.equal(args[8], "--config");
+    assert.ok(args[9].endsWith("wrangler.json"));
+    configPath = args[9];
+    assert.equal(fs.existsSync(configPath), true);
+    return {
+      stdout: JSON.stringify({
+        account_id: accountId,
+        registry_host: "registry.cloudflare.com",
+        username: "synthetic",
+        password: "synthetic-secret",
+      }),
+    };
+  };
+  const issue = () => issueTemporaryRegistryRead({ runWrangler });
+  const request = async (url, options) => {
+    heads++;
+    assert.equal(options.method, "HEAD");
+    assert.equal(options.redirect, "error");
+    assert.ok(options.headers.Authorization.startsWith("Basic "));
+    return new Response(null, {
+      status: 200,
+      headers: { "docker-content-digest": url.slice(url.lastIndexOf("/") + 1) },
+    });
+  };
+  assert.equal(
+    await verifyLargeRegistryImagesWithTemporaryRead(images, {
+      issue,
+      request,
+    }),
+    true,
+  );
+  assert.equal(commands, 1);
+  assert.equal(heads, 3);
+  assert.equal(fs.existsSync(configPath), false);
+  await assert.rejects(
+    verifyLargeRegistryImagesWithTemporaryRead(images, {
+      issue: () =>
+        issueTemporaryRegistryRead({
+          runWrangler: async () => {
+            throw Error("sensitive server response");
+          },
+        }),
+      request,
+    }),
+    /authentication unavailable/,
+  );
+  assert.equal(heads, 3);
+  await assert.rejects(
+    verifyLargeRegistryImagesWithTemporaryRead(images, {
+      issue,
+      request: async () =>
+        new Response(null, {
+          status: 200,
+          headers: { "docker-content-digest": "sha256:" + "b".repeat(64) },
+        }),
+    }),
+    /digest mismatch/,
   );
 });

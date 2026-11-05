@@ -84,6 +84,7 @@ test("wrong version, changed resources, missing backup, old source mismatch or m
     "source",
     "lease",
     "maintenance",
+    "auth",
   ]) {
     const f = fixture();
     try {
@@ -102,6 +103,10 @@ test("wrong version, changed resources, missing backup, old source mismatch or m
           throw Error("missing");
         };
       if (failure === "source") f.args.verifyLegacy = async () => false;
+      if (failure === "auth")
+        f.args.verifyImages = async () => {
+          throw Error("authentication unavailable");
+        };
       if (failure === "lease")
         f.db.prepare("DELETE FROM study_writer_lease").run();
       if (failure === "maintenance")

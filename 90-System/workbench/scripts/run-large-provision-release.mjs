@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { d1 } from "../../cloud-backup/cloud-api.mjs";
 import { lease } from "../../cloud-backup/lease.mjs";
-import { requireDispatch, releaseConfig } from "./release-backup.mjs";
+import { requireDispatch, releaseConfig, wrangler } from "./release-backup.mjs";
 import { stageLargeContainerImages } from "./stage-large-container-images.mjs";
 import {
   uploadLargeWorkerInCoordinatedRelease,
@@ -25,7 +25,11 @@ import {
 import { largeReleaseCloudflareAdapter } from "./large-release-cloudflare-adapter.mjs";
 import { coordinateOfficialLargeMigration } from "./coordinate-large-official-migration.mjs";
 import { verifyScanCutoverBackup } from "./record-scan-cutover-evidence.mjs";
-import { verifyLargeRegistryImages } from "./verify-large-registry-images.mjs";
+import {
+  verifyLargeRegistryImages,
+  verifyLargeRegistryImagesWithTemporaryRead,
+  issueTemporaryRegistryRead,
+} from "./verify-large-registry-images.mjs";
 import { verifyLegacyUploadContract } from "./verify-legacy-upload-contract.mjs";
 import { verifyLargeApplicationNamesAvailable } from "./large-container-inventory.mjs";
 import fs from "node:fs";
@@ -315,7 +319,12 @@ export async function runLargeProvisionRelease({
       await checkBackup();
     }
     if (recovery) {
-      recoveryImageCheck = verifyRecoveryImages ?? verifyImages;
+      recoveryImageCheck =
+        verifyRecoveryImages ??
+        ((refs) =>
+          verifyLargeRegistryImagesWithTemporaryRead(refs, {
+            issue: () => issueTemporaryRegistryRead({ runWrangler: wrangler }),
+          }));
       await checkpoint.recoverUnknown({
         expectedRunId: env.FAILED_PROVISION_RUN_ID,
         expectedActiveVersion: env.EXPECTED_ACTIVE_VERSION,
