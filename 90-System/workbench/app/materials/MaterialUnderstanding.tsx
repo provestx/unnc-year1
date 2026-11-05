@@ -1,6 +1,6 @@
 "use client";
 import { ModelProviderName } from "../../components/model-provider-name";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { StudyText } from "../../components/StudyText";
 import { Button } from "../../components/ui/button";
 import {
@@ -10,6 +10,8 @@ import {
 import {
   canUsePrivateLearning,
   createLearningClient,
+  ConfirmedUnsentGrade,
+  RejectedUnsentGrade,
   LearningMutationQueue,
   type LearningMutationInput,
   type LearningRoute,
@@ -20,7 +22,10 @@ import type {
   TrustedPrincipal,
 } from "../../lib/stage2-contracts";
 import { useUnderstandingDrafts } from "../../hooks/use-understanding-drafts";
-import { normalizeUnderstandingWhitespace } from "../../lib/learning/understanding";
+import {
+  normalizeUnderstandingWhitespace,
+  unpackUnderstandingFollowup,
+} from "../../lib/learning/understanding";
 import "./material-understanding.css";
 
 type Props = {
@@ -149,6 +154,7 @@ function BoundUnderstanding({
   const [session, setSession] = useState<LearningSession | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const questionInput = useRef<HTMLTextAreaElement>(null);
   const [pollState, setPollState] = useState<"active" | "retrying" | "paused">(
     "active",
   );
@@ -481,7 +487,10 @@ function BoundUnderstanding({
   useEffect(() => () => onProtectionChange?.(false), [onProtectionChange]);
   const uncertain =
     session?.job?.state === "unknown" ||
-    (!pendingJob && session?.job?.delivery === "possibly_sent");
+    (session?.job?.state === "queued" &&
+      session.job.delivery === "possibly_sent") ||
+    (!pendingJob && session?.job?.delivery === "possibly_sent") ||
+    (session?.job?.state === "failed" && !session.job.delivery);
   const locked =
     busy ||
     scope.working ||
@@ -496,11 +505,19 @@ function BoundUnderstanding({
     setError("");
     try {
       await work(current);
-    } catch {
-      if (!current.controller.signal.aborted)
+    } catch (failure) {
+      if (!current.controller.signal.aborted) {
+        if (failure instanceof ConfirmedUnsentGrade) accept(failure.session);
         setError(
-          "操作结果未确认，输入仍保留。先核对当前状态或重试同一操作；不要另开讲解重复提交。",
+          failure instanceof ConfirmedUnsentGrade
+            ? "本次请求已确认未发送，输入已保留。请查看下方状态后再继续。"
+            : failure instanceof RejectedUnsentGrade
+              ? failure.code === "MODEL_DISABLED"
+                ? "模型暂未启用，本次请求未发送。输入已保留，请稍后再试。"
+                : "本次请求未发送，输入已保留。请核对问题与资料后再试。"
+              : "操作结果未确认，输入仍保留。先核对当前状态或重试同一操作；不要另开讲解重复提交。",
         );
+      }
     } finally {
       current.finish();
       if (!current.controller.signal.aborted) setBusy(false);
@@ -569,11 +586,12 @@ function BoundUnderstanding({
           submittedFollowup.revision;
       // A follow-up is a new assisted explanation, never an answer to the check.
       // Include the previous explanation as untrusted conversational context.
-      const question =
-        `针对上次讲解继续追问：${followup.trim()}\n上次问题摘要：${(session.understanding?.question ?? "").slice(0, 300)}\n上次讲解摘要（仅供上下文）：${explanation.explanation.slice(0, 600)}`.slice(
-          0,
-          2000,
-        );
+      const text = followup.trim();
+      const previousRaw = session.understanding?.question ?? "";
+      const priorQuestion = (
+        unpackUnderstandingFollowup(previousRaw)?.question ?? previousRaw
+      ).slice(0, 300);
+      const question = `针对上次讲解继续追问（长度${text.length}）：${text}\n上次问题摘要（长度${priorQuestion.length}）：${priorQuestion}\n上次讲解摘要（仅供上下文）：${explanation.explanation.slice(0, 600)}`;
       let value = await perform(
         current,
         "open",
@@ -763,6 +781,10 @@ function BoundUnderstanding({
         ]),
       );
     });
+  const rawQuestion = session?.understanding?.question ?? "";
+  const followupContext = unpackUnderstandingFollowup(rawQuestion);
+  const actualSources = session?.source.questions[0]?.sourceText ?? [];
+  const excerpt = session?.understanding?.excerpt;
   return (
     <section className="material-understanding" aria-label="帮我理解当前资料">
       {!embedded && (
@@ -897,7 +919,16 @@ function BoundUnderstanding({
           {!session && draft.excerpt && !sourceChanged && (
             <p>切换资料片段会清除当前选中的原文，问题会保留。</p>
           )}
-          {!readBlocked && sourceQuestion?.sourceText?.length ? (
+          {!session && !readBlocked && sourceQuestion?.sourceText?.length && (
+            <Button
+              className="understanding-jump-question"
+              variant="outline"
+              onClick={() => questionInput.current?.focus()}
+            >
+              跳到提问输入框
+            </Button>
+          )}
+          {!session && !readBlocked && sourceQuestion?.sourceText?.length ? (
             <div aria-label="资料原文">
               <h4>选择要讲解的原文</h4>
               <p className="understanding-muted">
@@ -977,7 +1008,9 @@ function BoundUnderstanding({
             sourceMissingConfirmed && (
               <div className="understanding-empty-next" role="status">
                 <h4>还没有可讲解的文字</h4>
-                <p>可先前往练习准备，生成题目后再查看可用的原文。</p>
+                <p>
+                  讲解使用练习题关联的资料原文。请先前往练习准备，生成题目后再回来选择原文。
+                </p>
                 {onPrepareQuestions ? (
                   <Button onClick={onPrepareQuestions}>前往生成练习题</Button>
                 ) : (
@@ -1003,6 +1036,7 @@ function BoundUnderstanding({
               <label>
                 你想理解什么？
                 <textarea
+                  ref={questionInput}
                   aria-label="针对当前资料的问题"
                   value={draft.question}
                   maxLength={2000}
@@ -1016,9 +1050,22 @@ function BoundUnderstanding({
             </>
           )}
           {session && (
-            <p className="understanding-question">
-              你的问题：{session.understanding?.question}
-            </p>
+            <div className="understanding-question">
+              <p>
+                {followupContext ? "你的追问：" : "你的问题："}
+                {followupContext?.question ?? rawQuestion}
+              </p>
+              {followupContext && (
+                <details>
+                  <summary>本次携带的上次上下文</summary>
+                  <p>
+                    只携带上次问题前 300 字和讲解前 600 字，不包含完整对话。
+                  </p>
+                  <p>上次问题摘要：{followupContext.previousQuestion}</p>
+                  <p>上次讲解摘要：{followupContext.previousExplanation}</p>
+                </details>
+              )}
+            </div>
           )}
           {!explanation && showQuestionControls && (
             <>
@@ -1062,7 +1109,7 @@ function BoundUnderstanding({
               )}
               <p className="understanding-limitation">
                 资料可确认范围：<StudyText>{explanation.limitation}</StudyText>{" "}
-                请对照上方实际来源核对。
+                请对照下方实际来源核对。
               </p>
               <div className="understanding-actions" aria-label="选择下一步">
                 <Button
@@ -1166,12 +1213,12 @@ function BoundUnderstanding({
               )}
             </>
           )}
-          {pendingJob ? (
+          {pendingJob && !uncertain ? (
             <div
               role="status"
               aria-live="polite"
               aria-atomic="true"
-              aria-label="讲解处理状态"
+              aria-label={explanation ? "理解检查处理状态" : "讲解处理状态"}
               data-understanding-phase={
                 pollState === "active" ? session?.job?.state : pollState
               }
@@ -1180,12 +1227,20 @@ function BoundUnderstanding({
                 {pollState === "paused"
                   ? "自动核对已暂停"
                   : pollState === "retrying"
-                    ? "正在重新核对讲解状态"
+                    ? explanation
+                      ? "正在重新核对检查状态"
+                      : "正在重新核对讲解状态"
                     : session?.job?.state === "queued"
-                      ? "等待生成讲解"
+                      ? explanation
+                        ? "等待检查理解"
+                        : "等待生成讲解"
                       : session?.job?.state === "validated"
-                        ? "正在保存讲解"
-                        : "正在生成讲解"}
+                        ? explanation
+                          ? "正在保存检查结果"
+                          : "正在保存讲解"
+                        : explanation
+                          ? "正在检查理解"
+                          : "正在生成讲解"}
               </strong>
               <p>
                 {pollState === "paused"
@@ -1205,7 +1260,56 @@ function BoundUnderstanding({
               模型投递或结果仍待确认，已保留原任务与输入，不会自动重发。
             </p>
           )}
+          {session?.job?.state === "failed" &&
+            session.job.delivery === "not_sent" && (
+              <p role="status">
+                {session.job.failureCode === "USAGE_LIMIT"
+                  ? "额度不足，本次未发送。输入已保留；额度恢复后可继续原问题。"
+                  : session.job.failureCode === "DAY_CHANGED"
+                    ? "日期已变化，本次未发送。输入已保留；请重新核对额度后继续原问题。"
+                    : "本次未发送，输入已保留；请核对状态后继续原问题。"}
+              </p>
+            )}
+          {session?.job?.state === "failed" &&
+            session.job.delivery === "returned" && (
+              <p role="status">
+                本次结果不可用，输入已保留。不会自动重新生成；请核对当前状态后决定是否重试。
+              </p>
+            )}
           {error && !readBlocked && <p role="alert">{error}</p>}
+          {session && (
+            <details className="understanding-used-source" open>
+              <summary>本次使用的资料原文</summary>
+              <p>
+                {materialName ?? "当前课程资料"} ·
+                以下是随请求提供的资料片段，不代表整份资料。
+              </p>
+              {excerpt && (
+                <>
+                  <p>你选中的文字：</p>
+                  <blockquote>{excerpt}</blockquote>
+                </>
+              )}
+              {actualSources.length > 0 ? (
+                actualSources.map((source, index) => (
+                  <div key={index}>
+                    <strong>
+                      {source.unit === "slide"
+                        ? `第 ${source.page} 张幻灯片`
+                        : source.unit === "document"
+                          ? `文档单位 ${source.page}（非页码）`
+                          : source.unit === "image"
+                            ? `第 ${source.page} 张图片`
+                            : `第 ${source.page} 页`}
+                    </strong>
+                    <blockquote>{source.text}</blockquote>
+                  </div>
+                ))
+              ) : (
+                <p>来源文字暂不可用，请回到原资料核对。</p>
+              )}
+            </details>
+          )}
           {session && (
             <a
               href={

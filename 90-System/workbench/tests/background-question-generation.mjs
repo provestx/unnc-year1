@@ -67,11 +67,7 @@ test("queued regeneration stays account-scoped and completes in background", asy
     addUnrelatedCourse = false,
     includeInvalidQuestion = false,
     recallGate = null,
-    onRecallStarted = () => {},
-    mixedGate = null,
-    onMixedStarted = () => {},
-    expireOnReadIntake = null,
-    runnerExpired = false;
+    onRecallStarted = () => {};
   const previousFetch = globalThis.fetch;
   t.after(() => {
     globalThis.fetch = previousFetch;
@@ -86,10 +82,6 @@ test("queued regeneration stays account-scoped and completes in background", asy
     });
     assert.equal(body.reasoning_effort, recallOnly ? "low" : undefined);
     sends.push(input);
-    if (mixedGate) {
-      onMixedStarted();
-      await mixedGate;
-    }
     if (recallOnly && recallGate) {
       onRecallStarted();
       await recallGate;
@@ -200,53 +192,11 @@ test("queued regeneration stays account-scoped and completes in background", asy
       usage: { prompt_tokens: 1000, completion_tokens: 10, total_tokens: 1010 },
     });
   };
-  const originals = new Proxy(f.r2.MATERIAL_ORIGINALS, {
-    get(target, key) {
-      if (key === "get")
-        return async (name) => {
-          if (expireOnReadIntake && !runnerExpired) {
-            const row = await f.DB.prepare(
-              "SELECT payload FROM material_intakes WHERE intake_id=?",
-            )
-              .bind(expireOnReadIntake)
-              .first();
-            const token =
-              row && JSON.parse(row.payload).questionRecovery?.runnerToken;
-            if (token) {
-              const slots = await f.DB.prepare(
-                "SELECT id,payload FROM workbench_snapshot WHERE id IN (?,?)",
-              )
-                .bind(
-                  "automatic-upload-runner:v1",
-                  "automatic-upload-runner:v1:slot:1",
-                )
-                .all();
-              const slot = slots.results.find(
-                (value) => JSON.parse(value.payload).token === token,
-              );
-              assert.ok(slot);
-              const lease = JSON.parse(slot.payload);
-              lease.until = new Date(Date.now() - 1000).toISOString();
-              await f.run(
-                "UPDATE workbench_snapshot SET payload=? WHERE id=? AND payload=?",
-                JSON.stringify(lease),
-                slot.id,
-                slot.payload,
-              );
-              runnerExpired = true;
-            }
-          }
-          return target.get(name);
-        };
-      const value = Reflect.get(target, key, target);
-      return typeof value === "function" ? value.bind(target) : value;
-    },
-  });
   Object.assign(f.env, {
     ACCOUNT_PREVIEW: undefined,
     ACCOUNT_PREVIEW_HTTP_ORIGIN: undefined,
     STAGE2_ACCESS_ENABLED: "true",
-    MATERIAL_ORIGINALS: originals,
+    MATERIAL_ORIGINALS: f.r2.MATERIAL_ORIGINALS,
     MATERIAL_CLEAN: f.r2.MATERIAL_CLEAN,
     GRADER_API_KEY: "SYNTHETIC_ONLY",
   });
@@ -359,113 +309,54 @@ test("queued regeneration stays account-scoped and completes in background", asy
   assert.equal(sends.length, before + 1);
   assert.ok(status.draft.value.recallQuestions.length);
 
-  // Distinct archived originals can generate in parallel while sharing the
-  // same two execution slots and retaining independent operation receipts.
-  const parallelA = await uploadWithoutQuestions(
-    "Parallel archived question A",
-  );
-  const parallelB = await uploadWithoutQuestions(
-    "Parallel archived question B",
-  );
-  const parallelC = await uploadWithoutQuestions(
-    "Parallel archived question C",
-  );
-  const parallelInputs = [parallelA, parallelB, parallelC].map((source) => ({
+  // A scheduled question sweep selects one job per wake. It does not use the
+  // automatic-upload runner slots; each source retains its own receipt.
+  const queuedSources = [];
+  for (const label of ["A", "B", "C"])
+    queuedSources.push(await uploadWithoutQuestions("Queued source " + label));
+  const queuedInputs = queuedSources.map((source) => ({
     ...input,
     operationId: crypto.randomUUID(),
     materialVersionId: source.receipt.materialVersionId,
   }));
-  for (const entry of parallelInputs)
+  for (const entry of queuedInputs)
     await call(ALICE, "/materials/regenerate-questions", {
       method: "POST",
       input: entry,
     });
-  let releaseRecall,
-    bothStarted,
-    activeRecall = 0;
-  recallGate = new Promise((resolve) => (releaseRecall = resolve));
-  const ready = new Promise((resolve) => (bothStarted = resolve));
-  onRecallStarted = () => {
-    if (++activeRecall === 2) bothStarted();
-  };
-  const beforeParallel = sends.length;
-  const runParallel = runtime.automatic(false);
-  try {
-    await Promise.race([
-      ready,
-      new Promise((_, reject) =>
-        setTimeout(
-          () => reject(new Error("two question requests did not start")),
-          15000,
-        ).unref(),
-      ),
-    ]);
-    assert.equal(sends.length, beforeParallel + 2);
-    assert.equal(await api.acquireAutomaticRunner(f.DB), null);
-    assert.equal(await api.acquireAutomaticRunner(f.DB, new Date(), 1), null);
-    const slots = await f.DB.prepare(
-      "SELECT payload FROM workbench_snapshot WHERE id IN (?,?)",
-    )
-      .bind("automatic-upload-runner:v1", "automatic-upload-runner:v1:slot:1")
-      .all();
-    const publicStatus = await call(
-      ALICE,
-      "/materials/regenerate-questions?" +
-        new URLSearchParams(parallelInputs[0]),
-      { headers: { "X-Workbench-Question-Status": "question-status-v3" } },
-    );
-    for (const slot of slots.results) {
-      assert.equal(
-        JSON.stringify(sends.slice(beforeParallel)).includes(
-          JSON.parse(slot.payload).token,
-        ),
-        false,
-        "private slot token must not enter model input",
+  const beforeQueued = sends.length;
+  for (let completed = 1; completed <= queuedInputs.length; completed++) {
+    await runtime.automatic(false);
+    assert.equal(sends.length, beforeQueued + completed);
+    const states = [];
+    for (const entry of queuedInputs) {
+      const value = await call(
+        ALICE,
+        "/materials/regenerate-questions?" + new URLSearchParams(entry),
+        { headers: { "X-Workbench-Question-Status": "question-status-v3" } },
       );
-      assert.equal(
-        JSON.stringify(publicStatus).includes(JSON.parse(slot.payload).token),
-        false,
-        "private slot token must not enter status output",
-      );
+      states.push(value.modelJob.state);
+      if (value.modelJob.state === "complete")
+        assert.ok(value.draft.value.recallQuestions.length);
     }
-    assert.deepEqual(await runtime.automatic(false), []);
     assert.equal(
-      sends.length,
-      beforeParallel + 2,
-      "a concurrent wake must not resend either job",
+      states.filter((state) => state === "complete").length,
+      completed,
     );
-  } finally {
-    releaseRecall();
-    recallGate = null;
-    onRecallStarted = () => {};
-  }
-  await runParallel;
-  for (const entry of parallelInputs.slice(0, 2)) {
-    const result = await call(
-      ALICE,
-      "/materials/regenerate-questions?" + new URLSearchParams(entry),
-      { headers: { "X-Workbench-Question-Status": "question-status-v3" } },
+    assert.equal(
+      states.filter((state) => state === "queued").length,
+      queuedInputs.length - completed,
     );
-    assert.equal(result.modelJob.state, "complete");
-    assert.ok(result.draft.value.recallQuestions.length);
   }
-  const thirdBefore = await call(
-    ALICE,
-    "/materials/regenerate-questions?" + new URLSearchParams(parallelInputs[2]),
-    { headers: { "X-Workbench-Question-Status": "question-status-v3" } },
-  );
-  assert.equal(thirdBefore.modelJob.state, "queued");
   await runtime.automatic(false);
-  const thirdAfter = await call(
-    ALICE,
-    "/materials/regenerate-questions?" + new URLSearchParams(parallelInputs[2]),
-    { headers: { "X-Workbench-Question-Status": "question-status-v3" } },
+  assert.equal(
+    sends.length,
+    beforeQueued + queuedInputs.length,
+    "a completed job is not sent again",
   );
-  assert.equal(thirdAfter.modelJob.state, "complete");
-  assert.equal(sends.length, beforeParallel + 3);
 
-  // One fresh upload and one archived-material question job can overlap,
-  // while occupying the same two slots and keeping their own receipts.
+  // With the cutover fence absent, a scan and a question job may both make
+  // progress in one wake, but they run through their respective paths.
   const mixedSource = await uploadWithoutQuestions(
     "Mixed archived question source",
   );
@@ -495,41 +386,15 @@ test("queued regeneration stays account-scoped and completes in background", asy
     method: "POST",
     form: mixedForm,
   });
-  let releaseMixed,
-    bothMixed,
-    mixedStarted = 0;
-  mixedGate = new Promise((resolve) => (releaseMixed = resolve));
-  const mixedReady = new Promise((resolve) => (bothMixed = resolve));
-  onMixedStarted = () => {
-    if (++mixedStarted === 2) bothMixed();
-  };
   const beforeMixed = sends.length;
-  const runningMixed = runtime.automatic(false);
-  try {
-    await Promise.race([
-      mixedReady,
-      new Promise((_, reject) =>
-        setTimeout(
-          () => reject(new Error("mixed jobs did not overlap")),
-          15000,
-        ).unref(),
-      ),
-    ]);
-    assert.equal(sends.length, beforeMixed + 2);
-    assert.equal(await api.acquireAutomaticRunner(f.DB), null);
-    assert.equal(await api.acquireAutomaticRunner(f.DB, new Date(), 1), null);
-  } finally {
-    releaseMixed();
-    mixedGate = null;
-    onMixedStarted = () => {};
-  }
-  await runningMixed;
-  const mixedResult = await call(
+  await runtime.automatic(false);
+  assert.equal(sends.length, beforeMixed + 2);
+  const mixedQuestion = await call(
     ALICE,
     "/materials/regenerate-questions?" + new URLSearchParams(mixedInput),
     { headers: { "X-Workbench-Question-Status": "question-status-v3" } },
   );
-  assert.equal(mixedResult.modelJob.state, "complete");
+  assert.equal(mixedQuestion.modelJob.state, "complete");
   const mixedStored = await f.DB.prepare(
     "SELECT owner_id,payload FROM material_intakes WHERE intake_id=?",
   )
@@ -540,37 +405,105 @@ test("queued regeneration stays account-scoped and completes in background", asy
     JSON.parse(mixedStored.payload).status.modelJob.state,
     "complete",
   );
-
-  const expiredSource = await uploadWithoutQuestions(
-    "Expired runner before model send",
-  );
-  const expiredInput = {
-    ...input,
-    operationId: crypto.randomUUID(),
-    materialVersionId: expiredSource.receipt.materialVersionId,
-  };
-  await call(ALICE, "/materials/regenerate-questions", {
-    method: "POST",
-    input: expiredInput,
-  });
-  const beforeExpiry = sends.length;
-  expireOnReadIntake = expiredSource.receipt.intakeId;
-  try {
-    await runtime.automatic(false);
-  } finally {
-    expireOnReadIntake = null;
-  }
-  assert.equal(runnerExpired, true);
-  assert.equal(
-    sends.length,
-    beforeExpiry,
-    "expired shared slot must block model send",
-  );
   await runtime.automatic(false);
   assert.equal(
     sends.length,
-    beforeExpiry,
-    "an expired worker cannot trigger a blind resend",
+    beforeMixed + 2,
+    "completed mixed work is not resent",
+  );
+
+  // Two scheduler wakeups for the same in-flight question must not send it
+  // twice. After its work deadline expires, recovery is capture-only and must
+  // still not replay the model request, even while the first call is held.
+  const heldSource = await uploadWithoutQuestions(
+    "In-flight question recovery",
+  );
+  const heldInput = {
+    ...input,
+    operationId: crypto.randomUUID(),
+    materialVersionId: heldSource.receipt.materialVersionId,
+  };
+  await call(ALICE, "/materials/regenerate-questions", {
+    method: "POST",
+    input: heldInput,
+  });
+  let releaseRecall, markStarted;
+  recallGate = new Promise((resolve) => {
+    releaseRecall = resolve;
+  });
+  const started = new Promise((resolve) => {
+    markStarted = resolve;
+  });
+  onRecallStarted = markStarted;
+  const beforeHeld = sends.length;
+  const running = runtime.automatic(false);
+  try {
+    await Promise.race([
+      started,
+      new Promise((_, reject) =>
+        setTimeout(
+          () => reject(new Error("question request did not start")),
+          15000,
+        ).unref(),
+      ),
+    ]);
+    assert.equal(sends.length, beforeHeld + 1);
+    const slots = await f.DB.prepare(
+      "SELECT id FROM workbench_snapshot WHERE id IN (?,?)",
+    )
+      .bind("automatic-upload-runner:v1", "automatic-upload-runner:v1:slot:1")
+      .all();
+    assert.equal(
+      slots.results.length,
+      0,
+      "question sweep does not claim upload slots",
+    );
+    const publicStatus = await call(
+      ALICE,
+      "/materials/regenerate-questions?" + new URLSearchParams(heldInput),
+      { headers: { "X-Workbench-Question-Status": "question-status-v3" } },
+    );
+    assert.equal(publicStatus.modelJob.operationId, heldInput.operationId);
+    const current = await f.DB.prepare(
+      "SELECT payload FROM material_intakes WHERE intake_id=?",
+    )
+      .bind(heldSource.receipt.intakeId)
+      .first();
+    assert.equal(JSON.parse(current.payload).status.modelJob.state, "running");
+    await runtime.automatic(false);
+    assert.equal(
+      sends.length,
+      beforeHeld + 1,
+      "concurrent wake must not resend the in-flight question",
+    );
+    await f.run(
+      "UPDATE material_intakes SET payload=json_set(payload,'$.workDeadline',?) WHERE intake_id=?",
+      new Date(Date.now() - 1000).toISOString(),
+      heldSource.receipt.intakeId,
+    );
+    await runtime.automatic(false);
+    assert.equal(
+      sends.length,
+      beforeHeld + 1,
+      "expired question recovery must not resend",
+    );
+  } finally {
+    releaseRecall();
+    recallGate = null;
+    onRecallStarted = () => {};
+  }
+  await running;
+  await runtime.automatic(false);
+  assert.equal(
+    sends.length,
+    beforeHeld + 1,
+    "recovery must not replay the provider call",
+  );
+  // Keep unresolved work behind later independent test cases without changing
+  // its job state, source, receipt, or delivery evidence.
+  await f.run(
+    "UPDATE material_intakes SET payload=json_set(payload,'$.touchedAt','2999-01-01T00:00:00.000Z') WHERE intake_id=?",
+    heldSource.receipt.intakeId,
   );
 
   const rejectedSource = await uploadWithoutQuestions(
@@ -835,8 +768,8 @@ test("queued regeneration stays account-scoped and completes in background", asy
   );
   assert.equal(
     sends.length,
-    beforeSkip + 1,
-    "the independent valid source may run concurrently",
+    beforeSkip,
+    "the revoked source cannot start a model call",
   );
   const staleAfter = JSON.parse(
     (
