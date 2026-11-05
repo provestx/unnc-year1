@@ -29,11 +29,25 @@ export async function cloudflare(route, init = {}, request = fetch) {
     const serviceCodes = (body.errors ?? []).map(
       (error) => Number(error.code) || "unknown",
     );
+    const safeContainerErrors = new Set([
+      "LOCATION_NOT_ALLOWED",
+      "LOCATION_SURPASSED_BASE_LIMITS",
+      "SURPASSED_BASE_LIMITS",
+      "VALIDATE_INPUT",
+      "SURPASSED_TOTAL_LIMITS",
+      "IMAGE_REGISTRY_NOT_CONFIGURED",
+    ]);
     throw Object.assign(
       new ReleaseOperationError(
         `Cloudflare ${init.method ?? "GET"} failed: HTTP ${response.status}; codes ${serviceCodes.join(",")}`,
       ),
-      { httpStatus: response.status, serviceCodes },
+      {
+        httpStatus: response.status,
+        serviceCodes,
+        ...(safeContainerErrors.has(body.error)
+          ? { serviceKind: body.error }
+          : {}),
+      },
     );
   }
   return body.result;

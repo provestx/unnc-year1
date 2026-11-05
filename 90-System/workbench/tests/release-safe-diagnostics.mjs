@@ -10,7 +10,10 @@ import {
   releaseFailure,
   releaseFailureText,
 } from "../scripts/release-safe-diagnostics.mjs";
-import { ReleaseOperationError } from "../scripts/release-backup.mjs";
+import {
+  cloudflare,
+  ReleaseOperationError,
+} from "../scripts/release-backup.mjs";
 import { OwnerBindingError } from "../scripts/bind-native-owner.mjs";
 import { publishRelease } from "../scripts/release-1-1.mjs";
 import { emergencyRollback } from "../scripts/release-emergency-rollback.mjs";
@@ -476,6 +479,32 @@ test("provider errors report bounded numeric service codes without response text
   assert.ok(
     logs.every((line) => !line.includes("private") && !line.includes("secret")),
   );
+});
+test("container error category survives Cloudflare and nested safe diagnostics", async () => {
+  const logs = [];
+  await assert.rejects(
+    releasePhase(
+      "container-create",
+      () =>
+        cloudflare("/synthetic", {}, async () =>
+          Response.json(
+            {
+              success: false,
+              error: "SURPASSED_TOTAL_LIMITS",
+              details: { secret: sensitive },
+              errors: [{ code: 1024, message: sensitive }],
+            },
+            { status: 400 },
+          ),
+        ),
+      { log: (line) => logs.push(line) },
+    ),
+    (error) =>
+      error.providerKind === "SURPASSED_TOTAL_LIMITS" &&
+      error.providerCodes.join(",") === "1024",
+  );
+  assert.ok(logs.every((line) => !line.includes(sensitive)));
+  assert.equal(JSON.parse(logs.at(-1)).providerKind, "SURPASSED_TOTAL_LIMITS");
 });
 test("diagnostics expose only fixed stage and safe code, never raw secrets", async () => {
   const logs = [];

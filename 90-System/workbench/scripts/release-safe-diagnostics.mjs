@@ -451,8 +451,16 @@ const provisionKnown = new Map([
     "CHECKPOINT_CHANGED",
   ],
 ]);
+const providerKinds = new Set([
+  "LOCATION_NOT_ALLOWED",
+  "LOCATION_SURPASSED_BASE_LIMITS",
+  "SURPASSED_BASE_LIMITS",
+  "VALIDATE_INPUT",
+  "SURPASSED_TOTAL_LIMITS",
+  "IMAGE_REGISTRY_NOT_CONFIGURED",
+]);
 export class SafeReleaseDiagnostic extends Error {
-  constructor(phase, code, providerCodes = []) {
+  constructor(phase, code, providerCodes = [], providerKind) {
     super("Release step failed");
     this.phase = phase;
     this.code = code;
@@ -464,6 +472,9 @@ export class SafeReleaseDiagnostic extends Error {
           )
           .slice(0, 8)
       : [];
+    this.providerKind = providerKinds.has(providerKind)
+      ? providerKind
+      : undefined;
   }
 }
 export async function releasePhase(phase, work, { log = console.log } = {}) {
@@ -493,7 +504,8 @@ export async function releasePhase(phase, work, { log = console.log } = {}) {
     } catch {
       /* Foreign error accessors never escape the safe fallback. */
     }
-    let providerCodes = [];
+    let providerCodes = [],
+      providerKind;
     try {
       if (
         error instanceof ReleaseOperationError &&
@@ -505,11 +517,17 @@ export async function releasePhase(phase, work, { log = console.log } = {}) {
               Number.isSafeInteger(value) && value >= 1000 && value <= 999999,
           )
           .slice(0, 8);
+      if (
+        error instanceof ReleaseOperationError &&
+        providerKinds.has(error.serviceKind)
+      )
+        providerKind = error.serviceKind;
     } catch {
       /* Foreign values cannot escape the diagnostic allowlist. */
     }
     const diagnostic =
-      nested ?? new SafeReleaseDiagnostic(phase, code, providerCodes);
+      nested ??
+      new SafeReleaseDiagnostic(phase, code, providerCodes, providerKind);
     log(
       JSON.stringify({
         event: "release-step",
@@ -518,6 +536,9 @@ export async function releasePhase(phase, work, { log = console.log } = {}) {
         code: diagnostic.code,
         ...(diagnostic.providerCodes.length
           ? { providerCodes: diagnostic.providerCodes }
+          : {}),
+        ...(diagnostic.providerKind
+          ? { providerKind: diagnostic.providerKind }
           : {}),
       }),
     );
