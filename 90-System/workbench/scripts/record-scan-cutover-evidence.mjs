@@ -124,15 +124,15 @@ export async function recordScanCutoverEvidence({
   await lock("assert", leaseOwner);
   // A single guarded statement is atomic. Existing different evidence is not replaced.
   await query(
-    `INSERT INTO task_sync_state(id,payload) SELECT 'scan-cutover:release-evidence:v1',?
+    `INSERT INTO task_sync_state(id,payload) SELECT ?,?
     WHERE EXISTS(SELECT 1 FROM study_writer_lease WHERE id='study' AND owner=? AND expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER))
     AND EXISTS(SELECT 1 FROM task_sync_state WHERE id='site:maintenance' AND CASE WHEN json_valid(payload) THEN json_extract(payload,'$.enabled')=1 ELSE 0 END)
     ON CONFLICT(id) DO NOTHING`,
-    [payload, leaseOwner],
+    [`scan-cutover:release-evidence:v1:${runId}`, payload, leaseOwner],
   );
   const readback = await query(
     "SELECT payload FROM task_sync_state WHERE id=?",
-    ["scan-cutover:release-evidence:v1"],
+    [`scan-cutover:release-evidence:v1:${runId}`],
   );
   if (readback.results?.length !== 1 || readback.results[0].payload !== payload)
     throw Error("Cutover evidence not confirmed");

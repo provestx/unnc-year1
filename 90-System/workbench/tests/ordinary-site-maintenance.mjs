@@ -595,7 +595,7 @@ test("cutover owner endpoint checks maintenance, CSRF, runtime version, evidence
     Date.now() + 60000,
   );
   await f.run(
-    "INSERT INTO task_sync_state VALUES('scan-cutover:release-evidence:v1',?)",
+    "INSERT INTO task_sync_state VALUES('scan-cutover:release-evidence:v1:456',?)",
     JSON.stringify({ version: 1, ...handoff }),
   );
   f.intercept(() =>

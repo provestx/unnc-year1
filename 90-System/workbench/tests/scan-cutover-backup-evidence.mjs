@@ -64,7 +64,7 @@ test("publisher verifies same-run downloaded artifact bytes and binds evidence u
   const query = async (sql, params) => {
     if (sql.startsWith("INSERT")) {
       writes++;
-      stored ??= params[0];
+      stored ??= params[1];
       return { results: [] };
     }
     return { results: stored ? [{ payload: stored }] : [] };

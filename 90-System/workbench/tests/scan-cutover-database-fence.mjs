@@ -483,7 +483,7 @@ test("owner handoff binds actual version, current session, backup evidence and l
   assert.equal(installed(), 0);
   sql
     .prepare(
-      "INSERT INTO task_sync_state VALUES('scan-cutover:release-evidence:v1',?)",
+      "INSERT INTO task_sync_state VALUES('scan-cutover:release-evidence:v1:456',?)",
     )
     .run(JSON.stringify({ version: 1, ...handoff }));
   sql.prepare("UPDATE study_writer_lease SET expires_at=?").run(now - 1);
@@ -499,8 +499,36 @@ test("owner handoff binds actual version, current session, backup evidence and l
     }),
   );
   assert.equal(installed(), 0);
-  await api.installOwnerDispatchFence(db, actual, handoff, owner);
+  const nextHandoff = {
+    ...handoff,
+    runId: "457",
+    artifactId: "124",
+    leaseOwner: "cutover:457",
+  };
+  sql
+    .prepare("UPDATE study_writer_lease SET owner=?")
+    .run(nextHandoff.leaseOwner);
+  await assert.rejects(
+    api.installOwnerDispatchFence(db, actual, handoff, owner),
+  );
+  sql
+    .prepare(
+      "INSERT INTO task_sync_state VALUES('scan-cutover:release-evidence:v1:457',?)",
+    )
+    .run(JSON.stringify({ version: 1, ...nextHandoff }));
+  await api.installOwnerDispatchFence(db, actual, nextHandoff, owner);
   assert.equal(installed(), 1);
+  assert.equal(
+    sql
+      .prepare(
+        "SELECT count(*) n FROM task_sync_state WHERE id LIKE 'scan-cutover:release-evidence:v1:%'",
+      )
+      .get().n,
+    2,
+  );
+  await assert.rejects(
+    api.installOwnerDispatchFence(db, actual, handoff, owner),
+  );
 });
 
 test("synthetic full handoff records downloaded backup, installs as owner and confirms fence", async (t) => {
@@ -587,7 +615,7 @@ test("synthetic full handoff records downloaded backup, installs as owner and co
         : (statement.run(...params), []),
     };
   };
-  const receipt = await recordScanCutoverEvidence({
+  const options = {
     env,
     directory: backup,
     activeId,
@@ -607,15 +635,47 @@ test("synthetic full handoff records downloaded backup, installs as owner and co
         },
       },
     }),
-  });
+  };
+  const receipt = await recordScanCutoverEvidence(options);
   assert.equal(await confirmScanCutover(receipt, { query }), false);
+  const nextEnv = {
+    ...env,
+    GITHUB_RUN_ID: "124",
+    UNNC_LEASE_OWNER: "release:124",
+    RELEASE_BACKUP_ARTIFACT_ID: "457",
+  };
+  sql
+    .prepare("UPDATE study_writer_lease SET owner=? WHERE id='study'")
+    .run(nextEnv.UNNC_LEASE_OWNER);
+  const nextReceipt = await recordScanCutoverEvidence({
+    ...options,
+    env: nextEnv,
+    artifactId: "457",
+  });
+  assert.equal(
+    sql
+      .prepare(
+        "SELECT count(*) n FROM task_sync_state WHERE id LIKE 'scan-cutover:release-evidence:v1:%'",
+      )
+      .get().n,
+    2,
+  );
+  await assert.rejects(
+    api.installOwnerDispatchFence(
+      db,
+      { versionId: candidateId, sourceSha: sha },
+      receipt,
+      owner,
+    ),
+  );
   await api.installOwnerDispatchFence(
     db,
     { versionId: candidateId, sourceSha: sha },
-    receipt,
+    nextReceipt,
     owner,
   );
-  assert.equal(await confirmScanCutover(receipt, { query }), true);
-  sql.exec("DROP TRIGGER model_dispatch_fence_update");
   assert.equal(await confirmScanCutover(receipt, { query }), false);
+  assert.equal(await confirmScanCutover(nextReceipt, { query }), true);
+  sql.exec("DROP TRIGGER model_dispatch_fence_update");
+  assert.equal(await confirmScanCutover(nextReceipt, { query }), false);
 });

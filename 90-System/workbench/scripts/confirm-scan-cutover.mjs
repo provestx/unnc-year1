@@ -16,11 +16,11 @@ export async function confirmScanCutover(receipt, { query = d1 } = {}) {
   const state = await query(
     `SELECT
     (SELECT payload FROM workbench_snapshot WHERE id='model-dispatch-fence:v1') AS marker,
-    (SELECT payload FROM task_sync_state WHERE id='scan-cutover:release-evidence:v1') AS evidence,
+    (SELECT payload FROM task_sync_state WHERE id=?) AS evidence,
     (SELECT count(*) FROM workbench_snapshot WHERE id LIKE 'model-dispatch-legacy:%') AS legacy_count,
     EXISTS(SELECT 1 FROM study_writer_lease WHERE id='study' AND owner=? AND expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER)) AS lease_valid,
     EXISTS(SELECT 1 FROM task_sync_state WHERE id='site:maintenance' AND CASE WHEN json_valid(payload) THEN json_extract(payload,'$.enabled')=1 ELSE 0 END) AS maintenance`,
-    [receipt.leaseOwner],
+    [`scan-cutover:release-evidence:v1:${receipt.runId}`, receipt.leaseOwner],
   );
   const row = state.results?.[0];
   if (

@@ -299,3 +299,61 @@ test("fence changing immediately before selection prevents cutover", async () =>
   assert.equal(selected, false);
   assert.equal((await x.checkpoint()).phase, "activation-selection-starting");
 });
+
+test("a fresh run safely resumes a timed-out zero-traffic candidate without re-uploading", async () => {
+  const x = await cutoverFixture();
+  x.args.confirmFence = async () => false;
+  await assert.rejects(
+    runLargeActivation(x.args),
+    /Owner fence installation not confirmed/,
+  );
+  assert.equal((await x.checkpoint()).phase, "cutover-zero-selected");
+  assert.equal(x.posts(), 1);
+  x.args.env = {
+    ...x.args.env,
+    GITHUB_RUN_ID: "124",
+    UNNC_LEASE_OWNER: "release:124",
+    RELEASE_BACKUP_ARTIFACT_ID: "457",
+  };
+  x.args.readStaged = async () => ({
+    active: await x.args.readActive(),
+    candidate: { id: enabled, version: x.candidate },
+  });
+  x.args.recordEvidence = async () => ({
+    candidateId: enabled,
+    sourceSha: sha,
+    backupSha256: "c".repeat(64),
+    artifactId: "457",
+    runId: "124",
+    leaseOwner: "release:124",
+  });
+  x.args.stageZero = async () => assert.fail("must not restage");
+  x.args.confirmFence = async () => true;
+  await runLargeActivation(x.args);
+  assert.equal(x.posts(), 1);
+  const checkpoint = await x.checkpoint();
+  assert.equal(checkpoint.phase, "activation-verified");
+  assert.equal(checkpoint.cutoverResumeHistory[0].runId, "123");
+});
+
+test("a new run refuses an uncertain final selection and never retries traffic", async () => {
+  const x = await cutoverFixture();
+  x.args.select = async () => {
+    throw Error("lost selection response");
+  };
+  await assert.rejects(runLargeActivation(x.args), /selection outcome/);
+  assert.equal((await x.checkpoint()).phase, "activation-selection-starting");
+  x.args.env = {
+    ...x.args.env,
+    GITHUB_RUN_ID: "124",
+    UNNC_LEASE_OWNER: "release:124",
+    RELEASE_BACKUP_ARTIFACT_ID: "457",
+  };
+  let selected = false;
+  x.args.select = async () => {
+    selected = true;
+  };
+  await assert.rejects(runLargeActivation(x.args));
+  assert.equal(selected, false);
+  assert.equal(x.posts(), 1);
+});

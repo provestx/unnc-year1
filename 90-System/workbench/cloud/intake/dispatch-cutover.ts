@@ -209,7 +209,7 @@ export async function installOwnerDispatchFence(
     ) THEN 1 ELSE json('CUTOVER_AUTHORITY_UNCONFIRMED') END AS verified`,
     )
     .bind(
-      DISPATCH_CUTOVER_EVIDENCE_ID,
+      `${DISPATCH_CUTOVER_EVIDENCE_ID}:${data.runId}`,
       payload,
       data.leaseOwner,
       owner.id,

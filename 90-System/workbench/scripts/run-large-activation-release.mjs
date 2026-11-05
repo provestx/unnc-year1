@@ -224,69 +224,175 @@ export async function runLargeActivation({
         verifyApps,
         checkHealth: health,
       });
-    const proof = await preflight();
-    const before = await readActive(),
-      checkpoint = await readCheckpoint();
-    if (before.id !== proof.activeVersionId)
-      throw Error("Active version changed");
-    const artifact = await build({ active: before, sha, scanCutover });
-    if (
-      artifact?.deployable !== false ||
-      artifact.activeVersionId !== before.id ||
-      !(artifact.bytes instanceof Uint8Array) ||
-      !/^multipart\/form-data; boundary=[A-Za-z0-9_-]+$/.test(
-        artifact.contentType ?? "",
+    const checkpoint = await readCheckpoint();
+    const resume =
+      scanCutover &&
+      ["cutover-zero-selected", "cutover-fence-confirmed"].includes(
+        checkpoint.phase,
+      );
+    let before, state, uploaded;
+    if (resume) {
+      if (
+        checkpoint.sourceSha !== sha ||
+        !uuid.test(checkpoint.candidateVersionId ?? "") ||
+        !uuid.test(checkpoint.activationVersionId ?? "") ||
+        !/^[1-9][0-9]*$/.test(checkpoint.activationRunId ?? "") ||
+        checkpoint.activationRunId === env.GITHUB_RUN_ID ||
+        !/^[a-zA-Z0-9_:.-]{1,120}$/.test(checkpoint.activationOwner ?? "") ||
+        checkpoint.activationOwner === owner ||
+        !checkpoint.images ||
+        !Array.isArray(checkpoint.applications) ||
+        checkpoint.applications.length !== 3
       )
-    )
-      throw Error("Activation artifact invalid");
-    await preflight();
-    let state = await update(checkpoint, {
-      phase: "activation-upload-starting",
-      activationOwner: owner,
-      activationRunId: env.GITHUB_RUN_ID,
-    });
-    await assertLease();
-    const uploaded = await post(artifact);
-    if (!uuid.test(uploaded?.id ?? ""))
-      throw Error("Activation upload outcome unconfirmed");
-    state = await update(state, {
-      phase: "activation-uploaded",
-      activationVersionId: uploaded.id,
-    });
-    const candidate = await readCandidate(uploaded.id);
-    validateActivatedCandidate(before.version, candidate, sha, scanCutover);
-    await assertLease();
-    await verifySource(sha);
-    const current = await readActive();
-    if (
-      current.id !== before.id ||
-      !isDeepStrictEqual(current.version.resources, before.version.resources)
-    )
-      throw Error("Active baseline changed");
-    await readMigration();
-    await verifyApps({
-      version: before.version,
-      images: checkpoint.images,
-      applications: checkpoint.applications,
-    });
-    const ready = await health();
-    if (
-      ready?.allPrivateContainersReady !== true ||
-      ready.uploadEnabled !== false ||
-      ready.fullUploadVerified !== false
-    )
-      throw Error("Container health unconfirmed");
-    await assertLease();
-    await verifySource(sha);
-    const selectionBaseline = await readActive();
-    if (
-      selectionBaseline.id !== before.id ||
-      !isDeepStrictEqual(
-        selectionBaseline.version.resources,
-        before.version.resources,
+        throw Error("Previous cutover checkpoint cannot be resumed");
+      await assertLease();
+      await verifySource(sha);
+      const staged = await readStaged(
+        checkpoint.candidateVersionId,
+        checkpoint.activationVersionId,
+      );
+      before = staged.active;
+      uploaded = { id: checkpoint.activationVersionId };
+      if (
+        before.version.annotations?.["workers/message"] !==
+        `UNNC Study 1.1 ${sha}`
       )
-    )
-      throw Error("Active baseline changed before selection");
+        throw Error("Previous active source changed");
+      validateActivatedCandidate(
+        before.version,
+        staged.candidate.version,
+        sha,
+        true,
+      );
+      await readMigration();
+      await verifyApps({
+        version: before.version,
+        images: checkpoint.images,
+        applications: checkpoint.applications,
+      });
+      const ready = await health();
+      if (
+        ready?.allPrivateContainersReady !== true ||
+        ready.uploadEnabled !== false ||
+        ready.fullUploadVerified !== false
+      )
+        throw Error("Container health unconfirmed");
+      const history = checkpoint.cutoverResumeHistory ?? [];
+      if (
+        !Array.isArray(history) ||
+        history.length >= 20 ||
+        history.some(
+          (item) =>
+            !item ||
+            !/^[1-9][0-9]*$/.test(item.runId ?? "") ||
+            !/^[a-zA-Z0-9_:.-]{1,120}$/.test(item.owner ?? "") ||
+            !["cutover-zero-selected", "cutover-fence-confirmed"].includes(
+              item.phase,
+            ),
+        )
+      )
+        throw Error("Cutover history requires reconciliation");
+      const maintenance = await query(
+        "SELECT payload FROM task_sync_state WHERE id='site:maintenance'",
+      );
+      let maintenanceState;
+      try {
+        maintenanceState = JSON.parse(
+          maintenance.results?.[0]?.payload ?? "null",
+        );
+      } catch {
+        /* closed below */
+      }
+      if (maintenanceState?.enabled !== true)
+        throw Error("Site maintenance unconfirmed");
+      await verifyBackup({
+        env,
+        directory: env.RELEASE_BACKUP_DIR,
+        artifactId: env.RELEASE_BACKUP_ARTIFACT_ID,
+        lock,
+      });
+      await readStaged(
+        checkpoint.candidateVersionId,
+        checkpoint.activationVersionId,
+      );
+      await assertLease();
+      state = await update(checkpoint, {
+        phase: "cutover-zero-selected",
+        activationOwner: owner,
+        activationRunId: env.GITHUB_RUN_ID,
+        cutoverResumeHistory: [
+          ...history,
+          {
+            runId: checkpoint.activationRunId,
+            owner: checkpoint.activationOwner,
+            phase: checkpoint.phase,
+          },
+        ],
+      });
+    } else {
+      const proof = await preflight();
+      before = await readActive();
+      if (before.id !== proof.activeVersionId)
+        throw Error("Active version changed");
+      const artifact = await build({ active: before, sha, scanCutover });
+      if (
+        artifact?.deployable !== false ||
+        artifact.activeVersionId !== before.id ||
+        !(artifact.bytes instanceof Uint8Array) ||
+        !/^multipart\/form-data; boundary=[A-Za-z0-9_-]+$/.test(
+          artifact.contentType ?? "",
+        )
+      )
+        throw Error("Activation artifact invalid");
+      await preflight();
+      state = await update(checkpoint, {
+        phase: "activation-upload-starting",
+        activationOwner: owner,
+        activationRunId: env.GITHUB_RUN_ID,
+      });
+      await assertLease();
+      uploaded = await post(artifact);
+      if (!uuid.test(uploaded?.id ?? ""))
+        throw Error("Activation upload outcome unconfirmed");
+      state = await update(state, {
+        phase: "activation-uploaded",
+        activationVersionId: uploaded.id,
+      });
+      const candidate = await readCandidate(uploaded.id);
+      validateActivatedCandidate(before.version, candidate, sha, scanCutover);
+      await assertLease();
+      await verifySource(sha);
+      const current = await readActive();
+      if (
+        current.id !== before.id ||
+        !isDeepStrictEqual(current.version.resources, before.version.resources)
+      )
+        throw Error("Active baseline changed");
+      await readMigration();
+      await verifyApps({
+        version: before.version,
+        images: checkpoint.images,
+        applications: checkpoint.applications,
+      });
+      const ready = await health();
+      if (
+        ready?.allPrivateContainersReady !== true ||
+        ready.uploadEnabled !== false ||
+        ready.fullUploadVerified !== false
+      )
+        throw Error("Container health unconfirmed");
+      await assertLease();
+      await verifySource(sha);
+      const selectionBaseline = await readActive();
+      if (
+        selectionBaseline.id !== before.id ||
+        !isDeepStrictEqual(
+          selectionBaseline.version.resources,
+          before.version.resources,
+        )
+      )
+        throw Error("Active baseline changed before selection");
+    }
     if (scanCutover) {
       dir = fs.mkdtempSync(path.join(os.tmpdir(), "large-cutover-stage-"));
       const config = releaseConfig(dir);
@@ -309,27 +415,29 @@ export async function runLargeActivation({
         artifactId: env.RELEASE_BACKUP_ARTIFACT_ID,
         lock,
       };
-      await stageZero({
-        activeId: before.id,
-        candidateId: uploaded.id,
-        config,
-        assertLease,
-        assertMaintenance,
-        assertBackup: () => verifyBackup(backupOptions),
-        verifyCandidate: async () =>
-          validateActivatedCandidate(
-            before.version,
-            await readCandidate(uploaded.id),
-            sha,
-            true,
-          ),
-        recordDispatch: async () => {
-          state = await update(state, {
-            phase: "cutover-zero-selection-starting",
-          });
-        },
-      });
-      state = await update(state, { phase: "cutover-zero-selected" });
+      if (!resume)
+        await stageZero({
+          activeId: before.id,
+          candidateId: uploaded.id,
+          config,
+          assertLease,
+          assertMaintenance,
+          assertBackup: () => verifyBackup(backupOptions),
+          verifyCandidate: async () =>
+            validateActivatedCandidate(
+              before.version,
+              await readCandidate(uploaded.id),
+              sha,
+              true,
+            ),
+          recordDispatch: async () => {
+            state = await update(state, {
+              phase: "cutover-zero-selection-starting",
+            });
+          },
+        });
+      if (!resume)
+        state = await update(state, { phase: "cutover-zero-selected" });
       const receipt = await recordEvidence({
         ...backupOptions,
         activeId: before.id,
