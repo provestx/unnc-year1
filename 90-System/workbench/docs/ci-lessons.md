@@ -4,6 +4,7 @@
 
 - [42064584114](https://github.com/provestx/unnc-year1/actions/runs/42064584114)，候选与实际 checkout `8b102dc70f8036c32496c9697bafc259353e9b17`，基线 `311106ac4a83fe72ba9df2679232b285e22cfa01`：格式、安装、类型、lint 和构建通过。宽覆盖 Node 批次中的 `automatic-upload-runner` 为 198/200，SQLite 与 D1 各一项失败；后续 351 个 Node 文件及浏览器步骤未运行，不计为通过。
 - 已确认失败于测试替身的 `db` getter，而非租约 SQL：主线的 `runAutomaticUploads` 现在先把数据库对象传给围栏就绪检查；该合成 fixture 已启用并行开关，围栏检查短路，旧 getter 却在参数求值时抛错。将替身改为允许读取对象、但任何 `prepare` 都立即抛错，继续验证不读取数据库、不获取租约；不修改调度、围栏或生产权限行为。本地两项 SQLite/D1 定向验证通过；后续候选检查另行核对。
+- [42065871024](https://github.com/provestx/unnc-year1/actions/runs/42065871024)，候选与实际 checkout `e6856e702fcde125a6c912492fcb009da8f49115`，同一基线：上述 200 项 Node 批次全部通过，后续批次 85/88，`background-question-generation` 等待两次题目请求启动超时，`budget-window-performance` 两项读取次数断言分别为 5/4、20/19。累计完成 20 个 Node 文件，341 个文件和浏览器步骤未完成；不能计为通过。本地对三项最小定向运行复现同样失败；上述失败文件和相应预算实现均不在本 PR 相对主线差异内，根因尚待核查，不据此认定产品回归或偶发问题。
 
 ## 2026-11-04：精细追问候选相关检查失败
 
