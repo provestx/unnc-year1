@@ -28,7 +28,10 @@ export async function deployQuick({
   migrate = wrangler,
   request = fetch,
   assertReleaseReady = assertNoUnfinishedLargeRelease,
+  prepareRangeBrowser = false,
 } = {}) {
+  if (typeof prepareRangeBrowser !== "boolean")
+    throw new Error("Range browser preparation unavailable");
   const owner = `quick:${randomUUID()}`;
   const acquired = await lock("acquire", owner);
   if (!acquired.held)
@@ -54,7 +57,11 @@ export async function deployQuick({
     ]);
     await lock("assert", owner);
     const current = await active();
-    const id = await upload({ active: current, sha });
+    const id = await upload({
+      active: current,
+      sha,
+      ...(prepareRangeBrowser ? { prepareRangeBrowser: true } : {}),
+    });
     await lock("assert", owner);
     await select(id, config);
     const response = await request(productionOrigin + "/", {
@@ -70,12 +77,20 @@ export async function deployQuick({
   }
 }
 
+export function rangeBrowserPreparationFromEnv(env = process.env) {
+  const value = env.UNNC_PREPARE_RANGE_BROWSER;
+  if (value === undefined || value === "false" || value === "") return false;
+  if (value === "true") return true;
+  throw new Error("Invalid range browser preparation setting");
+}
+
 if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   if (!process.env.CLOUDFLARE_API_TOKEN)
     throw new Error("CLOUDFLARE_API_TOKEN is required");
+  const prepareRangeBrowser = rangeBrowserPreparationFromEnv();
   const build = spawnSync(
     process.platform === "win32" ? "npm.cmd" : "npm",
     ["run", "build"],
@@ -90,5 +105,11 @@ if (
   );
   if (build.error) throw build.error;
   if (build.status !== 0) process.exit(build.status ?? 1);
-  console.log(JSON.stringify(await deployQuick()));
+  console.log(
+    JSON.stringify(
+      await deployQuick({
+        prepareRangeBrowser,
+      }),
+    ),
+  );
 }

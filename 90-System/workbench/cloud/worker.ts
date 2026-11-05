@@ -14,6 +14,7 @@ import { bindAccountLifecycle } from "./access/account-lifecycle";
 import {
   consumeStage2ParseBatch,
   reconcileScheduledStage2,
+  stage2Runtime,
 } from "./stage2-runtime";
 import { ensureConfiguredProductionRuntime } from "./production-assembly";
 import {
@@ -26,18 +27,38 @@ import { logIntakeFailure } from "../lib/intake/errors";
 import { ReleaseMaintenanceError } from "../lib/access/release-maintenance";
 import { runFixedErasure } from "./learning/fixed-erasure";
 import { cleanupExpiredInviteVerification } from "./invite-verification-cleanup";
-function versioned(response: Response) {
+import type { RangeEnvironment } from "./production-range-entry";
+import {
+  routeRangeCandidateRequest,
+  isRangeCandidateRequest,
+} from "./range-candidate-gateway";
+async function ensureWorkerProductionRuntime(env: CloudEnv) {
+  const rangeEnv = env as CloudEnv & RangeEnvironment;
+  const rangeEnabled = rangeEnv.LARGE_RANGE_UPLOADS_ENABLED === "true";
+  let range;
+  if (rangeEnabled) {
+    const entry = await import("./production-range-entry");
+    range = await entry.installedProductionRangeInfrastructure(rangeEnv);
+  }
+  return ensureConfiguredProductionRuntime(env, appCommit, range);
+}
+function versioned(response: Response, workerVersionId?: string) {
   const headers = new Headers(response.headers);
   headers.set("X-Workbench-Version", appVersion);
   if (appCommit) headers.set("X-Workbench-Commit", appCommit);
   else headers.delete("X-Workbench-Commit");
+  if (
+    /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(workerVersionId ?? "")
+  )
+    headers.set("X-Workbench-Worker-Version", workerVersionId!);
+  else headers.delete("X-Workbench-Worker-Version");
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
     headers,
   });
 }
-export default {
+const implementation = {
   async scheduled(_event: ScheduledController, env: CloudEnv) {
     // Website tasks are saved directly in D1. Existing cron configuration
     // must not reintroduce external task reads or writes.
@@ -52,7 +73,7 @@ export default {
     try {
       if (env?.DB) bindSiteMaintenance(env.DB);
       const runtime = env
-        ? await ensureConfiguredProductionRuntime(env, appCommit)
+        ? await ensureWorkerProductionRuntime(env)
         : undefined;
       erasureRuntimeReady =
         Boolean(runtime) &&
@@ -80,7 +101,7 @@ export default {
   async queue(batch: MessageBatch<unknown>, env: CloudEnv) {
     try {
       if (env?.DB) bindSiteMaintenance(env.DB);
-      await ensureConfiguredProductionRuntime(env, appCommit);
+      await ensureWorkerProductionRuntime(env);
     } catch {
       // A failed assembly leaves no published runtime. The consumer retries
       // valid references and acknowledges only malformed messages.
@@ -88,11 +109,25 @@ export default {
     await consumeStage2ParseBatch(batch, env);
   },
   async fetch(request: Request, env: CloudEnv, ctx: ExecutionContext) {
+    const candidate = routeRangeCandidateRequest(request, {
+      versionId: (
+        env as CloudEnv & { WORKER_VERSION_METADATA?: { id?: string } }
+      ).WORKER_VERSION_METADATA?.id,
+      sourceSha: appCommit || undefined,
+    });
+    if (candidate instanceof Response) return candidate;
+    if (candidate instanceof Request) request = candidate;
+    const respond = (response: Response) =>
+      versioned(
+        response,
+        (env as CloudEnv & { WORKER_VERSION_METADATA?: { id?: string } })
+          .WORKER_VERSION_METADATA?.id,
+      );
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/practice/mastery") {
       url.pathname = "/practice/recall";
       url.searchParams.set("previous", "practice");
-      return versioned(Response.redirect(url.toString(), 308));
+      return respond(Response.redirect(url.toString(), 308));
     }
     if (
       !isolatedAccountMode(env) &&
@@ -100,13 +135,13 @@ export default {
       !["localhost", "127.0.0.1"].includes(url.hostname)
     ) {
       url.protocol = "https:";
-      return versioned(Response.redirect(url.toString(), 308));
+      return respond(Response.redirect(url.toString(), 308));
     }
     if (url.pathname === "/api/public/app-version") {
       const allowed = request.method === "GET";
       // This public build-only response runs before authentication and never
       // reads D1, creates a form token or depends on a session/secret.
-      return versioned(
+      return respond(
         new Response(
           JSON.stringify(
             allowed
@@ -139,13 +174,13 @@ export default {
           configureNativeAccountPolicy(env.DB);
           bindAccountLifecycle(env.DB, []);
         }
-      } else await ensureConfiguredProductionRuntime(env, appCommit);
+      } else await ensureWorkerProductionRuntime(env);
     } catch (error) {
       // Preserve existing cloud authentication when a module is unavailable.
       logIntakeFailure("assembly", error);
     }
     try {
-      return versioned(
+      return respond(
         await withSiteMaintenanceRequest(
           request,
           env,
@@ -156,7 +191,7 @@ export default {
               env,
               ctx.waitUntil?.bind(ctx),
             );
-            if (response) return versioned(response);
+            if (response) return respond(response);
             const path = url.pathname;
             const pageRequest = isAppPage(path)
               ? new Request(new URL("/" + url.search, url), request)
@@ -172,7 +207,7 @@ export default {
             headers.set("Cache-Control", "private, no-store");
             headers.set("Vary", "Cookie");
             headers.set("X-Content-Type-Options", "nosniff");
-            return versioned(
+            return respond(
               new Response(result.body, { status: result.status, headers }),
             );
           },
@@ -181,6 +216,15 @@ export default {
               env as CloudEnv & { WORKER_VERSION_METADATA?: { id?: string } }
             ).WORKER_VERSION_METADATA?.id,
             sourceSha: appCommit || undefined,
+            candidateRequest:
+              isRangeCandidateRequest(request) &&
+              (env as CloudEnv & RangeEnvironment)
+                .LARGE_RANGE_UPLOADS_ENABLED === "true",
+            advanceCandidate: async (ownerId, intakeId) => {
+              const runtime = stage2Runtime(env);
+              if (!runtime) throw new Error("candidate runtime unavailable");
+              return runtime.automaticCandidate(ownerId, intakeId);
+            },
           },
         ),
       );
@@ -189,7 +233,7 @@ export default {
       if (error instanceof ReleaseMaintenanceError && env.DB) {
         const state = await readSiteMaintenance(env.DB).catch(() => null);
         if (state?.enabled)
-          return versioned(
+          return respond(
             siteMaintenanceResponse(
               state,
               !url.pathname.startsWith("/api/"),
@@ -197,7 +241,7 @@ export default {
             ),
           );
       }
-      return versioned(
+      return respond(
         new Response(
           request.method === "HEAD"
             ? null
@@ -217,3 +261,5 @@ export default {
     }
   },
 };
+
+export default implementation;

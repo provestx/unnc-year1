@@ -891,6 +891,71 @@ test("real Wrangler serialization retains assets and inherits every existing bin
   );
   assert.equal(observed.id, "active");
 });
+test("real retained upload prepares a closed browser binding and verifies readback", async (t) => {
+  const { active, configPath } = retainedUploadFixture(t);
+  const browser = { name: "RANGE_BROWSER", type: "browser" };
+  const versionMetadata = {
+    name: "WORKER_VERSION_METADATA",
+    type: "version_metadata",
+  };
+  const flag = {
+    name: "LARGE_RANGE_UPLOADS_ENABLED",
+    type: "plain_text",
+    text: "false",
+  };
+  let posts = 0;
+  const result = await uploadRetained({
+    active,
+    sha,
+    configPath,
+    prepareRangeBrowser: true,
+    log: () => {},
+    read: async (_route, init) => {
+      if (init) {
+        posts++;
+        const form = await new Response(init.body, {
+          headers: { "Content-Type": init.headers["Content-Type"] },
+        }).formData();
+        const metadata = JSON.parse(form.get("metadata"));
+        assert.deepEqual(
+          metadata.bindings.find((row) => row.name === browser.name),
+          browser,
+        );
+        assert.deepEqual(
+          metadata.bindings.find((row) => row.name === flag.name),
+          flag,
+        );
+        assert.deepEqual(
+          metadata.bindings.find((row) => row.name === versionMetadata.name),
+          versionMetadata,
+        );
+        return { id: candidateId };
+      }
+      return {
+        annotations: { "workers/message": `UNNC Study 1.1 ${sha}` },
+        resources: {
+          bindings: [
+            ...active.version.resources.bindings.map((row) =>
+              Object.hasOwn(releaseVariables, row.name)
+                ? {
+                    name: row.name,
+                    type: "plain_text",
+                    text: releaseVariables[row.name],
+                  }
+                : row,
+            ),
+            browser,
+            flag,
+            versionMetadata,
+          ],
+          script_runtime: { assets: { run_worker_first: true } },
+        },
+      };
+    },
+  });
+  assert.equal(result, candidateId);
+  assert.equal(posts, 1);
+});
 test("Cloudflare errors expose only structured status and codes, never response bodies", async () => {
   await assert.rejects(
     cloudflare("/synthetic", {}, async () =>

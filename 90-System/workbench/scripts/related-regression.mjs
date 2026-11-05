@@ -11,6 +11,75 @@ const sha = /^[a-f0-9]{40}$/;
 const suite = /^tests\/(?:[^/]+|preflight\/[^/]+)\.mjs$/;
 const code = /\.(?:[cm]?[jt]sx?|json|sql|css|yml)$/;
 const domains = [
+  [
+    /^scripts\/range-runtime-owner-identity\.mjs$/,
+    ["range-runtime-owner-identity"],
+  ],
+  [
+    /^(?:scripts\/(?:prepare-range-browser-probe|range-browser-acceptance|run-isolated-range-acceptance|range-local-integration-evidence)\.mjs|tests\/fixtures\/browser-run-probe\/range-worker\.ts)$/,
+    [
+      "range-browser-probe",
+      "range-browser-acceptance",
+      "isolated-range-acceptance",
+      "range-local-integration-evidence",
+    ],
+  ],
+  [
+    /^scripts\/(?:range-closed-handoff|large-upload-0024-workflow)\.mjs$/,
+    ["range-closed-handoff", "large-migration-workflow"],
+  ],
+  [
+    /^scripts\/(?:release-range-browser-binding|release-retained-upload|deploy-quick|range-activation-preflight|range-activation-readiness|serialize-range-activation|range-acceptance-source|run-large-activation-release)\.mjs$/,
+    [
+      "release-range-browser-binding",
+      "range-activation-readiness",
+      "large-activation-release",
+      "large-activation-preflight",
+      "range-acceptance-source",
+      "serialize-range-activation",
+      "release-upload-isolation",
+      "release-1-1",
+      "deploy-quick",
+    ],
+  ],
+  [
+    /^(?:cloud\/(?:production-backup-(?:execution|bindings)|routine-fire|worker)\.ts|cloud\/intake\/large-upload-writer-guard\.ts)$/,
+    [
+      "phase13-native-backup-guard",
+      "automatic-upload-wakeup",
+      "large-upload-runtime",
+      "production-runtime",
+    ],
+  ],
+  [
+    /^(?:build\/range-pdf-assets-plugin\.mjs|cloud\/(?:production-range-entry|range-pdf-assets\.d)\.ts)$/,
+    [
+      "range-pdf-build-assets",
+      "production-range-entry",
+      "production-runtime",
+      "fixed-learning-erasure",
+    ],
+  ],
+  [
+    /^cloud\/production-(?:range-infrastructure|large-upload|assembly|model-ports)\.ts$/,
+    [
+      "production-large-upload",
+      "large-range-end-to-end",
+      "runtime-configuration-1-1",
+      "large-upload-runtime",
+    ],
+  ],
+  [
+    /^(?:cloud\/intake\/(?:large-range-|verified-large-range-source|large-upload-storage)|tests\/fixtures\/large-range-api)/,
+    [
+      "large-range-browser",
+      "large-range-image",
+      "large-range-office",
+      "large-range-pdf",
+      "large-range-preparation",
+      "large-range-r2-integration",
+    ],
+  ],
   // Route allowlists are imported by every account/server fixture. Exercise
   // the route contract, native account guard and retained static consumers;
   // global fixture assembly is not evidence of an affected feature domain.

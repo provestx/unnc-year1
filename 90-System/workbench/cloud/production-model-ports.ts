@@ -99,6 +99,9 @@ import {
 } from "../lib/intake/parsing";
 import { bindReviewedLegacyCompletion } from "./model-egress";
 import { bytesHash } from "../lib/intake/primitives";
+import type { LargeRangeImageRenderer } from "./intake/large-range-image-browser";
+import { verifiedLargeRangeSource } from "./intake/verified-large-range-source";
+import { bindLargeRangeImageRenderer } from "./intake/large-range-image-authority";
 import {
   quoteLunaSynthetic,
   reviewedLunaUsageCost,
@@ -136,6 +139,7 @@ export type ProductionModelDomainOptions = {
   budgetStage?: "acceptance" | "standard";
   now?: () => number;
   fetch?: typeof fetch;
+  largeImageRangeRenderer?: LargeRangeImageRenderer;
   // Test-only direct injection; synthetic ports cannot be bound to production.
   syntheticLuna?: {
     evidence: ModelRequestEvidence;
@@ -185,7 +189,10 @@ Check the student's own answers against the supplied verified source and questio
 
 export function createConfiguredProductionModelDomainPorts(
   env: Parameters<typeof createProductionModelDomainPorts>[0],
-  ports: Pick<ProductionModelDomainOptions, "identity" | "materials">,
+  ports: Pick<
+    ProductionModelDomainOptions,
+    "identity" | "materials" | "largeImageRangeRenderer"
+  >,
   review?: {
     approvalId: string;
     sourceRevision: string;
@@ -874,11 +881,13 @@ export async function createProductionModelDomainPorts(
           record.byteLength > 8 * 1024 * 1024
         ) {
           const namespace = env.LARGE_IMAGE_CONTAINER;
+          const rangeRenderer = options.largeImageRangeRenderer;
           if (
             env.LARGE_UPLOADS_ENABLED !== "true" ||
             env.LARGE_IMAGE_UPLOADS_ENABLED !== "true" ||
-            typeof namespace?.get !== "function" ||
-            typeof namespace.idFromName !== "function"
+            (!rangeRenderer &&
+              (typeof namespace?.get !== "function" ||
+                typeof namespace.idFromName !== "function"))
           )
             return disabled();
           const large = new R2LargeUploadStorage(env.MATERIAL_ORIGINALS),
@@ -892,31 +901,38 @@ export async function createProductionModelDomainPorts(
           const imageSignal = signal ?? new AbortController().signal;
           const proof = await large.verifyOriginal(original, imageSignal);
           if (!proof) return forbidden();
-          const source = {
-            byteLength: original.byteLength,
-            serverSha256: original.serverSha256,
-            read: (offset: number, length: number) =>
-              large.readOriginalRange(
-                original,
-                proof,
-                offset,
-                length,
-                imageSignal,
-              ),
-          };
-          const fetcher = {
-            fetch: (request: Request) =>
-              namespace
-                .get(namespace.idFromName("large-image-parser-v1"))
-                .fetch(request),
-          };
-          const preview = await readLargeImagePreview(
-            source,
-            record.filename,
-            fetcher,
+          const source = verifiedLargeRangeSource(
+            large,
+            original,
+            proof,
             imageSignal,
           );
+          const preview = rangeRenderer
+            ? await rangeRenderer.render(source, record.filename, imageSignal)
+            : await readLargeImagePreview(
+                source,
+                record.filename,
+                {
+                  fetch: (request: Request) =>
+                    namespace!
+                      .get(namespace!.idFromName("large-image-parser-v1"))
+                      .fetch(request),
+                },
+                imageSignal,
+              );
           if (preview.sourceMediaType !== status.document.mediaType)
+            return forbidden();
+          if (
+            rangeRenderer &&
+            (preview.mediaType !== "image/jpeg" ||
+              !(preview.bytes instanceof Uint8Array) ||
+              !preview.bytes.length ||
+              preview.bytes.length > 250_000 ||
+              !("sha256" in preview) ||
+              (await bytesHash(preview.bytes)) !== preview.sha256 ||
+              inspectDocument(preview.bytes, "preview.jpg").mediaType !==
+                "image/jpeg")
+          )
             return forbidden();
           derivedStill = true;
           images = [{ bytes: preview.bytes, mediaType: preview.mediaType }];
@@ -1548,5 +1564,7 @@ export async function createProductionModelDomainPorts(
         usage,
       );
     });
+  if (options.largeImageRangeRenderer)
+    bindLargeRangeImageRenderer(pair, options.largeImageRangeRenderer);
   return pair;
 }

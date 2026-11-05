@@ -19,6 +19,19 @@ import {
 import { verifyMain } from "./run-large-provision-release.mjs";
 import { largeReleaseCheckpointKey } from "./large-release-interlock.mjs";
 import { checkLargeActivation } from "./large-activation-preflight.mjs";
+import { checkRangeActivationReadiness } from "./range-activation-readiness.mjs";
+import {
+  checkRangeActivation,
+  assertRangeAcceptance,
+} from "./range-activation-preflight.mjs";
+import { runRangeBrowserAcceptance } from "./range-browser-acceptance.mjs";
+import { verifyLocalRangeIntegration } from "./range-local-integration-evidence.mjs";
+import { verifyRemoteReceipt } from "./range-remote-receipt.mjs";
+import { verifyRuntimeOwnerCandidateAcceptance } from "./range-runtime-owner-acceptance.mjs";
+import {
+  serializeRangeActivation,
+  validateRangeActivatedCandidate,
+} from "./serialize-range-activation.mjs";
 import { closedWorkerSource } from "./large-closed-source.mjs";
 import { migrateLargeUploads } from "./large-upload-0024.mjs";
 import { personalDatabase } from "./personal-release-workflow.mjs";
@@ -49,6 +62,35 @@ const flags = new Set([
   "LARGE_OFFICE_UPLOADS_ENABLED",
   "LARGE_IMAGE_UPLOADS_ENABLED",
 ]);
+// This adapter is available only when the publisher and the existing browser
+// are on the same host. A hosted workflow without that session stays blocked.
+export function runtimeCandidateVerifier(
+  env,
+  verify = verifyRuntimeOwnerCandidateAcceptance,
+) {
+  const endpoint = env.RANGE_OWNER_BROWSER_ENDPOINT;
+  const courseId = env.RANGE_OWNER_COURSE_ID;
+  if (!endpoint && !courseId) return undefined;
+  let address;
+  try {
+    address = new URL(endpoint);
+  } catch {
+    throw Error("Local owner browser endpoint required");
+  }
+  if (
+    address.protocol !== "http:" ||
+    !["127.0.0.1", "localhost", "[::1]"].includes(address.hostname) ||
+    !address.port ||
+    address.username ||
+    address.password ||
+    address.pathname !== "/" ||
+    address.search ||
+    address.hash ||
+    !uuid.test(courseId ?? "")
+  )
+    throw Error("Local owner browser and course identity required");
+  return (context) => verify({ ...context, endpoint: address.href, courseId });
+}
 export function validateActivatedCandidate(
   before,
   after,
@@ -110,7 +152,12 @@ export function validateActivatedCandidate(
     throw Error("Activation candidate readback differs from closed baseline");
 }
 
-async function prepare({ active, sha, scanCutover = false }) {
+async function prepare({
+  active,
+  sha,
+  scanCutover = false,
+  rangeMode = false,
+}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "large-activation-build-"));
   try {
     fs.cpSync("dist/server", path.join(dir, "server"), { recursive: true });
@@ -121,6 +168,8 @@ async function prepare({ active, sha, scanCutover = false }) {
       configPath: path.join(dir, "server/wrangler.json"),
       preserveMaintenance: true,
     });
+    if (rangeMode)
+      return await serializeRangeActivation({ retained, active, sha });
     return await serializeLargeActivation({
       retained,
       active,
@@ -145,6 +194,9 @@ export async function runLargeActivation({
   verifyApps = verifyLargeContainerApplications,
   closedSource = closedWorkerSource,
   health = runLargePrivateHealth,
+  verifyRangeAcceptance = runRangeBrowserAcceptance,
+  verifyRangeEndToEnd = verifyLocalRangeIntegration,
+  verifyCandidateAcceptance,
   build = prepare,
   post = (artifact) =>
     cloudflare(
@@ -177,6 +229,35 @@ export async function runLargeActivation({
   )
     throw Error("Exact reviewed first-run source required");
   const scanCutover = env.SCAN_CUTOVER_ENABLED === "true";
+  const rangeMode = env.RANGE_ACTIVATION_ENABLED === "true";
+  if (rangeMode && !scanCutover)
+    throw Error("Range activation requires the parallel cutover");
+  const candidateAcceptance =
+    verifyCandidateAcceptance ??
+    (rangeMode && env.RANGE_REMOTE_ACCEPTANCE === "true"
+      ? verifyRemoteReceipt
+      : undefined) ??
+    (rangeMode ? runtimeCandidateVerifier(env) : undefined);
+  if (rangeMode && typeof candidateAcceptance !== "function")
+    throw Error("Credential-free staged candidate acceptance unavailable");
+  // A Browser Run capability probe is not proof of the assembled upload,
+  // vision, archive and retrieval chain. Keep production activation closed
+  // until that full chain has a trusted acceptance path.
+  if (rangeMode) {
+    if (typeof verifyRangeEndToEnd !== "function")
+      throw Error("Range end-to-end acceptance unconfirmed");
+    const proof = await verifyRangeEndToEnd({ sourceSha: sha });
+    if (
+      proof?.sourceSha !== sha ||
+      proof.uploadBytes !== 100_000_000 ||
+      proof.archived !== true ||
+      proof.retrieved !== true ||
+      proof.localBrowser !== true ||
+      proof.rangeConfiguration !== true ||
+      proof.syntheticModel !== true
+    )
+      throw Error("Range end-to-end acceptance unconfirmed");
+  }
   const owner = scanCutover
     ? env.UNNC_LEASE_OWNER
     : `large-activation:${randomUUID()}`;
@@ -212,28 +293,52 @@ export async function runLargeActivation({
   };
   let dir, finalFenceCheck;
   try {
+    let acceptance;
+    const verifyRangeOnce =
+      typeof verifyRangeAcceptance === "function"
+        ? (identity) => {
+            if (!acceptance) acceptance = verifyRangeAcceptance(identity);
+            return acceptance;
+          }
+        : undefined;
     const db = await dbFactory(undefined, { diagnostics: true });
     const readMigration = () =>
       migration(db, { leaseOwner: owner, sourceRevision: sha, readOnly: true });
     const preflight = () =>
-      checkLargeActivation({
-        sha,
-        assertLease,
-        verifySource,
-        readActive,
-        readCheckpoint,
-        readMigration,
-        verifyApps,
-        checkHealth: health,
-        closedSource,
-      });
+      rangeMode
+        ? checkRangeActivation({
+            sha,
+            owner,
+            db,
+            assertLease,
+            verifySource,
+            readActive,
+            readCheckpoint,
+            inspectMigration: migration,
+            verifyAcceptance: verifyRangeOnce,
+          })
+        : checkLargeActivation({
+            sha,
+            assertLease,
+            verifySource,
+            readActive,
+            readCheckpoint,
+            readMigration,
+            verifyApps,
+            checkHealth: health,
+            closedSource,
+          });
     const checkpoint = await readCheckpoint();
-    const workerSha = closedSource(checkpoint, sha);
+    const workerSha = rangeMode ? sha : closedSource(checkpoint, sha);
     const resume =
       scanCutover &&
       ["cutover-zero-selected", "cutover-fence-confirmed"].includes(
         checkpoint.phase,
       );
+    const validate = (before, after) =>
+      rangeMode
+        ? validateRangeActivatedCandidate(before, after, sha)
+        : validateActivatedCandidate(before.version, after, sha, scanCutover);
     let before, state, uploaded;
     if (resume) {
       if (
@@ -243,9 +348,11 @@ export async function runLargeActivation({
         checkpoint.activationRunId === env.GITHUB_RUN_ID ||
         !/^[a-zA-Z0-9_:.-]{1,120}$/.test(checkpoint.activationOwner ?? "") ||
         checkpoint.activationOwner === owner ||
-        !checkpoint.images ||
-        !Array.isArray(checkpoint.applications) ||
-        checkpoint.applications.length !== 3
+        (rangeMode
+          ? checkpoint.sourceSha !== sha
+          : !checkpoint.images ||
+            !Array.isArray(checkpoint.applications) ||
+            checkpoint.applications.length !== 3)
       )
         throw Error("Previous cutover checkpoint cannot be resumed");
       await assertLease();
@@ -261,25 +368,31 @@ export async function runLargeActivation({
         `UNNC Study 1.1 ${workerSha}`
       )
         throw Error("Previous active source changed");
-      validateActivatedCandidate(
-        before.version,
-        staged.candidate.version,
-        sha,
-        true,
-      );
+      validate(before, staged.candidate.version);
       await readMigration();
-      await verifyApps({
-        version: before.version,
-        images: checkpoint.images,
-        applications: checkpoint.applications,
-      });
-      const ready = await health();
-      if (
-        ready?.allPrivateContainersReady !== true ||
-        ready.uploadEnabled !== false ||
-        ready.fullUploadVerified !== false
-      )
-        throw Error("Container health unconfirmed");
+      if (rangeMode) {
+        await checkRangeActivationReadiness({
+          db,
+          leaseOwner: owner,
+          sourceRevision: sha,
+          assertLease,
+          inspectMigration: migration,
+        });
+        await assertRangeAcceptance(verifyRangeOnce, sha, before.id);
+      } else {
+        await verifyApps({
+          version: before.version,
+          images: checkpoint.images,
+          applications: checkpoint.applications,
+        });
+        const ready = await health();
+        if (
+          ready?.allPrivateContainersReady !== true ||
+          ready.uploadEnabled !== false ||
+          ready.fullUploadVerified !== false
+        )
+          throw Error("Container health unconfirmed");
+      }
       const history = checkpoint.cutoverResumeHistory ?? [];
       if (
         !Array.isArray(history) ||
@@ -337,7 +450,12 @@ export async function runLargeActivation({
       before = await readActive();
       if (before.id !== proof.activeVersionId)
         throw Error("Active version changed");
-      const artifact = await build({ active: before, sha, scanCutover });
+      const artifact = await build({
+        active: before,
+        sha,
+        scanCutover,
+        rangeMode,
+      });
       if (
         artifact?.deployable !== false ||
         artifact.activeVersionId !== before.id ||
@@ -362,7 +480,7 @@ export async function runLargeActivation({
         activationVersionId: uploaded.id,
       });
       const candidate = await readCandidate(uploaded.id);
-      validateActivatedCandidate(before.version, candidate, sha, scanCutover);
+      validate(before, candidate);
       await assertLease();
       await verifySource(sha);
       const current = await readActive();
@@ -372,18 +490,20 @@ export async function runLargeActivation({
       )
         throw Error("Active baseline changed");
       await readMigration();
-      await verifyApps({
-        version: before.version,
-        images: checkpoint.images,
-        applications: checkpoint.applications,
-      });
-      const ready = await health();
-      if (
-        ready?.allPrivateContainersReady !== true ||
-        ready.uploadEnabled !== false ||
-        ready.fullUploadVerified !== false
-      )
-        throw Error("Container health unconfirmed");
+      if (!rangeMode) {
+        await verifyApps({
+          version: before.version,
+          images: checkpoint.images,
+          applications: checkpoint.applications,
+        });
+        const ready = await health();
+        if (
+          ready?.allPrivateContainersReady !== true ||
+          ready.uploadEnabled !== false ||
+          ready.fullUploadVerified !== false
+        )
+          throw Error("Container health unconfirmed");
+      }
       await assertLease();
       await verifySource(sha);
       const selectionBaseline = await readActive();
@@ -427,12 +547,7 @@ export async function runLargeActivation({
           assertMaintenance,
           assertBackup: () => verifyBackup(backupOptions),
           verifyCandidate: async () =>
-            validateActivatedCandidate(
-              before.version,
-              await readCandidate(uploaded.id),
-              sha,
-              true,
-            ),
+            validate(before, await readCandidate(uploaded.id)),
           recordDispatch: async () => {
             state = await update(state, {
               phase: "cutover-zero-selection-starting",
@@ -472,10 +587,55 @@ export async function runLargeActivation({
         await assertMaintenance();
         await verifyBackup(backupOptions);
         await readStaged(before.id, uploaded.id);
-        if (!(await confirmFence(receipt, { query })))
-          throw Error("Fence changed before selection");
+        try {
+          await checkRangeActivationReadiness({
+            db,
+            leaseOwner: owner,
+            sourceRevision: sha,
+            assertLease,
+            requireParallel: true,
+            cutoverReceipt: receipt,
+            candidateVersionId: uploaded.id,
+            inspectMigration: migration,
+            confirmFence: (current) => confirmFence(current, { query }),
+          });
+        } catch {
+          throw Error(
+            "Fence changed or migration unconfirmed before selection",
+          );
+        }
       };
       state = await update(state, { phase: "cutover-fence-confirmed" });
+      if (rangeMode) {
+        if (typeof candidateAcceptance !== "function")
+          throw Error(
+            "Staged candidate acceptance unavailable; traffic remains unchanged",
+          );
+        const acceptance = await candidateAcceptance({
+          sourceSha: sha,
+          candidateVersionId: uploaded.id,
+          activeVersionId: before.id,
+          leaseOwner: owner,
+          runId: env.GITHUB_RUN_ID,
+          assertLease,
+          env,
+        });
+        if (
+          acceptance?.sourceSha !== sha ||
+          acceptance.candidateVersionId !== uploaded.id ||
+          acceptance.activeVersionId !== before.id ||
+          acceptance.leaseOwner !== owner ||
+          acceptance.runId !== env.GITHUB_RUN_ID ||
+          acceptance.actualCandidateVerified !== true ||
+          acceptance.uploadBytes !== 100_000_000 ||
+          acceptance.archived !== true ||
+          acceptance.retrieved !== true
+        )
+          throw Error(
+            "Staged candidate acceptance unconfirmed; traffic remains unchanged",
+          );
+        await finalFenceCheck();
+      }
       fs.rmSync(dir, { recursive: true, force: true });
       dir = undefined;
     }
@@ -490,17 +650,18 @@ export async function runLargeActivation({
     const selected = await readActive();
     if (selected.id !== uploaded.id)
       throw Error("Activation selection outcome unconfirmed");
-    validateActivatedCandidate(
-      before.version,
-      selected.version,
-      sha,
-      scanCutover,
-    );
+    validate(before, selected.version);
     const homepage = await request(productionOrigin + "/", {
       redirect: "manual",
       signal: AbortSignal.timeout(30000),
     });
-    if (homepage.status !== 200) throw Error("Activated homepage unavailable");
+    if (
+      rangeMode
+        ? homepage.status !== 503 ||
+          homepage.headers?.get("X-Workbench-Maintenance") !== "1"
+        : homepage.status !== 200
+    )
+      throw Error("Activated homepage unavailable");
     await assertLease();
     await update(state, {
       phase: "activation-verified",

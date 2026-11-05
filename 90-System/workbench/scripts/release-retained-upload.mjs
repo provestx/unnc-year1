@@ -16,6 +16,10 @@ import {
   candidateConfiguration,
   bindingDeclarations,
 } from "./release-candidate-config.mjs";
+import {
+  closedRangeBindingDeclarations,
+  closedRangeCandidateConfiguration,
+} from "./release-range-browser-binding.mjs";
 export { releaseVariables } from "./release-candidate-config.mjs";
 const workerRoute = `/workers/scripts/${workerName}`;
 export async function readActiveVersion(read = cloudflare) {
@@ -151,7 +155,10 @@ export async function serializeRetained({
   preserveMaintenance = false,
   addEmailBinding = false,
   emailRecipient,
+  prepareRangeBrowser = false,
 }) {
+  if (typeof prepareRangeBrowser !== "boolean")
+    throw new Error("Range browser preparation unavailable");
   if (!/^[a-f0-9]{40}$/.test(sha ?? "")) throw new Error("Missing release SHA");
   const input = JSON.parse(fs.readFileSync(configPath, "utf8"));
   // `versions upload` cannot build or roll out Containers. Refuse rather than
@@ -277,7 +284,9 @@ export async function serializeRetained({
       )
     )
       throw new Error("Required existing production bindings are missing");
-    metadata.bindings = bindingDeclarations(active.version.resources.bindings, {
+    metadata.bindings = (
+      prepareRangeBrowser ? closedRangeBindingDeclarations : bindingDeclarations
+    )(active.version.resources.bindings, {
       addEmailBinding,
       emailRecipient,
       preserveMaintenance,
@@ -346,6 +355,8 @@ export async function uploadRetained({
   onUploadRejected = async () => {},
   addEmailBinding = false,
   emailRecipient,
+  prepareRangeBrowser = false,
+  preserveMaintenance = false,
 }) {
   const multipart = await serializeRetained({
     active,
@@ -354,6 +365,8 @@ export async function uploadRetained({
     run,
     addEmailBinding,
     emailRecipient,
+    prepareRangeBrowser,
+    preserveMaintenance,
   });
   await onUploadStarted();
   let result;
@@ -382,10 +395,18 @@ export async function uploadRetained({
   });
   const candidate = await readUploadedCandidate(result.id, { read, wait });
   if (
-    !candidateConfiguration(active.version, candidate, {
-      addEmailBinding,
-      emailRecipient,
-    }).valid
+    !(prepareRangeBrowser
+      ? closedRangeCandidateConfiguration(active.version, candidate, {
+          addEmailBinding,
+          emailRecipient,
+          sourceSha: sha,
+          preserveMaintenance,
+        })
+      : candidateConfiguration(active.version, candidate, {
+          addEmailBinding,
+          emailRecipient,
+          preserveMaintenance,
+        }).valid)
   )
     throw new Error("Uploaded candidate configuration did not read back");
   return result.id;

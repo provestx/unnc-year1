@@ -50,6 +50,7 @@ type Options = {
   reviewBeforeArchive: boolean;
   csrfToken: string;
   signal: AbortSignal;
+  fetch?: typeof fetch;
   restartUnknown?: boolean;
   restartRestored?: boolean;
 };
@@ -123,28 +124,31 @@ export async function stageLargeUpload(
     checkAbort();
     let response: Response;
     try {
-      response = await fetch(`/api/local/v2/intake/${path}`, {
-        method,
-        credentials: "same-origin",
-        cache: "no-store",
-        redirect: "error",
-        signal: AbortSignal.any([
-          options.signal,
-          AbortSignal.timeout(method === "GET" ? 15_000 : 120_000),
-        ]),
-        headers: {
-          Accept: "application/json",
-          ...(method === "POST"
-            ? { "X-Workbench-CSRF": options.csrfToken }
-            : {}),
-          ...headers,
+      response = await (options.fetch ?? fetch)(
+        `/api/local/v2/intake/${path}`,
+        {
+          method,
+          credentials: "same-origin",
+          cache: "no-store",
+          redirect: "error",
+          signal: AbortSignal.any([
+            options.signal,
+            AbortSignal.timeout(method === "GET" ? 15_000 : 120_000),
+          ]),
+          headers: {
+            Accept: "application/json",
+            ...(method === "POST"
+              ? { "X-Workbench-CSRF": options.csrfToken }
+              : {}),
+            ...headers,
+          },
+          ...(payload instanceof Uint8Array
+            ? { body: Uint8Array.from(payload).buffer }
+            : payload
+              ? { body: JSON.stringify(payload) }
+              : {}),
         },
-        ...(payload instanceof Uint8Array
-          ? { body: Uint8Array.from(payload).buffer }
-          : payload
-            ? { body: JSON.stringify(payload) }
-            : {}),
-      });
+      );
     } catch {
       throw new IntakeClientError("NETWORK_ERROR", true);
     }

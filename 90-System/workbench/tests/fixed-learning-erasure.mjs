@@ -371,7 +371,9 @@ test("fixed native batch erases 34 answers/9 reports/102 evidence bodies and 19 
 test("actual scheduled Worker refuses erased execution when runtime is absent, disabled or isolated", async () => {
   const stubs = {
     "cloudflare:workers":
-      "export class DurableObject {} export class WorkerEntrypoint {}",
+      "export class DurableObject {} export class WorkerEntrypoint {} export const env={}",
+    "virtual:workbench-range-pdf-assets":
+      'export function builtRangePdfAssets(){throw Error("not installed")}',
     "vinext/server/fetch-handler":
       'export default ()=>new Response("synthetic")',
     "virtual:workbench-version": `export default "synthetic";export const appCommit=${JSON.stringify(sourceSha)}`,
@@ -425,6 +427,7 @@ test("actual scheduled Worker refuses erased execution when runtime is absent, d
     [{}, 1],
     [{ RUNTIME: "missing" }, 0],
     [{ RUNTIME: "throw" }, 0],
+    [{ LARGE_RANGE_UPLOADS_ENABLED: "true" }, 0],
     [{ ACCOUNT_PREVIEW: "isolated-local" }, 0],
     [{ ACCOUNTS_ENABLED: "false" }, 0],
     [{ STAGE2_ACCESS_ENABLED: "false" }, 0],

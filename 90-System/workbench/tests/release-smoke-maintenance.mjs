@@ -2,6 +2,7 @@
 // workflow's server-side D1 action; no header, username or env flag grants it.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { stage2Api } from "./fixtures/stage2-api.mjs";
 import {
   runtimeFixture,
@@ -96,7 +97,9 @@ async function fixture(t, { fetchWire } = {}) {
     );
   const call = (path, options) => dispatch(request(path, options));
   const form = async (path, fields) => {
-    const page = await call(path);
+    // Registration now begins with email verification; the one-use form
+    // challenge itself is shared with the native login form.
+    const page = await call(path === "/auth/register" ? "/auth/login" : path);
     assert.equal(page.status, 200);
     const csrf = (await page.text()).match(
       /name="csrfToken" value="([a-f0-9]+)"/,
@@ -176,7 +179,7 @@ test("reserved smoke registration is rejected but trusted workflow native creati
     0,
   );
   await f.run(
-    "UPDATE auth_users SET username='release_smoke',password_hash=? WHERE id=?",
+    "UPDATE auth_users SET username='release_smoke',password_hash=?,student_email='smoke@nottingham.edu.cn' WHERE id=?",
     await f.api.hashPassword("synthetic-smoke-password"),
     ALICE,
   );
@@ -184,14 +187,17 @@ test("reserved smoke registration is rejected but trusted workflow native creati
     "UPDATE account_profiles SET display_username='release_smoke' WHERE user_id=?",
     ALICE,
   );
+  await f.run(
+    "CREATE TABLE verified_account_emails(user_id TEXT PRIMARY KEY,email TEXT NOT NULL,revision TEXT NOT NULL,verified_at INTEGER NOT NULL)",
+  );
   await f.set(state);
   // A real native login remains reachable; without workflow registration its
   // matching name alone still cannot perform maintained business writes.
   const login = await f.form("/auth/login", {
-    username: "release_smoke",
+    loginEmail: "smoke@nottingham.edu.cn",
     password: "synthetic-smoke-password",
   });
-  assert.equal(login.status, 303);
+  assert.equal(login.status, 303, await login.clone().text());
   const cookie = login.headers.get("Set-Cookie").split(";")[0];
   const me = await f.call("/auth/me", { cookie });
   assert.equal(me.status, 200);
@@ -345,6 +351,400 @@ test("smoke registry revocation is rechecked inside writes and never opens maint
     (await f.native(ALICE, "/courses", f.course("Deactivated account"))).status,
     503,
   );
+  assert.equal((await f.api.readSiteMaintenance(f.DB)).enabled, true);
+});
+
+test("candidate advancement requires maintenance, registered smoke identity, csrf and candidate route", async (t) => {
+  const f = await fixture(t);
+  await f.run(
+    "UPDATE auth_users SET username='release_smoke' WHERE id=?",
+    ALICE,
+  );
+  await f.run(
+    "UPDATE account_profiles SET display_username='release_smoke' WHERE user_id=?",
+    ALICE,
+  );
+  await f.set(state);
+  await f.register();
+  const intakeId = crypto.randomUUID();
+  const operationId = crypto.randomUUID(),
+    runId = "123",
+    leaseOwner = "test:123",
+    versionId = crypto.randomUUID(),
+    sourceSha = "a".repeat(40);
+  const binding = { runId, leaseOwner, candidateId: versionId, sourceSha };
+  await f.run(
+    "CREATE TABLE IF NOT EXISTS material_large_upload_operations(owner_id TEXT,operation_id TEXT,payload TEXT)",
+  );
+  await f.run(
+    "INSERT INTO material_large_upload_operations(owner_id,operation_id,payload) VALUES(?,?,?)",
+    ALICE,
+    operationId,
+    JSON.stringify({ publishedIntakeId: intakeId }),
+  );
+  await f.run(
+    "INSERT INTO study_writer_lease(id,owner,expires_at) VALUES('study',?,?)",
+    leaseOwner,
+    Date.now() + 60000,
+  );
+  await f.run(
+    "INSERT INTO task_sync_state(id,payload) VALUES(?,?)",
+    `scan-cutover:release-evidence:v1:${runId}`,
+    JSON.stringify(binding),
+  );
+  await f.run(
+    "INSERT INTO task_sync_state(id,payload) VALUES(?,?)",
+    `range-candidate:run:${runId}`,
+    JSON.stringify({
+      ...binding,
+      accountId: ALICE,
+      operationId,
+      state: "active",
+    }),
+  );
+  const calls = [];
+  let expireDuring = false;
+  async function upload(candidateRequest, op = operationId) {
+    const req = await f.scopedRequest(ALICE, "/intake/large-start", {
+      method: "POST",
+      input: { operationId: op },
+    });
+    req.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(ALICE));
+    req.headers.set("X-Range-Acceptance-Run", runId);
+    req.headers.set("X-Range-Acceptance-Lease", leaseOwner);
+    return f.api.withSiteMaintenanceRequest(
+      req,
+      f.env,
+      f.api.sessionRole,
+      async () => {
+        assert.equal((await f.api.siteMaintenanceOpenChecks(f.DB)).length, 1);
+        calls.push(["upload", op]);
+        return new Response("candidate upload");
+      },
+      { candidateRequest, versionId, sourceSha },
+    );
+  }
+  assert.notEqual((await upload(false)).status, 200);
+  assert.notEqual((await upload(true, crypto.randomUUID())).status, 200);
+  assert.equal((await upload(true)).status, 200);
+  await f.run(
+    "UPDATE task_sync_state SET payload=json_set(payload, '$.state', 'complete') WHERE id=?",
+    `range-candidate:run:${runId}`,
+  );
+  assert.notEqual((await upload(true)).status, 200);
+  await f.run(
+    "UPDATE task_sync_state SET payload=json_set(payload, '$.state', 'active') WHERE id=?",
+    `range-candidate:run:${runId}`,
+  );
+  await f.set({ ...state, enabled: false });
+  assert.notEqual((await upload(true)).status, 200);
+  await f.set(state);
+  assert.deepEqual(calls, [["upload", operationId]]);
+  calls.length = 0;
+  async function invoke(
+    actor,
+    candidateRequest = true,
+    badCsrf = false,
+    change = {},
+  ) {
+    const req = await f.scopedRequest(actor, "/intake/candidate-advance", {
+      method: "POST",
+      input: { intakeId, operationId, runId, leaseOwner, ...change },
+    });
+    req.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(actor));
+    if (badCsrf) req.headers.set("X-Workbench-CSRF", "invalid");
+    return f.api.withSiteMaintenanceRequest(
+      req,
+      f.env,
+      f.api.sessionRole,
+      async () => new Response("unexpected", { status: 418 }),
+      {
+        candidateRequest,
+        versionId,
+        sourceSha,
+        advanceCandidate: async (owner, id) => {
+          if (expireDuring) {
+            const checks = f.api.siteMaintenanceOpenChecks(f.DB);
+            await f.run(
+              "UPDATE study_writer_lease SET expires_at=? WHERE id='study'",
+              Date.now() - 1,
+            );
+            const value = await f.DB.prepare(checks[0].sql)
+              .bind(...checks[0].bindings)
+              .first();
+            assert.equal(Object.values(value)[0], 0);
+            await f.api.assertMaintenanceOpen(f.DB);
+          }
+          calls.push([owner, id]);
+          return [id];
+        },
+      },
+    );
+  }
+  assert.notEqual((await invoke(BOB)).status, 200);
+  assert.notEqual((await invoke(ALICE, false)).status, 200);
+  assert.notEqual((await invoke(ALICE, true, true)).status, 200);
+  assert.notEqual(
+    (await invoke(ALICE, true, false, { intakeId: crypto.randomUUID() }))
+      .status,
+    200,
+  );
+  assert.notEqual(
+    (await invoke(ALICE, true, false, { operationId: crypto.randomUUID() }))
+      .status,
+    200,
+  );
+  assert.deepEqual(calls, []);
+  assert.equal((await invoke(ALICE)).status, 200);
+  assert.deepEqual(calls, [[ALICE, intakeId]]);
+  const originalId = crypto.randomUUID(),
+    chunk = new Uint8Array(1_000_000).fill(42),
+    hasher = createHash("sha256");
+  for (let i = 0; i < 100; i++) hasher.update(chunk);
+  const materialVersionId = crypto.randomUUID(),
+    digest = hasher.digest("hex"),
+    revision = crypto.randomUUID(),
+    retentionUntil = "2030-01-01T00:00:00.000Z";
+  await f.run(
+    "INSERT INTO material_intakes(intake_id,owner_id,state,revision,attempt,retention_until,payload) VALUES(?,?,'committed',?,0,?,?)",
+    intakeId,
+    ALICE,
+    revision,
+    retentionUntil,
+    JSON.stringify({
+      ownerId: ALICE,
+      autoProcess: { uploadOperationId: operationId },
+      status: {
+        intakeId,
+        state: "committed",
+        revision,
+        attempt: 0,
+        retentionUntil,
+        receipt: {
+          materialVersionId,
+          originalId,
+          serverSha256: digest,
+          byteLength: 100000000,
+        },
+      },
+    }),
+  );
+  const sendReceipt = async (changes = {}, candidateRequest = true) => {
+    const req = await f.scopedRequest(ALICE, "/intake/candidate-receipt", {
+      method: "POST",
+      input: {
+        runId,
+        leaseOwner,
+        operationId,
+        intakeId,
+        materialVersionId,
+        originalSha256: digest,
+        uploadBytes: 100000000,
+        archived: true,
+        retrieved: true,
+        ...changes,
+      },
+    });
+    req.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(ALICE));
+    return f.api.withSiteMaintenanceRequest(
+      req,
+      f.env,
+      f.api.sessionRole,
+      async () => new Response("unexpected", { status: 418 }),
+      { candidateRequest, versionId, sourceSha },
+    );
+  };
+  assert.notEqual(
+    (await sendReceipt({ originalSha256: "c".repeat(64) })).status,
+    200,
+  );
+  assert.notEqual((await sendReceipt({}, false)).status, 200);
+  assert.notEqual((await sendReceipt()).status, 200);
+  const originalRequest = new Request(
+    `https://workbench.invalid/api/local/v2/materials/original?originalId=${originalId}`,
+    {
+      headers: {
+        Cookie: "__Host-workbench=" + f.tokens.get(ALICE),
+        "X-Range-Acceptance-Run": runId,
+        "X-Range-Acceptance-Lease": leaseOwner,
+        "X-Range-Acceptance-Operation": operationId,
+      },
+    },
+  );
+  let remaining = 100;
+  const originalResponse = await f.api.withSiteMaintenanceRequest(
+    originalRequest,
+    f.env,
+    f.api.sessionRole,
+    async () =>
+      new Response(
+        new ReadableStream({
+          pull(controller) {
+            if (remaining-- > 0) controller.enqueue(chunk);
+            else controller.close();
+          },
+        }),
+        { headers: { "Content-Length": "100000000" } },
+      ),
+    { candidateRequest: true, versionId, sourceSha },
+  );
+  assert.equal(originalResponse.status, 200);
+  const reader = originalResponse.body.getReader();
+  let count = 0;
+  for (;;) {
+    const part = await reader.read();
+    if (part.done) break;
+    count += part.value.byteLength;
+  }
+  assert.equal(count, 100000000);
+  assert.equal((await sendReceipt()).status, 200);
+  const receiptRow = await f.DB.prepare(
+    "SELECT payload FROM task_sync_state WHERE id=?",
+  )
+    .bind(`range-candidate:receipt:${runId}`)
+    .first();
+  assert.equal(JSON.parse(receiptRow.payload).originalSha256, digest);
+  expireDuring = true;
+  assert.notEqual((await invoke(ALICE)).status, 200);
+  assert.equal(calls.length, 1);
+  await f.run(
+    "DELETE FROM task_sync_state WHERE id=?",
+    f.api.RELEASE_SMOKE_KEY,
+  );
+  assert.notEqual((await invoke(ALICE)).status, 200);
+  assert.equal(calls.length, 1);
+  await f.set({ ...state, enabled: false });
+  assert.notEqual((await invoke(ALICE)).status, 200);
+  assert.equal(calls.length, 1);
+});
+
+test("registered provest owner advances only its exact candidate operation", async (t) => {
+  const f = await fixture(t);
+  await f.run("UPDATE auth_users SET username='provest' WHERE id=?", OWNER);
+  await f.run(
+    "UPDATE account_profiles SET display_username='provest' WHERE user_id=?",
+    OWNER,
+  );
+  await f.set(state);
+  await f.run(
+    "INSERT INTO task_sync_state(id,payload) VALUES(?,?)",
+    f.api.RELEASE_SMOKE_KEY,
+    JSON.stringify({
+      accountId: OWNER,
+      username: "provest",
+      expiresAt: new Date(Date.now() + 60000).toISOString(),
+    }),
+  );
+  const intakeId = crypto.randomUUID(),
+    operationId = crypto.randomUUID(),
+    runId = "123",
+    leaseOwner = "test:123",
+    versionId = crypto.randomUUID(),
+    sourceSha = "a".repeat(40);
+  const binding = { runId, leaseOwner, candidateId: versionId, sourceSha };
+  await f.run(
+    "CREATE TABLE IF NOT EXISTS material_large_upload_operations(owner_id TEXT,operation_id TEXT,payload TEXT)",
+  );
+  await f.run(
+    "INSERT INTO material_large_upload_operations VALUES(?,?,?)",
+    OWNER,
+    operationId,
+    JSON.stringify({ publishedIntakeId: intakeId }),
+  );
+  await f.run(
+    "INSERT INTO study_writer_lease(id,owner,expires_at) VALUES('study',?,?)",
+    leaseOwner,
+    Date.now() + 60000,
+  );
+  await f.run(
+    "INSERT INTO task_sync_state(id,payload) VALUES(?,?)",
+    `scan-cutover:release-evidence:v1:${runId}`,
+    JSON.stringify(binding),
+  );
+  await f.run(
+    "INSERT INTO task_sync_state(id,payload) VALUES(?,?)",
+    `range-candidate:run:${runId}`,
+    JSON.stringify({
+      ...binding,
+      accountId: OWNER,
+      operationId,
+      state: "active",
+    }),
+  );
+  let calls = 0;
+  let uploads = 0;
+  let revokeDuringAdvance = false;
+  const upload = async (op = operationId) => {
+    const req = await f.scopedRequest(OWNER, "/intake/large-start", {
+      method: "POST",
+      input: { operationId: op },
+    });
+    req.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(OWNER));
+    req.headers.set("X-Range-Acceptance-Run", runId);
+    req.headers.set("X-Range-Acceptance-Lease", leaseOwner);
+    return f.api.withSiteMaintenanceRequest(
+      req,
+      f.env,
+      f.api.sessionRole,
+      async () => {
+        uploads++;
+        return new Response("ok");
+      },
+      { candidateRequest: true, versionId, sourceSha },
+    );
+  };
+  const invoke = async (actor, candidateRequest, op = operationId) => {
+    const req = await f.scopedRequest(actor, "/intake/candidate-advance", {
+      method: "POST",
+      input: { intakeId, operationId: op, runId, leaseOwner },
+    });
+    req.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(actor));
+    return f.api.withSiteMaintenanceRequest(
+      req,
+      f.env,
+      f.api.sessionRole,
+      async () => new Response("unexpected", { status: 418 }),
+      {
+        candidateRequest,
+        versionId,
+        sourceSha,
+        advanceCandidate: async (owner, id) => {
+          if (revokeDuringAdvance) {
+            const checks = f.api.siteMaintenanceOpenChecks(f.DB);
+            await f.run(
+              "UPDATE platform_owner SET user_id=? WHERE singleton=1",
+              BOB,
+            );
+            const value = await f.DB.prepare(checks[0].sql)
+              .bind(...checks[0].bindings)
+              .first();
+            assert.equal(Object.values(value)[0], 0);
+            await f.api.assertMaintenanceOpen(f.DB);
+          }
+          calls++;
+          assert.equal(owner, OWNER);
+          return [id];
+        },
+      },
+    );
+  };
+  assert.equal((await upload()).status, 200);
+  assert.notEqual((await upload(crypto.randomUUID())).status, 200);
+  assert.equal((await invoke(OWNER, true)).status, 200);
+  assert.notEqual((await invoke(OWNER, true, crypto.randomUUID())).status, 200);
+  assert.notEqual((await invoke(OWNER, false)).status, 200);
+  assert.notEqual((await invoke(BOB, true)).status, 200);
+  revokeDuringAdvance = true;
+  assert.notEqual((await invoke(OWNER, true)).status, 200);
+  await f.run("UPDATE platform_owner SET user_id=? WHERE singleton=1", OWNER);
+  await f.run(
+    "DELETE FROM task_sync_state WHERE id=?",
+    f.api.RELEASE_SMOKE_KEY,
+  );
+  assert.notEqual((await invoke(OWNER, true)).status, 200);
+  assert.notEqual((await upload()).status, 200);
+  assert.equal(calls, 1);
+  assert.equal(uploads, 1);
   assert.equal((await f.api.readSiteMaintenance(f.DB)).enabled, true);
 });
 

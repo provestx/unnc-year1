@@ -12,6 +12,7 @@ type Context = {
   materialVersionId: string;
   csrfToken: string;
   signal: AbortSignal;
+  fetch?: typeof fetch;
 };
 const envelope = z
   .object({
@@ -133,7 +134,7 @@ async function request(
     async (signal) => {
       let response: Response;
       try {
-        response = await fetch(path, {
+        response = await (ctx.fetch ?? fetch)(path, {
           method,
           credentials: "same-origin",
           cache: "no-store",
@@ -223,7 +224,7 @@ export async function advanceArchivedOcr(
 }
 export async function archivedPdfOriginal(ctx: Context): Promise<File> {
   return bounded(ctx.signal, 10 * 60_000, async (signal) => {
-    const metadata = await fetch(
+    const metadata = await (ctx.fetch ?? fetch)(
       `/api/local/v2/materials/preview?materialVersionId=${encodeURIComponent(ctx.materialVersionId)}`,
       {
         credentials: "same-origin",
@@ -240,7 +241,7 @@ export async function archivedPdfOriginal(ctx: Context): Promise<File> {
       parsed.data.personalOriginal.materialVersionId !== ctx.materialVersionId
     )
       throw new IntakeClientError("SOURCE_UNAVAILABLE");
-    const response = await fetch(
+    const response = await (ctx.fetch ?? fetch)(
       `/api/local/v2/materials/original?originalId=${encodeURIComponent(parsed.data.personalOriginal.originalId)}`,
       {
         credentials: "same-origin",

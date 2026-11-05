@@ -59,7 +59,10 @@ import {
 import { bindSiteMaintenance } from "./access/site-maintenance";
 import { createConfiguredProductionModelDomainPorts } from "./production-model-ports";
 import { createD1PrivateLearningSource } from "./learning/private-source";
-import { configuredLargeUpload } from "./production-large-upload";
+import {
+  configuredLargeUpload,
+  type ConfiguredRangeInfrastructure,
+} from "./production-large-upload";
 
 export type ReviewedProductionAssembly = {
   approvalId: string;
@@ -116,6 +119,7 @@ const closed = () =>
 const configuredRuntimes = new WeakSet<AccountEnv>();
 const configuredProviders = new WeakMap<AccountEnv, string>();
 const configuredInstalling = new WeakMap<AccountEnv, Promise<Stage2Runtime>>();
+const configuredLargeIdentities = new WeakMap<AccountEnv, readonly unknown[]>();
 // 1.1 production wiring uses deployed configuration and existing D1 identity
 // records. Historical review loaders remain offline compatibility code only.
 export async function ensureConfiguredProductionRuntime(
@@ -127,11 +131,13 @@ export async function ensureConfiguredProductionRuntime(
     LARGE_UPLOADS_ENABLED?: string;
     LARGE_OFFICE_UPLOADS_ENABLED?: string;
     LARGE_IMAGE_UPLOADS_ENABLED?: string;
+    LARGE_RANGE_UPLOADS_ENABLED?: string;
     LARGE_PDF_CONTAINER?: DurableObjectNamespace;
     LARGE_OFFICE_CONTAINER?: DurableObjectNamespace;
     LARGE_IMAGE_CONTAINER?: DurableObjectNamespace;
   },
   _buildCommit?: string | null,
+  rangeInfrastructure?: ConfiguredRangeInfrastructure,
 ): Promise<Stage2Runtime | undefined> {
   void _buildCommit;
   if (!isolatedAccountMode(env) && env.DB) configureNativeAccountPolicy(env.DB);
@@ -145,19 +151,49 @@ export async function ensureConfiguredProductionRuntime(
     env.MATERIAL_ORIGINALS === env.MATERIAL_CLEAN
   )
     throw new Error("Production bindings unavailable");
-  const largeUpload = configuredLargeUpload(env);
+  const largeUpload = configuredLargeUpload(env, rangeInfrastructure);
   if (
-    largeUpload &&
+    largeUpload?.kind === "container" &&
     (!largeUpload.largeOfficeParser || !largeUpload.largeImageParser)
   )
     throw new Error("Large upload format bindings unavailable");
   const selectedProvider = env.MODEL_PROVIDER ?? "deepseek";
+  const largeIdentity =
+    largeUpload?.kind === "range"
+      ? [
+          "range",
+          largeUpload.largeUploadBucket,
+          largeUpload.largePdfRangeRenderer,
+          largeUpload.largeImageRangeRenderer,
+          largeUpload.largeUploadGuard,
+        ]
+      : largeUpload?.kind === "container"
+        ? [
+            "container",
+            largeUpload.largeUploadBucket,
+            env.LARGE_PDF_CONTAINER,
+            env.LARGE_OFFICE_CONTAINER,
+            env.LARGE_IMAGE_CONTAINER,
+            env.LARGE_OFFICE_UPLOADS_ENABLED,
+            env.LARGE_IMAGE_UPLOADS_ENABLED,
+          ]
+        : ["disabled"];
+  const sameLargeIdentity = () => {
+    const prior = configuredLargeIdentities.get(env);
+    return (
+      !!prior &&
+      prior.length === largeIdentity.length &&
+      prior.every((value, index) => value === largeIdentity[index])
+    );
+  };
   const existing = stage2Runtime(env);
   if (existing) {
     const installedProvider = configuredProviders.get(env);
     if (
       (installedProvider && installedProvider !== selectedProvider) ||
-      (selectedProvider === "openai" && installedProvider !== "openai")
+      (selectedProvider === "openai" && installedProvider !== "openai") ||
+      (largeUpload?.kind === "range" && !configuredRuntimes.has(env)) ||
+      (configuredRuntimes.has(env) && !sameLargeIdentity())
     )
       throw closed();
     return existing;
@@ -165,7 +201,11 @@ export async function ensureConfiguredProductionRuntime(
   const pending = configuredInstalling.get(env);
   if (pending) {
     const runtime = await pending;
-    if (configuredProviders.get(env) !== selectedProvider) throw closed();
+    if (
+      configuredProviders.get(env) !== selectedProvider ||
+      !sameLargeIdentity()
+    )
+      throw closed();
     return runtime;
   }
   const install = (async () => {
@@ -173,6 +213,9 @@ export async function ensureConfiguredProductionRuntime(
     bindAccountLifecycle(env.DB, []);
     let services: ProductionModelServices | undefined;
     const models = await createConfiguredProductionModelDomainPorts(env, {
+      ...(largeUpload?.kind === "range"
+        ? { largeImageRangeRenderer: largeUpload.largeImageRangeRenderer }
+        : {}),
       identity: () => {
         if (!services) throw closed();
         return services.identity;
@@ -243,13 +286,24 @@ export async function ensureConfiguredProductionRuntime(
                 largeUploads: true,
                 largeUploadBucket: largeUpload.largeUploadBucket,
                 isolatedLargeOriginals: true,
-                largePdfParser: largeUpload.largePdfParser,
-                ...(largeUpload.largeOfficeParser
-                  ? { largeOfficeParser: largeUpload.largeOfficeParser }
-                  : {}),
-                ...(largeUpload.largeImageParser
-                  ? { largeImageParser: largeUpload.largeImageParser }
-                  : {}),
+                ...(largeUpload.kind === "range"
+                  ? {
+                      largePdfRangeRenderer: largeUpload.largePdfRangeRenderer,
+                      largeOfficeRangeParser:
+                        largeUpload.largeOfficeRangeParser,
+                      largeImageRangeRenderer:
+                        largeUpload.largeImageRangeRenderer,
+                      largeUploadGuard: largeUpload.largeUploadGuard,
+                    }
+                  : {
+                      largePdfParser: largeUpload.largePdfParser,
+                      ...(largeUpload.largeOfficeParser
+                        ? { largeOfficeParser: largeUpload.largeOfficeParser }
+                        : {}),
+                      ...(largeUpload.largeImageParser
+                        ? { largeImageParser: largeUpload.largeImageParser }
+                        : {}),
+                    }),
               }
             : {}),
         });
@@ -258,6 +312,7 @@ export async function ensureConfiguredProductionRuntime(
       },
     });
     configuredProviders.set(env, selectedProvider);
+    configuredLargeIdentities.set(env, largeIdentity);
     configuredRuntimes.add(env);
     modelServices.set(env, services!);
     return runtime;

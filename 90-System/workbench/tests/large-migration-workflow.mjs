@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { runLargeMigration } from "../scripts/large-upload-0024-workflow.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { closedWorkerSource } from "../scripts/large-closed-source.mjs";
+import { personalReleaseTargets as target } from "../scripts/personal-release-targets.mjs";
 import {
   assertNoUnfinishedLargeRelease,
   largeReleaseCheckpointKey,
@@ -19,6 +20,7 @@ function fixture() {
     GITHUB_RUN_ATTEMPT: "1",
     GITHUB_RUN_ID: "123",
     UNNC_LEASE_OWNER: "synthetic-lease",
+    RELEASE_BACKUP_ARTIFACT_ID: "456",
   };
   const version = {
     annotations: { "workers/message": `UNNC Study 1.1 ${sha}` },
@@ -68,6 +70,7 @@ function fixture() {
     database: async () => ({}),
     verifySource: async () => {},
     query,
+    verifyBackup: async () => "d".repeat(64),
     migrate: async (_db, options) => {
       calls.push("migrate");
       assert.deepEqual(options, {
@@ -155,6 +158,28 @@ test("uncertain migration keeps intent and blocks ordinary publishing", async ()
   );
   await assert.rejects(runLargeMigration(x.args), /checkpoint required/);
 });
+test("migration requires a same-run verified backup and rechecks it before execution", async () => {
+  const missing = fixture();
+  missing.args.verifyBackup = async () => {
+    throw Error("backup unavailable");
+  };
+  await assert.rejects(runLargeMigration(missing.args), /backup unavailable/);
+  assert.equal(missing.calls.includes("migrate"), false);
+  const changed = fixture();
+  let checks = 0;
+  changed.args.verifyBackup = async () =>
+    (++checks === 1 ? "d" : "e").repeat(64);
+  await assert.rejects(runLargeMigration(changed.args), /backup changed/);
+  assert.equal(changed.calls.includes("migrate"), false);
+  const row = await changed.query(
+    "SELECT payload FROM task_sync_state WHERE id=?",
+    [largeReleaseCheckpointKey],
+  );
+  assert.equal(
+    JSON.parse(row.results[0].payload).phase,
+    "migration-0024-starting",
+  );
+});
 test("rejects unsafe input, changing version and failed guards before migration", async () => {
   for (const mutate of [
     (x) => {
@@ -185,4 +210,63 @@ test("rejects unsafe input, changing version and failed guards before migration"
     await assert.rejects(runLargeMigration(x.args));
     assert.equal(x.calls.includes("migrate"), false);
   }
+});
+
+test("range migration preserves rejected container history and records verified 0024", async () => {
+  const x = fixture();
+  const id = "11111111-1111-4111-8111-111111111111";
+  x.env.RANGE_MIGRATION_ENABLED = "true";
+  x.version.resources.bindings = [
+    {
+      name: "DB",
+      type: "d1",
+      id: target.databaseId,
+      database_id: target.databaseId,
+    },
+    {
+      name: "MATERIAL_ORIGINALS",
+      type: "r2_bucket",
+      bucket_name: target.originals,
+    },
+    { name: "MATERIAL_CLEAN", type: "r2_bucket", bucket_name: target.clean },
+    { name: "ASSETS", type: "assets" },
+    { name: "RANGE_BROWSER", type: "browser" },
+    { name: "LARGE_RANGE_UPLOADS_ENABLED", type: "plain_text", text: "false" },
+  ];
+  x.args.active = async () => ({ id, version: x.version });
+  const priorCheckpoint = {
+    phase: "container-create-rejected",
+    httpStatus: 400,
+    sourceSha: "b".repeat(40),
+    runId: "122",
+  };
+  await x.query("UPDATE task_sync_state SET payload=? WHERE id=?", [
+    JSON.stringify({
+      phase: "range-ready",
+      sourceSha: sha,
+      candidateVersionId: id,
+      rangeHandoff: { priorCheckpoint },
+    }),
+    largeReleaseCheckpointKey,
+  ]);
+  await x.query("INSERT INTO task_sync_state VALUES(?,?)", [
+    "site:maintenance",
+    JSON.stringify({ enabled: true }),
+  ]);
+  await runLargeMigration(x.args);
+  const row = await x.query("SELECT payload FROM task_sync_state WHERE id=?", [
+    largeReleaseCheckpointKey,
+  ]);
+  const record = JSON.parse(row.results[0].payload);
+  assert.equal(record.phase, "range-ready");
+  assert.equal(record.migration0024Verified, true);
+  assert.deepEqual(record.rangeHandoff.priorCheckpoint, priorCheckpoint);
+  assert.equal(x.calls.includes("interlock"), false);
+});
+
+test("range migration rejects unrelated checkpoints before writes", async () => {
+  const x = fixture();
+  x.env.RANGE_MIGRATION_ENABLED = "true";
+  await assert.rejects(runLargeMigration(x.args));
+  assert.equal(x.calls.includes("migrate"), false);
 });

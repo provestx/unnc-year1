@@ -211,7 +211,20 @@ for (const isolated of [false, true])
           receipt: status,
           intakeId,
         };
-        await repo.stageLargeArtifact(record);
+        await assert.rejects(
+          repo.stageLargeArtifact(record, [{ sql: "SELECT 0", bindings: [] }]),
+        );
+        assert.equal(
+          db.db
+            .prepare(
+              "SELECT count(*) n FROM material_intake_artifacts WHERE artifact_id=?",
+            )
+            .get(record.original.originalId).n,
+          0,
+        );
+        await repo.stageLargeArtifact(record, [
+          { sql: "SELECT 1", bindings: [] },
+        ]);
         await repo.stageLargeArtifact(record);
         return { record, op, state, proof };
       }

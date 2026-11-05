@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { candidateOriginalProof } from "./candidate-original-proof";
 import { z } from "zod";
 import {
   resolveAccountIdentity,
@@ -21,7 +22,7 @@ export const RELEASE_SMOKE_KEY = "site:release-smoke";
 const smokeSchema = z
   .object({
     accountId: uuid,
-    username: z.literal("release_smoke"),
+    username: z.enum(["release_smoke", "provest"]),
     expiresAt: z.string().datetime(),
   })
   .strict();
@@ -29,6 +30,14 @@ type SmokeContext = {
   accountId: string;
   sessionHash: string;
   registration: string;
+  candidate?: {
+    runId: string;
+    leaseOwner: string;
+    sourceSha: string;
+    versionId: string;
+    operationId: string;
+    intakeId?: string;
+  };
 };
 const currentTime =
   "(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
@@ -40,14 +49,42 @@ function smokePermission(db: D1Database, smoke: SmokeContext) {
     sql: `EXISTS(SELECT 1 FROM task_sync_state r JOIN auth_users u ON u.id=?
       JOIN auth_sessions s ON s.user_id=u.id WHERE r.id=? AND r.payload=?
       AND julianday(json_extract(r.payload,'$.expiresAt'))>julianday('now')
-      AND u.username='release_smoke' AND u.role='user'
+      AND u.username=json_extract(r.payload,'$.username') AND u.role='user'
+      AND (u.username='release_smoke' OR (u.username='provest' AND EXISTS(SELECT 1 FROM platform_owner o WHERE o.singleton=1 AND o.user_id=u.id)))
       AND s.token_hash=? AND s.role='user' AND ${currentSession}
+      ${
+        smoke.candidate
+          ? `AND EXISTS(SELECT 1 FROM task_sync_state mnt WHERE mnt.id='site:maintenance' AND json_valid(mnt.payload) AND json_extract(mnt.payload,'$.enabled')=1) AND EXISTS(SELECT 1 FROM study_writer_lease l JOIN task_sync_state e ON e.id=? JOIN task_sync_state c ON c.id=? WHERE l.id='study' AND l.owner=? AND l.expires_at>${currentTime}
+        AND json_valid(e.payload) AND json_extract(e.payload,'$.runId')=? AND json_extract(e.payload,'$.leaseOwner')=? AND json_extract(e.payload,'$.candidateId')=? AND json_extract(e.payload,'$.sourceSha')=?
+        AND json_valid(c.payload) AND json_extract(c.payload,'$.state')='active' AND json_extract(c.payload,'$.runId')=? AND json_extract(c.payload,'$.leaseOwner')=? AND json_extract(c.payload,'$.candidateId')=? AND json_extract(c.payload,'$.sourceSha')=? AND json_extract(c.payload,'$.accountId')=u.id AND json_extract(c.payload,'$.operationId')=?
+        ${smoke.candidate.intakeId ? "AND EXISTS(SELECT 1 FROM material_large_upload_operations m WHERE m.owner_id=u.id AND m.operation_id=? AND json_valid(m.payload) AND json_extract(m.payload,'$.publishedIntakeId')=?)" : ""})`
+          : ""
+      }
       ${accountLifecycleEnabled(db) ? "AND NOT EXISTS(SELECT 1 FROM account_lifecycle a WHERE a.user_id=u.id AND a.state!='active')" : ""})`,
     bindings: [
       smoke.accountId,
       RELEASE_SMOKE_KEY,
       smoke.registration,
       smoke.sessionHash,
+      ...(smoke.candidate
+        ? [
+            `scan-cutover:release-evidence:v1:${smoke.candidate.runId}`,
+            `range-candidate:run:${smoke.candidate.runId}`,
+            smoke.candidate.leaseOwner,
+            smoke.candidate.runId,
+            smoke.candidate.leaseOwner,
+            smoke.candidate.versionId,
+            smoke.candidate.sourceSha,
+            smoke.candidate.runId,
+            smoke.candidate.leaseOwner,
+            smoke.candidate.versionId,
+            smoke.candidate.sourceSha,
+            smoke.candidate.operationId,
+            ...(smoke.candidate.intakeId
+              ? [smoke.candidate.operationId, smoke.candidate.intakeId]
+              : []),
+          ]
+        : []),
     ],
   };
 }
@@ -130,6 +167,13 @@ export function siteMaintenanceOpenChecks(
     typeof context === "object" && context !== null
       ? smokePermission(db, context)
       : null;
+  if (typeof context === "object" && context?.candidate && smoke)
+    return [
+      {
+        sql: `SELECT CASE WHEN EXISTS(SELECT 1 FROM task_sync_state WHERE id=? AND CASE WHEN json_valid(payload) THEN json_extract(payload,'$.enabled')=1 ELSE 0 END) AND ${smoke.sql} THEN 1 ELSE 0 END`,
+        bindings: [SITE_MAINTENANCE_KEY, ...smoke.bindings],
+      },
+    ];
   return [
     {
       sql: `SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM task_sync_state WHERE id=?) OR EXISTS(SELECT 1 FROM task_sync_state WHERE id=? AND CASE WHEN json_valid(payload) THEN json_type(payload,'$.enabled')='false' ELSE 0 END)${smoke ? " OR " + smoke.sql : ""} THEN 1 ELSE 0 END`,
@@ -270,13 +314,27 @@ export async function withSiteMaintenanceRequest<T>(
     secret: string,
   ) => Promise<"admin" | "preview" | null>,
   work: () => Promise<T>,
-  runtime?: { versionId?: string; sourceSha?: string },
+  runtime?: {
+    versionId?: string;
+    sourceSha?: string;
+    candidateRequest?: boolean;
+    advanceCandidate?: (
+      ownerId: string,
+      intakeId: string,
+    ) => Promise<readonly string[]>;
+  },
 ): Promise<T | Response> {
-  if (!hasSiteMaintenance(env.DB)) return work();
+  if (!hasSiteMaintenance(env.DB)) {
+    if (runtime?.candidateRequest && request.method === "POST")
+      return new Response(null, { status: 404, headers });
+    return work();
+  }
   const path = new URL(request.url).pathname;
   const state = await readSiteMaintenance(env.DB);
   if (path === "/api/public/maintenance" && request.method === "GET")
     return Response.json(state, { headers });
+  if (runtime?.candidateRequest && request.method === "POST" && !state.enabled)
+    return new Response(null, { status: 404, headers });
   // An open site needs no maintenance exemption. Older account databases can
   // keep serving their normal routes without reading unneeded grant tables.
   if (
@@ -397,10 +455,12 @@ export async function withSiteMaintenanceRequest<T>(
   let smoke: SmokeContext | undefined;
   if (
     state.enabled &&
-    !admin &&
     identity?.role === "user" &&
     !identity.legacy &&
-    identity.usernameNormalized === "release_smoke" &&
+    ((identity.usernameNormalized === "release_smoke" && !admin) ||
+      (identity.usernameNormalized === "provest" &&
+        authority?.principal.role === "platform_owner" &&
+        runtime?.candidateRequest === true)) &&
     /^v2\.[a-f0-9]{64}$/.test(identity.token)
   ) {
     const registered = await env.DB.prepare(
@@ -447,10 +507,419 @@ export async function withSiteMaintenanceRequest<T>(
         !/\.[a-z0-9]+$/i.test(path)))
   )
     return siteMaintenanceResponse(state, read, request.method === "HEAD");
+  // Candidate writes must never fall back to normal owner permissions when
+  // maintenance ends or the temporary smoke registration expires.
+  if (
+    runtime?.candidateRequest &&
+    request.method === "POST" &&
+    (!state.enabled || !smoke)
+  )
+    return new Response(null, { status: 404, headers });
   const next = new Map(contexts.getStore());
   next.set(env.DB, {
     permission: admin || smoke || false,
     state,
   });
+  if (
+    state.enabled &&
+    runtime?.candidateRequest &&
+    path.startsWith("/api/local/v2/intake/large-") &&
+    !smoke
+  )
+    return new Response(null, { status: 404, headers });
+  // A smoke upload in maintenance must be the registered operation on the
+  // exact candidate. Ordinary active-version routes cannot create the same
+  // operation and later present it as candidate evidence.
+  if (
+    state.enabled &&
+    smoke &&
+    path.startsWith("/api/local/v2/intake/large-")
+  ) {
+    if (!runtime?.candidateRequest || !runtime.versionId || !runtime.sourceSha)
+      return new Response(null, { status: 404, headers });
+    try {
+      const runId = request.headers.get("X-Range-Acceptance-Run") ?? "";
+      const leaseOwner = request.headers.get("X-Range-Acceptance-Lease") ?? "";
+      let operation: unknown;
+      if (request.method === "GET" && path.endsWith("/large-status"))
+        operation = new URL(request.url).searchParams.get("operationId");
+      else if (request.method === "POST" && path.endsWith("/large-part"))
+        operation = request.headers.get("X-Upload-Operation");
+      else if (
+        request.method === "POST" &&
+        ["/large-start", "/large-finish", "/large-publish"].some((suffix) =>
+          path.endsWith(suffix),
+        )
+      ) {
+        const reader = request.clone().body?.getReader();
+        if (!reader) throw new Error("body");
+        const chunks: ArrayBuffer[] = [];
+        let length = 0;
+        try {
+          for (;;) {
+            const part = await reader.read();
+            if (part.done) break;
+            length += part.value.byteLength;
+            if (length > 2048) {
+              void reader.cancel();
+              throw new Error("size");
+            }
+            chunks.push(Uint8Array.from(part.value).buffer);
+          }
+        } finally {
+          reader.releaseLock();
+        }
+        const body = JSON.parse(
+          new TextDecoder("utf-8", { fatal: true }).decode(
+            await new Blob(chunks).arrayBuffer(),
+          ),
+        );
+        operation = body?.operationId;
+      } else throw new Error("method");
+      const input = z
+        .object({
+          runId: z.string().regex(/^[1-9][0-9]*$/),
+          leaseOwner: z.string().regex(/^[a-zA-Z0-9_:.-]{1,120}$/),
+          operationId: uuid,
+        })
+        .strict()
+        .parse({ runId, leaseOwner, operationId: operation });
+      next.set(env.DB, {
+        state,
+        permission: {
+          ...smoke,
+          candidate: {
+            ...input,
+            versionId: runtime.versionId,
+            sourceSha: runtime.sourceSha,
+          },
+        },
+      });
+      return await contexts.run(next, async () => {
+        await assertSiteMaintenanceOpen(env.DB);
+        return work();
+      });
+    } catch {
+      return Response.json(
+        { error: "验收任务未确认" },
+        { status: 503, headers },
+      );
+    }
+  }
+  if (
+    path === "/api/local/v2/materials/original" &&
+    runtime?.candidateRequest
+  ) {
+    if (
+      !state.enabled ||
+      !smoke ||
+      !identity ||
+      !runtime.versionId ||
+      !runtime.sourceSha ||
+      request.method !== "GET"
+    )
+      return new Response(null, { status: 404, headers });
+    try {
+      const runId = z
+        .string()
+        .regex(/^[1-9][0-9]*$/)
+        .parse(request.headers.get("X-Range-Acceptance-Run"));
+      const leaseOwner = z
+        .string()
+        .regex(/^[a-zA-Z0-9_:.-]{1,120}$/)
+        .parse(request.headers.get("X-Range-Acceptance-Lease"));
+      const operationId = uuid.parse(
+        request.headers.get("X-Range-Acceptance-Operation"),
+      );
+      const originalId = uuid.parse(
+        new URL(request.url).searchParams.get("originalId"),
+      );
+      const candidate = {
+        runId,
+        leaseOwner,
+        operationId,
+        versionId: runtime.versionId,
+        sourceSha: runtime.sourceSha,
+      };
+      const permission = smokePermission(env.DB, { ...smoke, candidate });
+      const metadata = await env.DB.prepare(
+        `SELECT i.intake_id, json_extract(i.payload,'$.status.receipt.materialVersionId') material_version_id,
+        json_extract(i.payload,'$.status.receipt.serverSha256') digest FROM material_large_upload_operations m
+        JOIN material_intakes i ON i.owner_id=m.owner_id AND i.intake_id=json_extract(m.payload,'$.publishedIntakeId')
+        WHERE ${permission.sql} AND m.owner_id=? AND m.operation_id=? AND json_valid(m.payload) AND i.state='committed' AND json_valid(i.payload)
+        AND json_extract(i.payload,'$.autoProcess.uploadOperationId')=m.operation_id AND json_extract(i.payload,'$.status.receipt.originalId')=?
+        AND json_extract(i.payload,'$.status.receipt.byteLength')=100000000`,
+      )
+        .bind(...permission.bindings, smoke.accountId, operationId, originalId)
+        .first<{
+          intake_id: string;
+          material_version_id: string;
+          digest: string;
+        }>();
+      if (
+        !metadata ||
+        !uuid.safeParse(metadata.intake_id).success ||
+        !uuid.safeParse(metadata.material_version_id).success ||
+        !/^[a-f0-9]{64}$/.test(metadata.digest)
+      )
+        throw Error("original");
+      next.set(env.DB, {
+        state,
+        permission: {
+          ...smoke,
+          candidate: { ...candidate, intakeId: metadata.intake_id },
+        },
+      });
+      const response = await contexts.run(next, async () => {
+        await assertSiteMaintenanceOpen(env.DB);
+        return work();
+      });
+      if (!(response instanceof Response)) throw Error("response");
+      const payload = JSON.stringify({
+        sourceSha: runtime.sourceSha,
+        candidateId: runtime.versionId,
+        runId,
+        leaseOwner,
+        accountId: smoke.accountId,
+        operationId,
+        intakeId: metadata.intake_id,
+        materialVersionId: metadata.material_version_id,
+        originalId,
+        originalSha256: metadata.digest,
+        byteLength: 100000000,
+      });
+      const key = `range-candidate:original-proof:${runId}`;
+      return candidateOriginalProof(
+        response,
+        { byteLength: 100000000, sha256: metadata.digest },
+        async () => {
+          try {
+            await env.DB.prepare(
+              `INSERT INTO task_sync_state(id,payload) SELECT ?,? WHERE ${permission.sql} ON CONFLICT(id) DO NOTHING`,
+            )
+              .bind(key, payload, ...permission.bindings)
+              .run();
+          } catch {
+            /* Read back the exact proof after an uncertain response. */
+          }
+          const row = await env.DB.prepare(
+            "SELECT payload FROM task_sync_state WHERE id=?",
+          )
+            .bind(key)
+            .first<{ payload: string }>();
+          if (row?.payload !== payload) throw Error("proof");
+        },
+      );
+    } catch {
+      return Response.json(
+        { error: "验收原件未确认" },
+        { status: 503, headers },
+      );
+    }
+  }
+  if (path === "/api/local/v2/intake/candidate-receipt") {
+    if (
+      !state.enabled ||
+      !smoke ||
+      !identity ||
+      !runtime?.candidateRequest ||
+      !runtime.versionId ||
+      !runtime.sourceSha ||
+      request.method !== "POST"
+    )
+      return new Response(null, { status: 404, headers });
+    try {
+      await mutationOrigin(request);
+      if (!(await validAccountCsrf(request, identity))) throw new Error("csrf");
+      const reader = request.body?.getReader();
+      if (!reader || Number(request.headers.get("Content-Length") ?? 0) > 2048)
+        throw new Error("body");
+      const chunks: ArrayBuffer[] = [];
+      let length = 0;
+      try {
+        for (;;) {
+          const part = await reader.read();
+          if (part.done) break;
+          length += part.value.byteLength;
+          if (length > 2048) {
+            await reader.cancel();
+            throw new Error("size");
+          }
+          chunks.push(Uint8Array.from(part.value).buffer);
+        }
+      } finally {
+        reader.releaseLock();
+      }
+      const input = z
+        .object({
+          runId: z.string().regex(/^[1-9][0-9]*$/),
+          leaseOwner: z.string().regex(/^[a-zA-Z0-9_:.-]{1,120}$/),
+          operationId: uuid,
+          intakeId: uuid,
+          materialVersionId: uuid,
+          originalSha256: z.string().regex(/^[a-f0-9]{64}$/),
+          uploadBytes: z.literal(100_000_000),
+          archived: z.literal(true),
+          retrieved: z.literal(true),
+        })
+        .strict()
+        .parse(
+          JSON.parse(
+            new TextDecoder("utf-8", { fatal: true }).decode(
+              await new Blob(chunks).arrayBuffer(),
+            ),
+          ),
+        );
+      const candidate = {
+        runId: input.runId,
+        leaseOwner: input.leaseOwner,
+        operationId: input.operationId,
+        intakeId: input.intakeId,
+        sourceSha: runtime.sourceSha,
+        versionId: runtime.versionId,
+      };
+      const permission = smokePermission(env.DB, { ...smoke, candidate });
+      const key = `range-candidate:receipt:${input.runId}`;
+      const payload = JSON.stringify({
+        ...input,
+        sourceSha: runtime.sourceSha,
+        candidateId: runtime.versionId,
+        accountId: smoke.accountId,
+      });
+      // The existing mutation-time permission predicate binds the actual Worker,
+      // active operation, session, lease, maintenance and immutable evidence.
+      // The receipt only records metadata; the publisher independently completes
+      // the operation after reading back the committed intake and original.
+      try {
+        await env.DB.prepare(
+          `INSERT INTO task_sync_state(id,payload) SELECT ?,? WHERE ${permission.sql}
+          AND EXISTS(SELECT 1 FROM material_large_upload_operations m JOIN material_intakes i ON i.owner_id=m.owner_id AND i.intake_id=json_extract(m.payload,'$.publishedIntakeId')
+          WHERE m.owner_id=? AND m.operation_id=? AND json_valid(m.payload) AND i.intake_id=? AND i.state='committed' AND json_valid(i.payload)
+          AND json_extract(i.payload,'$.autoProcess.uploadOperationId')=m.operation_id AND json_extract(i.payload,'$.status.receipt.materialVersionId')=?
+          AND json_extract(i.payload,'$.status.receipt.serverSha256')=? AND json_extract(i.payload,'$.status.receipt.byteLength')=100000000)
+          AND EXISTS(SELECT 1 FROM task_sync_state p WHERE p.id=? AND json_valid(p.payload)
+            AND json_extract(p.payload,'$.sourceSha')=? AND json_extract(p.payload,'$.candidateId')=?
+            AND json_extract(p.payload,'$.runId')=? AND json_extract(p.payload,'$.leaseOwner')=?
+            AND json_extract(p.payload,'$.accountId')=? AND json_extract(p.payload,'$.operationId')=?
+            AND json_extract(p.payload,'$.intakeId')=? AND json_extract(p.payload,'$.materialVersionId')=?
+            AND json_extract(p.payload,'$.originalSha256')=? AND json_extract(p.payload,'$.byteLength')=100000000)
+          ON CONFLICT(id) DO NOTHING`,
+        )
+          .bind(
+            key,
+            payload,
+            ...permission.bindings,
+            smoke.accountId,
+            input.operationId,
+            input.intakeId,
+            input.materialVersionId,
+            input.originalSha256,
+            `range-candidate:original-proof:${input.runId}`,
+            runtime.sourceSha,
+            runtime.versionId,
+            input.runId,
+            input.leaseOwner,
+            smoke.accountId,
+            input.operationId,
+            input.intakeId,
+            input.materialVersionId,
+            input.originalSha256,
+          )
+          .run();
+      } catch {
+        /* Resolve unknown result by exact readback, never reinsert. */
+      }
+      const row = await env.DB.prepare(
+        "SELECT payload FROM task_sync_state WHERE id=?",
+      )
+        .bind(key)
+        .first<{ payload: string }>();
+      if (row?.payload !== payload) throw new Error("receipt");
+      return Response.json({ recorded: true }, { headers });
+    } catch {
+      return Response.json(
+        { error: "验收回执未确认" },
+        { status: 503, headers },
+      );
+    }
+  }
+  if (path === "/api/local/v2/intake/candidate-advance") {
+    if (
+      !state.enabled ||
+      !smoke ||
+      !identity ||
+      !runtime?.candidateRequest ||
+      !runtime.advanceCandidate ||
+      request.method !== "POST"
+    )
+      return new Response(null, { status: 404, headers });
+    try {
+      await mutationOrigin(request);
+      if (!(await validAccountCsrf(request, identity))) throw new Error("csrf");
+      if (Number(request.headers.get("Content-Length") ?? 0) > 2048)
+        throw new Error("size");
+      const reader = request.body?.getReader();
+      if (!reader) throw new Error("body");
+      const chunks: ArrayBuffer[] = [];
+      let length = 0;
+      try {
+        for (;;) {
+          const part = await reader.read();
+          if (part.done) break;
+          length += part.value.byteLength;
+          if (length > 2048) {
+            await reader.cancel();
+            throw new Error("size");
+          }
+          chunks.push(Uint8Array.from(part.value).buffer);
+        }
+      } finally {
+        reader.releaseLock();
+      }
+      const input = z
+        .object({
+          intakeId: uuid,
+          operationId: uuid,
+          runId: z.string().regex(/^[1-9][0-9]*$/),
+          leaseOwner: z.string().regex(/^[a-zA-Z0-9_:.-]{1,120}$/),
+        })
+        .strict()
+        .parse(
+          JSON.parse(
+            new TextDecoder("utf-8", { fatal: true }).decode(
+              await new Blob(chunks).arrayBuffer(),
+            ),
+          ),
+        );
+      if (!runtime.versionId || !runtime.sourceSha) throw new Error("version");
+      next.set(env.DB, {
+        state,
+        permission: {
+          ...smoke,
+          candidate: {
+            ...input,
+            sourceSha: runtime.sourceSha,
+            versionId: runtime.versionId,
+          },
+        },
+      });
+      const completed = await contexts.run(next, async () => {
+        await assertSiteMaintenanceOpen(env.DB);
+        return runtime.advanceCandidate!(smoke!.accountId, input.intakeId);
+      });
+      return Response.json(
+        {
+          intakeId: input.intakeId,
+          processed: completed.includes(input.intakeId),
+        },
+        { headers },
+      );
+    } catch {
+      return Response.json(
+        { error: "验收任务未确认" },
+        { status: 503, headers },
+      );
+    }
+  }
   return contexts.run(next, work);
 }

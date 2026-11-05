@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { z } from "zod";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
+import { RangeAcceptance } from "./range-acceptance";
 
 const maintenanceSchema = z.object({
   enabled: z.boolean(),
@@ -162,6 +163,7 @@ export function SiteMaintenance({
   return (
     <section className="account-today space-y-3" aria-label="维护设置">
       <h2>网站维护</h2>
+      {value?.enabled && !recovery && <RangeAcceptance />}
       {recovery && (
         <p>恢复管理：此入口用于故障恢复，日常学习请登录本人账号。</p>
       )}

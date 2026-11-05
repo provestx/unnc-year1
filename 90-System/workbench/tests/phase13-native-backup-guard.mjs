@@ -36,6 +36,532 @@ const byPrefix = (records, prefix) =>
   records.filter((row) => row.key.startsWith(prefix)).map((row) => row.value);
 
 test(
+  "guarded D1 and R2 bindings retain a ticket even when a write error is caught",
+  { timeout: 30000 },
+  async (t) => {
+    const f = await fixture(t),
+      open = { ...f.epoch, state: "open", manifestHash: null };
+    await f.setEpoch(open);
+    const resources = f.resources.filter((r) =>
+      ["source-originals", "source-clean", "source-database"].includes(r.role),
+    );
+    const admission = {
+      writerId: f.config.writerIds[0],
+      requestId: id(),
+      resources,
+      epoch: open,
+    };
+    const protectedBindings = f.api.createBackupGuardedBindings({
+      guard: f.service,
+      db: f.sourceDb(),
+      originals: f.sourceBucket(),
+      clean: f.targetBucket(),
+    });
+    assert.throws(
+      () => protectedBindings.db.prepare("SELECT 1").first(),
+      /guarded execution unavailable/,
+    );
+    await f.api.runBackupGuardedExecution(
+      { guard: f.service, admission },
+      async () => {
+        assert.throws(
+          () => protectedBindings.db.batch([f.sourceDb().prepare("SELECT 1")]),
+          /statement scope unavailable/,
+        );
+        const statement = protectedBindings.db
+          .prepare("INSERT INTO synthetic_only(id) VALUES(?)")
+          .bind(admission.requestId);
+        await protectedBindings.db.batch([statement]);
+        await protectedBindings.originals.put(
+          "synthetic/" + admission.requestId,
+          Uint8Array.of(1, 2, 3),
+        );
+      },
+    );
+    assert.equal(
+      findRecord(await f.inspect(), `writer:${admission.requestId}`).state,
+      "complete",
+    );
+    const uncertain = { ...admission, requestId: id() };
+    await assert.rejects(
+      f.api.runBackupGuardedExecution(
+        { guard: f.service, admission: uncertain },
+        async () => {
+          await protectedBindings.db
+            .prepare("INSERT INTO synthetic_only(id) VALUES(?)")
+            .bind(uncertain.requestId)
+            .run();
+          try {
+            await protectedBindings.db
+              .prepare("INSERT INTO synthetic_only(id) VALUES(?)")
+              .bind(uncertain.requestId)
+              .run();
+          } catch {}
+        },
+      ),
+    );
+    assert.equal(
+      findRecord(await f.inspect(), `writer:${uncertain.requestId}`).state,
+      "pending",
+    );
+  },
+);
+
+test(
+  "an error response never confirms a potentially dispatched writer",
+  { timeout: 30000 },
+  async (t) => {
+    const f = await fixture(t),
+      open = { ...f.epoch, state: "open", manifestHash: null };
+    await f.setEpoch(open);
+    const admission = {
+      writerId: f.config.writerIds[0],
+      requestId: id(),
+      resources: f.resources.filter((r) =>
+        ["source-originals", "source-database"].includes(r.role),
+      ),
+      epoch: open,
+    };
+    const pending = [],
+      ctx = {
+        waitUntil(promise) {
+          pending.push(promise);
+          promise.catch(() => {});
+        },
+      };
+    const response = await f.api.runBackupGuardedRequest(
+      { guard: f.service, admission },
+      ctx,
+      async () => new Response("unavailable", { status: 503 }),
+    );
+    assert.equal(response.status, 503);
+    assert.equal(await response.text(), "unavailable");
+    await assert.rejects(pending[0]);
+    assert.equal(
+      findRecord(await f.inspect(), `writer:${admission.requestId}`).state,
+      "pending",
+    );
+  },
+);
+
+test(
+  "fully guarded error responses release only after writes complete without an unconfirmed failure",
+  { timeout: 30000 },
+  async (t) => {
+    const f = await fixture(t),
+      open = { ...f.epoch, state: "open", manifestHash: null };
+    await f.setEpoch(open);
+    const resources = f.resources.filter((r) =>
+      ["source-originals", "source-clean", "source-database"].includes(r.role),
+    );
+    const bindings = f.api.createBackupGuardedBindings({
+      guard: f.service,
+      db: f.sourceDb(),
+      originals: f.sourceBucket(),
+      clean: f.targetBucket(),
+    });
+    const run = async (fail) => {
+      const admission = {
+        writerId: f.config.writerIds[0],
+        requestId: id(),
+        resources,
+        epoch: open,
+      };
+      const pending = [];
+      const ctx = {
+        waitUntil(promise) {
+          pending.push(promise);
+          promise.catch(() => {});
+        },
+      };
+      const response = await f.api.runBackupGuardedRequest(
+        { guard: f.service, admission, confirmedGuardedBindings: true },
+        ctx,
+        async () => {
+          await bindings.db
+            .prepare("INSERT INTO synthetic_only(id) VALUES(?)")
+            .bind(admission.requestId)
+            .run();
+          if (fail) {
+            try {
+              await bindings.db
+                .prepare("INSERT INTO synthetic_only(id) VALUES(?)")
+                .bind(admission.requestId)
+                .run();
+            } catch {}
+          }
+          return new Response("error", { status: 400 });
+        },
+      );
+      assert.equal(response.status, 400);
+      await response.text();
+      if (fail) await assert.rejects(pending[0]);
+      else await pending[0];
+      return findRecord(await f.inspect(), `writer:${admission.requestId}`)
+        .state;
+    };
+    assert.equal(await run(false), "complete");
+    assert.equal(await run(true), "pending");
+    const admission = {
+      writerId: f.config.writerIds[0],
+      requestId: id(),
+      resources,
+      epoch: open,
+    };
+    const rawDb = f.sourceDb();
+    const failedDb = new Proxy(rawDb, {
+      get(target, key) {
+        if (key === "batch") return async () => [{ success: false }];
+        const value = Reflect.get(target, key, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const failedBindings = f.api.createBackupGuardedBindings({
+      guard: f.service,
+      db: failedDb,
+      originals: f.sourceBucket(),
+      clean: f.targetBucket(),
+    });
+    await assert.rejects(
+      f.api.runBackupGuardedExecution(
+        { guard: f.service, admission },
+        async () => {
+          try {
+            await failedBindings.db.batch([
+              failedBindings.db.prepare("SELECT 1"),
+            ]);
+          } catch {}
+        },
+      ),
+    );
+    assert.equal(
+      findRecord(await f.inspect(), `writer:${admission.requestId}`).state,
+      "pending",
+    );
+  },
+);
+
+test(
+  "legacy raw bindings remain writable during a guard lease and separate resources isolate them",
+  { timeout: 30000 },
+  async (t) => {
+    const f = await fixture(t);
+    const acquired = await f.rpc("acquire", {
+      acquireId: id(),
+      scope: f.scope,
+      scopeHash: f.scopeHash,
+    });
+    assert.ok(acquired.leaseId);
+    const key = `synthetic/legacy-${id()}`;
+    const row = `legacy-${id()}`;
+    await f.sourceBucket().put(key, Uint8Array.of(1, 2, 3));
+    await f
+      .sourceDb()
+      .prepare("INSERT INTO synthetic_only(id) VALUES(?)")
+      .bind(row)
+      .run();
+    assert.ok(await f.sourceBucket().get(key));
+    assert.equal(await f.targetBucket().get(key), null);
+    assert.equal(
+      (
+        await f
+          .sourceDb()
+          .prepare("SELECT COUNT(*) AS n FROM synthetic_only WHERE id=?")
+          .bind(row)
+          .first()
+      ).n,
+      1,
+    );
+    assert.equal(
+      (
+        await f
+          .targetDb()
+          .prepare("SELECT COUNT(*) AS n FROM synthetic_only WHERE id=?")
+          .bind(row)
+          .first()
+      ).n,
+      0,
+    );
+    assert.equal((await f.rpc("readRelease", acquired.leaseId)).state, "held");
+  },
+);
+
+test(
+  "entrypoint ticket covers D1 and delayed R2 work throughout backup drain",
+  { timeout: 30000 },
+  async (t) => {
+    const f = await fixture(t),
+      open = { ...f.epoch, state: "open", manifestHash: null };
+    await f.setEpoch(open);
+    const admission = {
+      writerId: f.config.writerIds[0],
+      requestId: id(),
+      resources: f.resources.filter((r) =>
+        ["source-originals", "source-database"].includes(r.role),
+      ),
+      epoch: open,
+    };
+    const running = f.rpc("syntheticEntrypointWriter", {
+      admission,
+      delayMs: 600,
+      fail: false,
+    });
+    let observed = false;
+    for (let i = 0; i < 50; i++) {
+      if (
+        findRecord(await f.inspect(), `writer:${admission.requestId}`)
+          ?.state === "pending"
+      ) {
+        observed = true;
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.equal(observed, true);
+    await f.setEpoch(f.epoch);
+    const acquire = { acquireId: id(), scope: f.scope, scopeHash: f.scopeHash };
+    await assert.rejects(f.rpc("acquire", acquire), code("CAPTURE_INCOMPLETE"));
+    await assert.rejects(
+      f.rpc("syntheticEntrypointWriter", {
+        admission: { ...admission, requestId: id() },
+        delayMs: 0,
+        fail: false,
+      }),
+    );
+    assert.equal(await running, "done");
+    assert.equal(
+      findRecord(await f.inspect(), `writer:${admission.requestId}`).state,
+      "complete",
+    );
+    const lease = await f.rpc("acquire", acquire);
+    assert.ok(lease.leaseId);
+  },
+);
+
+test(
+  "streamed request retains the real backup ticket until body and waitUntil complete",
+  { timeout: 30000 },
+  async (t) => {
+    const f = await fixture(t),
+      open = { ...f.epoch, state: "open", manifestHash: null };
+    await f.setEpoch(open);
+    const admission = {
+      writerId: f.config.writerIds[0],
+      requestId: id(),
+      resources: f.resources.filter((r) =>
+        ["source-originals", "source-database"].includes(r.role),
+      ),
+      epoch: open,
+    };
+    const pending = [],
+      ctx = {
+        waitUntil(promise) {
+          pending.push(promise);
+        },
+      };
+    let finishBody, releaseBackground;
+    const background = new Promise((resolve) => {
+      releaseBackground = resolve;
+    });
+    const response = await f.api.runBackupGuardedRequest(
+      { guard: f.service, admission },
+      ctx,
+      async (scoped) => {
+        await f
+          .sourceDb()
+          .prepare("INSERT INTO synthetic_only(id) VALUES(?)")
+          .bind(admission.requestId)
+          .run();
+        scoped.waitUntil(
+          background.then(() =>
+            f
+              .sourceBucket()
+              .put("synthetic/" + admission.requestId, Uint8Array.of(7)),
+          ),
+        );
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode("ok"));
+              finishBody = () => controller.close();
+            },
+          }),
+        );
+      },
+    );
+    assert.equal(response.status, 200);
+    assert.equal(
+      findRecord(await f.inspect(), `writer:${admission.requestId}`).state,
+      "pending",
+    );
+    await f.setEpoch(f.epoch);
+    const acquire = { acquireId: id(), scope: f.scope, scopeHash: f.scopeHash };
+    await assert.rejects(f.rpc("acquire", acquire), code("CAPTURE_INCOMPLETE"));
+    finishBody();
+    assert.equal(await response.text(), "ok");
+    assert.equal(
+      findRecord(await f.inspect(), `writer:${admission.requestId}`).state,
+      "pending",
+    );
+    releaseBackground();
+    await Promise.all(pending);
+    assert.equal(
+      findRecord(await f.inspect(), `writer:${admission.requestId}`).state,
+      "complete",
+    );
+    assert.ok((await f.rpc("acquire", acquire)).leaseId);
+  },
+);
+
+test(
+  "nested large upload reuses the same real ticket without a second admission",
+  { timeout: 30000 },
+  async (t) => {
+    const f = await fixture(t),
+      open = { ...f.epoch, state: "open", manifestHash: null };
+    await f.setEpoch(open);
+    const admission = {
+      writerId: f.config.writerIds[0],
+      requestId: id(),
+      resources: f.resources.filter((r) =>
+        ["source-originals", "source-database"].includes(r.role),
+      ),
+      epoch: open,
+    };
+    const session = {
+      ownerId: id(),
+      operationId: id(),
+      attemptId: id(),
+      byteLength: 3,
+      originalSha256: hash(Uint8Array.of(1, 2, 3)),
+    };
+    assert.equal(
+      (
+        await f.rpc("syntheticGuardedDispatch", {
+          admission,
+          session,
+          nested: true,
+        })
+      ).state,
+      "starting",
+    );
+    const records = (await f.inspect()).filter((row) =>
+      row.key.startsWith("writer:"),
+    );
+    assert.equal(records.length, 1);
+    assert.equal(records[0].value.state, "complete");
+  },
+);
+
+test(
+  "cancelled guarded response leaves its actual writer ticket pending",
+  { timeout: 30000 },
+  async (t) => {
+    const f = await fixture(t),
+      open = { ...f.epoch, state: "open", manifestHash: null };
+    await f.setEpoch(open);
+    const admission = {
+      writerId: f.config.writerIds[0],
+      requestId: id(),
+      resources: f.resources.filter((r) =>
+        ["source-originals", "source-database"].includes(r.role),
+      ),
+      epoch: open,
+    };
+    await assert.rejects(
+      f.api.runBackupGuardedRequest(
+        { guard: f.service, admission },
+        {
+          waitUntil() {
+            throw Error("synthetic registration failure");
+          },
+        },
+        async () => {
+          throw Error("must not dispatch");
+        },
+      ),
+    );
+    assert.equal(
+      findRecord(await f.inspect(), `writer:${admission.requestId}`),
+      undefined,
+    );
+    const pending = [],
+      ctx = {
+        waitUntil(promise) {
+          pending.push(promise);
+          promise.catch(() => {});
+        },
+      };
+    const response = await f.api.runBackupGuardedRequest(
+      { guard: f.service, admission },
+      ctx,
+      async () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(Uint8Array.of(1));
+            },
+          }),
+        ),
+    );
+    await response.body.cancel();
+    await assert.rejects(pending[0]);
+    assert.equal(
+      findRecord(await f.inspect(), `writer:${admission.requestId}`).state,
+      "pending",
+    );
+    await f.setEpoch(f.epoch);
+    await assert.rejects(
+      f.rpc("acquire", {
+        acquireId: id(),
+        scope: f.scope,
+        scopeHash: f.scopeHash,
+      }),
+      code("CAPTURE_INCOMPLETE"),
+    );
+  },
+);
+
+test(
+  "inherited upload gate cannot cross guard identity or resource scope",
+  { timeout: 30000 },
+  async (t) => {
+    const f = await fixture(t),
+      open = { ...f.epoch, state: "open", manifestHash: null };
+    await f.setEpoch(open);
+    const both = f.resources.filter((r) =>
+      ["source-originals", "source-database"].includes(r.role),
+    );
+    const admission = {
+      writerId: f.config.writerIds[0],
+      requestId: id(),
+      resources: both,
+      epoch: open,
+    };
+    await f.api.runBackupGuardedExecution(
+      { guard: f.service, admission },
+      async () => {
+        assert.ok(f.api.currentBackupExecutionGate(f.service));
+        assert.equal(f.api.currentBackupExecutionGate({ ...f.service }), null);
+      },
+    );
+    await f.api.runBackupGuardedExecution(
+      {
+        guard: f.service,
+        admission: {
+          ...admission,
+          requestId: id(),
+          resources: both.filter((r) => r.role === "source-database"),
+        },
+      },
+      async () => {
+        assert.equal(f.api.currentBackupExecutionGate(f.service), null);
+      },
+    );
+  },
+);
+
+test(
   "tracked no-write failure closes the durable ticket but dispatched failure remains pending",
   { timeout: 30000 },
   async (t) => {

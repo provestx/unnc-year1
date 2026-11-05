@@ -50,6 +50,7 @@ export const intakeStatusSchema = z
     receipt: receipt.nullable(),
     document: intakeDocumentSchema.optional(),
     modelJob: modelJobSchema.optional(),
+    manualPdfPreparation: z.object({ ready: z.boolean() }).strict().optional(),
     draft: z.object({ revision, value: aiDraftSchema }).strict().nullable(),
     generatedQuestions: z
       .object({

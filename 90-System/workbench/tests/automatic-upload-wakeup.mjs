@@ -36,6 +36,14 @@ async function bundle(t, native = false) {
       {
         name: "synthetic-alarm-runtime-only",
         setup(b) {
+          b.onResolve({ filter: /^\.\/production-range-entry$/ }, () => ({
+            path: "range-disabled",
+            namespace: "fixture",
+          }));
+          b.onResolve({ filter: /^\.\/production-backup-execution$/ }, () => ({
+            path: "guard-disabled",
+            namespace: "fixture",
+          }));
           b.onResolve({ filter: /^\.\/production-assembly$/ }, () => ({
             path: "assembly",
             namespace: "fixture",
@@ -57,13 +65,17 @@ async function bundle(t, native = false) {
             { filter: /.*/, namespace: "fixture" },
             ({ path: name }) => ({
               contents:
-                name === "version"
-                  ? 'export const appCommit = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";'
-                  : name === "base"
-                    ? "export class DurableObject {constructor(ctx,env){this.ctx=ctx;this.env=env;}}"
-                    : name === "assembly"
-                      ? 'export async function ensureConfiguredProductionRuntime(env){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind("assembly", "").run();}'
-                      : 'export async function reconcileScheduledStage2(env,cron,scope){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind(scope==="automatic_upload_staged"?"automatic-staged":"automatic",cron).run();return scope==="automatic_upload_staged"?env.syntheticStagedProcessed:env.syntheticProcessed;} export async function reconcileAcceptedLearning(env){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind("learning", "").run();}',
+                name === "range-disabled"
+                  ? 'export async function installedProductionBackupExecution(){throw Error("range must remain disabled")};export async function installedProductionRangeInfrastructure(){throw Error("range must remain disabled")}'
+                  : name === "guard-disabled"
+                    ? 'export async function runBackupGuardedExecution(){throw Error("guard must not run")}'
+                    : name === "version"
+                      ? 'export const appCommit = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";'
+                      : name === "base"
+                        ? "export class DurableObject {constructor(ctx,env){this.ctx=ctx;this.env=env;}}"
+                        : name === "assembly"
+                          ? 'export async function ensureConfiguredProductionRuntime(env){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind("assembly", "").run();}'
+                          : 'export async function reconcileScheduledStage2(env,cron,scope){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind(scope==="automatic_upload_staged"?"automatic-staged":"automatic",cron).run();return scope==="automatic_upload_staged"?env.syntheticStagedProcessed:env.syntheticProcessed;} export async function reconcileAcceptedLearning(env){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind("learning", "").run();}',
             }),
           );
         },

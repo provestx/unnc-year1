@@ -108,6 +108,33 @@ test("changed source and fixtures select transitive Node consumers and literal p
   );
 });
 
+test("range parser changes select the range integration suites", (t) => {
+  const f = fixture(t);
+  for (const name of [
+    "large-range-browser",
+    "large-range-image",
+    "large-range-office",
+    "large-range-pdf",
+    "large-range-preparation",
+    "large-range-r2-integration",
+  ])
+    f.write(`tests/${name}.mjs`, "// Synthetic suite.\n");
+  f.write("cloud/intake/large-range-image.ts", "export const value = 1;\n");
+  const base = f.commit();
+  f.write("cloud/intake/large-range-image.ts", "export const value = 2;\n");
+  const head = f.commit();
+  const selected = selectRelatedRegression({ cwd: f.cwd, base, head });
+  for (const name of [
+    "large-range-browser",
+    "large-range-image",
+    "large-range-office",
+    "large-range-pdf",
+    "large-range-preparation",
+    "large-range-r2-integration",
+  ])
+    assert.ok(selected.selectedFiles.includes(`tests/${name}.mjs`));
+});
+
 test("changed tests execute and propagate real failure despite inherited Node test context", (t) => {
   const f = fixture(t);
   f.write(

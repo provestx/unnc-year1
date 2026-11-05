@@ -429,6 +429,7 @@ export class IntakeRepository implements MaterialReadRepository {
     now: Date,
     limit = 4,
     verifiedFence?: boolean,
+    scope?: { ownerId: string; intakeId: string },
   ): Promise<readonly IntakeRecord[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 4)
       throw new IntakeError("INVALID_INPUT", 422);
@@ -468,9 +469,16 @@ export class IntakeRepository implements MaterialReadRepository {
          (json_extract(payload,'$.status.modelJob.state')='unknown' OR
           (json_extract(payload,'$.status.modelJob.state')='running' AND json_extract(payload,'$.workDeadline')<=?))))
       AND (json_extract(payload,'$.autoProcess.lease.until') IS NULL OR json_extract(payload,'$.autoProcess.lease.until')<=?)
+      ${scope ? "AND intake_id=? AND json_extract(payload,'$.ownerId')=?" : ""}
       ORDER BY json_extract(payload,'$.uploadedAt'),intake_id LIMIT ?`,
       )
-      .bind(now.toISOString(), now.toISOString(), now.toISOString(), limit)
+      .bind(
+        now.toISOString(),
+        now.toISOString(),
+        now.toISOString(),
+        ...(scope ? [scope.intakeId, scope.ownerId] : []),
+        limit,
+      )
       .all<{ payload: string }>();
     return rows.results.map(
       ({ payload }) => JSON.parse(payload) as IntakeRecord,
@@ -1718,18 +1726,22 @@ export class IntakeRepository implements MaterialReadRepository {
       )
       .run();
   }
-  async stageLargeArtifact(record: IntakeRecord): Promise<void> {
-    await this.db
-      .prepare(
-        "INSERT INTO material_intake_artifacts(artifact_id,intake_id,owner_id,private_ref,retention_until,state,formal_ref) VALUES(?,NULL,?,?,?,'pending',NULL) ON CONFLICT(artifact_id) DO NOTHING",
-      )
-      .bind(
-        record.original.originalId,
-        record.ownerId,
-        record.original.privateStorageKey,
-        record.status.retentionUntil,
-      )
-      .run();
+  async stageLargeArtifact(
+    record: IntakeRecord,
+    checks: readonly Statement[] = [],
+  ): Promise<void> {
+    await this.batch([
+      ...checks.map((check) => checkpoint(`(${check.sql})=1`, check.bindings)),
+      {
+        sql: "INSERT INTO material_intake_artifacts(artifact_id,intake_id,owner_id,private_ref,retention_until,state,formal_ref) VALUES(?,NULL,?,?,?,'pending',NULL) ON CONFLICT(artifact_id) DO NOTHING",
+        bindings: [
+          record.original.originalId,
+          record.ownerId,
+          record.original.privateStorageKey,
+          record.status.retentionUntil,
+        ],
+      },
+    ]);
     const row = await this.db
       .prepare(
         "SELECT owner_id,private_ref,retention_until,state,intake_id,formal_ref FROM material_intake_artifacts WHERE artifact_id=?",

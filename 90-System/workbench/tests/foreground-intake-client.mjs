@@ -96,6 +96,32 @@ const complete = () => ({
 const chain = (initial = staged(), prior = null) =>
   new ForegroundIntakeChain(initial, account, prior, () => parseOperation);
 
+test("manual PDF preparation advances only on server-ready revisions", () => {
+  let n = 0;
+  const flow = new ForegroundIntakeChain(staged(), account, null, () =>
+    id(++n + 2),
+  );
+  assert.ok(flow.take(staged()));
+  const running = {
+    ...staged(),
+    state: "parsing",
+    attempt: 1,
+    revision: "pdf-1",
+    manualPdfPreparation: { ready: false },
+  };
+  assert.equal(flow.take(running), null);
+  const ready = {
+    ...running,
+    revision: "pdf-2",
+    manualPdfPreparation: { ready: true },
+  };
+  assert.equal(flow.take(ready).expectedRevision, "pdf-2");
+  assert.equal(flow.take(ready), null);
+  const next = { ...ready, revision: "pdf-3" };
+  assert.equal(flow.take(next).expectedRevision, "pdf-3");
+  assert.equal(flow.take({ ...next, state: "cancelled" }), null);
+});
+
 test("this page's upload drives exactly one parse and one server-identified model request", () => {
   const flow = chain();
   assert.deepEqual(flow.take(staged()), {

@@ -32,7 +32,7 @@ await build({
         b.onResolve(
           {
             filter:
-              /^(virtual:workbench-version|vinext\/server\/(?:app-router-entry|fetch-handler)|cloudflare:workers)$/,
+              /^(virtual:workbench-version|virtual:workbench-range-pdf-assets|vinext\/server\/(?:app-router-entry|fetch-handler)|cloudflare:workers)$/,
           },
           (args) => ({ path: args.path, namespace: "runtime-mock" }),
         );
@@ -45,12 +45,14 @@ await build({
           resolveDir: app,
           contents:
             args.path === "cloudflare:workers"
-              ? "export class DurableObject {} export class WorkerEntrypoint {}"
+              ? "export class DurableObject {} export class WorkerEntrypoint {} export const env={}"
               : args.path === "virtual:workbench-version"
                 ? `export default 'v0.4.1';export const appCommit=${JSON.stringify(syntheticCommit)}`
-                : args.path.startsWith("vinext/server/")
-                  ? "export default {fetch:async()=>new Response('synthetic framework')}"
-                  : `export {sessionRole} from ${JSON.stringify(path.join(app, "cloud/handler.ts"))};export const cloudRequest=async(request,env)=>env.onCloudRequest?env.onCloudRequest(request):null`,
+                : args.path === "virtual:workbench-range-pdf-assets"
+                  ? "export function builtRangePdfAssets(){throw Error('not installed')}"
+                  : args.path.startsWith("vinext/server/")
+                    ? "export default {fetch:async()=>new Response('synthetic framework')}"
+                    : `export {sessionRole} from ${JSON.stringify(path.join(app, "cloud/handler.ts"))};export const cloudRequest=async(request,env)=>env.onCloudRequest?env.onCloudRequest(request):null`,
         }));
       },
     },
@@ -244,6 +246,7 @@ test("public build metadata returns the exact version and full commit before aut
   const env = new Proxy(
     {
       ACCOUNTS_ENABLED: "true",
+      LARGE_RANGE_UPLOADS_ENABLED: "true",
       onCloudRequest() {
         assert.fail("public metadata entered authentication");
       },
@@ -708,4 +711,70 @@ test("fallback assets remain private without public build provenance", async () 
   );
   assert.equal(denied.status, 401);
   assert.equal(denied.headers.get("Cache-Control"), "private, no-store");
+});
+
+test("candidate gateway rejects wrong worker or source before touching database", async () => {
+  const versionId = "11111111-1111-4111-8111-111111111111";
+  let databaseReads = 0;
+  for (const [actual, commit, suffix] of [
+    [
+      "22222222-2222-4222-8222-222222222222",
+      syntheticCommit,
+      "/api/local/v2/intake/large-part",
+    ],
+    [versionId, "cd".repeat(20), "/api/local/v2/intake/large-part"],
+    [undefined, syntheticCommit, "/api/local/v2/intake/large-part"],
+    [versionId, syntheticCommit, "/api/local/v2/admin/maintenance"],
+    [versionId, syntheticCommit, "/api/local/v2/intake/confirm"],
+    [versionId, syntheticCommit, "/api/local/v2/materials/archived-ocr"],
+  ]) {
+    const env = {
+      WORKER_VERSION_METADATA: { id: actual },
+      get DB() {
+        databaseReads++;
+        throw Error("unexpected database access");
+      },
+    };
+    const request = new Request(
+      `https://workbench.invalid/__range_candidate/v1/${versionId}/${commit}${suffix}`,
+      { method: "POST", body: "synthetic" },
+    );
+    const response = await worker.fetch(request, env, {});
+    assert.equal(response.status, 404);
+  }
+  assert.equal(databaseReads, 0);
+});
+
+test("candidate gateway passes the exact version request unchanged to the normal handler", async () => {
+  const versionId = "11111111-1111-4111-8111-111111111111";
+  let invoked = 0;
+  const env = {
+    WORKER_VERSION_METADATA: { id: versionId },
+    DB: maintenanceDb(),
+    async onCloudRequest(request) {
+      invoked++;
+      assert.equal(
+        new URL(request.url).pathname,
+        "/api/local/v2/intake/large-part",
+      );
+      assert.equal(new URL(request.url).search, "?synthetic=1");
+      assert.equal(request.headers.get("Cookie"), "synthetic=1");
+      assert.equal(request.headers.get("X-Workbench-CSRF"), "synthetic-csrf");
+      assert.equal(await request.text(), "synthetic-body");
+      return new Response("synthetic-ok");
+    },
+  };
+  const request = new Request(
+    `https://workbench.invalid/__range_candidate/v1/${versionId}/${syntheticCommit}/api/local/v2/intake/large-part?synthetic=1`,
+    {
+      method: "POST",
+      headers: { Cookie: "synthetic=1", "X-Workbench-CSRF": "synthetic-csrf" },
+      body: "synthetic-body",
+    },
+  );
+  const response = await worker.fetch(request, env, {});
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), "synthetic-ok");
+  assert.equal(response.headers.get("X-Workbench-Worker-Version"), versionId);
+  assert.equal(invoked, 1);
 });

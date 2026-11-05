@@ -188,6 +188,26 @@ test("read-only verification never applies a missing migration", async (t) => {
     "already-applied-readback-confirmed",
   );
   assert.equal(batches, 0);
+  const { checkRangeActivationReadiness } =
+    await import("../scripts/range-activation-readiness.mjs");
+  const readiness = await checkRangeActivationReadiness({
+    db: observed,
+    ...f.options,
+    inspectMigration: f.migrateLargeUploads,
+    async assertLease(owner) {
+      assert.equal(
+        f.sql
+          .prepare(
+            "SELECT owner FROM study_writer_lease WHERE id='study' AND expires_at > ?",
+          )
+          .get(Date.now())?.owner,
+        owner,
+      );
+    },
+  });
+  assert.equal(readiness.migration0024Verified, true);
+  assert.equal(readiness.activationAuthorized, false);
+  assert.equal(batches, 0);
 });
 test("0024 candidate rejects a bad lease, changed schema and predecessor receipt", async (t) => {
   const f = await fixture(t);

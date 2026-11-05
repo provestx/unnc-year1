@@ -20,6 +20,12 @@ import { D1LargeUploadRepository } from "./intake/large-upload-repository";
 import { R2LargeUploadStorage } from "./intake/large-upload-storage";
 import { LargeUploadService } from "./intake/large-upload-service";
 import { withLargePdfParser } from "./intake/large-pdf-parser";
+import { withLargeRangePdfParser } from "./intake/large-range-pdf";
+import type { LargeRangePdfRenderer } from "./intake/large-range-browser";
+import { withLargeRangeOfficeParser } from "./intake/large-range-office-parser";
+import { withLargeRangeImageParser } from "./intake/large-range-image-parser";
+import type { LargeRangeImageRenderer } from "./intake/large-range-image-browser";
+import { matchesLargeRangeImageRenderer } from "./intake/large-range-image-authority";
 import { withLargeOfficeParser } from "./intake/large-office-parser";
 import { withLargeImageParser } from "./intake/large-image-parser";
 import { IntakeService } from "./intake/service";
@@ -139,13 +145,50 @@ export function createStage2Modules(
       >;
     };
     largePdfParser?: { fetch(request: Request): Promise<Response> };
+    largePdfRangeRenderer?: LargeRangePdfRenderer;
     largeOfficeParser?: { fetch(request: Request): Promise<Response> };
+    largeOfficeRangeParser?: boolean;
     largeImageParser?: { fetch(request: Request): Promise<Response> };
+    largeImageRangeRenderer?: LargeRangeImageRenderer;
     parseTimeoutMs?: number;
     requestDrivenIntake?: boolean;
     enqueueWork?: (job: Stage2WorkJob) => Promise<void>;
   },
 ): Stage2Package {
+  if (options.largeOfficeRangeParser && options.largeOfficeParser)
+    throw new IntakeError("INVALID_INPUT");
+  if (options.largeImageRangeRenderer && options.largeImageParser)
+    throw new IntakeError("INVALID_INPUT");
+  if (
+    options.largeImageRangeRenderer &&
+    options.modelDomainPorts &&
+    !matchesLargeRangeImageRenderer(
+      options.modelDomainPorts,
+      options.largeImageRangeRenderer,
+    )
+  )
+    throw new IntakeError("UNAVAILABLE", 503);
+  if (
+    options.largeImageRangeRenderer &&
+    (!options.largeUploads ||
+      !options.largeUploadBucket ||
+      typeof options.largeImageRangeRenderer.render !== "function")
+  )
+    throw new IntakeError("UNAVAILABLE", 503);
+  if (options.largePdfRangeRenderer && options.largePdfParser)
+    throw new IntakeError("INVALID_INPUT");
+  if (
+    options.largePdfRangeRenderer &&
+    (!options.largeUploads ||
+      !options.largeUploadBucket ||
+      typeof options.largePdfRangeRenderer.render !== "function")
+  )
+    throw new IntakeError("UNAVAILABLE", 503);
+  if (
+    options.largeOfficeRangeParser &&
+    (!options.largeUploads || !options.largeUploadBucket)
+  )
+    throw new IntakeError("UNAVAILABLE", 503);
   if (options.largeUploads && !options.largeUploadBucket)
     throw new IntakeError("UNAVAILABLE", 503);
   if (
@@ -232,23 +275,36 @@ export function createStage2Modules(
     },
   };
   const ledger = new D1DraftAttemptLedger(db);
-  const pdfParser = options.largePdfParser
-    ? withLargePdfParser(options.parser, options.largePdfParser)
-    : options.parser;
-  const officeParser = options.largeOfficeParser
-    ? withLargeOfficeParser(pdfParser, options.largeOfficeParser)
-    : pdfParser;
+  const pdfParser = options.largePdfRangeRenderer
+    ? withLargeRangePdfParser(options.parser)
+    : options.largePdfParser
+      ? withLargePdfParser(options.parser, options.largePdfParser)
+      : options.parser;
+  const officeParser = options.largeOfficeRangeParser
+    ? withLargeRangeOfficeParser(pdfParser)
+    : options.largeOfficeParser
+      ? withLargeOfficeParser(pdfParser, options.largeOfficeParser)
+      : pdfParser;
   const intake = new IntakeService({
     repository,
     storage,
-    parser: options.largeImageParser
-      ? withLargeImageParser(officeParser, options.largeImageParser)
-      : officeParser,
+    parser: options.largeImageRangeRenderer
+      ? withLargeRangeImageParser(officeParser, options.largeImageRangeRenderer)
+      : options.largeImageParser
+        ? withLargeImageParser(officeParser, options.largeImageParser)
+        : officeParser,
     ...(options.largePdfParser
       ? { largePdfParser: options.largePdfParser }
       : {}),
-    allowLargeOffice: Boolean(options.largeOfficeParser),
-    allowLargeImages: Boolean(options.largeImageParser),
+    ...(options.largePdfRangeRenderer
+      ? { largePdfRangeRenderer: options.largePdfRangeRenderer }
+      : {}),
+    allowLargeOffice: Boolean(
+      options.largeOfficeParser || options.largeOfficeRangeParser,
+    ),
+    allowLargeImages: Boolean(
+      options.largeImageParser || options.largeImageRangeRenderer,
+    ),
     ...(options.largeUploads && options.largeUploadBucket
       ? {
           largeOriginalStorage: new R2LargeUploadStorage(
@@ -452,12 +508,12 @@ export function createStage2Modules(
           principal,
           state,
           largeStorage,
-          Boolean(options.largeOfficeParser),
-          Boolean(options.largeImageParser),
+          Boolean(options.largeOfficeParser || options.largeOfficeRangeParser),
+          Boolean(options.largeImageParser || options.largeImageRangeRenderer),
           beforeDatabaseDispatch,
         ),
-      Boolean(options.largeOfficeParser),
-      Boolean(options.largeImageParser),
+      Boolean(options.largeOfficeParser || options.largeOfficeRangeParser),
+      Boolean(options.largeImageParser || options.largeImageRangeRenderer),
       false,
       beforeDatabaseDispatch,
     );
@@ -643,9 +699,15 @@ export function createStage2Modules(
     ...(options.largeUploads && options.largeUploadBucket
       ? {
           largeUploadFormats: {
-            pdf: Boolean(options.largePdfParser),
-            office: Boolean(options.largeOfficeParser),
-            image: Boolean(options.largeImageParser),
+            pdf: Boolean(
+              options.largePdfParser || options.largePdfRangeRenderer,
+            ),
+            office: Boolean(
+              options.largeOfficeParser || options.largeOfficeRangeParser,
+            ),
+            image: Boolean(
+              options.largeImageParser || options.largeImageRangeRenderer,
+            ),
           },
           ...(guardedLargeUploadDispatch
             ? { largeUploadDispatch: guardedLargeUploadDispatch }
@@ -1021,6 +1083,12 @@ export function createStage2Modules(
       },
       async automaticStaged(dryRun = true) {
         return runAutomaticUploads(repository, intake, dryRun, true);
+      },
+      async automaticCandidate(ownerId: string, intakeId: string) {
+        return runAutomaticUploads(repository, intake, false, false, {
+          ownerId,
+          intakeId,
+        });
       },
       async process(job) {
         if (options.requestDrivenIntake) return false;

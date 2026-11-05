@@ -29,13 +29,16 @@ export async function runAutomaticUploads(
   service: IntakeService,
   dryRun = true,
   stagedOnly = false,
+  scope?: { ownerId: string; intakeId: string },
 ): Promise<readonly string[]> {
   const fenceReady = await parallelIntakeReady(repository.db);
+  if (scope && !fenceReady) throw new IntakeError("UNAVAILABLE", 503);
   const candidates = (
     await repository.automaticCandidates(
       new Date(),
-      stagedOnly ? 1 : 2,
+      stagedOnly || scope ? 1 : 2,
       fenceReady,
+      scope,
     )
   ).filter(
     (candidate) =>

@@ -95,6 +95,8 @@ import {
   LargePdfPreparationWriter,
 } from "./large-pdf-preparation";
 import { streamLargePdfVisuals } from "./large-pdf-stream";
+import { verifiedLargeRangeSource } from "./verified-large-range-source";
+import type { LargeRangePdfRenderer } from "./large-range-browser";
 import {
   createVisualBatchState,
   resolveVisualBatch,
@@ -178,6 +180,7 @@ type Options = {
   parser: DocumentParser;
   largeOriginalStorage?: R2LargeUploadStorage;
   largePdfParser?: { fetch(request: Request): Promise<Response> };
+  largePdfRangeRenderer?: LargeRangePdfRenderer;
   allowLargeOffice?: boolean;
   allowLargeImages?: boolean;
   provider: DraftProviderPort;
@@ -383,7 +386,7 @@ export class IntakeService implements IntakePort {
         this.options.requestDrivenIntake &&
         ["validating", "parsing"].includes(current.status.state)
       )
-        return clone(current.status);
+        return this.statusSnapshot(current);
       const job = current.status.modelJob;
       if (
         current.workDeadline &&
@@ -407,6 +410,11 @@ export class IntakeService implements IntakePort {
     if (op.state !== "complete") return null;
     const status = validatedStatus(op.receipt, owner, input.intakeId);
     this.validateOriginalLink({ ...current, status });
+    if (
+      status.state === "parsing" &&
+      current.status.revision === status.revision
+    )
+      return this.statusSnapshot(current);
     return clone(status);
   }
   private async replayConflict(
@@ -705,7 +713,7 @@ export class IntakeService implements IntakePort {
       workDeadline: null,
     };
     beforeDatabaseDispatch?.();
-    await this.options.repository.stageLargeArtifact(record);
+    await this.options.repository.stageLargeArtifact(record, consentChecks);
     const promoted = await largeStorage.promote(session, proof);
     try {
       await this.options.repository.create(
@@ -1613,6 +1621,18 @@ export class IntakeService implements IntakePort {
   private statusSnapshot(record: IntakeRecord): IntakeStatus {
     const status = clone(record.status);
     if (
+      this.options.largePdfRangeRenderer &&
+      !record.autoProcess &&
+      status.state === "parsing" &&
+      record.largePdfPreparation &&
+      ["collecting", "ready"].includes(record.largePdfPreparation.state)
+    )
+      status.manualPdfPreparation = {
+        ready:
+          !record.workDeadline ||
+          Date.parse(record.workDeadline) <= this.now().getTime(),
+      };
+    if (
       (status.state === "awaiting_confirmation" ||
         (status.state === "committed" &&
           status.modelJob?.intent === "recall_questions")) &&
@@ -1924,8 +1944,10 @@ export class IntakeService implements IntakePort {
       previous.status.attempt !== job.attempt ||
       !(
         ["staged", "validating"].includes(previous.status.state) ||
-        (automaticChecks.length &&
-          previous.autoProcess &&
+        (((automaticChecks.length && previous.autoProcess) ||
+          (requestOperation &&
+            !previous.autoProcess &&
+            this.options.largePdfRangeRenderer)) &&
           previous.status.state === "parsing" &&
           ((!previous.workDeadline &&
             ["collecting", "ready"].includes(
@@ -1968,14 +1990,36 @@ export class IntakeService implements IntakePort {
       previous = resumed;
     }
     if (previous.largePdfPreparation?.state === "collecting") {
-      if (!automaticChecks.length || !previous.autoProcess)
+      if (
+        (!automaticChecks.length || !previous.autoProcess) &&
+        !(
+          requestOperation &&
+          !previous.autoProcess &&
+          this.options.largePdfRangeRenderer
+        )
+      )
         throw new IntakeError("FORBIDDEN", 403);
-      return this.continueLargePdfPreparation(previous, automaticChecks);
+      return this.continueLargePdfPreparation(
+        previous,
+        automaticChecks,
+        !previous.autoProcess ? requestOperation : undefined,
+      );
     }
     if (previous.largePdfPreparation?.state === "ready") {
-      if (!automaticChecks.length || !previous.autoProcess)
+      if (
+        (!automaticChecks.length || !previous.autoProcess) &&
+        !(
+          requestOperation &&
+          !previous.autoProcess &&
+          this.options.largePdfRangeRenderer
+        )
+      )
         throw new IntakeError("FORBIDDEN", 403);
-      return this.finishLargePdfPreparation(previous, automaticChecks);
+      return this.finishLargePdfPreparation(
+        previous,
+        automaticChecks,
+        !previous.autoProcess ? requestOperation : undefined,
+      );
     }
     if (previous.parseAttempts >= (this.options.maxAttempts || 3))
       return this.fail(
@@ -2066,32 +2110,12 @@ export class IntakeService implements IntakePort {
             "source_unavailable",
           );
         originalVersion = storage.verifiedVersion(source, proof);
-        let calls = 0,
-          total = 0;
-        const reader = {
-          byteLength: source.byteLength,
-          serverSha256: source.serverSha256,
-          async read(offset: number, length: number) {
-            if (
-              controller.signal.aborted ||
-              ++calls > 4096 ||
-              !Number.isSafeInteger(length) ||
-              length < 1 ||
-              (total += length) > 512 * 1024 * 1024
-            )
-              throw new IntakeError("UNAVAILABLE", 503, false);
-            const value = await storage.readOriginalRange(
-              source,
-              proof,
-              offset,
-              length,
-              controller.signal,
-            );
-            if (controller.signal.aborted)
-              throw new IntakeError("UNAVAILABLE", 503, true);
-            return value;
-          },
-        };
+        const reader = verifiedLargeRangeSource(
+          storage,
+          source,
+          proof,
+          controller.signal,
+        );
         const filename = previous.filename,
           allowEmptyPdf = true;
         parse = () =>
@@ -2169,12 +2193,24 @@ export class IntakeService implements IntakePort {
         largeDocument &&
         document.mediaType === "application/pdf" &&
         !document.derivedVisualPages &&
-        automaticChecks.length > 0 &&
-        previous.autoProcess &&
-        this.options.largePdfParser &&
+        ((automaticChecks.length > 0 && previous.autoProcess) ||
+          (requestOperation &&
+            !previous.autoProcess &&
+            this.options.largePdfRangeRenderer)) &&
+        (this.options.largePdfParser || this.options.largePdfRangeRenderer) &&
         originalVersion &&
         hasReviewedIntakeRecovery(this.options.provider),
       );
+      // The range parser never proves that text includes visual content. Until
+      // manual uploads have a resumable visual-preparation path, do not publish
+      // their text-only result as if the original PDF had been fully handled.
+      if (
+        largeDocument &&
+        document.mediaType === "application/pdf" &&
+        this.options.largePdfRangeRenderer &&
+        !preparingVisual
+      )
+        throw new IntakeError("UNAVAILABLE", 503, false);
       const derivedVisuals = document.derivedVisualPages;
       if (
         derivedVisuals &&
@@ -2371,13 +2407,15 @@ export class IntakeService implements IntakePort {
   private async continueLargePdfPreparation(
     previous: IntakeRecord,
     checks: readonly Statement[],
+    requestOperation?: IntakeOperation,
   ): Promise<boolean> {
     const large = this.options.largeOriginalStorage,
       fetcher = this.options.largePdfParser,
+      rangeRenderer = this.options.largePdfRangeRenderer,
       prep = previous.largePdfPreparation;
     if (
       !large ||
-      !fetcher ||
+      (!fetcher && !rangeRenderer) ||
       !prep ||
       prep.state !== "collecting" ||
       !previous.pages.length ||
@@ -2393,7 +2431,7 @@ export class IntakeService implements IntakePort {
       !(await this.options.repository.change(
         previous,
         started,
-        undefined,
+        requestOperation,
         checks,
       ))
     )
@@ -2421,21 +2459,16 @@ export class IntakeService implements IntakePort {
       );
       if (
         !proof ||
+        prep.originalSha256 !== started.original.serverSha256 ||
         large.verifiedVersion(original, proof) !== prep.originalVersion
       )
         throw new IntakeError("SOURCE_UNAVAILABLE", 403);
-      const reader = {
-        byteLength: original.byteLength,
-        serverSha256: original.serverSha256,
-        read: (offset: number, length: number) =>
-          large.readOriginalRange(
-            original,
-            proof,
-            offset,
-            length,
-            controller.signal,
-          ),
-      };
+      const reader = verifiedLargeRangeSource(
+        large,
+        original,
+        proof,
+        controller.signal,
+      );
       writer = new LargePdfPreparationWriter(
         started,
         this.options.repository,
@@ -2447,22 +2480,53 @@ export class IntakeService implements IntakePort {
         offset = prep.images.length;
       // If every page was committed before a lost completion receipt, replay
       // the last window and require the renderer's final receipt again.
+      const windowSize = rangeRenderer ? 2 : 32;
       const first =
-        offset === count ? Math.floor((count - 1) / 32) * 32 + 1 : offset + 1;
-      const last = Math.min(count, first + 31);
-      const result = await this.withTimeout(
-        streamLargePdfVisuals(
-          reader,
-          started.filename,
-          fetcher,
-          controller.signal,
-          (meta, bytes) => writer!.append(meta, bytes),
-          { first, last },
-        ),
-        controller,
-      );
-      if ((await requestHash(result.pages)) !== prep.sourceHash)
-        throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+        offset === count
+          ? Math.floor((count - 1) / windowSize) * windowSize + 1
+          : offset + 1;
+      const last = Math.min(count, first + windowSize - 1);
+      if (rangeRenderer) {
+        for (let page = first; page <= last; page++) {
+          const visual = await this.withTimeout(
+            rangeRenderer.render(reader, page, controller.signal),
+            controller,
+          );
+          if (
+            visual.page !== page ||
+            visual.pageCount !== count ||
+            visual.mediaType !== "image/jpeg" ||
+            !(visual.bytes instanceof Uint8Array) ||
+            visual.bytes.length < 1 ||
+            visual.bytes.length > 250_000 ||
+            (await bytesHash(visual.bytes)) !== visual.sha256
+          )
+            throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+          await writer.append(
+            {
+              page,
+              sha256: visual.sha256,
+              byteLength: visual.bytes.length,
+              mediaType: "image/jpeg",
+            },
+            visual.bytes,
+          );
+        }
+      } else {
+        const result = await this.withTimeout(
+          streamLargePdfVisuals(
+            reader,
+            started.filename,
+            fetcher!,
+            controller.signal,
+            (meta, bytes) => writer!.append(meta, bytes),
+            { first, last },
+          ),
+          controller,
+        );
+        if ((await requestHash(result.pages)) !== prep.sourceHash)
+          throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+      }
       const current = writer.record;
       if (current.largePdfPreparation!.images.length < count) {
         const pending = this.next(current);
@@ -2488,6 +2552,7 @@ export class IntakeService implements IntakePort {
   private async finishLargePdfPreparation(
     complete: IntakeRecord,
     checks: readonly Statement[],
+    requestOperation?: IntakeOperation,
   ): Promise<boolean> {
     const prep = complete.largePdfPreparation,
       large = this.options.largeOriginalStorage;
@@ -2551,7 +2616,14 @@ export class IntakeService implements IntakePort {
         revision: ready.status.revision,
         attempt: ready.status.attempt,
       };
-    return this.options.repository.change(complete, ready, undefined, checks);
+    return this.options.repository.change(
+      complete,
+      ready,
+      requestOperation
+        ? { ...requestOperation, state: "complete", receipt: ready.status }
+        : undefined,
+      checks,
+    );
   }
   private async withTimeout<T>(
     work: Promise<T>,
@@ -2640,7 +2712,13 @@ export class IntakeService implements IntakePort {
     this.unexpired(previous);
     if (
       previous.status.state === "staged" ||
-      (previous.status.state === "validating" && !previous.workDeadline)
+      (previous.status.state === "validating" && !previous.workDeadline) ||
+      (previous.status.state === "parsing" &&
+        !previous.autoProcess &&
+        this.options.largePdfRangeRenderer &&
+        previous.largePdfPreparation &&
+        (!previous.workDeadline ||
+          Date.parse(previous.workDeadline) <= this.now().getTime()))
     ) {
       if (previous.status.revision !== input.expectedRevision)
         return this.replayConflict(

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { closedWorkerSource } from "../scripts/large-closed-source.mjs";
 import { runLargeActivation } from "../scripts/run-large-activation-release.mjs";
+import { personalReleaseTargets as target } from "../scripts/personal-release-targets.mjs";
 import {
   assertNoUnfinishedLargeRelease,
   largeReleaseCheckpointKey,
@@ -280,6 +281,277 @@ async function cutoverFixture() {
   x.args.pause = async () => {};
   return x;
 }
+
+async function rangeCutoverFixture() {
+  const x = await cutoverFixture();
+  x.args.request = async () => ({
+    status: 503,
+    headers: new Headers({ "X-Workbench-Maintenance": "1" }),
+  });
+  x.args.env.RANGE_ACTIVATION_ENABLED = "true";
+  x.args.verifyRangeEndToEnd = async () => ({
+    sourceSha: sha,
+    uploadBytes: 100_000_000,
+    archived: true,
+    retrieved: true,
+    localBrowser: true,
+    rangeConfiguration: true,
+    syntheticModel: true,
+  });
+  x.args.verifyCandidateAcceptance = async ({
+    sourceSha,
+    candidateVersionId,
+    activeVersionId,
+    leaseOwner,
+    runId,
+  }) => ({
+    sourceSha,
+    candidateVersionId,
+    activeVersionId,
+    leaseOwner,
+    runId,
+    actualCandidateVerified: true,
+    uploadBytes: 100_000_000,
+    archived: true,
+    retrieved: true,
+  });
+  x.version.resources.bindings = [
+    {
+      name: "DB",
+      type: "d1",
+      id: target.databaseId,
+      database_id: target.databaseId,
+    },
+    {
+      name: "MATERIAL_ORIGINALS",
+      type: "r2_bucket",
+      bucket_name: target.originals,
+    },
+    { name: "MATERIAL_CLEAN", type: "r2_bucket", bucket_name: target.clean },
+    { name: "ASSETS", type: "assets" },
+    { name: "RANGE_BROWSER", type: "browser" },
+    { name: "LARGE_RANGE_UPLOADS_ENABLED", type: "plain_text", text: "false" },
+    { name: "STAGE2_MAINTENANCE_ENABLED", type: "plain_text", text: "true" },
+  ];
+  x.candidate.resources.bindings = [
+    ...structuredClone(
+      x.version.resources.bindings.filter(
+        (b) => b.name !== "LARGE_RANGE_UPLOADS_ENABLED",
+      ),
+    ),
+    ...[
+      "LARGE_UPLOADS_ENABLED",
+      "LARGE_OFFICE_UPLOADS_ENABLED",
+      "LARGE_IMAGE_UPLOADS_ENABLED",
+      "LARGE_RANGE_UPLOADS_ENABLED",
+    ].map((name) => ({ name, type: "plain_text", text: "true" })),
+    { name: "WORKER_VERSION_METADATA", type: "version_metadata" },
+  ];
+  await x.query("UPDATE task_sync_state SET payload=? WHERE id=?", [
+    JSON.stringify({
+      phase: "range-ready",
+      sourceSha: sha,
+      candidateVersionId: closed,
+    }),
+    largeReleaseCheckpointKey,
+  ]);
+  x.args.verifyRangeAcceptance = async () => ({
+    sourceSha: sha,
+    activeVersionId: closed,
+    pdf: true,
+    office: true,
+    image: true,
+    remote: true,
+  });
+  x.args.verifyApps = async () =>
+    assert.fail("range must not call container verification");
+  x.args.health = async () =>
+    assert.fail("range must not call container health");
+  return x;
+}
+
+test("range cutover uses verified browser evidence, 0024 and fence without container calls", async () => {
+  const x = await rangeCutoverFixture();
+  const result = await runLargeActivation(x.args);
+  assert.equal(result.featureEnabled, true);
+  assert.equal(result.fullUploadVerified, false);
+  assert.equal((await x.checkpoint()).phase, "activation-verified");
+  assert.equal(x.posts(), 1);
+});
+
+test("range cutover rejects an unexpectedly open maintenance homepage", async () => {
+  const x = await rangeCutoverFixture();
+  x.args.request = async () => ({ status: 200, headers: new Headers() });
+  await assert.rejects(
+    runLargeActivation(x.args),
+    /Activated homepage unavailable/,
+  );
+  assert.equal((await x.checkpoint()).phase, "activation-selection-starting");
+});
+
+test("range cutover stops before upload when remote acceptance is missing or wrong", async () => {
+  for (const evidence of [
+    undefined,
+    {
+      sourceSha: sha,
+      activeVersionId: closed,
+      pdf: true,
+      office: true,
+      image: true,
+      remote: false,
+    },
+  ]) {
+    const x = await rangeCutoverFixture();
+    x.args.verifyRangeAcceptance =
+      evidence === undefined ? null : async () => evidence;
+    await assert.rejects(
+      runLargeActivation(x.args),
+      /Range activation evidence unavailable|Remote range acceptance unconfirmed/,
+    );
+    assert.equal(x.posts(), 0);
+    assert.equal((await x.checkpoint()).phase, "range-ready");
+  }
+});
+
+test("range cutover cannot use capability probe as end-to-end acceptance", async () => {
+  const x = await rangeCutoverFixture();
+  x.args.verifyRangeEndToEnd = null;
+  await assert.rejects(
+    runLargeActivation(x.args),
+    /end-to-end acceptance unconfirmed/,
+  );
+  assert.equal(x.posts(), 0);
+  assert.equal((await x.checkpoint()).phase, "range-ready");
+});
+
+test("range cutover leaves 0% staged when candidate acceptance is missing or mismatched", async () => {
+  for (const acceptance of [
+    async () => ({ actualCandidateVerified: true, candidateVersionId: closed }),
+  ]) {
+    const x = await rangeCutoverFixture();
+    x.args.verifyCandidateAcceptance = acceptance;
+    let selected = false;
+    x.args.select = async () => {
+      selected = true;
+    };
+    await assert.rejects(
+      runLargeActivation(x.args),
+      /candidate acceptance (unavailable|unconfirmed)/,
+    );
+    assert.equal(selected, false);
+    assert.equal((await x.checkpoint()).phase, "cutover-fence-confirmed");
+  }
+});
+
+test("missing credential-free candidate acceptance stops before production writes", async () => {
+  const x = await rangeCutoverFixture();
+  delete x.args.verifyCandidateAcceptance;
+  await assert.rejects(
+    runLargeActivation(x.args),
+    /Credential-free staged candidate acceptance unavailable/,
+  );
+  assert.equal(x.posts(), 0);
+  assert.equal((await x.checkpoint()).phase, "range-ready");
+});
+
+test("range cutover requires a matching closed checkpoint and parallel cutover", async () => {
+  const withoutFence = await rangeCutoverFixture();
+  withoutFence.args.env.SCAN_CUTOVER_ENABLED = "false";
+  await assert.rejects(
+    runLargeActivation(withoutFence.args),
+    /requires the parallel cutover/,
+  );
+  assert.equal(withoutFence.posts(), 0);
+
+  const wrongCheckpoint = await rangeCutoverFixture();
+  await wrongCheckpoint.query(
+    "UPDATE task_sync_state SET payload=? WHERE id=?",
+    [
+      JSON.stringify({
+        phase: "range-ready",
+        sourceSha: "b".repeat(40),
+        candidateVersionId: closed,
+      }),
+      largeReleaseCheckpointKey,
+    ],
+  );
+  await assert.rejects(
+    runLargeActivation(wrongCheckpoint.args),
+    /checkpoint unconfirmed/,
+  );
+  assert.equal(wrongCheckpoint.posts(), 0);
+});
+
+test("range cutover rejects changed retained resources before selection", async () => {
+  const x = await rangeCutoverFixture();
+  x.candidate.resources.bindings.find(
+    (b) => b.name === "MATERIAL_ORIGINALS",
+  ).bucket_name = "other";
+  await assert.rejects(
+    runLargeActivation(x.args),
+    /Range activation retained bindings changed/,
+  );
+  assert.equal((await x.checkpoint()).phase, "activation-uploaded");
+});
+
+test("range cutover resumes verified zero-traffic candidate without re-uploading", async () => {
+  const x = await rangeCutoverFixture();
+  x.args.confirmFence = async () => false;
+  await assert.rejects(
+    runLargeActivation(x.args),
+    /Owner fence installation not confirmed/,
+  );
+  assert.equal((await x.checkpoint()).phase, "cutover-zero-selected");
+  x.args.env = {
+    ...x.args.env,
+    GITHUB_RUN_ID: "124",
+    UNNC_LEASE_OWNER: "release:124",
+    RELEASE_BACKUP_ARTIFACT_ID: "457",
+  };
+  x.args.readStaged = async () => ({
+    active: await x.args.readActive(),
+    candidate: { id: enabled, version: x.candidate },
+  });
+  x.args.recordEvidence = async () => ({
+    candidateId: enabled,
+    sourceSha: sha,
+    backupSha256: "c".repeat(64),
+    artifactId: "457",
+    runId: "124",
+    leaseOwner: "release:124",
+  });
+  x.args.stageZero = async () => assert.fail("must not restage");
+  x.args.confirmFence = async () => true;
+  await runLargeActivation(x.args);
+  assert.equal(x.posts(), 1);
+  const checkpoint = await x.checkpoint();
+  assert.equal(checkpoint.phase, "activation-verified");
+  assert.equal(checkpoint.cutoverResumeHistory[0].runId, "123");
+});
+
+test("range resume refuses missing remote acceptance and does not select", async () => {
+  const x = await rangeCutoverFixture();
+  x.args.confirmFence = async () => false;
+  await assert.rejects(
+    runLargeActivation(x.args),
+    /Owner fence installation not confirmed/,
+  );
+  x.args.env = {
+    ...x.args.env,
+    GITHUB_RUN_ID: "124",
+    UNNC_LEASE_OWNER: "release:124",
+    RELEASE_BACKUP_ARTIFACT_ID: "457",
+  };
+  x.args.readStaged = async () => ({
+    active: await x.args.readActive(),
+    candidate: { id: enabled, version: x.candidate },
+  });
+  x.args.verifyRangeAcceptance = null;
+  x.args.select = async () => assert.fail("must not select");
+  await assert.rejects(runLargeActivation(x.args), /evidence unavailable/);
+  assert.equal(x.posts(), 1);
+  assert.equal((await x.checkpoint()).phase, "cutover-zero-selected");
+});
 test("cutover activates only after staged version, backup and owner fence confirmation", async () => {
   const x = await cutoverFixture(),
     calls = [];
@@ -334,6 +606,31 @@ test("fence changing immediately before selection prevents cutover", async () =>
   await assert.rejects(runLargeActivation(x.args), /Fence changed/);
   assert.equal(selected, false);
   assert.equal((await x.checkpoint()).phase, "activation-selection-starting");
+});
+
+test("0024 becoming unconfirmed after fence installation prevents traffic selection", async () => {
+  const x = await cutoverFixture();
+  let fenceChecks = 0,
+    selected = false;
+  x.args.confirmFence = async () => {
+    fenceChecks++;
+    return true;
+  };
+  x.args.migration = async (_db, options) => {
+    assert.equal(options.readOnly, true);
+    return fenceChecks >= 2
+      ? { state: "unconfirmed", migration: "0024" }
+      : {
+          state: "already-applied-readback-confirmed",
+          migration: "0024",
+          sourceRevision: sha,
+        };
+  };
+  x.args.select = async () => {
+    selected = true;
+  };
+  await assert.rejects(runLargeActivation(x.args), /migration unconfirmed/);
+  assert.equal(selected, false);
 });
 
 test("a fresh run safely resumes a timed-out zero-traffic candidate without re-uploading", async () => {

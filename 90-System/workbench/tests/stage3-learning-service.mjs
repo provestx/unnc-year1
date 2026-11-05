@@ -161,7 +161,7 @@ test("quota storage failure preserves private reads with null remaining but cann
   assert.equal(f.counters.reserves, 0);
 });
 
-test("server requires every latest answer to be nonblank before grading; partial rounds never reserve or send", async (t) => {
+test("grading skips blank questions and never sends a round with no written answer", async (t) => {
   const f = await setup(t),
     opened = await f.service.open(f.alice, {
       operationId: op(),
@@ -183,23 +183,11 @@ test("server requires every latest answer to be nonblank before grading; partial
     questionId: "SYN-Q1",
     answer: "SYNTHETIC_ANSWER_ONLY",
   });
-  await rejects(
-    f.service.requestGrade(f.alice, mutation(answeredReceipt)),
-    "INVALID_INPUT",
-  );
-  assert.equal(f.counters.reserves, 0);
-  assert.equal(f.counters.sends, 0);
-  const complete = await f.service.saveAnswer(f.alice, {
-    ...mutation(answeredReceipt),
-    questionId: "SYN-Q2",
-    answer: "Second answer",
-  });
-  const request = mutation(complete);
+  const request = mutation(answeredReceipt);
   await f.service.requestGrade(f.alice, request);
   const queuedSession = await f.service.readSession(f.alice, opened.sessionId);
   assert.deepEqual(queuedSession.job.answerIds, [
     queuedSession.answers[1].answerId,
-    queuedSession.answers[2].answerId,
   ]);
   await f.service.executeGrade(f.alice, opened.sessionId, request.operationId);
   const session = await f.service.readSession(f.alice, opened.sessionId);
