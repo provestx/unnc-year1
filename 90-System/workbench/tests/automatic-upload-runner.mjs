@@ -33,6 +33,7 @@ async function setup(
     classify,
     parser,
     beforeArchive,
+    parseTimeoutMs,
     withoutPreferences = false,
     syntheticParallelEnabled = true,
   } = {},
@@ -72,6 +73,7 @@ async function setup(
     runtime,
     provider,
     parser,
+    parseTimeoutMs,
     runtimeOptions: { requestDrivenIntake: true },
     async beforeRuntime({ DB, run }) {
       if (!withoutPreferences) {
@@ -1429,6 +1431,52 @@ for (const runtime of ["SQLite", "D1"]) {
       assert.equal(record.ownerId, index % 2 ? BOB : ALICE);
     }
     assert.equal(f.calls(), 5, "the test did not resend an operation");
+  });
+
+  test(`${runtime}: runner return after timeout is not proof provider work ended`, async (t) => {
+    let releaseProvider,
+      markStarted,
+      providerEnded = false;
+    const pending = new Promise((resolve) => (releaseProvider = resolve));
+    const started = new Promise((resolve) => (markStarted = resolve));
+    const f = await setup(t, runtime, {
+      parseTimeoutMs: 2000,
+      async classify(input) {
+        markStarted();
+        await pending; // deliberately ignores the abort signal
+        providerEnded = true;
+        return trustedDraft(input);
+      },
+    });
+    const upload = await f.upload(true);
+    const work = f.runAutomatic();
+    try {
+      await Promise.race([
+        started,
+        new Promise((_, reject) =>
+          setTimeout(
+            () => reject(Error("provider not started")),
+            15000,
+          ).unref(),
+        ),
+      ]);
+      await work;
+      assert.equal(
+        providerEnded,
+        false,
+        "the worker returned while the provider promise remained pending",
+      );
+      assert.notEqual(
+        (await f.repository.load(upload.intakeId)).status.state,
+        "committed",
+      );
+    } finally {
+      releaseProvider();
+    }
+    for (let i = 0; i < 100 && !providerEnded; i++)
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    assert.equal(providerEnded, true);
+    assert.equal(f.calls(), 1);
   });
 
   test(`${runtime}: cohort keeps legacy-compatible primary until its secondary finishes`, async (t) => {
