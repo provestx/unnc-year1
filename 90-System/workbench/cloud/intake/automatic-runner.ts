@@ -13,6 +13,7 @@ import {
   acquireAutomaticRunner,
   automaticRunnerChecks,
   releaseAutomaticRunner,
+  type AutomaticRunnerLease,
 } from "./automatic-runner-lease";
 import type { IntakeRepository } from "./repository";
 import type { IntakeService } from "./service";
@@ -39,42 +40,65 @@ export async function runAutomaticUploads(
   if (!candidates.length) return [];
   if (dryRun) return [candidates[0].status.intakeId];
   await assertMaintenanceOpen(repository.db);
-  const results = await Promise.allSettled(
-    candidates.map((candidate) =>
-      runOneAutomaticUpload(repository, service, candidate, stagedOnly),
-    ),
-  );
-  const failure = results.find((result) => result.status === "rejected");
-  if (failure?.status === "rejected") throw failure.reason;
-  // A secondary slot may have deferred confirmation because confirmations
-  // share a task snapshot. Once recognition has joined, finish those same
-  // records one at a time, using the normal claim and authorization again.
-  for (const candidate of candidates) {
-    const latest = await repository.load(candidate.status.intakeId);
-    if (
-      latest?.status.state === "awaiting_confirmation" &&
-      latest.status.modelJob?.state === "complete" &&
-      latest.autoProcess?.state === "queued" &&
-      !latest.autoProcess.lease
-    )
-      await runOneAutomaticUpload(repository, service, latest);
+  const primary = await acquireAutomaticRunner(repository.db);
+  if (!primary) return [];
+  let secondary: AutomaticRunnerLease | null = null;
+  try {
+    if (candidates.length > 1)
+      secondary = await acquireAutomaticRunner(
+        repository.db,
+        new Date(),
+        1,
+        primary,
+      );
+    const selected = secondary ? candidates : candidates.slice(0, 1);
+    const results = await Promise.allSettled(
+      selected.map((candidate, index) =>
+        runOneAutomaticUpload(
+          repository,
+          service,
+          candidate,
+          index === 0 ? primary : secondary!,
+          index === 0,
+          stagedOnly,
+        ),
+      ),
+    );
+    const failure = results.find((result) => result.status === "rejected");
+    if (failure?.status === "rejected") throw failure.reason;
+    // Keep the primary lease across both tasks and deferred archive; the
+    // legacy executor cannot acquire it while its companion is active.
+    for (const candidate of selected) {
+      const latest = await repository.load(candidate.status.intakeId);
+      if (
+        latest?.status.state === "awaiting_confirmation" &&
+        latest.status.modelJob?.state === "complete" &&
+        latest.autoProcess?.state === "queued" &&
+        !latest.autoProcess.lease
+      )
+        await runOneAutomaticUpload(repository, service, latest, primary, true);
+    }
+    return results.flatMap((result) =>
+      result.status === "fulfilled" ? result.value : [],
+    );
+  } finally {
+    try {
+      if (secondary) await releaseAutomaticRunner(repository.db, secondary);
+    } finally {
+      await releaseAutomaticRunner(repository.db, primary);
+    }
   }
-  return results.flatMap((result) =>
-    result.status === "fulfilled" ? result.value : [],
-  );
 }
 
 async function runOneAutomaticUpload(
   repository: IntakeRepository,
   service: IntakeService,
   candidate: IntakeRecord,
+  runner: AutomaticRunnerLease,
+  primary: boolean,
   stagedOnly = false,
 ): Promise<readonly string[]> {
   const id = candidate.status.intakeId;
-  const primary = await acquireAutomaticRunner(repository.db);
-  const runner =
-    primary ?? (await acquireAutomaticRunner(repository.db, new Date(), 1));
-  if (!runner) return [];
   const guards = async () => {
     const [maintenance, lease] = await Promise.all([
       maintenanceOpenChecks(repository.db),
@@ -287,7 +311,5 @@ async function runOneAutomaticUpload(
       }
     }
     return [id];
-  } finally {
-    await releaseAutomaticRunner(repository.db, runner);
   }
 }

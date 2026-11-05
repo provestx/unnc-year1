@@ -18,6 +18,7 @@ const leaseSchema = z
     schemaVersion: z.literal("automatic-upload-runner-v1"),
     token: uuid,
     until: z.string().datetime({ offset: true }),
+    parentToken: uuid.optional(),
   })
   .strict();
 export type AutomaticRunnerLease = z.infer<typeof leaseSchema>;
@@ -26,8 +27,9 @@ export async function acquireAutomaticRunner(
   db: D1Database,
   now = new Date(),
   slot: 0 | 1 = 0,
+  primary?: AutomaticRunnerLease,
 ): Promise<AutomaticRunnerLease | null> {
-  if (slot === 1 && !parallelIntakeRolloutReady()) return null;
+  if (slot === 1 && (!parallelIntakeRolloutReady() || !primary)) return null;
   const key = slot === 0 ? KEY : SECOND_KEY;
   const row = await db
     .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
@@ -45,21 +47,45 @@ export async function acquireAutomaticRunner(
   const lease: AutomaticRunnerLease = {
     schemaVersion: "automatic-upload-runner-v1",
     token: crypto.randomUUID(),
-    until: new Date(now.getTime() + 300000).toISOString(),
+    until:
+      slot === 1
+        ? primary!.until
+        : new Date(now.getTime() + 300000).toISOString(),
+    ...(slot === 1 ? { parentToken: primary!.token } : {}),
   };
-  const result = row
-    ? await db
-        .prepare(
-          "UPDATE workbench_snapshot SET payload=? WHERE id=? AND payload=?",
-        )
-        .bind(JSON.stringify(lease), key, row.payload)
-        .run()
-    : await db
-        .prepare(
-          "INSERT INTO workbench_snapshot(id,payload) VALUES(?,?) ON CONFLICT(id) DO NOTHING",
-        )
-        .bind(key, JSON.stringify(lease))
-        .run();
+  const primaryPayload = primary
+    ? JSON.stringify(leaseSchema.parse(primary))
+    : null;
+  const parentCheck =
+    "EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=? AND julianday(json_extract(payload,'$.until'))>julianday('now'))";
+  const result =
+    slot === 1
+      ? row
+        ? await db
+            .prepare(
+              `UPDATE workbench_snapshot SET payload=? WHERE id=? AND payload=? AND ${parentCheck}`,
+            )
+            .bind(JSON.stringify(lease), key, row.payload, KEY, primaryPayload)
+            .run()
+        : await db
+            .prepare(
+              `INSERT INTO workbench_snapshot(id,payload) SELECT ?,? WHERE ${parentCheck} ON CONFLICT(id) DO NOTHING`,
+            )
+            .bind(key, JSON.stringify(lease), KEY, primaryPayload)
+            .run()
+      : row
+        ? await db
+            .prepare(
+              "UPDATE workbench_snapshot SET payload=? WHERE id=? AND payload=?",
+            )
+            .bind(JSON.stringify(lease), key, row.payload)
+            .run()
+        : await db
+            .prepare(
+              "INSERT INTO workbench_snapshot(id,payload) VALUES(?,?) ON CONFLICT(id) DO NOTHING",
+            )
+            .bind(key, JSON.stringify(lease))
+            .run();
   if (!result.success || !Number.isInteger(result.meta.changes))
     throw new IntakeError("UNAVAILABLE", 503);
   return result.meta.changes === 1 ? lease : null;
@@ -83,6 +109,11 @@ export async function automaticRunnerChecks(
   try {
     for (const row of rows.results) {
       const lease = leaseSchema.parse(JSON.parse(row.payload));
+      if (
+        (row.id === KEY && lease.parentToken) ||
+        (row.id === SECOND_KEY && !lease.parentToken)
+      )
+        throw new Error("Invalid runner ownership");
       if (lease.token === token) matches.push({ ...row, lease });
     }
   } catch {
@@ -90,12 +121,32 @@ export async function automaticRunnerChecks(
   }
   if (matches.length !== 1 || Date.parse(matches[0].lease.until) <= Date.now())
     throw new IntakeError("FORBIDDEN", 403);
-  return [
+  const checks: Statement[] = [
     {
       sql: "SELECT CASE WHEN EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=? AND julianday(json_extract(payload,'$.until'))>julianday('now')) THEN 1 ELSE 0 END",
       bindings: [matches[0].id, matches[0].payload],
     },
   ];
+  if (matches[0].id === SECOND_KEY) {
+    const parentRow = rows.results.find((row) => row.id === KEY);
+    let parent: AutomaticRunnerLease;
+    try {
+      parent = leaseSchema.parse(JSON.parse(parentRow?.payload ?? "null"));
+    } catch {
+      throw new IntakeError("FORBIDDEN", 403);
+    }
+    if (
+      parent.parentToken ||
+      parent.token !== matches[0].lease.parentToken ||
+      Date.parse(parent.until) <= Date.now()
+    )
+      throw new IntakeError("FORBIDDEN", 403);
+    checks.push({
+      sql: "SELECT CASE WHEN EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=? AND julianday(json_extract(payload,'$.until'))>julianday('now')) THEN 1 ELSE 0 END",
+      bindings: [KEY, parentRow!.payload],
+    });
+  }
+  return checks;
 }
 
 export async function releaseAutomaticRunner(

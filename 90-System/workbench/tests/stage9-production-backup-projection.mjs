@@ -3365,13 +3365,15 @@ test("automatic runner slots are exact bounded in-flight backup records", async 
     "automatic-upload-runner:v1",
     "automatic-upload-runner:v1:slot:1",
   ];
+  const parentToken = id();
   for (const key of slots)
     table(image, "workbench_snapshot").rows.push({
       id: key,
       payload: canonical({
         schemaVersion: "automatic-upload-runner-v1",
-        token: id(),
+        token: key === slots[0] ? parentToken : id(),
         until: "2026-10-29T00:00:00.000Z",
+        ...(key === slots[1] ? { parentToken } : {}),
       }),
     });
   const jobs = await projectTable(p, image, "workbench_snapshot");

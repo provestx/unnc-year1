@@ -1209,10 +1209,17 @@ export function createApplicationBackupProjection(
               schemaVersion: z.literal("automatic-upload-runner-v1"),
               token: uuid,
               until: z.string().datetime({ offset: true }),
+              parentToken: uuid.optional(),
             })
             .strict()
             .safeParse(p);
-          if (!runner.success) fail();
+          if (
+            !runner.success ||
+            (id === "automatic-upload-runner:v1" && runner.data.parentToken) ||
+            (id === "automatic-upload-runner:v1:slot:1" &&
+              !runner.data.parentToken)
+          )
+            fail();
           // A lease is evidence of work that may still be in flight; an
           // expired timestamp alone is not proof that the worker stopped.
           add("automatic-upload-runner", "in-flight", 0, runner.data.token);
