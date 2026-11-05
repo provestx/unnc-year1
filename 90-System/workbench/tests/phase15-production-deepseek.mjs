@@ -727,13 +727,13 @@ for (const kind of ["intake", "learning_session"]) {
     for (const [choice, validationStage, reason] of [
       [
         { finish_reason: "length", message: { content: "PRIVATE_PARTIAL" } },
-        "envelope",
-        "envelope_finish",
+        kind === "intake" ? "inner_json" : "envelope",
+        kind === "intake" ? "json_structure" : "envelope_finish",
       ],
       [
         { finish_reason: "stop", message: { content: "PRIVATE_NON_JSON" } },
-        "inner_json",
-        kind === "intake" ? "json_structure" : "json_invalid_token",
+        kind === "intake" ? "inner_json" : "business",
+        kind === "intake" ? "json_structure" : undefined,
       ],
       [
         {
@@ -763,7 +763,10 @@ for (const kind of ["intake", "learning_session"]) {
       await assert.rejects(
         f.execute(transport),
         rejected(
-          validationStage !== "business" ? "UNSAFE_OUTPUT" : "UNAVAILABLE",
+          validationStage !== "business" ||
+            (kind === "learning_session" && choice.finish_reason === "length")
+            ? "UNSAFE_OUTPUT"
+            : "UNAVAILABLE",
         ),
       );
       await assert.rejects(

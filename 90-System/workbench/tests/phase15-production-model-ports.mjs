@@ -2149,7 +2149,7 @@ test("D1: missing response usage retains the reservation and cannot resend ident
   assert.equal(pool.reservations[0].reservedCostMicros, 100000);
   assert.equal(pool.reservations[0].chargedCostMicros, undefined);
 });
-test("D1: valid response usage settles before output rejection and cannot repeat a failed response", async (t) => {
+test("D1: reported usage settles for length-limited or invalid outputs without resending", async (t) => {
   for (const invalid of [
     { finishReason: "length" },
     { content: "PRIVATE_NON_JSON_OUTPUT" },
@@ -2157,14 +2157,22 @@ test("D1: valid response usage settles before output rejection and cannot repeat
   ]) {
     const f = await setup(t, invalid);
     const input = await f.input();
-    await assert.rejects(
-      f.pair.draftProvider.classify(input),
-      (e) => e.code === "UNSAFE_OUTPUT",
-    );
-    await assert.rejects(
-      f.pair.draftProvider.classify(input),
-      (e) => e.code === "UNSAFE_OUTPUT",
-    );
+    if (invalid.finishReason === "length") {
+      const result = await f.pair.draftProvider.classify(input);
+      assert.ok(
+        result.warnings.some((warning) => warning.includes("输出长度上限")),
+      );
+      assert.deepEqual(await f.pair.draftProvider.classify(input), result);
+    } else {
+      await assert.rejects(
+        f.pair.draftProvider.classify(input),
+        (e) => e.code === "UNSAFE_OUTPUT",
+      );
+      await assert.rejects(
+        f.pair.draftProvider.classify(input),
+        (e) => e.code === "UNSAFE_OUTPUT",
+      );
+    }
     assert.equal(f.sends(), 1);
     const pool = await f.pool();
     assert.equal(pool.reservations.length, 1);
@@ -2177,8 +2185,14 @@ test("D1: valid response usage settles before output rejection and cannot repeat
     const result = JSON.parse(calls[0].payload);
     assert.equal(result.billing, "reported");
     assert.equal(result.usage.totalTokens, 1010);
-    assert.equal(result.outcome, "failed");
-    assert.equal(result.code, "UNSAFE_OUTPUT");
+    assert.equal(
+      result.outcome,
+      invalid.finishReason === "length" ? "succeeded" : "failed",
+    );
+    assert.equal(
+      result.code,
+      invalid.finishReason === "length" ? null : "UNSAFE_OUTPUT",
+    );
     assert.ok(!JSON.stringify(result).includes("PRIVATE"));
   }
 });
