@@ -166,7 +166,7 @@ export async function renderLargePdfPageInBrowser(
     const result = await page.evaluate(
       async ({ size, number }) => {
         const moduleUrl = "/pdf.mjs",
-          pdf = await import(moduleUrl);
+          pdf = await import(/* @vite-ignore */ moduleUrl);
         pdf.GlobalWorkerOptions.workerSrc = "/pdf.worker.mjs";
         const range = new pdf.PDFDataRangeTransport(size, null);
         let task: ReturnType<typeof pdf.getDocument> | undefined;
