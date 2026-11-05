@@ -2797,6 +2797,16 @@ export class IntakeService implements IntakePort {
     );
     if (!op || op.intakeId !== record.status.intakeId)
       throw new IntakeError("UNAVAILABLE", 503);
+    const execution = await this.options.repository.db
+      .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+      .bind(`stage2-budget:execution.${record.ownerId}.${job.operationId}`)
+      .first<{ payload: string }>();
+    if (execution && JSON.parse(execution.payload).state === "complete")
+      return this.recoverAutomaticSingleSuccess(
+        authority,
+        record,
+        op.requestHash,
+      );
     const recovered = await recoverReviewedSettledScan(
       this.options.provider,
       {
@@ -2828,6 +2838,130 @@ export class IntakeService implements IntakePort {
         result,
         context.checks,
         recovered.transition,
+      ))
+    )
+      throw new IntakeError("REVISION_CONFLICT", 409);
+    return clone(next.status);
+  }
+  private async recoverAutomaticSingleSuccess(
+    authority: AutomaticIntakeAuthority,
+    record: IntakeRecord,
+    operationHash: string,
+  ): Promise<IntakeStatus> {
+    const context = automaticAuthorityContext(
+      authority,
+      this.options.repository,
+      record,
+    );
+    const job = record.status.modelJob!;
+    const running = this.next(record);
+    running.status.failure = null;
+    running.status.modelJob = {
+      ...job,
+      state: "running",
+      revision: running.status.revision,
+    };
+    running.workDeadline = new Date(
+      this.now().getTime() + this.timeoutMs,
+    ).toISOString();
+    if (
+      !(await this.options.repository.change(
+        record,
+        running,
+        undefined,
+        context.checks,
+      ))
+    )
+      throw new IntakeError("REVISION_CONFLICT", 409);
+    await authorizeAutomaticIntake(
+      this.options.repository,
+      running,
+      this.now(),
+    );
+    const candidates = intakeCourseCandidates(
+      await this.options.repository.courses(running.ownerId),
+      automaticIntent(running)?.courseId,
+    );
+    const controller = new AbortController();
+    const input = {
+      intakeId: running.status.intakeId,
+      extractedPages: running.pages,
+      document: running.status.document,
+      courses: candidates.courses,
+      signal: controller.signal,
+      operationId: job.operationId,
+      generateExercises: running.autoProcess?.generateExercises ?? true,
+    };
+    let rawDraft: unknown;
+    try {
+      rawDraft = await this.withTimeout(
+        recoverReviewedIntakeCapture(this.options.provider, input),
+        controller,
+      );
+    } finally {
+      controller.abort();
+    }
+    const next = this.next(running);
+    const visual =
+      rawDraft &&
+      typeof rawDraft === "object" &&
+      Object.hasOwn(rawDraft, "visualPages")
+        ? await validateVisualDraft(rawDraft, input)
+        : null;
+    if (visual)
+      next.pages = running.pages.map((page, index) =>
+        page.text.trim() ? page : (visual.visualPages[index] ?? page),
+      );
+    let value = await this.options.validator.validate(
+      visual?.draft ?? rawDraft,
+      visual ? { ...input, extractedPages: next.pages } : input,
+    );
+    for (const warning of running.sourceWarnings ?? [])
+      value = {
+        ...value,
+        warnings: withOptionalRecallWarning(value.warnings, warning),
+      };
+    if (candidates.truncated)
+      value = {
+        ...value,
+        warnings: withOptionalRecallWarning(
+          value.warnings,
+          "课程候选过多或别名过多，未全部提供给识别；请人工核对所选课程。",
+        ),
+      };
+    next.draft = { revision: crypto.randomUUID(), value };
+    next.draftCompletion = {
+      draftRevision: next.draft.revision,
+      operationId: job.operationId,
+      route: routes.draft,
+      attempt: running.status.attempt,
+    };
+    next.status.draft = clone(next.draft);
+    next.status.modelJob = {
+      ...running.status.modelJob!,
+      state: "complete",
+      revision: next.status.revision,
+    };
+    next.workDeadline = null;
+    const op = this.op(
+      running.ownerId,
+      routes.draft,
+      job.operationId,
+      operationHash,
+      next.status,
+    );
+    const fresh = await authorizeAutomaticIntake(
+      this.options.repository,
+      running,
+      this.now(),
+    );
+    if (
+      !(await this.options.repository.change(
+        running,
+        next,
+        op,
+        automaticAuthorityContext(fresh, this.options.repository, running)
+          .checks,
       ))
     )
       throw new IntakeError("REVISION_CONFLICT", 409);

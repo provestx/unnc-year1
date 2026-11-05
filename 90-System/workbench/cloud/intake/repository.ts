@@ -432,18 +432,24 @@ export class IntakeRepository implements MaterialReadRepository {
         AND json_extract(e.payload,'$.attemptId')=json_extract(slot.value,'$.attemptId')
         AND json_extract(e.payload,'$.state')='unknown' AND json_extract(e.payload,'$.result.billing')='reported'))`
       : "0";
+    const completedSingle = parallelIntakeRolloutReady()
+      ? `(
+      json_type(material_intakes.payload,'$.textBatches') IS NULL AND json_type(material_intakes.payload,'$.visualBatches') IS NULL AND
+      EXISTS(SELECT 1 FROM workbench_snapshot e WHERE e.id='stage2-budget:execution.' || json_extract(material_intakes.payload,'$.ownerId') || '.' || json_extract(material_intakes.payload,'$.status.modelJob.operationId')
+        AND json_valid(e.payload) AND json_extract(e.payload,'$.state')='complete' AND json_type(e.payload,'$.receipt')='object'))`
+      : "0";
     const rows = await this.db
       .prepare(
         `SELECT payload FROM material_intakes WHERE
       json_extract(payload,'$.autoProcess.version')=1
       AND json_extract(payload,'$.autoProcess.revokedAt') IS NULL
       AND (json_extract(payload,'$.autoProcess.state') IN ('queued','processing') OR
-        (json_extract(payload,'$.autoProcess.state')='unknown' AND (json_type(payload,'$.textBatches')='object' OR json_type(payload,'$.visualBatches')='object' OR ${paidSingle}) AND json_extract(payload,'$.status.modelJob.state')='unknown'))
+        (json_extract(payload,'$.autoProcess.state')='unknown' AND (json_type(payload,'$.textBatches')='object' OR json_type(payload,'$.visualBatches')='object' OR ${paidSingle} OR ${completedSingle}) AND json_extract(payload,'$.status.modelJob.state') IN ('unknown','running')))
       AND state IN ('staged','validating','parsing','awaiting_confirmation')
       AND retention_until>?
       AND (state!='awaiting_confirmation' OR json_type(payload,'$.visualPreparation') IS NULL OR json_extract(payload,'$.visualPreparation.state') IN ('unneeded','ready'))
       AND (COALESCE(json_extract(payload,'$.status.modelJob.state'),'') NOT IN ('running','unknown') OR
-        ((json_type(payload,'$.textBatches')='object' OR json_type(payload,'$.visualBatches')='object' OR ${paidSingle}) AND
+        ((json_type(payload,'$.textBatches')='object' OR json_type(payload,'$.visualBatches')='object' OR ${paidSingle} OR ${completedSingle}) AND
          (json_extract(payload,'$.status.modelJob.state')='unknown' OR
           (json_extract(payload,'$.status.modelJob.state')='running' AND json_extract(payload,'$.workDeadline')<=?))))
       AND (json_extract(payload,'$.autoProcess.lease.until') IS NULL OR json_extract(payload,'$.autoProcess.lease.until')<=?)

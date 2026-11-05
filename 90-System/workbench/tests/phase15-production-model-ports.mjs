@@ -1042,6 +1042,175 @@ test("D1: scheduler recovers a single paid scan failure without sending again", 
   );
 });
 
+test("D1: scheduler restores a completed single scan after slot reuse and failed commit", async (t) => {
+  const f = await setup(t, { syntheticParallelEnabled: true });
+  f.api.bindAccountLifecycle(f.DB, []);
+  f.api.bindSiteMaintenance(f.DB);
+  const input = await f.input();
+  const request = { ...input, generateExercises: true };
+  const { principal } = await f.api.readAccountAuthority(f.DB, ALICE);
+  const row = await f.DB.prepare(
+    "SELECT payload FROM material_intakes WHERE intake_id=?",
+  )
+    .bind(input.intakeId)
+    .first();
+  const record = JSON.parse(row.payload);
+  const intent = automaticIntent(record, true, principal, input.courses[0]);
+  intent.uploadRequestHash = await f.api.requestHash({
+    contractVersion: "unnc-stage2-v1",
+    operationId: intent.uploadOperationId,
+    filename: record.filename,
+    serverSha256: record.original.serverSha256,
+    byteLength: record.byteLength,
+    ...(record.images?.length ? { images: record.images } : {}),
+    autoProcess: { courseId: intent.courseId, generateExercises: true },
+  });
+  record.autoProcess = intent;
+  await f.run(
+    "UPDATE material_intakes SET payload=? WHERE intake_id=?",
+    JSON.stringify(record),
+    input.intakeId,
+  );
+  await f.run(
+    "INSERT INTO material_intake_operations(actor_id,route,operation_id,request_hash,state,receipt,intake_id) VALUES(?,?,?,?,?,?,?)",
+    ALICE,
+    "/intake/upload",
+    intent.uploadOperationId,
+    intent.uploadRequestHash,
+    "complete",
+    "{}",
+    input.intakeId,
+  );
+  await f.run(
+    "INSERT INTO material_intake_operations(actor_id,route,operation_id,request_hash,state,receipt,intake_id) VALUES(?,?,?,?,?,?,?)",
+    ALICE,
+    "/intake/draft",
+    input.operationId,
+    "a".repeat(64),
+    "pending",
+    null,
+    input.intakeId,
+  );
+  const first = await f.pair.draftProvider.classify(request);
+  assert.equal(f.sends(), 1);
+  const key = "stage2-budget:scan-batch-slots-v1";
+  const slots = JSON.parse(
+    (
+      await f.DB.prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+        .bind(key)
+        .first()
+    ).payload,
+  );
+  const index = slots.slots.findIndex((s) => s?.intakeId === input.intakeId);
+  assert.equal(slots.slots[index].state, "complete");
+  slots.slots[index] = {
+    ownerId: BOB,
+    intakeId: crypto.randomUUID(),
+    operationId: crypto.randomUUID(),
+    attemptId: crypto.randomUUID(),
+    token: crypto.randomUUID(),
+    state: "held",
+  };
+  await f.run(
+    "UPDATE workbench_snapshot SET payload=? WHERE id=?",
+    JSON.stringify(slots),
+    key,
+  );
+  await f.alter(input, (current) => {
+    current.status.modelJob.state = "unknown";
+    current.workDeadline = null;
+    current.autoProcess.state = "unknown";
+    current.autoProcess.lease = null;
+  });
+  const provider = {
+    provider: f.pair.draftProvider.provider,
+    mode: "approved_live",
+    classify: f.pair.draftProvider.classify,
+  };
+  f.api.bindReviewedIntakeRecovery(provider, f.pair, () =>
+    f.api.assertMaintenanceOpen(f.DB),
+  );
+  const repository = new f.api.IntakeRepository(f.DB, {
+    materialLifecycle: true,
+  });
+  const service = new f.api.IntakeService({
+    repository,
+    provider,
+    validator: f.api.draftValidator,
+  });
+  const change = repository.change.bind(repository);
+  let interrupted = false;
+  repository.change = async (...args) => {
+    if (!interrupted && args[2]?.receipt?.modelJob?.state === "complete") {
+      interrupted = true;
+      // Fail the operation checkpoint after the job CAS in the same batch.
+      args[2] = { ...args[2], requestHash: "b".repeat(64) };
+    }
+    return change(...args);
+  };
+  const executionKey = `stage2-budget:execution.${ALICE}.${input.operationId}`;
+  const savedExecution = (
+    await f.DB.prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+      .bind(executionKey)
+      .first()
+  ).payload;
+  const foreignExecution = JSON.parse(savedExecution);
+  foreignExecution.actorHash = await f.api.modelActorHash(
+    (await f.api.readAccountAuthority(f.DB, BOB)).principal,
+  );
+  await f.run(
+    "UPDATE workbench_snapshot SET payload=? WHERE id=?",
+    JSON.stringify(foreignExecution),
+    executionKey,
+  );
+  await f.api.runAutomaticUploads(repository, service, false);
+  assert.equal(
+    interrupted,
+    false,
+    "another account's receipt cannot reach the job commit",
+  );
+  assert.notEqual(
+    (await repository.load(input.intakeId)).status.modelJob.state,
+    "complete",
+  );
+  await f.run(
+    "UPDATE workbench_snapshot SET payload=? WHERE id=?",
+    savedExecution,
+    executionKey,
+  );
+  await f.alter(input, (current) => {
+    current.workDeadline = new Date(Date.now() - 1000).toISOString();
+  });
+  await f.api.runAutomaticUploads(repository, service, false);
+  assert.equal(interrupted, true);
+  assert.notEqual(
+    (await repository.load(input.intakeId)).status.modelJob.state,
+    "complete",
+  );
+  assert.equal(
+    (await repository.operation(ALICE, "/intake/draft", input.operationId))
+      .state,
+    "pending",
+  );
+  await f.alter(input, (current) => {
+    current.workDeadline = new Date(Date.now() - 1000).toISOString();
+  });
+  await f.api.runAutomaticUploads(repository, service, false);
+  const after = await repository.load(input.intakeId);
+  assert.equal(after.status.modelJob.state, "complete");
+  assert.deepEqual(after.draft.value, first);
+  assert.equal(f.sends(), 1, "recovery and failed commit never send again");
+  const finalSlots = JSON.parse(
+    (
+      await f.DB.prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+        .bind(key)
+        .first()
+    ).payload,
+  );
+  assert.equal(finalSlots.slots[index].ownerId, BOB);
+  assert.equal(finalSlots.slots[index].state, "held");
+});
+
 test("D1: configured recognition-only choice comes from the persisted intake, uses its trusted template and revalidates replay", async (t) => {
   const f = await setup(t, { syntheticParallelEnabled: true });
   const input = await f.input();

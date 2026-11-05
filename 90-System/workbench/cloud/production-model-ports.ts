@@ -665,6 +665,24 @@ export async function createProductionModelDomainPorts(
             : status.revision,
       attempt: status.attempt,
     });
+    let completedSingleAttempt: string | undefined;
+    if (capturedOnly && automatic && !batch && !visualBatch) {
+      const saved = await db
+        .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+        .bind(`stage2-budget:execution.${record.ownerId}.${input.operationId}`)
+        .first<{ payload: string }>();
+      if (saved) {
+        const execution = JSON.parse(saved.payload) as {
+          state?: string;
+          attemptId?: string;
+        };
+        if (
+          execution.state === "complete" &&
+          uuid.safeParse(execution.attemptId).success
+        )
+          completedSingleAttempt = execution.attemptId;
+      }
+    }
     let checks: ReturnType<typeof privateOriginalSnapshotChecks> = [];
     if (committedQuestions) {
       if (!record.pages.some((page) => page.text.trim()))
@@ -843,13 +861,15 @@ export async function createProductionModelDomainPorts(
       ...(questionRunnerHash ? { questionRunnerHash } : {}),
       actor: current.principal,
       operationId: input.operationId,
-      attemptId: `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`,
+      attemptId:
+        completedSingleAttempt ??
+        `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`,
       originalSha256: record.original.serverSha256,
       ...(committedQuestions
         ? { committedQuestionGeneration: true as const }
         : {}),
       ...(recoveryOnly ? { recoveryOnly: true as const } : {}),
-      ...((batch || visualBatch) && capturedOnly
+      ...(((batch || visualBatch) && capturedOnly) || completedSingleAttempt
         ? { captureLookup: true as const }
         : {}),
       ...(image ? { image } : {}),
