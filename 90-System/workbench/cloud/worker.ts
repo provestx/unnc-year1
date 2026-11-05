@@ -176,6 +176,12 @@ export default {
               new Response(result.body, { status: result.status, headers }),
             );
           },
+          {
+            versionId: (
+              env as CloudEnv & { WORKER_VERSION_METADATA?: { id?: string } }
+            ).WORKER_VERSION_METADATA?.id,
+            sourceSha: appCommit || undefined,
+          },
         ),
       );
     } catch (error) {

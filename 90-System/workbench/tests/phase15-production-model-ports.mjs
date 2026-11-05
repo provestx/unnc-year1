@@ -12,10 +12,11 @@ import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
 import { textPdf, screenshotPng } from "./fixtures/stage2-dataset.mjs";
 import { stage3Fixture } from "./fixtures/stage3-runtime-fixture.mjs";
 
-const apiFor = (t) =>
+const apiFor = (t, syntheticParallelEnabled = false) =>
   stage2Api(t, {
+    syntheticParallelEnabled,
     additionalExports:
-      'export {stageLargeUpload} from "./lib/intake/large-upload-client.ts";export {IntakeService} from "./cloud/intake/service.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {R2LargeUploadStorage} from "./cloud/intake/large-upload-storage.ts";export {withLargePdfParser} from "./cloud/intake/large-pdf-parser.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export {planPreparedLargePdf} from "./cloud/intake/large-pdf-preparation.ts";export {acceptedLearningPrincipal} from "./cloud/learning/background-authority.ts";export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-execution.ts";export {createDeepSeekDraftProvider} from "./cloud/intake/deepseek.ts";export {createD1PrivateLearningSource} from "./cloud/learning/private-source.ts";export {ArchivedOcrPreparation} from "./cloud/learning/ocr-preparation.ts";export {ArchivedOcrRunner} from "./cloud/learning/ocr-runner.ts";export {draftValidator} from "./lib/intake/validation.ts";export {learningModelHash} from "./cloud/learning/model.ts";export {PrivateLearningService} from "./cloud/learning/service.ts";export {D1LearningRepository} from "./cloud/learning/repository.ts";export {createD1LearningCommitGuard} from "./cloud/learning/commit-guard.ts";export * from "./cloud/intake/daily-usage.ts";export {readAccountAuthority} from "./cloud/access/grants.ts";',
+      'export {installDispatchFence,verifiedDispatchFence} from "./cloud/intake/dispatch-cutover.ts";export {stageLargeUpload} from "./lib/intake/large-upload-client.ts";export {IntakeService} from "./cloud/intake/service.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {R2LargeUploadStorage} from "./cloud/intake/large-upload-storage.ts";export {withLargePdfParser} from "./cloud/intake/large-pdf-parser.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export {planPreparedLargePdf} from "./cloud/intake/large-pdf-preparation.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";export {acceptedLearningPrincipal} from "./cloud/learning/background-authority.ts";export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-execution.ts";export {createDeepSeekDraftProvider} from "./cloud/intake/deepseek.ts";export {createD1PrivateLearningSource} from "./cloud/learning/private-source.ts";export {ArchivedOcrPreparation} from "./cloud/learning/ocr-preparation.ts";export {ArchivedOcrRunner} from "./cloud/learning/ocr-runner.ts";export {draftValidator} from "./lib/intake/validation.ts";export {learningModelHash} from "./cloud/learning/model.ts";export {PrivateLearningService} from "./cloud/learning/service.ts";export {D1LearningRepository} from "./cloud/learning/repository.ts";export {createD1LearningCommitGuard} from "./cloud/learning/commit-guard.ts";export * from "./cloud/intake/daily-usage.ts";export {readAccountAuthority} from "./cloud/access/grants.ts";',
   });
 const draft = (input) => ({
   schemaVersion: "unnc-stage2-v1",
@@ -88,9 +89,10 @@ async function setup(
     },
     finishReason = "stop",
     content,
+    syntheticParallelEnabled = false,
   } = {},
 ) {
-  const api = await apiFor(t);
+  const api = await apiFor(t, syntheticParallelEnabled);
   const f = await runtimeFixture(t, {
     api,
     runtime: "D1",
@@ -496,6 +498,17 @@ test("D1 production root synthetic Luna intake uses real authorization, budget a
     },
   );
   assert.throws(() => f.api.assertModelDomainPorts(pair, "reviewed"));
+  // Synthetic historical spend exceeds the previous site day/month money
+  // ceilings; the production adapter must still preserve and settle new usage.
+  await f.DB.prepare(
+    "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,charged_cost_micros,state) VALUES(?,date('now','+8 hours'),?,'upload',?,0,100000000,100000000,'settled')",
+  )
+    .bind(
+      crypto.randomUUID(),
+      `native:${f.aliceId ?? "11111111-1111-4111-8111-111111111111"}`,
+      "c".repeat(64),
+    )
+    .run();
   const input = await f.input();
   const result = await pair.draftProvider.classify(input);
   assert.equal(result.tasks[0].title, "Review the synthetic source");
@@ -645,6 +658,30 @@ test("reviewed Luna root uses injected transport and independently settled CNY e
   const binding = await f.api.modelDomainPortsBinding(defaultManaged);
   review.templates = binding.facts.authority.templates;
   review.evidence.maxOutputTokens = 8192;
+  review.evidenceDigest = await f.api.requestHash(review.evidence);
+  // Managed OpenAI uses the USD runtime policy. Keep the reviewed-CNY test
+  // above, and explicitly verify it cannot be substituted into managed mode.
+  await assert.rejects(
+    () =>
+      f.api.createConfiguredProductionModelDomainPorts(env, services, {
+        approvalId: review.approvalId,
+        sourceRevision: review.sourceRevision,
+        root,
+      }),
+    (error) => error.code === "MODEL_DISABLED",
+  );
+  review.evidence.priceVersion = "synthetic-usd-v1";
+  review.evidence.settlement = {
+    ...review.evidence.settlement,
+    currency: "USD",
+    peakUncachedInputMicrosPerMillion: 1_100_000,
+    peakOutputMicrosPerMillion: 1_650_000,
+    roundingQuantumMicros: 1,
+    minimumChargeMicros: 0,
+    fixedRequestChargeMicros: 0,
+  };
+  delete review.evidence.settlement.fxRevision;
+  delete review.evidence.settlement.fxCnyMicrosPerUsdUpper;
   review.evidenceDigest = await f.api.requestHash(review.evidence);
   const managed = await f.api.createConfiguredProductionModelDomainPorts(
     env,
@@ -840,8 +877,383 @@ function automaticIntent(record, generateExercises, principal, course) {
   };
 }
 
+test("D1: scheduler recovers a single paid scan failure without sending again", async (t) => {
+  const f = await setup(t, {
+    syntheticParallelEnabled: true,
+    content: '{"invalid":true}',
+  });
+  f.api.bindAccountLifecycle(f.DB, []);
+  f.api.bindSiteMaintenance(f.DB);
+  const input = await f.input();
+  const request = { ...input, generateExercises: true };
+  const { principal } = await f.api.readAccountAuthority(f.DB, ALICE);
+  const row = await f.DB.prepare(
+    "SELECT payload FROM material_intakes WHERE intake_id=?",
+  )
+    .bind(input.intakeId)
+    .first();
+  const record = JSON.parse(row.payload);
+  const intent = automaticIntent(record, true, principal, input.courses[0]);
+  intent.uploadRequestHash = await f.api.requestHash({
+    contractVersion: "unnc-stage2-v1",
+    operationId: intent.uploadOperationId,
+    filename: record.filename,
+    serverSha256: record.original.serverSha256,
+    byteLength: record.byteLength,
+    ...(record.images?.length ? { images: record.images } : {}),
+    autoProcess: { courseId: intent.courseId, generateExercises: true },
+  });
+  record.autoProcess = intent;
+  await f.run(
+    "UPDATE material_intakes SET payload=? WHERE intake_id=?",
+    JSON.stringify(record),
+    input.intakeId,
+  );
+  await f.run(
+    "INSERT INTO material_intake_operations(actor_id,route,operation_id,request_hash,state,receipt,intake_id) VALUES(?,?,?,?,?,?,?)",
+    ALICE,
+    "/intake/upload",
+    intent.uploadOperationId,
+    intent.uploadRequestHash,
+    "complete",
+    "{}",
+    input.intakeId,
+  );
+  await f.run(
+    "INSERT INTO material_intake_operations(actor_id,route,operation_id,request_hash,state,receipt,intake_id) VALUES(?,?,?,?,?,?,?)",
+    ALICE,
+    "/intake/draft",
+    input.operationId,
+    "a".repeat(64),
+    "pending",
+    null,
+    input.intakeId,
+  );
+  let ledger;
+  f.beforeResponse(async () => {
+    ledger = await f.DB.prepare(
+      "SELECT attempt_id,payload FROM material_model_calls WHERE intake_id=?",
+    )
+      .bind(input.intakeId)
+      .first();
+    const altered = JSON.parse(ledger.payload);
+    altered.approvalId = "synthetic-conflict";
+    await f.run(
+      "UPDATE material_model_calls SET payload=? WHERE attempt_id=?",
+      JSON.stringify(altered),
+      ledger.attempt_id,
+    );
+  });
+  await assert.rejects(f.pair.draftProvider.classify(request), (error) => {
+    assert.ok(ledger, `model did not start: ${error.code} ${error.message}`);
+    return true;
+  });
+  assert.ok(ledger);
+  await f.run(
+    "UPDATE material_model_calls SET payload=? WHERE attempt_id=?",
+    ledger.payload,
+    ledger.attempt_id,
+  );
+  await f.alter(input, (current) => {
+    current.status.modelJob.state = "unknown";
+    current.status.failure = { code: "UNAVAILABLE", retryable: true };
+    current.workDeadline = null;
+    current.autoProcess.state = "unknown";
+    current.autoProcess.lease = null;
+  });
+  const provider = {
+    provider: f.pair.draftProvider.provider,
+    mode: "approved_live",
+    classify: f.pair.draftProvider.classify,
+  };
+  f.api.bindReviewedIntakeRecovery(provider, f.pair, () =>
+    f.api.assertMaintenanceOpen(f.DB),
+  );
+  const repository = new f.api.IntakeRepository(f.DB, {
+    materialLifecycle: true,
+  });
+  const service = new f.api.IntakeService({
+    repository,
+    provider,
+    validator: f.api.draftValidator,
+  });
+  const change = repository.change.bind(repository);
+  let interrupted = false;
+  let concurrentSlot = false;
+  repository.change = async (...args) => {
+    if (!interrupted && args[4]) {
+      interrupted = true;
+      // Force the operation checkpoint to fail after the slot update and job CAS.
+      args[2] = { ...args[2], requestHash: "b".repeat(64) };
+    } else if (interrupted && !concurrentSlot && args[4]) {
+      concurrentSlot = true;
+      const key = "stage2-budget:scan-batch-slots-v1";
+      const row = await f.DB.prepare(
+        "SELECT payload FROM workbench_snapshot WHERE id=?",
+      )
+        .bind(key)
+        .first();
+      const state = JSON.parse(row.payload);
+      const free = state.slots.findIndex((s) => s === null);
+      assert.notEqual(free, -1);
+      state.slots[free] = {
+        ownerId: BOB,
+        intakeId: crypto.randomUUID(),
+        operationId: crypto.randomUUID(),
+        attemptId: crypto.randomUUID(),
+        token: crypto.randomUUID(),
+        state: "complete",
+        responseHash: "b".repeat(64),
+      };
+      await f.run(
+        "UPDATE workbench_snapshot SET payload=? WHERE id=?",
+        JSON.stringify(state),
+        key,
+      );
+    }
+    return change(...args);
+  };
+  await f.api.runAutomaticUploads(repository, service, false);
+  assert.equal(interrupted, true);
+  assert.equal(
+    (await repository.load(input.intakeId)).status.modelJob.state,
+    "unknown",
+  );
+  assert.equal(
+    (await repository.operation(ALICE, "/intake/draft", input.operationId))
+      .state,
+    "pending",
+  );
+  const interruptedSlots = JSON.parse(
+    (
+      await f.DB.prepare(
+        "SELECT payload FROM workbench_snapshot WHERE id='stage2-budget:scan-batch-slots-v1'",
+      ).first()
+    ).payload,
+  );
+  assert.equal(
+    interruptedSlots.slots.find((s) => s?.intakeId === input.intakeId).state,
+    "unknown",
+  );
+  await f.api.runAutomaticUploads(repository, service, false);
+  assert.equal(concurrentSlot, true);
+  assert.equal(
+    (await repository.load(input.intakeId)).status.modelJob.state,
+    "unknown",
+  );
+  await f.api.runAutomaticUploads(repository, service, false);
+  const after = await repository.load(input.intakeId);
+  assert.equal(after.status.modelJob.state, "failed");
+  assert.equal(after.status.failure.code, "UNSAFE_OUTPUT");
+  assert.equal(f.sends(), 1);
+  const slots = JSON.parse(
+    (
+      await f.DB.prepare(
+        "SELECT payload FROM workbench_snapshot WHERE id='stage2-budget:scan-batch-slots-v1'",
+      ).first()
+    ).payload,
+  );
+  assert.equal(
+    slots.slots.find((s) => s?.intakeId === input.intakeId).state,
+    "failed",
+  );
+  assert.equal(slots.slots.find((s) => s?.ownerId === BOB).state, "complete");
+  const released = slots.slots.findIndex((s) => s?.intakeId === input.intakeId);
+  slots.slots[released] = {
+    ownerId: BOB,
+    intakeId: crypto.randomUUID(),
+    operationId: crypto.randomUUID(),
+    attemptId: crypto.randomUUID(),
+    token: crypto.randomUUID(),
+    state: "held",
+  };
+  await f.run(
+    "UPDATE workbench_snapshot SET payload=? WHERE id='stage2-budget:scan-batch-slots-v1'",
+    JSON.stringify(slots),
+  );
+  await f.api.runAutomaticUploads(repository, service, false);
+  assert.equal(
+    (await repository.load(input.intakeId)).status.modelJob.state,
+    "failed",
+  );
+  assert.equal(
+    f.sends(),
+    1,
+    "slot reuse cannot cause the prior operation to resend",
+  );
+});
+
+test("D1: scheduler restores a completed single scan after slot reuse and failed commit", async (t) => {
+  const f = await setup(t, { syntheticParallelEnabled: true });
+  f.api.bindAccountLifecycle(f.DB, []);
+  f.api.bindSiteMaintenance(f.DB);
+  const input = await f.input();
+  const request = { ...input, generateExercises: true };
+  const { principal } = await f.api.readAccountAuthority(f.DB, ALICE);
+  const row = await f.DB.prepare(
+    "SELECT payload FROM material_intakes WHERE intake_id=?",
+  )
+    .bind(input.intakeId)
+    .first();
+  const record = JSON.parse(row.payload);
+  const intent = automaticIntent(record, true, principal, input.courses[0]);
+  intent.uploadRequestHash = await f.api.requestHash({
+    contractVersion: "unnc-stage2-v1",
+    operationId: intent.uploadOperationId,
+    filename: record.filename,
+    serverSha256: record.original.serverSha256,
+    byteLength: record.byteLength,
+    ...(record.images?.length ? { images: record.images } : {}),
+    autoProcess: { courseId: intent.courseId, generateExercises: true },
+  });
+  record.autoProcess = intent;
+  await f.run(
+    "UPDATE material_intakes SET payload=? WHERE intake_id=?",
+    JSON.stringify(record),
+    input.intakeId,
+  );
+  await f.run(
+    "INSERT INTO material_intake_operations(actor_id,route,operation_id,request_hash,state,receipt,intake_id) VALUES(?,?,?,?,?,?,?)",
+    ALICE,
+    "/intake/upload",
+    intent.uploadOperationId,
+    intent.uploadRequestHash,
+    "complete",
+    "{}",
+    input.intakeId,
+  );
+  await f.run(
+    "INSERT INTO material_intake_operations(actor_id,route,operation_id,request_hash,state,receipt,intake_id) VALUES(?,?,?,?,?,?,?)",
+    ALICE,
+    "/intake/draft",
+    input.operationId,
+    "a".repeat(64),
+    "pending",
+    null,
+    input.intakeId,
+  );
+  const first = await f.pair.draftProvider.classify(request);
+  assert.equal(f.sends(), 1);
+  const key = "stage2-budget:scan-batch-slots-v1";
+  const slots = JSON.parse(
+    (
+      await f.DB.prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+        .bind(key)
+        .first()
+    ).payload,
+  );
+  const index = slots.slots.findIndex((s) => s?.intakeId === input.intakeId);
+  assert.equal(slots.slots[index].state, "complete");
+  slots.slots[index] = {
+    ownerId: BOB,
+    intakeId: crypto.randomUUID(),
+    operationId: crypto.randomUUID(),
+    attemptId: crypto.randomUUID(),
+    token: crypto.randomUUID(),
+    state: "held",
+  };
+  await f.run(
+    "UPDATE workbench_snapshot SET payload=? WHERE id=?",
+    JSON.stringify(slots),
+    key,
+  );
+  await f.alter(input, (current) => {
+    current.status.modelJob.state = "unknown";
+    current.workDeadline = null;
+    current.autoProcess.state = "unknown";
+    current.autoProcess.lease = null;
+  });
+  const provider = {
+    provider: f.pair.draftProvider.provider,
+    mode: "approved_live",
+    classify: f.pair.draftProvider.classify,
+  };
+  f.api.bindReviewedIntakeRecovery(provider, f.pair, () =>
+    f.api.assertMaintenanceOpen(f.DB),
+  );
+  const repository = new f.api.IntakeRepository(f.DB, {
+    materialLifecycle: true,
+  });
+  const service = new f.api.IntakeService({
+    repository,
+    provider,
+    validator: f.api.draftValidator,
+  });
+  const change = repository.change.bind(repository);
+  let interrupted = false;
+  repository.change = async (...args) => {
+    if (!interrupted && args[2]?.receipt?.modelJob?.state === "complete") {
+      interrupted = true;
+      // Fail the operation checkpoint after the job CAS in the same batch.
+      args[2] = { ...args[2], requestHash: "b".repeat(64) };
+    }
+    return change(...args);
+  };
+  const executionKey = `stage2-budget:execution.${ALICE}.${input.operationId}`;
+  const savedExecution = (
+    await f.DB.prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+      .bind(executionKey)
+      .first()
+  ).payload;
+  const foreignExecution = JSON.parse(savedExecution);
+  foreignExecution.actorHash = await f.api.modelActorHash(
+    (await f.api.readAccountAuthority(f.DB, BOB)).principal,
+  );
+  await f.run(
+    "UPDATE workbench_snapshot SET payload=? WHERE id=?",
+    JSON.stringify(foreignExecution),
+    executionKey,
+  );
+  await f.api.runAutomaticUploads(repository, service, false);
+  assert.equal(
+    interrupted,
+    false,
+    "another account's receipt cannot reach the job commit",
+  );
+  assert.notEqual(
+    (await repository.load(input.intakeId)).status.modelJob.state,
+    "complete",
+  );
+  await f.run(
+    "UPDATE workbench_snapshot SET payload=? WHERE id=?",
+    savedExecution,
+    executionKey,
+  );
+  await f.alter(input, (current) => {
+    current.workDeadline = new Date(Date.now() - 1000).toISOString();
+  });
+  await f.api.runAutomaticUploads(repository, service, false);
+  assert.equal(interrupted, true);
+  assert.notEqual(
+    (await repository.load(input.intakeId)).status.modelJob.state,
+    "complete",
+  );
+  assert.equal(
+    (await repository.operation(ALICE, "/intake/draft", input.operationId))
+      .state,
+    "pending",
+  );
+  await f.alter(input, (current) => {
+    current.workDeadline = new Date(Date.now() - 1000).toISOString();
+  });
+  await f.api.runAutomaticUploads(repository, service, false);
+  const after = await repository.load(input.intakeId);
+  assert.equal(after.status.modelJob.state, "complete");
+  assert.deepEqual(after.draft.value, first);
+  assert.equal(f.sends(), 1, "recovery and failed commit never send again");
+  const finalSlots = JSON.parse(
+    (
+      await f.DB.prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+        .bind(key)
+        .first()
+    ).payload,
+  );
+  assert.equal(finalSlots.slots[index].ownerId, BOB);
+  assert.equal(finalSlots.slots[index].state, "held");
+});
+
 test("D1: configured recognition-only choice comes from the persisted intake, uses its trusted template and revalidates replay", async (t) => {
-  const f = await setup(t);
+  const f = await setup(t, { syntheticParallelEnabled: true });
   const input = await f.input();
   const { principal } = await f.api.readAccountAuthority(f.DB, ALICE);
   await f.alter(input, (record) => {
@@ -879,6 +1291,18 @@ test("D1: configured recognition-only choice comes from the persisted intake, us
   assert.equal(f.keyReads(), 0);
   const request = { ...input, generateExercises: false };
   const result = await pair.draftProvider.classify(request);
+  const slots = await f.DB.prepare(
+    "SELECT payload FROM workbench_snapshot WHERE id=?",
+  )
+    .bind("stage2-budget:scan-batch-slots-v1")
+    .first();
+  assert.ok(slots, "the actual automatic model bridge persisted a batch slot");
+  assert.ok(
+    JSON.parse(slots.payload).slots.some(
+      (slot) =>
+        slot?.state === "complete" && /^[a-f0-9]{64}$/.test(slot.responseHash),
+    ),
+  );
   assert.equal(result.classification.courseId, input.courses[0].courseId);
   assert.equal(
     result.tasks.length,
@@ -1749,7 +2173,7 @@ test("D1: missing response usage retains the reservation and cannot resend ident
   assert.equal(pool.reservations[0].reservedCostMicros, 100000);
   assert.equal(pool.reservations[0].chargedCostMicros, undefined);
 });
-test("D1: valid response usage settles before output rejection and cannot repeat a failed response", async (t) => {
+test("D1: reported usage settles for length-limited or invalid outputs without resending", async (t) => {
   for (const invalid of [
     { finishReason: "length" },
     { content: "PRIVATE_NON_JSON_OUTPUT" },
@@ -1757,14 +2181,22 @@ test("D1: valid response usage settles before output rejection and cannot repeat
   ]) {
     const f = await setup(t, invalid);
     const input = await f.input();
-    await assert.rejects(
-      f.pair.draftProvider.classify(input),
-      (e) => e.code === "UNSAFE_OUTPUT",
-    );
-    await assert.rejects(
-      f.pair.draftProvider.classify(input),
-      (e) => e.code === "UNSAFE_OUTPUT",
-    );
+    if (invalid.finishReason === "length") {
+      const result = await f.pair.draftProvider.classify(input);
+      assert.ok(
+        result.warnings.some((warning) => warning.includes("输出长度上限")),
+      );
+      assert.deepEqual(await f.pair.draftProvider.classify(input), result);
+    } else {
+      await assert.rejects(
+        f.pair.draftProvider.classify(input),
+        (e) => e.code === "UNSAFE_OUTPUT",
+      );
+      await assert.rejects(
+        f.pair.draftProvider.classify(input),
+        (e) => e.code === "UNSAFE_OUTPUT",
+      );
+    }
     assert.equal(f.sends(), 1);
     const pool = await f.pool();
     assert.equal(pool.reservations.length, 1);
@@ -1777,8 +2209,14 @@ test("D1: valid response usage settles before output rejection and cannot repeat
     const result = JSON.parse(calls[0].payload);
     assert.equal(result.billing, "reported");
     assert.equal(result.usage.totalTokens, 1010);
-    assert.equal(result.outcome, "failed");
-    assert.equal(result.code, "UNSAFE_OUTPUT");
+    assert.equal(
+      result.outcome,
+      invalid.finishReason === "length" ? "succeeded" : "failed",
+    );
+    assert.equal(
+      result.code,
+      invalid.finishReason === "length" ? null : "UNSAFE_OUTPUT",
+    );
     assert.ok(!JSON.stringify(result).includes("PRIVATE"));
   }
 });
@@ -2995,12 +3433,19 @@ test("D1: prepared mixed PDF batch uses stored visuals and immutable version wit
   assert.equal(originalReads, 0);
 });
 
-test("D1: automatic mixed vector PDF reaches reviewed synthetic visual batches without duplicate sends", async (t) => {
+test("D1: parallel users retain billing and isolation through large PDF rebind and recovery", async (t) => {
   const { mixedPdfPages } = await import("./fixtures/synthetic-large-pdf.mjs");
   const { createLargePdfServer } =
     await import("../services/large-pdf/server.mjs");
   const fs = await import("node:fs");
   const f = await setup(t);
+  await f.run(
+    "INSERT INTO task_sync_state(id,payload) VALUES('site:maintenance',?)",
+    JSON.stringify({ enabled: true }),
+  );
+  await f.api.installDispatchFence(f.DB);
+  assert.equal(await f.api.verifiedDispatchFence(f.DB), true);
+  await f.run("DELETE FROM task_sync_state WHERE id='site:maintenance'");
   for (const statement of fs
     .readFileSync(
       new URL(
@@ -3037,6 +3482,28 @@ test("D1: automatic mixed vector PDF reaches reviewed synthetic visual batches w
   });
   assert.equal(upload.status, 200, await upload.clone().text());
   const { intakeId } = await upload.json();
+  const otherForm = new FormData();
+  for (const [key, value] of Object.entries({
+    contractVersion: "unnc-stage2-v1",
+    operationId: crypto.randomUUID(),
+    filename: "other.pdf",
+    processingMode: "automatic",
+    courseId: course.courseId,
+    generateExercises: "true",
+    reviewBeforeArchive: "true",
+  }))
+    otherForm.set(key, value);
+  otherForm.set(
+    "file",
+    new Blob([textPdf("Second account synthetic source.")]),
+    "other.pdf",
+  );
+  const otherUpload = await f.call(BOB, "/intake/upload", {
+    method: "POST",
+    form: otherForm,
+  });
+  assert.equal(otherUpload.status, 200, await otherUpload.clone().text());
+  const otherIntakeId = (await otherUpload.json()).intakeId;
   const body = mixedPdfPages(10, 21 * 1024 * 1024, true),
     sourceSha = Buffer.from(
       await crypto.subtle.digest("SHA-256", body),
@@ -3164,10 +3631,17 @@ test("D1: automatic mixed vector PDF reaches reviewed synthetic visual batches w
   };
   const policy = {
     ...f.options.policy,
-    intakeIds: [intakeId],
+    intakeIds: [intakeId, otherIntakeId],
     maxInputBytes: 11444908,
   };
   await seedReviewedPool(f, { policy });
+  let firstAlice = false,
+    firstBob = false,
+    releaseBoth;
+  const bothInFlight = new Promise((resolve) => {
+    releaseBoth = resolve;
+  });
+  const sentByOwner = new Map();
   const pair = await f.api.createProductionModelDomainPorts(
     { ...f.env, MATERIAL_ORIGINALS: bucket, LARGE_UPLOADS_ENABLED: "true" },
     {
@@ -3178,8 +3652,28 @@ test("D1: automatic mixed vector PDF reaches reviewed synthetic visual batches w
         const wire = JSON.parse(init.body),
           message = wire.messages[1].content;
         const input = JSON.parse(
-          JSON.parse(message[0].text.split("\n")[0]).source.split("\n")[0],
+          JSON.parse(
+            (Array.isArray(message) ? message[0].text : message).split("\n")[0],
+          ).source.split("\n")[0],
         );
+        assert.ok([intakeId, otherIntakeId].includes(input.intakeId));
+        sentByOwner.set(
+          input.intakeId,
+          (sentByOwner.get(input.intakeId) ?? 0) + 1,
+        );
+        if (input.intakeId === intakeId) firstAlice = true;
+        if (input.intakeId === otherIntakeId) firstBob = true;
+        if (firstAlice && firstBob) releaseBoth();
+        await Promise.race([
+          bothInFlight,
+          new Promise((_, reject) => {
+            const timer = setTimeout(
+              () => reject(Error("two user model calls did not overlap")),
+              30000,
+            );
+            timer.unref();
+          }),
+        ]);
         const visualPages = input.extractedPages.map((page) => ({
           page: page.page,
           unit: "page",
@@ -3218,7 +3712,11 @@ test("D1: automatic mixed vector PDF reaches reviewed synthetic visual batches w
               finish_reason: "stop",
               message: {
                 role: "assistant",
-                content: JSON.stringify({ visualPages, draft: value }),
+                content: JSON.stringify(
+                  Array.isArray(message)
+                    ? { visualPages, draft: value }
+                    : value,
+                ),
               },
             },
           ],
@@ -3237,7 +3735,7 @@ test("D1: automatic mixed vector PDF reaches reviewed synthetic visual batches w
     mode: "approved_live",
     async classify(input) {
       const result = await pair.draftProvider.classify(input);
-      if (!lostReply) {
+      if (!lostReply && input.intakeId === intakeId) {
         lostReply = true;
         throw Error("synthetic response loss after durable capture");
       }
@@ -3300,10 +3798,62 @@ test("D1: automatic mixed vector PDF reaches reviewed synthetic visual batches w
       }),
     );
     assert.equal(current.pages.length, 10);
+    assert.equal(current.ownerId, ALICE);
     assert.match(current.pages[1].text, /Synthetic scan page 2/);
     assert.equal(current.autoProcess.state, "needs_review");
     assert.equal(sawUnknown, true);
-    assert.equal(sends, 5);
+    assert.equal(sends, 6);
+    assert.equal(sentByOwner.get(intakeId), 5);
+    assert.equal(sentByOwner.get(otherIntakeId), 1);
+    assert.ok(firstAlice && firstBob, "different users actually overlapped");
+    const other = await repository.load(otherIntakeId);
+    assert.equal(other.ownerId, BOB);
+    assert.equal(other.status.modelJob?.state, "complete");
+    assert.equal(
+      (await f.call(BOB, `/intake/status?intakeId=${intakeId}`)).status,
+      404,
+    );
+    assert.equal(
+      (await f.call(ALICE, `/intake/status?intakeId=${otherIntakeId}`)).status,
+      404,
+    );
+    const calls = await f.DB.prepare(
+      "SELECT intake_id,state,payload FROM material_model_calls WHERE intake_id IN (?,?)",
+    )
+      .bind(intakeId, otherIntakeId)
+      .all();
+    assert.equal(calls.results.length, 6);
+    assert.ok(
+      calls.results.every(
+        (call) =>
+          call.state === "complete" &&
+          JSON.parse(call.payload).billing === "reported",
+      ),
+    );
+    const charges = await f.DB.prepare(
+      "SELECT principal_key,state,charged_cost_micros FROM ai_daily_usage WHERE principal_key IN (?,?)",
+    )
+      .bind(`native:${ALICE}`, `native:${BOB}`)
+      .all();
+    assert.equal(charges.results.length, 6);
+    assert.equal(
+      charges.results.filter(
+        (charge) => charge.principal_key === `native:${ALICE}`,
+      ).length,
+      5,
+    );
+    assert.equal(
+      charges.results.filter(
+        (charge) => charge.principal_key === `native:${BOB}`,
+      ).length,
+      1,
+    );
+    assert.ok(
+      charges.results.every(
+        (charge) =>
+          charge.state === "settled" && charge.charged_cost_micros > 0,
+      ),
+    );
     assert.ok(originalReads > 0);
     assert.equal(current.largePdfPreparation.originalVersion, "restored-v2");
     const actor = (await f.api.readAccountAuthority(f.DB, ALICE)).principal;
@@ -3622,7 +4172,26 @@ test("D1: 100 MB mixed PDF goes from multipart upload through reviewed recogniti
       },
     });
     assert.equal(confirmation.status, 200, await confirmation.clone().text());
-    assert.equal((await confirmation.json()).saved, true);
+    const savedReceipt = await confirmation.json();
+    assert.equal(savedReceipt.saved, true);
+    const archivedStatus = await call(
+      `/intake/status?intakeId=${intakeId}`,
+      {},
+    );
+    assert.equal(archivedStatus.status, 200);
+    assert.equal((await archivedStatus.json()).state, "committed");
+    const originalResponse = await call(
+      `/materials/original?originalId=${current.status.receipt.originalId}`,
+      {},
+    );
+    assert.equal(originalResponse.status, 200);
+    const reader = originalResponse.body.getReader();
+    const firstChunk = await reader.read();
+    assert.equal(
+      new TextDecoder().decode(firstChunk.value.subarray(0, 4)),
+      "%PDF",
+    );
+    await reader.cancel();
     process.stdout.write(
       `synthetic 100 MB mixed PDF: ${current.pages.length} pages, ${derivedBytes} derived bytes, ${sends} synthetic model sends\n`,
     );

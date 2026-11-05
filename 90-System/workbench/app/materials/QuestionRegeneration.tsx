@@ -15,7 +15,7 @@ import { ArchivedOcrControl } from "./ArchivedOcrControl";
 import { archivedOcrStatus } from "../../lib/materials/archived-ocr-client";
 
 const failures: Record<string, string> = {
-  USAGE_LIMIT: "本次生成未开始：AI 额度已用完，请在次日或下月再试。",
+  USAGE_LIMIT: "本次生成未开始：AI 服务当前无法受理请求，请稍后查看状态。",
   MODEL_DISABLED: "本次生成未开始：AI 暂未开放，请稍后再试。",
   UNSAFE_OUTPUT: "本次没有生成可用的回忆题。",
   RECLAIMED: "此资料已撤回或暂不可用，请返回资料列表核对。",

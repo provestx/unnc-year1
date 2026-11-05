@@ -12,6 +12,34 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { createTestSchema } from "../tests/fixtures/test-schema.mjs";
 import { emailVerificationSchemaPlan } from "./email-verification-schema-plan.mjs";
 
+// Exact reviewed trigger definitions; a partial or modified fence cannot be restored.
+const fenceTriggerHashes = Object.freeze({
+  model_dispatch_permit_precedes_attempt:
+    "72cadf9db3235ea4decd4da59226932f3d6b371a9df39547388084b00aaf0ce5",
+  model_dispatch_fence_update:
+    "1dc7e8cba8ca597ed276b4eb528cdfb103bc4affebd9ee442c9213d3c960f6ce",
+  model_dispatch_fence_insert:
+    "2cb25604c0d85637bd8ed06bf22feb25c322fbfab2bee81a91861688a4838480",
+  model_dispatch_permit_finish:
+    "bd0d4ecb05871c6f3270b8cd780b3d8b46e766f98d7e2997945ed1b5085517b8",
+});
+const isFenceTrigger = (entry) =>
+  entry.type === "trigger" && Object.hasOwn(fenceTriggerHashes, entry.name);
+function fenceSchema(schema) {
+  const entries = schema.filter(isFenceTrigger);
+  if (!entries.length) return false;
+  if (
+    entries.length !== Object.keys(fenceTriggerHashes).length ||
+    entries.some(
+      (entry) =>
+        createHash("sha256")
+          .update(entry.sql.replace(/\s+/g, " ").replace(/;\s*$/, "").trim())
+          .digest("hex") !== fenceTriggerHashes[entry.name],
+    )
+  )
+    return fail("SCHEMA_MISMATCH");
+  return true;
+}
 const proofs = new WeakMap();
 const assetProofs = new WeakMap();
 const currentTables = new Set([
@@ -209,10 +237,11 @@ function checkSynthetic(db, profile = "email-0016-v1") {
       (item) => item.name === "private_course_preferences",
     );
     if (
-      canonical(schema) !==
+      canonical(schema.filter((entry) => !isFenceTrigger(entry))) !==
       canonical(baselineSchema(profile, withUnlinks, withCoursePreferences))
     )
       return fail("SCHEMA_MISMATCH");
+    fenceSchema(schema);
     if (db.prepare("PRAGMA foreign_key_check").all().length)
       return fail("SOURCE_INCONSISTENT");
     const users = allRows(db, "auth_users");
@@ -287,10 +316,11 @@ function capture(db, profile = "email-0016-v1") {
   return { schema, tables, columns };
 }
 const projectionPromises = new Map();
-async function localProjection(profile) {
-  if (!projectionPromises.has(profile))
+async function localProjection(profile, dispatchFence = false) {
+  const key = `${profile}:${dispatchFence}`;
+  if (!projectionPromises.has(key))
     projectionPromises.set(
-      profile,
+      key,
       (async () => {
         const app = path.resolve(fileURLToPath(new URL("..", import.meta.url)));
         const require = createRequire(path.join(app, "package.json"));
@@ -318,6 +348,7 @@ async function localProjection(profile) {
           const loadedProjection = await import(pathToFileURL(outfile).href);
           return loadedProjection.createApplicationBackupProjection({
             schemaProfile: profile,
+            ...(dispatchFence ? { dispatchFence: true } : {}),
             limits: {
               maxRows: 100000,
               maxBytes: 100000000,
@@ -331,11 +362,14 @@ async function localProjection(profile) {
         }
       })(),
     );
-  return projectionPromises.get(profile);
+  return projectionPromises.get(key);
 }
 async function verifyProjectedSnapshot(snapshot, profile = "email-0016-v1") {
   try {
-    const projection = await localProjection(profile);
+    const projection = await localProjection(
+      profile,
+      fenceSchema(snapshot.schema),
+    );
     const inspected = await projection.inspectRecoveryReferences({
       schema: snapshot.schema,
       tables: tableNames(snapshot.schema).map((name) => ({
@@ -580,6 +614,17 @@ function verifyNoPendingWork(snapshot) {
     }
   };
   for (const row of t.workbench_snapshot) {
+    // Permits represent attempts that may still be sent or unresolved. Keep
+    // legacy inventory and the fence itself; the projector verifies their ledger binding.
+    if (String(row.id).startsWith("model-dispatch-permit:"))
+      fail("PENDING_OR_UNKNOWN_WORK");
+    if (
+      row.id === "automatic-upload-runner:v1" ||
+      row.id === "automatic-upload-runner:v1:slot:1"
+    )
+      fail("PENDING_OR_UNKNOWN_WORK");
+    if (row.id === "stage2-budget:scan-batch-slots-v1")
+      fail("PENDING_OR_UNKNOWN_WORK");
     if (!String(row.id).startsWith("stage2-budget:")) continue;
     const payload = parse(row.payload);
     if (String(row.id).startsWith("stage2-budget:execution."))
@@ -716,6 +761,9 @@ export async function rehearseSyntheticPlanC({
       isolated.close();
     }
   }
+  const backupFenced = fenceSchema(backup.schema),
+    currentFenced = fenceSchema(current.schema);
+  if (backupFenced && !currentFenced) fail("SCHEMA_MISMATCH");
   verifyOwnerMapping(backup, current);
   verifyAppendOnly(backup, current);
   verifyNoPendingWork(backup);
@@ -770,7 +818,12 @@ export async function rehearseSyntheticPlanC({
         statement.run(...columns.map((column) => row[column]));
     }
     for (const type of ["view", "trigger"])
-      for (const entry of backup.schema.filter((s) => s.type === type))
+      for (const entry of backup.schema.filter(
+        (s) => s.type === type && !isFenceTrigger(s),
+      ))
+        target.exec(entry.sql);
+    if (currentFenced)
+      for (const entry of current.schema.filter(isFenceTrigger))
         target.exec(entry.sql);
     if (target.prepare("PRAGMA foreign_key_check").all().length)
       return fail("CROSS_GRAPH_CONFLICT");

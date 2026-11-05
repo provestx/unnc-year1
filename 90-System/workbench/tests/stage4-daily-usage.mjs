@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
+import { Miniflare, NoOpLog } from "miniflare";
 import { sqliteD1, aliceId, bobId } from "./stage2-intake-storage-helper.mjs";
 const app = path.resolve(import.meta.dirname, "..");
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-daily-usage-"));
@@ -33,7 +34,7 @@ const empty = () => ({
   revision: 0,
   reservations: [],
 });
-function fixture(t) {
+function fixture(t, options = {}) {
   const db = sqliteD1();
   t.after(() => db.db.close());
   db.db.exec(
@@ -51,7 +52,7 @@ function fixture(t) {
     )
     .run(JSON.stringify(empty()));
   let now = new Date("2026-10-14T12:00:00Z");
-  const ledger = new code.D1DailyUsage(db, { now: () => now });
+  const ledger = new code.D1DailyUsage(db, { now: () => now, ...options });
   return {
     db,
     ledger,
@@ -305,6 +306,213 @@ const request = (change = {}) => ({
 });
 const denied = (promise, error = "USAGE_LIMIT") =>
   assert.rejects(promise, { code: error });
+test("D1 daily ledger registers new dispatch permits atomically and fences an older reserved attempt", async (t) => {
+  const f = fixture(t, { disableMonetaryLimits: true });
+  const old = request({ purpose: "upload", questions: 0 });
+  await f.ledger.reserve(old);
+  f.db.db.exec(`
+    CREATE TRIGGER synthetic_permit_precedes_attempt BEFORE INSERT ON workbench_snapshot
+      WHEN NEW.id LIKE 'model-dispatch-permit:%' AND EXISTS
+        (SELECT 1 FROM ai_daily_usage WHERE attempt_id=substr(NEW.id,23))
+      BEGIN SELECT RAISE(ABORT,'LEGACY_ATTEMPT'); END;
+    CREATE TRIGGER synthetic_dispatch_fence BEFORE UPDATE OF state ON ai_daily_usage
+      WHEN OLD.state='reserved' AND NEW.state='sent' AND NOT EXISTS
+        (SELECT 1 FROM workbench_snapshot p WHERE p.id='model-dispatch-permit:'||NEW.attempt_id
+          AND json_extract(p.payload,'$.requestHash')=NEW.request_hash
+          AND json_extract(p.payload,'$.principalKey')=NEW.principal_key)
+      BEGIN SELECT RAISE(ABORT,'OLD_DISPATCH_FENCED'); END;
+    INSERT INTO workbench_snapshot VALUES('model-dispatch-fence:v1','{"version":1}');
+  `);
+  await assert.rejects(f.ledger.beforeSend(old), { code: "ATTEMPT_REPLAY" });
+  const fresh = request({ principalKey: `native:${bobId}`, purpose: "upload", questions: 0 });
+  await f.ledger.reserve(fresh);
+  assert.ok(f.db.db.prepare("SELECT payload FROM workbench_snapshot WHERE id=?").get(`model-dispatch-permit:${fresh.attemptId}`));
+  await f.ledger.beforeSend(fresh);
+  assert.equal(f.db.db.prepare("SELECT state FROM ai_daily_usage WHERE attempt_id=?").get(fresh.attemptId).state, "sent");
+  assert.equal(f.db.db.prepare("SELECT state FROM ai_daily_usage WHERE attempt_id=?").get(old.attemptId).state, "reserved");
+});
+
+test("disabled monetary ceilings preserve question limits, recorded costs and unknown no-retry", async (t) => {
+  const f = fixture(t, { disableMonetaryLimits: true, settledUsdLimits: true });
+  f.db.db
+    .prepare(
+      "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,charged_cost_micros,state) VALUES(?,'2026-10-14',?,'upload',?,0,100000000,100000000,'settled')",
+    )
+    .run(crypto.randomUUID(), `native:${aliceId}`, "c".repeat(64));
+  const first = request({
+    purpose: "upload",
+    questions: 0,
+    reservedCostMicros: 1_000_000,
+  });
+  const second = request({
+    principalKey: `native:${bobId}`,
+    purpose: "upload",
+    questions: 0,
+    reservedCostMicros: 1_000_000,
+  });
+  assert.deepEqual(
+    (
+      await Promise.all([f.ledger.reserve(first), f.ledger.reserve(second)])
+    ).map((item) => item.state),
+    ["reserved", "reserved"],
+  );
+  await f.ledger.beforeSend(first);
+  await f.ledger.settle(first, { billing: "unknown" });
+  assert.equal((await f.ledger.reserve(first)).state, "unknown");
+  await denied(f.ledger.beforeSend(first), "ATTEMPT_REPLAY");
+  const makeUsd = (cost) => {
+    const attemptId = crypto.randomUUID();
+    return request({
+      attemptId,
+      purpose: "upload",
+      questions: 0,
+      reservedCostMicros: cost,
+      budgetBinding: code.encodeBudgetBinding({
+        attemptId,
+        intakeId: crypto.randomUUID(),
+        budgetStage: "standard",
+        model: "gpt-6-luna",
+        budgetCurrency: "USD",
+        quoteCostMicros: cost,
+        inputBytes: 1,
+        maxOutputTokens: 1,
+      }),
+    });
+  };
+  const usd = makeUsd(6_000_000);
+  await f.ledger.reserve(usd);
+  await f.ledger.beforeSend(usd);
+  await f.ledger.settle(usd, {
+    billing: "reported",
+    chargedCostMicros: 6_000_000,
+  });
+  assert.equal((await f.ledger.reserve(makeUsd(1_000_000))).state, "reserved");
+  const grade = request({ questions: 100 });
+  assert.equal((await f.ledger.reserve(grade)).state, "reserved");
+  await denied(f.ledger.reserve(request({ questions: 1 })));
+  const row = f.db.db
+    .prepare(
+      "SELECT state,reserved_cost_micros FROM ai_daily_usage WHERE attempt_id=?",
+    )
+    .get(first.attemptId);
+  assert.deepEqual(
+    { state: row.state, amount: row.reserved_cost_micros },
+    { state: "unknown", amount: 1_000_000 },
+  );
+});
+
+test("D1 configured no-money-limit mode keeps quota, accounting and unknown replay safeguards", async (t) => {
+  const mf = new Miniflare({
+    modules: true,
+    script: "export default {fetch(){return new Response('synthetic')}}",
+    compatibilityDate: "2026-05-15",
+    host: "127.0.0.1",
+    port: 0,
+    inspectorPort: 0,
+    cf: false,
+    log: new NoOpLog(),
+    d1Databases: { DB: "no-money-limits" },
+    d1Persist: false,
+    outboundService: () => {
+      throw Error("OUTBOUND_DISABLED");
+    },
+  });
+  t.after(() => mf.dispose());
+  const db = await mf.getD1Database("DB");
+  await db
+    .prepare(
+      "CREATE TABLE workbench_snapshot(id TEXT PRIMARY KEY,payload TEXT NOT NULL)",
+    )
+    .run();
+  const migration = fs
+    .readFileSync(
+      path.join(app, "cloud/migrations/0012-ai-daily-usage.sql"),
+      "utf8",
+    )
+    .replace(/^--.*$/gm, "");
+  for (const sql of migration
+    .split(";")
+    .map((item) => item.trim())
+    .filter(Boolean))
+    await db.prepare(sql).run();
+  await db
+    .prepare("INSERT INTO workbench_snapshot VALUES(?,?)")
+    .bind("stage2-budget:platform-ai-budget", JSON.stringify(empty()))
+    .run();
+  const ledger = new code.D1DailyUsage(db, {
+    now: () => new Date("2026-11-05T12:00:00Z"),
+    disableMonetaryLimits: true,
+    settledUsdLimits: true,
+  });
+  await db
+    .prepare(
+      "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,charged_cost_micros,state) VALUES(?,'2026-11-05',?,'upload',?,0,100000000,100000000,'settled')",
+    )
+    .bind(crypto.randomUUID(), `native:${aliceId}`, "c".repeat(64))
+    .run();
+  const a = request({
+    purpose: "upload",
+    questions: 0,
+    reservedCostMicros: 1_000_000,
+  });
+  const b = request({
+    principalKey: `native:${bobId}`,
+    purpose: "upload",
+    questions: 0,
+    reservedCostMicros: 1_000_000,
+  });
+  assert.deepEqual(
+    (await Promise.all([ledger.reserve(a), ledger.reserve(b)])).map(
+      (item) => item.state,
+    ),
+    ["reserved", "reserved"],
+  );
+  await ledger.beforeSend(a);
+  await ledger.settle(a, { billing: "unknown" });
+  assert.equal((await ledger.reserve(a)).state, "unknown");
+  await denied(ledger.beforeSend(a), "ATTEMPT_REPLAY");
+  const makeUsd = (cost) => {
+    const attemptId = crypto.randomUUID();
+    return request({
+      attemptId,
+      purpose: "upload",
+      questions: 0,
+      reservedCostMicros: cost,
+      budgetBinding: code.encodeBudgetBinding({
+        attemptId,
+        intakeId: crypto.randomUUID(),
+        budgetStage: "standard",
+        model: "gpt-6-luna",
+        budgetCurrency: "USD",
+        quoteCostMicros: cost,
+        inputBytes: 1,
+        maxOutputTokens: 1,
+      }),
+    });
+  };
+  const usd = makeUsd(100_000_000);
+  await ledger.reserve(usd);
+  await ledger.beforeSend(usd);
+  await ledger.settle(usd, {
+    billing: "reported",
+    chargedCostMicros: 100_000_000,
+  });
+  assert.equal((await ledger.reserve(makeUsd(1_000_000))).state, "reserved");
+  assert.equal(
+    (await ledger.reserve(request({ questions: 100 }))).state,
+    "reserved",
+  );
+  await denied(ledger.reserve(request({ questions: 1 })));
+  const row = await db
+    .prepare(
+      "SELECT state,reserved_cost_micros FROM ai_daily_usage WHERE attempt_id=?",
+    )
+    .bind(a.attemptId)
+    .first();
+  assert.equal(row.state, "unknown");
+  assert.equal(row.reserved_cost_micros, 1_000_000);
+});
+
 test("an upload refused by the quota proves no model dispatch and stays retryable", async (t) => {
   const f = fixture(t),
     intakeId = crypto.randomUUID();

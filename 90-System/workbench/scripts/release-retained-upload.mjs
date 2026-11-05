@@ -37,6 +37,111 @@ export async function readActiveVersion(read = cloudflare) {
     throw new Error("Active version has no retained production assets");
   return { id, version };
 }
+// Readback for a staged, zero-traffic candidate. This function does not
+// create a deployment or change routing and never accepts a partial split.
+export async function readZeroTrafficCandidate(
+  activeId,
+  candidateId,
+  read = cloudflare,
+) {
+  if (
+    ![activeId, candidateId].every((id) =>
+      /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id ?? ""),
+    ) ||
+    activeId === candidateId
+  )
+    throw new Error("Exact distinct version IDs required");
+  const deployment = (await read(`${workerRoute}/deployments`))
+    .deployments?.[0];
+  const versions = deployment?.versions;
+  if (
+    !Array.isArray(versions) ||
+    versions.length !== 2 ||
+    versions.filter(
+      (item) => item.version_id === activeId && item.percentage === 100,
+    ).length !== 1 ||
+    versions.filter(
+      (item) => item.version_id === candidateId && item.percentage === 0,
+    ).length !== 1
+  )
+    throw new Error("Zero-traffic candidate deployment not confirmed");
+  const [active, candidate] = await Promise.all(
+    [activeId, candidateId].map((id) =>
+      read(`${workerRoute}/versions/${encodeURIComponent(id)}`),
+    ),
+  );
+  if (
+    ![active, candidate].every(
+      (version) =>
+        Array.isArray(version?.resources?.bindings) &&
+        version?.resources?.script_runtime?.assets,
+    )
+  )
+    throw new Error("Staged version resources unavailable");
+  const again = (await read(`${workerRoute}/deployments`)).deployments?.[0];
+  if (JSON.stringify(again?.versions) !== JSON.stringify(versions))
+    throw new Error("Deployment changed during readback");
+  return {
+    active: { id: activeId, version: active },
+    candidate: { id: candidateId, version: candidate },
+  };
+}
+
+// The caller must journal before the write and hold the existing study lease.
+// A rejected or uncertain deploy is not retried here; reconcile readback first.
+export async function stageZeroTrafficCandidate({
+  activeId,
+  candidateId,
+  config,
+  assertLease,
+  assertBackup,
+  assertMaintenance,
+  verifyCandidate,
+  recordDispatch,
+  read = cloudflare,
+  run = wrangler,
+} = {}) {
+  if (
+    typeof assertLease !== "function" ||
+    typeof assertBackup !== "function" ||
+    typeof assertMaintenance !== "function" ||
+    typeof verifyCandidate !== "function" ||
+    typeof recordDispatch !== "function" ||
+    typeof config !== "string" ||
+    !config
+  )
+    throw new Error("Staging authority unavailable");
+  const validId = (id) =>
+    /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id ?? "");
+  if (!validId(activeId) || !validId(candidateId) || activeId === candidateId)
+    throw new Error("Exact distinct version IDs required");
+  await assertLease();
+  const baseline = await readActiveVersion(read);
+  if (baseline.id !== activeId) throw new Error("Active baseline changed");
+  await assertBackup();
+  await assertMaintenance();
+  await verifyCandidate({ active: baseline, candidateId });
+  await recordDispatch({
+    activeId,
+    candidateId,
+    phase: "zero-traffic-selection-starting",
+  });
+  await assertLease();
+  await assertMaintenance();
+  await assertBackup();
+  await run([
+    "versions",
+    "deploy",
+    `${activeId}@100%`,
+    `${candidateId}@0%`,
+    "--config",
+    config,
+    "--yes",
+  ]);
+  await assertLease();
+  return readZeroTrafficCandidate(activeId, candidateId, read);
+}
+
 export async function serializeRetained({
   active,
   sha,

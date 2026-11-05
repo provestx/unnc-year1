@@ -1,5 +1,9 @@
 import { intakeReviewReasons } from "../../lib/intake/review";
 import { measureIntake } from "./timing";
+import {
+  DURABLE_SCAN_BATCH_SLOTS_KEY,
+  durableScanBatchSlotsSchema,
+} from "./durable-batch-slots";
 import { z } from "zod";
 import { coursePreferenceCheck } from "../materials/course-preferences";
 import { createHash } from "node:crypto";
@@ -66,6 +70,7 @@ import { withOptionalRecallWarning } from "../../lib/intake/optional-recall";
 import {
   hasReviewedIntakeRecovery,
   recoverReviewedIntakeCapture,
+  recoverReviewedSettledScan,
   planReviewedIntakeTextBatches,
 } from "../model-domain-bridges";
 import {
@@ -126,6 +131,7 @@ import {
 import { readAccountAuthority } from "../access/grants";
 import { accountLifecycleChecks } from "../access/account-lifecycle";
 import { maintenanceOpenChecks } from "../access/release-maintenance";
+import { automaticRunnerChecks } from "./automatic-runner-lease";
 import {
   automaticAuthorityContext,
   authorizeAutomaticIntake,
@@ -2891,6 +2897,8 @@ export class IntakeService implements IntakePort {
     principal: TrustedPrincipal,
     record: IntakeRecord,
     background: boolean,
+    runnerToken?: string,
+    requireBinding = true,
   ): Promise<readonly Statement[]> {
     if (!background)
       return (await this.options.confirmationIdentityChecks?.(principal)) ?? [];
@@ -2909,7 +2917,16 @@ export class IntakeService implements IntakePort {
       !current.principal.capabilities.includes("own:uploads:write")
     )
       throw new IntakeError("FORBIDDEN", 403);
+    if (
+      runnerToken &&
+      requireBinding &&
+      record.questionRecovery?.runnerToken !== runnerToken
+    )
+      throw new IntakeError("FORBIDDEN", 403);
     return [
+      ...(runnerToken
+        ? await automaticRunnerChecks(this.options.repository.db, runnerToken)
+        : []),
       ...(await maintenanceOpenChecks(this.options.repository.db)),
       ...(await accountLifecycleChecks(this.options.repository.db, owner)),
       {
@@ -2922,6 +2939,7 @@ export class IntakeService implements IntakePort {
     principal: TrustedPrincipal,
     raw: z.infer<typeof regenerateQuestionsSchema>,
     background = false,
+    runnerToken?: string,
   ): Promise<IntakeStatus> {
     const input = regenerateQuestionsSchema.parse(raw);
     const owner = account(principal, "own:uploads:write");
@@ -2988,6 +3006,9 @@ export class IntakeService implements IntakePort {
       )
         throw new IntakeError("UNAVAILABLE", 503, false);
       const next = this.next(previous);
+      next.questionRecovery = { ...marker };
+      if (runnerToken) next.questionRecovery.runnerToken = runnerToken;
+      else delete next.questionRecovery.runnerToken;
       next.status.failure = null;
       next.status.modelJob = {
         ...job,
@@ -3002,7 +3023,13 @@ export class IntakeService implements IntakePort {
           source,
           this.options.repository.options,
         ),
-        ...(await this.questionIdentityChecks(principal, previous, background)),
+        ...(await this.questionIdentityChecks(
+          principal,
+          previous,
+          background,
+          runnerToken,
+          false,
+        )),
         {
           sql: "SELECT CASE WHEN EXISTS(SELECT 1 FROM material_intake_operations WHERE actor_id=? AND route=? AND operation_id=? AND request_hash=? AND state=? AND receipt IS ? AND intake_id=?) THEN 1 ELSE 0 END",
           bindings: [
@@ -3035,6 +3062,8 @@ export class IntakeService implements IntakePort {
         undefined,
         true,
         background,
+        false,
+        runnerToken,
       );
     }
     const controller = new AbortController();
@@ -3216,6 +3245,7 @@ export class IntakeService implements IntakePort {
   async continueQuestionBatches(
     principal: TrustedPrincipal,
     raw: z.infer<typeof regenerateQuestionsSchema>,
+    runnerToken?: string,
   ): Promise<IntakeStatus> {
     const input = regenerateQuestionsSchema.parse(raw);
     const owner = account(principal, "own:uploads:write");
@@ -3271,6 +3301,9 @@ export class IntakeService implements IntakePort {
     )
       throw new IntakeError("SOURCE_UNAVAILABLE", 403);
     const next = this.next(record);
+    next.questionRecovery = { ...marker };
+    if (runnerToken) next.questionRecovery.runnerToken = runnerToken;
+    else delete next.questionRecovery.runnerToken;
     next.status.modelJob = {
       ...job,
       state: "running",
@@ -3281,7 +3314,13 @@ export class IntakeService implements IntakePort {
     ).toISOString();
     const checks = [
       ...privateOriginalSnapshotChecks(source, this.options.repository.options),
-      ...(await this.questionIdentityChecks(principal, record, true)),
+      ...(await this.questionIdentityChecks(
+        principal,
+        record,
+        true,
+        runnerToken,
+        false,
+      )),
       {
         sql: "SELECT CASE WHEN EXISTS(SELECT 1 FROM material_intake_operations WHERE actor_id=? AND route=? AND operation_id=? AND request_hash=? AND state='complete' AND receipt IS ? AND intake_id=?) THEN 1 ELSE 0 END",
         bindings: [
@@ -3309,6 +3348,8 @@ export class IntakeService implements IntakePort {
       undefined,
       false,
       true,
+      false,
+      runnerToken,
     );
   }
   async recognizeAutomatic(
@@ -3479,6 +3520,210 @@ export class IntakeService implements IntakePort {
       false,
       true,
     );
+  }
+  async recoverAutomaticSingleFailure(
+    authority: AutomaticIntakeAuthority,
+    record: IntakeRecord,
+  ): Promise<IntakeStatus> {
+    const context = automaticAuthorityContext(
+      authority,
+      this.options.repository,
+      record,
+    );
+    const job = record.status.modelJob;
+    const expired =
+      job?.state === "running" &&
+      !!record.workDeadline &&
+      Date.parse(record.workDeadline) <= this.now().getTime();
+    if (
+      !job ||
+      (job.state !== "unknown" && !expired) ||
+      record.textBatches ||
+      record.visualBatches ||
+      record.status.state !== "awaiting_confirmation" ||
+      job.revision !== record.status.revision ||
+      job.attempt !== record.status.attempt ||
+      !hasReviewedIntakeRecovery(this.options.provider)
+    )
+      throw new IntakeError("REVISION_CONFLICT", 409);
+    validatedStatus(record.status, record.ownerId, record.status.intakeId);
+    this.validateOriginalLink(record);
+    const op = await this.options.repository.operation(
+      record.ownerId,
+      routes.draft,
+      job.operationId,
+    );
+    if (!op || op.intakeId !== record.status.intakeId)
+      throw new IntakeError("UNAVAILABLE", 503);
+    const execution = await this.options.repository.db
+      .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+      .bind(`stage2-budget:execution.${record.ownerId}.${job.operationId}`)
+      .first<{ payload: string }>();
+    if (execution && JSON.parse(execution.payload).state === "complete")
+      return this.recoverAutomaticSingleSuccess(
+        authority,
+        record,
+        op.requestHash,
+      );
+    const recovered = await recoverReviewedSettledScan(
+      this.options.provider,
+      {
+        ownerId: record.ownerId,
+        intakeId: record.status.intakeId,
+        operationId: job.operationId,
+      },
+      context.principal,
+    );
+    const next = this.next(record);
+    next.workDeadline = null;
+    next.status.failure = { code: recovered.code, retryable: false };
+    next.status.modelJob = {
+      ...job,
+      state: "failed",
+      revision: next.status.revision,
+    };
+    const result = this.op(
+      record.ownerId,
+      routes.draft,
+      job.operationId,
+      op.requestHash,
+      next.status,
+    );
+    if (
+      !(await this.options.repository.change(
+        record,
+        next,
+        result,
+        context.checks,
+        recovered.transition,
+      ))
+    )
+      throw new IntakeError("REVISION_CONFLICT", 409);
+    return clone(next.status);
+  }
+  private async recoverAutomaticSingleSuccess(
+    authority: AutomaticIntakeAuthority,
+    record: IntakeRecord,
+    operationHash: string,
+  ): Promise<IntakeStatus> {
+    const context = automaticAuthorityContext(
+      authority,
+      this.options.repository,
+      record,
+    );
+    const job = record.status.modelJob!;
+    const running = this.next(record);
+    running.status.failure = null;
+    running.status.modelJob = {
+      ...job,
+      state: "running",
+      revision: running.status.revision,
+    };
+    running.workDeadline = new Date(
+      this.now().getTime() + this.timeoutMs,
+    ).toISOString();
+    if (
+      !(await this.options.repository.change(
+        record,
+        running,
+        undefined,
+        context.checks,
+      ))
+    )
+      throw new IntakeError("REVISION_CONFLICT", 409);
+    await authorizeAutomaticIntake(
+      this.options.repository,
+      running,
+      this.now(),
+    );
+    const candidates = intakeCourseCandidates(
+      await this.options.repository.courses(running.ownerId),
+      automaticIntent(running)?.courseId,
+    );
+    const controller = new AbortController();
+    const input = {
+      intakeId: running.status.intakeId,
+      extractedPages: running.pages,
+      document: running.status.document,
+      courses: candidates.courses,
+      signal: controller.signal,
+      operationId: job.operationId,
+      generateExercises: running.autoProcess?.generateExercises ?? true,
+    };
+    let rawDraft: unknown;
+    try {
+      rawDraft = await this.withTimeout(
+        recoverReviewedIntakeCapture(this.options.provider, input),
+        controller,
+      );
+    } finally {
+      controller.abort();
+    }
+    const next = this.next(running);
+    const visual =
+      rawDraft &&
+      typeof rawDraft === "object" &&
+      Object.hasOwn(rawDraft, "visualPages")
+        ? await validateVisualDraft(rawDraft, input)
+        : null;
+    if (visual)
+      next.pages = running.pages.map((page, index) =>
+        page.text.trim() ? page : (visual.visualPages[index] ?? page),
+      );
+    let value = await this.options.validator.validate(
+      visual?.draft ?? rawDraft,
+      visual ? { ...input, extractedPages: next.pages } : input,
+    );
+    for (const warning of running.sourceWarnings ?? [])
+      value = {
+        ...value,
+        warnings: withOptionalRecallWarning(value.warnings, warning),
+      };
+    if (candidates.truncated)
+      value = {
+        ...value,
+        warnings: withOptionalRecallWarning(
+          value.warnings,
+          "课程候选过多或别名过多，未全部提供给识别；请人工核对所选课程。",
+        ),
+      };
+    next.draft = { revision: crypto.randomUUID(), value };
+    next.draftCompletion = {
+      draftRevision: next.draft.revision,
+      operationId: job.operationId,
+      route: routes.draft,
+      attempt: running.status.attempt,
+    };
+    next.status.draft = clone(next.draft);
+    next.status.modelJob = {
+      ...running.status.modelJob!,
+      state: "complete",
+      revision: next.status.revision,
+    };
+    next.workDeadline = null;
+    const op = this.op(
+      running.ownerId,
+      routes.draft,
+      job.operationId,
+      operationHash,
+      next.status,
+    );
+    const fresh = await authorizeAutomaticIntake(
+      this.options.repository,
+      running,
+      this.now(),
+    );
+    if (
+      !(await this.options.repository.change(
+        running,
+        next,
+        op,
+        automaticAuthorityContext(fresh, this.options.repository, running)
+          .checks,
+      ))
+    )
+      throw new IntakeError("REVISION_CONFLICT", 409);
+    return clone(next.status);
   }
   private async processVisualBatches(
     principal: TrustedPrincipal,
@@ -3772,6 +4017,7 @@ export class IntakeService implements IntakePort {
     recoveryOnly = false,
     background = false,
     captureFirst = false,
+    runnerToken?: string,
   ): Promise<IntakeStatus> {
     let current = initial;
     const owner = account(principal, "own:uploads:write");
@@ -3824,6 +4070,7 @@ export class IntakeService implements IntakePort {
             principal,
             current,
             background,
+            runnerToken,
           )),
         ];
       }
@@ -3903,6 +4150,7 @@ export class IntakeService implements IntakePort {
           revision: next.status.revision,
         };
         next.workDeadline = null;
+        if (next.questionRecovery) delete next.questionRecovery.runnerToken;
         const op = this.op(
           owner,
           routes.regenerate,
@@ -4618,6 +4866,34 @@ export class IntakeService implements IntakePort {
               providerStarted ? 422 : 503,
               !providerStarted,
             );
+      let heldSingle = false;
+      if (
+        automatic &&
+        !working.textBatches &&
+        !working.visualBatches &&
+        !notSent
+      ) {
+        try {
+          const row = await this.options.repository.db
+            .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+            .bind(`stage2-budget:${DURABLE_SCAN_BATCH_SLOTS_KEY}`)
+            .first<{ payload: string }>();
+          if (row)
+            heldSingle = durableScanBatchSlotsSchema
+              .parse(JSON.parse(row.payload))
+              .slots.some(
+                (slot) =>
+                  slot &&
+                  (slot.state === "held" || slot.state === "unknown") &&
+                  slot.ownerId === owner &&
+                  slot.intakeId === input.intakeId &&
+                  slot.operationId === input.operationId,
+              );
+        } catch {
+          // A failed slot read cannot prove that the paid attempt was released.
+          heldSingle = true;
+        }
+      }
       next.status.failure = { code: safe.code, retryable: safe.retryable };
       if (notSent && (regenerate || safe.failureReason))
         next.failureDiagnostic = {
@@ -4638,7 +4914,7 @@ export class IntakeService implements IntakePort {
         ...working.status.modelJob,
         state:
           this.options.provider.mode === "approved_live" &&
-          safe.code === "UNAVAILABLE" &&
+          (safe.code === "UNAVAILABLE" || heldSingle) &&
           !notSent
             ? "unknown"
             : "failed",

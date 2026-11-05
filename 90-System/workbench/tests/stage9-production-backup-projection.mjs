@@ -35,6 +35,7 @@ await build({
       'export * from "./cloud/production-backup.ts";',
       'export * from "./cloud/production-backup-adapters.ts";',
       'export * from "./cloud/production-backup-projection.ts";',
+      'export * from "./cloud/intake/dispatch-cutover.ts";',
       'export * from "./cloud/intake/visual-batch-state.ts";',
       'export {linkSiteTaskMaterial} from "./cloud/site-tasks.ts";',
       'export {readOwnTaskDetail} from "./cloud/task-details.ts";',
@@ -959,6 +960,83 @@ test("plan C synthetic target remains valid under the exact 0016 application pro
   } finally {
     target.close();
   }
+});
+
+test("plan C preserves a verified current dispatch fence and rejects unresolved permits", async (t) => {
+  const f = fixture(t, { profile: "email-0016-v1" });
+  f.sql
+    .prepare("UPDATE auth_users SET username='fixture_alice' WHERE id=?")
+    .run(f.ids.owner);
+  const current = new DatabaseSync(":memory:");
+  current.deserialize(f.sql.serialize());
+  current.exec("PRAGMA foreign_keys=ON");
+  t.after(() => current.close());
+  current
+    .prepare("INSERT INTO task_sync_state(id,payload) VALUES(?,?)")
+    .run("site:maintenance", '{"enabled":true}');
+  await api.installDispatchFence(d1(current));
+  current
+    .prepare("DELETE FROM task_sync_state WHERE id=?")
+    .run("site:maintenance");
+  const args = {
+    backupProof: sealSyntheticPlanCSource(f.sql, "backup"),
+    currentIdentityProof: sealSyntheticPlanCSource(current, "current-identity"),
+  };
+  const { target } = await rehearseSyntheticPlanC(args);
+  try {
+    assert.equal(
+      target
+        .prepare(
+          "SELECT payload FROM workbench_snapshot WHERE id='model-dispatch-fence:v1'",
+        )
+        .get().payload,
+      '{"version":1}',
+    );
+    assert.equal(
+      target
+        .prepare(
+          "SELECT count(*) AS n FROM sqlite_schema WHERE type='trigger' AND name LIKE 'model_dispatch_%'",
+        )
+        .get().n,
+      4,
+    );
+    await projection({
+      schemaProfile: "email-0016-v1",
+      dispatchFence: true,
+    }).inspectCoverage(snapshot(target));
+  } finally {
+    target.close();
+  }
+  const attempt = id(),
+    principal = `native:${f.ids.owner}`,
+    requestHash = "a".repeat(64);
+  current
+    .prepare("INSERT INTO workbench_snapshot(id,payload) VALUES(?,?)")
+    .run(
+      `model-dispatch-permit:${attempt}`,
+      canonical({
+        version: 1,
+        attemptId: attempt,
+        principalKey: principal,
+        requestHash,
+      }),
+    );
+  current
+    .prepare(
+      "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,state) VALUES(?, '2026-11-05', ?, 'upload', ?, 0, 1, 'reserved')",
+    )
+    .run(attempt, principal, requestHash);
+  await assert.rejects(
+    rehearseSyntheticPlanC({
+      backupProof: args.backupProof,
+      currentIdentityProof: sealSyntheticPlanCSource(
+        current,
+        "current-identity",
+      ),
+    }),
+  );
+  current.exec("DROP TRIGGER model_dispatch_fence_update");
+  assert.throws(() => sealSyntheticPlanCSource(current, "current-identity"));
 });
 
 test("plan C preserves the additive empty manual-unlink table", async (t) => {
@@ -3357,6 +3435,158 @@ for (const profile of [
       );
     }
   });
+
+test("dispatch fence metadata is bound to matching ledger rows in backup", async (t) => {
+  const f = fixture(t, { profile: "daily-0012-v1" });
+  f.sql
+    .prepare("INSERT INTO task_sync_state(id,payload) VALUES(?,?)")
+    .run("site:maintenance", '{"enabled":true}');
+  await api.installDispatchFence(f.db);
+  const image = f.snapshot();
+  const owner = id(),
+    attempt = id(),
+    legacyAttempt = id(),
+    hashValue = "a".repeat(64);
+  const principalKey = `native:${owner}`;
+  table(image, "workbench_snapshot").rows.push(
+    {
+      id: `model-dispatch-permit:${attempt}`,
+      payload: canonical({
+        version: 1,
+        attemptId: attempt,
+        principalKey,
+        requestHash: hashValue,
+      }),
+    },
+    {
+      id: `model-dispatch-legacy:${legacyAttempt}`,
+      payload: canonical({
+        version: 1,
+        attemptId: legacyAttempt,
+        principalKey,
+        requestHash: hashValue,
+        state: "unknown",
+        reservedCostMicros: 123,
+      }),
+    },
+  );
+  for (const [attemptId, cost] of [
+    [attempt, 100],
+    [legacyAttempt, 123],
+  ])
+    table(image, "ai_daily_usage").rows.push({
+      attempt_id: attemptId,
+      day: "2026-11-05",
+      principal_key: principalKey,
+      purpose: "upload",
+      request_hash: hashValue,
+      questions: 0,
+      reserved_cost_micros: cost,
+      charged_cost_micros: null,
+      state: "unknown",
+      budget_binding: null,
+      reserved_at: null,
+      sent_at: null,
+      settled_at: null,
+      result_hash: null,
+    });
+  const p = projection({ schemaProfile: "daily-0012-v1", dispatchFence: true });
+  await p.inspectCoverage(image);
+  await reject(
+    projection({ schemaProfile: "daily-0012-v1" }).inspectCoverage(image),
+  );
+  const changed = clone(image);
+  table(changed, "ai_daily_usage").rows.find(
+    (r) => r.attempt_id === attempt,
+  ).principal_key = `native:${id()}`;
+  await reject(p.inspectCoverage(changed));
+  const missing = clone(image);
+  table(missing, "workbench_snapshot").rows = table(
+    missing,
+    "workbench_snapshot",
+  ).rows.filter((r) => r.id !== "model-dispatch-fence:v1");
+  await reject(p.inspectCoverage(missing));
+});
+
+test("automatic runner slots are exact bounded in-flight backup records", async (t) => {
+  const image = fixture(t).snapshot(),
+    p = projection();
+  const slots = [
+    "automatic-upload-runner:v1",
+    "automatic-upload-runner:v1:slot:1",
+  ];
+  const parentToken = id();
+  for (const key of slots)
+    table(image, "workbench_snapshot").rows.push({
+      id: key,
+      payload: canonical({
+        schemaVersion: "automatic-upload-runner-v1",
+        token: key === slots[0] ? parentToken : id(),
+        until: "2026-10-29T00:00:00.000Z",
+        ...(key === slots[1] ? { parentToken } : {}),
+      }),
+    });
+  const jobs = await projectTable(p, image, "workbench_snapshot");
+  for (const key of slots)
+    assert.ok(
+      jobs.some(
+        (job) =>
+          decode(job.payloadBytes).row.id === key && job.state === "in-flight",
+      ),
+    );
+  for (const invalid of [
+    {
+      id: "automatic-upload-runner:v1:slot:2",
+      payload: canonical({
+        schemaVersion: "automatic-upload-runner-v1",
+        token: id(),
+        until: "2026-10-29T00:00:00.000Z",
+      }),
+    },
+    {
+      id: slots[0],
+      payload: canonical({
+        schemaVersion: "automatic-upload-runner-v1",
+        token: id(),
+        until: "invalid",
+      }),
+    },
+  ]) {
+    const bad = fixture(t).snapshot();
+    table(bad, "workbench_snapshot").rows.push(invalid);
+    await reject(projectTable(p, bad, "workbench_snapshot"));
+  }
+});
+
+test("durable scan slots with unknown work project as in-flight", async (t) => {
+  const image = fixture(t).snapshot(),
+    p = projection();
+  const key = "stage2-budget:scan-batch-slots-v1";
+  table(image, "workbench_snapshot").rows.push({
+    id: key,
+    payload: canonical({
+      schemaVersion: "scan-batch-slots-v1",
+      slots: [
+        {
+          ownerId: id(),
+          intakeId: id(),
+          operationId: id(),
+          attemptId: id(),
+          token: id(),
+          state: "unknown",
+        },
+        null,
+      ],
+    }),
+  });
+  const jobs = await projectTable(p, image, "workbench_snapshot");
+  assert.ok(
+    jobs.some(
+      (job) =>
+        decode(job.payloadBytes).row.id === key && job.state === "in-flight",
+    ),
+  );
+});
 
 test("grading sweep cursor is a bounded backup-compatible hint, never a model job", async (t) => {
   const f = fixture(t),

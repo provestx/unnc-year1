@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
+import { Miniflare, NoOpLog } from "miniflare";
 import { sqliteD1, aliceId } from "./stage2-intake-storage-helper.mjs";
 const app = path.resolve(import.meta.dirname, "..");
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-budget-window-"));
@@ -210,6 +211,156 @@ test("USD settled-only admission keeps thresholds, replay safety and Beijing res
   assert.equal((await f.ledger.reserve(two)).state, "unknown");
   f.clock("2026-11-30T16:00:00Z");
   assert.equal((await f.ledger.reserve(makeUsd())).state, "reserved");
+});
+
+test("USD settled-only admission permits concurrent requests to settle above the daily threshold", async (t) => {
+  const f = fixture(t, "2026-11-30T12:00:00Z", true);
+  const makeUsd = (cost) => {
+    const attemptId = crypto.randomUUID();
+    return request({
+      attemptId,
+      purpose: "upload",
+      questions: 0,
+      reservedCostMicros: cost,
+      budgetBinding: code.encodeBudgetBinding({
+        attemptId,
+        intakeId: crypto.randomUUID(),
+        budgetStage: "standard",
+        model: "gpt-6-luna",
+        budgetCurrency: "USD",
+        quoteCostMicros: cost,
+        inputBytes: 1,
+        maxOutputTokens: 1,
+      }),
+    });
+  };
+  const seed = makeUsd(4_900_000);
+  await f.ledger.reserve(seed);
+  await f.ledger.beforeSend(seed);
+  await f.ledger.settle(seed, {
+    billing: "reported",
+    chargedCostMicros: 4_900_000,
+  });
+  const pending = [makeUsd(1_000_000), makeUsd(1_000_000)];
+  assert.deepEqual(
+    (await Promise.all(pending.map((item) => f.ledger.reserve(item)))).map(
+      (item) => item.state,
+    ),
+    ["reserved", "reserved"],
+  );
+  for (const item of pending) {
+    await f.ledger.beforeSend(item);
+    await f.ledger.settle(item, {
+      billing: "reported",
+      chargedCostMicros: 1_000_000,
+    });
+  }
+  const total = f.db.db
+    .prepare(
+      "SELECT SUM(charged_cost_micros) AS total FROM ai_daily_usage WHERE state='settled'",
+    )
+    .get().total;
+  assert.equal(
+    total,
+    6_900_000,
+    "settled-only admission is a threshold, not a strict reservation ceiling",
+  );
+});
+
+test("D1 USD settled-only mode can settle concurrent admissions beyond the daily threshold", async (t) => {
+  const mf = new Miniflare({
+    modules: true,
+    script: "export default {fetch(){return new Response('synthetic')}}",
+    compatibilityDate: "2026-05-15",
+    host: "127.0.0.1",
+    port: 0,
+    inspectorPort: 0,
+    cf: false,
+    log: new NoOpLog(),
+    d1Databases: { DB: "synthetic-usd-budget" },
+    d1Persist: false,
+    outboundService: () => {
+      throw Error("OUTBOUND_DISABLED");
+    },
+  });
+  t.after(() => mf.dispose());
+  const db = await mf.getD1Database("DB");
+  await db.exec(
+    "CREATE TABLE workbench_snapshot(id TEXT PRIMARY KEY,payload TEXT NOT NULL)",
+  );
+  const migration = fs
+    .readFileSync(
+      path.join(app, "cloud/migrations/0012-ai-daily-usage.sql"),
+      "utf8",
+    )
+    .replace(/^--.*$/gm, "");
+  for (const statement of migration
+    .split(";")
+    .map((item) => item.trim())
+    .filter(Boolean))
+    await db.prepare(statement).run();
+  await db
+    .prepare("INSERT INTO workbench_snapshot VALUES(?,?)")
+    .bind(
+      "stage2-budget:platform-ai-budget",
+      JSON.stringify({
+        schemaVersion: "platform-ai-budget-v2",
+        policyHash: "a".repeat(64),
+        revision: 0,
+        reservations: [],
+      }),
+    )
+    .run();
+  const ledger = new code.D1DailyUsage(db, {
+    now: () => new Date("2026-11-30T12:00:00Z"),
+    settledUsdLimits: true,
+  });
+  const usd = (cost) => {
+    const attemptId = crypto.randomUUID();
+    return request({
+      attemptId,
+      purpose: "upload",
+      questions: 0,
+      reservedCostMicros: cost,
+      budgetBinding: code.encodeBudgetBinding({
+        attemptId,
+        intakeId: crypto.randomUUID(),
+        budgetStage: "standard",
+        model: "gpt-6-luna",
+        budgetCurrency: "USD",
+        quoteCostMicros: cost,
+        inputBytes: 1,
+        maxOutputTokens: 1,
+      }),
+    });
+  };
+  const seed = usd(4_900_000);
+  await ledger.reserve(seed);
+  await ledger.beforeSend(seed);
+  await ledger.settle(seed, {
+    billing: "reported",
+    chargedCostMicros: 4_900_000,
+  });
+  const pending = [usd(1_000_000), usd(1_000_000)];
+  assert.deepEqual(
+    (await Promise.all(pending.map((item) => ledger.reserve(item)))).map(
+      (item) => item.state,
+    ),
+    ["reserved", "reserved"],
+  );
+  for (const item of pending) {
+    await ledger.beforeSend(item);
+    await ledger.settle(item, {
+      billing: "reported",
+      chargedCostMicros: 1_000_000,
+    });
+  }
+  const total = await db
+    .prepare(
+      "SELECT SUM(charged_cost_micros) AS total FROM ai_daily_usage WHERE state='settled'",
+    )
+    .first();
+  assert.equal(total.total, 6_900_000);
 });
 
 test("USD monthly threshold checks only settled records in the Beijing month", async (t) => {

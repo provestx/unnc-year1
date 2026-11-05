@@ -4,7 +4,10 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 
-export async function stage2Api(t, { additionalExports = "" } = {}) {
+export async function stage2Api(
+  t,
+  { additionalExports = "", syntheticParallelEnabled = false } = {},
+) {
   const app = path.resolve(import.meta.dirname, "../..");
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-stage2-api-"));
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
@@ -28,6 +31,23 @@ export async function stage2Api(t, { additionalExports = "" } = {}) {
       {
         name: "unregistered-routine",
         setup(b) {
+          // Only the disposable bundled fixture enables the experimental path.
+          // Production source remains fail-closed until cutover is proven.
+          if (syntheticParallelEnabled)
+            b.onLoad({ filter: /automatic-runner-lease\.ts$/ }, (args) => {
+              const original = fs.readFileSync(args.path, "utf8");
+              const closed =
+                "export function parallelIntakeRolloutReady(): boolean {\n  return false;\n}";
+              if (!original.includes(closed))
+                throw Error("Missing fail-closed guard");
+              return {
+                contents: original.replace(
+                  closed,
+                  closed.replace("return false", "return true"),
+                ),
+                loader: "ts",
+              };
+            });
           b.onResolve({ filter: /^pdfjs-dist\// }, (args) => ({
             path: require.resolve(args.path),
             external: true,

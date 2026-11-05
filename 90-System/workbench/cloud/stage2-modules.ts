@@ -25,6 +25,7 @@ import { withLargeOfficeParser } from "./intake/large-office-parser";
 import { withLargeImageParser } from "./intake/large-image-parser";
 import { IntakeService } from "./intake/service";
 import { runAutomaticUploads } from "./intake/automatic-runner";
+import { parallelIntakeReady } from "./intake/automatic-runner-lease";
 import { MaterialService } from "./materials/service";
 import { createD1LearningCommitGuard } from "./learning/commit-guard";
 import { D1LearningRepository } from "./learning/repository";
@@ -1031,8 +1032,28 @@ export function createStage2Modules(
         return completed;
       },
       async automatic(dryRun = true) {
-        const uploads = await runAutomaticUploads(repository, intake, dryRun);
-        const questions = await intake.runPendingQuestionBatches(dryRun);
+        if (!(await parallelIntakeReady(db))) {
+          const uploads = await runAutomaticUploads(repository, intake, dryRun);
+          const questions = await intake.runPendingQuestionBatches(dryRun);
+          return [...uploads, ...questions];
+        }
+        // Both paths acquire the same bounded runner slots. Await both even if
+        // one fails so in-flight work retains its normal cleanup and fences.
+        const results = await Promise.allSettled([
+          runAutomaticUploads(repository, intake, dryRun),
+          intake.runPendingQuestionBatches(dryRun),
+        ]);
+        const failure = results.find((result) => result.status === "rejected");
+        if (failure?.status === "rejected") throw failure.reason;
+        let uploads = results[0].status === "fulfilled" ? results[0].value : [];
+        let questions =
+          results[1].status === "fulfilled" ? results[1].value : [];
+        // If one category occupied both slots, give the other one a chance
+        // after those slots are released instead of starving it each wake.
+        if (!dryRun && uploads.length && !questions.length)
+          questions = await intake.runPendingQuestionBatches(false);
+        else if (!dryRun && questions.length && !uploads.length)
+          uploads = await runAutomaticUploads(repository, intake, false);
         return [...uploads, ...questions];
       },
       async automaticStaged(dryRun = true) {

@@ -409,6 +409,7 @@ export async function createProductionModelDomainPorts(
     ledger: new D1DailyUsage(db, {
       now: () => new Date(now()),
       settledUsdLimits: true,
+      disableMonetaryLimits: true,
     }),
     async resolve(input: ApprovalRequest | ResourceApprovalRequest) {
       if ("resource" in input) {
@@ -668,6 +669,7 @@ export async function createProductionModelDomainPorts(
     if (!current) return forbidden();
     account(current.principal, "own:uploads:write");
     let automaticAuthorizationHash: string | undefined;
+    let questionRunnerHash: string | undefined;
     if (automatic) {
       if (
         automatic.state !== "processing" ||
@@ -688,6 +690,13 @@ export async function createProductionModelDomainPorts(
         coursePayload: course.payload,
         courseScope: course.scopePayload,
       });
+    } else if (committedQuestions && marker?.runnerToken) {
+      // Bind prepared model work to the same slot across revalidation without
+      // adding the private runner token to the model input.
+      questionRunnerHash = await requestHash({
+        domain: "background-question-runner-v1",
+        runnerToken: marker.runnerToken,
+      });
     }
     const hash = await requestHash({
       namespace: "unnc-production-intake-model-attempt-v1",
@@ -702,6 +711,24 @@ export async function createProductionModelDomainPorts(
             : status.revision,
       attempt: status.attempt,
     });
+    let completedSingleAttempt: string | undefined;
+    if (capturedOnly && automatic && !batch && !visualBatch) {
+      const saved = await db
+        .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+        .bind(`stage2-budget:execution.${record.ownerId}.${input.operationId}`)
+        .first<{ payload: string }>();
+      if (saved) {
+        const execution = JSON.parse(saved.payload) as {
+          state?: string;
+          attemptId?: string;
+        };
+        if (
+          execution.state === "complete" &&
+          uuid.safeParse(execution.attemptId).success
+        )
+          completedSingleAttempt = execution.attemptId;
+      }
+    }
     let checks: ReturnType<typeof privateOriginalSnapshotChecks> = [];
     if (committedQuestions) {
       if (!record.pages.some((page) => page.text.trim()))
@@ -753,6 +780,10 @@ export async function createProductionModelDomainPorts(
       checks = privateOriginalSnapshotChecks(snapshot, {
         materialLifecycle: true,
       });
+      // The persisted marker binds scheduled work to its shared runner slot.
+      // Include the slot in the transactional send authorization checks.
+      if (marker?.runnerToken)
+        checks.push(...(await automaticRunnerChecks(db, marker.runnerToken)));
     }
     let image: IntakeModelContext["image"];
     let images: IntakeModelContext["images"],
@@ -1026,15 +1057,18 @@ export async function createProductionModelDomainPorts(
     const context = {
       generateExercises,
       ...(automaticAuthorizationHash ? { automaticAuthorizationHash } : {}),
+      ...(questionRunnerHash ? { questionRunnerHash } : {}),
       actor: current.principal,
       operationId: input.operationId,
-      attemptId: `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`,
+      attemptId:
+        completedSingleAttempt ??
+        `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`,
       originalSha256: record.original.serverSha256,
       ...(committedQuestions
         ? { committedQuestionGeneration: true as const }
         : {}),
       ...(recoveryOnly ? { recoveryOnly: true as const } : {}),
-      ...((batch || visualBatch) && capturedOnly
+      ...(((batch || visualBatch) && capturedOnly) || completedSingleAttempt
         ? { captureLookup: true as const }
         : {}),
       ...(image ? { image } : {}),
@@ -1458,6 +1492,7 @@ export async function createProductionModelDomainPorts(
         current.generateExercises !== context.generateExercises ||
         current.automaticAuthorizationHash !==
           context.automaticAuthorizationHash ||
+        current.questionRunnerHash !== context.questionRunnerHash ||
         current.committedQuestionGeneration !==
           context.committedQuestionGeneration ||
         current.recoveryOnly !== context.recoveryOnly ||

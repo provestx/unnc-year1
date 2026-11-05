@@ -3,6 +3,7 @@ import type { PracticeRemaining } from "../../lib/learning/client";
 import { uuid, sha256 } from "../../lib/stage2-contracts";
 import { requestHash } from "../../lib/intake/primitives";
 import { chinaDate } from "../../lib/beijing-time.mjs";
+import { DISPATCH_FENCE_ID, DISPATCH_FENCE_PAYLOAD, DISPATCH_PERMIT_PREFIX } from "./dispatch-cutover";
 import {
   parseBudgetRequest,
   parsePlatformBudgetState,
@@ -104,6 +105,7 @@ export class D1DailyUsage {
     private readonly options: {
       now?: () => Date;
       settledUsdLimits?: boolean;
+      disableMonetaryLimits?: boolean;
     } = {},
   ) {}
   private day() {
@@ -481,60 +483,83 @@ export class D1DailyUsage {
     // this request's quote. Unsettled attempts remain in the ledger for replay
     // protection, but are not claimed to be settled provider charges.
     const settledUsd = isUsd && this.options.settledUsdLimits;
-    const admission = settledUsd
-      ? `((?=0 OR (SELECT COALESCE(SUM(${activeQuestions}),0) FROM ai_daily_usage WHERE principal_key=? AND day=?)+?<=100) AND (SELECT COALESCE(SUM(${spent}),0) FROM ai_daily_usage WHERE ${usdBucket} AND substr(day,1,7)=?)<100000000 AND (SELECT COALESCE(SUM(${spent}),0) FROM ai_daily_usage WHERE ${usdBucket} AND day=?)<5000000 OR (?=1 AND ${TEMPORARY_QUOTA_SQL}))`
-      : isUsd
-        ? `((?=0 OR (SELECT COALESCE(SUM(${activeQuestions}),0) FROM ai_daily_usage WHERE principal_key=? AND day=?)+?<=100) AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE ${usdBucket} AND (substr(day,1,7)=? OR state IN ('reserved','sent','unknown')))+?<=100000000 AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE ${usdBucket} AND (day=? OR state IN ('reserved','sent','unknown')))+?<=5000000 OR (?=1 AND ${TEMPORARY_QUOTA_SQL}))`
-        : `((?=0 OR (SELECT COALESCE(SUM(${activeQuestions}),0) FROM ai_daily_usage WHERE principal_key=? AND day=?) + ? <=100) AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE ${cnyBucket} AND substr(day,1,7)=?)+?<=? AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE ${cnyBucket} AND day=?)+?<=? AND (?='upload' OR ((SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE ${cnyBucket} AND purpose='practice' AND day=?)+?<=7000000 AND 100000000-(SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE ${cnyBucket} AND substr(day,1,7)=?)>=3000000+?)) OR (?=1 AND ${TEMPORARY_QUOTA_SQL})) AND (? IS NULL OR (SELECT COUNT(*) FROM ai_daily_usage WHERE budget_binding IS NOT NULL AND state NOT IN ('prepared','imported'))<?) AND (? IS NULL OR ?<>'acceptance' OR (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE ${cnyBucket} AND json_extract(budget_binding,'$.request.budgetStage')='acceptance')+?<=?)`;
-    const values = settledUsd
+    // The production model adapter opts out of site monetary ceilings.
+    // Keep per-account question admission, policy call-count/acceptance guards,
+    // exact attempt records and conservative unknown outcomes unchanged.
+    const noMoneyAdmission = `((?=0 OR (SELECT COALESCE(SUM(${activeQuestions}),0) FROM ai_daily_usage WHERE principal_key=? AND day=?)+?<=100 OR (?=1 AND ${TEMPORARY_QUOTA_SQL})) AND (? IS NULL OR (SELECT COUNT(*) FROM ai_daily_usage WHERE budget_binding IS NOT NULL AND state NOT IN ('prepared','imported'))<?) AND (? IS NULL OR ?<>'acceptance' OR (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE ${cnyBucket} AND json_extract(budget_binding,'$.request.budgetStage')='acceptance')+?<=?))`;
+    const admission = this.options.disableMonetaryLimits
+      ? noMoneyAdmission
+      : settledUsd
+        ? `((?=0 OR (SELECT COALESCE(SUM(${activeQuestions}),0) FROM ai_daily_usage WHERE principal_key=? AND day=?)+?<=100) AND (SELECT COALESCE(SUM(${spent}),0) FROM ai_daily_usage WHERE ${usdBucket} AND substr(day,1,7)=?)<100000000 AND (SELECT COALESCE(SUM(${spent}),0) FROM ai_daily_usage WHERE ${usdBucket} AND day=?)<5000000 OR (?=1 AND ${TEMPORARY_QUOTA_SQL}))`
+        : isUsd
+          ? `((?=0 OR (SELECT COALESCE(SUM(${activeQuestions}),0) FROM ai_daily_usage WHERE principal_key=? AND day=?)+?<=100) AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE ${usdBucket} AND (substr(day,1,7)=? OR state IN ('reserved','sent','unknown')))+?<=100000000 AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE ${usdBucket} AND (day=? OR state IN ('reserved','sent','unknown')))+?<=5000000 OR (?=1 AND ${TEMPORARY_QUOTA_SQL}))`
+          : `((?=0 OR (SELECT COALESCE(SUM(${activeQuestions}),0) FROM ai_daily_usage WHERE principal_key=? AND day=?) + ? <=100) AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE ${cnyBucket} AND substr(day,1,7)=?)+?<=? AND (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE ${cnyBucket} AND day=?)+?<=? AND (?='upload' OR ((SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE ${cnyBucket} AND purpose='practice' AND day=?)+?<=7000000 AND 100000000-(SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE ${cnyBucket} AND substr(day,1,7)=?)>=3000000+?)) OR (?=1 AND ${TEMPORARY_QUOTA_SQL})) AND (? IS NULL OR (SELECT COUNT(*) FROM ai_daily_usage WHERE budget_binding IS NOT NULL AND state NOT IN ('prepared','imported'))<?) AND (? IS NULL OR ?<>'acceptance' OR (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE ${cnyBucket} AND json_extract(budget_binding,'$.request.budgetStage')='acceptance')+?<=?)`;
+    const values = this.options.disableMonetaryLimits
       ? [
           request.questions,
           request.principalKey,
           day,
           request.questions,
-          day.slice(0, 7),
-          day,
           Number(this.temporaryActive()),
+          (isUsd ? undefined : policy?.maxCalls) ?? null,
+          (isUsd ? undefined : policy?.maxCalls) ?? null,
+          (isUsd ? undefined : policy?.maxAcceptanceCostMicros) ?? null,
+          request.budgetBinding
+            ? parseBudgetRequest(JSON.parse(request.budgetBinding).request)
+                .budgetStage
+            : "standard",
+          request.reservedCostMicros,
+          (isUsd ? undefined : policy?.maxAcceptanceCostMicros) ?? null,
         ]
-      : isUsd
+      : settledUsd
         ? [
             request.questions,
             request.principalKey,
             day,
             request.questions,
             day.slice(0, 7),
-            request.reservedCostMicros,
             day,
-            request.reservedCostMicros,
             Number(this.temporaryActive()),
           ]
-        : [
-            request.questions,
-            request.principalKey,
-            day,
-            request.questions,
-            day.slice(0, 7),
-            request.reservedCostMicros,
-            Math.min(100_000_000, policy?.maxTotalCostMicros ?? 100_000_000),
-            day,
-            request.reservedCostMicros,
-            Math.min(10_000_000, policy?.maxDailyCostMicros ?? 10_000_000),
-            request.purpose,
-            day,
-            request.reservedCostMicros,
-            day.slice(0, 7),
-            request.reservedCostMicros,
-            Number(this.temporaryActive()),
-            policy?.maxCalls ?? null,
-            policy?.maxCalls ?? null,
-            policy?.maxAcceptanceCostMicros ?? null,
-            request.budgetBinding
-              ? parseBudgetRequest(JSON.parse(request.budgetBinding).request)
-                  .budgetStage
-              : "standard",
-            request.reservedCostMicros,
-            policy?.maxAcceptanceCostMicros ?? null,
-          ];
+        : isUsd
+          ? [
+              request.questions,
+              request.principalKey,
+              day,
+              request.questions,
+              day.slice(0, 7),
+              request.reservedCostMicros,
+              day,
+              request.reservedCostMicros,
+              Number(this.temporaryActive()),
+            ]
+          : [
+              request.questions,
+              request.principalKey,
+              day,
+              request.questions,
+              day.slice(0, 7),
+              request.reservedCostMicros,
+              Math.min(100_000_000, policy?.maxTotalCostMicros ?? 100_000_000),
+              day,
+              request.reservedCostMicros,
+              Math.min(10_000_000, policy?.maxDailyCostMicros ?? 10_000_000),
+              request.purpose,
+              day,
+              request.reservedCostMicros,
+              day.slice(0, 7),
+              request.reservedCostMicros,
+              Number(this.temporaryActive()),
+              policy?.maxCalls ?? null,
+              policy?.maxCalls ?? null,
+              policy?.maxAcceptanceCostMicros ?? null,
+              request.budgetBinding
+                ? parseBudgetRequest(JSON.parse(request.budgetBinding).request)
+                    .budgetStage
+                : "standard",
+              request.reservedCostMicros,
+              policy?.maxAcceptanceCostMicros ?? null,
+            ];
     const update = this.statement(
       `UPDATE ai_daily_usage SET state='reserved',day=?,reserved_at=?,sent_at=NULL,settled_at=NULL,result_hash=NULL,charged_cost_micros=NULL WHERE attempt_id=? AND state IN ('prepared','not_sent') AND sent_at IS NULL AND request_hash=? AND ${admission}`,
       day,
@@ -543,7 +568,21 @@ export class D1DailyUsage {
       hash,
       ...values,
     );
+    const permitId = `${DISPATCH_PERMIT_PREFIX}${request.attemptId}`;
+    const permitPayload = JSON.stringify({ version: 1, attemptId: request.attemptId,
+      principalKey: request.principalKey, requestHash: hash });
     const statements = [
+      // Permit and first reservation share the same D1 transaction. Without a
+      // cutover marker this is a no-op, preserving existing deployments.
+      this.statement(`INSERT INTO workbench_snapshot(id,payload) SELECT ?,? WHERE
+        EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=?) AND
+        NOT EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=?)`,
+        permitId, permitPayload, DISPATCH_FENCE_ID, DISPATCH_FENCE_PAYLOAD, permitId),
+      this.statement(`SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=?) OR
+        (EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=?) AND
+         EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=?)) THEN 1
+        ELSE json('DISPATCH_FENCE_CONFLICT') END AS verified`,
+        DISPATCH_FENCE_ID, DISPATCH_FENCE_ID, DISPATCH_FENCE_PAYLOAD, permitId, permitPayload),
       this.statement(
         "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,budget_binding,reserved_at,state) VALUES(?,?,?,?,?,?,?,?,?,'prepared') ON CONFLICT(attempt_id) DO NOTHING",
         request.attemptId,

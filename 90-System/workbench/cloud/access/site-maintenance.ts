@@ -8,6 +8,7 @@ import {
   type AccountEnv,
 } from "../accounts";
 import { readAccountAuthority } from "./grants";
+import { installOwnerDispatchFence } from "../intake/dispatch-cutover";
 import { accountLifecycleEnabled } from "./account-lifecycle";
 import { uuid } from "../../lib/stage2-contracts";
 import {
@@ -269,6 +270,7 @@ export async function withSiteMaintenanceRequest<T>(
     secret: string,
   ) => Promise<"admin" | "preview" | null>,
   work: () => Promise<T>,
+  runtime?: { versionId?: string; sourceSha?: string },
 ): Promise<T | Response> {
   if (!hasSiteMaintenance(env.DB)) return work();
   const path = new URL(request.url).pathname;
@@ -277,7 +279,11 @@ export async function withSiteMaintenanceRequest<T>(
     return Response.json(state, { headers });
   // An open site needs no maintenance exemption. Older account databases can
   // keep serving their normal routes without reading unneeded grant tables.
-  if (!state.enabled && path !== "/api/local/v2/admin/maintenance")
+  if (
+    !state.enabled &&
+    path !== "/api/local/v2/admin/maintenance" &&
+    path !== "/api/local/v2/admin/dispatch-cutover"
+  )
     return work();
   const identity = await resolveAccountIdentity(env, request, legacyRole, {
     touchSession: false,
@@ -289,14 +295,18 @@ export async function withSiteMaintenanceRequest<T>(
   const admin =
     authority?.principal.role === "platform_owner" ||
     authority?.principal.role === "administrator";
-  if (path === "/api/local/v2/admin/maintenance") {
+  if (
+    path === "/api/local/v2/admin/maintenance" ||
+    path === "/api/local/v2/admin/dispatch-cutover"
+  ) {
     if (
       !identity ||
       identity.role !== "user" ||
       authority?.principal.role !== "platform_owner"
     )
       return Response.json({ error: "没有管理权限" }, { status: 403, headers });
-    if (request.method === "GET") return Response.json(state, { headers });
+    if (request.method === "GET" && path === "/api/local/v2/admin/maintenance")
+      return Response.json(state, { headers });
     if (request.method !== "POST")
       return Response.json(
         { error: "请求方法不允许" },
@@ -327,6 +337,29 @@ export async function withSiteMaintenanceRequest<T>(
         { error: "维护说明格式不正确" },
         { status: 422, headers },
       );
+    }
+    if (path === "/api/local/v2/admin/dispatch-cutover") {
+      if (!state.enabled || !runtime?.versionId || !runtime.sourceSha)
+        return Response.json(
+          { error: "切换条件未就绪" },
+          { status: 503, headers },
+        );
+      try {
+        await installOwnerDispatchFence(env.DB, runtime, body, {
+          id: identity.id,
+          revision: authority!.ownerRevision!,
+          sessionHash: await tokenHash(identity.token),
+        });
+        return Response.json(
+          { installed: true, versionId: runtime.versionId },
+          { headers },
+        );
+      } catch {
+        return Response.json(
+          { error: "切换条件未确认" },
+          { status: 503, headers },
+        );
+      }
     }
     const parsed = stateSchema.safeParse(body);
     if (!parsed.success)
