@@ -504,3 +504,23 @@ test("known and unknown failures remain distinct without exposing input", async 
   );
   assert.ok(logs.every((line) => !line.includes("private")));
 });
+test("provider failures expose only bounded numeric service codes", async () => {
+  const logs = [];
+  await assert.rejects(
+    releasePhase(
+      "container-create",
+      async () => {
+        throw Object.assign(Error("private response"), {
+          httpStatus: 400,
+          serviceCodes: [12345, "secret", -1, 12345, 9999999999],
+        });
+      },
+      { log: (line) => logs.push(line) },
+    ),
+    (error) => error.code === "PROVIDER_HTTP_400",
+  );
+  assert.deepEqual(JSON.parse(logs[1]).providerCodes, [12345]);
+  assert.ok(
+    logs.every((line) => !line.includes("secret") && !line.includes("private")),
+  );
+});

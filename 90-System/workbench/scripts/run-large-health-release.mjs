@@ -6,6 +6,9 @@ import { inspectLargeUploadResourceBindings } from "./large-upload-resource-chec
 import { runLargePrivateHealth } from "./run-large-private-health.mjs";
 import { lease } from "../../cloud-backup/lease.mjs";
 import { reconcileLargeHealth } from "./large-release-interlock.mjs";
+import { largeReleaseCheckpointKey } from "./large-release-interlock.mjs";
+import { d1 } from "../../cloud-backup/cloud-api.mjs";
+import { closedWorkerSource } from "./large-closed-source.mjs";
 import { verifyLargeContainerApplications } from "./large-release-cloudflare-adapter.mjs";
 
 // The same lease and workflow concurrency as ordinary deployment prevent a
@@ -16,6 +19,8 @@ export async function runLargeHealthRelease({
   active = readActiveVersion,
   probe = runLargePrivateHealth,
   reconcile = reconcileLargeHealth,
+  query = d1,
+  closedSource = closedWorkerSource,
 } = {}) {
   requireDispatch(env);
   const sha = env.GITHUB_SHA;
@@ -27,12 +32,29 @@ export async function runLargeHealthRelease({
     throw Error("Another production operation holds the study lease");
   try {
     const before = await active();
+    const rows = await query("SELECT payload FROM task_sync_state WHERE id=?", [
+      largeReleaseCheckpointKey,
+    ]);
+    if (!Array.isArray(rows?.results) || rows.results.length > 1)
+      throw Error("Large checkpoint unavailable");
+    let workerSha = sha;
+    if (rows.results.length) {
+      let checkpoint;
+      try {
+        checkpoint = JSON.parse(rows.results[0].payload);
+      } catch {
+        throw Error("Large checkpoint invalid");
+      }
+      workerSha = closedSource(checkpoint, sha);
+      if (checkpoint.candidateVersionId !== before.id)
+        throw Error("Active candidate changed");
+    }
     const check = inspectLargeUploadResourceBindings(before.version);
     if (
       !check.bindingsReady ||
       !check.switchesDisabled ||
       before.version.annotations?.["workers/message"] !==
-        `UNNC Study 1.1 ${sha}`
+        `UNNC Study 1.1 ${workerSha}`
     )
       throw Error("Active closed candidate and source not confirmed");
     await lock("assert", owner);
@@ -49,7 +71,7 @@ export async function runLargeHealthRelease({
       throw Error("Active version changed during health check");
     await reconcile({
       owner,
-      sha,
+      sha: workerSha,
       active: after,
       verifyApps: verifyLargeContainerApplications,
       readActive: active,

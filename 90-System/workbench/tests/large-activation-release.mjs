@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
+import { closedWorkerSource } from "../scripts/large-closed-source.mjs";
 import { runLargeActivation } from "../scripts/run-large-activation-release.mjs";
 import {
   assertNoUnfinishedLargeRelease,
@@ -137,6 +138,7 @@ function fixture() {
   };
   return {
     args,
+    version,
     candidate,
     query,
     checkpoint: async () =>
@@ -161,6 +163,40 @@ test("activates only after read-only preflight and records final state", async (
   assert.equal((await x.checkpoint()).phase, "activation-verified");
   await assertNoUnfinishedLargeRelease({ query: x.query });
   assert.equal(x.posts(), 1);
+});
+test("activation binds a recovered old worker to the exact current release", async () => {
+  const x = fixture(),
+    old = "b".repeat(40);
+  const prior = {
+    phase: "container-create-starting",
+    requestSha256: "d".repeat(64),
+    sourceSha: old,
+    candidateVersionId: closed,
+    kind: "pdf",
+    name: "unnc-study-large-pdf",
+  };
+  const checkpoint = await x.checkpoint();
+  Object.assign(checkpoint, {
+    sourceSha: old,
+    rejectedContainerRecovery: {
+      status: 400,
+      originalRequestHashRecorded: true,
+      requestEvidenceMethod: "recorded-hash",
+      reconstructedRequestSha256: "d".repeat(64),
+      recoverySourceSha: sha,
+      recoveryRunId: "122",
+      priorCheckpoint: prior,
+    },
+  });
+  await x.query("UPDATE task_sync_state SET payload=? WHERE id=?", [
+    JSON.stringify(checkpoint),
+    largeReleaseCheckpointKey,
+  ]);
+  x.version.annotations["workers/message"] = `UNNC Study 1.1 ${old}`;
+  x.args.closedSource = (record, current) =>
+    closedWorkerSource(record, current, { run: () => "" });
+  assert.equal((await runLargeActivation(x.args)).sourceSha, sha);
+  assert.equal((await x.checkpoint()).activatedFromSourceSha, old);
 });
 test("uncertain upload is not retried and blocks ordinary deployment", async () => {
   const x = fixture();

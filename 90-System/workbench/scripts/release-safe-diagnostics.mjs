@@ -469,6 +469,7 @@ export async function releasePhase(phase, work, { log = console.log } = {}) {
   } catch (error) {
     const nested = error instanceof SafeReleaseDiagnostic ? error : null;
     let code = "UNCONFIRMED";
+    let providerCodes;
     try {
       code =
         nested?.code ??
@@ -482,6 +483,16 @@ export async function releasePhase(phase, work, { log = console.log } = {}) {
         )
           ? `PROVIDER_HTTP_${error.httpStatus}`
           : "UNCONFIRMED");
+      if (
+        /^PROVIDER_HTTP_\d{3}$/.test(code) &&
+        Array.isArray(error?.serviceCodes)
+      ) {
+        const codes = error.serviceCodes.filter(
+          (value) =>
+            Number.isSafeInteger(value) && value > 0 && value <= 999999999,
+        );
+        if (codes.length) providerCodes = [...new Set(codes)].slice(0, 10);
+      }
     } catch {
       /* Foreign error accessors never escape the safe fallback. */
     }
@@ -492,6 +503,7 @@ export async function releasePhase(phase, work, { log = console.log } = {}) {
         phase: diagnostic.phase,
         outcome: "failed",
         code: diagnostic.code,
+        ...(providerCodes ? { providerCodes } : {}),
       }),
     );
     throw diagnostic;

@@ -1,7 +1,13 @@
 // Fixed Cloudflare operations for the coordinated release. Importing this
 // module never sends a request. The caller must provide the existing durable
 // release checkpoint and source-verification functions.
-import { cloudflare, requireDispatch, workerName } from "./release-backup.mjs";
+import { createHash } from "node:crypto";
+import {
+  cloudflare,
+  ReleaseOperationError,
+  requireDispatch,
+  workerName,
+} from "./release-backup.mjs";
 import {
   readActiveVersion,
   readUploadedCandidate,
@@ -108,17 +114,52 @@ export async function createLargeContainerApplications({
   const result = [];
   for (const { kind, request } of specs) {
     await assertLease();
+    const body = JSON.stringify(request);
+    const requestSha256 = createHash("sha256").update(body).digest("hex");
     await checkpoint({
       phase: "container-create-starting",
       kind,
       name: request.name,
+      requestSha256,
     });
     // No retry: response loss is uncertain and requires reconciliation.
-    const created = await read("/containers/applications", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(request),
-    });
+    let created;
+    try {
+      created = await read("/containers/applications", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body,
+      });
+    } catch (error) {
+      // A received client-error response is distinct from a lost response. It
+      // remains an interlocked failure; it never authorizes a retry by itself.
+      if (
+        error instanceof ReleaseOperationError &&
+        Number.isInteger(error.httpStatus) &&
+        error.httpStatus >= 400 &&
+        error.httpStatus < 500
+      ) {
+        const providerCodes = Array.isArray(error.serviceCodes)
+          ? [
+              ...new Set(
+                error.serviceCodes.filter(
+                  (code) =>
+                    Number.isSafeInteger(code) && code > 0 && code <= 999999999,
+                ),
+              ),
+            ].slice(0, 10)
+          : [];
+        await checkpoint({
+          phase: "container-create-rejected",
+          kind,
+          name: request.name,
+          requestSha256,
+          httpStatus: error.httpStatus,
+          providerCodes,
+        });
+      }
+      throw error;
+    }
     if (
       typeof created?.id !== "string" ||
       !/^[A-Za-z0-9_-]{1,128}$/.test(created.id)
