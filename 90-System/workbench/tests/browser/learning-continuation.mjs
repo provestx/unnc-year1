@@ -253,6 +253,9 @@ try {
     name: "掌握情况",
     exact: true,
   });
+  // The monitor opens on the review-needed filter; this synthetic result has
+  // no review-needed questions, so inspect all questions for its evidence.
+  await evidencePanel.getByRole("button", { name: /^全部题目/ }).click();
   await evidencePanel.locator(".monitor-evidence > li").first().waitFor();
   const evidenceCount = await evidencePanel
     .locator(".monitor-evidence > li")
@@ -508,7 +511,8 @@ try {
   await page.getByRole("button", { name: "重试自动保存", exact: true }).click();
   await page
     .getByRole("region", { name: "回忆练习作答页" })
-    .getByText("作答已自动保存并确认", { exact: true })
+    .locator(".practice-save-feedback-message")
+    .filter({ hasText: "作答已自动保存并确认" })
     .waitFor();
   conflictSession = (
     await api("learning/session?sessionId=" + conflictSessionId)
@@ -543,7 +547,8 @@ try {
   await firstEditor.fill("");
   await page
     .getByRole("region", { name: "回忆练习作答页" })
-    .getByText("作答已自动保存并确认", { exact: true })
+    .locator(".practice-save-feedback-message")
+    .filter({ hasText: "作答已自动保存并确认" })
     .waitFor();
   let releaseReply, committed;
   const replyGate = new Promise((resolve) => {
@@ -569,7 +574,8 @@ try {
   releaseReply();
   await page
     .getByRole("region", { name: "回忆练习作答页" })
-    .getByText("作答已自动保存并确认", { exact: true })
+    .locator(".practice-save-feedback-message")
+    .filter({ hasText: "作答已自动保存并确认" })
     .waitFor();
   await page.unroute("**/api/local/v2/learning/answer", holdAnswerReply);
   conflictSession = (
@@ -630,7 +636,8 @@ try {
   }
   await page
     .getByRole("region", { name: "回忆练习作答页" })
-    .getByText("作答已自动保存并确认", { exact: true })
+    .locator(".practice-save-feedback-message")
+    .filter({ hasText: "作答已自动保存并确认" })
     .waitFor();
   await page.unroute("**/api/local/v2/learning/answer", loseSaveReplies);
   assert.equal(retryBodies.length, 3);

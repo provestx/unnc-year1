@@ -12,7 +12,7 @@ test(
     const fixture = await startNativeFixture({ usernames: ["provest"] });
     t.after(() => fixture.close());
     const browser = await chromium.launch({
-      executablePath: "/usr/bin/chromium",
+      executablePath: process.env.CHROMIUM_EXECUTABLE || "/usr/bin/chromium",
       args: ["--no-sandbox"],
     });
     t.after(() => browser.close());

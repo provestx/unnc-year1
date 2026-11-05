@@ -644,6 +644,25 @@ test("calendar changes select both focused today browser paths", (t) => {
   assert.equal(result.fullRegression, false);
 });
 
+test("today continuation changes select first paint and resume paths", (t) => {
+  const f = candidateFixture(t);
+  f.write("app/account/ContinueLearning.tsx", "export const value=1;\n");
+  const head = f.commit();
+  const result = selectCandidateRegression({ cwd: f.cwd, base: f.base, head });
+  for (const name of ["today-first-paint", "learning-continuation"])
+    assert.ok(result.browserFiles.includes(`tests/browser/${name}.mjs`));
+  assert.equal(result.fullRegression, false);
+  f.write("cloud/learning/repository.ts", "export const value=1;\n");
+  const serviceHead = f.commit();
+  const service = selectCandidateRegression({
+    cwd: f.cwd,
+    base: head,
+    head: serviceHead,
+  });
+  for (const name of ["today-first-paint", "learning-continuation"])
+    assert.ok(service.browserFiles.includes(`tests/browser/${name}.mjs`));
+});
+
 test("release selects the whole live-to-candidate cumulative delta across multiple merged features", (t) => {
   const f = candidateFixture(t);
   f.write("cloud/learning/session.ts", "export const value=2;\n");

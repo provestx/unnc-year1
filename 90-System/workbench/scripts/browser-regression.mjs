@@ -58,6 +58,8 @@ export const browserRegressionNames = Object.freeze([
   "large-upload-selection",
   "today-calendar",
   "calendar-independent-reads",
+  "today-first-paint",
+  "learning-continuation",
 ]);
 export function selectBrowserRegression(cwd = process.cwd()) {
   const files = browserRegressionNames.map(

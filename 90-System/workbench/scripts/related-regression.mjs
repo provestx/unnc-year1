@@ -395,6 +395,10 @@ export async function resolveReleaseBaseline({ fetcher = fetch } = {}) {
 
 const browserDomains = [
   [
+    /^(?:app\/(?:page\.tsx|today-workspace\.css|account\/(?:AccountToday|ContinueLearning)\.tsx)|cloud\/learning\/(?:repository|service)\.ts|lib\/learning\/(?:client|continuation|domain)\.ts)$/i,
+    ["today-first-paint", "learning-continuation"],
+  ],
+  [
     /(?:LearningCalendar|TodayCalendar|today-calendar|calendar-provenance)/i,
     ["today-calendar", "calendar-independent-reads"],
   ],
