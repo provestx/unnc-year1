@@ -725,6 +725,8 @@ test("candidate gateway rejects wrong worker or source before touching database"
     [versionId, "cd".repeat(20), "/api/local/v2/intake/large-part"],
     [undefined, syntheticCommit, "/api/local/v2/intake/large-part"],
     [versionId, syntheticCommit, "/api/local/v2/admin/maintenance"],
+    [versionId, syntheticCommit, "/api/local/v2/intake/confirm"],
+    [versionId, syntheticCommit, "/api/local/v2/materials/archived-ocr"],
   ]) {
     const env = {
       WORKER_VERSION_METADATA: { id: actual },

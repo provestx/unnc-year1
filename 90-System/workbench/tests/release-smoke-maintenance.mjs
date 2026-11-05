@@ -394,7 +394,12 @@ test("candidate advancement requires maintenance, registered smoke identity, csr
   await f.run(
     "INSERT INTO task_sync_state(id,payload) VALUES(?,?)",
     `range-candidate:run:${runId}`,
-    JSON.stringify({ ...binding, accountId: ALICE, operationId }),
+    JSON.stringify({
+      ...binding,
+      accountId: ALICE,
+      operationId,
+      state: "active",
+    }),
   );
   const calls = [];
   let expireDuring = false;
@@ -421,6 +426,18 @@ test("candidate advancement requires maintenance, registered smoke identity, csr
   assert.notEqual((await upload(false)).status, 200);
   assert.notEqual((await upload(true, crypto.randomUUID())).status, 200);
   assert.equal((await upload(true)).status, 200);
+  await f.run(
+    "UPDATE task_sync_state SET payload=json_set(payload, '$.state', 'complete') WHERE id=?",
+    `range-candidate:run:${runId}`,
+  );
+  assert.notEqual((await upload(true)).status, 200);
+  await f.run(
+    "UPDATE task_sync_state SET payload=json_set(payload, '$.state', 'active') WHERE id=?",
+    `range-candidate:run:${runId}`,
+  );
+  await f.set({ ...state, enabled: false });
+  assert.notEqual((await upload(true)).status, 200);
+  await f.set(state);
   assert.deepEqual(calls, [["upload", operationId]]);
   calls.length = 0;
   async function invoke(
@@ -539,7 +556,12 @@ test("registered provest owner advances only its exact candidate operation", asy
   await f.run(
     "INSERT INTO task_sync_state(id,payload) VALUES(?,?)",
     `range-candidate:run:${runId}`,
-    JSON.stringify({ ...binding, accountId: OWNER, operationId }),
+    JSON.stringify({
+      ...binding,
+      accountId: OWNER,
+      operationId,
+      state: "active",
+    }),
   );
   let calls = 0;
   let uploads = 0;

@@ -55,7 +55,7 @@ function smokePermission(db: D1Database, smoke: SmokeContext) {
         smoke.candidate
           ? `AND EXISTS(SELECT 1 FROM task_sync_state mnt WHERE mnt.id='site:maintenance' AND json_valid(mnt.payload) AND json_extract(mnt.payload,'$.enabled')=1) AND EXISTS(SELECT 1 FROM study_writer_lease l JOIN task_sync_state e ON e.id=? JOIN task_sync_state c ON c.id=? WHERE l.id='study' AND l.owner=? AND l.expires_at>${currentTime}
         AND json_valid(e.payload) AND json_extract(e.payload,'$.runId')=? AND json_extract(e.payload,'$.leaseOwner')=? AND json_extract(e.payload,'$.candidateId')=? AND json_extract(e.payload,'$.sourceSha')=?
-        AND json_valid(c.payload) AND json_extract(c.payload,'$.runId')=? AND json_extract(c.payload,'$.leaseOwner')=? AND json_extract(c.payload,'$.candidateId')=? AND json_extract(c.payload,'$.sourceSha')=? AND json_extract(c.payload,'$.accountId')=u.id AND json_extract(c.payload,'$.operationId')=?
+        AND json_valid(c.payload) AND json_extract(c.payload,'$.state')='active' AND json_extract(c.payload,'$.runId')=? AND json_extract(c.payload,'$.leaseOwner')=? AND json_extract(c.payload,'$.candidateId')=? AND json_extract(c.payload,'$.sourceSha')=? AND json_extract(c.payload,'$.accountId')=u.id AND json_extract(c.payload,'$.operationId')=?
         ${smoke.candidate.intakeId ? "AND EXISTS(SELECT 1 FROM material_large_upload_operations m WHERE m.owner_id=u.id AND m.operation_id=? AND json_valid(m.payload) AND json_extract(m.payload,'$.publishedIntakeId')=?)" : ""})`
           : ""
       }
@@ -323,11 +323,17 @@ export async function withSiteMaintenanceRequest<T>(
     ) => Promise<readonly string[]>;
   },
 ): Promise<T | Response> {
-  if (!hasSiteMaintenance(env.DB)) return work();
+  if (!hasSiteMaintenance(env.DB)) {
+    if (runtime?.candidateRequest && request.method === "POST")
+      return new Response(null, { status: 404, headers });
+    return work();
+  }
   const path = new URL(request.url).pathname;
   const state = await readSiteMaintenance(env.DB);
   if (path === "/api/public/maintenance" && request.method === "GET")
     return Response.json(state, { headers });
+  if (runtime?.candidateRequest && request.method === "POST" && !state.enabled)
+    return new Response(null, { status: 404, headers });
   // An open site needs no maintenance exemption. Older account databases can
   // keep serving their normal routes without reading unneeded grant tables.
   if (
@@ -500,6 +506,14 @@ export async function withSiteMaintenanceRequest<T>(
         !/\.[a-z0-9]+$/i.test(path)))
   )
     return siteMaintenanceResponse(state, read, request.method === "HEAD");
+  // Candidate writes must never fall back to normal owner permissions when
+  // maintenance ends or the temporary smoke registration expires.
+  if (
+    runtime?.candidateRequest &&
+    request.method === "POST" &&
+    (!state.enabled || !smoke)
+  )
+    return new Response(null, { status: 404, headers });
   const next = new Map(contexts.getStore());
   next.set(env.DB, {
     permission: admin || smoke || false,

@@ -25,13 +25,7 @@ const postPaths = new Set([
   "/api/local/v2/intake/large-part",
   "/api/local/v2/intake/large-finish",
   "/api/local/v2/intake/large-publish",
-  "/api/local/v2/intake/large-restart",
-  "/api/local/v2/intake/draft",
-  "/api/local/v2/intake/confirm",
   "/api/local/v2/intake/candidate-advance",
-  "/api/local/v2/materials/archived-ocr",
-  "/api/local/v2/materials/archived-ocr-page",
-  "/api/local/v2/materials/archived-ocr-advance",
 ]);
 export function routeRangeCandidateRequest(
   request: Request,
