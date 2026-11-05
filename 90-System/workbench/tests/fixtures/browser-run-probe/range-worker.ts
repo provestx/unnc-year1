@@ -1,0 +1,123 @@
+// Preview-only probe: fixed synthetic bytes, no request body, application data,
+// external model, D1, R2 or production binding is accessed.
+import { launch } from "@cloudflare/playwright";
+import { createBrowserRunRangeRenderers } from "../../../cloud/intake/large-range-browser-run";
+import { parseLargeOfficeRanges } from "../../../lib/intake/parsing";
+import { officeSample } from "../stage2-dataset.mjs";
+import { builtRangePdfAssets } from "virtual:workbench-range-pdf-assets";
+
+export function scannedPdf(): Uint8Array {
+  const pixels = "\xff\xff\xff";
+  const content = "q 64 0 0 64 0 0 cm /Im0 Do Q";
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 64 64] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>",
+    `<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length 3 >>\nstream\n${pixels}\nendstream`,
+    `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
+  ];
+  let pdf = "%PDF-1.7\n";
+  const offsets = [0];
+  objects.forEach((object, i) => {
+    offsets.push(pdf.length);
+    pdf += `${i + 1} 0 obj\n${object}\nendobj\n`;
+  });
+  const xref = pdf.length;
+  pdf +=
+    `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n` +
+    offsets
+      .slice(1)
+      .map((x) => `${String(x).padStart(10, "0")} 00000 n \n`)
+      .join("") +
+    `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Uint8Array.from(pdf, (c) => c.charCodeAt(0));
+}
+async function fixedSource(bytes: Uint8Array) {
+  const hash = Array.from(
+    new Uint8Array(
+      await crypto.subtle.digest("SHA-256", new Uint8Array(bytes)),
+    ),
+  )
+    .map((n) => n.toString(16).padStart(2, "0"))
+    .join("");
+  return {
+    byteLength: bytes.length,
+    serverSha256: hash,
+    async read(offset: number, length: number) {
+      return bytes.slice(offset, offset + length);
+    },
+  };
+}
+export default {
+  async fetch(request: Request, env: { SYNTHETIC_BROWSER: unknown }) {
+    const path = new URL(request.url).pathname;
+    if (
+      request.method !== "GET" ||
+      !["/pdf", "/docx", "/pptx", "/image"].includes(path)
+    )
+      return new Response("Not found", { status: 404 });
+    try {
+      if (path === "/docx" || path === "/pptx") {
+        const extension = path.slice(1),
+          source = await fixedSource(officeSample(extension));
+        const value = await parseLargeOfficeRanges(
+          source,
+          `synthetic.${extension}`,
+          request.signal,
+        );
+        return Response.json({
+          ok: true,
+          format: extension,
+          units: value.pages.length,
+          containsSyntheticText: value.pages.some((page) =>
+            page.text.includes("SYNTHETIC"),
+          ),
+        });
+      }
+      const assets = builtRangePdfAssets();
+      const renderer = createBrowserRunRangeRenderers(
+        env.SYNTHETIC_BROWSER,
+        (binding, options) => launch(binding as never, options) as never,
+        assets,
+      );
+      if (path === "/pdf") {
+        const value = await renderer.pdf.render(
+          await fixedSource(scannedPdf()),
+          1,
+          request.signal,
+        );
+        return Response.json({
+          ok: true,
+          format: "scanned_pdf",
+          page: value.page,
+          pageCount: value.pageCount,
+          mediaType: value.mediaType,
+          previewBytes: value.bytes.length,
+        });
+      }
+      const bytes = Uint8Array.from(
+        Buffer.from(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAEElEQVR4nAEFAPr/AP////8J+wP9VTpU8gAAAABJRU5ErkJggg==",
+          "base64",
+        ),
+      );
+      const value = await renderer.image.render(
+        await fixedSource(bytes),
+        "synthetic.png",
+        request.signal,
+      );
+      return Response.json({
+        ok: true,
+        format: "png",
+        sourceType: value.sourceMediaType,
+        previewType: value.mediaType,
+        previewBytes: value.bytes.length,
+      });
+    } catch {
+      return Response.json(
+        { ok: false, stage: path.slice(1) },
+        { status: 503 },
+      );
+    }
+  },
+};

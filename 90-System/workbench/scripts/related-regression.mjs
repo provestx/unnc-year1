@@ -12,6 +12,10 @@ const suite = /^tests\/(?:[^/]+|preflight\/[^/]+)\.mjs$/;
 const code = /\.(?:[cm]?[jt]sx?|json|sql|css|yml)$/;
 const domains = [
   [
+    /^(?:scripts\/prepare-range-browser-probe\.mjs|tests\/fixtures\/browser-run-probe\/range-worker\.ts)$/,
+    ["range-browser-probe"],
+  ],
+  [
     /^scripts\/(?:release-range-browser-binding|release-retained-upload|deploy-quick|range-activation-readiness)\.mjs$/,
     [
       "release-range-browser-binding",
