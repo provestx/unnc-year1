@@ -82,3 +82,107 @@ test("health recovery verifies applications and atomically resolves only the act
   assert.equal(await reconcileLargeHealth(options), true);
   await assertNoUnfinishedLargeRelease({ query });
 });
+
+test("unknown upload observation preserves the blocking phase and requires matching state, lease and maintenance", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const {
+    recordUnknownUploadObservation,
+    largeReleaseCheckpointKey,
+    assertNoUnfinishedLargeRelease,
+  } = await import("../scripts/large-release-interlock.mjs");
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec(
+      "CREATE TABLE task_sync_state(id TEXT PRIMARY KEY,payload TEXT NOT NULL);CREATE TABLE study_writer_lease(id TEXT PRIMARY KEY,owner TEXT NOT NULL,expires_at INTEGER NOT NULL)",
+    );
+    const sha = "a".repeat(40),
+      id = "11111111-1111-4111-8111-111111111111",
+      account = (await import("../scripts/release-backup.mjs")).accountId;
+    const images = Object.fromEntries(
+      ["pdf", "office", "image"].map((kind) => [
+        kind,
+        `registry.cloudflare.com/${account}/unnc-${kind}@sha256:${"c".repeat(64)}`,
+      ]),
+    );
+    const record = {
+      phase: "upload-starting",
+      sourceSha: sha,
+      runId: "123",
+      owner: "old",
+      activeVersionId: id,
+      images,
+    };
+    db.prepare("INSERT INTO task_sync_state VALUES(?,?)").run(
+      largeReleaseCheckpointKey,
+      JSON.stringify(record),
+    );
+    db.prepare("INSERT INTO task_sync_state VALUES('site:maintenance',?)").run(
+      '{"enabled":true}',
+    );
+    db.prepare("INSERT INTO study_writer_lease VALUES('study','new',?)").run(
+      Date.now() + 60000,
+    );
+    const query = async (sql, params = []) => ({
+      results: /^\s*SELECT/i.test(sql)
+        ? db.prepare(sql).all(...params)
+        : (db.prepare(sql).run(...params), []),
+    });
+    const state = {
+      active: { id, version: { resources: { bindings: [] } } },
+      latestVersionId: id,
+      migrationTag: "v1",
+    };
+    const options = {
+      query,
+      owner: "new",
+      runId: "124",
+      sha,
+      expectedRunId: "123",
+      expectedActiveVersion: id,
+      readState: async () => state,
+      verifySource: async () => {},
+      verifyImages: async () => true,
+      verifyContainers: async () => true,
+    };
+    const result = await recordUnknownUploadObservation(options);
+    assert.deepEqual(result, {
+      phase: "upload-starting",
+      outcome: "upload-result-unknown",
+      retryAllowed: false,
+    });
+    const current = JSON.parse(
+      db
+        .prepare("SELECT payload FROM task_sync_state WHERE id=?")
+        .get(largeReleaseCheckpointKey).payload,
+    );
+    assert.equal(current.phase, "upload-starting");
+    assert.equal(current.uploadObservations.length, 1);
+    await assert.rejects(assertNoUnfinishedLargeRelease({ query }));
+    await assert.rejects(recordUnknownUploadObservation(options));
+    await assert.rejects(
+      recordUnknownUploadObservation({
+        ...options,
+        runId: "125",
+        readState: async () => ({
+          ...state,
+          latestVersionId: "22222222-2222-4222-8222-222222222222",
+        }),
+      }),
+    );
+    await assert.rejects(
+      recordUnknownUploadObservation({
+        ...options,
+        runId: "125",
+        owner: "wrong",
+      }),
+    );
+    db.prepare(
+      "UPDATE task_sync_state SET payload=? WHERE id='site:maintenance'",
+    ).run('{"enabled":false}');
+    await assert.rejects(
+      recordUnknownUploadObservation({ ...options, runId: "125" }),
+    );
+  } finally {
+    db.close();
+  }
+});
