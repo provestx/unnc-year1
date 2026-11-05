@@ -41,7 +41,8 @@ test("fresh review plan displays while calendar activity is delayed", async (t) 
     calendarRequests = 0,
     notModified = 0,
     title = "Source",
-    wrongOwner = false;
+    wrongOwner = false,
+    race = null;
   const provenance = () => ({
     ownerId: wrongOwner ? "55555555-5555-4555-8555-555555555555" : owner,
     materials: [{ materialVersionId: material, title, courseId: null }],
@@ -63,6 +64,26 @@ test("fresh review plan displays while calendar activity is delayed", async (t) 
     response.setHeader("Content-Type", "application/json");
     if (u.pathname.endsWith("/calendar-provenance")) {
       sourceRequests++;
+      if (race) {
+        const initial = ++race.sourceCount === 1;
+        const snapshot = {
+          ...provenance(),
+          materials: [
+            {
+              materialVersionId: material,
+              title: initial ? "Old" : "Newest",
+              courseId: null,
+            },
+          ],
+        };
+        await (initial ? race.source.promise : race.recheck.promise);
+        return response.end(
+          JSON.stringify({
+            contractVersion: "unnc-stage2-v1",
+            provenance: snapshot,
+          }),
+        );
+      }
       if (failSource) {
         response.statusCode = 503;
         return response.end("{}");
@@ -76,6 +97,27 @@ test("fresh review plan displays while calendar activity is delayed", async (t) 
     }
     if (u.pathname.endsWith("/calendar")) {
       calendarRequests++;
+      if (race) {
+        const snapshot = {
+          ...provenance(),
+          materials: [
+            { materialVersionId: material, title: "New", courseId: null },
+          ],
+        };
+        await race.calendar.promise;
+        return response.end(
+          JSON.stringify({
+            contractVersion: "unnc-stage2-v1",
+            calendar: {
+              from: u.searchParams.get("from"),
+              to: u.searchParams.get("to"),
+              coverage: "complete",
+              activity: {},
+              provenance: snapshot,
+            },
+          }),
+        );
+      }
       if (denyCalendar || failCalendar) {
         response.statusCode = denyCalendar ? 401 : 503;
         return response.end("{}");
@@ -152,8 +194,7 @@ test("fresh review plan displays while calendar activity is delayed", async (t) 
     return new Promise((resolve) => server.close(resolve));
   });
   const browser = await chromium.launch({
-    executablePath:
-      process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || "/usr/bin/chromium",
+    executablePath: process.env.CHROMIUM_EXECUTABLE || "/usr/bin/chromium",
     args: ["--no-sandbox"],
   });
   t.after(() => browser.close());
@@ -250,6 +291,54 @@ test("fresh review plan displays while calendar activity is delayed", async (t) 
     .waitFor();
   assert.equal(notModified, 1);
   assert.equal(sourceRequests, 0);
+
+  // Both endpoints can take snapshots in either order and return in the
+  // opposite order. Conflicting snapshots must be re-read after both finish.
+  const deferred = () => {
+    let resolve;
+    const promise = new Promise((done) => {
+      resolve = done;
+    });
+    return { promise, resolve };
+  };
+  for (const first of ["calendar", "source"]) {
+    race = {
+      calendar: deferred(),
+      source: deferred(),
+      recheck: deferred(),
+      sourceCount: 0,
+    };
+    const initialSource = page.waitForRequest((request) =>
+      new URL(request.url()).pathname.endsWith("/calendar-provenance"),
+    );
+    await page.reload();
+    await initialSource;
+    await page
+      .getByRole("group", { name: "日历模块" })
+      .getByRole("button", { name: "任务", exact: true })
+      .click();
+    race[first].resolve();
+    await page
+      .getByRole("button", { name: /Independent synthetic task/ })
+      .getByText(first === "calendar" ? "来源：New" : "来源：Old", {
+        exact: true,
+      })
+      .waitFor();
+    const recheck = page.waitForRequest((request) =>
+      new URL(request.url()).pathname.endsWith("/calendar-provenance"),
+    );
+    race[first === "calendar" ? "source" : "calendar"].resolve();
+    await recheck;
+    assert.equal(await page.getByText("来源：Old", { exact: true }).count(), 0);
+    assert.equal(await page.getByText("来源：New", { exact: true }).count(), 0);
+    race.recheck.resolve();
+    await page
+      .getByRole("button", { name: /Independent synthetic task/ })
+      .getByText("来源：Newest", { exact: true })
+      .waitFor();
+    assert.equal(race.sourceCount, 2);
+  }
+  race = null;
 
   // A failed activity endpoint still starts the separately authorized source
   // endpoint, so tasks can be shown without inventing activity coverage.

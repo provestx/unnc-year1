@@ -634,6 +634,16 @@ function candidateFixture(t) {
   return { ...f, base };
 }
 
+test("calendar changes select both focused today browser paths", (t) => {
+  const f = candidateFixture(t);
+  f.write("app/account/LearningCalendar.tsx", "export const value=1;\n");
+  const head = f.commit();
+  const result = selectCandidateRegression({ cwd: f.cwd, base: f.base, head });
+  for (const name of ["today-calendar", "calendar-independent-reads"])
+    assert.ok(result.browserFiles.includes(`tests/browser/${name}.mjs`));
+  assert.equal(result.fullRegression, false);
+});
+
 test("release selects the whole live-to-candidate cumulative delta across multiple merged features", (t) => {
   const f = candidateFixture(t);
   f.write("cloud/learning/session.ts", "export const value=2;\n");

@@ -395,6 +395,10 @@ export async function resolveReleaseBaseline({ fetcher = fetch } = {}) {
 
 const browserDomains = [
   [
+    /(?:LearningCalendar|TodayCalendar|today-calendar|calendar-provenance)/i,
+    ["today-calendar", "calendar-independent-reads"],
+  ],
+  [
     /(?:use-retained-state|device-result-cache|HistoryWarmup|CourseMonitor|course-catalog-read|learning|practice)/i,
     [
       "course-cold-warm",

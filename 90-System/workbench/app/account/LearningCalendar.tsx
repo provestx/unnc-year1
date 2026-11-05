@@ -315,6 +315,9 @@ function OwnedLearningCalendar({
     const controller = new AbortController();
     const reads = monthReads.current;
     let sourceReceived = false;
+    let calendarSource: CalendarProvenance | undefined;
+    let fallbackSource: CalendarProvenance | undefined;
+    let reconciling = false;
     readController.current = controller;
     void Promise.resolve().then(() => {
       if (controller.signal.aborted) return;
@@ -401,9 +404,28 @@ function OwnedLearningCalendar({
         .then((result) => result.value);
     };
     let sourceReadStarted = false;
-    function startProvenance() {
+    function reconcileSources() {
       if (
-        sourceReadStarted ||
+        reconciling ||
+        !calendarSource ||
+        !fallbackSource ||
+        JSON.stringify(calendarSource) === JSON.stringify(fallbackSource)
+      )
+        return;
+      // Neither endpoint supplies an ordered revision. A read begun after both
+      // responses is the only safe tie-breaker for overlapping snapshots.
+      reconciling = true;
+      actionProvenance.current = null;
+      setResult((current) =>
+        current?.range === range
+          ? { ...current, value: { ...current.value, provenance: undefined } }
+          : current,
+      );
+      startProvenance(true);
+    }
+    function startProvenance(reconcile = false) {
+      if (
+        (sourceReadStarted && !reconcile) ||
         controller.signal.aborted ||
         calendarWriteBlocked(writeScope)
       )
@@ -441,6 +463,7 @@ function OwnedLearningCalendar({
             return;
           sourceReceived = true;
           setSourceError(false);
+          if (!reconcile) fallbackSource = value.provenance;
           actionProvenance.current = value.provenance;
           setResult((current) =>
             current?.range === range
@@ -450,6 +473,7 @@ function OwnedLearningCalendar({
                 }
               : current,
           );
+          if (!reconcile) reconcileSources();
         })
         .catch(() => {
           // A failed fallback cannot invent source visibility. The calendar
@@ -487,6 +511,7 @@ function OwnedLearningCalendar({
           if (value.provenance) {
             clearTimeout(sourceTimer);
             setSourceError(false);
+            calendarSource = value.provenance;
           } else startProvenance();
           if (!sourceReceived && value.provenance)
             actionProvenance.current = value.provenance;
@@ -506,6 +531,7 @@ function OwnedLearningCalendar({
                 }
               : current,
           );
+          reconcileSources();
         }
       })
       .catch(() => {
