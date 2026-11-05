@@ -488,6 +488,131 @@ test("candidate advancement requires maintenance, registered smoke identity, csr
   assert.equal(calls.length, 1);
 });
 
+test("registered provest owner advances only its exact candidate operation", async (t) => {
+  const f = await fixture(t);
+  await f.run("UPDATE auth_users SET username='provest' WHERE id=?", OWNER);
+  await f.run(
+    "UPDATE account_profiles SET display_username='provest' WHERE user_id=?",
+    OWNER,
+  );
+  await f.set(state);
+  await f.run(
+    "INSERT INTO task_sync_state(id,payload) VALUES(?,?)",
+    f.api.RELEASE_SMOKE_KEY,
+    JSON.stringify({
+      accountId: OWNER,
+      username: "provest",
+      expiresAt: new Date(Date.now() + 60000).toISOString(),
+    }),
+  );
+  const intakeId = crypto.randomUUID(),
+    operationId = crypto.randomUUID(),
+    runId = "123",
+    leaseOwner = "test:123",
+    versionId = crypto.randomUUID(),
+    sourceSha = "a".repeat(40);
+  const binding = { runId, leaseOwner, candidateId: versionId, sourceSha };
+  await f.run(
+    "CREATE TABLE IF NOT EXISTS material_large_upload_operations(owner_id TEXT,operation_id TEXT,payload TEXT)",
+  );
+  await f.run(
+    "INSERT INTO material_large_upload_operations VALUES(?,?,?)",
+    OWNER,
+    operationId,
+    JSON.stringify({ publishedIntakeId: intakeId }),
+  );
+  await f.run(
+    "INSERT INTO study_writer_lease(id,owner,expires_at) VALUES('study',?,?)",
+    leaseOwner,
+    Date.now() + 60000,
+  );
+  await f.run(
+    "INSERT INTO task_sync_state(id,payload) VALUES(?,?)",
+    `scan-cutover:release-evidence:v1:${runId}`,
+    JSON.stringify(binding),
+  );
+  await f.run(
+    "INSERT INTO task_sync_state(id,payload) VALUES(?,?)",
+    `range-candidate:run:${runId}`,
+    JSON.stringify({ ...binding, accountId: OWNER, operationId }),
+  );
+  let calls = 0;
+  let uploads = 0;
+  let revokeDuringAdvance = false;
+  const upload = async (op = operationId) => {
+    const req = await f.scopedRequest(OWNER, "/intake/large-start", {
+      method: "POST",
+      input: { operationId: op },
+    });
+    req.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(OWNER));
+    req.headers.set("X-Range-Acceptance-Run", runId);
+    req.headers.set("X-Range-Acceptance-Lease", leaseOwner);
+    return f.api.withSiteMaintenanceRequest(
+      req,
+      f.env,
+      f.api.sessionRole,
+      async () => {
+        uploads++;
+        return new Response("ok");
+      },
+      { candidateRequest: true, versionId, sourceSha },
+    );
+  };
+  const invoke = async (actor, candidateRequest, op = operationId) => {
+    const req = await f.scopedRequest(actor, "/intake/candidate-advance", {
+      method: "POST",
+      input: { intakeId, operationId: op, runId, leaseOwner },
+    });
+    req.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(actor));
+    return f.api.withSiteMaintenanceRequest(
+      req,
+      f.env,
+      f.api.sessionRole,
+      async () => new Response("unexpected", { status: 418 }),
+      {
+        candidateRequest,
+        versionId,
+        sourceSha,
+        advanceCandidate: async (owner, id) => {
+          if (revokeDuringAdvance) {
+            const checks = f.api.siteMaintenanceOpenChecks(f.DB);
+            await f.run(
+              "UPDATE platform_owner SET user_id=? WHERE singleton=1",
+              BOB,
+            );
+            const value = await f.DB.prepare(checks[0].sql)
+              .bind(...checks[0].bindings)
+              .first();
+            assert.equal(Object.values(value)[0], 0);
+            await f.api.assertMaintenanceOpen(f.DB);
+          }
+          calls++;
+          assert.equal(owner, OWNER);
+          return [id];
+        },
+      },
+    );
+  };
+  assert.equal((await upload()).status, 200);
+  assert.notEqual((await upload(crypto.randomUUID())).status, 200);
+  assert.equal((await invoke(OWNER, true)).status, 200);
+  assert.notEqual((await invoke(OWNER, true, crypto.randomUUID())).status, 200);
+  assert.notEqual((await invoke(OWNER, false)).status, 200);
+  assert.notEqual((await invoke(BOB, true)).status, 200);
+  revokeDuringAdvance = true;
+  assert.notEqual((await invoke(OWNER, true)).status, 200);
+  await f.run("UPDATE platform_owner SET user_id=? WHERE singleton=1", OWNER);
+  await f.run(
+    "DELETE FROM task_sync_state WHERE id=?",
+    f.api.RELEASE_SMOKE_KEY,
+  );
+  assert.notEqual((await invoke(OWNER, true)).status, 200);
+  assert.notEqual((await upload()).status, 200);
+  assert.equal(calls, 1);
+  assert.equal(uploads, 1);
+  assert.equal((await f.api.readSiteMaintenance(f.DB)).enabled, true);
+});
+
 test("malformed maintenance state closes ordinary writes while native owner can repair it with normal CSRF", async (t) => {
   const f = await fixture(t);
   for (const broken of [

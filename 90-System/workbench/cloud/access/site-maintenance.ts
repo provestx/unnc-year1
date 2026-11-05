@@ -21,7 +21,7 @@ export const RELEASE_SMOKE_KEY = "site:release-smoke";
 const smokeSchema = z
   .object({
     accountId: uuid,
-    username: z.literal("release_smoke"),
+    username: z.enum(["release_smoke", "provest"]),
     expiresAt: z.string().datetime(),
   })
   .strict();
@@ -48,7 +48,8 @@ function smokePermission(db: D1Database, smoke: SmokeContext) {
     sql: `EXISTS(SELECT 1 FROM task_sync_state r JOIN auth_users u ON u.id=?
       JOIN auth_sessions s ON s.user_id=u.id WHERE r.id=? AND r.payload=?
       AND julianday(json_extract(r.payload,'$.expiresAt'))>julianday('now')
-      AND u.username='release_smoke' AND u.role='user'
+      AND u.username=json_extract(r.payload,'$.username') AND u.role='user'
+      AND (u.username='release_smoke' OR (u.username='provest' AND EXISTS(SELECT 1 FROM platform_owner o WHERE o.singleton=1 AND o.user_id=u.id)))
       AND s.token_hash=? AND s.role='user' AND ${currentSession}
       ${
         smoke.candidate
@@ -447,10 +448,12 @@ export async function withSiteMaintenanceRequest<T>(
   let smoke: SmokeContext | undefined;
   if (
     state.enabled &&
-    !admin &&
     identity?.role === "user" &&
     !identity.legacy &&
-    identity.usernameNormalized === "release_smoke" &&
+    ((identity.usernameNormalized === "release_smoke" && !admin) ||
+      (identity.usernameNormalized === "provest" &&
+        authority?.principal.role === "platform_owner" &&
+        runtime?.candidateRequest === true)) &&
     /^v2\.[a-f0-9]{64}$/.test(identity.token)
   ) {
     const registered = await env.DB.prepare(
@@ -502,6 +505,13 @@ export async function withSiteMaintenanceRequest<T>(
     permission: admin || smoke || false,
     state,
   });
+  if (
+    state.enabled &&
+    runtime?.candidateRequest &&
+    path.startsWith("/api/local/v2/intake/large-") &&
+    !smoke
+  )
+    return new Response(null, { status: 404, headers });
   // A smoke upload in maintenance must be the registered operation on the
   // exact candidate. Ordinary active-version routes cannot create the same
   // operation and later present it as candidate evidence.

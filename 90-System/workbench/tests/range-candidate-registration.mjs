@@ -5,13 +5,14 @@ import { randomUUID } from "node:crypto";
 import {
   registerCandidateOperation,
   completeCandidateOperation,
+  registerExistingOwnerCandidate,
 } from "../scripts/range-candidate-registration.mjs";
 
 test("candidate registration creates one new run-bound operation under the exact live lease", async (t) => {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
   db.exec(
-    "CREATE TABLE task_sync_state(id TEXT PRIMARY KEY,payload TEXT);CREATE TABLE study_writer_lease(id TEXT PRIMARY KEY,owner TEXT,expires_at INTEGER);CREATE TABLE auth_users(id TEXT PRIMARY KEY,username TEXT,role TEXT);CREATE TABLE material_large_upload_operations(owner_id TEXT,operation_id TEXT,payload TEXT);CREATE TABLE material_intakes(owner_id TEXT,intake_id TEXT,state TEXT,payload TEXT)",
+    "CREATE TABLE task_sync_state(id TEXT PRIMARY KEY,payload TEXT);CREATE TABLE study_writer_lease(id TEXT PRIMARY KEY,owner TEXT,expires_at INTEGER);CREATE TABLE auth_users(id TEXT PRIMARY KEY,username TEXT,role TEXT);CREATE TABLE platform_owner(singleton INTEGER,user_id TEXT);CREATE TABLE material_large_upload_operations(owner_id TEXT,operation_id TEXT,payload TEXT);CREATE TABLE material_intakes(owner_id TEXT,intake_id TEXT,state TEXT,payload TEXT)",
   );
   const accountId = randomUUID(),
     candidateVersionId = randomUUID(),
@@ -169,5 +170,114 @@ test("candidate registration creates one new run-bound operation under the exact
       .prepare("SELECT count(*) n FROM task_sync_state WHERE id=?")
       .get(`range-candidate:run:${runId}`).n,
     0,
+  );
+});
+
+test("existing provest owner can be registered for a bounded candidate without changing accounts or sessions", async (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec(
+    "CREATE TABLE task_sync_state(id TEXT PRIMARY KEY,payload TEXT);CREATE TABLE study_writer_lease(id TEXT PRIMARY KEY,owner TEXT,expires_at INTEGER);CREATE TABLE auth_users(id TEXT PRIMARY KEY,username TEXT,role TEXT);CREATE TABLE platform_owner(singleton INTEGER,user_id TEXT)",
+  );
+  const accountId = randomUUID(),
+    candidateVersionId = randomUUID(),
+    sourceSha = "a".repeat(40),
+    runId = "234",
+    leaseOwner = "release:234";
+  const put = db.prepare("INSERT INTO task_sync_state VALUES(?,?)");
+  put.run("site:maintenance", JSON.stringify({ enabled: true }));
+  put.run(
+    `scan-cutover:release-evidence:v1:${runId}`,
+    JSON.stringify({
+      sourceSha,
+      candidateId: candidateVersionId,
+      runId,
+      leaseOwner,
+    }),
+  );
+  db.prepare("INSERT INTO study_writer_lease VALUES('study',?,?)").run(
+    leaseOwner,
+    Date.now() + 60000,
+  );
+  db.prepare("INSERT INTO auth_users VALUES(?,'provest','user')").run(
+    accountId,
+  );
+  db.prepare("INSERT INTO platform_owner VALUES(1,?)").run(accountId);
+  const query = async (sql, args) => ({
+    results: db.prepare(sql).all(...args),
+  });
+  const input = {
+    sourceSha,
+    candidateVersionId,
+    runId,
+    leaseOwner,
+    accountId,
+    assertLease: async () => {},
+    query,
+  };
+  await assert.rejects(
+    registerExistingOwnerCandidate({ ...input, accountId: randomUUID() }),
+    /registration unconfirmed/,
+  );
+  db.prepare("DELETE FROM platform_owner WHERE singleton=1").run();
+  await assert.rejects(
+    registerExistingOwnerCandidate(input),
+    /registration unconfirmed/,
+  );
+  db.prepare("INSERT INTO platform_owner VALUES(1,?)").run(accountId);
+  await assert.rejects(
+    registerExistingOwnerCandidate({
+      ...input,
+      candidateVersionId: randomUUID(),
+    }),
+    /registration unconfirmed/,
+  );
+  put.run(
+    "site:release-smoke",
+    JSON.stringify({
+      accountId: randomUUID(),
+      username: "release_smoke",
+      expiresAt: new Date(Date.now() + 60000).toISOString(),
+    }),
+  );
+  const existing = db
+    .prepare(
+      "SELECT payload FROM task_sync_state WHERE id='site:release-smoke'",
+    )
+    .get().payload;
+  await assert.rejects(
+    registerExistingOwnerCandidate(input),
+    /preserve existing registration/,
+  );
+  assert.equal(
+    db
+      .prepare(
+        "SELECT payload FROM task_sync_state WHERE id='site:release-smoke'",
+      )
+      .get().payload,
+    existing,
+  );
+  db.prepare("DELETE FROM task_sync_state WHERE id='site:release-smoke'").run();
+  const result = await registerExistingOwnerCandidate(input);
+  assert.equal(result.accountId, accountId);
+  assert.ok(Date.parse(result.expiresAt) > Date.now());
+  assert.equal(
+    db.prepare("SELECT username FROM auth_users WHERE id=?").get(accountId)
+      .username,
+    "provest",
+  );
+  await assert.rejects(
+    registerExistingOwnerCandidate({ ...input, now: Date.now() + 1000 }),
+    /preserve existing registration/,
+  );
+  assert.equal(
+    JSON.parse(
+      db
+        .prepare(
+          "SELECT payload FROM task_sync_state WHERE id='site:release-smoke'",
+        )
+        .get().payload,
+    ).accountId,
+    accountId,
   );
 });
