@@ -1,6 +1,9 @@
 // Reserved acceptance path. It checks the running Worker before authentication,
 // request-body processing, D1 or R2. It grants no identity or maintenance access.
 const prefix = "/__range_candidate/v1/";
+const candidateRequests = new WeakSet<Request>();
+export const isRangeCandidateRequest = (request: Request) =>
+  candidateRequests.has(request);
 const pattern =
   /^\/__range_candidate\/v1\/([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})\/([a-f0-9]{40})(\/[^?#]*)$/;
 const getPaths = new Set([
@@ -25,6 +28,7 @@ const postPaths = new Set([
   "/api/local/v2/intake/large-restart",
   "/api/local/v2/intake/draft",
   "/api/local/v2/intake/confirm",
+  "/api/local/v2/intake/candidate-advance",
   "/api/local/v2/materials/archived-ocr",
   "/api/local/v2/materials/archived-ocr-page",
   "/api/local/v2/materials/archived-ocr-advance",
@@ -52,5 +56,7 @@ export function routeRangeCandidateRequest(
       headers: { "Cache-Control": "no-store" },
     });
   url.pathname = target;
-  return new Request(url, request);
+  const routed = new Request(url, request);
+  candidateRequests.add(routed);
+  return routed;
 }

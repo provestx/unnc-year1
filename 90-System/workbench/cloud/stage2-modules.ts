@@ -1084,6 +1084,12 @@ export function createStage2Modules(
       async automaticStaged(dryRun = true) {
         return runAutomaticUploads(repository, intake, dryRun, true);
       },
+      async automaticCandidate(ownerId: string, intakeId: string) {
+        return runAutomaticUploads(repository, intake, false, false, {
+          ownerId,
+          intakeId,
+        });
+      },
       async process(job) {
         if (options.requestDrivenIntake) return false;
         await assertMaintenanceOpen(db);

@@ -14,6 +14,7 @@ import { bindAccountLifecycle } from "./access/account-lifecycle";
 import {
   consumeStage2ParseBatch,
   reconcileScheduledStage2,
+  stage2Runtime,
 } from "./stage2-runtime";
 import { ensureConfiguredProductionRuntime } from "./production-assembly";
 import {
@@ -27,7 +28,10 @@ import { ReleaseMaintenanceError } from "../lib/access/release-maintenance";
 import { runFixedErasure } from "./learning/fixed-erasure";
 import { cleanupExpiredInviteVerification } from "./invite-verification-cleanup";
 import type { RangeEnvironment } from "./production-range-entry";
-import { routeRangeCandidateRequest } from "./range-candidate-gateway";
+import {
+  routeRangeCandidateRequest,
+  isRangeCandidateRequest,
+} from "./range-candidate-gateway";
 async function ensureWorkerProductionRuntime(env: CloudEnv) {
   const rangeEnv = env as CloudEnv & RangeEnvironment;
   const rangeEnabled = rangeEnv.LARGE_RANGE_UPLOADS_ENABLED === "true";
@@ -212,6 +216,15 @@ const implementation = {
               env as CloudEnv & { WORKER_VERSION_METADATA?: { id?: string } }
             ).WORKER_VERSION_METADATA?.id,
             sourceSha: appCommit || undefined,
+            candidateRequest:
+              isRangeCandidateRequest(request) &&
+              (env as CloudEnv & RangeEnvironment)
+                .LARGE_RANGE_UPLOADS_ENABLED === "true",
+            advanceCandidate: async (ownerId, intakeId) => {
+              const runtime = stage2Runtime(env);
+              if (!runtime) throw new Error("candidate runtime unavailable");
+              return runtime.automaticCandidate(ownerId, intakeId);
+            },
           },
         ),
       );

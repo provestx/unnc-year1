@@ -25,6 +25,7 @@ import {
   assertRangeAcceptance,
 } from "./range-activation-preflight.mjs";
 import { runRangeBrowserAcceptance } from "./range-browser-acceptance.mjs";
+import { verifyRangeCandidateAcceptance } from "./range-candidate-acceptance.mjs";
 import { verifyLocalRangeIntegration } from "./range-local-integration-evidence.mjs";
 import {
   serializeRangeActivation,
@@ -165,7 +166,7 @@ export async function runLargeActivation({
   health = runLargePrivateHealth,
   verifyRangeAcceptance = runRangeBrowserAcceptance,
   verifyRangeEndToEnd = verifyLocalRangeIntegration,
-  verifyCandidateAcceptance,
+  verifyCandidateAcceptance = verifyRangeCandidateAcceptance,
   build = prepare,
   post = (artifact) =>
     cloudflare(
@@ -576,6 +577,8 @@ export async function runLargeActivation({
           activeVersionId: before.id,
           leaseOwner: owner,
           runId: env.GITHUB_RUN_ID,
+          assertLease,
+          env,
         });
         if (acceptance?.sourceSha !== sha || acceptance.candidateVersionId !== uploaded.id || acceptance.activeVersionId !== before.id || acceptance.leaseOwner !== owner || acceptance.runId !== env.GITHUB_RUN_ID || acceptance.actualCandidateVerified !== true || acceptance.uploadBytes !== 100_000_000 || acceptance.archived !== true || acceptance.retrieved !== true)
           throw Error("Staged candidate acceptance unconfirmed; traffic remains unchanged");

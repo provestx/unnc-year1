@@ -104,6 +104,10 @@ export type Stage2Package = {
     learning?(dryRun: boolean): Promise<readonly string[]>;
     automatic?(dryRun: boolean): Promise<readonly string[]>;
     automaticStaged?(dryRun: boolean): Promise<readonly string[]>;
+    automaticCandidate?(
+      ownerId: string,
+      intakeId: string,
+    ): Promise<readonly string[]>;
     process(job: Stage2WorkJob): Promise<boolean>;
     pendingJobs(intakeId?: string): Promise<readonly Stage2WorkJob[]>;
     enqueue(job: Stage2WorkJob): Promise<void>;
@@ -499,6 +503,18 @@ export function createStage2Runtime(
           throw new AccessError("UNAVAILABLE", 503, true);
         if (!dryRun) await assertMaintenanceOpen(env.DB);
         return modules.background.automaticStaged?.(dryRun) ?? [];
+      });
+    },
+    async automaticCandidate(ownerId: string, intakeId: string) {
+      if (options.productionAuthority)
+        assertProductionBinding(env, options.productionAuthority);
+      return withMaintenanceEpoch(env.DB, async () => {
+        if (env.STAGE2_ACCESS_ENABLED !== "true")
+          throw new AccessError("UNAVAILABLE", 503, true);
+        await assertMaintenanceOpen(env.DB);
+        if (!modules.background.automaticCandidate)
+          throw new AccessError("UNAVAILABLE", 503, true);
+        return modules.background.automaticCandidate(ownerId, intakeId);
       });
     },
   };

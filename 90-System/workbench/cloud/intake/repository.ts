@@ -429,6 +429,7 @@ export class IntakeRepository implements MaterialReadRepository {
     now: Date,
     limit = 4,
     verifiedFence?: boolean,
+    scope?: { ownerId: string; intakeId: string },
   ): Promise<readonly IntakeRecord[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 4)
       throw new IntakeError("INVALID_INPUT", 422);
@@ -468,9 +469,16 @@ export class IntakeRepository implements MaterialReadRepository {
          (json_extract(payload,'$.status.modelJob.state')='unknown' OR
           (json_extract(payload,'$.status.modelJob.state')='running' AND json_extract(payload,'$.workDeadline')<=?))))
       AND (json_extract(payload,'$.autoProcess.lease.until') IS NULL OR json_extract(payload,'$.autoProcess.lease.until')<=?)
+      ${scope ? "AND intake_id=? AND json_extract(payload,'$.ownerId')=?" : ""}
       ORDER BY json_extract(payload,'$.uploadedAt'),intake_id LIMIT ?`,
       )
-      .bind(now.toISOString(), now.toISOString(), now.toISOString(), limit)
+      .bind(
+        now.toISOString(),
+        now.toISOString(),
+        now.toISOString(),
+        ...(scope ? [scope.intakeId, scope.ownerId] : []),
+        limit,
+      )
       .all<{ payload: string }>();
     return rows.results.map(
       ({ payload }) => JSON.parse(payload) as IntakeRecord,

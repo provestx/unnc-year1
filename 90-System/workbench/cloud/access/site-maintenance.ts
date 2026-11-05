@@ -270,7 +270,15 @@ export async function withSiteMaintenanceRequest<T>(
     secret: string,
   ) => Promise<"admin" | "preview" | null>,
   work: () => Promise<T>,
-  runtime?: { versionId?: string; sourceSha?: string },
+  runtime?: {
+    versionId?: string;
+    sourceSha?: string;
+    candidateRequest?: boolean;
+    advanceCandidate?: (
+      ownerId: string,
+      intakeId: string,
+    ) => Promise<readonly string[]>;
+  },
 ): Promise<T | Response> {
   if (!hasSiteMaintenance(env.DB)) return work();
   const path = new URL(request.url).pathname;
@@ -452,5 +460,65 @@ export async function withSiteMaintenanceRequest<T>(
     permission: admin || smoke || false,
     state,
   });
+  if (path === "/api/local/v2/intake/candidate-advance") {
+    if (
+      !state.enabled ||
+      !smoke ||
+      !identity ||
+      !runtime?.candidateRequest ||
+      !runtime.advanceCandidate ||
+      request.method !== "POST"
+    )
+      return new Response(null, { status: 404, headers });
+    try {
+      await mutationOrigin(request);
+      if (!(await validAccountCsrf(request, identity))) throw new Error("csrf");
+      if (Number(request.headers.get("Content-Length") ?? 0) > 2048)
+        throw new Error("size");
+      const reader = request.body?.getReader();
+      if (!reader) throw new Error("body");
+      const chunks: ArrayBuffer[] = [];
+      let length = 0;
+      try {
+        for (;;) {
+          const part = await reader.read();
+          if (part.done) break;
+          length += part.value.byteLength;
+          if (length > 2048) {
+            await reader.cancel();
+            throw new Error("size");
+          }
+          chunks.push(Uint8Array.from(part.value).buffer);
+        }
+      } finally {
+        reader.releaseLock();
+      }
+      const input = z
+        .object({ intakeId: uuid })
+        .strict()
+        .parse(
+          JSON.parse(
+            new TextDecoder("utf-8", { fatal: true }).decode(
+              await new Blob(chunks).arrayBuffer(),
+            ),
+          ),
+        );
+      const completed = await contexts.run(next, () =>
+        runtime.advanceCandidate!(smoke!.accountId, input.intakeId),
+      );
+      return Response.json(
+        {
+          intakeId: input.intakeId,
+          processed: completed.includes(input.intakeId),
+        },
+        { headers },
+      );
+    } catch {
+      return Response.json(
+        { error: "验收任务未确认" },
+        { status: 503, headers },
+      );
+    }
+  }
   return contexts.run(next, work);
 }

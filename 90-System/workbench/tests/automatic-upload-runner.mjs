@@ -184,6 +184,24 @@ test("automatic upload remains available before the preferences migration", asyn
   assert.equal(record.status.state, "committed");
 });
 
+test("candidate background only claims the selected owner's selected upload", async (t) => {
+  const f = await setup(t, "SQLite");
+  const alice = await f.upload(false, COURSE_ID, ALICE);
+  const bob = await f.upload(false, COURSE_ID, BOB);
+  assert.deepEqual(
+    await f.instance.automaticCandidate(ALICE, bob.intakeId),
+    [],
+  );
+  assert.equal(f.calls(), 0);
+  await f.instance.automaticCandidate(ALICE, alice.intakeId);
+  assert.equal(
+    (await f.repository.load(alice.intakeId)).status.state,
+    "committed",
+  );
+  assert.equal((await f.repository.load(bob.intakeId)).status.state, "staged");
+  assert.equal(f.calls(), 1);
+});
+
 test("automatic consent remains bound to uploaded bytes after server-derived visual metadata is added", async (t) => {
   const f = await setup(t, "SQLite"),
     uploaded = await f.upload(false);

@@ -348,6 +348,58 @@ test("smoke registry revocation is rechecked inside writes and never opens maint
   assert.equal((await f.api.readSiteMaintenance(f.DB)).enabled, true);
 });
 
+test("candidate advancement requires maintenance, registered smoke identity, csrf and candidate route", async (t) => {
+  const f = await fixture(t);
+  await f.run(
+    "UPDATE auth_users SET username='release_smoke' WHERE id=?",
+    ALICE,
+  );
+  await f.run(
+    "UPDATE account_profiles SET display_username='release_smoke' WHERE user_id=?",
+    ALICE,
+  );
+  await f.set(state);
+  await f.register();
+  const intakeId = crypto.randomUUID();
+  const calls = [];
+  async function invoke(actor, candidateRequest = true, badCsrf = false) {
+    const req = await f.scopedRequest(actor, "/intake/candidate-advance", {
+      method: "POST",
+      input: { intakeId },
+    });
+    req.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(actor));
+    if (badCsrf) req.headers.set("X-Workbench-CSRF", "invalid");
+    return f.api.withSiteMaintenanceRequest(
+      req,
+      f.env,
+      f.api.sessionRole,
+      async () => new Response("unexpected", { status: 418 }),
+      {
+        candidateRequest,
+        advanceCandidate: async (owner, id) => {
+          calls.push([owner, id]);
+          return [id];
+        },
+      },
+    );
+  }
+  assert.notEqual((await invoke(BOB)).status, 200);
+  assert.notEqual((await invoke(ALICE, false)).status, 200);
+  assert.notEqual((await invoke(ALICE, true, true)).status, 200);
+  assert.deepEqual(calls, []);
+  assert.equal((await invoke(ALICE)).status, 200);
+  assert.deepEqual(calls, [[ALICE, intakeId]]);
+  await f.run(
+    "DELETE FROM task_sync_state WHERE id=?",
+    f.api.RELEASE_SMOKE_KEY,
+  );
+  assert.notEqual((await invoke(ALICE)).status, 200);
+  assert.equal(calls.length, 1);
+  await f.set({ ...state, enabled: false });
+  assert.notEqual((await invoke(ALICE)).status, 200);
+  assert.equal(calls.length, 1);
+});
+
 test("malformed maintenance state closes ordinary writes while native owner can repair it with normal CSRF", async (t) => {
   const f = await fixture(t);
   for (const broken of [
