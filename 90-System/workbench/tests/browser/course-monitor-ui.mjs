@@ -543,6 +543,7 @@ for (const width of [320, 390, 1280])
   test(`homepage upload, conditional module navigation and monitoring at ${width}px`, async (t) => {
     const { page, requests } = await open(t, "user", {
       catalog: structuredClone(catalog),
+      guideStatus: "done",
     });
     await page.setViewportSize({ width, height: 900 });
     // Sidebar components use an accessible list rather than a nav element.
@@ -629,7 +630,7 @@ for (const width of [320, 390, 1280])
     assert.equal(await selectedNavigation.innerText(), "掌握情况");
     await go("回忆练习");
     await page
-      .getByRole("heading", { name: "回忆练习", exact: true })
+      .locator('[data-first-practice="choose-course-material"]')
       .waitFor();
     if (width < 768)
       await page.locator('[data-slot="sidebar-trigger"]').first().click();
@@ -638,16 +639,21 @@ for (const width of [320, 390, 1280])
         .locator('[aria-label="主要导航"] .practice-sub-menu')
         .getByRole("link")
         .allTextContents(),
-      ["回忆练习", "精细追问"],
+      ["处理队列", "掌握情况", "精细追问"],
     );
     await go("任务中心");
     await page
       .getByRole("heading", { name: "任务中心", exact: true, level: 1 })
       .waitFor();
-    assert.equal(await page.locator(".practice-sub-menu").count(), 0);
     if (width < 768)
       await page.locator('[data-slot="sidebar-trigger"]').first().click();
-    await page.getByRole("button", { name: "我的状态与设置" }).waitFor();
+    assert.equal(
+      await page
+        .locator('[aria-label="主要导航"] [aria-current="page"]')
+        .innerText(),
+      "任务中心",
+    );
+    await page.getByRole("link", { name: "我的状态与设置" }).waitFor();
     if (width < 768) await page.keyboard.press("Escape");
     assert.equal(
       await page.evaluate(
