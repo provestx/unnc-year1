@@ -1,7 +1,5 @@
-import { sha256 as digestBytes } from "@noble/hashes/sha2.js";
-import { bytesToHex } from "@noble/hashes/utils.js";
 import { z } from "zod";
-import { account, requestHash } from "../../lib/intake/primitives";
+import { account, bytesHash, requestHash } from "../../lib/intake/primitives";
 import { IntakeError } from "../../lib/intake/errors";
 import {
   sha256,
@@ -268,15 +266,18 @@ export class LargeUploadService {
       !sha256.safeParse(expectedHash).success ||
       !(bytes instanceof Uint8Array) ||
       bytes.length < 1 ||
-      bytes.length > LARGE_UPLOAD_PART_BYTES ||
-      bytesToHex(digestBytes(bytes)) !== expectedHash
+      bytes.length > LARGE_UPLOAD_PART_BYTES
     )
+      throw new IntakeError("INVALID_INPUT", 422);
+    // Keep the checked bytes stable across asynchronous native hashing and R2.
+    const partBytes = Uint8Array.from(bytes);
+    if ((await bytesHash(partBytes)) !== expectedHash)
       throw new IntakeError("INVALID_INPUT", 422);
     const existing = state.parts[partNumber - 1];
     if (existing) {
       if (
         existing.sha256 !== expectedHash ||
-        existing.byteLength !== bytes.length
+        existing.byteLength !== partBytes.length
       )
         throw new IntakeError("IDEMPOTENCY_CONFLICT", 409);
       return state;
@@ -284,7 +285,7 @@ export class LargeUploadService {
     const claimed = await this.repository.claimPart(state, {
       partNumber,
       sha256: expectedHash,
-      byteLength: bytes.length,
+      byteLength: partBytes.length,
     });
     try {
       // Candidate only. Do not enable until the backup graph, restoration
@@ -293,13 +294,13 @@ export class LargeUploadService {
         await this.storage.mirrorPart(
           this.session(claimed),
           partNumber,
-          bytes,
+          partBytes,
           expectedHash,
         );
       const part = await this.storage.uploadPart(
         this.session(claimed),
         partNumber,
-        bytes,
+        partBytes,
         expectedHash,
       );
       return await this.repository.recordPart(claimed, part);

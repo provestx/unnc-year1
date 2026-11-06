@@ -2,7 +2,7 @@ import { sha256 as newSha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { sha256, uuid } from "../../lib/stage2-contracts";
 import { IntakeError } from "../../lib/intake/errors";
-import { requestHash } from "../../lib/intake/primitives";
+import { bytesHash, requestHash } from "../../lib/intake/primitives";
 
 // This adapter is not an authorization or durable-operation boundary. Its
 // caller must load a server-owned session and serialize part claims before use.
@@ -397,14 +397,15 @@ export class R2LargeUploadStorage {
     if (
       !(bytes instanceof Uint8Array) ||
       bytes.length !== expectedPartLength(session, partNumber) ||
-      !sha256.safeParse(expectedSha256).success ||
-      bytesToHex(newSha256(bytes)) !== expectedSha256
+      !sha256.safeParse(expectedSha256).success
     )
       invalid();
+    const partBytes = Uint8Array.from(bytes);
+    if ((await bytesHash(partBytes)) !== expectedSha256) invalid();
     const part = await this.write(() =>
       this.bucket
         .resumeMultipartUpload(key, session.uploadId)
-        .uploadPart(partNumber, bytes),
+        .uploadPart(partNumber, partBytes),
     );
     if (
       part.partNumber !== partNumber ||
@@ -417,7 +418,7 @@ export class R2LargeUploadStorage {
       partNumber,
       etag: part.etag,
       sha256: expectedSha256,
-      byteLength: bytes.length,
+      byteLength: partBytes.length,
     };
   }
 

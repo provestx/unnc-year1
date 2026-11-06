@@ -169,6 +169,42 @@ test("invalid part lengths and mismatched hashes are rejected before R2 writes",
   );
 });
 
+test("part hashing respects a bounded view without hashing surrounding bytes", async () => {
+  const store = new R2LargeUploadStorage(fakeBucket());
+  const bytes = Uint8Array.of(9, 7, 7, 7, 9).subarray(1, 4);
+  const session = await store.begin({
+    ownerId: randomUUID(),
+    operationId: randomUUID(),
+    attemptId: randomUUID(),
+    byteLength: bytes.length,
+    originalSha256: digest(bytes),
+  });
+  await assert.rejects(
+    store.uploadPart(session, 1, bytes, digest(Uint8Array.of(9, 7, 7, 7, 9))),
+  );
+  const part = await store.uploadPart(session, 1, bytes, digest(bytes));
+  await store.complete(session, [part]);
+  assert.ok(await store.verify(session));
+});
+
+test("part bytes cannot change between asynchronous hashing and R2 dispatch", async () => {
+  const store = new R2LargeUploadStorage(fakeBucket());
+  const bytes = Uint8Array.of(1, 2, 3),
+    expected = digest(bytes);
+  const session = await store.begin({
+    ownerId: randomUUID(),
+    operationId: randomUUID(),
+    attemptId: randomUUID(),
+    byteLength: bytes.length,
+    originalSha256: expected,
+  });
+  const pending = store.uploadPart(session, 1, bytes, expected);
+  bytes.fill(9);
+  const part = await pending;
+  await store.complete(session, [part]);
+  assert.ok(await store.verify(session));
+});
+
 test("a revoked write guard prevents beginning an R2 upload", async () => {
   let starts = 0;
   const bucket = {
@@ -198,9 +234,13 @@ test("the writer gate spans multipart operations and rejects later dispatches af
     bytes = Uint8Array.of(1, 2, 3);
   let active = false,
     revoked = false,
-    release;
+    release,
+    entered;
   const suspended = new Promise((resolve) => {
     release = resolve;
+  });
+  const dispatched = new Promise((resolve) => {
+    entered = resolve;
   });
   const bucket = {
     async createMultipartUpload(key, options) {
@@ -214,6 +254,7 @@ test("the writer gate spans multipart operations and rejects later dispatches af
         async uploadPart(number, data) {
           assert.equal(active, true);
           calls.push("part");
+          entered();
           await suspended;
           assert.equal(active, true);
           return upload.uploadPart(number, data);
@@ -248,7 +289,7 @@ test("the writer gate spans multipart operations and rejects later dispatches af
     originalSha256: digest(bytes),
   });
   const pending = store.uploadPart(session, 1, bytes, digest(bytes));
-  await Promise.resolve();
+  await dispatched;
   assert.equal(active, true);
   release();
   const part = await pending;
