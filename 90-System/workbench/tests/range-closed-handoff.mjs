@@ -45,6 +45,7 @@ function fixture() {
   const selected = {
     id: newId,
     version: {
+      id: newId,
       annotations: { "workers/message": `UNNC Study 1.1 ${sha}` },
       resources: {
         bindings: [
@@ -71,6 +72,11 @@ function fixture() {
             type: "plain_text",
             text: "false",
           },
+          ...[
+            "LARGE_UPLOADS_ENABLED",
+            "LARGE_OFFICE_UPLOADS_ENABLED",
+            "LARGE_IMAGE_UPLOADS_ENABLED",
+          ].map((name) => ({ name, type: "plain_text", text: "false" })),
         ],
       },
     },
@@ -97,6 +103,7 @@ function fixture() {
     verifyBackup: async () => "c".repeat(64),
     readActive: async () => current,
     readCandidate: async () => selected.version,
+    matchesClosedConfiguration: () => true,
     upload: async ({ onUploadStarted, onUploaded }) => {
       await onUploadStarted();
       await onUploaded(newId);
@@ -126,6 +133,65 @@ test("handoff journals both writes and preserves the old rejected checkpoint", a
   const checkpoint = JSON.parse(row.results[0].payload);
   assert.deepEqual(checkpoint.rangeHandoff.priorCheckpoint, x.prior);
   assert.equal(checkpoint.candidateVersionId, newId);
+});
+test("selection is blocked if any uploaded switch is missing or configuration differs", async () => {
+  for (const problem of ["missing", "configuration", "version-id"]) {
+    const x = fixture();
+    const originalRead = x.args.readCandidate;
+    let selections = 0;
+    x.args.select = async () => {
+      selections++;
+    };
+    if (problem === "missing")
+      x.args.readCandidate = async (id) => {
+        const value = structuredClone(await originalRead(id));
+        value.resources.bindings = value.resources.bindings.filter(
+          (row) => row.name !== "LARGE_IMAGE_UPLOADS_ENABLED",
+        );
+        return value;
+      };
+    if (problem === "configuration")
+      x.args.matchesClosedConfiguration = () => false;
+    if (problem === "version-id")
+      x.args.readCandidate = async (id) => ({
+        ...(await originalRead(id)),
+        id: oldId,
+      });
+    await assert.rejects(
+      runRangeClosedHandoff(x.args),
+      /switches not closed|configuration differs|version id mismatch/,
+    );
+    assert.equal(selections, 0);
+  }
+});
+test("selection readback must report the requested version id in both records", async () => {
+  const x = fixture();
+  const version = structuredClone(await x.args.readCandidate(newId));
+  x.args.select = async () =>
+    x.setCurrent({ id: newId, version: { ...version, id: oldId } });
+  await assert.rejects(
+    runRangeClosedHandoff(x.args),
+    /selection outcome unconfirmed/,
+  );
+});
+test("a changed candidate on the final readback is not selected", async () => {
+  const x = fixture(),
+    read = x.args.readCandidate;
+  let reads = 0,
+    selections = 0;
+  x.args.readCandidate = async (id) => {
+    const version = structuredClone(await read(id));
+    if (++reads === 2)
+      version.resources.bindings = version.resources.bindings.filter(
+        (row) => row.name !== "LARGE_OFFICE_UPLOADS_ENABLED",
+      );
+    return version;
+  };
+  x.args.select = async () => {
+    selections++;
+  };
+  await assert.rejects(runRangeClosedHandoff(x.args), /switches not closed/);
+  assert.equal(selections, 0);
 });
 test("uncertain upload remains blocked with its original history", async () => {
   const x = fixture();
@@ -324,7 +390,15 @@ async function cutoverRecoveryFixture() {
   const before = { id: oldId, version },
     next = structuredClone(version);
   next.resources.bindings = next.resources.bindings
-    .filter((b) => b.name !== "LARGE_RANGE_UPLOADS_ENABLED")
+    .filter(
+      (b) =>
+        ![
+          "LARGE_UPLOADS_ENABLED",
+          "LARGE_OFFICE_UPLOADS_ENABLED",
+          "LARGE_IMAGE_UPLOADS_ENABLED",
+          "LARGE_RANGE_UPLOADS_ENABLED",
+        ].includes(b.name),
+    )
     .concat(
       [
         "LARGE_UPLOADS_ENABLED",

@@ -65,6 +65,34 @@ export function matchesQuarantinedCandidate(before, candidate, sourceSha) {
     preserveMaintenance: true,
   });
 }
+export function assertPreparedClosedCandidate(
+  id,
+  version,
+  sha,
+  before,
+  matches = closedRangeCandidateConfiguration,
+) {
+  if (version?.id !== id) throw Error("Uploaded candidate version id mismatch");
+  assertClosedRangeCandidate({ id, version }, sha);
+  if (
+    !closedUploadFlags.every((name) =>
+      version.resources.bindings.some(
+        (row) =>
+          row.name === name &&
+          row.type === "plain_text" &&
+          row.text === "false",
+      ),
+    )
+  )
+    throw Error("Uploaded candidate switches not closed");
+  if (
+    !matches(before.version, version, {
+      sourceSha: sha,
+      preserveMaintenance: true,
+    })
+  )
+    throw Error("Uploaded candidate configuration differs");
+}
 
 // Recovery is limited to release-script changes over the exact closed Worker.
 // The previous migration run must have failed and released its lease; no
@@ -621,7 +649,13 @@ export async function runRangeClosedHandoff({
   )
     throw Error("Range upload receipt unconfirmed");
   const uploadedVersion = await readCandidate(candidate);
-  assertClosedRangeCandidate({ id: candidate, version: uploadedVersion }, sha);
+  assertPreparedClosedCandidate(
+    candidate,
+    uploadedVersion,
+    sha,
+    before,
+    matchesClosedConfiguration,
+  );
   await lock("assert", owner);
   await verifySource(sha, env);
   await maintenance();
@@ -640,6 +674,16 @@ export async function runRangeClosedHandoff({
       ))
   )
     throw Error("Handoff active baseline changed");
+  const preselectVersion = await readCandidate(candidate);
+  assertPreparedClosedCandidate(
+    candidate,
+    preselectVersion,
+    sha,
+    before,
+    matchesClosedConfiguration,
+  );
+  if (!isDeepStrictEqual(preselectVersion.resources, uploadedVersion.resources))
+    throw Error("Uploaded candidate resources changed");
   await write({ ...state, phase: "range-closed-selection-starting" });
   try {
     await select(candidate, config);
@@ -647,9 +691,15 @@ export async function runRangeClosedHandoff({
     /* resolve through readback */
   }
   const selected = await readActive();
-  if (selected.id !== candidate)
+  if (selected.id !== candidate || selected.version?.id !== candidate)
     throw Error("Closed range selection outcome unconfirmed");
-  assertClosedRangeCandidate(selected, sha);
+  assertPreparedClosedCandidate(
+    candidate,
+    selected.version,
+    sha,
+    before,
+    matchesClosedConfiguration,
+  );
   if (!isDeepStrictEqual(selected.version.resources, uploadedVersion.resources))
     throw Error("Closed range selected resources changed");
   await lock("assert", owner);
