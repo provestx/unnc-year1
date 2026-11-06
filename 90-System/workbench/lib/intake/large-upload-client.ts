@@ -3,6 +3,7 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import { z } from "zod";
 import { CONTRACT_VERSION, sha256, uuid } from "../stage2-contracts";
 import { IntakeClientError } from "./client";
+import { MAX_NEW_UPLOAD_BYTES } from "./upload-limits";
 
 const PART_BYTES = 5 * 1024 * 1024;
 const MAX_BYTES = 100_000_000;
@@ -53,6 +54,7 @@ type Options = {
   fetch?: typeof fetch;
   restartUnknown?: boolean;
   restartRestored?: boolean;
+  resumeExisting?: boolean;
 };
 
 export async function hashLargeUploadFile(
@@ -95,7 +97,8 @@ export async function stageLargeUpload(
     !/^[^\x00-\x1f\x7f/\\]+$/.test(file.name) ||
     !/\.(?:pdf|docx|pptx|png|jpe?g)$/i.test(file.name) ||
     file.size < 1 ||
-    file.size > MAX_BYTES
+    file.size > MAX_BYTES ||
+    (file.size > MAX_NEW_UPLOAD_BYTES && !options.resumeExisting)
   )
     throw new IntakeClientError("INVALID_INPUT");
   const checkAbort = () => {
@@ -208,28 +211,33 @@ export async function stageLargeUpload(
     operationId: options.operationId,
   };
   let current: LargeUploadProgress;
-  try {
-    current = await request(
-      "large-start",
-      "POST",
-      {
-        ...operation,
-        filename: file.name,
-        byteLength: file.size,
-        originalSha256,
-        courseId: options.courseId,
-        generateExercises: options.generateExercises,
-        reviewBeforeArchive: options.reviewBeforeArchive,
-      },
-      { "Content-Type": "application/json" },
-    );
-  } catch (failure) {
+  if (file.size > MAX_NEW_UPLOAD_BYTES) {
+    // The authenticated status must bind the original operation, file digest,
+    // owner and options before any old, larger upload can resume.
+    current = await status();
+  } else
     try {
-      current = await status();
-    } catch {
-      throw failure;
+      current = await request(
+        "large-start",
+        "POST",
+        {
+          ...operation,
+          filename: file.name,
+          byteLength: file.size,
+          originalSha256,
+          courseId: options.courseId,
+          generateExercises: options.generateExercises,
+          reviewBeforeArchive: options.reviewBeforeArchive,
+        },
+        { "Content-Type": "application/json" },
+      );
+    } catch (failure) {
+      try {
+        current = await status();
+      } catch {
+        throw failure;
+      }
     }
-  }
   if (
     (options.restartUnknown &&
       ["starting", "writing", "unknown"].includes(current.state)) ||

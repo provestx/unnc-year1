@@ -134,7 +134,7 @@ export async function reconcileLiveAcceptance({
   });
   if (
     !result ||
-    result.uploadBytes !== 100_000_000 ||
+    ![90_000_000, 100_000_000].includes(result.uploadBytes) ||
     result.archived !== true ||
     result.retrieved !== true
   )

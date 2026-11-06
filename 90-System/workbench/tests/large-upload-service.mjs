@@ -51,6 +51,99 @@ const {
 } = await import(pathToFileURL(path.join(temp, "bundle.mjs")));
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 
+test("new uploads above 90 MB are rejected before reservation or browser hashing", async () => {
+  const who = principal();
+  let reservations = 0;
+  const service = new LargeUploadService(
+    {
+      async read() {
+        return null;
+      },
+      async createOrRead() {
+        reservations++;
+        throw Error("unexpected reservation");
+      },
+    },
+    {},
+  );
+  const input = {
+    operationId: randomUUID(),
+    filename: "synthetic.pdf",
+    byteLength: 90_000_001,
+    originalSha256: "a".repeat(64),
+    courseId: randomUUID(),
+    generateExercises: false,
+    reviewBeforeArchive: true,
+  };
+  await assert.rejects(
+    service.start(who, input),
+    (error) => error.code === "INVALID_INPUT" && error.status === 413,
+  );
+  assert.equal(reservations, 0);
+  const file = new File([new Uint8Array(90_000_001)], "synthetic.pdf");
+  let reads = 0;
+  file.slice = () => {
+    reads++;
+    throw Error("unexpected read");
+  };
+  await assert.rejects(
+    stageLargeUpload(file, {
+      operationId: input.operationId,
+      courseId: input.courseId,
+      generateExercises: false,
+      reviewBeforeArchive: true,
+      csrfToken: "fixture",
+      signal: new AbortController().signal,
+    }),
+    { code: "INVALID_INPUT" },
+  );
+  assert.equal(reads, 0);
+});
+test("a legacy upload above 90 MB resumes only after authenticated operation status matches its original", async () => {
+  const bytes = new Uint8Array(90_000_001),
+    file = new File([bytes], "legacy.pdf");
+  const operationId = randomUUID(),
+    courseId = randomUUID(),
+    calls = [];
+  const result = {
+    contractVersion: "unnc-stage2-v1",
+    operationId,
+    revision: randomUUID(),
+    state: "verified",
+    byteLength: file.size,
+    originalSha256: digest(bytes),
+    completedParts: 18,
+    totalParts: 18,
+    filename: file.name,
+    courseId,
+    generateExercises: false,
+    reviewBeforeArchive: true,
+  };
+  const options = {
+    operationId,
+    courseId,
+    generateExercises: false,
+    reviewBeforeArchive: true,
+    csrfToken: "fixture",
+    signal: new AbortController().signal,
+    resumeExisting: true,
+    fetch: async (url, init) => {
+      calls.push([String(url), init.method]);
+      return Response.json(result);
+    },
+  };
+  assert.equal((await stageLargeUpload(file, options)).state, "verified");
+  assert.equal(calls.length, 1);
+  assert.match(calls[0][0], /large-status/);
+  assert.equal(calls[0][1], "GET");
+  calls.length = 0;
+  result.originalSha256 = "f".repeat(64);
+  await assert.rejects(stageLargeUpload(file, options), {
+    code: "INVALID_RESPONSE",
+  });
+  assert.equal(calls.length, 1);
+});
+
 test("digest cache is per file and never retains an interrupted calculation", async () => {
   const bytes = Uint8Array.of(1, 2, 3),
     file = new File([bytes], "same.pdf");

@@ -3931,10 +3931,10 @@ async function run100MbMixedPdf(t, useRange) {
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
   const pageCount = useRange ? 2 : 10;
   const sampleLength = mixedPdfPages(pageCount, 10_000_000).length,
-    padding = 10_000_000 + 100_000_000 - sampleLength,
+    padding = 10_000_000 + 90_000_000 - sampleLength,
     filePath = path.join(temp, "mixed.pdf");
   fs.writeFileSync(filePath, mixedPdfPages(pageCount, padding));
-  assert.equal(fs.statSync(filePath).size, 100_000_000);
+  assert.equal(fs.statSync(filePath).size, 90_000_000);
   const mf = new Miniflare({
     modules: true,
     script: "export default {fetch(){return new Response('synthetic')}}",
@@ -4161,7 +4161,7 @@ async function run100MbMixedPdf(t, useRange) {
                 term: course.term,
                 officialWeek: null,
                 materialType: "lecture",
-                title: "Synthetic 100 MB mixed PDF",
+                title: "Synthetic 90 MB mixed PDF",
                 confidence: "high",
                 evidence,
               },
@@ -4256,7 +4256,7 @@ async function run100MbMixedPdf(t, useRange) {
     );
     assert.equal(sends, useRange ? 1 : 5);
     if (useRange) assert.equal(sawRangeUnknown, true);
-    assert.equal(current.byteLength, 100_000_000);
+    assert.equal(current.byteLength, 90_000_000);
     assert.match(current.pages[1].text, /Synthetic scan page 2/);
     const statusResponse = await call(`/intake/status?intakeId=${intakeId}`, {
       headers: { "X-Workbench-Queue-Summary": "facts-v2" },
@@ -4318,7 +4318,7 @@ async function run100MbMixedPdf(t, useRange) {
         count += chunk.value.length;
         digest.update(chunk.value);
       }
-      assert.equal(count, 100_000_000);
+      assert.equal(count, 90_000_000);
       assert.equal(digest.digest("hex"), staged.originalSha256);
       assert.equal(
         (
@@ -4331,7 +4331,7 @@ async function run100MbMixedPdf(t, useRange) {
       );
     } else await reader.cancel();
     process.stdout.write(
-      `synthetic 100 MB mixed PDF: ${current.pages.length} pages, ${derivedBytes} derived bytes, ${sends} synthetic model sends\n`,
+      `synthetic 90 MB mixed PDF: ${current.pages.length} pages, ${derivedBytes} derived bytes, ${sends} synthetic model sends\n`,
     );
   } finally {
     globalThis.fetch = oldFetch;
@@ -4339,7 +4339,7 @@ async function run100MbMixedPdf(t, useRange) {
   }
 }
 
-test("D1: 100 MB mixed PDF container goes from multipart upload through reviewed recognition and archive", (t) =>
+test("D1: 90 MB mixed PDF container goes from multipart upload through reviewed recognition and archive", (t) =>
   run100MbMixedPdf(t, false));
-test("D1: 100 MB mixed PDF range goes from multipart upload through reviewed recognition and archive", (t) =>
+test("D1: 90 MB mixed PDF range goes from multipart upload through reviewed recognition and archive", (t) =>
   run100MbMixedPdf(t, true));

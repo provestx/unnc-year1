@@ -272,7 +272,7 @@ export async function runLargeActivation({
     const proof = await verifyRangeEndToEnd({ sourceSha: sha });
     if (
       proof?.sourceSha !== sha ||
-      proof.uploadBytes !== 100_000_000 ||
+      proof.uploadBytes !== 90_000_000 ||
       proof.archived !== true ||
       proof.retrieved !== true ||
       proof.localBrowser !== true ||
@@ -714,7 +714,7 @@ export async function runLargeActivation({
           acceptance.leaseOwner !== owner ||
           acceptance.runId !== env.GITHUB_RUN_ID ||
           acceptance.actualCandidateVerified !== true ||
-          acceptance.uploadBytes !== 100_000_000 ||
+          acceptance.uploadBytes !== 90_000_000 ||
           acceptance.archived !== true ||
           acceptance.retrieved !== true
         )
@@ -775,7 +775,7 @@ export async function runLargeActivation({
         liveReceipt.leaseOwner !== owner ||
         liveReceipt.runId !== env.GITHUB_RUN_ID ||
         liveReceipt.actualCandidateVerified !== true ||
-        liveReceipt.uploadBytes !== 100_000_000 ||
+        liveReceipt.uploadBytes !== 90_000_000 ||
         liveReceipt.archived !== true ||
         liveReceipt.retrieved !== true ||
         (await readActive()).id !== uploaded.id

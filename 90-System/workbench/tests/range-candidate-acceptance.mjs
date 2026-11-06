@@ -22,7 +22,7 @@ test("actual acceptance requires a registered session before reading or sending 
   assert.equal(calls, 0);
 });
 
-test("acceptance only returns proof after 100 MB archive and identical original readback", async (t) => {
+test("acceptance only returns proof after 90 MB archive and identical original readback", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "range-acceptance-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const require = createRequire(path.resolve("package.json"));
@@ -38,7 +38,7 @@ test("acceptance only returns proof after 100 MB archive and identical original 
     outfile,
   });
   const { acceptRangeCandidate } = await import(pathToFileURL(outfile));
-  const file = new File([new Uint8Array(100_000_000)], "synthetic.pdf", {
+  const file = new File([new Uint8Array(90_000_000)], "synthetic.pdf", {
     type: "application/pdf",
   });
   const operationId = randomUUID(),
@@ -62,7 +62,7 @@ test("acceptance only returns proof after 100 MB archive and identical original 
     byteLength: file.size,
     originalSha256: digest,
     completedParts,
-    totalParts: 20,
+    totalParts: 18,
     filename: file.name,
     courseId,
     generateExercises: false,
@@ -145,9 +145,9 @@ test("acceptance only returns proof after 100 MB archive and identical original 
     signal: new AbortController().signal,
     fetch: fetcher,
   });
-  assert.equal(completedParts, 20);
+  assert.equal(completedParts, 18);
   assert.equal(retrieved, true);
-  assert.equal(result.uploadBytes, 100_000_000);
+  assert.equal(result.uploadBytes, 90_000_000);
   assert.equal(result.archived, true);
   assert.equal(result.retrieved, true);
   corrupt = true;

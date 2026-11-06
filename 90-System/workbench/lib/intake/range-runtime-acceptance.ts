@@ -59,15 +59,15 @@ export function syntheticMixedPdf(): File {
       )}trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
     return { prefix, tail, length: prefix.length + padding + tail.length };
   };
-  let padding = 99_999_000;
+  let padding = 89_999_000;
   for (let i = 0; i < 5; i++) {
     const candidate = build(padding);
-    const difference = 100_000_000 - candidate.length;
+    const difference = 90_000_000 - candidate.length;
     if (!difference) break;
     padding += difference;
   }
   const { prefix, tail, length } = build(padding);
-  if (length !== 100_000_000 || padding < 0)
+  if (length !== 90_000_000 || padding < 0)
     throw Error("Synthetic PDF unavailable");
   const chunk = new Uint8Array(1024 * 1024).fill(120),
     pieces: BlobPart[] = [prefix];

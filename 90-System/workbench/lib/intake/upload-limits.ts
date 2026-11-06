@@ -10,3 +10,6 @@ export function ordinaryCombinedLimit(
     ? ORDINARY_FILE_LIMIT + BOUNDARY_PDF_IMAGE_BUDGET
     : ORDINARY_FILE_LIMIT;
 }
+
+// New uploads use decimal 90 MB; existing records keep their prior limits.
+export const MAX_NEW_UPLOAD_BYTES = 90_000_000;

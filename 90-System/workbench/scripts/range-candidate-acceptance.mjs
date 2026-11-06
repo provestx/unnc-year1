@@ -70,9 +70,9 @@ export async function verifyRangeCandidateAcceptance({
     assertLease,
   });
   const sampleLength = mixedPdfPages(2, 10_000_000).length;
-  const bytes = mixedPdfPages(2, 10_000_000 + 100_000_000 - sampleLength);
-  if (bytes.length !== 100_000_000)
-    throw Error("Synthetic 100 MB PDF unavailable");
+  const bytes = mixedPdfPages(2, 10_000_000 + 90_000_000 - sampleLength);
+  if (bytes.length !== 90_000_000)
+    throw Error("Synthetic 90 MB PDF unavailable");
   const file = new File([bytes], "candidate-acceptance.pdf", {
     type: "application/pdf",
   });

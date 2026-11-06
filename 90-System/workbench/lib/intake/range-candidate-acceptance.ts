@@ -19,7 +19,7 @@ export async function acceptRangeCandidate(input: {
   fetch: typeof fetch;
 }) {
   if (
-    input.file.size !== 100_000_000 ||
+    input.file.size !== 90_000_000 ||
     !/\.pdf$/i.test(input.file.name) ||
     !uuid.safeParse(input.accountId).success ||
     !uuid.safeParse(input.operationId).success ||

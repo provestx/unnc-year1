@@ -106,7 +106,7 @@ export async function finishBoundZeroPart({
     receipt.runId !== bound.runId ||
     receipt.leaseOwner !== leaseOwner ||
     receipt.actualCandidateVerified !== true ||
-    receipt.uploadBytes !== 100000000 ||
+    receipt.uploadBytes !== 90000000 ||
     receipt.archived !== true ||
     receipt.retrieved !== true
   )

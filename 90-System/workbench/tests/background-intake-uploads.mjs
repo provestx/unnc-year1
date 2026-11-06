@@ -67,20 +67,37 @@ const status = (intakeId) => ({
   retentionUntil: "2099-01-01T00:00:00Z",
 });
 const response = (id) => Response.json(status(id), { status: 202 });
-test("large files pass local validation up to 100 MB; availability is checked asynchronously", () => {
+test("large files pass local validation up to 90 MB; availability is checked asynchronously", () => {
   for (const extension of ["pdf", "docx", "pptx", "png", "jpg", "jpeg"]) {
     const input = {
-      file: { name: `synthetic.${extension}`, size: 100_000_000 },
+      file: { name: `synthetic.${extension}`, size: 90_000_000 },
       courseId: course,
       generateExercises: false,
     };
     assert.doesNotThrow(() => selectedFile(input));
     assert.throws(
       () =>
-        selectedFile({ ...input, file: { ...input.file, size: 100_000_001 } }),
+        selectedFile({ ...input, file: { ...input.file, size: 90_000_001 } }),
       { code: "INVALID_INPUT" },
     );
   }
+});
+test("existing larger selection is accepted only for a bound retry", () => {
+  const input = {
+    file: { name: "legacy.pdf", size: 100_000_000 },
+    courseId: course,
+    generateExercises: false,
+  };
+  assert.throws(() => selectedFile(input), { code: "INVALID_INPUT" });
+  assert.doesNotThrow(() => selectedFile(input, true));
+  assert.throws(
+    () =>
+      selectedFile(
+        { ...input, file: { ...input.file, size: 100_000_001 } },
+        true,
+      ),
+    { code: "INVALID_INPUT" },
+  );
 });
 test("the exact legacy limit uses regular upload; files above use large upload", () => {
   const limit = 20 * 1024 * 1024;

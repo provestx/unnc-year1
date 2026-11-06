@@ -97,7 +97,7 @@ export async function runRemoteBrowser({
         throw Error("Acceptance requires reconciliation");
       if (status.state === "done") {
         if (
-          status.result?.uploadBytes !== 100_000_000 ||
+          status.result?.uploadBytes !== 90_000_000 ||
           status.result?.archived !== true ||
           status.result?.retrieved !== true
         )

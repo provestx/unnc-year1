@@ -296,7 +296,7 @@ export async function verifyRuntimeOwnerCandidateAcceptance({
       await pause(250);
     }
     if (
-      result?.uploadBytes !== 100_000_000 ||
+      result?.uploadBytes !== 90_000_000 ||
       result?.archived !== true ||
       result?.retrieved !== true ||
       !uuid.test(result?.intakeId ?? "") ||
