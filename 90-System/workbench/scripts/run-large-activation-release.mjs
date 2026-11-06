@@ -230,6 +230,11 @@ export async function runLargeActivation({
     throw Error("Exact reviewed first-run source required");
   const scanCutover = env.SCAN_CUTOVER_ENABLED === "true";
   const rangeMode = env.RANGE_ACTIVATION_ENABLED === "true";
+  const liveBeforeAcceptance = env.LIVE_BEFORE_ACCEPTANCE === "true";
+  if (![undefined, "", "false", "true"].includes(env.LIVE_BEFORE_ACCEPTANCE))
+    throw Error("Live acceptance mode invalid");
+  if (liveBeforeAcceptance && !rangeMode)
+    throw Error("Live acceptance mode requires range activation");
   if (rangeMode && !scanCutover)
     throw Error("Range activation requires the parallel cutover");
   const candidateAcceptance =
@@ -238,7 +243,11 @@ export async function runLargeActivation({
       ? verifyRemoteReceipt
       : undefined) ??
     (rangeMode ? runtimeCandidateVerifier(env) : undefined);
-  if (rangeMode && typeof candidateAcceptance !== "function")
+  if (
+    rangeMode &&
+    !liveBeforeAcceptance &&
+    typeof candidateAcceptance !== "function"
+  )
     throw Error("Credential-free staged candidate acceptance unavailable");
   // A Browser Run capability probe is not proof of the assembled upload,
   // vision, archive and retrieval chain. Keep production activation closed
@@ -606,7 +615,7 @@ export async function runLargeActivation({
         }
       };
       state = await update(state, { phase: "cutover-fence-confirmed" });
-      if (rangeMode) {
+      if (rangeMode && !liveBeforeAcceptance) {
         if (typeof candidateAcceptance !== "function")
           throw Error(
             "Staged candidate acceptance unavailable; traffic remains unchanged",
@@ -664,7 +673,9 @@ export async function runLargeActivation({
       throw Error("Activated homepage unavailable");
     await assertLease();
     await update(state, {
-      phase: "activation-verified",
+      phase: liveBeforeAcceptance
+        ? "activation-live-unverified"
+        : "activation-verified",
       sourceSha: sha,
       activatedFromSourceSha: workerSha,
     });
@@ -673,6 +684,7 @@ export async function runLargeActivation({
       candidateVersionId: uploaded.id,
       featureEnabled: true,
       fullUploadVerified: false,
+      ...(liveBeforeAcceptance ? { postReleaseAcceptanceRequired: true } : {}),
     };
   } finally {
     if (dir) fs.rmSync(dir, { recursive: true, force: true });

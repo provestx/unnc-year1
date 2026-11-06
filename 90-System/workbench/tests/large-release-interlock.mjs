@@ -16,6 +16,7 @@ test("only absent or verified checkpoints allow ordinary publishing", async () =
     JSON.stringify({ phase: "upload-starting" }),
     JSON.stringify({ phase: "closed-selection-starting" }),
     JSON.stringify({ phase: "container-health-failed" }),
+    JSON.stringify({ phase: "activation-live-unverified" }),
   ])
     await assert.rejects(
       assertNoUnfinishedLargeRelease({ query: query([value]) }),
