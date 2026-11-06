@@ -83,6 +83,56 @@ export async function readLargeReleaseState({
     open_dispatch_count,
     lease_active,
   } = row;
+  let acceptance = null;
+  if (activation_run_id != null) {
+    const data = await query(
+      `SELECT
+      (SELECT count(*) FROM task_sync_state WHERE id=?) AS run_count,
+      (SELECT CASE WHEN json_valid(payload) THEN json_extract(payload,'$.state') ELSE 'invalid' END FROM task_sync_state WHERE id=?) AS run_state,
+      (SELECT count(*) FROM task_sync_state WHERE id=?) AS receipt_count,
+      (SELECT count(*) FROM task_sync_state WHERE id=?) AS proof_count,
+      (SELECT count(*) FROM material_large_upload_operations m JOIN task_sync_state r ON r.id=? AND json_valid(r.payload) AND m.owner_id=json_extract(r.payload,'$.accountId') AND m.operation_id=json_extract(r.payload,'$.operationId')) AS upload_count,
+      (SELECT m.state FROM material_large_upload_operations m JOIN task_sync_state r ON r.id=? AND json_valid(r.payload) AND m.owner_id=json_extract(r.payload,'$.accountId') AND m.operation_id=json_extract(r.payload,'$.operationId')) AS upload_state`,
+      [
+        `range-candidate:run:${activation_run_id}`,
+        `range-candidate:run:${activation_run_id}`,
+        `range-candidate:receipt:${activation_run_id}`,
+        `range-candidate:original-proof:${activation_run_id}`,
+        `range-candidate:run:${activation_run_id}`,
+        `range-candidate:run:${activation_run_id}`,
+      ],
+    );
+    if (!Array.isArray(data?.results) || data.results.length !== 1)
+      throw Error("Acceptance state unavailable");
+    const item = data.results[0];
+    if (
+      !["run_count", "receipt_count", "proof_count", "upload_count"].every(
+        (key) => [0, 1].includes(item[key]),
+      ) ||
+      ![null, "active", "complete", "invalid"].includes(item.run_state) ||
+      ![
+        null,
+        "starting",
+        "uploading",
+        "writing",
+        "completing",
+        "verifying",
+        "complete",
+        "published",
+        "unknown",
+        "failed",
+      ].includes(item.upload_state)
+    )
+      throw Error("Acceptance state invalid");
+    acceptance = {
+      run_count: item.run_count,
+      run_state: item.run_state,
+      receipt_count: item.receipt_count,
+      proof_count: item.proof_count,
+      upload_count: item.upload_count,
+      upload_state: item.upload_state,
+    };
+  }
   let candidate_checks = null;
   if (phase === "range-closed-uploaded" && candidate_version) {
     const base = `/workers/scripts/${workerName}/versions/`;
@@ -188,6 +238,7 @@ export async function readLargeReleaseState({
       percentage,
     })),
     candidate_checks,
+    acceptance,
   };
 }
 if (
