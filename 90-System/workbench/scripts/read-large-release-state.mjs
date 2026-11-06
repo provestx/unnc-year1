@@ -11,7 +11,13 @@ const sql = `SELECT json_extract(payload,'$.phase') AS phase,
  json_extract(payload,'$.activeVersionId') AS active_version,
  json_extract(payload,'$.candidateVersionId') AS candidate_version,
  json_extract(payload,'$.runId') AS run_id,
- (SELECT count(*) FROM workbench_snapshot WHERE id='model-dispatch-fence:v1') AS fence_count
+ json_extract(payload,'$.activationRunId') AS activation_run_id,
+ json_extract(payload,'$.activationVersionId') AS activation_version,
+ (SELECT count(*) FROM workbench_snapshot WHERE id='model-dispatch-fence:v1') AS fence_count,
+ (SELECT count(*) FROM sqlite_schema WHERE type='trigger' AND name IN ('model_dispatch_permit_precedes_attempt','model_dispatch_fence_update','model_dispatch_fence_insert','model_dispatch_permit_finish')) AS fence_trigger_count,
+ (SELECT count(*) FROM workbench_snapshot WHERE id LIKE 'model-dispatch-legacy:%') AS fence_inventory_count,
+ (SELECT count(*) FROM ai_daily_usage WHERE state IN ('sent','unknown')) AS open_dispatch_count,
+ (SELECT count(*) FROM study_writer_lease WHERE id='study' AND expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER)) AS lease_active
  FROM task_sync_state WHERE id='release:large-container-provision:v1' AND json_valid(payload)`;
 const uuid = (v) =>
   typeof v === "string" &&
@@ -38,7 +44,20 @@ export async function readLargeReleaseState({
     !uuid(row.active_version) ||
     !(row.candidate_version == null || uuid(row.candidate_version)) ||
     !/^[0-9]{1,30}$/.test(String(row.run_id ?? "")) ||
+    !(
+      row.activation_run_id == null ||
+      /^[0-9]{1,30}$/.test(String(row.activation_run_id))
+    ) ||
+    !(row.activation_version == null || uuid(row.activation_version)) ||
     ![0, 1].includes(row.fence_count) ||
+    !Number.isSafeInteger(row.fence_trigger_count) ||
+    row.fence_trigger_count < 0 ||
+    row.fence_trigger_count > 4 ||
+    !Number.isSafeInteger(row.fence_inventory_count) ||
+    row.fence_inventory_count < 0 ||
+    !Number.isSafeInteger(row.open_dispatch_count) ||
+    row.open_dispatch_count < 0 ||
+    ![0, 1].includes(row.lease_active) ||
     versions.length < 1 ||
     versions.length > 4 ||
     versions.some(
@@ -56,7 +75,13 @@ export async function readLargeReleaseState({
     active_version,
     candidate_version,
     run_id,
+    activation_run_id,
+    activation_version,
     fence_count,
+    fence_trigger_count,
+    fence_inventory_count,
+    open_dispatch_count,
+    lease_active,
   } = row;
   let candidate_checks = null;
   if (phase === "range-closed-uploaded" && candidate_version) {
@@ -150,7 +175,13 @@ export async function readLargeReleaseState({
       active_version,
       candidate_version,
       run_id,
+      activation_run_id,
+      activation_version,
       fence_count,
+      fence_trigger_count,
+      fence_inventory_count,
+      open_dispatch_count,
+      lease_active,
     },
     versions: versions.map(({ version_id, percentage }) => ({
       version_id,
