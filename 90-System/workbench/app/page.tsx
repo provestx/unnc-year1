@@ -267,6 +267,7 @@ function WorkbenchContent() {
     [busy, setBusy] = useState(false),
     [taskReadError, setTaskReadError] = useState("");
   const [taskShellOnly, setTaskShellOnly] = useState(false);
+  const initialWorkspaceStarted = useRef(false);
   const [maintenanceBlocked, setMaintenanceBlocked] = useState(false);
   const [calendarChecking, setCalendarChecking] = useState(false);
   const [calendarView, setCalendarView] = useState<{
@@ -1190,6 +1191,7 @@ function WorkbenchContent() {
   }
   const refresh = useCallback(
     async (showBusy = true) => {
+      initialWorkspaceStarted.current = true;
       const sequence = ++readSequence.current;
       if (showBusy) setBusy(true);
       const controller = new AbortController(),
@@ -1639,11 +1641,31 @@ function WorkbenchContent() {
       window.removeEventListener("workbench-result-removed", clear);
     };
   }, []);
-  // Initial data fetch owns the loading indicator until its asynchronous response.
+  // Let the authenticated task shell paint before starting the full catalog.
+  // Other routes need the full workspace immediately; the fallback also covers
+  // older accounts for which a task-only read is unavailable.
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void refresh();
-  }, [refresh]);
+    if (initialWorkspaceStarted.current) return;
+    if (view !== "today") {
+      void refresh();
+      return;
+    }
+    let firstFrame = 0,
+      secondFrame = 0;
+    const start = () => {
+      if (!initialWorkspaceStarted.current) void refresh(false);
+    };
+    const fallback = window.setTimeout(start, 2000);
+    if (data)
+      firstFrame = requestAnimationFrame(() => {
+        secondFrame = requestAnimationFrame(start);
+      });
+    return () => {
+      window.clearTimeout(fallback);
+      cancelAnimationFrame(firstFrame);
+      cancelAnimationFrame(secondFrame);
+    };
+  }, [refresh, view, data]);
   useEffect(() => {
     let active = true,
       validationSequence = 0,

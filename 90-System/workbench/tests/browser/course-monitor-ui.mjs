@@ -234,6 +234,36 @@ async function open(t, role, display = {}) {
       );
     if (url.pathname === "/api/local/v2/learning/tutorial-completion")
       return json({ contractVersion: version, complete: false });
+    if (url.pathname === "/api/local/v2/learning/review-preferences")
+      return json({
+        contractVersion: version,
+        preferences: { revision: null, maxItems: 10, maxMinutes: 25 },
+      });
+    if (url.pathname === "/api/local/v2/learning/calendar")
+      return json({
+        contractVersion: version,
+        calendar: {
+          from: url.searchParams.get("from"),
+          to: url.searchParams.get("to"),
+          coverage: "complete",
+          activity: {},
+        },
+      });
+    if (url.pathname === "/api/local/v2/learning/calendar-provenance")
+      return json({
+        contractVersion: version,
+        provenance: {
+          ownerId: account,
+          materials: [],
+          activeSessionIds: [],
+          taskSources: [],
+        },
+      });
+    if (url.pathname === "/api/local/v2/learning/task-deadlines")
+      return json({
+        contractVersion: version,
+        taskDeadlines: { coverage: "complete", basis: {}, due: {} },
+      });
     if (url.pathname === "/api/local/v2/course-preferences")
       return json({
         contractVersion: version,
@@ -471,13 +501,16 @@ async function open(t, role, display = {}) {
       return json({ total: 0, records: [], sessions: [], questions: [] });
     throw Error("Unexpected route: " + url.pathname);
   });
-  await page.goto(origin + "/courses");
+  await page.goto(origin + (display.initialPath ?? "/courses"));
   await page
     .locator("#workbench-session-validation")
     .waitFor({ state: "detached" });
-  await page
-    .locator("div.course-create-disclosure")
-    .waitFor({ state: "attached" });
+  if (display.initialPath === "/")
+    await page.getByRole("heading", { name: "今天，从这里开始。" }).waitFor();
+  else
+    await page
+      .locator("div.course-create-disclosure")
+      .waitFor({ state: "attached" });
   t.after(async () => {
     await page.unrouteAll({ behavior: "wait" });
     await context.unrouteAll({ behavior: "wait" });
@@ -585,9 +618,9 @@ for (const width of [320, 390, 1280])
       await page.locator('[data-slot="sidebar-trigger"]').first().click();
     const sub = page.locator('[aria-label="主要导航"] .practice-sub-menu');
     assert.deepEqual(await sub.getByRole("link").allTextContents(), [
-      "掌握情况",
-      "课程资料",
       "处理队列",
+      "掌握情况",
+      "精细追问",
     ]);
     const selectedNavigation = page.locator(
       '[aria-label="主要导航"] [aria-current="page"]',
@@ -1165,6 +1198,19 @@ for (const width of [320, 390, 768, 1024, 1440])
       "filtering and question expansion are read-only",
     );
   });
+
+test("today requests the authenticated task shell before the full workspace", async (t) => {
+  const { page, requests } = await open(t, "user", { initialPath: "/" });
+  if (!requests.some((request) => request.path === "/api/local/data"))
+    await page.waitForResponse(
+      (response) => new URL(response.url()).pathname === "/api/local/data",
+    );
+  const paths = requests.map((request) => request.path);
+  assert.ok(paths.indexOf("/api/local/tasks/data") >= 0);
+  assert.ok(
+    paths.indexOf("/api/local/data") > paths.indexOf("/api/local/tasks/data"),
+  );
+});
 
 test("opening a course monitor requests only that course", async (t) => {
   const monitor = monitorFixture();

@@ -59,6 +59,8 @@ test("verified original cache reuses only the same owner, bytes and current immu
   assert.ok(await storage.verifyOriginal(original));
   assert.equal(gets, 1);
   assert.equal(heads, 2);
+  assert.ok(await new R2LargeUploadStorage(bucket).verifyOriginal(original));
+  assert.equal(gets, 1, "a new adapter can reuse the verified bucket version");
   version = "v2";
   assert.ok(await storage.verifyOriginal(original));
   assert.equal(gets, 2);

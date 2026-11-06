@@ -217,16 +217,25 @@ export async function largeUploadOriginalId(
   return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
 }
 
+// Reuse only within the same Worker isolate and exact bucket binding. The cache
+// contains version proofs, never file bytes, and is bounded by the adapter.
+const verifiedVersionsByBucket = new WeakMap<R2Bucket, Map<string, string>>();
+
 export class R2LargeUploadStorage {
-  // Instance-local only: a restart or eviction always performs full hashing.
-  // Every reuse checks the immutable R2 version before issuing a fresh proof.
-  private readonly verifiedOriginalVersions = new Map<string, string>();
+  private readonly verifiedOriginalVersions: Map<string, string>;
   constructor(
     private readonly bucket: R2Bucket,
     private readonly beforeWrite?: () => Promise<void>,
     private readonly writeGate?: { run<T>(work: () => Promise<T>): Promise<T> },
     private readonly isolatedOriginals = false,
-  ) {}
+  ) {
+    let versions = verifiedVersionsByBucket.get(bucket);
+    if (!versions) {
+      versions = new Map();
+      verifiedVersionsByBucket.set(bucket, versions);
+    }
+    this.verifiedOriginalVersions = versions;
+  }
 
   originalKey(ownerId: string, originalId: string): string {
     if (!uuid.safeParse(ownerId).success || !uuid.safeParse(originalId).success)
