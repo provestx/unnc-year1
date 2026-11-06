@@ -4,6 +4,7 @@ import { d1 } from "../../cloud-backup/cloud-api.mjs";
 import { cloudflare, requireDispatch, workerName } from "./release-backup.mjs";
 import { closedRangeCandidateConfiguration } from "./release-range-browser-binding.mjs";
 import { assertClosedRangeCandidate } from "./serialize-range-activation.mjs";
+import { personalReleaseTargets as target } from "./personal-release-targets.mjs";
 
 const sql = `SELECT json_extract(payload,'$.phase') AS phase,
  json_extract(payload,'$.sourceSha') AS source_sha,
@@ -74,8 +75,43 @@ export async function readLargeReleaseState({
     } catch {
       /* only the fixed Boolean is reported */
     }
+    const entries = candidate?.resources?.bindings;
+    const binding = (name) =>
+      Array.isArray(entries)
+        ? entries.find((row) => row?.name === name)
+        : undefined;
+    const closedFlags = [
+      "LARGE_UPLOADS_ENABLED",
+      "LARGE_OFFICE_UPLOADS_ENABLED",
+      "LARGE_IMAGE_UPLOADS_ENABLED",
+      "LARGE_RANGE_UPLOADS_ENABLED",
+    ];
     candidate_checks = {
       closed_bindings_valid,
+      source_message_matches:
+        candidate?.annotations?.["workers/message"] ===
+        `UNNC Study 1.1 ${source_sha}`,
+      unique_binding_names:
+        Array.isArray(entries) &&
+        entries.every((row) => typeof row?.name === "string") &&
+        new Set(entries.map((row) => row.name)).size === entries.length,
+      browser_binding_valid: binding("RANGE_BROWSER")?.type === "browser",
+      database_binding_valid:
+        binding("DB")?.type === "d1" &&
+        binding("DB")?.id === target.databaseId &&
+        binding("DB")?.database_id === target.databaseId,
+      originals_binding_valid:
+        binding("MATERIAL_ORIGINALS")?.type === "r2_bucket" &&
+        binding("MATERIAL_ORIGINALS")?.bucket_name === target.originals,
+      clean_binding_valid:
+        binding("MATERIAL_CLEAN")?.type === "r2_bucket" &&
+        binding("MATERIAL_CLEAN")?.bucket_name === target.clean,
+      assets_binding_valid: binding("ASSETS")?.type === "assets",
+      upload_flags_closed:
+        closedFlags.every((name) => {
+          const row = binding(name);
+          return !row || (row.type === "plain_text" && row.text === "false");
+        }) && binding("LARGE_RANGE_UPLOADS_ENABLED")?.text === "false",
       retained_configuration_matches: closedRangeCandidateConfiguration(
         active,
         candidate,
