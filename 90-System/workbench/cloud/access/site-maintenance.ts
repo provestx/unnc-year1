@@ -54,7 +54,7 @@ function smokePermission(db: D1Database, smoke: SmokeContext) {
       AND s.token_hash=? AND s.role='user' AND ${currentSession}
       ${
         smoke.candidate
-          ? `AND EXISTS(SELECT 1 FROM task_sync_state mnt WHERE mnt.id='site:maintenance' AND json_valid(mnt.payload) AND json_extract(mnt.payload,'$.enabled')=1) AND EXISTS(SELECT 1 FROM study_writer_lease l JOIN task_sync_state e ON e.id=? JOIN task_sync_state c ON c.id=? WHERE l.id='study' AND l.owner=? AND l.expires_at>${currentTime}
+          ? `AND (EXISTS(SELECT 1 FROM task_sync_state mnt WHERE mnt.id='site:maintenance' AND json_valid(mnt.payload) AND json_extract(mnt.payload,'$.enabled')=1) OR EXISTS(SELECT 1 FROM task_sync_state p WHERE p.id='release:large-container-provision:v1' AND json_valid(p.payload) AND json_extract(p.payload,'$.phase')='activation-live-unverified' AND json_extract(p.payload,'$.sourceSha')=? AND json_extract(p.payload,'$.activationVersionId')=? AND json_extract(p.payload,'$.activationRunId')=? AND json_extract(p.payload,'$.activationOwner')=?)) AND EXISTS(SELECT 1 FROM study_writer_lease l JOIN task_sync_state e ON e.id=? JOIN task_sync_state c ON c.id=? WHERE l.id='study' AND l.owner=? AND l.expires_at>${currentTime}
         AND json_valid(e.payload) AND json_extract(e.payload,'$.runId')=? AND json_extract(e.payload,'$.leaseOwner')=? AND json_extract(e.payload,'$.candidateId')=? AND json_extract(e.payload,'$.sourceSha')=?
         AND json_valid(c.payload) AND json_extract(c.payload,'$.state')='active' AND json_extract(c.payload,'$.runId')=? AND json_extract(c.payload,'$.leaseOwner')=? AND json_extract(c.payload,'$.candidateId')=? AND json_extract(c.payload,'$.sourceSha')=? AND json_extract(c.payload,'$.accountId')=u.id AND json_extract(c.payload,'$.operationId')=?
         ${smoke.candidate.intakeId ? "AND EXISTS(SELECT 1 FROM material_large_upload_operations m WHERE m.owner_id=u.id AND m.operation_id=? AND json_valid(m.payload) AND json_extract(m.payload,'$.publishedIntakeId')=?)" : ""})`
@@ -68,6 +68,10 @@ function smokePermission(db: D1Database, smoke: SmokeContext) {
       smoke.sessionHash,
       ...(smoke.candidate
         ? [
+            smoke.candidate.sourceSha,
+            smoke.candidate.versionId,
+            smoke.candidate.runId,
+            smoke.candidate.leaseOwner,
             `scan-cutover:release-evidence:v1:${smoke.candidate.runId}`,
             `range-candidate:run:${smoke.candidate.runId}`,
             smoke.candidate.leaseOwner,
@@ -141,7 +145,11 @@ export async function siteMaintenanceWriteAllowed(
   const ctx = contexts.getStore()?.get(db);
   const context = ctx ? ctx.permission : undefined;
   const state = ctx ? ctx.state : await readSiteMaintenance(db);
-  if (context === true || !state.enabled) return true;
+  if (
+    context === true ||
+    (!state.enabled && !(typeof context === "object" && context?.candidate))
+  )
+    return true;
   if (!context) return false;
   const permission = smokePermission(db, context);
   return (
@@ -170,8 +178,8 @@ export function siteMaintenanceOpenChecks(
   if (typeof context === "object" && context?.candidate && smoke)
     return [
       {
-        sql: `SELECT CASE WHEN EXISTS(SELECT 1 FROM task_sync_state WHERE id=? AND CASE WHEN json_valid(payload) THEN json_extract(payload,'$.enabled')=1 ELSE 0 END) AND ${smoke.sql} THEN 1 ELSE 0 END`,
-        bindings: [SITE_MAINTENANCE_KEY, ...smoke.bindings],
+        sql: `SELECT CASE WHEN ${smoke.sql} THEN 1 ELSE 0 END`,
+        bindings: smoke.bindings,
       },
     ];
   return [
@@ -333,12 +341,30 @@ export async function withSiteMaintenanceRequest<T>(
   const state = await readSiteMaintenance(env.DB);
   if (path === "/api/public/maintenance" && request.method === "GET")
     return Response.json(state, { headers });
-  if (runtime?.candidateRequest && request.method === "POST" && !state.enabled)
-    return new Response(null, { status: 404, headers });
+  let liveCandidate = false;
+  if (
+    !state.enabled &&
+    runtime?.candidateRequest &&
+    runtime.versionId &&
+    runtime.sourceSha
+  ) {
+    const row = await env.DB.prepare(
+      `SELECT 1 AS valid FROM task_sync_state p JOIN study_writer_lease l ON l.id='study' AND l.owner=json_extract(p.payload,'$.activationOwner') AND l.expires_at>${currentTime} WHERE p.id='release:large-container-provision:v1' AND json_valid(p.payload) AND json_extract(p.payload,'$.phase')='activation-live-unverified' AND json_extract(p.payload,'$.sourceSha')=? AND json_extract(p.payload,'$.activationVersionId')=? AND json_extract(p.payload,'$.activationRunId')=? AND json_extract(p.payload,'$.activationOwner')=?`,
+    )
+      .bind(
+        runtime.sourceSha,
+        runtime.versionId,
+        request.headers.get("X-Range-Acceptance-Run"),
+        request.headers.get("X-Range-Acceptance-Lease"),
+      )
+      .first<{ valid: number }>();
+    liveCandidate = row?.valid === 1;
+  }
   // An open site needs no maintenance exemption. Older account databases can
   // keep serving their normal routes without reading unneeded grant tables.
   if (
     !state.enabled &&
+    !runtime?.candidateRequest &&
     path !== "/api/local/v2/admin/maintenance" &&
     path !== "/api/local/v2/admin/dispatch-cutover"
   )
@@ -454,7 +480,7 @@ export async function withSiteMaintenanceRequest<T>(
   }
   let smoke: SmokeContext | undefined;
   if (
-    state.enabled &&
+    (state.enabled || liveCandidate) &&
     identity?.role === "user" &&
     !identity.legacy &&
     ((identity.usernameNormalized === "release_smoke" && !admin) ||
@@ -512,7 +538,7 @@ export async function withSiteMaintenanceRequest<T>(
   if (
     runtime?.candidateRequest &&
     request.method === "POST" &&
-    (!state.enabled || !smoke)
+    ((!state.enabled && !liveCandidate) || !smoke)
   )
     return new Response(null, { status: 404, headers });
   const next = new Map(contexts.getStore());
@@ -521,7 +547,7 @@ export async function withSiteMaintenanceRequest<T>(
     state,
   });
   if (
-    state.enabled &&
+    (state.enabled || liveCandidate) &&
     runtime?.candidateRequest &&
     path.startsWith("/api/local/v2/intake/large-") &&
     !smoke
@@ -531,7 +557,7 @@ export async function withSiteMaintenanceRequest<T>(
   // exact candidate. Ordinary active-version routes cannot create the same
   // operation and later present it as candidate evidence.
   if (
-    state.enabled &&
+    (state.enabled || liveCandidate) &&
     smoke &&
     path.startsWith("/api/local/v2/intake/large-")
   ) {
@@ -611,7 +637,7 @@ export async function withSiteMaintenanceRequest<T>(
     runtime?.candidateRequest
   ) {
     if (
-      !state.enabled ||
+      (!state.enabled && !liveCandidate) ||
       !smoke ||
       !identity ||
       !runtime.versionId ||
@@ -719,7 +745,7 @@ export async function withSiteMaintenanceRequest<T>(
   }
   if (path === "/api/local/v2/intake/candidate-receipt") {
     if (
-      !state.enabled ||
+      (!state.enabled && !liveCandidate) ||
       !smoke ||
       !identity ||
       !runtime?.candidateRequest ||
@@ -845,7 +871,7 @@ export async function withSiteMaintenanceRequest<T>(
   }
   if (path === "/api/local/v2/intake/candidate-advance") {
     if (
-      !state.enabled ||
+      (!state.enabled && !liveCandidate) ||
       !smoke ||
       !identity ||
       !runtime?.candidateRequest ||

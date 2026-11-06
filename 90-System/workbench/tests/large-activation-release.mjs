@@ -378,6 +378,53 @@ test("range cutover uses verified browser evidence, 0024 and fence without conta
   assert.equal((await x.checkpoint()).phase, "activation-verified");
   assert.equal(x.posts(), 1);
 });
+test("live-first publishes unverified until the exact live receipt succeeds", async () => {
+  const x = await rangeCutoverFixture();
+  x.args.env.LIVE_BEFORE_ACCEPTANCE = "true";
+  x.args.verifyCandidateAcceptance = async (ctx) => {
+    assert.equal((await x.checkpoint()).phase, "activation-live-unverified");
+    assert.equal(ctx.live, true);
+    return {
+      ...ctx,
+      actualCandidateVerified: true,
+      uploadBytes: 100_000_000,
+      archived: true,
+      retrieved: true,
+    };
+  };
+  const result = await runLargeActivation(x.args);
+  assert.equal(result.fullUploadVerified, true);
+  assert.equal((await x.checkpoint()).phase, "activation-verified");
+});
+test("failed or mismatched live acceptance keeps ordinary publishing interlocked", async () => {
+  for (const receipt of [null, { actualCandidateVerified: true }]) {
+    const x = await rangeCutoverFixture();
+    x.args.env.LIVE_BEFORE_ACCEPTANCE = "true";
+    x.args.verifyCandidateAcceptance = async () => receipt;
+    await assert.rejects(
+      runLargeActivation(x.args),
+      /Live acceptance unconfirmed/,
+    );
+    assert.equal((await x.checkpoint()).phase, "activation-live-unverified");
+  }
+});
+test("live-first mode still requires the installed fence and exact range mode", async () => {
+  const x = await rangeCutoverFixture();
+  x.args.env.LIVE_BEFORE_ACCEPTANCE = "true";
+  x.args.confirmFence = async () => false;
+  await assert.rejects(
+    runLargeActivation(x.args),
+    /Owner fence installation not confirmed/,
+  );
+  assert.notEqual((await x.checkpoint()).phase, "activation-live-unverified");
+  const invalid = await rangeCutoverFixture();
+  invalid.args.env.LIVE_BEFORE_ACCEPTANCE = "true";
+  invalid.args.env.RANGE_ACTIVATION_ENABLED = "false";
+  await assert.rejects(
+    runLargeActivation(invalid.args),
+    /requires range activation/,
+  );
+});
 
 test("range cutover rejects an unexpectedly open maintenance homepage", async () => {
   const x = await rangeCutoverFixture();

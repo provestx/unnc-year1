@@ -71,6 +71,15 @@ export async function stage4Fixture(t, options = {}) {
     },
   });
   async function login(username, password) {
+    let loginEmail = username;
+    if (options.emailLogin && username.toLowerCase() !== "provest") {
+      const user = await f.DB.prepare(
+        "SELECT student_email FROM auth_users WHERE lower(username)=?",
+      )
+        .bind(username.toLowerCase())
+        .first();
+      loginEmail = user?.student_email ?? username;
+    }
     const page = await f.api.cloudRequest(
       new Request(origin + "/auth/login"),
       f.env,
@@ -90,7 +99,7 @@ export async function stage4Fixture(t, options = {}) {
           "Content-Type": "application/x-www-form-urlencoded",
         },
         body: new URLSearchParams({
-          username,
+          ...(options.emailLogin ? { loginEmail } : { username }),
           password,
           csrfToken: nonce,
           returnTo: "/",

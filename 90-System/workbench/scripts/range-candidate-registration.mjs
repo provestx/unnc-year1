@@ -1,6 +1,17 @@
 import { randomUUID } from "node:crypto";
 import { d1 } from "../../cloud-backup/cloud-api.mjs";
 
+// Permit the normal staged path or the exact, lease-held live activation. All
+// arguments are checked by each caller before this SQL fragment is used.
+function acceptanceAvailability(
+  sourceSha,
+  candidateVersionId,
+  runId,
+  leaseOwner,
+) {
+  return `(EXISTS(SELECT 1 FROM task_sync_state m WHERE m.id='site:maintenance' AND json_valid(m.payload) AND json_extract(m.payload,'$.enabled')=1) OR EXISTS(SELECT 1 FROM task_sync_state p WHERE p.id='release:large-container-provision:v1' AND json_valid(p.payload) AND json_extract(p.payload,'$.phase')='activation-live-unverified' AND json_extract(p.payload,'$.sourceSha')='${sourceSha}' AND json_extract(p.payload,'$.activationVersionId')='${candidateVersionId}' AND json_extract(p.payload,'$.activationRunId')='${runId}' AND json_extract(p.payload,'$.activationOwner')='${leaseOwner}'))`;
+}
+
 // Register the already existing owner for one bounded candidate test. This
 // never creates or changes an account, password or session, and never replaces
 // another smoke registration. The caller still has to prove each operation.
@@ -46,7 +57,7 @@ export async function registerExistingOwnerCandidate({
     await query(
       `INSERT INTO task_sync_state(id,payload) SELECT ?,? WHERE
       EXISTS(SELECT 1 FROM study_writer_lease WHERE id='study' AND owner=? AND expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER))
-      AND EXISTS(SELECT 1 FROM task_sync_state WHERE id='site:maintenance' AND json_valid(payload) AND json_extract(payload,'$.enabled')=1)
+      AND ${acceptanceAvailability(sourceSha, candidateVersionId, runId, leaseOwner)}
       AND EXISTS(SELECT 1 FROM auth_users u JOIN platform_owner o ON o.user_id=u.id AND o.singleton=1 WHERE u.id=? AND u.username='provest' AND u.role='user')
       AND EXISTS(SELECT 1 FROM task_sync_state WHERE id=? AND json_valid(payload) AND json_extract(payload,'$.sourceSha')=? AND json_extract(payload,'$.candidateId')=? AND json_extract(payload,'$.runId')=? AND json_extract(payload,'$.leaseOwner')=?)
       AND NOT EXISTS(SELECT 1 FROM task_sync_state WHERE id='site:release-smoke') ON CONFLICT(id) DO NOTHING`,
@@ -77,7 +88,7 @@ export async function registerExistingOwnerCandidate({
     await query(
       `INSERT INTO task_sync_state(id,payload) SELECT 'site:release-smoke',? WHERE
       EXISTS(SELECT 1 FROM study_writer_lease WHERE id='study' AND owner=? AND expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER))
-      AND EXISTS(SELECT 1 FROM task_sync_state WHERE id='site:maintenance' AND json_valid(payload) AND json_extract(payload,'$.enabled')=1)
+      AND ${acceptanceAvailability(sourceSha, candidateVersionId, runId, leaseOwner)}
       AND EXISTS(SELECT 1 FROM auth_users u JOIN platform_owner o ON o.user_id=u.id AND o.singleton=1 WHERE u.id=? AND u.username='provest' AND u.role='user')
       AND EXISTS(SELECT 1 FROM task_sync_state WHERE id=? AND json_valid(payload) AND json_extract(payload,'$.sourceSha')=? AND json_extract(payload,'$.candidateId')=? AND json_extract(payload,'$.runId')=? AND json_extract(payload,'$.leaseOwner')=?)
       ON CONFLICT(id) DO NOTHING`,
@@ -178,7 +189,7 @@ export async function registerCandidateOperation({
     await query(
       `INSERT INTO task_sync_state(id,payload) SELECT ?,? WHERE
     EXISTS(SELECT 1 FROM study_writer_lease WHERE id='study' AND owner=? AND expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER))
-    AND EXISTS(SELECT 1 FROM task_sync_state WHERE id='site:maintenance' AND json_valid(payload) AND json_extract(payload,'$.enabled')=1)
+    AND ${acceptanceAvailability(sourceSha, candidateVersionId, runId, leaseOwner)}
     AND EXISTS(SELECT 1 FROM task_sync_state s JOIN auth_users u ON u.id=? WHERE s.id='site:release-smoke' AND json_valid(s.payload) AND json_extract(s.payload,'$.accountId')=u.id AND json_extract(s.payload,'$.username')=u.username AND julianday(json_extract(s.payload,'$.expiresAt'))>julianday('now') AND u.role='user' AND (u.username='release_smoke' OR (u.username='provest' AND EXISTS(SELECT 1 FROM platform_owner o WHERE o.singleton=1 AND o.user_id=u.id))))
     AND EXISTS(SELECT 1 FROM task_sync_state WHERE id=? AND json_valid(payload) AND json_extract(payload,'$.sourceSha')=? AND json_extract(payload,'$.candidateId')=? AND json_extract(payload,'$.runId')=? AND json_extract(payload,'$.leaseOwner')=?)
     AND NOT EXISTS(SELECT 1 FROM material_large_upload_operations WHERE owner_id=? AND operation_id=?)
@@ -267,7 +278,7 @@ export async function completeCandidateOperation({
     await query(
       `UPDATE task_sync_state SET payload=? WHERE id=? AND payload=?
     AND EXISTS(SELECT 1 FROM study_writer_lease WHERE id='study' AND owner=? AND expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER))
-    AND EXISTS(SELECT 1 FROM task_sync_state WHERE id='site:maintenance' AND json_valid(payload) AND json_extract(payload,'$.enabled')=1)
+    AND ${acceptanceAvailability(sourceSha, candidateVersionId, runId, leaseOwner)}
     AND EXISTS(SELECT 1 FROM material_large_upload_operations m JOIN material_intakes i ON i.owner_id=m.owner_id AND i.intake_id=json_extract(m.payload,'$.publishedIntakeId')
       WHERE m.owner_id=? AND m.operation_id=? AND json_valid(m.payload) AND i.intake_id=? AND i.state='committed' AND json_valid(i.payload)
       AND json_extract(i.payload,'$.autoProcess.uploadOperationId')=m.operation_id AND json_extract(i.payload,'$.status.receipt.materialVersionId')=?
@@ -341,8 +352,7 @@ export async function readCompletedCandidateOperation({
     `SELECT c.payload FROM task_sync_state c
     JOIN task_sync_state e ON e.id=? AND json_valid(e.payload)
     JOIN study_writer_lease l ON l.id='study' AND l.owner=? AND l.expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER)
-    JOIN task_sync_state mnt ON mnt.id='site:maintenance' AND json_valid(mnt.payload) AND json_extract(mnt.payload,'$.enabled')=1
-    WHERE c.id=? AND json_valid(c.payload) AND json_extract(c.payload,'$.state')='complete'
+    WHERE ${acceptanceAvailability(sourceSha, candidateVersionId, runId, leaseOwner)} AND c.id=? AND json_valid(c.payload) AND json_extract(c.payload,'$.state')='complete'
     AND json_extract(e.payload,'$.sourceSha')=? AND json_extract(e.payload,'$.candidateId')=? AND json_extract(e.payload,'$.runId')=? AND json_extract(e.payload,'$.leaseOwner')=?
     AND json_extract(c.payload,'$.sourceSha')=? AND json_extract(c.payload,'$.candidateId')=? AND json_extract(c.payload,'$.runId')=? AND json_extract(c.payload,'$.leaseOwner')=? AND json_extract(c.payload,'$.accountId')=? AND json_extract(c.payload,'$.operationId')=?
     AND EXISTS(SELECT 1 FROM material_large_upload_operations m JOIN material_intakes i ON i.owner_id=m.owner_id AND i.intake_id=json_extract(m.payload,'$.publishedIntakeId')

@@ -248,12 +248,38 @@ test("pre-runtime maintenance open permits real registration/login, personal mat
     },
   });
   const legacyBefore = await digest(f, { business: true });
-  const page = await f.api.cloudRequest(
+  let page = await f.api.cloudRequest(
     new Request(f.origin + "/auth/register"),
     f.env,
   );
   assert.equal(page.status, 200);
-  const html = await page.text();
+  let html = await page.text();
+  const email = "synthetic6@nottingham.edu.cn";
+  const verifyEmail = async (action, code = "") => {
+    const csrfToken = html.match(/name="csrfToken" value="([^"]+)"/)?.[1];
+    assert.ok(csrfToken);
+    page = await f.api.cloudRequest(
+      new Request(f.origin + "/auth/registration-verification", {
+        method: "POST",
+        headers: {
+          Cookie: page.headers.get("Set-Cookie").split(";")[0],
+          Origin: f.origin,
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({ action, email, code, csrfToken }),
+      }),
+      f.env,
+    );
+    html = await page.text();
+  };
+  await verifyEmail("issue");
+  const code = f.mail.findLast((message) => message.email === email)?.code;
+  assert.ok(code);
+  await verifyEmail("verify", code);
+  const ordinaryProof = html.match(
+    /name="ordinaryProof" value="([a-f0-9]{64})"/,
+  )?.[1];
+  assert.ok(ordinaryProof);
   const csrfToken = html.match(/name="csrfToken" value="([^"]+)"/)?.[1];
   assert.ok(csrfToken);
   const registered = await f.api.cloudRequest(
@@ -266,7 +292,8 @@ test("pre-runtime maintenance open permits real registration/login, personal mat
       },
       body: new URLSearchParams({
         username: "Maint6Demo",
-        studentEmail: "synthetic6@example.invalid",
+        studentEmail: email,
+        ordinaryProof,
         password,
         confirmPassword: password,
         registrationPassword: gate,

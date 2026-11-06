@@ -1,6 +1,9 @@
 import { recoverPriorCandidate } from "./range-candidate-recovery.mjs";
 import { d1 } from "../../cloud-backup/cloud-api.mjs";
-import { createStagedWriteRouteAssertion } from "./range-candidate-request.mjs";
+import {
+  createLiveWriteRouteAssertion,
+  createStagedWriteRouteAssertion,
+} from "./range-candidate-request.mjs";
 import {
   registerExistingOwnerCandidate,
   unregisterExistingOwnerCandidate,
@@ -16,8 +19,11 @@ export async function verifyRemoteReceipt({
   runId,
   leaseOwner,
   assertLease,
+  live = false,
   query = d1,
-  route = createStagedWriteRouteAssertion,
+  route = live
+    ? createLiveWriteRouteAssertion
+    : createStagedWriteRouteAssertion,
   recover = recoverPriorCandidate,
   registerOwner = registerExistingOwnerCandidate,
   unregisterOwner = unregisterExistingOwnerCandidate,

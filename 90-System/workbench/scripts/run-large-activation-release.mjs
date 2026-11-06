@@ -27,6 +27,7 @@ import {
 import { runRangeBrowserAcceptance } from "./range-browser-acceptance.mjs";
 import { verifyLocalRangeIntegration } from "./range-local-integration-evidence.mjs";
 import { verifyRemoteReceipt } from "./range-remote-receipt.mjs";
+import { reconcileLiveAcceptance } from "./reconcile-live-acceptance.mjs";
 import { verifyRuntimeOwnerCandidateAcceptance } from "./range-runtime-owner-acceptance.mjs";
 import {
   serializeRangeActivation,
@@ -197,6 +198,7 @@ export async function runLargeActivation({
   verifyRangeAcceptance = runRangeBrowserAcceptance,
   verifyRangeEndToEnd = verifyLocalRangeIntegration,
   verifyCandidateAcceptance,
+  reconcileLive = reconcileLiveAcceptance,
   build = prepare,
   post = (artifact) =>
     cloudflare(
@@ -230,6 +232,11 @@ export async function runLargeActivation({
     throw Error("Exact reviewed first-run source required");
   const scanCutover = env.SCAN_CUTOVER_ENABLED === "true";
   const rangeMode = env.RANGE_ACTIVATION_ENABLED === "true";
+  const liveBeforeAcceptance = env.LIVE_BEFORE_ACCEPTANCE === "true";
+  if (![undefined, "", "false", "true"].includes(env.LIVE_BEFORE_ACCEPTANCE))
+    throw Error("Live acceptance mode invalid");
+  if (liveBeforeAcceptance && !rangeMode)
+    throw Error("Live acceptance mode requires range activation");
   if (rangeMode && !scanCutover)
     throw Error("Range activation requires the parallel cutover");
   const candidateAcceptance =
@@ -329,6 +336,24 @@ export async function runLargeActivation({
             closedSource,
           });
     const checkpoint = await readCheckpoint();
+    if (env.RECOVER_LIVE_RUN_ID) {
+      if (
+        !liveBeforeAcceptance ||
+        !rangeMode ||
+        env.RECOVER_LIVE_RUN_ID !== checkpoint.activationRunId
+      )
+        throw Error("Exact live recovery run required");
+      await assertLease();
+      await verifySource(sha);
+      return await reconcileLive({
+        checkpoint,
+        sourceSha: sha,
+        runId: env.GITHUB_RUN_ID,
+        leaseOwner: owner,
+        assertLease,
+        query,
+      });
+    }
     const workerSha = rangeMode ? sha : closedSource(checkpoint, sha);
     const resume =
       scanCutover &&
@@ -606,7 +631,7 @@ export async function runLargeActivation({
         }
       };
       state = await update(state, { phase: "cutover-fence-confirmed" });
-      if (rangeMode) {
+      if (rangeMode && !liveBeforeAcceptance) {
         if (typeof candidateAcceptance !== "function")
           throw Error(
             "Staged candidate acceptance unavailable; traffic remains unchanged",
@@ -663,16 +688,48 @@ export async function runLargeActivation({
     )
       throw Error("Activated homepage unavailable");
     await assertLease();
-    await update(state, {
-      phase: "activation-verified",
+    state = await update(state, {
+      phase: liveBeforeAcceptance
+        ? "activation-live-unverified"
+        : "activation-verified",
       sourceSha: sha,
       activatedFromSourceSha: workerSha,
     });
+    if (liveBeforeAcceptance) {
+      const liveReceipt = await candidateAcceptance({
+        sourceSha: sha,
+        candidateVersionId: uploaded.id,
+        activeVersionId: uploaded.id,
+        leaseOwner: owner,
+        runId: env.GITHUB_RUN_ID,
+        assertLease,
+        live: true,
+        env,
+      });
+      if (
+        liveReceipt?.sourceSha !== sha ||
+        liveReceipt.candidateVersionId !== uploaded.id ||
+        liveReceipt.activeVersionId !== uploaded.id ||
+        liveReceipt.leaseOwner !== owner ||
+        liveReceipt.runId !== env.GITHUB_RUN_ID ||
+        liveReceipt.actualCandidateVerified !== true ||
+        liveReceipt.uploadBytes !== 100_000_000 ||
+        liveReceipt.archived !== true ||
+        liveReceipt.retrieved !== true ||
+        (await readActive()).id !== uploaded.id
+      )
+        throw Error("Live acceptance unconfirmed; release remains interlocked");
+      await assertLease();
+      state = await update(state, {
+        phase: "activation-verified",
+        liveAcceptanceRunId: env.GITHUB_RUN_ID,
+      });
+    }
     return {
       sourceSha: sha,
       candidateVersionId: uploaded.id,
       featureEnabled: true,
-      fullUploadVerified: false,
+      fullUploadVerified: liveBeforeAcceptance,
     };
   } finally {
     if (dir) fs.rmSync(dir, { recursive: true, force: true });

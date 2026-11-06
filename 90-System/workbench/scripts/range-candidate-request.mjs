@@ -2,10 +2,65 @@
 // or misrouted mutation poisons this client; callers must reconcile by operation
 // ID through a separate read-only path rather than resending the mutation.
 import { productionOrigin, workerName } from "./release-backup.mjs";
-import { readZeroTrafficCandidate } from "./release-retained-upload.mjs";
+import {
+  readActiveVersion,
+  readZeroTrafficCandidate,
+} from "./release-retained-upload.mjs";
 
 const routeAssertions = new WeakSet();
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+// The control-plane reader rejects split traffic. This assertion is distinct
+// from the staged proof: it authorizes only the exact enabled live version.
+export function createLiveWriteRouteAssertion({
+  sourceSha,
+  candidateVersionId,
+  assertLease,
+  readActive = readActiveVersion,
+} = {}) {
+  if (
+    !/^[a-f0-9]{40}$/.test(sourceSha ?? "") ||
+    !uuid.test(candidateVersionId ?? "") ||
+    typeof assertLease !== "function" ||
+    typeof readActive !== "function"
+  )
+    throw Error("Live routing authority unavailable");
+  const assertion = async (expected) => {
+    if (
+      expected?.sourceSha !== sourceSha ||
+      expected.candidateVersionId !== candidateVersionId
+    )
+      throw Error("Live routing identity changed");
+    await assertLease();
+    const active = await readActive();
+    const bindings = active?.version?.resources?.bindings;
+    if (
+      active?.id !== candidateVersionId ||
+      active.version?.annotations?.["workers/message"] !==
+        `UNNC Study 1.1 ${sourceSha}` ||
+      !Array.isArray(bindings) ||
+      new Set(bindings.map((b) => b?.name)).size !== bindings.length
+    )
+      throw Error("Live version unconfirmed");
+    const get = (name) => bindings.find((b) => b.name === name);
+    if (
+      get("WORKER_VERSION_METADATA")?.type !== "version_metadata" ||
+      get("RANGE_BROWSER")?.type !== "browser" ||
+      [
+        "LARGE_UPLOADS_ENABLED",
+        "LARGE_OFFICE_UPLOADS_ENABLED",
+        "LARGE_IMAGE_UPLOADS_ENABLED",
+        "LARGE_RANGE_UPLOADS_ENABLED",
+      ].some(
+        (name) =>
+          get(name)?.type !== "plain_text" || get(name)?.text !== "true",
+      )
+    )
+      throw Error("Live bindings unconfirmed");
+    await assertLease();
+  };
+  routeAssertions.add(assertion);
+  return assertion;
+}
 // The closed 100% version and staged 0% version must both be the exact same
 // reviewed gateway source. The active gateway rejects the candidate-only path
 // before touching D1/R2 if the override is lost. A legacy active Worker is not

@@ -26,6 +26,15 @@ on:
         type: boolean
         default: false
         required: false
+      live_before_acceptance:
+        description: User-approved release before production acceptance (unverified)
+        type: boolean
+        default: false
+        required: false
+      recover_live_run_id:
+        description: Failed or timed-out live acceptance run to reconcile without resending
+        type: string
+        required: false
       expected_sha:
         description: Exact reviewed main SHA for large-migrate or large-activate
         type: string
@@ -452,6 +461,8 @@ jobs:
           SCAN_CUTOVER_ENABLED: "true"
           RANGE_ACTIVATION_ENABLED: ${{ inputs.activate_range }}
           RANGE_REMOTE_ACCEPTANCE: ${{ inputs.activate_range }}
+          LIVE_BEFORE_ACCEPTANCE: ${{ inputs.live_before_acceptance }}
+          RECOVER_LIVE_RUN_ID: ${{ inputs.recover_live_run_id }}
           RELEASE_BACKUP_ARTIFACT_ID: ${{ steps.backup.outputs.artifact-id }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           GH_TOKEN: ${{ github.token }}
