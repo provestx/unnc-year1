@@ -1647,8 +1647,13 @@ function WorkbenchContent() {
   useEffect(() => {
     if (initialWorkspaceStarted.current) return;
     if (view !== "today") {
-      void refresh();
-      return;
+      let cancelled = false;
+      queueMicrotask(() => {
+        if (!cancelled && !initialWorkspaceStarted.current) void refresh();
+      });
+      return () => {
+        cancelled = true;
+      };
     }
     let firstFrame = 0,
       secondFrame = 0;
