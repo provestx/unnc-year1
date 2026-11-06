@@ -176,12 +176,16 @@ export async function readLargeReleaseState({
       (SELECT count(*) FROM task_sync_state WHERE id=?) AS receipt_count,
       (SELECT count(*) FROM task_sync_state WHERE id=?) AS proof_count,
       (SELECT count(*) FROM material_large_upload_operations m JOIN task_sync_state r ON r.id=? AND json_valid(r.payload) AND m.owner_id=json_extract(r.payload,'$.accountId') AND m.operation_id=json_extract(r.payload,'$.operationId')) AS upload_count,
-      (SELECT m.state FROM material_large_upload_operations m JOIN task_sync_state r ON r.id=? AND json_valid(r.payload) AND m.owner_id=json_extract(r.payload,'$.accountId') AND m.operation_id=json_extract(r.payload,'$.operationId')) AS upload_state`,
+      (SELECT m.state FROM material_large_upload_operations m JOIN task_sync_state r ON r.id=? AND json_valid(r.payload) AND m.owner_id=json_extract(r.payload,'$.accountId') AND m.operation_id=json_extract(r.payload,'$.operationId')) AS upload_state,
+      (SELECT CASE WHEN json_valid(m.payload) THEN CASE WHEN json_type(m.payload,'$.parts')='array' THEN json_array_length(m.payload,'$.parts') ELSE -1 END ELSE -1 END FROM material_large_upload_operations m JOIN task_sync_state r ON r.id=? AND json_valid(r.payload) AND m.owner_id=json_extract(r.payload,'$.accountId') AND m.operation_id=json_extract(r.payload,'$.operationId')) AS completed_parts,
+      (SELECT CASE WHEN json_valid(m.payload) THEN CASE WHEN json_type(m.payload,'$.pending')='null' THEN NULL WHEN json_type(m.payload,'$.pending.partNumber')='integer' THEN json_extract(m.payload,'$.pending.partNumber') ELSE -1 END ELSE -1 END FROM material_large_upload_operations m JOIN task_sync_state r ON r.id=? AND json_valid(r.payload) AND m.owner_id=json_extract(r.payload,'$.accountId') AND m.operation_id=json_extract(r.payload,'$.operationId')) AS pending_part`,
       [
         `range-candidate:run:${activation_run_id}`,
         `range-candidate:run:${activation_run_id}`,
         `range-candidate:receipt:${activation_run_id}`,
         `range-candidate:original-proof:${activation_run_id}`,
+        `range-candidate:run:${activation_run_id}`,
+        `range-candidate:run:${activation_run_id}`,
         `range-candidate:run:${activation_run_id}`,
         `range-candidate:run:${activation_run_id}`,
       ],
@@ -205,7 +209,20 @@ export async function readLargeReleaseState({
         "published",
         "unknown",
         "failed",
-      ].includes(item.upload_state)
+      ].includes(item.upload_state) ||
+      !(
+        item.completed_parts === null ||
+        (Number.isInteger(item.completed_parts) &&
+          item.completed_parts >= 0 &&
+          item.completed_parts <= 20)
+      ) ||
+      !(
+        item.pending_part === null ||
+        (Number.isInteger(item.pending_part) &&
+          item.pending_part >= 1 &&
+          item.pending_part <= 20)
+      ) ||
+      (item.upload_count === 1 && item.completed_parts === null)
     )
       throw Error("Acceptance state invalid");
     acceptance = {
@@ -215,6 +232,8 @@ export async function readLargeReleaseState({
       proof_count: item.proof_count,
       upload_count: item.upload_count,
       upload_state: item.upload_state,
+      completed_parts: item.completed_parts,
+      pending_part: item.pending_part,
     };
   }
   const cutover_details =
