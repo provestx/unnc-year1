@@ -243,6 +243,16 @@ test("a retained 100 MB zero-part upload blocks a new 90 MB reservation on the s
     );
     assert.equal(await repo.read(ownerId, nextId), null);
     assert.deepEqual(await repo.read(ownerId, oldId), old);
+    // Merely marking the existing record failed does not free the byte quota.
+    d1.db
+      .prepare(
+        "UPDATE material_large_upload_operations SET state='failed',payload=json_set(payload,'$.state','failed') WHERE owner_id=? AND operation_id=?",
+      )
+      .run(ownerId, oldId);
+    await assert.rejects(
+      repo.create({ ...base, operationId: nextId, byteLength: 90_000_000 }),
+    );
+    assert.equal(await repo.read(ownerId, nextId), null);
   } finally {
     d1.db.close();
   }
