@@ -6,6 +6,7 @@ import {
   closedUploadFlags,
 } from "../scripts/release-range-browser-binding.mjs";
 import { matchesQuarantinedCandidate } from "../scripts/range-closed-handoff.mjs";
+import { candidateConfiguration } from "../scripts/release-candidate-config.mjs";
 const flags = [
   { name: "ACCOUNTS_ENABLED", type: "plain_text", text: "true" },
   { name: "STAGE2_ACCESS_ENABLED", type: "plain_text", text: "true" },
@@ -212,4 +213,39 @@ test("quarantine reconciliation accepts only the observed flag difference", () =
     ),
   );
   assert.equal(matchesQuarantinedCandidate(active, differentFlags, sha), false);
+});
+test("closed candidate rejects changed or unreadable inherited text without disclosing values", () => {
+  const active = version([
+    ...base,
+    browser,
+    closed,
+    metadata,
+    { name: "MODEL_PROVIDER", type: "plain_text", text: "example-provider" },
+    { name: "API_KEY", type: "secret_text" },
+  ]);
+  const candidateBindings = [
+    ...structuredClone(active.resources.bindings),
+    ...extraClosed,
+  ];
+  const candidate = version(candidateBindings);
+  assert.equal(
+    closedRangeCandidateConfiguration(active, candidate, { sourceSha: sha }),
+    true,
+  );
+  const result = candidateConfiguration(active, active);
+  assert.equal(result.inheritedPlainTextPreserved, true);
+  assert.doesNotMatch(JSON.stringify(result), /example-provider/);
+  const provider = candidateBindings.find(
+    (row) => row.name === "MODEL_PROVIDER",
+  );
+  provider.text = "different-provider";
+  assert.equal(
+    closedRangeCandidateConfiguration(active, candidate, { sourceSha: sha }),
+    false,
+  );
+  delete provider.text;
+  assert.equal(
+    closedRangeCandidateConfiguration(active, candidate, { sourceSha: sha }),
+    false,
+  );
 });
