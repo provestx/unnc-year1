@@ -1,6 +1,7 @@
 // Offline real SQLite service/repository checks; metadata and model are synthetic.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import {
   code,
   setup,
@@ -11,6 +12,9 @@ import {
   mutation,
   op,
 } from "./stage3-learning-fixture.mjs";
+const { Miniflare, Log, LogLevel } = createRequire(import.meta.url)(
+  "miniflare",
+);
 
 function withMetadata(f, resolve) {
   return new code.PrivateLearningService({
@@ -100,6 +104,63 @@ test("history omits only exactly duplicated grade items and validates reconstruc
   session.job.validatedGrade.items[0].verdict = "invalid";
   write();
   await assert.rejects(f.repository.historySummaries(aliceId, 50));
+});
+
+test("large compacted history executes on isolated D1", async (t) => {
+  const f = await setup(t);
+  const saved = await answered(f);
+  const operation = mutation(saved);
+  await f.service.requestGrade(f.alice, operation);
+  await f.service.executeGrade(f.alice, saved.sessionId, operation.operationId);
+  const session = await f.repository.session(aliceId, saved.sessionId);
+  session.answers[0].grade.feedback = "F".repeat(2000);
+  session.answers[0].grade.nextPrompt = "N".repeat(4000);
+  session.answers[0].grade.report = {
+    missingPoints: Array(12).fill("M".repeat(300)),
+    allPoints: Array(12).fill("A".repeat(300)),
+  };
+  session.job.validatedGrade.items = [
+    structuredClone(session.answers[0].grade),
+  ];
+  const mf = new Miniflare({
+    modules: true,
+    script: "export default {fetch(){return new Response('synthetic')}}",
+    compatibilityDate: "2026-05-15",
+    host: "127.0.0.1",
+    port: 0,
+    inspectorPort: 0,
+    cf: false,
+    log: new Log(LogLevel.ERROR),
+    d1Databases: ["DB"],
+  });
+  t.after(() => mf.dispose());
+  const db = await mf.getD1Database("DB");
+  await db
+    .prepare(
+      "CREATE TABLE private_learning_sessions(owner_id TEXT,session_id TEXT,revision TEXT,state TEXT,created_at TEXT,updated_at TEXT,payload TEXT)",
+    )
+    .run();
+  await db
+    .prepare("INSERT INTO private_learning_sessions VALUES(?,?,?,?,?,?,?)")
+    .bind(
+      aliceId,
+      session.sessionId,
+      session.revision,
+      session.state,
+      session.createdAt,
+      session.updatedAt,
+      JSON.stringify(session),
+    )
+    .run();
+  const repository = new code.D1LearningRepository(db);
+  const result = await repository.historySummaries(aliceId, 50);
+  assert.equal(result[0].status, "graded");
+  assert.equal(result[0].gradedQuestions, 1);
+  assert.deepEqual(
+    (await repository.session(aliceId, session.sessionId)).job.validatedGrade
+      .items,
+    session.job.validatedGrade.items,
+  );
 });
 
 test("history summaries use one session list and one distinct-version metadata read, without bodies or detail reads", async (t) => {
