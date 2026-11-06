@@ -7,6 +7,7 @@ export async function rebindZeroPartUpload({
   checkpoint,
   owner,
   recoveryRunId,
+  replacement,
   assertLease,
   query = d1,
   now = Date.now(),
@@ -15,6 +16,7 @@ export async function rebindZeroPartUpload({
     sourceSha = checkpoint?.sourceSha,
     candidateId = checkpoint?.activationVersionId,
     oldOwner = checkpoint?.activationOwner;
+  const replacing = replacement !== undefined;
   if (
     checkpoint?.phase !== "activation-live-unverified" ||
     !/^[1-9][0-9]*$/.test(runId ?? "") ||
@@ -24,7 +26,13 @@ export async function rebindZeroPartUpload({
     !/^[a-zA-Z0-9_:.-]{1,120}$/.test(owner ?? "") ||
     owner === oldOwner ||
     !/^[1-9][0-9]*$/.test(recoveryRunId ?? "") ||
-    checkpoint.zeroPartResumeRunId !== undefined ||
+    (replacing
+      ? !/^[a-f0-9]{40}$/.test(replacement?.sourceSha ?? "") ||
+        !uuid.test(replacement?.candidateVersionId ?? "") ||
+        replacement.candidateVersionId === candidateId ||
+        !/^[1-9][0-9]*$/.test(replacement.previousResumeRunId ?? "") ||
+        replacement.previousResumeRunId !== checkpoint.zeroPartResumeRunId
+      : checkpoint.zeroPartResumeRunId !== undefined) ||
     typeof assertLease !== "function" ||
     !Number.isSafeInteger(now) ||
     Math.abs(now - Date.now()) > 5000
@@ -95,23 +103,49 @@ export async function rebindZeroPartUpload({
     username: "provest",
     expiresAt: new Date(now + 30 * 60_000).toISOString(),
   });
+  const nextSource = replacing ? replacement.sourceSha : sourceSha;
+  const nextCandidate = replacing
+    ? replacement.candidateVersionId
+    : candidateId;
   const changes = [
-    [runKey, priorRun, JSON.stringify({ ...run, leaseOwner: owner })],
+    [
+      runKey,
+      priorRun,
+      JSON.stringify({
+        ...run,
+        sourceSha: nextSource,
+        candidateId: nextCandidate,
+        leaseOwner: owner,
+      }),
+    ],
     [
       markerKey,
       priorMarker,
-      JSON.stringify({ ...marker, leaseOwner: owner, registration }),
+      JSON.stringify({
+        ...marker,
+        sourceSha: nextSource,
+        candidateId: nextCandidate,
+        leaseOwner: owner,
+        registration,
+      }),
     ],
     [
       evidenceKey,
       priorEvidence,
-      JSON.stringify({ ...evidence, leaseOwner: owner }),
+      JSON.stringify({
+        ...evidence,
+        sourceSha: nextSource,
+        candidateId: nextCandidate,
+        leaseOwner: owner,
+      }),
     ],
     [
       checkpointKey,
       priorCheckpoint,
       JSON.stringify({
         ...checkpoint,
+        sourceSha: nextSource,
+        activationVersionId: nextCandidate,
         activationOwner: owner,
         zeroPartResumeRunId: recoveryRunId,
       }),
@@ -124,6 +158,7 @@ export async function rebindZeroPartUpload({
     runId,
     sourceSha,
     candidateId,
+    replacement: replacing ? replacement : null,
     oldOwner,
     owner,
     records: changes.map(([key, before]) => ({ key, before })),
@@ -173,8 +208,8 @@ export async function rebindZeroPartUpload({
       throw Error("Zero-part rebind unconfirmed; do not resend");
   await assertLease();
   return {
-    sourceSha,
-    candidateVersionId: candidateId,
+    sourceSha: nextSource,
+    candidateVersionId: nextCandidate,
     runId,
     leaseOwner: owner,
     accountId: run.accountId,
