@@ -114,6 +114,24 @@ export async function rebindZeroPartUpload({
   const nextOperation = replacement?.newOperationId ?? run.operationId;
   if (replacement?.unstarted === true && nextOperation !== run.operationId)
     throw Error("Unstarted operation identity differs");
+  if (
+    replacement?.published === true &&
+    (replacement?.unstarted === true || nextOperation !== run.operationId)
+  )
+    throw Error("Published operation identity differs");
+  let published;
+  if (replacement?.published === true) {
+    const rows = await query(
+      `SELECT m.payload AS upload_payload, i.payload AS intake_payload, i.intake_id FROM material_large_upload_operations m JOIN material_intakes i ON i.owner_id=m.owner_id AND i.intake_id=json_extract(m.payload,'$.publishedIntakeId') WHERE m.owner_id=? AND m.operation_id=? AND m.state='published' AND json_valid(m.payload) AND json_extract(m.payload,'$.state')='published' AND json_extract(m.payload,'$.byteLength')=90000000 AND json_array_length(m.payload,'$.parts')=18 AND json_type(m.payload,'$.pending')='null' AND json_extract(m.payload,'$.filename')='candidate-acceptance.pdf' AND i.state='staged' AND json_valid(i.payload) AND json_extract(i.payload,'$.status.state')='staged' AND json_type(i.payload,'$.status.receipt')='null' AND json_extract(i.payload,'$.autoProcess.uploadOperationId')=m.operation_id AND json_extract(i.payload,'$.autoProcess.state')='queued' AND json_extract(i.payload,'$.autoProcess.stage')='parse' AND json_type(i.payload,'$.autoProcess.lease')='null' AND json_extract(i.payload,'$.original.serverSha256')=json_extract(m.payload,'$.originalSha256') AND NOT EXISTS(SELECT 1 FROM material_model_calls c WHERE c.intake_id=i.intake_id)`,
+      [run.accountId, run.operationId],
+    );
+    if (
+      rows?.results?.length !== 1 ||
+      !uuid.test(rows.results[0].intake_id ?? "")
+    )
+      throw Error("Published intake cannot be safely resumed");
+    published = rows.results[0];
+  }
   const changes = [
     [
       runKey,
@@ -177,9 +195,11 @@ export async function rebindZeroPartUpload({
     .join(" AND ");
   const unchangedArgs = changes.flatMap(([key, before]) => [key, before]);
   const uploadGuard =
-    replacement?.unstarted === true
-      ? "NOT EXISTS(SELECT 1 FROM material_large_upload_operations WHERE owner_id=? AND operation_id=?) AND NOT EXISTS(SELECT 1 FROM material_intake_operations WHERE actor_id=? AND operation_id=?)"
-      : "EXISTS(SELECT 1 FROM material_large_upload_operations WHERE owner_id=? AND operation_id=? AND state='uploading' AND json_valid(payload) AND json_extract(payload,'$.state')='uploading' AND json_extract(payload,'$.ownerId')=owner_id AND json_extract(payload,'$.operationId')=operation_id AND json_extract(payload,'$.filename')='candidate-acceptance.pdf' AND json_type(payload,'$.uploadId')='text' AND length(json_extract(payload,'$.uploadId'))>0 AND json_type(payload,'$.parts')='array' AND json_array_length(payload,'$.parts')=0 AND json_type(payload,'$.pending')='null' AND json_extract(payload,'$.byteLength')=100000000)";
+    replacement?.published === true
+      ? "EXISTS(SELECT 1 FROM material_large_upload_operations m JOIN material_intakes i ON i.owner_id=m.owner_id AND i.intake_id=json_extract(m.payload,'$.publishedIntakeId') WHERE m.owner_id=? AND m.operation_id=? AND m.state='published' AND m.payload=? AND i.intake_id=? AND i.state='staged' AND i.payload=? AND NOT EXISTS(SELECT 1 FROM material_model_calls c WHERE c.intake_id=i.intake_id))"
+      : replacement?.unstarted === true
+        ? "NOT EXISTS(SELECT 1 FROM material_large_upload_operations WHERE owner_id=? AND operation_id=?) AND NOT EXISTS(SELECT 1 FROM material_intake_operations WHERE actor_id=? AND operation_id=?)"
+        : "EXISTS(SELECT 1 FROM material_large_upload_operations WHERE owner_id=? AND operation_id=? AND state='uploading' AND json_valid(payload) AND json_extract(payload,'$.state')='uploading' AND json_extract(payload,'$.ownerId')=owner_id AND json_extract(payload,'$.operationId')=operation_id AND json_extract(payload,'$.filename')='candidate-acceptance.pdf' AND json_type(payload,'$.uploadId')='text' AND length(json_extract(payload,'$.uploadId'))>0 AND json_type(payload,'$.parts')='array' AND json_array_length(payload,'$.parts')=0 AND json_type(payload,'$.pending')='null' AND json_extract(payload,'$.byteLength')=100000000)";
   const guards = `${lease} AND ${unchanged} AND EXISTS(SELECT 1 FROM auth_users u JOIN platform_owner p ON p.user_id=u.id AND p.singleton=1 WHERE u.id=? AND u.username='provest' AND u.role='user') AND ${uploadGuard} AND NOT EXISTS(SELECT 1 FROM task_sync_state WHERE id IN (?,?))${nextOperation === run.operationId ? "" : " AND NOT EXISTS(SELECT 1 FROM material_large_upload_operations WHERE owner_id=? AND operation_id=?) AND NOT EXISTS(SELECT 1 FROM material_intake_operations WHERE actor_id=? AND operation_id=?)"}`;
   const guardArgs = [
     owner,
@@ -187,6 +207,13 @@ export async function rebindZeroPartUpload({
     run.accountId,
     run.accountId,
     run.operationId,
+    ...(published
+      ? [
+          published.upload_payload,
+          published.intake_id,
+          published.intake_payload,
+        ]
+      : []),
     ...(replacement?.unstarted === true
       ? [run.accountId, run.operationId]
       : []),
@@ -203,7 +230,11 @@ export async function rebindZeroPartUpload({
     );
     if (result?.results?.length !== 1 || result.results[0].safe !== 1)
       throw Error("Zero-part recovery state changed");
-    return { accountId: run.accountId, operationId: nextOperation };
+    return {
+      accountId: run.accountId,
+      operationId: nextOperation,
+      ...(published ? { intakeId: published.intake_id } : {}),
+    };
   }
   try {
     await query(
@@ -241,6 +272,7 @@ export async function rebindZeroPartUpload({
     leaseOwner: owner,
     accountId: run.accountId,
     operationId: nextOperation,
+    ...(published ? { intakeId: published.intake_id } : {}),
     expiresAt: JSON.parse(registration).expiresAt,
   };
 }

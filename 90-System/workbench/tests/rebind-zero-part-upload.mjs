@@ -8,7 +8,7 @@ function fixture(t) {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
   db.exec(
-    "CREATE TABLE task_sync_state(id TEXT PRIMARY KEY,payload TEXT NOT NULL);CREATE TABLE study_writer_lease(id TEXT PRIMARY KEY,owner TEXT,expires_at INTEGER);CREATE TABLE auth_users(id TEXT,username TEXT,role TEXT);CREATE TABLE platform_owner(singleton INTEGER,user_id TEXT);CREATE TABLE material_large_upload_operations(owner_id TEXT,operation_id TEXT,state TEXT,payload TEXT);CREATE TABLE material_intake_operations(actor_id TEXT,operation_id TEXT)",
+    "CREATE TABLE task_sync_state(id TEXT PRIMARY KEY,payload TEXT NOT NULL);CREATE TABLE study_writer_lease(id TEXT PRIMARY KEY,owner TEXT,expires_at INTEGER);CREATE TABLE auth_users(id TEXT,username TEXT,role TEXT);CREATE TABLE platform_owner(singleton INTEGER,user_id TEXT);CREATE TABLE material_large_upload_operations(owner_id TEXT,operation_id TEXT,state TEXT,payload TEXT);CREATE TABLE material_intake_operations(actor_id TEXT,operation_id TEXT);CREATE TABLE material_intakes(intake_id TEXT,owner_id TEXT,state TEXT,payload TEXT);CREATE TABLE material_model_calls(intake_id TEXT)",
   );
   const runId = "42",
     oldOwner = "old:42",
@@ -342,6 +342,77 @@ test("replacement refuses a new operation ID already used by an intake", async (
       )
       .get(f.operationId).n,
     1,
+  );
+});
+test("published staged acceptance is rebound without creating or changing the upload", async (t) => {
+  const f = fixture(t),
+    intakeId = randomUUID(),
+    digest = "d".repeat(64);
+  f.checkpoint.zeroPartResumeRunId = "41";
+  f.db
+    .prepare(
+      "UPDATE task_sync_state SET payload=? WHERE id='release:large-container-provision:v1'",
+    )
+    .run(JSON.stringify(f.checkpoint));
+  const upload = {
+    ownerId: f.accountId,
+    operationId: f.operationId,
+    state: "published",
+    filename: "candidate-acceptance.pdf",
+    byteLength: 90_000_000,
+    parts: Array.from({ length: 18 }, () => ({})),
+    pending: null,
+    publishedIntakeId: intakeId,
+    originalSha256: digest,
+  };
+  const intake = {
+    status: { state: "staged", receipt: null },
+    autoProcess: {
+      uploadOperationId: f.operationId,
+      state: "queued",
+      stage: "parse",
+      lease: null,
+    },
+    original: { serverSha256: digest },
+  };
+  f.db
+    .prepare(
+      "UPDATE material_large_upload_operations SET state='published',payload=? WHERE operation_id=?",
+    )
+    .run(JSON.stringify(upload), f.operationId);
+  f.db
+    .prepare("INSERT INTO material_intakes VALUES(?,?,'staged',?)")
+    .run(intakeId, f.accountId, JSON.stringify(intake));
+  const replacement = {
+    sourceSha: "b".repeat(40),
+    candidateVersionId: randomUUID(),
+    previousResumeRunId: "41",
+    published: true,
+  };
+  f.db.prepare("INSERT INTO material_model_calls VALUES(?)").run(intakeId);
+  await assert.rejects(
+    rebindZeroPartUpload({ ...f.input, replacement, checkOnly: true }),
+    /cannot be safely resumed/,
+  );
+  f.db
+    .prepare("DELETE FROM material_model_calls WHERE intake_id=?")
+    .run(intakeId);
+  const result = await rebindZeroPartUpload({ ...f.input, replacement });
+  assert.equal(result.operationId, f.operationId);
+  assert.equal(result.intakeId, intakeId);
+  assert.equal(
+    f.db
+      .prepare(
+        "SELECT payload FROM material_large_upload_operations WHERE operation_id=?",
+      )
+      .get(f.operationId).payload,
+    JSON.stringify(upload),
+  );
+  assert.equal(
+    f.db
+      .prepare("SELECT payload FROM material_intakes WHERE intake_id=?")
+      .get(intakeId).payload,
+    JSON.stringify(intake),
   );
 });
 test("an unstarted acceptance retains its operation ID only when no upload or intake exists", async (t) => {

@@ -55,6 +55,7 @@ type Options = {
   restartUnknown?: boolean;
   restartRestored?: boolean;
   resumeExisting?: boolean;
+  resumePublished?: boolean;
 };
 
 export async function hashLargeUploadFile(
@@ -211,10 +212,16 @@ export async function stageLargeUpload(
     operationId: options.operationId,
   };
   let current: LargeUploadProgress;
-  if (file.size > MAX_NEW_UPLOAD_BYTES) {
+  if (file.size > MAX_NEW_UPLOAD_BYTES || options.resumePublished) {
     // The authenticated status must bind the original operation, file digest,
     // owner and options before any old, larger upload can resume.
     current = await status();
+    if (
+      options.resumePublished &&
+      (current.state !== "published" ||
+        current.completedParts !== current.totalParts)
+    )
+      throw new IntakeClientError("INVALID_RESPONSE", true);
   } else
     try {
       current = await request(

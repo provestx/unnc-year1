@@ -33,7 +33,10 @@ export async function verifyRemoteReceipt({
   pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   timeoutMs = 15 * 60_000,
   announce = (value) => console.log(JSON.stringify({ rangeAcceptance: value })),
+  resumeIntakeId,
 } = {}) {
+  if (resumeIntakeId !== undefined && !uuid.test(resumeIntakeId))
+    throw Error("Published intake identity invalid");
   const verify = route({
     sourceSha,
     candidateVersionId,
@@ -89,6 +92,7 @@ export async function verifyRemoteReceipt({
     leaseOwner,
     accountId,
     operationId,
+    ...(resumeIntakeId ? { resumeIntakeId } : {}),
   });
   const deadline = Date.now() + timeoutMs;
   let receipt;

@@ -53,6 +53,7 @@ test("acceptance only returns proof after 90 MB archive and identical original r
     committed = false,
     retrieved = false,
     corrupt = false;
+  const calls = [];
   const revision = randomUUID();
   const progress = (state) => ({
     contractVersion: "unnc-stage2-v1",
@@ -74,22 +75,27 @@ test("acceptance only returns proof after 90 MB archive and identical original r
     revision,
     state: committed ? "committed" : "staged",
     attempt: 0,
-    receipt: {
-      receiptId,
-      intakeId,
-      accountId,
-      serverSha256: digest,
-      byteLength: file.size,
-      originalId,
-      verifiedAt: new Date().toISOString(),
-      materialVersionId: committed ? materialVersionId : null,
-      committedAt: committed ? new Date().toISOString() : null,
-    },
+    receipt: committed
+      ? {
+          receiptId,
+          intakeId,
+          accountId,
+          serverSha256: digest,
+          byteLength: file.size,
+          originalId,
+          verifiedAt: new Date().toISOString(),
+          materialVersionId: committed ? materialVersionId : null,
+          committedAt: committed ? new Date().toISOString() : null,
+        }
+      : null,
     draft: null,
     failure: null,
     retentionUntil: new Date(Date.now() + 86400000).toISOString(),
   });
   const fetcher = async (url, init = {}) => {
+    calls.push([url, init.method ?? "GET"]);
+    if (url.includes("large-status?"))
+      return Response.json(progress("published"));
     if (url.endsWith("large-start")) {
       digest = JSON.parse(init.body).originalSha256;
       return Response.json(progress("uploading"));
@@ -150,6 +156,33 @@ test("acceptance only returns proof after 90 MB archive and identical original r
   assert.equal(result.uploadBytes, 90_000_000);
   assert.equal(result.archived, true);
   assert.equal(result.retrieved, true);
+  committed = false;
+  retrieved = false;
+  calls.length = 0;
+  const resumed = await acceptRangeCandidate({
+    file,
+    operationId,
+    runId: "123",
+    leaseOwner: "release:123",
+    accountId,
+    courseId,
+    resumeIntakeId: intakeId,
+    csrfToken: "synthetic",
+    signal: new AbortController().signal,
+    fetch: fetcher,
+  });
+  assert.equal(resumed.retrieved, true);
+  assert.equal(
+    calls.some(
+      ([url, method]) =>
+        method === "POST" && /large-(start|part|finish|publish)/.test(url),
+    ),
+    false,
+  );
+  assert.equal(
+    calls.some(([url]) => url.endsWith("candidate-advance")),
+    true,
+  );
   corrupt = true;
   completedParts = 0;
   committed = false;
