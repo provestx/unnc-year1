@@ -69,6 +69,7 @@ export async function upgradeZeroPartLive({
   verifyFence = verifyInstalledScanFence,
   makeRoute = createLiveWriteRouteAssertion,
   buildDir = "dist",
+  reuseUnstarted = false,
 } = {}) {
   if (
     checkpoint?.phase !== "activation-live-unverified" ||
@@ -112,7 +113,9 @@ export async function upgradeZeroPartLive({
     sourceSha,
     candidateVersionId: randomUUID(),
     previousResumeRunId: checkpoint.zeroPartResumeRunId,
-    newOperationId: randomUUID(),
+    ...(reuseUnstarted
+      ? { unstarted: true }
+      : { newOperationId: randomUUID() }),
   };
   const check = (current, candidateVersionId) =>
     rebind({

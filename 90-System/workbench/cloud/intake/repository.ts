@@ -719,22 +719,6 @@ export class IntakeRepository implements MaterialReadRepository {
         ],
       },
       capacityChangeCheckpoint(null, record),
-      checkpoint(
-        `(SELECT COALESCE(sum(CASE WHEN json_extract(payload,'$.uploadedAt')>=? THEN COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength')) ELSE 0 END + COALESCE((SELECT sum(json_extract(img.value,'$.byteLength')) FROM json_each(payload,'$.visualPreparation.images') img WHERE json_extract(img.value,'$.stagedAt')>=?),0)),0) FROM material_intakes WHERE owner_id=?)+(SELECT COALESCE(sum(byte_length),0) FROM material_ocr_artifacts WHERE owner_id=? AND created_at>=?)${this.options.largeUploads ? `+${largeUploadReservationSql}` : ""}<=104857600`,
-        [
-          record.uploadedAt.slice(0, 10) + "T00:00:00.000Z",
-          record.uploadedAt.slice(0, 10) + "T00:00:00.000Z",
-          record.ownerId,
-          record.ownerId,
-          record.uploadedAt.slice(0, 10) + "T00:00:00.000Z",
-          ...(this.options.largeUploads
-            ? [
-                record.ownerId,
-                record.uploadedAt.slice(0, 10) + "T00:00:00.000Z",
-              ]
-            : []),
-        ],
-      ),
       this.writeOperation(op),
       checkpoint(
         "EXISTS(SELECT 1 FROM material_intake_operations WHERE actor_id=? AND route=? AND operation_id=? AND request_hash=? AND json_extract(receipt,'$.intakeId')=?)",
@@ -1566,22 +1550,10 @@ export class IntakeRepository implements MaterialReadRepository {
     checks: readonly Statement[],
     day: string,
   ): Promise<boolean> {
-    const dayStart = day + "T00:00:00.000Z";
     const writes: Statement[] = [
       ...checks.map((check) => checkpoint(`(${check.sql})=1`, check.bindings)),
       this.cas(previous, next),
       this.recordCheckpoint(next),
-      checkpoint(
-        `(SELECT COALESCE(sum(CASE WHEN json_extract(payload,'$.uploadedAt')>=? THEN COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength')) ELSE 0 END + COALESCE((SELECT sum(json_extract(img.value,'$.byteLength')) FROM json_each(payload,'$.visualPreparation.images') img WHERE json_extract(img.value,'$.stagedAt')>=?),0)),0) FROM material_intakes WHERE owner_id=?)+(SELECT COALESCE(sum(byte_length),0) FROM material_ocr_artifacts WHERE owner_id=? AND created_at>=?)${this.options.largeUploads ? `+${largeUploadReservationSql}` : ""}<=104857600`,
-        [
-          dayStart,
-          dayStart,
-          previous.ownerId,
-          previous.ownerId,
-          dayStart,
-          ...(this.options.largeUploads ? [previous.ownerId, dayStart] : []),
-        ],
-      ),
       ...artifacts.flatMap((artifact): Statement[] => [
         {
           sql: "UPDATE material_intake_artifacts SET intake_id=?,state='temporary' WHERE artifact_id=? AND owner_id=? AND private_ref=? AND retention_until=? AND state='pending' AND intake_id IS NULL AND formal_ref IS NULL",

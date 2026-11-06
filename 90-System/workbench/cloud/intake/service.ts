@@ -830,11 +830,6 @@ export class IntakeService implements IntakePort {
         reason: "ACTIVE_INTAKES",
         stage: "preflight",
       });
-    if (usage.bytes + uploadByteLength > 100 * 1024 * 1024)
-      throw new UploadResourceError({
-        reason: "DAILY_UPLOAD_BYTES",
-        stage: "preflight",
-      });
     const id = crypto.randomUUID(),
       originalId = crypto.randomUUID();
     const status: IntakeStatus = {
@@ -974,11 +969,6 @@ export class IntakeService implements IntakePort {
       if (currentUsage.active >= MAX_PENDING_INTAKES)
         throw new UploadResourceError({
           reason: "ACTIVE_INTAKES",
-          stage: "after_write_failure",
-        });
-      if (currentUsage.bytes + uploadByteLength > 100 * 1024 * 1024)
-        throw new UploadResourceError({
-          reason: "DAILY_UPLOAD_BYTES",
           stage: "after_write_failure",
         });
       throw new IntakeError("UNAVAILABLE", 503, true);
@@ -1314,17 +1304,6 @@ export class IntakeService implements IntakePort {
     if (!(await this.originalVerified(previous.original, previous.byteLength)))
       throw new IntakeError("SOURCE_UNAVAILABLE", 403);
     const stamp = this.timestamp();
-    const added = descriptors.reduce((sum, image) => sum + image.byteLength, 0);
-    if (
-      (await this.options.repository.usage(owner, stamp.slice(0, 10), stamp))
-        .bytes +
-        added >
-      100 * 1024 * 1024
-    )
-      throw new UploadResourceError({
-        reason: "DAILY_UPLOAD_BYTES",
-        stage: "preflight",
-      });
     let artifacts: VisualUploadArtifact[];
     try {
       // Each page has a content-bound private key and an independently
@@ -1427,16 +1406,6 @@ export class IntakeService implements IntakePort {
         true,
       );
       if (completed) return completed;
-      if (
-        (await this.options.repository.usage(owner, stamp.slice(0, 10), stamp))
-          .bytes +
-          added >
-        100 * 1024 * 1024
-      )
-        throw new UploadResourceError({
-          reason: "DAILY_UPLOAD_BYTES",
-          stage: "after_write_failure",
-        });
       throw new IntakeError("REVISION_CONFLICT", 409);
     }
     return clone(next.status);

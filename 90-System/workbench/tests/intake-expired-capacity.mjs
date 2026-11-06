@@ -546,7 +546,7 @@ for (const state of ["failed", "expired-projection"])
     assert.equal((await f.usage()).active, 5);
   });
 
-test("expired jobs still consume the unchanged 100 MiB daily byte allowance", async (t) => {
+test("expired jobs retain byte accounting without blocking a new upload", async (t) => {
   const f = await fixture(t);
   const records = await f.seed(5, (record) => {
     running(record);
@@ -560,14 +560,8 @@ test("expired jobs still consume the unchanged 100 MiB daily byte allowance", as
     executing: 0,
     bytes: 100 * 1024 * 1024,
   });
-  await assert.rejects(
-    f.upload(),
-    (error) =>
-      error.code === "USAGE_LIMIT" &&
-      error.status === 429 &&
-      error.diagnostic?.reason === "DAILY_UPLOAD_BYTES" &&
-      error.diagnostic.stage === "preflight",
-  );
+  const uploaded = await f.upload();
+  assert.equal(uploaded.state, "staged");
   assert.deepEqual(await oldEvidence(f, records), before);
 });
 

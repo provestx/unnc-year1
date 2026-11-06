@@ -344,6 +344,52 @@ test("replacement refuses a new operation ID already used by an intake", async (
     1,
   );
 });
+test("an unstarted acceptance retains its operation ID only when no upload or intake exists", async (t) => {
+  const f = fixture(t);
+  f.checkpoint.zeroPartResumeRunId = "41";
+  f.db
+    .prepare(
+      "UPDATE task_sync_state SET payload=? WHERE id='release:large-container-provision:v1'",
+    )
+    .run(JSON.stringify(f.checkpoint));
+  const replacement = {
+    sourceSha: "b".repeat(40),
+    candidateVersionId: randomUUID(),
+    previousResumeRunId: "41",
+    unstarted: true,
+  };
+  await assert.rejects(
+    rebindZeroPartUpload({ ...f.input, replacement, checkOnly: true }),
+    /state changed/,
+  );
+  f.db
+    .prepare(
+      "DELETE FROM material_large_upload_operations WHERE operation_id=?",
+    )
+    .run(f.operationId);
+  f.db
+    .prepare("INSERT INTO material_intake_operations VALUES(?,?)")
+    .run(f.accountId, f.operationId);
+  await assert.rejects(
+    rebindZeroPartUpload({ ...f.input, replacement, checkOnly: true }),
+    /state changed/,
+  );
+  f.db
+    .prepare("DELETE FROM material_intake_operations WHERE operation_id=?")
+    .run(f.operationId);
+  const result = await rebindZeroPartUpload({ ...f.input, replacement });
+  assert.equal(result.operationId, f.operationId);
+  assert.equal(
+    JSON.parse(
+      f.db
+        .prepare(
+          "SELECT payload FROM task_sync_state WHERE id='range-candidate:run:42'",
+        )
+        .get().payload,
+    ).operationId,
+    f.operationId,
+  );
+});
 test("existing or pending part, receipt, wrong lease or owner prevents all rebinding", async (t) => {
   for (const mode of [
     "part",

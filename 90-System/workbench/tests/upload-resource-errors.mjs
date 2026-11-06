@@ -154,10 +154,7 @@ function safeLogs(f, reason, stage) {
   assert.match(f.logs[0].requestId, /^[a-f0-9-]{36}$/);
 }
 
-for (const [reason, usage] of [
-  ["ACTIVE_INTAKES", { active: 20, bytes: 0 }],
-  ["DAILY_UPLOAD_BYTES", { active: 0, bytes: 100 * 1024 * 1024 }],
-]) {
+for (const [reason, usage] of [["ACTIVE_INTAKES", { active: 20, bytes: 0 }]]) {
   test(`${reason}: preflight is a definite 429 with fixed diagnostics and no writes`, async (t) => {
     const f = await setup(t);
     f.flags.usage.push(usage);
@@ -199,6 +196,14 @@ for (const [reason, usage] of [
       safeLogs(f, reason, "after_write_failure");
     });
 }
+
+test("prior daily uploaded bytes do not block a new ordinary upload", async (t) => {
+  const f = await setup(t);
+  f.flags.usage.push({ active: 0, bytes: 100 * 1024 * 1024 });
+  const result = await f.upload();
+  assert.equal(result.state, "staged");
+  assert.equal(await f.rowCount(), 1);
+});
 
 test("committed response loss and replay precede resource rejection, without duplicate R2 writes", async (t) => {
   const f = await setup(t);

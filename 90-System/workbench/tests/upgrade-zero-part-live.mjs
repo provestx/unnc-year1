@@ -215,3 +215,14 @@ test("an unconfirmed prior selection cannot start another upload", async (t) => 
   await assert.rejects(upgradeZeroPartLive(f.deps), /authority unavailable/);
   assert.equal(f.calls.includes("upload"), false);
 });
+test("unstarted acceptance carries its existing operation through the guarded upgrade", async (t) => {
+  const f = fixture(t),
+    original = f.deps.rebind;
+  f.deps.reuseUnstarted = true;
+  f.deps.rebind = async (input) => {
+    assert.equal(input.replacement.unstarted, true);
+    assert.equal(input.replacement.newOperationId, undefined);
+    return original(input);
+  };
+  assert.equal((await upgradeZeroPartLive(f.deps)).verified, true);
+});
