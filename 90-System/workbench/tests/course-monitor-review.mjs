@@ -64,6 +64,36 @@ const library = [
     contributor: null,
   },
 ];
+test("course monitor reads metadata only for the selected course", async (t) => {
+  const f = await fixture(t);
+  const calls = [];
+  const service = new code.PrivateLearningService({
+    ...f.dependencies,
+    repository: { ...f.repository, monitoringSessions: async () => [] },
+    materials: {
+      ...f.dependencies.materials,
+      learningSourceMetadata: async (_principal, id) => {
+        calls.push(id);
+        return null;
+      },
+    },
+  });
+  const other = {
+    ...library[0],
+    materialVersionId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    courseId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+  };
+  const result = await service.readMonitoring(
+    f.alice,
+    [library[0], other],
+    courseId,
+  );
+  assert.deepEqual(calls, [materialId]);
+  assert.deepEqual(
+    result.materials.map((m) => m.materialVersionId),
+    [materialId],
+  );
+});
 test("monitor starts independent library and session reads together only after authorization", async (t) => {
   const f = await fixture(t);
   const started = [];
@@ -475,6 +505,24 @@ test("monitor endpoint enforces authentication and private no-store responses", 
   assert.equal(ok.headers.get("cache-control"), "private, no-store");
   const body = await ok.json();
   assert.equal(body.monitor.materials[0].points[0].state, "review");
+  const filtered = await code.stage2Request(
+    new Request(`${url}?courseId=${courseId}`, {
+      headers: { Cookie: "__Host-workbench=v2." + "1".repeat(64) },
+    }),
+    adapters,
+  );
+  assert.equal(filtered.status, 200);
+  assert.deepEqual(
+    (await filtered.json()).monitor.materials.map((m) => m.materialVersionId),
+    [materialId],
+  );
+  const invalid = await code.stage2Request(
+    new Request(`${url}?courseId=invalid`, {
+      headers: { Cookie: "__Host-workbench=v2." + "1".repeat(64) },
+    }),
+    adapters,
+  );
+  assert.equal(invalid.status, 422);
 });
 
 test("evidence is a bounded read projection: replay, refresh and draft saves never multiply graded evidence", async (t) => {

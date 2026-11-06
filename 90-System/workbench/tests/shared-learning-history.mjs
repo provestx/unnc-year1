@@ -56,16 +56,19 @@ test("coalesces only concurrent same-session reads and preserves cancellation is
       c = new AbortController();
     const one = readSharedLearningHistory({
       accountId: "account-a",
+      grantRevision: "grant-a",
       csrfToken: "session-a",
       signal: a.signal,
     });
     const two = readSharedLearningHistory({
       accountId: "account-a",
+      grantRevision: "grant-a",
       csrfToken: "session-a",
       signal: b.signal,
     });
     const other = readSharedLearningHistory({
       accountId: "account-b",
+      grantRevision: "grant-b",
       csrfToken: "session-b",
       signal: c.signal,
     });
@@ -80,6 +83,7 @@ test("coalesces only concurrent same-session reads and preserves cancellation is
     const later = new AbortController();
     const fresh = readSharedLearningHistory({
       accountId: "account-a",
+      grantRevision: "grant-a",
       csrfToken: "session-a",
       signal: later.signal,
     });
@@ -88,6 +92,42 @@ test("coalesces only concurrent same-session reads and preserves cancellation is
     await assert.rejects(fresh, /aborted/);
     assert.equal(calls[2].signal.aborted, true);
   } finally {
+    delete globalThis.__sharedHistoryFixture;
+  }
+});
+
+test("different grants do not share a request and responses must match the grant", async () => {
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.__sharedHistoryFixture = (options) => {
+    calls.push(options);
+    return options.fetch("https://example.invalid/history").then(() => []);
+  };
+  globalThis.fetch = async () =>
+    new Response("{}", {
+      headers: {
+        "X-Workbench-Read-Owner": "account-a",
+        "X-Workbench-Read-Grant": "grant-a",
+      },
+    });
+  try {
+    const one = readSharedLearningHistory({
+      accountId: "account-a",
+      grantRevision: "grant-a",
+      csrfToken: "session",
+      signal: new AbortController().signal,
+    });
+    const two = readSharedLearningHistory({
+      accountId: "account-a",
+      grantRevision: "grant-b",
+      csrfToken: "session",
+      signal: new AbortController().signal,
+    });
+    assert.equal(calls.length, 2);
+    await one;
+    await assert.rejects(two, /identity could not be confirmed/);
+  } finally {
+    globalThis.fetch = originalFetch;
     delete globalThis.__sharedHistoryFixture;
   }
 });

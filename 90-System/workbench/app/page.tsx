@@ -53,7 +53,6 @@ import {
 } from "../components/workbench-navigation";
 import { HomeUploadChooser } from "./home-upload-chooser";
 import { ReviewTaskStart } from "./learning/ReviewTaskStart";
-import { CourseMonitor, WarmCourseMonitor } from "./learning/CourseMonitor";
 import { HistoryWarmup } from "./learning/HistoryWarmup";
 import { TaskCompletion } from "./account/TaskCompletion";
 import { AccountToday } from "./account/AccountToday";
@@ -119,6 +118,13 @@ function lazyView<P extends object>(
 const CoursesView = lazyView<
   Parameters<typeof import("./courses-view").CoursesView>[0]
 >(() => import("./courses-view").then((m) => ({ default: m.CoursesView })));
+const CourseMonitor = lazyView<
+  Parameters<typeof import("./learning/CourseMonitor").CourseMonitor>[0]
+>(() =>
+  import("./learning/CourseMonitor").then((m) => ({
+    default: m.CourseMonitor,
+  })),
+);
 const AccountTasksView = lazyView<
   Parameters<typeof import("./account/tasks-view").AccountTasksView>[0]
 >(() =>
@@ -2619,12 +2625,6 @@ function WorkbenchContent() {
                       principal={stage2.principal}
                       csrfToken={accountSession.csrfToken}
                       enabled={view !== "history" && view !== "practice"}
-                    />
-                  )}
-                  {stage2 && accountSession?.csrfToken && (
-                    <WarmCourseMonitor
-                      principal={stage2.principal}
-                      csrfToken={accountSession.csrfToken}
                     />
                   )}
                   {view === "monitor" &&

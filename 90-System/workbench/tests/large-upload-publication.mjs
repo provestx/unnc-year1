@@ -71,6 +71,15 @@ for (const isolated of [false, true])
       );
       const objects = new Map();
       const bucket = {
+        async head(key) {
+          const value = objects.get(key);
+          return value
+            ? {
+                size: value.length,
+                version: createHash("sha256").update(value).digest("hex"),
+              }
+            : null;
+        },
         async get(key, options) {
           const value = objects.get(key);
           if (!value) return null;

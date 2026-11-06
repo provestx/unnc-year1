@@ -62,15 +62,20 @@ async function loadMonitor(
   accountId: string,
   grantRevision: string,
   signal: AbortSignal,
+  courseId?: string,
 ): Promise<CourseMonitoring> {
   const scope = { ownerId: accountId, grantRevision };
   const response = scopedPrivateReadResponse(
-    await fetch("/api/local/v2/learning/monitor", {
-      credentials: "same-origin",
-      cache: "no-store",
-      headers: { [READ_SCOPE_REQUEST]: "1" },
-      signal,
-    }),
+    await fetch(
+      "/api/local/v2/learning/monitor" +
+        (courseId ? `?${new URLSearchParams({ courseId })}` : ""),
+      {
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: { [READ_SCOPE_REQUEST]: "1" },
+        signal,
+      },
+    ),
     scope,
     () => (signal.aborted ? null : scope),
   );
@@ -193,13 +198,21 @@ export function CourseMonitor({
   const eligible = canUsePrivateLearning(principal) && Boolean(csrfToken);
   const accountKey =
     principal.kind === "account" ? principal.accountId : "unavailable";
+  const scopedCourse = uuid.safeParse(selectedCourse).success
+    ? selectedCourse
+    : "";
   const forceCourseRead = useRef(false);
   const monitorRead = useMemoryRead<CourseMonitoring>(
-    `learning:monitor:${accountKey}`,
+    `learning:monitor:${accountKey}:${scopedCourse}`,
     (signal) => {
       if (principal.kind !== "account")
         throw new Error("Monitor access unavailable");
-      return loadMonitor(principal.accountId, principal.grantRevision, signal);
+      return loadMonitor(
+        principal.accountId,
+        principal.grantRevision,
+        signal,
+        scopedCourse || undefined,
+      );
     },
     {
       enabled: eligible,

@@ -1470,8 +1470,11 @@ export class PrivateLearningService {
     principal: TrustedPrincipal,
     librarySource:
       readonly OwnedMaterial[] | (() => Promise<readonly OwnedMaterial[]>),
+    courseId?: string,
   ): Promise<CourseMonitoring> {
     const ownerId = await this.actor(principal);
+    if (courseId && !uuid.safeParse(courseId).success)
+      throw new LearningError("INVALID_INPUT", 422);
     if (!this.deps.repository.monitoringSessions)
       throw new LearningError("UNAVAILABLE", 503);
     const [sessions, library] = await Promise.all([
@@ -1485,7 +1488,9 @@ export class PrivateLearningService {
     if (sessions.some((session) => session.ownerId !== ownerId))
       throw new LearningError("FORBIDDEN", 403);
     const materials: CourseMonitoring["materials"] = [];
-    const chosen = library.slice(0, 100);
+    const chosen = library
+      .slice(0, 100)
+      .filter((material) => (courseId ? material.courseId === courseId : true));
     let cursor = 0;
     await Promise.all(
       Array.from({ length: Math.min(4, chosen.length) }, async () => {
