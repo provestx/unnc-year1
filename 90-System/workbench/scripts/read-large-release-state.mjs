@@ -5,6 +5,8 @@ import { cloudflare, requireDispatch, workerName } from "./release-backup.mjs";
 import { closedRangeCandidateConfiguration } from "./release-range-browser-binding.mjs";
 import { assertClosedRangeCandidate } from "./serialize-range-activation.mjs";
 import { personalReleaseTargets as target } from "./personal-release-targets.mjs";
+import { createHash } from "node:crypto";
+import { dispatchFenceDefinitionHashes } from "./confirm-scan-cutover.mjs";
 
 const sql = `SELECT json_extract(payload,'$.phase') AS phase,
  json_extract(payload,'$.sourceSha') AS source_sha,
@@ -22,9 +24,91 @@ const sql = `SELECT json_extract(payload,'$.phase') AS phase,
 const uuid = (v) =>
   typeof v === "string" &&
   /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(v);
+export async function readCutoverDetails({
+  activationRunId,
+  activationVersion,
+  sourceSha,
+  query = d1,
+} = {}) {
+  if (
+    !/^[1-9][0-9]*$/.test(activationRunId ?? "") ||
+    !uuid(activationVersion) ||
+    !/^[a-f0-9]{40}$/.test(sourceSha ?? "")
+  )
+    throw Error("Cutover details identity invalid");
+  const definitions = await query(
+    "SELECT name,sql,strftime('%Y-%m-%dT%H:%M:%fZ','now') AS observed_at FROM sqlite_schema WHERE type='trigger' AND name IN ('model_dispatch_permit_precedes_attempt','model_dispatch_fence_update','model_dispatch_fence_insert','model_dispatch_permit_finish')",
+    [],
+  );
+  if (!Array.isArray(definitions?.results) || definitions.results.length > 4)
+    throw Error("Fence definitions unavailable");
+  const names = new Set();
+  const definitionsMatch =
+    definitions.results.length === 4 &&
+    definitions.results.every((row) => {
+      if (
+        typeof row.name !== "string" ||
+        names.has(row.name) ||
+        !Object.hasOwn(dispatchFenceDefinitionHashes, row.name) ||
+        typeof row.sql !== "string"
+      )
+        return false;
+      names.add(row.name);
+      return (
+        createHash("sha256")
+          .update(row.sql.replace(/\s+/g, " ").replace(/;\s*$/, "").trim())
+          .digest("hex") === dispatchFenceDefinitionHashes[row.name]
+      );
+    });
+  const result = await query(
+    `SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now') AS observed_at,
+    EXISTS(SELECT 1 FROM task_sync_state r JOIN task_sync_state m ON m.id=? JOIN task_sync_state s ON s.id='site:release-smoke' JOIN auth_users u ON u.id=json_extract(r.payload,'$.accountId') JOIN platform_owner p ON p.user_id=u.id AND p.singleton=1 JOIN task_sync_state e ON e.id=? WHERE r.id=? AND json_valid(r.payload) AND json_valid(m.payload) AND json_valid(s.payload) AND json_valid(e.payload) AND u.username='provest' AND u.role='user' AND json_extract(r.payload,'$.state')='active' AND json_extract(r.payload,'$.runId')=? AND json_extract(r.payload,'$.sourceSha')=? AND json_extract(r.payload,'$.candidateId')=? AND json_extract(m.payload,'$.runId')=? AND json_extract(m.payload,'$.sourceSha')=? AND json_extract(m.payload,'$.candidateId')=? AND json_extract(m.payload,'$.accountId')=u.id AND json_extract(m.payload,'$.leaseOwner')=json_extract(r.payload,'$.leaseOwner') AND json_extract(m.payload,'$.registration')=s.payload AND json_extract(s.payload,'$.accountId')=u.id AND json_extract(s.payload,'$.username')=u.username AND json_extract(e.payload,'$.runId')=? AND json_extract(e.payload,'$.sourceSha')=? AND json_extract(e.payload,'$.candidateId')=? AND json_extract(e.payload,'$.leaseOwner')=json_extract(r.payload,'$.leaseOwner')) AS registration_matches_owner,
+    (SELECT count(*) FROM auth_users u JOIN platform_owner p ON p.user_id=u.id AND p.singleton=1 WHERE u.username='provest' AND u.role='user') AS owner_count,
+    date('now','+8 hours') AS beijing_day,
+    (SELECT COALESCE(SUM(CASE WHEN a.state IN ('reserved','sent','unknown','settled') THEN a.questions ELSE 0 END),0) FROM auth_users u JOIN platform_owner p ON p.user_id=u.id AND p.singleton=1 LEFT JOIN ai_daily_usage a ON a.principal_key='native:'||u.id AND a.day=date('now','+8 hours') WHERE u.username='provest' AND u.role='user') AS questions_used`,
+    [
+      `range-candidate:registration:${activationRunId}`,
+      `scan-cutover:release-evidence:v1:${activationRunId}`,
+      `range-candidate:run:${activationRunId}`,
+      activationRunId,
+      sourceSha,
+      activationVersion,
+      activationRunId,
+      sourceSha,
+      activationVersion,
+      activationRunId,
+      sourceSha,
+      activationVersion,
+    ],
+  );
+  const row = result?.results?.[0];
+  if (
+    result?.results?.length !== 1 ||
+    ![0, 1].includes(row.registration_matches_owner) ||
+    ![0, 1].includes(row.owner_count) ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(row.beijing_day ?? "") ||
+    !Number.isSafeInteger(row.questions_used) ||
+    row.questions_used < 0 ||
+    !Number.isFinite(Date.parse(row.observed_at ?? ""))
+  )
+    throw Error("Cutover identity or usage unavailable");
+  return {
+    fence_definitions_match: definitionsMatch,
+    fence_observed_at: definitions.results[0]?.observed_at ?? null,
+    registration_matches_owner: row.registration_matches_owner === 1,
+    owner_found: row.owner_count === 1,
+    beijing_day: row.beijing_day,
+    questions_used: row.owner_count ? row.questions_used : null,
+    questions_remaining: row.owner_count
+      ? Math.max(0, 100 - row.questions_used)
+      : null,
+    usage_observed_at: row.observed_at,
+  };
+}
 export async function readLargeReleaseState({
   query = d1,
   read = cloudflare,
+  readDetails = readCutoverDetails,
 } = {}) {
   const checkpoint = (await query(sql)).results;
   const deployments = (await read(`/workers/scripts/${workerName}/deployments`))
@@ -133,6 +217,15 @@ export async function readLargeReleaseState({
       upload_state: item.upload_state,
     };
   }
+  const cutover_details =
+    activation_run_id && activation_version
+      ? await readDetails({
+          activationRunId: activation_run_id,
+          activationVersion: activation_version,
+          sourceSha: source_sha,
+          query,
+        })
+      : null;
   let candidate_checks = null;
   if (phase === "range-closed-uploaded" && candidate_version) {
     const base = `/workers/scripts/${workerName}/versions/`;
@@ -239,6 +332,7 @@ export async function readLargeReleaseState({
     })),
     candidate_checks,
     acceptance,
+    cutover_details,
   };
 }
 if (
