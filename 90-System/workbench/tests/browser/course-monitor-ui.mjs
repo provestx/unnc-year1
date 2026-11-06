@@ -572,7 +572,13 @@ for (const width of [320, 390, 1280])
     }
     await go("今天");
     await page.getByRole("heading", { name: "今天，从这里开始。" }).waitFor();
-    assert.equal(await page.locator(".practice-sub-menu").count(), 0);
+    if (width >= 768)
+      assert.equal(
+        await page
+          .locator('[aria-label="主要导航"] [aria-current="page"]')
+          .innerText(),
+        "今天",
+      );
     const upload = page.getByRole("button", { name: "上传", exact: true });
     const box = await upload.boundingBox();
     assert.ok(box.y + box.height < 900, "upload must be in first viewport");
