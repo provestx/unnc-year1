@@ -187,7 +187,10 @@ export function startRuntimeAcceptance(input: Options) {
         if (!response.ok && response.status >= 400 && response.status <= 599)
           state.diagnostic.status = response.status;
         if (!response.ok) state.firstFailure ??= { ...state.diagnostic };
-        else state.firstFailure = null;
+        // A successful status lookup can report that a failed part did not
+        // advance. Preserve the part's error until a later mutation succeeds.
+        else if (path !== "/api/local/v2/intake/large-status")
+          state.firstFailure = null;
         if (
           response.headers.get("X-Workbench-Worker-Version") !==
             input.candidateVersionId ||
