@@ -3,12 +3,58 @@ import assert from "node:assert/strict";
 import {
   createRangeCandidateRequest,
   createStagedWriteRouteAssertion,
+  createLiveWriteRouteAssertion,
 } from "../scripts/range-candidate-request.mjs";
 const sha = "a".repeat(40),
   id = "11111111-1111-4111-8111-111111111111";
 const headers = { "X-Workbench-Worker-Version": id, "X-Workbench-Commit": sha };
 const prefix = `/__range_candidate/v1/${id}/${sha}`;
 const activeIdForTest = "22222222-2222-4222-8222-222222222222";
+test("live routing proof binds the whole enabled version and lease", async () => {
+  const names = [
+    "LARGE_UPLOADS_ENABLED",
+    "LARGE_OFFICE_UPLOADS_ENABLED",
+    "LARGE_IMAGE_UPLOADS_ENABLED",
+    "LARGE_RANGE_UPLOADS_ENABLED",
+  ];
+  const bindings = [
+    { name: "WORKER_VERSION_METADATA", type: "version_metadata" },
+    { name: "RANGE_BROWSER", type: "browser" },
+    ...names.map((name) => ({ name, type: "plain_text", text: "true" })),
+  ];
+  const live = {
+    id,
+    version: {
+      annotations: { "workers/message": `UNNC Study 1.1 ${sha}` },
+      resources: { bindings },
+    },
+  };
+  let leaseChecks = 0;
+  const check = createLiveWriteRouteAssertion({
+    sourceSha: sha,
+    candidateVersionId: id,
+    assertLease: async () => {
+      leaseChecks++;
+    },
+    readActive: async () => live,
+  });
+  await check({ sourceSha: sha, candidateVersionId: id });
+  assert.equal(leaseChecks, 2);
+  await assert.rejects(
+    check({ sourceSha: "b".repeat(40), candidateVersionId: id }),
+  );
+  live.id = activeIdForTest;
+  await assert.rejects(check({ sourceSha: sha, candidateVersionId: id }));
+  live.id = id;
+  for (const name of names) {
+    const entry = bindings.find((b) => b.name === name);
+    entry.text = "false";
+    await assert.rejects(check({ sourceSha: sha, candidateVersionId: id }));
+    entry.text = "true";
+  }
+  bindings.push({ ...bindings[0] });
+  await assert.rejects(check({ sourceSha: sha, candidateVersionId: id }));
+});
 function proof(onRead = () => {}) {
   const version = (enabled) => ({
     annotations: { "workers/message": `UNNC Study 1.1 ${sha}` },
