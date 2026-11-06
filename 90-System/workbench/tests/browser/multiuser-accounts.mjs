@@ -7,6 +7,7 @@ import path from "node:path";
 import net from "node:net";
 import crypto from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
 
 const { chromium } = await import(
   process.env.PLAYWRIGHT_MODULE || "playwright"
@@ -38,9 +39,75 @@ const port = await new Promise((resolve, reject) => {
 });
 const url = "http://localhost:" + port;
 const launcherLog = fs.openSync(path.join(state, "launcher.log"), "w", 0o600);
+const transforms = [
+  [
+    'import os from "node:os";\nimport { spawn, spawnSync } from "node:child_process";\nimport { scryptAsync } from "@noble/hashes/scrypt.js";\nimport { bytesToHex } from "@noble/hashes/utils.js";\n',
+    'import os from "node:os";\nimport { spawn, spawnSync } from "node:child_process";\nimport { createRequire } from "node:module";\nimport { scryptAsync } from "@noble/hashes/scrypt.js";\nimport { bytesToHex } from "@noble/hashes/utils.js";\n',
+  ],
+  [
+    '// or assemble the production Stage 2 runtime here.\nconst previewEntry = path.join(serverRoot, "account-preview-entry.mjs");\nfs.writeFileSync(\n  previewEntry,\n  `import builtWorker from ${JSON.stringify("./" + path.basename(config.main || "index.js"))};\nconst uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;\nexport default {\n',
+    '// or assemble the production Stage 2 runtime here.\nconst previewEntry = path.join(serverRoot, "account-preview-entry.mjs");\nconst emailTest = process.env.ACCOUNT_PREVIEW_EMAIL_TEST === "1";\nif (emailTest) {\n  if (!process.env.ACCOUNT_PREVIEW_STATE)\n    throw new Error("Synthetic mail requires a dedicated isolated test state");\n  const require = createRequire(import.meta.url);\n  const { build } = createRequire(require.resolve("wrangler/package.json"))(\n    "esbuild",\n  );\n  await build({\n    stdin: {\n      contents: `import { cloudRequest } from \'./cloud/handler.ts\';\nimport { installLocalEmailMock } from \'./cloud/local-email-mock.ts\';\nconst mail=[]; installLocalEmailMock(async message => { mail.push(message); });\nexport async function fixtureAuth(request, env, ctx) {\n  const url = new URL(request.url);\n  if (url.hostname !== \'localhost\' || env.ACCOUNT_PREVIEW !== \'isolated-local\') return null;\n  if (url.pathname === \'/__synthetic_mail\' && request.method === \'GET\') return Response.json(mail, {headers:{\'Cache-Control\':\'no-store\'}});\n  if (![\'/auth/register\', \'/auth/registration-verification\'].includes(url.pathname)) return null;\n  return cloudRequest(request, env, p => ctx.waitUntil(p));\n}`,\n      resolveDir: app,\n      sourcefile: "preview-auth-test.mjs",\n    },\n    outfile: path.join(serverRoot, "preview-auth-test.mjs"),\n    bundle: true,\n    platform: "neutral",\n    format: "esm",\n    mainFields: ["module", "main"],\n    external: ["cloudflare:workers", "node:*"],\n    logLevel: "silent",\n  });\n}\nfs.writeFileSync(\n  previewEntry,\n  `import builtWorker from ${JSON.stringify("./" + path.basename(config.main || "index.js"))};\n${emailTest ? \'import { fixtureAuth } from "./preview-auth-test.mjs";\' : ""}\nconst uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;\nexport default {\n',
+  ],
+  [
+    '  async fetch(request, env, ctx) {\n    const url = new URL(request.url);\n    if (env.ACCOUNT_PREVIEW === "isolated-local" &&\n        url.origin === env.ACCOUNT_PREVIEW_HTTP_ORIGIN &&\n        request.method === "GET" && url.pathname === "/api/local/v2/me") {\n      const response = await builtWorker.fetch(new Request(new URL("/auth/me", url), request), env, ctx);\n      if (!response.ok) return response;\n      const {account} = await response.json();\n',
+    '  async fetch(request, env, ctx) {\n    const url = new URL(request.url);\n    const builtEnv = ${emailTest ? "{...env, EMAIL_VERIFICATION_PREVIEW: undefined, EMAIL_CODE_SECRET: undefined}" : "env"};\n    ${emailTest ? "const authResponse = await fixtureAuth(request, env, ctx); if (authResponse) { authResponse.headers.set(\'X-Workbench-Version\', \'synthetic-preview\'); return authResponse; }" : ""}\n    if (env.ACCOUNT_PREVIEW === "isolated-local" &&\n        url.origin === env.ACCOUNT_PREVIEW_HTTP_ORIGIN &&\n        request.method === "GET" && url.pathname === "/api/local/v2/me") {\n      const response = await builtWorker.fetch(new Request(new URL("/auth/me", url), request), builtEnv, ctx);\n      if (!response.ok) return response;\n      const {account} = await response.json();\n',
+  ],
+  [
+    "      }), {headers});\n    }\n    return builtWorker.fetch(request, env, ctx);\n  }\n};\n",
+    "      }), {headers});\n    }\n    return builtWorker.fetch(request, builtEnv, ctx);\n  }\n};\n",
+  ],
+  [
+    '    ACCOUNT_PREVIEW: "isolated-local",\n    ACCOUNT_PREVIEW_HTTP_ORIGIN: "http://localhost:" + port,\n    LOGIN_PASSWORD_HASH: crypto\n      .createHash("sha256")\n',
+    '    ACCOUNT_PREVIEW: "isolated-local",\n    ACCOUNT_PREVIEW_HTTP_ORIGIN: "http://localhost:" + port,\n    ...(emailTest\n      ? {\n          EMAIL_VERIFICATION_PREVIEW: "isolated-local",\n          EMAIL_CODE_SECRET: "synthetic-preview-mail-test-key-not-production",\n        }\n      : {}),\n    LOGIN_PASSWORD_HASH: crypto\n      .createHash("sha256")\n',
+  ],
+  [
+    '  ) +\n  "\\nCREATE TABLE IF NOT EXISTS verified_account_emails (user_id TEXT PRIMARY KEY, email TEXT NOT NULL COLLATE NOCASE UNIQUE, revision TEXT NOT NULL UNIQUE, verified_at INTEGER NOT NULL);\\n";\nconst ownerIds = {\n  alice_demo: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",\n',
+    '  ) +\n  "\\nCREATE TABLE IF NOT EXISTS verified_account_emails (user_id TEXT PRIMARY KEY, email TEXT NOT NULL COLLATE NOCASE UNIQUE, revision TEXT NOT NULL UNIQUE, verified_at INTEGER NOT NULL);\\n";\nif (emailTest) {\n  const emailTables = fs\n    .readFileSync(\n      path.join(app, "cloud/migrations/0016-email-verification.sql"),\n      "utf8",\n    )\n    .split("CREATE TRIGGER ")[0]\n    .replace(\n      "CREATE TABLE verified_account_emails",\n      "CREATE TABLE IF NOT EXISTS verified_account_emails",\n    );\n  sql +=\n    "\\n" +\n    emailTables +\n    "\\n" +\n    fs.readFileSync(\n      path.join(\n        app,\n        "cloud/migrations/0019-registration-email-verification.sql",\n      ),\n      "utf8",\n    );\n}\nconst ownerIds = {\n  alice_demo: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",\n',
+  ],
+];
+
+function prepareEmailPreviewLauncher(app, state) {
+  let source = fs.readFileSync(
+    path.join(app, "scripts/account-preview.mjs"),
+    "utf8",
+  );
+  for (const [before, after] of transforms) {
+    const index = source.indexOf(before);
+    if (index < 0 || source.indexOf(before, index + 1) !== -1)
+      throw new Error(
+        "Isolated email preview is incompatible with the current preview launcher",
+      );
+    source =
+      source.slice(0, index) + after + source.slice(index + before.length);
+  }
+  const originalApp = 'const app = path.resolve(import.meta.dirname, ".."),';
+  if (!source.includes(originalApp))
+    throw new Error("Missing isolated preview application anchor");
+  source = source.replace(
+    originalApp,
+    "const app = " + JSON.stringify(app) + ",",
+  );
+  source = source.replace(
+    'from "./account-task-export.mjs";',
+    "from " +
+      JSON.stringify(
+        pathToFileURL(path.join(app, "scripts/account-task-export.mjs")).href,
+      ) +
+      ";",
+  );
+  fs.symlinkSync(
+    path.join(app, "node_modules"),
+    path.join(state, "node_modules"),
+    "dir",
+  );
+  const launcher = path.join(state, "account-preview-email-test.mjs");
+  fs.writeFileSync(launcher, source, { mode: 0o600 });
+  return launcher;
+}
+
 const launcher = spawn(
   process.execPath,
-  [path.join(app, "scripts/account-preview.mjs"), "--port", String(port)],
+  [prepareEmailPreviewLauncher(app, state), "--port", String(port)],
   {
     cwd: app,
     env,
