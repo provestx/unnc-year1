@@ -219,6 +219,15 @@ async function open(t, role, display = {}) {
         retryAfter: 60,
         estimatedRestoreAt: "稍后",
       });
+    if (url.pathname === "/api/local/data" && display.workspaceFailures > 0) {
+      display.workspaceFailures--;
+      return route.fulfill({ status: 503, json: { error: "合成读取故障" } });
+    }
+    if (url.pathname === "/api/local/tasks/data" && display.tasksUnavailable)
+      return route.fulfill({
+        status: 503,
+        json: { error: "合成任务读取故障" },
+      });
     if (["/api/local/data", "/api/local/tasks/data"].includes(url.pathname))
       return json(data());
     if (url.pathname === "/api/local/v2/me")
@@ -516,9 +525,9 @@ async function open(t, role, display = {}) {
   await page
     .locator("#workbench-session-validation")
     .waitFor({ state: "detached" });
-  if (display.initialPath === "/")
+  if (display.initialPath === "/" && !display.expectNoWorkspace)
     await page.getByRole("heading", { name: "今天，从这里开始。" }).waitFor();
-  else
+  else if (display.initialPath !== "/")
     await page
       .locator("div.course-create-disclosure")
       .waitFor({ state: "attached" });
@@ -1268,6 +1277,58 @@ test("today requests the authenticated task shell before the full workspace", as
   assert.ok(
     paths.indexOf("/api/local/data") > paths.indexOf("/api/local/tasks/data"),
   );
+});
+
+test("failed initial workspace read retries on navigation and provides a manual retry", async (t) => {
+  const display = {
+    initialPath: "/",
+    workspaceFailures: 2,
+    catalog: structuredClone(catalog),
+  };
+  const { page, requests } = await open(t, "user", display);
+  const alert = page
+    .getByRole("alert")
+    .filter({ hasText: "课程与资料读取失败" });
+  await alert.waitFor();
+  assert.ok(
+    await page.getByRole("heading", { name: "今天，从这里开始。" }).isVisible(),
+  );
+  await page
+    .locator('[aria-label="主要导航"]')
+    .getByRole("link", { name: "课程与资料", exact: true })
+    .click();
+  await page.waitForFunction(() => location.pathname === "/courses");
+  await alert.waitFor();
+  await page.waitForTimeout(2300);
+  assert.equal(
+    requests.filter((r) => r.path === "/api/local/data").length,
+    2,
+    "failure must not cause an automatic retry loop",
+  );
+  await alert
+    .getByRole("button", { name: "重试读取课程与资料", exact: true })
+    .click();
+  await page.locator("div.course-create-disclosure").waitFor();
+  await alert.waitFor({ state: "detached" });
+  assert.equal(requests.filter((r) => r.path === "/api/local/data").length, 3);
+});
+
+test("a failed initial read without a task shell still exposes a working retry", async (t) => {
+  const { page, requests } = await open(t, "user", {
+    initialPath: "/",
+    workspaceFailures: 1,
+    tasksUnavailable: true,
+    expectNoWorkspace: true,
+  });
+  const alert = page
+    .getByRole("alert")
+    .filter({ hasText: "课程与资料读取失败" });
+  await alert
+    .getByRole("button", { name: "重试读取课程与资料", exact: true })
+    .click();
+  await page.getByRole("heading", { name: "今天，从这里开始。" }).waitFor();
+  await alert.waitFor({ state: "detached" });
+  assert.equal(requests.filter((r) => r.path === "/api/local/data").length, 2);
 });
 
 test("opening a course monitor requests only that course", async (t) => {
