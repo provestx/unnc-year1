@@ -136,7 +136,9 @@ export function verifyCutoverRecoverySource(
     "90-System/workbench/tests/owner-dispatch-cutover.mjs",
     "90-System/workbench/tests/owner-dispatch-cutover-browser.mjs",
     "90-System/workbench/scripts/read-large-release-state.mjs",
+    "90-System/workbench/scripts/release-candidate-config.mjs",
     "90-System/workbench/tests/read-large-release-state.mjs",
+    "90-System/workbench/tests/email-release-binding.mjs",
     "90-System/workbench/docs/ci-lessons.md",
   ]);
   try {

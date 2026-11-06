@@ -27,6 +27,50 @@ const version = (bindings) => ({
     script_runtime: { assets: { run_worker_first: true } },
   },
 });
+test("preserved maintenance must match the previous plain-text binding", () => {
+  const before = flags.map((row) =>
+    row.name === "STAGE2_MAINTENANCE_ENABLED" ? { ...row, text: "true" } : row,
+  );
+  const unchanged = structuredClone(before);
+  const changed = flags;
+  assert.equal(
+    candidateConfiguration(version(before), version(unchanged), {
+      preserveMaintenance: true,
+    }).valid,
+    true,
+  );
+  assert.equal(
+    candidateConfiguration(version(before), version(changed), {
+      preserveMaintenance: true,
+    }).valid,
+    false,
+  );
+  assert.equal(
+    candidateConfiguration(version(before), version(unchanged)).valid,
+    false,
+  );
+  assert.equal(
+    candidateConfiguration(
+      version(before),
+      version(
+        before.filter((row) => row.name !== "STAGE2_MAINTENANCE_ENABLED"),
+      ),
+      { preserveMaintenance: true },
+    ).valid,
+    false,
+  );
+  const malformed = before.map((row) =>
+    row.name === "STAGE2_MAINTENANCE_ENABLED"
+      ? { ...row, type: "secret_text" }
+      : row,
+  );
+  assert.equal(
+    candidateConfiguration(version(malformed), version(malformed), {
+      preserveMaintenance: true,
+    }).valid,
+    false,
+  );
+});
 test("restricted sender binding is opt-in and existing bindings are not overwritten", () => {
   const old = [
     { name: "DB", type: "d1", id: "synthetic-db", database_id: "synthetic-db" },
