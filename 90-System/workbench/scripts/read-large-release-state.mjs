@@ -86,6 +86,26 @@ export async function readLargeReleaseState({
       "LARGE_IMAGE_UPLOADS_ENABLED",
       "LARGE_RANGE_UPLOADS_ENABLED",
     ];
+    const flagStates = (version) =>
+      Object.fromEntries(
+        closedFlags.map((name) => {
+          const row = version?.resources?.bindings?.find(
+            (item) => item?.name === name,
+          );
+          return [
+            name,
+            !row
+              ? "missing"
+              : row.type !== "plain_text"
+                ? "wrong_type"
+                : row.text === "true"
+                  ? "true"
+                  : row.text === "false"
+                    ? "false"
+                    : "other",
+          ];
+        }),
+      );
     candidate_checks = {
       closed_bindings_valid,
       source_message_matches:
@@ -96,6 +116,10 @@ export async function readLargeReleaseState({
         entries.every((row) => typeof row?.name === "string") &&
         new Set(entries.map((row) => row.name)).size === entries.length,
       browser_binding_valid: binding("RANGE_BROWSER")?.type === "browser",
+      version_metadata_valid:
+        binding("WORKER_VERSION_METADATA")?.type === "version_metadata",
+      active_upload_flags: flagStates(active),
+      candidate_upload_flags: flagStates(candidate),
       database_binding_valid:
         binding("DB")?.type === "d1" &&
         binding("DB")?.id === target.databaseId &&
