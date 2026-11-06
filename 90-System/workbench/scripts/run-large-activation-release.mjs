@@ -243,11 +243,7 @@ export async function runLargeActivation({
       ? verifyRemoteReceipt
       : undefined) ??
     (rangeMode ? runtimeCandidateVerifier(env) : undefined);
-  if (
-    rangeMode &&
-    !liveBeforeAcceptance &&
-    typeof candidateAcceptance !== "function"
-  )
+  if (rangeMode && typeof candidateAcceptance !== "function")
     throw Error("Credential-free staged candidate acceptance unavailable");
   // A Browser Run capability probe is not proof of the assembled upload,
   // vision, archive and retrieval chain. Keep production activation closed
@@ -672,19 +668,48 @@ export async function runLargeActivation({
     )
       throw Error("Activated homepage unavailable");
     await assertLease();
-    await update(state, {
+    state = await update(state, {
       phase: liveBeforeAcceptance
         ? "activation-live-unverified"
         : "activation-verified",
       sourceSha: sha,
       activatedFromSourceSha: workerSha,
     });
+    if (liveBeforeAcceptance) {
+      const liveReceipt = await candidateAcceptance({
+        sourceSha: sha,
+        candidateVersionId: uploaded.id,
+        activeVersionId: uploaded.id,
+        leaseOwner: owner,
+        runId: env.GITHUB_RUN_ID,
+        assertLease,
+        live: true,
+        env,
+      });
+      if (
+        liveReceipt?.sourceSha !== sha ||
+        liveReceipt.candidateVersionId !== uploaded.id ||
+        liveReceipt.activeVersionId !== uploaded.id ||
+        liveReceipt.leaseOwner !== owner ||
+        liveReceipt.runId !== env.GITHUB_RUN_ID ||
+        liveReceipt.actualCandidateVerified !== true ||
+        liveReceipt.uploadBytes !== 100_000_000 ||
+        liveReceipt.archived !== true ||
+        liveReceipt.retrieved !== true ||
+        (await readActive()).id !== uploaded.id
+      )
+        throw Error("Live acceptance unconfirmed; release remains interlocked");
+      await assertLease();
+      state = await update(state, {
+        phase: "activation-verified",
+        liveAcceptanceRunId: env.GITHUB_RUN_ID,
+      });
+    }
     return {
       sourceSha: sha,
       candidateVersionId: uploaded.id,
       featureEnabled: true,
-      fullUploadVerified: false,
-      ...(liveBeforeAcceptance ? { postReleaseAcceptanceRequired: true } : {}),
+      fullUploadVerified: liveBeforeAcceptance,
     };
   } finally {
     if (dir) fs.rmSync(dir, { recursive: true, force: true });

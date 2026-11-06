@@ -167,9 +167,9 @@ export function SiteMaintenance({
       {value?.enabled && !recovery && (
         <>
           <OwnerDispatchCutover csrfToken={csrfToken} />
-          <RangeAcceptance />
         </>
       )}
+      {!recovery && <RangeAcceptance />}
       {recovery && (
         <p>恢复管理：此入口用于故障恢复，日常学习请登录本人账号。</p>
       )}

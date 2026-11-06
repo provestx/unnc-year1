@@ -59,6 +59,25 @@ test("candidate registration creates one new run-bound operation under the exact
     assertLease: async () => {},
     query,
   };
+  db.prepare(
+    "UPDATE task_sync_state SET payload=? WHERE id='site:maintenance'",
+  ).run(JSON.stringify({ enabled: false }));
+  const checkpoint = {
+    phase: "activation-live-unverified",
+    sourceSha,
+    activationVersionId: candidateVersionId,
+    activationRunId: runId,
+    activationOwner: "different-owner",
+  };
+  put.run("release:large-container-provision:v1", JSON.stringify(checkpoint));
+  await assert.rejects(
+    registerCandidateOperation(input),
+    /registration unconfirmed/,
+  );
+  checkpoint.activationOwner = leaseOwner;
+  db.prepare(
+    "UPDATE task_sync_state SET payload=? WHERE id='release:large-container-provision:v1'",
+  ).run(JSON.stringify(checkpoint));
   const id = await registerCandidateOperation(input);
   assert.equal(
     JSON.parse(
@@ -189,6 +208,9 @@ test("candidate registration creates one new run-bound operation under the exact
   db.prepare("UPDATE study_writer_lease SET expires_at=? WHERE id='study'").run(
     Date.now() + 60000,
   );
+  db.prepare(
+    "UPDATE task_sync_state SET payload=? WHERE id='site:maintenance'",
+  ).run(JSON.stringify({ enabled: true }));
   const nextId = await registerCandidateOperation({
     ...input,
     runId: otherRun,

@@ -699,6 +699,8 @@ test("registered provest owner advances only its exact candidate operation", asy
       input: { intakeId, operationId: op, runId, leaseOwner },
     });
     req.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(actor));
+    req.headers.set("X-Range-Acceptance-Run", runId);
+    req.headers.set("X-Range-Acceptance-Lease", leaseOwner);
     return f.api.withSiteMaintenanceRequest(
       req,
       f.env,
@@ -734,6 +736,34 @@ test("registered provest owner advances only its exact candidate operation", asy
   assert.notEqual((await invoke(OWNER, true, crypto.randomUUID())).status, 200);
   assert.notEqual((await invoke(OWNER, false)).status, 200);
   assert.notEqual((await invoke(BOB, true)).status, 200);
+  await f.run(
+    "INSERT INTO task_sync_state(id,payload) VALUES(?,?)",
+    "release:large-container-provision:v1",
+    JSON.stringify({
+      phase: "activation-live-unverified",
+      sourceSha,
+      activationVersionId: versionId,
+      activationRunId: runId,
+      activationOwner: leaseOwner,
+    }),
+  );
+  await f.set({ ...state, enabled: false });
+  assert.equal((await upload()).status, 200);
+  assert.equal((await invoke(OWNER, true)).status, 200);
+  assert.notEqual((await invoke(BOB, true)).status, 200);
+  await f.run(
+    "UPDATE task_sync_state SET payload=? WHERE id=?",
+    JSON.stringify({
+      phase: "activation-live-unverified",
+      sourceSha,
+      activationVersionId: crypto.randomUUID(),
+      activationRunId: runId,
+      activationOwner: leaseOwner,
+    }),
+    "release:large-container-provision:v1",
+  );
+  assert.notEqual((await upload()).status, 200);
+  await f.set(state);
   revokeDuringAdvance = true;
   assert.notEqual((await invoke(OWNER, true)).status, 200);
   await f.run("UPDATE platform_owner SET user_id=? WHERE singleton=1", OWNER);
@@ -743,8 +773,8 @@ test("registered provest owner advances only its exact candidate operation", asy
   );
   assert.notEqual((await invoke(OWNER, true)).status, 200);
   assert.notEqual((await upload()).status, 200);
-  assert.equal(calls, 1);
-  assert.equal(uploads, 1);
+  assert.equal(calls, 2);
+  assert.equal(uploads, 2);
   assert.equal((await f.api.readSiteMaintenance(f.DB)).enabled, true);
 });
 
