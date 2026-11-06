@@ -180,6 +180,43 @@ test("a reviewed replacement rebinds the same operation to its exact new version
     1,
   );
 });
+test("replacement must identify the prior resume and a different version", async (t) => {
+  for (const mode of ["wrong resume", "same version", "invalid source"]) {
+    const f = fixture(t);
+    f.checkpoint.zeroPartResumeRunId = "41";
+    f.db
+      .prepare(
+        "UPDATE task_sync_state SET payload=? WHERE id='release:large-container-provision:v1'",
+      )
+      .run(JSON.stringify(f.checkpoint));
+    const replacement = {
+      sourceSha: mode === "invalid source" ? "invalid" : "b".repeat(40),
+      candidateVersionId:
+        mode === "same version"
+          ? f.checkpoint.activationVersionId
+          : randomUUID(),
+      previousResumeRunId: mode === "wrong resume" ? "40" : "41",
+    };
+    await assert.rejects(
+      rebindZeroPartUpload({ ...f.input, replacement }),
+      /authority invalid/,
+    );
+    assert.equal(
+      f.db
+        .prepare("SELECT count(*) n FROM material_large_upload_operations")
+        .get().n,
+      1,
+    );
+    assert.equal(
+      f.db
+        .prepare(
+          "SELECT count(*) n FROM task_sync_state WHERE id LIKE 'range-candidate:zero-part-rebind:%'",
+        )
+        .get().n,
+      0,
+    );
+  }
+});
 test("existing or pending part, receipt, wrong lease or owner prevents all rebinding", async (t) => {
   for (const mode of [
     "part",
