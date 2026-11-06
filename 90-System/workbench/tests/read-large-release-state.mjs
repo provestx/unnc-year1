@@ -149,6 +149,8 @@ test("reads acceptance operation state without exposing rows or identifiers", as
           proof_count: 0,
           upload_count: 1,
           upload_state: "uploading",
+          completed_parts: 3,
+          pending_part: null,
           secret: "not-output",
         },
       ],
@@ -169,6 +171,8 @@ test("reads acceptance operation state without exposing rows or identifiers", as
     proof_count: 0,
     upload_count: 1,
     upload_state: "uploading",
+    completed_parts: 3,
+    pending_part: null,
   });
   assert.equal(JSON.stringify(result).includes("not-output"), false);
 });
@@ -176,7 +180,7 @@ test("acceptance metadata query reads the real operation without revealing its c
   const db = new DatabaseSync(":memory:");
   try {
     db.exec(
-      "CREATE TABLE task_sync_state(id TEXT PRIMARY KEY, payload TEXT); CREATE TABLE workbench_snapshot(id TEXT PRIMARY KEY,payload TEXT); CREATE TABLE ai_daily_usage(state TEXT); CREATE TABLE study_writer_lease(id TEXT,expires_at INTEGER); CREATE TABLE material_large_upload_operations(owner_id TEXT,operation_id TEXT,state TEXT)",
+      "CREATE TABLE task_sync_state(id TEXT PRIMARY KEY, payload TEXT); CREATE TABLE workbench_snapshot(id TEXT PRIMARY KEY,payload TEXT); CREATE TABLE ai_daily_usage(state TEXT); CREATE TABLE study_writer_lease(id TEXT,expires_at INTEGER); CREATE TABLE material_large_upload_operations(owner_id TEXT,operation_id TEXT,state TEXT,payload TEXT)",
     );
     const id = "11111111-1111-4111-8111-111111111111";
     const checkpoint = {
@@ -202,8 +206,16 @@ test("acceptance metadata query reads the real operation without revealing its c
       }),
     );
     db.prepare(
-      "INSERT INTO material_large_upload_operations VALUES(?,?,?)",
-    ).run("owner", "operation", "uploading");
+      "INSERT INTO material_large_upload_operations VALUES(?,?,?,?)",
+    ).run(
+      "owner",
+      "operation",
+      "uploading",
+      JSON.stringify({
+        parts: [{ etag: "private" }, { etag: "private" }],
+        pending: { partNumber: 3 },
+      }),
+    );
     const query = async (sql, params = []) => ({
       results: db.prepare(sql).all(...params),
     });
@@ -216,8 +228,32 @@ test("acceptance metadata query reads the real operation without revealing its c
       readDetails: async () => null,
     });
     assert.equal(result.acceptance.upload_state, "uploading");
+    assert.equal(result.acceptance.completed_parts, 2);
+    assert.equal(result.acceptance.pending_part, 3);
     assert.equal(result.acceptance.receipt_count, 0);
-    assert.doesNotMatch(JSON.stringify(result), /owner|operation/);
+    assert.doesNotMatch(JSON.stringify(result), /owner|operation|private/);
+    db.prepare("UPDATE material_large_upload_operations SET payload=?").run(
+      "{invalid",
+    );
+    await assert.rejects(
+      readLargeReleaseState({ query, read, readDetails: async () => null }),
+      /Acceptance state invalid/,
+    );
+    db.prepare("UPDATE material_large_upload_operations SET payload=?").run(
+      JSON.stringify({ parts: [], pending: { partNumber: 21 } }),
+    );
+    await assert.rejects(
+      readLargeReleaseState({ query, read, readDetails: async () => null }),
+      /Acceptance state invalid/,
+    );
+    db.prepare("DELETE FROM material_large_upload_operations").run();
+    const absent = await readLargeReleaseState({
+      query,
+      read,
+      readDetails: async () => null,
+    });
+    assert.equal(absent.acceptance.completed_parts, null);
+    assert.equal(absent.acceptance.pending_part, null);
   } finally {
     db.close();
   }
