@@ -44,6 +44,10 @@ on:
         description: Exact failed owner cutover run ID for guarded recovery
         type: string
         required: false
+      recover_unstarted_run_id:
+        description: Failed activation with a confirmed unstarted candidate operation
+        type: string
+        required: false
       recover_handoff_run_id:
         description: Exact failed closed handoff run for guarded reconciliation
         type: string
@@ -374,6 +378,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RECOVER_MIGRATION_0024_RUN_ID: ${{ inputs.recover_migration_0024_run_id }}
           RECOVER_CUTOVER_RUN_ID: ${{ inputs.recover_cutover_run_id }}
+          RECOVER_UNSTARTED_RUN_ID: ${{ inputs.recover_unstarted_run_id }}
           RECOVER_HANDOFF_RUN_ID: ${{ inputs.recover_handoff_run_id }}
       - name: Release own lease
         if: always() && steps.lease.outcome == 'success'

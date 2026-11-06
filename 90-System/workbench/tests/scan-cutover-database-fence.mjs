@@ -557,7 +557,7 @@ test("owner handoff binds actual version, current session, backup evidence and l
 test("synthetic full handoff records downloaded backup, installs as owner and confirms fence", async (t) => {
   const { recordScanCutoverEvidence } =
     await import("../scripts/record-scan-cutover-evidence.mjs");
-  const { confirmScanCutover } =
+  const { confirmScanCutover, verifyInstalledScanFence } =
     await import("../scripts/confirm-scan-cutover.mjs");
   const { databaseId } = await import("../scripts/release-backup.mjs");
   const os = await import("node:os"),
@@ -670,6 +670,7 @@ test("synthetic full handoff records downloaded backup, installs as owner and co
   };
   const receipt = await recordScanCutoverEvidence(options);
   assert.equal(await confirmScanCutover(receipt, { query }), false);
+  assert.equal(await verifyInstalledScanFence({ query }), false);
   const nextEnv = {
     ...env,
     GITHUB_RUN_ID: "124",
@@ -708,6 +709,7 @@ test("synthetic full handoff records downloaded backup, installs as owner and co
   );
   assert.equal(await confirmScanCutover(receipt, { query }), false);
   assert.equal(await confirmScanCutover(nextReceipt, { query }), true);
+  assert.equal(await verifyInstalledScanFence({ query }), true);
   assert.equal(
     sql
       .prepare(
@@ -748,4 +750,5 @@ test("synthetic full handoff records downloaded backup, installs as owner and co
     /cutover/,
   );
   assert.equal(await confirmScanCutover(nextReceipt, { query }), false);
+  assert.equal(await verifyInstalledScanFence({ query }), false);
 });

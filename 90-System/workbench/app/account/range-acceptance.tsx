@@ -62,7 +62,23 @@ export function RangeAcceptance() {
       const deadline = Date.now() + 14 * 60_000;
       while (Date.now() < deadline) {
         const status = control.status();
-        if (status.state === "failed") throw Error("failed");
+        if (status.state === "failed") {
+          const labels = {
+            session: "身份检查",
+            fixture: "测试文件准备",
+            version: "候选版本检查",
+            upload: "上传",
+            processing: "处理或归档",
+            receipt: "回执",
+          } as const;
+          const detail = status.diagnostic;
+          const stage = detail ? labels[detail.stage] : "未知";
+          const code = detail?.status ? `，HTTP ${detail.status}` : "";
+          setState(
+            `验收未确认（${stage}${code}）。请先核对发布记录，不要重复提交。`,
+          );
+          return;
+        }
         if (status.state === "done") {
           setState("验收回执已提交，发布任务将继续核对。");
           return;

@@ -29,6 +29,8 @@ import {
 } from "./serialize-range-activation.mjs";
 import { personalDatabase } from "./personal-release-workflow.mjs";
 import { migrateLargeUploads } from "./large-upload-0024.mjs";
+import { verifyInstalledScanFence } from "./confirm-scan-cutover.mjs";
+import { reconcileUnstartedCandidate } from "./reconcile-unstarted-candidate.mjs";
 import {
   closedRangeCandidateConfiguration,
   closedUploadFlags,
@@ -197,6 +199,11 @@ export function verifyCutoverRecoverySource(
     "90-System/workbench/cloud/intake/dispatch-cutover.ts",
     "90-System/workbench/lib/intake/dispatch-cutover-limits.mjs",
     "90-System/workbench/tests/scan-cutover-database-fence.mjs",
+    "90-System/workbench/scripts/reconcile-unstarted-candidate.mjs",
+    "90-System/workbench/tests/reconcile-unstarted-candidate.mjs",
+    "90-System/workbench/lib/intake/range-runtime-acceptance.ts",
+    "90-System/workbench/app/account/range-acceptance.tsx",
+    "90-System/workbench/tests/range-runtime-acceptance.mjs",
     "90-System/workbench/tests/large-upload-0024-candidate.mjs",
     "90-System/workbench/tests/range-closed-handoff.mjs",
     "90-System/workbench/tests/owner-dispatch-cutover.mjs",
@@ -205,6 +212,7 @@ export function verifyCutoverRecoverySource(
     "90-System/workbench/scripts/release-candidate-config.mjs",
     "90-System/workbench/scripts/release-range-browser-binding.mjs",
     "90-System/workbench/tests/read-large-release-state.mjs",
+    "90-System/workbench/tests/cutover-readonly-details.mjs",
     "90-System/workbench/tests/email-release-binding.mjs",
     "90-System/workbench/tests/release-range-browser-binding.mjs",
     "90-System/workbench/docs/ci-lessons.md",
@@ -324,6 +332,8 @@ export async function runRangeClosedHandoff({
   verifyCutoverSource = verifyCutoverRecoverySource,
   verifyActivationRun = verifyFailedActivationRun,
   verifyHandoffRun = verifyFailedHandoffRun,
+  verifyInstalledFence = verifyInstalledScanFence,
+  reconcileUnstarted = reconcileUnstartedCandidate,
   database = personalDatabase,
   inspectMigration = migrateLargeUploads,
   readStaged = readZeroTrafficCandidate,
@@ -399,10 +409,16 @@ export async function runRangeClosedHandoff({
   const recovering = recoveryRun !== "";
   const cutoverRun = env.RECOVER_CUTOVER_RUN_ID ?? "";
   const handoffRun = env.RECOVER_HANDOFF_RUN_ID ?? "";
+  const unstartedRun = env.RECOVER_UNSTARTED_RUN_ID ?? "";
+  const recoveringUnstarted = unstartedRun !== "";
   const recoveringHandoff = handoffRun !== "";
-  const recoveringCutover = cutoverRun !== "" || recoveringHandoff;
+  const recoveringCutover =
+    cutoverRun !== "" || recoveringHandoff || recoveringUnstarted;
   if (
-    Number(recovering) + Number(cutoverRun !== "") + Number(recoveringHandoff) >
+    Number(recovering) +
+      Number(cutoverRun !== "") +
+      Number(recoveringHandoff) +
+      Number(recoveringUnstarted) >
     1
   )
     throw Error("Only one recovery mode allowed");
@@ -460,10 +476,12 @@ export async function runRangeClosedHandoff({
       result?.results?.length !== 1 ||
       row.journal_count !== 1 ||
       row.table_count !== 1 ||
-      row.marker_count !== 0 ||
-      row.trigger_count !== 0
+      row.marker_count !== (recoveringUnstarted ? 1 : 0) ||
+      row.trigger_count !== (recoveringUnstarted ? 4 : 0)
     )
       throw Error("Cutover or migration outcome requires reconciliation");
+    if (recoveringUnstarted && !(await verifyInstalledFence({ query })))
+      throw Error("Installed scan fence differs");
     const migration = await inspectMigration(recoveryDb, {
       leaseOwner: owner,
       sourceRevision: sha,
@@ -499,8 +517,13 @@ export async function runRangeClosedHandoff({
     }
     if (
       !/^[1-9][0-9]*$/.test(cutover?.activationRunId ?? "") ||
-      (!recoveringHandoff && cutover.activationRunId !== cutoverRun) ||
-      cutover.phase !== "cutover-zero-selected" ||
+      (!recoveringHandoff &&
+        cutover.activationRunId !==
+          (recoveringUnstarted ? unstartedRun : cutoverRun)) ||
+      cutover.phase !==
+        (recoveringUnstarted
+          ? "cutover-fence-confirmed"
+          : "cutover-zero-selected") ||
       !/^[a-f0-9]{40}$/.test(cutover.sourceSha ?? "") ||
       cutover.activationOwner === owner ||
       cutover.migration0024Verified !== true ||
@@ -588,6 +611,14 @@ export async function runRangeClosedHandoff({
       ))
   )
     throw Error("Handoff baseline changed");
+  const assertUnstarted = () =>
+    reconcileUnstarted({
+      previous: cutover,
+      owner,
+      assertLease: () => lock("assert", owner),
+      query,
+    });
+  if (recoveringUnstarted) await assertUnstarted();
   let raw = previous,
     state = {
       phase: "range-handoff-prepared",
@@ -615,7 +646,7 @@ export async function runRangeClosedHandoff({
   const write = async (next) => {
     const payload = JSON.stringify(next);
     await query(
-      `UPDATE task_sync_state SET payload=? WHERE id=? AND payload=? AND EXISTS(SELECT 1 FROM study_writer_lease WHERE id='study' AND owner=? AND expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER))${recovering ? " AND NOT EXISTS(SELECT 1 FROM workbench_migration_journal WHERE migration_id='0024') AND NOT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='material_large_upload_operations')" : ""}${recoveringCutover ? " AND EXISTS(SELECT 1 FROM workbench_migration_journal WHERE migration_id='0024') AND EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='material_large_upload_operations') AND NOT EXISTS(SELECT 1 FROM workbench_snapshot WHERE id='model-dispatch-fence:v1') AND NOT EXISTS(SELECT 1 FROM sqlite_schema WHERE name IN ('model_dispatch_permit_precedes_attempt','model_dispatch_fence_update','model_dispatch_fence_insert','model_dispatch_permit_finish'))" : ""}`,
+      `UPDATE task_sync_state SET payload=? WHERE id=? AND payload=? AND EXISTS(SELECT 1 FROM study_writer_lease WHERE id='study' AND owner=? AND expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER))${recovering ? " AND NOT EXISTS(SELECT 1 FROM workbench_migration_journal WHERE migration_id='0024') AND NOT EXISTS(SELECT 1 FROM sqlite_schema WHERE name='material_large_upload_operations')" : ""}${recoveringCutover ? " AND EXISTS(SELECT 1 FROM workbench_migration_journal WHERE migration_id='0024') AND EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='material_large_upload_operations')" : ""}${recoveringCutover && !recoveringUnstarted ? " AND NOT EXISTS(SELECT 1 FROM workbench_snapshot WHERE id='model-dispatch-fence:v1') AND NOT EXISTS(SELECT 1 FROM sqlite_schema WHERE name IN ('model_dispatch_permit_precedes_attempt','model_dispatch_fence_update','model_dispatch_fence_insert','model_dispatch_permit_finish'))" : ""}${recoveringUnstarted ? " AND EXISTS(SELECT 1 FROM workbench_snapshot WHERE id='model-dispatch-fence:v1' AND payload='{\"version\":1}') AND (SELECT COUNT(*) FROM sqlite_schema WHERE type='trigger' AND name IN ('model_dispatch_permit_precedes_attempt','model_dispatch_fence_update','model_dispatch_fence_insert','model_dispatch_permit_finish'))=4" : ""}`,
       [payload, largeReleaseCheckpointKey, raw, owner],
     );
     if ((await read()) !== payload) throw Error("Handoff checkpoint changed");
@@ -634,6 +665,7 @@ export async function runRangeClosedHandoff({
       await backup();
       if (recovering) await assertMigrationAbsent();
       if (recoveringCutover) await assertCutoverStable();
+      if (recoveringUnstarted) await assertUnstarted();
       await write({ ...state, phase: "range-closed-upload-starting" });
     },
     onUploaded: async (id) => {
@@ -665,6 +697,7 @@ export async function runRangeClosedHandoff({
   await backup();
   if (recovering) await assertMigrationAbsent();
   if (recoveringCutover) await assertCutoverStable();
+  if (recoveringUnstarted) await assertUnstarted();
   if (
     !isDeepStrictEqual(await activeBaseline(), before) ||
     (recoveringCutover &&
