@@ -202,3 +202,48 @@ test("large upload reservations share the existing daily byte cap atomically", a
     d1.db.close();
   }
 });
+test("a retained 100 MB zero-part upload blocks a new 90 MB reservation on the same day", async () => {
+  const d1 = sqliteD1();
+  try {
+    d1.db.exec(
+      "CREATE TABLE auth_users(id TEXT PRIMARY KEY); CREATE TABLE material_intakes(owner_id TEXT,payload TEXT); CREATE TABLE material_ocr_artifacts(owner_id TEXT,byte_length INTEGER,created_at TEXT)",
+    );
+    d1.db.exec(
+      fs.readFileSync(
+        path.join(app, "cloud/migrations/stage2-drafts/0024-large-upload.sql"),
+        "utf8",
+      ),
+    );
+    const ownerId = randomUUID(),
+      oldId = randomUUID(),
+      nextId = randomUUID();
+    d1.db.prepare("INSERT INTO auth_users(id) VALUES(?)").run(ownerId);
+    const repo = new D1LargeUploadRepository(
+      d1,
+      async () => [{ sql: "SELECT 1", bindings: [] }],
+      () => new Date("2026-11-06T05:00:00.000Z"),
+    );
+    const base = {
+      ownerId,
+      requestHash: hash,
+      originalSha256: hash,
+      byteLength: 100_000_000,
+      filename: "candidate-acceptance.pdf",
+      courseId: randomUUID(),
+      generateExercises: false,
+      reviewBeforeArchive: true,
+    };
+    const old = await repo.started(
+      await repo.create({ ...base, operationId: oldId }),
+      "synthetic-upload",
+    );
+    assert.equal(old.parts.length, 0);
+    await assert.rejects(
+      repo.create({ ...base, operationId: nextId, byteLength: 90_000_000 }),
+    );
+    assert.equal(await repo.read(ownerId, nextId), null);
+    assert.deepEqual(await repo.read(ownerId, oldId), old);
+  } finally {
+    d1.db.close();
+  }
+});
