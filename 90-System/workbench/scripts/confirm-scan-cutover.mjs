@@ -12,6 +12,34 @@ export const dispatchFenceDefinitionHashes = Object.freeze({
   model_dispatch_permit_finish:
     "bd0d4ecb05871c6f3270b8cd780b3d8b46e766f98d7e2997945ed1b5085517b8",
 });
+export async function verifyInstalledScanFence({ query = d1 } = {}) {
+  const state = await query(
+    `SELECT (SELECT payload FROM workbench_snapshot WHERE id='model-dispatch-fence:v1') AS marker, (SELECT count(*) FROM workbench_snapshot WHERE id LIKE 'model-dispatch-legacy:%') AS legacy_count`,
+  );
+  const row = state?.results?.[0];
+  if (
+    state?.results?.length !== 1 ||
+    row.marker !== JSON.stringify({ version: 1 }) ||
+    !Number.isInteger(row.legacy_count) ||
+    row.legacy_count < 0 ||
+    row.legacy_count > MAX_CUTOVER_LEGACY_EXPOSURES
+  )
+    return false;
+  const result = await query(
+    "SELECT name,sql FROM sqlite_schema WHERE type='trigger' AND name IN ('model_dispatch_permit_precedes_attempt','model_dispatch_fence_update','model_dispatch_fence_insert','model_dispatch_permit_finish')",
+  );
+  return (
+    result.results?.length === 4 &&
+    result.results.every(
+      ({ name, sql }) =>
+        typeof sql === "string" &&
+        Object.hasOwn(dispatchFenceDefinitionHashes, name) &&
+        createHash("sha256")
+          .update(sql.replace(/\s+/g, " ").replace(/;\s*$/, "").trim())
+          .digest("hex") === dispatchFenceDefinitionHashes[name],
+    )
+  );
+}
 export async function confirmScanCutover(receipt, { query = d1 } = {}) {
   const expected = JSON.stringify({ version: 1, ...receipt });
   const state = await query(

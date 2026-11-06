@@ -443,6 +443,63 @@ test("failed owner handoff refreshes the closed version and preserves migration 
   assert.equal(record.migration0024Verified, true);
   assert.equal(record.migrationRunId, "88");
 });
+test("an unstarted acceptance is reconciled while the existing fence remains installed", async () => {
+  const x = await cutoverRecoveryFixture();
+  x.checkpoint.phase = "cutover-fence-confirmed";
+  x.sql
+    .prepare("UPDATE task_sync_state SET payload=? WHERE id=?")
+    .run(JSON.stringify(x.checkpoint), largeReleaseCheckpointKey);
+  x.sql
+    .exec(`INSERT INTO workbench_snapshot VALUES('model-dispatch-fence:v1','{"version":1}');
+    CREATE TRIGGER model_dispatch_permit_precedes_attempt BEFORE INSERT ON workbench_snapshot BEGIN SELECT 1; END;
+    CREATE TRIGGER model_dispatch_fence_update BEFORE INSERT ON workbench_snapshot BEGIN SELECT 1; END;
+    CREATE TRIGGER model_dispatch_fence_insert BEFORE INSERT ON workbench_snapshot BEGIN SELECT 1; END;
+    CREATE TRIGGER model_dispatch_permit_finish BEFORE INSERT ON workbench_snapshot BEGIN SELECT 1; END;`);
+  delete x.args.env.RECOVER_CUTOVER_RUN_ID;
+  x.args.env.RECOVER_UNSTARTED_RUN_ID = "99";
+  x.args.verifyInstalledFence = async () => true;
+  let reconciled = 0;
+  x.args.reconcileUnstarted = async ({ previous }) => {
+    assert.deepEqual(previous, x.checkpoint);
+    reconciled++;
+  };
+  const result = await runRangeClosedHandoff(x.args);
+  assert.equal(result.phase, "range-ready");
+  assert.equal(reconciled, 3);
+  assert.equal(
+    x.sql
+      .prepare(
+        "SELECT count(*) AS n FROM workbench_snapshot WHERE id='model-dispatch-fence:v1'",
+      )
+      .get().n,
+    1,
+  );
+});
+test("an unconfirmed installed fence blocks unstarted reconciliation", async () => {
+  const x = await cutoverRecoveryFixture();
+  x.checkpoint.phase = "cutover-fence-confirmed";
+  x.sql
+    .prepare("UPDATE task_sync_state SET payload=? WHERE id=?")
+    .run(JSON.stringify(x.checkpoint), largeReleaseCheckpointKey);
+  x.sql
+    .exec(`INSERT INTO workbench_snapshot VALUES('model-dispatch-fence:v1','{"version":1}');
+    CREATE TRIGGER model_dispatch_permit_precedes_attempt BEFORE INSERT ON workbench_snapshot BEGIN SELECT 1; END;
+    CREATE TRIGGER model_dispatch_fence_update BEFORE INSERT ON workbench_snapshot BEGIN SELECT 1; END;
+    CREATE TRIGGER model_dispatch_fence_insert BEFORE INSERT ON workbench_snapshot BEGIN SELECT 1; END;
+    CREATE TRIGGER model_dispatch_permit_finish BEFORE INSERT ON workbench_snapshot BEGIN SELECT 1; END;`);
+  delete x.args.env.RECOVER_CUTOVER_RUN_ID;
+  x.args.env.RECOVER_UNSTARTED_RUN_ID = "99";
+  x.args.verifyInstalledFence = async () => false;
+  let reconciled = 0;
+  x.args.reconcileUnstarted = async () => {
+    reconciled++;
+  };
+  await assert.rejects(
+    runRangeClosedHandoff(x.args),
+    /Installed scan fence differs/,
+  );
+  assert.equal(reconciled, 0);
+});
 test("cutover recovery refuses an installed fence or missing migration", async () => {
   for (const mutation of [
     "INSERT INTO workbench_snapshot VALUES('model-dispatch-fence:v1','{}')",

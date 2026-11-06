@@ -15,6 +15,11 @@ type State = {
   path?: string;
   result?: unknown;
   permit?: (value: boolean) => void;
+  diagnostic: {
+    stage:
+      "session" | "fixture" | "version" | "upload" | "processing" | "receipt";
+    status: number | null;
+  };
 };
 
 // Fixed synthetic mixed PDF, created entirely in the browser. No file or user
@@ -71,7 +76,11 @@ export function syntheticMixedPdf(): File {
 
 // The state visible to the controller never contains a cookie or CSRF token.
 export function startRuntimeAcceptance(input: Options) {
-  const state: State = { state: "running", sequence: 0 };
+  const state: State = {
+    state: "running",
+    sequence: 0,
+    diagnostic: { stage: "session", status: null },
+  };
   const control = Object.freeze({
     status() {
       return {
@@ -79,6 +88,7 @@ export function startRuntimeAcceptance(input: Options) {
         sequence: state.sequence,
         path: state.path ?? null,
         result: state.state === "done" ? state.result : null,
+        diagnostic: state.state === "failed" ? { ...state.diagnostic } : null,
       };
     },
     permit(sequence: number) {
@@ -109,6 +119,8 @@ export function startRuntimeAcceptance(input: Options) {
         cache: "no-store",
         redirect: "error",
       });
+      if (!me.ok && me.status >= 400 && me.status <= 599)
+        state.diagnostic.status = me.status;
       if (!me.ok) throw Error("session");
       const session = (await me.json()) as {
         account?: { id?: unknown; username?: unknown; role?: unknown };
@@ -127,6 +139,18 @@ export function startRuntimeAcceptance(input: Options) {
         if (poisoned) throw Error("uncertain");
         const url = new URL(pathname, location.origin);
         if (url.origin !== location.origin) throw Error("origin");
+        const path = url.pathname;
+        state.diagnostic = {
+          stage:
+            path === "/api/public/app-version"
+              ? "version"
+              : path.endsWith("/candidate-receipt")
+                ? "receipt"
+                : path.includes("/intake/large-")
+                  ? "upload"
+                  : "processing",
+          status: null,
+        };
         url.pathname = `/__range_candidate/v1/${input.candidateVersionId}/${input.sourceSha}${url.pathname}`;
         const headers = new Headers(init.headers);
         headers.set(
@@ -150,6 +174,8 @@ export function startRuntimeAcceptance(input: Options) {
           poisoned = true;
           throw Error("uncertain");
         }
+        if (!response.ok && response.status >= 400 && response.status <= 599)
+          state.diagnostic.status = response.status;
         if (
           response.headers.get("X-Workbench-Worker-Version") !==
             input.candidateVersionId ||
@@ -178,8 +204,11 @@ export function startRuntimeAcceptance(input: Options) {
         }
         return send(raw, init);
       };
+      state.diagnostic = { stage: "fixture", status: null };
+      const file = syntheticMixedPdf();
+      state.diagnostic = { stage: "upload", status: null };
       const result = await acceptRangeCandidate({
-        file: syntheticMixedPdf(),
+        file,
         operationId: input.operationId,
         runId: input.runId,
         leaseOwner: input.leaseOwner,
