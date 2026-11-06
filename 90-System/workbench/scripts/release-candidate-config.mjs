@@ -332,8 +332,25 @@ export function candidateConfiguration(
     observableEmailFlags(before) &&
     observableEmailFlags(candidate) &&
     canonical(emailFields(before)) === canonical(emailFields(candidate));
+  const inheritedPlainText = (version) =>
+    version.resources.bindings
+      .filter(
+        ({ name, type }) =>
+          type === "plain_text" &&
+          !Object.hasOwn(releaseVariables, name) &&
+          !addedEmailNames.has(name),
+      )
+      .map(({ name, text }) => ({ name, text }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  const oldPlainText = inheritedPlainText(before),
+    newPlainText = inheritedPlainText(candidate);
+  const inheritedPlainTextPreserved =
+    [...oldPlainText, ...newPlainText].every(
+      (row) => typeof row.text === "string",
+    ) && canonical(oldPlainText) === canonical(newPlainText);
   const result = {
     maintenanceBindingPreserved,
+    inheritedPlainTextPreserved,
     bindingNamesAndTypesPreserved:
       unique(before) &&
       unique(candidate) &&
@@ -369,6 +386,7 @@ export function candidateConfiguration(
     ...result,
     valid: [
       result.bindingNamesAndTypesPreserved,
+      result.inheritedPlainTextPreserved,
       result.maintenanceBindingPreserved,
       result.retainedAssetSettingsPreserved,
       result.workerFirst,

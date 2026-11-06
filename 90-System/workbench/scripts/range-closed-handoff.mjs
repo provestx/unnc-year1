@@ -29,7 +29,70 @@ import {
 } from "./serialize-range-activation.mjs";
 import { personalDatabase } from "./personal-release-workflow.mjs";
 import { migrateLargeUploads } from "./large-upload-0024.mjs";
-import { closedRangeCandidateConfiguration } from "./release-range-browser-binding.mjs";
+import {
+  closedRangeCandidateConfiguration,
+  closedUploadFlags,
+} from "./release-range-browser-binding.mjs";
+
+// This candidate remains quarantined. The known incident produced all four
+// enabled flags from the latest uploaded version; inspect every other property
+// as if those flags had been explicitly closed, then create a new version.
+export function matchesQuarantinedCandidate(before, candidate, sourceSha) {
+  const bindings = candidate?.resources?.bindings;
+  if (
+    !Array.isArray(bindings) ||
+    !closedUploadFlags.every((name) => {
+      const rows = bindings.filter((row) => row?.name === name);
+      return (
+        rows.length === 1 &&
+        rows[0].type === "plain_text" &&
+        rows[0].text === "true"
+      );
+    })
+  )
+    return false;
+  const normalized = {
+    ...candidate,
+    resources: {
+      ...candidate.resources,
+      bindings: bindings.map((row) =>
+        closedUploadFlags.includes(row?.name) ? { ...row, text: "false" } : row,
+      ),
+    },
+  };
+  return closedRangeCandidateConfiguration(before, normalized, {
+    sourceSha,
+    preserveMaintenance: true,
+  });
+}
+export function assertPreparedClosedCandidate(
+  id,
+  version,
+  sha,
+  before,
+  matches = closedRangeCandidateConfiguration,
+) {
+  if (version?.id !== id) throw Error("Uploaded candidate version id mismatch");
+  assertClosedRangeCandidate({ id, version }, sha);
+  if (
+    !closedUploadFlags.every((name) =>
+      version.resources.bindings.some(
+        (row) =>
+          row.name === name &&
+          row.type === "plain_text" &&
+          row.text === "false",
+      ),
+    )
+  )
+    throw Error("Uploaded candidate switches not closed");
+  if (
+    !matches(before.version, version, {
+      sourceSha: sha,
+      preserveMaintenance: true,
+    })
+  )
+    throw Error("Uploaded candidate configuration differs");
+}
 
 // Recovery is limited to release-script changes over the exact closed Worker.
 // The previous migration run must have failed and released its lease; no
@@ -137,8 +200,10 @@ export function verifyCutoverRecoverySource(
     "90-System/workbench/tests/owner-dispatch-cutover-browser.mjs",
     "90-System/workbench/scripts/read-large-release-state.mjs",
     "90-System/workbench/scripts/release-candidate-config.mjs",
+    "90-System/workbench/scripts/release-range-browser-binding.mjs",
     "90-System/workbench/tests/read-large-release-state.mjs",
     "90-System/workbench/tests/email-release-binding.mjs",
+    "90-System/workbench/tests/release-range-browser-binding.mjs",
     "90-System/workbench/docs/ci-lessons.md",
   ]);
   try {
@@ -264,6 +329,7 @@ export async function runRangeClosedHandoff({
   readActive = readActiveVersion,
   readCandidate = readUploadedCandidate,
   matchesClosedConfiguration = closedRangeCandidateConfiguration,
+  matchesQuarantined = matchesQuarantinedCandidate,
   upload = uploadRetained,
   select = selectVersion,
   checkout = () =>
@@ -458,11 +524,12 @@ export async function runRangeClosedHandoff({
     );
     if (recoveringHandoff) {
       const uploaded = await readCandidate(prior.candidateVersionId);
-      assertClosedRangeCandidate(
-        { id: prior.candidateVersionId, version: uploaded },
-        prior.sourceSha,
-      );
       if (
+        !matchesQuarantined(
+          oldStaged.active.version,
+          uploaded,
+          prior.sourceSha,
+        ) &&
         !matchesClosedConfiguration(oldStaged.active.version, uploaded, {
           sourceSha: prior.sourceSha,
           preserveMaintenance: true,
@@ -582,7 +649,13 @@ export async function runRangeClosedHandoff({
   )
     throw Error("Range upload receipt unconfirmed");
   const uploadedVersion = await readCandidate(candidate);
-  assertClosedRangeCandidate({ id: candidate, version: uploadedVersion }, sha);
+  assertPreparedClosedCandidate(
+    candidate,
+    uploadedVersion,
+    sha,
+    before,
+    matchesClosedConfiguration,
+  );
   await lock("assert", owner);
   await verifySource(sha, env);
   await maintenance();
@@ -601,6 +674,16 @@ export async function runRangeClosedHandoff({
       ))
   )
     throw Error("Handoff active baseline changed");
+  const preselectVersion = await readCandidate(candidate);
+  assertPreparedClosedCandidate(
+    candidate,
+    preselectVersion,
+    sha,
+    before,
+    matchesClosedConfiguration,
+  );
+  if (!isDeepStrictEqual(preselectVersion.resources, uploadedVersion.resources))
+    throw Error("Uploaded candidate resources changed");
   await write({ ...state, phase: "range-closed-selection-starting" });
   try {
     await select(candidate, config);
@@ -608,9 +691,15 @@ export async function runRangeClosedHandoff({
     /* resolve through readback */
   }
   const selected = await readActive();
-  if (selected.id !== candidate)
+  if (selected.id !== candidate || selected.version?.id !== candidate)
     throw Error("Closed range selection outcome unconfirmed");
-  assertClosedRangeCandidate(selected, sha);
+  assertPreparedClosedCandidate(
+    candidate,
+    selected.version,
+    sha,
+    before,
+    matchesClosedConfiguration,
+  );
   if (!isDeepStrictEqual(selected.version.resources, uploadedVersion.resources))
     throw Error("Closed range selected resources changed");
   await lock("assert", owner);

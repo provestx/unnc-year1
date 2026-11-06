@@ -737,3 +737,4 @@
 
 - 发布运行 [42095373185](https://github.com/provestx/unnc-year1/actions/runs/42095373185)，实际 checkout `0b298e3ff923f6fa2b97993f0e9b227607635cb7`：同次备份回读通过，关闭候选上传并记录后失败，租约释放成功。日志没有输出具体错误，根因未确认。
 - 只读运行 [42141646463](https://github.com/provestx/unnc-year1/actions/runs/42141646463) 确认检查点为 `range-closed-uploaded`；旧 Worker 100%、旧暂存版本 0%，新候选尚未进入流量配置。不能把上传当作切流或验收通过。
+- 只读运行 [42143163165](https://github.com/provestx/unnc-year1/actions/runs/42143163165) 确认旧活动版本的大文件通用／Office／图片开关缺失、范围开关为 false，而上传候选四个开关均为 true；其余指定资源检查通过。Cloudflare 的版本上传继承绑定取最近上传版本，可能不是部署版本；这与继承 0% 候选的现象一致。关闭候选必须显式设置四个开关为 false，上传后仍须读回全部配置。
