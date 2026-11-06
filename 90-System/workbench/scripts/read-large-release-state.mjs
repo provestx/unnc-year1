@@ -2,6 +2,8 @@
 import { pathToFileURL } from "node:url";
 import { d1 } from "../../cloud-backup/cloud-api.mjs";
 import { cloudflare, requireDispatch, workerName } from "./release-backup.mjs";
+import { closedRangeCandidateConfiguration } from "./release-range-browser-binding.mjs";
+import { assertClosedRangeCandidate } from "./serialize-range-activation.mjs";
 
 const sql = `SELECT json_extract(payload,'$.phase') AS phase,
  json_extract(payload,'$.sourceSha') AS source_sha,
@@ -55,6 +57,32 @@ export async function readLargeReleaseState({
     run_id,
     fence_count,
   } = row;
+  let candidate_checks = null;
+  if (phase === "range-closed-uploaded" && candidate_version) {
+    const base = `/workers/scripts/${workerName}/versions/`;
+    const [active, candidate] = await Promise.all([
+      read(base + active_version),
+      read(base + candidate_version),
+    ]);
+    let closed_bindings_valid = false;
+    try {
+      assertClosedRangeCandidate(
+        { id: candidate_version, version: candidate },
+        source_sha,
+      );
+      closed_bindings_valid = true;
+    } catch {
+      /* only the fixed Boolean is reported */
+    }
+    candidate_checks = {
+      closed_bindings_valid,
+      retained_configuration_matches: closedRangeCandidateConfiguration(
+        active,
+        candidate,
+        { sourceSha: source_sha, preserveMaintenance: true },
+      ),
+    };
+  }
   return {
     checkpoint: {
       phase,
@@ -68,6 +96,7 @@ export async function readLargeReleaseState({
       version_id,
       percentage,
     })),
+    candidate_checks,
   };
 }
 if (

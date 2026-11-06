@@ -49,3 +49,34 @@ test("reads only fixed release metadata and does not expose other fields", async
     }),
   );
 });
+
+test("inspects the uploaded candidate with GETs and reports fixed booleans", async () => {
+  const active = "227e2285-b8f4-44b3-8a39-8c391120c3c8";
+  const candidate = "4cd1d850-c3a7-41d3-b901-44d0a1baa8b0";
+  const query = async () => ({
+    results: [
+      {
+        phase: "range-closed-uploaded",
+        source_sha: "a".repeat(40),
+        active_version: active,
+        candidate_version: candidate,
+        run_id: "123",
+        fence_count: 0,
+      },
+    ],
+  });
+  const read = async (route, options) => {
+    assert.equal(options, undefined);
+    if (route.endsWith("/deployments"))
+      return {
+        deployments: [{ versions: [{ version_id: active, percentage: 100 }] }],
+      };
+    assert.ok(route.endsWith(active) || route.endsWith(candidate));
+    return {};
+  };
+  const result = await readLargeReleaseState({ query, read });
+  assert.deepEqual(result.candidate_checks, {
+    closed_bindings_valid: false,
+    retained_configuration_matches: false,
+  });
+});
