@@ -21,7 +21,6 @@ import type {
   VerifiedLargeUpload,
 } from "./large-upload-storage";
 import type { Statement } from "./repository";
-import { largeUploadReservationSql } from "./large-upload-quota";
 
 // This repository persists a server-owned operation; the route must still
 // authenticate the principal and check current authorization on every action.
@@ -143,7 +142,6 @@ export class D1LargeUploadRepository {
       ...input,
       createdAt: this.now().toISOString(),
     });
-    const day = created.createdAt.slice(0, 10) + "T00:00:00.000Z";
     const result = await this.guardedWrite(
       created.ownerId,
       created.courseId,
@@ -159,23 +157,6 @@ export class D1LargeUploadRepository {
           created.state,
           JSON.stringify(created),
         ),
-      [
-        {
-          sql: `SELECT CASE WHEN changes()=0 OR
-          ((SELECT COALESCE(sum(CASE WHEN json_extract(payload,'$.uploadedAt')>=? THEN COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength')) ELSE 0 END + COALESCE((SELECT sum(json_extract(img.value,'$.byteLength')) FROM json_each(payload,'$.visualPreparation.images') img WHERE json_extract(img.value,'$.stagedAt')>=?),0)),0) FROM material_intakes WHERE owner_id=?) +
-           (SELECT COALESCE(sum(byte_length),0) FROM material_ocr_artifacts WHERE owner_id=? AND created_at>=?) +
-           ${largeUploadReservationSql}) <= 104857600 THEN 1 ELSE 0 END`,
-          bindings: [
-            day,
-            day,
-            created.ownerId,
-            created.ownerId,
-            day,
-            created.ownerId,
-            day,
-          ],
-        },
-      ],
     );
     if (!result.success) throw new IntakeError("UNAVAILABLE", 503, true);
     if (result.meta.changes === 1) return { state: created, created: true };

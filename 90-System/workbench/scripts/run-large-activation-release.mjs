@@ -368,6 +368,7 @@ export async function runLargeActivation({
         leaseOwner: owner,
         assertLease,
         query,
+        reuseUnstarted: env.UPGRADE_UNSTARTED_UPLOAD === "true",
         readActive,
         readCandidate,
         select,

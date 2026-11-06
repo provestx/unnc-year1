@@ -43,6 +43,11 @@ on:
         description: Replace the live Worker while retaining the exact unfinished zero-part upload
         type: string
         required: false
+      upgrade_unstarted_upload:
+        description: Reuse the exact registered acceptance operation only when no upload or intake exists
+        type: boolean
+        default: false
+        required: false
       expected_sha:
         description: Exact reviewed main SHA for large-migrate or large-activate
         type: string
@@ -473,6 +478,7 @@ jobs:
           RECOVER_LIVE_RUN_ID: ${{ inputs.recover_live_run_id }}
           RESUME_ZERO_PART_RUN_ID: ${{ inputs.resume_zero_part_run_id }}
           UPGRADE_ZERO_PART_RUN_ID: ${{ inputs.upgrade_zero_part_run_id }}
+          UPGRADE_UNSTARTED_UPLOAD: ${{ inputs.upgrade_unstarted_upload }}
           RELEASE_BACKUP_ARTIFACT_ID: ${{ steps.backup.outputs.artifact-id }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           GH_TOKEN: ${{ github.token }}

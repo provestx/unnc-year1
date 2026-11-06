@@ -299,15 +299,6 @@ test("large archived scan stages ordered pages within the existing daily upload 
         reserved.state,
         JSON.stringify(reserved),
       );
-    await assert.rejects(
-      f.service.stagePage(principal(), start.revisionId, 1, png),
-      { code: "USAGE_LIMIT" },
-    );
-    f.db.db
-      .prepare(
-        "DELETE FROM material_large_upload_operations WHERE operation_id=?",
-      )
-      .run(otherOperation);
     const first = await f.service.stagePage(
       principal(),
       start.revisionId,
@@ -393,7 +384,7 @@ test("large archived scan stages ordered pages within the existing daily upload 
   }
 });
 
-test("archived OCR screenshot staging respects large-upload reservations", async () => {
+test("archived OCR screenshot staging keeps existing large-upload reservations", async () => {
   const f = await fixture([], 2, true);
   f.db.db.exec(
     fs.readFileSync(
@@ -426,12 +417,18 @@ test("archived OCR screenshot staging respects large-upload reservations", async
       JSON.stringify(payload),
     );
   const start = await f.service.start(principal(), f.versionId, id(10));
-  await assert.rejects(
-    f.service.stagePage(principal(), start.revisionId, 1, png),
-  );
+  await f.service.stagePage(principal(), start.revisionId, 1, png);
   assert.equal(
     f.db.db.prepare("SELECT count(*) AS n FROM material_ocr_artifacts").get().n,
-    0,
+    1,
+  );
+  assert.equal(
+    f.db.db
+      .prepare(
+        "SELECT count(*) AS n FROM material_large_upload_operations WHERE operation_id=?",
+      )
+      .get(operationId).n,
+    1,
   );
   f.db.db.close();
 });

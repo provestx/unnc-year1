@@ -12,7 +12,6 @@ import {
   type R2LargeUploadStorage,
 } from "../intake/large-upload-storage";
 import type { Statement } from "../intake/repository";
-import { largeUploadReservationSql } from "../intake/large-upload-quota";
 import { D1OcrRevisionStore, type OcrRevision } from "./ocr-revision";
 import {
   createOcrVisualPlan,
@@ -348,8 +347,7 @@ export class ArchivedOcrPreparation {
     };
     if (checkpoint.images.length === checkpoint.pageCount)
       checkpoint = await createOcrVisualPlan(previous, checkpoint);
-    const now = (this.options.now?.() ?? new Date()).toISOString(),
-      day = now.slice(0, 10) + "T00:00:00.000Z";
+    const now = (this.options.now?.() ?? new Date()).toISOString();
     const db = this.options.db;
     // Every attempt has a durable, bounded intent before any object write.
     // Identical retries reuse that intent; a different image for a page is rejected.
@@ -367,9 +365,7 @@ export class ArchivedOcrPreparation {
       db
         .prepare(
           `INSERT INTO material_ocr_artifacts(revision_id,owner_id,page,sha256,byte_length,media_type,private_ref,state,created_at)
-        SELECT ?,?,?,?,?,?,?,'pending',? WHERE
-        (SELECT COALESCE(sum(CASE WHEN json_extract(payload,'$.uploadedAt')>=? THEN COALESCE(json_extract(payload,'$.uploadByteLength'),json_extract(payload,'$.byteLength')) ELSE 0 END + COALESCE((SELECT sum(json_extract(img.value,'$.byteLength')) FROM json_each(payload,'$.visualPreparation.images') img WHERE json_extract(img.value,'$.stagedAt')>=?),0)),0) FROM material_intakes WHERE owner_id=?)
-        +(SELECT COALESCE(sum(byte_length),0) FROM material_ocr_artifacts WHERE owner_id=? AND created_at>=?)${this.options.largeUploads ? `+${largeUploadReservationSql}` : ""}+?<=104857600
+        VALUES(?,?,?,?,?,?,?,'pending',?)
         ON CONFLICT(revision_id,page) DO NOTHING`,
         )
         .bind(
@@ -381,13 +377,6 @@ export class ArchivedOcrPreparation {
           image.mediaType,
           privateRef,
           now,
-          day,
-          day,
-          owner,
-          owner,
-          day,
-          ...(this.options.largeUploads ? [owner, day] : []),
-          image.byteLength,
         ),
     ]);
     const artifact = await db

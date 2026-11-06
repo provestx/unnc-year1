@@ -112,6 +112,8 @@ export async function rebindZeroPartUpload({
     ? replacement.candidateVersionId
     : candidateId;
   const nextOperation = replacement?.newOperationId ?? run.operationId;
+  if (replacement?.unstarted === true && nextOperation !== run.operationId)
+    throw Error("Unstarted operation identity differs");
   const changes = [
     [
       runKey,
@@ -174,13 +176,20 @@ export async function rebindZeroPartUpload({
     .map(() => "EXISTS(SELECT 1 FROM task_sync_state WHERE id=? AND payload=?)")
     .join(" AND ");
   const unchangedArgs = changes.flatMap(([key, before]) => [key, before]);
-  const guards = `${lease} AND ${unchanged} AND EXISTS(SELECT 1 FROM auth_users u JOIN platform_owner p ON p.user_id=u.id AND p.singleton=1 WHERE u.id=? AND u.username='provest' AND u.role='user') AND EXISTS(SELECT 1 FROM material_large_upload_operations WHERE owner_id=? AND operation_id=? AND state='uploading' AND json_valid(payload) AND json_extract(payload,'$.state')='uploading' AND json_extract(payload,'$.ownerId')=owner_id AND json_extract(payload,'$.operationId')=operation_id AND json_extract(payload,'$.filename')='candidate-acceptance.pdf' AND json_type(payload,'$.uploadId')='text' AND length(json_extract(payload,'$.uploadId'))>0 AND json_type(payload,'$.parts')='array' AND json_array_length(payload,'$.parts')=0 AND json_type(payload,'$.pending')='null' AND json_extract(payload,'$.byteLength')=100000000) AND NOT EXISTS(SELECT 1 FROM task_sync_state WHERE id IN (?,?))${nextOperation === run.operationId ? "" : " AND NOT EXISTS(SELECT 1 FROM material_large_upload_operations WHERE owner_id=? AND operation_id=?) AND NOT EXISTS(SELECT 1 FROM material_intake_operations WHERE actor_id=? AND operation_id=?)"}`;
+  const uploadGuard =
+    replacement?.unstarted === true
+      ? "NOT EXISTS(SELECT 1 FROM material_large_upload_operations WHERE owner_id=? AND operation_id=?) AND NOT EXISTS(SELECT 1 FROM material_intake_operations WHERE actor_id=? AND operation_id=?)"
+      : "EXISTS(SELECT 1 FROM material_large_upload_operations WHERE owner_id=? AND operation_id=? AND state='uploading' AND json_valid(payload) AND json_extract(payload,'$.state')='uploading' AND json_extract(payload,'$.ownerId')=owner_id AND json_extract(payload,'$.operationId')=operation_id AND json_extract(payload,'$.filename')='candidate-acceptance.pdf' AND json_type(payload,'$.uploadId')='text' AND length(json_extract(payload,'$.uploadId'))>0 AND json_type(payload,'$.parts')='array' AND json_array_length(payload,'$.parts')=0 AND json_type(payload,'$.pending')='null' AND json_extract(payload,'$.byteLength')=100000000)";
+  const guards = `${lease} AND ${unchanged} AND EXISTS(SELECT 1 FROM auth_users u JOIN platform_owner p ON p.user_id=u.id AND p.singleton=1 WHERE u.id=? AND u.username='provest' AND u.role='user') AND ${uploadGuard} AND NOT EXISTS(SELECT 1 FROM task_sync_state WHERE id IN (?,?))${nextOperation === run.operationId ? "" : " AND NOT EXISTS(SELECT 1 FROM material_large_upload_operations WHERE owner_id=? AND operation_id=?) AND NOT EXISTS(SELECT 1 FROM material_intake_operations WHERE actor_id=? AND operation_id=?)"}`;
   const guardArgs = [
     owner,
     ...unchangedArgs,
     run.accountId,
     run.accountId,
     run.operationId,
+    ...(replacement?.unstarted === true
+      ? [run.accountId, run.operationId]
+      : []),
     `range-candidate:receipt:${runId}`,
     `range-candidate:original-proof:${runId}`,
     ...(nextOperation === run.operationId

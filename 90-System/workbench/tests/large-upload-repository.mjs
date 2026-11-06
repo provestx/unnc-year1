@@ -128,7 +128,7 @@ test("durable multipart operations enforce owner, replay and atomic claim confli
   }
 });
 
-test("large upload reservations share the existing daily byte cap atomically", async () => {
+test("large uploads retain separate reservations without a daily byte cap", async () => {
   const d1 = sqliteD1();
   try {
     d1.db.exec(
@@ -163,13 +163,13 @@ test("large upload reservations share the existing daily byte cap atomically", a
     ]);
     assert.equal(
       results.filter((item) => item.status === "fulfilled").length,
-      1,
+      2,
     );
     assert.equal(
       d1.db
         .prepare("SELECT count(*) AS n FROM material_large_upload_operations")
         .get().n,
-      1,
+      2,
     );
     const other = randomUUID();
     d1.db.prepare("INSERT INTO auth_users(id) VALUES(?)").run(other);
@@ -182,27 +182,25 @@ test("large upload reservations share the existing daily byte cap atomically", a
           byteLength: 5_000_000,
         }),
       );
-    await assert.rejects(
-      repo.create({
-        ...base,
-        ownerId: other,
-        operationId: randomUUID(),
-        byteLength: 100_000_000,
-      }),
-    );
+    await repo.create({
+      ...base,
+      ownerId: other,
+      operationId: randomUUID(),
+      byteLength: 100_000_000,
+    });
     assert.equal(
       d1.db
         .prepare(
           "SELECT count(*) AS n FROM material_large_upload_operations WHERE owner_id=?",
         )
         .get(other).n,
-      0,
+      1,
     );
   } finally {
     d1.db.close();
   }
 });
-test("a retained 100 MB zero-part upload blocks a new 90 MB reservation on the same day", async () => {
+test("a retained 100 MB zero-part upload remains intact when a new 90 MB upload starts", async () => {
   const d1 = sqliteD1();
   try {
     d1.db.exec(
@@ -238,21 +236,13 @@ test("a retained 100 MB zero-part upload blocks a new 90 MB reservation on the s
       "synthetic-upload",
     );
     assert.equal(old.parts.length, 0);
-    await assert.rejects(
-      repo.create({ ...base, operationId: nextId, byteLength: 90_000_000 }),
-    );
-    assert.equal(await repo.read(ownerId, nextId), null);
+    const next = await repo.create({
+      ...base,
+      operationId: nextId,
+      byteLength: 90_000_000,
+    });
+    assert.equal((await repo.read(ownerId, nextId)).revision, next.revision);
     assert.deepEqual(await repo.read(ownerId, oldId), old);
-    // Merely marking the existing record failed does not free the byte quota.
-    d1.db
-      .prepare(
-        "UPDATE material_large_upload_operations SET state='failed',payload=json_set(payload,'$.state','failed') WHERE owner_id=? AND operation_id=?",
-      )
-      .run(ownerId, oldId);
-    await assert.rejects(
-      repo.create({ ...base, operationId: nextId, byteLength: 90_000_000 }),
-    );
-    assert.equal(await repo.read(ownerId, nextId), null);
   } finally {
     d1.db.close();
   }
