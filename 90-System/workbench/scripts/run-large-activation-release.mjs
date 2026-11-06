@@ -27,6 +27,7 @@ import {
 import { runRangeBrowserAcceptance } from "./range-browser-acceptance.mjs";
 import { verifyLocalRangeIntegration } from "./range-local-integration-evidence.mjs";
 import { verifyRemoteReceipt } from "./range-remote-receipt.mjs";
+import { reconcileLiveAcceptance } from "./reconcile-live-acceptance.mjs";
 import { verifyRuntimeOwnerCandidateAcceptance } from "./range-runtime-owner-acceptance.mjs";
 import {
   serializeRangeActivation,
@@ -197,6 +198,7 @@ export async function runLargeActivation({
   verifyRangeAcceptance = runRangeBrowserAcceptance,
   verifyRangeEndToEnd = verifyLocalRangeIntegration,
   verifyCandidateAcceptance,
+  reconcileLive = reconcileLiveAcceptance,
   build = prepare,
   post = (artifact) =>
     cloudflare(
@@ -334,6 +336,24 @@ export async function runLargeActivation({
             closedSource,
           });
     const checkpoint = await readCheckpoint();
+    if (env.RECOVER_LIVE_RUN_ID) {
+      if (
+        !liveBeforeAcceptance ||
+        !rangeMode ||
+        env.RECOVER_LIVE_RUN_ID !== checkpoint.activationRunId
+      )
+        throw Error("Exact live recovery run required");
+      await assertLease();
+      await verifySource(sha);
+      return await reconcileLive({
+        checkpoint,
+        sourceSha: sha,
+        runId: env.GITHUB_RUN_ID,
+        leaseOwner: owner,
+        assertLease,
+        query,
+      });
+    }
     const workerSha = rangeMode ? sha : closedSource(checkpoint, sha);
     const resume =
       scanCutover &&

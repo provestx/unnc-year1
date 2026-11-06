@@ -10,6 +10,7 @@ export async function recoverPriorCandidate({
   accountId,
   assertLease,
   query = d1,
+  liveCheckpoint,
 } = {}) {
   if (
     !/^[a-f0-9]{40}$/.test(sourceSha ?? "") ||
@@ -20,6 +21,18 @@ export async function recoverPriorCandidate({
     typeof assertLease !== "function"
   )
     throw Error("Candidate recovery identity invalid");
+  if (
+    liveCheckpoint &&
+    (liveCheckpoint.phase !== "activation-live-unverified" ||
+      liveCheckpoint.sourceSha !== sourceSha ||
+      liveCheckpoint.activationVersionId !== candidateVersionId ||
+      !/^[1-9][0-9]*$/.test(liveCheckpoint.activationRunId ?? "") ||
+      !/^[a-zA-Z0-9_:.-]{1,120}$/.test(liveCheckpoint.activationOwner ?? ""))
+  )
+    throw Error("Live recovery checkpoint invalid");
+  const available = liveCheckpoint
+    ? `EXISTS(SELECT 1 FROM task_sync_state WHERE id='release:large-container-provision:v1' AND json_valid(payload) AND json_extract(payload,'$.phase')='activation-live-unverified' AND json_extract(payload,'$.sourceSha')='${sourceSha}' AND json_extract(payload,'$.activationVersionId')='${candidateVersionId}' AND json_extract(payload,'$.activationRunId')='${liveCheckpoint.activationRunId}' AND json_extract(payload,'$.activationOwner')='${liveCheckpoint.activationOwner}')`
+    : "EXISTS(SELECT 1 FROM task_sync_state WHERE id='site:maintenance' AND json_valid(payload) AND json_extract(payload,'$.enabled')=1)";
   await assertLease();
   const rows = await query(
     "SELECT id,payload FROM task_sync_state WHERE id LIKE 'range-candidate:run:%'",
@@ -57,6 +70,13 @@ export async function recoverPriorCandidate({
       "Multiple prior candidates require reconciliation; do not resend",
     );
   const previous = pending[0] ?? completed.at(-1);
+  if (
+    liveCheckpoint &&
+    (!previous ||
+      previous.item.runId !== liveCheckpoint.activationRunId ||
+      previous.item.leaseOwner !== liveCheckpoint.activationOwner)
+  )
+    throw Error("Live prior operation unavailable or differs; do not resend");
   if (!previous) {
     // A crash between registering the owner and creating any operation may
     // leave a temporary registration. The old run marker binds the exact row;
@@ -116,7 +136,7 @@ export async function recoverPriorCandidate({
       await query(
         `INSERT INTO task_sync_state(id,payload) SELECT ?,? WHERE
         EXISTS(SELECT 1 FROM study_writer_lease WHERE id='study' AND owner=? AND expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER))
-        AND EXISTS(SELECT 1 FROM task_sync_state WHERE id='site:maintenance' AND json_valid(payload) AND json_extract(payload,'$.enabled')=1)
+        AND ${available}
         AND EXISTS(SELECT 1 FROM task_sync_state WHERE id=? AND json_valid(payload) AND json_extract(payload,'$.sourceSha')=? AND json_extract(payload,'$.candidateId')=? AND json_extract(payload,'$.runId')=? AND json_extract(payload,'$.leaseOwner')=?)
         AND EXISTS(SELECT 1 FROM task_sync_state WHERE id=? AND payload=?) AND EXISTS(SELECT 1 FROM task_sync_state WHERE id='site:release-smoke' AND payload=?)
         AND NOT EXISTS(SELECT 1 FROM task_sync_state WHERE id=?) ON CONFLICT(id) DO NOTHING`,
@@ -256,7 +276,7 @@ export async function recoverPriorCandidate({
     await query(
       `INSERT INTO task_sync_state(id,payload) SELECT ?,? WHERE
       EXISTS(SELECT 1 FROM study_writer_lease WHERE id='study' AND owner=? AND expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER))
-      AND EXISTS(SELECT 1 FROM task_sync_state WHERE id='site:maintenance' AND json_valid(payload) AND json_extract(payload,'$.enabled')=1)
+      AND ${available}
       AND EXISTS(SELECT 1 FROM task_sync_state WHERE id=? AND json_valid(payload) AND json_extract(payload,'$.sourceSha')=? AND json_extract(payload,'$.candidateId')=? AND json_extract(payload,'$.runId')=? AND json_extract(payload,'$.leaseOwner')=?)
       AND EXISTS(SELECT 1 FROM task_sync_state WHERE id=? AND payload=?)
       AND EXISTS(SELECT 1 FROM task_sync_state WHERE id=? AND payload=?)
@@ -325,7 +345,7 @@ export async function recoverPriorCandidate({
         AND EXISTS(SELECT 1 FROM task_sync_state WHERE id=? AND payload=?)
         AND EXISTS(SELECT 1 FROM task_sync_state WHERE id=? AND payload=?)
         AND EXISTS(SELECT 1 FROM task_sync_state WHERE id=? AND payload=?)
-        AND EXISTS(SELECT 1 FROM task_sync_state WHERE id='site:maintenance' AND json_valid(payload) AND json_extract(payload,'$.enabled')=1)
+        AND ${available}
         AND EXISTS(SELECT 1 FROM material_large_upload_operations m JOIN material_intakes i ON i.owner_id=m.owner_id AND i.intake_id=json_extract(m.payload,'$.publishedIntakeId')
           WHERE m.owner_id=? AND m.operation_id=? AND json_valid(m.payload) AND i.intake_id=? AND i.state='committed' AND json_valid(i.payload)
           AND json_extract(i.payload,'$.autoProcess.uploadOperationId')=m.operation_id AND json_extract(i.payload,'$.status.receipt.materialVersionId')=?
