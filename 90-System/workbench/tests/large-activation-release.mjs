@@ -378,6 +378,31 @@ test("range cutover uses verified browser evidence, 0024 and fence without conta
   assert.equal((await x.checkpoint()).phase, "activation-verified");
   assert.equal(x.posts(), 1);
 });
+test("explicit zero-part resume calls the existing-operation coordinator without uploading a Worker", async () => {
+  const x = await rangeCutoverFixture();
+  x.args.env.LIVE_BEFORE_ACCEPTANCE = "true";
+  x.args.env.RESUME_ZERO_PART_RUN_ID = "42";
+  await x.query("UPDATE task_sync_state SET payload=? WHERE id=?", [
+    JSON.stringify({
+      phase: "activation-live-unverified",
+      sourceSha: sha,
+      activationRunId: "42",
+      activationVersionId: enabled,
+      activationOwner: "old:42",
+    }),
+    largeReleaseCheckpointKey,
+  ]);
+  x.args.verifyRangeEndToEnd = async () =>
+    assert.fail("no repeated synthetic probe");
+  x.args.build = async () => assert.fail("no new Worker upload");
+  x.args.resumeZeroPart = async (input) => {
+    assert.equal(input.checkpoint.activationRunId, "42");
+    assert.equal(input.runId, "123");
+    return { featureEnabled: true, fullUploadVerified: true };
+  };
+  assert.equal((await runLargeActivation(x.args)).fullUploadVerified, true);
+  assert.equal(x.posts(), 0);
+});
 test("live-first publishes unverified until the exact live receipt succeeds", async () => {
   const x = await rangeCutoverFixture();
   x.args.env.LIVE_BEFORE_ACCEPTANCE = "true";

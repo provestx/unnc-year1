@@ -28,6 +28,7 @@ import { runRangeBrowserAcceptance } from "./range-browser-acceptance.mjs";
 import { verifyLocalRangeIntegration } from "./range-local-integration-evidence.mjs";
 import { verifyRemoteReceipt } from "./range-remote-receipt.mjs";
 import { reconcileLiveAcceptance } from "./reconcile-live-acceptance.mjs";
+import { resumeZeroPartLive } from "./resume-zero-part-live.mjs";
 import { verifyRuntimeOwnerCandidateAcceptance } from "./range-runtime-owner-acceptance.mjs";
 import {
   serializeRangeActivation,
@@ -199,6 +200,7 @@ export async function runLargeActivation({
   verifyRangeEndToEnd = verifyLocalRangeIntegration,
   verifyCandidateAcceptance,
   reconcileLive = reconcileLiveAcceptance,
+  resumeZeroPart = resumeZeroPartLive,
   build = prepare,
   post = (artifact) =>
     cloudflare(
@@ -233,6 +235,8 @@ export async function runLargeActivation({
   const scanCutover = env.SCAN_CUTOVER_ENABLED === "true";
   const rangeMode = env.RANGE_ACTIVATION_ENABLED === "true";
   const liveBeforeAcceptance = env.LIVE_BEFORE_ACCEPTANCE === "true";
+  if (env.RECOVER_LIVE_RUN_ID && env.RESUME_ZERO_PART_RUN_ID)
+    throw Error("Choose one live recovery mode");
   if (![undefined, "", "false", "true"].includes(env.LIVE_BEFORE_ACCEPTANCE))
     throw Error("Live acceptance mode invalid");
   if (liveBeforeAcceptance && !rangeMode)
@@ -250,7 +254,7 @@ export async function runLargeActivation({
   // A Browser Run capability probe is not proof of the assembled upload,
   // vision, archive and retrieval chain. Keep production activation closed
   // until that full chain has a trusted acceptance path.
-  if (rangeMode) {
+  if (rangeMode && !env.RESUME_ZERO_PART_RUN_ID) {
     if (typeof verifyRangeEndToEnd !== "function")
       throw Error("Range end-to-end acceptance unconfirmed");
     const proof = await verifyRangeEndToEnd({ sourceSha: sha });
@@ -336,6 +340,24 @@ export async function runLargeActivation({
             closedSource,
           });
     const checkpoint = await readCheckpoint();
+    if (env.RESUME_ZERO_PART_RUN_ID) {
+      if (
+        !liveBeforeAcceptance ||
+        !rangeMode ||
+        env.RESUME_ZERO_PART_RUN_ID !== checkpoint.activationRunId
+      )
+        throw Error("Exact zero-part resume run required");
+      await assertLease();
+      await verifySource(sha);
+      return await resumeZeroPart({
+        checkpoint,
+        sourceSha: sha,
+        runId: env.GITHUB_RUN_ID,
+        leaseOwner: owner,
+        assertLease,
+        query,
+      });
+    }
     if (env.RECOVER_LIVE_RUN_ID) {
       if (
         !liveBeforeAcceptance ||
