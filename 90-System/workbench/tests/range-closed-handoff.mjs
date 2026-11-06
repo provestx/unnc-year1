@@ -6,6 +6,7 @@ import {
   verifyFailedMigrationRun,
   verifyMigrationRecoverySource,
   verifyFailedActivationRun,
+  verifyFailedHandoffRun,
   verifyCutoverRecoverySource,
 } from "../scripts/range-closed-handoff.mjs";
 import { largeReleaseCheckpointKey } from "../scripts/large-release-interlock.mjs";
@@ -426,6 +427,79 @@ test("cutover recovery refuses a fence installed at checkpoint commit", async ()
   await assert.rejects(runRangeClosedHandoff(x.args), /checkpoint changed/);
   assert.equal(uploads, 0);
 });
+
+async function handoffRecoveryFixture() {
+  const x = await cutoverRecoveryFixture();
+  const uploadedId = "44444444-4444-4444-8444-444444444444";
+  const uploadedSha = "c".repeat(40);
+  const old = {
+    phase: "range-closed-uploaded",
+    sourceSha: uploadedSha,
+    runId: "98",
+    owner: "previous-owner",
+    activeVersionId: oldId,
+    candidateVersionId: uploadedId,
+    migration0024Verified: true,
+    migrationRunId: "88",
+    migrationBackupSha256: "d".repeat(64),
+    migrationBackupArtifactId: "77",
+    rangeHandoff: {
+      priorCheckpoint: x.prior,
+      priorCutoverAttempt: x.checkpoint,
+    },
+  };
+  x.sql
+    .prepare("UPDATE task_sync_state SET payload=? WHERE id=?")
+    .run(JSON.stringify(old), largeReleaseCheckpointKey);
+  delete x.args.env.RECOVER_CUTOVER_RUN_ID;
+  x.args.env.RECOVER_HANDOFF_RUN_ID = "98";
+  x.args.verifyHandoffRun = async () => {};
+  x.args.matchesClosedConfiguration = () => true;
+  const readCandidate = x.args.readCandidate;
+  x.args.readCandidate = async (id) => {
+    const version = structuredClone(await readCandidate(id));
+    if (id === uploadedId)
+      version.annotations["workers/message"] = `UNNC Study 1.1 ${uploadedSha}`;
+    return version;
+  };
+  return { ...x, old };
+}
+test("reconciles a known uploaded candidate before creating the reviewed current-source version", async () => {
+  const x = await handoffRecoveryFixture();
+  const result = await runRangeClosedHandoff(x.args);
+  assert.equal(result.phase, "range-ready");
+  const record = JSON.parse(
+    (
+      await x.query("SELECT payload FROM task_sync_state WHERE id=?", [
+        largeReleaseCheckpointKey,
+      ])
+    ).results[0].payload,
+  );
+  assert.deepEqual(record.rangeHandoff.priorHandoffAttempt, x.old);
+});
+test("does not upload or alter the checkpoint if the prior candidate configuration is unknown", async () => {
+  const x = await handoffRecoveryFixture();
+  let uploads = 0;
+  x.args.matchesClosedConfiguration = () => false;
+  x.args.upload = async () => {
+    uploads++;
+  };
+  await assert.rejects(
+    runRangeClosedHandoff(x.args),
+    /configuration requires reconciliation/,
+  );
+  assert.equal(uploads, 0);
+  assert.deepEqual(
+    JSON.parse(
+      (
+        await x.query("SELECT payload FROM task_sync_state WHERE id=?", [
+          largeReleaseCheckpointKey,
+        ])
+      ).results[0].payload,
+    ),
+    x.old,
+  );
+});
 test("cutover recovery requires exact failed run and only reviewed UI source", () => {
   const old = "b".repeat(40),
     next = "a".repeat(40),
@@ -472,6 +546,38 @@ test("cutover recovery requires exact failed run and only reviewed UI source", (
         run: (program, args) =>
           args[0] === "diff" ? "90-System/workbench/cloud/worker.ts\0" : "",
       }),
+    /unconfirmed/,
+  );
+});
+
+test("handoff recovery requires the failed step and released lease", () => {
+  const previous = { runId: "98", sourceSha: "b".repeat(40) };
+  const metadata = {
+    status: "completed",
+    conclusion: "failure",
+    event: "workflow_dispatch",
+    workflowName: "Publish site",
+    headSha: previous.sourceSha,
+    jobs: [
+      {
+        name: "large-range-prepare",
+        steps: [
+          {
+            name: "Reconcile rejected container and select closed range candidate",
+            conclusion: "failure",
+          },
+          { name: "Release own lease", conclusion: "success" },
+        ],
+      },
+    ],
+  };
+  assert.doesNotThrow(() =>
+    verifyFailedHandoffRun(previous, { run: () => JSON.stringify(metadata) }),
+  );
+  metadata.jobs[0].steps[1].conclusion = "failure";
+  assert.throws(
+    () =>
+      verifyFailedHandoffRun(previous, { run: () => JSON.stringify(metadata) }),
     /unconfirmed/,
   );
 });

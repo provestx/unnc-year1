@@ -236,7 +236,7 @@ function resourceValues(version) {
 export function candidateConfiguration(
   before,
   candidate,
-  { addEmailBinding = false, emailRecipient } = {},
+  { addEmailBinding = false, emailRecipient, preserveMaintenance = false } = {},
 ) {
   const inherited = (version) =>
     bindingStructure(version).filter(
@@ -252,7 +252,20 @@ export function candidateConfiguration(
   const unique = (version) =>
     new Set(version.resources.bindings.map(({ name }) => name)).size ===
     version.resources.bindings.length;
-  const flags = requiredFlags(candidate);
+  const flags = requiredFlags(candidate, { preserveMaintenance });
+  const maintenance = (version) =>
+    version.resources.bindings.find(
+      (row) => row.name === "STAGE2_MAINTENANCE_ENABLED",
+    );
+  const oldMaintenance = maintenance(before),
+    newMaintenance = maintenance(candidate);
+  const maintenanceBindingPreserved =
+    !preserveMaintenance ||
+    (!oldMaintenance && !newMaintenance) ||
+    (oldMaintenance?.type === "plain_text" &&
+      ["true", "false"].includes(oldMaintenance.text) &&
+      newMaintenance?.type === "plain_text" &&
+      newMaintenance.text === oldMaintenance.text);
   if (addEmailBinding)
     bindingDeclarations(before.resources.bindings, {
       addEmailBinding,
@@ -320,6 +333,7 @@ export function candidateConfiguration(
     observableEmailFlags(candidate) &&
     canonical(emailFields(before)) === canonical(emailFields(candidate));
   const result = {
+    maintenanceBindingPreserved,
     bindingNamesAndTypesPreserved:
       unique(before) &&
       unique(candidate) &&
@@ -355,6 +369,7 @@ export function candidateConfiguration(
     ...result,
     valid: [
       result.bindingNamesAndTypesPreserved,
+      result.maintenanceBindingPreserved,
       result.retainedAssetSettingsPreserved,
       result.workerFirst,
       result.requiredFlagsSatisfied,

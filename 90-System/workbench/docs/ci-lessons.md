@@ -732,3 +732,8 @@
 
 - 主线 push run [42022449425](https://github.com/provestx/unnc-year1/actions/runs/42022449425)，候选及实际 checkout `2986ca278546f5a7bddbb5145117ced63c3b70f0`：`promotion_provenance` 失败，提示主线必须对应且仅对应一个已合并 PR；其余回归作业按 push 条件跳过，不计通过。
 - 已确认该提交直接快进到 main，没有关联的已合并 PR；分支保护接口未启用不能替代仓库的主线来源要求。当前合并已发生，如何恢复符合流程的可发布来源由整合工作线处理，不得将本 run 或跳过的作业记为通过。
+
+## 2026-11-06：关闭候选上传后停止
+
+- 发布运行 [42095373185](https://github.com/provestx/unnc-year1/actions/runs/42095373185)，实际 checkout `0b298e3ff923f6fa2b97993f0e9b227607635cb7`：同次备份回读通过，关闭候选上传并记录后失败，租约释放成功。日志没有输出具体错误，根因未确认。
+- 只读运行 [42141646463](https://github.com/provestx/unnc-year1/actions/runs/42141646463) 确认检查点为 `range-closed-uploaded`；旧 Worker 100%、旧暂存版本 0%，新候选尚未进入流量配置。不能把上传当作切流或验收通过。
