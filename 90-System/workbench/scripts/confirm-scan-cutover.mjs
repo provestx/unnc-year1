@@ -1,6 +1,7 @@
 // Read-only release checkpoint: never re-dispatch model work or mutate D1.
 import { createHash } from "node:crypto";
 import { d1 } from "../../cloud-backup/cloud-api.mjs";
+import { MAX_CUTOVER_LEGACY_EXPOSURES } from "../lib/intake/dispatch-cutover-limits.mjs";
 export const dispatchFenceDefinitionHashes = Object.freeze({
   model_dispatch_permit_precedes_attempt:
     "72cadf9db3235ea4decd4da59226932f3d6b371a9df39547388084b00aaf0ce5",
@@ -30,7 +31,8 @@ export async function confirmScanCutover(receipt, { query = d1 } = {}) {
     row.lease_valid !== 1 ||
     row.maintenance !== 1 ||
     !Number.isInteger(row.legacy_count) ||
-    row.legacy_count > 2
+    row.legacy_count < 0 ||
+    row.legacy_count > MAX_CUTOVER_LEGACY_EXPOSURES
   )
     return false;
   const result = await query(
