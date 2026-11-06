@@ -396,7 +396,7 @@ try {
       .getByRole("button", { name: "查看批改报告" });
     assert.equal(
       await reportButton.evaluate((el) => getComputedStyle(el).backgroundColor),
-      "rgb(23, 63, 56)",
+      "rgb(30, 58, 138)",
     );
     await reportButton.focus();
     assert.equal(
@@ -432,7 +432,10 @@ try {
     const unavailableReport = rows
       .filter({ hasText: "题集已更新的历史资料" })
       .getByRole("button", { name: "查看批改报告", exact: true });
-    assert.equal(await unavailableReport.isDisabled(), false);
+    await historyPage.waitForFunction(
+      (button) => !button.disabled,
+      await unavailableReport.elementHandle(),
+    );
     await unavailableReport.click();
     assert.equal(
       await historyPage.evaluate(() => window.__openedReport),
@@ -476,10 +479,12 @@ try {
         .evaluate((element) => getComputedStyle(element).textDecorationLine),
       /underline/,
     );
-    await reportPage.getByRole("button", { name: "返回", exact: true }).focus();
+    await reportPage
+      .getByRole("button", { name: "返回练习记录", exact: true })
+      .focus();
     assert.notEqual(
       await reportPage
-        .getByRole("button", { name: "返回", exact: true })
+        .getByRole("button", { name: "返回练习记录", exact: true })
         .evaluate((element) => getComputedStyle(element).outlineStyle),
       "none",
       "keyboard controls keep their own focus outline",
