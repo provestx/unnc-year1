@@ -37,7 +37,11 @@ test("reads only fixed release metadata and does not expose other fields", async
       ],
     };
   };
-  const result = await readLargeReleaseState({ query, read });
+  const result = await readLargeReleaseState({
+    query,
+    read,
+    readDetails: async () => null,
+  });
   assert.equal(result.checkpoint.phase, "range-closed-uploaded");
   assert.equal(JSON.stringify(result).includes("not-output"), false);
   await assert.rejects(
@@ -153,7 +157,11 @@ test("reads acceptance operation state without exposing rows or identifiers", as
   const read = async () => ({
     deployments: [{ versions: [{ version_id: id, percentage: 100 }] }],
   });
-  const result = await readLargeReleaseState({ query, read });
+  const result = await readLargeReleaseState({
+    query,
+    read,
+    readDetails: async () => null,
+  });
   assert.deepEqual(result.acceptance, {
     run_count: 1,
     run_state: "active",
@@ -202,7 +210,11 @@ test("acceptance metadata query reads the real operation without revealing its c
     const read = async () => ({
       deployments: [{ versions: [{ version_id: id, percentage: 100 }] }],
     });
-    const result = await readLargeReleaseState({ query, read });
+    const result = await readLargeReleaseState({
+      query,
+      read,
+      readDetails: async () => null,
+    });
     assert.equal(result.acceptance.upload_state, "uploading");
     assert.equal(result.acceptance.receipt_count, 0);
     assert.doesNotMatch(JSON.stringify(result), /owner|operation/);
