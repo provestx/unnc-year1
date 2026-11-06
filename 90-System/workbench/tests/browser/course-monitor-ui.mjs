@@ -233,7 +233,10 @@ async function open(t, role, display = {}) {
         { "X-Stage2-Model-Mode": "synthetic" },
       );
     if (url.pathname === "/api/local/v2/learning/tutorial-completion")
-      return json({ contractVersion: version, complete: false });
+      return json({
+        contractVersion: version,
+        complete: display.guideStatus === "done",
+      });
     if (url.pathname === "/api/local/v2/learning/review-preferences")
       return json({
         contractVersion: version,
@@ -263,6 +266,14 @@ async function open(t, role, display = {}) {
       return json({
         contractVersion: version,
         taskDeadlines: { coverage: "complete", basis: {}, due: {} },
+      });
+    if (
+      url.pathname === "/api/local/v2/course-preferences" &&
+      display.courseStatus
+    )
+      return route.fulfill({
+        status: display.courseStatus,
+        json: { error: { code: "FORBIDDEN" } },
       });
     if (url.pathname === "/api/local/v2/course-preferences")
       return json({
@@ -692,7 +703,7 @@ for (const width of [320, 390, 1280])
     await page.setViewportSize({ width, height: 900 });
     await page.goto(origin + "/courses/monitor");
     await page
-      .getByRole("heading", { name: "从一份课程资料开始", exact: true })
+      .getByRole("heading", { name: "暂无课程", exact: true })
       .waitFor();
     assert.equal(await page.locator(".account-learning-banner").count(), 0);
     assert.equal(
@@ -764,8 +775,12 @@ test("home selected upload survives modal close and guards navigation to tasks",
     .locator('[aria-label="主要导航"]')
     .getByRole("link", { name: "任务中心", exact: true })
     .click();
-  assert.equal(prompts, 1);
-  assert.equal(new URL(page.url()).pathname, "/");
+  assert.equal(prompts, 0);
+  assert.equal(new URL(page.url()).pathname, "/tasks");
+  await page
+    .locator('[aria-label="主要导航"]')
+    .getByRole("link", { name: "今天", exact: true })
+    .click();
   await page.getByRole("button", { name: "上传", exact: true }).click();
   await page
     .getByRole("dialog", { name: "选择上传内容" })
@@ -782,7 +797,15 @@ test("home selected upload survives modal close and guards navigation to tasks",
 
 test("upload draft remains protected after moving through course monitoring", async (t) => {
   const { page } = await open(t, "user", { catalog: structuredClone(catalog) });
-  await page.getByRole("button", { name: "上传资料", exact: true }).click();
+  await page
+    .locator('[aria-label="主要导航"]')
+    .getByRole("link", { name: "今天", exact: true })
+    .click();
+  await page.getByRole("button", { name: "上传", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "选择上传内容" })
+    .getByRole("button", { name: /上传资料/ })
+    .click();
   const dialog = page.getByRole("dialog", { name: "上传资料", exact: true });
   await dialog.waitFor();
   await dialog.locator('input[type="file"]').setInputFiles({
@@ -810,13 +833,17 @@ test("upload draft remains protected after moving through course monitoring", as
     .locator('[aria-label="主要导航"]')
     .getByRole("link", { name: "任务中心", exact: true })
     .click();
-  assert.equal(prompts, 1);
-  assert.equal(new URL(page.url()).pathname, "/courses/monitor");
+  assert.equal(prompts, 0);
+  assert.equal(new URL(page.url()).pathname, "/tasks");
   await page
     .locator('[aria-label="主要导航"]')
-    .getByRole("link", { name: "课程资料", exact: true })
+    .getByRole("link", { name: "今天", exact: true })
     .click();
-  await page.getByRole("button", { name: "上传资料", exact: true }).click();
+  await page.getByRole("button", { name: "上传", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "选择上传内容" })
+    .getByRole("button", { name: /上传资料/ })
+    .click();
   await dialog.waitFor();
   assert.equal(
     await dialog
@@ -971,12 +998,16 @@ for (const width of [320, 390, 1280])
       catalog: structuredClone(catalog),
       monitor: monitorFixture(),
       session: reportFixture(),
+      guideStatus: "done",
     };
     const { page, requests } = await open(t, "user", display);
     await page.setViewportSize({ width, height: 900 });
     await page.goto(origin + "/courses/monitor?mid=" + intake);
     const panel = page.getByRole("region", { name: "掌握情况", exact: true });
     await panel.getByText("内层导数及其乘法步骤", { exact: true }).waitFor();
+    await panel
+      .getByRole("button", { name: "全部题目 (6)", exact: true })
+      .click();
     for (const label of [
       "需复习",
       "批改中",
@@ -1005,6 +1036,9 @@ for (const width of [320, 390, 1280])
     assert.equal(await panel.locator(".monitor-evidence > li").count(), 6);
     await page.reload();
     await panel.getByText("内层导数及其乘法步骤", { exact: true }).waitFor();
+    await panel
+      .getByRole("button", { name: "全部题目 (6)", exact: true })
+      .click();
     assert.equal(await panel.locator(".monitor-evidence > li").count(), 6);
     await panel
       .getByRole("button", { name: "回看原题、原答与报告" })
@@ -1031,7 +1065,12 @@ for (const width of [320, 390, 1280])
     assert.equal(
       requests.some((r) => r.method !== "GET"),
       false,
-      "evidence/report navigation never writes or dispatches AI",
+      "evidence/report navigation never writes or dispatches AI: " +
+        JSON.stringify(
+          requests
+            .filter((r) => r.method !== "GET")
+            .map((r) => [r.method, r.path]),
+        ),
     );
   });
 test("mastery separates loading, read failure, no evidence and unavailable source", async (t) => {
@@ -1042,7 +1081,7 @@ test("mastery separates loading, read failure, no evidence and unavailable sourc
     monitorFail: true,
   };
   const { page } = await open(t, "user", display);
-  await page.goto(origin + "/courses/monitor");
+  await page.goto(origin + `/courses/monitor?course=${courseId}&mid=${intake}`);
   await page.getByText("正在读取练习情况…", { exact: true }).waitFor();
   await page
     .getByRole("alert")
@@ -1062,6 +1101,7 @@ test("mastery separates loading, read failure, no evidence and unavailable sourc
     }),
   );
   await page.getByRole("button", { name: "刷新", exact: true }).click();
+  await page.getByRole("button", { name: "全部题目 (6)", exact: true }).click();
   await page.getByText("暂无当前来源的作答记录。", { exact: true }).waitFor();
   display.monitor.materials[0].available = false;
   display.monitor.materials[0].points = [];
@@ -1071,7 +1111,7 @@ test("mastery separates loading, read failure, no evidence and unavailable sourc
   await page.getByText(/来源不可用：请到资料页确认/).waitFor();
   assert.ok(
     await page
-      .getByText(/读取已达上限；未显示的记录不能视为不存在/)
+      .getByText(/这里只显示部分记录，其他记录的情况暂不清楚/)
       .isVisible(),
   );
   assert.ok(
@@ -1090,9 +1130,11 @@ test("course and sidebar mastery entries preserve explicit scope and clear impli
   await page
     .getByRole("button", { name: "查看本课程掌握情况", exact: true })
     .click();
-  await page.locator(".monitor-evidence > li").first().waitFor();
+  await page.getByText("复合函数求导 · Week 3.pdf", { exact: true }).waitFor();
   assert.equal(new URL(page.url()).searchParams.get("course"), courseId);
   assert.equal(new URL(page.url()).searchParams.has("mid"), false);
+  await page.getByRole("button", { name: "查看课件情况", exact: true }).click();
+  await page.locator(".monitor-evidence > li").first().waitFor();
   await page.goto(origin + "/courses/monitor?mid=" + intake);
   await page.locator(".monitor-evidence > li").first().waitFor();
   await page
@@ -1131,9 +1173,9 @@ for (const width of [320, 390, 768, 1024, 1440])
       guideStatus: "done",
     });
     await page.setViewportSize({ width, height: 900 });
-    await page.goto(origin + "/courses/monitor");
+    await page.goto(origin + `/courses/monitor?course=${courseId}`);
     const panel = page.getByRole("region", { name: "掌握情况", exact: true });
-    await panel.getByText("内层导数及其乘法步骤", { exact: true }).waitFor();
+    await panel.getByText(first.title, { exact: true }).waitFor();
     const cards = panel.locator(".monitor-course");
     assert.equal(await cards.count(), 2);
     assert.equal(await cards.first().locator("h2").innerText(), first.title);
@@ -1190,6 +1232,10 @@ for (const width of [320, 390, 768, 1024, 1440])
       await panel.innerText(),
       /仅描述已保存|未保存可核验|暂无可靠知识点|最近最多 100|读取于/,
     );
+    await cards
+      .first()
+      .getByRole("button", { name: "查看课件情况", exact: true })
+      .click();
     assert.ok(await panel.locator(".monitor-state-review").first().isVisible());
     const gaps = panel.getByRole("button", { name: /^需复习 \(1\)$/ });
     await gaps.focus();
@@ -1199,7 +1245,7 @@ for (const width of [320, 390, 768, 1024, 1440])
     await panel.getByRole("button", { name: /^待反馈 \(5\)$/ }).click();
     assert.equal(await panel.locator(".monitor-evidence > li").count(), 5);
     await panel.getByRole("button", { name: /^全部题目/ }).click();
-    assert.equal(await panel.locator(".monitor-evidence > li").count(), 12);
+    assert.equal(await panel.locator(".monitor-evidence > li").count(), 6);
     const explanation = panel.locator(".monitor-explanation");
     await explanation.locator("summary").focus();
     await page.keyboard.press("Space");
@@ -1279,13 +1325,17 @@ test("course filtering changes counts, cards and direct actions without mixing o
   });
   await page.goto(origin + "/courses/monitor");
   const panel = page.getByRole("region", { name: "掌握情况", exact: true });
-  await panel.getByText("内层导数及其乘法步骤", { exact: true }).waitFor();
+  await panel
+    .getByRole("heading", { name: "按课程查看", exact: true })
+    .waitFor();
   const scopedRead = page.waitForResponse((response) =>
     response.url().includes(`/learning/monitor?courseId=${secondCourse}`),
   );
   await panel
-    .getByLabel("查看范围", { exact: true })
-    .selectOption(secondCourse);
+    .locator("article.monitor-course")
+    .filter({ hasText: "Other course" })
+    .getByRole("button", { name: "查看课程情况", exact: true })
+    .click();
   await scopedRead;
   await panel.getByText("Synthetic separate course", { exact: true }).waitFor();
   assert.ok(
@@ -1300,6 +1350,9 @@ test("course filtering changes counts, cards and direct actions without mixing o
     await panel.locator(".monitor-course h2").innerText(),
     "Synthetic separate course",
   );
+  await panel
+    .getByRole("button", { name: "查看课件情况", exact: true })
+    .click();
   assert.equal(
     await panel
       .locator(".monitor-summary strong")
@@ -1342,7 +1395,7 @@ test("explicit dont_know is actionable but is not a written or graded answer", a
     catalog: structuredClone(catalog),
     monitor,
   });
-  await page.goto(origin + "/courses/monitor");
+  await page.goto(origin + `/courses/monitor?course=${courseId}&mid=${intake}`);
   const panel = page.getByRole("region", { name: "掌握情况", exact: true });
   await panel.getByText("标记不会", { exact: true }).waitFor();
   assert.deepEqual(
@@ -1381,6 +1434,12 @@ for (const width of [375, 390, 1280])
     );
     await sidebar.getByRole("link", { name: "掌握情况", exact: true }).click();
     const panel = page.getByRole("region", { name: "掌握情况", exact: true });
+    await panel
+      .getByRole("button", { name: "查看课程情况", exact: true })
+      .click();
+    await panel
+      .getByRole("button", { name: "查看课件情况", exact: true })
+      .click();
     await panel.getByText("内层导数及其乘法步骤", { exact: true }).waitFor();
     const readCount = (path) =>
       requests.filter((r) => r.path === path && r.method === "GET").length;
@@ -1388,8 +1447,18 @@ for (const width of [375, 390, 1280])
       coursePath = "/api/local/v2/courses";
     const monitorBefore = readCount(monitorPath),
       coursesBefore = readCount(coursePath);
+    const scopedMonitorCount = () =>
+      requests.filter(
+        (r) =>
+          r.path === monitorPath &&
+          r.method === "GET" &&
+          new URLSearchParams(r.search).get("courseId") === courseId,
+      ).length;
+    const scopedBefore = scopedMonitorCount();
     await page.goBack();
-    await page.locator(".course-create-disclosure").waitFor();
+    await panel
+      .getByRole("button", { name: "查看课件情况", exact: true })
+      .waitFor();
     const start = Date.now();
     await page.goForward();
     await panel.getByText("内层导数及其乘法步骤", { exact: true }).waitFor();
@@ -1425,7 +1494,7 @@ for (const width of [375, 390, 1280])
       .getByText("更新后的资料名称", { exact: true })
       .first()
       .waitFor();
-    assert.equal(readCount(monitorPath), monitorBefore + 1);
+    assert.equal(scopedMonitorCount(), scopedBefore + 1);
     assert.equal(
       readCount(coursePath),
       coursesBefore + 1,
@@ -1460,10 +1529,8 @@ test("course permission failure during write refresh removes old options and all
   const { page } = await open(t, "user", display);
   await page.getByRole("link", { name: "掌握情况", exact: true }).click();
   const panel = page.getByRole("region", { name: "掌握情况", exact: true });
-  const filter = panel.getByLabel("查看范围", { exact: true });
-  await filter
-    .getByRole("option", { name: /微积分/ })
-    .waitFor({ state: "attached" });
+  const course = panel.getByRole("heading", { name: /微积分/ });
+  await course.waitFor();
   display.courseStatus = 403;
   await page.evaluate(async () => {
     const response = await fetch("/api/local/v2/courses", {
@@ -1481,9 +1548,9 @@ test("course permission failure during write refresh removes old options and all
     .getByRole("alert")
     .filter({ hasText: "掌握情况读取失败" })
     .waitFor();
-  assert.equal(await filter.getByRole("option", { name: /微积分/ }).count(), 0);
+  assert.equal(await course.count(), 0);
   await page.goBack();
-  await page.locator(".course-create-disclosure").waitFor();
+  await page.locator("div.course-create-disclosure").waitFor();
   assert.equal(await page.getByText("微积分", { exact: true }).count(), 0);
   await page.goForward();
   await panel
@@ -1492,9 +1559,7 @@ test("course permission failure during write refresh removes old options and all
     .waitFor();
   display.courseStatus = 0;
   await panel.getByRole("button", { name: "刷新", exact: true }).click();
-  await filter
-    .getByRole("option", { name: /微积分/ })
-    .waitFor({ state: "attached" });
+  await course.waitFor();
   assert.equal(
     await panel
       .getByRole("alert")
