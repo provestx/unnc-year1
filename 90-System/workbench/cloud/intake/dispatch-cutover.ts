@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { sha256, uuid } from "../../lib/stage2-contracts";
 import { IntakeError } from "../../lib/intake/errors";
+import { MAX_CUTOVER_LEGACY_EXPOSURES } from "../../lib/intake/dispatch-cutover-limits.mjs";
 
 // The marker is installed only by the reviewed maintenance cutover. It does
 // not itself enable parallel workers; the separate rollout gate stays closed.
@@ -8,9 +9,9 @@ export const DISPATCH_FENCE_ID = "model-dispatch-fence:v1";
 export const DISPATCH_FENCE_PAYLOAD = JSON.stringify({ version: 1 });
 export const DISPATCH_PERMIT_PREFIX = "model-dispatch-permit:";
 export const DISPATCH_LEGACY_PREFIX = "model-dispatch-legacy:";
-// Two new scan slots may overlap at most two conservatively retained legacy
-// attempts. This bounds the cutover cohort, not other AI workloads.
-export const MAX_CUTOVER_LEGACY_EXPOSURES = 2;
+// Historical unknown outcomes remain reserved and are not equivalent to live
+// requests; the separate scheduler continues to limit concurrent scan work.
+export { MAX_CUTOVER_LEGACY_EXPOSURES };
 export const DISPATCH_FENCE_TRIGGERS = Object.freeze({
   model_dispatch_permit_precedes_attempt: `CREATE TRIGGER model_dispatch_permit_precedes_attempt BEFORE INSERT ON workbench_snapshot
       WHEN NEW.id LIKE 'model-dispatch-permit:%' AND EXISTS
@@ -130,7 +131,7 @@ export async function installDispatchFence(
     db.prepare(`SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM ai_daily_usage WHERE state IN ('sent','unknown') AND
       (length(attempt_id)<1 OR length(attempt_id)>128 OR length(principal_key)<1 OR length(principal_key)>128 OR length(request_hash)!=64))
       THEN 1 ELSE json('LEGACY_INVENTORY_INVALID') END AS verified`),
-    db.prepare(`SELECT CASE WHEN (SELECT count(*) FROM ai_daily_usage WHERE state IN ('sent','unknown'))<=2
+    db.prepare(`SELECT CASE WHEN (SELECT count(*) FROM ai_daily_usage WHERE state IN ('sent','unknown'))<=${MAX_CUTOVER_LEGACY_EXPOSURES}
       THEN 1 ELSE json('LEGACY_EXPOSURE_LIMIT') END AS verified`),
     db.prepare(`INSERT INTO workbench_snapshot(id,payload)
       SELECT 'model-dispatch-legacy:'||attempt_id,json_object('version',1,'attemptId',attempt_id,'principalKey',principal_key,

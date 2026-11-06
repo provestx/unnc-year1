@@ -294,15 +294,15 @@ test("D1: the fence stops the actual legacy daily-usage send transition", async 
       "DELETE FROM workbench_snapshot WHERE id='model-dispatch-fence:v1'",
     )
     .run();
-  // A third potentially outstanding legacy attempt blocks the cutover atomically.
-  const extra = [crypto.randomUUID(), crypto.randomUUID()];
-  for (const id of extra)
-    await db
-      .prepare(
-        "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,state) VALUES(?, '2026-11-05', ?, 'upload', ?, 0, 1, 'sent')",
-      )
-      .bind(id, request.principalKey, "d".repeat(64))
-      .run();
+  // The inventory is bounded even when historical outcomes outnumber slots.
+  await db
+    .prepare(
+      `WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<256)
+    INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,state)
+    SELECT printf('legacy-%03d',x),'2026-11-05',?,'upload',?,0,1,'sent' FROM n`,
+    )
+    .bind(request.principalKey, "d".repeat(64))
+    .run();
   await assert.rejects(api.installDispatchFence(db));
   assert.equal(
     await db
@@ -312,11 +312,12 @@ test("D1: the fence stops the actual legacy daily-usage send transition", async 
       .first(),
     null,
   );
-  for (const id of extra)
-    await db
-      .prepare("DELETE FROM ai_daily_usage WHERE attempt_id=?")
-      .bind(id)
-      .run();
+  // Retain 21 synthetic sent records plus the unknown record above.
+  await db
+    .prepare(
+      "DELETE FROM ai_daily_usage WHERE attempt_id LIKE 'legacy-%' AND CAST(substr(attempt_id,8) AS INTEGER)>21",
+    )
+    .run();
   const failAfterDdl = {
     prepare: db.prepare.bind(db),
     batch: (statements) =>
@@ -353,6 +354,19 @@ test("D1: the fence stops the actual legacy daily-usage send transition", async 
     .bind(`model-dispatch-legacy:${pending}`)
     .first();
   assert.equal(JSON.parse(snapshot.payload).reservedCostMicros, 999);
+  const preserved = await db
+    .prepare(
+      "SELECT count(*) AS n, SUM(reserved_cost_micros) AS total FROM ai_daily_usage WHERE state IN ('sent','unknown')",
+    )
+    .first();
+  const inventoried = await db
+    .prepare(
+      "SELECT count(*) AS n FROM workbench_snapshot WHERE id LIKE 'model-dispatch-legacy:%'",
+    )
+    .first();
+  assert.equal(preserved.n, 22);
+  assert.equal(preserved.total, 1020);
+  assert.equal(inventoried.n, 22);
   const afterStart = performance.now();
   for (let i = 0; i < 3; i++)
     await ledger.reserve({ ...request, attemptId: crypto.randomUUID() });
@@ -438,6 +452,15 @@ test("owner handoff binds actual version, current session, backup evidence and l
       revision: crypto.randomUUID(),
       sessionHash: "a".repeat(64),
     };
+  const legacyInsert = sql.prepare(
+    "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,state) VALUES(?, '2026-11-05', ?, 'upload', ?, 0, 10, 'unknown')",
+  );
+  for (let index = 0; index < 22; index++)
+    legacyInsert.run(
+      `legacy-handoff-${index}`,
+      `native:${owner.id}`,
+      "e".repeat(64),
+    );
   const handoff = {
     candidateId: crypto.randomUUID(),
     sourceSha: "b".repeat(40),
@@ -600,6 +623,15 @@ test("synthetic full handoff records downloaded backup, installs as owner and co
   sql
     .prepare("INSERT INTO study_writer_lease VALUES('study',?,?)")
     .run(env.UNNC_LEASE_OWNER, now + 60000);
+  const legacyRecords = sql.prepare(
+    "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,state) VALUES(?, '2026-11-05', ?, 'upload', ?, 0, 10, 'unknown')",
+  );
+  for (let index = 0; index < 22; index++)
+    legacyRecords.run(
+      `legacy-full-${index}`,
+      `native:${owner.id}`,
+      "e".repeat(64),
+    );
   sql.prepare("INSERT INTO auth_users VALUES(?,'user')").run(owner.id);
   sql
     .prepare("INSERT INTO auth_sessions VALUES(?,?,'user',?,?,?)")
@@ -676,6 +708,14 @@ test("synthetic full handoff records downloaded backup, installs as owner and co
   );
   assert.equal(await confirmScanCutover(receipt, { query }), false);
   assert.equal(await confirmScanCutover(nextReceipt, { query }), true);
+  assert.equal(
+    sql
+      .prepare(
+        "SELECT count(*) AS n FROM workbench_snapshot WHERE id LIKE 'model-dispatch-legacy:%'",
+      )
+      .get().n,
+    22,
+  );
   const { checkRangeActivationReadiness } =
     await import("../scripts/range-activation-readiness.mjs");
   const readinessInput = {
