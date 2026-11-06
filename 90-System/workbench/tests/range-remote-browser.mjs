@@ -18,7 +18,7 @@ function fixture(path = "/api/local/v2/intake/candidate-receipt") {
     {
       state: "done",
       sequence: 1,
-      result: { uploadBytes: 100000000, archived: true, retrieved: true },
+      result: { uploadBytes: 90000000, archived: true, retrieved: true },
     },
   ];
   let permits = 0,

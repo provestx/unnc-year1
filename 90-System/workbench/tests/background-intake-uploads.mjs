@@ -82,6 +82,23 @@ test("large files pass local validation up to 90 MB; availability is checked asy
     );
   }
 });
+test("existing larger selection is accepted only for a bound retry", () => {
+  const input = {
+    file: { name: "legacy.pdf", size: 100_000_000 },
+    courseId: course,
+    generateExercises: false,
+  };
+  assert.throws(() => selectedFile(input), { code: "INVALID_INPUT" });
+  assert.doesNotThrow(() => selectedFile(input, true));
+  assert.throws(
+    () =>
+      selectedFile(
+        { ...input, file: { ...input.file, size: 100_000_001 } },
+        true,
+      ),
+    { code: "INVALID_INPUT" },
+  );
+});
 test("the exact legacy limit uses regular upload; files above use large upload", () => {
   const limit = 20 * 1024 * 1024;
   for (const extension of ["pdf", "docx", "pptx"]) {

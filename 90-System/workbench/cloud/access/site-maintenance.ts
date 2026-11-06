@@ -674,7 +674,7 @@ export async function withSiteMaintenanceRequest<T>(
         JOIN material_intakes i ON i.owner_id=m.owner_id AND i.intake_id=json_extract(m.payload,'$.publishedIntakeId')
         WHERE ${permission.sql} AND m.owner_id=? AND m.operation_id=? AND json_valid(m.payload) AND i.state='committed' AND json_valid(i.payload)
         AND json_extract(i.payload,'$.autoProcess.uploadOperationId')=m.operation_id AND json_extract(i.payload,'$.status.receipt.originalId')=?
-        AND json_extract(i.payload,'$.status.receipt.byteLength')=100000000`,
+        AND json_extract(i.payload,'$.status.receipt.byteLength')=90000000`,
       )
         .bind(...permission.bindings, smoke.accountId, operationId, originalId)
         .first<{
@@ -712,12 +712,12 @@ export async function withSiteMaintenanceRequest<T>(
         materialVersionId: metadata.material_version_id,
         originalId,
         originalSha256: metadata.digest,
-        byteLength: 100000000,
+        byteLength: 90000000,
       });
       const key = `range-candidate:original-proof:${runId}`;
       return candidateOriginalProof(
         response,
-        { byteLength: 100000000, sha256: metadata.digest },
+        { byteLength: 90000000, sha256: metadata.digest },
         async () => {
           try {
             await env.DB.prepare(
@@ -784,7 +784,7 @@ export async function withSiteMaintenanceRequest<T>(
           intakeId: uuid,
           materialVersionId: uuid,
           originalSha256: z.string().regex(/^[a-f0-9]{64}$/),
-          uploadBytes: z.literal(100_000_000),
+          uploadBytes: z.literal(90_000_000),
           archived: z.literal(true),
           retrieved: z.literal(true),
         })
@@ -822,13 +822,13 @@ export async function withSiteMaintenanceRequest<T>(
           AND EXISTS(SELECT 1 FROM material_large_upload_operations m JOIN material_intakes i ON i.owner_id=m.owner_id AND i.intake_id=json_extract(m.payload,'$.publishedIntakeId')
           WHERE m.owner_id=? AND m.operation_id=? AND json_valid(m.payload) AND i.intake_id=? AND i.state='committed' AND json_valid(i.payload)
           AND json_extract(i.payload,'$.autoProcess.uploadOperationId')=m.operation_id AND json_extract(i.payload,'$.status.receipt.materialVersionId')=?
-          AND json_extract(i.payload,'$.status.receipt.serverSha256')=? AND json_extract(i.payload,'$.status.receipt.byteLength')=100000000)
+          AND json_extract(i.payload,'$.status.receipt.serverSha256')=? AND json_extract(i.payload,'$.status.receipt.byteLength')=90000000)
           AND EXISTS(SELECT 1 FROM task_sync_state p WHERE p.id=? AND json_valid(p.payload)
             AND json_extract(p.payload,'$.sourceSha')=? AND json_extract(p.payload,'$.candidateId')=?
             AND json_extract(p.payload,'$.runId')=? AND json_extract(p.payload,'$.leaseOwner')=?
             AND json_extract(p.payload,'$.accountId')=? AND json_extract(p.payload,'$.operationId')=?
             AND json_extract(p.payload,'$.intakeId')=? AND json_extract(p.payload,'$.materialVersionId')=?
-            AND json_extract(p.payload,'$.originalSha256')=? AND json_extract(p.payload,'$.byteLength')=100000000)
+            AND json_extract(p.payload,'$.originalSha256')=? AND json_extract(p.payload,'$.byteLength')=90000000)
           ON CONFLICT(id) DO NOTHING`,
         )
           .bind(

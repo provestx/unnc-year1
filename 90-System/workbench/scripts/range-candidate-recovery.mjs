@@ -240,13 +240,13 @@ export async function recoverPriorCandidate({
     !uuid.test(receipt.intakeId ?? "") ||
     !uuid.test(receipt.materialVersionId ?? "") ||
     !/^[a-f0-9]{64}$/.test(receipt.originalSha256 ?? "") ||
-    receipt.uploadBytes !== 100_000_000 ||
+    ![90_000_000, 100_000_000].includes(receipt.uploadBytes) ||
     receipt.archived !== true ||
     receipt.retrieved !== true ||
     proof.intakeId !== receipt.intakeId ||
     proof.materialVersionId !== receipt.materialVersionId ||
     proof.originalSha256 !== receipt.originalSha256 ||
-    proof.byteLength !== 100_000_000
+    proof.byteLength !== receipt.uploadBytes
   )
     throw Error(
       "Prior candidate evidence differs; reconcile without resending",
@@ -255,7 +255,7 @@ export async function recoverPriorCandidate({
     intakeId: receipt.intakeId,
     materialVersionId: receipt.materialVersionId,
     originalSha256: receipt.originalSha256,
-    uploadBytes: 100_000_000,
+    uploadBytes: receipt.uploadBytes,
     archived: true,
     retrieved: true,
   };
@@ -284,7 +284,7 @@ export async function recoverPriorCandidate({
       AND EXISTS(SELECT 1 FROM material_large_upload_operations m JOIN material_intakes i ON i.owner_id=m.owner_id AND i.intake_id=json_extract(m.payload,'$.publishedIntakeId')
         WHERE m.owner_id=? AND m.operation_id=? AND json_valid(m.payload) AND i.intake_id=? AND i.state='committed' AND json_valid(i.payload)
         AND json_extract(i.payload,'$.autoProcess.uploadOperationId')=m.operation_id AND json_extract(i.payload,'$.status.receipt.materialVersionId')=?
-        AND json_extract(i.payload,'$.status.receipt.serverSha256')=? AND json_extract(i.payload,'$.status.receipt.byteLength')=100000000)
+        AND json_extract(i.payload,'$.status.receipt.serverSha256')=? AND json_extract(i.payload,'$.status.receipt.byteLength')=${receipt.uploadBytes})
       ON CONFLICT(id) DO NOTHING`,
       [
         auditKey,
@@ -349,7 +349,7 @@ export async function recoverPriorCandidate({
         AND EXISTS(SELECT 1 FROM material_large_upload_operations m JOIN material_intakes i ON i.owner_id=m.owner_id AND i.intake_id=json_extract(m.payload,'$.publishedIntakeId')
           WHERE m.owner_id=? AND m.operation_id=? AND json_valid(m.payload) AND i.intake_id=? AND i.state='committed' AND json_valid(i.payload)
           AND json_extract(i.payload,'$.autoProcess.uploadOperationId')=m.operation_id AND json_extract(i.payload,'$.status.receipt.materialVersionId')=?
-          AND json_extract(i.payload,'$.status.receipt.serverSha256')=? AND json_extract(i.payload,'$.status.receipt.byteLength')=100000000)`,
+          AND json_extract(i.payload,'$.status.receipt.serverSha256')=? AND json_extract(i.payload,'$.status.receipt.byteLength')=${receipt.uploadBytes})`,
         [
           completedPayload,
           previous.row.id,

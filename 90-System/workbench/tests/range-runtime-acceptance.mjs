@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { stage2Api } from "./fixtures/stage2-api.mjs";
 
-test("browser-generated 100 MB fixture is a mixed two-page PDF", async (t) => {
+test("browser-generated 90 MB fixture is a mixed two-page PDF", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "range-runtime-pdf-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const req = createRequire(path.resolve("package.json"));
@@ -24,7 +24,7 @@ test("browser-generated 100 MB fixture is a mixed two-page PDF", async (t) => {
   });
   const { syntheticMixedPdf } = await import(pathToFileURL(file));
   const source = syntheticMixedPdf();
-  assert.equal(source.size, 100_000_000);
+  assert.equal(source.size, 90_000_000);
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const task = pdfjs.getDocument({
     data: new Uint8Array(await source.arrayBuffer()),
@@ -170,7 +170,7 @@ test("failed first part remains visible after a successful zero-progress status 
         revision: id,
         state: "uploading",
         completedParts: 0,
-        totalParts: 20,
+        totalParts: 18,
       };
       return Response.json(progress, { headers });
     }

@@ -112,7 +112,7 @@ test("candidate registration creates one new run-bound operation under the exact
     intakeId,
     materialVersionId,
     originalSha256,
-    uploadBytes: 100_000_000,
+    uploadBytes: 90_000_000,
     archived: true,
     retrieved: true,
   };
@@ -131,7 +131,7 @@ test("candidate registration creates one new run-bound operation under the exact
         receipt: {
           materialVersionId,
           serverSha256: originalSha256,
-          byteLength: 100_000_000,
+          byteLength: 90_000_000,
         },
       },
     }),
@@ -160,7 +160,7 @@ test("candidate registration creates one new run-bound operation under the exact
       intakeId,
       materialVersionId,
       originalSha256,
-      byteLength: 100000000,
+      byteLength: 90000000,
     }),
   );
   let updates = 0;

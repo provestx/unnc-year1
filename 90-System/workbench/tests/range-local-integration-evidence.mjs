@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { verifyLocalRangeIntegration } from "../scripts/range-local-integration-evidence.mjs";
 const sha = "a".repeat(40);
 const output =
-  "ok 1 - D1: 100 MB mixed PDF range goes from multipart upload through reviewed recognition and archive\n# tests 1\n# pass 1\n# fail 0\n# skipped 0\n";
+  "ok 1 - D1: 90 MB mixed PDF range goes from multipart upload through reviewed recognition and archive\n# tests 1\n# pass 1\n# fail 0\n# skipped 0\n";
 function fixture() {
   return {
     sourceSha: sha,

@@ -8,7 +8,7 @@ function fixture(t) {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
   db.exec(
-    "CREATE TABLE task_sync_state(id TEXT PRIMARY KEY,payload TEXT NOT NULL);CREATE TABLE study_writer_lease(id TEXT PRIMARY KEY,owner TEXT,expires_at INTEGER);CREATE TABLE auth_users(id TEXT,username TEXT,role TEXT);CREATE TABLE platform_owner(singleton INTEGER,user_id TEXT);CREATE TABLE material_large_upload_operations(owner_id TEXT,operation_id TEXT,state TEXT,payload TEXT)",
+    "CREATE TABLE task_sync_state(id TEXT PRIMARY KEY,payload TEXT NOT NULL);CREATE TABLE study_writer_lease(id TEXT PRIMARY KEY,owner TEXT,expires_at INTEGER);CREATE TABLE auth_users(id TEXT,username TEXT,role TEXT);CREATE TABLE platform_owner(singleton INTEGER,user_id TEXT);CREATE TABLE material_large_upload_operations(owner_id TEXT,operation_id TEXT,state TEXT,payload TEXT);CREATE TABLE material_intake_operations(actor_id TEXT,operation_id TEXT)",
   );
   const runId = "42",
     oldOwner = "old:42",
@@ -261,6 +261,89 @@ test("replacement preflight reads the zero-part state without writing", async (t
     /state changed/,
   );
 });
+test("90 MB acceptance receives a new operation while the old zero-part upload and audit remain intact", async (t) => {
+  const f = fixture(t);
+  f.checkpoint.zeroPartResumeRunId = "41";
+  f.db
+    .prepare(
+      "UPDATE task_sync_state SET payload=? WHERE id='release:large-container-provision:v1'",
+    )
+    .run(JSON.stringify(f.checkpoint));
+  const next = randomUUID();
+  const result = await rebindZeroPartUpload({
+    ...f.input,
+    replacement: {
+      sourceSha: "b".repeat(40),
+      candidateVersionId: randomUUID(),
+      previousResumeRunId: "41",
+      newOperationId: next,
+    },
+  });
+  assert.equal(result.operationId, next);
+  assert.equal(
+    f.db
+      .prepare(
+        "SELECT count(*) n FROM material_large_upload_operations WHERE operation_id=?",
+      )
+      .get(f.operationId).n,
+    1,
+  );
+  const saved = JSON.parse(
+    f.db
+      .prepare(
+        "SELECT payload FROM task_sync_state WHERE id='range-candidate:run:42'",
+      )
+      .get().payload,
+  );
+  assert.equal(saved.operationId, next);
+  const audit = JSON.parse(
+    f.db
+      .prepare(
+        "SELECT payload FROM task_sync_state WHERE id LIKE 'range-candidate:zero-part-rebind:%'",
+      )
+      .get().payload,
+  );
+  assert.equal(
+    JSON.parse(
+      audit.records.find((x) => x.key === "range-candidate:run:42").before,
+    ).operationId,
+    f.operationId,
+  );
+});
+test("replacement refuses a new operation ID already used by an intake", async (t) => {
+  const f = fixture(t),
+    next = randomUUID();
+  f.checkpoint.zeroPartResumeRunId = "41";
+  f.db
+    .prepare(
+      "UPDATE task_sync_state SET payload=? WHERE id='release:large-container-provision:v1'",
+    )
+    .run(JSON.stringify(f.checkpoint));
+  f.db
+    .prepare("INSERT INTO material_intake_operations VALUES(?,?)")
+    .run(f.accountId, next);
+  await assert.rejects(
+    rebindZeroPartUpload({
+      ...f.input,
+      checkOnly: true,
+      replacement: {
+        sourceSha: "b".repeat(40),
+        candidateVersionId: randomUUID(),
+        previousResumeRunId: "41",
+        newOperationId: next,
+      },
+    }),
+    /state changed/,
+  );
+  assert.equal(
+    f.db
+      .prepare(
+        "SELECT count(*) n FROM material_large_upload_operations WHERE operation_id=?",
+      )
+      .get(f.operationId).n,
+    1,
+  );
+});
 test("existing or pending part, receipt, wrong lease or owner prevents all rebinding", async (t) => {
   for (const mode of [
     "part",
@@ -406,7 +489,7 @@ test("coordinator resumes the same operation and verifies the receipt before com
         runId: "42",
         leaseOwner: f.owner,
         actualCandidateVerified: true,
-        uploadBytes: 100000000,
+        uploadBytes: 90000000,
         archived: true,
         retrieved: true,
       };

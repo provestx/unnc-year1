@@ -17,7 +17,7 @@ function fixture(path = "/api/local/v2/intake/large-part") {
         sequence: 2,
         path: null,
         result: {
-          uploadBytes: 100_000_000,
+          uploadBytes: 90_000_000,
           archived: true,
           retrieved: true,
           intakeId: operation,

@@ -117,7 +117,7 @@ export async function verifyRemoteReceipt({
     receipt.leaseOwner !== leaseOwner ||
     receipt.accountId !== accountId ||
     receipt.operationId !== operationId ||
-    receipt.uploadBytes !== 100_000_000 ||
+    receipt.uploadBytes !== 90_000_000 ||
     receipt.archived !== true ||
     receipt.retrieved !== true ||
     !uuid.test(receipt.intakeId ?? "") ||

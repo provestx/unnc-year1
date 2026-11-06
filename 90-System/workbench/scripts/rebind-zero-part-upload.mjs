@@ -80,6 +80,9 @@ export async function rebindZeroPartUpload({
     run.leaseOwner !== oldOwner ||
     !uuid.test(run.accountId ?? "") ||
     !uuid.test(run.operationId ?? "") ||
+    (replacement?.newOperationId !== undefined &&
+      (!uuid.test(replacement.newOperationId) ||
+        replacement.newOperationId === run.operationId)) ||
     marker?.version !== 1 ||
     marker.runId !== runId ||
     marker.sourceSha !== sourceSha ||
@@ -108,12 +111,14 @@ export async function rebindZeroPartUpload({
   const nextCandidate = replacing
     ? replacement.candidateVersionId
     : candidateId;
+  const nextOperation = replacement?.newOperationId ?? run.operationId;
   const changes = [
     [
       runKey,
       priorRun,
       JSON.stringify({
         ...run,
+        operationId: nextOperation,
         sourceSha: nextSource,
         candidateId: nextCandidate,
         leaseOwner: owner,
@@ -169,7 +174,7 @@ export async function rebindZeroPartUpload({
     .map(() => "EXISTS(SELECT 1 FROM task_sync_state WHERE id=? AND payload=?)")
     .join(" AND ");
   const unchangedArgs = changes.flatMap(([key, before]) => [key, before]);
-  const guards = `${lease} AND ${unchanged} AND EXISTS(SELECT 1 FROM auth_users u JOIN platform_owner p ON p.user_id=u.id AND p.singleton=1 WHERE u.id=? AND u.username='provest' AND u.role='user') AND EXISTS(SELECT 1 FROM material_large_upload_operations WHERE owner_id=? AND operation_id=? AND state='uploading' AND json_valid(payload) AND json_extract(payload,'$.state')='uploading' AND json_extract(payload,'$.ownerId')=owner_id AND json_extract(payload,'$.operationId')=operation_id AND json_extract(payload,'$.filename')='candidate-acceptance.pdf' AND json_type(payload,'$.uploadId')='text' AND length(json_extract(payload,'$.uploadId'))>0 AND json_type(payload,'$.parts')='array' AND json_array_length(payload,'$.parts')=0 AND json_type(payload,'$.pending')='null' AND json_extract(payload,'$.byteLength')=100000000) AND NOT EXISTS(SELECT 1 FROM task_sync_state WHERE id IN (?,?))`;
+  const guards = `${lease} AND ${unchanged} AND EXISTS(SELECT 1 FROM auth_users u JOIN platform_owner p ON p.user_id=u.id AND p.singleton=1 WHERE u.id=? AND u.username='provest' AND u.role='user') AND EXISTS(SELECT 1 FROM material_large_upload_operations WHERE owner_id=? AND operation_id=? AND state='uploading' AND json_valid(payload) AND json_extract(payload,'$.state')='uploading' AND json_extract(payload,'$.ownerId')=owner_id AND json_extract(payload,'$.operationId')=operation_id AND json_extract(payload,'$.filename')='candidate-acceptance.pdf' AND json_type(payload,'$.uploadId')='text' AND length(json_extract(payload,'$.uploadId'))>0 AND json_type(payload,'$.parts')='array' AND json_array_length(payload,'$.parts')=0 AND json_type(payload,'$.pending')='null' AND json_extract(payload,'$.byteLength')=100000000) AND NOT EXISTS(SELECT 1 FROM task_sync_state WHERE id IN (?,?))${nextOperation === run.operationId ? "" : " AND NOT EXISTS(SELECT 1 FROM material_large_upload_operations WHERE owner_id=? AND operation_id=?) AND NOT EXISTS(SELECT 1 FROM material_intake_operations WHERE actor_id=? AND operation_id=?)"}`;
   const guardArgs = [
     owner,
     ...unchangedArgs,
@@ -178,6 +183,9 @@ export async function rebindZeroPartUpload({
     run.operationId,
     `range-candidate:receipt:${runId}`,
     `range-candidate:original-proof:${runId}`,
+    ...(nextOperation === run.operationId
+      ? []
+      : [run.accountId, nextOperation, run.accountId, nextOperation]),
   ];
   if (checkOnly) {
     const result = await query(
@@ -186,7 +194,7 @@ export async function rebindZeroPartUpload({
     );
     if (result?.results?.length !== 1 || result.results[0].safe !== 1)
       throw Error("Zero-part recovery state changed");
-    return { accountId: run.accountId, operationId: run.operationId };
+    return { accountId: run.accountId, operationId: nextOperation };
   }
   try {
     await query(
@@ -223,7 +231,7 @@ export async function rebindZeroPartUpload({
     runId,
     leaseOwner: owner,
     accountId: run.accountId,
-    operationId: run.operationId,
+    operationId: nextOperation,
     expiresAt: JSON.parse(registration).expiresAt,
   };
 }

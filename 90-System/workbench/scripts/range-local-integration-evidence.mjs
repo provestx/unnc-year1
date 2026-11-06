@@ -31,7 +31,7 @@ export async function verifyLocalRangeIntegration({
     [
       "--test",
       "--test-reporter=tap",
-      "--test-name-pattern=100 MB mixed PDF range",
+      "--test-name-pattern=90 MB mixed PDF range",
       "tests/phase15-production-model-ports.mjs",
     ],
     {
@@ -49,13 +49,13 @@ export async function verifyLocalRangeIntegration({
     !/^# pass 1$/m.test(result.stdout) ||
     !/^# fail 0$/m.test(result.stdout) ||
     !/^# skipped 0$/m.test(result.stdout) ||
-    !/^ok 1 - D1: 100 MB mixed PDF range /m.test(result.stdout)
+    !/^ok 1 - D1: 90 MB mixed PDF range /m.test(result.stdout)
   )
-    throw Error("Isolated 100 MB range integration unconfirmed");
+    throw Error("Isolated 90 MB range integration unconfirmed");
   check();
   return Object.freeze({
     sourceSha,
-    uploadBytes: 100_000_000,
+    uploadBytes: 90_000_000,
     archived: true,
     retrieved: true,
     localBrowser: true,

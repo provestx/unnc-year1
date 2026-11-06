@@ -98,7 +98,7 @@ const requiresLargeUpload = (file: File) =>
   file.size > LEGACY_FILE_BYTES ||
   (/\.(?:png|jpe?g)$/i.test(file.name) && file.size > 8 * 1024 * 1024);
 
-function selectedFile(input: UploadInput) {
+function selectedFile(input: UploadInput, allowExisting = false) {
   const { file, courseId, generateExercises } = input;
   if (
     !file.name ||
@@ -109,7 +109,7 @@ function selectedFile(input: UploadInput) {
     throw new IntakeClientError("INVALID_INPUT", false, null, "filename");
   if (!file.size)
     throw new IntakeClientError("INVALID_INPUT", false, null, "empty");
-  if (file.size > MAX_NEW_UPLOAD_BYTES)
+  if (file.size > (allowExisting ? 100_000_000 : MAX_NEW_UPLOAD_BYTES))
     throw new IntakeClientError("INVALID_INPUT", false, null, "file_size");
   if (
     !uuid.safeParse(courseId).success ||
@@ -540,6 +540,7 @@ class BackgroundIntakeStore {
             csrfToken: this.csrfToken,
             signal,
             restartRestored,
+            resumeExisting: file.size > MAX_NEW_UPLOAD_BYTES,
           });
           if (progress.restartRequired) {
             if (!this.current(epoch)) return;
@@ -817,11 +818,14 @@ class BackgroundIntakeStore {
         (!entry.sourceSha256 && file.lastModified !== entry.lastModified)
       )
         throw new IntakeClientError("INVALID_INPUT");
-      selectedFile({
-        file,
-        courseId: entry.courseId,
-        generateExercises: entry.generateExercises,
-      });
+      selectedFile(
+        {
+          file,
+          courseId: entry.courseId,
+          generateExercises: entry.generateExercises,
+        },
+        true,
+      );
       this.files.set(localId, file);
       this.update(localId, { hasFile: true });
     }

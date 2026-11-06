@@ -128,6 +128,10 @@ function fixture(t) {
     setActive(value) {
       active = value;
     },
+    setCheckpoint(value) {
+      deps.checkpoint = value;
+      stored = JSON.stringify(value);
+    },
   };
 }
 test("replacement records upload and selection and resumes the same operation", async (t) => {
@@ -185,4 +189,29 @@ test("a candidate with a disabled upload flag is never selected", async (t) => {
   await assert.rejects(upgradeZeroPartLive(f.deps), /candidate differs/);
   assert.equal(f.selected, 0);
   assert.equal(f.rebound, 0);
+});
+test("a confirmed prior selection is retained in the next repair journal", async (t) => {
+  const f = fixture(t),
+    old = f.deps.checkpoint;
+  const priorRepair = {
+    phase: "selected",
+    runId: old.zeroPartResumeRunId,
+    sourceSha: old.sourceSha,
+    candidateVersionId: old.activationVersionId,
+    previousVersionId: "33333333-3333-4333-8333-333333333333",
+  };
+  f.setCheckpoint({ ...old, workerRepair: priorRepair });
+  f.deps.verifyEnded = async () =>
+    assert.fail("prior original source is not the active version");
+  await upgradeZeroPartLive(f.deps);
+  assert.deepEqual(f.state.workerRepair.priorRepair, priorRepair);
+});
+test("an unconfirmed prior selection cannot start another upload", async (t) => {
+  const f = fixture(t);
+  f.setCheckpoint({
+    ...f.deps.checkpoint,
+    workerRepair: { phase: "selection-starting" },
+  });
+  await assert.rejects(upgradeZeroPartLive(f.deps), /authority unavailable/);
+  assert.equal(f.calls.includes("upload"), false);
 });

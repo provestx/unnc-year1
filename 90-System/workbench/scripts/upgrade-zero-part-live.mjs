@@ -41,7 +41,8 @@ export function verifyEndedResume(checkpoint, sourceSha, run = execFileSync) {
     value.status !== "completed" ||
     !["failure", "timed_out", "cancelled"].includes(value.conclusion) ||
     value.event !== "workflow_dispatch" ||
-    value.workflowName !== "Publish site"
+    value.workflowName !== "Publish site" ||
+    (checkpoint.workerRepair && value.headSha !== checkpoint.sourceSha)
   )
     throw Error("Prior resume outcome unconfirmed");
   verifyCutoverRecoverySource(checkpoint.sourceSha, value.headSha);
@@ -72,7 +73,12 @@ export async function upgradeZeroPartLive({
   if (
     checkpoint?.phase !== "activation-live-unverified" ||
     !/^[1-9][0-9]*$/.test(checkpoint.zeroPartResumeRunId ?? "") ||
-    checkpoint.workerRepair !== undefined ||
+    (checkpoint.workerRepair !== undefined &&
+      (checkpoint.workerRepair.phase !== "selected" ||
+        checkpoint.workerRepair.runId !== checkpoint.zeroPartResumeRunId ||
+        checkpoint.workerRepair.sourceSha !== checkpoint.sourceSha ||
+        checkpoint.workerRepair.candidateVersionId !==
+          checkpoint.activationVersionId)) ||
     !/^[a-f0-9]{40}$/.test(sourceSha ?? "") ||
     checkpoint.sourceSha === sourceSha ||
     !/^[1-9][0-9]*$/.test(runId ?? "") ||
@@ -82,7 +88,7 @@ export async function upgradeZeroPartLive({
   )
     throw Error("Replacement authority unavailable");
   await assertLease();
-  await verifyEnded(checkpoint);
+  if (checkpoint.workerRepair === undefined) await verifyEnded(checkpoint);
   await verifyResume(checkpoint, sourceSha);
   await verifyCompatible(checkpoint.sourceSha, sourceSha);
   await verifyBackup();
@@ -106,6 +112,7 @@ export async function upgradeZeroPartLive({
     sourceSha,
     candidateVersionId: randomUUID(),
     previousResumeRunId: checkpoint.zeroPartResumeRunId,
+    newOperationId: randomUUID(),
   };
   const check = (current, candidateVersionId) =>
     rebind({
@@ -127,6 +134,9 @@ export async function upgradeZeroPartLive({
         runId,
         sourceSha,
         previousVersionId: checkpoint.activationVersionId,
+        ...(checkpoint.workerRepair
+          ? { priorRepair: checkpoint.workerRepair }
+          : {}),
         ...(candidateVersionId ? { candidateVersionId } : {}),
       },
     };

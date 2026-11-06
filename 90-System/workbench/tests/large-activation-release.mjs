@@ -291,7 +291,7 @@ async function rangeCutoverFixture() {
   x.args.env.RANGE_ACTIVATION_ENABLED = "true";
   x.args.verifyRangeEndToEnd = async () => ({
     sourceSha: sha,
-    uploadBytes: 100_000_000,
+    uploadBytes: 90_000_000,
     archived: true,
     retrieved: true,
     localBrowser: true,
@@ -311,7 +311,7 @@ async function rangeCutoverFixture() {
     leaseOwner,
     runId,
     actualCandidateVerified: true,
-    uploadBytes: 100_000_000,
+    uploadBytes: 90_000_000,
     archived: true,
     retrieved: true,
   });
@@ -439,7 +439,7 @@ test("live-first publishes unverified until the exact live receipt succeeds", as
     return {
       ...ctx,
       actualCandidateVerified: true,
-      uploadBytes: 100_000_000,
+      uploadBytes: 90_000_000,
       archived: true,
       retrieved: true,
     };
