@@ -1,11 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
 import { readLargeReleaseState } from "../scripts/read-large-release-state.mjs";
 
 test("reads only fixed release metadata and does not expose other fields", async () => {
   const id = "11111111-1111-4111-8111-111111111111";
   const query = async (sql) => {
-    assert.match(sql, /^SELECT /);
+    assert.match(sql, /^SELECT\s/);
     assert.doesNotMatch(sql, /\b(UPDATE|DELETE|INSERT|ALTER)\b/i);
     return {
       results: [
@@ -108,4 +109,104 @@ test("inspects the uploaded candidate with GETs and reports fixed booleans", asy
     upload_flags_closed: false,
     retained_configuration_matches: false,
   });
+});
+
+test("reads acceptance operation state without exposing rows or identifiers", async () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  let count = 0;
+  const query = async (sql, params = []) => {
+    assert.match(sql, /^SELECT\s/);
+    if (++count === 1)
+      return {
+        results: [
+          {
+            phase: "cutover-fence-confirmed",
+            source_sha: "a".repeat(40),
+            active_version: id,
+            candidate_version: id,
+            run_id: "123",
+            activation_run_id: "456",
+            activation_version: id,
+            fence_count: 1,
+            fence_trigger_count: 4,
+            fence_inventory_count: 22,
+            open_dispatch_count: 22,
+            lease_active: 0,
+          },
+        ],
+      };
+    assert.equal(params[0], "range-candidate:run:456");
+    return {
+      results: [
+        {
+          run_count: 1,
+          run_state: "active",
+          receipt_count: 0,
+          proof_count: 0,
+          upload_count: 1,
+          upload_state: "uploading",
+          secret: "not-output",
+        },
+      ],
+    };
+  };
+  const read = async () => ({
+    deployments: [{ versions: [{ version_id: id, percentage: 100 }] }],
+  });
+  const result = await readLargeReleaseState({ query, read });
+  assert.deepEqual(result.acceptance, {
+    run_count: 1,
+    run_state: "active",
+    receipt_count: 0,
+    proof_count: 0,
+    upload_count: 1,
+    upload_state: "uploading",
+  });
+  assert.equal(JSON.stringify(result).includes("not-output"), false);
+});
+test("acceptance metadata query reads the real operation without revealing its contents", async () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec(
+      "CREATE TABLE task_sync_state(id TEXT PRIMARY KEY, payload TEXT); CREATE TABLE workbench_snapshot(id TEXT PRIMARY KEY,payload TEXT); CREATE TABLE ai_daily_usage(state TEXT); CREATE TABLE study_writer_lease(id TEXT,expires_at INTEGER); CREATE TABLE material_large_upload_operations(owner_id TEXT,operation_id TEXT,state TEXT)",
+    );
+    const id = "11111111-1111-4111-8111-111111111111";
+    const checkpoint = {
+      phase: "cutover-fence-confirmed",
+      sourceSha: "a".repeat(40),
+      activeVersionId: id,
+      candidateVersionId: id,
+      runId: "123",
+      activationRunId: "456",
+      activationVersionId: id,
+    };
+    const insert = db.prepare("INSERT INTO task_sync_state VALUES(?,?)");
+    insert.run(
+      "release:large-container-provision:v1",
+      JSON.stringify(checkpoint),
+    );
+    insert.run(
+      "range-candidate:run:456",
+      JSON.stringify({
+        state: "active",
+        accountId: "owner",
+        operationId: "operation",
+      }),
+    );
+    db.prepare(
+      "INSERT INTO material_large_upload_operations VALUES(?,?,?)",
+    ).run("owner", "operation", "uploading");
+    const query = async (sql, params = []) => ({
+      results: db.prepare(sql).all(...params),
+    });
+    const read = async () => ({
+      deployments: [{ versions: [{ version_id: id, percentage: 100 }] }],
+    });
+    const result = await readLargeReleaseState({ query, read });
+    assert.equal(result.acceptance.upload_state, "uploading");
+    assert.equal(result.acceptance.receipt_count, 0);
+    assert.doesNotMatch(JSON.stringify(result), /owner|operation/);
+  } finally {
+    db.close();
+  }
 });
