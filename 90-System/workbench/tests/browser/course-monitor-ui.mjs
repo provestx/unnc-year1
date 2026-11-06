@@ -185,6 +185,7 @@ async function open(t, role, display = {}) {
       return route.continue();
     requests.push({
       path: url.pathname,
+      search: url.search,
       method: request.method(),
       body: request.postData(),
       headers: request.headers(),
@@ -222,6 +223,23 @@ async function open(t, role, display = {}) {
       return json(data());
     if (url.pathname === "/api/local/v2/me")
       return json(principal, { "X-Stage2-Model-Mode": "synthetic" });
+    if (url.pathname === "/api/local/v2/model-status")
+      return json(
+        {
+          contractVersion: version,
+          accountId: account,
+          grantRevision: principal.grantRevision,
+        },
+        { "X-Stage2-Model-Mode": "synthetic" },
+      );
+    if (url.pathname === "/api/local/v2/learning/tutorial-completion")
+      return json({ contractVersion: version, complete: false });
+    if (url.pathname === "/api/local/v2/course-preferences")
+      return json({
+        contractVersion: version,
+        preferences: [],
+        courses: catalog,
+      });
     if (url.pathname === "/api/local/v2/learning/review-plan")
       return json({ reviewPlan: { coverage: "partial", reviews: [] } });
     if (url.pathname === "/api/local/v2/learning/review-results")
@@ -235,14 +253,21 @@ async function open(t, role, display = {}) {
         );
       if (display.monitorFail)
         return route.fulfill({ status: 503, json: { error: "UNAVAILABLE" } });
-      return json({
-        contractVersion: version,
-        monitor: display.monitor ?? {
+      const result = structuredClone(
+        display.monitor ?? {
           materials: [],
           historyLimited: false,
           materialsLimited: false,
           updatedAt: date,
         },
+      );
+      if (url.searchParams.has("courseId"))
+        result.materials = result.materials.filter(
+          (material) => material.courseId === url.searchParams.get("courseId"),
+        );
+      return json({
+        contractVersion: version,
+        monitor: result,
       });
     }
     if (url.pathname === "/api/local/v2/courses") {
@@ -451,7 +476,7 @@ async function open(t, role, display = {}) {
     .locator("#workbench-session-validation")
     .waitFor({ state: "detached" });
   await page
-    .locator(".course-create-disclosure")
+    .locator("div.course-create-disclosure")
     .waitFor({ state: "attached" });
   t.after(async () => {
     await page.unrouteAll({ behavior: "wait" });
@@ -1141,6 +1166,28 @@ for (const width of [320, 390, 768, 1024, 1440])
     );
   });
 
+test("opening a course monitor requests only that course", async (t) => {
+  const monitor = monitorFixture();
+  const { page, requests } = await open(t, "user", {
+    catalog: structuredClone(catalog),
+    monitor,
+  });
+  const scopedRead = page.waitForResponse((response) =>
+    response.url().includes(`/learning/monitor?courseId=${courseId}`),
+  );
+  await page.goto(origin + `/courses/monitor?course=${courseId}`);
+  await scopedRead;
+  const panel = page.getByRole("region", { name: "掌握情况", exact: true });
+  await panel.getByText(monitor.materials[0].title, { exact: true }).waitFor();
+  assert.ok(
+    requests.some(
+      (r) =>
+        r.path === "/api/local/v2/learning/monitor" &&
+        r.search.includes(courseId),
+    ),
+  );
+});
+
 test("course filtering changes counts, cards and direct actions without mixing other courses", async (t) => {
   const secondCourse = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   const secondMaterial = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -1175,9 +1222,21 @@ test("course filtering changes counts, cards and direct actions without mixing o
   await page.goto(origin + "/courses/monitor");
   const panel = page.getByRole("region", { name: "掌握情况", exact: true });
   await panel.getByText("内层导数及其乘法步骤", { exact: true }).waitFor();
+  const scopedRead = page.waitForResponse((response) =>
+    response.url().includes(`/learning/monitor?courseId=${secondCourse}`),
+  );
   await panel
     .getByLabel("查看范围", { exact: true })
     .selectOption(secondCourse);
+  await scopedRead;
+  await panel.getByText("Synthetic separate course", { exact: true }).waitFor();
+  assert.ok(
+    requests.some(
+      (r) =>
+        r.path === "/api/local/v2/learning/monitor" &&
+        r.search.includes(secondCourse),
+    ),
+  );
   assert.equal(await panel.locator(".monitor-course").count(), 1);
   assert.equal(
     await panel.locator(".monitor-course h2").innerText(),
