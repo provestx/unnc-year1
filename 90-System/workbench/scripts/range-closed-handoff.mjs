@@ -29,7 +29,42 @@ import {
 } from "./serialize-range-activation.mjs";
 import { personalDatabase } from "./personal-release-workflow.mjs";
 import { migrateLargeUploads } from "./large-upload-0024.mjs";
-import { closedRangeCandidateConfiguration } from "./release-range-browser-binding.mjs";
+import {
+  closedRangeCandidateConfiguration,
+  closedUploadFlags,
+} from "./release-range-browser-binding.mjs";
+
+// This candidate remains quarantined. The known incident produced all four
+// enabled flags from the latest uploaded version; inspect every other property
+// as if those flags had been explicitly closed, then create a new version.
+export function matchesQuarantinedCandidate(before, candidate, sourceSha) {
+  const bindings = candidate?.resources?.bindings;
+  if (
+    !Array.isArray(bindings) ||
+    !closedUploadFlags.every((name) => {
+      const rows = bindings.filter((row) => row?.name === name);
+      return (
+        rows.length === 1 &&
+        rows[0].type === "plain_text" &&
+        rows[0].text === "true"
+      );
+    })
+  )
+    return false;
+  const normalized = {
+    ...candidate,
+    resources: {
+      ...candidate.resources,
+      bindings: bindings.map((row) =>
+        closedUploadFlags.includes(row?.name) ? { ...row, text: "false" } : row,
+      ),
+    },
+  };
+  return closedRangeCandidateConfiguration(before, normalized, {
+    sourceSha,
+    preserveMaintenance: true,
+  });
+}
 
 // Recovery is limited to release-script changes over the exact closed Worker.
 // The previous migration run must have failed and released its lease; no
@@ -137,8 +172,10 @@ export function verifyCutoverRecoverySource(
     "90-System/workbench/tests/owner-dispatch-cutover-browser.mjs",
     "90-System/workbench/scripts/read-large-release-state.mjs",
     "90-System/workbench/scripts/release-candidate-config.mjs",
+    "90-System/workbench/scripts/release-range-browser-binding.mjs",
     "90-System/workbench/tests/read-large-release-state.mjs",
     "90-System/workbench/tests/email-release-binding.mjs",
+    "90-System/workbench/tests/release-range-browser-binding.mjs",
     "90-System/workbench/docs/ci-lessons.md",
   ]);
   try {
@@ -264,6 +301,7 @@ export async function runRangeClosedHandoff({
   readActive = readActiveVersion,
   readCandidate = readUploadedCandidate,
   matchesClosedConfiguration = closedRangeCandidateConfiguration,
+  matchesQuarantined = matchesQuarantinedCandidate,
   upload = uploadRetained,
   select = selectVersion,
   checkout = () =>
@@ -458,11 +496,12 @@ export async function runRangeClosedHandoff({
     );
     if (recoveringHandoff) {
       const uploaded = await readCandidate(prior.candidateVersionId);
-      assertClosedRangeCandidate(
-        { id: prior.candidateVersionId, version: uploaded },
-        prior.sourceSha,
-      );
       if (
+        !matchesQuarantined(
+          oldStaged.active.version,
+          uploaded,
+          prior.sourceSha,
+        ) &&
         !matchesClosedConfiguration(oldStaged.active.version, uploaded, {
           sourceSha: prior.sourceSha,
           preserveMaintenance: true,
