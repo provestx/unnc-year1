@@ -621,7 +621,7 @@ test("twenty pending uploads are race-safe, overflow leaves no original, and ful
     20,
   );
 });
-test("existing uploads count same-day large-upload reservations", async () => {
+test("large-upload reservations remain accounted for while daily upload bytes are uncapped", async () => {
   d1.db.exec("CREATE TABLE auth_users(id TEXT PRIMARY KEY)");
   d1.db.prepare("INSERT INTO auth_users(id) VALUES(?)").run(aliceId);
   d1.db.exec(
@@ -660,26 +660,31 @@ test("existing uploads count same-day large-upload reservations", async () => {
     (await repo.usage(aliceId, "2026-10-12", clock.toISOString())).bytes,
     104_857_600,
   );
-  await assert.rejects(
-    service.upload(principal(), {
-      operationId: crypto.randomUUID(),
-      filename: "synthetic.pdf",
-      bytes: pdfBytes,
-    }),
-    (error) => error.code === "USAGE_LIMIT",
-  );
-  repo.usage = async () => ({ active: 0, executing: 0, bytes: 0 }); // A stale preflight cannot bypass the transaction guard.
-  await assert.rejects(
-    service.upload(principal(), {
-      operationId: crypto.randomUUID(),
-      filename: "synthetic.pdf",
-      bytes: pdfBytes,
-    }),
-  );
+  const actualUsage = repo.usage.bind(repo);
+  const firstInput = {
+    operationId: crypto.randomUUID(),
+    filename: "synthetic.pdf",
+    bytes: pdfBytes,
+  };
+  const first = await service.upload(principal(), firstInput);
+  assert.equal(first.state, "staged");
+  repo.usage = async () => ({ active: 0, executing: 0, bytes: 0 });
+  const second = await service.upload(principal(), {
+    operationId: crypto.randomUUID(),
+    filename: "synthetic.pdf",
+    bytes: pdfBytes,
+  });
+  assert.equal(second.state, "staged");
+  assert.deepEqual(await service.upload(principal(), firstInput), first);
   assert.equal(
     d1.db.prepare("SELECT count(*) AS n FROM material_intakes").get().n,
-    0,
+    2,
   );
+  assert.equal(
+    (await actualUsage(aliceId, "2026-10-12", clock.toISOString())).bytes,
+    104_857_600 + 2 * pdfBytes.byteLength,
+  );
+  assert.equal(calls, 0);
 });
 test("disabled/unsafe drafts never display or become tasks; validated manual zero-task confirm works", async () => {
   provider = {
