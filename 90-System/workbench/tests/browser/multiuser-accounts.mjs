@@ -20,7 +20,11 @@ const evidence = path.resolve(
 );
 fs.mkdirSync(evidence, { recursive: true });
 fs.chmodSync(state, 0o700);
-const env = { ...process.env, ACCOUNT_PREVIEW_STATE: state };
+const env = {
+  ...process.env,
+  ACCOUNT_PREVIEW_STATE: state,
+  ACCOUNT_PREVIEW_EMAIL_TEST: "1",
+};
 for (const key of Object.keys(env))
   if (/TOKEN|SECRET|PASSWORD|API_KEY|CLOUDFLARE_ACCOUNT/i.test(key))
     delete env[key];
@@ -141,7 +145,12 @@ async function fillPassword(page, label, value) {
 }
 async function login(page, username, password = credentials[username]) {
   await page.goto(url + "/auth/login");
-  await page.getByLabel("用户名").fill(username);
+  await page
+    .getByLabel("邮箱", { exact: true })
+    .fill(
+      registeredEmails.get(username.toLowerCase()) ||
+        username + "@example.invalid",
+    );
   await fillPassword(page, "密码", password);
   await page.getByRole("button", { name: "进入工作台", exact: true }).click();
   await page.locator(".page-heading").waitFor();
@@ -210,8 +219,15 @@ async function logout(page) {
   const top = page.locator(".account-topbar");
   if (await top.count())
     await top.getByRole("button", { name: "退出", exact: true }).click();
-  else
-    await page.getByRole("button", { name: "退出登录", exact: true }).click();
+  else {
+    const logoutButton = page.getByRole("button", {
+      name: "退出登录",
+      exact: true,
+    });
+    if (!(await logoutButton.isVisible()))
+      await page.getByRole("button", { name: "切换导航", exact: true }).click();
+    await logoutButton.click();
+  }
   await page.getByRole("button", { name: "进入工作台", exact: true }).waitFor();
   assert.equal(await page.locator(".account-preview-banner").count(), 0);
 }
@@ -267,15 +283,52 @@ async function recheckAfterThrottle(page) {
     window.dispatchEvent(new Event("focus"));
   });
 }
+let preparedEmail;
+const registeredEmails = new Map();
+async function prepareRegistration(page) {
+  preparedEmail =
+    "l" + crypto.randomBytes(6).toString("hex") + "@nottingham.edu.cn";
+  if (page.url().startsWith(url))
+    await page.evaluate(() =>
+      sessionStorage.removeItem(
+        "unnc-email-cooldown:/auth/registration-verification",
+      ),
+    );
+  await page.goto(url + "/auth/register");
+  await page.locator('[name="email"]').fill(preparedEmail);
+  const issued = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname === "/auth/registration-verification",
+  );
+  await page.getByRole("button", { name: "请求验证码", exact: true }).click();
+  assert.equal((await issued).status(), 200);
+  const messages = await (
+    await page.request.get(url + "/__synthetic_mail")
+  ).json();
+  const message = messages.findLast((item) => item.email === preparedEmail);
+  assert.ok(
+    message && /^\d{6}$/.test(message.code),
+    "Synthetic verification email required",
+  );
+  secrets.push(message.code);
+  await page.locator('[name="code"]').fill(message.code);
+  await page
+    .getByRole("button", { name: "验证后设置密码", exact: true })
+    .click();
+  await page.locator('[name="ordinaryProof"]').waitFor({ state: "attached" });
+}
 async function register(
   page,
   username,
   password,
   registrationPassword = credentials.registrationPassword,
-  studentEmail = username + "@example.test",
 ) {
+  registeredEmails.set(
+    username.toLowerCase(),
+    registeredEmails.get(username.toLowerCase()) || preparedEmail,
+  );
   await page.getByLabel("用户名").fill(username);
-  await page.getByLabel("学生邮箱", { exact: true }).fill(studentEmail);
   await fillPassword(page, "密码", password);
   await fillPassword(page, "确认密码", password);
   await fillPassword(page, "内测注册密码", registrationPassword);
@@ -374,7 +427,9 @@ try {
         await route.continue();
       });
       await g.goto(url + "/auth/login");
-      await g.getByLabel("用户名").fill("bob_demo");
+      await g
+        .getByLabel("邮箱", { exact: true })
+        .fill("bob_demo@example.invalid");
       await fillPassword(g, "密码", credentials.bob_demo);
       const loading = await g.evaluate(() => {
         const form = document.querySelector("form");
@@ -431,7 +486,9 @@ try {
         return route.continue();
       });
       await q.goto(url + "/auth/login");
-      await q.getByLabel("用户名").fill("bob_demo");
+      await q
+        .getByLabel("邮箱", { exact: true })
+        .fill("bob_demo@example.invalid");
       await fillPassword(q, "密码", credentials.bob_demo);
       await q.getByRole("button", { name: "进入工作台", exact: true }).click();
       await q
@@ -451,7 +508,9 @@ try {
         return busy(route);
       });
       await e.goto(url + "/auth/login");
-      await e.getByLabel("用户名").fill("bob_demo");
+      await e
+        .getByLabel("邮箱", { exact: true })
+        .fill("bob_demo@example.invalid");
       await fillPassword(e, "密码", credentials.bob_demo);
       await e.getByRole("button", { name: "进入工作台", exact: true }).click();
       await e
@@ -479,10 +538,9 @@ try {
     async () => {
       await login(page, "alice_demo");
       await ownCourse(ctx, "MATH", "alice_demo");
-      const accountName = page.locator(".account-topbar .account-name");
-      await accountName.filter({ hasText: /^alice_demo$/ }).waitFor();
-      assert.equal(await accountName.innerText(), "alice_demo");
-      assert.equal(await accountName.getAttribute("title"), "alice_demo");
+      const accountName = page.locator(".profile");
+      await accountName.getByText("alice_demo", { exact: false }).waitFor();
+      assert.match(await accountName.innerText(), /alice_demo/);
       assert.equal(
         await page.getByRole("link", { name: "密码重置", exact: true }).count(),
         0,
@@ -494,7 +552,7 @@ try {
     },
   );
   await check(
-    "普通账号禁用练习分区资料深链关闭恢复可用资料分区与键盘操作",
+    "退役练习分区的资料深链关闭后恢复资料分区与键盘操作",
     async () => {
       const reader = await context(1280, 900),
         p = reader.page;
@@ -521,9 +579,15 @@ try {
         () =>
           !document.documentElement.hasAttribute("data-workbench-revalidating"),
       );
+      // The retired practice tab is no longer rendered; the notice preserves
+      // a route back to course materials and the dialog must restore focus.
       assert.equal(
-        await p.locator('.course-tabs [aria-current="page"]').isDisabled(),
-        true,
+        await p.locator('.course-tabs [aria-current="page"]').count(),
+        0,
+      );
+      assert.match(
+        await p.locator(".retired-feature-note").innerText(),
+        /课程分区已调整/,
       );
       await p.keyboard.press("Escape");
       await p.locator(".reader-dialog").waitFor({ state: "detached" });
@@ -561,7 +625,7 @@ try {
   await check(
     "Alice 所属 Markdown 与 PDF 可阅读，Bob 文件及练习直接请求被拒绝",
     async () => {
-      await page.getByRole("button", { name: "进入课程", exact: true }).click();
+      await page.getByRole("link", { name: "课程与资料", exact: true }).click();
       await page.locator(".course-card").click();
       await shot(page, "alice-courses-desktop.png");
       await page
@@ -586,6 +650,11 @@ try {
           document.querySelector(".pdf-pages canvas")?.width > 0 &&
           !document.querySelector(".pdf-loading"),
       );
+      await page
+        .locator(".pdf-pages")
+        .getByText(/ALICE_ONLY_SYNTHETIC/)
+        .first()
+        .waitFor();
       assert.match(
         await page.locator(".pdf-pages").innerText(),
         /ALICE_ONLY_SYNTHETIC/,
@@ -656,9 +725,12 @@ try {
       await shot(page, "account-disabled-desktop.png");
       await page.goto(url + "/courses?course=MATH&ctab=practice");
       await page
-        .getByText("尚未确认本人的私人练习权限，可以只读查看旧版练习记录。", {
-          exact: true,
-        })
+        .getByText(
+          "这个课程分区已调整。课程资料与任务保留在本页，已保存的练习与反馈请到练习记录查看。",
+          {
+            exact: true,
+          },
+        )
         .waitFor();
       await page.goto(url + "/tasks");
       await page
@@ -698,6 +770,8 @@ try {
               "/api/local/v2/me",
               "/api/local/v2/materials/mine",
               "/api/local/v2/courses",
+              "/api/local/tasks/data",
+              "/api/local/v2/model-status",
             ].includes(request.path),
         ),
         [],
@@ -756,7 +830,8 @@ try {
       await login(m, "bob_demo");
       await ownCourse(mobile.ctx, "ECON", "bob_demo");
       await shot(m, "account-mobile.png");
-      await m.getByRole("button", { name: "进入课程", exact: true }).click();
+      await m.getByRole("button", { name: "切换导航", exact: true }).click();
+      await m.getByRole("link", { name: "课程与资料", exact: true }).click();
       await m.locator(".course-card").click();
       await shot(m, "bob-courses-mobile.png");
       await m.locator(".file-row").filter({ hasText: "revision.md" }).click();
@@ -778,6 +853,11 @@ try {
           document.querySelector(".pdf-pages canvas")?.width > 0 &&
           !document.querySelector(".pdf-loading"),
       );
+      await m
+        .locator(".pdf-pages")
+        .getByText(/BOB_ONLY_SYNTHETIC/)
+        .first()
+        .waitFor();
       assert.match(
         await m.locator(".pdf-pages").innerText(),
         /BOB_ONLY_SYNTHETIC/,
@@ -825,9 +905,9 @@ try {
     password = " !a@" + crypto.randomBytes(4).toString("hex") + " ";
   secrets.push(password);
   await check(
-    "375px 注册表单邮箱必填且顺序清晰，用户名5–15位、半角密码8–128边界及登录旧规则保持一致",
+    "375px 验证邮箱后注册字段顺序、用户名与密码边界及邮箱登录表单有效",
     async () => {
-      await f.goto(url + "/auth/register");
+      await prepareRegistration(f);
       await f.setViewportSize({ width: 375, height: 812 });
       assert.deepEqual(
         await f
@@ -842,7 +922,7 @@ try {
         ],
       );
       const userInput = f.getByLabel("用户名", { exact: true }),
-        email = f.getByLabel("学生邮箱", { exact: true });
+        email = f.getByLabel("学校邮箱", { exact: true });
       assert.equal(await userInput.getAttribute("minlength"), "5");
       assert.equal(
         await userInput.getAttribute("pattern"),
@@ -859,7 +939,7 @@ try {
       );
       assert.equal(
         await f.locator("#usernameHint").innerText(),
-        "5–15 位字母、数字或下划线；用户名不区分大小写",
+        "5–15 位字母、数字或下划线，不区分大小写",
       );
       assert.equal(
         await f.locator("#passwordHint").innerText(),
@@ -867,16 +947,8 @@ try {
       );
       assert.equal(await email.getAttribute("type"), "email");
       assert.equal(await email.getAttribute("required"), "");
-      assert.equal(
-        await email.evaluate((input) => input.validity.valueMissing),
-        true,
-      );
-      await email.fill("not-an-email");
-      assert.equal(
-        await email.evaluate((input) => input.validity.typeMismatch),
-        true,
-      );
-      await email.fill("student@example.net");
+      assert.equal(await email.getAttribute("readonly"), "");
+      assert.equal(await email.inputValue(), preparedEmail);
       assert.equal(
         await email.evaluate((input) => input.checkValidity()),
         true,
@@ -945,19 +1017,19 @@ try {
       );
       await shot(f, "register-mobile.png");
       await f.goto(url + "/auth/login");
-      assert.equal(await f.getByLabel("学生邮箱", { exact: true }).count(), 0);
+      assert.equal(await f.getByLabel("学校邮箱", { exact: true }).count(), 0);
       assert.equal(
-        await f.getByLabel("用户名", { exact: true }).getAttribute("maxlength"),
-        "32",
+        await f.getByLabel("邮箱", { exact: true }).getAttribute("maxlength"),
+        "254",
       );
       assert.equal(
         await f.getByLabel("密码", { exact: true }).getAttribute("maxlength"),
         "256",
       );
-      await f.getByLabel("用户名", { exact: true }).fill("a".repeat(32));
+      await f.getByLabel("邮箱", { exact: true }).fill("valid@example.invalid");
       assert.equal(
         await f
-          .getByLabel("用户名", { exact: true })
+          .getByLabel("邮箱", { exact: true })
           .evaluate((input) => input.checkValidity()),
         true,
       );
@@ -982,12 +1054,11 @@ try {
   await check(
     "所有注册字段拦截原始非法粘贴与插入，输入法完成后校验，明确反馈并保留完整输入",
     async () => {
-      await f.goto(url + "/auth/register");
+      await prepareRegistration(f);
       const characterMessage =
           "请使用英文、数字或半角符号，不要输入中文、中文标点或全角字符",
         values = {
           username,
-          studentEmail: username + "@example.test",
           password,
           confirmPassword: password,
           registrationPassword: credentials.registrationPassword,
@@ -1163,18 +1234,6 @@ try {
       try {
         for (const [name, value, message] of [
           ["username", "a".repeat(16), "用户名须为 5–15 位字母、数字或下划线"],
-          [
-            "studentEmail",
-            "a".repeat(64) +
-              "@" +
-              "b".repeat(63) +
-              "." +
-              "c".repeat(63) +
-              "." +
-              "d".repeat(58) +
-              ".org",
-            "请输入有效的学生邮箱",
-          ],
           ["password", "a".repeat(129), "密码最多 128 个字符"],
           ["confirmPassword", "a".repeat(129), "确认密码最多 128 个字符"],
           [
@@ -1218,7 +1277,7 @@ try {
   await check(
     "内测注册密码为空时浏览器必填验证阻挡提交，实际 Worker 拒绝错误口令且不创建账号",
     async () => {
-      await f.goto(url + "/auth/register");
+      await prepareRegistration(f);
       const gate = f.getByLabel("内测注册密码", { exact: true });
       assert.equal(await gate.getAttribute("type"), "password");
       assert.equal(await gate.getAttribute("required"), "");
@@ -1252,28 +1311,27 @@ try {
       assert.equal(rejected.status(), 403);
       assert.match(rejected.headers()["content-type"] || "", /text\/html/);
       await f
-        .getByRole("alert")
-        .getByText("内测注册密码不正确", { exact: true })
+        .getByRole("status")
+        .getByText(/内测注册密码不正确.*邮箱验证仍保留/)
         .waitFor();
       assert.equal(submissions, 1);
-      assert.equal(await f.locator("input[type=password]").count(), 0);
+      assert.ok(await f.locator('[name="ordinaryProof"]').inputValue());
       assert.equal(
         (await f.locator("body").innerText()).includes(wrongGate),
         false,
       );
       assert.deepEqual(isolatedAccountCounts(), before);
       await shot(f, "beta-gate-rejected-desktop.png");
-      await f
-        .getByRole("link", { name: "重新打开注册页面", exact: true })
-        .click();
-      const nextToken = await f.locator("input[name=csrfToken]").inputValue();
-      secrets.push(nextToken);
-      assert.notEqual(nextToken, oldToken);
-      assert.equal(
-        await f.getByLabel("内测注册密码", { exact: true }).inputValue(),
-        "",
+      const retried = f.waitForRequest(
+        (request) =>
+          request.method() === "POST" &&
+          new URL(request.url()).pathname === "/auth/register",
       );
       await register(f, gateUser, password);
+      const retryToken = new URLSearchParams((await retried).postData()).get(
+        "csrfToken",
+      );
+      assert.notEqual(retryToken, oldToken);
       await f.getByRole("region", { name: "今日学习", exact: true }).waitFor();
       assert.equal((await data(fresh.ctx)).account.username, gateUser);
       assert.deepEqual(isolatedAccountCounts(), {
@@ -1286,12 +1344,12 @@ try {
     },
   );
   await check(
-    "通过内测口令的注册产生空账号；大小写重复用户名返回409友好 HTML，并可重新取得 CSRF 后重试",
+    "通过内测口令的注册产生空账号；重复用户名返回409并保留验证，取得新 CSRF 后重试",
     async () => {
-      await f.goto(url + "/auth/register");
+      await prepareRegistration(f);
       assert.equal(
         await f.locator("#usernameHint").innerText(),
-        "5–15 位字母、数字或下划线；用户名不区分大小写",
+        "5–15 位字母、数字或下划线，不区分大小写",
       );
       assert.equal(
         await f.locator("#passwordHint").innerText(),
@@ -1307,7 +1365,7 @@ try {
       assert.deepEqual(empty.sessions, []);
       assert.equal(empty.userRole, "user");
       await shot(f, "account-empty-desktop.png");
-      await f.goto(url + "/auth/register");
+      await prepareRegistration(f);
       const originalToken = await f
         .locator("input[name=csrfToken]")
         .inputValue();
@@ -1322,34 +1380,36 @@ try {
       assert.equal(response.status(), 409);
       assert.match(response.headers()["content-type"] || "", /text\/html/);
       await f
-        .getByRole("alert")
-        .getByText("该用户名已被使用", { exact: true })
+        .getByRole("status")
+        .getByText(/该用户名已被使用.*邮箱验证仍保留/)
         .waitFor();
+      assert.ok(await f.locator('[name="ordinaryProof"]').inputValue());
       await shot(f, "duplicate-register-desktop.png");
-      await f
-        .getByRole("link", { name: "重新打开注册页面", exact: true })
-        .click();
-      const newToken = await f.locator("input[name=csrfToken]").inputValue();
-      secrets.push(newToken);
-      assert.equal(
-        newToken === originalToken,
-        false,
-        "Retry must receive a fresh form token",
+      const retried = f.waitForRequest(
+        (request) =>
+          request.method() === "POST" &&
+          new URL(request.url()).pathname === "/auth/register",
       );
       await register(f, "_" + username, password);
+      const retryToken = new URLSearchParams((await retried).postData()).get(
+        "csrfToken",
+      );
+      assert.notEqual(retryToken, originalToken);
       await f.getByRole("region", { name: "今日学习", exact: true }).waitFor();
       assert.equal((await data(fresh.ctx)).account.username, "_" + username);
     },
   );
   await check(
-    "错误密码返回友好 HTML，密码首尾空格保留且不回显，重新打开登录后可用大小写用户名成功重试",
+    "错误密码返回友好 HTML，密码首尾空格保留且不回显，邮箱登录可重试",
     async () => {
       await f.goto(url + "/auth/login");
       assert.equal(
         await f.getByLabel("内测注册密码", { exact: true }).count(),
         0,
       );
-      await f.getByLabel("用户名").fill(username.toUpperCase());
+      await f
+        .getByLabel("邮箱", { exact: true })
+        .fill(registeredEmails.get(username));
       const trimmedPassword = password.trim();
       secrets.push(trimmedPassword);
       await fillPassword(f, "密码", trimmedPassword);
@@ -1364,14 +1424,16 @@ try {
       assert.match(response.headers()["content-type"] || "", /text\/html/);
       await f
         .getByRole("alert")
-        .getByText("用户名或密码不正确", { exact: true })
+        .getByText("邮箱或密码不正确", { exact: true })
         .waitFor();
       assert.equal(await f.locator("input[type=password]").count(), 0);
       await shot(f, "wrong-password-desktop.png");
       await f
         .getByRole("link", { name: "重新打开登录页面", exact: true })
         .click();
-      await f.getByLabel("用户名").fill(username.toUpperCase());
+      await f
+        .getByLabel("邮箱", { exact: true })
+        .fill(registeredEmails.get(username));
       await fillPassword(f, "密码", password);
       await f.getByRole("button", { name: "进入工作台", exact: true }).click();
       await f.getByRole("region", { name: "今日学习", exact: true }).waitFor();
@@ -1563,11 +1625,11 @@ try {
       assert.equal((await validAuth).status(), 200);
       await valid.page
         .getByRole("alert")
-        .getByText("课件读取失败，请用下方入口打开原文件。", { exact: true })
+        .getByText("原文件读取失败。", { exact: false })
         .waitFor();
-      assert.equal(
-        await valid.page.locator(".account-preview-banner").count(),
-        1,
+      assert.match(
+        await valid.page.locator(".profile").innerText(),
+        /bob_demo/,
       );
       assert.equal(
         await valid.page
@@ -1627,7 +1689,37 @@ try {
   await check(
     "旧 admin 只读兼容不授予桌面或手机密码重置，旧 preview 会话不能进入工作台",
     async () => {
-      await login(l, "admin");
+      const legacyCookie = (role) => {
+        const payload = role + "." + (Math.floor(Date.now() / 1000) + 3600);
+        return (
+          payload +
+          "." +
+          crypto
+            .createHmac("sha256", credentials.legacySessionKey)
+            .update(payload)
+            .digest("hex")
+        );
+      };
+      const adminCookie = legacyCookie("admin");
+      await legacy.ctx.addCookies([
+        {
+          name: "workbench-local",
+          value: adminCookie,
+          url,
+          httpOnly: true,
+          sameSite: "Strict",
+        },
+        {
+          name: "__Host-workbench",
+          value: adminCookie,
+          url: url.replace("http:", "https:"),
+          secure: true,
+          httpOnly: true,
+          sameSite: "Strict",
+        },
+      ]);
+      await l.goto(url + "/");
+      await l.locator(".page-heading").waitFor();
       let value = await data(legacy.ctx);
       assert.equal(value.userRole, "admin");
       assert.equal(value.account.username, "admin");
@@ -1688,17 +1780,37 @@ try {
       });
       screenshots.push("legacy-admin-no-reset-mobile-sidebar.png");
       await entryMobile.ctx.close();
+      await legacy.ctx.clearCookies();
+      const previewCookie = legacyCookie("preview");
+      await legacy.ctx.addCookies([
+        {
+          name: "workbench-local",
+          value: previewCookie,
+          url,
+          httpOnly: true,
+          sameSite: "Strict",
+        },
+        {
+          name: "__Host-workbench",
+          value: previewCookie,
+          url: url.replace("http:", "https:"),
+          secure: true,
+          httpOnly: true,
+          sameSite: "Strict",
+        },
+      ]);
+      const previewIdentity = await legacy.ctx.request.get(url + "/auth/me");
+      assert.equal(previewIdentity.status(), 200);
+      assert.equal((await previewIdentity.json()).account.role, "preview");
+      assert.equal(
+        (await legacy.ctx.request.get(url + "/api/local/v2/me")).status(),
+        403,
+      );
+      assert.equal(
+        (await legacy.ctx.request.get(url + "/api/local/history")).status(),
+        403,
+      );
       await l.goto(url + "/auth/login");
-      await l.getByLabel("用户名", { exact: true }).fill("preview");
-      await fillPassword(l, "密码", credentials.preview);
-      const oldSession = l.waitForResponse(
-        (response) => new URL(response.url()).pathname === "/auth/me",
-      );
-      await l.getByRole("button", { name: "进入工作台", exact: true }).click();
-      await oldSession;
-      await l.waitForURL(
-        (destination) => destination.pathname === "/auth/login",
-      );
       await l
         .getByRole("button", { name: "进入工作台", exact: true })
         .waitFor();

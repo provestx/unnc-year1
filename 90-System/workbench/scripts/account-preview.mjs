@@ -4,6 +4,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import os from "node:os";
 import { spawn, spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
 import { scryptAsync } from "@noble/hashes/scrypt.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import {
@@ -132,18 +133,53 @@ const config = JSON.parse(
 // before adapting the newer frontend's identity check; never grant capabilities
 // or assemble the production Stage 2 runtime here.
 const previewEntry = path.join(serverRoot, "account-preview-entry.mjs");
+const emailTest = process.env.ACCOUNT_PREVIEW_EMAIL_TEST === "1";
+if (emailTest) {
+  if (!process.env.ACCOUNT_PREVIEW_STATE)
+    throw new Error("Synthetic mail requires a dedicated isolated test state");
+  const require = createRequire(import.meta.url);
+  const { build } = createRequire(require.resolve("wrangler/package.json"))(
+    "esbuild",
+  );
+  await build({
+    stdin: {
+      contents: `import { cloudRequest } from './cloud/handler.ts';
+import { installLocalEmailMock } from './cloud/local-email-mock.ts';
+const mail=[]; installLocalEmailMock(async message => { mail.push(message); });
+export async function fixtureAuth(request, env, ctx) {
+  const url = new URL(request.url);
+  if (url.hostname !== 'localhost' || env.ACCOUNT_PREVIEW !== 'isolated-local') return null;
+  if (url.pathname === '/__synthetic_mail' && request.method === 'GET') return Response.json(mail, {headers:{'Cache-Control':'no-store'}});
+  if (!['/auth/register', '/auth/registration-verification'].includes(url.pathname)) return null;
+  return cloudRequest(request, env, p => ctx.waitUntil(p));
+}`,
+      resolveDir: app,
+      sourcefile: "preview-auth-test.mjs",
+    },
+    outfile: path.join(serverRoot, "preview-auth-test.mjs"),
+    bundle: true,
+    platform: "neutral",
+    format: "esm",
+    mainFields: ["module", "main"],
+    external: ["cloudflare:workers", "node:*"],
+    logLevel: "silent",
+  });
+}
 fs.writeFileSync(
   previewEntry,
   `import builtWorker from ${JSON.stringify("./" + path.basename(config.main || "index.js"))};
+${emailTest ? 'import { fixtureAuth } from "./preview-auth-test.mjs";' : ""}
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export default {
   ...builtWorker,
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    const builtEnv = ${emailTest ? "{...env, EMAIL_VERIFICATION_PREVIEW: undefined, EMAIL_CODE_SECRET: undefined}" : "env"};
+    ${emailTest ? "const authResponse = await fixtureAuth(request, env, ctx); if (authResponse) { authResponse.headers.set('X-Workbench-Version', 'synthetic-preview'); return authResponse; }" : ""}
     if (env.ACCOUNT_PREVIEW === "isolated-local" &&
         url.origin === env.ACCOUNT_PREVIEW_HTTP_ORIGIN &&
         request.method === "GET" && url.pathname === "/api/local/v2/me") {
-      const response = await builtWorker.fetch(new Request(new URL("/auth/me", url), request), env, ctx);
+      const response = await builtWorker.fetch(new Request(new URL("/auth/me", url), request), builtEnv, ctx);
       if (!response.ok) return response;
       const {account} = await response.json();
       const headers = new Headers(response.headers);
@@ -163,7 +199,7 @@ export default {
         grantRevision:"isolated-local-readonly-v1"
       }), {headers});
     }
-    return builtWorker.fetch(request, env, ctx);
+    return builtWorker.fetch(request, builtEnv, ctx);
   }
 };
 `,
@@ -190,6 +226,12 @@ Object.assign(config, {
       .digest("hex"),
     ACCOUNT_PREVIEW: "isolated-local",
     ACCOUNT_PREVIEW_HTTP_ORIGIN: "http://localhost:" + port,
+    ...(emailTest
+      ? {
+          EMAIL_VERIFICATION_PREVIEW: "isolated-local",
+          EMAIL_CODE_SECRET: "synthetic-preview-mail-test-key-not-production",
+        }
+      : {}),
     LOGIN_PASSWORD_HASH: crypto
       .createHash("sha256")
       .update(credentials.admin)
@@ -253,6 +295,29 @@ let sql =
     "utf8",
   ) +
   "\nCREATE TABLE IF NOT EXISTS verified_account_emails (user_id TEXT PRIMARY KEY, email TEXT NOT NULL COLLATE NOCASE UNIQUE, revision TEXT NOT NULL UNIQUE, verified_at INTEGER NOT NULL);\n";
+if (emailTest) {
+  const emailTables = fs
+    .readFileSync(
+      path.join(app, "cloud/migrations/0016-email-verification.sql"),
+      "utf8",
+    )
+    .split("CREATE TRIGGER ")[0]
+    .replace(
+      "CREATE TABLE verified_account_emails",
+      "CREATE TABLE IF NOT EXISTS verified_account_emails",
+    );
+  sql +=
+    "\n" +
+    emailTables +
+    "\n" +
+    fs.readFileSync(
+      path.join(
+        app,
+        "cloud/migrations/0019-registration-email-verification.sql",
+      ),
+      "utf8",
+    );
+}
 const ownerIds = {
   alice_demo: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
   bob_demo: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",

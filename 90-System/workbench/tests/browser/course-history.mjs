@@ -1019,6 +1019,13 @@ try {
         .digest("hex");
       await preview.ctx.addCookies([
         {
+          name: "workbench-local",
+          value: payload + "." + signature,
+          url,
+          httpOnly: true,
+          sameSite: "Strict",
+        },
+        {
           name: "__Host-workbench",
           value: payload + "." + signature,
           url: url.replace("http:", "https:"),
@@ -1027,6 +1034,13 @@ try {
           sameSite: "Strict",
         },
       ]);
+      const legacyIdentity = await preview.ctx.request.get(url + "/auth/me");
+      assert.equal(legacyIdentity.status(), 200);
+      assert.equal((await legacyIdentity.json()).account.role, "preview");
+      assert.equal(
+        (await preview.ctx.request.get(url + "/api/local/history")).status(),
+        403,
+      );
       await p.goto(url + "/auth/login");
       await p
         .getByRole("button", { name: "进入工作台", exact: true })
