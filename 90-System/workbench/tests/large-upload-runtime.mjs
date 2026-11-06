@@ -264,7 +264,7 @@ test("large staging route enforces real account and private course checks", asyn
   assert.equal(writes, 0);
 });
 
-test("100 MB synthetic file passes client, authenticated routes, D1 and local R2 staging", async (t) => {
+test("90 MB synthetic file passes client, authenticated routes, D1 and local R2 staging", async (t) => {
   const mf = new Miniflare({
     modules: true,
     script: "export default {fetch(){return new Response('synthetic')}}",
@@ -308,7 +308,7 @@ test("100 MB synthetic file passes client, authenticated routes, D1 and local R2
     },
   });
   const part = new Uint8Array(5 * 1024 * 1024).fill(31),
-    bytes = 100_000_000,
+    bytes = 90_000_000,
     chunks = [];
   for (let offset = 0; offset < bytes; offset += part.length)
     chunks.push(part.subarray(0, Math.min(part.length, bytes - offset)));
@@ -318,6 +318,10 @@ test("100 MB synthetic file passes client, authenticated routes, D1 and local R2
     globalThis.fetch = async (url, init) => {
       const headers = { ...init.headers };
       delete headers["X-Workbench-CSRF"];
+      // A browser/network edge supplies this header for fixed-length binary
+      // bodies; Node's in-process Request fixture does not add it by itself.
+      if (init.body instanceof ArrayBuffer)
+        headers["Content-Length"] = String(init.body.byteLength);
       const request = await f.request(ALICE, String(url), {
         method: init.method,
         form: init.body,
@@ -335,7 +339,7 @@ test("100 MB synthetic file passes client, authenticated routes, D1 and local R2
     });
     assert.equal(progress.state, "verified");
     assert.equal(progress.byteLength, bytes);
-    assert.equal(progress.completedParts, 20);
+    assert.equal(progress.completedParts, 18);
   } finally {
     globalThis.fetch = originalFetch;
   }

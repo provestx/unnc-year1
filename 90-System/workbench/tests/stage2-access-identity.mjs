@@ -440,6 +440,32 @@ test("confirmation retains a 2MiB pre-body ceiling and other JSON routes remain 
     assert.equal(request.bodyUsed, false);
   }
 });
+test("large part authorization accepts exactly 5 MiB and rejects larger bodies before reading", async (t) => {
+  const f = await fixture(t);
+  const route = a.STAGE2_ROUTES.find(
+    (r) => r.path === "/api/local/v2/intake/large-part",
+  );
+  assert.equal(a.stage2BodyLimit(route), 5 * 1024 * 1024);
+  for (const [size, allowed] of [
+    [5 * 1024 * 1024, true],
+    [5 * 1024 * 1024 + 1, false],
+  ]) {
+    const request = new Request(
+      await f.request(U1, "/intake/large-part", "POST", {
+        "Content-Length": String(size),
+      }),
+      { body: "synthetic unread body" },
+    );
+    if (allowed) await a.authorizeStage2Request(request, f.port);
+    else
+      await rejects(
+        a.authorizeStage2Request(request, f.port),
+        "INVALID_INPUT",
+        413,
+      );
+    assert.equal(request.bodyUsed, false);
+  }
+});
 test("missing grants schema or corrupt profile fails closed; revoked session cannot revalidate", async (t) => {
   const f = await fixture(t),
     p = await f.principal(U1);

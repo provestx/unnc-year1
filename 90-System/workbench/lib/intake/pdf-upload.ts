@@ -2,6 +2,7 @@ import type { PDFDocumentProxy } from "pdfjs-dist";
 import { IntakeClientError } from "./client";
 import { PdfDocumentParser, type PdfJsAdapter } from "./parsing";
 import { IntakeError } from "./errors";
+import { MAX_NEW_UPLOAD_BYTES } from "./upload-limits";
 import { ordinaryCombinedLimit } from "./upload-limits";
 
 export function selectPreparedPdfImages(
@@ -18,7 +19,8 @@ export function selectPreparedPdfImages(
       ? 100 * 1024 * 1024
       : ordinaryCombinedLimit(fileSize, "source.pdf")) - fileSize,
   );
-  if (fileSize > 100_000_000) throw new IntakeError("INVALID_INPUT", 413);
+  if (fileSize > MAX_NEW_UPLOAD_BYTES)
+    throw new IntakeError("INVALID_INPUT", 413);
   if (!Number.isSafeInteger(fileSize) || fileSize < 1 || available < 1)
     throw new IntakeError("INVALID_INPUT", 413);
   const chosen = pages.map(({ png }) => png);
@@ -64,7 +66,7 @@ export async function fitPreparedPdfImages(
   if (
     !Number.isSafeInteger(fileSize) ||
     fileSize < 1 ||
-    fileSize > 100_000_000 ||
+    fileSize > MAX_NEW_UPLOAD_BYTES ||
     (!allowLarge && fileSize > 20 * 1024 * 1024)
   )
     throw new IntakeError("INVALID_INPUT", 413);
@@ -211,7 +213,8 @@ async function preparePdfUploadDetails(
       );
     };
     if (allowLarge && file.size > 20 * 1024 * 1024) {
-      if (file.size > 100_000_000) throw new IntakeError("INVALID_INPUT", 413);
+      if (file.size > MAX_NEW_UPLOAD_BYTES)
+        throw new IntakeError("INVALID_INPUT", 413);
       // PDF.js may still allocate a buffer for its range cache in the browser;
       // the server never buffers the original or trusts these screenshots as
       // proof that the rendering was faithful.

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { account, bytesHash, requestHash } from "../../lib/intake/primitives";
 import { IntakeError } from "../../lib/intake/errors";
+import { MAX_NEW_UPLOAD_BYTES } from "../../lib/intake/upload-limits";
 import {
   sha256,
   uuid,
@@ -177,6 +178,13 @@ export class LargeUploadService {
     raw: LargeUploadInput,
   ): Promise<LargeUploadState> {
     const { ownerId, input, hash } = await this.bound(principal, raw);
+    // Previously created larger uploads remain readable and replayable; a
+    // new operation may not exceed the current upload limit.
+    if (input.byteLength > MAX_NEW_UPLOAD_BYTES) {
+      const existing = await this.repository.read(ownerId, input.operationId);
+      if (!existing) throw new IntakeError("INVALID_INPUT", 413);
+      return this.current(principal, input);
+    }
     // Only start formats for which the isolated parser is explicitly bound.
     // Existing states remain readable for recovery regardless of this gate.
     if (

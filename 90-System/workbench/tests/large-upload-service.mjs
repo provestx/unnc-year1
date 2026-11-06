@@ -51,6 +51,55 @@ const {
 } = await import(pathToFileURL(path.join(temp, "bundle.mjs")));
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 
+test("new uploads above 90 MB are rejected before reservation or browser hashing", async () => {
+  const who = principal();
+  let reservations = 0;
+  const service = new LargeUploadService(
+    {
+      async read() {
+        return null;
+      },
+      async createOrRead() {
+        reservations++;
+        throw Error("unexpected reservation");
+      },
+    },
+    {},
+  );
+  const input = {
+    operationId: randomUUID(),
+    filename: "synthetic.pdf",
+    byteLength: 90_000_001,
+    originalSha256: "a".repeat(64),
+    courseId: randomUUID(),
+    generateExercises: false,
+    reviewBeforeArchive: true,
+  };
+  await assert.rejects(
+    service.start(who, input),
+    (error) => error.code === "INVALID_INPUT" && error.status === 413,
+  );
+  assert.equal(reservations, 0);
+  const file = new File([new Uint8Array(90_000_001)], "synthetic.pdf");
+  let reads = 0;
+  file.slice = () => {
+    reads++;
+    throw Error("unexpected read");
+  };
+  await assert.rejects(
+    stageLargeUpload(file, {
+      operationId: input.operationId,
+      courseId: input.courseId,
+      generateExercises: false,
+      reviewBeforeArchive: true,
+      csrfToken: "fixture",
+      signal: new AbortController().signal,
+    }),
+    { code: "INVALID_INPUT" },
+  );
+  assert.equal(reads, 0);
+});
+
 test("digest cache is per file and never retains an interrupted calculation", async () => {
   const bytes = Uint8Array.of(1, 2, 3),
     file = new File([bytes], "same.pdf");

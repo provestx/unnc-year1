@@ -21,6 +21,7 @@ import {
   stageLargeUpload,
 } from "../lib/intake/large-upload-client";
 import { requireLargeUploadAvailability } from "../lib/intake/large-upload-availability";
+import { MAX_NEW_UPLOAD_BYTES } from "../lib/intake/upload-limits";
 import { uploadErrorMessage } from "../lib/intake/upload-error";
 import {
   uuid,
@@ -108,7 +109,7 @@ function selectedFile(input: UploadInput) {
     throw new IntakeClientError("INVALID_INPUT", false, null, "filename");
   if (!file.size)
     throw new IntakeClientError("INVALID_INPUT", false, null, "empty");
-  if (file.size > 100_000_000)
+  if (file.size > MAX_NEW_UPLOAD_BYTES)
     throw new IntakeClientError("INVALID_INPUT", false, null, "file_size");
   if (
     !uuid.safeParse(courseId).success ||

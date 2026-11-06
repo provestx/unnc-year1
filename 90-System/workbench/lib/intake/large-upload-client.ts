@@ -3,6 +3,7 @@ import { bytesToHex } from "@noble/hashes/utils.js";
 import { z } from "zod";
 import { CONTRACT_VERSION, sha256, uuid } from "../stage2-contracts";
 import { IntakeClientError } from "./client";
+import { MAX_NEW_UPLOAD_BYTES } from "./upload-limits";
 
 const PART_BYTES = 5 * 1024 * 1024;
 const MAX_BYTES = 100_000_000;
@@ -95,7 +96,7 @@ export async function stageLargeUpload(
     !/^[^\x00-\x1f\x7f/\\]+$/.test(file.name) ||
     !/\.(?:pdf|docx|pptx|png|jpe?g)$/i.test(file.name) ||
     file.size < 1 ||
-    file.size > MAX_BYTES
+    file.size > MAX_NEW_UPLOAD_BYTES
   )
     throw new IntakeClientError("INVALID_INPUT");
   const checkAbort = () => {
