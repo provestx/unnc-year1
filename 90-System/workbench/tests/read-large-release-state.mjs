@@ -77,6 +77,14 @@ test("inspects the uploaded candidate with GETs and reports fixed booleans", asy
   const result = await readLargeReleaseState({ query, read });
   assert.deepEqual(result.candidate_checks, {
     closed_bindings_valid: false,
+    source_message_matches: false,
+    unique_binding_names: false,
+    browser_binding_valid: false,
+    database_binding_valid: false,
+    originals_binding_valid: false,
+    clean_binding_valid: false,
+    assets_binding_valid: false,
+    upload_flags_closed: false,
     retained_configuration_matches: false,
   });
 });
