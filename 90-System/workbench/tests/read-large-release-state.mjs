@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readLargeReleaseState } from "../scripts/read-large-release-state.mjs";
 
 test("reads only fixed release metadata and does not expose other fields", async () => {
-  const id = "227e2285-b8f4-44b3-8a39-8c391120c3c8";
+  const id = "11111111-1111-4111-8111-111111111111";
   const query = async (sql) => {
     assert.match(sql, /^SELECT /);
     assert.doesNotMatch(sql, /\b(UPDATE|DELETE|INSERT|ALTER)\b/i);
@@ -51,8 +51,8 @@ test("reads only fixed release metadata and does not expose other fields", async
 });
 
 test("inspects the uploaded candidate with GETs and reports fixed booleans", async () => {
-  const active = "227e2285-b8f4-44b3-8a39-8c391120c3c8";
-  const candidate = "4cd1d850-c3a7-41d3-b901-44d0a1baa8b0";
+  const active = "11111111-1111-4111-8111-111111111111";
+  const candidate = "22222222-2222-4222-8222-222222222222";
   const query = async () => ({
     results: [
       {
