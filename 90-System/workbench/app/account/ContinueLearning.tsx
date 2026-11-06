@@ -73,6 +73,7 @@ export function ContinueLearning({
       });
       const history = await readSharedLearningHistory({
         accountId: principal.accountId,
+        grantRevision: principal.grantRevision,
         csrfToken,
         signal,
       });

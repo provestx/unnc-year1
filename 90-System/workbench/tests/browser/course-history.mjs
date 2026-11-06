@@ -1,6 +1,7 @@
 // Explicit legacy read-only history is exercised with real native cookies and isolated synthetic D1.
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import crypto from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import net from "node:net";
@@ -141,7 +142,7 @@ async function login(page, username) {
   await page.locator(".page-heading").waitFor();
 }
 async function revealLegacyHistory(page) {
-  const summary = page.getByText("旧版练习记录（只读）", { exact: true });
+  const summary = page.getByText("较早的作答记录（只读）", { exact: true });
   await summary.waitFor();
   if (!(await summary.evaluate((element) => element.parentElement.open)))
     await summary.click();
@@ -396,23 +397,18 @@ try {
         ),
         false,
       );
-      assert.ok(
-        await a
-          .getByRole("button", { name: "本轮只读", exact: true })
-          .isDisabled(),
-      );
-      assert.ok(
-        await a
-          .getByRole("button", { name: "移入回收站", exact: true })
-          .isDisabled(),
-      );
       await a
-        .getByRole("button", { name: "移入回收站", exact: true })
-        .evaluate((button) => button.click());
-      assert.equal(
-        await a.getByRole("button", { name: "确认归档", exact: true }).count(),
-        0,
-      );
+        .getByText(
+          "这份早期记录仅供查看，原答和已保存的反馈保留。继续学习请从当前课程资料开始。",
+          { exact: true },
+        )
+        .waitFor();
+      for (const name of ["移入回收站", "确认归档", "恢复记录"]) {
+        assert.equal(
+          await a.getByRole("button", { name, exact: true }).count(),
+          0,
+        );
+      }
       await shot(a, "history-detail-readonly-desktop.png");
       for (const route of ["/api/local/history/archive", "/api/local/sessions"])
         assert.equal(
@@ -502,26 +498,24 @@ try {
       await records(a, 1);
       // The record list and per-course metadata finish independently.
       await a
-        .getByRole("button", { name: "查看 MATH 回收站", exact: true })
+        .getByRole("button", { name: "查看 MATH 已归档记录", exact: true })
         .getByText(/1 轮练习/)
         .waitFor();
       assert.match(
         await a
-          .getByRole("button", { name: "查看 MATH 回收站", exact: true })
+          .getByRole("button", { name: "查看 MATH 已归档记录", exact: true })
           .innerText(),
         /1 轮练习/,
       );
       await a
-        .getByRole("button", { name: "查看 MATH 回收站", exact: true })
+        .getByRole("button", { name: "查看 MATH 已归档记录", exact: true })
         .click();
       await a.waitForURL("**/history/course/MATH?trash=true");
       await records(a, 1);
       await a.locator(".history-record").first().click();
-      await a.getByRole("button", { name: "恢复记录", exact: true }).waitFor();
-      assert.ok(
-        await a
-          .getByRole("button", { name: "恢复记录", exact: true })
-          .isDisabled(),
+      assert.equal(
+        await a.getByRole("button", { name: "恢复记录", exact: true }).count(),
+        0,
       );
       assert.match(
         await a.getByRole("dialog").innerText(),
@@ -529,7 +523,9 @@ try {
       );
       await closeDialog(a);
       await shot(a, "history-trash-course-desktop.png");
-      await a.getByRole("button", { name: "返回回收站", exact: true }).click();
+      await a
+        .getByRole("button", { name: "返回已归档记录", exact: true })
+        .click();
       await a.waitForURL(url + "/history?trash=true");
       await reloadHistory(a);
       await records(a, 1);
@@ -549,9 +545,7 @@ try {
       });
       const start = requests.length;
       await historyPage(a, url + "/history/course/MATH?trash=true");
-      await a
-        .getByText("正在检查此账号历史与回收站可用状态…", { exact: true })
-        .waitFor();
+      await a.getByText("正在读取历史记录可用状态…", { exact: true }).waitFor();
       assert.deepEqual(
         requests
           .slice(start)
@@ -574,9 +568,12 @@ try {
       const failureStart = requests.length;
       await historyPage(a, url + "/history/course/MATH?trash=true");
       await a
-        .getByText("此账号历史与回收站暂时不可用，请稍后重试。原记录仍保留。", {
-          exact: true,
-        })
+        .getByText(
+          "此账号历史与已归档记录暂时不可用，请稍后重试。原记录仍保留。",
+          {
+            exact: true,
+          },
+        )
         .waitFor();
       assert.equal(await a.locator(".history-record").count(), 0);
       assert.deepEqual(
@@ -594,7 +591,7 @@ try {
       await shot(a, "history-trash-unavailable-desktop.png");
       await a.unroute("**/api/local/history/capabilities?*");
       await a
-        .getByRole("button", { name: "重新检查回收站", exact: true })
+        .getByRole("button", { name: "重新检查已归档记录", exact: true })
         .click();
       await records(a, 1);
     },
@@ -631,7 +628,7 @@ try {
       assert.equal(new URL(b.url()).pathname, "/history/course/ECON");
       await shot(b, "history-course-mobile.png");
       await b.locator(".history-record").first().click();
-      await b.getByRole("button", { name: "本轮只读", exact: true }).waitFor();
+      await b.locator(".history-readonly-note").waitFor();
       assert.match(
         await b.getByRole("dialog").innerText(),
         /BOB_ONLY_SYNTHETIC/,
@@ -645,7 +642,7 @@ try {
       await shot(b, "history-detail-mobile.png");
       await b.keyboard.press("Escape");
       await b.locator(".history-dialog").waitFor({ state: "detached" });
-      await b.getByRole("button", { name: "回收站", exact: true }).click();
+      await b.getByRole("button", { name: "已归档记录", exact: true }).click();
       await records(b, 1);
       await shot(b, "history-trash-course-mobile.png");
       await b
@@ -856,7 +853,9 @@ try {
       try {
         await historyPage(q, url + "/history/course/MATH");
         await requested;
-        await q.getByText("正在读取练习记录…", { exact: true }).waitFor();
+        await q
+          .locator(".history-list .content-loading[role=status]")
+          .waitFor();
         await q.clock.fastForward(15001);
         await q
           .locator(".history-error[role=alert]")
@@ -1009,19 +1008,43 @@ try {
   const preview = await context(),
     p = preview.page;
   await check(
-    "旧 preview 会话返回登录页，直接课程历史不读取 admin 私有数据，历史 API 保持 403",
+    "旧 preview 会话返回登录页，直接课程历史不读取 admin 私有数据，历史 API 拒绝访问",
     async () => {
+      // Seed a signed legacy preview cookie using this disposable fixture's
+      // synthetic key; the current login form no longer offers legacy login.
+      const payload = "preview." + (Math.floor(Date.now() / 1000) + 3600);
+      const signature = crypto
+        .createHmac("sha256", credentials.legacySessionKey)
+        .update(payload)
+        .digest("hex");
+      await preview.ctx.addCookies([
+        {
+          name: "workbench-local",
+          value: payload + "." + signature,
+          url,
+          httpOnly: true,
+          sameSite: "Strict",
+        },
+        {
+          name: "__Host-workbench",
+          value: payload + "." + signature,
+          url: url.replace("http:", "https:"),
+          secure: true,
+          httpOnly: true,
+          sameSite: "Strict",
+        },
+      ]);
+      const legacyIdentity = await preview.ctx.request.get(url + "/auth/me");
+      assert.equal(legacyIdentity.status(), 200);
+      assert.equal((await legacyIdentity.json()).account.role, "preview");
+      assert.equal(
+        (await preview.ctx.request.get(url + "/api/local/history")).status(),
+        403,
+      );
       await p.goto(url + "/auth/login");
-      await p.getByLabel("用户名", { exact: true }).fill("preview");
-      await p.getByLabel("密码", { exact: true }).fill(credentials.preview);
-      const oldSession = p.waitForResponse(
-        (response) => new URL(response.url()).pathname === "/auth/me",
-      );
-      await p.getByRole("button", { name: "进入工作台", exact: true }).click();
-      await oldSession;
-      await p.waitForURL(
-        (destination) => destination.pathname === "/auth/login",
-      );
+      await p
+        .getByRole("button", { name: "进入工作台", exact: true })
+        .waitFor();
       const start = requests.length;
       await p.goto(url + "/history/course/MATH?hsid=" + aliceId);
       await p.waitForURL(
@@ -1041,8 +1064,11 @@ try {
         "/api/local/history/session?id=" + aliceId,
         "/api/local/history/question?question=SHARED-RQ01",
         "/api/local/history/capabilities",
-      ])
-        await get(preview.ctx, route, 403);
+      ]) {
+        const response = await preview.ctx.request.get(url + route);
+        assert.ok([401, 403].includes(response.status()));
+        assert.doesNotMatch(await response.text(), /ALICE_ONLY_SYNTHETIC/);
+      }
     },
   );
   await check(

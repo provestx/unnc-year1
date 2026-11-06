@@ -8,15 +8,11 @@ import {
 } from "../../hooks/use-retained-state";
 import {
   canUsePrivateLearning,
-  createLearningClient,
   type LearningHistory,
 } from "../../lib/learning/client";
+import { readSharedLearningHistory } from "../../lib/learning/shared-history";
 import type { TrustedPrincipal } from "../../lib/stage2-contracts";
-import {
-  READ_SCOPE_REQUEST,
-  PrivateReadScopeError,
-  scopedPrivateReadResponse,
-} from "../../lib/private-read-scope";
+import { PrivateReadScopeError } from "../../lib/private-read-scope";
 
 const discardIdentityFailure = (error: unknown) =>
   error instanceof PrivateReadScopeError ||
@@ -46,24 +42,12 @@ export function HistoryWarmup({
   const load = useCallback(
     async (signal: AbortSignal) => {
       const accept = beginHistoryRead();
-      const scope = { ownerId: accountId, grantRevision };
-      const history = await createLearningClient({
+      const history = await readSharedLearningHistory({
         accountId,
+        grantRevision,
         csrfToken,
         signal,
-        fetch: async (input, init) => {
-          const headers = new Headers(init?.headers);
-          headers.set(READ_SCOPE_REQUEST, "1");
-          const response = await fetch(input, { ...init, headers });
-          if (response.status === 401 || response.status === 403)
-            throw Object.assign(new Error("History access unavailable"), {
-              status: response.status,
-            });
-          return scopedPrivateReadResponse(response, scope, () =>
-            signal.aborted ? null : scope,
-          );
-        },
-      }).history();
+      });
       if (signal.aborted || !accept(history))
         throw new Error("Read superseded");
       return history;

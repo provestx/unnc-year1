@@ -385,7 +385,7 @@ test("actual scheduled Worker refuses erased execution when runtime is absent, d
     "./access/account-lifecycle":
       'export const bindAccountLifecycle=()=>{throw Error("unexpected fetch-only lifecycle")}',
     "./stage2-runtime":
-      "export const consumeStage2ParseBatch=()=>{},reconcileScheduledStage2=()=>{}",
+      "export const consumeStage2ParseBatch=()=>{},reconcileScheduledStage2=()=>{},stage2Runtime=()=>null",
     "./production-assembly":
       'export const ensureConfiguredProductionRuntime=async env=>{if(env.RUNTIME==="throw")throw Error("synthetic");return env.RUNTIME==="ready"?{}:undefined}',
     "./access/site-maintenance":

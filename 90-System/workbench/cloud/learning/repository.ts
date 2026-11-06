@@ -873,8 +873,15 @@ export class D1LearningRepository implements LearningRepository {
       return checkpoint(`(SELECT * FROM (${check.sql}))=1`, check.bindings);
     });
   }
-  private decodeSession(row: SessionRow): LearningSession {
-    const value = parsed(sessionSchema, row.payload);
+  private decodeSession(row: SessionRow, projected?: unknown): LearningSession {
+    const value =
+      projected === undefined
+        ? parsed(sessionSchema, row.payload)
+        : (() => {
+            const checked = sessionSchema.safeParse(projected);
+            if (!checked.success) throw unavailable();
+            return checked.data;
+          })();
     if (
       value.ownerId !== row.owner_id ||
       value.sessionId !== row.session_id ||
@@ -1027,13 +1034,29 @@ export class D1LearningRepository implements LearningRepository {
       const result = await timeLearning("db_read", () =>
         this.db
           .prepare(
-            `SELECT owner_id,session_id,revision,state,created_at,updated_at,payload FROM private_learning_sessions
+            `WITH selected AS MATERIALIZED (SELECT owner_id,session_id,revision,state,created_at,updated_at,payload FROM private_learning_sessions
              WHERE owner_id=? AND json_extract(payload,'$.erased') IS NOT 1
              AND (? IS NULL OR (?='drill' AND json_extract(payload,'$.mode')='drill') OR (? IN ('practice','understanding') AND CASE WHEN json_extract(payload,'$.mode')='understanding' THEN 'understanding' ELSE 'practice' END=?))
              AND (?=0 OR state='active')
              AND (? IS NULL OR json_extract(payload,'$.source.selection.materialVersionId')=?)
              AND (? IS NULL OR updated_at < ? OR (updated_at=? AND session_id>?))
-             ORDER BY updated_at DESC,session_id LIMIT ?`,
+             ORDER BY updated_at DESC,session_id LIMIT ?),
+             compacted AS MATERIALIZED (SELECT *, CASE WHEN json_type(payload,'$.job.validatedGrade.items')='array'
+               AND length(json_extract(payload,'$.job.validatedGrade.items'))>=8192
+               THEN (SELECT json_group_array(CASE WHEN item.type='object' THEN
+                 (SELECT answer.key FROM json_each(payload,'$.answers') answer
+                  WHERE CASE WHEN answer.type='object' THEN
+                    CASE WHEN json_type(answer.value,'$.grade')='object'
+                      THEN json(json_extract(answer.value,'$.grade'))=json(item.value)
+                      ELSE 0 END ELSE 0 END LIMIT 1)
+                 ELSE NULL END) FROM json_each(payload,'$.job.validatedGrade.items') item)
+               ELSE NULL END AS item_indices FROM selected)
+             SELECT owner_id,session_id,revision,state,created_at,updated_at,
+               CASE WHEN item_indices IS NOT NULL AND NOT EXISTS(SELECT 1 FROM json_each(item_indices) WHERE value IS NULL)
+                 THEN json_remove(payload,'$.job.validatedGrade.items') ELSE payload END AS payload,
+               CASE WHEN item_indices IS NOT NULL AND NOT EXISTS(SELECT 1 FROM json_each(item_indices) WHERE value IS NULL)
+                 THEN item_indices ELSE NULL END AS item_indices
+             FROM compacted ORDER BY updated_at DESC,session_id`,
           )
           .bind(
             ownerId,
@@ -1050,11 +1073,32 @@ export class D1LearningRepository implements LearningRepository {
             options?.cursor?.sessionId ?? options?.before?.sessionId ?? null,
             limit,
           )
-          .all<SessionRow>(),
+          .all<SessionRow & { item_indices: string | null }>(),
       );
       if (!result.success) throw unavailable();
       return result.results.map((row) => {
-        const session = this.decodeSession(row);
+        let session: LearningSession;
+        if (row.item_indices === null) session = this.decodeSession(row);
+        else {
+          // The SQL only removes an item after proving its exact JSON is also
+          // present as an answer grade. Reconstruct before the same strict
+          // session and consistency validation used for full reads.
+          const value = JSON.parse(row.payload);
+          const indices = z
+            .array(z.number().int().nonnegative().max(99))
+            .max(20)
+            .parse(JSON.parse(row.item_indices));
+          if (
+            !Array.isArray(value?.answers) ||
+            !value?.job?.validatedGrade ||
+            indices.some((index) => !value.answers[index]?.grade)
+          )
+            throw unavailable();
+          value.job.validatedGrade.items = indices.map(
+            (index) => value.answers[index].grade,
+          );
+          session = this.decodeSession(row, value);
+        }
         const { sessionId, revision, state, createdAt, updatedAt, mode } =
           session;
         const latest = new Map(

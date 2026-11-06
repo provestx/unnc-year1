@@ -53,7 +53,6 @@ import {
 } from "../components/workbench-navigation";
 import { HomeUploadChooser } from "./home-upload-chooser";
 import { ReviewTaskStart } from "./learning/ReviewTaskStart";
-import { CourseMonitor, WarmCourseMonitor } from "./learning/CourseMonitor";
 import { HistoryWarmup } from "./learning/HistoryWarmup";
 import { TaskCompletion } from "./account/TaskCompletion";
 import { AccountToday } from "./account/AccountToday";
@@ -119,6 +118,13 @@ function lazyView<P extends object>(
 const CoursesView = lazyView<
   Parameters<typeof import("./courses-view").CoursesView>[0]
 >(() => import("./courses-view").then((m) => ({ default: m.CoursesView })));
+const CourseMonitor = lazyView<
+  Parameters<typeof import("./learning/CourseMonitor").CourseMonitor>[0]
+>(() =>
+  import("./learning/CourseMonitor").then((m) => ({
+    default: m.CourseMonitor,
+  })),
+);
 const AccountTasksView = lazyView<
   Parameters<typeof import("./account/tasks-view").AccountTasksView>[0]
 >(() =>
@@ -261,6 +267,8 @@ function WorkbenchContent() {
     [busy, setBusy] = useState(false),
     [taskReadError, setTaskReadError] = useState("");
   const [taskShellOnly, setTaskShellOnly] = useState(false);
+  const [workspaceReadFailed, setWorkspaceReadFailed] = useState(false);
+  const initialWorkspaceStarted = useRef(false);
   const [maintenanceBlocked, setMaintenanceBlocked] = useState(false);
   const [calendarChecking, setCalendarChecking] = useState(false);
   const [calendarView, setCalendarView] = useState<{
@@ -1184,6 +1192,9 @@ function WorkbenchContent() {
   }
   const refresh = useCallback(
     async (showBusy = true) => {
+      initialWorkspaceStarted.current = true;
+      setWorkspaceReadFailed(false);
+      setError("");
       const sequence = ++readSequence.current;
       if (showBusy) setBusy(true);
       const controller = new AbortController(),
@@ -1200,7 +1211,12 @@ function WorkbenchContent() {
           return false;
         }
         const d = (await r.json()) as Data & { error: string };
-        if (!r.ok) throw new Error(d.error);
+        if (!r.ok)
+          throw new Error(
+            typeof d.error === "string" && d.error.trim()
+              ? d.error
+              : "服务暂时不可用，请重试",
+          );
         if (
           d.account &&
           sessionIdentity.current &&
@@ -1228,12 +1244,17 @@ function WorkbenchContent() {
         }
         return false;
       } catch (e) {
-        if (sequence === readSequence.current)
+        if (sequence === readSequence.current) {
+          initialWorkspaceStarted.current = false;
+          setWorkspaceReadFailed(true);
           setError(
-            e instanceof Error && e.name !== "AbortError"
-              ? e.message
-              : "状态读取超时，请重试",
+            e instanceof Error && e.name === "AbortError"
+              ? "状态读取超时，请重试"
+              : e instanceof Error && e.message
+                ? e.message
+                : "服务暂时不可用，请重试",
           );
+        }
         return false;
       } finally {
         clearTimeout(timeout);
@@ -1633,11 +1654,36 @@ function WorkbenchContent() {
       window.removeEventListener("workbench-result-removed", clear);
     };
   }, []);
-  // Initial data fetch owns the loading indicator until its asynchronous response.
+  // Let the authenticated task shell paint before starting the full catalog.
+  // Other routes need the full workspace immediately; the fallback also covers
+  // older accounts for which a task-only read is unavailable.
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void refresh();
-  }, [refresh]);
+    if (initialWorkspaceStarted.current) return;
+    if (view !== "today") {
+      let cancelled = false;
+      queueMicrotask(() => {
+        if (!cancelled && !initialWorkspaceStarted.current) void refresh();
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+    let firstFrame = 0,
+      secondFrame = 0;
+    const start = () => {
+      if (!initialWorkspaceStarted.current) void refresh(false);
+    };
+    const fallback = window.setTimeout(start, 2000);
+    if (data)
+      firstFrame = requestAnimationFrame(() => {
+        secondFrame = requestAnimationFrame(start);
+      });
+    return () => {
+      window.clearTimeout(fallback);
+      cancelAnimationFrame(firstFrame);
+      cancelAnimationFrame(secondFrame);
+    };
+  }, [refresh, view, data]);
   useEffect(() => {
     let active = true,
       validationSequence = 0,
@@ -2421,13 +2467,27 @@ function WorkbenchContent() {
                   </Button>
                 </div>
               )}
+              {workspaceReadFailed && (
+                <div role="alert" className="error-box">
+                  课程与资料读取失败：{error || "请重试。"}
+                  <Button
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => void refresh()}
+                  >
+                    重试读取课程与资料
+                  </Button>
+                </div>
+              )}
               {leaveNotice && (
                 <p className="sync-warning" role="status">
                   {leaveNotice}
                 </p>
               )}
               {taskShellOnly && view !== "today" ? (
-                <p role="status">{error || "正在读取课程与资料…"}</p>
+                workspaceReadFailed ? null : (
+                  <p role="status">正在读取课程与资料…</p>
+                )
               ) : !data ? null : (
                 <WorkbenchPageTransition
                   location={location}
@@ -2619,12 +2679,6 @@ function WorkbenchContent() {
                       principal={stage2.principal}
                       csrfToken={accountSession.csrfToken}
                       enabled={view !== "history" && view !== "practice"}
-                    />
-                  )}
-                  {stage2 && accountSession?.csrfToken && (
-                    <WarmCourseMonitor
-                      principal={stage2.principal}
-                      csrfToken={accountSession.csrfToken}
                     />
                   )}
                   {view === "monitor" &&

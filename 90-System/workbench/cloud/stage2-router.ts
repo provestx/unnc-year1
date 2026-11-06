@@ -817,10 +817,15 @@ async function dispatch(
       );
     }
     if (path.endsWith("/monitor")) {
-      query(url, z.object({}).strict());
+      const input = query(
+        url,
+        z.object({ courseId: uuid.optional() }).strict(),
+      );
       return learningJson({
-        monitor: await learning.readMonitoring(principal, () =>
-          requireAdapter(adapters.materialLibrary)(principal),
+        monitor: await learning.readMonitoring(
+          principal,
+          () => requireAdapter(adapters.materialLibrary)(principal),
+          input.courseId,
         ),
       });
     }

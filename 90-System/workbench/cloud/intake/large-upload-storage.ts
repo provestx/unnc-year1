@@ -217,16 +217,25 @@ export async function largeUploadOriginalId(
   return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
 }
 
+// Reuse only within the same Worker isolate and exact bucket binding. The cache
+// contains version proofs, never file bytes, and is bounded by the adapter.
+const verifiedVersionsByBucket = new WeakMap<R2Bucket, Map<string, string>>();
+
 export class R2LargeUploadStorage {
-  // Instance-local only: a restart or eviction always performs full hashing.
-  // Every reuse checks the immutable R2 version before issuing a fresh proof.
-  private readonly verifiedOriginalVersions = new Map<string, string>();
+  private readonly verifiedOriginalVersions: Map<string, string>;
   constructor(
     private readonly bucket: R2Bucket,
     private readonly beforeWrite?: () => Promise<void>,
     private readonly writeGate?: { run<T>(work: () => Promise<T>): Promise<T> },
     private readonly isolatedOriginals = false,
-  ) {}
+  ) {
+    let versions = verifiedVersionsByBucket.get(bucket);
+    if (!versions) {
+      versions = new Map();
+      verifiedVersionsByBucket.set(bucket, versions);
+    }
+    this.verifiedOriginalVersions = versions;
+  }
 
   originalKey(ownerId: string, originalId: string): string {
     if (!uuid.safeParse(ownerId).success || !uuid.safeParse(originalId).success)
@@ -555,22 +564,35 @@ export class R2LargeUploadStorage {
     const key = largeOriginalKey(original),
       binding = originalBinding(original),
       cached = this.verifiedOriginalVersions.get(binding);
-    if (cached) {
-      const object = await this.bucket.head(key);
-      if (signal?.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
-      if (object?.size === original.byteLength && object.version === cached) {
-        this.verifiedOriginalVersions.delete(binding);
-        this.verifiedOriginalVersions.set(binding, cached);
-        const proof = Object.freeze({}) as VerifiedOriginal;
-        verifiedOriginals.set(proof, {
-          binding,
-          version: cached,
-          bucket: this.bucket,
-        });
-        return proof;
-      }
+    const metadata = await this.bucket.head(key);
+    if (signal?.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
+    if (!metadata || metadata.size !== original.byteLength || !metadata.version)
+      return null;
+    const nativeSha = metadata.checksums?.sha256;
+    const matchesNativeSha =
+      nativeSha instanceof ArrayBuffer &&
+      nativeSha.byteLength === 32 &&
+      bytesToHex(new Uint8Array(nativeSha)) === original.serverSha256;
+    if (nativeSha && !matchesNativeSha) return null;
+    // R2 verifies SHA-256 supplied to put(), and binds that checksum to this
+    // immutable object version. Legacy objects without one still require a
+    // full read and digest before any range can be served.
+    if (metadata.version === cached || matchesNativeSha) {
       this.verifiedOriginalVersions.delete(binding);
+      this.verifiedOriginalVersions.set(binding, metadata.version);
+      if (this.verifiedOriginalVersions.size > 32)
+        this.verifiedOriginalVersions.delete(
+          this.verifiedOriginalVersions.keys().next().value!,
+        );
+      const proof = Object.freeze({}) as VerifiedOriginal;
+      verifiedOriginals.set(proof, {
+        binding,
+        version: metadata.version,
+        bucket: this.bucket,
+      });
+      return proof;
     }
+    this.verifiedOriginalVersions.delete(binding);
     const object = await this.bucket.get(key);
     if (!object) return null;
     if (

@@ -58,7 +58,9 @@ test("verified original cache reuses only the same owner, bytes and current immu
   assert.ok(await storage.verifyOriginal(original));
   assert.ok(await storage.verifyOriginal(original));
   assert.equal(gets, 1);
-  assert.equal(heads, 1);
+  assert.equal(heads, 2);
+  assert.ok(await new R2LargeUploadStorage(bucket).verifyOriginal(original));
+  assert.equal(gets, 1, "a new adapter can reuse the verified bucket version");
   version = "v2";
   assert.ok(await storage.verifyOriginal(original));
   assert.equal(gets, 2);
@@ -73,6 +75,62 @@ test("verified original cache reuses only the same owner, bytes and current immu
   );
   const fresh = new R2LargeUploadStorage(bucket);
   assert.equal(await fresh.verifyOriginal(original), null);
+});
+
+test("native SHA-256 verifies the current R2 version without a full read", async () => {
+  const bytes = Buffer.from("synthetic document");
+  const digest = createHash("sha256").update(bytes).digest();
+  let version = "v1",
+    checksum = digest,
+    fullReads = 0;
+  const bucket = {
+    async head() {
+      return {
+        size: bytes.length,
+        version,
+        checksums: { sha256: Uint8Array.from(checksum).buffer },
+      };
+    },
+    async get(_key, options) {
+      if (!options?.range) fullReads++;
+      const value = options?.range
+        ? bytes.subarray(
+            options.range.offset,
+            options.range.offset + options.range.length,
+          )
+        : bytes;
+      return {
+        size: bytes.length,
+        version,
+        body: new ReadableStream({
+          start(c) {
+            c.enqueue(value);
+            c.close();
+          },
+        }),
+      };
+    },
+  };
+  const original = {
+    ownerId: randomUUID(),
+    originalId: randomUUID(),
+    byteLength: bytes.length,
+    serverSha256: digest.toString("hex"),
+    isolated: true,
+  };
+  const storage = new R2LargeUploadStorage(bucket);
+  const proof = await storage.verifyOriginal(original);
+  assert.ok(proof);
+  assert.equal(fullReads, 0);
+  assert.deepEqual(
+    await storage.readOriginalRange(original, proof, 1, 3),
+    Uint8Array.from(bytes.subarray(1, 4)),
+  );
+  version = "v2";
+  await assert.rejects(storage.readOriginalRange(original, proof, 1, 3));
+  checksum = Buffer.alloc(32);
+  assert.equal(await storage.verifyOriginal(original), null);
+  assert.equal(fullReads, 0);
 });
 
 test("range Office candidate uses immutable owner-bound R2 proof and rejects substitution", async (t) => {
@@ -103,7 +161,11 @@ test("range Office candidate uses immutable owner-bound R2 proof and rejects sub
     isolated: true,
   };
   const key = isolatedLargeOriginalKey(original.ownerId, original.originalId);
-  await bucket.put(key, bytes);
+  await bucket.put(key, bytes, { sha256: original.serverSha256 });
+  assert.equal(
+    Buffer.from((await bucket.head(key)).checksums.sha256).toString("hex"),
+    original.serverSha256,
+  );
   const proof = await storage.verifyOriginal(original);
   assert.ok(proof);
   const source = verifiedLargeRangeSource(

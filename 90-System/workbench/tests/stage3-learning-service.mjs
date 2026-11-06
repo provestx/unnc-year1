@@ -436,10 +436,19 @@ for (const [name, change] of [
         "SOURCE_UNAVAILABLE",
         403,
       );
-      await rejects(
-        f.service.open(f.alice, openRequest),
-        "SOURCE_UNAVAILABLE",
-        403,
+      // A matching committed open receipt remains replayable without exposing
+      // the source or creating a second session; new reads/writes stay gated.
+      const sessionCount = f.sql
+        .prepare("SELECT COUNT(*) AS n FROM private_learning_sessions")
+        .get().n;
+      const replay = await f.service.open(f.alice, openRequest);
+      assert.deepEqual(replay, opened);
+      assert.equal(Object.hasOwn(replay, "source"), false);
+      assert.equal(
+        f.sql
+          .prepare("SELECT COUNT(*) AS n FROM private_learning_sessions")
+          .get().n,
+        sessionCount,
       );
       await rejects(
         f.service.saveAnswer(f.alice, saveRequest),
@@ -759,12 +768,30 @@ for (const action of ["cancel", "edit", "revoke", "source", "grant"])
       const current = await f.service.readSession(f.alice, q.receipt.sessionId);
       if (action === "cancel")
         await f.service.cancelGrade(f.alice, mutation(current));
-      if (action === "edit")
-        await f.service.saveAnswer(f.alice, {
-          ...mutation(current),
-          questionId: "SYN-Q1",
-          answer: "replacement synthetic answer",
-        });
+      if (action === "edit") {
+        const before = await f.repository.session(aliceId, q.receipt.sessionId);
+        await rejects(
+          f.service.saveAnswer(f.alice, {
+            ...mutation(current),
+            questionId: "SYN-Q1",
+            answer: "replacement synthetic answer",
+          }),
+          "REVISION_CONFLICT",
+          409,
+        );
+        assert.deepEqual(
+          await f.repository.session(aliceId, q.receipt.sessionId),
+          before,
+        );
+        release.resolve();
+        const completed = await outcome;
+        assert.ok(completed.value);
+        const actual = await f.repository.session(aliceId, q.receipt.sessionId);
+        assert.ok(actual.answers.every((answer) => answer.grade !== null));
+        assert.equal(f.counters.sends, 1);
+        assert.equal(f.counters.settlements[0].state, "reported");
+        return;
+      }
       if (action === "revoke") await f.revoke();
       if (action === "source") f.eligible(false);
       if (action === "grant")
@@ -813,8 +840,9 @@ test("cancelled possibly-sent mixed question attempt cannot resend an unchanged 
     .catch((error) => error);
   await entered.promise;
   const current = await f.service.readSession(f.alice, receipt.sessionId);
+  const cancelReceipt = await f.service.cancelGrade(f.alice, mutation(current));
   const edited = await f.service.saveAnswer(f.alice, {
-    ...mutation(current),
+    ...mutation(cancelReceipt),
     questionId: "SYN-Q1",
     answer: "changed first answer",
   });
@@ -1100,6 +1128,32 @@ test("archive keeps persisted answers and feedback; restore bounded by 30-day re
   );
 });
 
+test("partial recall grades only saved nonempty answers without sending unanswered questions", async (t) => {
+  let sent;
+  const f = await setup(t, {
+    async send(request) {
+      sent = request;
+      return {
+        output: syntheticGrade(request),
+        usage: { inputTokens: 5, outputTokens: 7 },
+      };
+    },
+  });
+  const receipt = await answered(f, f.alice, "SYN-Q1", selection.questionIds);
+  const before = await f.repository.session(aliceId, receipt.sessionId);
+  const request = mutation(receipt);
+  await f.service.requestGrade(f.alice, request);
+  const queued = await f.repository.session(aliceId, receipt.sessionId);
+  assert.deepEqual(queued.job.answerIds, [before.answers[0].answerId]);
+  assert.equal(f.counters.sends, 0);
+  await f.service.executeGrade(f.alice, receipt.sessionId, request.operationId);
+  assert.deepEqual(
+    sent.answers.map((answer) => answer.questionId),
+    ["SYN-Q1"],
+  );
+  assert.equal(f.counters.sends, 1);
+});
+
 test("autosave replaces ungraded drafts, persists clearing, and retains graded originals", async (t) => {
   const f = await setup(t);
   let receipt = await f.service.open(f.alice, {
@@ -1120,16 +1174,15 @@ test("autosave replaces ungraded drafts, persists clearing, and retains graded o
   let session = await f.service.readSession(f.alice, receipt.sessionId);
   assert.equal(session.answers.length, 1);
   assert.equal(session.answers[0].text, "Revised draft");
-  await rejects(
-    f.service.requestGrade(f.alice, mutation(receipt)),
-    "INVALID_INPUT",
-  );
+  assert.equal(session.job, null);
   await save("SYN-Q2", "Second answer");
   await save("SYN-Q1", " ");
-  await rejects(
-    f.service.requestGrade(f.alice, mutation(receipt)),
-    "INVALID_INPUT",
+  session = await f.service.readSession(f.alice, receipt.sessionId);
+  assert.equal(
+    session.answers.find((answer) => answer.questionId === "SYN-Q1").text,
+    " ",
   );
+  assert.equal(session.job, null);
   assert.equal(f.counters.sends, 0);
   assert.equal(f.counters.reserves, 0);
   await save("SYN-Q1", "Final first answer");

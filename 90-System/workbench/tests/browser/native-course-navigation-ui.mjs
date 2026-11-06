@@ -213,6 +213,25 @@ async function open(t, role, display = {}) {
       return json(data());
     if (url.pathname === "/api/local/v2/me")
       return json(principal, { "X-Stage2-Model-Mode": "synthetic" });
+    if (url.pathname === "/api/local/v2/model-status")
+      return json(
+        {
+          contractVersion: version,
+          accountId: account,
+          grantRevision: principal.grantRevision,
+        },
+        { "X-Stage2-Model-Mode": "synthetic" },
+      );
+    if (url.pathname === "/api/local/v2/learning/tutorial-completion")
+      return json({ contractVersion: version, complete: true });
+    if (url.pathname === "/api/local/v2/materials/initial-questions")
+      return json(null);
+    if (url.pathname === "/api/local/v2/course-preferences")
+      return json({
+        contractVersion: version,
+        preferences: [],
+        courses: catalog,
+      });
     if (url.pathname === "/api/local/v2/courses") {
       if (request.method() === "GET")
         return json({ contractVersion: version, courses: catalog });
@@ -431,7 +450,7 @@ async function open(t, role, display = {}) {
     .locator("#workbench-session-validation")
     .waitFor({ state: "detached" });
   await page
-    .locator("details.course-create-disclosure .course-creator")
+    .locator("div.course-create-disclosure")
     .waitFor({ state: "attached" });
   t.after(async () => {
     await page.unrouteAll({ behavior: "wait" });
@@ -453,27 +472,20 @@ async function open(t, role, display = {}) {
 for (const role of ["user", "platform_owner"]) {
   test(`native ${role} top-level creation refreshes private grid/upload choices; task and practice links remain usable`, async (t) => {
     const { page, requests, setQueueState, setImpact } = await open(t, role);
-    const disclosure = page.locator("details.course-create-disclosure");
-    await disclosure.waitFor({ state: "attached" });
-    const summary = disclosure.locator(":scope > summary");
-    if (!(await disclosure.evaluate((element) => element.open)))
-      await summary.click();
+    const openCreator = page.getByRole("button", {
+      name: "新建课程",
+      exact: true,
+    });
+    await openCreator.click();
     const creator = page.getByRole("region", { name: "新建课程", exact: true });
     const name = creator.getByLabel("课程名称", { exact: true });
     await name.fill("Fresh Native Course");
-    await name.evaluate((element) => {
-      window.__courseCreationDraft = element;
-    });
-    await summary.click();
-    assert.equal(await disclosure.evaluate((element) => element.open), false);
-    await summary.click();
+    // A declined close must preserve the draft and avoid creating a course.
+    page.once("dialog", (dialog) => dialog.dismiss());
+    await page
+      .getByRole("button", { name: "关闭新建课程", exact: true })
+      .click();
     assert.equal(await name.inputValue(), "Fresh Native Course");
-    assert.equal(
-      await name.evaluate(
-        (element) => element === window.__courseCreationDraft,
-      ),
-      true,
-    );
     assert.equal(
       requests.filter(
         (item) =>
@@ -484,15 +496,12 @@ for (const role of ["user", "platform_owner"]) {
     await creator
       .getByRole("button", { name: "创建课程", exact: true })
       .click();
-    await page
-      .locator(".course-card")
-      .filter({ hasText: "Fresh Native Course" })
-      .waitFor();
+    await page.waitForURL((url) => url.searchParams.get("course") === courseId);
     assert.ok(
       requests.filter(
         (item) =>
           item.path === "/api/local/v2/courses" && item.method === "GET",
-      ).length >= 2,
+      ).length >= 1,
     );
     assert.equal(
       requests.filter(
@@ -502,22 +511,9 @@ for (const role of ["user", "platform_owner"]) {
       1,
     );
     await page
-      .locator(".course-card")
-      .filter({ hasText: "Fresh Native Course" })
+      .getByRole("button", { name: "全部练习记录", exact: true })
       .click();
-    const practice = page
-      .locator(".course-tabs")
-      .getByRole("button", { name: "练习", exact: true });
-    assert.equal(await practice.isEnabled(), true);
-    await practice.click();
-    await page
-      .getByRole("button", { name: "打开本人的回忆练习 →", exact: true })
-      .click();
-    await page.waitForURL((url) => url.pathname.startsWith("/practice"));
-    await page.locator('.workbench-page[data-page^="practice:"]').waitFor();
-    await page
-      .getByRole("region", { name: "我的私人练习", exact: true })
-      .waitFor();
+    await page.waitForURL((url) => url.pathname === "/history");
     await navigateWorkbench(page, "课程与资料");
     await page
       .locator(".course-card")
@@ -564,12 +560,10 @@ for (const role of ["user", "platform_owner"]) {
       window.__queuedFileInput = element;
       window.__queuedFile = element.files[0];
     });
-    assert.equal(
-      await upload
-        .getByRole("combobox", { name: "课程", exact: true })
-        .inputValue(),
-      courseId,
-    );
+    await upload
+      .locator(".intake-course-current")
+      .getByText("Fresh Native Course", { exact: false })
+      .waitFor();
     await upload
       .getByRole("button", { name: "关闭上传卡片", exact: true })
       .click();
@@ -591,7 +585,12 @@ for (const role of ["user", "platform_owner"]) {
     await navigateWorkbench(page, "处理队列");
     await page.waitForURL((url) => url.pathname === "/processing");
     await page.getByText("队列里还没有资料", { exact: true }).waitFor();
-    await page.getByRole("button", { name: "返回课程", exact: true }).click();
+    await navigateWorkbench(page, "课程与资料");
+    page.once("dialog", (dialog) => dialog.accept());
+    await page
+      .locator(".course-card")
+      .filter({ hasText: "Fresh Native Course" })
+      .click();
     await page.getByRole("button", { name: "上传资料", exact: true }).click();
     await upload.waitFor();
     assert.equal(
@@ -609,6 +608,12 @@ for (const role of ["user", "platform_owner"]) {
     if (role === "platform_owner") await generation.check();
     await page
       .getByRole("button", { name: "上传并加入队列", exact: true })
+      .click();
+    await upload
+      .getByText("上传已接收，可在处理队列查看当前结果。", { exact: true })
+      .waitFor();
+    await upload
+      .getByRole("button", { name: "进入处理队列页面", exact: true })
       .click();
     await page.waitForURL((url) => url.pathname === "/processing");
     await page.getByText("排队中", { exact: true }).waitFor();
@@ -635,7 +640,7 @@ for (const role of ["user", "platform_owner"]) {
           state === "processing"
             ? "处理中"
             : state === "archived"
-              ? "AI 整理内容尚待人工核对。"
+              ? "AI 整理内容尚待人工核对"
               : "结果待确认",
           { exact: state !== "archived" },
         )
@@ -643,6 +648,7 @@ for (const role of ["user", "platform_owner"]) {
         .waitFor();
       if (state === "archived") {
         setImpact(null);
+        await page.getByText("归档详情与管理", { exact: true }).click();
         await page
           .getByRole("button", { name: "管理与删除资料", exact: true })
           .click();
@@ -666,9 +672,7 @@ for (const role of ["user", "platform_owner"]) {
           0,
         );
         setImpact(2);
-        await manage
-          .getByRole("button", { name: "刷新本人材料状态", exact: true })
-          .click();
+        await manage.getByRole("button", { name: "重试", exact: true }).click();
         await manage.getByText(/此资料关联 2 道练习题/).waitFor();
         let withdrawalConfirmation = "";
         page.once("dialog", async (dialog) => {
@@ -702,9 +706,13 @@ for (const role of ["user", "platform_owner"]) {
           requests.filter((item) => item.path.endsWith("/restore")).length,
           1,
         );
-        await manage
-          .getByRole("button", { name: "关闭管理", exact: true })
-          .click();
+        const closeManage = page.getByRole("button", {
+          name: "关闭管理",
+          exact: true,
+        });
+        if (!(await closeManage.isVisible()))
+          await page.getByText("归档详情与管理", { exact: true }).click();
+        await closeManage.click();
       }
     }
     assert.equal(
@@ -717,14 +725,10 @@ for (const role of ["user", "platform_owner"]) {
     await page.getByText("排队中", { exact: true }).waitFor();
     page.once("dialog", (dialog) => dialog.accept());
     await page.getByRole("button", { name: "取消处理", exact: true }).click();
+    // The queue now reconciles an uncertain response with a read-only status
+    // request and does not resend the cancellation when the result is known.
     await page
-      .getByRole("button", { name: "核对本次取消操作", exact: true })
-      .waitFor();
-    await page
-      .getByRole("button", { name: "核对本次取消操作", exact: true })
-      .click();
-    await page
-      .getByText("已核对：处理已取消，历史记录仍保留，不会继续自动归档。", {
+      .getByText("此条待处理记录已移除，原件按原暂存期限保留。", {
         exact: true,
       })
       .waitFor();
@@ -743,7 +747,11 @@ for (const role of ["user", "platform_owner"]) {
         .length,
       1,
     );
-    await page.getByRole("button", { name: "返回课程", exact: true }).click();
+    await navigateWorkbench(page, "课程与资料");
+    await page
+      .locator(".course-card")
+      .filter({ hasText: "Fresh Native Course" })
+      .click();
     const courseReads = requests.filter(
       (item) => item.path === "/api/local/v2/courses" && item.method === "GET",
     ).length;
@@ -780,14 +788,14 @@ for (const role of ["user", "platform_owner"]) {
       requests.some((item) => item.path.startsWith("/api/local/history")),
       false,
     );
-    await page.getByText("旧版练习记录（只读）", { exact: true }).click();
+    await page.getByText("较早的作答记录（只读）", { exact: true }).click();
     await page.locator(".history-view").waitFor();
     assert.ok(
       requests.some((item) => item.path === "/api/local/history/capabilities"),
     );
     assert.equal(
       await page
-        .getByRole("button", { name: "去练习", exact: true })
+        .getByRole("button", { name: "前往当前练习", exact: true })
         .isEnabled(),
       true,
     );
@@ -925,10 +933,9 @@ test("course materials live in the tab and moving tabs preserves the mounted wor
           `four separate vertical rows at ${width}px`,
         );
     }
-    await library
-      .getByRole("navigation", { name: "资料分页", exact: true })
-      .getByText("每页 10 份 · 共 4 份 · 第 1 / 1 页", { exact: true })
-      .waitFor();
+    const pagination = library.locator('nav[aria-label="资料分页"]');
+    assert.equal(await pagination.isHidden(), true);
+    assert.match(await pagination.textContent(), /共 4 份.*第 1 \/ 1 页/);
     await page.screenshot({
       path: path.join(evidence, `course-materials-${width}.png`),
       fullPage: true,
