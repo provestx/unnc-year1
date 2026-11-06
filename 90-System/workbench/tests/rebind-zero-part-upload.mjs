@@ -135,6 +135,132 @@ test("new lease atomically rebinds only the existing zero-part operation and pre
     f.owner,
   );
 });
+test("a reviewed replacement rebinds the same operation to its exact new version and source", async (t) => {
+  const f = fixture(t),
+    replacement = {
+      sourceSha: "b".repeat(40),
+      candidateVersionId: randomUUID(),
+      previousResumeRunId: "41",
+    };
+  f.checkpoint.zeroPartResumeRunId = "41";
+  f.db
+    .prepare(
+      "UPDATE task_sync_state SET payload=? WHERE id='release:large-container-provision:v1'",
+    )
+    .run(JSON.stringify(f.checkpoint));
+  const result = await rebindZeroPartUpload({ ...f.input, replacement });
+  assert.equal(result.operationId, f.operationId);
+  assert.equal(result.sourceSha, replacement.sourceSha);
+  assert.equal(result.candidateVersionId, replacement.candidateVersionId);
+  for (const id of [
+    "range-candidate:run:42",
+    "range-candidate:registration:42",
+    "scan-cutover:release-evidence:v1:42",
+  ]) {
+    const row = JSON.parse(
+      f.db.prepare("SELECT payload FROM task_sync_state WHERE id=?").get(id)
+        .payload,
+    );
+    assert.equal(row.sourceSha, replacement.sourceSha);
+    assert.equal(row.candidateId, replacement.candidateVersionId);
+  }
+  const checkpoint = JSON.parse(
+    f.db
+      .prepare(
+        "SELECT payload FROM task_sync_state WHERE id='release:large-container-provision:v1'",
+      )
+      .get().payload,
+  );
+  assert.equal(checkpoint.sourceSha, replacement.sourceSha);
+  assert.equal(checkpoint.activationVersionId, replacement.candidateVersionId);
+  assert.equal(
+    f.db
+      .prepare("SELECT count(*) n FROM material_large_upload_operations")
+      .get().n,
+    1,
+  );
+});
+test("replacement must identify the prior resume and a different version", async (t) => {
+  for (const mode of ["wrong resume", "same version", "invalid source"]) {
+    const f = fixture(t);
+    f.checkpoint.zeroPartResumeRunId = "41";
+    f.db
+      .prepare(
+        "UPDATE task_sync_state SET payload=? WHERE id='release:large-container-provision:v1'",
+      )
+      .run(JSON.stringify(f.checkpoint));
+    const replacement = {
+      sourceSha: mode === "invalid source" ? "invalid" : "b".repeat(40),
+      candidateVersionId:
+        mode === "same version"
+          ? f.checkpoint.activationVersionId
+          : randomUUID(),
+      previousResumeRunId: mode === "wrong resume" ? "40" : "41",
+    };
+    await assert.rejects(
+      rebindZeroPartUpload({ ...f.input, replacement }),
+      /authority invalid/,
+    );
+    assert.equal(
+      f.db
+        .prepare("SELECT count(*) n FROM material_large_upload_operations")
+        .get().n,
+      1,
+    );
+    assert.equal(
+      f.db
+        .prepare(
+          "SELECT count(*) n FROM task_sync_state WHERE id LIKE 'range-candidate:zero-part-rebind:%'",
+        )
+        .get().n,
+      0,
+    );
+  }
+});
+test("replacement preflight reads the zero-part state without writing", async (t) => {
+  const f = fixture(t);
+  f.checkpoint.zeroPartResumeRunId = "41";
+  f.db
+    .prepare(
+      "UPDATE task_sync_state SET payload=? WHERE id='release:large-container-provision:v1'",
+    )
+    .run(JSON.stringify(f.checkpoint));
+  const result = await rebindZeroPartUpload({
+    ...f.input,
+    checkOnly: true,
+    replacement: {
+      sourceSha: "b".repeat(40),
+      candidateVersionId: randomUUID(),
+      previousResumeRunId: "41",
+    },
+  });
+  assert.equal(result.operationId, f.operationId);
+  assert.equal(
+    f.db
+      .prepare(
+        "SELECT count(*) n FROM task_sync_state WHERE id LIKE 'range-candidate:zero-part-rebind:%'",
+      )
+      .get().n,
+    0,
+  );
+  f.db
+    .prepare(
+      "UPDATE material_large_upload_operations SET payload=json_set(payload,'$.pending',json_object('index',1))",
+    )
+    .run();
+  await assert.rejects(
+    rebindZeroPartUpload({
+      ...f.input,
+      checkOnly: true,
+      replacement: {
+        sourceSha: "b".repeat(40),
+        candidateVersionId: randomUUID(),
+        previousResumeRunId: "41",
+      },
+    }),
+    /state changed/,
+  );
+});
 test("existing or pending part, receipt, wrong lease or owner prevents all rebinding", async (t) => {
   for (const mode of [
     "part",

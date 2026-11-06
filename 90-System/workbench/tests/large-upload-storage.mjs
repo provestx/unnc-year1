@@ -169,6 +169,42 @@ test("invalid part lengths and mismatched hashes are rejected before R2 writes",
   );
 });
 
+test("part hashing respects a bounded view without hashing surrounding bytes", async () => {
+  const store = new R2LargeUploadStorage(fakeBucket());
+  const bytes = Uint8Array.of(9, 7, 7, 7, 9).subarray(1, 4);
+  const session = await store.begin({
+    ownerId: randomUUID(),
+    operationId: randomUUID(),
+    attemptId: randomUUID(),
+    byteLength: bytes.length,
+    originalSha256: digest(bytes),
+  });
+  await assert.rejects(
+    store.uploadPart(session, 1, bytes, digest(Uint8Array.of(9, 7, 7, 7, 9))),
+  );
+  const part = await store.uploadPart(session, 1, bytes, digest(bytes));
+  await store.complete(session, [part]);
+  assert.ok(await store.verify(session));
+});
+
+test("part bytes cannot change between asynchronous hashing and R2 dispatch", async () => {
+  const store = new R2LargeUploadStorage(fakeBucket());
+  const bytes = Uint8Array.of(1, 2, 3),
+    expected = digest(bytes);
+  const session = await store.begin({
+    ownerId: randomUUID(),
+    operationId: randomUUID(),
+    attemptId: randomUUID(),
+    byteLength: bytes.length,
+    originalSha256: expected,
+  });
+  const pending = store.uploadPart(session, 1, bytes, expected);
+  bytes.fill(9);
+  const part = await pending;
+  await store.complete(session, [part]);
+  assert.ok(await store.verify(session));
+});
+
 test("a revoked write guard prevents beginning an R2 upload", async () => {
   let starts = 0;
   const bucket = {
@@ -198,9 +234,13 @@ test("the writer gate spans multipart operations and rejects later dispatches af
     bytes = Uint8Array.of(1, 2, 3);
   let active = false,
     revoked = false,
-    release;
+    release,
+    entered;
   const suspended = new Promise((resolve) => {
     release = resolve;
+  });
+  const dispatched = new Promise((resolve) => {
+    entered = resolve;
   });
   const bucket = {
     async createMultipartUpload(key, options) {
@@ -214,6 +254,7 @@ test("the writer gate spans multipart operations and rejects later dispatches af
         async uploadPart(number, data) {
           assert.equal(active, true);
           calls.push("part");
+          entered();
           await suspended;
           assert.equal(active, true);
           return upload.uploadPart(number, data);
@@ -248,7 +289,7 @@ test("the writer gate spans multipart operations and rejects later dispatches af
     originalSha256: digest(bytes),
   });
   const pending = store.uploadPart(session, 1, bytes, digest(bytes));
-  await Promise.resolve();
+  await dispatched;
   assert.equal(active, true);
   release();
   const part = await pending;
@@ -259,4 +300,46 @@ test("the writer gate spans multipart operations and rejects later dispatches af
     /gate revoked/,
   );
   assert.deepEqual(calls, ["begin", "part", "complete"]);
+});
+
+test("isolated Worker verifies a 100 MB stream with native incremental SHA-256", async (t) => {
+  const { Miniflare, NoOpLog } = await import("miniflare");
+  const size = 100_000_000,
+    chunk = Buffer.alloc(5 * 1024 * 1024, 99),
+    expected = createHash("sha256");
+  for (let offset = 0; offset < size; offset += chunk.length)
+    expected.update(chunk.subarray(0, Math.min(chunk.length, size - offset)));
+  const source = `import {R2LargeUploadStorage} from "./cloud/intake/large-upload-storage.ts";
+    export default {async fetch(){
+      const size=100000000, chunk=new Uint8Array(5*1024*1024).fill(99);
+      const bucket={async get(){let left=size;return {size,version:"isolated",body:new ReadableStream({pull(c){if(!left){c.close();return}const n=Math.min(left,chunk.length);left-=n;c.enqueue(chunk.subarray(0,n));}})}}};
+      const store=new R2LargeUploadStorage(bucket), session={ownerId:"11111111-1111-4111-8111-111111111111",operationId:"22222222-2222-4222-8222-222222222222",attemptId:"33333333-3333-4333-8333-333333333333",uploadId:"isolated",byteLength:size,originalSha256:${JSON.stringify(expected.digest("hex"))}};
+      return Response.json({good:!!(await store.verify(session)),bad:!!(await store.verify({...session,originalSha256:"0".repeat(64)}))});
+    }};`;
+  const bundle = await build({
+    stdin: { contents: source, resolveDir: app, loader: "ts" },
+    bundle: true,
+    format: "esm",
+    platform: "node",
+    write: false,
+    external: ["node:crypto"],
+  });
+  const worker = new Miniflare({
+    modules: true,
+    script: bundle.outputFiles[0].text,
+    compatibilityDate: "2026-05-15",
+    compatibilityFlags: ["nodejs_compat"],
+    host: "127.0.0.1",
+    port: 0,
+    inspectorPort: 0,
+    cf: false,
+    log: new NoOpLog(),
+    outboundService: () => {
+      throw Error("external calls forbidden");
+    },
+  });
+  t.after(() => worker.dispose());
+  const response = await worker.dispatchFetch("http://localhost/");
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { good: true, bad: false });
 });

@@ -1,8 +1,9 @@
 import { sha256 as newSha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
+import { createHash } from "node:crypto";
 import { sha256, uuid } from "../../lib/stage2-contracts";
 import { IntakeError } from "../../lib/intake/errors";
-import { requestHash } from "../../lib/intake/primitives";
+import { bytesHash, requestHash } from "../../lib/intake/primitives";
 
 // This adapter is not an authorization or durable-operation boundary. Its
 // caller must load a server-owned session and serialize part claims before use.
@@ -397,14 +398,15 @@ export class R2LargeUploadStorage {
     if (
       !(bytes instanceof Uint8Array) ||
       bytes.length !== expectedPartLength(session, partNumber) ||
-      !sha256.safeParse(expectedSha256).success ||
-      bytesToHex(newSha256(bytes)) !== expectedSha256
+      !sha256.safeParse(expectedSha256).success
     )
       invalid();
+    const partBytes = Uint8Array.from(bytes);
+    if ((await bytesHash(partBytes)) !== expectedSha256) invalid();
     const part = await this.write(() =>
       this.bucket
         .resumeMultipartUpload(key, session.uploadId)
-        .uploadPart(partNumber, bytes),
+        .uploadPart(partNumber, partBytes),
     );
     if (
       part.partNumber !== partNumber ||
@@ -417,7 +419,7 @@ export class R2LargeUploadStorage {
       partNumber,
       etag: part.etag,
       sha256: expectedSha256,
-      byteLength: bytes.length,
+      byteLength: partBytes.length,
     };
   }
 
@@ -461,7 +463,7 @@ export class R2LargeUploadStorage {
     )
       return null;
     const reader = object.body.getReader();
-    const digest = newSha256.create();
+    const digest = createHash("sha256");
     let count = 0;
     try {
       for (;;) {
@@ -476,7 +478,7 @@ export class R2LargeUploadStorage {
       }
       if (
         count !== session.byteLength ||
-        bytesToHex(digest.digest()) !== session.originalSha256
+        digest.digest("hex") !== session.originalSha256
       )
         return null;
       const proof = Object.freeze({}) as VerifiedLargeUpload;
@@ -580,7 +582,7 @@ export class R2LargeUploadStorage {
       return null;
     }
     const reader = object.body.getReader(),
-      digest = newSha256.create();
+      digest = createHash("sha256");
     const cancel = () => {
       void reader.cancel().catch(() => {});
     };
@@ -601,7 +603,7 @@ export class R2LargeUploadStorage {
       }
       if (
         count !== original.byteLength ||
-        bytesToHex(digest.digest()) !== original.serverSha256
+        digest.digest("hex") !== original.serverSha256
       )
         return null;
       const proof = Object.freeze({}) as VerifiedOriginal;
@@ -793,7 +795,7 @@ export class R2LargeUploadStorage {
       if (!existing || existing.size !== session.byteLength)
         throw new IntakeError("IDEMPOTENCY_CONFLICT", 409);
       const reader = existing.body.getReader(),
-        digest = newSha256.create();
+        digest = createHash("sha256");
       let count = 0;
       try {
         for (;;) {
@@ -808,7 +810,7 @@ export class R2LargeUploadStorage {
         }
         if (
           count !== session.byteLength ||
-          bytesToHex(digest.digest()) !== session.originalSha256
+          digest.digest("hex") !== session.originalSha256
         )
           throw new IntakeError("IDEMPOTENCY_CONFLICT", 409);
       } finally {

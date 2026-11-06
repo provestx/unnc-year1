@@ -47,12 +47,39 @@ export async function resumeZeroPartLive({
     assertLease,
     query,
   });
+  return finishBoundZeroPart({
+    checkpoint,
+    bound,
+    runId,
+    leaseOwner,
+    assertLease,
+    query,
+    makeRoute,
+    accept,
+  });
+}
+
+export async function finishBoundZeroPart({
+  checkpoint,
+  bound,
+  runId,
+  leaseOwner,
+  assertLease,
+  query = d1,
+  makeRoute = createLiveWriteRouteAssertion,
+  accept = verifyRemoteReceipt,
+} = {}) {
+  const verify = makeRoute({
+    sourceSha: bound.sourceSha,
+    candidateVersionId: bound.candidateVersionId,
+    assertLease,
+  });
   await verify({
-    sourceSha: checkpoint.sourceSha,
-    candidateVersionId: checkpoint.activationVersionId,
+    sourceSha: bound.sourceSha,
+    candidateVersionId: bound.candidateVersionId,
   });
   const receipt = await accept({
-    sourceSha: checkpoint.sourceSha,
+    sourceSha: bound.sourceSha,
     candidateVersionId: bound.candidateVersionId,
     activeVersionId: bound.candidateVersionId,
     runId: bound.runId,
@@ -73,7 +100,7 @@ export async function resumeZeroPartLive({
     },
   });
   if (
-    receipt?.sourceSha !== checkpoint.sourceSha ||
+    receipt?.sourceSha !== bound.sourceSha ||
     receipt.candidateVersionId !== bound.candidateVersionId ||
     receipt.activeVersionId !== bound.candidateVersionId ||
     receipt.runId !== bound.runId ||
@@ -85,16 +112,20 @@ export async function resumeZeroPartLive({
   )
     throw Error("Resumed live acceptance unconfirmed");
   await verify({
-    sourceSha: checkpoint.sourceSha,
-    candidateVersionId: checkpoint.activationVersionId,
+    sourceSha: bound.sourceSha,
+    candidateVersionId: bound.candidateVersionId,
   });
   const previous = JSON.stringify({
     ...checkpoint,
+    sourceSha: bound.sourceSha,
+    activationVersionId: bound.candidateVersionId,
     activationOwner: leaseOwner,
     zeroPartResumeRunId: runId,
   });
   const next = JSON.stringify({
     ...checkpoint,
+    sourceSha: bound.sourceSha,
+    activationVersionId: bound.candidateVersionId,
     activationOwner: leaseOwner,
     zeroPartResumeRunId: runId,
     phase: "activation-verified",
@@ -122,7 +153,7 @@ export async function resumeZeroPartLive({
     throw Error("Resumed checkpoint unconfirmed; do not resend");
   await assertLease();
   return {
-    sourceSha: checkpoint.sourceSha,
+    sourceSha: bound.sourceSha,
     candidateVersionId: bound.candidateVersionId,
     featureEnabled: true,
     fullUploadVerified: true,
