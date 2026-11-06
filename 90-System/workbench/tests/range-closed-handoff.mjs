@@ -671,6 +671,14 @@ test("cutover recovery requires exact failed run and only reviewed UI source", (
           : "",
     }),
   );
+  assert.doesNotThrow(() =>
+    verifyCutoverRecoverySource(old, next, {
+      run: (program, args) =>
+        args[0] === "diff"
+          ? "90-System/workbench/tests/cutover-readonly-details.mjs\0"
+          : "",
+    }),
+  );
   assert.throws(
     () =>
       verifyCutoverRecoverySource(old, next, {

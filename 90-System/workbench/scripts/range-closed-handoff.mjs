@@ -212,6 +212,7 @@ export function verifyCutoverRecoverySource(
     "90-System/workbench/scripts/release-candidate-config.mjs",
     "90-System/workbench/scripts/release-range-browser-binding.mjs",
     "90-System/workbench/tests/read-large-release-state.mjs",
+    "90-System/workbench/tests/cutover-readonly-details.mjs",
     "90-System/workbench/tests/email-release-binding.mjs",
     "90-System/workbench/tests/release-range-browser-binding.mjs",
     "90-System/workbench/docs/ci-lessons.md",
