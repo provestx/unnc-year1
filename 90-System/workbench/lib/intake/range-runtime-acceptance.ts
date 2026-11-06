@@ -20,6 +20,11 @@ type State = {
       "session" | "fixture" | "version" | "upload" | "processing" | "receipt";
     status: number | null;
   };
+  firstFailure: {
+    stage:
+      "session" | "fixture" | "version" | "upload" | "processing" | "receipt";
+    status: number | null;
+  } | null;
 };
 
 // Fixed synthetic mixed PDF, created entirely in the browser. No file or user
@@ -80,6 +85,7 @@ export function startRuntimeAcceptance(input: Options) {
     state: "running",
     sequence: 0,
     diagnostic: { stage: "session", status: null },
+    firstFailure: null,
   };
   const control = Object.freeze({
     status() {
@@ -88,7 +94,10 @@ export function startRuntimeAcceptance(input: Options) {
         sequence: state.sequence,
         path: state.path ?? null,
         result: state.state === "done" ? state.result : null,
-        diagnostic: state.state === "failed" ? { ...state.diagnostic } : null,
+        diagnostic:
+          state.state === "failed"
+            ? { ...(state.firstFailure ?? state.diagnostic) }
+            : null,
       };
     },
     permit(sequence: number) {
@@ -172,16 +181,20 @@ export function startRuntimeAcceptance(input: Options) {
           });
         } catch {
           poisoned = true;
+          state.firstFailure ??= { ...state.diagnostic };
           throw Error("uncertain");
         }
         if (!response.ok && response.status >= 400 && response.status <= 599)
           state.diagnostic.status = response.status;
+        if (!response.ok) state.firstFailure ??= { ...state.diagnostic };
+        else state.firstFailure = null;
         if (
           response.headers.get("X-Workbench-Worker-Version") !==
             input.candidateVersionId ||
           response.headers.get("X-Workbench-Commit") !== input.sourceSha
         ) {
           poisoned = true;
+          state.firstFailure = { stage: "version", status: null };
           await response.body?.cancel();
           throw Error("version");
         }

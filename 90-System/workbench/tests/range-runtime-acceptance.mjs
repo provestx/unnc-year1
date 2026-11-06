@@ -80,3 +80,59 @@ test("failed owner session returns only a fixed stage and status", async (t) => 
   assert.deepEqual(result.diagnostic, { stage: "session", status: 403 });
   assert.doesNotMatch(JSON.stringify(result), /synthetic private response/);
 });
+test("the original upload failure survives the read-only status fallback", async (t) => {
+  const api = await stage2Api(t, {
+    additionalExports:
+      'export {startRuntimeAcceptance} from "./lib/intake/range-runtime-acceptance.ts";',
+  });
+  const oldLocation = Object.getOwnPropertyDescriptor(globalThis, "location"),
+    oldFetch = globalThis.fetch;
+  Object.defineProperty(globalThis, "location", {
+    value: { origin: "https://unncstudy.online" },
+    configurable: true,
+  });
+  const id = "11111111-1111-4111-8111-111111111111",
+    sha = "a".repeat(40);
+  globalThis.fetch = async (url) => {
+    if (url === "/auth/me")
+      return Response.json({
+        account: { id, username: "provest", role: "user" },
+        csrfToken: "synthetic-csrf",
+      });
+    const headers = {
+      "X-Workbench-Worker-Version": id,
+      "X-Workbench-Commit": sha,
+    };
+    if (String(url).includes("/api/public/app-version"))
+      return Response.json({ commit: sha }, { headers });
+    if (String(url).includes("/large-start"))
+      return Response.json({ error: "private body" }, { status: 413, headers });
+    if (String(url).includes("/large-status"))
+      return Response.json({ error: "not found" }, { status: 404, headers });
+    throw Error("unexpected");
+  };
+  t.after(() => {
+    globalThis.fetch = oldFetch;
+    if (oldLocation) Object.defineProperty(globalThis, "location", oldLocation);
+    else delete globalThis.location;
+  });
+  const control = api.startRuntimeAcceptance({
+    sourceSha: sha,
+    candidateVersionId: id,
+    runId: "1",
+    leaseOwner: "release:1",
+    operationId: id,
+    accountId: id,
+    courseId: id,
+  });
+  for (let i = 0; i < 1000; i++) {
+    const state = control.status();
+    if (state.state === "waiting") control.permit(state.sequence);
+    if (state.state === "failed") break;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  const result = control.status();
+  assert.equal(result.state, "failed");
+  assert.deepEqual(result.diagnostic, { stage: "upload", status: 413 });
+  assert.doesNotMatch(JSON.stringify(result), /private body|synthetic-csrf/);
+});
