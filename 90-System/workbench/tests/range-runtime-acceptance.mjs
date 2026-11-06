@@ -136,3 +136,72 @@ test("the original upload failure survives the read-only status fallback", async
   assert.deepEqual(result.diagnostic, { stage: "upload", status: 413 });
   assert.doesNotMatch(JSON.stringify(result), /private body|synthetic-csrf/);
 });
+
+test("failed first part remains visible after a successful zero-progress status read", async (t) => {
+  const api = await stage2Api(t, {
+    additionalExports:
+      'export {startRuntimeAcceptance} from "./lib/intake/range-runtime-acceptance.ts";',
+  });
+  const oldLocation = Object.getOwnPropertyDescriptor(globalThis, "location"),
+    oldFetch = globalThis.fetch;
+  Object.defineProperty(globalThis, "location", {
+    value: { origin: "https://unncstudy.online" },
+    configurable: true,
+  });
+  const id = "11111111-1111-4111-8111-111111111111",
+    sha = "a".repeat(40);
+  let progress;
+  globalThis.fetch = async (url, init = {}) => {
+    if (url === "/auth/me")
+      return Response.json({
+        account: { id, username: "provest", role: "user" },
+        csrfToken: "synthetic-csrf",
+      });
+    const headers = {
+      "X-Workbench-Worker-Version": id,
+      "X-Workbench-Commit": sha,
+    };
+    if (String(url).includes("/api/public/app-version"))
+      return Response.json({ commit: sha }, { headers });
+    if (String(url).includes("/large-start")) {
+      const input = JSON.parse(init.body);
+      progress = {
+        ...input,
+        revision: id,
+        state: "uploading",
+        completedParts: 0,
+        totalParts: 20,
+      };
+      return Response.json(progress, { headers });
+    }
+    if (String(url).includes("/large-part"))
+      return Response.json({ error: "private body" }, { status: 503, headers });
+    if (String(url).includes("/large-status"))
+      return Response.json(progress, { headers });
+    throw Error("unexpected");
+  };
+  t.after(() => {
+    globalThis.fetch = oldFetch;
+    if (oldLocation) Object.defineProperty(globalThis, "location", oldLocation);
+    else delete globalThis.location;
+  });
+  const control = api.startRuntimeAcceptance({
+    sourceSha: sha,
+    candidateVersionId: id,
+    runId: "1",
+    leaseOwner: "release:1",
+    operationId: id,
+    accountId: id,
+    courseId: id,
+  });
+  for (let i = 0; i < 1500; i++) {
+    const state = control.status();
+    if (state.state === "waiting") control.permit(state.sequence);
+    if (state.state === "failed") break;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  const result = control.status();
+  assert.equal(result.state, "failed");
+  assert.deepEqual(result.diagnostic, { stage: "upload", status: 503 });
+  assert.doesNotMatch(JSON.stringify(result), /private body|synthetic-csrf/);
+});
