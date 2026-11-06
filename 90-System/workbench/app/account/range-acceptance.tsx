@@ -12,6 +12,7 @@ const contextSchema = z
     leaseOwner: z.string().regex(/^[a-zA-Z0-9_:.-]{1,120}$/),
     accountId: id,
     operationId: id,
+    resumeIntakeId: id.optional(),
   })
   .strict();
 const allowed = new Set([

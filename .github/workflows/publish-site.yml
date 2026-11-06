@@ -48,6 +48,11 @@ on:
         type: boolean
         default: false
         required: false
+      upgrade_published_upload:
+        description: Resume the exact published acceptance intake after confirming it is still staged
+        type: boolean
+        default: false
+        required: false
       expected_sha:
         description: Exact reviewed main SHA for large-migrate or large-activate
         type: string
@@ -479,6 +484,7 @@ jobs:
           RESUME_ZERO_PART_RUN_ID: ${{ inputs.resume_zero_part_run_id }}
           UPGRADE_ZERO_PART_RUN_ID: ${{ inputs.upgrade_zero_part_run_id }}
           UPGRADE_UNSTARTED_UPLOAD: ${{ inputs.upgrade_unstarted_upload }}
+          UPGRADE_PUBLISHED_UPLOAD: ${{ inputs.upgrade_published_upload }}
           RELEASE_BACKUP_ARTIFACT_ID: ${{ steps.backup.outputs.artifact-id }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           GH_TOKEN: ${{ github.token }}

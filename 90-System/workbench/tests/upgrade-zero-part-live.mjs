@@ -226,3 +226,21 @@ test("unstarted acceptance carries its existing operation through the guarded up
   };
   assert.equal((await upgradeZeroPartLive(f.deps)).verified, true);
 });
+test("published acceptance uses its existing operation and rejects ambiguous recovery modes", async (t) => {
+  const f = fixture(t),
+    original = f.deps.rebind;
+  f.deps.reusePublished = true;
+  f.deps.rebind = async (input) => {
+    assert.equal(input.replacement.published, true);
+    assert.equal(input.replacement.newOperationId, undefined);
+    return original(input);
+  };
+  assert.equal((await upgradeZeroPartLive(f.deps)).verified, true);
+  const conflict = fixture(t);
+  conflict.deps.reusePublished = true;
+  conflict.deps.reuseUnstarted = true;
+  await assert.rejects(
+    upgradeZeroPartLive(conflict.deps),
+    /authority unavailable/,
+  );
+});

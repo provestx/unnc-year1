@@ -17,6 +17,7 @@ export async function acceptRangeCandidate(input: {
   csrfToken: string;
   signal: AbortSignal;
   fetch: typeof fetch;
+  resumeIntakeId?: string;
 }) {
   if (
     input.file.size !== 90_000_000 ||
@@ -24,6 +25,8 @@ export async function acceptRangeCandidate(input: {
     !uuid.safeParse(input.accountId).success ||
     !uuid.safeParse(input.operationId).success ||
     !uuid.safeParse(input.courseId).success ||
+    (input.resumeIntakeId !== undefined &&
+      !uuid.safeParse(input.resumeIntakeId).success) ||
     !/^[1-9][0-9]*$/.test(input.runId) ||
     !/^[a-zA-Z0-9_:.-]{1,120}$/.test(input.leaseOwner) ||
     !input.csrfToken
@@ -38,6 +41,7 @@ export async function acceptRangeCandidate(input: {
     csrfToken: input.csrfToken,
     signal: input.signal,
     fetch: input.fetch,
+    resumePublished: input.resumeIntakeId !== undefined,
   });
   if (staged.state !== "verified" && staged.state !== "published")
     throw new Error("Candidate upload not confirmed");
@@ -46,10 +50,15 @@ export async function acceptRangeCandidate(input: {
     csrfToken: input.csrfToken,
     accountId: input.accountId,
   });
-  let status = await client.publishLarge(input.operationId);
+  let status = input.resumeIntakeId
+    ? await client.status(input.resumeIntakeId)
+    : await client.publishLarge(input.operationId);
+  // A newly published intake is staged without an archive receipt. Validate
+  // it when present; the committed receipt and full readback are mandatory below.
   if (
-    status.receipt?.byteLength !== input.file.size ||
-    status.receipt.serverSha256 !== digest
+    status.receipt &&
+    (status.receipt.byteLength !== input.file.size ||
+      status.receipt.serverSha256 !== digest)
   )
     throw new Error("Candidate upload receipt differs");
   for (let i = 0; i < 50 && status.state !== "committed"; i++) {

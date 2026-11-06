@@ -407,6 +407,7 @@ test("explicit zero-part replacement enters only the reviewed replacement coordi
   const x = await rangeCutoverFixture();
   x.args.env.LIVE_BEFORE_ACCEPTANCE = "true";
   x.args.env.UPGRADE_ZERO_PART_RUN_ID = "42";
+  x.args.env.UPGRADE_PUBLISHED_UPLOAD = "true";
   await x.query("UPDATE task_sync_state SET payload=? WHERE id=?", [
     JSON.stringify({
       phase: "activation-live-unverified",
@@ -424,6 +425,7 @@ test("explicit zero-part replacement enters only the reviewed replacement coordi
   x.args.upgradeZeroPart = async (input) => {
     assert.equal(input.checkpoint.zeroPartResumeRunId, "43");
     assert.equal(input.runId, "123");
+    assert.equal(input.reusePublished, true);
     assert.equal(typeof input.verifyBackup, "function");
     return { fullUploadVerified: true };
   };

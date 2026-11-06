@@ -86,6 +86,7 @@ export async function finishBoundZeroPart({
     leaseOwner,
     assertLease,
     query,
+    resumeIntakeId: bound.intakeId,
     live: true,
     recover: async () => null,
     registerOwner: async (context) => {

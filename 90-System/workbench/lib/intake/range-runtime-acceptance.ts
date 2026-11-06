@@ -8,6 +8,7 @@ type Options = {
   operationId: string;
   accountId: string;
   courseId: string;
+  resumeIntakeId?: string;
 };
 type State = {
   state: "running" | "waiting" | "done" | "failed";
@@ -229,6 +230,9 @@ export function startRuntimeAcceptance(input: Options) {
         runId: input.runId,
         leaseOwner: input.leaseOwner,
         courseId: input.courseId,
+        ...(input.resumeIntakeId
+          ? { resumeIntakeId: input.resumeIntakeId }
+          : {}),
         accountId: input.accountId,
         csrfToken: session.csrfToken,
         signal: AbortSignal.timeout(20 * 60_000),

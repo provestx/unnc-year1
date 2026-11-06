@@ -369,6 +369,7 @@ export async function runLargeActivation({
         assertLease,
         query,
         reuseUnstarted: env.UPGRADE_UNSTARTED_UPLOAD === "true",
+        reusePublished: env.UPGRADE_PUBLISHED_UPLOAD === "true",
         readActive,
         readCandidate,
         select,
