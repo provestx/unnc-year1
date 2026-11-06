@@ -8,6 +8,7 @@ export async function rebindZeroPartUpload({
   owner,
   recoveryRunId,
   replacement,
+  checkOnly = false,
   assertLease,
   query = d1,
   now = Date.now(),
@@ -178,6 +179,15 @@ export async function rebindZeroPartUpload({
     `range-candidate:receipt:${runId}`,
     `range-candidate:original-proof:${runId}`,
   ];
+  if (checkOnly) {
+    const result = await query(
+      `SELECT CASE WHEN ${guards} THEN 1 ELSE 0 END AS safe`,
+      guardArgs,
+    );
+    if (result?.results?.length !== 1 || result.results[0].safe !== 1)
+      throw Error("Zero-part recovery state changed");
+    return { accountId: run.accountId, operationId: run.operationId };
+  }
   try {
     await query(
       `INSERT INTO task_sync_state(id,payload) SELECT ?,? WHERE ${guards} ON CONFLICT(id) DO NOTHING`,

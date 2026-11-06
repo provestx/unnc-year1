@@ -29,6 +29,7 @@ import { verifyLocalRangeIntegration } from "./range-local-integration-evidence.
 import { verifyRemoteReceipt } from "./range-remote-receipt.mjs";
 import { reconcileLiveAcceptance } from "./reconcile-live-acceptance.mjs";
 import { resumeZeroPartLive } from "./resume-zero-part-live.mjs";
+import { upgradeZeroPartLive } from "./upgrade-zero-part-live.mjs";
 import { verifyRuntimeOwnerCandidateAcceptance } from "./range-runtime-owner-acceptance.mjs";
 import {
   serializeRangeActivation,
@@ -201,6 +202,7 @@ export async function runLargeActivation({
   verifyCandidateAcceptance,
   reconcileLive = reconcileLiveAcceptance,
   resumeZeroPart = resumeZeroPartLive,
+  upgradeZeroPart = upgradeZeroPartLive,
   build = prepare,
   post = (artifact) =>
     cloudflare(
@@ -235,7 +237,13 @@ export async function runLargeActivation({
   const scanCutover = env.SCAN_CUTOVER_ENABLED === "true";
   const rangeMode = env.RANGE_ACTIVATION_ENABLED === "true";
   const liveBeforeAcceptance = env.LIVE_BEFORE_ACCEPTANCE === "true";
-  if (env.RECOVER_LIVE_RUN_ID && env.RESUME_ZERO_PART_RUN_ID)
+  if (
+    [
+      env.RECOVER_LIVE_RUN_ID,
+      env.RESUME_ZERO_PART_RUN_ID,
+      env.UPGRADE_ZERO_PART_RUN_ID,
+    ].filter(Boolean).length > 1
+  )
     throw Error("Choose one live recovery mode");
   if (![undefined, "", "false", "true"].includes(env.LIVE_BEFORE_ACCEPTANCE))
     throw Error("Live acceptance mode invalid");
@@ -254,7 +262,11 @@ export async function runLargeActivation({
   // A Browser Run capability probe is not proof of the assembled upload,
   // vision, archive and retrieval chain. Keep production activation closed
   // until that full chain has a trusted acceptance path.
-  if (rangeMode && !env.RESUME_ZERO_PART_RUN_ID) {
+  if (
+    rangeMode &&
+    !env.RESUME_ZERO_PART_RUN_ID &&
+    !env.UPGRADE_ZERO_PART_RUN_ID
+  ) {
     if (typeof verifyRangeEndToEnd !== "function")
       throw Error("Range end-to-end acceptance unconfirmed");
     const proof = await verifyRangeEndToEnd({ sourceSha: sha });
@@ -340,6 +352,34 @@ export async function runLargeActivation({
             closedSource,
           });
     const checkpoint = await readCheckpoint();
+    if (env.UPGRADE_ZERO_PART_RUN_ID) {
+      if (
+        !liveBeforeAcceptance ||
+        !rangeMode ||
+        env.UPGRADE_ZERO_PART_RUN_ID !== checkpoint.activationRunId
+      )
+        throw Error("Exact zero-part replacement run required");
+      await assertLease();
+      await verifySource(sha);
+      return await upgradeZeroPart({
+        checkpoint,
+        sourceSha: sha,
+        runId: env.GITHUB_RUN_ID,
+        leaseOwner: owner,
+        assertLease,
+        query,
+        readActive,
+        readCandidate,
+        select,
+        verifyBackup: () =>
+          verifyBackup({
+            env,
+            directory: env.RELEASE_BACKUP_DIR,
+            artifactId: env.RELEASE_BACKUP_ARTIFACT_ID,
+            lock,
+          }),
+      });
+    }
     if (env.RESUME_ZERO_PART_RUN_ID) {
       if (
         !liveBeforeAcceptance ||

@@ -403,6 +403,33 @@ test("explicit zero-part resume calls the existing-operation coordinator without
   assert.equal((await runLargeActivation(x.args)).fullUploadVerified, true);
   assert.equal(x.posts(), 0);
 });
+test("explicit zero-part replacement enters only the reviewed replacement coordinator", async () => {
+  const x = await rangeCutoverFixture();
+  x.args.env.LIVE_BEFORE_ACCEPTANCE = "true";
+  x.args.env.UPGRADE_ZERO_PART_RUN_ID = "42";
+  await x.query("UPDATE task_sync_state SET payload=? WHERE id=?", [
+    JSON.stringify({
+      phase: "activation-live-unverified",
+      sourceSha: sha,
+      activationRunId: "42",
+      activationVersionId: enabled,
+      activationOwner: "old:42",
+      zeroPartResumeRunId: "43",
+    }),
+    largeReleaseCheckpointKey,
+  ]);
+  x.args.verifyRangeEndToEnd = async () =>
+    assert.fail("no repeated synthetic probe");
+  x.args.build = async () => assert.fail("coordinator owns the replacement");
+  x.args.upgradeZeroPart = async (input) => {
+    assert.equal(input.checkpoint.zeroPartResumeRunId, "43");
+    assert.equal(input.runId, "123");
+    assert.equal(typeof input.verifyBackup, "function");
+    return { fullUploadVerified: true };
+  };
+  assert.equal((await runLargeActivation(x.args)).fullUploadVerified, true);
+  assert.equal(x.posts(), 0);
+});
 test("live-first publishes unverified until the exact live receipt succeeds", async () => {
   const x = await rangeCutoverFixture();
   x.args.env.LIVE_BEFORE_ACCEPTANCE = "true";

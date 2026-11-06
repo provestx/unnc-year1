@@ -217,6 +217,50 @@ test("replacement must identify the prior resume and a different version", async
     );
   }
 });
+test("replacement preflight reads the zero-part state without writing", async (t) => {
+  const f = fixture(t);
+  f.checkpoint.zeroPartResumeRunId = "41";
+  f.db
+    .prepare(
+      "UPDATE task_sync_state SET payload=? WHERE id='release:large-container-provision:v1'",
+    )
+    .run(JSON.stringify(f.checkpoint));
+  const result = await rebindZeroPartUpload({
+    ...f.input,
+    checkOnly: true,
+    replacement: {
+      sourceSha: "b".repeat(40),
+      candidateVersionId: randomUUID(),
+      previousResumeRunId: "41",
+    },
+  });
+  assert.equal(result.operationId, f.operationId);
+  assert.equal(
+    f.db
+      .prepare(
+        "SELECT count(*) n FROM task_sync_state WHERE id LIKE 'range-candidate:zero-part-rebind:%'",
+      )
+      .get().n,
+    0,
+  );
+  f.db
+    .prepare(
+      "UPDATE material_large_upload_operations SET payload=json_set(payload,'$.pending',json_object('index',1))",
+    )
+    .run();
+  await assert.rejects(
+    rebindZeroPartUpload({
+      ...f.input,
+      checkOnly: true,
+      replacement: {
+        sourceSha: "b".repeat(40),
+        candidateVersionId: randomUUID(),
+        previousResumeRunId: "41",
+      },
+    }),
+    /state changed/,
+  );
+});
 test("existing or pending part, receipt, wrong lease or owner prevents all rebinding", async (t) => {
   for (const mode of [
     "part",
