@@ -1186,6 +1186,44 @@ test("course and sidebar mastery entries preserve explicit scope and clear impli
     monitor: monitorFixture(),
   });
   await page.goto(origin + "/courses?course=" + courseId);
+  const mastery = page.getByRole("button", {
+    name: "查看本课程掌握情况",
+    exact: true,
+  });
+  const history = page.getByRole("button", {
+    name: "全部练习记录",
+    exact: true,
+  });
+  await mastery.waitFor();
+  await history.waitFor();
+  for (const width of [390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    const first = await mastery.boundingBox();
+    const second = await history.boundingBox();
+    assert.ok(first && second);
+    assert.ok(
+      first.x + first.width <= second.x ||
+        second.x + second.width <= first.x ||
+        first.y + first.height <= second.y ||
+        second.y + second.height <= first.y,
+      `course actions overlap at ${width}px`,
+    );
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      `course page overflows at ${width}px`,
+    );
+    assert.ok(await page.getByRole("button", { name: "新建课程" }).isVisible());
+    assert.ok(await page.getByText("管理课程信息与隐藏课程").isVisible());
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.getByText("管理课程信息与隐藏课程").click();
+  await page.getByLabel("选择本人课程").waitFor();
+  await page.getByText("管理课程信息与隐藏课程").click();
+  await page.getByRole("button", { name: "新建课程" }).click();
+  await page.getByLabel("课程名称", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "关闭新建课程" }).click();
   await page
     .getByRole("button", { name: "查看本课程掌握情况", exact: true })
     .click();

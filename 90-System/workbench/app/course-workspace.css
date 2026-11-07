@@ -389,8 +389,25 @@
   margin-right: auto;
   font-size: 20px;
 }
-.course-browser-toolbar > button:last-child {
-  margin-left: auto;
+.workspace .learning-page .course-browser-toolbar > .course-create-disclosure {
+  margin: 0;
+}
+.workspace
+  .learning-page
+  .course-browser-toolbar
+  > details.course-create-disclosure {
+  border: 0;
+}
+.workspace
+  .learning-page
+  .course-browser-toolbar
+  > details.course-create-disclosure
+  > summary {
+  min-height: 40px;
+  padding: 8px 10px;
+}
+.course-browser-toolbar > details[open] {
+  flex-basis: 100%;
 }
 .course-switcher {
   display: flex;
@@ -431,6 +448,7 @@
 }
 .course-browser.has-selection .course-history-actions {
   gap: 12px;
+  min-width: 0;
 }
 .course-browser.has-selection .course-history-actions button {
   border: 0;
@@ -438,6 +456,20 @@
   color: var(--muted-foreground);
   padding-inline: 0;
   font-size: 12px;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  min-height: 40px;
+  white-space: normal;
+}
+.course-browser.has-selection .files-panel > .section-heading {
+  flex-wrap: wrap;
+}
+.course-browser.has-selection
+  .files-panel
+  > .section-heading
+  > div:first-child {
+  min-width: 0;
 }
 @media (max-width: 600px) {
   .course-browser-toolbar {
@@ -451,9 +483,6 @@
     width: 100%;
     max-width: 100%;
   }
-  .course-browser.has-selection .course-browser-toolbar > button:last-child {
-    margin-left: 0;
-  }
   .selected-course-title {
     font-size: 27px;
   }
@@ -462,23 +491,10 @@
   display: none;
 }
 @media (max-width: 600px) {
-  .course-browser.has-selection .course-browser-toolbar {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    grid-template-areas: "back processing" "switch switch";
-  }
-  .course-browser.has-selection .course-browser-toolbar > button:first-child {
-    grid-area: back;
-    justify-self: start;
-  }
-  .course-browser.has-selection .course-browser-toolbar > button:last-child {
-    grid-area: processing;
-    justify-self: end;
-  }
   .course-browser.has-selection .course-switcher {
-    grid-area: switch;
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
+    flex-basis: 100%;
     width: 100%;
   }
 }
