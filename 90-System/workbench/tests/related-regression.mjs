@@ -796,7 +796,26 @@ test("PDF intake changes select the large upload browser path", (t) => {
     result.browserFiles.includes("tests/browser/large-upload-selection.mjs"),
   );
   assert.ok(
+    result.browserFiles.includes("tests/browser/background-provider-scope.mjs"),
+  );
+  assert.ok(
     result.browserFiles.includes("tests/browser/pdf-passive-upload.mjs"),
+  );
+});
+
+test("account changes select upload identity isolation", (t) => {
+  const f = candidateFixture(t),
+    base = f.git("rev-parse", "HEAD");
+  f.write("app/account/ContinueLearning.tsx", "export const synthetic = 2;\n");
+  const head = f.commit();
+  const result = selectCandidateRegression({
+    cwd: f.cwd,
+    base,
+    head,
+    kind: "pr",
+  });
+  assert.ok(
+    result.browserFiles.includes("tests/browser/background-provider-scope.mjs"),
   );
 });
 
