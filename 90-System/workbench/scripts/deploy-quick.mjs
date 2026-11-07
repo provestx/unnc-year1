@@ -45,12 +45,34 @@ export async function deployQuick({
     throw new Error("Another production operation holds the study lease");
   let directory;
   try {
-    const pending = await assertReleaseReady({ allowLiveUnverified });
+    let pending = await assertReleaseReady({ allowLiveUnverified });
     await lock("assert", owner);
     if (pending?.unverifiedVersionId) {
       const current = await active();
-      if (current?.id !== pending.unverifiedVersionId)
+      if (pending.selection) {
+        if (current?.id !== pending.selection.versionId)
+          throw new Error(
+            "Prior selection outcome unconfirmed; inspect without retry",
+          );
+        const checkpointPayload = await recordUnverifiedRelease({
+          checkpointPayload: pending.checkpointPayload,
+          owner,
+          ...pending.selection,
+          status: "selected",
+        });
+        if (pending.selection.sourceSha === sha) {
+          const response = await request(productionOrigin + "/", {
+            redirect: "manual",
+            signal: AbortSignal.timeout(30000),
+          });
+          if (response.status !== 200)
+            throw new Error(`Homepage returned HTTP ${response.status}`);
+          return { version: current.id, homepageStatus: response.status };
+        }
+        pending = { unverifiedVersionId: current.id, checkpointPayload };
+      } else if (current?.id !== pending.unverifiedVersionId) {
         throw new Error("Unverified activation version no longer active");
+      }
       console.log("Prior large-file acceptance remains unverified");
     }
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-quick-deploy-"));
@@ -81,6 +103,20 @@ export async function deployQuick({
       ...(prepareRangeBrowser ? { prepareRangeBrowser: true } : {}),
     });
     await lock("assert", owner);
+    let selection;
+    if (pending?.unverifiedVersionId) {
+      selection = {
+        versionId: id,
+        previousVersionId: current.id,
+        sourceSha: sha,
+      };
+      pending.checkpointPayload = await recordUnverifiedRelease({
+        checkpointPayload: pending.checkpointPayload,
+        owner,
+        ...selection,
+        status: "selecting",
+      });
+    }
     await select(id, config);
     const response = await request(productionOrigin + "/", {
       redirect: "manual",
@@ -95,8 +131,8 @@ export async function deployQuick({
       await recordUnverifiedRelease({
         checkpointPayload: pending.checkpointPayload,
         owner,
-        versionId: id,
-        sourceSha: sha,
+        ...selection,
+        status: "selected",
       });
     }
     return { version: id, homepageStatus: response.status };

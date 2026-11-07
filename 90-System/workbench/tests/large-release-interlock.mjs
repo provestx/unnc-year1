@@ -208,6 +208,7 @@ test("explicit unverified release accepts only a fully identified live activatio
     }),
     {
       unverifiedVersionId: record.activationVersionId,
+      selection: undefined,
       checkpointPayload: JSON.stringify(record),
     },
   );
@@ -258,25 +259,42 @@ test("code release lineage preserves old acceptance and rejects stale or unlease
     checkpointPayload: payload,
     owner: "holder",
     versionId: "22222222-2222-4222-8222-222222222222",
+    previousVersionId: old.activationVersionId,
     sourceSha: "b".repeat(40),
+    status: "selecting",
   };
   await assert.rejects(
     recordUnverifiedCodeRelease({ ...options, owner: "wrong" }),
     /unconfirmed/,
   );
-  await recordUnverifiedCodeRelease(options);
-  const saved = JSON.parse(
-    db.prepare("SELECT payload FROM task_sync_state").get().payload,
-  );
+  const intent = await recordUnverifiedCodeRelease(options);
+  await assert.rejects(assertNoUnfinishedLargeRelease({ query }));
+  const pending = await assertNoUnfinishedLargeRelease({
+    query,
+    allowLiveUnverified: true,
+  });
+  assert.equal(pending.selection.versionId, options.versionId);
+  const done = await recordUnverifiedCodeRelease({
+    ...options,
+    checkpointPayload: intent,
+    status: "selected",
+  });
+  const saved = JSON.parse(done);
   assert.equal(saved.phase, old.phase);
   assert.equal(saved.activationVersionId, old.activationVersionId);
   assert.equal(saved.sourceSha, old.sourceSha);
   assert.equal(saved.activationRunId, old.activationRunId);
   assert.deepEqual(saved.ordinaryCodeRelease, {
+    status: "selected",
     versionId: options.versionId,
+    previousVersionId: options.previousVersionId,
     sourceSha: options.sourceSha,
   });
-  const next = await assertNoUnfinishedLargeRelease({ query });
+  await assert.rejects(assertNoUnfinishedLargeRelease({ query }));
+  const next = await assertNoUnfinishedLargeRelease({
+    query,
+    allowLiveUnverified: true,
+  });
   assert.equal(next.unverifiedVersionId, options.versionId);
   await assert.rejects(
     recordUnverifiedCodeRelease({

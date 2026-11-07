@@ -21,7 +21,7 @@ export async function assertNoUnfinishedLargeRelease({
     throw Error("Large release checkpoint invalid");
   }
   if (
-    (allowLiveUnverified === true || record?.ordinaryCodeRelease) &&
+    allowLiveUnverified === true &&
     record?.phase === "activation-live-unverified" &&
     /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(
       record.activationVersionId ?? "",
@@ -30,16 +30,22 @@ export async function assertNoUnfinishedLargeRelease({
     /^[1-9][0-9]*$/.test(record.activationRunId ?? "")
   ) {
     const later = record.ordinaryCodeRelease;
+    const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
     if (
       later &&
-      (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(
-        later.versionId ?? "",
-      ) ||
-        !/^[a-f0-9]{40}$/.test(later.sourceSha ?? ""))
+      (!uuid.test(later.versionId ?? "") ||
+        !uuid.test(later.previousVersionId ?? "") ||
+        !/^[a-f0-9]{40}$/.test(later.sourceSha ?? "") ||
+        !["selecting", "selected"].includes(later.status) ||
+        later.previousVersionId === later.versionId)
     )
       throw Error("Unverified release record invalid");
     return {
-      unverifiedVersionId: later?.versionId ?? record.activationVersionId,
+      unverifiedVersionId:
+        later?.status === "selected"
+          ? later.versionId
+          : (later?.previousVersionId ?? record.activationVersionId),
+      selection: later?.status === "selecting" ? later : undefined,
       checkpointPayload: result.results[0].payload,
     };
   }
@@ -59,13 +65,19 @@ export async function recordUnverifiedCodeRelease({
   checkpointPayload,
   owner,
   versionId,
+  previousVersionId,
   sourceSha,
+  status,
 }) {
+  const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
   if (
     typeof checkpointPayload !== "string" ||
     !/^[a-zA-Z0-9_:.-]{1,120}$/.test(owner ?? "") ||
-    !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(versionId ?? "") ||
-    !/^[a-f0-9]{40}$/.test(sourceSha ?? "")
+    !uuid.test(versionId ?? "") ||
+    !uuid.test(previousVersionId ?? "") ||
+    previousVersionId === versionId ||
+    !/^[a-f0-9]{40}$/.test(sourceSha ?? "") ||
+    !["selecting", "selected"].includes(status)
   )
     throw Error("Unverified code release identity invalid");
   let prior;
@@ -76,9 +88,27 @@ export async function recordUnverifiedCodeRelease({
   }
   if (prior?.phase !== "activation-live-unverified")
     throw Error("Unverified checkpoint changed");
+  const old = prior.ordinaryCodeRelease;
+  if (
+    status === "selected" &&
+    (!old ||
+      old.status !== "selecting" ||
+      old.versionId !== versionId ||
+      old.previousVersionId !== previousVersionId ||
+      old.sourceSha !== sourceSha)
+  )
+    throw Error("Unverified selection intent differs");
+  if (
+    status === "selecting" &&
+    (old?.status === "selecting" ||
+      (old?.status === "selected"
+        ? old.versionId
+        : prior.activationVersionId) !== previousVersionId)
+  )
+    throw Error("Unverified selection intent conflicts");
   const next = JSON.stringify({
     ...prior,
-    ordinaryCodeRelease: { versionId, sourceSha },
+    ordinaryCodeRelease: { status, versionId, previousVersionId, sourceSha },
   });
   try {
     await query(
@@ -96,6 +126,7 @@ export async function recordUnverifiedCodeRelease({
     throw Error(
       "Unverified code release record unconfirmed; inspect current state",
     );
+  return next;
 }
 
 // A successful private recheck can resolve a selected candidate's failed or
