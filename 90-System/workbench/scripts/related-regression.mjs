@@ -485,6 +485,7 @@ const browserDomains = [
     [
       "multiuser-accounts",
       "session-revalidation",
+      "background-provider-scope",
       "password-reset",
       "registration-transient",
       "login-challenge-recovery",
@@ -499,6 +500,7 @@ const browserDomains = [
       "production-smoke-pdf",
       "pdf-passive-upload",
       "large-upload-selection",
+      "background-provider-scope",
       "stage2-intake-ui",
       "stage2-joint-preview",
       "stage2-review-recovery",

@@ -3,6 +3,7 @@ import { useState } from "react";
 import {
   useMemoryRead,
   useRetainedOperation,
+  useRetainedState,
 } from "@/hooks/use-retained-state";
 import { ArrowRight, BookOpen } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -48,6 +49,10 @@ export function ContinueLearning({
   onCourses: () => void;
 }) {
   const [chosen, setChosen] = useState("");
+  const [, , beginHistoryRead] = useRetainedState<LearningHistory>(
+    "learning:history",
+    [],
+  );
   const previousSession = useRetainedOperation(
     "today:continuation-session",
     () => {
@@ -71,12 +76,15 @@ export function ContinueLearning({
         csrfToken,
         signal,
       });
+      const acceptHistory = beginHistoryRead();
       const history = await readSharedLearningHistory({
         accountId: principal.accountId,
         grantRevision: principal.grantRevision,
         csrfToken,
         signal,
       });
+      if (signal.aborted || !acceptHistory(history))
+        throw new Error("Read superseded");
       const active = history
         .filter((entry) => entry.state === "active")
         .sort((a, b) => {
