@@ -8,6 +8,24 @@ import {
   maintained,
 } from "./fixtures/ordinary-maintenance-fixture.mjs";
 
+test("workspace handler emits bounded timing without changing account access", async (t) => {
+  const f = await fixture(t);
+  const authorized = await f.call("/api/local/data", { actor: ALICE });
+  assert.equal(authorized.status, 200);
+  assert.match(
+    authorized.headers.get("Server-Timing"),
+    /^handler;dur=\d+(?:\.\d{1,3})?$/,
+  );
+  assert.equal((await authorized.json()).account.id, ALICE);
+  const anonymous = await f.call("/api/local/data");
+  assert.equal(anonymous.status, 401);
+  assert.match(
+    anonymous.headers.get("Server-Timing"),
+    /^handler;dur=\d+(?:\.\d{1,3})?$/,
+  );
+  assert.equal((await f.call("/auth/me")).headers.get("Server-Timing"), null);
+});
+
 async function unavailable(response) {
   assert.equal(response.status, 503, await response.clone().text());
   assert.equal(response.headers.get("Retry-After"), "23");

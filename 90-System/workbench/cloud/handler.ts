@@ -577,6 +577,31 @@ export async function cloudRequest(
   env: CloudEnv,
   waitUntil?: (work: Promise<unknown>) => void,
 ): Promise<Response | null> {
+  if (
+    request.method !== "GET" ||
+    new URL(request.url).pathname !== "/api/local/data"
+  )
+    return cloudRequestUntimed(request, env, waitUntil);
+  const started = performance.now();
+  const response = await cloudRequestUntimed(request, env, waitUntil);
+  try {
+    const elapsed = performance.now() - started;
+    if (response && Number.isFinite(elapsed))
+      response.headers.set(
+        "Server-Timing",
+        `handler;dur=${Math.round(Math.min(86_400_000, Math.max(0, elapsed)) * 1000) / 1000}`,
+      );
+  } catch {
+    // An immutable response must keep its original result and headers.
+  }
+  return response;
+}
+
+async function cloudRequestUntimed(
+  request: Request,
+  env: CloudEnv,
+  waitUntil?: (work: Promise<unknown>) => void,
+): Promise<Response | null> {
   if (localEmailPreviewEnabled(env) && !localEmailMock(env, request))
     return accountJson({ error: "功能不可用" }, 404);
   try {
