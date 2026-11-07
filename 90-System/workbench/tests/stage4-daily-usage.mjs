@@ -324,12 +324,30 @@ test("D1 daily ledger registers new dispatch permits atomically and fences an ol
     INSERT INTO workbench_snapshot VALUES('model-dispatch-fence:v1','{"version":1}');
   `);
   await assert.rejects(f.ledger.beforeSend(old), { code: "ATTEMPT_REPLAY" });
-  const fresh = request({ principalKey: `native:${bobId}`, purpose: "upload", questions: 0 });
+  const fresh = request({
+    principalKey: `native:${bobId}`,
+    purpose: "upload",
+    questions: 0,
+  });
   await f.ledger.reserve(fresh);
-  assert.ok(f.db.db.prepare("SELECT payload FROM workbench_snapshot WHERE id=?").get(`model-dispatch-permit:${fresh.attemptId}`));
+  assert.ok(
+    f.db.db
+      .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+      .get(`model-dispatch-permit:${fresh.attemptId}`),
+  );
   await f.ledger.beforeSend(fresh);
-  assert.equal(f.db.db.prepare("SELECT state FROM ai_daily_usage WHERE attempt_id=?").get(fresh.attemptId).state, "sent");
-  assert.equal(f.db.db.prepare("SELECT state FROM ai_daily_usage WHERE attempt_id=?").get(old.attemptId).state, "reserved");
+  assert.equal(
+    f.db.db
+      .prepare("SELECT state FROM ai_daily_usage WHERE attempt_id=?")
+      .get(fresh.attemptId).state,
+    "sent",
+  );
+  assert.equal(
+    f.db.db
+      .prepare("SELECT state FROM ai_daily_usage WHERE attempt_id=?")
+      .get(old.attemptId).state,
+    "reserved",
+  );
 });
 
 test("disabled monetary ceilings preserve question limits, recorded costs and unknown no-retry", async (t) => {

@@ -1010,17 +1010,15 @@ test("plan C preserves a verified current dispatch fence and rejects unresolved 
   const attempt = id(),
     principal = `native:${f.ids.owner}`,
     requestHash = "a".repeat(64);
-  current
-    .prepare("INSERT INTO workbench_snapshot(id,payload) VALUES(?,?)")
-    .run(
-      `model-dispatch-permit:${attempt}`,
-      canonical({
-        version: 1,
-        attemptId: attempt,
-        principalKey: principal,
-        requestHash,
-      }),
-    );
+  current.prepare("INSERT INTO workbench_snapshot(id,payload) VALUES(?,?)").run(
+    `model-dispatch-permit:${attempt}`,
+    canonical({
+      version: 1,
+      attemptId: attempt,
+      principalKey: principal,
+      requestHash,
+    }),
+  );
   current
     .prepare(
       "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,state) VALUES(?, '2026-11-05', ?, 'upload', ?, 0, 1, 'reserved')",

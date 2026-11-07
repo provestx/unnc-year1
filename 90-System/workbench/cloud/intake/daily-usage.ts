@@ -3,7 +3,11 @@ import type { PracticeRemaining } from "../../lib/learning/client";
 import { uuid, sha256 } from "../../lib/stage2-contracts";
 import { requestHash } from "../../lib/intake/primitives";
 import { chinaDate } from "../../lib/beijing-time.mjs";
-import { DISPATCH_FENCE_ID, DISPATCH_FENCE_PAYLOAD, DISPATCH_PERMIT_PREFIX } from "./dispatch-cutover";
+import {
+  DISPATCH_FENCE_ID,
+  DISPATCH_FENCE_PAYLOAD,
+  DISPATCH_PERMIT_PREFIX,
+} from "./dispatch-cutover";
 import {
   parseBudgetRequest,
   parsePlatformBudgetState,
@@ -569,20 +573,36 @@ export class D1DailyUsage {
       ...values,
     );
     const permitId = `${DISPATCH_PERMIT_PREFIX}${request.attemptId}`;
-    const permitPayload = JSON.stringify({ version: 1, attemptId: request.attemptId,
-      principalKey: request.principalKey, requestHash: hash });
+    const permitPayload = JSON.stringify({
+      version: 1,
+      attemptId: request.attemptId,
+      principalKey: request.principalKey,
+      requestHash: hash,
+    });
     const statements = [
       // Permit and first reservation share the same D1 transaction. Without a
       // cutover marker this is a no-op, preserving existing deployments.
-      this.statement(`INSERT INTO workbench_snapshot(id,payload) SELECT ?,? WHERE
+      this.statement(
+        `INSERT INTO workbench_snapshot(id,payload) SELECT ?,? WHERE
         EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=?) AND
         NOT EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=?)`,
-        permitId, permitPayload, DISPATCH_FENCE_ID, DISPATCH_FENCE_PAYLOAD, permitId),
-      this.statement(`SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=?) OR
+        permitId,
+        permitPayload,
+        DISPATCH_FENCE_ID,
+        DISPATCH_FENCE_PAYLOAD,
+        permitId,
+      ),
+      this.statement(
+        `SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=?) OR
         (EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=?) AND
          EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=?)) THEN 1
         ELSE json('DISPATCH_FENCE_CONFLICT') END AS verified`,
-        DISPATCH_FENCE_ID, DISPATCH_FENCE_ID, DISPATCH_FENCE_PAYLOAD, permitId, permitPayload),
+        DISPATCH_FENCE_ID,
+        DISPATCH_FENCE_ID,
+        DISPATCH_FENCE_PAYLOAD,
+        permitId,
+        permitPayload,
+      ),
       this.statement(
         "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,budget_binding,reserved_at,state) VALUES(?,?,?,?,?,?,?,?,?,'prepared') ON CONFLICT(attempt_id) DO NOTHING",
         request.attemptId,

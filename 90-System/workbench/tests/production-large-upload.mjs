@@ -234,7 +234,7 @@ test("range infrastructure verifies engine assets without a global writer guard"
     additionalExports:
       'export {createProductionRangeInfrastructure} from "./cloud/production-range-infrastructure.ts";export {configuredLargeUpload} from "./cloud/production-large-upload.ts";',
   });
-  const module = Uint8Array.of(1, 2),
+  const pdfModuleBytes = Uint8Array.of(1, 2),
     worker = Uint8Array.of(3, 4),
     hash = (value) => api.bytesHash(value);
   const bucket = {};
@@ -252,9 +252,9 @@ test("range infrastructure verifies engine assets without a global writer guard"
       };
     },
     pdfAssets: {
-      pdfModule: module,
+      pdfModule: pdfModuleBytes,
       pdfWorker: worker,
-      pdfModuleSha256: await hash(module),
+      pdfModuleSha256: await hash(pdfModuleBytes),
       pdfWorkerSha256: await hash(worker),
     },
   };
@@ -270,7 +270,7 @@ test("range infrastructure verifies engine assets without a global writer guard"
     /infrastructure unavailable/,
   );
   const infrastructure = await api.createProductionRangeInfrastructure(input);
-  module[0] = 99;
+  pdfModuleBytes[0] = 99;
   await assert.rejects(
     infrastructure.pdfRenderer.render(
       {

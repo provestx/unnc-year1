@@ -773,3 +773,8 @@
 
 - PR #354 的回归运行 [42280547012](https://github.com/provestx/unnc-year1/actions/runs/42280547012)，实际 checkout `0df295c6e3ab4bc7a3a10fbd62855b595116ff1e`：Node 阶段通过；`practice-delete` 的 9 个场景等待已移除的用户名登录框而失败，后续未运行的浏览器测试不计通过。本地修正登录入口后，旧练习入口和历史写入准备仍不能通过；未据此判定生产功能有缺陷。
 - 普通发布 [42282954732](https://github.com/provestx/unnc-year1/actions/runs/42282954732)，实际 checkout `bd9cfa700b14c0d355b256101cf8a5b063d43413`：构建通过，发布互锁因旧大文件验收未完成而在迁移和流量切换前停止。只读运行 [42317093561](https://github.com/provestx/unnc-year1/actions/runs/42317093561) 确认阶段为 `activation-live-unverified`，没有验收回执或原件证明。
+
+## 2026-11-07：发布修订触发全量静态检查
+
+- PR #355 的回归运行 [42318254916](https://github.com/provestx/unnc-year1/actions/runs/42318254916)，实际 checkout `5286e70854f07a81bf9d35b35a2f3e74f2ac336f`：TypeScript 通过；工作流改动触发全量 lint，已有测试文件的局部变量 `module` 触发一项错误。构建、Node 和浏览器回归未执行；手动运行专用作业按条件跳过，不计通过。
+- 格式运行 [42318254832](https://github.com/provestx/unnc-year1/actions/runs/42318254832) 同样选择全量检查，报告四个既有文件格式不符。本次仅重命名测试局部变量并对四文件执行 Prettier；验证结果以实际测试记录为准。
