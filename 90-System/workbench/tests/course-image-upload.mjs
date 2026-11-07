@@ -245,7 +245,10 @@ test("PDF original and screenshots share the real 20 MiB envelope before transpo
     });
   await assert.rejects(upload(6 * 1024 * 1024), (error) => {
     assert.equal(error.uploadIssue, "combined_size");
-    assert.match(api.uploadErrorMessage(error), /原件.*截图.*20 MiB.*尚未上传/);
+    assert.match(
+      api.uploadErrorMessage(error),
+      /原件.*截图.*超过允许大小.*尚未上传/,
+    );
     return true;
   });
   assert.equal(calls, 0);
