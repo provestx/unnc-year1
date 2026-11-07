@@ -269,6 +269,11 @@ function WorkbenchContent() {
   const [taskShellOnly, setTaskShellOnly] = useState(false);
   const [workspaceReadFailed, setWorkspaceReadFailed] = useState(false);
   const initialWorkspaceStarted = useRef(false);
+  const workspaceHasVisibleData = useRef(false);
+  const workspaceAttempt = useRef(0);
+  const workspaceRecoveryCount = useRef(0);
+  const workspaceRecoveryPending = useRef(false);
+  const [workspaceRecoverySignal, setWorkspaceRecoverySignal] = useState(0);
   const [maintenanceBlocked, setMaintenanceBlocked] = useState(false);
   const [calendarChecking, setCalendarChecking] = useState(false);
   const [calendarView, setCalendarView] = useState<{
@@ -419,6 +424,15 @@ function WorkbenchContent() {
         url.origin === window.location.origin &&
         url.pathname.startsWith("/api/local/") &&
         !["GET", "HEAD", "OPTIONS"].includes(method);
+      // A part only updates its own upload operation and object storage. The
+      // eventual publish invalidates the workspace; invalidating every 5 MiB
+      // part would repeatedly restart unrelated course and workspace reads.
+      const invalidatesPrivateReads =
+        changesPrivateData &&
+        !(
+          method === "POST" &&
+          url.pathname === "/api/local/v2/intake/large-part"
+        );
       const prefixes =
         url.pathname === "/api/local/v2/courses"
           ? ["courses:", "materials:", "tasks:", "learning:"]
@@ -454,7 +468,7 @@ function WorkbenchContent() {
         writeSession?.csrfToken,
       ]);
       const finishWrite =
-        changesPrivateData && writeAccountId
+        invalidatesPrivateReads && writeAccountId
           ? writeCoordinator.begin(writeScope, prefixes)
           : null;
       const readScope =
@@ -482,7 +496,7 @@ function WorkbenchContent() {
           );
         scopedInit = { ...init, headers };
       }
-      if (changesPrivateData) {
+      if (invalidatesPrivateReads) {
         readSequence.current++;
         if (url.pathname !== "/api/local/v2/tasks/save")
           confirmedWorkspace.current = null;
@@ -541,7 +555,7 @@ function WorkbenchContent() {
                     "followup:",
                   ],
             );
-          } else if (changesPrivateData && !writeAccountId) {
+          } else if (invalidatesPrivateReads && !writeAccountId) {
             window.dispatchEvent(new Event("workbench-private-write"));
           }
         })
@@ -877,7 +891,6 @@ function WorkbenchContent() {
   const uploadScopeKey = JSON.stringify([
     stage2ScopeKey,
     accountSession?.csrfToken,
-    stage2?.mode,
   ]);
   // Retain an already visited Today view within this verified account scope.
   const [todayMemory, setTodayMemory] = useState({
@@ -978,6 +991,7 @@ function WorkbenchContent() {
   const [workspaceScope, setWorkspaceScope] = useState<string | null>(null);
   const workspaceNeeded =
     uploadOpen ||
+    uploadChooserScope === uploadScopeKey ||
     tutorialMode ||
     ["courses", "practice", "report", "processing", "monitor"].includes(view);
   const retainWorkspace = workspaceNeeded || workspaceScope === uploadScopeKey;
@@ -1028,6 +1042,7 @@ function WorkbenchContent() {
     // Clear the private tree before document navigation can stall rendering.
     flushSync(() => {
       setData(null);
+      workspaceHasVisibleData.current = false;
       setTaskShellOnly(false);
       setAccountSession(null);
       setStage2Confirmation(null);
@@ -1196,6 +1211,7 @@ function WorkbenchContent() {
       setWorkspaceReadFailed(false);
       setError("");
       const sequence = ++readSequence.current;
+      const attempt = ++workspaceAttempt.current;
       if (showBusy) setBusy(true);
       const controller = new AbortController(),
         timeout = setTimeout(() => controller.abort(), 20000);
@@ -1227,8 +1243,11 @@ function WorkbenchContent() {
         }
         if (sequence === readSequence.current && !sessionEnded.current) {
           if (d.account) sessionIdentity.current = d.account.id;
+          workspaceHasVisibleData.current = true;
           setData(d);
           setTaskShellOnly(false);
+          workspaceRecoveryCount.current = 0;
+          workspaceRecoveryPending.current = false;
           const currentSession = confirmedAccountSession.current;
           if (
             confirmedSession.current &&
@@ -1258,11 +1277,59 @@ function WorkbenchContent() {
         return false;
       } finally {
         clearTimeout(timeout);
+        if (
+          attempt === workspaceAttempt.current &&
+          sequence !== readSequence.current &&
+          !sessionEnded.current
+        ) {
+          // A task refresh or upload invalidated this full read. Never leave
+          // the lightweight shell permanently marked as still loading.
+          initialWorkspaceStarted.current = false;
+          setWorkspaceReadFailed(true);
+          setError("资料状态已更新，请重新读取。");
+          if (workspaceRecoveryCount.current < 1) {
+            workspaceRecoveryCount.current++;
+            workspaceRecoveryPending.current = true;
+            setWorkspaceRecoverySignal((value) => value + 1);
+          }
+        }
         if (showBusy) setBusy(false);
       }
     },
     [login],
   );
+  useEffect(() => {
+    if (!workspaceRecoverySignal) return;
+    const resume = () => {
+      const session = confirmedAccountSession.current;
+      if (
+        !workspaceRecoveryPending.current ||
+        !session ||
+        sessionEnded.current ||
+        initialWorkspaceStarted.current
+      )
+        return;
+      const scope = JSON.stringify([session.account.id, session.csrfToken]);
+      if (!writeCoordinator.hasActive(scope)) {
+        workspaceRecoveryPending.current = false;
+        void refresh(false);
+      }
+    };
+    const onWrite = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{ accountId?: string; active?: boolean }>
+      ).detail;
+      if (
+        detail?.accountId === confirmedAccountSession.current?.account.id &&
+        detail.active === false
+      )
+        resume();
+    };
+    window.addEventListener("workbench-write-activity", onWrite);
+    resume();
+    return () =>
+      window.removeEventListener("workbench-write-activity", onWrite);
+  }, [refresh, workspaceRecoverySignal, accountSession?.account.id]);
   const refreshTasks = useCallback(async () => {
     const sequence = ++readSequence.current,
       controller = new AbortController(),
@@ -1843,6 +1910,7 @@ function WorkbenchContent() {
           }
           const cachedWorkspace = readTaskWorkspace(session.account.id);
           if (cachedWorkspace) {
+            workspaceHasVisibleData.current = true;
             setTaskShellOnly(false);
             setData(
               (current) =>
@@ -1882,6 +1950,7 @@ function WorkbenchContent() {
                   sessionEnded.current ||
                   sequence !== readSequence.current ||
                   confirmedWorkspace.current ||
+                  workspaceHasVisibleData.current ||
                   confirmedAccountSession.current?.account.id !==
                     session.account.id ||
                   confirmedAccountSession.current?.csrfToken !==

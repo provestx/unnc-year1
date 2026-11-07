@@ -107,7 +107,6 @@ export function PrivateLearningPanel(props: Props) {
         props.principal,
         props.csrfToken,
         props.ownerIdentity ?? props.materialVersionId,
-        props.mode,
       ])}
       {...props}
       accountId={props.principal.accountId}
@@ -1069,6 +1068,17 @@ function BoundPrivateLearningPanel({
     if (previous && !practiceSessionId)
       void Promise.resolve().then(() => setFocused(false));
     const request = `${practiceRequestId}:${practiceSessionId}`;
+    if (
+      practiceSessionId &&
+      presentation === "practice" &&
+      session?.sessionId === practiceSessionId &&
+      scopeRef.current &&
+      !scopeRef.current.controller.signal.aborted
+    ) {
+      requestedSession.current = request;
+      if (!focused) void Promise.resolve().then(() => setFocused(true));
+      return;
+    }
     if (
       !practiceSessionId ||
       presentation !== "practice" ||

@@ -73,6 +73,7 @@ export type IntakePanelProps = {
   onRemove?: () => void;
   principal: TrustedPrincipal | null;
   exactCourses: readonly CourseIdentity[];
+  courseCatalogState?: "loading" | "failed" | "ready";
   intakeId?: string | null;
   csrfToken?: string;
   client?: IntakeClient;
@@ -200,6 +201,7 @@ function OwnedIntakePanel({
   onRemove,
   principal,
   exactCourses: providedCourses,
+  courseCatalogState = "ready",
   intakeId,
   csrfToken,
   client: providedClient,
@@ -1582,17 +1584,28 @@ function OwnedIntakePanel({
           当前账号不能上传或确认新资料。请使用已获得上传权限的正式账号。
         </p>
       )}
-      {canUpload && exactCourses.length === 0 && (
-        <p className="intake-notice">
-          还没有课程。先在下方创建课程，再上传资料。
+      {canUpload && courseCatalogState === "loading" && (
+        <p className="intake-notice" role="status">
+          正在读取课程目录…
         </p>
       )}
+      {canUpload &&
+        courseCatalogState === "ready" &&
+        exactCourses.length === 0 && (
+          <p className="intake-notice">
+            还没有课程。先在下方创建课程，再上传资料。
+          </p>
+        )}
       {!status && !intakeId && canUpload && (
         <form
           id={uploadFormId}
           className="intake-upload-form"
           onSubmit={(event) => {
             event.preventDefault();
+            if (courseCatalogState !== "ready" && !pendingUpload) {
+              setError(new IntakeClientError("UNAVAILABLE"));
+              return;
+            }
             if (queueUploads && background.available) {
               try {
                 if (!file || !selectedCourse || newCourse)
@@ -1736,7 +1749,8 @@ function OwnedIntakePanel({
               busy ||
               Boolean(pendingUpload) ||
               Boolean(pending) ||
-              Boolean(pendingOperation)
+              Boolean(pendingOperation) ||
+              courseCatalogState !== "ready"
             }
           >
             <legend>
@@ -1876,7 +1890,13 @@ function OwnedIntakePanel({
             form={uploadFormId}
             className="intake-primary"
             data-guide-upload-submit="true"
-            disabled={busy || !file || !selectedCourse || newCourse}
+            disabled={
+              busy ||
+              !file ||
+              !selectedCourse ||
+              newCourse ||
+              (courseCatalogState !== "ready" && !pendingUpload)
+            }
           >
             {busy
               ? "正在上传…"

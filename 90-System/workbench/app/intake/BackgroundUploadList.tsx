@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { FileText, FileUp, RefreshCw, Trash2, ArrowRight } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { useBackgroundIntakeUploads } from "../../hooks/use-background-intake-uploads";
 import "./background-upload-list.css";
@@ -38,13 +39,18 @@ export function BackgroundUploadList({
           data-guide-local-upload={entry.localId}
           data-upload-phase={entry.phase}
         >
-          <div>
-            <strong>{entry.filename}</strong>
-            <p role="status">
-              {entry.phase === "accepted"
-                ? "文件已上传，可查看处理进度。"
-                : entry.message}
-            </p>
+          <div className="background-upload-summary">
+            <span className="background-upload-file-icon" aria-hidden="true">
+              <FileText size={18} />
+            </span>
+            <div>
+              <strong>{entry.filename}</strong>
+              <p role="status">
+                {entry.phase === "accepted"
+                  ? "文件已上传，可查看处理进度。"
+                  : entry.message}
+              </p>
+            </div>
           </div>
           <div className="background-upload-actions">
             {entry.intakeId && onOpen && (
@@ -56,7 +62,7 @@ export function BackgroundUploadList({
                   onOpen(entry.intakeId!, event.currentTarget)
                 }
               >
-                查看处理进度
+                查看处理进度 <ArrowRight size={16} aria-hidden="true" />
               </Button>
             )}
             {["failed", "unknown", "interrupted"].includes(entry.phase) && (
@@ -67,13 +73,15 @@ export function BackgroundUploadList({
                     data-guide-local-action
                     onClick={() => background.retry(entry.localId)}
                   >
+                    <RefreshCw size={16} aria-hidden="true" />
                     {entry.continuationPending
                       ? "继续交接扫描页"
                       : "重试本次上传"}
                   </Button>
                 ) : (
                   <label className="background-upload-reselect">
-                    重新选择原文件
+                    <FileUp size={16} aria-hidden="true" />
+                    <span>重新选择原文件</span>
                     <input
                       type="file"
                       data-guide-local-action
@@ -95,10 +103,10 @@ export function BackgroundUploadList({
                   </label>
                 )}
                 <Button
-                  variant="ghost"
+                  variant="outline"
                   onClick={() => background.remove(entry.localId)}
                 >
-                  移除本地记录
+                  <Trash2 size={16} aria-hidden="true" /> 移除本地记录
                 </Button>
               </>
             )}
@@ -110,9 +118,14 @@ export function BackgroundUploadList({
           key={entry.intakeId}
           data-background-confirmation={entry.intakeId}
         >
-          <div>
-            <strong>{entry.filename}</strong>
-            <p role="status">{entry.message}</p>
+          <div className="background-upload-summary">
+            <span className="background-upload-file-icon" aria-hidden="true">
+              <FileText size={18} />
+            </span>
+            <div>
+              <strong>{entry.filename}</strong>
+              <p role="status">{entry.message}</p>
+            </div>
           </div>
           {onOpen && (
             <Button
@@ -120,7 +133,7 @@ export function BackgroundUploadList({
               data-guide-upload-status={entry.intakeId}
               onClick={(event) => onOpen(entry.intakeId, event.currentTarget)}
             >
-              查看这份资料
+              查看这份资料 <ArrowRight size={16} aria-hidden="true" />
             </Button>
           )}
         </article>
