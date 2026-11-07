@@ -334,7 +334,7 @@ const RATE_LIMITS: Record<
   "email-invite": { windowMs: 900000, perIp: 30, perKey: 20 },
 };
 // All budgets are reserved atomically before expensive password verification.
-async function reserve(
+async function prepareReservation(
   env: AccountEnv,
   request: Request,
   scope: string,
@@ -356,20 +356,30 @@ async function reserve(
     ]);
   if (budget.perKey !== undefined)
     buckets.push([await tokenHash(scope + ":" + key), budget.perKey]);
-  const result = await env.DB.prepare(
+  const statement = env.DB.prepare(
     `WITH buckets(id,budget) AS (${buckets.map(() => "SELECT ?,?").join(" UNION ALL ")})
  INSERT INTO auth_rate_limits(id,window_start,attempts)
  SELECT id,?,1 FROM buckets WHERE NOT EXISTS(
   SELECT 1 FROM auth_rate_limits a JOIN buckets b ON b.id=a.id WHERE ?-a.window_start<? AND a.attempts>=b.budget)
  ON CONFLICT(id) DO UPDATE SET attempts=CASE WHEN ?-window_start>=? THEN 1 ELSE attempts+1 END,
  window_start=CASE WHEN ?-window_start>=? THEN excluded.window_start ELSE window_start END RETURNING id`,
-  )
-    .bind(...buckets.flat(), now, now, window, now, window, now, window)
-    .all();
-  if (result.success !== true || !Array.isArray(result.results))
+  ).bind(...buckets.flat(), now, now, window, now, window, now, window);
+  return { statement, count: buckets.length };
+}
+function assertReservation(result: D1Result | undefined, count: number) {
+  if (!result || result.success !== true || !Array.isArray(result.results))
     throw new AuthError("账号服务暂时不可用", 503);
-  if (result.results.length !== buckets.length)
+  if (result.results.length !== count)
     throw new AuthError("尝试次数较多，请稍后再试", 429);
+}
+async function reserve(
+  env: AccountEnv,
+  request: Request,
+  scope: string,
+  username = "",
+) {
+  const reservation = await prepareReservation(env, request, scope, username);
+  assertReservation(await reservation.statement.all(), reservation.count);
 }
 async function legacyPasswordMatches(
   env: AccountEnv,
@@ -450,21 +460,38 @@ async function authPage(
   invitation?: { token: string; proof: string; email: string },
   ordinary?: { proof: string; email: string },
 ) {
-  await reserve(env, request, "form");
   const token = randomToken(),
     pageNonce = randomToken();
   const registrationValidation = register
     ? `const fields=[...form.querySelectorAll('input:not([type=hidden])')],passwordInput=form.querySelector('[name=password]');const invalidCharacters=new RegExp(${JSON.stringify(invalidRegistrationCharacters.source)}),characterMessage=${JSON.stringify(registrationCharacterMessage)},emailIsValid=${validStudentEmail.toString()};const validateField=input=>{if(input.dataset.composing)return;if(input.dataset.rejectedMessage){input.setCustomValidity(input.dataset.rejectedMessage);return;}let message='';if(invalidCharacters.test(input.value))message=characterMessage;else if(input.name==='username'&&input.value&&!/^[A-Za-z0-9_]{5,15}$/.test(input.value))message='用户名须为 5–15 位字母、数字或下划线';else if(input.name==='studentEmail'&&input.value&&!emailIsValid(input.value.trim()))message='请输入有效的学生邮箱';else if(input.name==='password'&&input.value){const length=input.value.length;message=length<8?'密码至少 8 个字符':length>128?'密码最多 128 个字符':'';}else if(input.name==='registrationPassword'&&input.value.length>128)message='内测注册密码最多 128 个字符';else if(input.name==='confirmPassword'&&input.value.length>128)message='确认密码最多 128 个字符';else if(input.name==='confirmPassword'&&input.value&&input.value!==passwordInput.value)message='两次输入的密码须一致';input.setCustomValidity(message);};const validateFields=()=>{fields.forEach(validateField);status.textContent=fields.find(input=>input.validity.customError)?.validationMessage||'';};fields.forEach(input=>{const rejectRaw=text=>{if(!invalidCharacters.test(text))return false;input.dataset.rejectedMessage=characterMessage;input.setCustomValidity(characterMessage);status.textContent=characterMessage;return true;};input.addEventListener('paste',event=>{const text=event.clipboardData?.getData('text/plain');if(text&&rejectRaw(text))event.preventDefault();else delete input.dataset.rejectedMessage;});input.addEventListener('beforeinput',event=>{if(!event.isComposing&&!input.dataset.composing&&event.data&&rejectRaw(event.data))event.preventDefault();});input.addEventListener('compositionstart',()=>{delete input.dataset.rejectedMessage;input.dataset.composing='true';input.setCustomValidity('');});input.addEventListener('compositionend',()=>{delete input.dataset.composing;delete input.dataset.rejectedMessage;validateFields();});input.addEventListener('input',event=>{if(!event.isComposing&&!input.dataset.composing){delete input.dataset.rejectedMessage;validateFields();}});input.addEventListener('blur',validateFields);});`
     : "";
   const now = Date.now();
-  await env.DB.batch([
-    env.DB.prepare("DELETE FROM auth_form_tokens WHERE expires_at<=?").bind(
-      now,
-    ),
-    env.DB.prepare(
-      "INSERT INTO auth_form_tokens(token_hash,expires_at) VALUES(?,?)",
-    ).bind(await tokenHash(token), now + FORM_TTL),
+  const [reservation, digest] = await Promise.all([
+    prepareReservation(env, request, "form"),
+    tokenHash(token),
   ]);
+  // The limit reservation and token issuance share one D1 transaction. If
+  // either bucket is exhausted the reservation changes zero rows, so no
+  // challenge can be issued. Keep the statements adjacent for changes().
+  const [reserved, issued, cleaned] = await env.DB.batch([
+    reservation.statement,
+    env.DB.prepare(
+      "INSERT INTO auth_form_tokens(token_hash,expires_at) SELECT ?,? WHERE changes()=? RETURNING token_hash",
+    ).bind(digest, now + FORM_TTL, reservation.count),
+    env.DB.prepare(
+      "DELETE FROM auth_form_tokens WHERE expires_at<=? AND changes()=1",
+    ).bind(now),
+  ]);
+  assertReservation(reserved, reservation.count);
+  if (
+    !issued ||
+    issued.success !== true ||
+    !Array.isArray(issued.results) ||
+    issued.results.length !== 1 ||
+    !cleaned ||
+    cleaned.success !== true
+  )
+    throw new AuthError("账号服务暂时不可用", 503);
   // Renew prelogin proof only on a manual login attempt. An expired challenge
   // may be renewed without credentials; an uncertain POST is never replayed.
   return new Response(

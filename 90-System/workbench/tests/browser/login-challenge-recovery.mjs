@@ -185,6 +185,117 @@ test("successful scripted login loads its destination once", async (t) => {
   assert.equal((await x.me()).account.id, ALICE);
 });
 
+test("concurrent form issuance keeps rate limits and creates one admitted challenge", async (t) => {
+  const x = await open(t);
+  const ip = "198.51.100.197";
+  const ipBucket = await x.f.api.tokenHash("form:ip:" + ip);
+  const globalBucket = await x.f.api.tokenHash("form:global");
+  const now = Date.now();
+  await x.f.run(
+    "INSERT INTO auth_rate_limits(id,window_start,attempts) VALUES(?,?,?)",
+    ipBucket,
+    now,
+    199,
+  );
+  await x.f.run(
+    "INSERT INTO auth_rate_limits(id,window_start,attempts) VALUES(?,?,?)",
+    globalBucket,
+    now,
+    0,
+  );
+  const count = () =>
+    x.f.DB.prepare("SELECT count(*) n FROM auth_form_tokens").first("n");
+  const before = await count();
+  const originalBatch = x.f.DB.batch;
+  const batchSizes = [];
+  x.f.DB.batch = (statements) => {
+    batchSizes.push(statements.length);
+    return originalBatch(statements);
+  };
+  t.after(() => {
+    x.f.DB.batch = originalBatch;
+  });
+  const replies = await Promise.all(
+    [1, 2].map(() =>
+      x.context.request.get(x.origin + "/auth/login", {
+        headers: { "CF-Connecting-IP": ip },
+      }),
+    ),
+  );
+  assert.deepEqual(
+    replies.map((response) => response.status()).sort(),
+    [200, 429],
+  );
+  assert.equal(await count(), before + 1);
+  assert.deepEqual(batchSizes, [3, 3]);
+  assert.equal(
+    await x.f.DB.prepare("SELECT attempts FROM auth_rate_limits WHERE id=?")
+      .bind(ipBucket)
+      .first("attempts"),
+    200,
+  );
+  assert.equal(
+    await x.f.DB.prepare("SELECT attempts FROM auth_rate_limits WHERE id=?")
+      .bind(globalBucket)
+      .first("attempts"),
+    1,
+  );
+  await x.f.run("UPDATE auth_rate_limits SET attempts=0 WHERE id=?", ipBucket);
+  await x.f.run(
+    "UPDATE auth_rate_limits SET attempts=3000 WHERE id=?",
+    globalBucket,
+  );
+  await x.f.run(
+    "INSERT INTO auth_form_tokens(token_hash,expires_at) VALUES(?,?)",
+    "synthetic-expired",
+    now - 1,
+  );
+  const countBeforeGlobalDenial = await count();
+  const globalDenied = await x.context.request.get(x.origin + "/auth/login", {
+    headers: { "CF-Connecting-IP": ip },
+  });
+  assert.equal(globalDenied.status(), 429);
+  assert.equal(await count(), countBeforeGlobalDenial);
+  assert.equal(
+    await x.f.DB.prepare("SELECT attempts FROM auth_rate_limits WHERE id=?")
+      .bind(ipBucket)
+      .first("attempts"),
+    0,
+  );
+});
+
+test("failed form transaction rolls back the rate reservation and challenge", async (t) => {
+  const x = await open(t);
+  const ip = "198.51.100.198";
+  const ipBucket = await x.f.api.tokenHash("form:ip:" + ip);
+  const globalBucket = await x.f.api.tokenHash("form:global");
+  const count = () =>
+    x.f.DB.prepare("SELECT count(*) n FROM auth_form_tokens").first("n");
+  const before = await count();
+  const originalBatch = x.f.DB.batch;
+  x.f.DB.batch = (statements) =>
+    originalBatch([
+      ...statements,
+      x.f.DB.prepare("SELECT json('synthetic-transaction-failure')"),
+    ]);
+  t.after(() => {
+    x.f.DB.batch = originalBatch;
+  });
+  const response = await x.context.request.get(x.origin + "/auth/login", {
+    headers: { "CF-Connecting-IP": ip },
+  });
+  assert.equal(response.status(), 503);
+  assert.equal(await count(), before);
+  assert.equal(
+    await x.f.DB.prepare(
+      "SELECT count(*) n FROM auth_rate_limits WHERE id IN (?,?)",
+    )
+      .bind(ipBucket, globalBucket)
+      .first("n"),
+    0,
+  );
+});
+
 test("native login without JavaScript retains its redirect and session", async (t) => {
   const x = await open(t);
   const native = await x.context
