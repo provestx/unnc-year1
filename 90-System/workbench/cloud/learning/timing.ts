@@ -92,9 +92,11 @@ export async function withLearningTiming(
   options: { now?: () => number; log?: (value: Observation) => void } = {},
 ): Promise<Response> {
   const route =
-    /^\/api\/local\/v2\/learning\/(open|answer|grade|cancel|archive|restore|session|history|followups)$/.exec(
-      pathname,
-    )?.[1];
+    pathname === "/api/local/v2/me"
+      ? "identity"
+      : /^\/api\/local\/v2\/learning\/(open|answer|grade|cancel|archive|restore|session|history|followups|review-plan|review-preferences)$/.exec(
+          pathname,
+        )?.[1];
   if (
     !route ||
     !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(requestId)

@@ -530,6 +530,36 @@ test("unrecognized routes and invalid trace IDs do not collect arbitrary names",
   assert.deepEqual(logs, []);
 });
 
+test("review and identity timing exposes only bounded fixed metrics", async () => {
+  for (const routeName of ["review-plan", "review-preferences", "identity"]) {
+    let now = 0;
+    const logs = [];
+    const response = await withLearningTiming(
+      routeName === "identity"
+        ? "/api/local/v2/me"
+        : `/api/local/v2/learning/${routeName}`,
+      uuid(),
+      async () => {
+        await timeLearning("auth", async () => {
+          now += 3;
+        });
+        await timeLearning("db_read", async () => {
+          now += 7;
+        });
+        return Response.json({ value: secret });
+      },
+      { now: () => now, log: (entry) => logs.push(entry) },
+    );
+    assert.equal(
+      response.headers.get("Server-Timing"),
+      "total;dur=10, auth;dur=3, db_read;dur=7",
+    );
+    assert.equal(logs[0].route, routeName);
+    assert.ok(!JSON.stringify(logs).includes(secret));
+    assert.equal((await response.json()).value, secret);
+  }
+});
+
 for (const mode of ["success", "lost-response", "broken-logger"])
   test(`real route ${mode}: saving/replay/UNKNOWN emits safe final timing and never sends twice`, async (t) => {
     const f = await setup(

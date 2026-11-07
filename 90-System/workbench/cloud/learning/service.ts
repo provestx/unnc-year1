@@ -195,8 +195,9 @@ export class PrivateLearningService {
     account(principal, "own:learning:read");
     if (!this.deps.repository.readReviewPreferences)
       throw new LearningError("UNAVAILABLE", 503);
-    const preferences =
-      await this.deps.repository.readReviewPreferences(ownerId);
+    const preferences = await timeLearning("db_read", () =>
+      this.deps.repository.readReviewPreferences!(ownerId),
+    );
     await this.actor(principal);
     return preferences;
   }
@@ -248,21 +249,29 @@ export class PrivateLearningService {
       throw new LearningError("INVALID_INPUT", 422);
     const ownerId = await this.actor(principal);
     account(principal, "own:learning:read");
-    if (!this.deps.reviewTasks) throw new LearningError("UNAVAILABLE", 503);
-    // These two independently authorized reads have no data dependency. Keep
-    // evidence and archive reads afterwards, and revalidate before returning.
-    const [preferences, taskSnapshot] = await Promise.all([
-      this.readReviewPreferences(principal),
-      this.deps.reviewTasks(principal),
-    ]);
     if (
+      !this.deps.reviewTasks ||
+      !this.deps.repository.readReviewPreferences ||
       !this.deps.repository.reviewEvidence ||
       !this.deps.repository.archivedReviewOperationIds
     )
       throw new LearningError("UNAVAILABLE", 503);
-    const evidence = await this.deps.repository.reviewEvidence(ownerId);
+    // The owner was checked above and is checked again before disclosure.
+    // These reads have no data dependency; source and archive checks still
+    // happen after the evidence read and are never skipped.
+    const [preferences, taskSnapshot, evidence] = await Promise.all([
+      timeLearning("db_read", () =>
+        this.deps.repository.readReviewPreferences!(ownerId),
+      ),
+      this.deps.reviewTasks(principal),
+      timeLearning("db_read", () =>
+        this.deps.repository.reviewEvidence!(ownerId),
+      ),
+    ]);
     const archivedReviewIds = new Set(
-      await this.deps.repository.archivedReviewOperationIds(ownerId),
+      await timeLearning("db_read", () =>
+        this.deps.repository.archivedReviewOperationIds!(ownerId),
+      ),
     );
     const groups = new Map<string, (typeof evidence)[number][]>();
     for (const row of evidence) {
@@ -2107,7 +2116,9 @@ export class PrivateLearningService {
             metadata.set(
               id,
               resolver
-                ? await resolver.call(this.deps.materials, principal, id)
+                ? await timeLearning("source", () =>
+                    resolver.call(this.deps.materials, principal, id),
+                  )
                 : null,
             );
           } catch (error) {

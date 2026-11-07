@@ -4,9 +4,12 @@ import { code, setup, op, selection } from "./stage3-learning-fixture.mjs";
 
 test("review plan overlaps independent reads and rejects a revoked account", async (t) => {
   const f = await setup(t);
-  let releasePreferences, taskStarted;
+  let releasePreferences, taskStarted, evidenceStarted;
   const blocked = new Promise((resolve) => (releasePreferences = resolve));
   const started = new Promise((resolve) => (taskStarted = resolve));
+  const evidenceReadStarted = new Promise(
+    (resolve) => (evidenceStarted = resolve),
+  );
   const preferences = f.repository.readReviewPreferences.bind(f.repository);
   f.repository.readReviewPreferences = async (ownerId) => {
     await blocked;
@@ -17,13 +20,18 @@ test("review plan overlaps independent reads and rejects a revoked account", asy
     taskStarted();
     return taskRead(principal);
   };
+  const evidence = f.repository.reviewEvidence.bind(f.repository);
+  f.repository.reviewEvidence = async (ownerId) => {
+    evidenceStarted();
+    return evidence(ownerId);
+  };
   const plan = f.service.readReviewPlan(f.alice, "2026-10-13", "2026-10-31");
   try {
     await Promise.race([
-      started,
+      Promise.all([started, evidenceReadStarted]),
       new Promise((_, reject) =>
         setTimeout(
-          () => reject(new Error("task read did not start")),
+          () => reject(new Error("independent reads did not start")),
           1000,
         ).unref(),
       ),
