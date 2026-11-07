@@ -1240,6 +1240,7 @@ function WorkspaceSession({
       (items) => {
         setCourses(items);
         setCoursesReady(true);
+        setCoursesError("");
         onCoursesChanged?.(items);
       },
       { supersedePending: true },
@@ -1712,6 +1713,9 @@ function WorkspaceSession({
           principal={principal}
           csrfToken={csrfToken}
           exactCourses={courses}
+          courseCatalogState={
+            coursesError ? "failed" : coursesReady ? "ready" : "loading"
+          }
           initialCourseId={
             courses.some((course) => course.courseId === currentCourseId)
               ? currentCourseId

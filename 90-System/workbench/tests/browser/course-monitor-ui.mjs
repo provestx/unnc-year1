@@ -219,6 +219,31 @@ async function open(t, role, display = {}) {
         retryAfter: 60,
         estimatedRestoreAt: "稍后",
       });
+    if (url.pathname === "/api/local/data") {
+      display.workspaceReadCount = (display.workspaceReadCount ?? 0) + 1;
+      if (display.deferRefresh && display.workspaceReadCount === 2) {
+        await new Promise((resolve) => {
+          display.releaseRefresh = resolve;
+        });
+      }
+    }
+    if (
+      url.pathname === "/api/local/data" &&
+      display.deferWorkspace &&
+      !display.workspaceDeferred
+    ) {
+      display.workspaceDeferred = true;
+      await new Promise((resolve) => {
+        display.releaseWorkspace = resolve;
+      });
+    }
+    if (
+      [
+        "/api/local/v2/intake/synthetic-write",
+        "/api/local/v2/intake/large-part",
+      ].includes(url.pathname)
+    )
+      return json({ ok: true });
     if (url.pathname === "/api/local/data" && display.workspaceFailures > 0) {
       display.workspaceFailures--;
       return route.fulfill({ status: 503, json: { error: "合成读取故障" } });
@@ -321,6 +346,16 @@ async function open(t, role, display = {}) {
       });
     }
     if (url.pathname === "/api/local/v2/courses") {
+      if (
+        request.method() === "GET" &&
+        display.deferCourses &&
+        !display.coursesDeferred
+      ) {
+        display.coursesDeferred = true;
+        await new Promise((resolve) => {
+          display.releaseCourses = resolve;
+        });
+      }
       if (request.method() === "GET" && display.courseStatus)
         return route.fulfill({
           status: display.courseStatus,
@@ -1276,6 +1311,188 @@ test("today requests the authenticated task shell before the full workspace", as
   assert.ok(paths.indexOf("/api/local/tasks/data") >= 0);
   assert.ok(
     paths.indexOf("/api/local/data") > paths.indexOf("/api/local/tasks/data"),
+  );
+});
+
+test("homepage starts one course read while choosing upload and shows loading instead of an empty catalog", async (t) => {
+  const display = {
+    initialPath: "/",
+    deferCourses: true,
+    catalog: structuredClone(catalog),
+    guideStatus: "done",
+  };
+  const { page, requests } = await open(t, "user", display);
+  await page.getByRole("button", { name: "上传", exact: true }).click();
+  const chooser = page.getByRole("dialog", { name: "选择上传内容" });
+  await chooser.waitFor();
+  await page.waitForTimeout(500);
+  assert.equal(
+    typeof display.releaseCourses,
+    "function",
+    "course read should start while the chooser is open",
+  );
+  await chooser.getByRole("button", { name: /上传资料/ }).click();
+  const dialog = page.getByRole("dialog", { name: "上传资料", exact: true });
+  await dialog.getByText("正在读取课程目录…", { exact: true }).waitFor();
+  assert.equal(
+    await dialog
+      .getByText("还没有课程。先在下方创建课程，再上传资料。")
+      .count(),
+    0,
+  );
+  display.releaseCourses();
+  await dialog
+    .getByText("正在读取课程目录…", { exact: true })
+    .waitFor({ state: "detached" });
+  await dialog.getByText("CALC · 微积分", { exact: true }).waitFor();
+  assert.equal(
+    requests.filter(
+      (request) =>
+        request.path === "/api/local/v2/courses" && request.method === "GET",
+    ).length,
+    1,
+  );
+});
+
+test("course loading failure clears after a confirmed catalog refresh", async (t) => {
+  const display = {
+    initialPath: "/",
+    courseStatus: 503,
+    catalog: structuredClone(catalog),
+    guideStatus: "done",
+  };
+  const { page } = await open(t, "user", display);
+  await page.getByRole("button", { name: "上传", exact: true }).click();
+  await page
+    .getByRole("dialog", { name: "选择上传内容" })
+    .getByRole("button", { name: /上传资料/ })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "上传资料", exact: true });
+  const error = dialog
+    .getByRole("alert")
+    .filter({ hasText: "课程目录读取未完成" });
+  await error.waitFor();
+  display.courseStatus = 0;
+  await page.evaluate(() =>
+    fetch("/api/local/v2/courses", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "新课程",
+        code: "NEW",
+        academicYear: "2026-2027",
+        term: "semester_1",
+      }),
+    }),
+  );
+  await error.waitFor({ state: "detached" });
+  await dialog
+    .locator("option")
+    .filter({ hasText: "CALC · 微积分" })
+    .waitFor({ state: "attached" });
+});
+
+test("upload parts do not restart unrelated course and workspace reads", async (t) => {
+  const display = {
+    initialPath: "/",
+    deferWorkspace: true,
+    deferCourses: true,
+    catalog: structuredClone(catalog),
+  };
+  const { page, requests } = await open(t, "user", display);
+  await page.getByRole("button", { name: "上传", exact: true }).click();
+  await page.waitForTimeout(2200);
+  assert.equal(typeof display.releaseWorkspace, "function");
+  assert.equal(typeof display.releaseCourses, "function");
+  await page.evaluate(async () => {
+    for (let i = 0; i < 3; i++)
+      await fetch("/api/local/v2/intake/large-part", { method: "POST" });
+  });
+  display.releaseWorkspace();
+  display.releaseCourses();
+  await page.waitForTimeout(800);
+  assert.equal(
+    requests.filter((request) => request.path === "/api/local/data").length,
+    1,
+  );
+  assert.equal(
+    requests.filter(
+      (request) =>
+        request.path === "/api/local/v2/courses" && request.method === "GET",
+    ).length,
+    1,
+  );
+});
+
+test("upload invalidating an initial workspace read recovers without repeated reads", async (t) => {
+  const display = {
+    initialPath: "/",
+    deferWorkspace: true,
+    catalog: structuredClone(catalog),
+  };
+  const { page, requests } = await open(t, "user", display);
+  await page.waitForFunction(() =>
+    document.querySelector('[aria-label="主要导航"]'),
+  );
+  await page.waitForTimeout(2200);
+  assert.equal(typeof display.releaseWorkspace, "function");
+  await page.evaluate(() =>
+    fetch("/api/local/v2/intake/synthetic-write", { method: "POST" }),
+  );
+  display.releaseWorkspace();
+  await page
+    .locator('[aria-label="主要导航"]')
+    .getByRole("link", { name: "课程与资料", exact: true })
+    .click();
+  await page
+    .locator("div.course-create-disclosure")
+    .waitFor({ state: "attached", timeout: 10000 });
+  await page.waitForTimeout(600);
+  assert.equal(
+    requests.filter((request) => request.path === "/api/local/data").length,
+    2,
+  );
+});
+
+test("refreshing an established workspace keeps navigation and interaction available", async (t) => {
+  const display = {
+    initialPath: "/",
+    deferRefresh: true,
+    catalog: structuredClone(catalog),
+  };
+  const { page, requests } = await open(t, "user", display);
+  await page.waitForTimeout(2200);
+  await page
+    .locator('[aria-label="主要导航"]')
+    .getByRole("link", { name: "课程与资料", exact: true })
+    .click();
+  await page
+    .locator("div.course-create-disclosure")
+    .waitFor({ state: "attached" });
+  await page.getByRole("button", { name: "刷新资料", exact: true }).click();
+  await page.waitForTimeout(150);
+  assert.equal(typeof display.releaseRefresh, "function");
+  await page
+    .locator('[aria-label="主要导航"]')
+    .getByRole("link", { name: "今天", exact: true })
+    .click();
+  await page.getByRole("heading", { name: "今天，从这里开始。" }).waitFor();
+  assert.equal(
+    await page.getByText("正在读取课程与资料…", { exact: true }).count(),
+    0,
+  );
+  await page
+    .locator('[aria-label="主要导航"]')
+    .getByRole("link", { name: "课程与资料", exact: true })
+    .click();
+  await page
+    .locator("div.course-create-disclosure")
+    .waitFor({ state: "attached" });
+  display.releaseRefresh();
+  await page.waitForTimeout(400);
+  assert.equal(
+    requests.filter((request) => request.path === "/api/local/data").length,
+    2,
   );
 });
 

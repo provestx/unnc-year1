@@ -11,19 +11,40 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px 20px;
-  border-bottom: 1px solid var(--border);
-  padding: 14px 0;
+  gap: 14px 20px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 16px;
+  background: var(--card);
 }
-.background-upload-list > article > div:first-child {
-  flex: 1 1 200px;
+.background-upload-list > article + article {
+  margin-top: 10px;
+}
+.background-upload-summary {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex: 1 1 260px;
   min-width: 0;
+}
+.background-upload-summary > div {
+  min-width: 0;
+}
+.background-upload-file-icon {
+  display: grid;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--secondary);
+  color: var(--primary);
 }
 .background-upload-list strong {
   display: block;
   overflow-wrap: anywhere;
   font-size: 15px;
-  font-weight: 500;
+  font-weight: 600;
 }
 .background-upload-list p {
   margin: 5px 0 0;
@@ -35,19 +56,45 @@
 .background-upload-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
 }
 .background-upload-reselect {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
   max-width: 100%;
-  color: var(--primary);
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--background);
+  color: var(--foreground);
+  cursor: pointer;
   font-size: 14px;
+  font-weight: 500;
+}
+.background-upload-reselect:hover {
+  background: var(--accent);
+}
+.background-upload-reselect:focus-within {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 .background-upload-reselect input {
-  max-width: 100%;
-  min-height: 44px;
-  font: inherit;
-  color: var(--foreground);
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  overflow: hidden;
+}
+@media (max-width: 480px) {
+  .background-upload-actions {
+    width: 100%;
+  }
+  .background-upload-actions > * {
+    flex: 1 1 auto;
+  }
 }
