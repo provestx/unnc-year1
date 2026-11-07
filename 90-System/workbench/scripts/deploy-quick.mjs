@@ -29,7 +29,10 @@ export async function deployQuick({
   request = fetch,
   assertReleaseReady = assertNoUnfinishedLargeRelease,
   prepareRangeBrowser = false,
+  allowLiveUnverified = false,
 } = {}) {
+  if (typeof allowLiveUnverified !== "boolean")
+    throw new Error("Unverified release option invalid");
   if (typeof prepareRangeBrowser !== "boolean")
     throw new Error("Range browser preparation unavailable");
   const owner = `quick:${randomUUID()}`;
@@ -38,8 +41,14 @@ export async function deployQuick({
     throw new Error("Another production operation holds the study lease");
   let directory;
   try {
-    await assertReleaseReady();
+    const pending = await assertReleaseReady({ allowLiveUnverified });
     await lock("assert", owner);
+    if (pending?.unverifiedVersionId) {
+      const current = await active();
+      if (current?.id !== pending.unverifiedVersionId)
+        throw new Error("Unverified activation version no longer active");
+      console.log("Prior large-file acceptance remains unverified");
+    }
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-quick-deploy-"));
     const config = releaseConfig(directory, {
       migrationsDir: fileURLToPath(
@@ -57,6 +66,11 @@ export async function deployQuick({
     ]);
     await lock("assert", owner);
     const current = await active();
+    if (
+      pending?.unverifiedVersionId &&
+      current?.id !== pending.unverifiedVersionId
+    )
+      throw new Error("Unverified activation version changed during migration");
     const id = await upload({
       active: current,
       sha,
@@ -75,6 +89,13 @@ export async function deployQuick({
     if (directory) fs.rmSync(directory, { recursive: true, force: true });
     await lock("release", owner);
   }
+}
+
+export function allowLiveUnverifiedFromEnv(env = process.env) {
+  const value = env.UNNC_ALLOW_LIVE_UNVERIFIED;
+  if (value === undefined || value === "false" || value === "") return false;
+  if (value === "true") return true;
+  throw new Error("Invalid unverified release option");
 }
 
 export function rangeBrowserPreparationFromEnv(env = process.env) {
@@ -109,6 +130,7 @@ if (
     JSON.stringify(
       await deployQuick({
         prepareRangeBrowser,
+        allowLiveUnverified: allowLiveUnverifiedFromEnv(),
       }),
     ),
   );

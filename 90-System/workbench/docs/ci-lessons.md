@@ -768,3 +768,8 @@
 
 - PR #354 的运行 [42274182568](https://github.com/provestx/unnc-year1/actions/runs/42274182568) 在 Node 测试步骤失败；可见日志未提供具体失败项，产物访问返回 403，根因尚未确认，后续浏览器步骤不能记为通过。
 - 本地检查发现修改共享预览脚本会触发全量回归选择。已恢复该脚本，将模拟邮箱限定在多账户浏览器测试的临时夹具中；课程导航测试按现有界面更新，同时保留权限与重复操作断言。后续以实际检查结果为准。
+
+## 2026-11-07：普通发布遇到未完成的大文件验收
+
+- PR #354 的回归运行 [42280547012](https://github.com/provestx/unnc-year1/actions/runs/42280547012)，实际 checkout `0df295c6e3ab4bc7a3a10fbd62855b595116ff1e`：Node 阶段通过；`practice-delete` 的 9 个场景等待已移除的用户名登录框而失败，后续未运行的浏览器测试不计通过。本地修正登录入口后，旧练习入口和历史写入准备仍不能通过；未据此判定生产功能有缺陷。
+- 普通发布 [42282954732](https://github.com/provestx/unnc-year1/actions/runs/42282954732)，实际 checkout `bd9cfa700b14c0d355b256101cf8a5b063d43413`：构建通过，发布互锁因旧大文件验收未完成而在迁移和流量切换前停止。只读运行 [42317093561](https://github.com/provestx/unnc-year1/actions/runs/42317093561) 确认阶段为 `activation-live-unverified`，没有验收回执或原件证明。

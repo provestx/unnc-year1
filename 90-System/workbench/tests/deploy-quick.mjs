@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   deployQuick,
   rangeBrowserPreparationFromEnv,
+  allowLiveUnverifiedFromEnv,
 } from "../scripts/deploy-quick.mjs";
 
 test("quick deployment retains the active version's assets and checks the homepage", async () => {
@@ -153,6 +154,67 @@ test("workflow browser preparation is explicit and defaults closed", () => {
   );
   assert.throws(
     () => rangeBrowserPreparationFromEnv({ UNNC_PREPARE_RANGE_BROWSER: "yes" }),
+    /Invalid/,
+  );
+});
+
+test("unverified live release requires matching active version before migration and keeps the checkpoint", async () => {
+  const { assertNoUnfinishedLargeRelease } =
+    await import("../scripts/large-release-interlock.mjs");
+  const record = JSON.stringify({
+    phase: "activation-live-unverified",
+    sourceSha: "a".repeat(40),
+    activationRunId: "123",
+    activationVersionId: "11111111-1111-4111-8111-111111111111",
+  });
+  const calls = [];
+  const query = async (sql) => {
+    assert.match(sql, /^SELECT /);
+    return { results: [{ payload: record }] };
+  };
+  const args = {
+    sha: "b".repeat(40),
+    allowLiveUnverified: true,
+    assertReleaseReady: (options) =>
+      assertNoUnfinishedLargeRelease({ ...options, query }),
+    lock: async (action) => {
+      calls.push(action);
+      return { held: true };
+    },
+    active: async () => ({ id: "22222222-2222-4222-8222-222222222222" }),
+    migrate: async () => calls.push("migrate"),
+    upload: async () => calls.push("upload"),
+  };
+  await assert.rejects(deployQuick(args), /no longer active/);
+  assert.deepEqual(calls, ["acquire", "assert", "release"]);
+  calls.length = 0;
+  await deployQuick({
+    ...args,
+    active: async () => ({ id: "11111111-1111-4111-8111-111111111111" }),
+    upload: async () => {
+      calls.push("upload");
+      return "new";
+    },
+    select: async () => calls.push("select"),
+    request: async () => ({ status: 200 }),
+  });
+  assert.ok(calls.includes("migrate"));
+  assert.ok(calls.includes("select"));
+  assert.equal(JSON.parse(record).phase, "activation-live-unverified");
+});
+
+test("unverified release requires explicit boolean workflow input", () => {
+  assert.equal(allowLiveUnverifiedFromEnv({}), false);
+  assert.equal(
+    allowLiveUnverifiedFromEnv({ UNNC_ALLOW_LIVE_UNVERIFIED: "false" }),
+    false,
+  );
+  assert.equal(
+    allowLiveUnverifiedFromEnv({ UNNC_ALLOW_LIVE_UNVERIFIED: "true" }),
+    true,
+  );
+  assert.throws(
+    () => allowLiveUnverifiedFromEnv({ UNNC_ALLOW_LIVE_UNVERIFIED: "yes" }),
     /Invalid/,
   );
 });

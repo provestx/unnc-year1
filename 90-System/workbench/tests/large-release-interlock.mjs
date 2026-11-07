@@ -187,3 +187,37 @@ test("unknown upload observation preserves the blocking phase and requires match
     db.close();
   }
 });
+
+test("explicit unverified release accepts only a fully identified live activation", async () => {
+  const record = {
+    phase: "activation-live-unverified",
+    activationVersionId: "11111111-1111-4111-8111-111111111111",
+    activationRunId: "12345",
+    sourceSha: "a".repeat(40),
+  };
+  const query = (entry) => async () => ({
+    results: [{ payload: JSON.stringify(entry) }],
+  });
+  await assert.rejects(
+    assertNoUnfinishedLargeRelease({ query: query(record) }),
+  );
+  assert.deepEqual(
+    await assertNoUnfinishedLargeRelease({
+      query: query(record),
+      allowLiveUnverified: true,
+    }),
+    { unverifiedVersionId: record.activationVersionId },
+  );
+  for (const entry of [
+    { ...record, phase: "upload-starting" },
+    { ...record, activationVersionId: "invalid" },
+    { ...record, sourceSha: "invalid" },
+    { ...record, activationRunId: "invalid" },
+  ])
+    await assert.rejects(
+      assertNoUnfinishedLargeRelease({
+        query: query(entry),
+        allowLiveUnverified: true,
+      }),
+    );
+});

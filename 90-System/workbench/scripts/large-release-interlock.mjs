@@ -4,7 +4,10 @@ export const largeReleaseCheckpointKey = "release:large-container-provision:v1";
 
 // An interrupted provisioning attempt must be reconciled before any ordinary
 // deployment can touch the database or select another Worker version.
-export async function assertNoUnfinishedLargeRelease({ query = d1 } = {}) {
+export async function assertNoUnfinishedLargeRelease({
+  query = d1,
+  allowLiveUnverified = false,
+} = {}) {
   const result = await query("SELECT payload FROM task_sync_state WHERE id=?", [
     largeReleaseCheckpointKey,
   ]);
@@ -17,6 +20,16 @@ export async function assertNoUnfinishedLargeRelease({ query = d1 } = {}) {
   } catch {
     throw Error("Large release checkpoint invalid");
   }
+  if (
+    allowLiveUnverified === true &&
+    record?.phase === "activation-live-unverified" &&
+    /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(
+      record.activationVersionId ?? "",
+    ) &&
+    /^[a-f0-9]{40}$/.test(record.sourceSha ?? "") &&
+    /^[1-9][0-9]*$/.test(record.activationRunId ?? "")
+  )
+    return { unverifiedVersionId: record.activationVersionId };
   if (
     !record ||
     !["container-health-verified", "activation-verified"].includes(record.phase)
