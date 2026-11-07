@@ -92,7 +92,7 @@ function OwnedRecords({
     const client = createLearningClient({
       accountId,
       csrfToken,
-      signal: controller.signal,
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]),
     });
     let active = true;
     readEpoch.current++;
@@ -143,7 +143,10 @@ function OwnedRecords({
       const client = createLearningClient({
         accountId,
         csrfToken,
-        signal: controller.signal,
+        signal: AbortSignal.any([
+          controller.signal,
+          AbortSignal.timeout(30000),
+        ]),
       });
       const entries = await client.history(true, {
         updatedAt: last.updatedAt,

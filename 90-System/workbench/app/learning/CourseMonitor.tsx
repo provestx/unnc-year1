@@ -32,6 +32,8 @@ const coursesSchema = z.object({
     .array(z.object({ courseId: uuid, name: z.string(), code: z.string() }))
     .max(1000),
 });
+const courseLabel = (course: { code: string; name: string }) =>
+  [course.code.trim(), course.name].filter(Boolean).join(" · ");
 import {
   pendingLabels,
   projectMonitorMaterial,
@@ -283,7 +285,7 @@ export function CourseMonitor({
   const groups = [
     ...courses.map((course) => ({
       id: course.courseId,
-      title: `${course.code} · ${course.name}`,
+      title: courseLabel(course),
     })),
     ...(projected.some(
       ({ material }) => courseFor(material.courseId) === unassigned,
@@ -633,9 +635,7 @@ export function CourseMonitor({
                   key={material.materialVersionId}
                 >
                   <p className="monitor-eyebrow">
-                    {course
-                      ? `${course.code} · ${course.name}`
-                      : "课程归属待确认"}
+                    {course ? courseLabel(course) : "课程归属待确认"}
                   </p>
                   <h2>{material.title}</h2>
                   <p className="monitor-counts">

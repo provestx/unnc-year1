@@ -1180,6 +1180,24 @@ test("mastery separates loading, read failure, no evidence and unavailable sourc
   assert.equal(await page.getByText(/暂无当前来源的作答记录/).count(), 0);
 });
 
+test("mastery omits the separator when a course has no code", async (t) => {
+  const noCode = structuredClone(catalog);
+  noCode[0].code = "";
+  const { page } = await open(t, "user", {
+    catalog: noCode,
+    monitor: monitorFixture(),
+  });
+  await page.goto(origin + "/courses/monitor");
+  const course = page.locator(".monitor-course").first();
+  await course.waitFor();
+  assert.equal((await course.locator("h2").textContent()).trim(), "微积分");
+  await course.getByRole("button", { name: "查看课程情况" }).click();
+  await page.getByRole("button", { name: "查看课件情况" }).click();
+  const label = page.locator(".monitor-course .monitor-eyebrow").first();
+  await label.waitFor();
+  assert.equal((await label.textContent()).trim(), "微积分");
+});
+
 test("course and sidebar mastery entries preserve explicit scope and clear implicit scope", async (t) => {
   const { page } = await open(t, "user", {
     catalog: structuredClone(catalog),
