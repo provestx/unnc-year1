@@ -169,6 +169,57 @@ for (const cause of [
     },
   );
 
+test("successful scripted login loads its destination once", async (t) => {
+  const x = await open(t);
+  await x.enter();
+  await x.click();
+  await x.page
+    .getByRole("heading", { name: "Synthetic login destination" })
+    .waitFor();
+  assert.equal(x.posts().length, 1);
+  assert.equal(
+    x.calls.filter((call) => call.method === "GET" && call.path === "/courses")
+      .length,
+    1,
+  );
+  assert.equal((await x.me()).account.id, ALICE);
+});
+
+test("native login without JavaScript retains its redirect and session", async (t) => {
+  const x = await open(t);
+  const native = await x.context
+    .browser()
+    .newContext({ javaScriptEnabled: false });
+  t.after(() => native.close());
+  const page = await native.newPage();
+  await page.goto(x.origin + "/auth/login?returnTo=%2Fcourses");
+  await page.getByLabel("邮箱", { exact: true }).fill(loginEmails.alice_demo);
+  await page.locator('[name="password"]').fill(password);
+  await page.getByRole("button", { name: "进入工作台", exact: true }).click();
+  await page
+    .getByRole("heading", { name: "Synthetic login destination" })
+    .waitFor();
+  assert.equal(new URL(page.url()).pathname, "/courses");
+  assert.equal(x.posts().length, 1);
+  assert.equal(
+    (await (await native.request.get(x.origin + "/auth/me")).json()).account.id,
+    ALICE,
+  );
+});
+
+test("scripted login rejects an external return destination", async (t) => {
+  const x = await open(t);
+  await x.page.goto(x.origin + "/auth/login?returnTo=%2F%2Fexample.invalid%2F");
+  await x.page.getByLabel("邮箱", { exact: true }).fill(loginEmails.alice_demo);
+  await x.page.locator('[name="password"]').fill(password);
+  await x.click();
+  await x.page
+    .getByRole("heading", { name: "Synthetic login destination" })
+    .waitFor();
+  assert.equal(new URL(x.page.url()).origin, x.origin);
+  assert.equal(new URL(x.page.url()).pathname, "/");
+});
+
 test("response lost after authentication never automatically repeats credentials", async (t) => {
   const x = await open(t);
   await x.enter();
