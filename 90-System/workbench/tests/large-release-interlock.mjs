@@ -187,3 +187,121 @@ test("unknown upload observation preserves the blocking phase and requires match
     db.close();
   }
 });
+
+test("explicit unverified release accepts only a fully identified live activation", async () => {
+  const record = {
+    phase: "activation-live-unverified",
+    activationVersionId: "11111111-1111-4111-8111-111111111111",
+    activationRunId: "12345",
+    sourceSha: "a".repeat(40),
+  };
+  const query = (entry) => async () => ({
+    results: [{ payload: JSON.stringify(entry) }],
+  });
+  await assert.rejects(
+    assertNoUnfinishedLargeRelease({ query: query(record) }),
+  );
+  assert.deepEqual(
+    await assertNoUnfinishedLargeRelease({
+      query: query(record),
+      allowLiveUnverified: true,
+    }),
+    {
+      unverifiedVersionId: record.activationVersionId,
+      selection: undefined,
+      checkpointPayload: JSON.stringify(record),
+    },
+  );
+  for (const entry of [
+    { ...record, phase: "upload-starting" },
+    { ...record, activationVersionId: "invalid" },
+    { ...record, sourceSha: "invalid" },
+    { ...record, activationRunId: "invalid" },
+  ])
+    await assert.rejects(
+      assertNoUnfinishedLargeRelease({
+        query: query(entry),
+        allowLiveUnverified: true,
+      }),
+    );
+});
+
+test("code release lineage preserves old acceptance and rejects stale or unleased writes", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { recordUnverifiedCodeRelease } =
+    await import("../scripts/large-release-interlock.mjs");
+  const db = new DatabaseSync(":memory:");
+  db.exec(
+    "CREATE TABLE task_sync_state(id TEXT PRIMARY KEY,payload TEXT NOT NULL); CREATE TABLE study_writer_lease(id TEXT PRIMARY KEY,owner TEXT NOT NULL,expires_at INTEGER NOT NULL)",
+  );
+  const old = {
+    phase: "activation-live-unverified",
+    sourceSha: "a".repeat(40),
+    activationRunId: "123",
+    activationVersionId: "11111111-1111-4111-8111-111111111111",
+  };
+  const payload = JSON.stringify(old);
+  db.prepare("INSERT INTO task_sync_state VALUES (?,?)").run(
+    "release:large-container-provision:v1",
+    payload,
+  );
+  db.prepare("INSERT INTO study_writer_lease VALUES ('study',?,?)").run(
+    "holder",
+    Date.now() + 60000,
+  );
+  const query = async (statement, args = []) => ({
+    results: /^SELECT/.test(statement)
+      ? db.prepare(statement).all(...args)
+      : (db.prepare(statement).run(...args), []),
+  });
+  const options = {
+    query,
+    checkpointPayload: payload,
+    owner: "holder",
+    versionId: "22222222-2222-4222-8222-222222222222",
+    previousVersionId: old.activationVersionId,
+    sourceSha: "b".repeat(40),
+    status: "selecting",
+  };
+  await assert.rejects(
+    recordUnverifiedCodeRelease({ ...options, owner: "wrong" }),
+    /unconfirmed/,
+  );
+  const intent = await recordUnverifiedCodeRelease(options);
+  await assert.rejects(assertNoUnfinishedLargeRelease({ query }));
+  const pending = await assertNoUnfinishedLargeRelease({
+    query,
+    allowLiveUnverified: true,
+  });
+  assert.equal(pending.selection.versionId, options.versionId);
+  const done = await recordUnverifiedCodeRelease({
+    ...options,
+    checkpointPayload: intent,
+    status: "selected",
+  });
+  const saved = JSON.parse(done);
+  assert.equal(saved.phase, old.phase);
+  assert.equal(saved.activationVersionId, old.activationVersionId);
+  assert.equal(saved.sourceSha, old.sourceSha);
+  assert.equal(saved.activationRunId, old.activationRunId);
+  assert.deepEqual(saved.ordinaryCodeRelease, {
+    status: "selected",
+    versionId: options.versionId,
+    previousVersionId: options.previousVersionId,
+    sourceSha: options.sourceSha,
+  });
+  await assert.rejects(assertNoUnfinishedLargeRelease({ query }));
+  const next = await assertNoUnfinishedLargeRelease({
+    query,
+    allowLiveUnverified: true,
+  });
+  assert.equal(next.unverifiedVersionId, options.versionId);
+  await assert.rejects(
+    recordUnverifiedCodeRelease({
+      ...options,
+      versionId: "33333333-3333-4333-8333-333333333333",
+    }),
+    /unconfirmed/,
+  );
+  db.close();
+});
