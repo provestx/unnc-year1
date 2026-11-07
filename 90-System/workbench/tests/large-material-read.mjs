@@ -49,7 +49,7 @@ for (const isolated of [false, true])
     let version = "v1";
     const bucket = {
       async head(ref) {
-        return ref === key ? { key, size: data.length } : null;
+        return ref === key ? { key, size: data.length, version } : null;
       },
       async get(ref, options) {
         if (ref !== key) return null;

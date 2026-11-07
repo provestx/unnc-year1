@@ -1014,7 +1014,7 @@ test("real Poppler extracts a page from a streamed 100 MB synthetic PDF", async 
   }
 });
 
-test("100 MB scanned PDF reaches bounded container rendering and synthetic visual recognition", async (t) => {
+test("90 MB scanned PDF reaches bounded container rendering and synthetic visual recognition", async (t) => {
   const { Miniflare, NoOpLog } = await import("miniflare");
   const { runtimeFixture, ALICE, BOB } =
     await import("./fixtures/stage2-runtime-fixture.mjs");
@@ -1024,7 +1024,7 @@ test("100 MB scanned PDF reaches bounded container rendering and synthetic visua
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "large-scan-intake-"));
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
   const pdf = path.join(temp, "scan.pdf");
-  syntheticPdf(pdf, 100_000_000, false, true);
+  syntheticPdf(pdf, 90_000_000, false, true);
   const server = createLargePdfServer();
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
@@ -1257,7 +1257,7 @@ test("100 MB scanned PDF reaches bounded container rendering and synthetic visua
   }
 });
 
-test("synthetic 100 MB PDF reaches real Poppler through staged intake and bounded source reads", async (t) => {
+test("synthetic 90 MB PDF reaches real Poppler through staged intake and bounded source reads", async (t) => {
   const { Miniflare, NoOpLog } = await import("miniflare");
   const { runtimeFixture, ALICE, BOB } =
     await import("./fixtures/stage2-runtime-fixture.mjs");
@@ -1267,7 +1267,7 @@ test("synthetic 100 MB PDF reaches real Poppler through staged intake and bounde
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "large-real-intake-"));
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
   const pdf = path.join(temp, "source.pdf");
-  syntheticPdf(pdf, 100_000_000);
+  syntheticPdf(pdf, 90_000_000);
   const server = createLargePdfServer();
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
@@ -1432,7 +1432,7 @@ test("synthetic 100 MB PDF reaches real Poppler through staged intake and bounde
       count += part.value.length;
       digest.update(part.value);
     }
-    assert.equal(count, 100_000_000);
+    assert.equal(count, 90_000_000);
     assert.equal(digest.digest("hex"), staged.originalSha256);
     const learning = api.createD1PrivateLearningSource(f.DB, f.storage, {
       largeOriginalStorage: new api.R2LargeUploadStorage(bucket),

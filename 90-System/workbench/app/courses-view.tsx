@@ -385,86 +385,86 @@ export function CoursesView({
             查看处理队列
           </Button>
         )}
+        {canUseIntake(principal ?? null, "own:uploads:write") && (
+          <div className="course-create-disclosure">
+            <Dialog
+              open={courseCreateOpen}
+              onOpenChange={(open) => {
+                if (open) {
+                  setCourseCloseNotice("");
+                  setCourseCreateOpen(true);
+                } else closeCourseCreator();
+              }}
+            >
+              <DialogTrigger asChild>
+                <Button
+                  type="button"
+                  variant={data.courses.length ? "outline" : "default"}
+                  data-first-practice="open-course"
+                >
+                  <Plus size={17} aria-hidden="true" />
+                  新建课程
+                </Button>
+              </DialogTrigger>
+              <DialogContent
+                className="paper-workbench short-form-card course-create-dialog"
+                closeButtonLabel="关闭新建课程"
+                aria-describedby={undefined}
+              >
+                <DialogHeader>
+                  <DialogTitle>新建课程</DialogTitle>
+                </DialogHeader>
+                <CourseCreator
+                  key={principal?.accountId ?? "no-account"}
+                  accountId={principal?.accountId ?? ""}
+                  csrfToken={csrfToken}
+                  onDraftChange={registerCourseDraft}
+                  onCancel={closeCourseCreator}
+                  onCreated={(course) => {
+                    registerCourseDraft("");
+                    setCourseCloseNotice("");
+                    setCourseCreateOpen(false);
+                    onCourseCreated?.();
+                    onChanged?.();
+                    navigate({
+                      course: course.courseId,
+                      ctab: "materials",
+                      file: "",
+                      page: 1,
+                      fpage: 1,
+                    });
+                  }}
+                />
+                {courseCloseNotice && (
+                  <p className="short-form-notice" role="status">
+                    {courseCloseNotice}
+                  </p>
+                )}
+              </DialogContent>
+            </Dialog>
+          </div>
+        )}
+        {canUseIntake(principal ?? null, "own:uploads:write") &&
+          accountId &&
+          csrfToken && (
+            <CoursePreferencesPanel
+              key={accountId}
+              accountId={accountId}
+              csrfToken={csrfToken}
+              refreshKey={privateCourses
+                .map((course) => course.courseId)
+                .sort()
+                .join(",")}
+              onPreferences={onPreferences}
+              onSaved={onCoursePreferenceSaved}
+            />
+          )}
       </div>
       {leaveError && (
         <p className="error-box" role="alert">
           {leaveError}
         </p>
       )}
-      {canUseIntake(principal ?? null, "own:uploads:write") && (
-        <div className="course-create-disclosure">
-          <Dialog
-            open={courseCreateOpen}
-            onOpenChange={(open) => {
-              if (open) {
-                setCourseCloseNotice("");
-                setCourseCreateOpen(true);
-              } else closeCourseCreator();
-            }}
-          >
-            <DialogTrigger asChild>
-              <Button
-                type="button"
-                variant={data.courses.length ? "outline" : "default"}
-                data-first-practice="open-course"
-              >
-                <Plus size={17} aria-hidden="true" />
-                新建课程
-              </Button>
-            </DialogTrigger>
-            <DialogContent
-              className="paper-workbench short-form-card course-create-dialog"
-              closeButtonLabel="关闭新建课程"
-              aria-describedby={undefined}
-            >
-              <DialogHeader>
-                <DialogTitle>新建课程</DialogTitle>
-              </DialogHeader>
-              <CourseCreator
-                key={principal?.accountId ?? "no-account"}
-                accountId={principal?.accountId ?? ""}
-                csrfToken={csrfToken}
-                onDraftChange={registerCourseDraft}
-                onCancel={closeCourseCreator}
-                onCreated={(course) => {
-                  registerCourseDraft("");
-                  setCourseCloseNotice("");
-                  setCourseCreateOpen(false);
-                  onCourseCreated?.();
-                  onChanged?.();
-                  navigate({
-                    course: course.courseId,
-                    ctab: "materials",
-                    file: "",
-                    page: 1,
-                    fpage: 1,
-                  });
-                }}
-              />
-              {courseCloseNotice && (
-                <p className="short-form-notice" role="status">
-                  {courseCloseNotice}
-                </p>
-              )}
-            </DialogContent>
-          </Dialog>
-        </div>
-      )}
-      {canUseIntake(principal ?? null, "own:uploads:write") &&
-        accountId &&
-        csrfToken && (
-          <CoursePreferencesPanel
-            key={accountId}
-            accountId={accountId}
-            csrfToken={csrfToken}
-            refreshKey={privateCourses
-              .map((course) => course.courseId)
-              .sort()
-              .join(",")}
-            onPreferences={onPreferences}
-            onSaved={onCoursePreferenceSaved}
-          />
-        )}
       {!selected && (
         <div className="course-layout">
           <CoursePicker

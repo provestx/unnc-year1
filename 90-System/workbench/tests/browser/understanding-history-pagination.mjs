@@ -52,6 +52,7 @@ const compiled = await build({
   define: { "process.env.NODE_ENV": '"production"' },
 });
 const calls = [];
+let hangNextHistory = false;
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, "http://localhost");
   if (url.pathname === "/app.js") {
@@ -61,6 +62,11 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/api/local/v2/learning/history") {
     assert.equal(req.headers["x-learning-history"], "understanding-summary");
     calls.push(url);
+    if (hangNextHistory) {
+      hangNextHistory = false;
+      req.on("close", () => res.destroy());
+      return;
+    }
     res.writeHead(200, { "Content-Type": "application/json" });
     return res.end(
       JSON.stringify({
@@ -75,7 +81,7 @@ const server = http.createServer((req, res) => {
 });
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const browser = await chromium.launch({
-  executablePath: "/usr/bin/chromium",
+  executablePath: process.env.CHROMIUM_EXECUTABLE || "/usr/bin/chromium",
   headless: true,
   args: ["--no-sandbox"],
 });
@@ -104,6 +110,26 @@ try {
     await page.getByRole("button", { name: "加载更早理解记录" }).count(),
     0,
   );
+  const retryPage = await browser.newPage();
+  await retryPage.addInitScript(() => {
+    const originalTimeout = AbortSignal.timeout.bind(AbortSignal);
+    AbortSignal.timeout = (ms) => originalTimeout(ms === 30000 ? 100 : ms);
+  });
+  hangNextHistory = true;
+  await retryPage.goto(`http://127.0.0.1:${server.address().port}`);
+  await retryPage
+    .getByText("理解记录读取未完成。请重试读取，不会重新生成讲解。")
+    .waitFor();
+  await retryPage.getByRole("button", { name: "重试读取理解记录" }).click();
+  await retryPage.getByText("RECENT_0").waitFor();
+  hangNextHistory = true;
+  await retryPage.getByRole("button", { name: "加载更早理解记录" }).click();
+  await retryPage
+    .getByText("较早理解记录读取失败，请重试。已显示的记录仍保留。")
+    .waitFor();
+  assert.ok(await retryPage.getByText("RECENT_0").isVisible());
+  await retryPage.getByRole("button", { name: "加载更早理解记录" }).click();
+  await retryPage.getByText("OLDER_SYNTHETIC_RECORD").waitFor();
 } finally {
   await browser.close();
   await new Promise((resolve) => server.close(resolve));
