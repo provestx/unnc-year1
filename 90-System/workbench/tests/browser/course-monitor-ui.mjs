@@ -230,12 +230,21 @@ async function open(t, role, display = {}) {
     if (
       url.pathname === "/api/local/data" &&
       display.deferWorkspace &&
-      !display.workspaceDeferred
+      (!display.workspaceDeferred || display.deferEveryWorkspace)
     ) {
       display.workspaceDeferred = true;
       await new Promise((resolve) => {
-        display.releaseWorkspace = resolve;
+        const timer = display.workspaceAutoReleaseMs
+          ? setTimeout(resolve, display.workspaceAutoReleaseMs)
+          : null;
+        const release = () => {
+          if (timer) clearTimeout(timer);
+          resolve();
+        };
+        display.releaseWorkspace = release;
+        (display.workspaceReleases ??= []).push(release);
       });
+      display.workspaceReleased = true;
     }
     if (
       [
@@ -427,6 +436,12 @@ async function open(t, role, display = {}) {
     }
     if (url.pathname === "/api/local/v2/learning/session" && display.session)
       return json({ contractVersion: version, session: display.session });
+    if (
+      url.pathname === "/api/local/v2/learning/history" &&
+      display.deferHistory
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
     if (url.pathname === "/api/local/v2/learning/history")
       return json({ contractVersion: version, history: [] });
     if (url.pathname === "/api/local/v2/learning/followups")
@@ -562,7 +577,7 @@ async function open(t, role, display = {}) {
     .waitFor({ state: "detached" });
   if (display.initialPath === "/" && !display.expectNoWorkspace)
     await page.getByRole("heading", { name: "今天，从这里开始。" }).waitFor();
-  else if (display.initialPath !== "/")
+  else if (display.initialPath !== "/" && !display.expectNoWorkspace)
     await page
       .locator("div.course-create-disclosure")
       .waitFor({ state: "attached" });
@@ -1312,6 +1327,62 @@ test("today requests the authenticated task shell before the full workspace", as
   assert.ok(
     paths.indexOf("/api/local/data") > paths.indexOf("/api/local/tasks/data"),
   );
+});
+
+test("today shares the scoped history read and does not warm it twice", async (t) => {
+  const display = { initialPath: "/", deferHistory: true, guideStatus: "done" };
+  const { page, requests } = await open(t, "user", display);
+  await page.waitForTimeout(4000);
+  assert.equal(
+    requests.filter(
+      (request) => request.path === "/api/local/v2/learning/history",
+    ).length,
+    1,
+  );
+});
+
+test("today starts one public maintenance check", async (t) => {
+  const { page, requests } = await open(t, "user", {
+    initialPath: "/",
+    guideStatus: "done",
+  });
+  await page.waitForTimeout(4000);
+  assert.equal(
+    requests.filter((request) => request.path === "/api/public/maintenance")
+      .length,
+    1,
+  );
+});
+
+test("a saved practice opens while the unrelated full workspace is still reading", async (t) => {
+  const display = {
+    initialPath: `/practice/recall?psid=${evidenceSession}`,
+    expectNoWorkspace: true,
+    deferWorkspace: true,
+    deferEveryWorkspace: true,
+    workspaceAutoReleaseMs: 10000,
+    session: reportFixture(),
+    guideStatus: "done",
+  };
+  const { page, requests } = await open(t, "user", display);
+  t.after(() => display.workspaceReleases?.forEach((release) => release()));
+  await page
+    .getByRole("textbox", { name: "第 1 题作答", exact: true })
+    .waitFor();
+  assert.equal(typeof display.releaseWorkspace, "function");
+  assert.notEqual(display.workspaceReleased, true);
+  assert.equal(
+    await page
+      .getByRole("textbox", { name: "第 1 题作答", exact: true })
+      .inputValue(),
+    "后来的回答",
+  );
+  assert.ok(
+    requests.some(
+      (request) => request.path === "/api/local/v2/learning/session",
+    ),
+  );
+  display.workspaceReleases.forEach((release) => release());
 });
 
 test("homepage starts one course read while choosing upload and shows loading instead of an empty catalog", async (t) => {

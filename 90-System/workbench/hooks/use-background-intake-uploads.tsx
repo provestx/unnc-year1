@@ -3,6 +3,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useMemo,
   useState,
   useSyncExternalStore,
   type ReactNode,
@@ -1187,19 +1188,7 @@ const Context = createContext<BackgroundContext>({
   bindConfirmationRead: () => {},
   releaseRejectedConfirmation: () => false,
 });
-export function BackgroundIntakeUploadProvider(props: {
-  accountId: string;
-  csrfToken: string;
-  children: ReactNode;
-}) {
-  return (
-    <BoundBackgroundProvider
-      key={JSON.stringify([props.accountId, props.csrfToken])}
-      {...props}
-    />
-  );
-}
-function BoundBackgroundProvider({
+export function BackgroundIntakeUploadProvider({
   accountId,
   csrfToken,
   children,
@@ -1209,9 +1198,18 @@ function BoundBackgroundProvider({
   children: ReactNode;
 }) {
   const publish = useFirstPracticePublisher();
-  const [store] = useState(
+  const store = useMemo(
     () => new BackgroundIntakeStore(accountId, csrfToken, publish),
+    [accountId, csrfToken, publish],
   );
+  const scope =
+    accountId && csrfToken ? JSON.stringify([accountId, csrfToken]) : "";
+  const [boundary, setBoundary] = useState({ scope: "", generation: 0 });
+  if (boundary.scope !== scope)
+    setBoundary({
+      scope,
+      generation: boundary.generation + (boundary.scope ? 1 : 0),
+    });
   const snapshot = useSyncExternalStore(
     store.subscribe,
     store.getSnapshot,
@@ -1223,6 +1221,7 @@ function BoundBackgroundProvider({
   }, [store]);
   return (
     <Context.Provider
+      key={boundary.generation}
       value={{
         ...snapshot,
         available: Boolean(accountId && csrfToken),

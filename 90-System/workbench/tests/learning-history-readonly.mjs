@@ -10,6 +10,42 @@ import {
   selection,
 } from "./stage3-learning-fixture.mjs";
 
+test("session read checks authority before and after source without duplicate middle checks", async (t) => {
+  const f = await setup(t);
+  const saved = await answered(f);
+  let checks = 0;
+  const service = new code.PrivateLearningService({
+    ...f.dependencies,
+    identity: {
+      ...f.identity,
+      async revalidate(...args) {
+        checks++;
+        return f.identity.revalidate(...args);
+      },
+    },
+  });
+  const result = await service.readSession(f.alice, saved.sessionId);
+  assert.equal(result.sessionId, saved.sessionId);
+  assert.equal(checks, 3);
+  const revokedDuringSource = new code.PrivateLearningService({
+    ...f.dependencies,
+    materials: {
+      ...f.dependencies.materials,
+      async availability(...args) {
+        const result = await f.dependencies.materials.availability(...args);
+        await f.revoke();
+        return result;
+      },
+    },
+  });
+  await assert.rejects(
+    revokedDuringSource.readSession(f.alice, saved.sessionId),
+    {
+      code: "AUTH_REQUIRED",
+    },
+  );
+});
+
 test("owner can soft-delete source-unavailable history with conflict and replay protection", async (t) => {
   const f = await setup(t);
   const saved = await answered(f);

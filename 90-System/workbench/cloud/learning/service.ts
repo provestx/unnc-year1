@@ -1441,7 +1441,16 @@ export class PrivateLearningService {
       throw new LearningError("SOURCE_UNAVAILABLE", 403);
     let source: VerifiedSource | null = null;
     try {
-      source = await this.source(principal, value.source.selection);
+      // owned() has just revalidated the actor after reading the session;
+      // revalidate again below after the source read before returning data.
+      // Avoid two identical intermediate authority reads on this read-only path.
+      source = await timeLearning("source", () =>
+        resolveLearningSource(
+          this.deps.materials,
+          principal,
+          value.source.selection,
+        ),
+      );
     } catch (error) {
       if (
         !(error instanceof LearningError) ||

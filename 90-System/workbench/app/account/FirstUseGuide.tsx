@@ -340,6 +340,7 @@ function compactPosition(
 }
 export function FirstUseGuide({
   accountId,
+  grantRevision,
   csrfToken,
   location,
   onCourses,
@@ -349,6 +350,7 @@ export function FirstUseGuide({
   onActiveChange,
 }: {
   accountId: string;
+  grantRevision?: string;
   csrfToken: string;
   location: WorkbenchLocation;
   onCourses: (courseId?: string) => void;
@@ -431,6 +433,7 @@ export function FirstUseGuide({
     Promise.all([
       readSharedLearningHistory({
         accountId,
+        grantRevision,
         csrfToken,
         signal: controller.signal,
       }),
@@ -478,7 +481,7 @@ export function FirstUseGuide({
       clearTimeout(timeout);
       controller.abort();
     };
-  }, [accountId, csrfToken, retry]);
+  }, [accountId, grantRevision, csrfToken, retry]);
   useEffect(() => {
     if (choice) {
       try {

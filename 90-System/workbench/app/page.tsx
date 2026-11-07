@@ -2553,7 +2553,7 @@ function WorkbenchContent() {
                   {leaveNotice}
                 </p>
               )}
-              {taskShellOnly && view !== "today" ? (
+              {taskShellOnly && !["today", "practice"].includes(view) ? (
                 workspaceReadFailed ? null : (
                   <p role="status">正在读取课程与资料…</p>
                 )
@@ -2718,6 +2718,7 @@ function WorkbenchContent() {
                       <FirstUseGuide
                         key={"first-practice-guide:" + uploadScopeKey}
                         accountId={stage2.principal.accountId}
+                        grantRevision={stage2.principal.grantRevision}
                         csrfToken={accountSession.csrfToken}
                         location={location}
                         onActiveChange={onFirstPracticeActiveChange}
@@ -2747,7 +2748,11 @@ function WorkbenchContent() {
                     <HistoryWarmup
                       principal={stage2.principal}
                       csrfToken={accountSession.csrfToken}
-                      enabled={view !== "history" && view !== "practice"}
+                      enabled={
+                        view !== "today" &&
+                        view !== "history" &&
+                        view !== "practice"
+                      }
                     />
                   )}
                   {view === "monitor" &&
