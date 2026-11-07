@@ -6,7 +6,10 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { readBuildCommit } from "../build/version-plugin.mjs";
 import { lease } from "../../cloud-backup/lease.mjs";
-import { assertNoUnfinishedLargeRelease } from "./large-release-interlock.mjs";
+import {
+  assertNoUnfinishedLargeRelease,
+  recordUnverifiedCodeRelease,
+} from "./large-release-interlock.mjs";
 import {
   productionOrigin,
   releaseConfig,
@@ -28,6 +31,7 @@ export async function deployQuick({
   migrate = wrangler,
   request = fetch,
   assertReleaseReady = assertNoUnfinishedLargeRelease,
+  recordUnverifiedRelease = recordUnverifiedCodeRelease,
   prepareRangeBrowser = false,
   allowLiveUnverified = false,
 } = {}) {
@@ -84,6 +88,17 @@ export async function deployQuick({
     });
     if (response.status !== 200)
       throw new Error(`Homepage returned HTTP ${response.status}`);
+    if (pending?.unverifiedVersionId) {
+      await lock("assert", owner);
+      if ((await active())?.id !== id)
+        throw new Error("Selected code version unconfirmed");
+      await recordUnverifiedRelease({
+        checkpointPayload: pending.checkpointPayload,
+        owner,
+        versionId: id,
+        sourceSha: sha,
+      });
+    }
     return { version: id, homepageStatus: response.status };
   } finally {
     if (directory) fs.rmSync(directory, { recursive: true, force: true });

@@ -188,16 +188,28 @@ test("unverified live release requires matching active version before migration 
   await assert.rejects(deployQuick(args), /no longer active/);
   assert.deepEqual(calls, ["acquire", "assert", "release"]);
   calls.length = 0;
+  let selected = false;
+  let saved;
   await deployQuick({
     ...args,
-    active: async () => ({ id: "11111111-1111-4111-8111-111111111111" }),
+    active: async () => ({
+      id: selected ? "new" : "11111111-1111-4111-8111-111111111111",
+    }),
+    recordUnverifiedRelease: async (input) => {
+      saved = input;
+    },
     upload: async () => {
       calls.push("upload");
       return "new";
     },
-    select: async () => calls.push("select"),
+    select: async () => {
+      selected = true;
+      calls.push("select");
+    },
     request: async () => ({ status: 200 }),
   });
+  assert.equal(saved.checkpointPayload, record);
+  assert.equal(saved.versionId, "new");
   assert.ok(calls.includes("migrate"));
   assert.ok(calls.includes("select"));
   assert.equal(JSON.parse(record).phase, "activation-live-unverified");

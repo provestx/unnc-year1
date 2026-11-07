@@ -206,7 +206,10 @@ test("explicit unverified release accepts only a fully identified live activatio
       query: query(record),
       allowLiveUnverified: true,
     }),
-    { unverifiedVersionId: record.activationVersionId },
+    {
+      unverifiedVersionId: record.activationVersionId,
+      checkpointPayload: JSON.stringify(record),
+    },
   );
   for (const entry of [
     { ...record, phase: "upload-starting" },
@@ -220,4 +223,67 @@ test("explicit unverified release accepts only a fully identified live activatio
         allowLiveUnverified: true,
       }),
     );
+});
+
+test("code release lineage preserves old acceptance and rejects stale or unleased writes", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { recordUnverifiedCodeRelease } =
+    await import("../scripts/large-release-interlock.mjs");
+  const db = new DatabaseSync(":memory:");
+  db.exec(
+    "CREATE TABLE task_sync_state(id TEXT PRIMARY KEY,payload TEXT NOT NULL); CREATE TABLE study_writer_lease(id TEXT PRIMARY KEY,owner TEXT NOT NULL,expires_at INTEGER NOT NULL)",
+  );
+  const old = {
+    phase: "activation-live-unverified",
+    sourceSha: "a".repeat(40),
+    activationRunId: "123",
+    activationVersionId: "11111111-1111-4111-8111-111111111111",
+  };
+  const payload = JSON.stringify(old);
+  db.prepare("INSERT INTO task_sync_state VALUES (?,?)").run(
+    "release:large-container-provision:v1",
+    payload,
+  );
+  db.prepare("INSERT INTO study_writer_lease VALUES ('study',?,?)").run(
+    "holder",
+    Date.now() + 60000,
+  );
+  const query = async (statement, args = []) => ({
+    results: /^SELECT/.test(statement)
+      ? db.prepare(statement).all(...args)
+      : (db.prepare(statement).run(...args), []),
+  });
+  const options = {
+    query,
+    checkpointPayload: payload,
+    owner: "holder",
+    versionId: "22222222-2222-4222-8222-222222222222",
+    sourceSha: "b".repeat(40),
+  };
+  await assert.rejects(
+    recordUnverifiedCodeRelease({ ...options, owner: "wrong" }),
+    /unconfirmed/,
+  );
+  await recordUnverifiedCodeRelease(options);
+  const saved = JSON.parse(
+    db.prepare("SELECT payload FROM task_sync_state").get().payload,
+  );
+  assert.equal(saved.phase, old.phase);
+  assert.equal(saved.activationVersionId, old.activationVersionId);
+  assert.equal(saved.sourceSha, old.sourceSha);
+  assert.equal(saved.activationRunId, old.activationRunId);
+  assert.deepEqual(saved.ordinaryCodeRelease, {
+    versionId: options.versionId,
+    sourceSha: options.sourceSha,
+  });
+  const next = await assertNoUnfinishedLargeRelease({ query });
+  assert.equal(next.unverifiedVersionId, options.versionId);
+  await assert.rejects(
+    recordUnverifiedCodeRelease({
+      ...options,
+      versionId: "33333333-3333-4333-8333-333333333333",
+    }),
+    /unconfirmed/,
+  );
+  db.close();
 });

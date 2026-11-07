@@ -21,21 +21,80 @@ export async function assertNoUnfinishedLargeRelease({
     throw Error("Large release checkpoint invalid");
   }
   if (
-    allowLiveUnverified === true &&
+    (allowLiveUnverified === true || record?.ordinaryCodeRelease) &&
     record?.phase === "activation-live-unverified" &&
     /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(
       record.activationVersionId ?? "",
     ) &&
     /^[a-f0-9]{40}$/.test(record.sourceSha ?? "") &&
     /^[1-9][0-9]*$/.test(record.activationRunId ?? "")
-  )
-    return { unverifiedVersionId: record.activationVersionId };
+  ) {
+    const later = record.ordinaryCodeRelease;
+    if (
+      later &&
+      (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(
+        later.versionId ?? "",
+      ) ||
+        !/^[a-f0-9]{40}$/.test(later.sourceSha ?? ""))
+    )
+      throw Error("Unverified release record invalid");
+    return {
+      unverifiedVersionId: later?.versionId ?? record.activationVersionId,
+      checkpointPayload: result.results[0].payload,
+    };
+  }
   if (
     !record ||
     !["container-health-verified", "activation-verified"].includes(record.phase)
   )
     throw Error(
       "Unfinished large release requires reconciliation before ordinary deployment",
+    );
+}
+
+// Keep the original unverified identity, recording only the code version that
+// actually took traffic. A failed/uncertain write never implies acceptance.
+export async function recordUnverifiedCodeRelease({
+  query = d1,
+  checkpointPayload,
+  owner,
+  versionId,
+  sourceSha,
+}) {
+  if (
+    typeof checkpointPayload !== "string" ||
+    !/^[a-zA-Z0-9_:.-]{1,120}$/.test(owner ?? "") ||
+    !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(versionId ?? "") ||
+    !/^[a-f0-9]{40}$/.test(sourceSha ?? "")
+  )
+    throw Error("Unverified code release identity invalid");
+  let prior;
+  try {
+    prior = JSON.parse(checkpointPayload);
+  } catch {
+    throw Error("Unverified checkpoint invalid");
+  }
+  if (prior?.phase !== "activation-live-unverified")
+    throw Error("Unverified checkpoint changed");
+  const next = JSON.stringify({
+    ...prior,
+    ordinaryCodeRelease: { versionId, sourceSha },
+  });
+  try {
+    await query(
+      "UPDATE task_sync_state SET payload=? WHERE id=? AND payload=? AND EXISTS(SELECT 1 FROM study_writer_lease WHERE id='study' AND owner=? AND expires_at>CAST(unixepoch('subsec')*1000 AS INTEGER))",
+      [next, largeReleaseCheckpointKey, checkpointPayload, owner],
+    );
+  } catch {
+    /* Resolve an uncertain write by reading back the exact state. */
+  }
+  const confirmed = await query(
+    "SELECT payload FROM task_sync_state WHERE id=?",
+    [largeReleaseCheckpointKey],
+  );
+  if (confirmed?.results?.length !== 1 || confirmed.results[0].payload !== next)
+    throw Error(
+      "Unverified code release record unconfirmed; inspect current state",
     );
 }
 
