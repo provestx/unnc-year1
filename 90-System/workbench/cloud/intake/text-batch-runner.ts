@@ -17,6 +17,7 @@ export async function runTextBatchStep<T>(input: {
   state: TextBatchState;
   pages: readonly ParsedPage[];
   captureOnly?: boolean;
+  beforeSend?: () => Promise<boolean>;
   run: (batch: {
     operationId: string;
     index: number;
@@ -27,7 +28,12 @@ export async function runTextBatchStep<T>(input: {
     previous: TextBatchState,
     next: TextBatchState,
   ) => Promise<boolean>;
-}): Promise<{ state: TextBatchState; complete: boolean; output?: T }> {
+}): Promise<{
+  state: TextBatchState;
+  complete: boolean;
+  deferred?: boolean;
+  output?: T;
+}> {
   const { state } = input;
   const { pages } = input;
   if (!(await verifyTextBatchState(state, pages)))
@@ -37,6 +43,8 @@ export async function runTextBatchStep<T>(input: {
   const capturedOnly =
     input.captureOnly === true || state.batches[index].state === "unknown";
   const batch = await resolveTextBatch(state, pages, index, capturedOnly);
+  if (!capturedOnly && input.beforeSend && !(await input.beforeSend()))
+    return { state, complete: false, deferred: true };
   let output: T;
   try {
     output = await input.run({ ...batch, index, capturedOnly });

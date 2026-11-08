@@ -36,6 +36,27 @@ export function secondaryHasWorkWindow(
   return Date.parse(lease.until) - now >= SECONDARY_MIN_WORK_WINDOW_MS;
 }
 
+// Check the current persisted runner, not a stale in-memory copy. The ordinary
+// runner checks still fence replacement and parent ownership transactionally.
+export async function automaticRunnerHasWorkWindow(
+  db: D1Database,
+  token: string,
+  now = Date.now(),
+): Promise<boolean> {
+  await automaticRunnerChecks(db, token);
+  const rows = await db
+    .prepare("SELECT id,payload FROM workbench_snapshot WHERE id IN (?,?)")
+    .bind(KEY, SECOND_KEY)
+    .all<{ id: string; payload: string }>();
+  if (!rows.success) throw new IntakeError("FORBIDDEN", 403);
+  const matches = rows.results
+    .map((row) => leaseSchema.safeParse(JSON.parse(row.payload)))
+    .filter((item) => item.success && item.data.token === token);
+  if (matches.length !== 1 || !matches[0].success)
+    throw new IntakeError("FORBIDDEN", 403);
+  return secondaryHasWorkWindow(matches[0].data, now);
+}
+
 export async function acquireAutomaticRunner(
   db: D1Database,
   now = new Date(),

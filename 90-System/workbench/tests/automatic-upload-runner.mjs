@@ -574,6 +574,10 @@ for (const runtime of ["SQLite", "D1"]) {
     const expiry = Date.parse(primary.until);
     assert.equal(f.api.secondaryHasWorkWindow(primary, expiry - 150000), true);
     assert.equal(f.api.secondaryHasWorkWindow(primary, expiry - 149999), false);
+    assert.equal(
+      await f.api.automaticRunnerHasWorkWindow(f.DB, primary.token),
+      false,
+    );
     try {
       assert.equal(
         await f.api.acquireAutomaticRunner(f.DB, new Date(), 1, primary),

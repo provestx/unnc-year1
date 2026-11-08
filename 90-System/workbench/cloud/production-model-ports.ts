@@ -6,7 +6,7 @@ import {
   type MaterialPort,
 } from "../lib/stage2-contracts";
 import { account, requestHash, visualImageRef } from "../lib/intake/primitives";
-import { IntakeError } from "../lib/intake/errors";
+import { IntakeError, ModelNotSentError } from "../lib/intake/errors";
 import { validatedStatus } from "../lib/intake/status";
 import {
   intakeCourseCandidates,
@@ -25,7 +25,11 @@ import {
   automaticIntent,
   automaticConsent,
 } from "./intake/automatic-processing";
-import { automaticRunnerChecks } from "./intake/automatic-runner-lease";
+import {
+  automaticRunnerChecks,
+  automaticRunnerHasWorkWindow,
+  SECONDARY_MIN_WORK_WINDOW_MS,
+} from "./intake/automatic-runner-lease";
 import {
   D1DraftAttemptLedger,
   validateDraftAttemptStart,
@@ -408,6 +412,7 @@ export async function createProductionModelDomainPorts(
   const learningRequests = new Map<string, LearningModelRequest>();
   const learningSignals = new WeakMap<LearningModelRequest, AbortSignal>();
   const intakeRequests = new Map<string, DraftInput>();
+  const automaticIntakeAttempts = new Set<string>();
   const generationChecks = new Map<
     string,
     ReturnType<typeof privateOriginalSnapshotChecks>
@@ -1093,6 +1098,8 @@ export async function createProductionModelDomainPorts(
       ...(visualBatch ? { visualBatch: true as const } : {}),
     };
     intakeRequests.set(context.attemptId, input);
+    if (automaticAuthorizationHash)
+      automaticIntakeAttempts.add(context.attemptId);
     generationChecks.set(context.attemptId, checks);
     return context;
   }
@@ -1436,6 +1443,32 @@ export async function createProductionModelDomainPorts(
     execution: {
       store,
       guard,
+      async beforeNewSend(request, _actor, signal) {
+        const prepared = requirePreparedModelRequest(request);
+        if (prepared.resource.kind !== "intake") return;
+        const input = intakeRequests.get(prepared.attemptId);
+        if (!input) return forbidden();
+        if (signal?.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
+        if (!automaticIntakeAttempts.has(prepared.attemptId)) return;
+        const row = await db
+          .prepare("SELECT payload FROM material_intakes WHERE intake_id=?")
+          .bind(input.intakeId)
+          .first<{ payload: string }>();
+        if (!row) return forbidden();
+        let record: IntakeRecord;
+        try {
+          record = JSON.parse(row.payload) as IntakeRecord;
+        } catch {
+          return forbidden();
+        }
+        const lease = automaticIntent(record)?.lease;
+        if (!lease?.runnerToken) return forbidden();
+        if (
+          Date.parse(lease.until) - now() < SECONDARY_MIN_WORK_WINDOW_MS ||
+          !(await automaticRunnerHasWorkWindow(db, lease.runnerToken, now()))
+        )
+          throw new ModelNotSentError("UNAVAILABLE", 503, true);
+      },
       intakeLedger: new ProductionIntakeLedger(db),
       learningLedger,
       transport:

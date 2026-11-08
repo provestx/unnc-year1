@@ -288,7 +288,7 @@ async function runOneAutomaticUpload(
             : null;
       // A secondary inherits the primary's expiry. Leave the work queued for
       // a fresh cohort if a full bounded step and its settlement do not fit.
-      if (!primary && !secondaryHasWorkWindow(runner)) break;
+      if (!secondaryHasWorkWindow(runner)) break;
       // Only the primary slot updates the shared confirmation snapshot.
       if (stage === "archive" && !primary) break;
       if (stage !== "parse" && record.visualPreparation?.state === "collecting")
@@ -317,7 +317,7 @@ async function runOneAutomaticUpload(
           authority = await authorizeAutomaticIntake(repository, currentRecord);
         }
       }
-      if (!primary && !secondaryHasWorkWindow(runner)) {
+      if (!secondaryHasWorkWindow(runner)) {
         await finish(currentRecord, "queued");
         break;
       }
@@ -340,6 +340,13 @@ async function runOneAutomaticUpload(
         )
           await measureIntake("recognize_total", true, () =>
             service.continueAutomaticVisualBatches(authority, currentRecord),
+          );
+        else if (
+          currentRecord.textBatches &&
+          currentRecord.status.modelJob?.state === "queued"
+        )
+          await measureIntake("recognize_total", true, () =>
+            service.continueAutomaticTextBatches(authority, currentRecord),
           );
         else
           await measureIntake("recognize_total", true, () =>

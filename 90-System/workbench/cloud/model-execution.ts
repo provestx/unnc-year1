@@ -161,6 +161,13 @@ export type ModelExecutionOptions = {
     actor: RequestState["actor"],
     signal?: AbortSignal,
   ): Promise<void>;
+  // Called only for a new transport, after identity checks and before send.
+  // Capture-only recovery never calls this hook.
+  beforeNewSend?(
+    request: PreparedModelRequest,
+    actor: RequestState["actor"],
+    signal?: AbortSignal,
+  ): Promise<void>;
   validateOutput(
     output: Record<string, unknown>,
     request: PreparedModelRequest,
@@ -1258,6 +1265,11 @@ function executor(
           if (hasImages && (await options.store.read(DEEPSEEK_IMAGE_STOP_KEY)))
             return disabled();
         });
+        preflightPhase = "send_authorization";
+        if (options.beforeNewSend)
+          await preflight(() =>
+            options.beforeNewSend!(request, state.actor, preflightSignal),
+          );
         // No await may separate the final Beijing day/month check from the
         // provider call: identity, source and image checks can cross midnight.
         preflightPhase = "transport";

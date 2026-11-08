@@ -7,7 +7,12 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { Miniflare, NoOpLog } from "miniflare";
-import { runtimeFixture, ALICE } from "./fixtures/stage2-runtime-fixture.mjs";
+import { DatabaseSync } from "node:sqlite";
+import {
+  runtimeFixture,
+  sqliteDriver,
+  ALICE,
+} from "./fixtures/stage2-runtime-fixture.mjs";
 
 const app = path.resolve(import.meta.dirname, "..");
 const require = createRequire(path.join(app, "package.json"));
@@ -426,6 +431,53 @@ test("late large publish persists a wake and is picked up after the active pass"
   finishFirst(["first"]);
   await active;
   assert.ok(events.some(([kind]) => kind === "automatic-staged"));
+});
+
+test("a queued text batch receives a durable continuation wake", async (t) => {
+  const { api } = await bundle(t);
+  const sql = new DatabaseSync(":memory:");
+  t.after(() => sql.close());
+  sql.exec(
+    "CREATE TABLE events(kind TEXT,value TEXT); CREATE TABLE material_intakes(intake_id TEXT,payload TEXT,retention_until TEXT)",
+  );
+  sql
+    .prepare("INSERT INTO material_intakes VALUES(?,?,?)")
+    .run(
+      "synthetic-text",
+      JSON.stringify({
+        textBatches: { batches: [{ state: "complete" }, { state: "pending" }] },
+        status: { modelJob: { state: "queued" } },
+        autoProcess: { state: "queued", revokedAt: null },
+      }),
+      "2999-01-01T00:00:00.000Z",
+    );
+  let alarm = null;
+  const memory = new Map();
+  const env = {
+    DB: sqliteDriver(sql),
+    ROUTINE_FIRE: { idFromName: (name) => name },
+    syntheticProcessed: ["synthetic-text"],
+    syntheticStagedProcessed: [],
+  };
+  const ctx = {
+    id: { equals: (name) => name === api.AUTOMATIC_UPLOAD_WAKEUP },
+    storage: {
+      async getAlarm() {
+        return alarm;
+      },
+      async setAlarm(value) {
+        alarm = value;
+      },
+      async get(key) {
+        return memory.get(key);
+      },
+      async put(key, value) {
+        memory.set(key, value);
+      },
+    },
+  };
+  await new api.RoutineFire(ctx, env).alarm();
+  assert.ok(alarm, "queued text receives another wake without a new upload");
 });
 
 test("actual authenticated upload notifies only after durable save; rejected upload and status GET never wake work", async (t) => {

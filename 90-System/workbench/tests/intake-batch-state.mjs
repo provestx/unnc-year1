@@ -166,6 +166,90 @@ test("runner checkpoints each child and unknown only recovers a captured result"
   assert.notEqual(calls[0].operationId, calls[2].operationId);
 });
 
+test("expired send window defers the next child and resumes without resending the first", async () => {
+  let current = await create(),
+    allowed = true;
+  const calls = [];
+  const checkpoint = async (_before, next) => {
+    current = next;
+    return true;
+  };
+  const run = async (batch) => {
+    calls.push(batch.operationId);
+    return { synthetic: batch.index };
+  };
+  const step = () =>
+    runTextBatchStep({
+      state: current,
+      pages,
+      beforeSend: async () => allowed,
+      run,
+      checkpoint,
+    });
+  await step();
+  assert.equal(current.batches[0].state, "complete");
+  allowed = false;
+  const deferred = await step();
+  assert.equal(deferred.deferred, true);
+  assert.equal(current.batches[1].state, "pending");
+  assert.equal(calls.length, 1);
+  allowed = true;
+  const resumed = await step();
+  assert.equal(resumed.complete, true);
+  assert.deepEqual(
+    calls,
+    current.batches.map((batch) => batch.operationId),
+  );
+  assert.equal(new Set(calls).size, 2);
+});
+
+test("an expired window allows capture-only recovery but cannot resend an unknown child", async () => {
+  let current = await create();
+  const calls = [];
+  const checkpoint = async (_before, next) => {
+    current = next;
+    return true;
+  };
+  await assert.rejects(
+    runTextBatchStep({
+      state: current,
+      pages,
+      checkpoint,
+      run: async (batch) => {
+        calls.push([batch.operationId, batch.capturedOnly]);
+        throw Error("lost response");
+      },
+    }),
+  );
+  assert.equal(current.batches[0].state, "unknown");
+  await runTextBatchStep({
+    state: current,
+    pages,
+    checkpoint,
+    beforeSend: async () => false,
+    run: async (batch) => {
+      calls.push([batch.operationId, batch.capturedOnly]);
+      return { captured: true };
+    },
+  });
+  assert.equal(current.batches[0].state, "complete");
+  const next = await runTextBatchStep({
+    state: current,
+    pages,
+    checkpoint,
+    beforeSend: async () => false,
+    run: async () => {
+      throw Error("new send must remain deferred");
+    },
+  });
+  assert.equal(next.deferred, true);
+  assert.deepEqual(
+    calls.map((call) => call[1]),
+    [false, true],
+  );
+  assert.equal(calls[0][0], calls[1][0]);
+});
+
 test("batch merge flags classification disagreement and reports whole-item limits", () => {
   const make = (index) => ({
     schemaVersion: "unnc-stage2-v1",

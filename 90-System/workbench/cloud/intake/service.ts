@@ -80,6 +80,10 @@ import {
 } from "./batch-state";
 import { runTextBatchStep } from "./text-batch-runner";
 import {
+  automaticRunnerHasWorkWindow,
+  SECONDARY_MIN_WORK_WINDOW_MS,
+} from "./automatic-runner-lease";
+import {
   validateLargeUploadState,
   type LargeUploadState,
 } from "./large-upload-state";
@@ -223,6 +227,19 @@ export class IntakeService implements IntakePort {
   }
   private timestamp() {
     return this.now().toISOString();
+  }
+  private async automaticSendWindow(record: IntakeRecord): Promise<boolean> {
+    const lease = automaticIntent(record)?.lease;
+    if (!lease?.runnerToken) return false;
+    const now = this.now().getTime();
+    return (
+      Date.parse(lease.until) - now >= SECONDARY_MIN_WORK_WINDOW_MS &&
+      (await automaticRunnerHasWorkWindow(
+        this.options.repository.db,
+        lease.runnerToken,
+        now,
+      ))
+    );
   }
   private async originalVerified(
     original: IntakeRecord["original"],
@@ -3490,6 +3507,69 @@ export class IntakeService implements IntakePort {
       authority,
     );
   }
+  async continueAutomaticTextBatches(
+    authority: AutomaticIntakeAuthority,
+    record: IntakeRecord,
+  ): Promise<IntakeStatus> {
+    const context = automaticAuthorityContext(
+      authority,
+      this.options.repository,
+      record,
+    );
+    const job = record.status.modelJob,
+      state = record.textBatches;
+    if (
+      !job ||
+      job.state !== "queued" ||
+      job.revision !== record.status.revision ||
+      job.attempt !== record.status.attempt ||
+      !state ||
+      state.ownerId !== record.ownerId ||
+      state.intakeId !== record.status.intakeId ||
+      state.parentOperationId !== job.operationId ||
+      state.originalSha256 !== record.original.serverSha256 ||
+      !(await verifyTextBatchState(state, record.pages)) ||
+      state.batches.some((batch) => batch.state === "unknown")
+    )
+      throw new IntakeError("REVISION_CONFLICT", 409);
+    const op = await this.options.repository.operation(
+      record.ownerId,
+      routes.draft,
+      job.operationId,
+    );
+    if (
+      !op ||
+      op.state !== "complete" ||
+      op.intakeId !== record.status.intakeId
+    )
+      throw new IntakeError("UNAVAILABLE", 503);
+    const next = this.next(record);
+    next.status.modelJob = {
+      ...job,
+      state: "running",
+      revision: next.status.revision,
+    };
+    next.workDeadline = new Date(
+      this.now().getTime() + this.timeoutMs,
+    ).toISOString();
+    if (
+      !(await this.options.repository.change(
+        record,
+        next,
+        undefined,
+        context.checks,
+      ))
+    )
+      throw new IntakeError("REVISION_CONFLICT", 409);
+    return this.processTextBatches(
+      context.principal,
+      next,
+      op.requestHash,
+      undefined,
+      authority,
+    );
+  }
+
   async recoverAutomaticBatches(
     authority: AutomaticIntakeAuthority,
     record: IntakeRecord,
@@ -3824,6 +3904,33 @@ export class IntakeService implements IntakePort {
         const previous = current.visualBatches!;
         const capturedOnly =
           captureFirst || previous.batches[index].state === "unknown";
+        if (!capturedOnly && !(await this.automaticSendWindow(current))) {
+          const next = this.next(current);
+          next.status.failure = null;
+          next.status.modelJob = {
+            ...current.status.modelJob!,
+            state: "queued",
+            revision: next.status.revision,
+          };
+          next.workDeadline = null;
+          const op = this.op(
+            owner,
+            routes.draft,
+            operationId,
+            operationHash,
+            next.status,
+          );
+          if (
+            !(await this.options.repository.change(
+              current,
+              next,
+              op,
+              await checks(),
+            ))
+          )
+            throw new IntakeError("REVISION_CONFLICT", 409);
+          return clone(next.status);
+        }
         const batch = await resolveVisualBatch(
           previous,
           current.byteLength,
@@ -4137,13 +4244,17 @@ export class IntakeService implements IntakePort {
       ).checks;
     };
     try {
+      let deferredForLease = false;
       while (
         current.textBatches!.batches.some((batch) => batch.state !== "complete")
       ) {
-        await runTextBatchStep({
+        const step = await runTextBatchStep({
           state: current.textBatches!,
           pages: current.pages,
           captureOnly: recoveryOnly || captureFirst,
+          ...(automatic
+            ? { beforeSend: () => this.automaticSendWindow(current) }
+            : {}),
           run: ({ index, operationId: child, pages, capturedOnly }) => {
             const context = inputFor(index, child, pages);
             return this.withTimeout(
@@ -4181,13 +4292,17 @@ export class IntakeService implements IntakePort {
             return true;
           },
         });
+        if (step.deferred) {
+          deferredForLease = true;
+          break;
+        }
         captureFirst = false;
         if (recoveryOnly) break;
       }
       if (
         current.textBatches!.batches.some((batch) => batch.state !== "complete")
       ) {
-        if (!recoveryOnly || !regenerate)
+        if (!deferredForLease && (!recoveryOnly || !regenerate))
           throw new IntakeError("UNAVAILABLE", 503);
         const next = this.next(current);
         next.status.failure = null;
@@ -4200,7 +4315,7 @@ export class IntakeService implements IntakePort {
         if (next.questionRecovery) delete next.questionRecovery.runnerToken;
         const op = this.op(
           owner,
-          routes.regenerate,
+          regenerate ? routes.regenerate : routes.draft,
           operationId,
           operationHash,
           next.status,

@@ -723,6 +723,27 @@ test("full body/template/actor/source/purpose binding, unsupported fields and ex
   );
 });
 for (const runtime of ["SQLite", "D1"])
+  test(`${runtime}: final send-window refusal retains uncertain cost and never sends on replay`, async (t) => {
+    const f = await fixture(t, runtime),
+      r = await f.prepare();
+    const runner = f.executor({
+      beforeNewSend: async () => {
+        throw new api.ModelNotSentError();
+      },
+    });
+    await assert.rejects(execute(runner, r));
+    assert.equal(f.sends(), 0);
+    const key = `execution.${r.raw.actor.accountId}.${r.raw.operationId}`;
+    const saved = JSON.parse(await f.store.read(key));
+    assert.equal(saved.state, "unknown");
+    assert.equal(saved.result.billing, "unknown");
+    const pool = await f.pool();
+    assert.equal(pool.reservations.length, 1);
+    assert.equal(pool.reservations[0].state, "unknown");
+    await assert.rejects(execute(f.executor(), r));
+    assert.equal(f.sends(), 0);
+  });
+for (const runtime of ["SQLite", "D1"])
   test(`${runtime}: actual guard/ledger, concurrent once-only dispatch and replay across executor restart`, async (t) => {
     const f = await fixture(t, runtime),
       r = await f.prepare();
@@ -871,7 +892,14 @@ test("capture-only recovery never sends or reserves when missing and settles an 
     ),
   );
   assert.equal(f.sends(), 1);
-  const receipt = await recover(f.executor(), r);
+  const receipt = await recover(
+    f.executor({
+      beforeNewSend: async () => {
+        throw Error("capture must not send");
+      },
+    }),
+    r,
+  );
   assert.equal(receipt.output.text, "Synthetic verified output.");
   assert.deepEqual(await recover(f.executor(), r), receipt);
   assert.equal(f.sends(), 1);
