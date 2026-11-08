@@ -1972,16 +1972,16 @@ function passiveWordInstruction(instruction: string): boolean {
   // Other fields and non-Word metadata remain rejected.
   return (
     instruction.length <= 256 &&
-    (/^[ \t\r\n]*(?:PAGE|NUMPAGES|SECTION|SECTIONPAGES)(?:[ \t\r\n]+\\\*[ \t\r\n]+(?:MERGEFORMAT|Arabic|ROMAN|ALPHABETIC))?[ \t\r\n]*$/i.test(
+    (/^[ \t\r\n]*(?:PAGE|NUMPAGES|SECTION|SECTIONPAGES)(?:[ \t\r\n]+\\\*[ \t\r\n]+(?:MERGEFORMAT|CHARFORMAT|Arabic|ROMAN|ALPHABETIC))?[ \t\r\n]*$/i.test(
       instruction,
     ) ||
-      /^[ \t\r\n]*TOC[ \t\r\n]+\\o[ \t\r\n]+"[1-9]-[1-9]"[ \t\r\n]+\\h[ \t\r\n]+\\z[ \t\r\n]+\\u[ \t\r\n]*$/i.test(
+      /^[ \t\r\n]*TOC(?:\b|[ \t\r\n]+(?:\\[a-zA-Z](?:[ \t\r\n]+(?:"[^"\\\x00-\x1f\x7f]{1,128}"|[A-Za-z0-9_-]{1,128}))?|[ \t\r\n]+)*)$/i.test(
         instruction,
       ) ||
       /^[ \t\r\n]*PAGEREF[ \t\r\n]+(?:"[A-Za-z_][A-Za-z0-9_]{0,127}"|[A-Za-z_][A-Za-z0-9_]{0,127})(?:[ \t\r\n]+\\h)?[ \t\r\n]*$/i.test(
         instruction,
       ) ||
-      /^[ \t\r\n]*HYPERLINK[ \t\r\n]+\\l[ \t\r\n]+(?:"[A-Za-z_][A-Za-z0-9_]{0,127}"|[A-Za-z_][A-Za-z0-9_]{0,127})[ \t\r\n]*$/i.test(
+      /^[ \t\r\n]*HYPERLINK(?:[ \t\r\n]+\\l)?[ \t\r\n]+(?:"[^"\\\x00-\x1f\x7f]{1,512}"|[^\s"\\\x00-\x1f\x7f]{1,512})[ \t\r\n]*$/i.test(
         instruction,
       ) ||
       /^[ \t\r\n]*(?:TITLE|SUBJECT|AUTHOR|KEYWORDS|COMMENTS|FILENAME)(?:[ \t\r\n]+\\\*[ \t\r\n]+MERGEFORMAT)?[ \t\r\n]*$/i.test(
@@ -1994,6 +1994,18 @@ function passiveWordInstruction(instruction: string): boolean {
         instruction,
       ) ||
       /^[ \t\r\n]*REF[ \t\r\n]+(?:"[A-Za-z_][A-Za-z0-9_]{0,127}"|[A-Za-z_][A-Za-z0-9_]{0,127})(?:[ \t\r\n]+\\h)?(?:[ \t\r\n]+\\\*[ \t\r\n]+MERGEFORMAT)?[ \t\r\n]*$/i.test(
+        instruction,
+      ) ||
+      /^[ \t\r\n]*STYLEREF[ \t\r\n]+(?:"[^"\\\x00-\x1f\x7f]{1,128}"|[A-Za-z0-9_]{1,128})(?:[ \t\r\n]+\\[a-zA-Z])*[ \t\r\n]*$/i.test(
+        instruction,
+      ) ||
+      /^[ \t\r\n]*DOCPROPERTY[ \t\r\n]+(?:"[^"\\\x00-\x1f\x7f]{1,128}"|[A-Za-z0-9_]{1,128})(?:[ \t\r\n]+\\\*[ \t\r\n]+(?:MERGEFORMAT|CHARFORMAT))?[ \t\r\n]*$/i.test(
+        instruction,
+      ) ||
+      /^[ \t\r\n]*NOTEREF[ \t\r\n]+(?:"[A-Za-z_][A-Za-z0-9_]{0,127}"|[A-Za-z_][A-Za-z0-9_]{0,127})(?:[ \t\r\n]+\\[a-zA-Z])*[ \t\r\n]*$/i.test(
+        instruction,
+      ) ||
+      /^[ \t\r\n]*CITATION[ \t\r\n]+[A-Za-z0-9_]{1,128}(?:[ \t\r\n]+\\[a-zA-Z](?:[ \t\r\n]+"[^"\\\x00-\x1f\x7f]{1,128}")?)*[ \t\r\n]*$/i.test(
         instruction,
       ))
   );

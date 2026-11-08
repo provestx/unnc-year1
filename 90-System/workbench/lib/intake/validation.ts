@@ -505,6 +505,11 @@ export class StrictDraftValidator implements DraftValidationPort {
     if (!parsed.success)
       unsafeModelSchema("business_schema", parsed.error.issues);
     const classification = parsed.data.classification;
+    if (
+      classification.academicYear !== null &&
+      !academicYear(classification.academicYear)
+    )
+      fail("UNSAFE_OUTPUT", "business_schema");
     const classifiedCourse =
       classification.courseId === null
         ? undefined
@@ -924,11 +929,7 @@ export async function validateVisualDraft(raw: unknown, input: DraftInput) {
                 .min(1)
                 .max(batched ? 2000 : count),
               unit: z.literal(scanned || batched ? "page" : "image"),
-              text: z
-                .string()
-                .trim()
-                .min(scanned || batched ? 0 : 1)
-                .max(32000),
+              text: z.string().trim().min(0).max(32000),
             })
             .strict(),
         )
@@ -948,9 +949,6 @@ export async function validateVisualDraft(raw: unknown, input: DraftInput) {
   if (!scanned && !batched && input.document?.sourceUnit !== "image")
     fail("UNSAFE_OUTPUT", "visual_context");
   if (
-    (!batched &&
-      !value.data.visualPages.some((page) => page.text) &&
-      !input.extractedPages.some((page) => page.text.trim())) ||
     value.data.visualPages.some(
       (page, index) =>
         page.page !== (batched ? input.extractedPages[index].page : index + 1),
@@ -958,12 +956,11 @@ export async function validateVisualDraft(raw: unknown, input: DraftInput) {
   )
     fail("UNSAFE_OUTPUT", "visual_pages");
   if (
-    batched &&
     !value.data.visualPages.some((page) => page.text) &&
     !input.extractedPages.some((page) => page.text.trim())
   ) {
-    // No source exists in this child, so discard its model-authored draft.
-    // The caller excludes this neutral placeholder from the merged draft.
+    // No source exists in this child or document, so discard any model-authored draft.
+    // Return a neutral placeholder requiring manual classification.
     return {
       visualPages: value.data.visualPages,
       draft: {
@@ -979,7 +976,7 @@ export async function validateVisualDraft(raw: unknown, input: DraftInput) {
           evidence: [],
         },
         tasks: [],
-        warnings: [],
+        warnings: ["未识别到页面文字，已保留原件，请人工核对并填写分类。"],
       },
     };
   }

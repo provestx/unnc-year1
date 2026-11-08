@@ -534,6 +534,23 @@ test("custom XML names do not become Office instructions, while real Word instru
     code("UNSAFE_OUTPUT"),
   );
 });
+test("Word accepts standard TOC variations, hyperlinks and styling references as passive instructions", async () => {
+  const parts = officeParts("docx");
+  parts["word/document.xml"] = parts["word/document.xml"].replace(
+    "</w:body>",
+    '<w:p><w:fldSimple w:instr="TOC \\o &quot;1-3&quot; \\h \\z"><w:r><w:t>Contents</w:t></w:r></w:fldSimple></w:p>' +
+      '<w:p><w:fldSimple w:instr="HYPERLINK &quot;https://unncstudy.online&quot;"><w:r><w:t>Link text</w:t></w:r></w:fldSimple></w:p>' +
+      '<w:p><w:fldSimple w:instr="PAGE \\* CHARFORMAT"><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p>' +
+      '<w:p><w:fldSimple w:instr="STYLEREF &quot;Heading 1&quot;"><w:r><w:t>Title</w:t></w:r></w:fldSimple></w:p></w:body>',
+  );
+  const result = await p.parseDocument(
+    officeFixture(parts, { level: 0 }),
+    "synthetic.docx",
+  );
+  assert.match(result.pages[0].text, /Contents/);
+  assert.match(result.pages[0].text, /Link text/);
+  assert.match(result.pages[0].text, /Title/);
+});
 test("Office embedded objects and altChunk stay inert while readable text and omission notices survive", async () => {
   const parts = officeParts("docx");
   parts["word/embeddings/object.bin"] = new Uint8Array([0, 1, 2, 3]);
