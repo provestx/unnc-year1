@@ -381,6 +381,15 @@ for (const route of [
           0,
         );
         assert.equal(await page.locator("textarea").inputValue(), sample);
+        const mixed =
+          "中文 **说明** \\frac{1}{2}\n\n$x$\n\n\\frac{3}{4}\n\n```tex\n\\sum_{i=1}^3 i\n```";
+        await page.locator("textarea").fill(mixed);
+        const preview = page.locator(".recall-answer-preview");
+        await preview.getByText("说明", { exact: true }).waitFor();
+        await preview.locator(".katex").nth(1).waitFor();
+        assert.equal(await preview.locator(".katex").count(), 2);
+        assert.match(await preview.locator("code").textContent(), /\\sum/);
+        assert.equal(await page.locator("textarea").inputValue(), mixed);
       }
       const fontFaces = await page.evaluate(() =>
         [...document.fonts]

@@ -29,25 +29,47 @@ const AnswerPreview = memo(function AnswerPreview({ text }: { text: string }) {
   const deferredText = useDeferredValue(text);
   const preparedText = useMemo(() => {
     if (!deferredText) return "";
-    if (/(\$|\\\(|\\\[)/.test(deferredText)) return deferredText;
-    if (/\\[a-zA-Z]+/.test(deferredText)) {
-      return deferredText
-        .split("\n")
-        .map((line) => {
-          const trimmed = line.trim();
-          if (
-            trimmed &&
-            /\\(?:frac|int|sum|sqrt|times|alpha|beta|gamma|sigma|partial|cdot|le|ge|neq|approx|infty)\b/.test(
-              trimmed,
-            )
-          ) {
-            return `$$${trimmed}$$`;
-          }
+    let fence = "",
+      displayMath = false;
+    return deferredText
+      .split("\n")
+      .map((line) => {
+        const trimmed = line.trim();
+        const marker = /^(?:`{3,}|~{3,})/.exec(trimmed)?.[0];
+        if (marker) {
+          if (!fence) fence = marker[0];
+          else if (marker[0] === fence) fence = "";
           return line;
-        })
-        .join("\n");
-    }
-    return deferredText;
+        }
+        if (fence) return line;
+        const delimiters = (line.match(/\$\$/g) ?? []).length;
+        if (delimiters || /\\[\[\]]/.test(line)) {
+          if (delimiters % 2 || /\\\[/.test(line) !== /\\\]/.test(line))
+            displayMath = !displayMath;
+          return line;
+        }
+        if (
+          displayMath ||
+          /\$|\\\(|`|[^\x20-\x7e]/.test(trimmed) ||
+          /^(?:>|#|[-+*]\s|\d+[.)]\s)/.test(trimmed)
+        )
+          return line;
+        const hasCommand =
+          /\\(?:frac|int|sum|sqrt|times|alpha|beta|gamma|sigma|partial|cdot|le|ge|neq|approx|infty)\b/.test(
+            trimmed,
+          );
+        // Only a standalone, unambiguously mathematical line is converted.
+        // Prose, Markdown, and delimited formulas retain their original meaning.
+        const withoutCommands = trimmed.replace(/\\[a-zA-Z]+/g, "");
+        if (
+          hasCommand &&
+          !/[a-zA-Z]{2}/.test(withoutCommands) &&
+          /^[a-zA-Z\d\s\\{}_^=+\-*/().,[\]|<>!:]+$/.test(trimmed)
+        )
+          return `$$${trimmed}$$`;
+        return line;
+      })
+      .join("\n");
   }, [deferredText]);
 
   return (
@@ -63,6 +85,13 @@ const AnswerPreview = memo(function AnswerPreview({ text }: { text: string }) {
     </div>
   );
 });
+
+function questionScrollBehavior(): ScrollBehavior {
+  return typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ? "instant"
+    : "smooth";
+}
 
 type Props = {
   session: LearningSession;
@@ -419,9 +448,12 @@ export function RecallAnswerPage(props: Props) {
       const heading = document.getElementById(questionHeadingId(questionId));
       heading?.focus({ preventScroll: true });
       if (focusMode) {
-        window.scrollTo({ top: 0, behavior: "smooth" });
+        window.scrollTo({ top: 0, behavior: questionScrollBehavior() });
       } else {
-        heading?.scrollIntoView({ behavior: "smooth", block: "start" });
+        heading?.scrollIntoView({
+          behavior: questionScrollBehavior(),
+          block: "start",
+        });
       }
     };
     if (focusMode && focusedQuestion !== questionId)
@@ -689,7 +721,10 @@ export function RecallAnswerPage(props: Props) {
               const heading = document.getElementById(
                 questionHeadingId(focusedQuestion),
               );
-              heading?.scrollIntoView({ behavior: "smooth", block: "start" });
+              heading?.scrollIntoView({
+                behavior: questionScrollBehavior(),
+                block: "start",
+              });
             });
           }}
         >
@@ -700,7 +735,7 @@ export function RecallAnswerPage(props: Props) {
           aria-pressed={focusMode}
           onClick={() => {
             setFocusMode(true);
-            window.scrollTo({ top: 0, behavior: "smooth" });
+            window.scrollTo({ top: 0, behavior: questionScrollBehavior() });
           }}
         >
           单题聚焦
@@ -720,7 +755,10 @@ export function RecallAnswerPage(props: Props) {
                   setFocusedQuestion(
                     session.source.questions[index - 1].questionId,
                   );
-                  window.scrollTo({ top: 0, behavior: "smooth" });
+                  window.scrollTo({
+                    top: 0,
+                    behavior: questionScrollBehavior(),
+                  });
                 }
               }}
             >
@@ -739,7 +777,10 @@ export function RecallAnswerPage(props: Props) {
                   setFocusedQuestion(
                     session.source.questions[index + 1].questionId,
                   );
-                  window.scrollTo({ top: 0, behavior: "smooth" });
+                  window.scrollTo({
+                    top: 0,
+                    behavior: questionScrollBehavior(),
+                  });
                 }
               }}
             >

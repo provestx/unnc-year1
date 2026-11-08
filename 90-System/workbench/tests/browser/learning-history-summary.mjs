@@ -119,7 +119,7 @@ const history = sessions.map((session, index) => ({
           ? "题集已更新的历史资料"
           : index === 0
             ? title
-            : "已批改的可信资料",
+            : `已批改的可信资料_${"a".repeat(32)}.pdf`,
     answeredQuestions: [1, 3].includes(index) ? 2 : 1,
     totalQuestions: 2,
     hasFeedback: [1, 3].includes(index),
@@ -201,6 +201,15 @@ try {
     await page.goto(`http://127.0.0.1:${server.address().port}`);
     await page.locator("details.learning-history > summary").click();
     await page.getByText(title, { exact: true }).waitFor();
+    const cleanTitle = page.getByRole("heading", {
+      name: "已批改的可信资料.pdf",
+      exact: true,
+    });
+    await cleanTitle.waitFor();
+    assert.equal(
+      await cleanTitle.getAttribute("title"),
+      `已批改的可信资料_${"a".repeat(32)}.pdf`,
+    );
     await page.getByText("已答 1/2 题", { exact: false }).first().waitFor();
     assert.equal(
       calls.session,

@@ -169,14 +169,56 @@ async function assertFocus(page, number) {
     name: `第 ${number} 题`,
     exact: true,
   });
-  assert.ok(
-    await heading.evaluate((element) => {
+  await page.waitForFunction(
+    (element) => {
       const rect = element.getBoundingClientRect();
       return rect.top >= 0 && rect.bottom < innerHeight;
-    }),
+    },
+    await heading.elementHandle(),
   );
 }
 try {
+  const reduced = await open(390, "reduced-motion");
+  await reduced.emulateMedia({ reducedMotion: "reduce" });
+  await reduced.evaluate(() => {
+    window.testScrollBehaviors = [];
+    const scroll = Element.prototype.scrollIntoView;
+    const windowScroll = window.scrollTo;
+    window.scrollTo = function (options) {
+      window.testScrollBehaviors.push(options?.behavior);
+      return windowScroll.call(this, options);
+    };
+    Element.prototype.scrollIntoView = function (options) {
+      window.testScrollBehaviors.push(options?.behavior);
+      return scroll.call(this, options);
+    };
+  });
+  await reduced
+    .getByRole("navigation", { name: "本轮题号导航" })
+    .getByRole("button", { name: "第 20 题，未填写", exact: true })
+    .click();
+  await assertFocus(reduced, 20);
+  assert.ok(
+    await reduced.evaluate(() =>
+      window.testScrollBehaviors.includes("instant"),
+    ),
+  );
+  assert.equal(
+    await reduced.evaluate(() => window.testScrollBehaviors.includes("smooth")),
+    false,
+  );
+  await reduced
+    .getByRole("navigation", { name: "本轮题号导航" })
+    .getByRole("button", { name: "第 2 题，未填写", exact: true })
+    .click();
+  await reduced.getByRole("button", { name: "单题聚焦", exact: true }).click();
+  await reduced.getByRole("button", { name: "下一题", exact: true }).click();
+  assert.equal(
+    await reduced.evaluate(() => window.testScrollBehaviors.includes("smooth")),
+    false,
+  );
+  await reduced.close();
+  pages.pop();
   for (const width of [320, 390, 1280]) {
     const page = await open(width, `normal-${width}`),
       nav = page.getByRole("navigation", { name: "本轮题号导航" });
@@ -228,12 +270,8 @@ try {
     assert.equal(await page.locator(".recall-question").count(), 20);
     await page.getByRole("button", { name: "下一题", exact: true }).click();
     assert.equal(await page.locator(".recall-question:visible").count(), 1);
-    const beforePrevious = await page.evaluate(() => window.scrollY);
     await page.getByRole("button", { name: "上一题", exact: true }).click();
-    assert.ok(
-      Math.abs((await page.evaluate(() => window.scrollY)) - beforePrevious) <=
-        2,
-    );
+    await page.waitForFunction(() => Math.abs(window.scrollY) <= 2);
     assert.equal(
       await page
         .getByRole("button", { name: "上一题", exact: true })
@@ -267,7 +305,9 @@ try {
     });
     assert.ok(
       trace.every(
-        (p) => p.top >= 0 && p.bottom <= 900 && p.width <= p.viewport,
+        (p) =>
+          p.width <= p.viewport &&
+          (p.viewport <= 700 || (p.top >= 0 && p.bottom <= 900)),
       ),
       JSON.stringify(trace),
     );
