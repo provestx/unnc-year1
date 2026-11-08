@@ -269,14 +269,33 @@ test("optional exercise excerpt bounds preserve valid material with an explicit 
       ),
       codeIs("UNSAFE_OUTPUT"),
     );
-    await assert.rejects(
-      validation.draftValidator.validate(raw, {
-        ...input,
-        generateExercises: false,
-      }),
-      codeIs("UNSAFE_OUTPUT"),
-    );
+    const withoutExercises = await validation.draftValidator.validate(raw, {
+      ...input,
+      generateExercises: false,
+    });
+    assert.deepEqual(withoutExercises.classification, raw.classification);
+    assert.deepEqual(withoutExercises.recallQuestions, []);
   }
+});
+test("unrequested model questions do not reject a valid document or bypass its guards", async () => {
+  const raw = clone();
+  raw.recallQuestions = [{ prompt: "Unsupported", sources: [] }];
+  const before = structuredClone(raw);
+  const noExercises = { ...input, generateExercises: false };
+  const accepted = await validation.draftValidator.validate(raw, noExercises);
+  assert.deepEqual(accepted.classification, raw.classification);
+  assert.deepEqual(accepted.recallQuestions, []);
+  assert.deepEqual(raw, before);
+  raw.classification.title = "";
+  await assert.rejects(
+    validation.draftValidator.validate(raw, noExercises),
+    codeIs("UNSAFE_OUTPUT"),
+  );
+  raw.classification.title = "<script>unsafe()</script>";
+  await assert.rejects(
+    validation.draftValidator.validate(raw, noExercises),
+    codeIs("UNSAFE_OUTPUT"),
+  );
 });
 test("optional exercise recovery never bypasses required fields, structural checks or text guards", async () => {
   for (const change of [
