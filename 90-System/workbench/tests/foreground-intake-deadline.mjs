@@ -251,7 +251,7 @@ test("deadline configuration validates both values and reports effective per-pur
   );
   const deployed = api.modelExecutorBinding(production.executor);
   assert.equal(deployed.timeoutMs, 90000);
-  assert.equal(deployed.intakeTimeoutMs, 90000);
+  assert.equal(deployed.intakeTimeoutMs, 120000);
   assert.equal(deployed.learningPreflightTimeoutMs, 75000);
 });
 
@@ -360,6 +360,43 @@ test(
     console.log("GRADING_DEADLINE_COMPARISON " + JSON.stringify(observations));
   },
 );
+
+test("bounded extra intake time accommodates authorization and response without resending", async (t) => {
+  for (const [timeout, succeeds] of [
+    [100, false],
+    [240, true],
+  ]) {
+    const f = await fixture(t);
+    let sends = 0;
+    const runner = f.runner({
+      intakeTimeoutMs: timeout,
+      intakeLedger: {
+        begin: (start) => f.intakeLedger.begin(start),
+        beforeSend: async () => {
+          await pause(50);
+        },
+        finish: (result) => f.intakeLedger.finish(result),
+      },
+      transport: async (_body, signal, beforeSend) => {
+        sends++;
+        beforeSend();
+        await pause(100);
+        if (signal.aborted) throw Error("SYNTHETIC_TIMEOUT");
+        return response();
+      },
+    });
+    if (succeeds) {
+      assert.equal((await f.execute(runner)).output.text, "Synthetic output.");
+      assert.equal((await f.saved()).state, "complete");
+    } else {
+      await assert.rejects(f.execute(runner), rejected("UNAVAILABLE"));
+      assert.equal((await f.saved()).result.billing, "unknown");
+      await assert.rejects(f.execute(runner), rejected("UNAVAILABLE"));
+    }
+    assert.equal(sends, 1);
+    assert.equal(f.refunds(), 0);
+  }
+});
 
 test("one intake deadline includes beforeSend and transport; timeout holds money and replay never resends", async (t) => {
   const f = await fixture(t);

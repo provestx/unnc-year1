@@ -218,7 +218,10 @@ export function createConfiguredProductionModelDomainPorts(
     // in the durable background job with the same bounded provider window as
     // intake, rather than inheriting the executor's 15-second legacy default.
     timeoutMs: 90000,
-    intakeTimeoutMs: 90000,
+    // The intake service already enforces a 120 s end-to-end deadline. Match
+    // that bound so local authorization does not consume a shorter 90 s
+    // model window; the runner's send-time lease guard remains in force.
+    intakeTimeoutMs: 120000,
     learningPreflightTimeoutMs: 75000,
     outputTokens: { intake: 8192, learning: 8192 },
     templates: managedProductionModelTemplates(),
