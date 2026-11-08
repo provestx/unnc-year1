@@ -52,6 +52,28 @@ test("unavailable browser PDF preparation falls back to the original and keeps t
     originalOnly: true,
   });
   assert.equal(calls, 1);
+  const limited = new IntakeClientError(
+    "INVALID_INPUT",
+    false,
+    null,
+    "pdf_resource_limit",
+  );
+  assert.deepEqual(
+    await preparePdfUploadOrOriginal(file, false, async () => {
+      throw limited;
+    }),
+    { images: [], originalOnly: true },
+  );
+  await assert.rejects(
+    preparePdfUploadOrOriginal(
+      new File(["x"], "source.docx"),
+      false,
+      async () => {
+        throw limited;
+      },
+    ),
+    (error) => error === limited,
+  );
   const malformed = new IntakeClientError(
     "INVALID_INPUT",
     false,
@@ -69,22 +91,31 @@ test("unavailable browser PDF preparation falls back to the original and keeps t
 test("derived images use bounded JPEG alternatives only when needed to fit the original", () => {
   const blob = (size, type) => new Blob([new Uint8Array(size)], { type });
   const pages = [
-    { png: blob(1000, "image/png"), jpeg: blob(400, "image/jpeg") },
-    { png: blob(900, "image/png"), jpeg: blob(700, "image/jpeg") },
+    { png: blob(400_000, "image/png"), jpeg: blob(100_000, "image/jpeg") },
+    { png: blob(300_000, "image/png"), jpeg: blob(200_000, "image/jpeg") },
   ];
   const fits = selectPreparedPdfImages(20 * 1024 * 1024 - 1500, pages);
   assert.deepEqual(
     fits.map((file) => file.type),
     ["image/jpeg", "image/png"],
   );
-  assert.ok(fits.reduce((sum, file) => sum + file.size, 0) <= 1500);
+  assert.ok(
+    fits.reduce((sum, file) => sum + file.size, 0) <= 512 * 1024 + 1500,
+  );
   assert.deepEqual(
     selectPreparedPdfImages(100, pages).map((file) => file.type),
     ["image/png", "image/png"],
   );
-  assert.throws(() => selectPreparedPdfImages(20 * 1024 * 1024 - 100, pages), {
-    code: "INVALID_INPUT",
-  });
+  assert.throws(
+    () =>
+      selectPreparedPdfImages(
+        20 * 1024 * 1024 - 100,
+        pages.map(({ png }) => ({ png, jpeg: null })),
+      ),
+    {
+      code: "INVALID_INPUT",
+    },
+  );
 });
 
 test("90 MB PDF image preparation retains the existing combined byte boundary", () => {
@@ -120,12 +151,12 @@ test("large prepared pages retry at bounded smaller dimensions under the same by
     20 * 1024 * 1024 - 500,
     async (dimension) => {
       calls.push(dimension);
-      return blobs(dimension === 1440 ? 600 : 400);
+      return blobs(dimension === 1440 ? 600_000 : 400_000);
     },
     signal,
   );
   assert.deepEqual(calls, [1440, 1152]);
-  assert.equal(files[0].size, 400);
+  assert.equal(files[0].size, 400_000);
   const later = await fitPreparedPdfImages(
     100,
     async () => blobs(100),
@@ -134,7 +165,11 @@ test("large prepared pages retry at bounded smaller dimensions under the same by
   );
   assert.equal(later[0].name, "page-9.png");
   await assert.rejects(
-    fitPreparedPdfImages(20 * 1024 * 1024 - 1, async () => blobs(100), signal),
+    fitPreparedPdfImages(
+      20 * 1024 * 1024 - 1,
+      async () => blobs(512 * 1024 + 2),
+      signal,
+    ),
     { code: "INVALID_INPUT", status: 413 },
   );
 });
@@ -162,8 +197,8 @@ test("exactly 20 MiB ordinary PDF has only a 512 KiB derived-image allowance", a
     fitPreparedPdfImages(size + 1, async () => page(1), signal),
     { code: "INVALID_INPUT", status: 413 },
   );
-  assert.throws(() => selectPreparedPdfImages(size - 1, page(2)), {
-    code: "INVALID_INPUT",
-    status: 413,
-  });
+  assert.equal(
+    selectPreparedPdfImages(size - 1, page(budget + 1))[0].size,
+    budget + 1,
+  );
 });

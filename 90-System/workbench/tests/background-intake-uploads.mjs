@@ -309,6 +309,7 @@ test("original-only PDF fallback remains bound to the same retry after reload", 
   globalThis.fetch = async (_url, init) => {
     ops.push(init.body.get("operationId"));
     assert.equal(init.body.getAll("images").length, 0);
+    assert.equal(init.body.get("reviewBeforeArchive"), "true");
     if (ops.length === 1) throw Error("synthetic lost response");
     return response(intakeA);
   };
@@ -355,6 +356,38 @@ test("uncertain upload does not switch to original-only on retry", async (t) => 
   assert.equal(calls, 1);
   assert.notEqual(store.get(id).originalOnly, true);
   store.deactivate();
+});
+
+test("pre-existing uncertain original-only upload keeps its legacy request parameters", async (t) => {
+  const storage = environment(t);
+  globalThis.pdfFallback = true;
+  const flags = [];
+  globalThis.fetch = async (_url, init) => {
+    flags.push(init.body.get("reviewBeforeArchive"));
+    if (flags.length === 1) throw Error("synthetic lost response");
+    return response(intakeA);
+  };
+  const original = file("source.pdf");
+  const first = new BackgroundIntakeStore(owner, "csrf", () => {});
+  first.activate();
+  const id = first.start({
+    file: original,
+    courseId: course,
+    generateExercises: false,
+  });
+  await until(() => first.get(id).phase === "unknown");
+  first.deactivate();
+  const key = `background-intake:${owner}`;
+  const snapshot = JSON.parse(storage.get(key));
+  delete snapshot.entries.find((entry) => entry.localId === id)
+    .reviewBeforeArchive;
+  storage.set(key, JSON.stringify(snapshot));
+  const restored = new BackgroundIntakeStore(owner, "csrf", () => {});
+  restored.activate();
+  restored.retry(id, original);
+  await until(() => restored.get(id).phase === "accepted");
+  assert.deepEqual(flags, ["true", null]);
+  restored.deactivate();
 });
 test("scope cleanup/re-setup accepts new uploads and ignores the old scope's late reply", async (t) => {
   environment(t);

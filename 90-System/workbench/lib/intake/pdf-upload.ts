@@ -112,8 +112,12 @@ export async function preparePdfUploadOrOriginal(
   } catch (error) {
     if (
       error instanceof IntakeClientError &&
-      error.code === "UNAVAILABLE" &&
-      error.uploadIssue === "pdf_preparation"
+      ((error.code === "UNAVAILABLE" &&
+        error.uploadIssue === "pdf_preparation") ||
+        (error.code === "INVALID_INPUT" &&
+          error.uploadIssue === "pdf_resource_limit" &&
+          /\.pdf$/i.test(file.name) &&
+          file.size <= 20 * 1024 * 1024))
     )
       return { images: [], originalOnly: true };
     throw error;

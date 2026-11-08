@@ -22,7 +22,10 @@ import {
   stageLargeUpload,
 } from "../lib/intake/large-upload-client";
 import { requireLargeUploadAvailability } from "../lib/intake/large-upload-availability";
-import { MAX_NEW_UPLOAD_BYTES } from "../lib/intake/upload-limits";
+import {
+  MAX_NEW_UPLOAD_BYTES,
+  requiresLargeUpload,
+} from "../lib/intake/upload-limits";
 import { uploadErrorMessage } from "../lib/intake/upload-error";
 import {
   uuid,
@@ -94,10 +97,6 @@ type Snapshot = {
 };
 type Publish = ReturnType<typeof useFirstPracticePublisher>;
 const empty: Snapshot = { entries: [], confirmations: [] };
-const LEGACY_FILE_BYTES = 20 * 1024 * 1024;
-const requiresLargeUpload = (file: File) =>
-  file.size > LEGACY_FILE_BYTES ||
-  (/\.(?:png|jpe?g)$/i.test(file.name) && file.size > 8 * 1024 * 1024);
 
 function selectedFile(input: UploadInput, allowExisting = false) {
   const { file, courseId, generateExercises } = input;
@@ -590,9 +589,17 @@ class BackgroundIntakeStore {
             );
           originalOnly = prepared.originalOnly;
           continuationPending = Boolean(prepared.continuationPages);
+          // Freeze the review choice before the first request so an uncertain
+          // retry keeps the same operation hash, including older attempts.
+          const requireReview =
+            Boolean(entry.reviewBeforeArchive) ||
+            (!entry.outcomeUnconfirmed &&
+              originalOnly &&
+              /\.pdf$/i.test(file.name));
           this.update(localId, {
             originalOnly,
             continuationPending,
+            ...(requireReview ? { reviewBeforeArchive: true as const } : {}),
             phase: "uploading",
             message: "正在上传…",
           });
@@ -603,9 +610,7 @@ class BackgroundIntakeStore {
             autoProcess: {
               courseId: entry.courseId,
               generateExercises: entry.generateExercises,
-              ...(entry.reviewBeforeArchive
-                ? { reviewBeforeArchive: true as const }
-                : {}),
+              ...(requireReview ? { reviewBeforeArchive: true as const } : {}),
             },
             ...(continuationPending
               ? { visualContinuation: true as const }

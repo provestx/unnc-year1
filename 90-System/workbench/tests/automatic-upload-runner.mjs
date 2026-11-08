@@ -208,6 +208,70 @@ test("automatic parse failure preserves a non-sensitive diagnostic through queue
   assert.equal(f.calls(), 0);
 });
 
+test("ordinary scan without screenshots is parked for review without a model request", async (t) => {
+  const f = await setup(t, "SQLite", {
+    parser: {
+      async parse(_bytes, _filename, options) {
+        assert.equal(options.allowEmptyPdf, true);
+        return { mediaType: "application/pdf", pages: [{ page: 1, text: "" }] };
+      },
+    },
+  });
+  const uploaded = await f.upload();
+  await f.runAutomatic();
+  const record = await f.repository.load(uploaded.intakeId);
+  assert.equal(record.status.state, "awaiting_confirmation");
+  assert.equal(record.status.modelJob, undefined);
+  assert.equal(record.autoProcess.state, "needs_review");
+  assert.equal(record.autoProcess.errorCode, null);
+  assert.ok(
+    record.sourceWarnings.includes("PDF 没有可用文字，可归档后补做识别。"),
+  );
+  assert.equal(f.calls(), 0);
+});
+
+test("mixed ordinary PDF with uncovered scan pages cannot automatically archive a high-confidence draft", async (t) => {
+  const f = await setup(t, "SQLite", {
+    parser: {
+      async parse() {
+        return {
+          mediaType: "application/pdf",
+          pages: [
+            { page: 1, text: "SYNTHETIC_SOURCE_ONLY" },
+            { page: 2, text: "" },
+          ],
+        };
+      },
+    },
+  });
+  const uploaded = await f.upload();
+  await f.runAutomatic();
+  const record = await f.repository.load(uploaded.intakeId);
+  assert.equal(record.status.state, "awaiting_confirmation");
+  assert.equal(record.status.modelJob.state, "complete");
+  assert.equal(record.draft.value.classification.confidence, "high");
+  assert.equal(record.autoProcess.state, "needs_review");
+  assert.ok(
+    record.draft.value.warnings.includes(
+      "PDF 部分页面没有可用文字，可能是空白页或图片页，请对照原件。",
+    ),
+  );
+  assert.equal(
+    (await f.DB.prepare("SELECT count(*) n FROM material_versions").first()).n,
+    0,
+  );
+});
+
+test("text-only ordinary PDF without missing page coverage can still automatically archive", async (t) => {
+  const f = await setup(t, "SQLite");
+  const uploaded = await f.upload();
+  await f.runAutomatic();
+  assert.equal(
+    (await f.repository.load(uploaded.intakeId)).status.state,
+    "committed",
+  );
+});
+
 test("candidate background only claims the selected owner's selected upload", async (t) => {
   const f = await setup(t, "SQLite");
   const alice = await f.upload(false, COURSE_ID, ALICE);

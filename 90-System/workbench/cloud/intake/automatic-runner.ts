@@ -318,7 +318,15 @@ async function runOneAutomaticUpload(
       if (stage === "parse" && record.status.state === "staged")
         observeIntakeQueue(intent.requestedAt);
       if (!stage) {
-        await finish(claimed, "needs_review", "MODEL_DISABLED");
+        const scanWithoutInput =
+          claimed.status.document?.mediaType === "application/pdf" &&
+          !claimed.pages.some((page) => page.text.trim()) &&
+          !claimed.images?.length;
+        await finish(
+          claimed,
+          "needs_review",
+          scanWithoutInput ? null : "MODEL_DISABLED",
+        );
         break;
       }
       let currentRecord = claimed;
