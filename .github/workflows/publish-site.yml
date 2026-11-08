@@ -22,7 +22,7 @@ on:
         default: false
         required: false
       allow_live_unverified:
-        description: Explicitly release code while prior live large-file acceptance remains unverified
+        description: Deprecated compatibility input; live acceptance remains unverified
         type: boolean
         default: false
         required: false
@@ -124,7 +124,6 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           UNNC_PREPARE_RANGE_BROWSER: ${{ inputs.prepare_range_browser }}
-          UNNC_ALLOW_LIVE_UNVERIFIED: ${{ inputs.allow_live_unverified }}
   large-health:
     if: github.ref == 'refs/heads/main' && inputs.release_kind == 'large-health'
     runs-on: ubuntu-24.04

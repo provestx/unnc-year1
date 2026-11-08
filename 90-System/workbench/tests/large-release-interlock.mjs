@@ -188,7 +188,7 @@ test("unknown upload observation preserves the blocking phase and requires match
   }
 });
 
-test("explicit unverified release accepts only a fully identified live activation", async () => {
+test("unverified release accepts only a fully identified live activation", async () => {
   const record = {
     phase: "activation-live-unverified",
     activationVersionId: "11111111-1111-4111-8111-111111111111",
@@ -198,13 +198,9 @@ test("explicit unverified release accepts only a fully identified live activatio
   const query = (entry) => async () => ({
     results: [{ payload: JSON.stringify(entry) }],
   });
-  await assert.rejects(
-    assertNoUnfinishedLargeRelease({ query: query(record) }),
-  );
   assert.deepEqual(
     await assertNoUnfinishedLargeRelease({
       query: query(record),
-      allowLiveUnverified: true,
     }),
     {
       unverifiedVersionId: record.activationVersionId,
@@ -217,11 +213,11 @@ test("explicit unverified release accepts only a fully identified live activatio
     { ...record, activationVersionId: "invalid" },
     { ...record, sourceSha: "invalid" },
     { ...record, activationRunId: "invalid" },
+    { ...record, ordinaryCodeRelease: { status: "selected" } },
   ])
     await assert.rejects(
       assertNoUnfinishedLargeRelease({
         query: query(entry),
-        allowLiveUnverified: true,
       }),
     );
 });
@@ -268,10 +264,8 @@ test("code release lineage preserves old acceptance and rejects stale or unlease
     /unconfirmed/,
   );
   const intent = await recordUnverifiedCodeRelease(options);
-  await assert.rejects(assertNoUnfinishedLargeRelease({ query }));
   const pending = await assertNoUnfinishedLargeRelease({
     query,
-    allowLiveUnverified: true,
   });
   assert.equal(pending.selection.versionId, options.versionId);
   const done = await recordUnverifiedCodeRelease({
@@ -290,10 +284,8 @@ test("code release lineage preserves old acceptance and rejects stale or unlease
     previousVersionId: options.previousVersionId,
     sourceSha: options.sourceSha,
   });
-  await assert.rejects(assertNoUnfinishedLargeRelease({ query }));
   const next = await assertNoUnfinishedLargeRelease({
     query,
-    allowLiveUnverified: true,
   });
   assert.equal(next.unverifiedVersionId, options.versionId);
   await assert.rejects(
