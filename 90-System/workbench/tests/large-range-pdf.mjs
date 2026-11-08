@@ -7,6 +7,122 @@ import { syntheticPdf } from "./fixtures/synthetic-large-pdf.mjs";
 import { largeRangeApi } from "./fixtures/large-range-api.mjs";
 const { extractLargePdfRangeText } = await largeRangeApi();
 
+function syntheticLargeImagePdf(imageSize) {
+  // A real scan contains a large image object, unlike a PDF padded by an
+  // unrelated embedded file. PDF.js coalesces its missing chunks when it
+  // scans the page content, exceeding the R2 reader's one-read limit.
+  const image = "!".repeat(imageSize) + "~>";
+  const content = "q 100 0 0 100 20 20 cm /Im0 Do Q\n";
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /XObject << /Im0 5 0 R >> >> /Contents 4 0 R >>",
+    `<< /Length ${content.length} >>\nstream\n${content}endstream`,
+    `<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter [/ASCII85Decode /DCTDecode] /Length ${image.length} >>\nstream\n${image}\nendstream`,
+  ];
+  let body = "%PDF-1.4\n";
+  const offsets = [0];
+  for (const [i, object] of objects.entries()) {
+    offsets.push(Buffer.byteLength(body));
+    body += `${i + 1} 0 obj\n${object}\nendobj\n`;
+  }
+  const xref = Buffer.byteLength(body);
+  body += `xref\n0 6\n0000000000 65535 f \n${offsets
+    .slice(1)
+    .map((n) => `${String(n).padStart(10, "0")} 00000 n \n`)
+    .join("")}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(body, "ascii");
+}
+
+test("range PDF handles a multi-megabyte scanned page with bounded R2 reads", async () => {
+  const pdf = syntheticLargeImagePdf(5 * 1024 * 1024);
+  let reads = 0,
+    maxRead = 0;
+  const result = await extractLargePdfRangeText(
+    {
+      byteLength: pdf.length,
+      serverSha256: "a".repeat(64),
+      async read(offset, length) {
+        reads++;
+        maxRead = Math.max(maxRead, length);
+        return new Uint8Array(pdf.subarray(offset, offset + length));
+      },
+    },
+    "scan.pdf",
+    new AbortController().signal,
+  );
+  assert.equal(result.document.pages.length, 1);
+  assert.ok(reads > 3);
+  assert.ok(maxRead <= 1024 * 1024);
+  let failureReads = 0;
+  await assert.rejects(
+    extractLargePdfRangeText(
+      {
+        byteLength: pdf.length,
+        serverSha256: "a".repeat(64),
+        async read(offset, length) {
+          if (++failureReads === 3) throw new Error("private storage details");
+          return new Uint8Array(pdf.subarray(offset, offset + length));
+        },
+      },
+      "scan.pdf",
+      AbortSignal.timeout(5000),
+    ),
+    (error) =>
+      error.code === "UNAVAILABLE" && !error.message.includes("private"),
+  );
+  const readsAtFailure = failureReads;
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.equal(
+    failureReads,
+    readsAtFailure,
+    "failure must cancel queued reads",
+  );
+});
+
+test("scanned pages across 32 MiB use a shared bounded read pool", async () => {
+  let active = 0,
+    maxActive = 0,
+    maxBytes = 0,
+    totalReads = 0;
+  const source = (pdf) => ({
+    byteLength: pdf.length,
+    serverSha256: "a".repeat(64),
+    async read(offset, length) {
+      active++;
+      totalReads++;
+      maxActive = Math.max(maxActive, active);
+      maxBytes = Math.max(maxBytes, length);
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 2));
+        return new Uint8Array(pdf.subarray(offset, offset + length));
+      } finally {
+        active--;
+      }
+    },
+  });
+  const results = await Promise.all([
+    extractLargePdfRangeText(
+      source(syntheticLargeImagePdf(32 * 1024 * 1024)),
+      "a.pdf",
+      new AbortController().signal,
+    ),
+    extractLargePdfRangeText(
+      source(syntheticLargeImagePdf(34 * 1024 * 1024)),
+      "b.pdf",
+      new AbortController().signal,
+    ),
+  ]);
+  assert.deepEqual(
+    results.map((result) => result.document.pages.length),
+    [1, 1],
+  );
+  assert.ok(totalReads > 64);
+  assert.ok(maxBytes <= 1024 * 1024);
+  assert.ok(maxActive <= 4);
+  assert.equal(active, 0);
+});
+
 for (const scanned of [false, true]) {
   test(`range PDF candidate preserves ${scanned ? "scan incompleteness" : "text"} for 100 MB fixture`, async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "large-range-pdf-"));

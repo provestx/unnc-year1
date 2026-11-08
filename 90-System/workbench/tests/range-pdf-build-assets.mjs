@@ -7,6 +7,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { rangePdfAssetsPlugin } from "../build/range-pdf-assets-plugin.mjs";
+import { boundedPdfWorker } from "../build/range-pdf-worker-patch.mjs";
 
 test("build embeds the installed PDF engine with verified exact bytes", async (t) => {
   const plugin = rangePdfAssetsPlugin(),
@@ -29,11 +30,24 @@ test("build embeds the installed PDF engine with verified exact bytes", async (t
     ["pdfModule", "pdfjs-dist/legacy/build/pdf.mjs"],
     ["pdfWorker", "pdfjs-dist/legacy/build/pdf.worker.mjs"],
   ]) {
-    const original = fs.readFileSync(require.resolve(name));
+    const raw = fs.readFileSync(require.resolve(name));
+    const original =
+      key === "pdfWorker"
+        ? Buffer.from(boundedPdfWorker(raw.toString("utf8")))
+        : raw;
     assert.deepEqual(Buffer.from(assets[key]), original);
     assert.equal(
       assets[key + "Sha256"],
       createHash("sha256").update(original).digest("hex"),
     );
   }
+});
+
+test("worker grouping patch is required and matches the embedded engine", () => {
+  const require = createRequire(import.meta.url);
+  const name = require.resolve("pdfjs-dist/legacy/build/pdf.worker.mjs");
+  const source = fs.readFileSync(name, "utf8");
+  const result = rangePdfAssetsPlugin().transform(source, name);
+  assert.equal(result.code, boundedPdfWorker(source));
+  assert.throws(() => boundedPdfWorker("unsupported PDF.js"));
 });
