@@ -1896,7 +1896,17 @@ function relationships(
     }
     const name = base.join("/");
     const actual = parts.has(name) ? name : caseIndex.get(asciiLower(name));
-    if (!actual) throw bad();
+    if (!actual) {
+      // Some exporters retain a printer-settings relationship without the
+      // optional binary. It is never read for document text or executed.
+      if (
+        type === officeDocumentRelNs + "/printerSettings" ||
+        type ===
+          "http://purl.oclc.org/ooxml/officeDocument/relationships/printerSettings"
+      )
+        continue;
+      throw bad();
+    }
     result.set(id, actual);
   }
   return result;

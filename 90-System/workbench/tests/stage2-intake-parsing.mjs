@@ -557,6 +557,33 @@ test("Word accepts standard TOC variations, hyperlinks and styling references as
   assert.match(result.pages[0].text, /Link text/);
   assert.match(result.pages[0].text, /Title/);
 });
+test("missing optional printer settings do not discard a valid document, while missing required parts still fail", async () => {
+  const parts = officeParts("docx");
+  parts["word/_rels/document.xml.rels"] =
+    `<Relationships xmlns="${relNs}"><Relationship Id="printer" Type="${officeRelNs}/printerSettings" Target="printerSettings/printerSettings1.bin"/></Relationships>`;
+  const result = await p.parseDocument(
+    officeFixture(parts, { level: 0 }),
+    "synthetic.docx",
+  );
+  assert.match(result.pages[0].text, /Read & prepare/);
+  const printerRelationship = parts["word/_rels/document.xml.rels"];
+  parts["word/_rels/document.xml.rels"] = printerRelationship.replace(
+    "printerSettings/printerSettings1.bin",
+    "../../outside.bin",
+  );
+  await assert.rejects(
+    p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx"),
+    code("UNSAFE_OUTPUT"),
+  );
+  parts["word/_rels/document.xml.rels"] = printerRelationship;
+  parts["word/_rels/document.xml.rels"] = parts["word/_rels/document.xml.rels"]
+    .replace('printerSettings"', 'styles"')
+    .replace("printerSettings/printerSettings1.bin", "styles.xml");
+  await assert.rejects(
+    p.parseDocument(officeFixture(parts, { level: 0 }), "synthetic.docx"),
+    code("INVALID_INPUT"),
+  );
+});
 test("malformed Word TOC near-matches reject in bounded time", () => {
   for (const instruction of [
     `TOC ${" ".repeat(36)}!`,
