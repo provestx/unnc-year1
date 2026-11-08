@@ -93,8 +93,16 @@ export async function extractLargePdfRangeText(
         throw new IntakeError("UNAVAILABLE", 503, false);
       range.onDataRange(begin, await read(begin, end));
     })().catch(() => {
+      const cancelled = signal.aborted;
       localAbort.abort();
-      failRange(new IntakeError("UNAVAILABLE", 503, true, "parser_range"));
+      failRange(
+        new IntakeError(
+          "UNAVAILABLE",
+          503,
+          true,
+          cancelled ? undefined : "parser_range",
+        ),
+      );
       void task?.destroy().catch(() => {});
     });
   };
