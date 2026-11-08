@@ -89,7 +89,12 @@ export async function renderLargePdfPageInBrowser(
       acceptDownloads: false,
     });
     if (signal.aborted || expired)
-      throw new IntakeError("UNAVAILABLE", 503, true);
+      throw new IntakeError(
+        "UNAVAILABLE",
+        503,
+        true,
+        !signal.aborted && timedOut ? "parser_timeout" : undefined,
+      );
     const gate = async (route: Route) => {
       try {
         const request = route.request(),

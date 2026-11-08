@@ -125,6 +125,33 @@ test("scanned pages across 32 MiB use a shared bounded read pool", async () => {
   assert.equal(active, 0);
 });
 
+test("external cancellation racing a failed range read is not classified as storage failure", async () => {
+  const pdf = syntheticLargeImagePdf(5 * 1024 * 1024);
+  const controller = new AbortController();
+  let reads = 0;
+  await assert.rejects(
+    extractLargePdfRangeText(
+      {
+        byteLength: pdf.length,
+        serverSha256: "a".repeat(64),
+        async read(offset, length) {
+          if (++reads === 3) {
+            controller.abort();
+            throw new Error("private storage details");
+          }
+          return new Uint8Array(pdf.subarray(offset, offset + length));
+        },
+      },
+      "scan.pdf",
+      controller.signal,
+    ),
+    (error) =>
+      error.code === "UNAVAILABLE" &&
+      error.failureReason === undefined &&
+      !error.message.includes("private"),
+  );
+});
+
 for (const scanned of [false, true]) {
   test(`range PDF candidate preserves ${scanned ? "scan incompleteness" : "text"} for 100 MB fixture`, async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "large-range-pdf-"));
