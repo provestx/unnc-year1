@@ -1,5 +1,6 @@
 import type { Browser, BrowserContext, Route } from "playwright";
 import { IntakeError } from "../../lib/intake/errors";
+import { boundedRangeRead } from "./range-read-pool";
 import { bytesHash } from "../../lib/intake/primitives";
 import { inspectDocument } from "../../lib/intake/parsing";
 import type { DocumentParser } from "./ports";
@@ -69,8 +70,11 @@ export async function renderLargePdfPageInBrowser(
     calls = 0,
     transferred = 0,
     expired = false;
+  const localAbort = new AbortController();
+  const combined = AbortSignal.any([signal, localAbort.signal]);
   const abort = () => {
     expired = true;
+    localAbort.abort();
     void context?.close().catch(() => {});
   };
   const timer = setTimeout(abort, 30_000);
@@ -140,7 +144,16 @@ export async function renderLargePdfPageInBrowser(
           (transferred += length) > 512 * 1024 * 1024
         )
           return await route.abort();
-        const bytes = await source.read(start, length);
+        const bytes = await boundedRangeRead(
+          combined,
+          async () => {
+            const value = await source.read(start, length);
+            if (!(value instanceof Uint8Array) || value.length !== length)
+              throw new IntakeError("UNAVAILABLE", 503, true);
+            return value;
+          },
+          abort,
+        );
         if (
           signal.aborted ||
           expired ||
@@ -154,6 +167,7 @@ export async function renderLargePdfPageInBrowser(
           body: Buffer.from(bytes),
         });
       } catch {
+        abort();
         await route.abort().catch(() => {});
       }
     };
@@ -268,6 +282,7 @@ export async function renderLargePdfPageInBrowser(
     if (error instanceof IntakeError) throw error;
     throw new IntakeError("UNAVAILABLE", 503, true);
   } finally {
+    localAbort.abort();
     clearTimeout(timer);
     signal.removeEventListener("abort", abort);
     await context?.close().catch(() => {});

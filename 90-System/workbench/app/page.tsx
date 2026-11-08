@@ -108,7 +108,7 @@ function LazyViewFallback() {
     <div
       role="status"
       aria-label="正在加载…"
-      className="lazy-view-loading min-h-[420px] p-6 space-y-4 animate-pulse"
+      className="lazy-view-loading min-h-[420px] p-6 space-y-4 motion-safe:animate-pulse"
     >
       <p className="sr-only">正在加载…</p>
       <div className="h-8 w-48 rounded-md bg-muted/70" />
