@@ -259,7 +259,16 @@ export function automaticClaim(
   record: IntakeRecord,
   now: Date,
   fenceReady = false,
+  runnerLeaseUntil?: string,
 ): IntakeRecord | null {
+  // A task may use the runner's remaining window, but never outlive its fence.
+  const runnerExpiry =
+    runnerLeaseUntil === undefined ? null : Date.parse(runnerLeaseUntil);
+  if (
+    runnerExpiry !== null &&
+    (!Number.isFinite(runnerExpiry) || runnerExpiry <= now.getTime())
+  )
+    return null;
   const intent = automaticIntent(record);
   const resumableBatch =
     recoverableSingleScan(record, now, fenceReady) ||
@@ -297,7 +306,11 @@ export function automaticClaim(
           : "archive",
     lease: {
       token: crypto.randomUUID(),
-      until: new Date(now.getTime() + 180000).toISOString(),
+      until: new Date(
+        runnerExpiry === null
+          ? now.getTime() + 180000
+          : Math.min(runnerExpiry, now.getTime() + 300000),
+      ).toISOString(),
     },
   };
   return next;

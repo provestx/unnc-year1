@@ -3476,11 +3476,48 @@ test("D1: prepared mixed PDF batch uses stored visuals and immutable version wit
 });
 
 test("D1: parallel users retain billing and isolation through large PDF rebind and recovery", async (t) => {
+  const emptyScan = process.env.INTAKE_SYNTHETIC_EMPTY_SCAN === "1";
+  const slowPreflight = process.env.INTAKE_SYNTHETIC_SLOW_PREFLIGHT === "1";
   const { mixedPdfPages } = await import("./fixtures/synthetic-large-pdf.mjs");
   const { createLargePdfServer } =
     await import("../services/large-pdf/server.mjs");
   const fs = await import("node:fs");
   const f = await setup(t);
+  let clockOffset = 0;
+  if (slowPreflight) {
+    const originalPrepare = f.DB.prepare.bind(f.DB);
+    f.DB.prepare = (sql) => {
+      const statement = originalPrepare(sql);
+      if (
+        !sql.startsWith(
+          "SELECT payload FROM material_model_calls WHERE attempt_id=? AND intake_id=? AND state='pending'",
+        )
+      )
+        return statement;
+      return new Proxy(statement, {
+        get(target, property) {
+          if (property === "bind")
+            return (...args) => {
+              const bound = target.bind(...args);
+              return new Proxy(bound, {
+                get(obj, key) {
+                  if (key === "first")
+                    return async (...params) => {
+                      const result = await obj.first(...params);
+                      if (result) clockOffset = 31000;
+                      return result;
+                    };
+                  const value = obj[key];
+                  return typeof value === "function" ? value.bind(obj) : value;
+                },
+              });
+            };
+          const value = target[property];
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+    };
+  }
   await f.run(
     "INSERT INTO task_sync_state(id,payload) VALUES('site:maintenance',?)",
     JSON.stringify({ enabled: true }),
@@ -3546,7 +3583,7 @@ test("D1: parallel users retain billing and isolation through large PDF rebind a
   });
   assert.equal(otherUpload.status, 200, await otherUpload.clone().text());
   const otherIntakeId = (await otherUpload.json()).intakeId;
-  const body = mixedPdfPages(10, 21 * 1024 * 1024, true),
+  const body = mixedPdfPages(10, 21 * 1024 * 1024, true, emptyScan),
     sourceSha = Buffer.from(
       await crypto.subtle.digest("SHA-256", body),
     ).toString("hex");
@@ -3688,6 +3725,7 @@ test("D1: parallel users retain billing and isolation through large PDF rebind a
     { ...f.env, MATERIAL_ORIGINALS: bucket, LARGE_UPLOADS_ENABLED: "true" },
     {
       ...f.options,
+      ...(slowPreflight ? { now: () => Date.now() + clockOffset } : {}),
       policy,
       async fetch(_url, init) {
         sends++;
@@ -3719,7 +3757,10 @@ test("D1: parallel users retain billing and isolation through large PDF rebind a
         const visualPages = input.extractedPages.map((page) => ({
           page: page.page,
           unit: "page",
-          text: page.text.trim() || `Synthetic scan page ${page.page}`,
+          text:
+            emptyScan && input.intakeId === intakeId
+              ? ""
+              : page.text.trim() || `Synthetic scan page ${page.page}`,
         }));
         const first = visualPages[0],
           value = {
@@ -3841,8 +3882,15 @@ test("D1: parallel users retain billing and isolation through large PDF rebind a
     );
     assert.equal(current.pages.length, 10);
     assert.equal(current.ownerId, ALICE);
-    assert.match(current.pages[1].text, /Synthetic scan page 2/);
+    if (emptyScan) {
+      assert.ok(current.pages.every((page) => !page.text.trim()));
+      assert.equal(current.draft.value.classification.title, "未识别到文字");
+      assert.equal(current.draft.value.classification.courseId, null);
+      assert.deepEqual(current.draft.value.tasks, []);
+      assert.match(current.draft.value.warnings.join(" "), /人工核对/);
+    } else assert.match(current.pages[1].text, /Synthetic scan page 2/);
     assert.equal(current.autoProcess.state, "needs_review");
+    if (slowPreflight) assert.equal(clockOffset, 31000);
     assert.equal(sawUnknown, true);
     assert.equal(sends, 6);
     assert.equal(sentByOwner.get(intakeId), 5);

@@ -2147,8 +2147,16 @@ for (const runtime of ["SQLite", "D1"]) {
     const f = await setup(t, runtime),
       s = await f.upload();
     const runner = await f.api.acquireAutomaticRunner(f.DB);
-    const previous = await f.repository.load(s.intakeId),
-      claimed = f.api.automaticClaim(previous, new Date());
+    const previous = await f.repository.load(s.intakeId);
+    const now = new Date();
+    const bounded = f.api.automaticClaim(previous, now, false, runner.until);
+    assert.equal(bounded.autoProcess.lease.until, runner.until);
+    assert.equal(f.api.automaticClaim(previous, now, false, "invalid"), null);
+    assert.equal(
+      f.api.automaticClaim(previous, now, false, now.toISOString()),
+      null,
+    );
+    const claimed = f.api.automaticClaim(previous, now);
     claimed.autoProcess.lease.runnerToken = runner.token;
     assert.equal(await f.repository.compareAutomatic(previous, claimed), true);
     const authority = await f.api.authorizeAutomaticIntake(

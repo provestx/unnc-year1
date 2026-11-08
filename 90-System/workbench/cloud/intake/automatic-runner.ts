@@ -256,7 +256,12 @@ async function runOneAutomaticUpload(
       )
         break;
       if (record.status.state === "failed" || job?.state === "failed") {
-        const claimed = automaticClaim(record, new Date(), fenceReady);
+        const claimed = automaticClaim(
+          record,
+          new Date(),
+          fenceReady,
+          runner.until,
+        );
         if (claimed) {
           claimed.autoProcess!.lease!.runnerToken = runner.token;
           if (await repository.compareAutomatic(record, claimed, checks)) {
@@ -286,14 +291,25 @@ async function runOneAutomaticUpload(
           : job?.state === "complete"
             ? "archive"
             : null;
-      // A secondary inherits the primary's expiry. Leave the work queued for
-      // a fresh cohort if a full bounded step and its settlement do not fit.
-      if (!secondaryHasWorkWindow(runner)) break;
+      // A secondary inherits the primary's expiry. Recognition needs extra
+      // preparation time before the separate, unchanged send-time guard.
+      if (
+        !secondaryHasWorkWindow(
+          runner,
+          Date.now() + (stage === "recognize" ? 90000 : 0),
+        )
+      )
+        break;
       // Only the primary slot updates the shared confirmation snapshot.
       if (stage === "archive" && !primary) break;
       if (stage !== "parse" && record.visualPreparation?.state === "collecting")
         break;
-      const claimed = automaticClaim(record, new Date(), fenceReady);
+      const claimed = automaticClaim(
+        record,
+        new Date(),
+        fenceReady,
+        runner.until,
+      );
       if (!claimed) break;
       claimed.autoProcess!.lease!.runnerToken = runner.token;
       claimed.autoProcess!.stage = stage;

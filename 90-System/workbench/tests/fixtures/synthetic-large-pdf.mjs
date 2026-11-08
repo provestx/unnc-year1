@@ -66,7 +66,12 @@ export function syntheticPdf(file, target, blank = false, scanned = false) {
   return hash.digest("hex");
 }
 
-export function mixedPdfPages(count, paddingBytes = 0, vectorOnly = false) {
+export function mixedPdfPages(
+  count,
+  paddingBytes = 0,
+  vectorOnly = false,
+  emptyText = false,
+) {
   const imageId = count + 3,
     imageStreamId = count + 4,
     fontId = count + 5,
@@ -79,7 +84,7 @@ export function mixedPdfPages(count, paddingBytes = 0, vectorOnly = false) {
     "<< /Type /Catalog /Pages 2 0 R >>",
     `<< /Type /Pages /Kids [${Array.from({ length: count }, (_, i) => `${i + 3} 0 R`).join(" ")}] /Count ${count} >>`,
     ...Array.from({ length: count }, (_, i) =>
-      i % 2 === 0
+      i % 2 === 0 && !emptyText
         ? `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /Font << /F1 ${fontId} 0 R >> >> /Contents ${textStreamId} 0 R >>`
         : `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << ${vectorOnly ? "" : `/XObject << /Im0 ${imageId} 0 R >>`} >> /Contents ${imageStreamId} 0 R >>`,
     ),

@@ -58,6 +58,7 @@ import {
 } from "../../lib/intake/parsing";
 import {
   INTAKE_AI_LIMITS,
+  emptyVisualDraft,
   validateSelection,
   validateVisualDraft,
   validateRecallQuestionsDraft,
@@ -4051,14 +4052,14 @@ export class IntakeService implements IntakePort {
           if (!pages[position].text.trim()) pages[position] = recognized;
         }
       }
-      if (!pages.some((page) => page.text.trim()))
-        throw new IntakeError("UNSAFE_OUTPUT", 422);
       if (
         pages.reduce((sum, page) => sum + page.text.length, 0) >
         INTAKE_AI_LIMITS.parsedCharacters
       )
         throw new IntakeError("INVALID_INPUT", 413, false, "parsed_characters");
-      let value = mergeValidatedBatchDrafts(drafts);
+      let value = pages.some((page) => page.text.trim())
+        ? mergeValidatedBatchDrafts(drafts)
+        : emptyVisualDraft();
       for (const warning of current.sourceWarnings ?? [])
         value = {
           ...value,
