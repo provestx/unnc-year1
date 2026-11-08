@@ -16,3 +16,12 @@ export function ordinaryCombinedLimit(
 
 // New uploads use decimal 90 MB; existing records keep their prior limits.
 export const MAX_NEW_UPLOAD_BYTES = 90_000_000;
+
+export function requiresLargeUpload(
+  file: Pick<File, "name" | "size">,
+): boolean {
+  return (
+    file.size > ORDINARY_FILE_LIMIT ||
+    (/\.(?:png|jpe?g)$/i.test(file.name) && file.size > 8 * 1024 * 1024)
+  );
+}

@@ -49,6 +49,7 @@ import {
   clearAcceptance,
 } from "../../lib/intake/background-acceptance";
 import { preparePdfUploadOrOriginal } from "../../lib/intake/pdf-upload";
+import { requiresLargeUpload } from "../../lib/intake/upload-limits";
 import { uploadErrorMessage } from "../../lib/intake/upload-error";
 
 export type IntakePanelProps = {
@@ -1607,14 +1608,21 @@ function OwnedIntakePanel({
               setError(new IntakeClientError("UNAVAILABLE"));
               return;
             }
-            if (queueUploads && background.available) {
+            if (
+              background.available &&
+              (queueUploads ||
+                (!pendingUpload && file && requiresLargeUpload(file)))
+            ) {
               try {
                 if (!file || !selectedCourse || newCourse)
                   throw new IntakeClientError("INVALID_INPUT");
                 const localId = background.start({
                   file,
                   courseId: selectedCourse.courseId,
-                  generateExercises: uploadExercises,
+                  generateExercises: queueUploads ? uploadExercises : true,
+                  ...(!queueUploads
+                    ? { reviewBeforeArchive: true as const }
+                    : {}),
                 });
                 setBackgroundUploadId(localId);
                 setFile(null);
