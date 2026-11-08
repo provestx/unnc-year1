@@ -448,10 +448,21 @@ export function createLearningClient(options: {
             }),
           }),
     });
-    const value = await boundedJson(
-      response,
-      response.ok ? responseLimit : LEARNING_DEFAULT_RESPONSE_MAX_BYTES,
-    );
+    let value: unknown;
+    try {
+      value = await boundedJson(
+        response,
+        response.ok ? responseLimit : LEARNING_DEFAULT_RESPONSE_MAX_BYTES,
+      );
+    } catch (error) {
+      if (response.status === 401 || response.status === 403)
+        throw new LearningClientError(
+          response.status === 401 ? "AUTH_REQUIRED" : "FORBIDDEN",
+          response.status,
+          false,
+        );
+      throw error;
+    }
     if (signal.aborted) throw new LearningClientError("ABORTED");
     const remaining = practiceRemainingSchema
       .nullable()
@@ -469,7 +480,13 @@ export function createLearningClient(options: {
             response.status,
             parsed.data.error.retryable,
           )
-        : invalid();
+        : response.status === 401 || response.status === 403
+          ? new LearningResponseError(
+              response.status === 401 ? "AUTH_REQUIRED" : "FORBIDDEN",
+              response.status,
+              false,
+            )
+          : invalid();
     }
     return value;
   };

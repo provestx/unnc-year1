@@ -123,6 +123,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   let failSessionId = "";
   let allowBeforeFailure = 0;
   let failedReadsRemaining = 0;
+  let failHistory = 0;
   let holdAnswerSessionId = "";
   let releaseHeld;
   let signalHeld;
@@ -170,6 +171,29 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
         );
       }
       if (url.pathname.endsWith("/initial-questions")) return json(initial);
+      if (url.pathname.endsWith("/history") && failHistory) {
+        if (failHistory === -2) return; // Simulate an unresponsive read.
+        if (failHistory === -403) {
+          res.writeHead(403, { "Content-Type": "text/html" });
+          return res.end("<html>Forbidden</html>");
+        }
+        return json(
+          {
+            contractVersion: "unnc-stage2-v1",
+            error: {
+              code:
+                failHistory === 401
+                  ? "AUTH_REQUIRED"
+                  : failHistory === 403
+                    ? "FORBIDDEN"
+                    : "UNAVAILABLE",
+              retryable: failHistory === 503,
+              requestId: randomUUID(),
+            },
+          },
+          failHistory,
+        );
+      }
       if (url.pathname.endsWith("/history"))
         return json({
           contractVersion: "unnc-stage2-v1",
@@ -306,8 +330,113 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   const runtimeErrors = [];
   page.on("pageerror", (error) => runtimeErrors.push(error.message));
   await page.goto(`http://127.0.0.1:${server.address().port}`);
+  failHistory = 503;
   await page.getByRole("button", { name: "帮我理解", exact: true }).click();
+  await page.getByRole("button", { name: "重试读取讲解记录" }).waitFor();
+  await page.getByLabel("资料原文").waitFor();
+  assert.equal(
+    await page.getByRole("button", { name: "使用这一段" }).isDisabled(),
+    true,
+  );
+  assert.equal(f.counters.sends, 0);
+  failHistory = 0;
+  await page.getByRole("button", { name: "重试读取讲解记录" }).click();
   await page.getByRole("button", { name: "使用这一段" }).waitFor();
+  assert.equal(
+    await page.getByRole("button", { name: "使用这一段" }).isEnabled(),
+    true,
+  );
+  for (const status of [401, 403, -403]) {
+    failHistory = status;
+    const deniedPage = await browser.newPage();
+    await deniedPage.route("**/*", (route) =>
+      route.request().url().startsWith("http://127.0.0.1:")
+        ? route.continue()
+        : route.abort(),
+    );
+    await deniedPage.goto(`http://127.0.0.1:${server.address().port}`);
+    await deniedPage
+      .getByRole("button", { name: "帮我理解", exact: true })
+      .click();
+    await deniedPage
+      .getByRole("alert")
+      .filter({ hasText: "已隐藏资料" })
+      .waitFor();
+    assert.equal(await deniedPage.getByLabel("资料原文").count(), 0);
+    assert.equal((await deniedPage.content()).includes(sourceText), false);
+    assert.equal(
+      await deniedPage.getByRole("button", { name: "生成合成讲解" }).count(),
+      0,
+    );
+    assert.equal(f.counters.sends, 0);
+    await deniedPage.close();
+  }
+  failHistory = 503;
+  const retryDeniedPage = await browser.newPage();
+  await retryDeniedPage.route("**/*", (route) =>
+    route.request().url().startsWith("http://127.0.0.1:")
+      ? route.continue()
+      : route.abort(),
+  );
+  await retryDeniedPage.goto(`http://127.0.0.1:${server.address().port}`);
+  await retryDeniedPage
+    .getByRole("button", { name: "帮我理解", exact: true })
+    .click();
+  await retryDeniedPage
+    .getByRole("button", { name: "重试读取讲解记录" })
+    .waitFor();
+  await retryDeniedPage.getByLabel("资料原文").waitFor();
+  failHistory = 403;
+  await retryDeniedPage
+    .getByRole("button", { name: "重试读取讲解记录" })
+    .click();
+  await retryDeniedPage
+    .getByRole("alert")
+    .filter({ hasText: "已隐藏资料" })
+    .waitFor();
+  assert.equal(await retryDeniedPage.getByLabel("资料原文").count(), 0);
+  assert.equal((await retryDeniedPage.content()).includes(sourceText), false);
+  assert.equal(f.counters.sends, 0);
+  await retryDeniedPage.close();
+  failHistory = -2;
+  const timedOutPage = await browser.newPage();
+  await timedOutPage.addInitScript(() => {
+    const original = window.setTimeout.bind(window);
+    window.setTimeout = (callback, delay, ...args) =>
+      original(callback, delay === 15000 ? 1500 : delay, ...args);
+  });
+  await timedOutPage.route("**/*", (route) =>
+    route.request().url().startsWith("http://127.0.0.1:")
+      ? route.continue()
+      : route.abort(),
+  );
+  await timedOutPage.goto(`http://127.0.0.1:${server.address().port}`);
+  await timedOutPage
+    .getByRole("button", { name: "帮我理解", exact: true })
+    .click();
+  await timedOutPage
+    .getByRole("button", { name: "重试读取讲解记录" })
+    .waitFor();
+  await timedOutPage.getByLabel("资料原文").waitFor();
+  assert.equal(
+    await timedOutPage.getByRole("button", { name: "使用这一段" }).isDisabled(),
+    true,
+  );
+  assert.equal(f.counters.sends, 0);
+  failHistory = 0;
+  await timedOutPage.getByRole("button", { name: "重试读取讲解记录" }).click();
+  await timedOutPage.waitForFunction(() =>
+    [...document.querySelectorAll("button")].some(
+      (button) =>
+        button.textContent.trim() === "使用这一段" && !button.disabled,
+    ),
+  );
+  assert.equal(
+    await timedOutPage.getByRole("button", { name: "使用这一段" }).isEnabled(),
+    true,
+  );
+  await timedOutPage.close();
+  failHistory = 0;
   await page.getByRole("button", { name: "跳到提问输入框" }).click();
   assert.equal(
     await page
