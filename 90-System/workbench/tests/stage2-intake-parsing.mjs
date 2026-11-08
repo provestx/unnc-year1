@@ -313,7 +313,12 @@ test("PDF stream abort and timeout cancel pending reads and release the reader",
         limits: { timeoutMs: abort ? 1000 : 40 },
       })
       .parse(pdfFixture(), "synthetic.pdf");
-    const rejected = assert.rejects(result, code("UNAVAILABLE", 503));
+    const rejected = assert.rejects(
+      result,
+      (error) =>
+        code("UNAVAILABLE", 503)(error) &&
+        error.failureReason === (abort ? undefined : "parser_timeout"),
+    );
     await reading;
     if (abort) controller.abort();
     await rejected;
@@ -1680,6 +1685,7 @@ test("parser failures do not expose source text, passwords or raw library errors
     (error) =>
       code("UNAVAILABLE", 503)(error) &&
       error.retryable === true &&
+      error.failureReason === "parser_engine" &&
       error.message === "UNAVAILABLE",
   );
 });
@@ -1689,7 +1695,9 @@ test("timeout destroys PDF loading task and late loader never starts parsing", a
     p
       .createPdfDocumentParser({ ...fake.options, limits: { timeoutMs: 10 } })
       .parse(pdfFixture(), "x.pdf"),
-    code("UNAVAILABLE", 503),
+    (error) =>
+      code("UNAVAILABLE", 503)(error) &&
+      error.failureReason === "parser_timeout",
   );
   assert.equal(fake.state.destroys, 1);
   const late = fakePdf();

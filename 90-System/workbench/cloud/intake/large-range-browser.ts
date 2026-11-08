@@ -69,7 +69,8 @@ export async function renderLargePdfPageInBrowser(
   let context: BrowserContext | undefined,
     calls = 0,
     transferred = 0,
-    expired = false;
+    expired = false,
+    timedOut = false;
   const localAbort = new AbortController();
   const combined = AbortSignal.any([signal, localAbort.signal]);
   const abort = () => {
@@ -77,7 +78,10 @@ export async function renderLargePdfPageInBrowser(
     localAbort.abort();
     void context?.close().catch(() => {});
   };
-  const timer = setTimeout(abort, 30_000);
+  const timer = setTimeout(() => {
+    timedOut = true;
+    abort();
+  }, 30_000);
   signal.addEventListener("abort", abort, { once: true });
   try {
     context = await browser.newContext({
@@ -280,7 +284,16 @@ export async function renderLargePdfPageInBrowser(
     };
   } catch (error) {
     if (error instanceof IntakeError) throw error;
-    throw new IntakeError("UNAVAILABLE", 503, true);
+    throw new IntakeError(
+      "UNAVAILABLE",
+      503,
+      true,
+      signal.aborted
+        ? undefined
+        : timedOut
+          ? "parser_timeout"
+          : "parser_render",
+    );
   } finally {
     localAbort.abort();
     clearTimeout(timer);

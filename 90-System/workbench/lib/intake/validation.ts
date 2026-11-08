@@ -170,6 +170,7 @@ function safeText(
   value: string,
   code: ErrorCode,
   patterns: readonly RegExp[] = forbidden,
+  schemaPath?: ModelOutputSchemaPath,
 ) {
   const normalized = value.normalize("NFKC");
   if (
@@ -179,7 +180,7 @@ function safeText(
         pattern.test(normalized.replace(/\s+/gu, " ")),
     )
   )
-    fail(code, "forbidden_text");
+    fail(code, "forbidden_text", schemaPath);
 }
 function boundedOutput(
   raw: unknown,
@@ -198,7 +199,21 @@ function boundedOutput(
         /^(?:draft\.)?(?:classification\.evidence\.\d+|tasks\.\d+\.evidence\.\d+|recallQuestions\.\d+\.sources\.\d+)\.excerpt$/.test(
           path.join("."),
         );
-      safeText(value, code, sourceExcerpt ? evidenceForbidden : forbidden);
+      // OCR pages are untrusted source data, like verified quotations. They
+      // may discuss instructions or contain ordinary "data:" labels; active
+      // markup, executable schemes and control characters remain blocked.
+      const visualSource = /^visualPages\.\d+\.text$/.test(path.join("."));
+      const safePath = path
+        .map((part) => (/^\d+$/.test(part) ? "[]" : part))
+        .join(".")
+        .replace(/^draft\./, "")
+        .replace(/^warnings\.\[\]$/, "warnings") as ModelOutputSchemaPath;
+      safeText(
+        value,
+        code,
+        sourceExcerpt || visualSource ? evidenceForbidden : forbidden,
+        safePath,
+      );
     } else if (value && typeof value === "object") {
       if (seen.has(value)) fail(code);
       seen.add(value);

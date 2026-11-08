@@ -102,6 +102,10 @@ test("browser range failure cancels queued reads before releasing its slot", asy
       1,
       new AbortController().signal,
     ),
+    (error) =>
+      error.code === "UNAVAILABLE" &&
+      error.failureReason === "parser_render" &&
+      !error.message.includes("private"),
   );
   assert.equal(started, 4);
   assert.equal(active, 0);

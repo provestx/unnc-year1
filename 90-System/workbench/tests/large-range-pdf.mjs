@@ -69,7 +69,9 @@ test("range PDF handles a multi-megabyte scanned page with bounded R2 reads", as
       AbortSignal.timeout(5000),
     ),
     (error) =>
-      error.code === "UNAVAILABLE" && !error.message.includes("private"),
+      error.code === "UNAVAILABLE" &&
+      error.failureReason === "parser_range" &&
+      !error.message.includes("private"),
   );
   const readsAtFailure = failureReads;
   await new Promise((resolve) => setTimeout(resolve, 25));

@@ -41,7 +41,7 @@ async function setup(
   const api = await stage2Api(t, {
     syntheticParallelEnabled,
     additionalExports:
-      'export {R2LargeUploadStorage} from "./cloud/intake/large-upload-storage.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {IntakeService} from "./cloud/intake/service.ts";export {draftValidator} from "./lib/intake/validation.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export * from "./cloud/intake/automatic-processing.ts";export * from "./cloud/intake/automatic-runner-lease.ts";export * from "./cloud/access/automatic-intake-authority.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";',
+      'export {R2LargeUploadStorage} from "./cloud/intake/large-upload-storage.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {IntakeService} from "./cloud/intake/service.ts";export {IntakeError} from "./lib/intake/errors.ts";export {draftValidator} from "./lib/intake/validation.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export * from "./cloud/intake/automatic-processing.ts";export * from "./cloud/intake/automatic-runner-lease.ts";export * from "./cloud/access/automatic-intake-authority.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";',
   });
   let modules,
     direct,
@@ -182,6 +182,30 @@ test("automatic upload remains available before the preferences migration", asyn
   await f.runAutomatic();
   const record = await f.repository.load(uploaded.intakeId);
   assert.equal(record.status.state, "committed");
+});
+
+test("automatic parse failure preserves a non-sensitive diagnostic through queue finalization", async (t) => {
+  let f;
+  f = await setup(t, "SQLite", {
+    parser: {
+      async parse() {
+        throw new f.api.IntakeError("UNAVAILABLE", 503, true, "parser_range");
+      },
+    },
+  });
+  const uploaded = await f.upload();
+  await f.runAutomatic();
+  const record = await f.repository.load(uploaded.intakeId);
+  assert.equal(record.status.state, "failed");
+  assert.deepEqual(record.failureDiagnostic, {
+    revision: record.status.revision,
+    reason: "parser_range",
+  });
+  assert.equal(
+    f.api.automaticQueueItem(record).failureDiagnostic,
+    "parser_range",
+  );
+  assert.equal(f.calls(), 0);
 });
 
 test("candidate background only claims the selected owner's selected upload", async (t) => {
