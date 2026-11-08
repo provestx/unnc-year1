@@ -229,8 +229,13 @@ const server = http.createServer((req, res) => {
 });
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const origin = `http://127.0.0.1:${server.address().port}`;
+const defaultChromium =
+  process.platform === "darwin" &&
+  fs.existsSync("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+    ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    : "/usr/bin/chromium";
 const browser = await chromium.launch({
-  executablePath: process.env.CHROMIUM_EXECUTABLE ?? "/usr/bin/chromium",
+  executablePath: process.env.CHROMIUM_EXECUTABLE ?? defaultChromium,
   headless: true,
   args: ["--no-sandbox", "--disable-dev-shm-usage"],
 });

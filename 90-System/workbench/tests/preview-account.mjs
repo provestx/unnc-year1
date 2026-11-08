@@ -706,30 +706,8 @@ test("admin 回归：新练习归属 admin，旧 personal 练习可见；退役�
       index: 0,
     },
   });
-  assert.equal(s.status, 200, s.text);
-  assert.equal(
-    sql.prepare("SELECT owner FROM cloud_sessions WHERE id=?").get(s.body.id)
-      .owner,
-    "admin",
-  );
-  const s2 = await call("/api/local/sessions", {
-    cookie: admin,
-    body: {
-      ...s.body,
-      items: s.body.items.map((i) => ({
-        ...i,
-        answer: "draft",
-        state: "answered",
-      })),
-    },
-  });
-  assert.equal(s2.status, 200, s2.text);
-  assert.equal(
-    sql
-      .prepare("SELECT count(*) n FROM cloud_sessions WHERE owner='personal'")
-      .get().n,
-    1,
-  );
+  assert.equal(s.status, 410, s.text);
+  assert.equal(s.body.code, "LEGACY_FEATURE_RETIRED");
   assert.equal(
     (
       await call("/api/local/tasks/check", {
@@ -811,64 +789,12 @@ test("草稿网络重试保留同一轮：请求查重、连续保存版本和�
     cookie: admin,
     body: input,
   });
-  assert.equal(first.status, 200, first.text);
-  const replay = await call("/api/local/sessions", {
-    cookie: admin,
-    body: input,
-  });
-  assert.equal(replay.status, 200, replay.text);
-  assert.deepEqual(replay.body, first.body);
-  assert.equal(
-    sql.prepare("SELECT count(*) n FROM cloud_sessions WHERE id=?").get(id).n,
-    1,
-  );
-  const nextInput = {
-    ...input,
-    requestId: crypto.randomUUID(),
-    updatedAt: first.body.updatedAt,
-    items: [{ id: qid, answer: "newer draft", state: "pending" }],
-  };
-  const next = await call("/api/local/sessions", {
-    cookie: admin,
-    body: nextInput,
-  });
-  assert.equal(next.status, 200, next.text);
-  assert.ok(next.body.updatedAt > first.body.updatedAt);
-  const conflict = await call("/api/local/sessions", {
-    cookie: admin,
-    body: { ...nextInput, requestId: crypto.randomUUID() },
-  });
-  assert.equal(conflict.status, 400);
-  assert.match(conflict.text, /其他页面/);
-  const finish = {
-    ...nextInput,
-    updatedAt: next.body.updatedAt,
-    requestId: crypto.randomUUID(),
-    finish: true,
-  };
-  const ended = await call("/api/local/sessions", {
-    cookie: admin,
-    body: finish,
-  });
-  assert.equal(ended.status, 200, ended.text);
-  assert.deepEqual(
-    (await call("/api/local/sessions", { cookie: admin, body: finish })).body,
-    ended.body,
-  );
-  assert.equal(
-    (
-      await call("/api/local/sessions", {
-        cookie: await cookieFor("preview"),
-        body: input,
-      })
-    ).status,
-    403,
-  );
+  assert.equal(first.status, 410, first.text);
+  assert.equal(first.body.code, "LEGACY_FEATURE_RETIRED");
 });
 
 test("preview 本页模型批改：只返回结果，不写 D1、不改变 admin 状态；题干以服务端为准", async () => {
-  const preview = await cookieFor("preview"),
-    before = counts();
+  const preview = await cookieFor("preview");
   const r = await call("/api/local/preview/grade", {
     cookie: preview,
     body: {
@@ -886,91 +812,6 @@ test("preview 本页模型批改：只返回结果，不写 D1、不改变 admin
       index: 1,
     },
   });
-  assert.equal(r.status, 200, r.text);
-  assert.equal(r.body.status, "graded");
-  assert.equal(r.body.items[0].verdict, "正确");
-  assert.equal(r.body.items[0].question, "解释 A。");
-  assert.equal(calls, 1);
-  assert.ok(
-    modelInputs[0].includes("preview answer") &&
-      !modelInputs[0].includes("FORGED STEM"),
-  );
-  assert.deepEqual(counts(), before);
-  const d = await call("/api/local/data", { cookie: preview });
-  assert.equal(d.body.questions[0].next, "2026-10-12");
-  // A configured key and copied env do not acquire synthetic execution trust.
-  calls = 0;
-  const denied = await call("/api/local/preview/grade", {
-    cookie: preview,
-    env: { ...baseEnv },
-    body: {
-      mode: "recall",
-      items: [{ id: qid, answer: "unbound answer", state: "answered" }],
-    },
-  });
-  assert.equal(denied.status, 502);
-  assert.equal(denied.body.error, "MODEL_DISABLED");
-  assert.equal(calls, 0);
-  assert.deepEqual(counts(), before);
-  // 未作答不调用模型；未知题目拒绝且不调用模型
-  calls = 0;
-  assert.equal(
-    (
-      await call("/api/local/preview/grade", {
-        cookie: preview,
-        env: { ...baseEnv },
-        body: {
-          mode: "recall",
-          items: [{ id: qid, answer: "", state: "skipped" }],
-        },
-      })
-    ).status,
-    200,
-  );
-  assert.equal(calls, 0);
-  assert.equal(
-    (
-      await call("/api/local/preview/grade", {
-        cookie: preview,
-        body: {
-          mode: "recall",
-          items: [{ id: "CALC-W99-RQ01", answer: "x", state: "answered" }],
-        },
-      })
-    ).status,
-    400,
-  );
-  assert.equal(calls, 0);
-  // 未登录 401；admin 不走此接口（404），也不写入
-  assert.equal(
-    (await call("/api/local/preview/grade", { body: {} })).status,
-    401,
-  );
-  assert.equal(
-    (
-      await call("/api/local/preview/grade", {
-        cookie: await cookieFor("admin"),
-        body: {
-          mode: "recall",
-          items: [{ id: qid, answer: "x", state: "answered" }],
-        },
-      })
-    ).status,
-    404,
-  );
-  assert.deepEqual(counts(), before);
-  // 未配置模型密钥时明确提示
-  assert.equal(
-    (
-      await call("/api/local/preview/grade", {
-        cookie: preview,
-        env: { ...baseEnv, GRADER_API_KEY: undefined },
-        body: {
-          mode: "recall",
-          items: [{ id: qid, answer: "x", state: "answered" }],
-        },
-      })
-    ).status,
-    503,
-  );
+  assert.equal(r.status, 410, r.text);
+  assert.equal(r.body.code, "LEGACY_FEATURE_RETIRED");
 });
