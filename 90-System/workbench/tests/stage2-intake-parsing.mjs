@@ -5,6 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import {
@@ -550,6 +551,50 @@ test("Word accepts standard TOC variations, hyperlinks and styling references as
   assert.match(result.pages[0].text, /Contents/);
   assert.match(result.pages[0].text, /Link text/);
   assert.match(result.pages[0].text, /Title/);
+});
+test("malformed Word TOC near-matches reject in bounded time", () => {
+  for (const instruction of [
+    `TOC ${" ".repeat(36)}!`,
+    `TOC ${" ".repeat(200)}!`,
+    'TOC \\o "1-3" \\h !INCLUDETEXT',
+    'TOC \\o "1-3" \\h \\z \\u !',
+  ]) {
+    const parts = officeParts("docx");
+    parts["word/document.xml"] = parts["word/document.xml"].replace(
+      "</w:body>",
+      `<w:p><w:fldSimple w:instr="${instruction.replaceAll('"', "&quot;")}"><w:r><w:t>cached</w:t></w:r></w:fldSimple></w:p></w:body>`,
+    );
+    const child = spawnSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `
+      import fs from 'node:fs';
+      const parser = await import(process.argv[1]);
+      try { await parser.parseDocument(new Uint8Array(fs.readFileSync(0)), 'synthetic.docx'); process.exitCode = 2; }
+      catch (error) { console.log(error.code); }
+    `,
+        pathToFileURL(path.join(temp, "parsing.mjs")).href,
+      ],
+      {
+        input: officeFixture(parts, { level: 0 }),
+        encoding: "utf8",
+        timeout: 3000,
+      },
+    );
+    assert.equal(
+      child.error,
+      undefined,
+      "parser must not stall on a near-match",
+    );
+    assert.equal(
+      child.status,
+      0,
+      `${JSON.stringify(instruction)} ${child.stderr}`,
+    );
+    assert.match(child.stdout, /^UNSAFE_OUTPUT\s*$/);
+  }
 });
 test("Office embedded objects and altChunk stay inert while readable text and omission notices survive", async () => {
   const parts = officeParts("docx");

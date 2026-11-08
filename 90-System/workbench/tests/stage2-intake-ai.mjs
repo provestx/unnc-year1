@@ -180,6 +180,40 @@ test("single unbatched scanned visual draft with no extractable text returns neu
   assert.equal(result.draft.classification.title, "未识别到文字");
   assert.equal(result.draft.classification.confidence, "low");
   assert.equal(result.draft.tasks.length, 0);
+  const validated = await validation.draftValidator.validate(
+    result.draft,
+    context,
+  );
+  assert.equal(validated.classification.courseId, null);
+  assert.deepEqual(validated.tasks, []);
+  assert.equal(validated.recallQuestions?.length ?? 0, 0);
+});
+
+test("multi-batch empty scan neutral draft remains safe with all fourteen pages", async () => {
+  const context = {
+    ...input,
+    document: {
+      mediaType: "application/pdf",
+      sourceUnit: "page",
+      unitCount: 14,
+      visualPageCount: 8,
+    },
+    extractedPages: Array.from({ length: 14 }, (_, index) => ({
+      page: index + 1,
+      unit: "page",
+      text: "",
+    })),
+  };
+  const value = await validation.draftValidator.validate(
+    validation.emptyVisualDraft(),
+    context,
+  );
+  assert.equal(value.classification.confidence, "low");
+  assert.equal(value.classification.courseId, null);
+  assert.deepEqual(value.classification.evidence, []);
+  assert.deepEqual(value.tasks, []);
+  assert.equal(value.recallQuestions?.length ?? 0, 0);
+  assert.match(value.warnings.join(" "), /人工核对/);
 });
 
 test("ten-page scanned PDF retains visual scope and leaves the two unrecognized pages empty", async () => {

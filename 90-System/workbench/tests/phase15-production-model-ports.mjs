@@ -3476,6 +3476,7 @@ test("D1: prepared mixed PDF batch uses stored visuals and immutable version wit
 });
 
 test("D1: parallel users retain billing and isolation through large PDF rebind and recovery", async (t) => {
+  const emptyScan = process.env.INTAKE_SYNTHETIC_EMPTY_SCAN === "1";
   const { mixedPdfPages } = await import("./fixtures/synthetic-large-pdf.mjs");
   const { createLargePdfServer } =
     await import("../services/large-pdf/server.mjs");
@@ -3546,7 +3547,7 @@ test("D1: parallel users retain billing and isolation through large PDF rebind a
   });
   assert.equal(otherUpload.status, 200, await otherUpload.clone().text());
   const otherIntakeId = (await otherUpload.json()).intakeId;
-  const body = mixedPdfPages(10, 21 * 1024 * 1024, true),
+  const body = mixedPdfPages(10, 21 * 1024 * 1024, true, emptyScan),
     sourceSha = Buffer.from(
       await crypto.subtle.digest("SHA-256", body),
     ).toString("hex");
@@ -3719,7 +3720,10 @@ test("D1: parallel users retain billing and isolation through large PDF rebind a
         const visualPages = input.extractedPages.map((page) => ({
           page: page.page,
           unit: "page",
-          text: page.text.trim() || `Synthetic scan page ${page.page}`,
+          text:
+            emptyScan && input.intakeId === intakeId
+              ? ""
+              : page.text.trim() || `Synthetic scan page ${page.page}`,
         }));
         const first = visualPages[0],
           value = {
@@ -3841,7 +3845,13 @@ test("D1: parallel users retain billing and isolation through large PDF rebind a
     );
     assert.equal(current.pages.length, 10);
     assert.equal(current.ownerId, ALICE);
-    assert.match(current.pages[1].text, /Synthetic scan page 2/);
+    if (emptyScan) {
+      assert.ok(current.pages.every((page) => !page.text.trim()));
+      assert.equal(current.draft.value.classification.title, "未识别到文字");
+      assert.equal(current.draft.value.classification.courseId, null);
+      assert.deepEqual(current.draft.value.tasks, []);
+      assert.match(current.draft.value.warnings.join(" "), /人工核对/);
+    } else assert.match(current.pages[1].text, /Synthetic scan page 2/);
     assert.equal(current.autoProcess.state, "needs_review");
     assert.equal(sawUnknown, true);
     assert.equal(sends, 6);

@@ -29,6 +29,23 @@ import {
 } from "../model-output-diagnostics";
 
 export type DraftInput = Parameters<DraftProviderPort["classify"]>[0];
+export function emptyVisualDraft(): AiDraft {
+  return {
+    schemaVersion: CONTRACT_VERSION,
+    classification: {
+      courseId: null,
+      academicYear: null,
+      term: null,
+      officialWeek: null,
+      materialType: "other",
+      title: "未识别到文字",
+      confidence: "low",
+      evidence: [],
+    },
+    tasks: [],
+    warnings: ["未识别到页面文字，已保留原件，请人工核对并填写分类。"],
+  };
+}
 export const INTAKE_AI_LIMITS = {
   // Long course workbooks may exceed 60k characters. The complete request is
   // still bounded by the model bridge's 256k-byte envelope and quoted before
@@ -963,21 +980,7 @@ export async function validateVisualDraft(raw: unknown, input: DraftInput) {
     // Return a neutral placeholder requiring manual classification.
     return {
       visualPages: value.data.visualPages,
-      draft: {
-        schemaVersion: CONTRACT_VERSION,
-        classification: {
-          courseId: null,
-          academicYear: null,
-          term: null,
-          officialWeek: null,
-          materialType: "other" as const,
-          title: "未识别到文字",
-          confidence: "low" as const,
-          evidence: [],
-        },
-        tasks: [],
-        warnings: ["未识别到页面文字，已保留原件，请人工核对并填写分类。"],
-      },
+      draft: emptyVisualDraft(),
     };
   }
   const context = {

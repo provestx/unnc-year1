@@ -1965,6 +1965,51 @@ function officeContext(
 }
 type OfficeContext = ReturnType<typeof officeContext>;
 
+// Recognize the same passive TOC grammar with one forward pass. In particular,
+// runs of whitespace cannot be partitioned exponentially on malformed input.
+function passiveTocInstruction(instruction: string): boolean {
+  let at = 0;
+  const whitespace = (ch: string | undefined) =>
+    ch !== undefined && " \t\r\n".includes(ch);
+  const skipSpace = () => {
+    while (whitespace(instruction[at])) at++;
+  };
+  skipSpace();
+  if (instruction.slice(at, at + 3).toUpperCase() !== "TOC") return false;
+  at += 3;
+  if (at < instruction.length && !whitespace(instruction[at])) return false;
+  while (at < instruction.length) {
+    skipSpace();
+    if (at === instruction.length) return true;
+    if (instruction[at] !== "\\" || !/[a-z]/i.test(instruction[at + 1] ?? ""))
+      return false;
+    at += 2;
+    if (at === instruction.length) return true;
+    if (!whitespace(instruction[at])) return false;
+    skipSpace();
+    if (at === instruction.length) return true;
+    if (instruction[at] === "\\") continue;
+    let length = 0;
+    if (instruction[at] === '"') {
+      at++;
+      while (at < instruction.length && instruction[at] !== '"') {
+        const code = instruction.charCodeAt(at++);
+        if (code < 32 || code === 127 || code === 92 || ++length > 128)
+          return false;
+      }
+      if (!length || instruction[at++] !== '"') return false;
+    } else {
+      while (at < instruction.length && /[a-z0-9_-]/i.test(instruction[at])) {
+        at++;
+        if (++length > 128) return false;
+      }
+      if (!length) return false;
+    }
+    if (at < instruction.length && !whitespace(instruction[at])) return false;
+  }
+  return true;
+}
+
 function passiveWordInstruction(instruction: string): boolean {
   // Read cached w:t results only; never update/evaluate fields or resolve their
   // targets. Admit bounded pagination, local references and date fields along
@@ -1975,9 +2020,7 @@ function passiveWordInstruction(instruction: string): boolean {
     (/^[ \t\r\n]*(?:PAGE|NUMPAGES|SECTION|SECTIONPAGES)(?:[ \t\r\n]+\\\*[ \t\r\n]+(?:MERGEFORMAT|CHARFORMAT|Arabic|ROMAN|ALPHABETIC))?[ \t\r\n]*$/i.test(
       instruction,
     ) ||
-      /^[ \t\r\n]*TOC(?:\b|[ \t\r\n]+(?:\\[a-zA-Z](?:[ \t\r\n]+(?:"[^"\\\x00-\x1f\x7f]{1,128}"|[A-Za-z0-9_-]{1,128}))?|[ \t\r\n]+)*)$/i.test(
-        instruction,
-      ) ||
+      passiveTocInstruction(instruction) ||
       /^[ \t\r\n]*PAGEREF[ \t\r\n]+(?:"[A-Za-z_][A-Za-z0-9_]{0,127}"|[A-Za-z_][A-Za-z0-9_]{0,127})(?:[ \t\r\n]+\\h)?[ \t\r\n]*$/i.test(
         instruction,
       ) ||
