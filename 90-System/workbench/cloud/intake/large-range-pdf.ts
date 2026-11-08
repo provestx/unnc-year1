@@ -64,9 +64,14 @@ export async function extractLargePdfRangeText(
     throw new IntakeError("INVALID_INPUT", 415);
   // PDF.js' range transport does not authenticate the source; the caller's
   // immutable R2 proof is a prerequisite, not a client-provided hash.
-  // @ts-expect-error pdfjs worker is a side-effect module without declarations.
-  await import("pdfjs-dist/legacy/build/pdf.worker.mjs");
-  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  let pdfjs: typeof import("pdfjs-dist/legacy/build/pdf.mjs");
+  try {
+    // @ts-expect-error pdfjs worker is a side-effect module without declarations.
+    await import("pdfjs-dist/legacy/build/pdf.worker.mjs");
+    pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  } catch {
+    throw new IntakeError("UNAVAILABLE", 503, true, "parser_engine");
+  }
   const range = new pdfjs.PDFDataRangeTransport(source.byteLength, null);
   let task: ReturnType<typeof pdfjs.getDocument> | undefined;
   let failRange: (error: IntakeError) => void = () => {};
@@ -88,8 +93,16 @@ export async function extractLargePdfRangeText(
         throw new IntakeError("UNAVAILABLE", 503, false);
       range.onDataRange(begin, await read(begin, end));
     })().catch(() => {
+      const cancelled = signal.aborted;
       localAbort.abort();
-      failRange(new IntakeError("UNAVAILABLE", 503, true));
+      failRange(
+        new IntakeError(
+          "UNAVAILABLE",
+          503,
+          true,
+          cancelled ? undefined : "parser_range",
+        ),
+      );
       void task?.destroy().catch(() => {});
     });
   };

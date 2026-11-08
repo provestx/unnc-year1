@@ -721,7 +721,7 @@ function inspectionBudget(limits: Limits): Budget {
     check() {
       if (performance.now() - start >= limits.timeoutMs) {
         controller.abort();
-        throw new IntakeError("UNAVAILABLE", 503, true);
+        throw new IntakeError("UNAVAILABLE", 503, true, "parser_timeout");
       }
     },
   };
@@ -751,7 +751,7 @@ async function timed<T>(
       timer = setTimeout(() => {
         controller.abort();
         cancel?.();
-        reject(new IntakeError("UNAVAILABLE", 503, true));
+        reject(new IntakeError("UNAVAILABLE", 503, true, "parser_timeout"));
       }, limits.timeoutMs);
     });
     return await Promise.race([
@@ -822,7 +822,7 @@ export class PdfDocumentParser implements DocumentParser {
         try {
           pdf = await (this.options.loadPdfJs ?? defaultPdfLoader)();
         } catch {
-          throw new IntakeError("UNAVAILABLE", 503, true);
+          throw new IntakeError("UNAVAILABLE", 503, true, "parser_engine");
         }
         budget.check();
         if (budget.signal.aborted)
@@ -883,7 +883,7 @@ export class PdfDocumentParser implements DocumentParser {
         try {
           pdf = await (this.options.loadPdfJs ?? defaultPdfLoader)();
         } catch {
-          throw new IntakeError("UNAVAILABLE", 503, true);
+          throw new IntakeError("UNAVAILABLE", 503, true, "parser_engine");
         }
         budget.check();
         if (budget.signal.aborted)

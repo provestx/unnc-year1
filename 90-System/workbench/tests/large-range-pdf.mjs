@@ -69,7 +69,9 @@ test("range PDF handles a multi-megabyte scanned page with bounded R2 reads", as
       AbortSignal.timeout(5000),
     ),
     (error) =>
-      error.code === "UNAVAILABLE" && !error.message.includes("private"),
+      error.code === "UNAVAILABLE" &&
+      error.failureReason === "parser_range" &&
+      !error.message.includes("private"),
   );
   const readsAtFailure = failureReads;
   await new Promise((resolve) => setTimeout(resolve, 25));
@@ -121,6 +123,33 @@ test("scanned pages across 32 MiB use a shared bounded read pool", async () => {
   assert.ok(maxBytes <= 1024 * 1024);
   assert.ok(maxActive <= 4);
   assert.equal(active, 0);
+});
+
+test("external cancellation racing a failed range read is not classified as storage failure", async () => {
+  const pdf = syntheticLargeImagePdf(5 * 1024 * 1024);
+  const controller = new AbortController();
+  let reads = 0;
+  await assert.rejects(
+    extractLargePdfRangeText(
+      {
+        byteLength: pdf.length,
+        serverSha256: "a".repeat(64),
+        async read(offset, length) {
+          if (++reads === 3) {
+            controller.abort();
+            throw new Error("private storage details");
+          }
+          return new Uint8Array(pdf.subarray(offset, offset + length));
+        },
+      },
+      "scan.pdf",
+      controller.signal,
+    ),
+    (error) =>
+      error.code === "UNAVAILABLE" &&
+      error.failureReason === undefined &&
+      !error.message.includes("private"),
+  );
 });
 
 for (const scanned of [false, true]) {

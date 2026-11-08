@@ -11,6 +11,55 @@ import { largeRangeApi } from "./fixtures/large-range-api.mjs";
 import { boundedPdfWorker } from "../build/range-pdf-worker-patch.mjs";
 const { renderLargePdfPageInBrowser } = await largeRangeApi();
 
+test("delayed browser context creation distinguishes timeout from external cancellation", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const payload = Buffer.from("synthetic fixed asset");
+  const digest = createHash("sha256").update(payload).digest("hex");
+  const assets = {
+    pdfModule: payload,
+    pdfWorker: payload,
+    pdfModuleSha256: digest,
+    pdfWorkerSha256: digest,
+  };
+  for (const external of [false, true]) {
+    let begin,
+      release,
+      closed = false;
+    const started = new Promise((resolve) => (begin = resolve));
+    const pending = new Promise((resolve) => (release = resolve));
+    const controller = new AbortController();
+    const result = renderLargePdfPageInBrowser(
+      {
+        async newContext() {
+          begin();
+          await pending;
+          return {
+            async close() {
+              closed = true;
+            },
+          };
+        },
+      },
+      { byteLength: 1000, serverSha256: "a".repeat(64) },
+      assets,
+      1,
+      controller.signal,
+    );
+    const rejected = assert.rejects(
+      result,
+      (error) =>
+        error.code === "UNAVAILABLE" &&
+        error.failureReason === (external ? undefined : "parser_timeout"),
+    );
+    await started;
+    if (external) controller.abort();
+    else t.mock.timers.tick(30_000);
+    release();
+    await rejected;
+    assert.equal(closed, true);
+  }
+});
+
 test("browser range failure cancels queued reads before releasing its slot", async () => {
   let gate,
     started = 0,
@@ -102,6 +151,10 @@ test("browser range failure cancels queued reads before releasing its slot", asy
       1,
       new AbortController().signal,
     ),
+    (error) =>
+      error.code === "UNAVAILABLE" &&
+      error.failureReason === "parser_render" &&
+      !error.message.includes("private"),
   );
   assert.equal(started, 4);
   assert.equal(active, 0);
