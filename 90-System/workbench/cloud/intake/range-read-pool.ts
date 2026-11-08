@@ -7,6 +7,7 @@ const waiting: Array<() => void> = [];
 export async function boundedRangeRead<T>(
   signal: AbortSignal,
   read: () => Promise<T>,
+  onError?: () => void,
 ): Promise<T> {
   if (signal.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
   if (active >= 4) {
@@ -28,6 +29,9 @@ export async function boundedRangeRead<T>(
   try {
     if (signal.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
     return await read();
+  } catch (error) {
+    onError?.();
+    throw error;
   } finally {
     const next = waiting.shift();
     if (next) next();

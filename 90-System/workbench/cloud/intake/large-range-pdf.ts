@@ -41,8 +41,15 @@ export async function extractLargePdfRangeText(
       (transferred += end - begin) > 512 * 1024 * 1024
     )
       throw new IntakeError("UNAVAILABLE", 503, false);
-    const bytes = await boundedRangeRead(combined, () =>
-      source.read(begin, end - begin),
+    const bytes = await boundedRangeRead(
+      combined,
+      async () => {
+        const value = await source.read(begin, end - begin);
+        if (!(value instanceof Uint8Array) || value.length !== end - begin)
+          throw new IntakeError("UNAVAILABLE", 503, true);
+        return value;
+      },
+      () => localAbort.abort(),
     );
     if (
       combined.aborted ||

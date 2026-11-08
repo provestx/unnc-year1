@@ -11,6 +11,102 @@ import { largeRangeApi } from "./fixtures/large-range-api.mjs";
 import { boundedPdfWorker } from "../build/range-pdf-worker-patch.mjs";
 const { renderLargePdfPageInBrowser } = await largeRangeApi();
 
+test("browser range failure cancels queued reads before releasing its slot", async () => {
+  let gate,
+    started = 0,
+    active = 0,
+    closed = false,
+    releaseRunning,
+    fourStarted;
+  const barrier = new Promise((resolve) => {
+    fourStarted = resolve;
+  });
+  const hold = new Promise((resolve) => {
+    releaseRunning = resolve;
+  });
+  const payload = Buffer.from("synthetic fixed asset");
+  const digest = createHash("sha256").update(payload).digest("hex");
+  const browser = {
+    async newContext() {
+      return {
+        async route(_pattern, handler) {
+          gate = handler;
+        },
+        async close() {
+          closed = true;
+        },
+        async newPage() {
+          return {
+            async goto() {
+              const calls = Array.from({ length: 12 }, (_, i) =>
+                gate({
+                  request: () => ({
+                    method: () => "GET",
+                    url: () =>
+                      `https://range-render.invalid/range?start=${i * 10}&end=${i * 10 + 10}`,
+                  }),
+                  abort: async () => {},
+                  fulfill: async () => {},
+                }),
+              );
+              await barrier;
+              // The first R2 read now fails while the other three remain in flight.
+              await new Promise((resolve) => setTimeout(resolve, 25));
+              assert.equal(started, 4);
+              assert.equal(
+                active,
+                3,
+                "already-started reads cannot be cancelled here",
+              );
+              assert.equal(closed, true);
+              releaseRunning();
+              await Promise.all(calls);
+            },
+            async evaluate() {
+              throw Error("render interrupted");
+            },
+          };
+        },
+      };
+    },
+  };
+  const source = {
+    byteLength: 1000,
+    serverSha256: "a".repeat(64),
+    async read(_offset, length) {
+      const index = ++started;
+      active++;
+      if (started === 4) fourStarted();
+      try {
+        if (index === 1) {
+          await barrier;
+          throw Error("private storage failure");
+        }
+        await hold;
+        return new Uint8Array(length);
+      } finally {
+        active--;
+      }
+    },
+  };
+  await assert.rejects(
+    renderLargePdfPageInBrowser(
+      browser,
+      source,
+      {
+        pdfModule: payload,
+        pdfWorker: payload,
+        pdfModuleSha256: digest,
+        pdfWorkerSha256: digest,
+      },
+      1,
+      new AbortController().signal,
+    ),
+  );
+  assert.equal(started, 4);
+  assert.equal(active, 0);
+});
+
 test(
   "private intercepted browser renders a 100 MB synthetic scanned PDF",
   { skip: !fs.existsSync("/usr/bin/chromium") },

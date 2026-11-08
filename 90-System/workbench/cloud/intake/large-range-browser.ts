@@ -144,8 +144,15 @@ export async function renderLargePdfPageInBrowser(
           (transferred += length) > 512 * 1024 * 1024
         )
           return await route.abort();
-        const bytes = await boundedRangeRead(combined, () =>
-          source.read(start, length),
+        const bytes = await boundedRangeRead(
+          combined,
+          async () => {
+            const value = await source.read(start, length);
+            if (!(value instanceof Uint8Array) || value.length !== length)
+              throw new IntakeError("UNAVAILABLE", 503, true);
+            return value;
+          },
+          abort,
         );
         if (
           signal.aborted ||
@@ -160,6 +167,7 @@ export async function renderLargePdfPageInBrowser(
           body: Buffer.from(bytes),
         });
       } catch {
+        abort();
         await route.abort().catch(() => {});
       }
     };
