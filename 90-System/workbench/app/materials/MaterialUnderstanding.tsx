@@ -12,6 +12,8 @@ import {
   createLearningClient,
   ConfirmedUnsentGrade,
   RejectedUnsentGrade,
+  LearningClientError,
+  LearningIdentityMismatchError,
   LearningMutationQueue,
   type LearningMutationInput,
   type LearningRoute,
@@ -61,6 +63,13 @@ const freshDraft = (): Draft => ({
   excerpt: "",
   questionId: "",
 });
+const accessFailure = (error: unknown) =>
+  error instanceof LearningIdentityMismatchError ||
+  (error instanceof LearningClientError &&
+    (error.status === 401 ||
+      error.status === 403 ||
+      error.code === "AUTH_REQUIRED" ||
+      error.code === "FORBIDDEN"));
 class UnderstandingOperation {
   readonly controller = new AbortController();
   readonly client: ReturnType<typeof createLearningClient>;
@@ -152,6 +161,7 @@ function BoundUnderstanding({
     "idle" | "loading" | "ready" | "failed"
   >("idle");
   const [resumeReadFailed, setResumeReadFailed] = useState(false);
+  const [accessDenied, setAccessDenied] = useState(false);
   const [session, setSession] = useState<LearningSession | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -198,6 +208,21 @@ function BoundUnderstanding({
     !initialSessionId ||
     recordSelectionVersion === undefined ||
     checkDrafts.selections.get(initialSessionId) === recordSelectionVersion;
+  const clearRevokedSource = () => {
+    setAccessDenied(true);
+    setInitial(null);
+    setSession(null);
+    scope.remember(null);
+    setResumeReadFailed(false);
+    setInitialReadState("failed");
+    setDraft((value) => ({
+      ...value,
+      excerpt: "",
+      questionId: "",
+      sourceSetId: undefined,
+      sourceSetRevision: undefined,
+    }));
+  };
   const [, render] = useState(0);
   useEffect(() => {
     const changed = () => render((n) => n + 1);
@@ -357,8 +382,12 @@ function BoundUnderstanding({
             setInitialReadState("ready");
           }
         }
-      } catch {
+      } catch (failure) {
         if (active) {
+          if (accessFailure(failure)) {
+            clearRevokedSource();
+            return;
+          }
           setInitialReadState(initialLoaded ? "ready" : "failed");
           setResumeReadFailed(initialLoaded);
           setError(
@@ -396,8 +425,12 @@ function BoundUnderstanding({
           setPollState("active");
           accept(value);
         }
-      } catch {
+      } catch (failure) {
         if (!active) return;
+        if (accessFailure(failure)) {
+          clearRevokedSource();
+          return;
+        }
         failures++;
         setPollState(failures >= 3 ? "paused" : "retrying");
         // Retry reads only, serially and with a finite budget. A failed GET
@@ -518,6 +551,10 @@ function BoundUnderstanding({
       await work(current);
     } catch (failure) {
       if (!current.controller.signal.aborted) {
+        if (accessFailure(failure)) {
+          clearRevokedSource();
+          return;
+        }
         if (failure instanceof ConfirmedUnsentGrade) accept(failure.session);
         setError(
           failure instanceof ConfirmedUnsentGrade
@@ -703,6 +740,10 @@ function BoundUnderstanding({
           );
           if (found) accept(await readClient.session(found.sessionId));
         } catch (failure) {
+          if (accessFailure(failure)) {
+            clearRevokedSource();
+            return;
+          }
           if (initialLoaded) {
             setInitialReadState("ready");
             setResumeReadFailed(true);
@@ -837,7 +878,12 @@ function BoundUnderstanding({
           理解记录
         </a>
       )}
-      {draft.open && (
+      {draft.open && accessDenied && (
+        <div className="understanding-read-state" role="alert">
+          登录状态或资料权限已变化，已隐藏资料。请重新登录或确认权限后刷新页面。
+        </div>
+      )}
+      {draft.open && !accessDenied && (
         <div className="understanding-content">
           <h3>{materialName ? `正在讲解：${materialName}` : "讲解当前资料"}</h3>
           {readBlocked && (
@@ -1136,7 +1182,8 @@ function BoundUnderstanding({
                 </div>
               )}
               <p className="understanding-limitation">
-                资料可确认范围：<StudyText>{explanation.limitation}</StudyText>{" "}
+                资料可确认范围：
+                <StudyText>{explanation.limitation}</StudyText>{" "}
                 请对照下方实际来源核对。
               </p>
               <div className="understanding-actions" aria-label="选择下一步">
