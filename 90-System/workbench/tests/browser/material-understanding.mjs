@@ -123,6 +123,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   let failSessionId = "";
   let allowBeforeFailure = 0;
   let failedReadsRemaining = 0;
+  let failHistory = false;
   let holdAnswerSessionId = "";
   let releaseHeld;
   let signalHeld;
@@ -170,6 +171,18 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
         );
       }
       if (url.pathname.endsWith("/initial-questions")) return json(initial);
+      if (url.pathname.endsWith("/history") && failHistory)
+        return json(
+          {
+            contractVersion: "unnc-stage2-v1",
+            error: {
+              code: "UNAVAILABLE",
+              retryable: true,
+              requestId: randomUUID(),
+            },
+          },
+          503,
+        );
       if (url.pathname.endsWith("/history"))
         return json({
           contractVersion: "unnc-stage2-v1",
@@ -306,8 +319,22 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   const runtimeErrors = [];
   page.on("pageerror", (error) => runtimeErrors.push(error.message));
   await page.goto(`http://127.0.0.1:${server.address().port}`);
+  failHistory = true;
   await page.getByRole("button", { name: "帮我理解", exact: true }).click();
+  await page.getByRole("button", { name: "重试读取讲解记录" }).waitFor();
+  await page.getByLabel("资料原文").waitFor();
+  assert.equal(
+    await page.getByRole("button", { name: "使用这一段" }).isDisabled(),
+    true,
+  );
+  assert.equal(f.counters.sends, 0);
+  failHistory = false;
+  await page.getByRole("button", { name: "重试读取讲解记录" }).click();
   await page.getByRole("button", { name: "使用这一段" }).waitFor();
+  assert.equal(
+    await page.getByRole("button", { name: "使用这一段" }).isEnabled(),
+    true,
+  );
   await page.getByRole("button", { name: "跳到提问输入框" }).click();
   assert.equal(
     await page

@@ -151,6 +151,7 @@ function BoundUnderstanding({
   const [initialReadState, setInitialReadState] = useState<
     "idle" | "loading" | "ready" | "failed"
   >("idle");
+  const [resumeReadFailed, setResumeReadFailed] = useState(false);
   const [session, setSession] = useState<LearningSession | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -257,6 +258,7 @@ function BoundUnderstanding({
     )
       throw new Error("Source mismatch");
     if (!selectionIsCurrent()) return value;
+    setResumeReadFailed(false);
     const expectedQuestion =
       draft.question.trim() || "请解释我选中的这段资料。";
     if (
@@ -303,8 +305,10 @@ function BoundUnderstanding({
     });
     const timeout = window.setTimeout(() => readController.abort(), 15000);
     void (async () => {
+      let initialLoaded = false;
       setBusy(true);
       setError("");
+      setResumeReadFailed(false);
       setInitialReadState("loading");
       try {
         const selectedAnotherRecord =
@@ -329,6 +333,7 @@ function BoundUnderstanding({
         }
         const value = await readClient.initial(materialVersionId);
         if (!active) return;
+        initialLoaded = true;
         setInitial(value);
         setInitialReadState("ready");
         // Recover only a confirmed server session. Navigation never replays a
@@ -354,8 +359,13 @@ function BoundUnderstanding({
         }
       } catch {
         if (active) {
-          setInitialReadState("failed");
-          setError("资料或讲解记录读取未完成。输入仍保留，请重新读取。");
+          setInitialReadState(initialLoaded ? "ready" : "failed");
+          setResumeReadFailed(initialLoaded);
+          setError(
+            initialLoaded
+              ? "资料已读取，但讲解记录未能核对。请重新读取记录后继续。"
+              : "资料或讲解记录读取未完成。输入仍保留，请重新读取。",
+          );
         }
       } finally {
         window.clearTimeout(timeout);
@@ -493,6 +503,7 @@ function BoundUnderstanding({
     (session?.job?.state === "failed" && !session.job.delivery);
   const locked =
     busy ||
+    resumeReadFailed ||
     scope.working ||
     !!pendingJob ||
     !!uncertain ||
@@ -666,6 +677,8 @@ function BoundUnderstanding({
         );
       else {
         setInitialReadState("loading");
+        setResumeReadFailed(false);
+        let initialLoaded = false;
         const readController = new AbortController();
         const timeout = window.setTimeout(() => readController.abort(), 15000);
         const readClient = createLearningClient({
@@ -678,6 +691,7 @@ function BoundUnderstanding({
         });
         try {
           setInitial(await readClient.initial(materialVersionId));
+          initialLoaded = true;
           setInitialReadState("ready");
           if (draft.newQuestion || draft.question.trim() || draft.excerpt)
             return;
@@ -689,6 +703,12 @@ function BoundUnderstanding({
           );
           if (found) accept(await readClient.session(found.sessionId));
         } catch (failure) {
+          if (initialLoaded) {
+            setInitialReadState("ready");
+            setResumeReadFailed(true);
+            setError("资料已读取，但讲解记录未能核对。请重新读取记录后继续。");
+            return;
+          }
           setInitialReadState("failed");
           throw failure;
         } finally {
@@ -856,6 +876,14 @@ function BoundUnderstanding({
                   </label>
                 </details>
               )}
+            </div>
+          )}
+          {!readBlocked && resumeReadFailed && (
+            <div className="understanding-read-state" role="alert">
+              <p>资料已读取，但讲解记录尚未核对。为避免重复提交，请先重试。</p>
+              <Button disabled={busy} onClick={() => void refresh()}>
+                重试读取讲解记录
+              </Button>
             </div>
           )}
           {!readBlocked && (
