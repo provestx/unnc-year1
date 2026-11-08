@@ -11,9 +11,12 @@
   gap: 28px;
   padding: 24px;
 }
-.calendar-grid-panel,
+.calendar-grid-panel {
+  min-width: 0;
+}
 .calendar-summary {
   min-width: 0;
+  min-height: 240px;
 }
 .calendar-heading,
 .calendar-month-heading {
