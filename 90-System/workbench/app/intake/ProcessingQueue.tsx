@@ -305,6 +305,7 @@ export function ProcessingQueue({
   const [cancelling, setCancelling] = useState<Record<string, boolean>>({});
   const [cancelErrors, setCancelErrors] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState("");
+  const [confirmedQueuePending, setConfirmedQueuePending] = useState(false);
   const changeAttempt = (id: string, attempt: CancelAttempt | null) => {
     const next = { ...attemptsRef.current };
     if (attempt) next[id] = attempt;
@@ -414,6 +415,7 @@ export function ProcessingQueue({
             continue;
           }
           queueWindow.current = nextWindow;
+          setConfirmedQueuePending(false);
           setError("");
           return;
         }
@@ -491,6 +493,7 @@ export function ProcessingQueue({
       )
         return;
       if (detail.confirmed) {
+        setConfirmedQueuePending(true);
         onArchived();
         refreshAfterChange();
       } else void refresh();
@@ -792,6 +795,7 @@ export function ProcessingQueue({
       const attempts = readCancelJournal(journalAccount);
       attemptsRef.current = attempts;
       waitingForCancel.current.clear();
+      setConfirmedQueuePending(false);
       setCancelAttempts(attempts);
       setCancelling({});
       setCancelErrors({});
@@ -1036,6 +1040,11 @@ export function ProcessingQueue({
         {error && (
           <p role="alert" className="processing-error">
             {error}
+          </p>
+        )}
+        {confirmedQueuePending && (
+          <p role="status" className="processing-help">
+            资料已确认归档，队列状态尚待更新；如果读取失败，请刷新进度。
           </p>
         )}
         {notice && (
@@ -1593,6 +1602,7 @@ export function ProcessingQueue({
               }}
               onProtectionChange={protectReview}
               onCommitted={(receipt) => {
+                setConfirmedQueuePending(true);
                 updateConfirmedItem(
                   receipt.intakeId,
                   "archived",

@@ -28,8 +28,8 @@ test(
  import{clearDeviceResults,deviceReadEpoch}from'./lib/device-result-cache.ts';
  const A='11111111-1111-4111-8111-111111111111';
  const principal={kind:'account',accountId:A,dataOwner:A,username:'fixture',role:'user',grantRevision:'fixture-v1',capabilities:['own:learning:read','own:learning:write','own:learning:grade','own:uploads:write','own:intake:confirm']};
- window.reads=0;window.posts=0;window.releases=[];window.queueItems=[];
- window.fetch=(url,init)=>{if(init?.method==='POST')window.posts++;if(String(url).includes('/intake/')&&!String(url).includes('/intake/queue'))return Promise.resolve(new Response(JSON.stringify({contractVersion:'unnc-stage2-v1',items:[],nextCursor:null}),{headers:{'Content-Type':'application/json'}}));window.reads++;const queueSnapshot=structuredClone(window.queueItems);return new Promise(resolve=>window.releases.push(()=>resolve(new Response(JSON.stringify(String(url).includes('/intake/queue')?{contractVersion:'unnc-stage2-v1',items:queueSnapshot,nextCursor:null}:{contractVersion:'unnc-stage2-v1',history:[],remaining:{day:'2026-10-25',questions:87,practiceCostMicros:0,dailyCostMicros:0,totalCostMicros:0}}),{headers:{'Content-Type':'application/json'}}))))};
+ window.reads=0;window.posts=0;window.releases=[];window.queueItems=[];window.failQueue=false;
+ window.fetch=(url,init)=>{if(init?.method==='POST')window.posts++;if(String(url).includes('/intake/')&&!String(url).includes('/intake/queue'))return Promise.resolve(new Response(JSON.stringify({contractVersion:'unnc-stage2-v1',items:[],nextCursor:null}),{headers:{'Content-Type':'application/json'}}));window.reads++;const queueSnapshot=structuredClone(window.queueItems);const shouldFail=String(url).includes('/intake/queue')&&window.failQueue;return new Promise(resolve=>window.releases.push(()=>resolve(new Response(JSON.stringify(String(url).includes('/intake/queue')?{contractVersion:'unnc-stage2-v1',items:queueSnapshot,nextCursor:null}:{contractVersion:'unnc-stage2-v1',history:[],remaining:{day:'2026-10-25',questions:87,practiceCostMicros:0,dailyCostMicros:0,totalCostMicros:0}}),{status:shouldFail?503:200,headers:{'Content-Type':'application/json'}}))))};
  function Probe({resource}){const[value,set,begin]=useRetainedState('materials:probe:'+resource,{n:0});useEffect(()=>{window.probe={set,begin};window.ready=true},[set,begin]);return <output id='probe'>{value.n}</output>}
  const root=createRoot(document.getElementById('root'));
  window.render=(scope='A',resource='one',show=true)=>root.render(<StrictMode><ViewReadCacheProvider scope={scope} accountId={A}>{show&&<Probe resource={resource}/>}</ViewReadCacheProvider></StrictMode>);
@@ -137,6 +137,25 @@ test(
     await page.evaluate(() => localStorage.clear());
     await page.goto(origin + "/queue");
     await page.waitForFunction(() => window.reads === 1);
+    await page.evaluate(() =>
+      window.dispatchEvent(
+        new CustomEvent("workbench-background-confirmation-settled", {
+          detail: {
+            accountId: "99999999-9999-4999-8999-999999999999",
+            confirmed: true,
+          },
+        }),
+      ),
+    );
+    assert.equal(
+      await page
+        .getByText(
+          "资料已确认归档，队列状态尚待更新；如果读取失败，请刷新进度。",
+          { exact: true },
+        )
+        .count(),
+      0,
+    );
     await page.evaluate(() => {
       window.queueItems = [
         {
@@ -162,6 +181,7 @@ test(
           },
         }),
       );
+      window.failQueue = true;
       window.releases[0]();
     });
     await page.waitForFunction(() => window.reads === 2);
@@ -170,7 +190,29 @@ test(
       0,
     );
     await page.evaluate(() => window.releases[1]());
+    await page.getByRole("alert").first().waitFor();
+    await page
+      .getByText(
+        "资料已确认归档，队列状态尚待更新；如果读取失败，请刷新进度。",
+        { exact: true },
+      )
+      .waitFor();
+    await page.evaluate(() => {
+      window.failQueue = false;
+    });
+    await page.getByRole("button", { name: "刷新进度", exact: true }).click();
+    await page.waitForFunction(() => window.reads === 3);
+    await page.evaluate(() => window.releases[2]());
     await page.getByText("Synthetic archived.pdf", { exact: true }).waitFor();
+    assert.equal(
+      await page
+        .getByText(
+          "资料已确认归档，队列状态尚待更新；如果读取失败，请刷新进度。",
+          { exact: true },
+        )
+        .count(),
+      0,
+    );
     assert.equal(await page.evaluate(() => window.posts), 0);
     await page.goto(origin + "/probe");
     await page.waitForFunction(() => window.ready);
