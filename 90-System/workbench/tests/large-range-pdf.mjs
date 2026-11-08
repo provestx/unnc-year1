@@ -7,6 +7,68 @@ import { syntheticPdf } from "./fixtures/synthetic-large-pdf.mjs";
 import { largeRangeApi } from "./fixtures/large-range-api.mjs";
 const { extractLargePdfRangeText } = await largeRangeApi();
 
+test("range PDF handles a multi-megabyte scanned page with bounded R2 reads", async () => {
+  // A real scan contains a large image object, unlike a PDF padded by an
+  // unrelated embedded file. PDF.js coalesces its missing chunks when it
+  // scans the page content, exceeding the R2 reader's one-read limit.
+  const image = "!".repeat(5 * 1024 * 1024) + "~>";
+  const content = "q 100 0 0 100 20 20 cm /Im0 Do Q\n";
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /XObject << /Im0 5 0 R >> >> /Contents 4 0 R >>",
+    `<< /Length ${content.length} >>\nstream\n${content}endstream`,
+    `<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter [/ASCII85Decode /DCTDecode] /Length ${image.length} >>\nstream\n${image}\nendstream`,
+  ];
+  let body = "%PDF-1.4\n";
+  const offsets = [0];
+  for (const [i, object] of objects.entries()) {
+    offsets.push(Buffer.byteLength(body));
+    body += `${i + 1} 0 obj\n${object}\nendobj\n`;
+  }
+  const xref = Buffer.byteLength(body);
+  body += `xref\n0 6\n0000000000 65535 f \n${offsets
+    .slice(1)
+    .map((n) => `${String(n).padStart(10, "0")} 00000 n \n`)
+    .join("")}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  const pdf = Buffer.from(body, "ascii");
+  let reads = 0,
+    maxRead = 0;
+  const result = await extractLargePdfRangeText(
+    {
+      byteLength: pdf.length,
+      serverSha256: "a".repeat(64),
+      async read(offset, length) {
+        reads++;
+        maxRead = Math.max(maxRead, length);
+        return new Uint8Array(pdf.subarray(offset, offset + length));
+      },
+    },
+    "scan.pdf",
+    new AbortController().signal,
+  );
+  assert.equal(result.document.pages.length, 1);
+  assert.ok(reads > 3);
+  assert.ok(maxRead <= 1024 * 1024);
+  let failureReads = 0;
+  await assert.rejects(
+    extractLargePdfRangeText(
+      {
+        byteLength: pdf.length,
+        serverSha256: "a".repeat(64),
+        async read(offset, length) {
+          if (++failureReads === 3) throw new Error("private storage details");
+          return new Uint8Array(pdf.subarray(offset, offset + length));
+        },
+      },
+      "scan.pdf",
+      AbortSignal.timeout(5000),
+    ),
+    (error) =>
+      error.code === "UNAVAILABLE" && !error.message.includes("private"),
+  );
+});
+
 for (const scanned of [false, true]) {
   test(`range PDF candidate preserves ${scanned ? "scan incompleteness" : "text"} for 100 MB fixture`, async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "large-range-pdf-"));

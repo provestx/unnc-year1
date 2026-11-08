@@ -57,15 +57,38 @@ export async function extractLargePdfRangeText(
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
   const range = new pdfjs.PDFDataRangeTransport(source.byteLength, null);
   let task: ReturnType<typeof pdfjs.getDocument> | undefined;
+  let failRange: (error: IntakeError) => void = () => {};
+  const rangeFailure = new Promise<never>((_, reject) => {
+    failRange = reject;
+  });
   range.requestDataRange = (begin: number, end: number) => {
-    void read(begin, end)
-      .then((bytes) => range.onDataRange(begin, bytes))
-      .catch(() => {
-        void task?.destroy();
-      });
+    // PDF.js may coalesce adjacent missing chunks into a single request larger
+    // than our authenticated R2 reader's 1 MiB per-read limit (for example,
+    // a multi-megabyte scanned page). PDF.js requires one response for the
+    // entire requested range, so assemble bounded storage reads into it.
+    void (async () => {
+      if (
+        !Number.isSafeInteger(begin) ||
+        !Number.isSafeInteger(end) ||
+        begin < 0 ||
+        end <= begin ||
+        end > source.byteLength ||
+        end - begin > 32 * 1024 * 1024
+      )
+        throw new IntakeError("UNAVAILABLE", 503, false);
+      const result = new Uint8Array(end - begin);
+      for (let offset = begin; offset < end; offset += 1024 * 1024) {
+        const bytes = await read(offset, Math.min(end, offset + 1024 * 1024));
+        result.set(bytes, offset - begin);
+      }
+      range.onDataRange(begin, result);
+    })().catch(() => {
+      failRange(new IntakeError("UNAVAILABLE", 503, true));
+      void task?.destroy().catch(() => {});
+    });
   };
   const cancel = () => {
-    void task?.destroy();
+    void task?.destroy().catch(() => {});
   };
   signal.addEventListener("abort", cancel, { once: true });
   try {
@@ -86,12 +109,17 @@ export async function extractLargePdfRangeText(
       allowEmptyPdf: true,
       loadPdfJs: async () => adapter,
     });
-    const document = await parser.parse(prefix, filename);
+    const document = await Promise.race([
+      parser.parse(prefix, filename),
+      rangeFailure,
+    ]);
     if (signal.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
     return { document, visualVerificationRequired: true };
   } finally {
     signal.removeEventListener("abort", cancel);
-    await task?.destroy().catch(() => {});
+    // PDF.js can leave destroy pending after a failed range response. Never
+    // let cleanup prevent the bounded failure from returning to the queue.
+    void task?.destroy().catch(() => {});
   }
 }
 
