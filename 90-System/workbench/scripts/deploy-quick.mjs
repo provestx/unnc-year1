@@ -33,10 +33,7 @@ export async function deployQuick({
   assertReleaseReady = assertNoUnfinishedLargeRelease,
   recordUnverifiedRelease = recordUnverifiedCodeRelease,
   prepareRangeBrowser = false,
-  allowLiveUnverified = false,
 } = {}) {
-  if (typeof allowLiveUnverified !== "boolean")
-    throw new Error("Unverified release option invalid");
   if (typeof prepareRangeBrowser !== "boolean")
     throw new Error("Range browser preparation unavailable");
   const owner = `quick:${randomUUID()}`;
@@ -45,7 +42,7 @@ export async function deployQuick({
     throw new Error("Another production operation holds the study lease");
   let directory;
   try {
-    let pending = await assertReleaseReady({ allowLiveUnverified });
+    let pending = await assertReleaseReady();
     await lock("assert", owner);
     if (pending?.unverifiedVersionId) {
       const current = await active();
@@ -142,13 +139,6 @@ export async function deployQuick({
   }
 }
 
-export function allowLiveUnverifiedFromEnv(env = process.env) {
-  const value = env.UNNC_ALLOW_LIVE_UNVERIFIED;
-  if (value === undefined || value === "false" || value === "") return false;
-  if (value === "true") return true;
-  throw new Error("Invalid unverified release option");
-}
-
 export function rangeBrowserPreparationFromEnv(env = process.env) {
   const value = env.UNNC_PREPARE_RANGE_BROWSER;
   if (value === undefined || value === "false" || value === "") return false;
@@ -181,7 +171,6 @@ if (
     JSON.stringify(
       await deployQuick({
         prepareRangeBrowser,
-        allowLiveUnverified: allowLiveUnverifiedFromEnv(),
       }),
     ),
   );
