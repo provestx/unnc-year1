@@ -1,0 +1,171 @@
+.course-preferences {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.course-preferences > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.course-preferences > summary > span,
+.workspace
+  .learning-page
+  .course-create-disclosure.course-preferences
+  > summary
+  > span {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+  margin-left: 0;
+  color: inherit;
+  font: inherit;
+}
+
+.course-preferences > summary > svg {
+  flex: none;
+}
+
+.workspace
+  .learning-page
+  .course-create-disclosure.course-preferences[open]
+  > summary
+  > svg {
+  transform: none;
+}
+
+.course-preferences[open] > summary > .course-preferences-chevron,
+.workspace
+  .learning-page
+  .course-create-disclosure.course-preferences[open]
+  > summary
+  > .course-preferences-chevron {
+  transform: rotate(180deg);
+}
+
+.course-preferences > :not(summary) {
+  margin-left: 16px;
+  margin-right: 16px;
+}
+
+.course-preferences > .course-preferences-intro {
+  max-width: 720px;
+  margin-top: 16px;
+  margin-bottom: 16px;
+  color: var(--muted-foreground, #62747a);
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.course-preferences > .course-preferences-select,
+.course-preferences fieldset > label {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--foreground, #1d3038);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.course-preferences > .course-preferences-select {
+  max-width: 440px;
+}
+
+.course-preferences :is(input, select) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 9px 12px;
+  border: 1px solid var(--input, #d8e0e5);
+  border-radius: 8px;
+  background: var(--background, #fff);
+  color: var(--foreground, #1d3038);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 400;
+}
+
+.course-preferences :is(input, select, button):focus-visible,
+.course-preferences > summary:focus-visible {
+  outline: 2px solid var(--primary, #176b55);
+  outline-offset: 2px;
+}
+
+.course-preferences form {
+  max-width: 720px;
+  margin-top: 18px;
+}
+
+.course-preferences fieldset {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 16px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.course-preferences legend {
+  margin-bottom: 12px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.course-preferences-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.course-preferences button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 9px 14px;
+  border: 1px solid var(--input, #d8e0e5);
+  border-radius: 8px;
+  background: var(--background, #fff);
+  color: var(--foreground, #1d3038);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.course-preferences button.course-preferences-primary {
+  border-color: var(--primary, #176b55);
+  background: var(--primary, #176b55);
+  color: var(--primary-foreground, #fff);
+}
+
+.course-preferences button:disabled,
+.course-preferences :is(input, select):disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.course-preferences > .course-preferences-reload {
+  margin-top: 14px;
+  margin-bottom: 16px;
+}
+
+.course-preferences > p[role] {
+  max-width: 720px;
+  margin-top: 12px;
+  margin-bottom: 16px;
+  line-height: 1.6;
+}
+
+@media (max-width: 480px) {
+  .course-preferences fieldset {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

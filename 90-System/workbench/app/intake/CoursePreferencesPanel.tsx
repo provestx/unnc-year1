@@ -1,5 +1,13 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import {
+  ChevronDown,
+  Eye,
+  EyeOff,
+  RefreshCw,
+  Save,
+  Settings2,
+} from "lucide-react";
 import { z } from "zod";
 import {
   CONTRACT_VERSION,
@@ -13,6 +21,7 @@ import {
   type CoursePreference,
   type PreferenceRequest,
 } from "../../lib/materials/course-preferences-client";
+import "./course-preferences.css";
 
 const journalSchema = z
   .object({
@@ -228,18 +237,31 @@ export function CoursePreferencesPanel({
     }
   };
   return (
-    <details className="course-create-disclosure">
-      <summary>管理课程信息与隐藏课程</summary>
-      <p>
+    <details className="course-create-disclosure course-preferences">
+      <summary>
+        <Settings2 aria-hidden="true" size={16} />
+        <span>管理课程信息与隐藏课程</span>
+        <ChevronDown
+          className="course-preferences-chevron"
+          aria-hidden="true"
+          size={16}
+        />
+      </summary>
+      <p className="course-preferences-intro">
         课程信息会用于当前课程显示；隐藏只影响课程页面。资料、任务和练习记录保留，隐藏后可在这里恢复。
       </p>
       {preferences === null ? (
-        <button type="button" onClick={() => setReload((n) => n + 1)}>
+        <button
+          className="course-preferences-reload"
+          type="button"
+          onClick={() => setReload((n) => n + 1)}
+        >
+          <RefreshCw aria-hidden="true" size={16} />
           重新读取课程管理状态
         </button>
       ) : (
         <>
-          <label>
+          <label className="course-preferences-select">
             选择本人课程
             <select
               value={selected}
@@ -351,43 +373,57 @@ export function CoursePreferencesPanel({
                   </select>
                 </label>
               </fieldset>
-              {pending ? (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void send(pending.hidden)}
-                >
-                  重试确认同一次操作
-                </button>
-              ) : (
-                <>
+              <div className="course-preferences-actions">
+                {pending ? (
                   <button
-                    type="submit"
-                    disabled={
-                      busy || journalError || needsReview || !form.name.trim()
-                    }
-                  >
-                    保存课程信息
-                  </button>
-                  <button
+                    className="course-preferences-primary"
                     type="button"
-                    disabled={busy || journalError || needsReview}
-                    onClick={() => void send(!(current?.hidden ?? false), true)}
+                    disabled={busy}
+                    onClick={() => void send(pending.hidden)}
                   >
-                    {current?.hidden ? "恢复显示" : "在课程页隐藏"}
+                    重试确认同一次操作
                   </button>
-                </>
-              )}
+                ) : (
+                  <>
+                    <button
+                      className="course-preferences-primary"
+                      type="submit"
+                      disabled={
+                        busy || journalError || needsReview || !form.name.trim()
+                      }
+                    >
+                      <Save aria-hidden="true" size={16} />
+                      保存课程信息
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy || journalError || needsReview}
+                      onClick={() =>
+                        void send(!(current?.hidden ?? false), true)
+                      }
+                    >
+                      {current?.hidden ? (
+                        <Eye aria-hidden="true" size={16} />
+                      ) : (
+                        <EyeOff aria-hidden="true" size={16} />
+                      )}
+                      {current?.hidden ? "恢复显示" : "在课程页隐藏"}
+                    </button>
+                  </>
+                )}
+              </div>
             </form>
           )}
         </>
       )}
       {preferences !== null && !pending && (
         <button
+          className="course-preferences-reload"
           type="button"
           disabled={busy}
           onClick={() => setReload((n) => n + 1)}
         >
+          <RefreshCw aria-hidden="true" size={16} />
           重新读取课程管理状态
         </button>
       )}

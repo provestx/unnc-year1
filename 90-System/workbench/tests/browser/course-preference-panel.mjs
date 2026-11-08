@@ -16,7 +16,7 @@ test("course editor preserves an uncertain operation and can hide then restore",
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fs.writeFileSync(
     path.join(dir, "entry.tsx"),
-    `import React,{useCallback,useState} from 'react';import {createRoot} from 'react-dom/client';import {CoursePreferencesPanel} from ${JSON.stringify(path.join(root, "app/intake/CoursePreferencesPanel.tsx"))};function App(){const [prefs,setPrefs]=useState(null);const onPreferences=useCallback(x=>setPrefs(x),[]);return <><CoursePreferencesPanel accountId="11111111-1111-4111-8111-111111111111" csrfToken="synthetic" refreshKey="test" onPreferences={onPreferences}/><output>{JSON.stringify(prefs)}</output></>};createRoot(document.getElementById('root')).render(<App/>);`,
+    `import React,{useCallback,useState} from 'react';import {createRoot} from 'react-dom/client';import ${JSON.stringify(path.join(root, "app/course-workspace.css"))};import ${JSON.stringify(path.join(root, "app/material-directory.css"))};import {CoursePreferencesPanel} from ${JSON.stringify(path.join(root, "app/intake/CoursePreferencesPanel.tsx"))};function App(){const [prefs,setPrefs]=useState(null);const onPreferences=useCallback(x=>setPrefs(x),[]);return <div className="paper-workbench"><div className="workspace"><div className="learning-page"><CoursePreferencesPanel accountId="11111111-1111-4111-8111-111111111111" csrfToken="synthetic" refreshKey="test" onPreferences={onPreferences}/><output>{JSON.stringify(prefs)}</output></div></div></div>};createRoot(document.getElementById('root')).render(<App/>);`,
   );
   await build({
     entryPoints: [path.join(dir, "entry.tsx")],
@@ -29,12 +29,17 @@ test("course editor preserves an uncertain operation and can hide then restore",
     define: { "process.env.NODE_ENV": '"development"' },
   });
   const server = http.createServer((req, res) => {
-    if (req.url === "/bundle.js") {
-      res.setHeader("Content-Type", "text/javascript");
-      res.end(fs.readFileSync(path.join(dir, "bundle.js")));
+    if (req.url === "/bundle.js" || req.url === "/bundle.css") {
+      res.setHeader(
+        "Content-Type",
+        req.url.endsWith(".css") ? "text/css" : "text/javascript",
+      );
+      res.end(fs.readFileSync(path.join(dir, req.url.slice(1))));
     } else {
       res.setHeader("Content-Type", "text/html");
-      res.end('<div id="root"></div><script src="/bundle.js"></script>');
+      res.end(
+        '<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/bundle.css"><div id="root"></div><script src="/bundle.js"></script>',
+      );
     }
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -94,6 +99,50 @@ test("course editor preserves an uncertain operation and can hide then restore",
   await page.goto(`http://127.0.0.1:${server.address().port}`);
   await page.getByText("管理课程信息与隐藏课程").click();
   await page.getByLabel("选择本人课程").selectOption(courseId);
+  const courseName = page.getByLabel("课程名称"),
+    courseCode = page.getByLabel("课程代码"),
+    saveButton = page.getByRole("button", { name: "保存课程信息" }),
+    hideButton = page.getByRole("button", { name: "在课程页隐藏" });
+  const [nameBox, codeBox, saveBox, hideBox] = await Promise.all([
+    courseName.boundingBox(),
+    courseCode.boundingBox(),
+    saveButton.boundingBox(),
+    hideButton.boundingBox(),
+  ]);
+  assert.ok(nameBox && codeBox && saveBox && hideBox);
+  assert.ok(Math.abs(nameBox.y - codeBox.y) < 2, "desktop fields share a row");
+  assert.ok(
+    hideBox.x >= saveBox.x + saveBox.width + 8,
+    "actions are separated",
+  );
+  assert.ok(
+    await courseName.evaluate(
+      (el) => parseFloat(getComputedStyle(el).borderTopWidth) >= 1,
+    ),
+  );
+  await page.setViewportSize({ width: 320, height: 900 });
+  const [mobileName, mobileCode] = await Promise.all([
+    courseName.boundingBox(),
+    courseCode.boundingBox(),
+  ]);
+  assert.ok(
+    mobileName &&
+      mobileCode &&
+      mobileCode.y >= mobileName.y + mobileName.height,
+  );
+  assert.ok(mobileName.x >= 0 && mobileName.x + mobileName.width <= 320);
+  const summary = page.locator(".course-preferences > summary");
+  const [titleBox, chevronBox] = await Promise.all([
+    summary.locator("span").boundingBox(),
+    summary.locator(".course-preferences-chevron").boundingBox(),
+  ]);
+  assert.ok(titleBox && chevronBox && Math.abs(titleBox.y - chevronBox.y) < 8);
+  assert.equal(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+    true,
+  );
   await page.getByLabel("课程名称").fill("Corrected");
   await page.getByRole("button", { name: "保存课程信息" }).click();
   await page.getByText(/尚未确认更改结果/).waitFor();
