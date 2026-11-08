@@ -263,3 +263,43 @@ test("PDF original and screenshots share the real 20 MiB envelope before transpo
   });
   assert.equal(calls, 2);
 });
+
+test("near-boundary ordinary PDF can send its bounded screenshots without enlarging other formats", async (t) => {
+  const api = await stage2Api(t, { additionalExports: extra });
+  let calls = 0;
+  const client = api.createIntakeClient({
+    fetch: async () => {
+      calls++;
+      return Response.json({
+        contractVersion: VERSION,
+        intakeId: crypto.randomUUID(),
+        revision: "staged-1",
+        state: "staged",
+        attempt: 0,
+        receipt: null,
+        draft: null,
+        failure: null,
+        retentionUntil: "2099-01-01T00:00:00.000Z",
+      });
+    },
+  });
+  const size = 20 * 1024 * 1024 - 200_000;
+  const image = new File([new Uint8Array(512 * 1024)], "page.png", {
+    type: "image/png",
+  });
+  await client.upload({
+    operationId: crypto.randomUUID(),
+    file: new File([new Uint8Array(size)], "scan.pdf"),
+    images: [image],
+  });
+  assert.equal(calls, 1);
+  await assert.rejects(
+    client.upload({
+      operationId: crypto.randomUUID(),
+      file: new File([new Uint8Array(size)], "source.docx"),
+      images: [image],
+    }),
+    (error) => error.uploadIssue === "combined_size",
+  );
+  assert.equal(calls, 1);
+});

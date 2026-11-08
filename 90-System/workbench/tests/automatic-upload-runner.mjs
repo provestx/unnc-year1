@@ -208,6 +208,28 @@ test("automatic parse failure preserves a non-sensitive diagnostic through queue
   assert.equal(f.calls(), 0);
 });
 
+test("ordinary scan without screenshots is parked for review without a model request", async (t) => {
+  const f = await setup(t, "SQLite", {
+    parser: {
+      async parse(_bytes, _filename, options) {
+        assert.equal(options.allowEmptyPdf, true);
+        return { mediaType: "application/pdf", pages: [{ page: 1, text: "" }] };
+      },
+    },
+  });
+  const uploaded = await f.upload();
+  await f.runAutomatic();
+  const record = await f.repository.load(uploaded.intakeId);
+  assert.equal(record.status.state, "awaiting_confirmation");
+  assert.equal(record.status.modelJob, undefined);
+  assert.equal(record.autoProcess.state, "needs_review");
+  assert.equal(record.autoProcess.errorCode, null);
+  assert.ok(
+    record.sourceWarnings.includes("PDF 没有可用文字，可归档后补做识别。"),
+  );
+  assert.equal(f.calls(), 0);
+});
+
 test("candidate background only claims the selected owner's selected upload", async (t) => {
   const f = await setup(t, "SQLite");
   const alice = await f.upload(false, COURSE_ID, ALICE);

@@ -2133,7 +2133,8 @@ export class IntakeService implements IntakePort {
             "source_unavailable",
           );
         const filename = previous.filename,
-          allowEmptyPdf = Boolean(previous.images?.length);
+          allowEmptyPdf =
+            previous.status.document?.mediaType === "application/pdf";
         parse = () =>
           this.options.parser.parse(bytes, filename, {
             signal: controller.signal,
@@ -2231,11 +2232,11 @@ export class IntakeService implements IntakePort {
             throw new IntakeError("INVALID_INPUT");
         }
       if (
-        largeDocument &&
         document.mediaType === "application/pdf" &&
         !document.pages.some((p) => p.text.trim()) &&
         !derivedVisuals &&
-        !preparingVisual
+        !preparingVisual &&
+        !previous.images?.length
       )
         sourceWarnings.push("PDF 没有可用文字，可归档后补做识别。");
       if (
@@ -2364,6 +2365,12 @@ export class IntakeService implements IntakePort {
       };
       if (
         this.options.autoDraft &&
+        !(
+          document.mediaType === "application/pdf" &&
+          !document.pages.some((p) => p.text.trim()) &&
+          !ready.images?.length &&
+          !preparingVisual
+        ) &&
         (!largeDocument ||
           derivedVisuals ||
           document.pages.some((p) => p.text.trim()) ||

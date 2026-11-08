@@ -251,6 +251,38 @@ test("parsed source total remains bounded and rejected original is retained", as
   );
 });
 
+test("ordinary scan with no prepared images retains its original for manual confirmation without calling a model", async () => {
+  let option;
+  service = create({
+    autoDraft: true,
+    parser: {
+      async parse(_bytes, _filename, options) {
+        option = options.allowEmptyPdf;
+        return { mediaType: "application/pdf", pages: [{ page: 1, text: "" }] };
+      },
+    },
+  });
+  const status = await ready();
+  assert.equal(option, true);
+  assert.equal(status.state, "awaiting_confirmation");
+  assert.equal(status.modelJob, undefined);
+  const record = await repo.load(status.intakeId);
+  assert.ok(
+    record.sourceWarnings.includes("PDF 没有可用文字，可归档后补做识别。"),
+  );
+  assert.equal(calls, 0);
+  const selection = confirmation(status);
+  selection.classification.evidence = [];
+  selection.tasks = [];
+  const saved = await service.confirm(principal(), selection);
+  assert.equal(saved.saved, true);
+  assert.deepEqual(
+    await storage.get(record.original.privateStorageKey),
+    pdfBytes,
+  );
+  assert.equal(calls, 0);
+});
+
 test("confirmation remains available when unrelated catalog courses exceed the model candidate limit", async () => {
   const recognized = await drafted();
   const insert = d1.db.prepare("INSERT INTO course_catalog VALUES(?,?)");
