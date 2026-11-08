@@ -8,6 +8,7 @@ import { chromium } from "playwright";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { syntheticPdf } from "./fixtures/synthetic-large-pdf.mjs";
 import { largeRangeApi } from "./fixtures/large-range-api.mjs";
+import { boundedPdfWorker } from "../build/range-pdf-worker-patch.mjs";
 const { renderLargePdfPageInBrowser } = await largeRangeApi();
 
 test(
@@ -38,8 +39,13 @@ test(
       const pdfModule = fs.readFileSync(
           "node_modules/pdfjs-dist/legacy/build/pdf.mjs",
         ),
-        pdfWorker = fs.readFileSync(
-          "node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
+        pdfWorker = Buffer.from(
+          boundedPdfWorker(
+            fs.readFileSync(
+              "node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
+              "utf8",
+            ),
+          ),
         );
       const digest = (bytes) =>
         createHash("sha256").update(bytes).digest("hex");

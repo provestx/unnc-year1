@@ -1,6 +1,7 @@
 import { PdfDocumentParser, type PdfJsAdapter } from "../../lib/intake/parsing";
 import { IntakeError } from "../../lib/intake/errors";
 import type { DocumentParser, ParsedDocument } from "./ports";
+import { boundedRangeRead } from "./range-read-pool";
 
 type VerifiedRangeSource = Parameters<
   NonNullable<DocumentParser["parseRange"]>
@@ -23,11 +24,13 @@ export async function extractLargePdfRangeText(
     typeof source.read !== "function"
   )
     throw new IntakeError("INVALID_INPUT", 422);
+  const localAbort = new AbortController(),
+    combined = AbortSignal.any([signal, localAbort.signal]);
   let reads = 0,
     transferred = 0;
   const read = async (begin: number, end: number) => {
     if (
-      signal.aborted ||
+      combined.aborted ||
       !Number.isSafeInteger(begin) ||
       !Number.isSafeInteger(end) ||
       begin < 0 ||
@@ -38,9 +41,11 @@ export async function extractLargePdfRangeText(
       (transferred += end - begin) > 512 * 1024 * 1024
     )
       throw new IntakeError("UNAVAILABLE", 503, false);
-    const bytes = await source.read(begin, end - begin);
+    const bytes = await boundedRangeRead(combined, () =>
+      source.read(begin, end - begin),
+    );
     if (
-      signal.aborted ||
+      combined.aborted ||
       !(bytes instanceof Uint8Array) ||
       bytes.length !== end - begin
     )
@@ -62,10 +67,8 @@ export async function extractLargePdfRangeText(
     failRange = reject;
   });
   range.requestDataRange = (begin: number, end: number) => {
-    // PDF.js may coalesce adjacent missing chunks into a single request larger
-    // than our authenticated R2 reader's 1 MiB per-read limit (for example,
-    // a multi-megabyte scanned page). PDF.js requires one response for the
-    // entire requested range, so assemble bounded storage reads into it.
+    // The bundled PDF.js worker limits each group to 16 64-KiB chunks.
+    // Reject a larger request if the engine is accidentally unpatched.
     void (async () => {
       if (
         !Number.isSafeInteger(begin) ||
@@ -73,16 +76,12 @@ export async function extractLargePdfRangeText(
         begin < 0 ||
         end <= begin ||
         end > source.byteLength ||
-        end - begin > 32 * 1024 * 1024
+        end - begin > 1024 * 1024
       )
         throw new IntakeError("UNAVAILABLE", 503, false);
-      const result = new Uint8Array(end - begin);
-      for (let offset = begin; offset < end; offset += 1024 * 1024) {
-        const bytes = await read(offset, Math.min(end, offset + 1024 * 1024));
-        result.set(bytes, offset - begin);
-      }
-      range.onDataRange(begin, result);
+      range.onDataRange(begin, await read(begin, end));
     })().catch(() => {
+      localAbort.abort();
       failRange(new IntakeError("UNAVAILABLE", 503, true));
       void task?.destroy().catch(() => {});
     });
@@ -116,6 +115,7 @@ export async function extractLargePdfRangeText(
     if (signal.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
     return { document, visualVerificationRequired: true };
   } finally {
+    localAbort.abort();
     signal.removeEventListener("abort", cancel);
     // PDF.js can leave destroy pending after a failed range response. Never
     // let cleanup prevent the bounded failure from returning to the queue.

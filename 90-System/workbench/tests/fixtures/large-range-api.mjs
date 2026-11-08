@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
+import { boundedPdfWorker } from "../../build/range-pdf-worker-patch.mjs";
 
 export async function largeRangeApi() {
   const app = path.resolve(import.meta.dirname, "../..");
@@ -14,6 +15,16 @@ export async function largeRangeApi() {
   const require = createRequire(path.join(app, "package.json"));
   const { build } = createRequire(require.resolve("wrangler/package.json"))(
     "esbuild",
+  );
+  const worker = path.join(dir, "pdf.worker.mjs");
+  fs.writeFileSync(
+    worker,
+    boundedPdfWorker(
+      fs.readFileSync(
+        require.resolve("pdfjs-dist/legacy/build/pdf.worker.mjs"),
+        "utf8",
+      ),
+    ),
   );
   const entry = [
     'export * from "./cloud/intake/large-range-browser.ts";',
@@ -39,7 +50,10 @@ export async function largeRangeApi() {
         name: "pdfjs-external",
         setup(b) {
           b.onResolve({ filter: /^pdfjs-dist\// }, (args) => ({
-            path: require.resolve(args.path),
+            path:
+              args.path === "pdfjs-dist/legacy/build/pdf.worker.mjs"
+                ? worker
+                : require.resolve(args.path),
             external: true,
           }));
         },
