@@ -147,7 +147,8 @@ const errors: Record<string, string> = {
   REVISION_CONFLICT: "上传状态已变化。你的编辑仍在，请读取最新状态后重新核对。",
   IDEMPOTENCY_CONFLICT:
     "本次操作与已有记录不一致。你的编辑仍在，请读取最新状态后重新核对。",
-  UNSAFE_OUTPUT: "整理结果未通过校验，未生成可用内容。",
+  UNSAFE_OUTPUT:
+    "未能生成可用整理内容：可能未识别到文字，或结果未通过校验。可核对原件并手动处理。",
   MODEL_DISABLED: "自动整理暂未启用。可以人工确认资料分类，不添加待办。",
   USAGE_LIMIT:
     "AI 服务当前无法受理请求。原件和已有草稿仍保留，请稍后查看状态。",

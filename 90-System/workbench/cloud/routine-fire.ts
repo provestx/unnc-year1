@@ -76,18 +76,18 @@ export class RoutineFire extends DurableObject<CloudEnv> {
       );
       if (Array.isArray(next)) processed = [...processed, ...next];
     }
-    // Each visual batch releases its lease before the next one. Continue
+    // Deferred visual and text batches resume under a fresh lease. Continue
     // queued work without relying solely on an optional minute cron. Unknown
     // outcomes are excluded: they must never trigger repeated blind sends.
     if (Array.isArray(processed) && processed.length) {
       const pending = await env.DB.prepare(
         `SELECT intake_id AS intakeId,
         json_extract(payload,'$.status.modelJob.state') AS jobState,
-        (SELECT COUNT(*) FROM json_each(payload,'$.visualBatches.batches') batch WHERE json_extract(batch.value,'$.state')='complete') AS completedBatches,
+        (SELECT COUNT(*) FROM json_each(COALESCE(json_extract(payload,'$.visualBatches.batches'), json_extract(payload,'$.textBatches.batches'))) batch WHERE json_extract(batch.value,'$.state')='complete') AS completedBatches,
         (SELECT json_extract(batch.value,'$.operationId') FROM json_each(payload,'$.visualBatches.batches') batch WHERE json_extract(batch.value,'$.state')='unknown' LIMIT 1) AS unknownOperation
-        FROM material_intakes WHERE json_type(payload,'$.visualBatches')='object'
+        FROM material_intakes WHERE (json_type(payload,'$.visualBatches')='object' OR json_type(payload,'$.textBatches')='object')
         AND ((json_extract(payload,'$.status.modelJob.state')='queued' AND json_extract(payload,'$.autoProcess.state')='queued') OR
-             (json_extract(payload,'$.status.modelJob.state')='unknown' AND json_extract(payload,'$.autoProcess.state')='unknown'))
+             (json_type(payload,'$.visualBatches')='object' AND json_extract(payload,'$.status.modelJob.state')='unknown' AND json_extract(payload,'$.autoProcess.state')='unknown'))
         AND json_extract(payload,'$.autoProcess.revokedAt') IS NULL AND retention_until>?
         ORDER BY CASE WHEN json_extract(payload,'$.status.modelJob.state')='queued' THEN 0 ELSE 1 END, intake_id LIMIT 1`,
       )

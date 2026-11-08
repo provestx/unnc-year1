@@ -26,6 +26,36 @@ const leaseSchema = z
   })
   .strict();
 export type AutomaticRunnerLease = z.infer<typeof leaseSchema>;
+// One parse or model step may use the full 120-second service timeout.
+// Leave an additional 30 seconds for guards and recording its result.
+export const SECONDARY_MIN_WORK_WINDOW_MS = 150000;
+export function secondaryHasWorkWindow(
+  lease: AutomaticRunnerLease,
+  now = Date.now(),
+): boolean {
+  return Date.parse(lease.until) - now >= SECONDARY_MIN_WORK_WINDOW_MS;
+}
+
+// Check the current persisted runner, not a stale in-memory copy. The ordinary
+// runner checks still fence replacement and parent ownership transactionally.
+export async function automaticRunnerHasWorkWindow(
+  db: D1Database,
+  token: string,
+  now = Date.now(),
+): Promise<boolean> {
+  await automaticRunnerChecks(db, token);
+  const rows = await db
+    .prepare("SELECT id,payload FROM workbench_snapshot WHERE id IN (?,?)")
+    .bind(KEY, SECOND_KEY)
+    .all<{ id: string; payload: string }>();
+  if (!rows.success) throw new IntakeError("FORBIDDEN", 403);
+  const matches = rows.results
+    .map((row) => leaseSchema.safeParse(JSON.parse(row.payload)))
+    .filter((item) => item.success && item.data.token === token);
+  if (matches.length !== 1 || !matches[0].success)
+    throw new IntakeError("FORBIDDEN", 403);
+  return secondaryHasWorkWindow(matches[0].data, now);
+}
 
 export async function acquireAutomaticRunner(
   db: D1Database,
@@ -33,7 +63,13 @@ export async function acquireAutomaticRunner(
   slot: 0 | 1 = 0,
   primary?: AutomaticRunnerLease,
 ): Promise<AutomaticRunnerLease | null> {
-  if (slot === 1 && (!(await parallelIntakeReady(db)) || !primary)) return null;
+  if (
+    slot === 1 &&
+    (!(await parallelIntakeReady(db)) ||
+      !primary ||
+      !secondaryHasWorkWindow(primary, now.getTime()))
+  )
+    return null;
   const key = slot === 0 ? KEY : SECOND_KEY;
   const row = await db
     .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
@@ -60,8 +96,7 @@ export async function acquireAutomaticRunner(
   const primaryPayload = primary
     ? JSON.stringify(leaseSchema.parse(primary))
     : null;
-  const parentCheck =
-    "EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=? AND julianday(json_extract(payload,'$.until'))>julianday('now'))";
+  const parentCheck = `EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=? AND julianday(json_extract(payload,'$.until'))>=julianday('now','+${SECONDARY_MIN_WORK_WINDOW_MS / 1000} seconds'))`;
   const result =
     slot === 1
       ? row

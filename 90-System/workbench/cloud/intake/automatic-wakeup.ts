@@ -14,7 +14,7 @@ export async function notifyAutomaticUploadWakeup(
   if (!namespace || !response.ok || request.method !== "POST") return;
   const path = new URL(request.url).pathname;
   const upload =
-    /^\/api\/local\/v2\/intake\/(upload|resume|enqueue|visual-batch|visual-resume)$/.test(
+    /^\/api\/local\/v2\/intake\/(upload|large-publish|resume|enqueue|visual-batch|visual-resume)$/.test(
       path,
     );
   if (!upload) {

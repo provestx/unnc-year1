@@ -7,7 +7,12 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import { Miniflare, NoOpLog } from "miniflare";
-import { runtimeFixture, ALICE } from "./fixtures/stage2-runtime-fixture.mjs";
+import { DatabaseSync } from "node:sqlite";
+import {
+  runtimeFixture,
+  sqliteDriver,
+  ALICE,
+} from "./fixtures/stage2-runtime-fixture.mjs";
 
 const app = path.resolve(import.meta.dirname, "..");
 const require = createRequire(path.join(app, "package.json"));
@@ -147,6 +152,35 @@ test("notification awaits persistence, skips rejected/unrelated requests, and le
     { step: "intake_dispatch", code: "UNAVAILABLE" },
   ]);
   assert.equal(await receipt.text(), "saved");
+});
+
+test("a successful large-file publish wakes the runner, but a rejected one does not", async (t) => {
+  const { api } = await bundle(t);
+  let wakes = 0;
+  const namespace = {
+    idFromName: (name) => name,
+    get: () => ({
+      async scheduleAutomaticUploads() {
+        wakes++;
+      },
+    }),
+  };
+  const request = new Request(
+    "https://synthetic.invalid/api/local/v2/intake/large-publish",
+    { method: "POST" },
+  );
+  await api.notifyAutomaticUploadWakeup(
+    request,
+    new Response(null, { status: 403 }),
+    namespace,
+  );
+  assert.equal(wakes, 0);
+  await api.notifyAutomaticUploadWakeup(
+    request,
+    new Response(null, { status: 200 }),
+    namespace,
+  );
+  assert.equal(wakes, 1);
 });
 
 test("queued question generation wakes the upload runner without consuming its response", async (t) => {
@@ -340,6 +374,110 @@ test("an upload alarm runs at most one additional staged pass after the first pa
     ["automatic", "* * * * *"],
     ["automatic-staged", "* * * * *"],
   ]);
+});
+
+test("late large publish persists a wake and is picked up after the active pass", async (t) => {
+  const { api } = await bundle(t);
+  const events = [];
+  let finishFirst,
+    markStarted,
+    alarm = null;
+  const first = new Promise((resolve) => (finishFirst = resolve));
+  const started = new Promise((resolve) => (markStarted = resolve));
+  const env = {
+    ROUTINE_FIRE: { idFromName: (name) => name },
+    syntheticProcessed: first,
+    syntheticStagedProcessed: ["later"],
+    DB: {
+      prepare() {
+        return {
+          bind(...args) {
+            return {
+              async run() {
+                events.push(args);
+                if (args[0] === "automatic") markStarted();
+              },
+              async first() {
+                return null;
+              },
+            };
+          },
+        };
+      },
+    },
+  };
+  const ctx = {
+    id: { equals: (name) => name === api.AUTOMATIC_UPLOAD_WAKEUP },
+    storage: {
+      async getAlarm() {
+        return alarm;
+      },
+      async setAlarm(value) {
+        alarm = value;
+      },
+    },
+  };
+  const instance = new api.RoutineFire(ctx, env);
+  const active = instance.alarm();
+  await started;
+  await api.notifyAutomaticUploadWakeup(
+    new Request("https://synthetic.invalid/api/local/v2/intake/large-publish", {
+      method: "POST",
+    }),
+    new Response(null, { status: 200 }),
+    { idFromName: (name) => name, get: () => instance },
+  );
+  assert.ok(alarm, "the wake remains persisted while the first pass runs");
+  finishFirst(["first"]);
+  await active;
+  assert.ok(events.some(([kind]) => kind === "automatic-staged"));
+});
+
+test("a queued text batch receives a durable continuation wake", async (t) => {
+  const { api } = await bundle(t);
+  const sql = new DatabaseSync(":memory:");
+  t.after(() => sql.close());
+  sql.exec(
+    "CREATE TABLE events(kind TEXT,value TEXT); CREATE TABLE material_intakes(intake_id TEXT,payload TEXT,retention_until TEXT)",
+  );
+  sql
+    .prepare("INSERT INTO material_intakes VALUES(?,?,?)")
+    .run(
+      "synthetic-text",
+      JSON.stringify({
+        textBatches: { batches: [{ state: "complete" }, { state: "pending" }] },
+        status: { modelJob: { state: "queued" } },
+        autoProcess: { state: "queued", revokedAt: null },
+      }),
+      "2999-01-01T00:00:00.000Z",
+    );
+  let alarm = null;
+  const memory = new Map();
+  const env = {
+    DB: sqliteDriver(sql),
+    ROUTINE_FIRE: { idFromName: (name) => name },
+    syntheticProcessed: ["synthetic-text"],
+    syntheticStagedProcessed: [],
+  };
+  const ctx = {
+    id: { equals: (name) => name === api.AUTOMATIC_UPLOAD_WAKEUP },
+    storage: {
+      async getAlarm() {
+        return alarm;
+      },
+      async setAlarm(value) {
+        alarm = value;
+      },
+      async get(key) {
+        return memory.get(key);
+      },
+      async put(key, value) {
+        memory.set(key, value);
+      },
+    },
+  };
+  await new api.RoutineFire(ctx, env).alarm();
+  assert.ok(alarm, "queued text receives another wake without a new upload");
 });
 
 test("actual authenticated upload notifies only after durable save; rejected upload and status GET never wake work", async (t) => {

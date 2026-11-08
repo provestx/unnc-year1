@@ -264,7 +264,7 @@ test("large staging route enforces real account and private course checks", asyn
   assert.equal(writes, 0);
 });
 
-test("90 MB synthetic file passes client, authenticated routes, D1 and local R2 staging", async (t) => {
+test("two accounts stage 90 MB files concurrently through authenticated routes and local R2", async (t) => {
   const mf = new Miniflare({
     modules: true,
     script: "export default {fetch(){return new Response('synthetic')}}",
@@ -313,36 +313,72 @@ test("90 MB synthetic file passes client, authenticated routes, D1 and local R2 
   for (let offset = 0; offset < bytes; offset += part.length)
     chunks.push(part.subarray(0, Math.min(part.length, bytes - offset)));
   const file = new File(chunks, "synthetic.pdf", { type: "application/pdf" });
-  const originalFetch = globalThis.fetch;
-  try {
-    globalThis.fetch = async (url, init) => {
-      const headers = { ...init.headers };
-      delete headers["X-Workbench-CSRF"];
-      // A browser/network edge supplies this header for fixed-length binary
-      // bodies; Node's in-process Request fixture does not add it by itself.
-      if (init.body instanceof ArrayBuffer)
-        headers["Content-Length"] = String(init.body.byteLength);
-      const request = await f.request(ALICE, String(url), {
-        method: init.method,
-        form: init.body,
-        headers,
-      });
-      return api.cloudRequest(request, f.env);
-    };
-    const progress = await api.stageLargeUpload(file, {
-      operationId: crypto.randomUUID(),
-      courseId: COURSE_ID,
-      generateExercises: false,
-      reviewBeforeArchive: true,
-      csrfToken: "fixture",
-      signal: new AbortController().signal,
+  const arrivals = new Set();
+  let releaseParts;
+  const bothAtFirstPart = new Promise((resolve) => (releaseParts = resolve));
+  t.after(() => releaseParts());
+  const actorFetch = (actor) => async (url, init) => {
+    const headers = { ...init.headers };
+    delete headers["X-Workbench-CSRF"];
+    // A browser/network edge supplies this header for fixed-length binary
+    // bodies; Node's in-process Request fixture does not add it by itself.
+    if (init.body instanceof ArrayBuffer)
+      headers["Content-Length"] = String(init.body.byteLength);
+    if (String(url).endsWith("/large-part") && !arrivals.has(actor)) {
+      arrivals.add(actor);
+      if (arrivals.size === 2) releaseParts();
+      await Promise.race([
+        bothAtFirstPart,
+        new Promise((_, reject) =>
+          setTimeout(
+            () => reject(Error("both accounts did not reach upload")),
+            30000,
+          ).unref(),
+        ),
+      ]);
+    }
+    const request = await f.request(actor, String(url), {
+      method: init.method,
+      form: init.body,
+      headers,
     });
-    assert.equal(progress.state, "verified");
-    assert.equal(progress.byteLength, bytes);
-    assert.equal(progress.completedParts, 18);
-  } finally {
-    globalThis.fetch = originalFetch;
+    return api.cloudRequest(request, f.env);
+  };
+  const progress = await Promise.all(
+    [ALICE, BOB].map((actor) =>
+      api.stageLargeUpload(file, {
+        operationId: crypto.randomUUID(),
+        courseId: COURSE_ID,
+        generateExercises: false,
+        reviewBeforeArchive: true,
+        csrfToken: "fixture",
+        signal: new AbortController().signal,
+        fetch: actorFetch(actor),
+      }),
+    ),
+  );
+  assert.equal(arrivals.size, 2);
+  assert.notEqual(progress[0].operationId, progress[1].operationId);
+  for (const result of progress) {
+    assert.equal(result.state, "verified");
+    assert.equal(result.byteLength, bytes);
+    assert.equal(result.completedParts, 18);
   }
+  for (const [actor, result] of [
+    [ALICE, progress[0]],
+    [BOB, progress[1]],
+  ]) {
+    const own = await f.call(
+      actor,
+      "/intake/large-status?operationId=" + result.operationId,
+    );
+    assert.equal(own.status, 200);
+  }
+  const crossAccount = await f.call(
+    BOB,
+    "/intake/large-status?operationId=" + progress[0].operationId,
+  );
+  assert.notEqual(crossAccount.status, 200);
 });
 
 test("verified staged PDF publishes once and preserves the owner and operation", async (t) => {

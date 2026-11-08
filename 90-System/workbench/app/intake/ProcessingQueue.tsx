@@ -1110,7 +1110,10 @@ export function ProcessingQueue({
                                                   : item.errorCode ===
                                                       "PDF_PASSWORD_REQUIRED"
                                                     ? "PDF 需要密码才能读取。请先在本机解锁，再选择解锁后的文件上传。"
-                                                    : "处理未完成。可以更新状态，或移除此条待处理记录。"
+                                                    : item.errorCode ===
+                                                        "UNSAFE_OUTPUT"
+                                                      ? "未能生成可用整理内容：可能未识别到文字，或结果未通过校验。可核对原件并手动处理。"
+                                                      : "处理未完成。可以更新状态，或移除此条待处理记录。"
                                               : "处理结果待查看。"}
                             </p>
                           )}

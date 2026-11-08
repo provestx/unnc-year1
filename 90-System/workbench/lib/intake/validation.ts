@@ -421,13 +421,26 @@ export class StrictDraftValidator implements DraftValidationPort {
   async validate(raw: unknown, input: DraftInput): Promise<AiDraft> {
     validateDraftInput(input, INTAKE_AI_LIMITS.parsedCharacters);
     boundedOutput(raw, "UNSAFE_OUTPUT");
-    if (
+    // The model may include questions even when none were requested. Discard
+    // that optional field before schema validation; the raw response still
+    // passes the global size/text guards, and all retained fields still pass
+    // the same source and business validation.
+    const candidate =
+      input.generateExercises === false &&
+      input.generationIntent !== "recall_questions" &&
       raw &&
       typeof raw === "object" &&
       !Array.isArray(raw) &&
-      Array.isArray((raw as Record<string, unknown>).recallQuestions)
+      Object.hasOwn(raw, "recallQuestions")
+        ? { ...(raw as Record<string, unknown>), recallQuestions: [] }
+        : raw;
+    if (
+      candidate &&
+      typeof candidate === "object" &&
+      !Array.isArray(candidate) &&
+      Array.isArray((candidate as Record<string, unknown>).recallQuestions)
     ) {
-      const supplied = (raw as Record<string, unknown>)
+      const supplied = (candidate as Record<string, unknown>)
         .recallQuestions as unknown[];
       if (
         supplied.length > 8 &&
@@ -436,7 +449,7 @@ export class StrictDraftValidator implements DraftValidationPort {
         input.generationIntent !== "recall_questions"
       ) {
         const base = await this.validate(
-          { ...(raw as Record<string, unknown>), recallQuestions: [] },
+          { ...(candidate as Record<string, unknown>), recallQuestions: [] },
           input,
         );
         const retained: NonNullable<AiDraft["recallQuestions"]> = [];
@@ -470,29 +483,27 @@ export class StrictDraftValidator implements DraftValidationPort {
         return base;
       }
     }
-    let parsed = aiDraftSchema.safeParse(raw);
+    let parsed = aiDraftSchema.safeParse(candidate);
     if (!parsed.success && input.generationIntent !== "recall_questions") {
       const material =
         input.generateExercises === false
           ? null
-          : withoutOutOfBoundsRecall(raw, parsed.error.issues);
+          : withoutOutOfBoundsRecall(candidate, parsed.error.issues);
       if (material) parsed = aiDraftSchema.safeParse(material);
       if (
         !parsed.success &&
         (input.generateExercises !== false ||
           parsed.error.issues.every((issue) => issue.path[0] === "tasks"))
       ) {
-        const partial = withoutInvalidOptionalItems(raw, parsed.error.issues);
+        const partial = withoutInvalidOptionalItems(
+          candidate,
+          parsed.error.issues,
+        );
         if (partial) parsed = aiDraftSchema.safeParse(partial);
       }
     }
     if (!parsed.success)
       unsafeModelSchema("business_schema", parsed.error.issues);
-    if (
-      input.generateExercises === false &&
-      parsed.data.recallQuestions?.length
-    )
-      fail("UNSAFE_OUTPUT", "business_question");
     const classification = parsed.data.classification;
     const classifiedCourse =
       classification.courseId === null

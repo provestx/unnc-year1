@@ -15,6 +15,7 @@ import {
   acquireAutomaticRunner,
   automaticRunnerChecks,
   releaseAutomaticRunner,
+  secondaryHasWorkWindow,
   type AutomaticRunnerLease,
 } from "./automatic-runner-lease";
 import type { IntakeRepository } from "./repository";
@@ -61,20 +62,79 @@ export async function runAutomaticUploads(
         1,
         primary,
       );
-    const selected = secondary ? candidates : candidates.slice(0, 1);
-    const results = await Promise.allSettled(
-      selected.map((candidate, index) =>
-        runOneAutomaticUpload(
-          repository,
-          service,
-          candidate,
-          index === 0 ? primary : secondary!,
-          index === 0,
-          stagedOnly,
-          fenceReady,
-        ),
-      ),
+    const selected = secondary ? [...candidates] : candidates.slice(0, 1);
+    const first = runOneAutomaticUpload(
+      repository,
+      service,
+      selected[0],
+      primary,
+      true,
+      stagedOnly,
+      fenceReady,
     );
+    let firstFinished = false;
+    const firstDone = first.then(
+      () => {
+        firstFinished = true;
+      },
+      () => {
+        firstFinished = true;
+      },
+    );
+    // A second upload may arrive after this cohort acquired its primary.
+    // A separate wakeup cannot take that lease, so the owner briefly looks
+    // for new work while its first task is active and keeps both leases until
+    // both tasks finish. No extra slot is used before the reviewed fence.
+    if (!secondary && fenceReady && !stagedOnly && !scope) {
+      try {
+        while (!firstFinished) {
+          if (!secondaryHasWorkWindow(primary)) break;
+          await Promise.race([
+            firstDone,
+            new Promise<void>((resolve) => setTimeout(resolve, 2000)),
+          ]);
+          if (firstFinished) break;
+          if (!secondaryHasWorkWindow(primary)) break;
+          const next = (
+            await repository.automaticCandidates(new Date(), 2, true)
+          ).find(
+            (candidate) =>
+              candidate.status.intakeId !== selected[0].status.intakeId,
+          );
+          if (!next || firstFinished) continue;
+          if (!secondaryHasWorkWindow(primary)) break;
+          secondary = await acquireAutomaticRunner(
+            repository.db,
+            new Date(),
+            1,
+            primary,
+          );
+          if (secondary) {
+            selected.push(next);
+            break;
+          }
+        }
+      } catch (error) {
+        // Polling failure must not release the primary while its task runs.
+        logIntakeFailure("intake_dispatch", error);
+      }
+    }
+    const results = await Promise.allSettled([
+      first,
+      ...(secondary && selected[1]
+        ? [
+            runOneAutomaticUpload(
+              repository,
+              service,
+              selected[1],
+              secondary,
+              false,
+              stagedOnly,
+              fenceReady,
+            ),
+          ]
+        : []),
+    ]);
     const failure = results.find((result) => result.status === "rejected");
     if (failure?.status === "rejected") throw failure.reason;
     // Keep the primary lease across both tasks and deferred archive; the
@@ -226,6 +286,9 @@ async function runOneAutomaticUpload(
           : job?.state === "complete"
             ? "archive"
             : null;
+      // A secondary inherits the primary's expiry. Leave the work queued for
+      // a fresh cohort if a full bounded step and its settlement do not fit.
+      if (!secondaryHasWorkWindow(runner)) break;
       // Only the primary slot updates the shared confirmation snapshot.
       if (stage === "archive" && !primary) break;
       if (stage !== "parse" && record.visualPreparation?.state === "collecting")
@@ -254,6 +317,10 @@ async function runOneAutomaticUpload(
           authority = await authorizeAutomaticIntake(repository, currentRecord);
         }
       }
+      if (!secondaryHasWorkWindow(runner)) {
+        await finish(currentRecord, "queued");
+        break;
+      }
       if (stage === "parse")
         await measureIntake("parse_total", true, () =>
           service.parseAutomatic(authority, currentRecord),
@@ -273,6 +340,13 @@ async function runOneAutomaticUpload(
         )
           await measureIntake("recognize_total", true, () =>
             service.continueAutomaticVisualBatches(authority, currentRecord),
+          );
+        else if (
+          currentRecord.textBatches &&
+          currentRecord.status.modelJob?.state === "queued"
+        )
+          await measureIntake("recognize_total", true, () =>
+            service.continueAutomaticTextBatches(authority, currentRecord),
           );
         else
           await measureIntake("recognize_total", true, () =>
