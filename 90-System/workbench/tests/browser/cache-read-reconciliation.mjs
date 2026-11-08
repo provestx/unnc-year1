@@ -28,8 +28,8 @@ test(
  import{clearDeviceResults,deviceReadEpoch}from'./lib/device-result-cache.ts';
  const A='11111111-1111-4111-8111-111111111111';
  const principal={kind:'account',accountId:A,dataOwner:A,username:'fixture',role:'user',grantRevision:'fixture-v1',capabilities:['own:learning:read','own:learning:write','own:learning:grade','own:uploads:write','own:intake:confirm']};
- window.reads=0;window.posts=0;window.releases=[];
- window.fetch=(url,init)=>{if(init?.method==='POST')window.posts++;if(String(url).includes('/intake/')&&!String(url).includes('/intake/queue'))return Promise.resolve(new Response(JSON.stringify({contractVersion:'unnc-stage2-v1',items:[],nextCursor:null}),{headers:{'Content-Type':'application/json'}}));window.reads++;return new Promise(resolve=>window.releases.push(()=>resolve(new Response(JSON.stringify(String(url).includes('/intake/queue')?{contractVersion:'unnc-stage2-v1',items:[],nextCursor:null}:{contractVersion:'unnc-stage2-v1',history:[],remaining:{day:'2026-10-25',questions:87,practiceCostMicros:0,dailyCostMicros:0,totalCostMicros:0}}),{headers:{'Content-Type':'application/json'}}))))};
+ window.reads=0;window.posts=0;window.releases=[];window.queueItems=[];
+ window.fetch=(url,init)=>{if(init?.method==='POST')window.posts++;if(String(url).includes('/intake/')&&!String(url).includes('/intake/queue'))return Promise.resolve(new Response(JSON.stringify({contractVersion:'unnc-stage2-v1',items:[],nextCursor:null}),{headers:{'Content-Type':'application/json'}}));window.reads++;const queueSnapshot=structuredClone(window.queueItems);return new Promise(resolve=>window.releases.push(()=>resolve(new Response(JSON.stringify(String(url).includes('/intake/queue')?{contractVersion:'unnc-stage2-v1',items:queueSnapshot,nextCursor:null}:{contractVersion:'unnc-stage2-v1',history:[],remaining:{day:'2026-10-25',questions:87,practiceCostMicros:0,dailyCostMicros:0,totalCostMicros:0}}),{headers:{'Content-Type':'application/json'}}))))};
  function Probe({resource}){const[value,set,begin]=useRetainedState('materials:probe:'+resource,{n:0});useEffect(()=>{window.probe={set,begin};window.ready=true},[set,begin]);return <output id='probe'>{value.n}</output>}
  const root=createRoot(document.getElementById('root'));
  window.render=(scope='A',resource='one',show=true)=>root.render(<StrictMode><ViewReadCacheProvider scope={scope} accountId={A}>{show&&<Probe resource={resource}/>}</ViewReadCacheProvider></StrictMode>);
@@ -131,6 +131,46 @@ test(
       0,
     );
     assert.equal(await page.evaluate(() => window.reads), 3);
+    assert.equal(await page.evaluate(() => window.posts), 0);
+    // A confirmation arrives while an older queue GET is still pending. The
+    // old snapshot must not win, and the event must schedule a later read.
+    await page.evaluate(() => localStorage.clear());
+    await page.goto(origin + "/queue");
+    await page.waitForFunction(() => window.reads === 1);
+    await page.evaluate(() => {
+      window.queueItems = [
+        {
+          intakeId: "22222222-2222-4222-8222-222222222222",
+          filename: "Synthetic archived.pdf",
+          courseId: "33333333-3333-4333-8333-333333333333",
+          courseName: "Synthetic course",
+          uploadedAt: "2026-11-08T00:00:00Z",
+          updatedAt: "2026-11-08T00:00:00Z",
+          generateExercises: false,
+          state: "archived",
+          stage: null,
+          errorCode: null,
+          materialVersionId: "44444444-4444-4444-8444-444444444444",
+          reviewRequired: false,
+        },
+      ];
+      window.dispatchEvent(
+        new CustomEvent("workbench-background-confirmation-settled", {
+          detail: {
+            accountId: "11111111-1111-4111-8111-111111111111",
+            confirmed: true,
+          },
+        }),
+      );
+      window.releases[0]();
+    });
+    await page.waitForFunction(() => window.reads === 2);
+    assert.equal(
+      await page.getByText("队列里还没有资料", { exact: true }).count(),
+      0,
+    );
+    await page.evaluate(() => window.releases[1]());
+    await page.getByText("Synthetic archived.pdf", { exact: true }).waitFor();
     assert.equal(await page.evaluate(() => window.posts), 0);
     await page.goto(origin + "/probe");
     await page.waitForFunction(() => window.ready);

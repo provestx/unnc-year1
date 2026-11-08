@@ -267,10 +267,8 @@ export function ProcessingQueue({
     scope: reviewCacheScope,
     values: new Map<string, IntakeStatus>(),
   });
-  const [page, , beginPageRead] = useRetainedState<UploadQueuePage | null>(
-    "queue:page",
-    null,
-  );
+  const [page, setPage, beginPageRead] =
+    useRetainedState<UploadQueuePage | null>("queue:page", null);
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const [filter, setFilter] = useRetainedState("ui:queue:filter", "all");
@@ -319,6 +317,7 @@ export function ProcessingQueue({
     mounted = useRef(true),
     reading = useRef<number | null>(null),
     revision = useRef(0);
+  const pendingRefresh = useRef(false);
   const queueWindow = useRef({
     pages: Math.max(1, Math.ceil((page?.items.length ?? 0) / 20)),
     oldestId: page?.items.at(-1)?.intakeId ?? null,
@@ -339,10 +338,14 @@ export function ProcessingQueue({
   const invalidateReads = useCallback(() => {
     revision.current++;
     reading.current = null;
+    pendingRefresh.current = false;
   }, []);
   const refresh = useCallback(
-    async (cursor?: string) => {
-      if (reading.current !== null) return;
+    async function readQueue(cursor?: string) {
+      if (reading.current !== null) {
+        if (!cursor) pendingRefresh.current = true;
+        return;
+      }
       const request = ++revision.current;
       reading.current = request;
       setBusy(true);
@@ -420,11 +423,51 @@ export function ProcessingQueue({
             "队列读取失败，请重试。已读取的状态仍保留；刷新只读取进度，不会重新识别或扣额。",
           );
       } finally {
-        if (reading.current === request) reading.current = null;
+        const wasCurrent = reading.current === request;
+        if (wasCurrent) reading.current = null;
         if (mounted.current && request === revision.current) setBusy(false);
+        if (wasCurrent && mounted.current && pendingRefresh.current) {
+          pendingRefresh.current = false;
+          void readQueue();
+        }
       }
     },
     [client, beginPageRead],
+  );
+  const refreshAfterChange = useCallback(() => {
+    if (reading.current !== null) {
+      // Discard a snapshot begun before the confirmed mutation and follow it
+      // with exactly one fresh read when the current request settles.
+      revision.current++;
+      pendingRefresh.current = true;
+    } else void refresh();
+  }, [refresh]);
+  const updateConfirmedItem = useCallback(
+    (
+      intakeId: string,
+      state: "archived" | "cancelled",
+      materialVersionId?: string,
+    ) => {
+      setPage((current) =>
+        current
+          ? {
+              ...current,
+              items: current.items.map((item) =>
+                item.intakeId === intakeId
+                  ? {
+                      ...item,
+                      state,
+                      stage: null,
+                      errorCode: null,
+                      materialVersionId: materialVersionId ?? null,
+                    }
+                  : item,
+              ),
+            }
+          : current,
+      );
+    },
+    [setPage],
   );
   useEffect(() => {
     mounted.current = true;
@@ -447,8 +490,10 @@ export function ProcessingQueue({
         detail?.accountId !== principal.accountId
       )
         return;
-      if (detail.confirmed) onArchived();
-      void refresh();
+      if (detail.confirmed) {
+        onArchived();
+        refreshAfterChange();
+      } else void refresh();
     };
     window.addEventListener("workbench-background-upload-received", changed);
     window.addEventListener(
@@ -465,7 +510,7 @@ export function ProcessingQueue({
         changed,
       );
     };
-  }, [principal, refresh, onArchived]);
+  }, [principal, refresh, refreshAfterChange, onArchived]);
   const hasRunningItems =
     page?.items.some((item) => ["queued", "processing"].includes(item.state)) ??
     false;
@@ -581,14 +626,14 @@ export function ProcessingQueue({
       } else if (current.state === "cancelled") {
         if (current.draft) throw new IntakeClientError("INVALID_RESPONSE");
         changeAttempt(intakeId, null);
+        updateConfirmedItem(intakeId, "cancelled");
         setNotice("此条待处理记录已移除，原件按原暂存期限保留。");
         if (review === intakeId) {
           protectReview(false);
           setReviewOpen(false);
           setReview(null);
         }
-        invalidateReads();
-        void refresh();
+        refreshAfterChange();
       } else if (attempt.confirmed) {
         changeAttempt(intakeId, null);
         setCancelErrors((previous) => ({
@@ -661,6 +706,8 @@ export function ProcessingQueue({
         if (confirmed.state === "cancelled" && confirmed.draft)
           throw new IntakeClientError("INVALID_RESPONSE");
         changeAttempt(intakeId, null);
+        if (confirmed.state === "cancelled")
+          updateConfirmedItem(intakeId, "cancelled");
         if (review === intakeId && confirmed.state === "cancelled") {
           protectReview(false);
           setReviewOpen(false);
@@ -671,8 +718,7 @@ export function ProcessingQueue({
             ? "已移出待处理列表。原件按原暂存期限保留。"
             : "原移除已确认，但记录随后发生变化，请查看最新状态。",
         );
-        invalidateReads();
-        void refresh();
+        refreshAfterChange();
       }
     } catch (failure) {
       if (!mounted.current || accountRef.current !== journalAccount) return;
@@ -697,9 +743,9 @@ export function ProcessingQueue({
           if (!mounted.current || accountRef.current !== journalAccount) return;
           if (current.state === "cancelled" && !current.draft) {
             changeAttempt(intakeId, null);
+            updateConfirmedItem(intakeId, "cancelled");
             setNotice("此条待处理记录已移除，原件按原暂存期限保留。");
-            invalidateReads();
-            void refresh();
+            refreshAfterChange();
             return;
           }
         } catch {
@@ -1547,12 +1593,17 @@ export function ProcessingQueue({
               }}
               onProtectionChange={protectReview}
               onCommitted={(receipt) => {
+                updateConfirmedItem(
+                  receipt.intakeId,
+                  "archived",
+                  receipt.materialVersionId,
+                );
                 setArchivedVersion(receipt.materialVersionId);
                 protectReview(false);
                 setReviewOpen(false);
                 setReview(null);
                 onArchived();
-                void refresh();
+                refreshAfterChange();
               }}
             />
           </div>
