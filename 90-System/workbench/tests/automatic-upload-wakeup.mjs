@@ -149,6 +149,35 @@ test("notification awaits persistence, skips rejected/unrelated requests, and le
   assert.equal(await receipt.text(), "saved");
 });
 
+test("a successful large-file publish wakes the runner, but a rejected one does not", async (t) => {
+  const { api } = await bundle(t);
+  let wakes = 0;
+  const namespace = {
+    idFromName: (name) => name,
+    get: () => ({
+      async scheduleAutomaticUploads() {
+        wakes++;
+      },
+    }),
+  };
+  const request = new Request(
+    "https://synthetic.invalid/api/local/v2/intake/large-publish",
+    { method: "POST" },
+  );
+  await api.notifyAutomaticUploadWakeup(
+    request,
+    new Response(null, { status: 403 }),
+    namespace,
+  );
+  assert.equal(wakes, 0);
+  await api.notifyAutomaticUploadWakeup(
+    request,
+    new Response(null, { status: 200 }),
+    namespace,
+  );
+  assert.equal(wakes, 1);
+});
+
 test("queued question generation wakes the upload runner without consuming its response", async (t) => {
   const { api } = await bundle(t);
   let wakes = 0;
@@ -340,6 +369,63 @@ test("an upload alarm runs at most one additional staged pass after the first pa
     ["automatic", "* * * * *"],
     ["automatic-staged", "* * * * *"],
   ]);
+});
+
+test("late large publish persists a wake and is picked up after the active pass", async (t) => {
+  const { api } = await bundle(t);
+  const events = [];
+  let finishFirst,
+    markStarted,
+    alarm = null;
+  const first = new Promise((resolve) => (finishFirst = resolve));
+  const started = new Promise((resolve) => (markStarted = resolve));
+  const env = {
+    ROUTINE_FIRE: { idFromName: (name) => name },
+    syntheticProcessed: first,
+    syntheticStagedProcessed: ["later"],
+    DB: {
+      prepare() {
+        return {
+          bind(...args) {
+            return {
+              async run() {
+                events.push(args);
+                if (args[0] === "automatic") markStarted();
+              },
+              async first() {
+                return null;
+              },
+            };
+          },
+        };
+      },
+    },
+  };
+  const ctx = {
+    id: { equals: (name) => name === api.AUTOMATIC_UPLOAD_WAKEUP },
+    storage: {
+      async getAlarm() {
+        return alarm;
+      },
+      async setAlarm(value) {
+        alarm = value;
+      },
+    },
+  };
+  const instance = new api.RoutineFire(ctx, env);
+  const active = instance.alarm();
+  await started;
+  await api.notifyAutomaticUploadWakeup(
+    new Request("https://synthetic.invalid/api/local/v2/intake/large-publish", {
+      method: "POST",
+    }),
+    new Response(null, { status: 200 }),
+    { idFromName: (name) => name, get: () => instance },
+  );
+  assert.ok(alarm, "the wake remains persisted while the first pass runs");
+  finishFirst(["first"]);
+  await active;
+  assert.ok(events.some(([kind]) => kind === "automatic-staged"));
 });
 
 test("actual authenticated upload notifies only after durable save; rejected upload and status GET never wake work", async (t) => {

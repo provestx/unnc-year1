@@ -42,7 +42,8 @@ function scannedPages(count, mixed = false) {
     content = "q 100 0 0 100 20 20 cm /Im0 Do Q\n";
   const fontId = count + 5,
     textId = count + 6,
-    text = "BT /F1 12 Tf 20 100 Td (Mixed source text) Tj ET\n";
+    text =
+      "BT /F1 6 Tf 10 170 Td (Mixed source text: Limits and continuity) Tj 0 -12 Td (A function is continuous when its limit equals its value.) Tj 0 -12 Td (Example: evaluate the limit by substitution.) Tj 0 -12 Td (Review: explain why the function is continuous.) Tj ET\n";
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     `<< /Type /Pages /Kids [${Array.from({ length: count }, (_, i) => `${i + 3} 0 R`).join(" ")}] /Count ${count} >>`,
@@ -104,6 +105,8 @@ test("bounded page ranges render later scan and text pages without changing lega
   assert.equal(parsed.sha256, sha);
   assert.equal(parsed.pages.length, 10);
   assert.match(parsed.pages[8].text, /Mixed source text/);
+  assert.match(parsed.pages[8].text, /limit equals its value/);
+  assert.match(parsed.pages[8].text, /evaluate the limit by substitution/);
   assert.equal(parsed.pages[9].text.trim(), "");
   assert.deepEqual(
     parsed.visuals.map((item) => item.page),

@@ -15,6 +15,7 @@ import {
   acquireAutomaticRunner,
   automaticRunnerChecks,
   releaseAutomaticRunner,
+  secondaryHasWorkWindow,
   type AutomaticRunnerLease,
 } from "./automatic-runner-lease";
 import type { IntakeRepository } from "./repository";
@@ -87,11 +88,13 @@ export async function runAutomaticUploads(
     if (!secondary && fenceReady && !stagedOnly && !scope) {
       try {
         while (!firstFinished) {
+          if (!secondaryHasWorkWindow(primary)) break;
           await Promise.race([
             firstDone,
             new Promise<void>((resolve) => setTimeout(resolve, 2000)),
           ]);
           if (firstFinished) break;
+          if (!secondaryHasWorkWindow(primary)) break;
           const next = (
             await repository.automaticCandidates(new Date(), 2, true)
           ).find(
@@ -99,6 +102,7 @@ export async function runAutomaticUploads(
               candidate.status.intakeId !== selected[0].status.intakeId,
           );
           if (!next || firstFinished) continue;
+          if (!secondaryHasWorkWindow(primary)) break;
           secondary = await acquireAutomaticRunner(
             repository.db,
             new Date(),
@@ -282,6 +286,9 @@ async function runOneAutomaticUpload(
           : job?.state === "complete"
             ? "archive"
             : null;
+      // A secondary inherits the primary's expiry. Leave the work queued for
+      // a fresh cohort if a full bounded step and its settlement do not fit.
+      if (!primary && !secondaryHasWorkWindow(runner)) break;
       // Only the primary slot updates the shared confirmation snapshot.
       if (stage === "archive" && !primary) break;
       if (stage !== "parse" && record.visualPreparation?.state === "collecting")
@@ -309,6 +316,10 @@ async function runOneAutomaticUpload(
           currentRecord = rebound;
           authority = await authorizeAutomaticIntake(repository, currentRecord);
         }
+      }
+      if (!primary && !secondaryHasWorkWindow(runner)) {
+        await finish(currentRecord, "queued");
+        break;
       }
       if (stage === "parse")
         await measureIntake("parse_total", true, () =>

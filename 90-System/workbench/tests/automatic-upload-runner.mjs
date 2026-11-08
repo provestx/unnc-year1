@@ -523,6 +523,98 @@ test("automatic intake with over 200 courses keeps selected course and requires 
 });
 
 for (const runtime of ["SQLite", "D1"]) {
+  test(`${runtime}: near-expiry primary does not start another scan or resend an unknown attempt`, async (t) => {
+    const f = await setup(t, runtime);
+    const migration = fs
+      .readFileSync(
+        path.resolve(
+          import.meta.dirname,
+          "../cloud/migrations/0012-ai-daily-usage.sql",
+        ),
+        "utf8",
+      )
+      .replace(/^--.*$/gm, "")
+      .replace(
+        "CREATE TABLE ai_daily_usage",
+        "CREATE TABLE IF NOT EXISTS ai_daily_usage",
+      );
+    for (const statement of migration
+      .split(";")
+      .map((item) => item.trim())
+      .filter(Boolean))
+      await f.run(
+        statement.replace("CREATE INDEX ", "CREATE INDEX IF NOT EXISTS "),
+      );
+    const prior = await f.upload(true, COURSE_ID, ALICE);
+    const record = await f.repository.load(prior.intakeId);
+    record.status.modelJob = {
+      operationId: crypto.randomUUID(),
+      state: "unknown",
+      revision: record.status.revision,
+      attempt: record.status.attempt,
+    };
+    await f.persist(record);
+    const attempt = crypto.randomUUID();
+    await f.DB.prepare(
+      "INSERT INTO material_model_calls(attempt_id,intake_id,state,payload) VALUES(?,?,?,?)",
+    )
+      .bind(attempt, prior.intakeId, "unknown", "{}")
+      .run();
+    await f.DB.prepare(
+      "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,state) VALUES(?,?,?,?,?,0,1000000,'unknown')",
+    )
+      .bind(attempt, "2026-11-04", `native:${ALICE}`, "upload", "a".repeat(64))
+      .run();
+    const next = await f.upload(true, COURSE_ID, BOB);
+    const primary = await f.api.acquireAutomaticRunner(
+      f.DB,
+      new Date(Date.now() - 160000),
+    );
+    assert.ok(primary);
+    const expiry = Date.parse(primary.until);
+    assert.equal(f.api.secondaryHasWorkWindow(primary, expiry - 150000), true);
+    assert.equal(f.api.secondaryHasWorkWindow(primary, expiry - 149999), false);
+    try {
+      assert.equal(
+        await f.api.acquireAutomaticRunner(f.DB, new Date(), 1, primary),
+        null,
+      );
+      assert.deepEqual(
+        await f.api.runAutomaticUploads(f.repository, f.direct, false),
+        [],
+      );
+      assert.equal(f.calls(), 0);
+      assert.equal(
+        (await f.repository.load(prior.intakeId)).status.modelJob.state,
+        "unknown",
+      );
+    } finally {
+      await f.api.releaseAutomaticRunner(f.DB, primary);
+    }
+    await f.runAutomatic();
+    assert.equal(f.calls(), 1, "only the distinct upload was dispatched");
+    assert.equal(
+      (await f.repository.load(prior.intakeId)).status.modelJob.state,
+      "unknown",
+    );
+    assert.equal(
+      (await f.repository.load(next.intakeId)).status.state,
+      "committed",
+    );
+    const usage = await f.DB.prepare(
+      "SELECT state,reserved_cost_micros,charged_cost_micros FROM ai_daily_usage WHERE attempt_id=?",
+    )
+      .bind(attempt)
+      .first();
+    assert.deepEqual(
+      { ...usage },
+      {
+        state: "unknown",
+        reserved_cost_micros: 1000000,
+        charged_cost_micros: null,
+      },
+    );
+  });
   for (const [kind, secondActor] of [
     ["same account", ALICE],
     ["another account", BOB],

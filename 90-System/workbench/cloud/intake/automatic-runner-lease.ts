@@ -26,6 +26,15 @@ const leaseSchema = z
   })
   .strict();
 export type AutomaticRunnerLease = z.infer<typeof leaseSchema>;
+// One parse or model step may use the full 120-second service timeout.
+// Leave an additional 30 seconds for guards and recording its result.
+export const SECONDARY_MIN_WORK_WINDOW_MS = 150000;
+export function secondaryHasWorkWindow(
+  lease: AutomaticRunnerLease,
+  now = Date.now(),
+): boolean {
+  return Date.parse(lease.until) - now >= SECONDARY_MIN_WORK_WINDOW_MS;
+}
 
 export async function acquireAutomaticRunner(
   db: D1Database,
@@ -33,7 +42,13 @@ export async function acquireAutomaticRunner(
   slot: 0 | 1 = 0,
   primary?: AutomaticRunnerLease,
 ): Promise<AutomaticRunnerLease | null> {
-  if (slot === 1 && (!(await parallelIntakeReady(db)) || !primary)) return null;
+  if (
+    slot === 1 &&
+    (!(await parallelIntakeReady(db)) ||
+      !primary ||
+      !secondaryHasWorkWindow(primary, now.getTime()))
+  )
+    return null;
   const key = slot === 0 ? KEY : SECOND_KEY;
   const row = await db
     .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
@@ -60,8 +75,7 @@ export async function acquireAutomaticRunner(
   const primaryPayload = primary
     ? JSON.stringify(leaseSchema.parse(primary))
     : null;
-  const parentCheck =
-    "EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=? AND julianday(json_extract(payload,'$.until'))>julianday('now'))";
+  const parentCheck = `EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=? AND julianday(json_extract(payload,'$.until'))>=julianday('now','+${SECONDARY_MIN_WORK_WINDOW_MS / 1000} seconds'))`;
   const result =
     slot === 1
       ? row
