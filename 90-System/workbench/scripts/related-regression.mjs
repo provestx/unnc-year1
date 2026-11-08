@@ -464,6 +464,10 @@ export async function resolveReleaseBaseline({ fetcher = fetch } = {}) {
 
 const browserDomains = [
   [
+    /^(?:app\/(?:globals\.css|paper-workbench\.css|page\.tsx|account\/today-calendar\.css)|components\/ui\/sidebar\.tsx)$/i,
+    ["calendar-layout-stability"],
+  ],
+  [
     /^(?:app\/(?:page\.tsx|today-workspace\.css|account\/(?:AccountToday|ContinueLearning)\.tsx)|cloud\/learning\/(?:repository|service)\.ts|lib\/learning\/(?:client|continuation|domain)\.ts)$/i,
     ["today-first-paint", "learning-continuation"],
   ],

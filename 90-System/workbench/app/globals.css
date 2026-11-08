@@ -19,6 +19,10 @@
   scrollbar-gutter: stable;
 }
 
+html {
+  scrollbar-gutter: stable;
+}
+
 :root {
   --font-study-sans:
     ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",

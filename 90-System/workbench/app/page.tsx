@@ -103,13 +103,28 @@ import "./course-workspace.css";
 import "./practice-workspace.css";
 import "./today-workspace.css";
 import "./paper-workbench.css";
+function LazyViewFallback() {
+  return (
+    <div
+      role="status"
+      aria-label="正在加载…"
+      className="lazy-view-loading min-h-[420px] p-6 space-y-4 motion-safe:animate-pulse"
+    >
+      <p className="sr-only">正在加载…</p>
+      <div className="h-8 w-48 rounded-md bg-muted/70" />
+      <div className="h-28 w-full rounded-xl bg-muted/40" />
+      <div className="h-44 w-full rounded-xl bg-muted/30" />
+    </div>
+  );
+}
+
 function lazyView<P extends object>(
   load: () => Promise<{ default: ComponentType<P> }>,
 ) {
   const View = lazy(load);
   return function LazyView(props: P) {
     return (
-      <Suspense fallback={<p role="status">正在加载…</p>}>
+      <Suspense fallback={<LazyViewFallback />}>
         <View {...props} />
       </Suspense>
     );
