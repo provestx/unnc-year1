@@ -2131,7 +2131,7 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.notEqual(r.status.state, "committed");
     assert.equal(r.draft, null);
     assert.equal(
-      f.api.automaticQueueItem(r, new Date(Date.now() + 180000)).state,
+      f.api.automaticQueueItem(r, new Date(Date.now() + 240000)).state,
       "unknown",
     );
     await f.runAutomatic();

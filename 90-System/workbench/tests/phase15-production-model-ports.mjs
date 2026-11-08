@@ -3478,12 +3478,32 @@ test("D1: prepared mixed PDF batch uses stored visuals and immutable version wit
 test("D1: parallel users retain billing and isolation through large PDF rebind and recovery", async (t) => {
   const emptyScan = process.env.INTAKE_SYNTHETIC_EMPTY_SCAN === "1";
   const slowPreflight = process.env.INTAKE_SYNTHETIC_SLOW_PREFLIGHT === "1";
+  const slowTimeline = process.env.INTAKE_SYNTHETIC_SLOW_TIMELINE === "1";
   const { mixedPdfPages } = await import("./fixtures/synthetic-large-pdf.mjs");
   const { createLargePdfServer } =
     await import("../services/large-pdf/server.mjs");
   const fs = await import("node:fs");
   const f = await setup(t);
   let clockOffset = 0;
+  let planningDelayed = false,
+    responseDelayed = false;
+  if (slowTimeline) {
+    const digest = crypto.subtle.digest.bind(crypto.subtle);
+    crypto.subtle.digest = async (algorithm, data) => {
+      if (
+        !planningDelayed &&
+        data.byteLength < 2000 &&
+        Buffer.from(data).includes(Buffer.from("unnc-intake-visual-batch-v1"))
+      ) {
+        planningDelayed = true;
+        clockOffset += 25000;
+      }
+      return digest(algorithm, data);
+    };
+    t.after(() => {
+      crypto.subtle.digest = digest;
+    });
+  }
   if (slowPreflight) {
     const originalPrepare = f.DB.prepare.bind(f.DB);
     f.DB.prepare = (sql) => {
@@ -3725,7 +3745,10 @@ test("D1: parallel users retain billing and isolation through large PDF rebind a
     { ...f.env, MATERIAL_ORIGINALS: bucket, LARGE_UPLOADS_ENABLED: "true" },
     {
       ...f.options,
-      ...(slowPreflight ? { now: () => Date.now() + clockOffset } : {}),
+      ...(slowPreflight || slowTimeline
+        ? { now: () => Date.now() + clockOffset }
+        : {}),
+      ...(slowPreflight || slowTimeline ? { intakeTimeoutMs: 120000 } : {}),
       policy,
       async fetch(_url, init) {
         sends++;
@@ -3788,6 +3811,15 @@ test("D1: parallel users retain billing and isolation through large PDF rebind a
               },
             ],
           };
+        if (
+          slowTimeline &&
+          planningDelayed &&
+          !responseDelayed &&
+          input.intakeId === intakeId
+        ) {
+          responseDelayed = true;
+          clockOffset += 105000;
+        }
         return Response.json({
           model: "deepseek-flash",
           choices: [
@@ -3841,6 +3873,9 @@ test("D1: parallel users retain billing and isolation through large PDF rebind a
       tasks: {},
       autoDraft: true,
       requestDrivenIntake: true,
+      ...(slowTimeline
+        ? { now: () => new Date(Date.now() + clockOffset) }
+        : {}),
     });
   const old = globalThis.FixedLengthStream;
   globalThis.FixedLengthStream = class extends TransformStream {
@@ -3891,6 +3926,11 @@ test("D1: parallel users retain billing and isolation through large PDF rebind a
     } else assert.match(current.pages[1].text, /Synthetic scan page 2/);
     assert.equal(current.autoProcess.state, "needs_review");
     if (slowPreflight) assert.equal(clockOffset, 31000);
+    if (slowTimeline) {
+      assert.equal(planningDelayed, true);
+      assert.equal(responseDelayed, true);
+      assert.equal(clockOffset, 130000);
+    }
     assert.equal(sawUnknown, true);
     assert.equal(sends, 6);
     assert.equal(sentByOwner.get(intakeId), 5);

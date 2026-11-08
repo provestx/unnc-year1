@@ -1119,7 +1119,16 @@ test("missing/malformed/throwing secret is disabled without leaking its value", 
 });
 
 test("HTTP/redirect/response overflow/transport loss becomes durable unknown with one dispatch and no replay", async (t) => {
-  for (const scenario of [400, 413, 429, 500, "redirect", "overflow", "loss"]) {
+  for (const scenario of [
+    400,
+    403,
+    413,
+    429,
+    500,
+    "redirect",
+    "overflow",
+    "loss",
+  ]) {
     const f = await fixture(t);
     let sends = 0,
       cancelled = 0;

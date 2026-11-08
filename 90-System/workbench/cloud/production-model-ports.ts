@@ -1466,7 +1466,15 @@ export async function createProductionModelDomainPorts(
         }
         const lease = automaticIntent(record)?.lease;
         if (!lease?.runnerToken) return forbidden();
+        const modelTimeout =
+          options.intakeTimeoutMs ?? options.timeoutMs ?? 15000;
+        const modelWindow = modelTimeout + Math.ceil(modelTimeout / 4);
+        const workUntil = record.workDeadline
+          ? Date.parse(record.workDeadline)
+          : NaN;
         if (
+          !Number.isFinite(workUntil) ||
+          workUntil - now() < modelWindow ||
           Date.parse(lease.until) - now() < SECONDARY_MIN_WORK_WINDOW_MS ||
           !(await automaticRunnerHasWorkWindow(db, lease.runnerToken, now()))
         )

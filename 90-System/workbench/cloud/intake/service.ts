@@ -229,6 +229,15 @@ export class IntakeService implements IntakePort {
   private timestamp() {
     return this.now().toISOString();
   }
+  private modelWorkDeadline(): string {
+    // Leave preparation and settlement headroom around the provider window;
+    // the final send guard also checks the remaining deadline under the lease.
+    return new Date(
+      this.now().getTime() +
+        this.timeoutMs +
+        Math.ceil((this.timeoutMs * 3) / 4),
+    ).toISOString();
+  }
   private async automaticSendWindow(record: IntakeRecord): Promise<boolean> {
     const lease = automaticIntent(record)?.lease;
     if (!lease?.runnerToken) return false;
@@ -3080,9 +3089,7 @@ export class IntakeService implements IntakePort {
         state: "running",
         revision: next.status.revision,
       };
-      next.workDeadline = new Date(
-        this.now().getTime() + this.timeoutMs,
-      ).toISOString();
+      next.workDeadline = this.modelWorkDeadline();
       const checks = [
         ...privateOriginalSnapshotChecks(
           source,
@@ -3374,9 +3381,7 @@ export class IntakeService implements IntakePort {
       state: "running",
       revision: next.status.revision,
     };
-    next.workDeadline = new Date(
-      this.now().getTime() + this.timeoutMs,
-    ).toISOString();
+    next.workDeadline = this.modelWorkDeadline();
     const checks = [
       ...privateOriginalSnapshotChecks(source, this.options.repository.options),
       ...(await this.questionIdentityChecks(
@@ -3489,9 +3494,7 @@ export class IntakeService implements IntakePort {
       state: "running",
       revision: next.status.revision,
     };
-    next.workDeadline = new Date(
-      this.now().getTime() + this.timeoutMs,
-    ).toISOString();
+    next.workDeadline = this.modelWorkDeadline();
     if (
       !(await this.options.repository.change(
         record,
@@ -3550,9 +3553,7 @@ export class IntakeService implements IntakePort {
       state: "running",
       revision: next.status.revision,
     };
-    next.workDeadline = new Date(
-      this.now().getTime() + this.timeoutMs,
-    ).toISOString();
+    next.workDeadline = this.modelWorkDeadline();
     if (
       !(await this.options.repository.change(
         record,
@@ -3618,9 +3619,7 @@ export class IntakeService implements IntakePort {
       state: "running",
       revision: next.status.revision,
     };
-    next.workDeadline = new Date(
-      this.now().getTime() + this.timeoutMs,
-    ).toISOString();
+    next.workDeadline = this.modelWorkDeadline();
     if (
       !(await this.options.repository.change(
         record,
@@ -3747,9 +3746,7 @@ export class IntakeService implements IntakePort {
       state: "running",
       revision: running.status.revision,
     };
-    running.workDeadline = new Date(
-      this.now().getTime() + this.timeoutMs,
-    ).toISOString();
+    running.workDeadline = this.modelWorkDeadline();
     if (
       !(await this.options.repository.change(
         record,
@@ -3994,9 +3991,7 @@ export class IntakeService implements IntakePort {
           state: more ? "queued" : "running",
           revision: next.status.revision,
         };
-        next.workDeadline = more
-          ? null
-          : new Date(this.now().getTime() + this.timeoutMs).toISOString();
+        next.workDeadline = more ? null : this.modelWorkDeadline();
         const checkpointOp = more
           ? this.op(
               owner,
@@ -4277,9 +4272,7 @@ export class IntakeService implements IntakePort {
               ...current.status.modelJob!,
               revision: next.status.revision,
             };
-            next.workDeadline = new Date(
-              this.now().getTime() + this.timeoutMs,
-            ).toISOString();
+            next.workDeadline = this.modelWorkDeadline();
             if (
               !(await this.options.repository.change(
                 current,
@@ -4683,9 +4676,6 @@ export class IntakeService implements IntakePort {
     )
       throw new IntakeError("UNAVAILABLE", 503, false);
     working.status.attempt += 1;
-    working.workDeadline = new Date(
-      this.now().getTime() + this.timeoutMs,
-    ).toISOString();
     working.status.failure = null;
     working.status.modelJob = {
       operationId: input.operationId,
@@ -4803,7 +4793,7 @@ export class IntakeService implements IntakePort {
       if (!working.textBatches)
         throw new IntakeError("UNAVAILABLE", 503, false);
       working.workDeadline = null;
-    }
+    } else working.workDeadline = this.modelWorkDeadline();
     if (
       !(await this.options.repository.change(
         previous,
