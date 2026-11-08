@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import {
   deployQuick,
   rangeBrowserPreparationFromEnv,
-  allowLiveUnverifiedFromEnv,
 } from "../scripts/deploy-quick.mjs";
 
 test("quick deployment retains the active version's assets and checks the homepage", async () => {
@@ -174,7 +173,6 @@ test("unverified live release requires matching active version before migration 
   };
   const args = {
     sha: "b".repeat(40),
-    allowLiveUnverified: true,
     assertReleaseReady: (options) =>
       assertNoUnfinishedLargeRelease({ ...options, query }),
     lock: async (action) => {
@@ -218,22 +216,6 @@ test("unverified live release requires matching active version before migration 
   assert.equal(JSON.parse(record).phase, "activation-live-unverified");
 });
 
-test("unverified release requires explicit boolean workflow input", () => {
-  assert.equal(allowLiveUnverifiedFromEnv({}), false);
-  assert.equal(
-    allowLiveUnverifiedFromEnv({ UNNC_ALLOW_LIVE_UNVERIFIED: "false" }),
-    false,
-  );
-  assert.equal(
-    allowLiveUnverifiedFromEnv({ UNNC_ALLOW_LIVE_UNVERIFIED: "true" }),
-    true,
-  );
-  assert.throws(
-    () => allowLiveUnverifiedFromEnv({ UNNC_ALLOW_LIVE_UNVERIFIED: "yes" }),
-    /Invalid/,
-  );
-});
-
 test("interrupted unverified selection is reconciled only if the recorded target carries traffic", async () => {
   const selection = {
     status: "selecting",
@@ -244,7 +226,6 @@ test("interrupted unverified selection is reconciled only if the recorded target
   const actions = [];
   const options = {
     sha: selection.sourceSha,
-    allowLiveUnverified: true,
     assertReleaseReady: async () => ({
       unverifiedVersionId: selection.previousVersionId,
       selection,
