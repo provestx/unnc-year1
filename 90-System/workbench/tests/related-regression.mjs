@@ -671,6 +671,30 @@ test("calendar changes select both focused today browser paths", (t) => {
   assert.equal(result.fullRegression, false);
 });
 
+test("layout and sidebar changes select the focused layout stability test", (t) => {
+  const f = candidateFixture(t);
+  let base = f.base;
+  for (const name of [
+    "app/globals.css",
+    "app/paper-workbench.css",
+    "app/account/today-calendar.css",
+    "app/page.tsx",
+    "components/ui/sidebar.tsx",
+  ]) {
+    f.write(name, "/* synthetic layout */\n");
+    const head = f.commit();
+    const result = selectCandidateRegression({ cwd: f.cwd, base, head });
+    assert.ok(
+      result.browserFiles.includes(
+        "tests/browser/calendar-layout-stability.mjs",
+      ),
+      name,
+    );
+    assert.equal(result.fullRegression, false);
+    base = head;
+  }
+});
+
 test("today continuation changes select first paint and resume paths", (t) => {
   const f = candidateFixture(t);
   f.write("app/account/ContinueLearning.tsx", "export const value=1;\n");
