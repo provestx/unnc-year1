@@ -2239,6 +2239,23 @@ export class IntakeService implements IntakePort {
         !previous.images?.length
       )
         sourceWarnings.push("PDF 没有可用文字，可归档后补做识别。");
+      // Ordinary uploads can fall back to the original when browser page
+      // preparation fails. If any unpictured page has no text, its visual
+      // content has not been assessed; keep the draft behind human review.
+      // A bound continuation is held until all its page images are staged.
+      if (
+        !largeDocument &&
+        document.mediaType === "application/pdf" &&
+        document.pages.some((page) => page.text.trim()) &&
+        previous.visualPreparation?.state !== "collecting" &&
+        document.pages
+          .slice(previous.images?.length ?? 0)
+          .some((page) => !page.text.trim()) &&
+        sourceWarnings.length < 9
+      )
+        sourceWarnings.push(
+          "PDF 部分页面没有可用文字，可能是空白页或图片页，请对照原件。",
+        );
       if (
         document.pdfAnnotations &&
         (document.mediaType !== "application/pdf" ||

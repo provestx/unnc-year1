@@ -589,9 +589,17 @@ class BackgroundIntakeStore {
             );
           originalOnly = prepared.originalOnly;
           continuationPending = Boolean(prepared.continuationPages);
+          // Freeze the review choice before the first request so an uncertain
+          // retry keeps the same operation hash, including older attempts.
+          const requireReview =
+            Boolean(entry.reviewBeforeArchive) ||
+            (!entry.outcomeUnconfirmed &&
+              originalOnly &&
+              /\.pdf$/i.test(file.name));
           this.update(localId, {
             originalOnly,
             continuationPending,
+            ...(requireReview ? { reviewBeforeArchive: true as const } : {}),
             phase: "uploading",
             message: "正在上传…",
           });
@@ -602,9 +610,7 @@ class BackgroundIntakeStore {
             autoProcess: {
               courseId: entry.courseId,
               generateExercises: entry.generateExercises,
-              ...(entry.reviewBeforeArchive
-                ? { reviewBeforeArchive: true as const }
-                : {}),
+              ...(requireReview ? { reviewBeforeArchive: true as const } : {}),
             },
             ...(continuationPending
               ? { visualContinuation: true as const }
