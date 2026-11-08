@@ -58,6 +58,7 @@ export const browserRegressionNames = Object.freeze([
   "large-upload-selection",
   "background-provider-scope",
   "today-calendar",
+  "calendar-layout-stability",
   "calendar-independent-reads",
   "today-first-paint",
   "learning-continuation",

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
+import { boundedPdfWorker } from "./range-pdf-worker-patch.mjs";
 
 // Fixed package files are embedded in the server build. No path, byte content,
 // or digest can be supplied by a request or fetched from an external origin.
@@ -10,6 +11,15 @@ export function rangePdfAssetsPlugin() {
   const require = createRequire(import.meta.url);
   return {
     name: "workbench-range-pdf-assets",
+    enforce: "pre",
+    transform(code, id) {
+      if (
+        /[/\\]pdfjs-dist[/\\]legacy[/\\]build[/\\]pdf\.worker\.mjs(?:\?.*)?$/.test(
+          id,
+        )
+      )
+        return { code: boundedPdfWorker(code), map: null };
+    },
     resolveId(id) {
       if (id === moduleId) return resolvedId;
     },
@@ -19,7 +29,12 @@ export function rangePdfAssetsPlugin() {
         "pdfjs-dist/legacy/build/pdf.mjs",
         "pdfjs-dist/legacy/build/pdf.worker.mjs",
       ];
-      const files = paths.map((name) => fs.readFileSync(require.resolve(name)));
+      const files = paths.map((name, index) => {
+        const source = fs.readFileSync(require.resolve(name));
+        return index === 1
+          ? Buffer.from(boundedPdfWorker(source.toString("utf8")))
+          : source;
+      });
       if (
         files.some((file) => !file.length) ||
         files.reduce((n, file) => n + file.length, 0) > 4 * 1024 * 1024
