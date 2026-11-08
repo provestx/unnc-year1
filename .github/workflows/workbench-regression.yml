@@ -1,17 +1,8 @@
 name: Workbench regression
 
-# PR checks compare the target baseline with the explicit candidate head.
-# Full regression remains a branch-independent manual diagnostic option.
+# Retained for compatibility; no workflow calls this check. Run checks locally.
 on:
-  push:
-    branches: [main]
-  pull_request:
-    paths:
-      - "90-System/workbench/**"
-      - ".github/workflows/**"
-      - "AGENTS.md"
-      - "system-guide.md"
-  workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read

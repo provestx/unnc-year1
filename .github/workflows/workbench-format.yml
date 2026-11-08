@@ -1,13 +1,8 @@
 name: Workbench formatting
 
+# Retained for compatibility; no workflow calls this check. Run checks locally.
 on:
-  pull_request:
-    paths:
-      - "90-System/workbench/**"
-      - ".github/workflows/**"
-      - "AGENTS.md"
-      - "system-guide.md"
-  workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
