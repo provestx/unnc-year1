@@ -8,6 +8,7 @@ import {
   memo,
   useDeferredValue,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -26,13 +27,37 @@ import "./recall-answer-page.css";
 
 const AnswerPreview = memo(function AnswerPreview({ text }: { text: string }) {
   const deferredText = useDeferredValue(text);
+  const preparedText = useMemo(() => {
+    if (!deferredText) return "";
+    if (/(\$|\\\(|\\\[)/.test(deferredText)) return deferredText;
+    if (/\\[a-zA-Z]+/.test(deferredText)) {
+      return deferredText
+        .split("\n")
+        .map((line) => {
+          const trimmed = line.trim();
+          if (
+            trimmed &&
+            /\\(?:frac|int|sum|sqrt|times|alpha|beta|gamma|sigma|partial|cdot|le|ge|neq|approx|infty)\b/.test(
+              trimmed,
+            )
+          ) {
+            return `$$${trimmed}$$`;
+          }
+          return line;
+        })
+        .join("\n");
+    }
+    return deferredText;
+  }, [deferredText]);
+
   return (
     <div className="recall-answer-preview">
       <div className="markdown-reader">
         <StudyMarkdown
           components={{ img: ({ alt }) => <span>{alt || "图片"}</span> }}
         >
-          {deferredText || "输入内容后可在这里预览文字和公式。"}
+          {preparedText ||
+            "输入内容后可在这里预览文字和公式（支持 $...$ 或 LaTeX 公式语法）。"}
         </StudyMarkdown>
       </div>
     </div>
@@ -393,7 +418,11 @@ export function RecallAnswerPage(props: Props) {
     const focusQuestion = () => {
       const heading = document.getElementById(questionHeadingId(questionId));
       heading?.focus({ preventScroll: true });
-      heading?.scrollIntoView({ block: "start" });
+      if (focusMode) {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      } else {
+        heading?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
     };
     if (focusMode && focusedQuestion !== questionId)
       requestAnimationFrame(focusQuestion);
@@ -654,7 +683,15 @@ export function RecallAnswerPage(props: Props) {
         <button
           type="button"
           aria-pressed={!focusMode}
-          onClick={() => setFocusMode(false)}
+          onClick={() => {
+            setFocusMode(false);
+            requestAnimationFrame(() => {
+              const heading = document.getElementById(
+                questionHeadingId(focusedQuestion),
+              );
+              heading?.scrollIntoView({ behavior: "smooth", block: "start" });
+            });
+          }}
         >
           全景滚动
         </button>
@@ -663,6 +700,7 @@ export function RecallAnswerPage(props: Props) {
           aria-pressed={focusMode}
           onClick={() => {
             setFocusMode(true);
+            window.scrollTo({ top: 0, behavior: "smooth" });
           }}
         >
           单题聚焦
@@ -678,10 +716,12 @@ export function RecallAnswerPage(props: Props) {
                 const index = session.source.questions.findIndex(
                   (q) => q.questionId === focusedQuestion,
                 );
-                if (index > 0)
+                if (index > 0) {
                   setFocusedQuestion(
                     session.source.questions[index - 1].questionId,
                   );
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }
               }}
             >
               上一题
@@ -695,14 +735,32 @@ export function RecallAnswerPage(props: Props) {
                 const index = session.source.questions.findIndex(
                   (q) => q.questionId === focusedQuestion,
                 );
-                if (index < session.source.questions.length - 1)
+                if (index < session.source.questions.length - 1) {
                   setFocusedQuestion(
                     session.source.questions[index + 1].questionId,
                   );
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }
               }}
             >
               下一题
             </button>
+            <span
+              className="recall-focus-counter"
+              aria-live="polite"
+              style={{
+                alignSelf: "center",
+                fontSize: "13px",
+                color: "var(--muted-foreground)",
+                paddingInline: "4px",
+              }}
+            >
+              第{" "}
+              {session.source.questions.findIndex(
+                (q) => q.questionId === focusedQuestion,
+              ) + 1}{" "}
+              / {session.source.questions.length} 题
+            </span>
           </>
         )}
       </div>

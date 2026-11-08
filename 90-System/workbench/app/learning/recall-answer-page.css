@@ -202,6 +202,7 @@
 .recall-answer-page .recall-question {
   min-width: 0;
   margin: 0 0 40px;
+  scroll-margin-top: calc(var(--recall-action-height, 100px) + 24px);
 }
 
 .recall-question-number {
@@ -530,22 +531,35 @@
   }
 }
 
+.recall-answer-page {
+  padding-bottom: 96px;
+}
+
 .recall-view-switch {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   margin-block: 12px;
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  padding: 8px 12px;
+  border: 1px solid var(--border, #e3e1d9);
+  border-radius: 10px;
+  background: var(--card, #fff);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
 }
 .recall-view-switch[data-focus-mode] {
   position: sticky;
   top: 0;
-  z-index: 5;
-  padding: 8px;
+  z-index: 10;
+  padding: 8px 12px;
   border: 1px solid var(--border, #e3e1d9);
   border-radius: 10px;
   background: var(--card, #fff);
 }
-.recall-answer-page:has(.recall-view-switch[data-focus-mode]) {
+.recall-answer-page:has(.recall-view-switch) {
   overflow-anchor: none;
 }
 .recall-view-switch [aria-pressed="true"] {

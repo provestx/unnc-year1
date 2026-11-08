@@ -94,6 +94,11 @@ type LearningScope = {
   queue: LearningMutationQueue;
   historyRead: number;
 };
+function cleanMaterialTitle(title?: string | null) {
+  if (!title) return "已保存的练习";
+  return title.replace(/_[a-f0-9]{32}(\.[a-zA-Z0-9]+)$/i, "$1");
+}
+
 export function PrivateLearningPanel(props: Props) {
   if (
     !canUsePrivateLearning(props.principal) ||
@@ -1809,7 +1814,7 @@ function BoundPrivateLearningPanel({
                     }
                     title={entry.summary?.materialTitle ?? undefined}
                   >
-                    {entry.summary?.materialTitle ?? "已保存的练习"}
+                    {cleanMaterialTitle(entry.summary?.materialTitle)}
                   </h5>
                   <span
                     className="learning-history-status"

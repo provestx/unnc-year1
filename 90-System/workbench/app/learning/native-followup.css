@@ -437,8 +437,8 @@ body:has(> [data-followup-focus="true"])
   line-height: 1.65;
 }
 .followup-focus-page .followup-context {
-  order: 2;
-  margin-top: 24px;
+  order: 0;
+  margin-bottom: 24px;
 }
 .followup-focus-page .followup-meta {
   order: 3;
@@ -538,6 +538,7 @@ body:has(> [data-followup-focus="true"])
   color: var(--primary);
   font-size: 14px;
   font-weight: 400;
+  text-align: left;
 }
 .native-followup .followup-secondary > p {
   color: var(--muted-foreground);
