@@ -4017,7 +4017,11 @@ async function run100MbMixedPdf(t, useRange) {
     await f.run(statement);
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "mixed-100mb-full-"));
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
-  const pageCount = useRange ? 2 : 10;
+  const pageCount = useRange
+    ? process.env.INTAKE_SYNTHETIC_14PAGE === "1"
+      ? 14
+      : 2
+    : 10;
   const sampleLength = mixedPdfPages(pageCount, 10_000_000).length,
     padding = 10_000_000 + 90_000_000 - sampleLength,
     filePath = path.join(temp, "mixed.pdf");
@@ -4342,7 +4346,7 @@ async function run100MbMixedPdf(t, useRange) {
         auto: current.autoProcess,
       }),
     );
-    assert.equal(sends, useRange ? 1 : 5);
+    assert.equal(sends, useRange ? Math.ceil(pageCount / 2) : 5);
     if (useRange) assert.equal(sawRangeUnknown, true);
     assert.equal(current.byteLength, 90_000_000);
     assert.match(current.pages[1].text, /Synthetic scan page 2/);
@@ -4378,6 +4382,21 @@ async function run100MbMixedPdf(t, useRange) {
     assert.equal(confirmation.status, 200, await confirmation.clone().text());
     const savedReceipt = await confirmation.json();
     assert.equal(savedReceipt.saved, true);
+    const initialResponse = await call(
+      `/materials/initial-questions?materialVersionId=${savedReceipt.materialVersionId}`,
+      {},
+    );
+    assert.equal(
+      initialResponse.status,
+      200,
+      await initialResponse.clone().text(),
+    );
+    const initial = await initialResponse.json();
+    assert.ok(
+      initial && initial.questions?.length,
+      "archived recognition must be readable for learning",
+    );
+    assert.equal(initial.materialVersionId, savedReceipt.materialVersionId);
     const archivedStatus = await call(
       `/intake/status?intakeId=${intakeId}`,
       {},
