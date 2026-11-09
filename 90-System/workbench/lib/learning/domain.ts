@@ -463,6 +463,10 @@ export interface LearningRepository {
     ownerId: string,
     basis: z.infer<typeof guidedBasisSchema>,
   ): Promise<boolean>;
+  activeFollowupSession?(
+    ownerId: string,
+    basis: z.infer<typeof guidedBasisSchema>,
+  ): Promise<string | null>;
   archivedReviewOperationIds?(ownerId: string): Promise<readonly string[]>;
   legacyReviewReceiptHash?(
     ownerId: string,
@@ -545,7 +549,17 @@ export interface LearningRepository {
     ownerId: string,
   ): Promise<readonly z.infer<typeof guidedBasisSchema>[]>;
 }
+const learningErrorReason = z.string().regex(/^[a-z0-9-]{1,40}$/);
+export const learningErrorDetailSchema = z
+  .object({
+    reason: learningErrorReason.optional(),
+    conflictSessionId: uuid.optional(),
+  })
+  .strict();
+export type LearningErrorDetail = z.infer<typeof learningErrorDetailSchema>;
 export class LearningError extends Error {
+  readonly reason?: string;
+  readonly conflictSessionId?: string;
   constructor(
     readonly code:
       | "FORBIDDEN"
@@ -562,8 +576,14 @@ export class LearningError extends Error {
     readonly status = 400,
     readonly retryable = false,
     readonly answerLimit = false,
+    detail?: LearningErrorDetail,
   ) {
     super(code);
     this.name = "LearningError";
+    const parsed = learningErrorDetailSchema.safeParse(detail ?? {});
+    if (parsed.success) {
+      this.reason = parsed.data.reason;
+      this.conflictSessionId = parsed.data.conflictSessionId;
+    }
   }
 }

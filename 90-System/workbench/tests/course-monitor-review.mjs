@@ -196,6 +196,65 @@ test("monitor fails closed when either parallel read fails or returns another ow
     "FORBIDDEN",
     403,
   );
+  await withSessions(async () => [{ ownerId: "another-owner" }])
+    .readMonitoring(f.alice, async () => [])
+    .then(
+      () => {
+        throw new Error("expected denial");
+      },
+      (error) => {
+        assert.equal(error.code, "FORBIDDEN");
+        assert.equal(error.reason, "session-owner-mismatch");
+      },
+    );
+});
+test("monitor keeps readable owned materials when one source metadata is unavailable", async (t) => {
+  const f = await fixture(t);
+  const brokenId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const service = new code.PrivateLearningService({
+    ...f.dependencies,
+    repository: { ...f.repository, monitoringSessions: async () => [] },
+    materials: {
+      ...f.dependencies.materials,
+      learningSourceMetadata: async (_principal, id) => {
+        if (id === brokenId)
+          throw new code.LearningError(
+            "SOURCE_UNAVAILABLE",
+            403,
+            false,
+            false,
+            {
+              reason: "snapshot-integrity",
+            },
+          );
+        return {
+          availability: await f.dependencies.materials.availability(
+            f.alice,
+            id,
+          ),
+          initialQuestions: await f.dependencies.materials.initialQuestions(
+            f.alice,
+            id,
+          ),
+          qualificationRevision: null,
+        };
+      },
+    },
+  });
+  const result = await service.readMonitoring(f.alice, [
+    library[0],
+    {
+      ...library[0],
+      materialVersionId: brokenId,
+      filename: "Broken source.pdf",
+    },
+  ]);
+  const byId = Object.fromEntries(
+    result.materials.map((row) => [row.materialVersionId, row]),
+  );
+  assert.equal(byId[materialId].available, true);
+  assert.equal(byId[brokenId].available, false);
+  assert.equal(byId[brokenId].points.length, 0);
 });
 const options = [
   {
@@ -523,6 +582,26 @@ test("monitor endpoint enforces authentication and private no-store responses", 
     adapters,
   );
   assert.equal(invalid.status, 422);
+  const mismatch = await code.stage2Request(
+    new Request(url, {
+      headers: { Cookie: "__Host-workbench=v2." + "1".repeat(64) },
+    }),
+    {
+      ...adapters,
+      learning: {
+        readMonitoring: async () => {
+          throw new code.LearningError("FORBIDDEN", 403, false, false, {
+            reason: "session-owner-mismatch",
+          });
+        },
+      },
+    },
+  );
+  assert.equal(mismatch.status, 403);
+  const mismatchBody = await mismatch.json();
+  assert.equal(mismatchBody.error.code, "FORBIDDEN");
+  assert.equal(mismatchBody.error.reason, "session-owner-mismatch");
+  assert.equal(mismatchBody.error.message, undefined);
 });
 
 test("evidence is a bounded read projection: replay, refresh and draft saves never multiply graded evidence", async (t) => {

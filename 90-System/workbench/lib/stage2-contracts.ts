@@ -1103,7 +1103,13 @@ export type ErrorCode =
   | "ARCHIVE_BLOCKED";
 export type ContractError = {
   contractVersion: typeof CONTRACT_VERSION;
-  error: { code: ErrorCode; retryable: boolean; requestId: string };
+  error: {
+    code: ErrorCode;
+    retryable: boolean;
+    requestId: string;
+    reason?: string;
+    conflictSessionId?: string;
+  };
 };
 
 // A -> B trusted per-request resolution; unavailable grants are not empty grants.

@@ -1267,7 +1267,15 @@ export class PrivateLearningService {
           await this.actor(principal);
           return receipt;
         }
-        throw new LearningError("REVISION_CONFLICT", 409);
+        const conflictSessionId =
+          (await this.deps.repository.activeFollowupSession?.(
+            ownerId,
+            request.basis,
+          )) ?? undefined;
+        throw new LearningError("REVISION_CONFLICT", 409, false, false, {
+          reason: "active-followup",
+          ...(conflictSessionId ? { conflictSessionId } : {}),
+        });
       }
       const parent = await this.owned(principal, request.basis.sessionId);
       const candidate = await this.followup(
@@ -1504,7 +1512,9 @@ export class PrivateLearningService {
       ),
     ]);
     if (sessions.some((session) => session.ownerId !== ownerId))
-      throw new LearningError("FORBIDDEN", 403);
+      throw new LearningError("FORBIDDEN", 403, false, false, {
+        reason: "session-owner-mismatch",
+      });
     const materials: CourseMonitoring["materials"] = [];
     const chosen = library
       .slice(0, 100)
@@ -1524,10 +1534,29 @@ export class PrivateLearningService {
             sourceExcluded: false,
             points: [],
           };
-          const metadata = await this.deps.materials.learningSourceMetadata?.(
-            principal,
-            material.materialVersionId,
-          );
+          let metadata: LearningSourceSnapshot | null | undefined;
+          try {
+            metadata = await this.deps.materials.learningSourceMetadata?.(
+              principal,
+              material.materialVersionId,
+            );
+          } catch (error) {
+            if (
+              !(error instanceof LearningError) ||
+              error.code !== "SOURCE_UNAVAILABLE"
+            )
+              throw error;
+            try {
+              console.warn(
+                JSON.stringify({
+                  step: "learning_monitor_material",
+                  reason: error.reason ?? "source-unavailable",
+                }),
+              );
+            } catch {
+              /* Diagnostics must not replace the original result. */
+            }
+          }
           if (metadata?.availability.available && metadata.initialQuestions) {
             const set = metadata.initialQuestions;
             const eligibleSessions: LearningSession[] = [];

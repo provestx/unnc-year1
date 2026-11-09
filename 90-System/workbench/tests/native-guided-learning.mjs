@@ -510,6 +510,36 @@ test("concurrent guided opens with different operation IDs cannot both pass one 
   );
 });
 
+test("a second guided open for the same basis names the active session without creating another", async (t) => {
+  const f = await fixture(t);
+  const { candidate } = await formalBasis(f);
+  const first = await openGuided(f, candidate);
+  await f.service
+    .open(f.alice, {
+      operationId: op(),
+      mode: "drill",
+      source: candidate.source,
+      basis: candidate.basis,
+    })
+    .then(
+      () => {
+        throw new Error("expected conflict");
+      },
+      (error) => {
+        assert.equal(error.code, "REVISION_CONFLICT");
+        assert.equal(error.status, 409);
+        assert.equal(error.reason, "active-followup");
+        assert.equal(error.conflictSessionId, first.session.sessionId);
+      },
+    );
+  const rows = f.sql
+    .prepare(
+      "SELECT COUNT(*) AS n FROM private_learning_sessions WHERE owner_id=? AND json_extract(payload,'$.mode')='drill'",
+    )
+    .get(aliceId);
+  assert.equal(rows.n, 1);
+});
+
 test("concurrent guided opens with one operation ID recover the same receipt", async (t) => {
   const f = await fixture(t);
   const { candidate } = await formalBasis(f);
