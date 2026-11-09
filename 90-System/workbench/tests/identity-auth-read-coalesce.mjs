@@ -9,6 +9,7 @@ import {
 import {
   inflightReadOn,
   withInflightReadScope,
+  withLiveIdentityRead,
 } from "../cloud/access/inflight-read.ts";
 import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
 
@@ -47,9 +48,9 @@ for (const runtime of ["SQLite", "D1"])
       queries,
       "FROM auth_users u LEFT JOIN account_profiles",
     );
-    assert.ok(sessionReads >= 1 && sessionReads <= 4, String(sessionReads));
+    assert.ok(sessionReads >= 1 && sessionReads <= 2, String(sessionReads));
     assert.ok(
-      authorityReads >= 1 && authorityReads <= 4,
+      authorityReads >= 1 && authorityReads <= 2,
       String(authorityReads),
     );
     const sequentialQueries = [];
@@ -187,6 +188,32 @@ test("in-flight keys do not mix different sessions or accounts", async () => {
   assert.equal(alice, "alice-row");
   assert.equal(bob, "bob-row");
   assert.deepEqual(seen.sort(), ["alice", "bob"]);
+});
+
+test("one request reuses a completed session read until a live fence", async () => {
+  const owner = {};
+  let attempts = 0;
+  await withInflightReadScope(async () => {
+    const first = await inflightReadOn(owner, "session:alice", async () => {
+      attempts += 1;
+      return "row";
+    });
+    const second = await inflightReadOn(owner, "session:alice", async () => {
+      attempts += 1;
+      return "should-not-run";
+    });
+    assert.equal(first, "row");
+    assert.equal(second, "row");
+    assert.equal(attempts, 1);
+    const fenced = await withLiveIdentityRead(() =>
+      inflightReadOn(owner, "session:alice", async () => {
+        attempts += 1;
+        return "fresh";
+      }),
+    );
+    assert.equal(fenced, "fresh");
+    assert.equal(attempts, 2);
+  });
 });
 
 test("without a request scope each caller runs its own work", async () => {

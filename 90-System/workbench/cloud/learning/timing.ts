@@ -4,6 +4,11 @@ const metricNames = [
   "auth",
   "source",
   "db_read",
+  "lifecycle_row",
+  "lifecycle_questions",
+  "lifecycle_names",
+  "task_snapshot",
+  "deadline_evidence",
   "db_write",
   "model",
   "model_auth",
@@ -100,7 +105,7 @@ export async function withLearningTiming(
           ? "courses"
           : pathname === "/api/local/v2/materials/lifecycle"
             ? "lifecycle"
-            : /^\/api\/local\/v2\/learning\/(open|answer|grade|cancel|archive|restore|session|history|followups|review-plan|review-preferences|monitor)$/.exec(
+            : /^\/api\/local\/v2\/learning\/(open|answer|grade|cancel|archive|restore|session|history|followups|review-plan|review-preferences|monitor|calendar|calendar-provenance|task-deadlines)$/.exec(
                 pathname,
               )?.[1];
   if (

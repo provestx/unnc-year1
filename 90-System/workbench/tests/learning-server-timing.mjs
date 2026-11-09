@@ -534,6 +534,9 @@ test("review and identity timing exposes only bounded fixed metrics", async () =
   for (const routeName of [
     "review-plan",
     "review-preferences",
+    "calendar",
+    "calendar-provenance",
+    "task-deadlines",
     "identity",
     "model-status",
     "courses",

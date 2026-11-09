@@ -8,6 +8,8 @@ import {
 import { uuid, type TrustedPrincipal } from "../../lib/stage2-contracts";
 import { IntakeError } from "../../lib/intake/errors";
 import type { AccessIdentityPort } from "../access/identity";
+import { timeLearning } from "../learning/timing";
+import { withLiveIdentityRead } from "../access/inflight-read";
 const ownership = `FROM material_upload_receipts r
  JOIN material_intakes i ON i.intake_id=r.intake_id AND i.owner_id=r.owner_id AND i.state='committed'
  JOIN material_originals o ON o.original_id=r.original_id AND o.intake_id=r.intake_id AND o.owner_id=r.owner_id
@@ -40,17 +42,19 @@ export class MaterialNameService implements MaterialNamePort {
         "r.version_id=?",
         "r.version_id IN (SELECT value FROM json_each(?))",
       );
-    const rows = await this.db
-      .prepare(
-        `SELECT r.version_id materialVersionId,json_extract(i.payload,'$.filename') originalFilename,n.display_name displayName,n.revision ${source} ORDER BY r.committed_at,r.receipt_id`,
-      )
-      .bind(fresh.accountId, JSON.stringify(ids))
-      .all<{
-        materialVersionId: string;
-        originalFilename: string;
-        displayName: string | null;
-        revision: string | null;
-      }>();
+    const rows = await timeLearning("lifecycle_names", () =>
+      this.db
+        .prepare(
+          `SELECT r.version_id materialVersionId,json_extract(i.payload,'$.filename') originalFilename,n.display_name displayName,n.revision ${source} ORDER BY r.committed_at,r.receipt_id`,
+        )
+        .bind(fresh.accountId, JSON.stringify(ids))
+        .all<{
+          materialVersionId: string;
+          originalFilename: string;
+          displayName: string | null;
+          revision: string | null;
+        }>(),
+    );
     if (!rows.success) throw fail();
     const names = new Map<
       string,
@@ -67,7 +71,9 @@ export class MaterialNameService implements MaterialNamePort {
         );
     if (ids.some((id) => !names.has(id)))
       throw new IntakeError("NOT_FOUND", 404);
-    await this.identity.revalidate(actor, "own:learning:read");
+    await withLiveIdentityRead(() =>
+      this.identity.revalidate(actor, "own:learning:read"),
+    );
     return ids.map((id) => names.get(id)!);
   }
   async rename(

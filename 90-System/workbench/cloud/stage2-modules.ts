@@ -35,6 +35,7 @@ import { MaterialService } from "./materials/service";
 import { createD1LearningCommitGuard } from "./learning/commit-guard";
 import { D1LearningRepository } from "./learning/repository";
 import { PrivateLearningService } from "./learning/service";
+import { withLiveIdentityRead } from "./access/inflight-read";
 import { assertLearningSourceSignal } from "./learning/source";
 import { D1DailyUsage } from "./intake/daily-usage";
 import type { LearningModelPort } from "./learning/ports";
@@ -557,11 +558,13 @@ export function createStage2Modules(
             });
             const port: MaterialLifecyclePort = {
               read: (actor, id) =>
-                safe(async () => ({
-                  ...(await lifecycle.read(actor, id)),
-                  displayName: (await materialNames.read(actor, id))
-                    .displayName,
-                })),
+                safe(async () => {
+                  const [record, named] = await Promise.all([
+                    lifecycle.read(actor, id),
+                    materialNames.read(actor, id),
+                  ]);
+                  return { ...record, displayName: named.displayName };
+                }),
               listTrash: (actor) =>
                 safe(async () => {
                   const rows = await lifecycle.listTrash(actor);
@@ -681,7 +684,7 @@ export function createStage2Modules(
           fresh.accountId,
           (ids) => privateSource.library!(fresh, ids),
         );
-        await ports.identity.revalidate(actor);
+        await withLiveIdentityRead(() => ports.identity.revalidate(actor));
         return projection;
       }),
     materialLibrary: (actor, beforeVersionId) =>
@@ -873,7 +876,7 @@ export function createStage2Modules(
         const original = (await repository.courses(fresh.accountId)).map(
           validateCourseIdentity,
         );
-        await ports.identity.revalidate(actor);
+        await withLiveIdentityRead(() => ports.identity.revalidate(actor));
         return original;
       }),
     catalog: (accountId) =>

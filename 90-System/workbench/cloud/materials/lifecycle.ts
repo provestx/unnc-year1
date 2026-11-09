@@ -22,6 +22,8 @@ import {
   type TrashCursor,
 } from "../../lib/materials/lifecycle";
 import { IntakeError } from "../../lib/intake/errors";
+import { timeLearning } from "../learning/timing";
+import { withLiveIdentityRead } from "../access/inflight-read";
 import {
   account,
   bytesHash,
@@ -387,11 +389,15 @@ export class MaterialLifecycleService implements MaterialLifecyclePort {
   async read(principal: TrustedPrincipal, materialVersionId: string) {
     const actor = await this.actor(principal);
     validId(materialVersionId);
-    const stored = await this.row(actor.accountId, materialVersionId);
+    const stored = await timeLearning("lifecycle_row", () =>
+      this.row(actor.accountId, materialVersionId),
+    );
     let view: MaterialLifecycleView;
     if (stored) view = this.view(stored.record);
     else {
-      const snapshot = await this.snapshot(actor.accountId, materialVersionId);
+      const snapshot = await timeLearning("lifecycle_row", () =>
+        this.snapshot(actor.accountId, materialVersionId),
+      );
       view = materialLifecycleViewSchema.parse({
         materialVersionId,
         revision: null,
@@ -413,25 +419,67 @@ export class MaterialLifecycleService implements MaterialLifecyclePort {
     let affectedQuestionCount: number | null = null;
     if (view.state === "active" && view.receiptIds.length) {
       try {
-        const questions = await this.options.initialQuestions?.(
-          actor,
-          materialVersionId,
+        affectedQuestionCount = await timeLearning("lifecycle_questions", () =>
+          this.readyQuestionCount(actor.accountId, materialVersionId),
         );
-        if (questions === null) affectedQuestionCount = 0;
-        else {
-          const parsed = initialSetSchema.safeParse(questions);
-          if (
-            parsed.success &&
-            parsed.data.materialVersionId === materialVersionId
-          )
-            affectedQuestionCount = parsed.data.questions.length;
-        }
       } catch {
-        // An unavailable or unproven source must never be guessed as zero.
+        try {
+          const questions = await this.options.initialQuestions?.(
+            actor,
+            materialVersionId,
+          );
+          if (questions === null) affectedQuestionCount = 0;
+          else {
+            const parsed = initialSetSchema.safeParse(questions);
+            if (
+              parsed.success &&
+              parsed.data.materialVersionId === materialVersionId
+            )
+              affectedQuestionCount = parsed.data.questions.length;
+          }
+        } catch {
+          // An unavailable or unproven source must never be guessed as zero.
+        }
       }
     }
-    await this.actor(principal);
+    await withLiveIdentityRead(() => this.actor(principal));
     return { ...view, affectedQuestionCount };
+  }
+  private async readyQuestionCount(ownerId: string, versionId: string) {
+    const row = await this.options.db
+      .prepare(
+        `SELECT CASE
+          WHEN json_array_length(i.payload,'$.draft.value.recallQuestions')>0
+            THEN json_array_length(i.payload,'$.draft.value.recallQuestions')
+          WHEN json_array_length(i.payload,'$.status.generatedQuestions.questions')>0
+            THEN json_array_length(i.payload,'$.status.generatedQuestions.questions')
+          ELSE 0 END AS n
+         FROM material_upload_receipts r
+         JOIN material_intakes i ON i.intake_id=r.intake_id AND i.owner_id=r.owner_id AND i.state='committed'
+         WHERE r.owner_id=? AND r.version_id=? AND r.committed_at IS NOT NULL
+           AND NOT EXISTS(SELECT 1 FROM material_lifecycle l
+             WHERE l.owner_id=r.owner_id AND l.version_id=r.version_id AND l.state='withdrawn')
+         ORDER BY r.committed_at,r.receipt_id LIMIT 1`,
+      )
+      .bind(ownerId, versionId)
+      .first<{ n: number | null }>();
+    const intakeCount = Number(row?.n ?? 0);
+    if (Number.isInteger(intakeCount) && intakeCount > 0) return intakeCount;
+    try {
+      const ocr = await this.options.db
+        .prepare(
+          `SELECT json_array_length(payload,'$.checkpoint.result.draft.recallQuestions') AS n
+           FROM material_ocr_revisions
+           WHERE owner_id=? AND version_id=? AND state='complete' LIMIT 1`,
+        )
+        .bind(ownerId, versionId)
+        .first<{ n: number | null }>();
+      const ocrCount = Number(ocr?.n ?? 0);
+      if (Number.isInteger(ocrCount) && ocrCount > 0) return ocrCount;
+    } catch {
+      /* OCR tables are optional on older local schemas. */
+    }
+    return 0;
   }
   async listTrash(principal: TrustedPrincipal) {
     const actor = await this.actor(principal);
@@ -443,7 +491,7 @@ export class MaterialLifecycleService implements MaterialLifecyclePort {
       .all<LifecycleRow>();
     if (!rows.success || rows.results.length > 1000) throw unavailable();
     const result = rows.results.map((row) => this.view(this.decodeRow(row)));
-    await this.actor(principal);
+    await withLiveIdentityRead(() => this.actor(principal));
     return result;
   }
   async listTrashPage(
@@ -486,7 +534,7 @@ export class MaterialLifecycleService implements MaterialLifecyclePort {
             materialVersionId: last.materialVersionId,
           }
         : null;
-    await this.actor(principal);
+    await withLiveIdentityRead(() => this.actor(principal));
     return { materials, nextCursor };
   }
   withdraw(principal: TrustedPrincipal, input: MaterialLifecycleMutation) {

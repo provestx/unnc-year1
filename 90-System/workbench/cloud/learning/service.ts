@@ -11,6 +11,7 @@ import {
   type ReviewEvidenceEvent,
 } from "../../lib/learning/review-scheduler.mjs";
 import { timeLearning } from "./timing";
+import { withLiveIdentityRead } from "../access/inflight-read";
 import { z } from "zod";
 import {
   uuid,
@@ -98,9 +99,10 @@ export class PrivateLearningService {
       values.push(task);
       byId.set(id, values);
     }
-    const evidence = await this.deps.repository.taskDeadlineEvidence(ownerId, [
-      ...byId.keys(),
-    ]);
+    const readEvidence = this.deps.repository.taskDeadlineEvidence;
+    const evidence = await timeLearning("deadline_evidence", () =>
+      readEvidence(ownerId, [...byId.keys()]),
+    );
     const grouped = new Map<string, string[]>();
     for (const row of evidence.rows) {
       if (!byId.has(row.taskId)) throw new LearningError("UNAVAILABLE", 503);
@@ -154,7 +156,7 @@ export class PrivateLearningService {
       )
         basis[id] = matches[0];
     }
-    await this.actor(principal);
+    await withLiveIdentityRead(() => this.actor(principal));
     return {
       coverage: evidence.limited ? ("partial" as const) : ("complete" as const),
       basis,
@@ -202,7 +204,7 @@ export class PrivateLearningService {
     const preferences = await timeLearning("db_read", () =>
       this.deps.repository.readReviewPreferences!(ownerId),
     );
-    await this.actor(principal);
+    await withLiveIdentityRead(() => this.actor(principal));
     return preferences;
   }
   async saveReviewPreferences(principal: TrustedPrincipal, input: unknown) {
@@ -649,7 +651,7 @@ export class PrivateLearningService {
           priority(a) - priority(b) ||
           a.id.localeCompare(b.id),
       );
-    await this.actor(principal);
+    await withLiveIdentityRead(() => this.actor(principal));
     return { from, to, coverage: "partial" as const, preferences, reviews };
   }
   async readCalendarActivity(
@@ -668,7 +670,7 @@ export class PrivateLearningService {
       from,
       to,
     );
-    await this.actor(principal);
+    await withLiveIdentityRead(() => this.actor(principal));
     // Existing save snapshots don't constitute a complete day-activity index.
     return { from, to, coverage: "partial" as const, activity };
   }
@@ -2118,7 +2120,7 @@ export class PrivateLearningService {
         understanding ? "understanding" : "practice",
         before,
       );
-      await this.actor(principal);
+      await withLiveIdentityRead(() => this.actor(principal));
       return history.filter(
         (e) => (e.mode === "understanding") === understanding,
       );
@@ -2265,7 +2267,7 @@ export class PrivateLearningService {
         return { ...row.entry, summary };
       }),
     );
-    await this.actor(principal);
+    await withLiveIdentityRead(() => this.actor(principal));
     return history;
   }
   async readFollowupHistoryPage(
@@ -2284,7 +2286,7 @@ export class PrivateLearningService {
   async remaining(principal: TrustedPrincipal) {
     const ownerId = account(principal);
     const remaining = await this.deps.remaining?.(ownerId).catch(() => null);
-    await this.actor(principal);
+    await withLiveIdentityRead(() => this.actor(principal));
     return remaining;
   }
   private async mutation(

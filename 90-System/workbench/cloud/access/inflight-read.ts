@@ -1,8 +1,10 @@
 // Coalesce only within one request. Cloudflare Workers reuse isolates, and a
 // Promise that performs D1/stream I/O belongs to the request that started it.
 // Sharing that Promise across requests can hang or throw
-// "Cannot perform I/O on behalf of a different request". Completed rows are
-// still not cached, so the next request observes a revoke or grant change.
+// "Cannot perform I/O on behalf of a different request". Successful rows stay
+// in this ALS map until the request ends or withLiveIdentityRead() clears them,
+// so sequential resolve/authorize/revalidate share one session read. Failed
+// reads are forgotten. The next request always starts a new scope.
 import { AsyncLocalStorage } from "node:async_hooks";
 
 type Scope = {
@@ -27,8 +29,9 @@ function rememberString<T>(
   work = (async () => {
     try {
       return await run();
-    } finally {
+    } catch (error) {
       if (slots.get(key) === work) slots.delete(key);
+      throw error;
     }
   })();
   slots.set(key, work);
@@ -46,12 +49,33 @@ function rememberObject<T>(
   work = (async () => {
     try {
       return await run();
-    } finally {
+    } catch (error) {
       if (slots.get(key) === work) slots.delete(key);
+      throw error;
     }
   })();
   slots.set(key, work);
   return work;
+}
+
+// Drop request-scoped snapshots before a post-read identity fence. Completed
+// rows must not outlive that fence, and they still never leave this ALS scope.
+export function invalidateInflightReads(): void {
+  const store = scopes.getStore();
+  if (!store) return;
+  store.objects = new WeakMap();
+  store.nested = new WeakMap();
+}
+
+export async function withLiveIdentityRead<T>(
+  work: () => Promise<T>,
+): Promise<T> {
+  invalidateInflightReads();
+  try {
+    return await work();
+  } finally {
+    invalidateInflightReads();
+  }
 }
 
 export function inflightReadFor<T extends object, R>(

@@ -577,7 +577,7 @@ async function dispatch(
     );
   if (path.startsWith("/api/local/v2/learning/")) {
     const learning = requireAdapter(adapters.learning);
-    const learningJson = async (value: object) =>
+    const attachQuota = async (value: object) =>
       json({
         contractVersion: CONTRACT_VERSION,
         ...value,
@@ -585,17 +585,38 @@ async function dispatch(
           learning.remaining(principal),
         ),
       });
+    const learningJson = async (value: object | Promise<object>) => {
+      if (request.method !== "GET") return attachQuota(await value);
+      const [payload, remaining] = await Promise.all([
+        value,
+        timeLearning("quota", () => learning.remaining(principal)),
+      ]);
+      return json({
+        contractVersion: CONTRACT_VERSION,
+        ...payload,
+        remaining,
+      });
+    };
     if (path.endsWith("/task-deadlines")) {
       query(url, z.object({}).strict());
-      const { state } = await requireAdapter(adapters.readTasks)(principal);
-      if (principal.kind !== "account" || state.ownerId !== principal.accountId)
-        throw new Stage2BoundaryError("FORBIDDEN");
-      return learningJson({
-        taskDeadlines: await learning.readTaskDeadlineBasis(
-          principal,
-          state.tasks,
-        ),
-      });
+      return learningJson(
+        (async () => {
+          const { state } = await timeLearning("task_snapshot", () =>
+            requireAdapter(adapters.readTasks)(principal),
+          );
+          if (
+            principal.kind !== "account" ||
+            state.ownerId !== principal.accountId
+          )
+            throw new Stage2BoundaryError("FORBIDDEN");
+          return {
+            taskDeadlines: await learning.readTaskDeadlineBasis(
+              principal,
+              state.tasks,
+            ),
+          };
+        })(),
+      );
     }
     if (path.endsWith("/tutorial-completion")) {
       if (request.method === "GET") {
@@ -624,9 +645,11 @@ async function dispatch(
     if (path.endsWith("/review-preferences")) {
       if (request.method === "GET") {
         query(url, z.object({}).strict());
-        return learningJson({
-          preferences: await learning.readReviewPreferences(principal),
-        });
+        return learningJson(
+          learning.readReviewPreferences(principal).then((preferences) => ({
+            preferences,
+          })),
+        );
       }
       const raw = await readJson(request);
       if (
@@ -644,41 +667,40 @@ async function dispatch(
     }
     if (path.endsWith("/calendar-provenance")) {
       query(url, z.object({}).strict());
-      return learningJson({
-        provenance: await requireAdapter(adapters.calendarProvenance)(
-          principal,
+      return learningJson(
+        requireAdapter(adapters.calendarProvenance)(principal).then(
+          (provenance) => ({ provenance }),
         ),
-      });
+      );
     }
     if (path.endsWith("/calendar")) {
       const input = query(
         url,
         z.object({ from: z.string(), to: z.string() }).strict(),
       );
-      const [calendar, provenance] = await Promise.all([
-        learning.readCalendarActivity(principal, input.from, input.to),
-        requireAdapter(adapters.calendarProvenance)(principal),
-      ]);
-      return learningJson({
-        calendar: {
-          ...calendar,
-          activity: projectCalendarActivity(calendar.activity, provenance),
-          provenance,
-        },
-      });
+      return learningJson(
+        Promise.all([
+          learning.readCalendarActivity(principal, input.from, input.to),
+          requireAdapter(adapters.calendarProvenance)(principal),
+        ]).then(([calendar, provenance]) => ({
+          calendar: {
+            ...calendar,
+            activity: projectCalendarActivity(calendar.activity, provenance),
+            provenance,
+          },
+        })),
+      );
     }
     if (path.endsWith("/review-plan")) {
       const input = query(
         url,
         z.object({ from: z.string(), to: z.string() }).strict(),
       );
-      return learningJson({
-        reviewPlan: await learning.readReviewPlan(
-          principal,
-          input.from,
-          input.to,
-        ),
-      });
+      return learningJson(
+        learning
+          .readReviewPlan(principal, input.from, input.to)
+          .then((reviewPlan) => ({ reviewPlan })),
+      );
     }
     // Both are owner-authorized read-only projections; neither depends on the
     // other. Keep both checks and await both before disclosing the response.
@@ -738,23 +760,26 @@ async function dispatch(
           ),
         );
       }
-      return learningJson({
-        history: await learning.readHistory(
-          principal,
-          input.limit,
-          ["summary", "understanding-summary"].includes(
-            request.headers.get("X-Learning-History") ?? "",
-          ),
-          request.headers.get("X-Learning-History") === "understanding-summary",
-          input.beforeUpdatedAt && input.beforeSessionId
-            ? {
-                updatedAt: input.beforeUpdatedAt,
-                sessionId: input.beforeSessionId,
-              }
-            : undefined,
-          request.headers.get("X-Learning-Continuation") === "1",
-        ),
-      });
+      return learningJson(
+        learning
+          .readHistory(
+            principal,
+            input.limit,
+            ["summary", "understanding-summary"].includes(
+              request.headers.get("X-Learning-History") ?? "",
+            ),
+            request.headers.get("X-Learning-History") ===
+              "understanding-summary",
+            input.beforeUpdatedAt && input.beforeSessionId
+              ? {
+                  updatedAt: input.beforeUpdatedAt,
+                  sessionId: input.beforeSessionId,
+                }
+              : undefined,
+            request.headers.get("X-Learning-Continuation") === "1",
+          )
+          .then((history) => ({ history })),
+      );
     }
     if (path.endsWith("/grade-report")) {
       const input = query(
@@ -1463,8 +1488,9 @@ async function dispatch(
     if (path.endsWith("/lifecycle"))
       return json({
         contractVersion: CONTRACT_VERSION,
-        lifecycle: await timeLearning("db_read", () =>
-          lifecycle.read(principal, query(url, queryVersion).materialVersionId),
+        lifecycle: await lifecycle.read(
+          principal,
+          query(url, queryVersion).materialVersionId,
         ),
       });
     const raw = await readJson(request);
