@@ -740,6 +740,24 @@ export function TasksView({
   }
   const canMove = (t: Task) => canWrite && !!t.version && !!taskRouteId(t);
   const canEdit = (t: Task) => !t.archived && canMove(t);
+  const blockedReason = (
+    t: Task | null,
+    kind: "edit" | "remove" | "create",
+  ) => {
+    if (busy) return "正在保存，请稍候";
+    if (kind === "create") {
+      if (canWrite) return undefined;
+      return showingDeviceCache
+        ? "正在核对最新任务，核对完成前暂不新增"
+        : "当前不能新增任务";
+    }
+    if (!t) return undefined;
+    if (kind === "remove" && protectedNotes) return "请先保存或关闭备注";
+    if (t.archived) return "已删除的任务请先恢复";
+    if (!canWrite) return "当前不能修改任务";
+    if (!t.version || !taskRouteId(t)) return "任务版本尚未确认，请先刷新任务";
+    return undefined;
+  };
   function removeButton(t: Task) {
     const pending =
       pendingTask &&
@@ -751,6 +769,11 @@ export function TasksView({
         variant="ghost"
         size="sm"
         disabled={!canMove(t) || busy || protectedNotes}
+        title={
+          !canMove(t) || busy || protectedNotes
+            ? blockedReason(t, "remove")
+            : undefined
+        }
         onClick={() => mutateTask(t, "archived")}
       >
         {pending
@@ -833,6 +856,9 @@ export function TasksView({
                 variant={t.completed ? "outline" : "default"}
                 size="sm"
                 disabled={!canEdit(t) || busy}
+                title={
+                  !canEdit(t) || busy ? blockedReason(t, "edit") : undefined
+                }
                 onClick={() => mutateTask(t, "completed")}
               >
                 {pending && pendingTask?.field === "completed"
@@ -847,6 +873,9 @@ export function TasksView({
                 variant="ghost"
                 size="sm"
                 disabled={!canEdit(t) || busy}
+                title={
+                  !canEdit(t) || busy ? blockedReason(t, "edit") : undefined
+                }
                 onClick={() => open(t)}
               >
                 编辑
@@ -878,10 +907,21 @@ export function TasksView({
       <div className="section-heading">
         {compact && <h2>课程任务</h2>}
         <div className="task-card-actions">
-          <Button variant="ghost" disabled={busy} onClick={onChanged}>
+          <Button
+            variant="outline"
+            disabled={busy}
+            title={busy ? "正在保存，请稍候" : undefined}
+            onClick={onChanged}
+          >
             刷新任务
           </Button>
-          <Button disabled={!canWrite || busy} onClick={() => open(null)}>
+          <Button
+            disabled={!canWrite || busy}
+            title={
+              !canWrite || busy ? blockedReason(null, "create") : undefined
+            }
+            onClick={() => open(null)}
+          >
             新增任务
           </Button>
         </div>
@@ -928,6 +968,11 @@ export function TasksView({
           <div className="task-next-actions">
             <Button
               disabled={!canEdit(nextTask) || busy}
+              title={
+                !canEdit(nextTask) || busy
+                  ? blockedReason(nextTask, "edit")
+                  : undefined
+              }
               onClick={() => mutateTask(nextTask, "completed")}
             >
               {pendingTask &&
@@ -1454,6 +1499,11 @@ export function TasksView({
                 <Button
                   variant="outline"
                   disabled={!canEdit(quickTask) || busy}
+                  title={
+                    !canEdit(quickTask) || busy
+                      ? blockedReason(quickTask, "edit")
+                      : undefined
+                  }
                   onClick={() => {
                     if (closeQuick()) open(quickTask, true);
                   }}

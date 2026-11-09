@@ -18,4 +18,13 @@
   --measure-reading: 68ch;
   --shadow-paper: 0 1px 3px #17233d0d;
   --shadow-floating: 0 12px 32px #17233d22;
+  --ui-text-min: 12px;
+  --ui-button-size: 13px;
+  --ui-card-radius: 12px;
+  --ui-control-radius: 8px;
+  --ui-content-max: 1040px;
+  --ui-form-max: 720px;
+  --ui-warning-text: #7a4a00;
+  --ui-danger: #b42318;
+  --ui-placeholder: #6b7280;
 }

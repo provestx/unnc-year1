@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { Lock } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { uuid, type TrustedPrincipal } from "../../lib/stage2-contracts";
 import type {
@@ -554,8 +555,28 @@ function BoundMaterialLifecyclePanel({
                 current.affectedQuestionCount == null ||
                 current.receiptIds.length === 0
               }
+              title={
+                !current
+                  ? "资料状态尚未确认，暂时不能删除"
+                  : locked
+                    ? "当前操作进行中，暂时不能删除"
+                    : current && needsReconciliation(current.materialVersionId)
+                      ? "需要先核对资料状态"
+                      : current?.affectedQuestionCount == null
+                        ? "关联题目暂未读到，暂时不能删除"
+                        : current?.receiptIds.length === 0
+                          ? "删除回执尚未就绪"
+                          : undefined
+              }
               onClick={() => current && void change("withdraw", current)}
             >
+              {(locked ||
+                !current ||
+                needsReconciliation(current.materialVersionId) ||
+                current.affectedQuestionCount == null ||
+                current.receiptIds.length === 0) && (
+                <Lock aria-hidden="true" size={14} />
+              )}
               {compact ? "删除资料" : "删除此资料"}
             </Button>
           ) : current?.state === "withdrawn" ? (

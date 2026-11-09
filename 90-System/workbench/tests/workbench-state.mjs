@@ -68,6 +68,7 @@ test("explicit module roots reset all public and inactive navigation context", (
     "processing",
     "monitor",
     "sync",
+    "admin",
   ]) {
     const root = moduleRootLocation(view);
     assert.deepEqual(root, { ...locationDefaults, view });

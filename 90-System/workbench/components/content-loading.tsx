@@ -1,3 +1,6 @@
+"use client";
+
+import { useEffect, useState } from "react";
 import "./content-loading.css";
 
 /** A content-shaped placeholder for initial reads, with one accessible status. */
@@ -5,19 +8,23 @@ export function ContentLoading({
   label,
   rows = 2,
   layout,
+  onRetry,
+  slowAfterMs = 8000,
 }: {
   label: string;
   rows?: number;
   layout?: "records" | "table";
+  onRetry?: () => void;
+  slowAfterMs?: number;
 }) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSlow(true), slowAfterMs);
+    return () => window.clearTimeout(timer);
+  }, [label, slowAfterMs]);
   return (
     <div className="content-loading" data-layout={layout} role="status">
-      <span className="content-loading-label">
-        {label}
-        <span aria-hidden="true" className="content-loading-dots">
-          ···
-        </span>
-      </span>
+      <span className="content-loading-label">{label}</span>
       <div aria-hidden="true" className="content-loading-rows">
         {Array.from({ length: rows }, (_, index) => (
           <div className="content-loading-row" key={index}>
@@ -29,6 +36,16 @@ export function ContentLoading({
           </div>
         ))}
       </div>
+      {slow && (
+        <div className="content-loading-slow">
+          <p>加载时间比预期长。可以留在这里，或重试读取。</p>
+          {onRetry && (
+            <button type="button" onClick={onRetry}>
+              重试
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

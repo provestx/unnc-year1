@@ -15,6 +15,7 @@ test("independent page paths preserve legacy query links and canonicalize practi
     ["/courses", "courses", "recall"],
     ["/history", "history", "recall"],
     ["/sync", "sync", "recall"],
+    ["/admin", "admin", "recall"],
     ["/practice/recall", "practice", "recall"],
     ["/practice/drill", "practice", "drill"],
   ]) {

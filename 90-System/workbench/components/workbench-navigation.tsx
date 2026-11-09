@@ -210,3 +210,34 @@ export function WorkbenchSettingsLink({
     </a>
   );
 }
+
+export function WorkbenchAdminLink({
+  active,
+  onNavigate,
+}: {
+  active: boolean;
+  onNavigate: () => boolean;
+}) {
+  const { setOpenMobile } = useSidebar();
+  return (
+    <a
+      href="/admin"
+      className="account-logout workbench-settings-link"
+      aria-current={active ? "page" : undefined}
+      onClick={(event) => {
+        if (
+          event.button !== 0 ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          event.altKey
+        )
+          return;
+        event.preventDefault();
+        if (onNavigate()) setOpenMobile(false);
+      }}
+    >
+      网站管理
+    </a>
+  );
+}

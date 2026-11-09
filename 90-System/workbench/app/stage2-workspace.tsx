@@ -23,7 +23,7 @@ import { practiceOwnerIdentity } from "../lib/practice-owner.mjs";
 import { z } from "zod";
 import { Button } from "../components/ui/button";
 import { InlinePending } from "../components/inline-pending";
-import { FileText, ChevronRight, Search } from "lucide-react";
+import { FileText, Search } from "lucide-react";
 import { PracticeUploadCard } from "../components/practice-upload-card";
 import { canUseIntake } from "../lib/intake/client";
 import { canUsePrivateLearning } from "../lib/learning/client";
@@ -90,9 +90,7 @@ function MaterialDirectoryLabel({ item }: { item: OwnedMaterial }) {
           </time>
         </small>
       </span>
-      <span className="material-library-open">
-        查看资料 <ChevronRight size={16} aria-hidden="true" />
-      </span>
+      <span className="material-library-open">查看资料</span>
     </>
   );
 }
@@ -1865,7 +1863,12 @@ function WorkspaceSession({
                   {libraryLoaded
                     ? materialQuery
                       ? `找到 ${visibleLibrary.length} / ${scopedLibrary.length} 份资料`
-                      : `${visibleLibrary.length} 份已归档资料`
+                      : directoryPresentation &&
+                          !showAllCourses &&
+                          currentCourseId &&
+                          visibleLibrary.length === 0
+                        ? "这个课程还没有资料"
+                        : `${visibleLibrary.length} 份已归档资料`
                     : libraryError
                       ? "资料数量尚未确认"
                       : "正在读取课程资料…"}
@@ -1887,7 +1890,7 @@ function WorkspaceSession({
                       !libraryError &&
                       !materialQuery &&
                       !showAllCourses &&
-                      Boolean(selectedCourseId) &&
+                      Boolean(currentCourseId) &&
                       scopedLibrary.length === 0
                     }
                     data-first-practice="upload"
@@ -2017,13 +2020,13 @@ function WorkspaceSession({
               !(
                 directoryPresentation &&
                 !showAllCourses &&
-                selectedCourseId &&
+                currentCourseId &&
                 scopedLibrary.length === 0
               ) && (
                 <p>
                   {directoryPresentation && !showAllCourses
-                    ? selectedCourseId
-                      ? "当前课程暂无已上传课件。"
+                    ? currentCourseId
+                      ? "这个课程还没有资料"
                       : "请选择课程以查看对应资料，或切换至全部课程。"
                     : "暂无已上传课件。"}
                 </p>
@@ -2033,11 +2036,11 @@ function WorkspaceSession({
               !libraryError &&
               !materialQuery &&
               !showAllCourses &&
-              selectedCourseId &&
+              currentCourseId &&
               scopedLibrary.length === 0 && (
                 <div className="stage2-empty-action material-directory-empty">
                   <div>
-                    <strong>当前课程还没有资料</strong>
+                    <strong>这个课程还没有资料</strong>
                     <p className="intake-help">
                       上传课件或笔记，归档后即可开始练习。
                     </p>

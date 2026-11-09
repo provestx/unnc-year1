@@ -585,13 +585,21 @@
   color: var(--primary);
 }
 .task-next-actions > button:not(:first-child) {
-  color: var(--primary-foreground);
+  color: #fff;
+  background: rgb(255 255 255 / 22%);
+  border: 1px solid rgb(255 255 255 / 70%);
 }
 .task-next-actions > button:not(:first-child):hover {
-  background: color-mix(in srgb, var(--primary-foreground) 15%, transparent);
+  background: rgb(255 255 255 / 34%);
 }
-.task-next-actions .task-remove {
-  opacity: 0.85;
+.task-next-actions .task-remove,
+.task-card-actions .task-remove,
+.task-remove:disabled {
+  opacity: 1;
+  color: var(--ui-danger, #b42318);
+}
+.tasks-view .sync-warning {
+  color: var(--ui-warning-text, #7a4a00);
 }
 @media (max-width: 600px) {
   .task-controls {

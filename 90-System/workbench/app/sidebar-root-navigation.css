@@ -5,9 +5,10 @@
 }
 
 .practice-root-entry {
+  max-width: var(--ui-form-max, 720px);
   padding: 20px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--ui-card-radius, 12px);
   background: var(--card);
 }
 
@@ -25,16 +26,45 @@
 .practice-root-picker {
   display: grid;
   gap: 8px;
-  max-width: 760px;
+  max-width: 100%;
   margin-bottom: 12px;
 }
 
-.practice-root-picker select {
+.practice-root-picker select,
+.workspace .practice-page .practice-material-picker select {
   width: 100%;
   min-width: 0;
   min-height: 44px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 8px 12px;
-  background: var(--background);
+  border: 1px solid var(--academic-border, var(--border));
+  border-radius: var(--ui-control-radius, 8px);
+  padding: 8px 36px 8px 12px;
+  appearance: none;
+  background-color: var(--background);
+  background-image:
+    linear-gradient(
+      45deg,
+      transparent 50%,
+      var(--academic-primary, #1e3a8a) 50%
+    ),
+    linear-gradient(
+      135deg,
+      var(--academic-primary, #1e3a8a) 50%,
+      transparent 50%
+    );
+  background-position:
+    calc(100% - 18px) calc(50% - 2px),
+    calc(100% - 12px) calc(50% - 2px);
+  background-size:
+    6px 6px,
+    6px 6px;
+  background-repeat: no-repeat;
+}
+.practice-root-picker select:has(option[value=""]:checked),
+.workspace
+  .practice-page
+  .practice-material-picker
+  select:has(option[value=""]:checked),
+.practice-root-entry input::placeholder,
+.workspace .practice-page .practice-material-picker input::placeholder {
+  color: var(--ui-placeholder, #6b7280);
 }

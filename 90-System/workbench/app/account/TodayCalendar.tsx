@@ -22,6 +22,7 @@ import {
   type CalendarActivityDay,
 } from "@/lib/learning/calendar-provenance";
 import type { Task } from "@/lib/workbench-types";
+import { ContentLoading } from "../../components/content-loading";
 import "./today-calendar.css";
 
 type DayActivity = CalendarActivityDay;
@@ -208,6 +209,7 @@ export function TodayCalendar({
   onViewChange,
   onPractice,
   onTasks,
+  onSourceRetry,
   taskActions,
   onScheduleTask,
   isTaskAvailable,
@@ -235,6 +237,7 @@ export function TodayCalendar({
   onViewChange?: (view: CalendarView) => void;
   onPractice?: () => void;
   onTasks?: () => void;
+  onSourceRetry?: () => void;
   taskActions?: (task: Task) => ReactNode;
   onScheduleTask?: UndatedTasksDockProps["onScheduleTask"];
   isTaskAvailable?: (task: Task) => boolean;
@@ -785,14 +788,16 @@ export function TodayCalendar({
           )}
           {dated.length ? (
             taskList(dated)
+          ) : calendar?.provenance ? (
+            <p>当天没有待办截止任务。</p>
+          ) : calendar?.sourceUnavailable ? (
+            <p>任务来源暂时无法核对，请稍后重试。</p>
           ) : (
-            <p>
-              {calendar?.provenance
-                ? "当天没有待办截止任务。"
-                : calendar?.sourceUnavailable
-                  ? "任务来源暂时无法核对，请稍后重试。"
-                  : "正在核对任务来源…"}
-            </p>
+            <ContentLoading
+              label="正在核对任务来源…"
+              rows={2}
+              onRetry={onSourceRetry}
+            />
           )}
           {carried.length > 0 && (
             <details className="calendar-carried">
