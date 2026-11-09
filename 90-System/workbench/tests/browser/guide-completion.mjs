@@ -30,6 +30,7 @@ const server = await createServer({
   root,
   configFile: false,
   appType: "custom",
+  cacheDir: path.join(dir, "vite-cache"),
   plugins: [react()],
   server: { host: "127.0.0.1", port: 0 },
 });
