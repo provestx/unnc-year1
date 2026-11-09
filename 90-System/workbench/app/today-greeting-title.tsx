@@ -20,6 +20,7 @@ function emitClock() {
 function scheduleClock() {
   window.clearTimeout(clockTimeout);
   clockTimeout = 0;
+  if (clockListeners.size === 0) return;
   if (document.visibilityState === "hidden") return;
   const delay = Math.min(
     Math.max(msUntilGreetingChange(new Date()), 1),

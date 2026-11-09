@@ -209,8 +209,22 @@ test("the next local period boundary is when the greeting may change", () => {
   const night = nextGreetingChangeAt(at(23, 30));
   assert.equal(localDateKey(night), "2026-11-10");
   assert.equal(night.getHours(), 0);
+  const midnight = nextGreetingChangeAt(
+    new Date(2026, 10, 9, 23, 59, 59, 500),
+  );
+  assert.equal(localDateKey(midnight), "2026-11-10");
+  assert.equal(midnight.getHours(), 0);
+  assert.equal(midnight.getMinutes(), 0);
+  assert.ok(msUntilGreetingChange(new Date(2026, 10, 9, 23, 59, 59, 500)) > 0);
+  assert.equal(msUntilGreetingChange(new Date(2026, 10, 9, 23, 59, 59, 500)), 500);
+  const predawn = nextGreetingChangeAt(at(0, 0));
+  assert.equal(localDateKey(predawn), "2026-11-09");
+  assert.equal(predawn.getHours(), 5);
   const morning = nextGreetingChangeAt(at(8, 0));
   assert.equal(morning.getHours(), 9);
+  const exactNight = nextGreetingChangeAt(at(23, 0));
+  assert.equal(localDateKey(exactNight), "2026-11-10");
+  assert.equal(exactNight.getHours(), 0);
   assert.ok(msUntilGreetingChange(at(22, 14)) > 0);
 });
 
