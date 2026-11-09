@@ -124,6 +124,13 @@ export const uploadQueueItemSchema = z
     reviewReasons: z.array(intakeReviewReasonSchema).max(8).optional(),
     reviewWarningCount: z.number().int().min(0).max(20).optional(),
     coverage: intakeCoverageSchema.optional(),
+    parseProgress: z
+      .object({
+        parsedPages: z.number().int().min(0).max(2000),
+        totalPages: z.number().int().min(1).max(2000),
+      })
+      .strict()
+      .optional(),
     failureDiagnostic: intakeFailureDiagnosticSchema.optional(),
   })
   .strict();
@@ -1023,6 +1030,12 @@ export type IntakeStatus = {
   modelJob?: z.infer<typeof modelJobSchema>;
   /** Server-projected, owner-authorized continuation of manual PDF preparation. */
   manualPdfPreparation?: { ready: boolean };
+  /** Server-projected text-parse checkpoint while the original is still being read. */
+  parseProgress?: {
+    parsedPages: number;
+    totalPages: number;
+    ready: boolean;
+  };
   draft: { revision: string; value: AiDraft } | null; // Validated + safety cleared only.
   generatedQuestions?: {
     operationId: string;

@@ -1,0 +1,380 @@
+import { after, beforeEach, afterEach, test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
+import { mixedPdfPages } from "./fixtures/synthetic-large-pdf.mjs";
+import {
+  fixtureSchema,
+  sqliteD1,
+  principal,
+  course,
+  pdfBytes,
+  memoryStorage,
+  taskAdapter,
+} from "./stage2-intake-storage-helper.mjs";
+
+const app = path.resolve(import.meta.dirname, "..");
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-text-parse-resume-"));
+after(() => fs.rmSync(temp, { recursive: true, force: true }));
+const require = createRequire(path.join(app, "package.json"));
+const { build } = createRequire(require.resolve("wrangler/package.json"))(
+  "esbuild",
+);
+await build({
+  stdin: {
+    contents:
+      'export {IntakeService} from "./cloud/intake/service.ts"; export {IntakeError} from "./lib/intake/errors.ts"; export {createIntakeDocumentParser} from "./lib/intake/parsing.ts"; export * from "./cloud/intake/text-parse-progress.ts";',
+    resolveDir: app,
+    loader: "ts",
+  },
+  outfile: path.join(temp, "service.mjs"),
+  bundle: true,
+  platform: "node",
+  format: "esm",
+  external: ["pdfjs-dist/legacy/build/pdf.mjs"],
+});
+await build({
+  entryPoints: [path.join(app, "cloud/intake/repository.ts")],
+  outfile: path.join(temp, "repo.mjs"),
+  bundle: true,
+  platform: "node",
+  format: "esm",
+});
+await build({
+  entryPoints: [path.join(app, "lib/intake/validation.ts")],
+  outfile: path.join(temp, "validation.mjs"),
+  bundle: true,
+  platform: "node",
+  format: "esm",
+});
+const {
+  IntakeService,
+  IntakeError,
+  createIntakeDocumentParser,
+  nextTextParseWindow,
+  appendParsedPages,
+  TEXT_PARSE_WINDOW_PAGES,
+} = await import(pathToFileURL(path.join(temp, "service.mjs")));
+const { IntakeRepository } = await import(
+  pathToFileURL(path.join(temp, "repo.mjs"))
+);
+const { draftValidator } = await import(
+  pathToFileURL(path.join(temp, "validation.mjs"))
+);
+
+const TOTAL = 24;
+let d1, repo, storage, service, clock, parser, tasks, windows, parserDelayMs;
+
+function pagesFor(first, last) {
+  return Array.from({ length: last - first + 1 }, (_, index) => ({
+    page: first + index,
+    text: `synthetic-page-${first + index}`,
+  }));
+}
+
+function create(overrides = {}) {
+  return new IntakeService({
+    repository: repo,
+    storage,
+    parser,
+    provider: {
+      provider: "deepseek",
+      mode: "synthetic",
+      async classify() {
+        throw new Error("model must not run");
+      },
+    },
+    validator: draftValidator,
+    tasks,
+    taskChecks: (plan) => tasks.checks(plan),
+    now: () => clock,
+    autoDraft: false,
+    ...overrides,
+  });
+}
+
+beforeEach(() => {
+  d1 = sqliteD1();
+  d1.db.exec(fixtureSchema);
+  d1.db
+    .prepare("INSERT INTO course_catalog VALUES(?,?)")
+    .run(course.courseId, JSON.stringify(course));
+  repo = new IntakeRepository(d1);
+  storage = memoryStorage();
+  clock = new Date("2026-10-12T12:00:00Z");
+  windows = [];
+  parserDelayMs = 0;
+  parser = {
+    async parse(_bytes, filename, options) {
+      assert.match(filename, /\.pdf$/i);
+      const first = options?.pageRange?.first ?? 1;
+      const last = Math.min(options?.pageRange?.last ?? TOTAL, TOTAL);
+      windows.push({ first, last });
+      if (parserDelayMs) clock = new Date(clock.getTime() + parserDelayMs);
+      return {
+        mediaType: "application/pdf",
+        sourceUnit: "page",
+        pageCount: TOTAL,
+        pages: pagesFor(first, last),
+      };
+    },
+  };
+  tasks = taskAdapter(d1.db);
+  service = create();
+});
+afterEach(() => d1.db.close());
+
+async function uploaded() {
+  return service.upload(principal(), {
+    operationId: crypto.randomUUID(),
+    filename: "lecture.pdf",
+    bytes: pdfBytes,
+  });
+}
+
+test("text parse window helper does not overlap or skip pages", () => {
+  assert.deepEqual(nextTextParseWindow(0, 24), { first: 1, last: 8 });
+  assert.deepEqual(nextTextParseWindow(8, 24), { first: 9, last: 16 });
+  assert.deepEqual(nextTextParseWindow(16, 24), { first: 17, last: 24 });
+  assert.equal(nextTextParseWindow(24, 24), null);
+  assert.equal(TEXT_PARSE_WINDOW_PAGES, 8);
+  assert.deepEqual(
+    appendParsedPages(pagesFor(1, 8), pagesFor(9, 16), 9).map(
+      (page) => page.page,
+    ),
+    Array.from({ length: 16 }, (_, index) => index + 1),
+  );
+  assert.equal(appendParsedPages(pagesFor(1, 8), pagesFor(9, 16), 8), null);
+});
+
+test("a 200-page synthetic PDF finishes after many windowed rounds without duplicate writes", async () => {
+  const total = 200;
+  parser = {
+    async parse(_bytes, filename, options) {
+      assert.match(filename, /\.pdf$/i);
+      const first = options?.pageRange?.first ?? 1;
+      const last = Math.min(options?.pageRange?.last ?? total, total);
+      windows.push({ first, last });
+      clock = new Date(clock.getTime() + 30);
+      return {
+        mediaType: "application/pdf",
+        sourceUnit: "page",
+        pageCount: total,
+        pages: Array.from({ length: last - first + 1 }, (_, index) => ({
+          page: first + index,
+          text: `p${first + index}`,
+        })),
+      };
+    },
+  };
+  service = create({ parseTimeoutMs: 40 });
+  const status = await uploaded();
+  let current = await repo.load(status.intakeId);
+  let rounds = 0;
+  while (current.status.state !== "awaiting_confirmation") {
+    rounds += 1;
+    assert.ok(rounds <= 30);
+    assert.equal(
+      await service.process({
+        intakeId: current.status.intakeId,
+        revision: current.status.revision,
+        attempt: current.status.attempt,
+      }),
+      true,
+    );
+    current = await repo.load(status.intakeId);
+  }
+  assert.ok(rounds >= 3);
+  assert.equal(current.pages.length, total);
+  assert.equal(new Set(current.pages.map((page) => page.page)).size, total);
+  assert.equal(current.textParse, undefined);
+  assert.ok(windows.length >= Math.ceil(total / 8));
+  for (let i = 1; i < windows.length; i++)
+    assert.ok(windows[i].first > windows[i - 1].last);
+});
+
+test("a 24-page PDF is parsed in page windows and finishes without a model call", async () => {
+  const status = await uploaded();
+  assert.equal(
+    await service.process({
+      intakeId: status.intakeId,
+      revision: status.revision,
+      attempt: status.attempt,
+    }),
+    true,
+  );
+  const ready = await service.status(principal(), status.intakeId);
+  assert.equal(ready.state, "awaiting_confirmation");
+  assert.equal(ready.document.unitCount, TOTAL);
+  assert.equal(ready.parseProgress, undefined);
+  const record = await repo.load(status.intakeId);
+  assert.equal(record.pages.length, TOTAL);
+  assert.equal(record.textParse, undefined);
+  assert.deepEqual(
+    record.pages.map((page) => page.page),
+    Array.from({ length: TOTAL }, (_, index) => index + 1),
+  );
+  assert.ok(windows.length >= 3);
+  assert.deepEqual(windows[0], { first: 1, last: 8 });
+  assert.deepEqual(windows[1], { first: 9, last: 16 });
+});
+
+test("a time-budgeted round stores a checkpoint and the next round continues without duplicate pages", async () => {
+  parserDelayMs = 30;
+  service = create({ parseTimeoutMs: 40 });
+  const status = await uploaded();
+  assert.equal(
+    await service.process({
+      intakeId: status.intakeId,
+      revision: status.revision,
+      attempt: status.attempt,
+    }),
+    true,
+  );
+  const mid = await repo.load(status.intakeId);
+  assert.equal(mid.status.state, "parsing");
+  assert.equal(mid.textParse.totalPages, TOTAL);
+  assert.ok(mid.pages.length > 0);
+  assert.ok(mid.pages.length < TOTAL);
+  assert.deepEqual(
+    mid.pages.map((page) => page.page),
+    Array.from({ length: mid.pages.length }, (_, index) => index + 1),
+  );
+  const snapshot = await service.status(principal(), status.intakeId);
+  assert.deepEqual(snapshot.parseProgress, {
+    parsedPages: mid.pages.length,
+    totalPages: TOTAL,
+    ready: true,
+  });
+  const firstWindows = windows.length;
+  windows = [];
+  assert.equal(
+    await service.process({
+      intakeId: mid.status.intakeId,
+      revision: mid.status.revision,
+      attempt: mid.status.attempt,
+    }),
+    true,
+  );
+  const later = await repo.load(status.intakeId);
+  assert.ok(later.pages.length >= mid.pages.length);
+  assert.deepEqual(
+    later.pages.map((page) => page.page),
+    Array.from({ length: later.pages.length }, (_, index) => index + 1),
+  );
+  assert.ok(windows.every((window) => window.first === mid.pages.length + 1));
+  assert.equal(firstWindows, 1);
+  while ((await repo.load(status.intakeId)).status.state === "parsing") {
+    const current = await repo.load(status.intakeId);
+    assert.equal(
+      await service.process({
+        intakeId: current.status.intakeId,
+        revision: current.status.revision,
+        attempt: current.status.attempt,
+      }),
+      true,
+    );
+  }
+  const done = await repo.load(status.intakeId);
+  assert.equal(done.status.state, "awaiting_confirmation");
+  assert.equal(done.pages.length, TOTAL);
+  assert.equal(new Set(done.pages.map((page) => page.page)).size, TOTAL);
+});
+
+test("parser_timeout with no committed pages is still a real failure", async () => {
+  parser = {
+    async parse() {
+      throw new IntakeError("UNAVAILABLE", 503, true, "parser_timeout");
+    },
+  };
+  service = create();
+  const status = await uploaded();
+  await service.process({
+    intakeId: status.intakeId,
+    revision: status.revision,
+    attempt: status.attempt,
+  });
+  const failed = await repo.load(status.intakeId);
+  assert.equal(failed.status.state, "failed");
+  assert.equal(failed.failureDiagnostic.reason, "parser_timeout");
+  assert.equal(failed.pages.length, 0);
+});
+
+test("service resumes a real multi-page PDF across time-budgeted rounds", async () => {
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const bytes = mixedPdfPages(24);
+  const inner = createIntakeDocumentParser({
+    loadPdfJs: async () => pdfjs,
+  });
+  parser = {
+    async parse(source, filename, options) {
+      windows.push({
+        first: options?.pageRange?.first ?? 1,
+        last: options?.pageRange?.last ?? 24,
+      });
+      clock = new Date(clock.getTime() + 30);
+      return inner.parse(source, filename, {
+        ...options,
+        allowEmptyPdf: true,
+      });
+    },
+  };
+  service = create({ parseTimeoutMs: 40 });
+  const status = await service.upload(principal(), {
+    operationId: crypto.randomUUID(),
+    filename: "synthetic-lecture.pdf",
+    bytes,
+  });
+  await service.process({
+    intakeId: status.intakeId,
+    revision: status.revision,
+    attempt: status.attempt,
+  });
+  const mid = await repo.load(status.intakeId);
+  assert.equal(mid.status.state, "parsing");
+  assert.ok(mid.pages.length > 0 && mid.pages.length < 24);
+  assert.equal(mid.textParse.totalPages, 24);
+  while ((await repo.load(status.intakeId)).status.state === "parsing") {
+    const current = await repo.load(status.intakeId);
+    await service.process({
+      intakeId: current.status.intakeId,
+      revision: current.status.revision,
+      attempt: current.status.attempt,
+    });
+  }
+  const done = await repo.load(status.intakeId);
+  assert.equal(done.status.state, "awaiting_confirmation");
+  assert.equal(done.pages.length, 24);
+  assert.equal(new Set(done.pages.map((page) => page.page)).size, 24);
+  assert.ok(windows.length >= 3);
+});
+
+test("real PDF.js honors a page window and reports the full page count", async () => {
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const bytes = mixedPdfPages(40);
+  const parser = createIntakeDocumentParser({
+    loadPdfJs: async () => pdfjs,
+  });
+  const first = await parser.parse(bytes, "synthetic.pdf", {
+    allowEmptyPdf: true,
+    pageRange: { first: 1, last: 8 },
+  });
+  assert.equal(first.pageCount, 40);
+  assert.equal(first.pages.length, 8);
+  assert.deepEqual(
+    first.pages.map((page) => page.page),
+    [1, 2, 3, 4, 5, 6, 7, 8],
+  );
+  const second = await parser.parse(bytes, "synthetic.pdf", {
+    allowEmptyPdf: true,
+    pageRange: { first: 9, last: 16 },
+  });
+  assert.equal(second.pageCount, 40);
+  assert.deepEqual(
+    second.pages.map((page) => page.page),
+    [9, 10, 11, 12, 13, 14, 15, 16],
+  );
+});

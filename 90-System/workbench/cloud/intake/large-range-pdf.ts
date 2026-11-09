@@ -14,6 +14,7 @@ export async function extractLargePdfRangeText(
   source: VerifiedRangeSource,
   filename: string,
   signal: AbortSignal,
+  pageRange?: { first: number; last: number },
 ): Promise<{ document: ParsedDocument; visualVerificationRequired: true }> {
   if (
     !/\.pdf$/i.test(filename) ||
@@ -127,6 +128,7 @@ export async function extractLargePdfRangeText(
       signal,
       allowEmptyPdf: true,
       loadPdfJs: async () => adapter,
+      ...(pageRange ? { pageRange } : {}),
     });
     const document = await Promise.race([
       parser.parse(prefix, filename),
@@ -157,6 +159,7 @@ export function withLargeRangePdfParser(base: DocumentParser): DocumentParser {
         source,
         filename,
         options.signal,
+        options.pageRange,
       );
       if (result.visualVerificationRequired !== true)
         throw new IntakeError("UNAVAILABLE", 503);

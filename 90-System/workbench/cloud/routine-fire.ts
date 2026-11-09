@@ -80,6 +80,20 @@ export class RoutineFire extends DurableObject<CloudEnv> {
     // queued work without relying solely on an optional minute cron. Unknown
     // outcomes are excluded: they must never trigger repeated blind sends.
     if (Array.isArray(processed) && processed.length) {
+      const placeholders = processed.map(() => "?").join(",");
+      const stillReading = await env.DB.prepare(
+        `SELECT intake_id AS intakeId FROM material_intakes
+        WHERE intake_id IN (${placeholders}) AND state='parsing'
+        AND json_extract(payload,'$.autoProcess.revokedAt') IS NULL
+        AND json_extract(payload,'$.autoProcess.state') IN ('queued','processing')
+        AND json_extract(payload,'$.textParse.version')=1
+        AND json_array_length(json_extract(payload,'$.pages')) < json_extract(payload,'$.textParse.totalPages')
+        LIMIT 1`,
+      )
+        .bind(...processed)
+        .first<{ intakeId: string }>();
+      if (stillReading && (await this.ctx.storage.getAlarm()) === null)
+        await this.ctx.storage.setAlarm(Date.now() + 1);
       const pending = await env.DB.prepare(
         `SELECT intake_id AS intakeId,
         json_extract(payload,'$.status.modelJob.state') AS jobState,

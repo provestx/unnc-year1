@@ -101,6 +101,14 @@ import {
 } from "./large-pdf-preparation";
 import { streamLargePdfVisuals } from "./large-pdf-stream";
 import { verifiedLargeRangeSource } from "./verified-large-range-source";
+import {
+  TEXT_PARSE_LOOP_SLACK_MS,
+  appendParsedPages,
+  incompleteTextParse,
+  mergePdfAnnotations,
+  nextTextParseWindow,
+  uniqueWarnings,
+} from "./text-parse-progress";
 import type { LargeRangePdfRenderer } from "./large-range-browser";
 import {
   createVisualBatchState,
@@ -126,6 +134,8 @@ import type {
   IntakeRecord,
   ParseDispatcher,
   ParseJob,
+  ParsePageRange,
+  ParsedDocument,
   PrivateStorage,
   StoredReceipt,
   StoredVersion,
@@ -1620,6 +1630,19 @@ export class IntakeService implements IntakePort {
           Date.parse(record.workDeadline) <= this.now().getTime(),
       };
     if (
+      status.state === "parsing" &&
+      record.textParse?.version === 1 &&
+      record.textParse.originalSha256 === record.original.serverSha256 &&
+      record.pages.length <= record.textParse.totalPages
+    )
+      status.parseProgress = {
+        parsedPages: record.pages.length,
+        totalPages: record.textParse.totalPages,
+        ready:
+          !record.workDeadline ||
+          Date.parse(record.workDeadline) <= this.now().getTime(),
+      };
+    if (
       (status.state === "awaiting_confirmation" ||
         (status.state === "committed" &&
           status.modelJob?.intent === "recall_questions")) &&
@@ -1925,23 +1948,29 @@ export class IntakeService implements IntakePort {
       JSON.stringify(previous) !== JSON.stringify(automaticSnapshot)
     )
       throw new IntakeError("FORBIDDEN", 403);
+    const continueDeadlineReady = (record: IntakeRecord) =>
+      !record.workDeadline ||
+      Date.parse(record.workDeadline) <= this.now().getTime();
+    const canContinueParsing = (record: IntakeRecord) =>
+      record.status.state === "parsing" &&
+      continueDeadlineReady(record) &&
+      (["collecting", "ready"].includes(
+        record.largePdfPreparation?.state ?? "",
+      ) ||
+        incompleteTextParse(record));
     if (
       !previous ||
       previous.status.revision !== job.revision ||
       previous.status.attempt !== job.attempt ||
       !(
         ["staged", "validating"].includes(previous.status.state) ||
+        (incompleteTextParse(previous) && continueDeadlineReady(previous)) ||
         (((automaticChecks.length && previous.autoProcess) ||
-          (requestOperation &&
-            !previous.autoProcess &&
-            this.options.largePdfRangeRenderer)) &&
-          previous.status.state === "parsing" &&
-          ((!previous.workDeadline &&
-            ["collecting", "ready"].includes(
-              previous.largePdfPreparation?.state ?? "",
-            )) ||
-            (!!previous.workDeadline &&
-              Date.parse(previous.workDeadline) <= this.now().getTime())))
+          (requestOperation && !previous.autoProcess)) &&
+          canContinueParsing(previous) &&
+          (!previous.largePdfPreparation ||
+            Boolean(this.options.largePdfRangeRenderer) ||
+            automaticChecks.length > 0))
       )
     )
       return false;
@@ -2008,7 +2037,10 @@ export class IntakeService implements IntakePort {
         !previous.autoProcess ? requestOperation : undefined,
       );
     }
-    if (previous.parseAttempts >= (this.options.maxAttempts || 3))
+    if (
+      previous.parseAttempts >= (this.options.maxAttempts || 3) &&
+      !incompleteTextParse(previous)
+    )
       return this.fail(
         previous,
         new IntakeError("UNAVAILABLE", 503, false),
@@ -2037,7 +2069,7 @@ export class IntakeService implements IntakePort {
     const controller = new AbortController();
     this.controllers.set(job.intakeId, controller);
     try {
-      let parse: () => Promise<import("./ports").ParsedDocument>;
+      let parse: (pageRange?: ParsePageRange) => Promise<ParsedDocument>;
       let originalVersion: string | undefined;
       const largeDocument =
         previous.byteLength > MAX_BYTES ||
@@ -2105,10 +2137,11 @@ export class IntakeService implements IntakePort {
         );
         const filename = previous.filename,
           allowEmptyPdf = true;
-        parse = () =>
+        parse = (pageRange) =>
           parser.call(this.options.parser, reader, filename, {
             signal: controller.signal,
             allowEmptyPdf,
+            ...(pageRange ? { pageRange } : {}),
           });
       } else {
         const bytes = await measureIntake(
@@ -2135,14 +2168,16 @@ export class IntakeService implements IntakePort {
         const filename = previous.filename,
           allowEmptyPdf =
             previous.status.document?.mediaType === "application/pdf";
-        parse = () =>
+        parse = (pageRange) =>
           this.options.parser.parse(bytes, filename, {
             signal: controller.signal,
             allowEmptyPdf,
+            ...(pageRange ? { pageRange } : {}),
           });
       }
+      const resumingText = incompleteTextParse(previous);
       const parsing = this.next(previous, "parsing");
-      parsing.parseAttempts += 1;
+      if (!resumingText) parsing.parseAttempts += 1;
       if (automaticChecks.length)
         parsing.workDeadline = new Date(
           this.now().getTime() + this.timeoutMs,
@@ -2157,15 +2192,143 @@ export class IntakeService implements IntakePort {
       )
         return false;
       previous = parsing;
-      const document = await measureIntake(
-        "parser",
-        automaticChecks.length > 0,
-        () => this.withTimeout(parse(), controller),
+      const slack = Math.min(
+        TEXT_PARSE_LOOP_SLACK_MS,
+        Math.max(0, Math.floor(this.timeoutMs / 4)),
       );
+      const roundDeadline = this.now().getTime() + this.timeoutMs - slack;
+      let pages = [...previous.pages];
+      let sourceWarnings = [...(previous.sourceWarnings ?? [])];
+      let pdfAnnotations = previous.pdfAnnotations;
+      let totalPages = previous.textParse?.totalPages ?? null;
+      let document: ParsedDocument | undefined;
+      let progressed = false;
+      const persistTextProgress = async () => {
+        if (totalPages === null || pages.length >= totalPages) return false;
+        const pending = this.next(previous);
+        pending.pages = pages;
+        pending.sourceWarnings = sourceWarnings;
+        pending.pdfAnnotations = pdfAnnotations;
+        pending.textParse = {
+          version: 1,
+          originalSha256: previous.original.serverSha256,
+          totalPages,
+        };
+        if (pending.status.document)
+          pending.status.document = intakeDocumentSchema.parse({
+            ...pending.status.document,
+            unitCount: totalPages,
+          });
+        pending.workDeadline = null;
+        if (
+          !(await this.options.repository.change(
+            previous,
+            pending,
+            undefined,
+            automaticChecks,
+          ))
+        )
+          return false;
+        previous = pending;
+        return true;
+      };
+      while (!document) {
+        const window = nextTextParseWindow(pages.length, totalPages);
+        if (!window) break;
+        if (progressed && this.now().getTime() >= roundDeadline) {
+          if (!(await persistTextProgress())) return false;
+          await this.dispatch(previous);
+          return true;
+        }
+        let chunk: ParsedDocument;
+        try {
+          chunk = await measureIntake(
+            "parser",
+            automaticChecks.length > 0,
+            () => this.withTimeout(parse(window), controller),
+          );
+        } catch (error) {
+          const timedOut =
+            error instanceof IntakeError &&
+            (error.failureReason === "parser_timeout" ||
+              (error.code === "UNAVAILABLE" && error.retryable));
+          if (timedOut && pages.length > 0 && totalPages !== null) {
+            if (!(await persistTextProgress())) return false;
+            await this.dispatch(previous);
+            return true;
+          }
+          throw error;
+        }
+        if (
+          !uploadMediaSchema.safeParse(chunk.mediaType).success ||
+          chunk.mediaType !==
+            (previous.status.document?.mediaType ?? "application/pdf") ||
+          !chunk.pages.length ||
+          chunk.pages.length > MAX_PAGES
+        )
+          throw new IntakeError("INVALID_INPUT");
+        const expectedLast =
+          totalPages === null ? window.last : Math.min(window.last, totalPages);
+        if (
+          typeof chunk.pageCount === "number" &&
+          (!Number.isSafeInteger(chunk.pageCount) ||
+            chunk.pageCount < 1 ||
+            chunk.pageCount > MAX_PAGES ||
+            (totalPages !== null && chunk.pageCount !== totalPages))
+        )
+          throw new IntakeError("INVALID_INPUT");
+        if (typeof chunk.pageCount === "number") totalPages = chunk.pageCount;
+        else if (
+          window.first === 1 &&
+          chunk.pages[0]?.page === 1 &&
+          chunk.pages.every((page, index) => page.page === index + 1) &&
+          (chunk.pages.length < expectedLast - window.first + 1 ||
+            chunk.pages.length > expectedLast - window.first + 1)
+        )
+          totalPages = chunk.pages.length;
+        else if (
+          totalPages === null &&
+          chunk.pages.length < expectedLast - window.first + 1
+        )
+          totalPages = pages.length + chunk.pages.length;
+        const incoming =
+          totalPages !== null &&
+          window.first === 1 &&
+          chunk.pages.length === totalPages
+            ? chunk.pages
+            : chunk.pages.filter(
+                (page) =>
+                  page.page >= window.first &&
+                  page.page <= (totalPages ?? window.last),
+              );
+        const appended = appendParsedPages(pages, incoming, window.first);
+        if (!appended) throw new IntakeError("INVALID_INPUT");
+        pages = appended;
+        progressed = true;
+        sourceWarnings = uniqueWarnings(sourceWarnings, chunk.warnings);
+        pdfAnnotations = mergePdfAnnotations(
+          pdfAnnotations,
+          chunk.pdfAnnotations,
+        );
+        if (totalPages !== null && pages.length >= totalPages) {
+          document = {
+            ...chunk,
+            pages,
+            pageCount: totalPages,
+            warnings: sourceWarnings,
+            ...(pdfAnnotations ? { pdfAnnotations } : {}),
+          };
+          delete previous.textParse;
+          break;
+        }
+        if (!(await persistTextProgress())) return false;
+      }
+      if (!document) {
+        if (!(await persistTextProgress())) return false;
+        await this.dispatch(previous);
+        return true;
+      }
       if (
-        !uploadMediaSchema.safeParse(document.mediaType).success ||
-        document.mediaType !==
-          (previous.status.document?.mediaType ?? "application/pdf") ||
         !document.pages.length ||
         document.pages.length > MAX_PAGES ||
         !document.pages.every(
@@ -2173,7 +2336,6 @@ export class IntakeService implements IntakePort {
         )
       )
         throw new IntakeError("INVALID_INPUT");
-      const sourceWarnings = [...(document.warnings ?? [])];
       // Text extraction and pdfimages cannot detect vector diagrams. Every
       // large PDF without the existing short-scan path therefore needs page
       // renderings to preserve visual content, subject to batch/cost limits.
@@ -2311,6 +2473,7 @@ export class IntakeService implements IntakePort {
         throw new IntakeError("INVALID_INPUT", 413, false, "parsed_characters");
       if (preparingVisual && originalVersion) {
         const preparing = this.next(previous);
+        delete preparing.textParse;
         preparing.pages = clone(document.pages);
         preparing.sourceWarnings = sourceWarnings;
         preparing.largePdfPreparation = {
@@ -2335,6 +2498,7 @@ export class IntakeService implements IntakePort {
         );
       }
       const ready = this.next(previous, "awaiting_confirmation");
+      delete ready.textParse;
       if (derivedVisuals) {
         ready.derivedLargePdfVisual = true;
         ready.images = await Promise.all(
@@ -2726,10 +2890,10 @@ export class IntakeService implements IntakePort {
       (previous.status.state === "validating" && !previous.workDeadline) ||
       (previous.status.state === "parsing" &&
         !previous.autoProcess &&
-        this.options.largePdfRangeRenderer &&
-        previous.largePdfPreparation &&
         (!previous.workDeadline ||
-          Date.parse(previous.workDeadline) <= this.now().getTime()))
+          Date.parse(previous.workDeadline) <= this.now().getTime()) &&
+        ((this.options.largePdfRangeRenderer && previous.largePdfPreparation) ||
+          incompleteTextParse(previous)))
     ) {
       if (previous.status.revision !== input.expectedRevision)
         return this.replayConflict(
@@ -5550,7 +5714,10 @@ export class IntakeService implements IntakePort {
       next.status.attempt++;
       if (previous.status.state === "failed") next.parseAttempts = 0;
       delete next.status.modelJob;
-      if (!next.largePdfPreparation) next.pages = [];
+      if (!next.largePdfPreparation && !incompleteTextParse(previous)) {
+        next.pages = [];
+        delete next.textParse;
+      }
       next.parsedRevision = null;
       next.status.receipt = null;
     } else if (next.status.modelJob)
@@ -5672,7 +5839,10 @@ export class IntakeService implements IntakePort {
         throw new IntakeError("REVISION_CONFLICT", 409);
       if (previous.status.state === "failed") next.parseAttempts = 0;
       delete next.status.modelJob;
-      if (!next.largePdfPreparation) next.pages = [];
+      if (!next.largePdfPreparation && !incompleteTextParse(previous)) {
+        next.pages = [];
+        delete next.textParse;
+      }
       next.parsedRevision = null;
       next.status.receipt = null;
     }

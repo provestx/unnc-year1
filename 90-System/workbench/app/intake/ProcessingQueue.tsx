@@ -1109,7 +1109,10 @@ export function ProcessingQueue({
                                   : item.state === "cancelled"
                                     ? "已取消处理，不会自动整理或归档。"
                                     : item.state === "processing"
-                                      ? `正在${item.stage ? stages[item.stage] : "处理资料"}，可以离开本页。`
+                                      ? item.stage === "parse" &&
+                                        item.parseProgress
+                                        ? `正在读取文件（${item.parseProgress.parsedPages} / ${item.parseProgress.totalPages} 页），可以离开本页。`
+                                        : `正在${item.stage ? stages[item.stage] : "处理资料"}，可以离开本页。`
                                       : item.state === "queued"
                                         ? "等待服务器处理，无需保持页面打开。"
                                         : item.state === "unknown"
