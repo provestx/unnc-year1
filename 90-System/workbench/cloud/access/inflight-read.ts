@@ -23,7 +23,8 @@ function rememberString<T>(
 ): Promise<T> {
   const existing = slots.get(key);
   if (existing) return existing as Promise<T>;
-  const work = (async () => {
+  let work!: Promise<T>;
+  work = (async () => {
     try {
       return await run();
     } finally {
@@ -41,7 +42,8 @@ function rememberObject<T>(
 ): Promise<T> {
   const existing = slots.get(key);
   if (existing) return existing as Promise<T>;
-  const work = (async () => {
+  let work!: Promise<T>;
+  work = (async () => {
     try {
       return await run();
     } finally {
