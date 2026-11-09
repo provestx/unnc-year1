@@ -351,6 +351,15 @@
   gap: 16px;
   margin-bottom: 20px;
 }
+.today-heading > div:first-child {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.today-heading h1[data-today-greeting] {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  max-width: 100%;
+}
 .home-upload-actions {
   display: flex;
   align-items: center;

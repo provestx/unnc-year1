@@ -576,7 +576,7 @@ async function open(t, role, display = {}) {
     .locator("#workbench-session-validation")
     .waitFor({ state: "detached" });
   if (display.initialPath === "/" && !display.expectNoWorkspace)
-    await page.getByRole("heading", { name: "今天，从这里开始。" }).waitFor();
+    await page.locator("h1[data-today-greeting]").waitFor();
   else if (display.initialPath !== "/" && !display.expectNoWorkspace)
     await page
       .locator("div.course-create-disclosure")
@@ -641,7 +641,7 @@ for (const width of [320, 390, 1280])
           .waitFor({ state: "detached" });
     }
     await go("今天");
-    await page.getByRole("heading", { name: "今天，从这里开始。" }).waitFor();
+    await page.locator("h1[data-today-greeting]").waitFor();
     if (width >= 768)
       assert.equal(
         await page
@@ -782,7 +782,9 @@ for (const width of [320, 390, 1280])
       0,
     );
     assert.equal(
-      await page.getByRole("link", { name: "指定邮箱邀请", exact: true }).count(),
+      await page
+        .getByRole("link", { name: "指定邮箱邀请", exact: true })
+        .count(),
       0,
     );
     assert.equal(await page.locator(".account-learning-banner").count(), 0);
@@ -1624,7 +1626,7 @@ test("refreshing an established workspace keeps navigation and interaction avail
     .locator('[aria-label="主要导航"]')
     .getByRole("link", { name: "今天", exact: true })
     .click();
-  await page.getByRole("heading", { name: "今天，从这里开始。" }).waitFor();
+  await page.locator("h1[data-today-greeting]").waitFor();
   assert.equal(
     await page.getByText("正在读取课程与资料…", { exact: true }).count(),
     0,
@@ -1655,9 +1657,7 @@ test("failed initial workspace read retries on navigation and provides a manual 
     .getByRole("alert")
     .filter({ hasText: "课程与资料读取失败" });
   await alert.waitFor();
-  assert.ok(
-    await page.getByRole("heading", { name: "今天，从这里开始。" }).isVisible(),
-  );
+  assert.ok(await page.locator("h1[data-today-greeting]").isVisible());
   await page
     .locator('[aria-label="主要导航"]')
     .getByRole("link", { name: "课程与资料", exact: true })
@@ -1691,7 +1691,7 @@ test("a failed initial read without a task shell still exposes a working retry",
   await alert
     .getByRole("button", { name: "重试读取课程与资料", exact: true })
     .click();
-  await page.getByRole("heading", { name: "今天，从这里开始。" }).waitFor();
+  await page.locator("h1[data-today-greeting]").waitFor();
   await alert.waitFor({ state: "detached" });
   assert.equal(requests.filter((r) => r.path === "/api/local/data").length, 2);
 });
