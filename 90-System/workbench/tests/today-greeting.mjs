@@ -4,12 +4,23 @@ import {
   GREETING_LINES,
   GREETING_PERIOD_BOUNDS,
   greetingForLocalTime,
+  greetingPeriodForDate,
   greetingPeriodForHour,
   localDateKey,
+  msUntilGreetingChange,
+  nextGreetingChangeAt,
   resolveGreetingName,
 } from "../lib/today-greeting.ts";
 
+process.env.TZ = "Asia/Shanghai";
+
 const at = (hour, minute = 0) => new Date(2026, 10, 9, hour, minute, 0, 0);
+
+function fillsNamed(period, line, name) {
+  return GREETING_LINES[period].named.some(
+    (template) => line === template.replaceAll("{name}", name),
+  );
+}
 const PERIODS = GREETING_PERIOD_BOUNDS.map((bound) => bound.id);
 
 test("period bounds follow local hours, including edges", () => {
@@ -117,7 +128,56 @@ test("each period keeps a complete named and nameless set", () => {
   assert.equal(GREETING_LINES.evening.nameless.at(-1), "你的夜色安静。");
 });
 
-test("the same day and user keep one greeting", () => {
+test("Asia/Shanghai wall times land in the campus periods", () => {
+  assert.equal(at(22, 14).getTimezoneOffset(), -480);
+  const cases = [
+    ["00:30", "predawn"],
+    ["06:30", "morning"],
+    ["08:00", "morning"],
+    ["11:30", "noon"],
+    ["14:00", "afternoon"],
+    ["17:30", "dusk"],
+    ["19:00", "evening"],
+    ["22:14", "evening"],
+    ["23:30", "night"],
+  ];
+  for (const [clock, period] of cases) {
+    const [hour, minute] = clock.split(":").map(Number);
+    const date = at(hour, minute);
+    assert.equal(date.getHours(), hour, clock);
+    assert.equal(date.getMinutes(), minute, clock);
+    assert.equal(greetingPeriodForHour(hour), period, clock);
+    assert.equal(greetingPeriodForDate(date), period, clock);
+    const line = greetingForLocalTime(date, "provest", "acct-provest");
+    assert.equal(fillsNamed(period, line, "provest"), true, `${clock} ${line}`);
+    assert.equal(
+      line.includes("上午") && period !== "forenoon",
+      false,
+      `${clock} ${line}`,
+    );
+  }
+  const beijingNight = new Date("2026-11-09T14:14:00.000Z");
+  assert.equal(beijingNight.getHours(), 22);
+  assert.equal(greetingPeriodForDate(beijingNight), "evening");
+  assert.equal(greetingPeriodForHour(beijingNight.getUTCHours()), "afternoon");
+  const eveningLine = greetingForLocalTime(
+    beijingNight,
+    "provest",
+    "acct-provest",
+  );
+  assert.equal(
+    fillsNamed("evening", eveningLine, "provest"),
+    true,
+    eveningLine,
+  );
+  assert.equal(
+    fillsNamed("forenoon", eveningLine, "provest"),
+    false,
+    eveningLine,
+  );
+});
+
+test("the same local date, account and period keep one greeting", () => {
   const first = greetingForLocalTime(at(12, 1), "Jenny", "user-jenny");
   const again = greetingForLocalTime(at(12, 59), "Jenny", "user-jenny");
   assert.equal(first, again);
@@ -128,10 +188,44 @@ test("the same day and user keep one greeting", () => {
     "user-jenny",
   );
   const otherUser = greetingForLocalTime(at(12, 1), "Jenny", "user-other");
+  const laterPeriod = greetingForLocalTime(at(22, 14), "Jenny", "user-jenny");
   assert.equal(typeof nextDay, "string");
   assert.equal(typeof otherUser, "string");
+  assert.notEqual(laterPeriod, first);
+  assert.equal(fillsNamed("evening", laterPeriod, "Jenny"), true, laterPeriod);
   assert.equal(localDateKey(at(23, 59)), "2026-11-09");
   assert.equal(localDateKey(new Date(2026, 10, 10, 0, 0, 0, 0)), "2026-11-10");
+});
+
+test("the next local period boundary is when the greeting may change", () => {
+  const evening = nextGreetingChangeAt(at(22, 14));
+  assert.equal(localDateKey(evening), "2026-11-09");
+  assert.equal(evening.getHours(), 23);
+  assert.equal(evening.getMinutes(), 0);
+  assert.equal(
+    msUntilGreetingChange(at(22, 14)),
+    evening.getTime() - at(22, 14).getTime(),
+  );
+  const night = nextGreetingChangeAt(at(23, 30));
+  assert.equal(localDateKey(night), "2026-11-10");
+  assert.equal(night.getHours(), 0);
+  const midnight = nextGreetingChangeAt(
+    new Date(2026, 10, 9, 23, 59, 59, 500),
+  );
+  assert.equal(localDateKey(midnight), "2026-11-10");
+  assert.equal(midnight.getHours(), 0);
+  assert.equal(midnight.getMinutes(), 0);
+  assert.ok(msUntilGreetingChange(new Date(2026, 10, 9, 23, 59, 59, 500)) > 0);
+  assert.equal(msUntilGreetingChange(new Date(2026, 10, 9, 23, 59, 59, 500)), 500);
+  const predawn = nextGreetingChangeAt(at(0, 0));
+  assert.equal(localDateKey(predawn), "2026-11-09");
+  assert.equal(predawn.getHours(), 5);
+  const morning = nextGreetingChangeAt(at(8, 0));
+  assert.equal(morning.getHours(), 9);
+  const exactNight = nextGreetingChangeAt(at(23, 0));
+  assert.equal(localDateKey(exactNight), "2026-11-10");
+  assert.equal(exactNight.getHours(), 0);
+  assert.ok(msUntilGreetingChange(at(22, 14)) > 0);
 });
 
 test("missing names fall back without undefined or email", () => {

@@ -3,12 +3,12 @@
 import { useSyncExternalStore } from "react";
 import {
   greetingForLocalTime,
+  msUntilGreetingChange,
   resolveGreetingName,
   type GreetingIdentity,
 } from "@/lib/today-greeting";
 
 let clockSnapshot: number | null = null;
-let clockInterval = 0;
 let clockTimeout = 0;
 const clockListeners = new Set<() => void>();
 
@@ -17,30 +17,58 @@ function emitClock() {
   for (const listener of clockListeners) listener();
 }
 
-function startClock() {
-  if (clockTimeout || clockInterval) return;
-  const delay = 60_000 - (Date.now() % 60_000);
+function scheduleClock() {
+  window.clearTimeout(clockTimeout);
+  clockTimeout = 0;
+  if (clockListeners.size === 0) return;
+  if (document.visibilityState === "hidden") return;
+  const delay = Math.min(
+    Math.max(msUntilGreetingChange(new Date()), 1),
+    2_147_483_647,
+  );
   clockTimeout = window.setTimeout(() => {
     clockTimeout = 0;
     emitClock();
-    clockInterval = window.setInterval(emitClock, 60_000);
+    scheduleClock();
   }, delay);
+}
+
+function startClock() {
+  if (clockTimeout) return;
+  scheduleClock();
 }
 
 function stopClock() {
   window.clearTimeout(clockTimeout);
-  window.clearInterval(clockInterval);
   clockTimeout = 0;
-  clockInterval = 0;
   clockSnapshot = null;
 }
 
+function onClockVisible() {
+  if (document.visibilityState === "hidden") {
+    window.clearTimeout(clockTimeout);
+    clockTimeout = 0;
+    return;
+  }
+  emitClock();
+  scheduleClock();
+}
+
 function subscribeLocalClock(onStoreChange: () => void) {
+  const first = clockListeners.size === 0;
   clockListeners.add(onStoreChange);
-  startClock();
+  if (first) {
+    document.addEventListener("visibilitychange", onClockVisible);
+    window.addEventListener("pageshow", onClockVisible);
+    startClock();
+  }
   return () => {
     clockListeners.delete(onStoreChange);
-    if (clockListeners.size === 0) stopClock();
+    if (clockListeners.size === 0) {
+      document.removeEventListener("visibilitychange", onClockVisible);
+      window.removeEventListener("pageshow", onClockVisible);
+      stopClock();
+    }
   };
 }
 
