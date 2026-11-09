@@ -16,6 +16,7 @@ import { intakeReviewReasons } from "../../lib/intake/review";
 import { IntakeError } from "../../lib/intake/errors";
 import type { IntakeRecord } from "./ports";
 import { parallelIntakeRolloutReady } from "./automatic-runner-lease";
+import { compatibleTextParse, resumableTextParse } from "./text-parse-progress";
 
 const timestamp = z.string().datetime({ offset: true });
 export const automaticUploadIntentSchema = z
@@ -145,6 +146,10 @@ export function intakeRecordFacts(record: IntakeRecord) {
     record.failureDiagnostic?.revision === record.status.revision
       ? intakeFailureDiagnosticSchema.safeParse(record.failureDiagnostic.reason)
       : null;
+  const pageTextsOmitted =
+    (record as IntakeRecord & { pageTextsOmitted?: boolean }).pageTextsOmitted ===
+    true;
+  const storedEmptyPages = record.textParse?.emptyPages ?? record.emptyPageCount;
   const coverage =
     document?.mediaType === "application/pdf" &&
     document.unitCount !== null &&
@@ -154,7 +159,11 @@ export function intakeRecordFacts(record: IntakeRecord) {
           totalPages: document.unitCount,
           textLayerEmptyPages:
             document.visualPageCount === undefined
-              ? record.pages.filter((page) => !page.text.trim()).length
+              ? Number.isSafeInteger(storedEmptyPages)
+                ? storedEmptyPages!
+                : pageTextsOmitted
+                  ? null
+                  : record.pages.filter((page) => !page.text.trim()).length
               : null,
           // The legacy coverage DTO can represent at most eight. Once all
           // continuation images are durably staged, null avoids falsely
@@ -176,13 +185,11 @@ export function intakeRecordFacts(record: IntakeRecord) {
     ...(failureDiagnostic?.success
       ? { failureDiagnostic: failureDiagnostic.data }
       : {}),
-    ...(record.textParse?.version === 1 &&
-    record.textParse.originalSha256 === record.original.serverSha256 &&
-    record.pages.length <= record.textParse.totalPages
+    ...(compatibleTextParse(record)
       ? {
           parseProgress: {
             parsedPages: record.pages.length,
-            totalPages: record.textParse.totalPages,
+            totalPages: compatibleTextParse(record)!.totalPages,
           },
         }
       : {}),
@@ -296,6 +303,7 @@ export function automaticClaim(
   now: Date,
   fenceReady = false,
   runnerLeaseUntil?: string,
+  leaseTokenLive = true,
 ): IntakeRecord | null {
   // A task may use the runner's remaining window, but never outlive its fence.
   const runnerExpiry =
@@ -321,11 +329,13 @@ export function automaticClaim(
     (!["queued", "processing"].includes(intent.state) &&
       !(resumableBatch && intent.state === "unknown") &&
       !(
-        intent.state === "failed" &&
+        ["failed", "unknown", "paused"].includes(intent.state) &&
+        intent.errorCode !== "CANCELLED" &&
+        !intent.revokedAt &&
         (record.status.state === "failed" ||
-          record.status.state === "parsing") &&
-        record.pages.length > 0 &&
-        record.textParse?.version === 1
+          record.status.state === "parsing" ||
+          record.status.state === "validating") &&
+        resumableTextParse(record)
       )) ||
     ["committed", "cancelled", "reclaim_pending", "reclaimed"].includes(
       record.status.state,
@@ -333,7 +343,9 @@ export function automaticClaim(
     (["running", "unknown"].includes(record.status.modelJob?.state ?? "") &&
       !resumableBatch) ||
     Date.parse(record.status.retentionUntil) <= now.getTime() ||
-    (intent.lease !== null && Date.parse(intent.lease.until) > now.getTime())
+    (intent.lease !== null &&
+      Date.parse(intent.lease.until) > now.getTime() &&
+      leaseTokenLive)
   )
     return null;
   const next = structuredClone(record);
@@ -342,7 +354,7 @@ export function automaticClaim(
     ...intent,
     state: "processing",
     stage:
-      record.status.state === "staged"
+      record.status.state === "staged" || resumableTextParse(record)
         ? "parse"
         : record.status.modelJob?.state === "queued" || resumableBatch
           ? "recognize"

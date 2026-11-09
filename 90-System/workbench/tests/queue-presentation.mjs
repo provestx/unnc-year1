@@ -72,6 +72,14 @@ test("queue notes keep parse windows and do not restart recognize copy", () => {
   assert.equal(
     queueActiveProgressNote({
       state: "queued",
+      stage: "archive",
+      generateExercises: false,
+    }),
+    "原件已保存，正在排队等待确认归档。",
+  );
+  assert.equal(
+    queueActiveProgressNote({
+      state: "queued",
       stage: "recognize",
       parseProgress: { parsedPages: 120, totalPages: 120 },
     }),

@@ -95,10 +95,23 @@ export class RoutineFire extends DurableObject<CloudEnv> {
       const still = await env.DB.prepare(
         `SELECT intake_id AS intakeId FROM material_intakes
         WHERE intake_id=? AND owner_id=?
-        AND state IN ('staged','validating','parsing','awaiting_confirmation')
         AND json_extract(payload,'$.autoProcess.revokedAt') IS NULL
-        AND json_extract(payload,'$.autoProcess.state') IN ('queued','processing')
-        AND retention_until>? LIMIT 1`,
+        AND retention_until>?
+        AND (
+          (
+            state IN ('staged','validating','parsing','awaiting_confirmation')
+            AND json_extract(payload,'$.autoProcess.state') IN ('queued','processing')
+          )
+          OR (
+            state='failed'
+            AND json_extract(payload,'$.autoProcess.state') IN ('queued','processing','failed','unknown','paused')
+            AND (
+              json_extract(payload,'$.textParse.totalPages') IS NOT NULL
+              OR json_extract(payload,'$.status.document.unitCount') IS NOT NULL
+            )
+          )
+        )
+        LIMIT 1`,
       )
         .bind(task.intakeId, task.ownerId, new Date().toISOString())
         .first<{ intakeId: string }>();
@@ -156,8 +169,12 @@ export class RoutineFire extends DurableObject<CloudEnv> {
         WHERE intake_id IN (${placeholders}) AND state='parsing'
         AND json_extract(payload,'$.autoProcess.revokedAt') IS NULL
         AND json_extract(payload,'$.autoProcess.state') IN ('queued','processing')
-        AND json_extract(payload,'$.textParse.version')=1
-        AND json_array_length(json_extract(payload,'$.pages')) < json_extract(payload,'$.textParse.totalPages')
+        AND json_array_length(json_extract(payload,'$.pages'))>=1
+        AND (
+          json_extract(payload,'$.textParse.totalPages') IS NOT NULL
+          OR json_extract(payload,'$.status.document.unitCount') IS NOT NULL
+        )
+        AND json_array_length(json_extract(payload,'$.pages')) < COALESCE(json_extract(payload,'$.textParse.totalPages'), json_extract(payload,'$.status.document.unitCount'))
         LIMIT 1`,
       )
         .bind(...processed)

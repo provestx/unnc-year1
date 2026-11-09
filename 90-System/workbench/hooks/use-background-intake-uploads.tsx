@@ -181,23 +181,38 @@ function stored(accountId: string): Snapshot {
             return {
               ...e,
               hasFile: false,
+              continuationPending:
+                Boolean(e.continuationPending) && e.generateExercises !== false,
               acknowledged:
                 Boolean(e.intakeId) &&
-                !e.continuationPending &&
+                !(
+                  Boolean(e.continuationPending) &&
+                  e.generateExercises !== false
+                ) &&
                 e.acknowledged === true,
-              outcomeUnconfirmed: !e.intakeId,
+              outcomeUnconfirmed:
+                !e.intakeId &&
+                !["preparing", "uploading"].includes(e.phase ?? ""),
               phase:
-                e.intakeId && !e.continuationPending
+                e.intakeId &&
+                !(
+                  Boolean(e.continuationPending) &&
+                  e.generateExercises !== false
+                )
                   ? "accepted"
                   : "interrupted",
               message:
-                e.intakeId && e.continuationPending
+                e.intakeId &&
+                e.continuationPending &&
+                e.generateExercises !== false
                   ? "原件已接收，后续页面尚未全部交接；请重新选择同一原件继续。"
                   : e.intakeId
-                    ? e.originalOnly
+                    ? e.originalOnly || e.generateExercises === false
                       ? "原件已接收，服务器将尝试提取文字；扫描页可能无法识别，请对照原件。"
                       : "上传已接收，可在处理队列查看当前结果。"
-                    : "上次上传结果仍未确认。请选择原文件重试，或移除这条本地记录。",
+                    : ["preparing", "uploading"].includes(e.phase ?? "")
+                      ? "上传已中断，请重新选择原文件继续。"
+                      : "上次上传结果仍未确认。请选择原文件重试，或移除这条本地记录。",
             };
           })
           // Retain every unresolved handoff; old server-acknowledged entries
@@ -440,10 +455,7 @@ class BackgroundIntakeStore {
     );
     if (existing) return existing.localId;
     const leftovers = this.snapshot.entries.filter(
-      (entry) =>
-        !entry.intakeId &&
-        !this.files.has(entry.localId) &&
-        entry.filename !== input.file.name,
+      (entry) => !entry.intakeId && !this.files.has(entry.localId),
     );
     if (leftovers.length)
       this.put({
@@ -574,8 +586,10 @@ class BackgroundIntakeStore {
         },
       });
       let intakeId = entry.intakeId;
-      let originalOnly = entry.originalOnly === true;
-      let continuationPending = entry.continuationPending === true;
+      let originalOnly =
+        entry.originalOnly === true || entry.generateExercises === false;
+      let continuationPending =
+        entry.continuationPending === true && entry.generateExercises !== false;
       if (!intakeId) {
         if (requiresLargeUpload(file)) {
           this.update(localId, {
@@ -672,7 +686,10 @@ class BackgroundIntakeStore {
               "pdf_preparation",
             );
           originalOnly = prepared.originalOnly;
-          continuationPending = Boolean(prepared.continuationPages);
+          continuationPending =
+            Boolean(prepared.continuationPages) &&
+            !originalOnly &&
+            entry.generateExercises !== false;
           // Freeze the review choice before the first request so an uncertain
           // retry keeps the same operation hash, including older attempts.
           const requireReview =

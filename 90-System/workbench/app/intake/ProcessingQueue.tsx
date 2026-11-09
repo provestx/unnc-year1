@@ -342,6 +342,7 @@ export function ProcessingQueue({
   const [cancelErrors, setCancelErrors] = useState<Record<string, string>>({});
   const [rowBusy, setRowBusy] = useState<Record<string, string>>({});
   const [batchBusy, setBatchBusy] = useState(false);
+  const [batchProgress, setBatchProgress] = useState("");
   const [notice, setNotice] = useState("");
   const changeAttempt = (id: string, attempt: CancelAttempt | null) => {
     const next = { ...attemptsRef.current };
@@ -378,9 +379,16 @@ export function ProcessingQueue({
   }, []);
   const detailsOpen = useRef(new Set<string>());
   const detailsClosed = useRef(new Set<string>());
+  const pendingVisibleRefresh = useRef(false);
   const refresh = useCallback(
     async (cursor?: string, silent = false) => {
-      if (reading.current !== null) return;
+      if (reading.current !== null) {
+        if (!silent) {
+          pendingVisibleRefresh.current = true;
+          setBusy(true);
+        }
+        return;
+      }
       const request = ++revision.current;
       reading.current = request;
       if (!silent) setBusy(true);
@@ -448,12 +456,25 @@ export function ProcessingQueue({
                       const prior = previous.items.find(
                         (value) => value.intakeId === item.intakeId,
                       );
+                      if (
+                        prior &&
+                        prior.state === item.state &&
+                        prior.stage === item.stage &&
+                        (prior.parseProgress?.parsedPages ?? -1) >
+                          (item.parseProgress?.parsedPages ?? -1)
+                      )
+                        return {
+                          ...item,
+                          parseProgress: prior.parseProgress,
+                        };
                       return prior &&
                         prior.state === item.state &&
                         prior.updatedAt === item.updatedAt &&
                         prior.stage === item.stage &&
                         prior.parseProgress?.parsedPages ===
-                          item.parseProgress?.parsedPages
+                          item.parseProgress?.parsedPages &&
+                        prior.parseProgress?.totalPages ===
+                          item.parseProgress?.totalPages
                         ? prior
                         : item;
                     }),
@@ -477,7 +498,10 @@ export function ProcessingQueue({
           );
       } finally {
         if (reading.current === request) reading.current = null;
-        if (mounted.current && request === revision.current) setBusy(false);
+        if (mounted.current && request === revision.current) {
+          pendingVisibleRefresh.current = false;
+          setBusy(false);
+        }
       }
     },
     [client, beginPageRead],
@@ -630,26 +654,6 @@ export function ProcessingQueue({
       return;
     setRowAction(item.intakeId, "archive");
     setCancelErrors((previous) => ({ ...previous, [item.intakeId]: "" }));
-    const previousItem = page?.items.find(
-      (entry) => entry.intakeId === item.intakeId,
-    );
-    setPage((current) =>
-      current
-        ? {
-            ...current,
-            items: current.items.map((entry) =>
-              entry.intakeId === item.intakeId
-                ? {
-                    ...entry,
-                    state: "archived",
-                    stage: null,
-                    errorCode: null,
-                  }
-                : entry,
-            ),
-          }
-        : current,
-    );
     try {
       const status = await client.status(item.intakeId);
       if (
@@ -673,20 +677,27 @@ export function ProcessingQueue({
         },
         status.receipt.receiptId,
       );
-      setNotice(`已确认归档：${item.filename}`);
-      onArchived();
-      void refresh(undefined, true);
-    } catch (failure) {
       setPage((current) =>
-        current && previousItem
+        current
           ? {
               ...current,
               items: current.items.map((entry) =>
-                entry.intakeId === item.intakeId ? previousItem : entry,
+                entry.intakeId === item.intakeId
+                  ? {
+                      ...entry,
+                      state: "archived",
+                      stage: null,
+                      errorCode: null,
+                    }
+                  : entry,
               ),
             }
           : current,
       );
+      setNotice(`已确认归档：${item.filename}`);
+      onArchived();
+      void refresh(undefined, true);
+    } catch (failure) {
       setCancelErrors((previous) => ({
         ...previous,
         [item.intakeId]:
@@ -715,13 +726,18 @@ export function ProcessingQueue({
           generateExercises: item.generateExercises,
         },
       });
-      setNotice(`已继续读取：${item.filename}`);
+      setNotice(
+        item.parseProgress
+          ? `已继续读取：${item.filename}`
+          : `已重新处理：${item.filename}`,
+      );
       void refresh(undefined, true);
     } catch {
       setCancelErrors((previous) => ({
         ...previous,
-        [item.intakeId]:
-          "未能从上次读取进度继续。可打开处理详情核对后重试。",
+        [item.intakeId]: item.parseProgress
+          ? "未能从上次读取进度继续。可打开处理详情核对后重试。"
+          : "未能从头重新处理。可打开处理详情核对后重试。",
       }));
     } finally {
       setRowAction(item.intakeId, null);
@@ -1091,12 +1107,22 @@ export function ProcessingQueue({
                       entry.state === "needs_review" &&
                       !entry.generateExercises,
                   );
-                  void Promise.all(
-                    targets.map((entry) => confirmOriginal(entry)),
-                  ).finally(() => setBatchBusy(false));
+                  void (async () => {
+                    for (const [index, entry] of targets.entries()) {
+                      setBatchProgress(
+                        `正在确认归档 ${index + 1}/${targets.length}…`,
+                      );
+                      await confirmOriginal(entry);
+                    }
+                  })().finally(() => {
+                    setBatchBusy(false);
+                    setBatchProgress("");
+                  });
                 }}
               >
-                {batchBusy ? "正在确认归档…" : "确认归档这些原件"}
+                {batchBusy
+                  ? batchProgress || "正在确认归档…"
+                  : "确认归档这些原件"}
               </Button>
             )}
           <Button variant="ghost" onClick={() => onCourses()}>
@@ -1364,9 +1390,15 @@ export function ProcessingQueue({
                             ["archived", "needs_review", "failed"].includes(
                               item.state,
                             ) &&
-                            intakeCoverageMessage(item.coverage) && (
+                            intakeCoverageMessage(
+                              item.coverage,
+                              item.generateExercises,
+                            ) && (
                               <p className="processing-item-note">
-                                {intakeCoverageMessage(item.coverage)}
+                                {intakeCoverageMessage(
+                                  item.coverage,
+                                  item.generateExercises,
+                                )}
                               </p>
                             )}
                           {cancelling[item.intakeId] && (
@@ -1392,11 +1424,14 @@ export function ProcessingQueue({
                                     : "确认归档"}
                                 </Button>
                               )}
-                            {(item.state === "failed" ||
-                              item.state === "paused" ||
-                              item.state === "unknown") &&
-                              item.parseProgress &&
-                              item.errorCode !== "RECLAIMED" && (
+                            {item.errorCode !== "RECLAIMED" &&
+                              item.errorCode !== "CANCELLED" &&
+                              ((item.parseProgress &&
+                                ["failed", "paused", "unknown"].includes(
+                                  item.state,
+                                )) ||
+                                (item.state === "failed" &&
+                                  !item.parseProgress)) && (
                                 <Button
                                   type="button"
                                   aria-busy={rowBusy[item.intakeId] === "resume"}
@@ -1404,8 +1439,12 @@ export function ProcessingQueue({
                                   onClick={() => void continueParse(item)}
                                 >
                                   {rowBusy[item.intakeId] === "resume"
-                                    ? "正在继续读取…"
-                                    : "继续读取"}
+                                    ? item.parseProgress
+                                      ? "正在继续读取…"
+                                      : "正在重新处理…"
+                                    : item.parseProgress
+                                      ? "继续读取"
+                                      : "重新处理"}
                                 </Button>
                               )}
                             {[

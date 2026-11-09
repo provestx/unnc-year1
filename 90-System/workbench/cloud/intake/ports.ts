@@ -123,7 +123,9 @@ export type IntakeRecord = {
     version: 1;
     originalSha256: string;
     totalPages: number;
+    emptyPages?: number;
   };
+  emptyPageCount?: number;
   autoProcess?: AutomaticUploadIntent;
   status: IntakeStatus;
   ownerId: string;
@@ -166,7 +168,10 @@ export type StoredOriginal = {
 export type StoredReceipt = UploadReceipt & { revokedAt: string | null };
 export interface MaterialReadRepository {
   originalAvailable?(ownerId: string, originalId: string): Promise<boolean>;
-  courses(ownerId?: string): Promise<readonly CourseIdentity[]>;
+  courses(
+    ownerId?: string,
+    courseIds?: readonly string[],
+  ): Promise<readonly CourseIdentity[]>;
   version(id: string): Promise<StoredVersion | null>;
   original(id: string): Promise<StoredOriginal | null>;
   receipt(ownerId: string, versionId: string): Promise<StoredReceipt | null>;

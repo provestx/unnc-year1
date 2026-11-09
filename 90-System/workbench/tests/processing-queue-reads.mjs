@@ -76,6 +76,7 @@ function fixture(states = []) {
     busy: false,
     mounted: { current: true },
     reading: { current: null },
+    pendingVisibleRefresh: { current: false },
     revision: { current: 0 },
     queueWindow: { current: { pages: 1, oldestId: null } },
     useCallback: (fn) => fn,
@@ -233,7 +234,21 @@ test("failed queue GET retains confirmed data and never dispatches recognition",
   assert.match(source, /查看结果/);
   assert.match(source, /确认归档/);
   assert.match(source, /继续读取/);
+  assert.match(source, /重新处理/);
+  assert.match(source, /正在确认归档 \$\{index \+ 1\}\/\$\{targets.length\}/);
   assert.match(source, /refresh\(undefined, true\)/);
+  assert.match(source, /pendingVisibleRefresh/);
+  assert.match(source, /for \(const \[index, entry\] of targets.entries\(\)\)/);
+});
+
+test("explicit refresh while a silent poll holds the lock shows 正在读取", async () => {
+  const f = fixture(["processing"]);
+  f.context.reading.current = 9;
+  f.context.busy = false;
+  f.operations.refresh();
+  assert.equal(f.context.busy, true);
+  assert.equal(f.context.pendingVisibleRefresh.current, true);
+  assert.equal(f.requests.length, 0);
 });
 
 test("refresh reads the loaded window and retains the older active item and polling", async () => {

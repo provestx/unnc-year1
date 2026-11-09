@@ -10,38 +10,58 @@ export type TextParseCheckpoint = {
   version: 1;
   originalSha256: string;
   totalPages: number;
+  emptyPages?: number;
 };
+
+function numberedPages(record: IntakeRecord): boolean {
+  return record.pages.every((page, index) => page.page === index + 1);
+}
+
+function boundedTotal(value: unknown): number | null {
+  return Number.isSafeInteger(value) &&
+    (value as number) >= 1 &&
+    (value as number) <= MAX_PAGES
+    ? (value as number)
+    : null;
+}
+
+// Old workers stored version-less checkpoints or only document.unitCount.
+export function compatibleTextParse(
+  record: IntakeRecord,
+): TextParseCheckpoint | null {
+  if (!numberedPages(record)) return null;
+  const checkpoint = record.textParse as
+    | (Partial<TextParseCheckpoint> & { totalPages?: number })
+    | undefined;
+  if (
+    checkpoint?.originalSha256 &&
+    checkpoint.originalSha256 !== record.original.serverSha256
+  )
+    return null;
+  const total =
+    boundedTotal(checkpoint?.totalPages) ??
+    boundedTotal(record.status.document?.unitCount);
+  if (total === null || record.pages.length > total) return null;
+  if (!checkpoint && record.pages.length === total) return null;
+  return {
+    version: 1,
+    originalSha256: record.original.serverSha256,
+    totalPages: total,
+  };
+}
 
 export function incompleteTextParse(
   record: IntakeRecord,
 ): record is IntakeRecord & { textParse: TextParseCheckpoint } {
-  const checkpoint = record.textParse;
-  const total = checkpoint?.totalPages;
-  return (
-    checkpoint?.version === 1 &&
-    checkpoint.originalSha256 === record.original.serverSha256 &&
-    Number.isSafeInteger(total) &&
-    (total as number) >= 1 &&
-    (total as number) <= MAX_PAGES &&
-    record.pages.length < (total as number) &&
-    record.pages.every((page, index) => page.page === index + 1)
-  );
+  const checkpoint = compatibleTextParse(record);
+  return !!checkpoint && record.pages.length < checkpoint.totalPages;
 }
 
 export function pendingTextParsePublish(
   record: IntakeRecord,
 ): record is IntakeRecord & { textParse: TextParseCheckpoint } {
-  const checkpoint = record.textParse;
-  const total = checkpoint?.totalPages;
-  return (
-    checkpoint?.version === 1 &&
-    checkpoint.originalSha256 === record.original.serverSha256 &&
-    Number.isSafeInteger(total) &&
-    (total as number) >= 1 &&
-    (total as number) <= MAX_PAGES &&
-    record.pages.length === (total as number) &&
-    record.pages.every((page, index) => page.page === index + 1)
-  );
+  const checkpoint = compatibleTextParse(record);
+  return !!checkpoint && record.pages.length === checkpoint.totalPages;
 }
 
 export function resumableTextParse(record: IntakeRecord): boolean {
@@ -103,6 +123,26 @@ export function uniqueWarnings(
   for (const warning of incoming ?? [])
     if (!result.includes(warning)) result.push(warning);
   return result;
+}
+
+export function unreadPageWarning(pages: readonly number[]): string {
+  const numbers = [...new Set(pages)].sort((left, right) => left - right);
+  const listed = numbers.slice(0, 50).join("、");
+  const extra =
+    numbers.length > 50 ? `，另有 ${numbers.length - 50} 页` : "";
+  return `PDF 页面文字提取失败（第 ${listed} 页${extra}），请对照原件。`;
+}
+
+export function fillParsedWindow(
+  incoming: readonly ParsedPage[],
+  first: number,
+  last: number,
+): ParsedPage[] {
+  const byPage = new Map(incoming.map((page) => [page.page, page]));
+  const pages: ParsedPage[] = [];
+  for (let page = first; page <= last; page++)
+    pages.push(byPage.get(page) ?? { page, text: "", unit: "page" });
+  return pages;
 }
 
 export function appendParsedPages(
