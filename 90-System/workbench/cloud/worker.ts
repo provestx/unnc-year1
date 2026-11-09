@@ -58,6 +58,29 @@ function versioned(response: Response, workerVersionId?: string) {
     headers,
   });
 }
+const HASHED_BUILD_ASSET =
+  /^\/_next\/static\/(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]*[.-]([A-Za-z0-9_-]{8,})\.(?:js|css|woff2?|ttf)$/;
+
+// Content-addressed /_next/static files are build output, identical for every
+// account. The retained-build wrapper is still the only path allowed to claim
+// public provenance, so this fallback stays private. A successful response can
+// be reused by the same browser. Errors, plain names, query strings and any
+// response that sets a cookie stay uncached.
+function privateStaticCache(url: URL, result: Response) {
+  const token = HASHED_BUILD_ASSET.exec(url.pathname)?.[1];
+  const contentAddressed =
+    !!token &&
+    !url.search &&
+    (/[0-9]/.test(token) || (/[A-Z]/.test(token) && /[a-z]/.test(token)));
+  if (
+    result.status === 200 &&
+    contentAddressed &&
+    !result.headers.has("Set-Cookie")
+  )
+    return "private, max-age=31536000, immutable";
+  return "private, no-store";
+}
+
 const implementation = {
   async scheduled(_event: ScheduledController, env: CloudEnv) {
     // Website tasks are saved directly in D1. Existing cron configuration
@@ -202,9 +225,7 @@ const implementation = {
                 : await handler.fetch(pageRequest, env, ctx);
             const headers = new Headers(result.headers);
             headers.set("X-Robots-Tag", "noindex, nofollow");
-            // Only the retained-build wrapper can prove a public asset's
-            // provenance. All fallback responses remain private.
-            headers.set("Cache-Control", "private, no-store");
+            headers.set("Cache-Control", privateStaticCache(url, result));
             headers.set("Vary", "Cookie");
             headers.set("X-Content-Type-Options", "nosniff");
             return respond(
