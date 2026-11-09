@@ -8,11 +8,7 @@ import {
   type TrustedPrincipal,
 } from "../../lib/stage2-contracts";
 import { hasLegacyOwnerBridge, readLegacyOwnerBinding } from "./legacy-owner";
-import {
-  accountLifecycleEnabled,
-  accountLifecycleState,
-} from "./account-lifecycle";
-import { inflightReadOn } from "./inflight-read";
+import { accountLifecycleState } from "./account-lifecycle";
 import { accountDisplayNames } from "./account-names";
 import { z } from "zod";
 import {
@@ -65,75 +61,35 @@ export async function readAccountAuthority(
 ): Promise<AuthorityRecord | null> {
   assertAccessReadActive(signal);
   if (!uuid.safeParse(accountId).success) return null;
-  // Do not bind the first caller's AbortSignal into the shared D1 read.
-  const record = await inflightReadOn(
-    db,
-    `account-authority:${accountId}`,
-    () => readAccountAuthorityNow(db, accountId),
-  );
+  if (hasLegacyOwnerBridge(db)) await readLegacyOwnerBinding(db);
   assertAccessReadActive(signal);
-  return record;
-}
-
-const authoritySql = `SELECT u.id,u.username,p.display_username,s.revision state_revision,
+  const lifecycle = await accountLifecycleState(db, accountId, signal);
+  assertAccessReadActive(signal);
+  if (lifecycle.state !== "active") return null;
+  try {
+    const row = await db
+      .prepare(
+        `SELECT u.id,u.username,p.display_username,s.revision state_revision,
          (SELECT COUNT(*) FROM platform_owner) owner_count,
          (SELECT user_id FROM platform_owner WHERE singleton=1) owner_id,
          (SELECT revision FROM platform_owner WHERE singleton=1) owner_revision,
          (SELECT json_group_array(json_object('capability',capability,'revision',revision,'revokedAt',revoked_at))
           FROM account_capability_grants WHERE user_id=u.id) grants
          FROM auth_users u LEFT JOIN account_profiles p ON p.user_id=u.id
-         LEFT JOIN account_grant_state s ON s.user_id=u.id WHERE u.id=? AND u.role='user'`;
-
-async function readAccountAuthorityNow(
-  db: D1Database,
-  accountId: string,
-  signal?: AbortSignal,
-): Promise<AuthorityRecord | null> {
-  assertAccessReadActive(signal);
-  if (hasLegacyOwnerBridge(db)) await readLegacyOwnerBinding(db);
-  assertAccessReadActive(signal);
-  try {
-    let lifecycle: Awaited<ReturnType<typeof accountLifecycleState>>;
-    let row: {
-      id: string;
-      username: string;
-      display_username: string | null;
-      state_revision: string | null;
-      owner_count: number;
-      owner_id: string | null;
-      owner_revision: string | null;
-      grants: string;
-    } | null;
-    if (accountLifecycleEnabled(db)) {
-      const [lifeRow, authRow] = await Promise.all([
-        db
-          .prepare(
-            "SELECT state,revision FROM account_lifecycle WHERE user_id=?",
-          )
-          .bind(accountId)
-          .first<{ state: string; revision: string }>(),
-        db.prepare(authoritySql).bind(accountId).first<typeof row>(),
-      ]);
-      assertAccessReadActive(signal);
-      if (!lifeRow) lifecycle = { state: "active" as const, revision: null };
-      else if (
-        !["active", "deactivated"].includes(lifeRow.state) ||
-        !uuid.safeParse(lifeRow.revision).success
+         LEFT JOIN account_grant_state s ON s.user_id=u.id WHERE u.id=? AND u.role='user'`,
       )
-        throw new AccessError("UNAVAILABLE", 503, true);
-      else
-        lifecycle = {
-          state: lifeRow.state as "active" | "deactivated",
-          revision: lifeRow.revision,
-        };
-      row = authRow;
-    } else {
-      lifecycle = await accountLifecycleState(db, accountId, signal);
-      assertAccessReadActive(signal);
-      row = await db.prepare(authoritySql).bind(accountId).first();
-    }
+      .bind(accountId)
+      .first<{
+        id: string;
+        username: string;
+        display_username: string | null;
+        state_revision: string | null;
+        owner_count: number;
+        owner_id: string | null;
+        owner_revision: string | null;
+        grants: string;
+      }>();
     assertAccessReadActive(signal);
-    if (lifecycle.state !== "active") return null;
     if (!row) return null;
     if (
       Number(row.owner_count) > 1 ||

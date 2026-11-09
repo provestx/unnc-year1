@@ -531,29 +531,13 @@ test("unrecognized routes and invalid trace IDs do not collect arbitrary names",
 });
 
 test("review and identity timing exposes only bounded fixed metrics", async () => {
-  for (const routeName of [
-    "review-plan",
-    "review-preferences",
-    "identity",
-    "model-status",
-    "courses",
-    "monitor",
-    "lifecycle",
-  ]) {
+  for (const routeName of ["review-plan", "review-preferences", "identity"]) {
     let now = 0;
     const logs = [];
-    const pathname =
+    const response = await withLearningTiming(
       routeName === "identity"
         ? "/api/local/v2/me"
-        : routeName === "model-status"
-          ? "/api/local/v2/model-status"
-          : routeName === "courses"
-            ? "/api/local/v2/courses"
-            : routeName === "lifecycle"
-              ? "/api/local/v2/materials/lifecycle"
-              : `/api/local/v2/learning/${routeName}`;
-    const response = await withLearningTiming(
-      pathname,
+        : `/api/local/v2/learning/${routeName}`,
       uuid(),
       async () => {
         await timeLearning("auth", async () => {

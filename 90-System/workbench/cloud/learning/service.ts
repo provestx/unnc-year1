@@ -1257,11 +1257,10 @@ export class PrivateLearningService {
       // including changes in other sessions. Fence the owner operation log
       // before reading those inputs and recheck it in the creation batch.
       followupWatermark = await this.deps.repository.reviewWatermark(ownerId);
-      const conflictSessionId =
-        await this.deps.repository.activeFollowupSession(
-          ownerId,
-          request.basis,
-        );
+      const conflictSessionId = await this.deps.repository.activeFollowupSession(
+        ownerId,
+        request.basis,
+      );
       if (conflictSessionId) {
         const receipt = await this.existing(
           ownerId,
@@ -2282,7 +2281,7 @@ export class PrivateLearningService {
     return { history, nextCursor: page.nextCursor };
   }
   async remaining(principal: TrustedPrincipal) {
-    const ownerId = account(principal);
+    const ownerId = await this.actor(principal);
     const remaining = await this.deps.remaining?.(ownerId).catch(() => null);
     await this.actor(principal);
     return remaining;

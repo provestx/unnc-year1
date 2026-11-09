@@ -367,11 +367,8 @@ export async function withSiteMaintenanceRequest<T>(
     !runtime?.candidateRequest &&
     path !== "/api/local/v2/admin/maintenance" &&
     path !== "/api/local/v2/admin/dispatch-cutover"
-  ) {
-    const next = new Map(contexts.getStore());
-    next.set(env.DB, { permission: false, state });
-    return contexts.run(next, work);
-  }
+  )
+    return work();
   const identity = await resolveAccountIdentity(env, request, legacyRole, {
     touchSession: false,
   });

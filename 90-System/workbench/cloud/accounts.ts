@@ -69,7 +69,6 @@ import {
   accountLifecycleState,
 } from "./access/account-lifecycle";
 import { assertAccessReadActive } from "./access/grants";
-import { inflightReadOn } from "./access/inflight-read";
 import { passwordResetAuthority } from "./access/password-reset-authority";
 import {
   readLegacyOwnerBinding,
@@ -143,19 +142,6 @@ type Helpers = {
 const TTL = 7 * 86400000,
   IDLE = 86400000,
   FORM_TTL = 900000;
-const sessionTouches = new WeakMap<object, Map<string, number>>();
-function sessionTouchedRecently(db: object, digest: string, now: number) {
-  const prev = sessionTouches.get(db)?.get(digest);
-  return prev != null && now - prev < 60_000;
-}
-function markSessionTouched(db: object, digest: string, now: number) {
-  let map = sessionTouches.get(db);
-  if (!map) {
-    map = new Map();
-    sessionTouches.set(db, map);
-  }
-  map.set(digest, now);
-}
 const encoder = new TextEncoder();
 export const isolatedAccountMode = (env: AccountEnv) =>
   env.ACCOUNT_PREVIEW === "isolated-local";
@@ -653,7 +639,6 @@ async function identify(
     touchSession?: boolean;
     signal?: AbortSignal;
     readDisplayName?: boolean;
-    skipLifecycle?: boolean;
   } = {},
 ): Promise<Identity | null> {
   // Cancellation applies only to read-only revalidation. Session-touch writes
@@ -665,21 +650,19 @@ async function identify(
   if (/^v2\.[a-f0-9]{64}$/.test(token)) {
     const digest = await tokenHash(token);
     assertAccessReadActive(signal);
-    const row = await inflightReadOn(env.DB, `auth-session:${digest}`, () =>
-      env.DB.prepare(
-        "SELECT s.*,u.username,u.role user_role FROM auth_sessions s LEFT JOIN auth_users u ON u.id=s.user_id WHERE s.token_hash=?",
-      )
-        .bind(digest)
-        .first<{
-          user_id: string | null;
-          role: Identity["role"];
-          username: string | null;
-          user_role: string | null;
-          created_at: number;
-          last_seen_at: number;
-          expires_at: number;
-        }>(),
-    );
+    const row = await env.DB.prepare(
+      "SELECT s.*,u.username,u.role user_role FROM auth_sessions s LEFT JOIN auth_users u ON u.id=s.user_id WHERE s.token_hash=?",
+    )
+      .bind(digest)
+      .first<{
+        user_id: string | null;
+        role: Identity["role"];
+        username: string | null;
+        user_role: string | null;
+        created_at: number;
+        last_seen_at: number;
+        expires_at: number;
+      }>();
     assertAccessReadActive(signal);
     const now = Date.now();
     if (
@@ -701,19 +684,16 @@ async function identify(
     if (
       options.touchSession !== false &&
       row.last_seen_at < now - 60000 &&
-      !sessionTouchedRecently(env.DB, digest, now) &&
       (await siteMaintenanceWriteAllowed(env.DB)) &&
       (!hasReleaseMaintenance(env.DB) ||
         (await maintenanceSnapshot(env.DB)).state === "open")
-    ) {
-      markSessionTouched(env.DB, digest, now);
+    )
       await env.DB.prepare(
         "UPDATE auth_sessions SET last_seen_at=? WHERE token_hash=? AND expires_at>?",
       )
-        .bind(now, digest, now)
+        .bind(now, await tokenHash(token), now)
         .run();
-    }
-    if (row.role === "user" && options.skipLifecycle !== true) {
+    if (row.role === "user") {
       if (hasNativeAccountPolicy(env.DB) && !accountLifecycleEnabled(env.DB)) {
         const lifecycleRow = await env.DB.prepare(
           "SELECT state FROM account_lifecycle WHERE user_id=?",
@@ -788,7 +768,6 @@ export function resolveAccountIdentity(
     touchSession?: boolean;
     signal?: AbortSignal;
     readDisplayName?: boolean;
-    skipLifecycle?: boolean;
   } = {},
 ) {
   return identify(

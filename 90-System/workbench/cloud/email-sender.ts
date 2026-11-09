@@ -61,16 +61,11 @@ export function emailSender(env: EmailSenderEnv, request: Request) {
 
 // A claimed invitation remains restricted even if sending is later disabled.
 // Before migration the table is absent, preserving the existing account flow.
-const invitationSchema = new WeakMap<object, boolean>();
 export async function hasEmailInvitationSchema(db: D1Database) {
-  const known = invitationSchema.get(db);
-  if (known) return true;
   const row = await db
     .prepare(
       "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='registration_email_invites'",
     )
     .first<{ present: number }>();
-  const present = row?.present === 1;
-  if (present) invitationSchema.set(db, true);
-  return present;
+  return row?.present === 1;
 }

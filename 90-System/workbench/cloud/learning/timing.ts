@@ -94,15 +94,9 @@ export async function withLearningTiming(
   const route =
     pathname === "/api/local/v2/me"
       ? "identity"
-      : pathname === "/api/local/v2/model-status"
-        ? "model-status"
-        : pathname === "/api/local/v2/courses"
-          ? "courses"
-          : pathname === "/api/local/v2/materials/lifecycle"
-            ? "lifecycle"
-            : /^\/api\/local\/v2\/learning\/(open|answer|grade|cancel|archive|restore|session|history|followups|review-plan|review-preferences|monitor)$/.exec(
-                pathname,
-              )?.[1];
+      : /^\/api\/local\/v2\/learning\/(open|answer|grade|cancel|archive|restore|session|history|followups|review-plan|review-preferences)$/.exec(
+          pathname,
+        )?.[1];
   if (
     !route ||
     !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(requestId)
