@@ -42,7 +42,10 @@ import {
 } from "../lib/stage2-contracts";
 import type { Data } from "../lib/workbench-types";
 import { logIntakeFailure } from "../lib/intake/errors";
-import { notifyAutomaticUploadWakeup } from "./intake/automatic-wakeup";
+import {
+  AUTOMATIC_UPLOAD_WAKEUP,
+  notifyAutomaticUploadWakeup,
+} from "./intake/automatic-wakeup";
 import type { RoutineFireNamespace } from "./routine-fire";
 import type { PrivateLearningService } from "./learning/service";
 import type { PersonalOriginal, OwnedMaterial } from "../lib/materials/display";
@@ -587,6 +590,19 @@ export async function reconcileScheduledStage2(
     return dryRun ? [] : runtime.automaticStaged(false);
   if (cron === "* * * * *") {
     const learning = await runtime.reconcileLearning(dryRun);
+    const namespace = (
+      env as AccountEnv & { ROUTINE_FIRE?: RoutineFireNamespace }
+    ).ROUTINE_FIRE;
+    if (!dryRun && namespace) {
+      try {
+        await namespace
+          .get(namespace.idFromName(AUTOMATIC_UPLOAD_WAKEUP))
+          .scheduleAutomaticUploads();
+      } catch {
+        return [...learning, ...(await runtime.automatic(false))];
+      }
+      return learning;
+    }
     return [...learning, ...(await runtime.automatic(dryRun))];
   }
   return runtime.reconcile(dryRun);

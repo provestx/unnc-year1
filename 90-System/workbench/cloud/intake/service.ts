@@ -1,5 +1,5 @@
 import { intakeReviewReasons } from "../../lib/intake/review";
-import { measureIntake } from "./timing";
+import { measureIntake, queueResponseTiming } from "./timing";
 import {
   DURABLE_SCAN_BATCH_SLOTS_KEY,
   durableScanBatchSlotsSchema,
@@ -102,14 +102,19 @@ import {
 import { streamLargePdfVisuals } from "./large-pdf-stream";
 import { verifiedLargeRangeSource } from "./verified-large-range-source";
 import {
+  TEXT_PARSE_CHECKPOINT_PAGES,
+  TEXT_PARSE_LOADED_WINDOW_PAGES,
   TEXT_PARSE_LOOP_SLACK_MS,
   TEXT_PARSE_WINDOW_PAGES,
   appendParsedPages,
   incompleteTextParse,
   mergePdfAnnotations,
   nextTextParseWindow,
+  pendingTextParsePublish,
+  resumableTextParse,
   uniqueWarnings,
 } from "./text-parse-progress";
+import { closeLargePdfRangeSession } from "./large-range-pdf";
 import type { LargeRangePdfRenderer } from "./large-range-browser";
 import {
   createVisualBatchState,
@@ -161,6 +166,7 @@ import {
   automaticQueueCursor,
   automaticUploadIntentSchema,
   automaticQueueItem,
+  originalOnlyDraft,
   readAutomaticQueueCursor,
   automaticIntent,
   intakeRecordFacts,
@@ -245,11 +251,12 @@ export class IntakeService implements IntakePort {
     if (!lease?.runnerToken) return false;
     const now = this.now().getTime();
     return (
-      Date.parse(lease.until) - now >= SECONDARY_MIN_WORK_WINDOW_MS &&
+      Date.parse(lease.until) - now >= 60_000 &&
       (await automaticRunnerHasWorkWindow(
         this.options.repository.db,
         lease.runnerToken,
         now,
+        60_000,
       ))
     );
   }
@@ -1779,19 +1786,33 @@ export class IntakeService implements IntakePort {
     const input = uploadQueueQuerySchema.safeParse(query);
     if (!input.success) throw new IntakeError("INVALID_INPUT", 422);
     const limit = input.data.limit ?? 20;
-    const rows = await this.options.repository.automaticPage(
-      owner,
-      readAutomaticQueueCursor(input.data.cursor),
-      limit,
+    const mark = () => {
+      try {
+        return performance.now();
+      } catch {
+        return 0;
+      }
+    };
+    const started = mark();
+    const rows = await measureIntake("queue_page", true, () =>
+      this.options.repository.automaticPage(
+        owner,
+        readAutomaticQueueCursor(input.data.cursor),
+        limit,
+      ),
     );
+    const afterPage = mark();
     const pageRows = rows.slice(0, limit);
     // One owned catalog read for review reasons; no writes, retries or model
     // calls. Derive reasons from this exact draft, including legacy records.
     const courses = pageRows.some(
       (r) => r.autoProcess?.state === "needs_review",
     )
-      ? await this.options.repository.courses(owner)
+      ? await measureIntake("queue_catalog", true, () =>
+          this.options.repository.courses(owner),
+        )
       : [];
+    const afterCatalog = mark();
     const items = pageRows.map((r) =>
       automaticQueueItem(
         r,
@@ -1804,12 +1825,14 @@ export class IntakeService implements IntakePort {
         item.materialVersionId ? [item.materialVersionId] : [],
       );
       if (versions.length) {
-        const lifecycle = await this.options.repository.db
-          .prepare(
-            `SELECT version_id FROM material_lifecycle WHERE owner_id=? AND state='withdrawn' AND version_id IN (${versions.map(() => "?").join(",")})`,
-          )
-          .bind(owner, ...versions)
-          .all<{ version_id: string }>();
+        const lifecycle = await measureIntake("queue_lifecycle", true, () =>
+          this.options.repository.db
+            .prepare(
+              `SELECT version_id FROM material_lifecycle WHERE owner_id=? AND state='withdrawn' AND version_id IN (${versions.map(() => "?").join(",")})`,
+            )
+            .bind(owner, ...versions)
+            .all<{ version_id: string }>(),
+        );
         const deleted = new Set(lifecycle.results.map((row) => row.version_id));
         for (const item of items)
           if (item.materialVersionId && deleted.has(item.materialVersionId)) {
@@ -1819,12 +1842,19 @@ export class IntakeService implements IntakePort {
           }
       }
     }
-    return {
+    const page = {
       contractVersion: CONTRACT_VERSION,
       items,
       nextCursor:
         rows.length > limit ? automaticQueueCursor(rows[limit - 1]) : null,
     };
+    const round = (value: number) =>
+      Math.round(Math.min(86_400_000, Math.max(0, value)) * 1000) / 1000;
+    queueResponseTiming.set(
+      page,
+      `queue_db;dur=${round(afterPage - started)}, queue_catalog;dur=${round(afterCatalog - afterPage)}, queue_rest;dur=${round(mark() - afterCatalog)}`,
+    );
+    return page;
   }
 
   // Internal parser entry: callers supply a server-loaded outbox reference,
@@ -1864,6 +1894,103 @@ export class IntakeService implements IntakePort {
       },
       context.executionChecks,
       record,
+    );
+  }
+  async prepareOriginalWithoutModel(
+    authority: AutomaticIntakeAuthority,
+    record: IntakeRecord,
+  ): Promise<boolean> {
+    const context = automaticAuthorityContext(
+      authority,
+      this.options.repository,
+      record,
+    );
+    const intent = automaticIntent(record);
+    if (!intent || intent.generateExercises !== false)
+      throw new IntakeError("FORBIDDEN", 403);
+    const job = record.status.modelJob;
+    if (job?.state === "running" || job?.state === "unknown")
+      throw new IntakeError("REVISION_CONFLICT", 409);
+    if (
+      record.status.state === "awaiting_confirmation" &&
+      record.draft &&
+      !record.status.modelJob
+    )
+      return true;
+    let previous = record;
+    if (previous.status.state === "staged") {
+      const validating = this.next(previous, "validating");
+      validating.status.attempt += 1;
+      validating.workDeadline = null;
+      if (
+        !(await this.options.repository.change(
+          previous,
+          validating,
+          undefined,
+          context.executionChecks,
+        ))
+      )
+        return false;
+      previous = validating;
+    }
+    if (previous.status.state === "validating") {
+      const parsing = this.next(previous, "parsing");
+      parsing.workDeadline = null;
+      if (
+        !(await this.options.repository.change(
+          previous,
+          parsing,
+          undefined,
+          context.executionChecks,
+        ))
+      )
+        return false;
+      previous = parsing;
+    }
+    if (
+      previous.status.state !== "parsing" &&
+      previous.status.state !== "awaiting_confirmation"
+    )
+      throw new IntakeError("REVISION_CONFLICT", 409);
+    const course = await this.options.repository.confirmationCourse(
+      previous.ownerId,
+      intent.courseId,
+    );
+    const ready =
+      previous.status.state === "parsing"
+        ? this.next(previous, "awaiting_confirmation")
+        : this.next(previous);
+    delete ready.textParse;
+    delete ready.largePdfPreparation;
+    delete ready.textBatches;
+    delete ready.visualBatches;
+    if (ready.visualPreparation?.state === "collecting")
+      ready.visualPreparation.state = "unneeded";
+    delete ready.status.modelJob;
+    ready.workDeadline = null;
+    ready.status.failure = null;
+    delete ready.failureDiagnostic;
+    ready.parsedRevision = ready.status.revision;
+    if (!ready.status.receipt)
+      ready.status.receipt = {
+        receiptId: crypto.randomUUID(),
+        intakeId: ready.status.intakeId,
+        accountId: ready.ownerId,
+        serverSha256: ready.original.serverSha256,
+        byteLength: ready.byteLength,
+        originalId: ready.original.originalId,
+        verifiedAt: this.timestamp(),
+        materialVersionId: null,
+        committedAt: null,
+      };
+    const value = originalOnlyDraft(course.course, ready.filename);
+    ready.draft = { revision: crypto.randomUUID(), value };
+    ready.status.draft = clone(ready.draft);
+    return this.options.repository.change(
+      previous,
+      ready,
+      undefined,
+      context.executionChecks,
     );
   }
   // Restore may give an identical object a new R2 version. Rebind only after
@@ -1959,14 +2086,17 @@ export class IntakeService implements IntakePort {
       (["collecting", "ready"].includes(
         record.largePdfPreparation?.state ?? "",
       ) ||
-        incompleteTextParse(record));
+        resumableTextParse(record));
     if (
       !previous ||
       previous.status.revision !== job.revision ||
       previous.status.attempt !== job.attempt ||
       !(
         ["staged", "validating"].includes(previous.status.state) ||
-        (incompleteTextParse(previous) && continueDeadlineReady(previous)) ||
+        (previous.status.state === "failed" &&
+          resumableTextParse(previous) &&
+          continueDeadlineReady(previous)) ||
+        (resumableTextParse(previous) && continueDeadlineReady(previous)) ||
         (((automaticChecks.length && previous.autoProcess) ||
           (requestOperation && !previous.autoProcess)) &&
           canContinueParsing(previous) &&
@@ -2039,9 +2169,26 @@ export class IntakeService implements IntakePort {
         !previous.autoProcess ? requestOperation : undefined,
       );
     }
+    if (previous.status.state === "failed" && resumableTextParse(previous)) {
+      const resumed = this.next(previous, "validating");
+      resumed.workDeadline = null;
+      resumed.status.failure = null;
+      delete resumed.failureDiagnostic;
+      if (
+        !(await this.options.repository.change(
+          previous,
+          resumed,
+          undefined,
+          automaticChecks,
+        ))
+      )
+        return false;
+      previous = resumed;
+    }
     if (
       previous.parseAttempts >= (this.options.maxAttempts || 3) &&
-      !incompleteTextParse(previous)
+      !incompleteTextParse(previous) &&
+      !pendingTextParsePublish(previous)
     )
       return this.fail(
         previous,
@@ -2072,6 +2219,7 @@ export class IntakeService implements IntakePort {
     }
     const controller = new AbortController();
     this.controllers.set(job.intakeId, controller);
+    let rangeSource: ReturnType<typeof verifiedLargeRangeSource> | undefined;
     try {
       let parse: (pageRange?: ParsePageRange) => Promise<ParsedDocument>;
       let originalVersion: string | undefined;
@@ -2139,6 +2287,7 @@ export class IntakeService implements IntakePort {
           proof,
           controller.signal,
         );
+        rangeSource = reader;
         const filename = previous.filename,
           allowEmptyPdf = true;
         parse = (pageRange) =>
@@ -2179,22 +2328,29 @@ export class IntakeService implements IntakePort {
             ...(pageRange ? { pageRange } : {}),
           });
       }
-      const resumingText = incompleteTextParse(previous);
-      const parsing = this.next(previous, "parsing");
-      if (!resumingText) parsing.parseAttempts += 1;
-      parsing.workDeadline = new Date(
-        this.now().getTime() + this.timeoutMs,
-      ).toISOString();
+      const resumingText = resumableTextParse(previous);
       if (
-        !(await this.options.repository.change(
-          previous,
-          parsing,
-          undefined,
-          automaticChecks,
-        ))
-      )
-        return false;
-      previous = parsing;
+        !(
+          pendingTextParsePublish(previous) &&
+          previous.status.state === "parsing"
+        )
+      ) {
+        const parsing = this.next(previous, "parsing");
+        if (!resumingText) parsing.parseAttempts += 1;
+        parsing.workDeadline = new Date(
+          this.now().getTime() + this.timeoutMs,
+        ).toISOString();
+        if (
+          !(await this.options.repository.change(
+            previous,
+            parsing,
+            undefined,
+            automaticChecks,
+          ))
+        )
+          return false;
+        previous = parsing;
+      }
       const slack = Math.min(
         TEXT_PARSE_LOOP_SLACK_MS,
         Math.max(0, Math.floor(this.timeoutMs / 4)),
@@ -2206,11 +2362,19 @@ export class IntakeService implements IntakePort {
       let totalPages = previous.textParse?.totalPages ?? null;
       let document: ParsedDocument | undefined;
       let progressed = false;
-      let windowPages = TEXT_PARSE_WINDOW_PAGES;
+      let windowPages = largeDocument
+        ? TEXT_PARSE_LOADED_WINDOW_PAGES
+        : TEXT_PARSE_WINDOW_PAGES;
       const persistTextProgress = async (release = false) => {
         const current = previous;
-        if (!current || totalPages === null || pages.length >= totalPages)
+        if (!current || totalPages === null || pages.length > totalPages)
           return false;
+        if (
+          !release &&
+          pages.length < totalPages &&
+          pages.length % TEXT_PARSE_CHECKPOINT_PAGES !== 0
+        )
+          return true;
         if (
           pages.reduce((n, p) => n + p.text.length, 0) >
             INTAKE_AI_LIMITS.parsedCharacters ||
@@ -2249,6 +2413,16 @@ export class IntakeService implements IntakePort {
         previous = pending;
         return true;
       };
+      if (pendingTextParsePublish(previous)) {
+        document = {
+          mediaType: previous.status.document?.mediaType ?? "application/pdf",
+          sourceUnit: previous.status.document?.sourceUnit ?? "page",
+          pages,
+          pageCount: previous.textParse.totalPages,
+          warnings: sourceWarnings,
+          ...(pdfAnnotations ? { pdfAnnotations } : {}),
+        };
+      }
       while (!document) {
         const window = nextTextParseWindow(pages.length, totalPages, windowPages);
         if (!window) break;
@@ -2326,12 +2500,23 @@ export class IntakeService implements IntakePort {
         if (!appended) throw new IntakeError("INVALID_INPUT");
         pages = appended;
         progressed = true;
+        if (largeDocument && windowPages < TEXT_PARSE_LOADED_WINDOW_PAGES)
+          windowPages = TEXT_PARSE_LOADED_WINDOW_PAGES;
         sourceWarnings = uniqueWarnings(sourceWarnings, chunk.warnings);
         pdfAnnotations = mergePdfAnnotations(
           pdfAnnotations,
           chunk.pdfAnnotations,
         );
         if (totalPages !== null && pages.length >= totalPages) {
+          if (!(await persistTextProgress(true))) return false;
+          if (
+            largeDocument &&
+            automaticChecks.length > 0 &&
+            this.now().getTime() >= roundDeadline
+          ) {
+            await this.dispatch(previous);
+            return true;
+          }
           document = {
             ...chunk,
             pages,
@@ -2339,7 +2524,6 @@ export class IntakeService implements IntakePort {
             warnings: sourceWarnings,
             ...(pdfAnnotations ? { pdfAnnotations } : {}),
           };
-          delete previous.textParse;
           break;
         }
         if (!(await persistTextProgress(false))) return false;
@@ -2567,6 +2751,7 @@ export class IntakeService implements IntakePort {
       };
       if (
         this.options.autoDraft &&
+        previous.autoProcess?.generateExercises !== false &&
         !(
           document.mediaType === "application/pdf" &&
           !document.pages.some((p) => p.text.trim()) &&
@@ -2595,6 +2780,7 @@ export class IntakeService implements IntakePort {
     } catch (error) {
       return this.fail(previous, error, automaticChecks);
     } finally {
+      if (rangeSource) closeLargePdfRangeSession(rangeSource);
       controller.abort();
       if (this.controllers.get(job.intakeId) === controller)
         this.controllers.delete(job.intakeId);
@@ -2805,7 +2991,10 @@ export class IntakeService implements IntakePort {
       materialVersionId: null,
       committedAt: null,
     };
-    if (this.options.autoDraft)
+    if (
+      this.options.autoDraft &&
+      complete.autoProcess?.generateExercises !== false
+    )
       ready.status.modelJob = {
         operationId: crypto.randomUUID(),
         state: "queued",
@@ -5476,6 +5665,7 @@ export class IntakeService implements IntakePort {
       intakeId: input.intakeId,
       extractedPages: previous.pages,
       document: previous.status.document,
+      generateExercises: previous.autoProcess?.generateExercises,
       // Confirmation only needs the chosen course and the original proposal
       // whose provenance is being revalidated, not the entire catalog.
       courses: (await this.options.repository.courses(owner)).filter(
@@ -5702,8 +5892,12 @@ export class IntakeService implements IntakePort {
     const previous = await this.own(principal, input.intakeId);
     if (previous.status.revision !== input.expectedRevision)
       return this.replayConflict(principal, owner, route, input, hash);
+    const resumableFailedParse =
+      previous.status.state === "failed" && resumableTextParse(previous);
     if (
-      (previous.autoProcess != null && automaticIntent(previous)) ||
+      (previous.autoProcess != null &&
+        automaticIntent(previous) &&
+        !resumableFailedParse) ||
       previous.draft ||
       previous.status.draft ||
       previous.status.receipt?.materialVersionId ||
@@ -5735,7 +5929,7 @@ export class IntakeService implements IntakePort {
       next.status.attempt++;
       if (previous.status.state === "failed") next.parseAttempts = 0;
       delete next.status.modelJob;
-      if (!next.largePdfPreparation && !incompleteTextParse(previous)) {
+      if (!next.largePdfPreparation && !resumableTextParse(previous)) {
         next.pages = [];
         delete next.textParse;
       }
@@ -5860,7 +6054,7 @@ export class IntakeService implements IntakePort {
         throw new IntakeError("REVISION_CONFLICT", 409);
       if (previous.status.state === "failed") next.parseAttempts = 0;
       delete next.status.modelJob;
-      if (!next.largePdfPreparation && !incompleteTextParse(previous)) {
+      if (!next.largePdfPreparation && !resumableTextParse(previous)) {
         next.pages = [];
         delete next.textParse;
       }

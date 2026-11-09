@@ -1,4 +1,5 @@
 import { IntakeError, logIntakeFailure } from "../../lib/intake/errors";
+import { intakeReviewReasons } from "../../lib/intake/review";
 import { authorizeAutomaticIntake } from "../access/automatic-intake-authority";
 import {
   assertMaintenanceOpen,
@@ -11,20 +12,39 @@ import {
   recoverableSingleScan,
 } from "./automatic-processing";
 import {
-  parallelIntakeReady,
-  acquireAutomaticRunner,
+  ARCHIVE_MIN_WORK_WINDOW_MS,
+  AUTOMATIC_TASK_CONCURRENCY,
+  ORIGINAL_ONLY_MIN_WORK_WINDOW_MS,
+  PARSE_MIN_WORK_WINDOW_MS,
+  SECONDARY_MIN_WORK_WINDOW_MS,
+  acquireAutomaticTask,
   automaticRunnerChecks,
-  releaseAutomaticRunner,
+  automaticTaskReady,
+  clearAutomaticTaskStall,
+  parallelIntakeReady,
+  recordAutomaticTaskStall,
+  releaseAutomaticTask,
   secondaryHasWorkWindow,
   type AutomaticRunnerLease,
 } from "./automatic-runner-lease";
+import { resumableTextParse } from "./text-parse-progress";
 import type { IntakeRepository } from "./repository";
 import type { IntakeService } from "./service";
 import type { IntakeRecord } from "./ports";
 import { measureIntake, observeIntakeQueue } from "./timing";
 
-// Two distinct opted-in uploads at most. Each still requires its own slot,
-// intake claim and durable model-send fences.
+function skipAutomaticModel(record: IntakeRecord): boolean {
+  const intent = automaticIntent(record);
+  const job = record.status.modelJob;
+  return (
+    !!intent &&
+    intent.generateExercises === false &&
+    job?.state !== "running" &&
+    job?.state !== "unknown" &&
+    job?.state !== "complete"
+  );
+}
+
 export async function runAutomaticUploads(
   repository: IntakeRepository,
   service: IntakeService,
@@ -33,11 +53,10 @@ export async function runAutomaticUploads(
   scope?: { ownerId: string; intakeId: string },
 ): Promise<readonly string[]> {
   const fenceReady = await parallelIntakeReady(repository.db);
-  if (scope && !fenceReady) throw new IntakeError("UNAVAILABLE", 503);
   const candidates = (
     await repository.automaticCandidates(
       new Date(),
-      stagedOnly || scope ? 1 : 2,
+      stagedOnly || scope ? 1 : AUTOMATIC_TASK_CONCURRENCY,
       fenceReady,
       scope,
     )
@@ -49,110 +68,51 @@ export async function runAutomaticUploads(
         candidate.status.modelJob == null),
   );
   if (!candidates.length) return [];
-  if (dryRun) return [candidates[0].status.intakeId];
+  if (dryRun) return candidates.map((candidate) => candidate.status.intakeId);
   await assertMaintenanceOpen(repository.db);
-  const primary = await acquireAutomaticRunner(repository.db);
-  if (!primary) return [];
-  let secondary: AutomaticRunnerLease | null = null;
+  const selected: IntakeRecord[] = [];
+  const leases: AutomaticRunnerLease[] = [];
+  for (const candidate of candidates) {
+    if (!(await automaticTaskReady(repository.db, candidate.status.intakeId)))
+      continue;
+    const lease = await acquireAutomaticTask(
+      repository.db,
+      candidate.status.intakeId,
+    );
+    if (!lease) continue;
+    selected.push(candidate);
+    leases.push(lease);
+  }
+  if (!selected.length) return [];
   try {
-    if (candidates.length > 1)
-      secondary = await acquireAutomaticRunner(
-        repository.db,
-        new Date(),
-        1,
-        primary,
-      );
-    const selected = secondary ? [...candidates] : candidates.slice(0, 1);
-    const first = runOneAutomaticUpload(
-      repository,
-      service,
-      selected[0],
-      primary,
-      true,
-      stagedOnly,
-      fenceReady,
+    const results = await Promise.allSettled(
+      selected.map((candidate, index) =>
+        runOneAutomaticUpload(
+          repository,
+          service,
+          candidate,
+          leases[index]!,
+          stagedOnly,
+          fenceReady,
+        ),
+      ),
     );
-    let firstFinished = false;
-    const firstDone = first.then(
-      () => {
-        firstFinished = true;
-      },
-      () => {
-        firstFinished = true;
-      },
-    );
-    // A second upload may arrive after this cohort acquired its primary.
-    // A separate wakeup cannot take that lease, so the owner briefly looks
-    // for new work while its first task is active and keeps both leases until
-    // both tasks finish. No extra slot is used before the reviewed fence.
-    if (!secondary && fenceReady && !stagedOnly && !scope) {
-      try {
-        while (!firstFinished) {
-          if (!secondaryHasWorkWindow(primary)) break;
-          await Promise.race([
-            firstDone,
-            new Promise<void>((resolve) => setTimeout(resolve, 2000)),
-          ]);
-          if (firstFinished) break;
-          if (!secondaryHasWorkWindow(primary)) break;
-          const next = (
-            await repository.automaticCandidates(new Date(), 2, true)
-          ).find(
-            (candidate) =>
-              candidate.status.intakeId !== selected[0].status.intakeId,
-          );
-          if (!next || firstFinished) continue;
-          if (!secondaryHasWorkWindow(primary)) break;
-          secondary = await acquireAutomaticRunner(
-            repository.db,
-            new Date(),
-            1,
-            primary,
-          );
-          if (secondary) {
-            selected.push(next);
-            break;
-          }
-        }
-      } catch (error) {
-        // Polling failure must not release the primary while its task runs.
-        logIntakeFailure("intake_dispatch", error);
-      }
-    }
-    const results = await Promise.allSettled([
-      first,
-      ...(secondary && selected[1]
-        ? [
-            runOneAutomaticUpload(
-              repository,
-              service,
-              selected[1],
-              secondary,
-              false,
-              stagedOnly,
-              fenceReady,
-            ),
-          ]
-        : []),
-    ]);
     const failure = results.find((result) => result.status === "rejected");
     if (failure?.status === "rejected") throw failure.reason;
-    // Keep the primary lease across both tasks and deferred archive; the
-    // legacy executor cannot acquire it while its companion is active.
-    for (const candidate of selected) {
+    for (const [index, candidate] of selected.entries()) {
       const latest = await repository.load(candidate.status.intakeId);
       if (
         latest?.status.state === "awaiting_confirmation" &&
         latest.status.modelJob?.state === "complete" &&
         latest.autoProcess?.state === "queued" &&
-        !latest.autoProcess.lease
+        !latest.autoProcess.lease &&
+        latest.autoProcess.generateExercises
       )
         await runOneAutomaticUpload(
           repository,
           service,
           latest,
-          primary,
-          true,
+          leases[index]!,
           false,
           fenceReady,
         );
@@ -161,10 +121,16 @@ export async function runAutomaticUploads(
       result.status === "fulfilled" ? result.value : [],
     );
   } finally {
-    try {
-      if (secondary) await releaseAutomaticRunner(repository.db, secondary);
-    } finally {
-      await releaseAutomaticRunner(repository.db, primary);
+    for (const [index, lease] of leases.entries()) {
+      try {
+        await releaseAutomaticTask(
+          repository.db,
+          selected[index]!.status.intakeId,
+          lease,
+        );
+      } catch (error) {
+        logIntakeFailure("intake_dispatch", error);
+      }
     }
   }
 }
@@ -174,7 +140,6 @@ async function runOneAutomaticUpload(
   service: IntakeService,
   candidate: IntakeRecord,
   runner: AutomaticRunnerLease,
-  primary: boolean,
   stagedOnly = false,
   fenceReady = false,
 ): Promise<readonly string[]> {
@@ -210,10 +175,13 @@ async function runOneAutomaticUpload(
     if (await repository.compareAutomatic(record, next, await guards()))
       ownedToken = null;
   }
+  const holdsLease = (record: IntakeRecord) =>
+    !!ownedToken &&
+    record.autoProcess?.lease?.runnerToken === runner.token &&
+    record.autoProcess.lease.token === ownedToken &&
+    Date.parse(record.autoProcess.lease.until) > Date.now();
   try {
-    for (let phase = 0; phase < 3; phase++) {
-      // Independent reads only; compareAutomatic still rechecks both guards
-      // atomically with the unchanged record before any state transition.
+    for (let phase = 0; phase < 24; phase++) {
       const [checks, record] = await Promise.all([
         measureIntake("guard_read", true, guards),
         measureIntake("record_read", true, () => repository.load(id)),
@@ -255,7 +223,10 @@ async function runOneAutomaticUpload(
         !resumableSingle
       )
         break;
-      if (record.status.state === "failed" || job?.state === "failed") {
+      if (
+        (record.status.state === "failed" || job?.state === "failed") &&
+        !resumableTextParse(record)
+      ) {
         const claimed = automaticClaim(
           record,
           new Date(),
@@ -275,9 +246,65 @@ async function runOneAutomaticUpload(
         }
         break;
       }
-      const parse = ["staged", "validating", "parsing"].includes(
-        record.status.state,
-      );
+      const parse =
+        ["staged", "validating", "parsing"].includes(record.status.state) ||
+        resumableTextParse(record);
+      if (skipAutomaticModel(record) && !parse) {
+        let claimed: IntakeRecord | null;
+        if (holdsLease(record)) {
+          claimed = structuredClone(record);
+          if (claimed.autoProcess) claimed.autoProcess.stage = "archive";
+          if (
+            claimed.autoProcess?.stage !== record.autoProcess?.stage &&
+            !(await repository.compareAutomatic(record, claimed, checks))
+          )
+            break;
+        } else {
+          claimed = automaticClaim(
+            record,
+            new Date(),
+            fenceReady,
+            runner.until,
+          );
+          if (!claimed) break;
+          claimed.autoProcess!.lease!.runnerToken = runner.token;
+          claimed.autoProcess!.stage = "archive";
+          if (!(await repository.compareAutomatic(record, claimed, checks)))
+            break;
+          ownedToken = claimed.autoProcess!.lease!.token;
+        }
+        if (
+          !secondaryHasWorkWindow(
+            runner,
+            Date.now(),
+            ORIGINAL_ONLY_MIN_WORK_WINDOW_MS,
+          )
+        ) {
+          await finish(claimed, "queued");
+          break;
+        }
+        const authority = await authorizeAutomaticIntake(repository, claimed);
+        await measureIntake("parse_total", true, () =>
+          service.prepareOriginalWithoutModel(authority, claimed),
+        );
+        const latest = await repository.load(id);
+        if (
+          latest?.status.state === "awaiting_confirmation" &&
+          latest.draft &&
+          !latest.status.modelJob
+        ) {
+          await finish(
+            latest,
+            "needs_review",
+            null,
+            intakeReviewReasons(latest.draft.value, {
+              courseId: intent.courseId,
+            }),
+          );
+          await clearAutomaticTaskStall(repository.db, id);
+        } else await finish(latest ?? claimed, "queued");
+        break;
+      }
       if (
         parse &&
         record.workDeadline &&
@@ -291,30 +318,38 @@ async function runOneAutomaticUpload(
           : job?.state === "complete"
             ? "archive"
             : null;
-      // A secondary inherits the primary's expiry. Recognition needs extra
-      // preparation time before the separate, unchanged send-time guard.
-      if (
-        !secondaryHasWorkWindow(
-          runner,
-          Date.now() + (stage === "recognize" ? 90000 : 0),
-        )
-      )
-        break;
-      // Only the primary slot updates the shared confirmation snapshot.
-      if (stage === "archive" && !primary) break;
+      const minWindow =
+        stage === "archive"
+          ? ARCHIVE_MIN_WORK_WINDOW_MS
+          : stage === "parse"
+            ? PARSE_MIN_WORK_WINDOW_MS
+            : SECONDARY_MIN_WORK_WINDOW_MS;
+      if (!secondaryHasWorkWindow(runner, Date.now(), minWindow)) break;
       if (stage !== "parse" && record.visualPreparation?.state === "collecting")
         break;
-      const claimed = automaticClaim(
-        record,
-        new Date(),
-        fenceReady,
-        runner.until,
-      );
-      if (!claimed) break;
-      claimed.autoProcess!.lease!.runnerToken = runner.token;
-      claimed.autoProcess!.stage = stage;
-      if (!(await repository.compareAutomatic(record, claimed, checks))) break;
-      ownedToken = claimed.autoProcess!.lease!.token;
+      let claimed: IntakeRecord | null;
+      if (holdsLease(record)) {
+        claimed = structuredClone(record);
+        if (claimed.autoProcess) claimed.autoProcess.stage = stage;
+        if (
+          claimed.autoProcess?.stage !== record.autoProcess?.stage &&
+          !(await repository.compareAutomatic(record, claimed, checks))
+        )
+          break;
+      } else {
+        claimed = automaticClaim(
+          record,
+          new Date(),
+          fenceReady,
+          runner.until,
+        );
+        if (!claimed) break;
+        claimed.autoProcess!.lease!.runnerToken = runner.token;
+        claimed.autoProcess!.stage = stage;
+        if (!(await repository.compareAutomatic(record, claimed, checks)))
+          break;
+        ownedToken = claimed.autoProcess!.lease!.token;
+      }
       if (stage === "parse" && record.status.state === "staged")
         observeIntakeQueue(intent.requestedAt);
       if (!stage) {
@@ -341,10 +376,11 @@ async function runOneAutomaticUpload(
           authority = await authorizeAutomaticIntake(repository, currentRecord);
         }
       }
-      if (!secondaryHasWorkWindow(runner)) {
+      if (!secondaryHasWorkWindow(runner, Date.now(), minWindow)) {
         await finish(currentRecord, "queued");
         break;
       }
+      const pagesBefore = currentRecord.pages.length;
       if (stage === "parse")
         await measureIntake("parse_total", true, () =>
           service.parseAutomatic(authority, currentRecord),
@@ -376,10 +412,49 @@ async function runOneAutomaticUpload(
           await measureIntake("recognize_total", true, () =>
             service.recognizeAutomatic(authority, currentRecord),
           );
-      } else
-        await measureIntake("archive_total", true, () =>
-          service.confirmAutomatic(authority, currentRecord),
-        );
+      } else if (!intent.generateExercises) {
+        if (currentRecord.draft)
+          await finish(
+            currentRecord,
+            "needs_review",
+            null,
+            intakeReviewReasons(currentRecord.draft.value, {
+              courseId: intent.courseId,
+            }),
+          );
+        break;
+      } else {
+        let last: unknown;
+        for (let attempt = 0; attempt < 6; attempt++) {
+          try {
+            const latestRecord =
+              attempt === 0
+                ? currentRecord
+                : ((await repository.load(id)) ?? currentRecord);
+            const latestAuthority =
+              attempt === 0
+                ? authority
+                : await authorizeAutomaticIntake(repository, latestRecord);
+            await measureIntake("archive_total", true, () =>
+              service.confirmAutomatic(latestAuthority, latestRecord),
+            );
+            last = null;
+            break;
+          } catch (error) {
+            last = error;
+            if (
+              !(error instanceof IntakeError) ||
+              error.code !== "UNAVAILABLE" ||
+              !error.retryable
+            )
+              throw error;
+            await new Promise((resolve) =>
+              setTimeout(resolve, 20 * (attempt + 1)),
+            );
+          }
+        }
+        if (last) throw last;
+      }
 
       const latest = await repository.load(id);
       if (
@@ -397,7 +472,10 @@ async function runOneAutomaticUpload(
         );
         break;
       }
-      if (latest.status.state === "failed" || current?.state === "failed") {
+      if (
+        (latest.status.state === "failed" || current?.state === "failed") &&
+        !resumableTextParse(latest)
+      ) {
         await finish(
           latest,
           "failed",
@@ -405,7 +483,52 @@ async function runOneAutomaticUpload(
         );
         break;
       }
+      if (
+        stage === "parse" &&
+        ["staged", "validating", "parsing"].includes(latest.status.state) &&
+        latest.pages.length <= pagesBefore
+      )
+        await recordAutomaticTaskStall(repository.db, id);
+      else await clearAutomaticTaskStall(repository.db, id);
+      if (
+        latest.status.state === "awaiting_confirmation" &&
+        !latest.status.modelJob
+      ) {
+        if (
+          latest.visualPreparation?.state === "collecting" &&
+          latest.autoProcess?.generateExercises !== false
+        ) {
+          await finish(latest, "queued");
+          break;
+        }
+        if (latest.autoProcess?.generateExercises === false && holdsLease(latest))
+          continue;
+        const scanWithoutInput =
+          latest.status.document?.mediaType === "application/pdf" &&
+          !latest.pages.some((page) => page.text.trim()) &&
+          !latest.images?.length;
+        await finish(
+          latest,
+          "needs_review",
+          latest.draft || scanWithoutInput ? null : "MODEL_DISABLED",
+          latest.draft
+            ? intakeReviewReasons(latest.draft.value, {
+                courseId: intent.courseId,
+              })
+            : undefined,
+        );
+        await clearAutomaticTaskStall(repository.db, id);
+        break;
+      }
+      const canContinue =
+        ["staged", "validating", "parsing"].includes(latest.status.state) ||
+        resumableTextParse(latest) ||
+        latest.status.modelJob?.state === "queued" ||
+        (latest.status.modelJob?.state === "complete" &&
+          latest.autoProcess?.generateExercises);
+      if (canContinue && holdsLease(latest)) continue;
       await finish(latest, "queued");
+      if (!canContinue) break;
     }
     return [id];
   } catch (error) {

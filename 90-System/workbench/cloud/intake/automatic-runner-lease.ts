@@ -17,6 +17,20 @@ export async function parallelIntakeReady(db: D1Database): Promise<boolean> {
 
 const KEY = "automatic-upload-runner:v1";
 const SECOND_KEY = "automatic-upload-runner:v1:slot:1";
+export const AUTOMATIC_TASK_LEASE_PREFIX = "automatic-upload-task:v1:";
+export const AUTOMATIC_TASK_BACKOFF_PREFIX = "automatic-upload-backoff:v1:";
+// Each task runs in its own Durable Object isolate. 24 concurrent tasks leave
+// headroom for Browser Rendering, D1 write rate and the ¥10/day model cap
+// while letting several accounts keep multiple files moving.
+export const AUTOMATIC_TASK_CONCURRENCY = 24;
+export const AUTOMATIC_TASK_LEASE_MS = 300000;
+const backoffSchema = z
+  .object({
+    schemaVersion: z.literal("automatic-upload-backoff-v1"),
+    stalls: z.number().int().min(1).max(32),
+    until: z.string().datetime({ offset: true }),
+  })
+  .strict();
 const leaseSchema = z
   .object({
     schemaVersion: z.literal("automatic-upload-runner-v1"),
@@ -29,11 +43,77 @@ export type AutomaticRunnerLease = z.infer<typeof leaseSchema>;
 // One parse or model step may use the full 120-second service timeout.
 // Leave an additional 30 seconds for guards and recording its result.
 export const SECONDARY_MIN_WORK_WINDOW_MS = 150000;
+export const ARCHIVE_MIN_WORK_WINDOW_MS = 8_000;
+export const PARSE_MIN_WORK_WINDOW_MS = 20_000;
+export const ORIGINAL_ONLY_MIN_WORK_WINDOW_MS = 3_000;
 export function secondaryHasWorkWindow(
   lease: AutomaticRunnerLease,
   now = Date.now(),
+  minMs = SECONDARY_MIN_WORK_WINDOW_MS,
 ): boolean {
-  return Date.parse(lease.until) - now >= SECONDARY_MIN_WORK_WINDOW_MS;
+  return Date.parse(lease.until) - now >= minMs;
+}
+
+function taskLeaseKey(intakeId: string): string {
+  if (!uuid.safeParse(intakeId).success) throw new IntakeError("FORBIDDEN", 403);
+  return `${AUTOMATIC_TASK_LEASE_PREFIX}${intakeId}`;
+}
+
+function backoffKey(intakeId: string): string {
+  if (!uuid.safeParse(intakeId).success) throw new IntakeError("FORBIDDEN", 403);
+  return `${AUTOMATIC_TASK_BACKOFF_PREFIX}${intakeId}`;
+}
+
+async function liveTaskCount(db: D1Database): Promise<number> {
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM workbench_snapshot
+      WHERE (id IN (?,?) OR id GLOB ?)
+      AND json_valid(payload)
+      AND julianday(json_extract(payload,'$.until'))>julianday('now')`,
+    )
+    .bind(KEY, SECOND_KEY, `${AUTOMATIC_TASK_LEASE_PREFIX}*`)
+    .first<{ n: number }>();
+  if (!row || !Number.isInteger(row.n)) throw new IntakeError("UNAVAILABLE", 503);
+  return row.n;
+}
+
+async function readLeaseRow(
+  db: D1Database,
+  token: string,
+): Promise<{ id: string; payload: string; lease: AutomaticRunnerLease }> {
+  if (!uuid.safeParse(token).success) throw new IntakeError("FORBIDDEN", 403);
+  const rows = await db
+    .prepare(
+      `SELECT id,payload FROM workbench_snapshot
+      WHERE json_valid(payload) AND json_extract(payload,'$.token')=?
+      AND (id IN (?,?) OR id GLOB ?)`,
+    )
+    .bind(token, KEY, SECOND_KEY, `${AUTOMATIC_TASK_LEASE_PREFIX}*`)
+    .all<{ id: string; payload: string }>();
+  if (!rows.success) throw new IntakeError("FORBIDDEN", 403);
+  const matches: {
+    id: string;
+    payload: string;
+    lease: AutomaticRunnerLease;
+  }[] = [];
+  try {
+    for (const row of rows.results) {
+      const lease = leaseSchema.parse(JSON.parse(row.payload));
+      if (
+        (row.id === KEY && lease.parentToken) ||
+        (row.id === SECOND_KEY && !lease.parentToken) ||
+        (row.id.startsWith(AUTOMATIC_TASK_LEASE_PREFIX) && lease.parentToken)
+      )
+        throw new Error("Invalid runner ownership");
+      if (lease.token === token) matches.push({ ...row, lease });
+    }
+  } catch {
+    throw new IntakeError("FORBIDDEN", 403);
+  }
+  if (matches.length !== 1 || Date.parse(matches[0].lease.until) <= Date.now())
+    throw new IntakeError("FORBIDDEN", 403);
+  return matches[0];
 }
 
 // Check the current persisted runner, not a stale in-memory copy. The ordinary
@@ -42,19 +122,11 @@ export async function automaticRunnerHasWorkWindow(
   db: D1Database,
   token: string,
   now = Date.now(),
+  minMs = SECONDARY_MIN_WORK_WINDOW_MS,
 ): Promise<boolean> {
   await automaticRunnerChecks(db, token);
-  const rows = await db
-    .prepare("SELECT id,payload FROM workbench_snapshot WHERE id IN (?,?)")
-    .bind(KEY, SECOND_KEY)
-    .all<{ id: string; payload: string }>();
-  if (!rows.success) throw new IntakeError("FORBIDDEN", 403);
-  const matches = rows.results
-    .map((row) => leaseSchema.safeParse(JSON.parse(row.payload)))
-    .filter((item) => item.success && item.data.token === token);
-  if (matches.length !== 1 || !matches[0].success)
-    throw new IntakeError("FORBIDDEN", 403);
-  return secondaryHasWorkWindow(matches[0].data, now);
+  const match = await readLeaseRow(db, token);
+  return secondaryHasWorkWindow(match.lease, now, minMs);
 }
 
 export async function acquireAutomaticRunner(
@@ -90,7 +162,7 @@ export async function acquireAutomaticRunner(
     until:
       slot === 1
         ? primary!.until
-        : new Date(now.getTime() + 300000).toISOString(),
+        : new Date(now.getTime() + AUTOMATIC_TASK_LEASE_MS).toISOString(),
     ...(slot === 1 ? { parentToken: primary!.token } : {}),
   };
   const primaryPayload = primary
@@ -130,44 +202,150 @@ export async function acquireAutomaticRunner(
   return result.meta.changes === 1 ? lease : null;
 }
 
+export async function acquireAutomaticTask(
+  db: D1Database,
+  intakeId: string,
+  now = new Date(),
+): Promise<AutomaticRunnerLease | null> {
+  const key = taskLeaseKey(intakeId);
+  const row = await db
+    .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+    .bind(key)
+    .first<{ payload: string }>();
+  if (row) {
+    let current: AutomaticRunnerLease;
+    try {
+      current = leaseSchema.parse(JSON.parse(row.payload));
+    } catch {
+      throw new IntakeError("UNAVAILABLE", 503);
+    }
+    if (Date.parse(current.until) > now.getTime()) return null;
+  } else if ((await liveTaskCount(db)) >= AUTOMATIC_TASK_CONCURRENCY)
+    return null;
+  const lease: AutomaticRunnerLease = {
+    schemaVersion: "automatic-upload-runner-v1",
+    token: crypto.randomUUID(),
+    until: new Date(now.getTime() + AUTOMATIC_TASK_LEASE_MS).toISOString(),
+  };
+  const capCheck = `(SELECT COUNT(*) FROM workbench_snapshot WHERE (id IN (?,?) OR id GLOB ?) AND json_valid(payload) AND julianday(json_extract(payload,'$.until'))>julianday('now'))<?`;
+  const result = row
+    ? await db
+        .prepare(
+          `UPDATE workbench_snapshot SET payload=? WHERE id=? AND payload=? AND ${capCheck}`,
+        )
+        .bind(
+          JSON.stringify(lease),
+          key,
+          row.payload,
+          KEY,
+          SECOND_KEY,
+          `${AUTOMATIC_TASK_LEASE_PREFIX}*`,
+          AUTOMATIC_TASK_CONCURRENCY,
+        )
+        .run()
+    : await db
+        .prepare(
+          `INSERT INTO workbench_snapshot(id,payload) SELECT ?,? WHERE ${capCheck} ON CONFLICT(id) DO NOTHING`,
+        )
+        .bind(
+          key,
+          JSON.stringify(lease),
+          KEY,
+          SECOND_KEY,
+          `${AUTOMATIC_TASK_LEASE_PREFIX}*`,
+          AUTOMATIC_TASK_CONCURRENCY,
+        )
+        .run();
+  if (!result.success || !Number.isInteger(result.meta.changes))
+    throw new IntakeError("UNAVAILABLE", 503);
+  return result.meta.changes === 1 ? lease : null;
+}
+
+export async function automaticTaskReady(
+  db: D1Database,
+  intakeId: string,
+  now = new Date(),
+): Promise<boolean> {
+  const row = await db
+    .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+    .bind(backoffKey(intakeId))
+    .first<{ payload: string }>();
+  if (!row) return true;
+  try {
+    const backoff = backoffSchema.parse(JSON.parse(row.payload));
+    return Date.parse(backoff.until) <= now.getTime();
+  } catch {
+    return true;
+  }
+}
+
+export async function recordAutomaticTaskStall(
+  db: D1Database,
+  intakeId: string,
+  now = new Date(),
+): Promise<number> {
+  const key = backoffKey(intakeId);
+  const row = await db
+    .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+    .bind(key)
+    .first<{ payload: string }>();
+  let stalls = 1;
+  if (row) {
+    try {
+      stalls = Math.min(32, backoffSchema.parse(JSON.parse(row.payload)).stalls + 1);
+    } catch {
+      stalls = 1;
+    }
+  }
+  const delayMs = Math.min(300000, 15000 * 2 ** Math.min(stalls - 1, 4));
+  const payload = JSON.stringify(
+    backoffSchema.parse({
+      schemaVersion: "automatic-upload-backoff-v1",
+      stalls,
+      until: new Date(now.getTime() + delayMs).toISOString(),
+    }),
+  );
+  if (row)
+    await db
+      .prepare("UPDATE workbench_snapshot SET payload=? WHERE id=?")
+      .bind(payload, key)
+      .run();
+  else
+    await db
+      .prepare(
+        "INSERT INTO workbench_snapshot(id,payload) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
+      )
+      .bind(key, payload)
+      .run();
+  return stalls;
+}
+
+export async function clearAutomaticTaskStall(
+  db: D1Database,
+  intakeId: string,
+): Promise<void> {
+  await db
+    .prepare("DELETE FROM workbench_snapshot WHERE id=?")
+    .bind(backoffKey(intakeId))
+    .run();
+}
+
 export async function automaticRunnerChecks(
   db: D1Database,
   token: string,
 ): Promise<readonly Statement[]> {
-  if (!uuid.safeParse(token).success) throw new IntakeError("FORBIDDEN", 403);
-  const rows = await db
-    .prepare("SELECT id,payload FROM workbench_snapshot WHERE id IN (?,?)")
-    .bind(KEY, SECOND_KEY)
-    .all<{ id: string; payload: string }>();
-  if (!rows.success) throw new IntakeError("FORBIDDEN", 403);
-  const matches: {
-    id: string;
-    payload: string;
-    lease: AutomaticRunnerLease;
-  }[] = [];
-  try {
-    for (const row of rows.results) {
-      const lease = leaseSchema.parse(JSON.parse(row.payload));
-      if (
-        (row.id === KEY && lease.parentToken) ||
-        (row.id === SECOND_KEY && !lease.parentToken)
-      )
-        throw new Error("Invalid runner ownership");
-      if (lease.token === token) matches.push({ ...row, lease });
-    }
-  } catch {
-    throw new IntakeError("FORBIDDEN", 403);
-  }
-  if (matches.length !== 1 || Date.parse(matches[0].lease.until) <= Date.now())
-    throw new IntakeError("FORBIDDEN", 403);
+  const match = await readLeaseRow(db, token);
   const checks: Statement[] = [
     {
       sql: "SELECT CASE WHEN EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=? AND julianday(json_extract(payload,'$.until'))>julianday('now')) THEN 1 ELSE 0 END",
-      bindings: [matches[0].id, matches[0].payload],
+      bindings: [match.id, match.payload],
     },
   ];
-  if (matches[0].id === SECOND_KEY) {
-    const parentRow = rows.results.find((row) => row.id === KEY);
+  if (match.id === SECOND_KEY) {
+    const parentRow = await db
+      .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+      .bind(KEY)
+      .first<{ payload: string }>();
     let parent: AutomaticRunnerLease;
     try {
       parent = leaseSchema.parse(JSON.parse(parentRow?.payload ?? "null"));
@@ -176,7 +354,7 @@ export async function automaticRunnerChecks(
     }
     if (
       parent.parentToken ||
-      parent.token !== matches[0].lease.parentToken ||
+      parent.token !== match.lease.parentToken ||
       Date.parse(parent.until) <= Date.now()
     )
       throw new IntakeError("FORBIDDEN", 403);
@@ -195,5 +373,16 @@ export async function releaseAutomaticRunner(
   await db
     .prepare("DELETE FROM workbench_snapshot WHERE id IN (?,?) AND payload=?")
     .bind(KEY, SECOND_KEY, JSON.stringify(leaseSchema.parse(lease)))
+    .run();
+}
+
+export async function releaseAutomaticTask(
+  db: D1Database,
+  intakeId: string,
+  lease: AutomaticRunnerLease,
+): Promise<void> {
+  await db
+    .prepare("DELETE FROM workbench_snapshot WHERE id=? AND payload=?")
+    .bind(taskLeaseKey(intakeId), JSON.stringify(leaseSchema.parse(lease)))
     .run();
 }

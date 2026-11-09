@@ -1879,7 +1879,7 @@ function OwnedIntakePanel({
               <small>
                 {tutorialExercisesRequired && !pendingUpload
                   ? "本轮引导需要练习题，已自动勾选。"
-                  : "不勾选时仅整理并归档资料。"}
+                  : "不勾选时只保存原件，由你手动确认归档，不会调用识别模型。"}
               </small>
             </span>
           </label>

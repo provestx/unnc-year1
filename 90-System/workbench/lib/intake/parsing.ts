@@ -219,6 +219,8 @@ export type ParserOptions = {
   pageRange?: { first: number; last: number };
   allowEmptyPdf?: boolean;
   extractPdfAnnotations?: boolean;
+  // Range sessions keep one PDF.js document across page windows.
+  retainPdfDocument?: boolean;
   limits?: Partial<ParsingLimits>;
 };
 type Limits = ParsingLimits;
@@ -227,6 +229,10 @@ type Budget = { limits: Limits; check(): void; signal: AbortSignal };
 // caller-supplied options can still only tighten PARSING_LIMITS.
 const isolatedOfficeOptions = new WeakSet<object>();
 const isolatedImageOptions = new WeakSet<object>();
+const isolatedLargePdfOptions = new WeakSet<object>();
+export function markIsolatedLargePdfParserOptions(options: ParserOptions) {
+  isolatedLargePdfOptions.add(options);
+}
 const bad = () => new IntakeError("INVALID_INPUT", 422);
 const unsafe = () => new IntakeError("UNSAFE_OUTPUT", 422);
 const tooLarge = () => new IntakeError("INVALID_INPUT", 413);
@@ -242,7 +248,13 @@ function limitsFor(options: ParserOptions): Limits {
       }
     : isolatedImageOptions.has(options)
       ? { ...PARSING_LIMITS, maxBytes: 100_000_000 }
-      : { ...PARSING_LIMITS };
+      : isolatedLargePdfOptions.has(options)
+        ? {
+            ...PARSING_LIMITS,
+            maxBytes: 100_000_000,
+            timeoutMs: 120_000,
+          }
+        : { ...PARSING_LIMITS };
   for (const key of Object.keys(limits) as (keyof Limits)[]) {
     const requested = options.limits?.[key];
     if (requested === undefined) continue;
@@ -1149,9 +1161,11 @@ export class PdfDocumentParser implements DocumentParser {
           ...(notices.length ? { warnings: notices } : {}),
         };
       },
-      destroy,
+      this.options.retainPdfDocument ? undefined : destroy,
       this.options.signal,
-    ).finally(destroy);
+    ).finally(() => {
+      if (!this.options.retainPdfDocument) destroy();
+    });
   }
 }
 export const createPdfDocumentParser = (

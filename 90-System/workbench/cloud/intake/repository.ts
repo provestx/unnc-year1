@@ -21,7 +21,10 @@ import {
   DURABLE_SCAN_BATCH_SLOTS_KEY,
   type SettledScanSlotTransition,
 } from "./durable-batch-slots";
-import { parallelIntakeReady } from "./automatic-runner-lease";
+import {
+  AUTOMATIC_TASK_BACKOFF_PREFIX,
+  parallelIntakeReady,
+} from "./automatic-runner-lease";
 import {
   coursePreferenceCheck,
   parseCoursePreference,
@@ -431,7 +434,7 @@ export class IntakeRepository implements MaterialReadRepository {
     verifiedFence?: boolean,
     scope?: { ownerId: string; intakeId: string },
   ): Promise<readonly IntakeRecord[]> {
-    if (!Number.isInteger(limit) || limit < 1 || limit > 4)
+    if (!Number.isInteger(limit) || limit < 1 || limit > 24)
       throw new IntakeError("INVALID_INPUT", 422);
     const fenceReady = verifiedFence ?? (await parallelIntakeReady(this.db));
     const paidSingle = fenceReady
@@ -454,14 +457,20 @@ export class IntakeRepository implements MaterialReadRepository {
       EXISTS(SELECT 1 FROM workbench_snapshot e WHERE e.id='stage2-budget:execution.' || json_extract(material_intakes.payload,'$.ownerId') || '.' || json_extract(material_intakes.payload,'$.status.modelJob.operationId')
         AND json_valid(e.payload) AND json_extract(e.payload,'$.state')='complete' AND json_type(e.payload,'$.receipt')='object'))`
       : "0";
-    const rows = await this.db
-      .prepare(
-        `SELECT payload FROM material_intakes WHERE
+    const eligible = `
       json_extract(payload,'$.autoProcess.version')=1
       AND json_extract(payload,'$.autoProcess.revokedAt') IS NULL
-      AND (json_extract(payload,'$.autoProcess.state') IN ('queued','processing') OR
+      AND (json_extract(payload,'$.autoProcess.state') IN ('queued','processing','failed') OR
         (json_extract(payload,'$.autoProcess.state')='unknown' AND (json_type(payload,'$.textBatches')='object' OR json_type(payload,'$.visualBatches')='object' OR ${paidSingle} OR ${completedSingle}) AND json_extract(payload,'$.status.modelJob.state') IN ('unknown','running')))
-      AND state IN ('staged','validating','parsing','awaiting_confirmation')
+      AND (
+        state IN ('staged','validating','parsing','awaiting_confirmation')
+        OR (
+          state='failed'
+          AND json_extract(payload,'$.textParse.version')=1
+          AND json_array_length(material_intakes.payload,'$.pages')>=1
+          AND json_array_length(material_intakes.payload,'$.pages')<=json_extract(payload,'$.textParse.totalPages')
+        )
+      )
       AND retention_until>?
       AND (state!='awaiting_confirmation' OR json_type(payload,'$.visualPreparation') IS NULL OR json_extract(payload,'$.visualPreparation.state') IN ('unneeded','ready'))
       AND (COALESCE(json_extract(payload,'$.status.modelJob.state'),'') NOT IN ('running','unknown') OR
@@ -469,8 +478,25 @@ export class IntakeRepository implements MaterialReadRepository {
          (json_extract(payload,'$.status.modelJob.state')='unknown' OR
           (json_extract(payload,'$.status.modelJob.state')='running' AND json_extract(payload,'$.workDeadline')<=?))))
       AND (json_extract(payload,'$.autoProcess.lease.until') IS NULL OR json_extract(payload,'$.autoProcess.lease.until')<=?)
-      ${scope ? "AND intake_id=? AND json_extract(payload,'$.ownerId')=?" : ""}
-      ORDER BY json_extract(payload,'$.uploadedAt'),intake_id LIMIT ?`,
+      AND NOT EXISTS (
+        SELECT 1 FROM workbench_snapshot b
+        WHERE b.id='${AUTOMATIC_TASK_BACKOFF_PREFIX}'||material_intakes.intake_id
+        AND json_valid(b.payload)
+        AND julianday(json_extract(b.payload,'$.until'))>julianday('now'))`;
+    const rows = await this.db
+      .prepare(
+        scope
+          ? `SELECT payload FROM material_intakes WHERE ${eligible}
+      AND intake_id=? AND json_extract(payload,'$.ownerId')=?
+      ORDER BY json_extract(payload,'$.uploadedAt'),intake_id LIMIT ?`
+          : `SELECT payload FROM (
+      SELECT payload, intake_id, json_extract(payload,'$.uploadedAt') AS uploaded_at,
+        ROW_NUMBER() OVER (
+          PARTITION BY owner_id
+          ORDER BY json_extract(payload,'$.uploadedAt'), intake_id
+        ) AS turn
+      FROM material_intakes WHERE ${eligible}
+    ) ORDER BY turn, uploaded_at, intake_id LIMIT ?`,
       )
       .bind(
         now.toISOString(),

@@ -1,6 +1,8 @@
 import type { IntakeRecord, ParsedPage, PdfAnnotations } from "./ports";
 
 export const TEXT_PARSE_WINDOW_PAGES = 8;
+export const TEXT_PARSE_LOADED_WINDOW_PAGES = 32;
+export const TEXT_PARSE_CHECKPOINT_PAGES = 32;
 export const TEXT_PARSE_LOOP_SLACK_MS = 8_000;
 const MAX_PAGES = 2000;
 
@@ -24,6 +26,26 @@ export function incompleteTextParse(
     record.pages.length < (total as number) &&
     record.pages.every((page, index) => page.page === index + 1)
   );
+}
+
+export function pendingTextParsePublish(
+  record: IntakeRecord,
+): record is IntakeRecord & { textParse: TextParseCheckpoint } {
+  const checkpoint = record.textParse;
+  const total = checkpoint?.totalPages;
+  return (
+    checkpoint?.version === 1 &&
+    checkpoint.originalSha256 === record.original.serverSha256 &&
+    Number.isSafeInteger(total) &&
+    (total as number) >= 1 &&
+    (total as number) <= MAX_PAGES &&
+    record.pages.length === (total as number) &&
+    record.pages.every((page, index) => page.page === index + 1)
+  );
+}
+
+export function resumableTextParse(record: IntakeRecord): boolean {
+  return incompleteTextParse(record) || pendingTextParsePublish(record);
 }
 
 export function nextTextParseWindow(

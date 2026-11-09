@@ -23,6 +23,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import {
   BookOpen,
@@ -207,6 +208,31 @@ function VisualResumeButton({
   );
 }
 
+function QueueItemDetails({
+  initialOpen,
+  onToggle,
+  children,
+}: {
+  initialOpen: boolean;
+  onToggle: (open: boolean) => void;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(initialOpen);
+  return (
+    <details
+      className="processing-item-details"
+      open={open}
+      onToggle={(event) => {
+        const next = event.currentTarget.open;
+        setOpen(next);
+        onToggle(next);
+      }}
+    >
+      {children}
+    </details>
+  );
+}
+
 export function ProcessingQueue({
   principal,
   csrfToken,
@@ -272,7 +298,7 @@ export function ProcessingQueue({
     scope: reviewCacheScope,
     values: new Map<string, IntakeStatus>(),
   });
-  const [page, , beginPageRead] = useRetainedState<UploadQueuePage | null>(
+  const [page, setPage, beginPageRead] = useRetainedState<UploadQueuePage | null>(
     "queue:page",
     null,
   );
@@ -314,6 +340,8 @@ export function ProcessingQueue({
   }, [journalAccount]);
   const [cancelling, setCancelling] = useState<Record<string, boolean>>({});
   const [cancelErrors, setCancelErrors] = useState<Record<string, string>>({});
+  const [rowBusy, setRowBusy] = useState<Record<string, string>>({});
+  const [batchBusy, setBatchBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const changeAttempt = (id: string, attempt: CancelAttempt | null) => {
     const next = { ...attemptsRef.current };
@@ -348,12 +376,14 @@ export function ProcessingQueue({
     revision.current++;
     reading.current = null;
   }, []);
+  const detailsOpen = useRef(new Set<string>());
+  const detailsClosed = useRef(new Set<string>());
   const refresh = useCallback(
-    async (cursor?: string) => {
+    async (cursor?: string, silent = false) => {
       if (reading.current !== null) return;
       const request = ++revision.current;
       reading.current = request;
-      setBusy(true);
+      if (!silent) setBusy(true);
       try {
         for (let attempt = 0; attempt < 3; attempt++) {
           const confirmPage = beginPageRead();
@@ -398,8 +428,8 @@ export function ProcessingQueue({
               next.items.at(-1)?.intakeId ??
               (cursor ? queueWindow.current.oldestId : null),
           };
-          const accepted = confirmPage((previous) =>
-            cursor && previous
+          const accepted = confirmPage((previous) => {
+            const merged = cursor && previous
               ? {
                   ...next,
                   items: Array.from(
@@ -411,8 +441,26 @@ export function ProcessingQueue({
                     ).values(),
                   ),
                 }
-              : next,
-          );
+              : previous && !cursor
+                ? {
+                    ...next,
+                    items: next.items.map((item) => {
+                      const prior = previous.items.find(
+                        (value) => value.intakeId === item.intakeId,
+                      );
+                      return prior &&
+                        prior.state === item.state &&
+                        prior.updatedAt === item.updatedAt &&
+                        prior.stage === item.stage &&
+                        prior.parseProgress?.parsedPages ===
+                          item.parseProgress?.parsedPages
+                        ? prior
+                        : item;
+                    }),
+                  }
+                : next;
+            return merged;
+          });
           if (!accepted) {
             if (attempt === 2)
               throw new Error("Queue read superseded; verification paused");
@@ -478,11 +526,27 @@ export function ProcessingQueue({
     page?.items.some((item) => ["queued", "processing"].includes(item.state)) ??
     false;
   useEffect(() => {
-    if (!hasRunningItems) return;
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void refresh();
-    }, 3000);
-    return () => window.clearInterval(timer);
+    let timer = 0;
+    const pollMs = () =>
+      document.visibilityState === "hidden" ? 30000 : 6000;
+    const arm = () => {
+      if (timer) window.clearInterval(timer);
+      timer = 0;
+      if (!hasRunningItems) return;
+      timer = window.setInterval(() => {
+        void refresh(undefined, true);
+      }, pollMs());
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void refresh(undefined, true);
+      arm();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    arm();
+    return () => {
+      if (timer) window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [hasRunningItems, refresh]);
   useLayoutEffect(() => {
     const element = reviewDialog.current;
@@ -553,6 +617,116 @@ export function ProcessingQueue({
     [reportProtection],
   );
   const canCancel = canUseIntake(principal, "own:uploads:write");
+  const canConfirm = canUseIntake(principal, "own:intake:confirm");
+  const setRowAction = (intakeId: string, action: string | null) =>
+    setRowBusy((previous) => {
+      const next = { ...previous };
+      if (action) next[intakeId] = action;
+      else delete next[intakeId];
+      return next;
+    });
+  const confirmOriginal = async (item: UploadQueueItem) => {
+    if (!canConfirm || rowBusy[item.intakeId] || item.generateExercises)
+      return;
+    setRowAction(item.intakeId, "archive");
+    setCancelErrors((previous) => ({ ...previous, [item.intakeId]: "" }));
+    const previousItem = page?.items.find(
+      (entry) => entry.intakeId === item.intakeId,
+    );
+    setPage((current) =>
+      current
+        ? {
+            ...current,
+            items: current.items.map((entry) =>
+              entry.intakeId === item.intakeId
+                ? {
+                    ...entry,
+                    state: "archived",
+                    stage: null,
+                    errorCode: null,
+                  }
+                : entry,
+            ),
+          }
+        : current,
+    );
+    try {
+      const status = await client.status(item.intakeId);
+      if (
+        status.state !== "awaiting_confirmation" ||
+        !status.draft ||
+        !status.receipt
+      )
+        throw new IntakeClientError("REVISION_CONFLICT");
+      await client.confirm(
+        {
+          contractVersion: status.contractVersion,
+          operationId: crypto.randomUUID(),
+          intakeId: item.intakeId,
+          expectedRevision: status.revision,
+          draftRevision: status.draft.revision,
+          classification: {
+            ...status.draft.value.classification,
+            courseId: item.courseId,
+          },
+          tasks: [],
+        },
+        status.receipt.receiptId,
+      );
+      setNotice(`已确认归档：${item.filename}`);
+      onArchived();
+      void refresh(undefined, true);
+    } catch (failure) {
+      setPage((current) =>
+        current && previousItem
+          ? {
+              ...current,
+              items: current.items.map((entry) =>
+                entry.intakeId === item.intakeId ? previousItem : entry,
+              ),
+            }
+          : current,
+      );
+      setCancelErrors((previous) => ({
+        ...previous,
+        [item.intakeId]:
+          failure instanceof IntakeClientError &&
+          failure.code === "REVISION_CONFLICT"
+            ? "记录已变化，请查看最新状态后再确认归档。"
+            : "确认归档未完成，请查看状态后重试。",
+      }));
+    } finally {
+      setRowAction(item.intakeId, null);
+    }
+  };
+  const continueParse = async (item: UploadQueueItem) => {
+    if (!canCancel || rowBusy[item.intakeId]) return;
+    setRowAction(item.intakeId, "resume");
+    setCancelErrors((previous) => ({ ...previous, [item.intakeId]: "" }));
+    try {
+      const status = await client.status(item.intakeId);
+      await client.enqueue({
+        contractVersion: status.contractVersion,
+        operationId: crypto.randomUUID(),
+        intakeId: item.intakeId,
+        expectedRevision: status.revision,
+        autoProcess: {
+          courseId: item.courseId,
+          generateExercises: item.generateExercises,
+        },
+      });
+      setNotice(`已继续读取：${item.filename}`);
+      void refresh(undefined, true);
+    } catch {
+      setCancelErrors((previous) => ({
+        ...previous,
+        [item.intakeId]:
+          "未能从上次读取进度继续。可打开处理详情核对后重试。",
+      }));
+    } finally {
+      setRowAction(item.intakeId, null);
+    }
+  };
   const cancel = async (
     intakeId: string,
     remove = false,
@@ -898,6 +1072,33 @@ export function ProcessingQueue({
           </select>
         </label>
         <div className="processing-toolbar-actions">
+          {canConfirm &&
+            items.filter(
+              (item) =>
+                item.state === "needs_review" && !item.generateExercises,
+            ).length > 1 && (
+              <Button
+                type="button"
+                aria-busy={batchBusy}
+                disabled={
+                  batchBusy || items.some((item) => rowBusy[item.intakeId])
+                }
+                onClick={() => {
+                  if (batchBusy) return;
+                  setBatchBusy(true);
+                  const targets = items.filter(
+                    (entry) =>
+                      entry.state === "needs_review" &&
+                      !entry.generateExercises,
+                  );
+                  void Promise.all(
+                    targets.map((entry) => confirmOriginal(entry)),
+                  ).finally(() => setBatchBusy(false));
+                }}
+              >
+                {batchBusy ? "正在确认归档…" : "确认归档这些原件"}
+              </Button>
+            )}
           <Button variant="ghost" onClick={() => onCourses()}>
             <BookOpen size={16} aria-hidden="true" /> 课程资料
           </Button>
@@ -1087,9 +1288,12 @@ export function ProcessingQueue({
                               item.errorCode === "RECLAIMED"
                                 ? "暂存已结束"
                                 : item.state === "needs_review" &&
-                                    item.reviewReasons?.length
-                                  ? "识别完成"
-                                  : labels[item.state]}
+                                    !item.generateExercises
+                                  ? "待手动归档确认"
+                                  : item.state === "needs_review" &&
+                                      item.reviewReasons?.length
+                                    ? "识别完成"
+                                    : labels[item.state]}
                             </span>
                           </div>
                           <p className="processing-course">
@@ -1097,7 +1301,8 @@ export function ProcessingQueue({
                           </p>
                           {!(
                             item.state === "needs_review" &&
-                            item.reviewReasons?.length
+                            (item.reviewReasons?.length ||
+                              !item.generateExercises)
                           ) && (
                             <p className="processing-item-note">
                               {item.state === "archived"
@@ -1108,7 +1313,7 @@ export function ProcessingQueue({
                                     ? "已取消处理，不会自动整理或归档。"
                                     : queueActiveProgressNote(item) ??
                                         (item.state === "processing"
-                                        ? `正在${item.stage ? stages[item.stage] : "处理资料"}，可以离开本页。`
+                                        ? `正在${item.stage ? (item.generateExercises === false && item.stage !== "parse" ? "保存原件" : stages[item.stage]) : "处理资料"}，可以离开本页。`
                                         : item.state === "queued"
                                           ? "等待服务器处理，无需保持页面打开。"
                                         : item.state === "unknown"
@@ -1133,6 +1338,13 @@ export function ProcessingQueue({
                             </p>
                           )}
                           {item.state === "needs_review" &&
+                            !item.generateExercises && (
+                              <p className="processing-item-note">
+                                原件已保存，未调用识别模型。请核对课程后确认归档。
+                              </p>
+                            )}
+                          {item.state === "needs_review" &&
+                            item.generateExercises &&
                             Boolean(item.reviewReasons?.length) && (
                               <p className="processing-item-note">
                                 {reviewSummary(item)}。
@@ -1166,6 +1378,36 @@ export function ProcessingQueue({
                             <p role="alert">{cancelErrors[item.intakeId]}</p>
                           )}
                           <div className="processing-item-actions">
+                            {item.state === "needs_review" &&
+                              !item.generateExercises &&
+                              canConfirm && (
+                                <Button
+                                  type="button"
+                                  aria-busy={rowBusy[item.intakeId] === "archive"}
+                                  disabled={Boolean(rowBusy[item.intakeId])}
+                                  onClick={() => void confirmOriginal(item)}
+                                >
+                                  {rowBusy[item.intakeId] === "archive"
+                                    ? "正在确认归档…"
+                                    : "确认归档"}
+                                </Button>
+                              )}
+                            {(item.state === "failed" ||
+                              item.state === "paused" ||
+                              item.state === "unknown") &&
+                              item.parseProgress &&
+                              item.errorCode !== "RECLAIMED" && (
+                                <Button
+                                  type="button"
+                                  aria-busy={rowBusy[item.intakeId] === "resume"}
+                                  disabled={Boolean(rowBusy[item.intakeId])}
+                                  onClick={() => void continueParse(item)}
+                                >
+                                  {rowBusy[item.intakeId] === "resume"
+                                    ? "正在继续读取…"
+                                    : "继续读取"}
+                                </Button>
+                              )}
                             {[
                               "needs_review",
                               "failed",
@@ -1195,7 +1437,9 @@ export function ProcessingQueue({
                                   }
                                 >
                                   {item.state === "needs_review"
-                                    ? "查看结果"
+                                    ? item.generateExercises
+                                      ? "查看结果"
+                                      : "查看原件"
                                     : "查看处理状态"}
                                 </Button>
                               )}
@@ -1250,6 +1494,7 @@ export function ProcessingQueue({
                               ) && (
                                 <Button
                                   variant="outline"
+                                  aria-busy={Boolean(cancelling[item.intakeId])}
                                   disabled={Boolean(cancelling[item.intakeId])}
                                   onClick={() =>
                                     void cancel(item.intakeId, true)
@@ -1270,6 +1515,7 @@ export function ProcessingQueue({
                                 Boolean(cancelAttempts[item.intakeId])) && (
                                 <Button
                                   variant="outline"
+                                  aria-busy={Boolean(cancelling[item.intakeId])}
                                   disabled={Boolean(cancelling[item.intakeId])}
                                   onClick={() => void cancel(item.intakeId)}
                                 >
@@ -1283,12 +1529,26 @@ export function ProcessingQueue({
                           </div>
                           {item.state === "archived" && item.reviewRequired && (
                             <p className="processing-review-reminder">
-                              AI 整理内容尚待人工核对，可查看归档详情与原件。
+                              {item.generateExercises
+                                ? "AI 整理内容尚待人工核对，可查看归档详情与原件。"
+                                : "原件已按提交时的课程归档，可查看详情与原件。"}
                             </p>
                           )}
-                          <details
-                            className="processing-item-details"
-                            open={item.state === "deleted"}
+                          <QueueItemDetails
+                            initialOpen={
+                              detailsOpen.current.has(item.intakeId) ||
+                              (item.state === "deleted" &&
+                                !detailsClosed.current.has(item.intakeId))
+                            }
+                            onToggle={(open) => {
+                              if (open) {
+                                detailsOpen.current.add(item.intakeId);
+                                detailsClosed.current.delete(item.intakeId);
+                              } else {
+                                detailsOpen.current.delete(item.intakeId);
+                                detailsClosed.current.add(item.intakeId);
+                              }
+                            }}
                           >
                             <summary>
                               {item.state === "archived"
@@ -1305,7 +1565,7 @@ export function ProcessingQueue({
                                     上传时选择生成练习题
                                   </>
                                 ) : (
-                                  "上传时选择仅整理归档"
+                                  "上传时未选择生成练习题"
                                 )}
                               </span>
                               <time dateTime={item.uploadedAt}>
@@ -1315,7 +1575,9 @@ export function ProcessingQueue({
                             {item.state === "needs_review" && (
                               <>
                                 <p>
-                                  草稿和已生成题目已保留；确认归档会使用已有结果，无需重新识别。
+                                  {item.generateExercises
+                                    ? "草稿和已生成题目已保留；确认归档会使用已有结果，无需重新识别。"
+                                    : "未生成练习题，也未做识别整理。确认归档会保存原件，课程使用提交时的选择。"}
                                 </p>
                                 <ReviewReasons
                                   reasons={item.reviewReasons ?? []}
@@ -1412,7 +1674,7 @@ export function ProcessingQueue({
                                   />
                                 </section>
                               )}
-                          </details>
+                          </QueueItemDetails>
                         </div>
                       </li>
                     ))}

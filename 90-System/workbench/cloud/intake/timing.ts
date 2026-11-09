@@ -2,6 +2,9 @@
 // filenames, errors, or model output. Timing is observational, never authority.
 type Stage =
   | "queue_wait"
+  | "queue_page"
+  | "queue_catalog"
+  | "queue_lifecycle"
   | "parse_total"
   | "original_read"
   | "original_hash"
@@ -12,6 +15,7 @@ type Stage =
   | "guard_read"
   | "record_read"
   | "visual_object_writes";
+export const queueResponseTiming = new WeakMap<object, string>();
 type Timing = {
   step: "intake_timing";
   stage: Stage;

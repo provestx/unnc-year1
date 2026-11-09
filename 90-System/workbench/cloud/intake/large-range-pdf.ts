@@ -1,4 +1,8 @@
-import { PdfDocumentParser, type PdfJsAdapter } from "../../lib/intake/parsing";
+import {
+  PdfDocumentParser,
+  markIsolatedLargePdfParserOptions,
+  type PdfJsAdapter,
+} from "../../lib/intake/parsing";
 import { IntakeError } from "../../lib/intake/errors";
 import type { DocumentParser, ParsedDocument } from "./ports";
 import { boundedRangeRead } from "./range-read-pool";
@@ -7,15 +11,31 @@ type VerifiedRangeSource = Parameters<
   NonNullable<DocumentParser["parseRange"]>
 >[0];
 
-// Candidate text extraction only. The caller must provide the existing
-// owner-bound, immutable, hash-verified R2 reader. This result is not a visual
-// proof and must not be routed into the normal automatic intake yet.
-export async function extractLargePdfRangeText(
+type RangeSession = {
+  source: VerifiedRangeSource;
+  signal: AbortSignal;
+  parse(
+    pageRange: { first: number; last: number } | undefined,
+    signal: AbortSignal,
+  ): Promise<ParsedDocument>;
+  close(): void;
+};
+
+const sessions = new WeakMap<VerifiedRangeSource, RangeSession>();
+
+function attachSession(source: VerifiedRangeSource, session: RangeSession) {
+  sessions.set(source, session);
+}
+
+export function closeLargePdfRangeSession(source: VerifiedRangeSource) {
+  sessions.get(source)?.close();
+}
+
+async function createRangeSession(
   source: VerifiedRangeSource,
   filename: string,
   signal: AbortSignal,
-  pageRange?: { first: number; last: number },
-): Promise<{ document: ParsedDocument; visualVerificationRequired: true }> {
+): Promise<RangeSession> {
   if (
     !/\.pdf$/i.test(filename) ||
     !/^[a-f0-9]{64}$/.test(source.serverSha256) ||
@@ -63,8 +83,6 @@ export async function extractLargePdfRangeText(
   const prefix = await read(0, Math.min(65536, source.byteLength));
   if (new TextDecoder("ascii").decode(prefix.subarray(0, 5)) !== "%PDF-")
     throw new IntakeError("INVALID_INPUT", 415);
-  // PDF.js' range transport does not authenticate the source; the caller's
-  // immutable R2 proof is a prerequisite, not a client-provided hash.
   let pdfjs: typeof import("pdfjs-dist/legacy/build/pdf.mjs");
   try {
     // @ts-expect-error pdfjs worker is a side-effect module without declarations.
@@ -75,13 +93,12 @@ export async function extractLargePdfRangeText(
   }
   const range = new pdfjs.PDFDataRangeTransport(source.byteLength, null);
   let task: ReturnType<typeof pdfjs.getDocument> | undefined;
+  let opened: Awaited<ReturnType<typeof pdfjs.getDocument>["promise"]> | undefined;
   let failRange: (error: IntakeError) => void = () => {};
   const rangeFailure = new Promise<never>((_, reject) => {
     failRange = reject;
   });
   range.requestDataRange = (begin: number, end: number) => {
-    // The bundled PDF.js worker limits each group to 16 64-KiB chunks.
-    // Reject a larger request if the engine is accidentally unpatched.
     void (async () => {
       if (
         !Number.isSafeInteger(begin) ||
@@ -111,42 +128,88 @@ export async function extractLargePdfRangeText(
     void task?.destroy().catch(() => {});
   };
   signal.addEventListener("abort", cancel, { once: true });
+  const adapter: PdfJsAdapter = {
+    getDocument(options) {
+      if (task && opened) {
+        return {
+          promise: Promise.resolve(opened),
+          destroy: () => task!.destroy(),
+        } as unknown as ReturnType<PdfJsAdapter["getDocument"]>;
+      }
+      const { data: _prefix, ...settings } = options;
+      task = pdfjs.getDocument({
+        ...settings,
+        range,
+        rangeChunkSize: 65536,
+        disableStream: true,
+      });
+      const loading = task;
+      return {
+        promise: loading.promise.then((doc) => {
+          opened = doc;
+          return doc;
+        }),
+        destroy: () => loading.destroy(),
+      } as unknown as ReturnType<PdfJsAdapter["getDocument"]>;
+    },
+  };
+  let closed = false;
+  const session: RangeSession = {
+    source,
+    signal,
+    async parse(pageRange, parseSignal) {
+      if (closed || combined.aborted)
+        throw new IntakeError("UNAVAILABLE", 503, true);
+      const options = {
+        signal: parseSignal,
+        allowEmptyPdf: true,
+        retainPdfDocument: true,
+        loadPdfJs: async () => adapter,
+        ...(pageRange ? { pageRange } : {}),
+      };
+      markIsolatedLargePdfParserOptions(options);
+      const parser = new PdfDocumentParser(options);
+      return Promise.race([parser.parse(prefix, filename), rangeFailure]);
+    },
+    close() {
+      if (closed) return;
+      closed = true;
+      localAbort.abort();
+      signal.removeEventListener("abort", cancel);
+      void task?.destroy().catch(() => {});
+      if (sessions.get(source) === session) sessions.delete(source);
+    },
+  };
+  attachSession(source, session);
+  return session;
+}
+
+export async function extractLargePdfRangeText(
+  source: VerifiedRangeSource,
+  filename: string,
+  signal: AbortSignal,
+  pageRange?: { first: number; last: number },
+): Promise<{ document: ParsedDocument; visualVerificationRequired: true }> {
+  const existing = sessions.get(source);
+  if (
+    existing &&
+    (existing.signal !== signal || existing.signal.aborted || signal.aborted)
+  )
+    existing.close();
+  const session =
+    sessions.get(source) && !signal.aborted
+      ? sessions.get(source)!
+      : await createRangeSession(source, filename, signal);
   try {
-    const adapter: PdfJsAdapter = {
-      getDocument(options) {
-        const { data: _prefix, ...settings } = options;
-        task = pdfjs.getDocument({
-          ...settings,
-          range,
-          rangeChunkSize: 65536,
-          disableStream: true,
-        });
-        return task as unknown as ReturnType<PdfJsAdapter["getDocument"]>;
-      },
-    };
-    const parser = new PdfDocumentParser({
-      signal,
-      allowEmptyPdf: true,
-      loadPdfJs: async () => adapter,
-      ...(pageRange ? { pageRange } : {}),
-    });
-    const document = await Promise.race([
-      parser.parse(prefix, filename),
-      rangeFailure,
-    ]);
+    const document = await session.parse(pageRange, signal);
     if (signal.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
     return { document, visualVerificationRequired: true };
-  } finally {
-    localAbort.abort();
-    signal.removeEventListener("abort", cancel);
-    // PDF.js can leave destroy pending after a failed range response. Never
-    // let cleanup prevent the bounded failure from returning to the queue.
-    void task?.destroy().catch(() => {});
+  } catch (error) {
+    if (!existing) session.close();
+    throw error;
   }
 }
 
-// Only assemble alongside a trusted visual renderer. Text is not accepted as
-// evidence that a PDF lacks diagrams, scans or other visual material.
 export function withLargeRangePdfParser(base: DocumentParser): DocumentParser {
   return {
     parse: base.parse.bind(base),

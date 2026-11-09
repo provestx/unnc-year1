@@ -197,7 +197,7 @@ function stored(accountId: string): Snapshot {
                     ? e.originalOnly
                       ? "原件已接收，服务器将尝试提取文字；扫描页可能无法识别，请对照原件。"
                       : "上传已接收，可在处理队列查看当前结果。"
-                    : "页面已刷新，上次上传结果仍未确认。请选择原文件重试，或移除这条本地记录。",
+                    : "上次上传结果仍未确认。请选择原文件重试，或移除这条本地记录。",
             };
           })
           // Retain every unresolved handoff; old server-acknowledged entries
@@ -207,7 +207,10 @@ function stored(accountId: string): Snapshot {
               e: BackgroundUploadEntry,
               index: number,
               all: BackgroundUploadEntry[],
-            ) => !e.acknowledged || index >= all.length - 100,
+            ) =>
+              e.intakeId
+                ? !e.acknowledged || index >= all.length - 100
+                : !e.acknowledged,
           )
       : [];
     const confirmations: BackgroundConfirmationEntry[] = Array.isArray(
@@ -255,7 +258,7 @@ function stored(accountId: string): Snapshot {
                   ? "暂存已结束，无法保存；原件可能已回收。"
                   : e.phase === "failed"
                     ? "上次保存未完成，可以打开资料修改后再保存。"
-                    : "页面已刷新，保存结果尚未确认。请打开这份资料查看。",
+                    : "保存结果尚未确认。请打开这份资料查看。",
           }))
       : [];
     return {
@@ -436,6 +439,20 @@ class BackgroundIntakeStore {
         Boolean(e.reviewBeforeArchive) === Boolean(input.reviewBeforeArchive),
     );
     if (existing) return existing.localId;
+    const leftovers = this.snapshot.entries.filter(
+      (entry) =>
+        !entry.intakeId &&
+        !this.files.has(entry.localId) &&
+        entry.filename !== input.file.name,
+    );
+    if (leftovers.length)
+      this.put({
+        ...this.snapshot,
+        entries: this.snapshot.entries.filter(
+          (entry) =>
+            !leftovers.some((item) => item.localId === entry.localId),
+        ),
+      });
     const localId = `local:${crypto.randomUUID()}`;
     const entry: BackgroundUploadEntry = {
       localId,
