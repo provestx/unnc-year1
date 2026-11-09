@@ -1611,6 +1611,22 @@ function WorkspaceSession({
         ) && (
           <div className="stage2-empty-action" data-material-unavailable>
             <p role="alert">这份资料暂不可用或已移入回收站。</p>
+            <p>
+              可以重新读取资料列表。若刚完成归档，读完后会显示在对应课程下。
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={libraryBusy}
+              onClick={() => {
+                if (readLocks.current.library) return;
+                readLocks.current.library = true;
+                setLibraryBusy(true);
+                setLibraryRetry((value) => value + 1);
+              }}
+            >
+              {libraryBusy ? "正在重新读取资料列表…" : "重新读取资料列表"}
+            </Button>
             {onCourseMaterials && (
               <Button
                 variant="outline"

@@ -277,6 +277,9 @@ export function ProcessingQueue({
   const [review, setReview] = useState<string | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [archivedVersion, setArchivedVersion] = useState<string | null>(null);
+  const [archivedCourseId, setArchivedCourseId] = useState<string | undefined>(
+    undefined,
+  );
   const [reviewState, setReviewState] = useState<string | null>(null);
   const [reviewActions, setReviewActions] = useState<HTMLDivElement | null>(
     null,
@@ -964,7 +967,7 @@ export function ProcessingQueue({
               />
               <Button
                 variant="outline"
-                onClick={() => onCourses(undefined, archivedVersion)}
+                onClick={() => onCourses(archivedCourseId, archivedVersion)}
               >
                 查看这份课程资料
               </Button>
@@ -1214,11 +1217,11 @@ export function ProcessingQueue({
                                   variant="outline"
                                   disabled={!item.materialVersionId}
                                   onClick={() =>
-                                    // The queue course is the upload intent. A
-                                    // reviewed archive may belong to another course;
-                                    // let the directory locate this exact version.
+                                    // Open the course recorded for this archive.
+                                    // The directory still widens if the saved
+                                    // version belongs to another course.
                                     onCourses(
-                                      undefined,
+                                      item.courseId,
                                       item.materialVersionId ?? undefined,
                                     )
                                   }
@@ -1538,9 +1541,13 @@ export function ProcessingQueue({
                 closeReview();
                 onPractice(id);
               }}
-              onMaterial={(id) => {
+              onMaterial={(id, courseId) => {
                 closeReview();
-                onCourses(undefined, id);
+                onCourses(
+                  courseId ??
+                    items.find((item) => item.intakeId === review)?.courseId,
+                  id,
+                );
               }}
               onStatusChanged={() => {
                 void refresh();
@@ -1548,6 +1555,9 @@ export function ProcessingQueue({
               onProtectionChange={protectReview}
               onCommitted={(receipt) => {
                 setArchivedVersion(receipt.materialVersionId);
+                setArchivedCourseId(
+                  items.find((item) => item.intakeId === review)?.courseId,
+                );
                 protectReview(false);
                 setReviewOpen(false);
                 setReview(null);

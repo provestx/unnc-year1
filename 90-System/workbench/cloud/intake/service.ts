@@ -4647,12 +4647,10 @@ export class IntakeService implements IntakePort {
         )
       : null;
     if (regenerate) {
-      if (
-        !source ||
-        source.row.intakeId !== input.intakeId ||
-        !source.pages.some((page) => page.text.trim())
-      )
+      if (!source || source.row.intakeId !== input.intakeId)
         throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+      // A missing file stays a permission-style refusal. Only an owned original
+      // that is present but has no extractable text asks for a later OCR pass.
       if (
         !(await this.originalVerified(
           source.original.original,
@@ -4660,6 +4658,8 @@ export class IntakeService implements IntakePort {
         ))
       )
         throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+      if (!source.pages.some((page) => page.text.trim()))
+        throw new IntakeError("NO_PAGE_TEXT", 409);
     }
     const sourceChecks = source
       ? [

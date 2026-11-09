@@ -181,6 +181,7 @@ const statusFor: Record<ErrorCode, number> = {
   RECLAIMED: 409,
   UNAVAILABLE: 503,
   SOURCE_UNAVAILABLE: 403,
+  NO_PAGE_TEXT: 409,
   GRADE_UNCERTAIN: 409,
   ARCHIVE_BLOCKED: 409,
 };

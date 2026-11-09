@@ -1451,6 +1451,11 @@ function OwnedIntakePanel({
           csrfToken={csrfToken ?? ""}
           onPractice={onPractice}
           onMaterial={onMaterial}
+          archivedCourseId={
+            reviewCourseId ??
+            status.draft?.value.classification.courseId ??
+            undefined
+          }
         />
         {session.retainedEdits && (
           <details>
@@ -2367,7 +2372,14 @@ function OwnedIntakePanel({
               {onMaterial && (
                 <button
                   type="button"
-                  onClick={() => onMaterial(session.receipt!.materialVersionId)}
+                  onClick={() =>
+                    onMaterial(
+                      session.receipt!.materialVersionId,
+                      activeCourseId ??
+                        draft?.classification.courseId ??
+                        reviewCourseId,
+                    )
+                  }
                 >
                   查看这份归档资料
                 </button>

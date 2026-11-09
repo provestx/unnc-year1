@@ -20,6 +20,7 @@ const publicFailure = z
           "FORBIDDEN",
           "REVISION_CONFLICT",
           "SOURCE_UNAVAILABLE",
+          "NO_PAGE_TEXT",
           "RECLAIMED",
           "UNAVAILABLE",
           "NOT_FOUND",
