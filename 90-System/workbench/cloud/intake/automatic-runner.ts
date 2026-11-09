@@ -18,7 +18,7 @@ import {
   PARSE_MIN_WORK_WINDOW_MS,
   SECONDARY_MIN_WORK_WINDOW_MS,
   acquireAutomaticTask,
-  automaticLeaseTokenIsLive,
+  automaticPayloadLeaseHeld,
   automaticRunnerChecks,
   automaticTaskReady,
   clearAutomaticTaskStall,
@@ -227,13 +227,10 @@ async function runOneAutomaticUpload(
         !resumableSingle
       )
         break;
-      const payloadLeaseLive =
-        !!record.autoProcess?.lease &&
-        Date.parse(record.autoProcess.lease.until) > Date.now() &&
-        (await automaticLeaseTokenIsLive(
-          repository.db,
-          record.autoProcess.lease.token,
-        ));
+      const payloadLeaseLive = await automaticPayloadLeaseHeld(
+        repository.db,
+        record.autoProcess?.lease,
+      );
       if (
         (record.status.state === "failed" || job?.state === "failed") &&
         !resumableTextParse(record)
@@ -328,7 +325,8 @@ async function runOneAutomaticUpload(
         parse &&
         record.workDeadline &&
         Date.parse(record.workDeadline) > Date.now() &&
-        payloadLeaseLive
+        payloadLeaseLive &&
+        !holdsLease(record)
       )
         break;
       const stage = parse
@@ -512,9 +510,11 @@ async function runOneAutomaticUpload(
         stage === "parse" &&
         ["staged", "validating", "parsing"].includes(latest.status.state) &&
         latest.pages.length <= pagesBefore
-      )
+      ) {
         await recordAutomaticTaskStall(repository.db, id);
-      else await clearAutomaticTaskStall(repository.db, id);
+        await finish(latest, "queued");
+        break;
+      } else await clearAutomaticTaskStall(repository.db, id);
       if (
         latest.status.state === "awaiting_confirmation" &&
         !latest.status.modelJob

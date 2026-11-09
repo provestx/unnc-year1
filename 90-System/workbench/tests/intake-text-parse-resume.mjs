@@ -721,5 +721,84 @@ test("legacy unitCount checkpoints and empty last windows still complete origina
   assert.equal(ready.pages.length, total);
   assert.equal(ready.pages[10].text, "");
   assert.equal(ready.pages[11].text, "");
+  assert.equal(ready.emptyPageCount, 2);
+  assert.match(
+    ready.sourceWarnings.join("\n"),
+    /PDF 页面文字提取失败（第 11、12 页）/,
+  );
   assert.equal(ready.largePdfPreparation, undefined);
+});
+
+test("exercise path does not fill unread last-window pages as complete blanks", async () => {
+  const total = 12;
+  parser = {
+    async parse(_bytes, filename, options) {
+      const first = options?.pageRange?.first ?? 1;
+      const last = Math.min(options?.pageRange?.last ?? total, total);
+      windows.push({ first, last });
+      if (first >= 11)
+        return {
+          mediaType: "application/pdf",
+          sourceUnit: "page",
+          pageCount: total,
+          pages: [],
+        };
+      return {
+        mediaType: "application/pdf",
+        sourceUnit: "page",
+        pageCount: total,
+        pages: pagesFor(first, Math.min(last, 10)),
+      };
+    },
+  };
+  service = create();
+  const status = await uploaded();
+  const record = await repo.load(status.intakeId);
+  record.autoProcess = {
+    version: 1,
+    authorizationRevision: crypto.randomUUID(),
+    grantRevision: "grant",
+    courseId: course.courseId,
+    courseName: course.name,
+    generateExercises: true,
+    requestedAt: record.uploadedAt,
+    uploadOperationId: crypto.randomUUID(),
+    uploadRequestHash: "a".repeat(64),
+    sourceSha256: record.original.serverSha256,
+    parseOperationId: crypto.randomUUID(),
+    archiveOperationId: crypto.randomUUID(),
+    revokedAt: null,
+    reviewRequired: true,
+    state: "processing",
+    stage: "parse",
+    errorCode: null,
+    lease: null,
+  };
+  record.pages = pagesFor(1, 10);
+  record.status.document = {
+    mediaType: "application/pdf",
+    sourceUnit: "page",
+    unitCount: total,
+  };
+  record.textParse = {
+    version: 1,
+    originalSha256: record.original.serverSha256,
+    totalPages: total,
+  };
+  await repo.change(await repo.load(status.intakeId), record);
+  assert.equal(
+    await service.process({
+      intakeId: record.status.intakeId,
+      revision: record.status.revision,
+      attempt: record.status.attempt,
+    }),
+    true,
+  );
+  const latest = await repo.load(status.intakeId);
+  assert.equal(latest.status.state, "failed");
+  assert.equal(latest.pages.length, 10);
+  assert.equal(
+    latest.pages.filter((page) => !page.text.trim()).length,
+    0,
+  );
 });

@@ -146,6 +146,10 @@ export function intakeRecordFacts(record: IntakeRecord) {
     record.failureDiagnostic?.revision === record.status.revision
       ? intakeFailureDiagnosticSchema.safeParse(record.failureDiagnostic.reason)
       : null;
+  const pageTextsOmitted =
+    (record as IntakeRecord & { pageTextsOmitted?: boolean }).pageTextsOmitted ===
+    true;
+  const storedEmptyPages = record.textParse?.emptyPages ?? record.emptyPageCount;
   const coverage =
     document?.mediaType === "application/pdf" &&
     document.unitCount !== null &&
@@ -155,7 +159,11 @@ export function intakeRecordFacts(record: IntakeRecord) {
           totalPages: document.unitCount,
           textLayerEmptyPages:
             document.visualPageCount === undefined
-              ? record.pages.filter((page) => !page.text.trim()).length
+              ? Number.isSafeInteger(storedEmptyPages)
+                ? storedEmptyPages!
+                : pageTextsOmitted
+                  ? null
+                  : record.pages.filter((page) => !page.text.trim()).length
               : null,
           // The legacy coverage DTO can represent at most eight. Once all
           // continuation images are durably staged, null avoids falsely

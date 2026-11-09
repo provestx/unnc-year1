@@ -115,6 +115,7 @@ import {
   fillParsedWindow,
   resumableTextParse,
   uniqueWarnings,
+  unreadPageWarning,
 } from "./text-parse-progress";
 import { closeLargePdfRangeSession } from "./large-range-pdf";
 import type { LargeRangePdfRenderer } from "./large-range-browser";
@@ -2411,6 +2412,8 @@ export class IntakeService implements IntakePort {
       let windowPages = largeDocument
         ? TEXT_PARSE_LOADED_WINDOW_PAGES
         : TEXT_PARSE_WINDOW_PAGES;
+      const originalOnlyParse =
+        previous.autoProcess?.generateExercises === false;
       const persistTextProgress = async (release = false) => {
         const current = previous;
         if (!current || totalPages === null || pages.length > totalPages)
@@ -2441,7 +2444,9 @@ export class IntakeService implements IntakePort {
           version: 1,
           originalSha256: current.original.serverSha256,
           totalPages,
+          emptyPages: pages.filter((page) => !page.text.trim()).length,
         };
+        pending.emptyPageCount = pending.textParse.emptyPages;
         if (pending.status.document)
           pending.status.document = intakeDocumentSchema.parse({
             ...pending.status.document,
@@ -2509,13 +2514,34 @@ export class IntakeService implements IntakePort {
         )
           throw new IntakeError("INVALID_INPUT");
         if (!chunk.pages.length) {
-          if (totalPages === null || window.first > totalPages)
+          if (
+            !originalOnlyParse ||
+            totalPages === null ||
+            window.first > totalPages
+          )
             throw new IntakeError("INVALID_INPUT");
+          const fillLast =
+            window.last >= totalPages ? totalPages : window.first;
           chunk = {
             ...chunk,
-            pages: [{ page: window.first, text: "", unit: "page" }],
+            pages: Array.from(
+              { length: fillLast - window.first + 1 },
+              (_, index) => ({
+                page: window.first + index,
+                text: "",
+                unit: "page" as const,
+              }),
+            ),
+            warnings: uniqueWarnings(chunk.warnings, [
+              unreadPageWarning(
+                Array.from(
+                  { length: fillLast - window.first + 1 },
+                  (_, index) => window.first + index,
+                ),
+              ),
+            ]),
           };
-          windowPages = 1;
+          windowPages = fillLast === window.first ? 1 : windowPages;
         }
         const expectedLast =
           totalPages === null ? window.last : Math.min(window.last, totalPages);
@@ -2551,18 +2577,23 @@ export class IntakeService implements IntakePort {
                   page.page >= window.first &&
                   page.page <= (totalPages ?? window.last),
               );
-        if (totalPages !== null && window.first <= totalPages) {
-          const fillLast =
-            window.last >= totalPages
-              ? totalPages
-              : incoming.length
-                ? Math.max(...incoming.map((page) => page.page))
-                : window.first;
-          incoming = fillParsedWindow(
-            incoming,
-            window.first,
-            Math.min(fillLast, totalPages, window.last),
-          );
+        if (
+          originalOnlyParse &&
+          totalPages !== null &&
+          window.last >= totalPages &&
+          window.first <= totalPages
+        ) {
+          const before = incoming.length;
+          incoming = fillParsedWindow(incoming, window.first, totalPages);
+          if (incoming.length > before) {
+            const filled = incoming
+              .filter((page) => !page.text.trim())
+              .map((page) => page.page);
+            if (filled.length)
+              sourceWarnings = uniqueWarnings(sourceWarnings, [
+                unreadPageWarning(filled),
+              ]);
+          }
         }
         const appended = appendParsedPages(pages, incoming, window.first);
         if (!appended) throw new IntakeError("INVALID_INPUT");
@@ -2751,6 +2782,9 @@ export class IntakeService implements IntakePort {
         const preparing = this.next(previous);
         delete preparing.textParse;
         preparing.pages = clone(document.pages);
+        preparing.emptyPageCount = preparing.pages.filter(
+          (page) => !page.text.trim(),
+        ).length;
         preparing.sourceWarnings = sourceWarnings;
         preparing.largePdfPreparation = {
           version: 1,
@@ -2804,6 +2838,9 @@ export class IntakeService implements IntakePort {
       )
         ready.visualPreparation.state = "unneeded";
       ready.pages = clone(document.pages);
+      ready.emptyPageCount = ready.pages.filter(
+        (page) => !page.text.trim(),
+      ).length;
       if (document.pdfAnnotations)
         ready.pdfAnnotations = clone(document.pdfAnnotations);
       ready.sourceWarnings = [...sourceWarnings];

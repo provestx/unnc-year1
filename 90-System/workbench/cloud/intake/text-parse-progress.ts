@@ -10,6 +10,7 @@ export type TextParseCheckpoint = {
   version: 1;
   originalSha256: string;
   totalPages: number;
+  emptyPages?: number;
 };
 
 function numberedPages(record: IntakeRecord): boolean {
@@ -122,6 +123,14 @@ export function uniqueWarnings(
   for (const warning of incoming ?? [])
     if (!result.includes(warning)) result.push(warning);
   return result;
+}
+
+export function unreadPageWarning(pages: readonly number[]): string {
+  const numbers = [...new Set(pages)].sort((left, right) => left - right);
+  const listed = numbers.slice(0, 50).join("、");
+  const extra =
+    numbers.length > 50 ? `，另有 ${numbers.length - 50} 页` : "";
+  return `PDF 页面文字提取失败（第 ${listed} 页${extra}），请对照原件。`;
 }
 
 export function fillParsedWindow(

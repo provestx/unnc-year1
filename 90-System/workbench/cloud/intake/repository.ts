@@ -329,8 +329,12 @@ export class IntakeRepository implements MaterialReadRepository {
       const count = Number.isSafeInteger(page_count) ? page_count : 0;
       record.pages = Array.from({ length: Math.max(0, count) }, (_, index) => ({
         page: index + 1,
-        text: "x",
+        text: "",
       }));
+      Object.defineProperty(record, "pageTextsOmitted", {
+        value: true,
+        enumerable: false,
+      });
       if (record.ownerId !== ownerId || !automaticIntent(record))
         throw new IntakeError("UNAVAILABLE", 503);
       return record;
@@ -482,7 +486,10 @@ export class IntakeRepository implements MaterialReadRepository {
     const staleLeaseGone = `NOT EXISTS (
         SELECT 1 FROM workbench_snapshot s
         WHERE json_valid(s.payload)
-        AND json_extract(s.payload,'$.token')=json_extract(material_intakes.payload,'$.autoProcess.lease.token')
+        AND (
+          json_extract(s.payload,'$.token')=json_extract(material_intakes.payload,'$.autoProcess.lease.runnerToken')
+          OR json_extract(s.payload,'$.token')=json_extract(material_intakes.payload,'$.autoProcess.lease.token')
+        )
         AND (s.id IN ('automatic-upload-runner:v1','automatic-upload-runner:v1:slot:1')
           OR s.id='${AUTOMATIC_TASK_LEASE_PREFIX}'||material_intakes.intake_id)
         AND julianday(json_extract(s.payload,'$.until'))>julianday('now'))`;

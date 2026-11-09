@@ -90,6 +90,28 @@ export async function automaticLeaseTokenIsLive(
   }
 }
 
+// Payload lease.token is a per-claim UUID; the live worker is the snapshot
+// row whose payload.token equals runnerToken (task lease) or lease.token
+// (legacy v1 runner). A future payload.until alone is not a live worker.
+export async function automaticPayloadLeaseHeld(
+  db: D1Database,
+  lease:
+    | { token: string; until: string; runnerToken?: string }
+    | null
+    | undefined,
+  now = new Date(),
+): Promise<boolean> {
+  if (!lease || Date.parse(lease.until) <= now.getTime()) return false;
+  const tokens = [lease.runnerToken, lease.token].filter(
+    (token, index, list): token is string =>
+      typeof token === "string" && list.indexOf(token) === index,
+  );
+  for (const token of tokens) {
+    if (await automaticLeaseTokenIsLive(db, token)) return true;
+  }
+  return false;
+}
+
 async function readLeaseRow(
   db: D1Database,
   token: string,

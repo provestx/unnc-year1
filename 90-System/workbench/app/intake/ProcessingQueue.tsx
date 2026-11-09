@@ -342,6 +342,7 @@ export function ProcessingQueue({
   const [cancelErrors, setCancelErrors] = useState<Record<string, string>>({});
   const [rowBusy, setRowBusy] = useState<Record<string, string>>({});
   const [batchBusy, setBatchBusy] = useState(false);
+  const [batchProgress, setBatchProgress] = useState("");
   const [notice, setNotice] = useState("");
   const changeAttempt = (id: string, attempt: CancelAttempt | null) => {
     const next = { ...attemptsRef.current };
@@ -725,13 +726,18 @@ export function ProcessingQueue({
           generateExercises: item.generateExercises,
         },
       });
-      setNotice(`已继续读取：${item.filename}`);
+      setNotice(
+        item.parseProgress
+          ? `已继续读取：${item.filename}`
+          : `已重新处理：${item.filename}`,
+      );
       void refresh(undefined, true);
     } catch {
       setCancelErrors((previous) => ({
         ...previous,
-        [item.intakeId]:
-          "未能从上次读取进度继续。可打开处理详情核对后重试。",
+        [item.intakeId]: item.parseProgress
+          ? "未能从上次读取进度继续。可打开处理详情核对后重试。"
+          : "未能从头重新处理。可打开处理详情核对后重试。",
       }));
     } finally {
       setRowAction(item.intakeId, null);
@@ -1102,11 +1108,21 @@ export function ProcessingQueue({
                       !entry.generateExercises,
                   );
                   void (async () => {
-                    for (const entry of targets) await confirmOriginal(entry);
-                  })().finally(() => setBatchBusy(false));
+                    for (const [index, entry] of targets.entries()) {
+                      setBatchProgress(
+                        `正在确认归档 ${index + 1}/${targets.length}…`,
+                      );
+                      await confirmOriginal(entry);
+                    }
+                  })().finally(() => {
+                    setBatchBusy(false);
+                    setBatchProgress("");
+                  });
                 }}
               >
-                {batchBusy ? "正在确认归档…" : "确认归档这些原件"}
+                {batchBusy
+                  ? batchProgress || "正在确认归档…"
+                  : "确认归档这些原件"}
               </Button>
             )}
           <Button variant="ghost" onClick={() => onCourses()}>
@@ -1408,11 +1424,14 @@ export function ProcessingQueue({
                                     : "确认归档"}
                                 </Button>
                               )}
-                            {(item.state === "failed" ||
-                              item.state === "paused" ||
-                              item.state === "unknown") &&
-                              item.parseProgress &&
-                              item.errorCode !== "RECLAIMED" && (
+                            {item.errorCode !== "RECLAIMED" &&
+                              item.errorCode !== "CANCELLED" &&
+                              ((item.parseProgress &&
+                                ["failed", "paused", "unknown"].includes(
+                                  item.state,
+                                )) ||
+                                (item.state === "failed" &&
+                                  !item.parseProgress)) && (
                                 <Button
                                   type="button"
                                   aria-busy={rowBusy[item.intakeId] === "resume"}
@@ -1420,8 +1439,12 @@ export function ProcessingQueue({
                                   onClick={() => void continueParse(item)}
                                 >
                                   {rowBusy[item.intakeId] === "resume"
-                                    ? "正在继续读取…"
-                                    : "继续读取"}
+                                    ? item.parseProgress
+                                      ? "正在继续读取…"
+                                      : "正在重新处理…"
+                                    : item.parseProgress
+                                      ? "继续读取"
+                                      : "重新处理"}
                                 </Button>
                               )}
                             {[

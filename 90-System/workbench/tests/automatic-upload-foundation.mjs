@@ -118,7 +118,27 @@ for (const runtime of ["SQLite", "D1"]) {
       ).items;
     assert.deepEqual((await get(ALICE, "facts-v2"))[0].coverage, {
       totalPages: 3,
-      textLayerEmptyPages: 0,
+      textLayerEmptyPages: null,
+      visualPagesProvided: null,
+    });
+    record.textParse = {
+      version: 1,
+      originalSha256: record.original.serverSha256,
+      totalPages: 3,
+      emptyPages: 2,
+    };
+    record.emptyPageCount = 2;
+    await f.persist(record);
+    assert.deepEqual((await get(ALICE, "facts-v2"))[0].coverage, {
+      totalPages: 3,
+      textLayerEmptyPages: 2,
+      visualPagesProvided: null,
+    });
+    delete record.textParse;
+    await f.persist(record);
+    assert.deepEqual((await get(ALICE, "facts-v2"))[0].coverage, {
+      totalPages: 3,
+      textLayerEmptyPages: 2,
       visualPagesProvided: null,
     });
     const statusUrl = `/intake/status?intakeId=${record.status.intakeId}`;
@@ -361,11 +381,36 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(item.parseProgress.parsedPages, record.pages.length);
     assert.equal(item.parseProgress.totalPages, 769);
     const page = await f.repository.automaticPage(ALICE, null, 20);
-    assert.ok(page[0].pages.every((p) => p.text === "x"));
+    assert.ok(page[0].pages.every((p) => p.text === ""));
+    assert.equal(page[0].pageTextsOmitted, true);
     assert.equal(
       (await f.repository.courses(ALICE, [COURSE_ID])).length,
       1,
     );
+    const runnerToken = crypto.randomUUID();
+    record.autoProcess.lease.runnerToken = runnerToken;
+    await f.run(
+      "UPDATE material_intakes SET payload=? WHERE intake_id=?",
+      JSON.stringify(record),
+      record.status.intakeId,
+    );
+    await f.run(
+      "INSERT INTO workbench_snapshot(id,payload) VALUES(?,?)",
+      `automatic-upload-task:v1:${record.status.intakeId}`,
+      JSON.stringify({
+        schemaVersion: "automatic-upload-runner-v1",
+        token: runnerToken,
+        until: new Date(now.getTime() + 120000).toISOString(),
+      }),
+    );
+    assert.equal(f.api.automaticClaim(record, now, false, undefined, true), null);
+    assert.equal((await f.repository.automaticCandidates(now)).length, 0);
+    await f.run(
+      "DELETE FROM workbench_snapshot WHERE id=?",
+      `automatic-upload-task:v1:${record.status.intakeId}`,
+    );
+    assert.ok(f.api.automaticClaim(record, now, false, undefined, false));
+    assert.equal((await f.repository.automaticCandidates(now)).length, 1);
   });
 
   test(`${runtime}: one durable lease wins and stale consent cannot overwrite it`, async (t) => {
