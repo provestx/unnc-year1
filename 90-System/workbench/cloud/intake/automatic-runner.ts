@@ -249,19 +249,30 @@ async function runOneAutomaticUpload(
       const parse =
         ["staged", "validating", "parsing"].includes(record.status.state) ||
         resumableTextParse(record);
-      if (skipAutomaticModel(record)) {
-        const claimed = automaticClaim(
-          record,
-          new Date(),
-          fenceReady,
-          runner.until,
-        );
-        if (!claimed) break;
-        claimed.autoProcess!.lease!.runnerToken = runner.token;
-        claimed.autoProcess!.stage = "archive";
-        if (!(await repository.compareAutomatic(record, claimed, checks)))
-          break;
-        ownedToken = claimed.autoProcess!.lease!.token;
+      if (skipAutomaticModel(record) && !parse) {
+        let claimed: IntakeRecord | null;
+        if (holdsLease(record)) {
+          claimed = structuredClone(record);
+          if (claimed.autoProcess) claimed.autoProcess.stage = "archive";
+          if (
+            claimed.autoProcess?.stage !== record.autoProcess?.stage &&
+            !(await repository.compareAutomatic(record, claimed, checks))
+          )
+            break;
+        } else {
+          claimed = automaticClaim(
+            record,
+            new Date(),
+            fenceReady,
+            runner.until,
+          );
+          if (!claimed) break;
+          claimed.autoProcess!.lease!.runnerToken = runner.token;
+          claimed.autoProcess!.stage = "archive";
+          if (!(await repository.compareAutomatic(record, claimed, checks)))
+            break;
+          ownedToken = claimed.autoProcess!.lease!.token;
+        }
         if (
           !secondaryHasWorkWindow(
             runner,
@@ -479,6 +490,36 @@ async function runOneAutomaticUpload(
       )
         await recordAutomaticTaskStall(repository.db, id);
       else await clearAutomaticTaskStall(repository.db, id);
+      if (
+        latest.status.state === "awaiting_confirmation" &&
+        !latest.status.modelJob
+      ) {
+        if (
+          latest.visualPreparation?.state === "collecting" &&
+          latest.autoProcess?.generateExercises !== false
+        ) {
+          await finish(latest, "queued");
+          break;
+        }
+        if (latest.autoProcess?.generateExercises === false && holdsLease(latest))
+          continue;
+        const scanWithoutInput =
+          latest.status.document?.mediaType === "application/pdf" &&
+          !latest.pages.some((page) => page.text.trim()) &&
+          !latest.images?.length;
+        await finish(
+          latest,
+          "needs_review",
+          latest.draft || scanWithoutInput ? null : "MODEL_DISABLED",
+          latest.draft
+            ? intakeReviewReasons(latest.draft.value, {
+                courseId: intent.courseId,
+              })
+            : undefined,
+        );
+        await clearAutomaticTaskStall(repository.db, id);
+        break;
+      }
       const canContinue =
         ["staged", "validating", "parsing"].includes(latest.status.state) ||
         resumableTextParse(latest) ||

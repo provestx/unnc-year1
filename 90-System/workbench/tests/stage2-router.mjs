@@ -603,6 +603,7 @@ test("queue GET is own authenticated metadata only, bounded and never dispatches
   );
   assert.equal(response.status, 200);
   assert.match(response.headers.get("cache-control"), /no-store/);
+  assert.match(response.headers.get("Server-Timing") ?? "", /queue;dur=/);
   assert.equal(f.calls.mutation, 0);
   assert.equal(f.calls.service, 1);
   for (const suffix of [

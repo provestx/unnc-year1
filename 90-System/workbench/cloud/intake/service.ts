@@ -1,5 +1,5 @@
 import { intakeReviewReasons } from "../../lib/intake/review";
-import { measureIntake } from "./timing";
+import { measureIntake, queueResponseTiming } from "./timing";
 import {
   DURABLE_SCAN_BATCH_SLOTS_KEY,
   durableScanBatchSlotsSchema,
@@ -1786,19 +1786,33 @@ export class IntakeService implements IntakePort {
     const input = uploadQueueQuerySchema.safeParse(query);
     if (!input.success) throw new IntakeError("INVALID_INPUT", 422);
     const limit = input.data.limit ?? 20;
-    const rows = await this.options.repository.automaticPage(
-      owner,
-      readAutomaticQueueCursor(input.data.cursor),
-      limit,
+    const mark = () => {
+      try {
+        return performance.now();
+      } catch {
+        return 0;
+      }
+    };
+    const started = mark();
+    const rows = await measureIntake("queue_page", true, () =>
+      this.options.repository.automaticPage(
+        owner,
+        readAutomaticQueueCursor(input.data.cursor),
+        limit,
+      ),
     );
+    const afterPage = mark();
     const pageRows = rows.slice(0, limit);
     // One owned catalog read for review reasons; no writes, retries or model
     // calls. Derive reasons from this exact draft, including legacy records.
     const courses = pageRows.some(
       (r) => r.autoProcess?.state === "needs_review",
     )
-      ? await this.options.repository.courses(owner)
+      ? await measureIntake("queue_catalog", true, () =>
+          this.options.repository.courses(owner),
+        )
       : [];
+    const afterCatalog = mark();
     const items = pageRows.map((r) =>
       automaticQueueItem(
         r,
@@ -1811,12 +1825,14 @@ export class IntakeService implements IntakePort {
         item.materialVersionId ? [item.materialVersionId] : [],
       );
       if (versions.length) {
-        const lifecycle = await this.options.repository.db
-          .prepare(
-            `SELECT version_id FROM material_lifecycle WHERE owner_id=? AND state='withdrawn' AND version_id IN (${versions.map(() => "?").join(",")})`,
-          )
-          .bind(owner, ...versions)
-          .all<{ version_id: string }>();
+        const lifecycle = await measureIntake("queue_lifecycle", true, () =>
+          this.options.repository.db
+            .prepare(
+              `SELECT version_id FROM material_lifecycle WHERE owner_id=? AND state='withdrawn' AND version_id IN (${versions.map(() => "?").join(",")})`,
+            )
+            .bind(owner, ...versions)
+            .all<{ version_id: string }>(),
+        );
         const deleted = new Set(lifecycle.results.map((row) => row.version_id));
         for (const item of items)
           if (item.materialVersionId && deleted.has(item.materialVersionId)) {
@@ -1826,12 +1842,19 @@ export class IntakeService implements IntakePort {
           }
       }
     }
-    return {
+    const page = {
       contractVersion: CONTRACT_VERSION,
       items,
       nextCursor:
         rows.length > limit ? automaticQueueCursor(rows[limit - 1]) : null,
     };
+    const round = (value: number) =>
+      Math.round(Math.min(86_400_000, Math.max(0, value)) * 1000) / 1000;
+    queueResponseTiming.set(
+      page,
+      `queue_db;dur=${round(afterPage - started)}, queue_catalog;dur=${round(afterCatalog - afterPage)}, queue_rest;dur=${round(mark() - afterCatalog)}`,
+    );
+    return page;
   }
 
   // Internal parser entry: callers supply a server-loaded outbox reference,
@@ -2486,7 +2509,11 @@ export class IntakeService implements IntakePort {
         );
         if (totalPages !== null && pages.length >= totalPages) {
           if (!(await persistTextProgress(true))) return false;
-          if (largeDocument && automaticChecks.length > 0) {
+          if (
+            largeDocument &&
+            automaticChecks.length > 0 &&
+            this.now().getTime() >= roundDeadline
+          ) {
             await this.dispatch(previous);
             return true;
           }
@@ -2724,6 +2751,7 @@ export class IntakeService implements IntakePort {
       };
       if (
         this.options.autoDraft &&
+        previous.autoProcess?.generateExercises !== false &&
         !(
           document.mediaType === "application/pdf" &&
           !document.pages.some((p) => p.text.trim()) &&
@@ -2963,7 +2991,10 @@ export class IntakeService implements IntakePort {
       materialVersionId: null,
       committedAt: null,
     };
-    if (this.options.autoDraft)
+    if (
+      this.options.autoDraft &&
+      complete.autoProcess?.generateExercises !== false
+    )
       ready.status.modelJob = {
         operationId: crypto.randomUUID(),
         state: "queued",

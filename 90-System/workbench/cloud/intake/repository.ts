@@ -457,9 +457,7 @@ export class IntakeRepository implements MaterialReadRepository {
       EXISTS(SELECT 1 FROM workbench_snapshot e WHERE e.id='stage2-budget:execution.' || json_extract(material_intakes.payload,'$.ownerId') || '.' || json_extract(material_intakes.payload,'$.status.modelJob.operationId')
         AND json_valid(e.payload) AND json_extract(e.payload,'$.state')='complete' AND json_type(e.payload,'$.receipt')='object'))`
       : "0";
-    const rows = await this.db
-      .prepare(
-        `SELECT payload FROM material_intakes WHERE
+    const eligible = `
       json_extract(payload,'$.autoProcess.version')=1
       AND json_extract(payload,'$.autoProcess.revokedAt') IS NULL
       AND (json_extract(payload,'$.autoProcess.state') IN ('queued','processing','failed') OR
@@ -484,9 +482,21 @@ export class IntakeRepository implements MaterialReadRepository {
         SELECT 1 FROM workbench_snapshot b
         WHERE b.id='${AUTOMATIC_TASK_BACKOFF_PREFIX}'||material_intakes.intake_id
         AND json_valid(b.payload)
-        AND julianday(json_extract(b.payload,'$.until'))>julianday('now'))
-      ${scope ? "AND intake_id=? AND json_extract(payload,'$.ownerId')=?" : ""}
-      ORDER BY json_extract(payload,'$.uploadedAt'),intake_id LIMIT ?`,
+        AND julianday(json_extract(b.payload,'$.until'))>julianday('now'))`;
+    const rows = await this.db
+      .prepare(
+        scope
+          ? `SELECT payload FROM material_intakes WHERE ${eligible}
+      AND intake_id=? AND json_extract(payload,'$.ownerId')=?
+      ORDER BY json_extract(payload,'$.uploadedAt'),intake_id LIMIT ?`
+          : `SELECT payload FROM (
+      SELECT payload, intake_id, json_extract(payload,'$.uploadedAt') AS uploaded_at,
+        ROW_NUMBER() OVER (
+          PARTITION BY owner_id
+          ORDER BY json_extract(payload,'$.uploadedAt'), intake_id
+        ) AS turn
+      FROM material_intakes WHERE ${eligible}
+    ) ORDER BY turn, uploaded_at, intake_id LIMIT ?`,
       )
       .bind(
         now.toISOString(),

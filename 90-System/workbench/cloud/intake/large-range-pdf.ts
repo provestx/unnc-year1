@@ -13,6 +13,7 @@ type VerifiedRangeSource = Parameters<
 
 type RangeSession = {
   source: VerifiedRangeSource;
+  signal: AbortSignal;
   parse(
     pageRange: { first: number; last: number } | undefined,
     signal: AbortSignal,
@@ -155,6 +156,7 @@ async function createRangeSession(
   let closed = false;
   const session: RangeSession = {
     source,
+    signal,
     async parse(pageRange, parseSignal) {
       if (closed || combined.aborted)
         throw new IntakeError("UNAVAILABLE", 503, true);
@@ -189,9 +191,14 @@ export async function extractLargePdfRangeText(
   pageRange?: { first: number; last: number },
 ): Promise<{ document: ParsedDocument; visualVerificationRequired: true }> {
   const existing = sessions.get(source);
+  if (
+    existing &&
+    (existing.signal !== signal || existing.signal.aborted || signal.aborted)
+  )
+    existing.close();
   const session =
-    existing && !signal.aborted
-      ? existing
+    sessions.get(source) && !signal.aborted
+      ? sessions.get(source)!
       : await createRangeSession(source, filename, signal);
   try {
     const document = await session.parse(pageRange, signal);

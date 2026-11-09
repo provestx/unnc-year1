@@ -1822,6 +1822,19 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(f.calls(), 5, "the test did not resend an operation");
   });
 
+  test(`${runtime}: candidate selection rotates across owners instead of draining one account`, async (t) => {
+    const f = await setup(t, runtime);
+    const alice = [];
+    for (let i = 0; i < 3; i++) alice.push(await f.upload(false, COURSE_ID, ALICE));
+    const bob = await f.upload(false, COURSE_ID, BOB);
+    const selected = await f.repository.automaticCandidates(new Date(), 2, false);
+    const ids = selected.map((record) => record.status.intakeId);
+    assert.equal(selected.length, 2);
+    assert.ok(ids.includes(alice[0].intakeId));
+    assert.ok(ids.includes(bob.intakeId));
+    assert.equal(ids.includes(alice[1].intakeId), false);
+  });
+
   test(`${runtime}: the 25th live task lease is refused`, async (t) => {
     const f = await setup(t, runtime);
     const until = new Date(Date.now() + 300000).toISOString();

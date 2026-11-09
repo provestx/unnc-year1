@@ -23,6 +23,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import {
   BookOpen,
@@ -207,6 +208,31 @@ function VisualResumeButton({
   );
 }
 
+function QueueItemDetails({
+  initialOpen,
+  onToggle,
+  children,
+}: {
+  initialOpen: boolean;
+  onToggle: (open: boolean) => void;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(initialOpen);
+  return (
+    <details
+      className="processing-item-details"
+      open={open}
+      onToggle={(event) => {
+        const next = event.currentTarget.open;
+        setOpen(next);
+        onToggle(next);
+      }}
+    >
+      {children}
+    </details>
+  );
+}
+
 export function ProcessingQueue({
   principal,
   csrfToken,
@@ -272,7 +298,7 @@ export function ProcessingQueue({
     scope: reviewCacheScope,
     values: new Map<string, IntakeStatus>(),
   });
-  const [page, , beginPageRead] = useRetainedState<UploadQueuePage | null>(
+  const [page, setPage, beginPageRead] = useRetainedState<UploadQueuePage | null>(
     "queue:page",
     null,
   );
@@ -315,6 +341,7 @@ export function ProcessingQueue({
   const [cancelling, setCancelling] = useState<Record<string, boolean>>({});
   const [cancelErrors, setCancelErrors] = useState<Record<string, string>>({});
   const [rowBusy, setRowBusy] = useState<Record<string, string>>({});
+  const [batchBusy, setBatchBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const changeAttempt = (id: string, attempt: CancelAttempt | null) => {
     const next = { ...attemptsRef.current };
@@ -351,7 +378,6 @@ export function ProcessingQueue({
   }, []);
   const detailsOpen = useRef(new Set<string>());
   const detailsClosed = useRef(new Set<string>());
-  const [, setDetailsEpoch] = useState(0);
   const refresh = useCallback(
     async (cursor?: string, silent = false) => {
       if (reading.current !== null) return;
@@ -500,19 +526,25 @@ export function ProcessingQueue({
     page?.items.some((item) => ["queued", "processing"].includes(item.state)) ??
     false;
   useEffect(() => {
+    let timer = 0;
+    const pollMs = () =>
+      document.visibilityState === "hidden" ? 30000 : 6000;
+    const arm = () => {
+      if (timer) window.clearInterval(timer);
+      timer = 0;
+      if (!hasRunningItems) return;
+      timer = window.setInterval(() => {
+        void refresh(undefined, true);
+      }, pollMs());
+    };
     const onVisible = () => {
       if (document.visibilityState === "visible") void refresh(undefined, true);
+      arm();
     };
     document.addEventListener("visibilitychange", onVisible);
-    if (!hasRunningItems)
-      return () => document.removeEventListener("visibilitychange", onVisible);
-    const tick = () => {
-      if (document.visibilityState === "hidden") return;
-      void refresh(undefined, true);
-    };
-    const timer = window.setInterval(tick, 2000);
+    arm();
     return () => {
-      window.clearInterval(timer);
+      if (timer) window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
   }, [hasRunningItems, refresh]);
@@ -598,6 +630,26 @@ export function ProcessingQueue({
       return;
     setRowAction(item.intakeId, "archive");
     setCancelErrors((previous) => ({ ...previous, [item.intakeId]: "" }));
+    const previousItem = page?.items.find(
+      (entry) => entry.intakeId === item.intakeId,
+    );
+    setPage((current) =>
+      current
+        ? {
+            ...current,
+            items: current.items.map((entry) =>
+              entry.intakeId === item.intakeId
+                ? {
+                    ...entry,
+                    state: "archived",
+                    stage: null,
+                    errorCode: null,
+                  }
+                : entry,
+            ),
+          }
+        : current,
+    );
     try {
       const status = await client.status(item.intakeId);
       if (
@@ -625,6 +677,16 @@ export function ProcessingQueue({
       onArchived();
       void refresh(undefined, true);
     } catch (failure) {
+      setPage((current) =>
+        current && previousItem
+          ? {
+              ...current,
+              items: current.items.map((entry) =>
+                entry.intakeId === item.intakeId ? previousItem : entry,
+              ),
+            }
+          : current,
+      );
       setCancelErrors((previous) => ({
         ...previous,
         [item.intakeId]:
@@ -1017,17 +1079,24 @@ export function ProcessingQueue({
             ).length > 1 && (
               <Button
                 type="button"
-                disabled={items.some((item) => rowBusy[item.intakeId])}
+                aria-busy={batchBusy}
+                disabled={
+                  batchBusy || items.some((item) => rowBusy[item.intakeId])
+                }
                 onClick={() => {
-                  for (const item of items.filter(
+                  if (batchBusy) return;
+                  setBatchBusy(true);
+                  const targets = items.filter(
                     (entry) =>
                       entry.state === "needs_review" &&
                       !entry.generateExercises,
-                  ))
-                    void confirmOriginal(item);
+                  );
+                  void Promise.all(
+                    targets.map((entry) => confirmOriginal(entry)),
+                  ).finally(() => setBatchBusy(false));
                 }}
               >
-                确认归档这些原件
+                {batchBusy ? "正在确认归档…" : "确认归档这些原件"}
               </Button>
             )}
           <Button variant="ghost" onClick={() => onCourses()}>
@@ -1244,7 +1313,7 @@ export function ProcessingQueue({
                                     ? "已取消处理，不会自动整理或归档。"
                                     : queueActiveProgressNote(item) ??
                                         (item.state === "processing"
-                                        ? `正在${item.stage ? stages[item.stage] : "处理资料"}，可以离开本页。`
+                                        ? `正在${item.stage ? (item.generateExercises === false && item.stage !== "parse" ? "保存原件" : stages[item.stage]) : "处理资料"}，可以离开本页。`
                                         : item.state === "queued"
                                           ? "等待服务器处理，无需保持页面打开。"
                                         : item.state === "unknown"
@@ -1323,7 +1392,9 @@ export function ProcessingQueue({
                                     : "确认归档"}
                                 </Button>
                               )}
-                            {item.state === "failed" &&
+                            {(item.state === "failed" ||
+                              item.state === "paused" ||
+                              item.state === "unknown") &&
                               item.parseProgress &&
                               item.errorCode !== "RECLAIMED" && (
                                 <Button
@@ -1463,15 +1534,13 @@ export function ProcessingQueue({
                                 : "原件已按提交时的课程归档，可查看详情与原件。"}
                             </p>
                           )}
-                          <details
-                            className="processing-item-details"
-                            open={
+                          <QueueItemDetails
+                            initialOpen={
                               detailsOpen.current.has(item.intakeId) ||
                               (item.state === "deleted" &&
                                 !detailsClosed.current.has(item.intakeId))
                             }
-                            onToggle={(event) => {
-                              const open = event.currentTarget.open;
+                            onToggle={(open) => {
                               if (open) {
                                 detailsOpen.current.add(item.intakeId);
                                 detailsClosed.current.delete(item.intakeId);
@@ -1479,7 +1548,6 @@ export function ProcessingQueue({
                                 detailsOpen.current.delete(item.intakeId);
                                 detailsClosed.current.add(item.intakeId);
                               }
-                              setDetailsEpoch((value) => value + 1);
                             }}
                           >
                             <summary>
@@ -1606,7 +1674,7 @@ export function ProcessingQueue({
                                   />
                                 </section>
                               )}
-                          </details>
+                          </QueueItemDetails>
                         </div>
                       </li>
                     ))}

@@ -123,7 +123,7 @@ function fixture(states = []) {
   return { context, operations, effects, requests, intervals, listeners };
 }
 
-test("polling runs every two seconds only for queued or processing items, and cleanup stops it", async () => {
+test("polling runs every six seconds only for queued or processing items, and cleanup stops it", async () => {
   for (const state of [
     "queued",
     "processing",
@@ -144,13 +144,17 @@ test("polling runs every two seconds only for queued or processing items, and cl
     );
     if (["queued", "processing"].includes(state)) {
       const interval = f.intervals.get(1);
-      assert.equal(interval.delay, 2000);
+      assert.equal(interval.delay, 6000);
       f.context.document.visibilityState = "hidden";
-      interval.fn();
+      f.listeners.get("visibilitychange")();
       assert.equal(f.requests.length, 0);
+      const hidden = [...f.intervals.values()].at(-1);
+      assert.equal(hidden.delay, 30000);
+      hidden.fn();
+      assert.equal(f.requests.length, 1, "hidden pages still poll at a lower rate");
       f.context.document.visibilityState = "visible";
-      interval.fn();
-      interval.fn();
+      f.listeners.get("visibilitychange")();
+      hidden.fn();
       assert.equal(f.requests.length, 1, "in-flight reads are coalesced");
       f.requests[0].resolve({ items: [{ state: "archived", intakeId: "0" }] });
       await tick();

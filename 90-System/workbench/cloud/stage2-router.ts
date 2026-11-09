@@ -35,6 +35,7 @@ import {
   followupHistoryCursorSchema,
 } from "../lib/learning/domain";
 import { IntakeError, uploadResourceErrorHeaders } from "../lib/intake/errors";
+import { queueResponseTiming } from "./intake/timing";
 import { DailyUsageError } from "./intake/daily-usage";
 import { AccessError } from "./access/grants";
 import type { PrivateLearningService } from "./learning/service";
@@ -1385,11 +1386,14 @@ async function dispatch(
       const response = json(body);
       try {
         const elapsed = performance.now() - started;
-        if (Number.isFinite(elapsed))
+        if (Number.isFinite(elapsed)) {
+          const total = `queue;dur=${Math.round(Math.min(86_400_000, Math.max(0, elapsed)) * 1000) / 1000}`;
+          const extra = queueResponseTiming.get(page);
           response.headers.set(
             "Server-Timing",
-            `queue;dur=${Math.round(Math.min(86_400_000, Math.max(0, elapsed)) * 1000) / 1000}`,
+            extra ? `${total}, ${extra}` : total,
           );
+        }
       } catch {
         /* Frozen headers keep the queue payload. */
       }
