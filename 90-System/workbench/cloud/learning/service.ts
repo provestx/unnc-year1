@@ -99,9 +99,8 @@ export class PrivateLearningService {
       values.push(task);
       byId.set(id, values);
     }
-    const readEvidence = this.deps.repository.taskDeadlineEvidence;
     const evidence = await timeLearning("deadline_evidence", () =>
-      readEvidence(ownerId, [...byId.keys()]),
+      this.deps.repository.taskDeadlineEvidence!(ownerId, [...byId.keys()]),
     );
     const grouped = new Map<string, string[]>();
     for (const row of evidence.rows) {
