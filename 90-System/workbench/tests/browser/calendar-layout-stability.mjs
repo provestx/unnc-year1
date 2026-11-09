@@ -42,6 +42,11 @@ test("month grids reserve six rows and the new sidebar animation respects reduce
         await height(42),
         `calendar height at ${width}px`,
       );
+      const compact = await height(42);
+      assert.ok(
+        compact < 420,
+        `calendar month stays compact at ${width}px, got ${compact}px`,
+      );
     }
     await page.emulateMedia({ reducedMotion: "reduce" });
     const reduced = await page
