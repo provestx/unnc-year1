@@ -4647,12 +4647,12 @@ export class IntakeService implements IntakePort {
         )
       : null;
     if (regenerate) {
-      if (
-        !source ||
-        source.row.intakeId !== input.intakeId ||
-        !source.pages.some((page) => page.text.trim())
-      )
+      if (!source || source.row.intakeId !== input.intakeId)
         throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+      // The original is present and owned. Empty text is not a missing file:
+      // question generation needs a later OCR pass instead of a permission denial.
+      if (!source.pages.some((page) => page.text.trim()))
+        throw new IntakeError("NO_PAGE_TEXT", 409);
       if (
         !(await this.originalVerified(
           source.original.original,

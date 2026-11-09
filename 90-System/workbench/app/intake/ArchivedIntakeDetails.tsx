@@ -9,6 +9,7 @@ export function ArchivedIntakeDetails({
   csrfToken,
   onPractice,
   onMaterial,
+  archivedCourseId,
 }: {
   status: IntakeStatus;
   accountId: string;
@@ -16,15 +17,19 @@ export function ArchivedIntakeDetails({
   csrfToken: string;
   onPractice?: (materialVersionId: string) => void;
   onMaterial?: (materialVersionId: string, courseId?: string) => void;
+  archivedCourseId?: string;
 }) {
   const receipt = status.receipt;
   const version = receipt?.materialVersionId;
   if (!version)
     return <p role="alert">归档记录缺少可核对的资料引用，请关闭后重新读取。</p>;
   const classification = status.draft?.value.classification;
-  const course = courses.find(
+  const confirmed = courses.find(
     (item) => item.courseId === classification?.courseId,
   );
+  const selected = courses.find((item) => item.courseId === archivedCourseId);
+  const archived = confirmed ?? selected;
+  const courseId = archived?.courseId;
   return (
     <section className="archived-intake-details" aria-label="已归档资料详情">
       <p role="status">资料已归档，当前为只读详情。</p>
@@ -35,7 +40,7 @@ export function ArchivedIntakeDetails({
           </button>
         )}
         {onMaterial && (
-          <button type="button" onClick={() => onMaterial(version)}>
+          <button type="button" onClick={() => onMaterial(version, courseId)}>
             查看这份课程资料
           </button>
         )}
@@ -46,8 +51,14 @@ export function ArchivedIntakeDetails({
           : "已归档课件"}
       </h3>
       <dl>
-        <dt>识别时关联课程（当前名称）</dt>
-        <dd>{course?.name ?? "课程信息未提供"}</dd>
+        <dt>归档课程</dt>
+        <dd>{archived?.name ?? "课程信息未提供"}</dd>
+        {selected && confirmed && selected.courseId !== confirmed.courseId && (
+          <>
+            <dt>上传时选择的课程</dt>
+            <dd>{selected.name}</dd>
+          </>
+        )}
         <dt>归档时间</dt>
         <dd>
           {receipt?.committedAt

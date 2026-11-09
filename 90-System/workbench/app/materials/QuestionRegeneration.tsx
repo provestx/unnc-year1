@@ -23,6 +23,8 @@ const failures: Record<string, string> = {
     "此资料的确认状态暂不支持补题。已保存资料和待办保留，请返回资料列表核对。",
   SOURCE_UNAVAILABLE:
     "原件当前不可用于补题。已保存资料和待办保留，请返回资料列表核对。",
+  NO_PAGE_TEXT:
+    "这份资料没有可提取的文字，不能直接生成练习题。可以补识别：页面截图会交给 AI，原件会保留。",
 };
 
 type Props = {
@@ -318,9 +320,19 @@ function BoundQuestionRegeneration(props: Props) {
         const sourceRejected =
           !checking &&
           failure instanceof IntakeClientError &&
-          failure.code === "SOURCE_UNAVAILABLE";
+          (failure.code === "SOURCE_UNAVAILABLE" ||
+            failure.code === "NO_PAGE_TEXT");
         if (sourceRejected) rememberOperation(null);
-        if (sourceRejected) {
+        if (
+          failure instanceof IntakeClientError &&
+          failure.code === "NO_PAGE_TEXT"
+        )
+          setNeedsOcr(true);
+        else if (
+          !checking &&
+          failure instanceof IntakeClientError &&
+          failure.code === "SOURCE_UNAVAILABLE"
+        ) {
           void archivedOcrStatus({
             materialVersionId,
             csrfToken,

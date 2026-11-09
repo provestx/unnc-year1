@@ -1098,6 +1098,7 @@ export type ErrorCode =
   | "RECLAIMED"
   | "UNAVAILABLE"
   | "SOURCE_UNAVAILABLE"
+  | "NO_PAGE_TEXT"
   | "GRADE_UNCERTAIN"
   | "ARCHIVE_BLOCKED";
 export type ContractError = {
