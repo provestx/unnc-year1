@@ -437,7 +437,9 @@ export class D1LearningRepository implements LearningRepository {
       )
       .bind(ownerId, basis.sessionId, basis.answerId)
       .first<{ sessionId: string }>();
-    return row && uuid.safeParse(row.sessionId).success ? row.sessionId : null;
+    if (!row) return null;
+    if (!uuid.safeParse(row.sessionId).success) throw unavailable();
+    return row.sessionId;
   }
   async hasActiveFollowup(
     ownerId: string,

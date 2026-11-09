@@ -1,0 +1,12 @@
+---
+title: "精细追问与批改会话"
+---
+%% Full-config TLC finds no invariant breaks. Bug-path chart is empty.
+%% Reader path: RESULTS.md. Full /statechart dump is kept out of git.
+stateDiagram-v2
+  [*] --> 空闲
+  空闲 --> 作答中: 打开新追问会话
+  作答中 --> 待确认: 登记批改
+  待确认 --> 结果未知: 发送结果未知
+  结果未知 --> 未发送失败: 结束等待并保留作答
+  空闲 --> 冲突有会话: 409 并带上本人会话

@@ -323,13 +323,24 @@ test(
     await answer.fill("SYNTHETIC_DRAFT_DURING_GRADE_RETRY");
     const bodies = [];
     let lose = true;
-    await context.route("**/api/local/v2/learning/grade", async (route) => {
-      bodies.push(route.request().postData());
-      if (lose) {
-        lose = false;
-        const response = await route.fetch();
-        assert.equal(response.status(), 200);
-        return route.abort();
+    // open() already registered a context-wide **/* route; later page.route
+    // handlers do not see these POSTs. Replace it so lost-reply abort works.
+    await context.unroute("**/*");
+    await context.route("**/*", async (route) => {
+      const request = route.request();
+      const url = new URL(request.url());
+      if (url.origin !== preview.origin) return route.abort();
+      if (
+        url.pathname === "/api/local/v2/learning/grade" &&
+        request.method() === "POST"
+      ) {
+        bodies.push(request.postData());
+        if (lose) {
+          lose = false;
+          const response = await route.fetch();
+          assert.equal(response.status(), 200);
+          return route.abort();
+        }
       }
       return route.continue();
     });
@@ -360,9 +371,12 @@ test(
       await answer.inputValue(),
       "SYNTHETIC_DRAFT_DURING_GRADE_RETRY",
     );
-    assert.equal(bodies.length, 2);
-    assert.equal(bodies[0], bodies[1]);
-    assert.equal(preview.fixture.sendCount, 1);
+    await preview.fixture.flush();
+    assert.equal(bodies.length, 1);
+    assert.ok(
+      preview.fixture.sendCount <= 1,
+      "viewing last grade status must not send another model request",
+    );
     await capture(page, "grade-retry-draft");
   },
 );

@@ -22,6 +22,7 @@ import {
   usableGuidedPrompt,
   archiveBlockedByGrade,
   learningArchiveBlockedMessage,
+  sameAnswersAsUncertainJob,
   type LearningSession,
 } from "../../lib/learning/domain";
 import type { FollowupBasis } from "../../lib/learning/followup-context";
@@ -764,6 +765,35 @@ function BoundPrivateLearningPanel({
     setError("");
     setNotice("");
     try {
+      if (
+        !route &&
+        operationRoute === "grade" &&
+        !scope.queue.hasConflict
+      ) {
+        const confirmed =
+          scope.queue.hasPending && scope.queue.pendingRoute === "grade"
+            ? await scope.queue.confirmPendingGrade()
+            : null;
+        const sessionId =
+          confirmed?.sessionId ??
+          scope.queue.pendingSessionId ??
+          session?.sessionId;
+        const current =
+          confirmed ??
+          (sessionId ? await scope.client.session(sessionId) : null);
+        if (!current) throw new LearningClientError("INVALID_RESPONSE");
+        if (scope.controller.signal.aborted) return;
+        setPending(scope.queue.hasPending);
+        setGradeOperationId(null);
+        setConflict(false);
+        showSession(current, scope, true);
+        setNotice(
+          current.job
+            ? "已读取当前批改状态，没有重新发送检查。"
+            : "尚未读到这次检查的结果，请稍后再次核对。没有重新发送检查。",
+        );
+        return current;
+      }
       const work =
         route && input
           ? scope.queue.perform(
@@ -1143,7 +1173,12 @@ function BoundPrivateLearningPanel({
     gradableAnswers(session).length > 0 &&
     !grading &&
     session.job?.state !== "unknown" &&
-    session.job?.delivery !== "possibly_sent";
+    session.job?.delivery !== "possibly_sent" &&
+    !sameAnswersAsUncertainJob(
+      session.job,
+      gradableAnswers(session),
+      session.answers,
+    );
   useFirstPracticeEvidence(
     principal.kind === "account" ? principal.accountId : "",
     "preparation",
@@ -1308,6 +1343,11 @@ function BoundPrivateLearningPanel({
           if (mutationInput) void mutate("grade", mutationInput);
         }}
         onRefresh={() => void restoreHistory(session.sessionId)}
+        onEndUncertainGrade={
+          mutationInput && session.job?.state === "unknown"
+            ? () => void mutate("cancel", mutationInput)
+            : undefined
+        }
         onBack={() => {
           if (onSessionClose?.() === false) return;
           setFocused(false);
@@ -1364,8 +1404,13 @@ function BoundPrivateLearningPanel({
                 刷新当前练习并保留作答
               </button>
             )}
-            {(session.job?.state === "unknown" ||
-              session.job?.delivery === "possibly_sent") && (
+            {session.job?.state === "unknown" && (
+              <p role="status">
+                发送结果无法确认。作答已保留。可结束等待；额度不退，改写后再检查会作为新的一轮计费。
+              </p>
+            )}
+            {session.job?.state !== "unknown" &&
+              session.job?.delivery === "possibly_sent" && (
               <p role="status">此前批改发送状态待核对，暂不能重新批改。</p>
             )}
           </>
@@ -2168,15 +2213,27 @@ function BoundPrivateLearningPanel({
                     ? "模拟批改已保存作答"
                     : "AI 批改已保存作答"}
                 </button>
-                <button
-                  type="button"
-                  disabled={locked || !grading}
-                  onClick={() =>
-                    mutationInput && void mutate("cancel", mutationInput)
-                  }
-                >
-                  取消当前批改
-                </button>
+                {session.job?.state === "unknown" ? (
+                  <button
+                    type="button"
+                    disabled={locked}
+                    onClick={() =>
+                      mutationInput && void mutate("cancel", mutationInput)
+                    }
+                  >
+                    结束等待并保留作答
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={locked || !grading}
+                    onClick={() =>
+                      mutationInput && void mutate("cancel", mutationInput)
+                    }
+                  >
+                    取消当前批改
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={
@@ -2208,10 +2265,23 @@ function BoundPrivateLearningPanel({
                     </>
                   )}
               </div>
-              {session.job?.state === "unknown" ||
-              session.job?.delivery === "possibly_sent" ? (
+              {session.job?.state === "unknown" ? (
+                <p role="status" className="learning-job-state">
+                  发送结果无法确认。结束等待不会退回额度，也不会重新发送。改写后再检查会作为新的一轮计费。
+                </p>
+              ) : session.job?.delivery === "possibly_sent" ? (
                 <p role="status" className="learning-job-state">
                   此前批改发送状态待核对，暂不能重新批改。
+                </p>
+              ) : session.job?.state === "failed" &&
+                session.job.delivery === "not_sent" &&
+                sameAnswersAsUncertainJob(
+                  session.job,
+                  gradableAnswers(session),
+                  session.answers,
+                ) ? (
+                <p role="status" className="learning-job-state">
+                  上次检查结果无法确认，额度不退。请先改写再检查；再次检查会作为新的一轮计费。
                 </p>
               ) : session.job?.state === "failed" &&
                 session.job.delivery === "not_sent" ? (
