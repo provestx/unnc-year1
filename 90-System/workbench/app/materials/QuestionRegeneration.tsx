@@ -7,6 +7,7 @@ import {
   regenerateQuestions,
   reconcileQuestionGeneration,
   recoverCapturedQuestions,
+  unstoredQuestionOperation,
 } from "../../lib/materials/question-client";
 import { IntakeClientError } from "../../lib/intake/client";
 import { createLearningClient } from "../../lib/learning/client";
@@ -82,15 +83,19 @@ function BoundQuestionRegeneration(props: Props) {
   >("loading");
   const [readRetry, setReadRetry] = useState(0);
   const operationKey = `question-generation:${accountId}:${materialVersionId}`;
+  const confirmed = useRef(false);
+  const reconcileOnly = useRef(false);
   const rememberOperation = useCallback(
-    (id: string | null) => {
+    (id: string | null, persist = true) => {
       operation.current = id;
+      confirmed.current = Boolean(id && persist);
+      if (!id || persist) reconcileOnly.current = false;
       try {
-        if (id) localStorage.setItem(operationKey, id);
+        if (id && persist) localStorage.setItem(operationKey, id);
         else localStorage.removeItem(operationKey);
       } catch {}
       try {
-        if (id) sessionStorage.setItem(operationKey, id);
+        if (id && persist) sessionStorage.setItem(operationKey, id);
         else sessionStorage.removeItem(operationKey);
       } catch {}
     },
@@ -110,6 +115,7 @@ function BoundQuestionRegeneration(props: Props) {
         } catch {}
       if (uuid.safeParse(id).success) {
         operation.current = id;
+        confirmed.current = true;
         setPending(true);
         setMessage("上次生成的结果还不确定，请点击下方按钮查看进度。");
       }
@@ -201,9 +207,14 @@ function BoundQuestionRegeneration(props: Props) {
     running.current = true;
     setBusy(true);
     setMessage("");
-    const checking = operation.current !== null;
+    const checking =
+      (confirmed.current || reconcileOnly.current) &&
+      operation.current !== null;
     setCheckingResult(checking);
-    if (!operation.current) rememberOperation(crypto.randomUUID());
+    if (!operation.current) {
+      operation.current = crypto.randomUUID();
+      confirmed.current = false;
+    }
     try {
       const input = {
         accountId,
@@ -229,7 +240,12 @@ function BoundQuestionRegeneration(props: Props) {
             );
             try {
               return await reconcileQuestionGeneration(input);
-            } catch {
+            } catch (reconcileFailure) {
+              if (
+                reconcileFailure instanceof IntakeClientError &&
+                reconcileFailure.code === "NOT_FOUND"
+              )
+                throw reconcileFailure;
               throw failure;
             }
           });
@@ -317,6 +333,26 @@ function BoundQuestionRegeneration(props: Props) {
       }
     } catch (failure) {
       if (!controller.signal.aborted) {
+        const missing =
+          failure instanceof IntakeClientError && failure.code === "NOT_FOUND";
+        if (missing) {
+          const decision = unstoredQuestionOperation(checking);
+          const retryId = decision.reuseUnconfirmedId
+            ? operation.current
+            : null;
+          rememberOperation(null, false);
+          if (retryId) {
+            operation.current = retryId;
+            confirmed.current = false;
+          }
+          reconcileOnly.current = false;
+          setPending(false);
+          setCheckingResult(false);
+          setMessage(
+            "这次生成还没有写入，可以重新生成。未入库的进度不会再卡住，也不会重复扣已有额度。",
+          );
+          return;
+        }
         const sourceRejected =
           !checking &&
           failure instanceof IntakeClientError &&
@@ -343,6 +379,7 @@ function BoundQuestionRegeneration(props: Props) {
             })
             .catch(() => {});
         }
+        if (!sourceRejected) reconcileOnly.current = Boolean(operation.current);
         setPending(!sourceRejected);
         setMessage(
           (failure instanceof IntakeClientError && failures[failure.code]) ||

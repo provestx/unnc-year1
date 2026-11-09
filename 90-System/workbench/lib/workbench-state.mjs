@@ -1,5 +1,14 @@
 // Only reading/navigation state belongs in a location link. Answers and credentials
 // stay in the editor; opaque history IDs are checked by the authenticated API.
+// pcourse is the current recall-practice course filter, not a retired route.
+export function isRetiredPracticeEntry(pathname, search) {
+  const query = new URLSearchParams(
+    search.startsWith("?") ? search.slice(1) : search,
+  );
+  return (
+    pathname === "/practice/mastery" || query.get("previous") === "practice"
+  );
+}
 export const locationDefaults = {
   view: "today",
   mode: "recall",

@@ -35,6 +35,7 @@ const coursesSchema = z.object({
 const courseLabel = (course: { code: string; name: string }) =>
   [course.code.trim(), course.name].filter(Boolean).join(" · ");
 import {
+  monitorReadMessage,
   pendingLabels,
   projectMonitorMaterial,
 } from "../../lib/learning/monitor-view";
@@ -58,7 +59,10 @@ const discardIdentityFailure = (error: unknown) =>
   error instanceof PrivateReadScopeError ||
   (error instanceof Error &&
     "status" in error &&
-    (error.status === 401 || error.status === 403));
+    (error.status === 401 ||
+      (error.status === 403 &&
+        "code" in error &&
+        error.code === "FORBIDDEN")));
 
 async function loadMonitor(
   accountId: string,
@@ -81,8 +85,21 @@ async function loadMonitor(
     scope,
     () => (signal.aborted ? null : scope),
   );
-  if (!response.ok)
-    throw Object.assign(new Error("read failed"), { status: response.status });
+  if (!response.ok) {
+    let code = "";
+    try {
+      const body = (await response.clone().json()) as {
+        error?: { code?: string };
+      };
+      code = body.error?.code ?? "";
+    } catch {
+      code = "";
+    }
+    throw Object.assign(new Error(monitorReadMessage(response.status, code)), {
+      status: response.status,
+      code,
+    });
+  }
   return z
     .object({
       contractVersion: z.literal("unnc-stage2-v1"),
@@ -246,8 +263,13 @@ export function CourseMonitor({
   const result = monitorRead.value ?? null;
   const courses = courseRead.value ?? [];
   const loading = monitorRead.loading || courseRead.loading;
-  const error =
-    monitorRead.error || courseRead.error ? "掌握情况读取失败，请重试。" : "";
+  const error = monitorRead.error
+    ? monitorRead.error instanceof Error && monitorRead.error.message
+      ? monitorRead.error.message
+      : monitorReadMessage(0)
+    : courseRead.error
+      ? monitorReadMessage(0)
+      : "";
   const projected = result?.materials.map(projectMonitorMaterial) ?? [];
   const unassigned = "UNASSIGNED";
   const courseFor = (id: string | null) =>

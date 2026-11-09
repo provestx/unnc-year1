@@ -23,7 +23,10 @@ import {
   type NavigationTransition,
 } from "@/hooks/use-workbench-location";
 import { LeavePromptCoordinator } from "@/lib/leave-prompt.mjs";
-import { taskRouteId } from "@/lib/workbench-state.mjs";
+import {
+  isRetiredPracticeEntry,
+  taskRouteId,
+} from "@/lib/workbench-state.mjs";
 import {
   BookOpen,
   CalendarDays,
@@ -270,11 +273,9 @@ function WorkbenchContent() {
   // Capture the retired entry before navigation normalizes its query string.
   const [retiredPracticeEntry] = useState(() => {
     if (typeof window === "undefined") return false;
-    const query = new URLSearchParams(window.location.search);
-    return (
-      window.location.pathname === "/practice/mastery" ||
-      query.has("pcourse") ||
-      query.get("previous") === "practice"
+    return isRetiredPracticeEntry(
+      window.location.pathname,
+      window.location.search,
     );
   });
   const [data, setData] = useState<Data | null>(null),

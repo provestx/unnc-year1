@@ -1438,3 +1438,41 @@ test("untrusted imported snapshot metadata cannot invent a review link", async (
   await overlaySiteTasks(env, data, scope);
   assert.equal(data.tasks[0].reviewLink, undefined);
 });
+
+test("owner tasks stay readable when manual material links are not migrated", async () => {
+  sql.exec("DROP TABLE IF EXISTS task_manual_material_unlinks");
+  sql.exec("DROP TABLE task_manual_material_links");
+  const scope = { ownerId: aliceId, source: "provided" };
+  const data = structuredClone(snapshot);
+  data.storageMode = "cloud";
+  data.tasks = [
+    {
+      ...snapshot.tasks[0],
+      id: "ALICE_READY",
+      notion: "",
+      course: "CALC",
+    },
+  ];
+  await overlaySiteTasks(env, data, scope);
+  assert.equal(data.taskSync.authority, "website");
+  assert.equal(data.taskSync.schemaReady, true);
+  assert.equal(data.tasks[0].id, "ALICE_READY");
+  const saved = await saveSiteTask(
+    env,
+    data,
+    {
+      opId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      kind: "create",
+      patch: {
+        title: "Synthetic task without the link table",
+        type: "事务",
+        due: "2026-10-20",
+        courseIds: [],
+        optional: false,
+        completed: false,
+      },
+    },
+    scope,
+  );
+  assert.equal(saved.saved, true);
+});

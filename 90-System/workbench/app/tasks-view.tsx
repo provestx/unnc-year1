@@ -120,11 +120,14 @@ export function TasksView({
       data.userRole === "preview" ||
       accountPreview ||
       (!stage2Write && data.previewDisabled?.includes("tasks-write") === true),
-    ready =
-      !data.readWarnings?.some((warning) => warning.area === "device-cache") &&
+    storageReady =
       data.storageMode === "cloud" &&
       data.taskSync?.authority === "website" &&
-      data.taskSync.schemaReady,
+      data.taskSync.schemaReady === true,
+    showingDeviceCache = data.readWarnings?.some(
+      (warning) => warning.area === "device-cache",
+    ),
+    ready = storageReady && !showingDeviceCache,
     canWrite = !preview && (stage2Write || data.userRole === "admin") && ready;
   const mode = location.tview,
     filter = location.tcourse,
@@ -883,9 +886,14 @@ export function TasksView({
           </Button>
         </div>
       </div>
-      {!preview && !ready && (
+      {!preview && !storageReady && (
         <p className="sync-warning">
           网站任务存储暂不可用，当前只读展示已有任务。请稍后刷新重试。
+        </p>
+      )}
+      {!preview && storageReady && showingDeviceCache && (
+        <p className="sync-warning" role="status">
+          正在核对最新任务。已保存的任务仍可查看，核对完成前暂不新增。
         </p>
       )}
       {preview && (

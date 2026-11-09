@@ -30,6 +30,7 @@ const {
   regenerateQuestions,
   readQuestionGenerationStatus,
   reconcileQuestionGeneration,
+  unstoredQuestionOperation,
 } = await import(pathToFileURL(path.join(temp, "client.mjs")));
 const ids = Array.from(
   { length: 8 },
@@ -304,6 +305,16 @@ test("404 remains unresolved after one GET and does not start an intent", async 
     code: "NOT_FOUND",
   });
   assert.equal(calls, 1);
+});
+test("an unstored question operation is not kept as pending progress", () => {
+  assert.deepEqual(unstoredQuestionOperation(false), {
+    pending: false,
+    reuseUnconfirmedId: true,
+  });
+  assert.deepEqual(unstoredQuestionOperation(true), {
+    pending: false,
+    reuseUnconfirmedId: false,
+  });
 });
 test("abort between polls prevents every later GET", async (t) => {
   const scope = new AbortController();
