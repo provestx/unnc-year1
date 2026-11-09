@@ -57,7 +57,7 @@ export function CoursePicker({
             <h2>{course.name}</h2>
             {code &&
               code.toLowerCase() !== course.name.trim().toLowerCase() && (
-                <span className="course-picker-code">{code}</span>
+                <span className="course-picker-code">课程代码 {code}</span>
               )}
             {course.semester && <span>{course.semester}</span>}
             <span className="course-picker-action">

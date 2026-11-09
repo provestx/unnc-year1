@@ -4,6 +4,7 @@ import { MaterialNameEditor } from "./MaterialNameEditor";
 
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { z } from "zod";
+import { Lock } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import {
   personalOriginalSchema,
@@ -207,97 +208,177 @@ export function MaterialActionsCard({
       ? "当前练习入口不可用"
       : "已选定此资料";
   return (
-    <aside
-      ref={dialog}
-      className="material-actions-card"
-      data-understanding={detail === "understanding" || undefined}
-      data-reading={
-        (detail === "understanding" &&
-          !!material.originalId &&
-          /\.pdf$/i.test(material.filename)) ||
-        undefined
-      }
-      aria-labelledby="material-actions-title"
-      role="dialog"
-      aria-modal="false"
-      onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          event.preventDefault();
-          event.stopPropagation();
-          close();
-        }
-      }}
-    >
-      <header>
-        <div>
-          <p>资料操作</p>
-          <h3 id="material-actions-title" ref={heading} tabIndex={-1}>
-            {displayName}
-          </h3>
-        </div>
-        <Button
-          variant="ghost"
-          disabled={opening}
-          aria-label="关闭资料操作"
-          onClick={close}
-        >
-          关闭
-        </Button>
-      </header>
-      <MaterialNameEditor
-        materialVersionId={material.materialVersionId}
-        csrfToken={csrfToken}
-        scopeKey={principal.accountId ?? ""}
-        disabled={lifecycleBusy || withdrawn}
-        onProtectionChange={(active, contents) => {
-          setNameLocked(active);
-          protect(active, contents);
-        }}
-        onChanged={(view) => {
-          setDisplayName(view.displayName);
-          onChanged();
-        }}
+    <>
+      <button
+        type="button"
+        className="material-actions-scrim"
+        aria-label="关闭资料"
+        onClick={close}
       />
-      <p className="material-course-name">{courseName ?? "课程归属尚未确认"}</p>
-      <p className="material-upload-time">
-        上传时间：
-        {material.uploadedAt ? (
-          <time dateTime={material.uploadedAt}>
-            {new Date(material.uploadedAt).toLocaleString("zh-CN", {
-              timeZone: "Asia/Shanghai",
-            })}
-          </time>
-        ) : (
-          "暂未提供"
-        )}
-      </p>
-      <div className="material-fixed-actions" aria-label="此资料的操作">
-        <div>
-          {material.originalId ? (
-            <a
-              className="material-open-action"
-              href={
-                "/api/local/v2/materials/original?originalId=" +
-                encodeURIComponent(material.originalId)
-              }
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              打开资料
-            </a>
+      <aside
+        ref={dialog}
+        className="material-actions-card"
+        data-understanding={detail === "understanding" || undefined}
+        data-reading={
+          (detail === "understanding" &&
+            !!material.originalId &&
+            /\.pdf$/i.test(material.filename)) ||
+          undefined
+        }
+        aria-labelledby="material-actions-title"
+        role="dialog"
+        aria-modal="false"
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            close();
+          }
+        }}
+      >
+        <header>
+          <div>
+            <p>资料操作</p>
+            <h3 id="material-actions-title" ref={heading} tabIndex={-1}>
+              {displayName}
+            </h3>
+          </div>
+          <Button
+            variant="ghost"
+            disabled={opening}
+            aria-label="关闭资料操作"
+            onClick={close}
+          >
+            关闭
+          </Button>
+        </header>
+        <MaterialNameEditor
+          materialVersionId={material.materialVersionId}
+          csrfToken={csrfToken}
+          scopeKey={principal.accountId ?? ""}
+          disabled={lifecycleBusy || withdrawn}
+          onProtectionChange={(active, contents) => {
+            setNameLocked(active);
+            protect(active, contents);
+          }}
+          onChanged={(view) => {
+            setDisplayName(view.displayName);
+            onChanged();
+          }}
+        />
+        <p className="material-course-name">
+          {courseName ?? "课程归属尚未确认"}
+        </p>
+        <p className="material-upload-time">
+          上传时间：
+          {material.uploadedAt ? (
+            <time dateTime={material.uploadedAt}>
+              {new Date(material.uploadedAt).toLocaleString("zh-CN", {
+                timeZone: "Asia/Shanghai",
+              })}
+            </time>
           ) : (
+            "暂未提供"
+          )}
+        </p>
+        <div className="material-fixed-actions" aria-label="此资料的操作">
+          <div>
+            {material.originalId ? (
+              <a
+                className="material-open-action material-action-primary"
+                href={
+                  "/api/local/v2/materials/original?originalId=" +
+                  encodeURIComponent(material.originalId)
+                }
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                打开资料
+              </a>
+            ) : (
+              <Button
+                className="material-action-primary"
+                disabled={opening}
+                aria-busy={opening}
+                onClick={() => void open()}
+              >
+                打开资料
+              </Button>
+            )}
+            <small>{opening ? "正在打开原件…" : "查看本人上传的原件"}</small>
+          </div>
+          <div>
+            <Button
+              className={practiceReady ? "material-action-primary" : undefined}
+              variant={practiceReady ? "default" : "outline"}
+              disabled={!practiceReady}
+              title={practiceReady ? undefined : practiceReason}
+              onClick={() => practice("recall")}
+            >
+              {!practiceReady && <Lock aria-hidden="true" size={14} />}
+              去练习
+            </Button>
+            <small>{practiceReason}</small>
+          </div>
+          <div>
             <Button
               variant="outline"
-              disabled={opening}
-              aria-busy={opening}
-              onClick={() => void open()}
+              disabled={!practiceReady}
+              title={practiceReady ? undefined : practiceReason}
+              onClick={() => practice("drill")}
             >
-              打开资料
+              {!practiceReady && <Lock aria-hidden="true" size={14} />}
+              去精细追问
             </Button>
+            <small>
+              {practiceReady ? "查看此资料可用的追问" : practiceReason}
+            </small>
+          </div>
+          <div>
+            <Button
+              variant="outline"
+              disabled={!learningEnabled}
+              onClick={() => chooseDetail("history")}
+            >
+              查看相关练习记录
+            </Button>
+            <small>
+              {learningEnabled ? "只显示此资料的记录" : "当前记录入口不可用"}
+            </small>
+          </div>
+          {learningEnabled && (
+            <div>
+              <Button
+                variant="outline"
+                disabled={withdrawn}
+                onClick={() => chooseDetail("understanding")}
+              >
+                帮我理解
+              </Button>
+              <small>围绕当前资料提问与检查理解</small>
+            </div>
           )}
-          <small>{opening ? "正在打开原件…" : "查看本人上传的原件"}</small>
+          {onMastery && (
+            <div>
+              <Button
+                variant="outline"
+                disabled={!learningEnabled}
+                onClick={() => {
+                  if (!canLeaveDetail()) return;
+                  onMastery(
+                    material.materialVersionId,
+                    material.courseId ?? undefined,
+                  );
+                  onClose();
+                }}
+              >
+                查看掌握情况
+              </Button>
+              <small>查看此资料的作答证据与缺漏</small>
+            </div>
+          )}
         </div>
-        <div>
+        <div className="material-danger-zone">
           {lifecycleEnabled ? (
             <MaterialLifecyclePanel
               compact
@@ -344,158 +425,94 @@ export function MaterialActionsCard({
             />
           ) : (
             <>
-              <Button variant="outline" disabled>
+              <Button variant="outline" disabled title="当前不可删除">
+                <Lock aria-hidden="true" size={14} />
                 删除资料
               </Button>
               <small>当前不可删除</small>
             </>
           )}
         </div>
-        <div>
-          <Button
-            variant="outline"
-            disabled={!practiceReady}
-            onClick={() => practice("recall")}
-          >
-            去练习
-          </Button>
-          <small>{practiceReason}</small>
-        </div>
-        <div>
-          <Button
-            variant="outline"
-            disabled={!practiceReady}
-            onClick={() => practice("drill")}
-          >
-            去精细追问
-          </Button>
-          <small>
-            {practiceReady ? "查看此资料可用的追问" : practiceReason}
-          </small>
-        </div>
-        <div>
-          <Button
-            variant="outline"
-            disabled={!learningEnabled}
-            onClick={() => chooseDetail("history")}
-          >
-            查看相关练习记录
-          </Button>
-          <small>
-            {learningEnabled ? "只显示此资料的记录" : "当前记录入口不可用"}
-          </small>
-        </div>
-        {learningEnabled && (
-          <div>
-            <Button
-              variant="outline"
-              disabled={withdrawn}
-              onClick={() => chooseDetail("understanding")}
-            >
-              帮我理解
-            </Button>
-            <small>围绕当前资料提问与检查理解</small>
-          </div>
-        )}
-        {onMastery && (
-          <div>
-            <Button
-              variant="outline"
-              disabled={!learningEnabled}
-              onClick={() => {
-                if (!canLeaveDetail()) return;
-                onMastery(
-                  material.materialVersionId,
-                  material.courseId ?? undefined,
-                );
-                onClose();
-              }}
-            >
-              查看掌握情况
-            </Button>
-            <small>查看此资料的作答证据与缺漏</small>
-          </div>
-        )}
-      </div>
-      {error && <p role="alert">{error}</p>}
-      {notice && <p role="status">{notice}</p>}
-      {detail === "understanding" && (
-        <div hidden={withdrawn} className="material-understanding-workspace">
-          <div className="material-understanding-heading">
-            <Button
-              variant="ghost"
-              onClick={() => {
-                if (canLeaveDetail()) setDetail(null);
-              }}
-            >
-              返回资料操作
-            </Button>
-            <h3 ref={understandingHeading} tabIndex={-1}>
-              理解当前资料
-            </h3>
-          </div>
-          {material.originalId && /\.pdf$/i.test(material.filename) && (
-            <section
-              className="material-understanding-reader"
-              aria-label="对照课件"
-            >
-              <PdfReader
-                url={
-                  "/api/local/v2/materials/original?originalId=" +
-                  encodeURIComponent(material.originalId)
+        {error && <p role="alert">{error}</p>}
+        {notice && <p role="status">{notice}</p>}
+        {detail === "understanding" && (
+          <div hidden={withdrawn} className="material-understanding-workspace">
+            <div className="material-understanding-heading">
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  if (canLeaveDetail()) setDetail(null);
+                }}
+              >
+                返回资料操作
+              </Button>
+              <h3 ref={understandingHeading} tabIndex={-1}>
+                理解当前资料
+              </h3>
+            </div>
+            {material.originalId && /\.pdf$/i.test(material.filename) && (
+              <section
+                className="material-understanding-reader"
+                aria-label="对照课件"
+              >
+                <PdfReader
+                  url={
+                    "/api/local/v2/materials/original?originalId=" +
+                    encodeURIComponent(material.originalId)
+                  }
+                  name={displayName}
+                  page={readingPage}
+                  onPageChange={setReadingPage}
+                  expectedOwner={principal.accountId ?? undefined}
+                />
+              </section>
+            )}
+            <div className="material-understanding-conversation">
+              <MaterialUnderstanding
+                initialOpen
+                embedded
+                principal={principal}
+                csrfToken={csrfToken}
+                materialVersionId={material.materialVersionId}
+                materialName={displayName}
+                originalId={material.originalId ?? undefined}
+                mode={mode}
+                onViewRecord={onUnderstandingRecord}
+                onPrepareQuestions={
+                  onPractice &&
+                  principal.kind === "account" &&
+                  principal.capabilities.includes("own:uploads:write")
+                    ? () => practice("recall")
+                    : undefined
                 }
-                name={displayName}
-                page={readingPage}
-                onPageChange={setReadingPage}
-                expectedOwner={principal.accountId ?? undefined}
+                onProtectionChange={protectUnderstanding}
               />
-            </section>
-          )}
-          <div className="material-understanding-conversation">
-            <MaterialUnderstanding
-              initialOpen
-              embedded
-              principal={principal}
-              csrfToken={csrfToken}
-              materialVersionId={material.materialVersionId}
-              materialName={displayName}
-              originalId={material.originalId ?? undefined}
-              mode={mode}
-              onViewRecord={onUnderstandingRecord}
-              onPrepareQuestions={
-                onPractice &&
-                principal.kind === "account" &&
-                principal.capabilities.includes("own:uploads:write")
-                  ? () => practice("recall")
-                  : undefined
-              }
-              onProtectionChange={protectUnderstanding}
-            />
+            </div>
           </div>
-        </div>
-      )}
-      {detail === "history" && (
-        <PrivateLearningPanel
-          principal={principal}
-          csrfToken={csrfToken}
-          mode={mode}
-          presentation="history"
-          historyMaterialVersionId={material.materialVersionId}
-          onContinue={(id, recallMode) => {
-            onPractice?.(id, recallMode, material.materialVersionId);
-            onClose();
-          }}
-          onFollowup={
-            onFollowup
-              ? (basis) => {
-                  onFollowup(basis);
-                  onClose();
-                }
-              : undefined
-          }
-          onProtectionChange={protectHistory}
-        />
-      )}
-    </aside>
+        )}
+        {detail === "history" && (
+          <PrivateLearningPanel
+            principal={principal}
+            csrfToken={csrfToken}
+            mode={mode}
+            presentation="history"
+            historyMaterialVersionId={material.materialVersionId}
+            onContinue={(id, recallMode) => {
+              onPractice?.(id, recallMode, material.materialVersionId);
+              onClose();
+            }}
+            onFollowup={
+              onFollowup
+                ? (basis) => {
+                    onFollowup(basis);
+                    onClose();
+                  }
+                : undefined
+            }
+            onProtectionChange={protectHistory}
+          />
+        )}
+      </aside>
+    </>
   );
 }

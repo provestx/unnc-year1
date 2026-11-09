@@ -13,6 +13,7 @@ import {
 import { z } from "zod";
 import { BookOpen, ArrowRight, RefreshCw } from "lucide-react";
 import { Button } from "../../components/ui/button";
+import { ContentLoading } from "../../components/content-loading";
 import { StudyText } from "../../components/StudyText";
 import { uuid, type TrustedPrincipal } from "../../lib/stage2-contracts";
 import {
@@ -60,9 +61,7 @@ const discardIdentityFailure = (error: unknown) =>
   (error instanceof Error &&
     "status" in error &&
     (error.status === 401 ||
-      (error.status === 403 &&
-        "code" in error &&
-        error.code === "FORBIDDEN")));
+      (error.status === 403 && "code" in error && error.code === "FORBIDDEN")));
 
 async function loadMonitor(
   accountId: string,
@@ -388,11 +387,18 @@ export function CourseMonitor({
           刷新
         </Button>
       </header>
-      {loading && (
-        <p role="status">
-          {result ? "正在更新练习情况…" : "正在读取练习情况…"}
-        </p>
+      {loading && !result && (
+        <ContentLoading
+          label="正在读取练习情况…"
+          rows={3}
+          onRetry={() => {
+            forceCourseRead.current = true;
+            monitorRead.refresh();
+            courseRead.refresh();
+          }}
+        />
       )}
+      {loading && result && <p role="status">正在更新练习情况…</p>}
       {error && (
         <p role="alert">
           {error}
@@ -853,7 +859,7 @@ export function CourseMonitor({
           </details>
         </>
       )}
-      <Button variant="ghost" onClick={onHistory}>
+      <Button variant="outline" onClick={onHistory}>
         查看全部练习记录与报告
       </Button>
     </section>

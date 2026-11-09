@@ -1,0 +1,44 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import {
+  locationHref,
+  moduleRootLocation,
+  readLocation,
+} from "../lib/workbench-state.mjs";
+
+const source = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+
+test("admin maintenance lives on its own path", () => {
+  const root = moduleRootLocation("admin");
+  assert.equal(root.view, "admin");
+  assert.equal(locationHref(root), "/admin");
+  assert.equal(readLocation("", "/admin").view, "admin");
+  assert.equal(readLocation("?view=today", "/sync").view, "sync");
+});
+
+test("loading, course, and navigation shells use the agreed presentation", () => {
+  const page = source("../app/page.tsx");
+  const loading = source("../components/content-loading.tsx");
+  const courses = source("../app/courses-view.tsx");
+  const materials = source("../app/stage2-workspace.tsx");
+  const maintenance = source("../app/account/site-maintenance.tsx");
+  const calendar = source("../app/account/TodayCalendar.tsx");
+  const monitor = source("../app/learning/CourseMonitor.tsx");
+  assert.match(loading, /slowAfterMs = 8000/);
+  assert.match(loading, /加载时间比预期长/);
+  assert.doesNotMatch(loading, /content-loading-dots/);
+  assert.doesNotMatch(page, /initialLoading \|\| sessionValidationPending/);
+  assert.match(page, /className="workbench-mobile-bar"/);
+  assert.match(page, /showControls=\{view === "admin"\}/);
+  assert.match(page, /这个页面只对网站管理员开放/);
+  assert.match(page, /canManage=\{stage2\?\.principal\.role === "platform_owner"\}/);
+  assert.match(page, /正在读取课程与资料…/);
+  assert.match(calendar, /正在核对任务来源…/);
+  assert.match(monitor, /正在读取练习情况…/);
+  assert.match(courses, /更多课程操作/);
+  assert.match(materials, /这个课程还没有资料/);
+  assert.match(materials, /查看资料/);
+  assert.match(maintenance, /<textarea/);
+  assert.doesNotMatch(maintenance, /showControls && view === "sync"/);
+});

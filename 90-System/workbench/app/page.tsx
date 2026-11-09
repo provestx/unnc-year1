@@ -23,15 +23,11 @@ import {
   type NavigationTransition,
 } from "@/hooks/use-workbench-location";
 import { LeavePromptCoordinator } from "@/lib/leave-prompt.mjs";
-import {
-  isRetiredPracticeEntry,
-  taskRouteId,
-} from "@/lib/workbench-state.mjs";
+import { isRetiredPracticeEntry, taskRouteId } from "@/lib/workbench-state.mjs";
 import {
   BookOpen,
   CalendarDays,
   Brain,
-  RefreshCw,
   Link2,
   Layers,
   History,
@@ -51,9 +47,11 @@ import {
 } from "@/components/ui/sidebar";
 import { Button } from "@/components/ui/button";
 import {
+  WorkbenchAdminLink,
   WorkbenchNavigation,
   WorkbenchSettingsLink,
 } from "../components/workbench-navigation";
+import { ContentLoading } from "../components/content-loading";
 import { HomeUploadChooser } from "./home-upload-chooser";
 import { ReviewTaskStart } from "./learning/ReviewTaskStart";
 import { HistoryWarmup } from "./learning/HistoryWarmup";
@@ -219,6 +217,7 @@ const secondaryPages = [
   { id: "monitor", label: "掌握情况" },
   { id: "processing", label: "处理队列" },
 ];
+const adminPage = { id: "admin", label: "网站管理" };
 const STALE_AFTER_MS = 24 * 60 * 60 * 1000;
 const SESSION_RECHECK_INTERVAL_MS = 60_000;
 const SILENT_SESSION_RETRY_MS = 1000;
@@ -1036,6 +1035,13 @@ function WorkbenchContent() {
     !sessionValidationPending &&
     !sessionUnconfirmed &&
     !loggingOut;
+  const canManageSite = stage2?.principal.role === "platform_owner";
+  const canOpenAdmin = Boolean(
+    canManageSite ||
+    (stage2?.principal.kind === "account" &&
+      (stage2.principal.capabilities.includes("platform:admins:assign") ||
+        stage2.principal.capabilities.includes("business:body:read"))),
+  );
   const login = useCallback(() => {
     clearResultQueries();
     cancelFocusRestore.current?.();
@@ -2319,8 +2325,8 @@ function WorkbenchContent() {
   return (
     <>
       <style>{sessionValidationCss}</style>
-      {(initialLoading || sessionValidationPending || sessionUnconfirmed) && (
-        <WorkbenchLoadingScreen failed={sessionUnconfirmed}>
+      {sessionUnconfirmed && (
+        <WorkbenchLoadingScreen failed>
           {sessionUnconfirmed ? (
             <div className="error-box session-unconfirmed" role="alert">
               <h1>无法确认当前账号</h1>
@@ -2356,18 +2362,15 @@ function WorkbenchContent() {
         <SidebarProvider
           className="paper-workbench"
           data-session-owner={account?.id}
-          aria-hidden={initialLoading || undefined}
           inert={
-            initialLoading ||
             maintenanceBlocked ||
-            sessionValidationPending ||
             sessionUnconfirmed ||
+            (sessionValidationPending && !initialLoading) ||
             undefined
           }
           style={
             {
               "--sidebar-width": "216px",
-              visibility: initialLoading ? "hidden" : undefined,
             } as CSSProperties
           }
         >
@@ -2408,6 +2411,18 @@ function WorkbenchContent() {
               </SidebarGroup>
             </SidebarContent>
             <SidebarFooter>
+              {canOpenAdmin && (
+                <WorkbenchAdminLink
+                  active={view === "admin"}
+                  onNavigate={() => {
+                    if (!navigateRoot("admin")) return false;
+                    onUploadOpenChange(false);
+                    setUploadChooserScope(null);
+                    setSidebarRootRevision((value) => value + 1);
+                    return true;
+                  }}
+                />
+              )}
               <WorkbenchSettingsLink
                 active={view === "sync"}
                 onNavigate={() => {
@@ -2465,7 +2480,7 @@ function WorkbenchContent() {
                     setStatusRefreshRevision((value) => value + 1);
                 }}
               >
-                <RefreshCw className={busy ? "spin" : ""} size={15} /> 刷新资料
+                刷新资料
               </Button>
               {requiresLogin && (
                 <Button
@@ -2498,10 +2513,21 @@ function WorkbenchContent() {
             </SidebarFooter>
           </Sidebar>
           <SidebarInset>
-            <SidebarTrigger
-              className="workbench-nav-toggle"
-              aria-label="切换导航"
-            />
+            <header className="workbench-mobile-bar">
+              <SidebarTrigger
+                className="workbench-nav-toggle"
+                aria-label="打开导航"
+              />
+              <span className="workbench-mobile-title">
+                {view === "practice"
+                  ? practiceMode === "drill"
+                    ? "精细追问"
+                    : "回忆练习"
+                  : [...nav, ...secondaryPages, adminPage].find(
+                      (item) => item.id === view,
+                    )?.label || "UNNCStudy"}
+              </span>
+            </header>
             <main
               id="workbench-main"
               onBlur={(event) => {
@@ -2530,7 +2556,7 @@ function WorkbenchContent() {
                   stage2?.principal.role === "administrator"
                 }
                 csrfToken={accountSession?.csrfToken ?? ""}
-                showControls={view === "sync"}
+                showControls={view === "admin"}
                 onBlocked={setMaintenanceBlocked}
               />
               {data?.readWarnings
@@ -2569,9 +2595,19 @@ function WorkbenchContent() {
                   {leaveNotice}
                 </p>
               )}
-              {taskShellOnly && !["today", "practice"].includes(view) ? (
+              {initialLoading ? (
+                <ContentLoading
+                  label="正在读取学习内容…"
+                  rows={4}
+                  onRetry={() => void refresh()}
+                />
+              ) : taskShellOnly && !["today", "practice"].includes(view) ? (
                 workspaceReadFailed ? null : (
-                  <p role="status">正在读取课程与资料…</p>
+                  <ContentLoading
+                    label="正在读取课程与资料…"
+                    rows={3}
+                    onRetry={() => void refresh()}
+                  />
                 )
               ) : !data ? null : (
                 <WorkbenchPageTransition
@@ -2588,14 +2624,8 @@ function WorkbenchContent() {
                     hidden={
                       (view === "tasks" && !!location.troute) ||
                       view === "report" ||
-                      (view === "practice" &&
-                        practiceMode === "recall" &&
-                        !location.psid &&
-                        !location.mid &&
-                        !location.pbsid &&
-                        !location.pbinvalid &&
-                        learningOpen) ||
-                      (view === "courses" && Boolean(location.course))
+                      (view === "courses" && Boolean(location.course)) ||
+                      view === "admin"
                     }
                   >
                     <div>
@@ -2630,7 +2660,7 @@ function WorkbenchContent() {
                               : "回忆练习"
                             : view === "sync" && isAccountPreview
                               ? "我的状态"
-                              : [...nav, ...secondaryPages].find(
+                              : [...nav, ...secondaryPages, adminPage].find(
                                   (n) => n.id === view,
                                 )?.label}
                       </h1>
@@ -2645,6 +2675,11 @@ function WorkbenchContent() {
                         <span
                           className="calendar-check-indicator"
                           role="status"
+                          title={
+                            calendarChecking
+                              ? "正在核对上次读取的日历与复习安排"
+                              : undefined
+                          }
                           aria-label={
                             calendarChecking
                               ? "正在核对上次读取的日历与复习安排"
@@ -2690,6 +2725,8 @@ function WorkbenchContent() {
                         <Button
                           className="home-upload-button"
                           aria-haspopup="dialog"
+                          aria-label="上传资料"
+                          title="上传资料"
                           onClick={() => setUploadChooserScope(uploadScopeKey)}
                         >
                           <Upload aria-hidden="true" /> 上传
@@ -3388,7 +3425,9 @@ function WorkbenchContent() {
                           setShowLegacyHistory(event.currentTarget.open)
                         }
                       >
-                        <summary>较早的作答记录（只读）</summary>
+                        <summary className="legacy-history-fold">
+                          较早的作答记录（只读）
+                        </summary>
                         {(showLegacyHistory ||
                           location.hmode === "legacy" ||
                           Boolean(location.hsid || location.hquestion)) && (
@@ -3448,10 +3487,12 @@ function WorkbenchContent() {
                       />
                     )}{" "}
                   {view === "sync" && accountSession?.verifiedEmail && (
-                    <section aria-label="已验证邮箱">
+                    <section className="settings-card" aria-label="已验证邮箱">
+                      <h2>登录邮箱</h2>
                       <p>已验证邮箱：{accountSession.verifiedEmail}</p>
                       {accountSession.emailMockAvailable && (
                         <a
+                          className="settings-text-button"
                           href="/auth/email-binding"
                           target="_blank"
                           rel="noopener noreferrer"
@@ -3474,11 +3515,27 @@ function WorkbenchContent() {
                       onHistory={openHistory}
                     />
                   )}
-                  {view === "sync" && stage2 && accountSession?.csrfToken && (
-                    <AccountManagement
-                      principal={stage2.principal}
-                      csrfToken={accountSession.csrfToken}
-                    />
+                  {view === "admin" && (
+                    <div className="settings-stack">
+                      <div className="page-heading">
+                        <div>
+                          <div className="eyebrow">管理员</div>
+                          <h1>网站管理</h1>
+                        </div>
+                      </div>
+                      {!canOpenAdmin && (
+                        <section className="settings-card" role="status">
+                          <p>这个页面只对网站管理员开放。</p>
+                        </section>
+                      )}
+                      <div id="admin-maintenance-host" />
+                      {canOpenAdmin && stage2 && accountSession?.csrfToken && (
+                        <AccountManagement
+                          principal={stage2.principal}
+                          csrfToken={accountSession.csrfToken}
+                        />
+                      )}
+                    </div>
                   )}
                 </WorkbenchPageTransition>
               )}
