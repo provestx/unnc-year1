@@ -24,11 +24,13 @@ import {
 import {
   isGuidedUnknownAnswer,
   learningArchiveBlockedMessage,
+  sameAnswersAsUncertainJob,
 } from "../../lib/learning/domain";
 import type {
   FollowupCandidate,
   LearningSession,
 } from "../../lib/learning/domain";
+import { gradableAnswers } from "../../lib/learning/completion";
 import { LeavePromptCoordinator } from "../../lib/leave-prompt.mjs";
 import { useTemporaryLearningQuota } from "../../hooks/use-temporary-learning-quota";
 import {
@@ -1046,6 +1048,11 @@ function BoundFollowupPanel({
     value.state === "active" &&
     !value.readOnly &&
     !uncertain(value) &&
+    !sameAnswersAsUncertainJob(
+      value.job,
+      gradableAnswers(value),
+      value.answers,
+    ) &&
     !grading(value) &&
     value.guided?.state !== "passed";
   const saveDraft = async (
@@ -2127,6 +2134,41 @@ function BoundFollowupPanel({
               读取已有批改结果
             </button>
           )}
+          {session.job?.state === "unknown" && !pending && (
+            <>
+              <p role="status">
+                发送结果无法确认。作答已保留。结束等待不会退回额度（当时无法确认是否已计费），也不会重新发送。之后请改写再检查，那会作为新的一轮计费。
+              </p>
+              <button
+                type="button"
+                disabled={busy || locked}
+                onClick={() =>
+                  void run(async (scope) => {
+                    await commit(scope, "cancel", {
+                      sessionId: session.sessionId,
+                      expectedRevision: session.revision,
+                    });
+                    if (live(scope))
+                      setNotice(
+                        "已结束等待。作答仍保留，额度不退。改写后再检查会作为新的一轮计费。",
+                      );
+                  })
+                }
+              >
+                结束等待并保留作答
+              </button>
+            </>
+          )}
+          {sameAnswersAsUncertainJob(
+            session.job,
+            gradableAnswers(session),
+            session.answers,
+          ) &&
+            !pending && (
+              <p role="status">
+                上次检查结果无法确认，额度不退。请先改写再检查；再次检查会作为新的一轮计费。
+              </p>
+            )}
           <div className="followup-actions" aria-label="暂时不会或结束追问">
             {session.guided.state !== "passed" && (
               <button

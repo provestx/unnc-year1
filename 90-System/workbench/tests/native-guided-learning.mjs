@@ -500,13 +500,20 @@ test("concurrent guided opens with different operation IDs cannot both pass one 
     attempts.filter((result) => result.status === "fulfilled").length,
     1,
   );
+  const denied = attempts.find(
+    (result) =>
+      result.status === "rejected" &&
+      result.reason.code === "REVISION_CONFLICT",
+  );
   assert.equal(
-    attempts.filter(
-      (result) =>
-        result.status === "rejected" &&
-        result.reason.code === "REVISION_CONFLICT",
-    ).length,
+    attempts.filter((result) => result.status === "rejected").length,
     1,
+  );
+  assert.ok(denied && denied.status === "rejected");
+  assert.equal(denied.reason.reason, "active-followup");
+  assert.equal(
+    denied.reason.conflictSessionId,
+    attempts.find((result) => result.status === "fulfilled")?.value.sessionId,
   );
 });
 

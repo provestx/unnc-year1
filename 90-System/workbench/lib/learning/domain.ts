@@ -333,6 +333,40 @@ export function archiveBlockedByGrade(
       job.delivery === "possibly_sent")
   );
 }
+// Same 作答 as an acknowledged-uncertain job. Save always mints a new
+// answerId, so identity is questionId + text, not the current row id.
+export function sameAnswersAsUncertainJob(
+  job: GradeJob | null | undefined,
+  latest: readonly { answerId: string; questionId: string; text: string }[],
+  recorded: readonly {
+    answerId: string;
+    questionId: string;
+    text: string;
+  }[] = latest,
+): boolean {
+  if (
+    !job ||
+    job.failureCode !== "GRADE_UNCERTAIN" ||
+    job.state !== "failed" ||
+    job.answerIds.length === 0
+  )
+    return false;
+  const billed = job.answerIds.map((id) =>
+    recorded.find((answer) => answer.answerId === id),
+  );
+  if (
+    billed.some((answer) => !answer) ||
+    billed.length !== latest.length ||
+    billed.length !== job.answerIds.length
+  )
+    return false;
+  const key = (answer: { questionId: string; text: string }) =>
+    `${answer.questionId}\0${answer.text}`;
+  return [...billed]
+    .map((answer) => key(answer!))
+    .sort()
+    .every((item, index) => item === [...latest].map(key).sort()[index]);
+}
 export const learningArchiveBlockedMessage =
   "批改仍在处理或结果待确认，暂不能删除此练习。请刷新当前练习核对状态，待批改完成或明确失败后再删除；状态持续未决时请联系管理员核对原批改，不要重复提交批改。";
 export type LearningSession = {
