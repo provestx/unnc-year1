@@ -203,8 +203,16 @@ async function questionGenerationRequest(
   return status;
 }
 
-// One bounded read, never a replay of the paid POST. A 404 does not prove
-// that the original request cannot still persist, so the caller keeps its id.
+// One bounded read, never a replay of the paid POST. NOT_FOUND means this
+// operation id is not stored. Callers must leave the reconcile-only state.
+export function unstoredQuestionOperation(confirmed: boolean) {
+  return {
+    pending: false as const,
+    // A page-local id can be posted again so a late commit stays one operation.
+    // An id that was only remembered before any server confirmation is dropped.
+    reuseUnconfirmedId: !confirmed,
+  };
+}
 export async function reconcileQuestionGeneration(
   input: QuestionGenerationInput,
 ) {

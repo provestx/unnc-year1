@@ -443,8 +443,9 @@ function BoundFollowupPanel({
       controller.abort();
       if (scopeRef.current === scope) scopeRef.current = null;
     };
-    // A bound component owns one authenticated scope, including StrictMode setups.
-  }, [accountId, csrfToken, refresh]);
+    // History refresh must not recreate this scope. Doing so aborts an in-flight
+    // grade when the page hides or the history loader identity changes.
+  }, [accountId, csrfToken]);
   useEffect(() => {
     const scope = scopeRef.current;
     if (!active || !scope) return;
@@ -798,9 +799,12 @@ function BoundFollowupPanel({
             ? failure.code === "MODEL_DISABLED"
               ? "批改当前不可用，作答已保存；本次检查未发送。"
               : "当前作答不能提交检查，已保存的内容仍保留；本次检查未发送。"
-            : failure instanceof Error &&
-                failure.message === "FOLLOWUP_STORAGE_UNAVAILABLE"
-              ? "无法保留检查状态，请启用浏览器存储后重试；本次检查尚未发送。"
+              : failure instanceof Error &&
+                  (failure.message === "FOLLOWUP_STORAGE_UNAVAILABLE" ||
+                    failure.message === "FOLLOWUP_OPERATION_UNREADABLE")
+                ? failure.message === "FOLLOWUP_STORAGE_UNAVAILABLE"
+                  ? "无法保留检查状态，请启用浏览器存储后重试；本次检查尚未发送。"
+                  : "这次检查的本地标记无法读取，作答已保留，可以重试。"
               : failure instanceof LearningClientError &&
                   failure.code === "ARCHIVE_BLOCKED"
                 ? learningArchiveBlockedMessage
@@ -818,8 +822,12 @@ function BoundFollowupPanel({
                         ? "这道题可能已有未完成的追问，或反馈刚刚发生变化。请刷新后从最近追问记录继续。"
                         : scope.queue.hasConflict
                           ? "练习状态已变化，草稿已保留。请只读刷新当前练习，核对后再保存。"
-                          : scope.queue.hasPending
-                            ? "操作结果尚未核对，原操作与草稿已保留。请核对原操作，暂勿重复提交。"
+                            : scope.queue.hasPending || retainedGrade.current
+                            ? "批改请求尚未确认。请重试核对，不会重复扣额度。"
+                            : failure instanceof LearningClientError &&
+                                failure.code === "INVALID_INPUT" &&
+                                pendingRoute.current === "grade"
+                              ? "这次检查还没有发出，作答已保留，可以重试。"
                             : failure instanceof LearningClientError &&
                                 failure.code === "USAGE_LIMIT"
                               ? "批改额度不足，已保存的作答仍会保留，请稍后再检查。"

@@ -864,6 +864,39 @@ export class LearningMutationQueue {
   get pendingOperationId(): string | null {
     return this.pending?.payload.operationId ?? null;
   }
+  get pendingRoute(): LearningRoute | null {
+    return this.pending?.route ?? null;
+  }
+  get pendingSessionId(): string | null {
+    const payload = this.pending?.payload;
+    return payload && "sessionId" in payload ? payload.sessionId : null;
+  }
+  exportPending() {
+    if (!this.pending) return null;
+    const { onAccepted: _onAccepted, ...rest } = this.pending;
+    return structuredClone(rest);
+  }
+  adoptPending(
+    value: {
+      route: LearningRoute;
+      payload: Payload;
+      receipt?: Receipt;
+      conflict?: boolean;
+      gradeInputRejected?: boolean;
+      backgroundGrade?: boolean;
+      recovery?: boolean;
+      attempts: number;
+      acceptedNotified?: boolean;
+    } | null,
+  ) {
+    if (!value || this.pending || this.inFlight) return;
+    this.pending = { ...value, attempts: value.attempts ?? 0 };
+  }
+  releasePending() {
+    if (this.inFlight) return false;
+    this.pending = null;
+    return true;
+  }
   get hasConflict() {
     return this.pending?.conflict === true;
   }

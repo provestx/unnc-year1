@@ -71,20 +71,35 @@ const accessFailure = (error: unknown) =>
       error.code === "AUTH_REQUIRED" ||
       error.code === "FORBIDDEN"));
 class UnderstandingOperation {
-  readonly controller = new AbortController();
-  readonly client: ReturnType<typeof createLearningClient>;
-  readonly queue: LearningMutationQueue;
+  controller = new AbortController();
+  client: ReturnType<typeof createLearningClient>;
+  queue: LearningMutationQueue;
   readonly listeners = new Set<() => void>();
   working = false;
   session: LearningSession | null = null;
   selectionVersion: number | undefined;
-  constructor(accountId: string, csrfToken: string) {
+  constructor(
+    private readonly accountId: string,
+    private readonly csrfToken: string,
+  ) {
     this.client = createLearningClient({
       accountId,
       csrfToken,
       signal: this.controller.signal,
     });
     this.queue = new LearningMutationQueue(this.client);
+  }
+  revive() {
+    if (!this.controller.signal.aborted) return;
+    const pending = this.queue.exportPending();
+    this.controller = new AbortController();
+    this.client = createLearningClient({
+      accountId: this.accountId,
+      csrfToken: this.csrfToken,
+      signal: this.controller.signal,
+    });
+    this.queue = new LearningMutationQueue(this.client);
+    this.queue.adoptPending(pending);
   }
   notify() {
     this.listeners.forEach((listener) => listener());
@@ -318,6 +333,7 @@ function BoundUnderstanding({
     if (!draft.open) return;
     const current = scope;
     if (!current) return;
+    current.revive();
     let active = true;
     const readController = new AbortController();
     const readClient = createLearningClient({
@@ -331,11 +347,30 @@ function BoundUnderstanding({
     const timeout = window.setTimeout(() => readController.abort(), 15000);
     void (async () => {
       let initialLoaded = false;
+      current.revive();
       setBusy(true);
       setError("");
       setResumeReadFailed(false);
       setInitialReadState("loading");
       try {
+        if (current.queue.hasPending) {
+          try {
+            const saved = current.queue.hasConflict
+              ? await current.queue.recoverConflict()
+              : (await current.queue.retry()).session;
+            if (active) accept(saved);
+          } catch (failure) {
+            if (
+              active &&
+              current.queue.hasPending &&
+              !(
+                failure instanceof LearningClientError &&
+                failure.code === "PENDING_OPERATION"
+              )
+            )
+              setResumeReadFailed(true);
+          }
+        }
         const selectedAnotherRecord =
           recordSelectionVersion !== undefined &&
           draft.recordSelectionVersion !== recordSelectionVersion;
@@ -388,12 +423,15 @@ function BoundUnderstanding({
             clearRevokedSource();
             return;
           }
+          const blocked = initialLoaded && current.queue.hasPending;
           setInitialReadState(initialLoaded ? "ready" : "failed");
-          setResumeReadFailed(initialLoaded);
+          setResumeReadFailed(blocked);
           setError(
-            initialLoaded
+            blocked
               ? "资料已读取，但讲解记录未能核对。请重新读取记录后继续。"
-              : "资料或讲解记录读取未完成。输入仍保留，请重新读取。",
+              : initialLoaded
+                ? "已有讲解记录暂时没有核对上，可以直接开始讲解。"
+                : "资料或讲解记录读取未完成。输入仍保留，请重新读取。",
           );
         }
       } finally {
@@ -691,6 +729,7 @@ function BoundUnderstanding({
     });
   const refresh = () =>
     run(async (current) => {
+      current.revive();
       if (current.queue.hasPending) {
         const result = current.queue.hasConflict
           ? await current.queue.recoverConflict()
@@ -745,9 +784,14 @@ function BoundUnderstanding({
             return;
           }
           if (initialLoaded) {
+            const blocked = current.queue.hasPending;
             setInitialReadState("ready");
-            setResumeReadFailed(true);
-            setError("资料已读取，但讲解记录未能核对。请重新读取记录后继续。");
+            setResumeReadFailed(blocked);
+            setError(
+              blocked
+                ? "资料已读取，但讲解记录未能核对。请重新读取记录后继续。"
+                : "已有讲解记录暂时没有核对上，可以直接开始讲解。",
+            );
             return;
           }
           setInitialReadState("failed");

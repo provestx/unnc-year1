@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  isRetiredPracticeEntry,
   readLocation,
   restoreLocation,
   moduleRootLocation,
@@ -17,6 +18,20 @@ import {
   convergeSessionReview,
 } from "../lib/workbench-state.mjs";
 
+test("a normal recall link with pcourse is not a retired practice entry", () => {
+  assert.equal(
+    isRetiredPracticeEntry("/practice", "?mode=recall&pcourse=CALC"),
+    false,
+  );
+  assert.equal(
+    isRetiredPracticeEntry("/practice/mastery", "?pcourse=CALC"),
+    true,
+  );
+  assert.equal(
+    isRetiredPracticeEntry("/practice", "?previous=practice"),
+    true,
+  );
+});
 test("review target survives link and history restoration without answer contents", () => {
   const crsid = "44444444-4444-4444-8444-444444444444";
   const craid = "55555555-5555-4555-8555-555555555555";

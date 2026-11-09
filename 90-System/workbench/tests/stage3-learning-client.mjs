@@ -1439,3 +1439,48 @@ test("pending grade confirmation times out read-only and can later confirm the s
   assert.equal(posts, 1);
   assert.equal(reads, 2);
 });
+
+test("an aborted grade keeps its operation and does not send a second POST", async () => {
+  const controller = new AbortController();
+  let posts = 0;
+  const client = createLearningClient({
+    accountId: ids.owner,
+    csrfToken: "synthetic-csrf",
+    signal: controller.signal,
+    fetch: async (_url, options) => {
+      if (options?.method === "POST") {
+        posts++;
+        controller.abort();
+        throw new DOMException("The operation was aborted.", "AbortError");
+      }
+      throw new Error("unexpected read");
+    },
+  });
+  const queue = new LearningMutationQueue(client);
+  await assert.rejects(
+    queue.perform(
+      "grade",
+      { sessionId: ids.session, expectedRevision: ids.revision },
+      { backgroundGrade: true, operationId: ids.operation },
+    ),
+  );
+  assert.equal(posts, 1);
+  assert.equal(queue.hasPending, true);
+  assert.equal(queue.pendingOperationId, ids.operation);
+  try {
+    queue.perform(
+      "grade",
+      { sessionId: ids.session, expectedRevision: ids.revision },
+      { backgroundGrade: true },
+    );
+    assert.fail("second grade was sent");
+  } catch (error) {
+    assert.equal(error.code, "PENDING_OPERATION");
+  }
+  assert.equal(posts, 1);
+  const revived = new LearningMutationQueue(client);
+  revived.adoptPending(queue.exportPending());
+  assert.equal(revived.pendingOperationId, ids.operation);
+  assert.equal(queue.releasePending(), true);
+  assert.equal(queue.hasPending, false);
+});

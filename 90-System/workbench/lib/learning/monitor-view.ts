@@ -103,6 +103,12 @@ export function projectMonitorMaterial(material: MonitorMaterial) {
   return { material, questions, counts };
 }
 
+export function monitorReadMessage(status: number, code = "") {
+  if (status === 401 || (status === 403 && code === "FORBIDDEN"))
+    return "没有权限读取掌握情况。";
+  return "掌握情况读取失败，请重试。";
+}
+
 export const pendingLabels: Record<LearningEvidence["state"], string> = {
   graded: "反馈不完整",
   awaiting_grade: "待提交批改",

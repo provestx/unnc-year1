@@ -704,8 +704,9 @@ export function createD1PrivateLearningSource(
               versionIds ? versionIds.length + 1 : 1000,
             )
             .all<Record<string, unknown>>();
-          if (!rows.success) throw denied();
+          if (!rows.success) throw new LearningError("UNAVAILABLE", 503, true);
           for (const row of rows.results) {
+            try {
             const receipt = receiptSchema.parse(
               JSON.parse(String(row.receiptPayload)),
             );
@@ -770,13 +771,13 @@ export function createD1PrivateLearningSource(
               intake.revision !== row.intakeRevision ||
               canonical(intake.receipt) !== canonical(statusReceipt)
             )
-              throw denied();
+              continue;
             if (row.lifecycleState !== null) {
               if (
                 !uuid.safeParse(row.lifecycleRevision).success ||
                 !["active", "withdrawn"].includes(String(row.lifecycleState))
               )
-                throw denied();
+                continue;
               if (row.lifecycleState !== "active") continue;
             }
             result.push(
@@ -792,6 +793,15 @@ export function createD1PrivateLearningSource(
               }),
             );
             if (!versionIds && result.length === 1000) return result;
+            } catch (error) {
+              // One unreadable receipt is not a permission denial for the owner.
+              if (
+                error instanceof LearningError &&
+                error.code !== "SOURCE_UNAVAILABLE"
+              )
+                throw error;
+              continue;
+            }
           }
           if (versionIds || rows.results.length < 1000) return result;
           const last = rows.results.at(-1);
@@ -800,17 +810,17 @@ export function createD1PrivateLearningSource(
             !instant.safeParse(last.committedAt).success ||
             !uuid.safeParse(last.receiptId).success
           )
-            throw denied();
+            throw new LearningError("UNAVAILABLE", 503, true);
           cursor = {
             committedAt: String(last.committedAt),
             receiptId: String(last.receiptId),
           };
         }
-        // Do not report end-of-list if the bounded scan could not reach it.
-        throw denied();
+        // An unfinished scan is a retryable read, not a denial of this owner.
+        throw new LearningError("UNAVAILABLE", 503, true);
       } catch (error) {
         if (error instanceof LearningError) throw error;
-        throw denied();
+        throw new LearningError("UNAVAILABLE", 503, true);
       }
     },
     async learningSourceMetadata(

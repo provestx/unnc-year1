@@ -18,7 +18,7 @@ await build({
   platform: "node",
   format: "esm",
 });
-const { projectMonitorMaterial } = await import(
+const { monitorReadMessage, projectMonitorMaterial } = await import(
   pathToFileURL(path.join(temp, "view.mjs"))
 );
 const point = {
@@ -214,4 +214,14 @@ test("mixed per-question results retain valid grades beside missing feedback", (
   assert.equal(result.counts.practiced, 2);
   assert.equal(result.counts.review, 1);
   assert.equal(result.counts.pending, 1);
+});
+
+test("monitor read failures distinguish permission from a retryable read", () => {
+  assert.equal(monitorReadMessage(403, "FORBIDDEN"), "没有权限读取掌握情况。");
+  assert.equal(monitorReadMessage(401, "AUTH_REQUIRED"), "没有权限读取掌握情况。");
+  assert.equal(
+    monitorReadMessage(403, "SOURCE_UNAVAILABLE"),
+    "掌握情况读取失败，请重试。",
+  );
+  assert.equal(monitorReadMessage(503, "UNAVAILABLE"), "掌握情况读取失败，请重试。");
 });

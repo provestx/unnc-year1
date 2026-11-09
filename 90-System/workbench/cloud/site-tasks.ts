@@ -1,5 +1,6 @@
 import {
   manualLinkActive,
+  manualLinkTableAvailable,
   manualUnlinkTableAvailable,
 } from "./task-manual-material-state";
 import type { Data, Task } from "../lib/workbench-types";
@@ -394,7 +395,9 @@ export async function overlaySiteTasks(
       // Read lifecycle and links together, and fence the task snapshot. The
       // projection never changes task state, so restore reveals the same task
       // (including edits or completion) and shared-source tasks remain visible.
-      const hasManualUnlinks = await manualUnlinkTableAvailable(env.DB);
+      const hasManualLinks = await manualLinkTableAvailable(env.DB);
+      const hasManualUnlinks =
+        hasManualLinks && (await manualUnlinkTableAvailable(env.DB));
       let matched = false;
       for (let attempt = 0; attempt < 3; attempt++) {
         const requested = snapshot.state.tasks.map((task) => ({
@@ -416,14 +419,18 @@ export async function overlaySiteTasks(
               AND m.version_id=l.material_version_id
             GROUP BY l.task_id
           ), manual AS (
-            SELECT l.task_id,
+            ${
+              hasManualLinks
+                ? `SELECT l.task_id,
               SUM(CASE WHEN m.state='withdrawn' THEN 0 ELSE 1 END) AS activeManualSources
             FROM requested q
             JOIN task_manual_material_links l ON l.owner_id=? AND l.task_id=q.taskId
             LEFT JOIN material_lifecycle m ON m.owner_id=l.owner_id
               AND m.version_id=l.material_version_id
             ${hasManualUnlinks ? `WHERE ${manualLinkActive("l")}` : ""}
-            GROUP BY l.task_id
+            GROUP BY l.task_id`
+                : `SELECT NULL AS task_id, 0 AS activeManualSources WHERE 0`
+            }
           )
           SELECT q.taskId,
             (SELECT payload FROM workbench_snapshot WHERE id=?) IS ? AS snapshotMatches,
@@ -440,7 +447,7 @@ export async function overlaySiteTasks(
           .bind(
             JSON.stringify(requested),
             scope.ownerId,
-            scope.ownerId,
+            ...(hasManualLinks ? [scope.ownerId] : []),
             scope.stateId,
             snapshot.payload,
             scope.ownerId,
