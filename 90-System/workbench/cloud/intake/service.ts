@@ -103,6 +103,7 @@ import { streamLargePdfVisuals } from "./large-pdf-stream";
 import { verifiedLargeRangeSource } from "./verified-large-range-source";
 import {
   TEXT_PARSE_LOOP_SLACK_MS,
+  TEXT_PARSE_WINDOW_PAGES,
   appendParsedPages,
   incompleteTextParse,
   mergePdfAnnotations,
@@ -1489,15 +1490,16 @@ export class IntakeService implements IntakePort {
     includeFacts = false,
   ): Promise<IntakeStatus> {
     const record = await this.own(principal, intakeId);
+    const snapshot = this.statusSnapshot(record);
+    if (!includeFacts) return snapshot;
+    const { parseProgress: _queueProgress, ...facts } =
+      intakeRecordFacts(record);
+    void _queueProgress;
     return {
-      ...this.statusSnapshot(record),
-      ...(includeFacts
-        ? {
-            ...intakeRecordFacts(record),
-            retentionExpired:
-              this.now().getTime() >= Date.parse(record.status.retentionUntil),
-          }
-        : {}),
+      ...snapshot,
+      ...facts,
+      retentionExpired:
+        this.now().getTime() >= Date.parse(record.status.retentionUntil),
     };
   }
   private parsedPdfAnnotations(record: IntakeRecord) {
@@ -2048,7 +2050,9 @@ export class IntakeService implements IntakePort {
       );
     if (
       previous.status.state === "staged" ||
-      (requestOperation && !previous.workDeadline)
+      (requestOperation &&
+        !previous.workDeadline &&
+        previous.status.state === "validating")
     ) {
       const validating = this.next(previous, "validating");
       if (previous.status.state === "staged") validating.status.attempt += 1;
@@ -2178,10 +2182,9 @@ export class IntakeService implements IntakePort {
       const resumingText = incompleteTextParse(previous);
       const parsing = this.next(previous, "parsing");
       if (!resumingText) parsing.parseAttempts += 1;
-      if (automaticChecks.length)
-        parsing.workDeadline = new Date(
-          this.now().getTime() + this.timeoutMs,
-        ).toISOString();
+      parsing.workDeadline = new Date(
+        this.now().getTime() + this.timeoutMs,
+      ).toISOString();
       if (
         !(await this.options.repository.change(
           previous,
@@ -2203,15 +2206,29 @@ export class IntakeService implements IntakePort {
       let totalPages = previous.textParse?.totalPages ?? null;
       let document: ParsedDocument | undefined;
       let progressed = false;
-      const persistTextProgress = async () => {
-        if (totalPages === null || pages.length >= totalPages) return false;
-        const pending = this.next(previous);
+      let windowPages = TEXT_PARSE_WINDOW_PAGES;
+      const persistTextProgress = async (release = false) => {
+        const current = previous;
+        if (!current || totalPages === null || pages.length >= totalPages)
+          return false;
+        if (
+          pages.reduce((n, p) => n + p.text.length, 0) >
+            INTAKE_AI_LIMITS.parsedCharacters ||
+          pages.some((p) => p.text.length > INTAKE_AI_LIMITS.parsedCharacters)
+        )
+          throw new IntakeError(
+            "INVALID_INPUT",
+            413,
+            false,
+            "parsed_characters",
+          );
+        const pending = this.next(current);
         pending.pages = pages;
         pending.sourceWarnings = sourceWarnings;
         pending.pdfAnnotations = pdfAnnotations;
         pending.textParse = {
           version: 1,
-          originalSha256: previous.original.serverSha256,
+          originalSha256: current.original.serverSha256,
           totalPages,
         };
         if (pending.status.document)
@@ -2219,10 +2236,10 @@ export class IntakeService implements IntakePort {
             ...pending.status.document,
             unitCount: totalPages,
           });
-        pending.workDeadline = null;
+        pending.workDeadline = release ? null : current.workDeadline;
         if (
           !(await this.options.repository.change(
-            previous,
+            current,
             pending,
             undefined,
             automaticChecks,
@@ -2233,10 +2250,10 @@ export class IntakeService implements IntakePort {
         return true;
       };
       while (!document) {
-        const window = nextTextParseWindow(pages.length, totalPages);
+        const window = nextTextParseWindow(pages.length, totalPages, windowPages);
         if (!window) break;
         if (progressed && this.now().getTime() >= roundDeadline) {
-          if (!(await persistTextProgress())) return false;
+          if (!(await persistTextProgress(true))) return false;
           await this.dispatch(previous);
           return true;
         }
@@ -2252,8 +2269,12 @@ export class IntakeService implements IntakePort {
             error instanceof IntakeError &&
             (error.failureReason === "parser_timeout" ||
               (error.code === "UNAVAILABLE" && error.retryable));
-          if (timedOut && pages.length > 0 && totalPages !== null) {
-            if (!(await persistTextProgress())) return false;
+          if (timedOut && window.last > window.first) {
+            windowPages = 1;
+            continue;
+          }
+          if (timedOut && progressed) {
+            if (!(await persistTextProgress(true))) return false;
             await this.dispatch(previous);
             return true;
           }
@@ -2321,10 +2342,10 @@ export class IntakeService implements IntakePort {
           delete previous.textParse;
           break;
         }
-        if (!(await persistTextProgress())) return false;
+        if (!(await persistTextProgress(false))) return false;
       }
       if (!document) {
-        if (!(await persistTextProgress())) return false;
+        if (!(await persistTextProgress(true))) return false;
         await this.dispatch(previous);
         return true;
       }

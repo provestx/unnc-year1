@@ -249,6 +249,10 @@ test("a time-budgeted round stores a checkpoint and the next round continues wit
     totalPages: TOTAL,
     ready: true,
   });
+  assert.deepEqual(
+    (await service.status(principal(), status.intakeId, true)).parseProgress,
+    snapshot.parseProgress,
+  );
   const firstWindows = windows.length;
   windows = [];
   assert.equal(
@@ -377,4 +381,156 @@ test("real PDF.js honors a page window and reports the full page count", async (
     second.pages.map((page) => page.page),
     [9, 10, 11, 12, 13, 14, 15, 16],
   );
+});
+
+function draftOp(intakeId) {
+  return {
+    actorId: principal().accountId,
+    route: "/intake/draft",
+    operationId: crypto.randomUUID(),
+    requestHash: "ab".repeat(32),
+    state: "pending",
+    receipt: null,
+    intakeId,
+  };
+}
+
+test("a parsing checkpoint continues when the caller sends a draft operation", async () => {
+  parserDelayMs = 30;
+  service = create({ parseTimeoutMs: 40 });
+  const status = await uploaded();
+  assert.equal(
+    await service.process({
+      intakeId: status.intakeId,
+      revision: status.revision,
+      attempt: status.attempt,
+    }),
+    true,
+  );
+  const mid = await repo.load(status.intakeId);
+  assert.equal(mid.status.state, "parsing");
+  assert.equal(
+    await service.process(
+      {
+        intakeId: mid.status.intakeId,
+        revision: mid.status.revision,
+        attempt: mid.status.attempt,
+      },
+      draftOp(mid.status.intakeId),
+    ),
+    true,
+  );
+  const later = await repo.load(status.intakeId);
+  assert.notEqual(later.status.state, "failed");
+  assert.ok(later.pages.length >= mid.pages.length);
+  assert.deepEqual(
+    later.pages.map((page) => page.page),
+    Array.from({ length: later.pages.length }, (_, index) => index + 1),
+  );
+});
+
+test("two overlapping resumes of the same checkpoint do not duplicate pages", async () => {
+  parserDelayMs = 30;
+  service = create({ parseTimeoutMs: 40 });
+  const status = await uploaded();
+  await service.process({
+    intakeId: status.intakeId,
+    revision: status.revision,
+    attempt: status.attempt,
+  });
+  const mid = await repo.load(status.intakeId);
+  const job = {
+    intakeId: mid.status.intakeId,
+    revision: mid.status.revision,
+    attempt: mid.status.attempt,
+  };
+  const results = await Promise.all([
+    service.process(job, draftOp(mid.status.intakeId)),
+    service.process(job, draftOp(mid.status.intakeId)),
+  ]);
+  assert.equal(results.filter(Boolean).length, 1);
+  const later = await repo.load(status.intakeId);
+  assert.notEqual(later.status.state, "failed");
+  assert.equal(new Set(later.pages.map((page) => page.page)).size, later.pages.length);
+  assert.deepEqual(
+    later.pages.map((page) => page.page),
+    Array.from({ length: later.pages.length }, (_, index) => index + 1),
+  );
+});
+
+test("a multi-page window timeout retries one page instead of failing the upload", async () => {
+  parser = {
+    async parse(_bytes, filename, options) {
+      assert.match(filename, /\.pdf$/i);
+      const first = options?.pageRange?.first ?? 1;
+      const last = Math.min(options?.pageRange?.last ?? TOTAL, TOTAL);
+      windows.push({ first, last });
+      if (last > first)
+        throw new IntakeError("UNAVAILABLE", 503, true, "parser_timeout");
+      return {
+        mediaType: "application/pdf",
+        sourceUnit: "page",
+        pageCount: TOTAL,
+        pages: pagesFor(first, last),
+      };
+    },
+  };
+  service = create();
+  const status = await uploaded();
+  assert.equal(
+    await service.process({
+      intakeId: status.intakeId,
+      revision: status.revision,
+      attempt: status.attempt,
+    }),
+    true,
+  );
+  const done = await repo.load(status.intakeId);
+  assert.equal(done.status.state, "awaiting_confirmation");
+  assert.equal(done.pages.length, TOTAL);
+  assert.ok(windows.some((window) => window.first === 1 && window.last === 8));
+  assert.ok(windows.some((window) => window.first === 1 && window.last === 1));
+});
+
+test("a later single page that never finishes fails instead of looping", async () => {
+  let phase = "fill";
+  parser = {
+    async parse(_bytes, filename, options) {
+      assert.match(filename, /\.pdf$/i);
+      const first = options?.pageRange?.first ?? 1;
+      const last = Math.min(options?.pageRange?.last ?? TOTAL, TOTAL);
+      windows.push({ first, last });
+      clock = new Date(clock.getTime() + 30);
+      if (phase === "stuck")
+        throw new IntakeError("UNAVAILABLE", 503, true, "parser_timeout");
+      return {
+        mediaType: "application/pdf",
+        sourceUnit: "page",
+        pageCount: TOTAL,
+        pages: pagesFor(first, last),
+      };
+    },
+  };
+  service = create({ parseTimeoutMs: 40 });
+  const status = await uploaded();
+  await service.process({
+    intakeId: status.intakeId,
+    revision: status.revision,
+    attempt: status.attempt,
+  });
+  const mid = await repo.load(status.intakeId);
+  assert.equal(mid.status.state, "parsing");
+  assert.ok(mid.pages.length > 0);
+  phase = "stuck";
+  const before = windows.length;
+  await service.process({
+    intakeId: mid.status.intakeId,
+    revision: mid.status.revision,
+    attempt: mid.status.attempt,
+  });
+  const failed = await repo.load(status.intakeId);
+  assert.equal(failed.status.state, "failed");
+  assert.equal(failed.failureDiagnostic.reason, "parser_timeout");
+  assert.equal(failed.pages.length, mid.pages.length);
+  assert.ok(windows.length - before <= 3);
 });
