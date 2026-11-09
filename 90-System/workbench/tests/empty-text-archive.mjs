@@ -3,7 +3,11 @@
 // generation must not answer that owned original with a permission denial.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { runtimeFixture, ALICE } from "./fixtures/stage2-runtime-fixture.mjs";
+import {
+  runtimeFixture,
+  ALICE,
+  BOB,
+} from "./fixtures/stage2-runtime-fixture.mjs";
 import { stage2Api } from "./fixtures/stage2-api.mjs";
 import { COURSE_ID, textPdf } from "./fixtures/stage2-dataset.mjs";
 
@@ -162,6 +166,17 @@ test("manual archive of an empty scan stays on its course and asks for OCR inste
   assert.equal(regenerated.status, 409, await regenerated.clone().text());
   assert.equal((await regenerated.json()).error.code, "NO_PAGE_TEXT");
   assert.equal(modelCalls, 1);
+  const foreign = await f.call(BOB, "/materials/regenerate-questions", {
+    method: "POST",
+    headers: { "X-Workbench-Question-Status": "question-status-v2" },
+    input: {
+      contractVersion: "unnc-stage2-v1",
+      operationId: crypto.randomUUID(),
+      materialVersionId: receipt.materialVersionId,
+    },
+  });
+  assert.notEqual(foreign.status, 409);
+  assert.notEqual((await foreign.json()).error.code, "NO_PAGE_TEXT");
   const initial = await f.call(
     ALICE,
     "/materials/initial-questions?materialVersionId=" +
@@ -170,4 +185,16 @@ test("manual archive of an empty scan stays on its course and asks for OCR inste
   assert.equal(initial.status, 200, await initial.clone().text());
   const questions = await initial.json();
   assert.equal(questions?.questions?.length ?? 0, 0);
+  f.objects.clear();
+  const missing = await f.call(ALICE, "/materials/regenerate-questions", {
+    method: "POST",
+    headers: { "X-Workbench-Question-Status": "question-status-v2" },
+    input: {
+      contractVersion: "unnc-stage2-v1",
+      operationId: crypto.randomUUID(),
+      materialVersionId: receipt.materialVersionId,
+    },
+  });
+  assert.equal(missing.status, 403, await missing.clone().text());
+  assert.equal((await missing.json()).error.code, "SOURCE_UNAVAILABLE");
 });
