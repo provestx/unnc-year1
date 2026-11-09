@@ -101,6 +101,7 @@ import { canUsePrivateLearning } from "@/lib/learning/client";
 import { canOpenAdminShell } from "@/lib/admin-shell-access";
 import { canUseIntake } from "@/lib/intake/client";
 import type { CourseIdentity } from "@/lib/stage2-contracts";
+import { createPrivateGetLimiter, runLimited } from "@/lib/private-get-limiter";
 import "./course-workspace.css";
 import "./practice-workspace.css";
 import "./today-workspace.css";
@@ -119,6 +120,8 @@ function LazyViewFallback() {
     </div>
   );
 }
+
+const privateGetLimiter = createPrivateGetLimiter(4);
 
 function lazyView<P extends object>(
   load: () => Promise<{ default: ComponentType<P> }>,
@@ -528,8 +531,16 @@ function WorkbenchContent() {
           });
         } else window.dispatchEvent(new Event("workbench-private-write"));
       }
-      return previousFetch
-        .call(window, input, scopedInit)
+      const limitPrivateGet =
+        ["GET", "HEAD"].includes(method) &&
+        url.origin === window.location.origin &&
+        url.pathname.startsWith("/api/local/") &&
+        url.pathname !== "/api/local/v2/me";
+      const dispatch = () => previousFetch.call(window, input, scopedInit);
+      const sent = limitPrivateGet
+        ? runLimited(privateGetLimiter, dispatch)
+        : dispatch();
+      return sent
         .finally(() => {
           const settled = finishWrite?.();
           if (

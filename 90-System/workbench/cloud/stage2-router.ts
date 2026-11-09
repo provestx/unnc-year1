@@ -1098,7 +1098,9 @@ async function dispatch(
     query(url, z.object({}).strict());
     return json({
       contractVersion: CONTRACT_VERSION,
-      courses: await requireAdapter(adapters.courses)(principal),
+      courses: await timeLearning("db_read", () =>
+        requireAdapter(adapters.courses)(principal),
+      ),
     });
   }
   if (path === "/api/local/v2/admins/assign") {
@@ -1460,9 +1462,8 @@ async function dispatch(
     if (path.endsWith("/lifecycle"))
       return json({
         contractVersion: CONTRACT_VERSION,
-        lifecycle: await lifecycle.read(
-          principal,
-          query(url, queryVersion).materialVersionId,
+        lifecycle: await timeLearning("db_read", () =>
+          lifecycle.read(principal, query(url, queryVersion).materialVersionId),
         ),
       });
     const raw = await readJson(request);
