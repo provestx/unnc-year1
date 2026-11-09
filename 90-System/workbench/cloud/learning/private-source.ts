@@ -707,99 +707,98 @@ export function createD1PrivateLearningSource(
           if (!rows.success) throw new LearningError("UNAVAILABLE", 503, true);
           for (const row of rows.results) {
             try {
-            const receipt = receiptSchema.parse(
-              JSON.parse(String(row.receiptPayload)),
-            );
-            const version = versionSchema.parse(
-              JSON.parse(String(row.versionPayload)).version,
-            );
-            const original = originalSchema.parse(
-              JSON.parse(String(row.originalPayload)),
-            );
-            const intake = z
-              .object({
-                ownerId: uuid,
-                original: originalRef,
-                filename: z.string().min(1).max(200),
-                uploadedAt: instant.nullable().optional(),
-                byteLength,
-                revision,
-                receipt: receiptSchema.omit({ revokedAt: true }),
-              })
-              .strict()
-              .parse(JSON.parse(String(row.intakeMetadata)));
-            const course = projectCourseCatalog(
-              JSON.parse(String(row.coursePayload)),
-              row.scopePayload as string | null,
-              ownerId,
-            );
-            if (!course) continue;
-            const statusReceipt = { ...receipt };
-            Reflect.deleteProperty(statusReceipt, "revokedAt");
-            if (
-              receipt.accountId !== ownerId ||
-              intake.ownerId !== ownerId ||
-              original.original.ownerId !== ownerId ||
-              receipt.receiptId !== row.receiptId ||
-              receipt.materialVersionId !== row.versionId ||
-              version.materialVersionId !== row.versionId ||
-              receipt.intakeId !== row.intakeId ||
-              original.intakeId !== row.intakeId ||
-              receipt.originalId !== row.originalId ||
-              original.original.originalId !== row.originalId ||
-              original.revision !== row.originalRevision ||
-              receipt.committedAt !== row.committedAt ||
-              Date.parse(receipt.verifiedAt) >
-                Date.parse(receipt.committedAt) ||
-              version.revision !== row.versionRevision ||
-              version.serverSha256 !== row.versionHash ||
-              version.courseId !== row.courseId ||
-              course.courseId !== row.courseId ||
-              receipt.serverSha256 !== version.serverSha256 ||
-              original.original.serverSha256 !== version.serverSha256 ||
-              receipt.byteLength !== version.byteLength ||
-              intake.byteLength !== version.byteLength ||
-              original.mediaType !== version.mediaType ||
-              (original.original.privateStorageKey !==
-                `original/${ownerId}/${String(row.originalId)}` &&
-                !isIsolatedLargeOriginal(
-                  ownerId,
-                  String(row.originalId),
-                  original.original.privateStorageKey,
-                )) ||
-              canonical(intake.original) !== canonical(original.original) ||
-              intake.revision !== row.intakeRevision ||
-              canonical(intake.receipt) !== canonical(statusReceipt)
-            )
-              continue;
-            if (row.lifecycleState !== null) {
+              const receipt = receiptSchema.parse(
+                JSON.parse(String(row.receiptPayload)),
+              );
+              const version = versionSchema.parse(
+                JSON.parse(String(row.versionPayload)).version,
+              );
+              const original = originalSchema.parse(
+                JSON.parse(String(row.originalPayload)),
+              );
+              const intake = z
+                .object({
+                  ownerId: uuid,
+                  original: originalRef,
+                  filename: z.string().min(1).max(200),
+                  uploadedAt: instant.nullable().optional(),
+                  byteLength,
+                  revision,
+                  receipt: receiptSchema.omit({ revokedAt: true }),
+                })
+                .strict()
+                .parse(JSON.parse(String(row.intakeMetadata)));
+              const course = projectCourseCatalog(
+                JSON.parse(String(row.coursePayload)),
+                row.scopePayload as string | null,
+                ownerId,
+              );
+              if (!course) continue;
+              const statusReceipt = { ...receipt };
+              Reflect.deleteProperty(statusReceipt, "revokedAt");
               if (
-                !uuid.safeParse(row.lifecycleRevision).success ||
-                !["active", "withdrawn"].includes(String(row.lifecycleState))
+                receipt.accountId !== ownerId ||
+                intake.ownerId !== ownerId ||
+                original.original.ownerId !== ownerId
+              )
+                throw denied();
+              if (
+                receipt.receiptId !== row.receiptId ||
+                receipt.materialVersionId !== row.versionId ||
+                version.materialVersionId !== row.versionId ||
+                receipt.intakeId !== row.intakeId ||
+                original.intakeId !== row.intakeId ||
+                receipt.originalId !== row.originalId ||
+                original.original.originalId !== row.originalId ||
+                original.revision !== row.originalRevision ||
+                receipt.committedAt !== row.committedAt ||
+                Date.parse(receipt.verifiedAt) >
+                  Date.parse(receipt.committedAt) ||
+                version.revision !== row.versionRevision ||
+                version.serverSha256 !== row.versionHash ||
+                version.courseId !== row.courseId ||
+                course.courseId !== row.courseId ||
+                receipt.serverSha256 !== version.serverSha256 ||
+                original.original.serverSha256 !== version.serverSha256 ||
+                receipt.byteLength !== version.byteLength ||
+                intake.byteLength !== version.byteLength ||
+                original.mediaType !== version.mediaType ||
+                (original.original.privateStorageKey !==
+                  `original/${ownerId}/${String(row.originalId)}` &&
+                  !isIsolatedLargeOriginal(
+                    ownerId,
+                    String(row.originalId),
+                    original.original.privateStorageKey,
+                  )) ||
+                canonical(intake.original) !== canonical(original.original) ||
+                intake.revision !== row.intakeRevision ||
+                canonical(intake.receipt) !== canonical(statusReceipt)
               )
                 continue;
-              if (row.lifecycleState !== "active") continue;
-            }
-            result.push(
-              ownedMaterialSchema.parse({
-                materialVersionId: row.versionId,
-                filename: intake.filename,
-                displayName: row.displayName ?? intake.filename,
-                nameRevision: row.nameRevision ?? null,
-                courseId: version.courseId,
-                committedAt: row.committedAt,
-                uploadedAt: intake.uploadedAt ?? undefined,
-                originalId: original.original.originalId,
-              }),
-            );
-            if (!versionIds && result.length === 1000) return result;
+              if (row.lifecycleState !== null) {
+                if (
+                  !uuid.safeParse(row.lifecycleRevision).success ||
+                  !["active", "withdrawn"].includes(String(row.lifecycleState))
+                )
+                  continue;
+                if (row.lifecycleState !== "active") continue;
+              }
+              result.push(
+                ownedMaterialSchema.parse({
+                  materialVersionId: row.versionId,
+                  filename: intake.filename,
+                  displayName: row.displayName ?? intake.filename,
+                  nameRevision: row.nameRevision ?? null,
+                  courseId: version.courseId,
+                  committedAt: row.committedAt,
+                  uploadedAt: intake.uploadedAt ?? undefined,
+                  originalId: original.original.originalId,
+                }),
+              );
+              if (!versionIds && result.length === 1000) return result;
             } catch (error) {
-              // One unreadable receipt is not a permission denial for the owner.
-              if (
-                error instanceof LearningError &&
-                error.code !== "SOURCE_UNAVAILABLE"
-              )
-                throw error;
+              // A mismatched owner stays a denial. One unreadable receipt does not.
+              if (error instanceof LearningError) throw error;
               continue;
             }
           }
