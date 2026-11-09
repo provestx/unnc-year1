@@ -281,20 +281,45 @@ export class LargeUploadService {
     const partBytes = Uint8Array.from(bytes);
     if ((await bytesHash(partBytes)) !== expectedHash)
       throw new IntakeError("INVALID_INPUT", 422);
-    const existing = state.parts[partNumber - 1];
+    let current = state;
+    const existing = current.parts[partNumber - 1];
     if (existing) {
       if (
         existing.sha256 !== expectedHash ||
         existing.byteLength !== partBytes.length
       )
         throw new IntakeError("IDEMPOTENCY_CONFLICT", 409);
-      return state;
+      return current;
     }
-    const claimed = await this.repository.claimPart(state, {
-      partNumber,
-      sha256: expectedHash,
-      byteLength: partBytes.length,
-    });
+    const sameClaim =
+      current.pending?.partNumber === partNumber &&
+      current.pending.sha256 === expectedHash &&
+      current.pending.byteLength === partBytes.length;
+    if (
+      current.state === "unknown" &&
+      !current.restartRequired &&
+      !current.pending &&
+      current.parts.length === 0
+    ) {
+      // Multipart begin failed before any part existed. A new attempt drops
+      // nothing that was already stored.
+      current = await this.startAttempt(await this.repository.restart(current));
+    } else if (current.state === "unknown") {
+      if (current.restartRequired || !sameClaim)
+        throw new IntakeError("REVISION_CONFLICT", 409);
+      current = await this.repository.resumePart(current);
+    }
+    const claimed =
+      current.state === "writing" && sameClaim
+        ? current
+        : current.state === "uploading"
+          ? await this.repository.claimPart(current, {
+              partNumber,
+              sha256: expectedHash,
+              byteLength: partBytes.length,
+            })
+          : null;
+    if (!claimed) throw new IntakeError("REVISION_CONFLICT", 409);
     try {
       // Candidate only. Do not enable until the backup graph, restoration
       // fence, retention and cost controls have been reviewed and deployed.
@@ -326,12 +351,31 @@ export class LargeUploadService {
     input: LargeUploadInput,
   ): Promise<LargeUploadState> {
     let state = await this.current(principal, input);
-    if (
-      state.state === "complete" ||
-      state.state === "failed" ||
-      state.state === "unknown"
-    )
-      return state;
+    if (state.state === "complete" || state.state === "failed") return state;
+    if (state.state === "unknown") {
+      const count = Math.ceil(state.byteLength / LARGE_UPLOAD_PART_BYTES);
+      if (
+        state.restartRequired ||
+        state.pending ||
+        !state.uploadId ||
+        state.parts.length !== count
+      )
+        return state;
+      let proof = await this.storage.verify(this.session(state));
+      if (!proof) {
+        try {
+          await this.storage.complete(this.session(state), state.parts);
+        } catch {
+          // The multipart may already be closed. A second read decides.
+        }
+        proof = await this.storage.verify(this.session(state));
+      }
+      if (!proof) return state;
+      return this.repository.verified(
+        await this.repository.reconcileCompletion(state),
+        proof,
+      );
+    }
     if (state.state === "uploading") {
       state = await this.repository.claimCompletion(state);
       try {

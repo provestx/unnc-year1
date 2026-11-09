@@ -332,7 +332,9 @@ test("authorized multipart staging persists claims, rejects cross-owner access, 
     d1.db.prepare("INSERT INTO auth_users(id) VALUES(?)").run(who.accountId);
     d1.db.prepare("INSERT INTO auth_users(id) VALUES(?)").run(other.accountId);
     let writes = 0,
-      loseNextWrite = false;
+      loseNextWrite = false,
+      failOnWrite = 0,
+      failNextComplete = false;
     const bucket = {
       async createMultipartUpload(key) {
         const id = randomUUID();
@@ -346,13 +348,18 @@ test("authorized multipart staging persists claims, rejects cross-owner access, 
             assert.equal(s.key, key);
             writes++;
             s.parts.set(n, bytes);
-            if (loseNextWrite) {
+            if (loseNextWrite || (failOnWrite && writes === failOnWrite)) {
               loseNextWrite = false;
+              failOnWrite = 0;
               throw Error("synthetic lost response");
             }
             return { partNumber: n, etag: digest(bytes) };
           },
           async complete(parts) {
+            if (failNextComplete) {
+              failNextComplete = false;
+              throw Error("synthetic lost completion");
+            }
             const s = sessions.get(id);
             assert.equal(s.key, key);
             const chunks = parts.map((part) => {
@@ -689,6 +696,55 @@ test("authorized multipart staging persists claims, rejects cross-owner access, 
       });
       assert.equal(restart.state, "verified");
       assert.equal(restart.operationId, uncertain.operationId);
+      const keptId = randomUUID();
+      const twoParts = new File(
+        [new Uint8Array(5 * 1024 * 1024).fill(4), Uint8Array.of(7)],
+        "resume-synthetic.pdf",
+      );
+      const resumeOptions = { ...opts, operationId: keptId };
+      const progressSeen = [];
+      failOnWrite = writes + 2;
+      const beforeKept = writes;
+      const partial = await stageLargeUpload(twoParts, {
+        ...resumeOptions,
+        onProgress: (progress) => progressSeen.push(progress.completedParts),
+      });
+      assert.equal(partial.state, "unknown");
+      assert.equal(partial.completedParts, 1);
+      assert.equal(writes, beforeKept + 2);
+      const attempt = (await service.statusByOperation(who, keptId)).attemptId;
+      assert.equal(
+        (await stageLargeUpload(twoParts, resumeOptions)).state,
+        "unknown",
+      );
+      assert.equal(writes, beforeKept + 2);
+      const resumed = await stageLargeUpload(twoParts, {
+        ...resumeOptions,
+        resumeUncertain: true,
+      });
+      assert.equal(resumed.state, "verified");
+      assert.equal(resumed.completedParts, 2);
+      assert.equal(writes, beforeKept + 3);
+      assert.equal(
+        (await service.statusByOperation(who, keptId)).attemptId,
+        attempt,
+      );
+      assert.ok(progressSeen.includes(1));
+      const finishId = randomUUID();
+      const finishFile = new File([Uint8Array.of(9)], "finish-uncertain.pdf");
+      failNextComplete = true;
+      const unfinished = await stageLargeUpload(finishFile, {
+        ...opts,
+        operationId: finishId,
+      });
+      assert.equal(unfinished.state, "unknown");
+      assert.equal(unfinished.completedParts, unfinished.totalParts);
+      const closed = await stageLargeUpload(finishFile, {
+        ...opts,
+        operationId: finishId,
+        resumeUncertain: true,
+      });
+      assert.equal(closed.state, "verified");
       const restoredOptions = { ...opts, operationId: randomUUID() };
       const restoredInput = {
         operationId: restoredOptions.operationId,

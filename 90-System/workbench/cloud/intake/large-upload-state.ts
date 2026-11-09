@@ -233,6 +233,33 @@ export function recordLargeUploadPublication(
   if (s.state !== "complete") invalid();
   return next(s, { state: "published", publishedIntakeId: intakeId });
 }
+// An uncertain part write keeps its claim. Retry that part on the same
+// multipart attempt; do not discard parts that already have receipts.
+export function resumeUncertainLargeUploadPart(
+  raw: LargeUploadState,
+): LargeUploadState {
+  const s = validateLargeUploadState(raw);
+  if (s.state !== "unknown" || s.restartRequired || !s.uploadId || !s.pending)
+    invalid();
+  return next(s, { state: "writing" });
+}
+// A completion whose response was lost still has every part receipt. Move it
+// back to verification instead of opening a new attempt.
+export function reconcileUncertainLargeUpload(
+  raw: LargeUploadState,
+): LargeUploadState {
+  const s = validateLargeUploadState(raw);
+  const count = Math.ceil(s.byteLength / LARGE_UPLOAD_PART_BYTES);
+  if (
+    s.state !== "unknown" ||
+    s.restartRequired ||
+    s.pending ||
+    !s.uploadId ||
+    s.parts.length !== count
+  )
+    invalid();
+  return next(s, { state: "verifying" });
+}
 export function markLargeUploadUnknown(
   raw: LargeUploadState,
 ): LargeUploadState {
