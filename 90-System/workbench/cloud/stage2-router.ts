@@ -15,7 +15,10 @@ import {
 } from "../lib/materials/wire-format";
 import type { MaterialNamePort } from "../lib/materials/names";
 import { timeLearning, withLearningTiming } from "./learning/timing";
-import { withInflightReadScope } from "./access/inflight-read";
+import {
+  withInflightReadScope,
+  withLiveIdentityRead,
+} from "./access/inflight-read";
 import {
   READ_SCOPE_REQUEST,
   READ_SCOPE_OWNER,
@@ -1675,6 +1678,13 @@ export async function stage2Request(
         let response = privateResponse(
           await dispatch(request, url, principal, adapters, requestId),
         );
+        // Resolve/authorize may reuse one request-scoped session/authority
+        // snapshot. Re-check live after payload IO before disclosing it.
+        await withLiveIdentityRead(() =>
+          timeLearning("auth", () =>
+            adapters.identity.authorize(principal, route),
+          ),
+        );
         const conditionalPdf =
           request.method === "GET" &&
           url.pathname.endsWith("/materials/original") &&
@@ -1696,8 +1706,6 @@ export async function stage2Request(
             "/api/local/v2/learning/review-plan",
             "/api/local/v2/learning/task-deadlines",
           ].includes(url.pathname);
-        if (conditionalPdf || scopedRead || conditionalToday)
-          await adapters.identity.authorize(principal, route);
         if (conditionalToday && principal.kind === "account")
           response = await conditionalPrivateJson(
             request,

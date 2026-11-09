@@ -48,9 +48,9 @@ for (const runtime of ["SQLite", "D1"])
       queries,
       "FROM auth_users u LEFT JOIN account_profiles",
     );
-    assert.ok(sessionReads >= 1 && sessionReads <= 2, String(sessionReads));
+    assert.ok(sessionReads >= 2 && sessionReads <= 3, String(sessionReads));
     assert.ok(
-      authorityReads >= 1 && authorityReads <= 2,
+      authorityReads >= 2 && authorityReads <= 3,
       String(authorityReads),
     );
     const sequentialQueries = [];
@@ -188,6 +188,22 @@ test("in-flight keys do not mix different sessions or accounts", async () => {
   assert.equal(alice, "alice-row");
   assert.equal(bob, "bob-row");
   assert.deepEqual(seen.sort(), ["alice", "bob"]);
+});
+
+test("a live fence sees session revocation after a cached identity read", async () => {
+  const owner = {};
+  let row = "present";
+  await withInflightReadScope(async () => {
+    const first = await inflightReadOn(owner, "session:alice", async () => row);
+    row = "revoked";
+    const cached = await inflightReadOn(owner, "session:alice", async () => row);
+    assert.equal(first, "present");
+    assert.equal(cached, "present");
+    const fenced = await withLiveIdentityRead(() =>
+      inflightReadOn(owner, "session:alice", async () => row),
+    );
+    assert.equal(fenced, "revoked");
+  });
 });
 
 test("one request reuses a completed session read until a live fence", async () => {

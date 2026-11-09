@@ -418,11 +418,19 @@ export class MaterialLifecycleService implements MaterialLifecyclePort {
     if (!view.receiptIds.length) throw new IntakeError("NOT_FOUND", 404);
     let affectedQuestionCount: number | null = null;
     if (view.state === "active" && view.receiptIds.length) {
+      let counted = 0;
       try {
-        affectedQuestionCount = await timeLearning("lifecycle_questions", () =>
+        counted = await timeLearning("lifecycle_questions", () =>
           this.readyQuestionCount(actor.accountId, materialVersionId),
         );
       } catch {
+        counted = 0;
+      }
+      // json_array_length only proves a positive length. Zero, null, a
+      // non-array, or an old payload still goes through initialQuestions so
+      // an unproven source is not guessed as empty.
+      if (counted > 0) affectedQuestionCount = counted;
+      else
         try {
           const questions = await this.options.initialQuestions?.(
             actor,
@@ -440,7 +448,6 @@ export class MaterialLifecycleService implements MaterialLifecyclePort {
         } catch {
           // An unavailable or unproven source must never be guessed as zero.
         }
-      }
     }
     await withLiveIdentityRead(() => this.actor(principal));
     return { ...view, affectedQuestionCount };
