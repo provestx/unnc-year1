@@ -5,6 +5,7 @@ import { QUESTION_RECOVERY_HEADER } from "../../lib/materials/wire-format";
 // A separate instance in the already deployed namespace. The Anthropic proxy
 // instance is never used for upload work, and no owner/job payload crosses RPC.
 export const AUTOMATIC_UPLOAD_WAKEUP = "automatic-upload-wakeup-v1";
+export const AUTOMATIC_UPLOAD_TASK_PREFIX = "automatic-upload-task:";
 
 export async function notifyAutomaticUploadWakeup(
   request: Request,

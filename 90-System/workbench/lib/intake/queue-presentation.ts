@@ -11,15 +11,18 @@ export function queueParseProgressNote(
     !Number.isSafeInteger(parsedPages) ||
     !Number.isSafeInteger(totalPages) ||
     parsedPages < 0 ||
-    totalPages < 1 ||
-    first > totalPages
+    totalPages < 1
   )
-    return `正在识别，共 ${totalPages} 页`;
+    return `正在读取文件，共 ${totalPages} 页`;
+  if (parsedPages >= totalPages)
+    return `文字已读完（共 ${totalPages} 页），正在保存`;
   const last = Math.min(
     totalPages,
     parsedPages + QUEUE_TEXT_PARSE_WINDOW_PAGES,
   );
-  return `正在识别第 ${first}–${last} 页，共 ${totalPages} 页`;
+  if (first === last)
+    return `正在读取第 ${first} 页，共 ${totalPages} 页`;
+  return `正在读取第 ${first}–${last} 页，共 ${totalPages} 页`;
 }
 
 export function queueActiveProgressNote(item: {

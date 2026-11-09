@@ -245,6 +245,12 @@
 .processing-queue button {
   min-height: 44px;
 }
+.processing-queue button:active:not(:disabled) {
+  transform: scale(0.98);
+}
+.processing-queue button[aria-busy="true"] {
+  opacity: 0.72;
+}
 @keyframes processing-enter {
   from {
     opacity: 0.4;

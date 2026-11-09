@@ -57,6 +57,9 @@ const {
   nextTextParseWindow,
   appendParsedPages,
   TEXT_PARSE_WINDOW_PAGES,
+  TEXT_PARSE_LOADED_WINDOW_PAGES,
+  TEXT_PARSE_CHECKPOINT_PAGES,
+  pendingTextParsePublish,
 } = await import(pathToFileURL(path.join(temp, "service.mjs")));
 const { IntakeRepository } = await import(
   pathToFileURL(path.join(temp, "repo.mjs"))
@@ -141,6 +144,11 @@ test("text parse window helper does not overlap or skip pages", () => {
   assert.deepEqual(nextTextParseWindow(16, 24), { first: 17, last: 24 });
   assert.equal(nextTextParseWindow(24, 24), null);
   assert.equal(TEXT_PARSE_WINDOW_PAGES, 8);
+  assert.equal(TEXT_PARSE_LOADED_WINDOW_PAGES, 32);
+  assert.equal(TEXT_PARSE_CHECKPOINT_PAGES, 32);
+  assert.deepEqual(nextTextParseWindow(0, 769, 32), { first: 1, last: 32 });
+  assert.deepEqual(nextTextParseWindow(768, 769, 8), { first: 769, last: 769 });
+  assert.equal(nextTextParseWindow(769, 769, 8), null);
   assert.deepEqual(
     appendParsedPages(pagesFor(1, 8), pagesFor(9, 16), 9).map(
       (page) => page.page,
@@ -533,4 +541,107 @@ test("a later single page that never finishes fails instead of looping", async (
   assert.equal(failed.failureDiagnostic.reason, "parser_timeout");
   assert.equal(failed.pages.length, mid.pages.length);
   assert.ok(windows.length - before <= 3);
+});
+
+test("a complete 769-page checkpoint publishes without rereading pages", async () => {
+  const total = 769;
+  parser = {
+    async parse() {
+      throw new Error("complete checkpoint must not reopen the PDF");
+    },
+  };
+  service = create();
+  const status = await uploaded();
+  const staged = await repo.load(status.intakeId);
+  const validating = structuredClone(staged);
+  validating.status = {
+    ...staged.status,
+    state: "validating",
+    revision: crypto.randomUUID(),
+  };
+  assert.equal(await repo.change(staged, validating), true);
+  const parsing = structuredClone(validating);
+  parsing.status = {
+    ...validating.status,
+    state: "parsing",
+    revision: crypto.randomUUID(),
+  };
+  parsing.pages = Array.from({ length: total }, (_, index) => ({
+    page: index + 1,
+    text: `p${index + 1}`,
+  }));
+  parsing.textParse = {
+    version: 1,
+    originalSha256: validating.original.serverSha256,
+    totalPages: total,
+  };
+  parsing.workDeadline = new Date(clock.getTime() - 1000).toISOString();
+  assert.equal(await repo.change(validating, parsing), true);
+  const record = await repo.load(status.intakeId);
+  assert.equal(pendingTextParsePublish(record), true);
+  const before = windows.length;
+  assert.equal(
+    await service.process({
+      intakeId: record.status.intakeId,
+      revision: record.status.revision,
+      attempt: record.status.attempt,
+    }),
+    true,
+  );
+  const done = await repo.load(status.intakeId);
+  assert.equal(done.status.state, "awaiting_confirmation");
+  assert.equal(done.pages.length, total);
+  assert.equal(windows.length, before);
+});
+
+test("parser_timeout after a checkpoint resumes stored pages instead of restarting", async () => {
+  let phase = "first";
+  parser = {
+    async parse(_bytes, filename, options) {
+      const first = options?.pageRange?.first ?? 1;
+      const last = Math.min(options?.pageRange?.last ?? TOTAL, TOTAL);
+      windows.push({ first, last });
+      if (phase === "fail")
+        throw new IntakeError("UNAVAILABLE", 503, true, "parser_timeout");
+      clock = new Date(clock.getTime() + 30);
+      return {
+        mediaType: "application/pdf",
+        sourceUnit: "page",
+        pageCount: TOTAL,
+        pages: pagesFor(first, last),
+      };
+    },
+  };
+  service = create({ parseTimeoutMs: 40 });
+  const status = await uploaded();
+  await service.process({
+    intakeId: status.intakeId,
+    revision: status.revision,
+    attempt: status.attempt,
+  });
+  const mid = await repo.load(status.intakeId);
+  assert.ok(mid.pages.length > 0 && mid.pages.length < TOTAL);
+  phase = "fail";
+  await service.process({
+    intakeId: mid.status.intakeId,
+    revision: mid.status.revision,
+    attempt: mid.status.attempt,
+  });
+  const failed = await repo.load(status.intakeId);
+  assert.equal(failed.status.state, "failed");
+  assert.equal(failed.pages.length, mid.pages.length);
+  phase = "resume";
+  windows = [];
+  assert.equal(
+    await service.process({
+      intakeId: failed.status.intakeId,
+      revision: failed.status.revision,
+      attempt: failed.status.attempt,
+    }),
+    true,
+  );
+  const resumed = await repo.load(status.intakeId);
+  assert.notEqual(resumed.status.state, "failed");
+  assert.ok(resumed.pages.length >= failed.pages.length);
+  assert.ok(windows.every((window) => window.first === failed.pages.length + 1));
 });

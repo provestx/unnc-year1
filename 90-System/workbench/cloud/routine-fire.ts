@@ -1,13 +1,17 @@
 import { DurableObject } from "cloudflare:workers";
 import { appCommit } from "virtual:workbench-version";
 import type { CloudEnv } from "./handler";
-import { AUTOMATIC_UPLOAD_WAKEUP } from "./intake/automatic-wakeup";
+import {
+  AUTOMATIC_UPLOAD_TASK_PREFIX,
+  AUTOMATIC_UPLOAD_WAKEUP,
+} from "./intake/automatic-wakeup";
 import { LEARNING_GRADE_WAKEUP } from "./learning/background-wakeup";
 import { ensureConfiguredProductionRuntime } from "./production-assembly";
 import type { RangeEnvironment } from "./production-range-entry";
 import {
   reconcileScheduledStage2,
   reconcileAcceptedLearning,
+  stage2Runtime,
 } from "./stage2-runtime";
 // Retain the deployed namespace for upload and grading alarms. Historical
 // routine proxy instances no longer forward HTTP requests.
@@ -40,6 +44,29 @@ export class RoutineFire extends DurableObject<CloudEnv> {
     if ((await this.ctx.storage.getAlarm()) === null)
       await this.ctx.storage.setAlarm(Date.now() + 1);
   }
+  async scheduleAutomaticUploadTask(
+    ownerId: string,
+    intakeId: string,
+  ): Promise<void> {
+    if (
+      !this.env.ROUTINE_FIRE ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        ownerId,
+      ) ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        intakeId,
+      ) ||
+      !this.ctx.id.equals(
+        this.env.ROUTINE_FIRE.idFromName(
+          `${AUTOMATIC_UPLOAD_TASK_PREFIX}${intakeId}`,
+        ),
+      )
+    )
+      throw new Error("Upload task wakeup unavailable");
+    await this.ctx.storage.put("task", { ownerId, intakeId });
+    if ((await this.ctx.storage.getAlarm()) === null)
+      await this.ctx.storage.setAlarm(Date.now() + 1);
+  }
   async alarm(): Promise<void> {
     return this.alarmCore();
   }
@@ -56,8 +83,51 @@ export class RoutineFire extends DurableObject<CloudEnv> {
       await reconcileAcceptedLearning(env);
       return;
     }
+    const task = await this.ctx.storage.get<{
+      ownerId: string;
+      intakeId: string;
+    }>("task");
+    if (task?.ownerId && task.intakeId) {
+      await ensureConfiguredProductionRuntime(env, appCommit, range);
+      const runtime = stage2Runtime(env);
+      if (runtime)
+        await runtime.automaticCandidate(task.ownerId, task.intakeId);
+      const still = await env.DB.prepare(
+        `SELECT intake_id AS intakeId FROM material_intakes
+        WHERE intake_id=? AND owner_id=?
+        AND state IN ('staged','validating','parsing','awaiting_confirmation')
+        AND json_extract(payload,'$.autoProcess.revokedAt') IS NULL
+        AND json_extract(payload,'$.autoProcess.state') IN ('queued','processing')
+        AND retention_until>? LIMIT 1`,
+      )
+        .bind(task.intakeId, task.ownerId, new Date().toISOString())
+        .first<{ intakeId: string }>();
+      if (still && (await this.ctx.storage.getAlarm()) === null)
+        await this.ctx.storage.setAlarm(Date.now() + 1);
+      return;
+    }
     if (!this.isUploadScheduler()) return;
     await ensureConfiguredProductionRuntime(env, appCommit, range);
+    const liveRuntime = stage2Runtime(env);
+    if (liveRuntime) {
+      const ids = [...(await liveRuntime.automatic(true))];
+      for (const intakeId of ids) {
+        const row = await env.DB.prepare(
+          "SELECT owner_id AS ownerId FROM material_intakes WHERE intake_id=?",
+        )
+          .bind(intakeId)
+          .first<{ ownerId: string }>();
+        if (!row?.ownerId || !env.ROUTINE_FIRE) continue;
+        await env.ROUTINE_FIRE.get(
+          env.ROUTINE_FIRE.idFromName(
+            `${AUTOMATIC_UPLOAD_TASK_PREFIX}${intakeId}`,
+          ),
+        ).scheduleAutomaticUploadTask(row.ownerId, intakeId);
+      }
+      if (ids.length && (await this.ctx.storage.getAlarm()) === null)
+        await this.ctx.storage.setAlarm(Date.now() + 5000);
+      return;
+    }
     // Same maintenance, account/course/source checks, global D1 runner lease,
     // atomic budget and sent/UNKNOWN guards as the unchanged minute fallback.
     let processed = await reconcileScheduledStage2(

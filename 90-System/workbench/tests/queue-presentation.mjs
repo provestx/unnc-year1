@@ -9,13 +9,17 @@ import {
 test("queue parse copy names the current window instead of restarting from page 1", () => {
   assert.equal(
     queueParseProgressNote(8, 36),
-    "正在识别第 9–16 页，共 36 页",
+    "正在读取第 9–16 页，共 36 页",
   );
   assert.equal(
     queueParseProgressNote(32, 36),
-    "正在识别第 33–36 页，共 36 页",
+    "正在读取第 33–36 页，共 36 页",
   );
-  assert.equal(queueParseProgressNote(36, 36), "正在识别，共 36 页");
+  assert.equal(queueParseProgressNote(36, 36), "文字已读完（共 36 页），正在保存");
+  assert.equal(
+    queueParseProgressNote(768, 769),
+    "正在读取第 769 页，共 769 页",
+  );
 });
 
 test("queue notes keep parse windows and do not restart recognize copy", () => {
@@ -25,7 +29,7 @@ test("queue notes keep parse windows and do not restart recognize copy", () => {
       stage: "parse",
       parseProgress: { parsedPages: 80, totalPages: 120 },
     }),
-    "正在识别第 81–88 页，共 120 页",
+    "正在读取第 81–88 页，共 120 页",
   );
   assert.equal(
     queueActiveProgressNote({
@@ -33,7 +37,7 @@ test("queue notes keep parse windows and do not restart recognize copy", () => {
       stage: "parse",
       parseProgress: { parsedPages: 112, totalPages: 120 },
     }),
-    "正在识别第 113–120 页，共 120 页",
+    "正在读取第 113–120 页，共 120 页",
   );
   assert.equal(
     queueActiveProgressNote({

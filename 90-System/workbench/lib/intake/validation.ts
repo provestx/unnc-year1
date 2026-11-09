@@ -254,7 +254,7 @@ export function validateDraftInput(
     !input ||
     !uuid.safeParse(input.intakeId).success ||
     !Array.isArray(input.extractedPages) ||
-    !input.extractedPages.length ||
+    (input.generateExercises !== false && !input.extractedPages.length) ||
     input.extractedPages.length > INTAKE_AI_LIMITS.pages ||
     !Array.isArray(input.courses) ||
     input.courses.length > INTAKE_AI_LIMITS.courses ||

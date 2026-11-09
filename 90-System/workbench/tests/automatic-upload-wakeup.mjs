@@ -80,7 +80,7 @@ async function bundle(t, native = false) {
                         ? "export class DurableObject {constructor(ctx,env){this.ctx=ctx;this.env=env;}}"
                         : name === "assembly"
                           ? 'export async function ensureConfiguredProductionRuntime(env){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind("assembly", "").run();}'
-                          : 'export async function reconcileScheduledStage2(env,cron,scope){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind(scope==="automatic_upload_staged"?"automatic-staged":"automatic",cron).run();return scope==="automatic_upload_staged"?env.syntheticStagedProcessed:env.syntheticProcessed;} export async function reconcileAcceptedLearning(env){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind("learning", "").run();}',
+                          : 'export async function reconcileScheduledStage2(env,cron,scope){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind(scope==="automatic_upload_staged"?"automatic-staged":"automatic",cron).run();return scope==="automatic_upload_staged"?env.syntheticStagedProcessed:env.syntheticProcessed;} export async function reconcileAcceptedLearning(env){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind("learning", "").run();} export function stage2Runtime(){return null}',
             }),
           );
         },
@@ -278,6 +278,10 @@ test("dedicated instance coalesces durable alarms and reconstruction invokes onl
         alarm = value;
         sets++;
       },
+      async get() {
+        return undefined;
+      },
+      async put() {},
     },
   });
   const instance = new api.RoutineFire(
@@ -366,6 +370,10 @@ test("an upload alarm runs at most one additional staged pass after the first pa
       async setAlarm() {
         assert.fail("no queued batch");
       },
+      async get() {
+        return undefined;
+      },
+      async put() {},
     },
   };
   await new api.RoutineFire(ctx, env).alarm();
@@ -415,6 +423,10 @@ test("late large publish persists a wake and is picked up after the active pass"
       async setAlarm(value) {
         alarm = value;
       },
+      async get() {
+        return undefined;
+      },
+      async put() {},
     },
   };
   const instance = new api.RoutineFire(ctx, env);
@@ -438,12 +450,13 @@ test("a queued text batch receives a durable continuation wake", async (t) => {
   const sql = new DatabaseSync(":memory:");
   t.after(() => sql.close());
   sql.exec(
-    "CREATE TABLE events(kind TEXT,value TEXT); CREATE TABLE material_intakes(intake_id TEXT,payload TEXT,retention_until TEXT)",
+    "CREATE TABLE events(kind TEXT,value TEXT); CREATE TABLE material_intakes(intake_id TEXT,state TEXT,payload TEXT,retention_until TEXT)",
   );
   sql
-    .prepare("INSERT INTO material_intakes VALUES(?,?,?)")
+    .prepare("INSERT INTO material_intakes VALUES(?,?,?,?)")
     .run(
       "synthetic-text",
+      "awaiting_confirmation",
       JSON.stringify({
         textBatches: { batches: [{ state: "complete" }, { state: "pending" }] },
         status: { modelJob: { state: "queued" } },
@@ -652,6 +665,10 @@ test("visual staging wakes the runner and a completed slice schedules the remain
       async setAlarm(value) {
         alarm = value;
       },
+      async get() {
+        return undefined;
+      },
+      async put() {},
     },
   };
   await new api.RoutineFire(ctx, env).alarm();

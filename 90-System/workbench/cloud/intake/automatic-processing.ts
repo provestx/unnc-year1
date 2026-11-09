@@ -1,8 +1,11 @@
 import { z } from "zod";
 import {
+  CONTRACT_VERSION,
   uploadQueueItemSchema,
   intakeReviewReasonSchema,
   intakeFailureDiagnosticSchema,
+  aiDraftSchema,
+  type AiDraft,
   type IntakeReviewReason,
   type CourseIdentity,
   uuid,
@@ -68,6 +71,29 @@ export class AutomaticReviewRequired extends Error {
   }
 }
 export type AutomaticUploadIntent = z.infer<typeof automaticUploadIntentSchema>;
+
+export function originalOnlyDraft(
+  course: Pick<CourseIdentity, "courseId" | "academicYear" | "term">,
+  filename: string,
+): AiDraft {
+  const base = filename.replace(/\.[^.]+$/, "").trim();
+  const title = (base || "未命名资料").slice(0, 200);
+  return aiDraftSchema.parse({
+    schemaVersion: CONTRACT_VERSION,
+    classification: {
+      courseId: course.courseId,
+      academicYear: course.academicYear,
+      term: course.term,
+      officialWeek: null,
+      materialType: "other",
+      title,
+      confidence: "low",
+      evidence: [],
+    },
+    tasks: [],
+    warnings: [],
+  });
+}
 
 // Data is not authority. Only the internal adapter can bind a persisted intent
 // to current account/course/source checks; no client-supplied owner is accepted.
@@ -293,7 +319,14 @@ export function automaticClaim(
     !intent ||
     intent.revokedAt ||
     (!["queued", "processing"].includes(intent.state) &&
-      !(resumableBatch && intent.state === "unknown")) ||
+      !(resumableBatch && intent.state === "unknown") &&
+      !(
+        intent.state === "failed" &&
+        (record.status.state === "failed" ||
+          record.status.state === "parsing") &&
+        record.pages.length > 0 &&
+        record.textParse?.version === 1
+      )) ||
     ["committed", "cancelled", "reclaim_pending", "reclaimed"].includes(
       record.status.state,
     ) ||

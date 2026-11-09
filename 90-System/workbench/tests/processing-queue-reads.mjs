@@ -123,7 +123,7 @@ function fixture(states = []) {
   return { context, operations, effects, requests, intervals, listeners };
 }
 
-test("polling runs every three seconds only for queued or processing items, and cleanup stops it", async () => {
+test("polling runs every two seconds only for queued or processing items, and cleanup stops it", async () => {
   for (const state of [
     "queued",
     "processing",
@@ -142,9 +142,9 @@ test("polling runs every three seconds only for queued or processing items, and 
       ["queued", "processing"].includes(state) ? 1 : 0,
       state,
     );
-    if (cleanup) {
+    if (["queued", "processing"].includes(state)) {
       const interval = f.intervals.get(1);
-      assert.equal(interval.delay, 3000);
+      assert.equal(interval.delay, 2000);
       f.context.document.visibilityState = "hidden";
       interval.fn();
       assert.equal(f.requests.length, 0);
@@ -159,23 +159,29 @@ test("polling runs every three seconds only for queued or processing items, and 
       const terminal = fixture(f.context.page.items.map((item) => item.state));
       terminal.effects[1]();
       assert.equal(terminal.intervals.size, 0);
-    }
+    } else if (cleanup) cleanup();
   }
 });
 
-test("terminal queues refresh on mount and explicit user refresh, not visibility", async () => {
+test("terminal queues refresh on mount, visibility, and explicit user refresh", async () => {
   const f = fixture(["archived"]),
     cleanup = f.effects[0]();
   await tick();
   assert.equal(f.requests.length, 1);
   f.requests[0].resolve(f.context.page);
   await tick();
-  assert.equal(f.listeners.has("visibilitychange"), false);
-  assert.equal(f.requests.length, 1);
-  const manual = f.operations.refresh();
+  const pollCleanup = f.effects[1]();
+  assert.equal(f.listeners.has("visibilitychange"), true);
+  f.context.document.visibilityState = "visible";
+  f.listeners.get("visibilitychange")();
   assert.equal(f.requests.length, 2);
   f.requests[1].resolve(f.context.page);
+  await tick();
+  const manual = f.operations.refresh();
+  assert.equal(f.requests.length, 3);
+  f.requests[2].resolve(f.context.page);
   await manual;
+  pollCleanup();
   cleanup();
   assert.equal(f.listeners.size, 0);
 });
@@ -221,6 +227,9 @@ test("failed queue GET retains confirmed data and never dispatches recognition",
     /所选待办仅在确认归档后保存/,
   );
   assert.match(source, /查看结果/);
+  assert.match(source, /确认归档/);
+  assert.match(source, /继续读取/);
+  assert.match(source, /refresh\(undefined, true\)/);
 });
 
 test("refresh reads the loaded window and retains the older active item and polling", async () => {

@@ -166,6 +166,29 @@ function environment(t) {
   });
   return storage;
 }
+test("a leftover unconfirmed local record does not look like a page refresh", (t) => {
+  const storage = environment(t);
+  storage.set(
+    `background-intake:${owner}`,
+    JSON.stringify({
+      entries: [
+        {
+          localId: `local:${crypto.randomUUID()}`,
+          operationId: crypto.randomUUID(),
+          courseId: course,
+          filename: "Vol1-full.pdf",
+          size: 30_000_000,
+          generateExercises: true,
+        },
+      ],
+    }),
+  );
+  const store = new BackgroundIntakeStore(owner, "synthetic-csrf", () => {});
+  const leftover = store.getSnapshot().entries[0];
+  assert.equal(leftover.outcomeUnconfirmed, true);
+  assert.match(leftover.message, /上次上传结果仍未确认/);
+  assert.doesNotMatch(JSON.stringify(store.getSnapshot()), /页面已刷新/);
+});
 test("reload retains unresolved uploads after a long acknowledged history", (t) => {
   const storage = environment(t);
   const entries = Array.from({ length: 101 }, (_, index) => ({
@@ -193,9 +216,27 @@ test("uploads outlive the form, dedupe double click, and old A settlement cannot
     sends.push({ name, operationId: init.body.get("operationId") });
     return new Promise((resolve) => held.set(name, resolve));
   };
+  storage.set(
+    `background-intake:${owner}`,
+    JSON.stringify({
+      entries: [
+        {
+          localId: `local:${crypto.randomUUID()}`,
+          operationId: crypto.randomUUID(),
+          courseId: course,
+          filename: "Vol1-full.pdf",
+          size: 30_000_000,
+          generateExercises: true,
+        },
+      ],
+    }),
+  );
   const store = new BackgroundIntakeStore(owner, "synthetic-csrf", (...args) =>
     publications.push(args),
   );
+  const leftoverId = store.getSnapshot().entries[0]?.localId;
+  assert.ok(leftoverId);
+  assert.doesNotMatch(JSON.stringify(store.getSnapshot()), /页面已刷新/);
   store.activate();
   const a = file("a.docx"),
     b = file("b.docx");
@@ -213,6 +254,10 @@ test("uploads outlive the form, dedupe double click, and old A settlement cannot
     courseId: course,
     generateExercises: true,
   });
+  assert.equal(
+    store.getSnapshot().entries.some((entry) => entry.localId === leftoverId),
+    false,
+  );
   assert.equal(store.getSnapshot().entries.length, 2);
   await until(
     () => sends.length === 1 && store.get(idB).message.includes("排队"),

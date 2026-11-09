@@ -1351,34 +1351,49 @@ async function dispatch(
         ),
       });
     if (path.endsWith("/queue")) {
+      const started = performance.now();
       const page = await requireAdapter(intake.queue)(
         principal,
         query(url, queryQueue),
       );
       const format = request.headers.get(QUEUE_SUMMARY_HEADER);
-      if (format === QUEUE_FACTS_FORMAT) return json(page);
-      return json({
-        ...page,
-        items: page.items.map(
-          ({
-            coverage: _coverage,
-            failureDiagnostic: _failureDiagnostic,
-            reviewWarningCount: _count,
-            ...item
-          }) => {
-            void _coverage;
-            void _failureDiagnostic;
-            return format === QUEUE_SUMMARY_FORMAT
-              ? {
-                  ...item,
-                  ...(_count === undefined
-                    ? {}
-                    : { reviewWarningCount: _count }),
-                }
-              : item;
-          },
-        ),
-      });
+      const body =
+        format === QUEUE_FACTS_FORMAT
+          ? page
+          : {
+              ...page,
+              items: page.items.map(
+                ({
+                  coverage: _coverage,
+                  failureDiagnostic: _failureDiagnostic,
+                  reviewWarningCount: _count,
+                  ...item
+                }) => {
+                  void _coverage;
+                  void _failureDiagnostic;
+                  return format === QUEUE_SUMMARY_FORMAT
+                    ? {
+                        ...item,
+                        ...(_count === undefined
+                          ? {}
+                          : { reviewWarningCount: _count }),
+                      }
+                    : item;
+                },
+              ),
+            };
+      const response = json(body);
+      try {
+        const elapsed = performance.now() - started;
+        if (Number.isFinite(elapsed))
+          response.headers.set(
+            "Server-Timing",
+            `queue;dur=${Math.round(Math.min(86_400_000, Math.max(0, elapsed)) * 1000) / 1000}`,
+          );
+      } catch {
+        /* Frozen headers keep the queue payload. */
+      }
+      return response;
     }
     if (path.endsWith("/visual-progress"))
       return json(
