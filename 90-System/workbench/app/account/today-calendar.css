@@ -2,12 +2,20 @@
   min-width: 0;
   container-type: inline-size;
 }
+/* The calendar already has its own detail column. Leaving it in the
+   workspace's side track squeezed each day to ~46px and made the fixed
+   row height look like a tall empty box. The continuation follows it
+   across the row; otherwise it stays in column one and leaves a gap. */
+.today-workspace .learning-calendar-container,
+.today-workspace:has(.learning-calendar-container) > .today-current-learning {
+  grid-column: 1 / -1;
+}
 .learning-calendar-container > [role="status"] {
   margin: 0 0 12px;
 }
 .today-calendar {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(260px, 1fr);
+  grid-template-columns: minmax(0, 1.45fr) minmax(280px, 0.75fr);
   gap: 28px;
   padding: 24px;
 }
@@ -55,12 +63,16 @@
   font-size: 12px;
   opacity: 0.65;
 }
+/* Six rows stay reserved so a 5-week month does not jump. Tracks follow
+   the day content: the old 94px floor made empty days as tall as a
+   two-event day, and 1fr would grow them if the grid gained a height. */
 .calendar-month {
-  grid-template-rows: repeat(6, minmax(94px, 1fr));
+  grid-template-rows: repeat(6, minmax(44px, max-content));
 }
 .calendar-day {
   position: relative;
-  min-height: 42px;
+  min-height: 44px;
+  line-height: 1.25;
   border: 0;
   border-radius: 10px;
   background: transparent;
@@ -108,7 +120,7 @@
   margin: 16px 0 0;
   padding: 4px;
   border-radius: 12px;
-  background: #eef3ef;
+  background: var(--accent, #f0f5ff);
 }
 .calendar-module-switch button {
   min-width: 0;
@@ -117,7 +129,7 @@
   border: 0;
   border-radius: 9px;
   background: transparent;
-  color: #53675a;
+  color: var(--muted-foreground, #5b6975);
   cursor: pointer;
   font-size: 14px;
   font-weight: 600;
@@ -386,13 +398,14 @@
 }
 
 .calendar-day {
+  box-sizing: border-box;
   min-width: 0;
-  min-height: 94px;
-  padding: 5px 3px;
+  min-height: 44px;
+  padding: 3px 4px 4px;
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 4px;
+  gap: 2px;
   text-align: left;
   border: 1px solid var(--border, #e2e8f0);
 }
@@ -409,13 +422,13 @@
 .calendar-pill {
   display: block;
   min-width: 0;
-  padding: 2px 3px;
+  padding: 1px 4px;
   border-radius: 4px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 10px;
-  line-height: 1.4;
+  font-size: 11px;
+  line-height: 1.3;
 }
 .today-calendar .calendar-pill-short {
   display: none;
@@ -465,10 +478,12 @@
 }
 @media (max-width: 700px) {
   .calendar-day {
-    min-height: 94px;
+    min-height: 44px;
+    padding: 2px 2px 3px;
   }
   .calendar-pill {
     font-size: 11px;
+    padding: 1px 2px;
   }
   .today-calendar .calendar-pill-full {
     display: none;
@@ -892,9 +907,14 @@
   font-size: 13px;
 }
 
-@container (max-width: 580px) {
+@container (max-width: 960px) {
   .today-calendar {
     grid-template-columns: minmax(0, 1fr);
     gap: 20px;
   }
+}
+/* The workspace card already pads .today-surface. A second 24px inset
+   only made the day grid narrower. */
+.today-workspace .today-calendar {
+  padding: 0;
 }
