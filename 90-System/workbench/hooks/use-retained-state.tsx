@@ -283,8 +283,31 @@ export function useMemoryRead<T>(
       queueMicrotask(() => {
         if (current) setState({ key, value, loading: true });
       });
+      const retry = (event: Event) => {
+        const detail = (event as CustomEvent).detail as
+          | { accountId?: string; deferRefresh?: boolean; active?: boolean }
+          | undefined;
+        if (detail?.accountId && detail.accountId !== cache.accountId) return;
+        if (detail?.deferRefresh) return;
+        if (detail && "active" in detail && detail.active === true) return;
+        setGeneration((n) => n + 1);
+      };
+      window.addEventListener("workbench-private-write", retry);
+      window.addEventListener("workbench-write-activity", retry);
+      const timeout = window.setTimeout(() => {
+        if (current)
+          setState({
+            key,
+            value,
+            loading: false,
+            error: new Error("读取超时，请重试"),
+          });
+      }, options.timeoutMs);
       return () => {
         current = false;
+        window.removeEventListener("workbench-private-write", retry);
+        window.removeEventListener("workbench-write-activity", retry);
+        window.clearTimeout(timeout);
       };
     }
     if (
@@ -319,12 +342,21 @@ export function useMemoryRead<T>(
         if (current) setState({ key, value: next as T, loading: false });
       })
       .catch((error) => {
-        if (!current || active.version !== awaitedVersion || cache?.disposed)
-          return;
-        const remove = discardForKey?.(error) ?? false;
-        if (remove && entry) {
+        if (cache?.disposed) return;
+        const superseded = !current || active.version !== awaitedVersion;
+        const remove = superseded ? false : (discardForKey?.(error) ?? false);
+        if (!superseded && remove && entry) {
           entry.value = undefined;
           entry.savedAt = 0;
+        }
+        if (superseded) {
+          if (current)
+            setState((previous) =>
+              previous.key === key && previous.loading
+                ? { ...previous, loading: false }
+                : previous,
+            );
+          return;
         }
         for (const notify of active.listeners)
           notify(remove ? undefined : active.value, error);
@@ -364,18 +396,24 @@ export function useMemoryRead<T>(
       const detail = (event as CustomEvent).detail;
       if (detail?.accountId && detail.accountId !== cache.accountId) return;
       const prefixes = detail?.prefixes as string[] | undefined;
-      if (
-        prefixes?.length &&
-        !prefixes.some((prefix) => key.startsWith(prefix))
-      )
-        return;
+      const matches =
+        !prefixes?.length || prefixes.some((prefix) => key.startsWith(prefix));
       if (detail?.deferRefresh) {
+        if (!matches) return;
         setState((previous) =>
           previous.key === key ? { ...previous, loading: true } : previous,
         );
         return;
       }
-      setGeneration((n) => n + 1);
+      if (matches) {
+        setGeneration((n) => n + 1);
+        return;
+      }
+      setState((previous) =>
+        previous.key === key && previous.loading
+          ? { ...previous, loading: false }
+          : previous,
+      );
     };
     window.addEventListener("workbench-private-write", invalidate);
     window.addEventListener("workbench-private-write-start", invalidate);

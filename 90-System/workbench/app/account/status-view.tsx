@@ -1,6 +1,6 @@
 "use client";
 import { reconcileRead } from "../../lib/read-reconciliation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRetainedState } from "@/hooks/use-retained-state";
 import { Button } from "@/components/ui/button";
 import { RefreshCw } from "lucide-react";
@@ -45,8 +45,15 @@ export function AccountStatusView({
     refreshRevision,
   ]);
   const reading = enabled && !!csrfToken && settledRead !== readKey;
+  const beginResultReadRef = useRef(beginResultRead);
+  beginResultReadRef.current = beginResultRead;
+  const readGeneration = useRef(0);
   useEffect(() => {
-    if (!enabled || !owner || !csrfToken) return;
+    if (!enabled || !owner || !csrfToken) {
+      if (!enabled || !csrfToken) setSettledRead(readKey);
+      return;
+    }
+    const generation = ++readGeneration.current;
     const controller = new AbortController();
     let remaining: PracticeRemaining | null = null;
     const client = createLearningClient({
@@ -59,11 +66,12 @@ export function AccountStatusView({
     });
     const timeout = setTimeout(() => {
       controller.abort();
+      if (readGeneration.current !== generation) return;
       setError("状态读取超时，请重试。");
       setSettledRead(readKey);
     }, 15_000);
     void reconcileRead(
-      beginResultRead,
+      () => beginResultReadRef.current(),
       async () => {
         remaining = null;
         const history = await client.history();
@@ -72,31 +80,23 @@ export function AccountStatusView({
       () => !controller.signal.aborted,
     )
       .then(() => {
-        if (!controller.signal.aborted) setError("");
+        if (readGeneration.current === generation) setError("");
       })
       .catch((failure) => {
-        if (controller.signal.aborted) return;
+        if (readGeneration.current !== generation) return;
         if (failure instanceof LearningClientError && failure.status === 401)
           window.dispatchEvent(new Event("workbench-auth-expired"));
         setError("暂时无法读取我的状态，请重试。");
       })
       .finally(() => {
         clearTimeout(timeout);
-        if (!controller.signal.aborted) setSettledRead(readKey);
+        if (readGeneration.current === generation) setSettledRead(readKey);
       });
     return () => {
       clearTimeout(timeout);
       controller.abort();
     };
-  }, [
-    enabled,
-    owner,
-    csrfToken,
-    retry,
-    refreshRevision,
-    readKey,
-    beginResultRead,
-  ]);
+  }, [enabled, owner, csrfToken, retry, refreshRevision, readKey]);
   const remaining = result?.remaining;
   const platform = !remaining
     ? reading

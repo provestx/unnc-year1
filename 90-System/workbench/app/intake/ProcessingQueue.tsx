@@ -272,7 +272,7 @@ export function ProcessingQueue({
     "queue:page",
     null,
   );
-  const [busy, setBusy] = useState(false),
+  const [busy, setBusy] = useState(true),
     [error, setError] = useState("");
   const [filter, setFilter] = useRetainedState("ui:queue:filter", "all");
   const [review, setReview] = useState<string | null>(null);
@@ -912,26 +912,31 @@ export function ProcessingQueue({
           </Button>
         </div>
       </div>
-      <div className="processing-summary" aria-label="已读取的资料状态">
-        {[
-          [
-            "后台整理",
-            items.filter((item) =>
-              ["queued", "processing"].includes(item.state),
-            ).length,
-          ],
-          ["需处理", items.filter((item) => attention(item)).length],
-          ["已归档", items.filter((item) => item.state === "archived").length],
-        ].map(([label, count]) => (
-          <div key={label}>
-            <span>{label}</span>
-            <strong>
-              {page ? count : "—"}
-              <small>份</small>
-            </strong>
-          </div>
-        ))}
-      </div>
+      {page ? (
+        <div className="processing-summary" aria-label="已读取的资料状态">
+          {[
+            [
+              "后台整理",
+              items.filter((item) =>
+                ["queued", "processing"].includes(item.state),
+              ).length,
+            ],
+            ["需处理", items.filter((item) => attention(item)).length],
+            [
+              "已归档",
+              items.filter((item) => item.state === "archived").length,
+            ],
+          ].map(([label, count]) => (
+            <div key={label}>
+              <span>{label}</span>
+              <strong>
+                {page ? count : "—"}
+                <small>份</small>
+              </strong>
+            </div>
+          ))}
+        </div>
+      ) : null}
       <BackgroundUploadList
         serverIntakeIds={page?.items.map((item) => item.intakeId) ?? []}
         onOpen={(id, clickedEntry) => {
@@ -1005,7 +1010,8 @@ export function ProcessingQueue({
           busy ? (
             <ContentLoading
               label="正在读取你的处理队列"
-              rows={3}
+              layout="records"
+              rows={4}
               onRetry={() => void refresh()}
             />
           ) : (

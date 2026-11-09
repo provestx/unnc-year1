@@ -764,6 +764,27 @@ for (const width of [320, 390, 1280])
     await page
       .getByRole("heading", { name: "暂无课程", exact: true })
       .waitFor();
+    assert.ok(
+      requests.some(
+        (request) => request.path === "/api/local/v2/learning/monitor",
+      ),
+    );
+    assert.equal(
+      await page.getByText("正在更新练习情况…", { exact: true }).count(),
+      0,
+    );
+    assert.equal(
+      await page.getByRole("link", { name: "网站管理", exact: true }).count(),
+      0,
+    );
+    assert.equal(
+      await page.getByRole("link", { name: "密码重置", exact: true }).count(),
+      0,
+    );
+    assert.equal(
+      await page.getByRole("link", { name: "指定邮箱邀请", exact: true }).count(),
+      0,
+    );
     assert.equal(await page.locator(".account-learning-banner").count(), 0);
     assert.equal(
       await page.locator(".page-heading .eyebrow").isVisible(),
