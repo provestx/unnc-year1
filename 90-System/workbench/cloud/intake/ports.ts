@@ -25,6 +25,7 @@ export type ParsedDocument = {
   mediaType: UploadMediaType;
   sourceUnit?: SourceUnit;
   pages: readonly ParsedPage[];
+  pageCount?: number;
   warnings?: readonly string[];
   pdfAnnotations?: PdfAnnotations;
   // Private, bounded parser-derived images; never returned to the client.
@@ -35,11 +36,16 @@ export type ParsedDocument = {
   }[];
   hasImageObjects?: boolean;
 };
+export type ParsePageRange = { first: number; last: number };
 export interface DocumentParser {
   parse(
     bytes: Uint8Array,
     filename: string,
-    options?: { signal?: AbortSignal; allowEmptyPdf?: boolean },
+    options?: {
+      signal?: AbortSignal;
+      allowEmptyPdf?: boolean;
+      pageRange?: ParsePageRange;
+    },
   ): Promise<ParsedDocument>;
   // Optional trusted server parser. The supplied reader is owner-bound,
   // version-verified and bounded; implementations must honor cancellation.
@@ -50,7 +56,11 @@ export interface DocumentParser {
       read(offset: number, length: number): Promise<Uint8Array>;
     },
     filename: string,
-    options: { signal: AbortSignal; allowEmptyPdf: boolean },
+    options: {
+      signal: AbortSignal;
+      allowEmptyPdf: boolean;
+      pageRange?: ParsePageRange;
+    },
   ): Promise<ParsedDocument>;
 }
 export interface PrivateStorage {
@@ -108,6 +118,11 @@ export type IntakeRecord = {
     reason: NonNullable<
       import("../../lib/intake/errors").IntakeError["failureReason"]
     >;
+  };
+  textParse?: {
+    version: 1;
+    originalSha256: string;
+    totalPages: number;
   };
   autoProcess?: AutomaticUploadIntent;
   status: IntakeStatus;

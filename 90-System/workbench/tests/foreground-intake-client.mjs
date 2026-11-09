@@ -96,6 +96,29 @@ const complete = () => ({
 const chain = (initial = staged(), prior = null) =>
   new ForegroundIntakeChain(initial, account, prior, () => parseOperation);
 
+test("text parse progress continues only on server-ready revisions", () => {
+  let n = 0;
+  const flow = new ForegroundIntakeChain(staged(), account, null, () =>
+    id(++n + 2),
+  );
+  assert.ok(flow.take(staged()));
+  const running = {
+    ...staged(),
+    state: "parsing",
+    attempt: 1,
+    revision: "text-1",
+    parseProgress: { parsedPages: 8, totalPages: 24, ready: false },
+  };
+  assert.equal(flow.take(running), null);
+  const ready = {
+    ...running,
+    revision: "text-2",
+    parseProgress: { parsedPages: 8, totalPages: 24, ready: true },
+  };
+  assert.equal(flow.take(ready).expectedRevision, "text-2");
+  assert.equal(flow.take(ready), null);
+});
+
 test("manual PDF preparation advances only on server-ready revisions", () => {
   let n = 0;
   const flow = new ForegroundIntakeChain(staged(), account, null, () =>

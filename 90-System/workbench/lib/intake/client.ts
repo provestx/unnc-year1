@@ -89,6 +89,14 @@ const statusSchema = z
     retentionExpired: z.boolean().optional(),
     modelJob: modelJobSchema.optional(),
     manualPdfPreparation: z.object({ ready: z.boolean() }).strict().optional(),
+    parseProgress: z
+      .object({
+        parsedPages: z.number().int().min(0).max(2000),
+        totalPages: z.number().int().min(1).max(2000),
+        ready: z.boolean(),
+      })
+      .strict()
+      .optional(),
     draft: z.object({ revision, value: aiDraftSchema }).strict().nullable(),
     generatedQuestions: z
       .object({
@@ -871,7 +879,8 @@ export class ForegroundIntakeChain {
       this.parseSent &&
       !this.queued &&
       status.state === "parsing" &&
-      status.manualPdfPreparation?.ready === true &&
+      (status.manualPdfPreparation?.ready === true ||
+        status.parseProgress?.ready === true) &&
       status.attempt === this.parseAttempt &&
       !status.modelJob &&
       status.revision !== this.manualPdfRevision

@@ -47,6 +47,7 @@ export type ExtractedDocument = {
   // Text extraction, no annotations, and zero detected scripts are NEVER
   // evidence that private handwriting or flattened notes have been removed.
   cleanliness: "unverified";
+  pageCount?: number;
 };
 type PdfPage = {
   rotate?: number;
@@ -215,6 +216,7 @@ export type ParserOptions = {
   onMixedPdf?(doc: unknown, signal: AbortSignal): Promise<void>;
   // Private client preparation may select a later bounded page range.
   mixedPdfProbeRange?: { start: number; end: number };
+  pageRange?: { first: number; last: number };
   allowEmptyPdf?: boolean;
   extractPdfAnnotations?: boolean;
   limits?: Partial<ParsingLimits>;
@@ -773,12 +775,14 @@ function checkPages(
   pages: readonly ParsedPage[],
   budget: Budget,
   allowEmpty = false,
+  firstPage = 1,
 ) {
   if (!pages.length || pages.length > budget.limits.maxPages) throw tooLarge();
   let length = 0;
   for (const [index, page] of pages.entries()) {
     budget.check();
-    if (page.page !== index + 1 || typeof page.text !== "string") throw bad();
+    if (page.page !== firstPage + index || typeof page.text !== "string")
+      throw bad();
     length += page.text.length;
     if (length > budget.limits.maxTextChars) throw tooLarge();
     // Source/OCR text is untrusted data in every format. HTML, bidirectional
@@ -912,6 +916,18 @@ export class PdfDocumentParser implements DocumentParser {
         if (!Number.isSafeInteger(doc.numPages) || doc.numPages < 1)
           throw bad();
         if (doc.numPages > limits.maxPages) throw tooLarge();
+        const first = this.options.pageRange?.first ?? 1;
+        const last = Math.min(
+          this.options.pageRange?.last ?? doc.numPages,
+          doc.numPages,
+        );
+        if (
+          !Number.isSafeInteger(first) ||
+          !Number.isSafeInteger(last) ||
+          first < 1 ||
+          last < first
+        )
+          throw bad();
         // Never read document actions, attachments or form/XFA values. When
         // enabled, only passive annotation comment strings are copied into a
         // separate channel; they are not page text or model evidence.
@@ -925,7 +941,7 @@ export class PdfDocumentParser implements DocumentParser {
         let annotationCharacters = 0,
           annotationSeen = 0;
         let length = 0;
-        for (let page = 1; page <= doc.numPages; page++) {
+        for (let page = first; page <= last; page++) {
           budget.check();
           if (budget.signal.aborted)
             throw new IntakeError("UNAVAILABLE", 503, true);
@@ -1096,12 +1112,14 @@ export class PdfDocumentParser implements DocumentParser {
           budget,
           Boolean(this.options.onScannedPdf) ||
             this.options.allowEmptyPdf === true,
+          first,
         );
-        if (this.options.onAnyPdf)
+        if (first === 1 && this.options.onAnyPdf)
           await this.options.onAnyPdf(doc, budget.signal);
-        else if (scanned && this.options.onScannedPdf)
+        else if (first === 1 && scanned && this.options.onScannedPdf)
           await this.options.onScannedPdf(doc, budget.signal);
         else if (
+          first === 1 &&
           !scanned &&
           this.options.onMixedPdf &&
           pages
@@ -1126,6 +1144,7 @@ export class PdfDocumentParser implements DocumentParser {
         return {
           mediaType: "application/pdf",
           pages,
+          pageCount: doc.numPages,
           ...(pdfAnnotations ? { pdfAnnotations } : {}),
           ...(notices.length ? { warnings: notices } : {}),
         };
@@ -3506,6 +3525,7 @@ export function createIntakeDocumentParser(
         ...options,
         signal: context?.signal ?? options.signal,
         allowEmptyPdf: context?.allowEmptyPdf ?? options.allowEmptyPdf,
+        pageRange: context?.pageRange ?? options.pageRange,
       });
       return {
         mediaType: document.mediaType,
@@ -3514,6 +3534,9 @@ export function createIntakeDocumentParser(
           ...page,
           unit: document.unitKind,
         })),
+        ...(typeof document.pageCount === "number"
+          ? { pageCount: document.pageCount }
+          : {}),
         ...(document.warnings?.length ? { warnings: document.warnings } : {}),
         ...(document.pdfAnnotations
           ? { pdfAnnotations: document.pdfAnnotations }

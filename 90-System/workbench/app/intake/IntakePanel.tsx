@@ -1581,7 +1581,9 @@ function OwnedIntakePanel({
                   ? "正在整理草稿"
                   : status.modelJob?.state === "unknown"
                     ? "处理异常，结果待确认"
-                    : stateLabels[status.state]}
+                    : status.state === "parsing" && status.parseProgress
+                      ? `正在读取文件（${status.parseProgress.parsedPages} / ${status.parseProgress.totalPages} 页）`
+                      : stateLabels[status.state]}
           </span>
         )}
       </header>
