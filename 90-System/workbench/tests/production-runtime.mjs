@@ -643,7 +643,7 @@ test("isolated local mode still skips all scheduled database and Notion work", a
   });
 });
 
-test("fallback assets remain private without public build provenance", async () => {
+test("hashed build assets stay private and are reusable only after HTTP 200", async () => {
   const env = {
     DB: maintenanceDb(),
     onCloudRequest: () => null,
@@ -651,7 +651,11 @@ test("fallback assets remain private without public build provenance", async () 
       async fetch(request) {
         const url = new URL(request.url);
         return new Response("synthetic static", {
-          status: url.pathname.includes("missing") ? 404 : 200,
+          status: url.pathname.includes("missing")
+            ? 404
+            : url.pathname.includes("broken")
+              ? 500
+              : 200,
           headers: {
             "Content-Type": url.pathname.endsWith(".css")
               ? "text/css"
@@ -671,20 +675,27 @@ test("fallback assets remain private without public build provenance", async () 
   for (const pathname of [
     "/_next/static/chunks/page-C6iKWvVi.js",
     "/_next/static/css/page.Ce-m7d5q.css",
+    "/_next/static/media/KaTeX_Main-Regular.B22Nviop.woff2",
+    "/_next/static/chunks/private-C6iKWvVi.js",
   ]) {
     const response = await worker.fetch(
       new Request("https://workbench.invalid" + pathname),
       env,
       {},
     );
-    assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+    assert.equal(response.status, 200);
+    assert.equal(
+      response.headers.get("Cache-Control"),
+      "private, max-age=31536000, immutable",
+    );
     assert.equal(response.headers.get("Vary"), "Cookie");
   }
   for (const pathname of [
     "/_next/static/chunks/page.js",
+    "/_next/static/chunks/page-overview.js",
     "/_next/static/chunks/missing-C6iKWvVi.js",
+    "/_next/static/chunks/broken-C6iKWvVi.js",
     "/_next/static/chunks/cookie-C6iKWvVi.js",
-    "/_next/static/chunks/private-C6iKWvVi.js",
     "/_next/static/chunks/page-C6iKWvVi.js?variant=1",
     "/auth/login",
   ]) {
