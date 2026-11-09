@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { APP_PAGES } from "../lib/app-routes.mjs";
 import {
   locationHref,
   moduleRootLocation,
@@ -15,6 +16,7 @@ test("admin maintenance lives on its own path", () => {
   assert.equal(locationHref(root), "/admin");
   assert.equal(readLocation("", "/admin").view, "admin");
   assert.equal(readLocation("?view=today", "/sync").view, "sync");
+  assert.equal(APP_PAGES.includes("/admin"), true);
 });
 
 test("loading, course, and navigation shells use the agreed presentation", () => {
@@ -25,6 +27,8 @@ test("loading, course, and navigation shells use the agreed presentation", () =>
   const maintenance = source("../app/account/site-maintenance.tsx");
   const calendar = source("../app/account/TodayCalendar.tsx");
   const monitor = source("../app/learning/CourseMonitor.tsx");
+  const queue = source("../app/intake/ProcessingQueue.tsx");
+  const status = source("../app/account/status-view.tsx");
   assert.match(loading, /slowAfterMs = 8000/);
   assert.match(loading, /加载时间比预期长/);
   assert.doesNotMatch(loading, /content-loading-dots/);
@@ -32,7 +36,15 @@ test("loading, course, and navigation shells use the agreed presentation", () =>
   assert.match(page, /className="workbench-mobile-bar"/);
   assert.match(page, /showControls=\{view === "admin"\}/);
   assert.match(page, /这个页面只对网站管理员开放/);
-  assert.match(page, /canManage=\{stage2\?\.principal\.role === "platform_owner"\}/);
+  assert.match(
+    page,
+    /canManage=\{stage2\?\.principal\.role === "platform_owner"\}/,
+  );
+  assert.match(page, /canOpenAdminShell\(/);
+  assert.match(page, /view !== "monitor"/);
+  assert.match(queue, /layout="records"/);
+  assert.match(queue, /正在读取你的处理队列/);
+  assert.match(status, /readGeneration/);
   assert.match(page, /正在读取课程与资料…/);
   assert.match(calendar, /正在核对任务来源…/);
   assert.match(monitor, /正在读取练习情况…/);

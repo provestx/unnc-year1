@@ -12,6 +12,7 @@ export const APP_PAGES = Object.freeze([
   "/practice/reports",
   "/history",
   "/sync",
+  "/admin",
 ]);
 export const STATIC_FILES = Object.freeze([
   "/favicon.svg",

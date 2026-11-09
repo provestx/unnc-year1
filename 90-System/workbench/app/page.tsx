@@ -98,6 +98,7 @@ import {
 import { restoreSessionFocus } from "@/lib/session-focus";
 import { privateWriteCoordinator as writeCoordinator } from "@/lib/private-write-coordinator";
 import { canUsePrivateLearning } from "@/lib/learning/client";
+import { canOpenAdminShell } from "@/lib/admin-shell-access";
 import { canUseIntake } from "@/lib/intake/client";
 import type { CourseIdentity } from "@/lib/stage2-contracts";
 import "./course-workspace.css";
@@ -1036,12 +1037,11 @@ function WorkbenchContent() {
     !sessionUnconfirmed &&
     !loggingOut;
   const canManageSite = stage2?.principal.role === "platform_owner";
-  const canOpenAdmin = Boolean(
-    canManageSite ||
-    (stage2?.principal.kind === "account" &&
-      (stage2.principal.capabilities.includes("platform:admins:assign") ||
-        stage2.principal.capabilities.includes("business:body:read"))),
-  );
+  const canOpenAdmin =
+    !sessionValidationPending &&
+    !sessionUnconfirmed &&
+    !loggingOut &&
+    canOpenAdminShell(stage2?.principal);
   const login = useCallback(() => {
     clearResultQueries();
     cancelFocusRestore.current?.();
@@ -2461,15 +2461,18 @@ function WorkbenchContent() {
                     </a>
                   </Button>
                 )}
-              {accountSession?.emailInvitesAvailable && (
-                <Button
-                  className="account-logout min-h-11"
-                  variant="ghost"
-                  asChild
-                >
-                  <a href="/auth/email-invites">指定邮箱邀请</a>
-                </Button>
-              )}
+              {accountSession?.emailInvitesAvailable &&
+                !sessionValidationPending &&
+                !sessionUnconfirmed &&
+                !loggingOut && (
+                  <Button
+                    className="account-logout min-h-11"
+                    variant="ghost"
+                    asChild
+                  >
+                    <a href="/auth/email-invites">指定邮箱邀请</a>
+                  </Button>
+                )}
               <Button
                 variant="ghost"
                 className="account-logout"
@@ -2804,7 +2807,8 @@ function WorkbenchContent() {
                       enabled={
                         view !== "today" &&
                         view !== "history" &&
-                        view !== "practice"
+                        view !== "practice" &&
+                        view !== "monitor"
                       }
                     />
                   )}

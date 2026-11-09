@@ -262,6 +262,7 @@ export function CourseMonitor({
   const result = monitorRead.value ?? null;
   const courses = courseRead.value ?? [];
   const loading = monitorRead.loading || courseRead.loading;
+  const updating = Boolean(result) && monitorRead.loading;
   const error = monitorRead.error
     ? monitorRead.error instanceof Error && monitorRead.error.message
       ? monitorRead.error.message
@@ -398,7 +399,7 @@ export function CourseMonitor({
           }}
         />
       )}
-      {loading && result && <p role="status">正在更新练习情况…</p>}
+      {updating && <p role="status">正在更新练习情况…</p>}
       {error && (
         <p role="alert">
           {error}
