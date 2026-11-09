@@ -50,22 +50,38 @@ test("period bounds follow local hours, including edges", () => {
   }
 });
 
+function dropName(template) {
+  return template.replace("{name}，", "").replace("，{name}", "");
+}
+
 function collectPeriodLines(period, name) {
   const hour = GREETING_PERIOD_BOUNDS.find(
     (bound) => bound.id === period,
   ).startHour;
+  const expected = GREETING_LINES[period][name ? "named" : "nameless"].length;
   const seen = new Set();
-  for (let index = 0; seen.size < 7 && index < 4000; index += 1) {
+  for (let index = 0; seen.size < expected && index < 4000; index += 1) {
     seen.add(greetingForLocalTime(at(hour), name, `${period}-${index}`));
   }
   return seen;
 }
 
 test("each period keeps a complete named and nameless set", () => {
+  const expectedCounts = {
+    predawn: 7,
+    morning: 7,
+    forenoon: 6,
+    noon: 6,
+    afternoon: 5,
+    dusk: 6,
+    evening: 6,
+    night: 7,
+  };
   for (const period of PERIODS) {
     const { named, nameless } = GREETING_LINES[period];
     assert.equal(named.length, nameless.length, period);
-    assert.equal(named.length >= 6 && named.length <= 7, true, period);
+    assert.equal(named.length, expectedCounts[period], period);
+    assert.deepEqual(nameless, named.map(dropName));
     for (const [index, template] of named.entries()) {
       assert.match(template, /\{name\}/, `${period} named ${index}`);
       assert.match(template, /[。！？]$/, `${period} named ${index}`);
@@ -98,6 +114,7 @@ test("each period keeps a complete named and nameless set", () => {
   }
   assert.equal(GREETING_LINES.morning.nameless[0], "在早上遇到你了！");
   assert.equal(GREETING_LINES.morning.named[0], "{name}，在早上遇到你了！");
+  assert.equal(GREETING_LINES.evening.nameless.at(-1), "你的夜色安静。");
 });
 
 test("the same day and user keep one greeting", () => {
