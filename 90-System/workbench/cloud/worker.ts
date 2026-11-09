@@ -23,6 +23,7 @@ import {
   siteMaintenanceResponse,
   readSiteMaintenance,
 } from "./access/site-maintenance";
+import { withInflightReadScope } from "./access/inflight-read";
 import { logIntakeFailure } from "../lib/intake/errors";
 import { ReleaseMaintenanceError } from "../lib/access/release-maintenance";
 import { runFixedErasure } from "./learning/fixed-erasure";
@@ -203,50 +204,52 @@ const implementation = {
       logIntakeFailure("assembly", error);
     }
     try {
-      return respond(
-        await withSiteMaintenanceRequest(
-          request,
-          env,
-          sessionRole,
-          async () => {
-            const response = await cloudRequest(
-              request,
-              env,
-              ctx.waitUntil?.bind(ctx),
-            );
-            if (response) return respond(response);
-            const path = url.pathname;
-            const pageRequest = isAppPage(path)
-              ? new Request(new URL("/" + url.search, url), request)
-              : request;
-            const result =
-              path.startsWith("/_next/static/") || STATIC_FILES.includes(path)
-                ? await env.ASSETS.fetch(request)
-                : await handler.fetch(pageRequest, env, ctx);
-            const headers = new Headers(result.headers);
-            headers.set("X-Robots-Tag", "noindex, nofollow");
-            headers.set("Cache-Control", privateStaticCache(url, result));
-            headers.set("Vary", "Cookie");
-            headers.set("X-Content-Type-Options", "nosniff");
-            return respond(
-              new Response(result.body, { status: result.status, headers }),
-            );
-          },
-          {
-            versionId: (
-              env as CloudEnv & { WORKER_VERSION_METADATA?: { id?: string } }
-            ).WORKER_VERSION_METADATA?.id,
-            sourceSha: appCommit || undefined,
-            candidateRequest:
-              isRangeCandidateRequest(request) &&
-              (env as CloudEnv & RangeEnvironment)
-                .LARGE_RANGE_UPLOADS_ENABLED === "true",
-            advanceCandidate: async (ownerId, intakeId) => {
-              const runtime = stage2Runtime(env);
-              if (!runtime) throw new Error("candidate runtime unavailable");
-              return runtime.automaticCandidate(ownerId, intakeId);
+      return await withInflightReadScope(async () =>
+        respond(
+          await withSiteMaintenanceRequest(
+            request,
+            env,
+            sessionRole,
+            async () => {
+              const response = await cloudRequest(
+                request,
+                env,
+                ctx.waitUntil?.bind(ctx),
+              );
+              if (response) return respond(response);
+              const path = url.pathname;
+              const pageRequest = isAppPage(path)
+                ? new Request(new URL("/" + url.search, url), request)
+                : request;
+              const result =
+                path.startsWith("/_next/static/") || STATIC_FILES.includes(path)
+                  ? await env.ASSETS.fetch(request)
+                  : await handler.fetch(pageRequest, env, ctx);
+              const headers = new Headers(result.headers);
+              headers.set("X-Robots-Tag", "noindex, nofollow");
+              headers.set("Cache-Control", privateStaticCache(url, result));
+              headers.set("Vary", "Cookie");
+              headers.set("X-Content-Type-Options", "nosniff");
+              return respond(
+                new Response(result.body, { status: result.status, headers }),
+              );
             },
-          },
+            {
+              versionId: (
+                env as CloudEnv & { WORKER_VERSION_METADATA?: { id?: string } }
+              ).WORKER_VERSION_METADATA?.id,
+              sourceSha: appCommit || undefined,
+              candidateRequest:
+                isRangeCandidateRequest(request) &&
+                (env as CloudEnv & RangeEnvironment)
+                  .LARGE_RANGE_UPLOADS_ENABLED === "true",
+              advanceCandidate: async (ownerId, intakeId) => {
+                const runtime = stage2Runtime(env);
+                if (!runtime) throw new Error("candidate runtime unavailable");
+                return runtime.automaticCandidate(ownerId, intakeId);
+              },
+            },
+          ),
         ),
       );
     } catch (error) {

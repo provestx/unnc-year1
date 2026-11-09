@@ -15,6 +15,7 @@ import {
 } from "../lib/materials/wire-format";
 import type { MaterialNamePort } from "../lib/materials/names";
 import { timeLearning, withLearningTiming } from "./learning/timing";
+import { withInflightReadScope } from "./access/inflight-read";
 import {
   READ_SCOPE_REQUEST,
   READ_SCOPE_OWNER,
@@ -1597,107 +1598,110 @@ export async function stage2Request(
   const url = new URL(request.url);
   if (!url.pathname.startsWith("/api/local/v2/")) return null;
   const requestId = crypto.randomUUID();
-  return withLearningTiming(url.pathname, requestId, async () => {
-    try {
-      const route = STAGE2_ROUTES.find(
-        (item) => item.path === url.pathname && item.method === request.method,
-      );
-      if (!route) throw new Stage2BoundaryError("NOT_FOUND");
-      if (request.method === "POST" && url.search)
-        throw new Stage2BoundaryError("INVALID_INPUT");
-      const principal = await timeLearning("auth", () =>
-        adapters.identity.resolve(request),
-      );
-      if (!principal) throw new Stage2BoundaryError("AUTH_REQUIRED");
-      if (principal.kind !== "account" && !isLegacyOwnerPrincipal(principal))
-        throw new Stage2BoundaryError("FORBIDDEN");
-      if (
-        isLegacyOwnerPrincipal(principal) &&
-        route.path !== "/api/local/v2/me" &&
-        !["platform", "audited-business"].includes(route.scope)
-      )
-        throw new Stage2BoundaryError("FORBIDDEN");
-      if (
-        principal.kind === "account" &&
-        (!uuid.safeParse(principal.accountId).success ||
-          principal.dataOwner !== principal.accountId)
-      )
-        throw new Stage2BoundaryError("UNAVAILABLE");
-      if (
-        route.capability !== "authenticated" &&
-        !principal.capabilities.includes(route.capability)
-      )
-        throw new Stage2BoundaryError("FORBIDDEN");
-      if (route.scope === "platform" && principal.role !== "platform_owner")
-        throw new Stage2BoundaryError("FORBIDDEN");
-      await timeLearning("auth", () =>
-        adapters.identity.authorize(principal, route),
-      );
-      adapterAvailable(route, adapters);
-      if (request.method === "POST") {
-        requireAdapter(adapters.mutationGuard);
-        if (request.headers.get("Origin") !== url.origin)
+  return withInflightReadScope(() =>
+    withLearningTiming(url.pathname, requestId, async () => {
+      try {
+        const route = STAGE2_ROUTES.find(
+          (item) =>
+            item.path === url.pathname && item.method === request.method,
+        );
+        if (!route) throw new Stage2BoundaryError("NOT_FOUND");
+        if (request.method === "POST" && url.search)
+          throw new Stage2BoundaryError("INVALID_INPUT");
+        const principal = await timeLearning("auth", () =>
+          adapters.identity.resolve(request),
+        );
+        if (!principal) throw new Stage2BoundaryError("AUTH_REQUIRED");
+        if (principal.kind !== "account" && !isLegacyOwnerPrincipal(principal))
+          throw new Stage2BoundaryError("FORBIDDEN");
+        if (
+          isLegacyOwnerPrincipal(principal) &&
+          route.path !== "/api/local/v2/me" &&
+          !["platform", "audited-business"].includes(route.scope)
+        )
+          throw new Stage2BoundaryError("FORBIDDEN");
+        if (
+          principal.kind === "account" &&
+          (!uuid.safeParse(principal.accountId).success ||
+            principal.dataOwner !== principal.accountId)
+        )
+          throw new Stage2BoundaryError("UNAVAILABLE");
+        if (
+          route.capability !== "authenticated" &&
+          !principal.capabilities.includes(route.capability)
+        )
+          throw new Stage2BoundaryError("FORBIDDEN");
+        if (route.scope === "platform" && principal.role !== "platform_owner")
           throw new Stage2BoundaryError("FORBIDDEN");
         await timeLearning("auth", () =>
-          adapters.mutationGuard(request, principal),
+          adapters.identity.authorize(principal, route),
         );
-        contentLength(request, requestLimit(request));
+        adapterAvailable(route, adapters);
+        if (request.method === "POST") {
+          requireAdapter(adapters.mutationGuard);
+          if (request.headers.get("Origin") !== url.origin)
+            throw new Stage2BoundaryError("FORBIDDEN");
+          await timeLearning("auth", () =>
+            adapters.mutationGuard(request, principal),
+          );
+          contentLength(request, requestLimit(request));
+        }
+        let response = privateResponse(
+          await dispatch(request, url, principal, adapters, requestId),
+        );
+        const conditionalPdf =
+          request.method === "GET" &&
+          url.pathname.endsWith("/materials/original") &&
+          principal.kind === "account" &&
+          response.status === 200 &&
+          response.headers.get("Content-Type")?.split(";")[0] ===
+            "application/pdf";
+        const scopedRead =
+          request.method === "GET" &&
+          request.headers.get(READ_SCOPE_REQUEST) === "1" &&
+          principal.kind === "account";
+        const conditionalToday =
+          request.method === "GET" &&
+          principal.kind === "account" &&
+          response.status === 200 &&
+          [
+            "/api/local/v2/learning/calendar",
+            "/api/local/v2/learning/calendar-provenance",
+            "/api/local/v2/learning/review-plan",
+            "/api/local/v2/learning/task-deadlines",
+          ].includes(url.pathname);
+        if (conditionalPdf || scopedRead || conditionalToday)
+          await adapters.identity.authorize(principal, route);
+        if (conditionalToday && principal.kind === "account")
+          response = await conditionalPrivateJson(
+            request,
+            response,
+            `${principal.accountId}:${principal.grantRevision}:${url.pathname}:${url.search}`,
+          );
+        if (conditionalPdf && principal.kind === "account")
+          response = await revalidatedPrivatePdf(
+            request,
+            response,
+            `${principal.accountId}:${principal.grantRevision}:${url.searchParams.get("originalId")}`,
+          );
+        if (scopedRead && principal.kind === "account") {
+          const headers = new Headers(response.headers);
+          headers.set(READ_SCOPE_OWNER, principal.accountId);
+          headers.set(
+            READ_SCOPE_GRANT,
+            encodeURIComponent(principal.grantRevision),
+          );
+          headers.set("Vary", "Cookie, " + READ_SCOPE_REQUEST);
+          return new Response(response.body, {
+            status: response.status,
+            statusText: response.statusText,
+            headers,
+          });
+        }
+        return response;
+      } catch (error) {
+        return errorResponse(error, requestId);
       }
-      let response = privateResponse(
-        await dispatch(request, url, principal, adapters, requestId),
-      );
-      const conditionalPdf =
-        request.method === "GET" &&
-        url.pathname.endsWith("/materials/original") &&
-        principal.kind === "account" &&
-        response.status === 200 &&
-        response.headers.get("Content-Type")?.split(";")[0] ===
-          "application/pdf";
-      const scopedRead =
-        request.method === "GET" &&
-        request.headers.get(READ_SCOPE_REQUEST) === "1" &&
-        principal.kind === "account";
-      const conditionalToday =
-        request.method === "GET" &&
-        principal.kind === "account" &&
-        response.status === 200 &&
-        [
-          "/api/local/v2/learning/calendar",
-          "/api/local/v2/learning/calendar-provenance",
-          "/api/local/v2/learning/review-plan",
-          "/api/local/v2/learning/task-deadlines",
-        ].includes(url.pathname);
-      if (conditionalPdf || scopedRead || conditionalToday)
-        await adapters.identity.authorize(principal, route);
-      if (conditionalToday && principal.kind === "account")
-        response = await conditionalPrivateJson(
-          request,
-          response,
-          `${principal.accountId}:${principal.grantRevision}:${url.pathname}:${url.search}`,
-        );
-      if (conditionalPdf && principal.kind === "account")
-        response = await revalidatedPrivatePdf(
-          request,
-          response,
-          `${principal.accountId}:${principal.grantRevision}:${url.searchParams.get("originalId")}`,
-        );
-      if (scopedRead && principal.kind === "account") {
-        const headers = new Headers(response.headers);
-        headers.set(READ_SCOPE_OWNER, principal.accountId);
-        headers.set(
-          READ_SCOPE_GRANT,
-          encodeURIComponent(principal.grantRevision),
-        );
-        headers.set("Vary", "Cookie, " + READ_SCOPE_REQUEST);
-        return new Response(response.body, {
-          status: response.status,
-          statusText: response.statusText,
-          headers,
-        });
-      }
-      return response;
-    } catch (error) {
-      return errorResponse(error, requestId);
-    }
-  });
+    }),
+  );
 }

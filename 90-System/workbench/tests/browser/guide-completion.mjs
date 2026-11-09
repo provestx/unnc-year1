@@ -8,10 +8,29 @@ import react from "@vitejs/plugin-react";
 const root = path.resolve(import.meta.dirname, "../..");
 const dir = process.env.GUIDE_COMPLETION_DIR || "/tmp/unnc-guide-completion";
 fs.mkdirSync(dir, { recursive: true });
+const emptyHistory = '{"contractVersion":"unnc-stage2-v1","history":[]}';
+const mockTutorialCompletion = async (context) => {
+  const state = { complete: false };
+  await context.route(
+    "**/api/local/v2/learning/tutorial-completion",
+    (route) => {
+      if (route.request().method() === "POST") state.complete = true;
+      return route.fulfill({
+        contentType: "application/json",
+        body: JSON.stringify({
+          contractVersion: "unnc-stage2-v1",
+          complete: state.complete,
+        }),
+      });
+    },
+  );
+  return state;
+};
 const server = await createServer({
   root,
   configFile: false,
   appType: "custom",
+  cacheDir: path.join(dir, "vite-cache"),
   plugins: [react()],
   server: { host: "127.0.0.1", port: 0 },
 });
@@ -45,12 +64,10 @@ try {
     await context.route("**/api/local/v2/learning/history", (route) =>
       route.fulfill({
         contentType: "application/json",
-        body: JSON.stringify({
-          contractVersion: "unnc-stage2-v1",
-          history: [],
-        }),
+        body: emptyHistory,
       }),
     );
+    const tutorialState = await mockTutorialCompletion(context);
     await page.goto(url);
     await page.waitForFunction(() => Boolean(window.guideCompletion));
     const guide = page.locator(".first-use-guide");
@@ -92,6 +109,7 @@ try {
         latestGraded: true,
       }),
     );
+    await guide.getByRole("button", { name: "知道了", exact: true }).click();
     await guide.waitFor({ state: "detached" });
     await page.waitForFunction(
       () =>
@@ -111,7 +129,7 @@ try {
       await new Promise((resolve) => setTimeout(resolve, 500));
       await route.fulfill({
         contentType: "application/json",
-        body: '{"contractVersion":"unnc-stage2-v1","history":[]}',
+        body: emptyHistory,
       });
     });
     await context.addInitScript(() => {
@@ -135,6 +153,7 @@ try {
     await page.screenshot({
       path: path.join(dir, `completed-hidden-${width}.png`),
     });
+    tutorialState.complete = false;
     await page.evaluate(() => window.guideCompletion.setAccount(1));
     await guide.locator(".first-practice-heading").waitFor();
     assert.deepEqual(errors, []);
@@ -147,6 +166,41 @@ try {
     });
     await context.close();
   }
+  const missingProof = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+  });
+  const missingPage = await missingProof.newPage();
+  await missingProof.route("**/api/local/v2/learning/history", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: emptyHistory,
+    }),
+  );
+  await mockTutorialCompletion(missingProof);
+  await missingProof.addInitScript(() => {
+    localStorage.setItem(
+      "unnc:first-practice-guide:v2:11111111-1111-4111-8111-111111111111",
+      JSON.stringify({ status: "done" }),
+    );
+  });
+  await missingPage.goto(url);
+  await missingPage.waitForFunction(() => Boolean(window.guideCompletion));
+  await missingPage.waitForTimeout(400);
+  assert.equal(await missingPage.locator(".first-use-guide").count(), 0);
+  assert.equal(
+    await missingPage
+      .getByText("因缺少该引导的可核验证明", { exact: false })
+      .count(),
+    0,
+  );
+  await missingPage.screenshot({
+    path: path.join(dir, "local-done-without-session-hidden.png"),
+  });
+  results.push({
+    width: 390,
+    localDoneWithoutSessionIdHides: true,
+  });
+  await missingProof.close();
   fs.writeFileSync(
     path.join(dir, "results.json"),
     JSON.stringify(results, null, 2),

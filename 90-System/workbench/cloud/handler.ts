@@ -43,6 +43,7 @@ import {
 import { stage2PublicRequest, stage2Runtime } from "./stage2-runtime";
 import { accessErrorResponse } from "./access/identity";
 import { AccessError } from "./access/grants";
+import { withInflightReadScope } from "./access/inflight-read";
 import { bytesHash } from "../lib/intake/primitives";
 import {
   hasSiteMaintenance,
@@ -573,6 +574,16 @@ function retiredLegacyWrite(path: string) {
 }
 
 export async function cloudRequest(
+  request: Request,
+  env: CloudEnv,
+  waitUntil?: (work: Promise<unknown>) => void,
+): Promise<Response | null> {
+  return withInflightReadScope(() =>
+    cloudRequestTimed(request, env, waitUntil),
+  );
+}
+
+async function cloudRequestTimed(
   request: Request,
   env: CloudEnv,
   waitUntil?: (work: Promise<unknown>) => void,
