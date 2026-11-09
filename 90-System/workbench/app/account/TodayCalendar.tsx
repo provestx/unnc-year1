@@ -576,7 +576,7 @@ export function TodayCalendar({
               {
                 kind: "ddl",
                 text: `DDL ${deadlines.length} 项${nextTime ? ` · ${nextTime}` : ""}`,
-                short: `截${deadlines.length}`,
+                short: `DDL${deadlines.length}`,
               },
             ]
           : []),
@@ -604,7 +604,7 @@ export function TodayCalendar({
         <button
           key={day}
           type="button"
-          className={`calendar-day${day === selected ? " is-selected" : ""}${day.slice(0, 7) !== month.slice(0, 7) ? " is-outside" : ""}`}
+          className={`calendar-day${day === selected ? " is-selected" : ""}${day === today ? " is-today" : ""}${day.slice(0, 7) !== month.slice(0, 7) ? " is-outside" : ""}`}
           aria-pressed={day === selected}
           aria-label={`${day}${day === today ? " 今天" : ""}${count ? `，${count} 项任务` : ""}${dayReviews.length ? `，${dayReviews.length} 项复习` : ""}${dayActivity ? `，已练 ${dayActivity.answered + dayActivity.guidedAnswered} 题` : ""}`}
           onClick={() => setSelected(day)}
