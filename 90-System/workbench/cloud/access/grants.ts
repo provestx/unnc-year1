@@ -65,9 +65,14 @@ export async function readAccountAuthority(
 ): Promise<AuthorityRecord | null> {
   assertAccessReadActive(signal);
   if (!uuid.safeParse(accountId).success) return null;
-  return inflightReadOn(db, `account-authority:${accountId}`, () =>
-    readAccountAuthorityNow(db, accountId, signal),
+  // Do not bind the first caller's AbortSignal into the shared D1 read.
+  const record = await inflightReadOn(
+    db,
+    `account-authority:${accountId}`,
+    () => readAccountAuthorityNow(db, accountId),
   );
+  assertAccessReadActive(signal);
+  return record;
 }
 
 const authoritySql = `SELECT u.id,u.username,p.display_username,s.revision state_revision,
