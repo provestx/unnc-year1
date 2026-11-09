@@ -4,7 +4,7 @@ import { code, setup, op } from "./stage3-learning-fixture.mjs";
 
 function links(f) {
   f.sql.exec(
-    "CREATE TABLE material_task_links(owner_id TEXT NOT NULL,task_id TEXT NOT NULL,material_version_id TEXT NOT NULL,draft_task_id TEXT NOT NULL,evidence_json TEXT NOT NULL,PRIMARY KEY(owner_id,task_id,material_version_id))",
+    "CREATE TABLE material_task_links(owner_id TEXT NOT NULL,task_id TEXT NOT NULL,material_version_id TEXT NOT NULL,draft_task_id TEXT NOT NULL,evidence_json TEXT NOT NULL,PRIMARY KEY(owner_id,task_id,material_version_id)); CREATE TABLE material_lifecycle(owner_id TEXT,version_id TEXT,state TEXT)",
   );
   return (owner, id, basis, value) =>
     f.sql.prepare("INSERT INTO material_task_links VALUES(?,?,?,?,?)").run(
@@ -143,4 +143,39 @@ test("authenticated route reads only server-owned tasks, and missing link table 
     }),
   });
   assert.equal(denied.status, 403);
+});
+
+test("GET task-deadlines keeps D1 repository this through timing and remaining()", async (t) => {
+  const f = await setup(t),
+    origin = "https://synthetic.invalid";
+  const add = links(f);
+  add(f.alice.accountId, "source", "source", "2026-10-14T04:00:00Z");
+  const headers = { Cookie: "__Host-workbench=v2." + "1".repeat(64) };
+  const adapters = {
+    identity: f.identity,
+    learning: f.service,
+    readTasks: async () => ({
+      state: {
+        version: 1,
+        ownerId: f.alice.accountId,
+        tasks: [task("source", "2026-10-14 12:00")],
+        legacyPending: 0,
+        updatedAt: null,
+      },
+      payload: null,
+    }),
+  };
+  const response = await code.stage2Request(
+    new Request(origin + "/api/local/v2/learning/task-deadlines", { headers }),
+    adapters,
+  );
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.error, undefined);
+  assert.deepEqual(body.taskDeadlines, {
+    coverage: "complete",
+    basis: { source: "source" },
+    due: { source: "2026-10-14 12:00" },
+  });
+  assert.match(response.headers.get("Server-Timing") ?? "", /deadline_evidence/);
 });
