@@ -5,9 +5,11 @@ import {
   claimLargeUploadPart,
   createLargeUploadState,
   markLargeUploadUnknown,
+  reconcileUncertainLargeUpload,
   recordLargeUploadCompletion,
   recordLargeUploadPart,
   quarantineRestoredLargeUpload,
+  resumeUncertainLargeUploadPart,
   markRestoredUploadRestartRequired,
   recordLargeUploadVerification,
   recordLargeUploadVerificationFailure,
@@ -262,6 +264,12 @@ export class D1LargeUploadRepository {
   }
   unknown(s: LargeUploadState) {
     return this.change(s, markLargeUploadUnknown(s));
+  }
+  resumePart(s: LargeUploadState) {
+    return this.change(s, resumeUncertainLargeUploadPart(s));
+  }
+  reconcileCompletion(s: LargeUploadState) {
+    return this.change(s, reconcileUncertainLargeUpload(s));
   }
   quarantineRestored(s: LargeUploadState) {
     return this.change(s, quarantineRestoredLargeUpload(s));

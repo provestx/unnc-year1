@@ -54,8 +54,10 @@ type Options = {
   fetch?: typeof fetch;
   restartUnknown?: boolean;
   restartRestored?: boolean;
+  resumeUncertain?: boolean;
   resumeExisting?: boolean;
   resumePublished?: boolean;
+  onProgress?: (progress: LargeUploadProgress) => void;
 };
 
 export async function hashLargeUploadFile(
@@ -200,8 +202,21 @@ export async function stageLargeUpload(
       result.data.reviewBeforeArchive !== options.reviewBeforeArchive
     )
       throw new IntakeClientError("INVALID_RESPONSE", true);
+    options.onProgress?.(result.data);
     return result.data;
   };
+  const continueUncertain = (value: LargeUploadProgress) =>
+    options.resumeUncertain &&
+    value.restartRequired !== true &&
+    (value.state === "unknown" || value.state === "writing")
+      ? {
+          ...value,
+          state:
+            value.completedParts < value.totalParts
+              ? ("uploading" as const)
+              : ("verifying" as const),
+        }
+      : value;
   const status = () =>
     request(
       `large-status?${new URLSearchParams({ operationId: options.operationId })}`,
@@ -264,6 +279,8 @@ export async function stageLargeUpload(
       }
     }
   }
+  current = continueUncertain(current);
+  let partAttempts = 0;
   while (
     current.state === "uploading" &&
     current.completedParts < current.totalParts
@@ -277,6 +294,7 @@ export async function stageLargeUpload(
         "X-Upload-Part-Number": String(number),
         "X-Upload-Part-Sha256": bytesToHex(newSha256(bytes)),
       });
+      partAttempts = 0;
     } catch (failure) {
       try {
         current = await status();
@@ -284,9 +302,18 @@ export async function stageLargeUpload(
         throw failure;
       }
       // Only continue when the durable status proves this exact part completed.
-      if (current.completedParts < number) return current;
+      if (current.completedParts >= number) continue;
+      // A lost response that never claimed the part can be repeated. An
+      // uncertain claim stays unknown until the caller asks to resume it.
+      if (current.state === "uploading" && partAttempts < 2) {
+        partAttempts += 1;
+        await new Promise((resolve) => setTimeout(resolve, 200 * partAttempts));
+        continue;
+      }
+      return current;
     }
   }
+  current = continueUncertain(current);
   if (
     (current.state === "uploading" &&
       current.completedParts === current.totalParts) ||

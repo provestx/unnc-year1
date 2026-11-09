@@ -214,10 +214,15 @@ test("uploads outlive the form, dedupe double click, and old A settlement cannot
     generateExercises: true,
   });
   assert.equal(store.getSnapshot().entries.length, 2);
+  await until(
+    () => sends.length === 1 && store.get(idB).message.includes("排队"),
+  );
+  assert.equal(sends[0].name, "a.docx");
+  held.get("a.docx")(response(intakeA));
   await until(() => sends.length === 2);
+  assert.equal(sends[1].name, "b.docx");
   held.get("b.docx")(response(intakeB));
   await until(() => store.get(idB).phase === "accepted");
-  held.get("a.docx")(response(intakeA));
   await until(() => store.get(idA).phase === "accepted");
   assert.equal(
     publications.filter(([, kind]) => kind === "uploadTransfer").at(-1)[2]

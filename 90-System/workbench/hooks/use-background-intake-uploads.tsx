@@ -281,6 +281,9 @@ class BackgroundIntakeStore {
   private files = new Map<string, File>();
   private prepared = new Map<string, NonNullable<UploadInput["prepared"]>>();
   private running = new Set<string>();
+  private waiting = new Set<string>();
+  private resumeFlags = new Map<string, boolean>();
+  private lane: string | null = null;
   private confirmationReads = new Map<string, () => Promise<IntakeStatus>>();
   private checkingConfirmations = new Map<string, symbol>();
   private confirmationAttempts = new Map<string, ConfirmationInput>();
@@ -362,6 +365,9 @@ class BackgroundIntakeStore {
     this.scope = null;
     ++this.generation;
     this.running.clear();
+    this.waiting.clear();
+    this.resumeFlags.clear();
+    this.lane = null;
     this.checkingConfirmations.clear();
     this.confirmationReads.clear();
     this.confirmationAttempts.clear();
@@ -459,12 +465,42 @@ class BackgroundIntakeStore {
     void this.send(localId);
     return localId;
   };
+  private pump() {
+    if (this.lane || !this.scope) return;
+    const next = this.snapshot.entries.find(
+      (entry) =>
+        this.waiting.has(entry.localId) && this.files.has(entry.localId),
+    );
+    if (!next) return;
+    this.waiting.delete(next.localId);
+    const resume = this.resumeFlags.get(next.localId) === true;
+    this.resumeFlags.delete(next.localId);
+    void this.send(next.localId, resume);
+  }
   private async send(localId: string, restartRestored = false) {
     if (this.running.has(localId) || !this.scope) return;
     const file = this.files.get(localId),
       entry = this.get(localId);
     if (!file || !entry || (entry.intakeId && !entry.continuationPending))
       return;
+    if (this.lane && this.lane !== localId) {
+      this.waiting.add(localId);
+      this.resumeFlags.set(localId, restartRestored);
+      const ahead = this.snapshot.entries.filter(
+        (item) =>
+          item.localId !== localId &&
+          (item.localId === this.lane || this.waiting.has(item.localId)),
+      ).length;
+      this.update(localId, {
+        phase: "preparing",
+        hasFile: true,
+        message: `排队等待上传，前面还有 ${Math.max(ahead, 1)} 个文件。`,
+      });
+      return;
+    }
+    this.waiting.delete(localId);
+    this.resumeFlags.delete(localId);
+    this.lane = localId;
     this.running.add(localId);
     const epoch = this.generation,
       signal = this.scope.signal;
@@ -540,7 +576,24 @@ class BackgroundIntakeStore {
             csrfToken: this.csrfToken,
             signal,
             restartRestored,
+            resumeUncertain: restartRestored,
             resumeExisting: file.size > MAX_NEW_UPLOAD_BYTES,
+            onProgress: (progress) => {
+              if (!this.current(epoch)) return;
+              const percent = Math.min(
+                100,
+                Math.round(
+                  (progress.completedParts / progress.totalParts) * 100,
+                ),
+              );
+              this.update(localId, {
+                phase: "uploading",
+                message:
+                  progress.completedParts >= progress.totalParts
+                    ? "分片已传完，正在校验文件…"
+                    : `正在上传第 ${progress.completedParts + 1}/${progress.totalParts} 片（${percent}%）。切换页面不会取消；刷新后请选择同一文件继续。`,
+              });
+            },
           });
           if (progress.restartRequired) {
             if (!this.current(epoch)) return;
@@ -552,8 +605,22 @@ class BackgroundIntakeStore {
             });
             return;
           }
-          if (progress.state !== "verified" && progress.state !== "published")
-            throw new IntakeClientError("UNAVAILABLE", true);
+          if (progress.state !== "verified" && progress.state !== "published") {
+            if (!this.current(epoch)) return;
+            const kept =
+              progress.completedParts > 0 && progress.state !== "failed";
+            this.update(localId, {
+              phase: progress.state === "failed" ? "failed" : "unknown",
+              outcomeUnconfirmed: progress.state !== "failed",
+              message:
+                progress.state === "failed"
+                  ? "文件校验未通过。请重新选择文件后再上传。"
+                  : kept
+                    ? `已上传 ${progress.completedParts}/${progress.totalParts} 片。这些分片会保留，请重试本次上传，不要另开新的一次。`
+                    : "上传未完成。请重试本次上传；如果页面刷新过，请重新选择同一文件。",
+            });
+            return;
+          }
           const status = await client.publishLarge(entry.operationId);
           intakeId = status.intakeId;
           originalOnly = true;
@@ -711,7 +778,9 @@ class BackgroundIntakeStore {
           state: "failed",
         });
     } finally {
-      if (this.current(epoch)) this.running.delete(localId);
+      this.running.delete(localId);
+      if (this.lane === localId) this.lane = null;
+      if (this.current(epoch)) this.pump();
     }
   }
   private async continueVisualPages(

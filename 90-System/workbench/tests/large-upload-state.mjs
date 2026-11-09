@@ -128,7 +128,7 @@ test("multipart state requires a persisted claim and matching part before comple
   );
 });
 
-test("an unknown outcome can only restart with the same request and a new staging attempt", () => {
+test("an uncertain part resumes on the same attempt; a full restart still opens a new one", () => {
   let value = create();
   value = state.recordMultipartStarted(value, "upload-id");
   value = state.claimLargeUploadPart(value, {
@@ -149,6 +149,20 @@ test("an unknown outcome can only restart with the same request and a new stagin
       sha256: hash,
       etag: "etag",
     }),
+  );
+  const resumed = state.resumeUncertainLargeUploadPart(unknown);
+  assert.equal(resumed.state, "writing");
+  assert.equal(resumed.attemptId, unknown.attemptId);
+  assert.equal(resumed.uploadId, unknown.uploadId);
+  assert.deepEqual(resumed.pending, unknown.pending);
+  assert.equal(
+    state.recordLargeUploadPart(resumed, {
+      partNumber: 1,
+      byteLength: 3,
+      sha256: hash,
+      etag: "etag",
+    }).state,
+    "uploading",
   );
   const restarted = state.restartLargeUpload(unknown);
   assert.equal(restarted.operationId, unknown.operationId);

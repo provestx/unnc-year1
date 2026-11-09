@@ -4,7 +4,8 @@ const messages: Record<UploadInputIssue, string> = {
   filename:
     "请选择 PDF、PPTX、DOCX、PNG 或 JPEG，文件名最多 200 个字符且不能包含路径。",
   empty: "文件没有内容，尚未上传。",
-  file_size: "文件超过大小限制：图片最多 8 MiB，PDF、PPTX、DOCX 最多 20 MiB。",
+  file_size:
+    "文件超过大小限制，尚未上传。直接上传时 PDF、PPTX、DOCX 最多 20 MiB，PNG/JPEG 最多 8 MiB；大文件上传启用后，这些格式单文件最多 90 MB。请压缩或拆分后再试。",
   image_size: "图片超过 8 MiB 的上传大小限制，尚未上传。",
   course: "请选择当前账号中的课程后上传。",
   scan_images: "扫描 PDF 的截图必须为 PNG，最多 8 页且合计不超过 8 MiB。",
