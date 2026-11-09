@@ -912,6 +912,68 @@ test("ambiguous transport failure persists unknown and cannot automatically rese
   assert.equal(f.counters.settlements[0].state, "unknown");
 });
 
+test("ending an unknown grade keeps the reservation and blocks the same answers", async (t) => {
+  const f = await setup(t, {
+    async send() {
+      throw new Error("synthetic uncertain transport");
+    },
+  });
+  const q = await queued(f);
+  await rejects(
+    f.service.executeGrade(f.alice, q.receipt.sessionId, q.request.operationId),
+    "GRADE_UNCERTAIN",
+    503,
+  );
+  const current = await f.service.readSession(f.alice, q.receipt.sessionId);
+  const ended = await f.service.cancelGrade(f.alice, mutation(current));
+  const after = await f.service.readSession(f.alice, ended.sessionId);
+  assert.equal(after.job.state, "failed");
+  assert.equal(after.job.failureCode, "GRADE_UNCERTAIN");
+  assert.equal(after.job.delivery, "not_sent");
+  assert.equal(after.answers[0].text, current.answers[0].text);
+  assert.equal(f.counters.settlements.length, 1);
+  assert.equal(f.counters.settlements[0].state, "unknown");
+  await rejects(
+    f.service.requestGrade(f.alice, mutation(after)),
+    "GRADE_UNCERTAIN",
+    409,
+  );
+  assert.equal(f.counters.sends, 1);
+  assert.equal(f.counters.reserves, 1);
+});
+
+test("a new answer after ending unknown may start another billed grade", async (t) => {
+  const f = await setup(t, {
+    async send(request) {
+      if (f.counters.sends === 1)
+        throw new Error("synthetic uncertain transport");
+      return { output: syntheticGrade(request) };
+    },
+  });
+  const q = await queued(f);
+  await rejects(
+    f.service.executeGrade(f.alice, q.receipt.sessionId, q.request.operationId),
+    "GRADE_UNCERTAIN",
+    503,
+  );
+  const current = await f.service.readSession(f.alice, q.receipt.sessionId);
+  const ended = await f.service.cancelGrade(f.alice, mutation(current));
+  const edited = await f.service.saveAnswer(f.alice, {
+    ...mutation(ended),
+    questionId: "SYN-Q1",
+    answer: "SYNTHETIC_CHANGED_AFTER_UNCERTAIN",
+  });
+  const next = mutation(edited);
+  await f.service.requestGrade(f.alice, next);
+  await f.service.executeGrade(f.alice, edited.sessionId, next.operationId);
+  const graded = await f.service.readSession(f.alice, edited.sessionId);
+  assert.equal(graded.job.state, "complete");
+  assert.equal(graded.answers.at(-1).text, "SYNTHETIC_CHANGED_AFTER_UNCERTAIN");
+  assert.ok(graded.answers.at(-1).grade);
+  assert.equal(f.counters.sends, 2);
+  assert.equal(f.counters.reserves, 2);
+});
+
 test("explicit running recovery uses CAS, is idempotent and fences a late return without resend", async (t) => {
   const entered = deferred(),
     release = deferred();

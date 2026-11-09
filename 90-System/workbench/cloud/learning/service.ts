@@ -26,6 +26,7 @@ import {
   followupHistoryCursorSchema,
   usableGuidedPrompt,
   archiveBlockedByGrade,
+  sameAnswersAsUncertainJob,
   isGuidedUnknownAnswer,
   LearningError,
   type LearningSession,
@@ -47,7 +48,10 @@ import {
 } from "./model";
 import { resolveLearningSource, learningSourceFingerprint } from "./source";
 import { DailyUsageError } from "../intake/daily-usage";
-import { allQuestionsAnswered } from "../../lib/learning/completion";
+import {
+  allQuestionsAnswered,
+  gradableAnswers,
+} from "../../lib/learning/completion";
 import { learningHistoryStatus } from "../../lib/learning/history-status";
 import { reviewPreferencesInput } from "../../lib/learning/review-preferences";
 import type { Task } from "../../lib/workbench-types";
@@ -1246,16 +1250,18 @@ export class PrivateLearningService {
     if (request.mode === "drill" && request.basis) {
       if (
         !this.deps.repository.reviewWatermark ||
-        !this.deps.repository.hasActiveFollowup
+        !this.deps.repository.activeFollowupSession
       )
         throw new LearningError("UNAVAILABLE", 503);
       // Qualification depends on the latest feedback and completed followups,
       // including changes in other sessions. Fence the owner operation log
       // before reading those inputs and recheck it in the creation batch.
       followupWatermark = await this.deps.repository.reviewWatermark(ownerId);
-      if (
-        await this.deps.repository.hasActiveFollowup(ownerId, request.basis)
-      ) {
+      const conflictSessionId = await this.deps.repository.activeFollowupSession(
+        ownerId,
+        request.basis,
+      );
+      if (conflictSessionId) {
         const receipt = await this.existing(
           ownerId,
           "open",
@@ -1267,14 +1273,9 @@ export class PrivateLearningService {
           await this.actor(principal);
           return receipt;
         }
-        const conflictSessionId =
-          (await this.deps.repository.activeFollowupSession?.(
-            ownerId,
-            request.basis,
-          )) ?? undefined;
         throw new LearningError("REVISION_CONFLICT", 409, false, false, {
           reason: "active-followup",
-          ...(conflictSessionId ? { conflictSessionId } : {}),
+          conflictSessionId,
         });
       }
       const parent = await this.owned(principal, request.basis.sessionId);
@@ -1401,6 +1402,18 @@ export class PrivateLearningService {
           await this.actor(principal);
           return receipt;
         }
+        const conflictSessionId =
+          this.deps.repository.activeFollowupSession && request.basis
+            ? await this.deps.repository.activeFollowupSession(
+                ownerId,
+                request.basis,
+              )
+            : null;
+        if (conflictSessionId)
+          throw new LearningError("REVISION_CONFLICT", 409, false, false, {
+            reason: "active-followup",
+            conflictSessionId,
+          });
         if (
           (await this.deps.repository.reviewWatermark(ownerId)) !==
           followupWatermark
@@ -2437,19 +2450,11 @@ export class PrivateLearningService {
       (old.job && ["queued", "running", "validated"].includes(old.job.state))
     )
       throw new LearningError("REVISION_CONFLICT", 409);
-    const latest = old.source.questions.flatMap((q) => {
-      const answer = old.answers
-        .filter((a) => a.questionId === q.questionId)
-        .at(-1);
-      return answer &&
-        answer.kind !== "dont_know" &&
-        answer.text.trim() &&
-        !answer.grade
-        ? [answer]
-        : [];
-    });
+    const latest = gradableAnswers(old);
     if (!latest.length) throw new LearningError("INVALID_INPUT");
     if (old.job?.delivery === "possibly_sent")
+      throw new LearningError("GRADE_UNCERTAIN", 409);
+    if (sameAnswersAsUncertainJob(old.job, latest))
       throw new LearningError("GRADE_UNCERTAIN", 409);
     const next = this.next(old),
       attemptId = crypto.randomUUID();
@@ -2789,11 +2794,33 @@ export class PrivateLearningService {
     if (receipt) return receipt;
     // A validated job already owns a durable result. Let the existing
     // projection path finish it; cancelling here would strand paid feedback.
-    if (!old.job || !["queued", "running"].includes(old.job.state))
+    if (!old.job) throw new LearningError("REVISION_CONFLICT", 409);
+    if (["queued", "running"].includes(old.job.state)) {
+      const next = this.next(old);
+      next.job!.state = "cancelled";
+      const saved = (
+        await this.commit(
+          principal,
+          "cancel",
+          request.operationId,
+          hash,
+          old,
+          next,
+        )
+      ).receipt;
+      this.controllers.get(old.job.attemptId)?.abort();
+      return saved;
+    }
+    // unknown is not running. Ending the wait does not refund: send was
+    // uncertain, so the reservation stays. delivery becomes not_sent only to
+    // unlock a later *different* 作答; the same answer ids still cannot grade.
+    if (old.job.state !== "unknown")
       throw new LearningError("REVISION_CONFLICT", 409);
     const next = this.next(old);
-    next.job!.state = "cancelled";
-    const saved = (
+    next.job!.state = "failed";
+    next.job!.failureCode = old.job.failureCode ?? "GRADE_UNCERTAIN";
+    next.job!.delivery = "not_sent";
+    return (
       await this.commit(
         principal,
         "cancel",
@@ -2803,8 +2830,6 @@ export class PrivateLearningService {
         next,
       )
     ).receipt;
-    this.controllers.get(old.job.attemptId)?.abort();
-    return saved;
   }
   async archive(principal: TrustedPrincipal, input: unknown): Promise<Receipt> {
     return this.setArchive(principal, input, true);

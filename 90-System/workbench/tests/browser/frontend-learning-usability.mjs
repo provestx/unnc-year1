@@ -360,8 +360,7 @@ test(
       await answer.inputValue(),
       "SYNTHETIC_DRAFT_DURING_GRADE_RETRY",
     );
-    assert.equal(bodies.length, 2);
-    assert.equal(bodies[0], bodies[1]);
+    assert.equal(bodies.length, 1);
     assert.equal(preview.fixture.sendCount, 1);
     await capture(page, "grade-retry-draft");
   },

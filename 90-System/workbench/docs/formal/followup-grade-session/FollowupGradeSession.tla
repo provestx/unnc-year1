@@ -104,9 +104,8 @@ ServerAcceptOpen ==
   /\ UNCHANGED <<answered, job, delivery, charged, reserved, visible, leaked,
                  recoverPort, commits, crashed>>
 
-\* LearningService.open hasActiveFollowup + activeFollowupSession
-\* repository.activeFollowupSession filters owner_id and guided.state
-\* stage2-router errorResponse copies conflictSessionId only if UUID
+\* LearningService.open: one owner-scoped activeFollowupSession query.
+\* 409 always includes that session id. Fence-loss catch repeats the same query.
 ServerConflictOpen ==
   /\ inflight = "post_open"
   /\ session = "own"
@@ -115,19 +114,6 @@ ServerConflictOpen ==
   /\ queue' = "empty"  \* client.ts: open 409 releases pending
   /\ ui' = "conflict"
   /\ conflictId' = "own"
-  /\ UNCHANGED <<session, guided, answered, job, delivery, charged, reserved,
-                 visible, leaked, recoverPort, commits, crashed>>
-
-\* TOCTOU: hasActiveFollowup true, then activeFollowupSession null
-\* LearningService.open lines 1256-1278
-ServerConflictOpenMissingId ==
-  /\ inflight = "post_open"
-  /\ session = "own"
-  /\ guided \in {"answering", "needs_correction"}
-  /\ inflight' = "none"
-  /\ queue' = "empty"
-  /\ ui' = "conflict"
-  /\ conflictId' = "missing"
   /\ UNCHANGED <<session, guided, answered, job, delivery, charged, reserved,
                  visible, leaked, recoverPort, commits, crashed>>
 
@@ -169,7 +155,7 @@ ClientSubmitGrade ==
   /\ queue = "empty"
   /\ job \in {"none", "failed", "cancelled"}
   /\ delivery \in {"none", "not_sent", "returned"}
-  /\ job # "unknown"
+  /\ ~(job = "failed" /\ charged = 1)  \* same 作答 after ending unknown
   /\ inflight' = "post_grade"
   /\ queue' = "grade_unacked"
   /\ ui' = "busy"
@@ -239,27 +225,15 @@ ServerGradeUncertain ==
                  visible, conflictId, leaked, recoverPort, commits, crashed>>
 
 \* --- 查看上次批改状态 -------------------------------------------------------
-\* Follow-up: NativeFollowupPanel.reconcile → confirmOriginalGrade
-\*   LearningMutationQueue.confirmPendingGrade → client.session GET
-\*   never mutateWithSession
-ClientFollowupCheckStatus ==
+\* Follow-up and original practice: confirmPendingGrade / restoreHistory GET
+\* LearningMutationQueue.confirmPendingGrade → client.session
+\* PrivateLearningPanel mutate() without a route, when pending grade, GET only
+ClientCheckStatus ==
   /\ visible
   /\ ui = "pending"
   /\ queue \in {"grade_unacked", "grade_acked"}
   /\ inflight = "none"
   /\ inflight' = "get"
-  /\ UNCHANGED <<session, guided, answered, job, delivery, charged, reserved,
-                 queue, ui, visible, conflictId, leaked, recoverPort, commits, crashed>>
-
-\* Recall original: PrivateLearningPanel mutate() → queue.retry()
-\* retry POSTs /learning/grade when pending.receipt is missing
-\* Same operationId: requestGrade.existing returns receipt, no second job
-ClientRecallCheckStatus ==
-  /\ visible
-  /\ ui = "pending"
-  /\ queue = "grade_unacked"
-  /\ inflight = "none"
-  /\ inflight' = "post_grade"
   /\ UNCHANGED <<session, guided, answered, job, delivery, charged, reserved,
                  queue, ui, visible, conflictId, leaked, recoverPort, commits, crashed>>
 
@@ -417,6 +391,20 @@ ServerCrashAfterClaim ==
                  queue, inflight, ui, visible, conflictId, leaked, recoverPort,
                  commits>>
 
+\* cancelGrade unknown → failed + GRADE_UNCERTAIN + not_sent. No refund.
+\* Same answer ids still cannot requestGrade. New save is a new 作答 (out of bound).
+ClientAcknowledgeUnknown ==
+  /\ session = "own"
+  /\ job = "unknown"
+  /\ inflight = "none"
+  /\ job' = "failed"
+  /\ delivery' = "not_sent"
+  /\ ui' = "drafting"
+  /\ queue' = "empty"
+  /\ reserved' = FALSE
+  /\ UNCHANGED <<session, guided, answered, charged, inflight, visible,
+                 conflictId, leaked, recoverPort, commits, crashed>>
+
 \* cancelGrade: queued|running → cancelled. validated is not cancellable
 ClientCancel ==
   /\ session = "own"
@@ -450,7 +438,6 @@ Next ==
   \/ ClientOpenFollowup
   \/ ServerAcceptOpen
   \/ ServerConflictOpen
-  \/ ServerConflictOpenMissingId
   \/ ClientLoadConflictSession
   \/ ClientSaveAnswer
   \/ ClientSubmitGrade
@@ -459,8 +446,7 @@ Next ==
   \/ ServerGradeReceiptLost
   \/ ServerGradeAbortBeforeCommit
   \/ ServerGradeUncertain
-  \/ ClientFollowupCheckStatus
-  \/ ClientRecallCheckStatus
+  \/ ClientCheckStatus
   \/ ServerGetSession
   \/ ServerGetSessionUnsent
   \/ ServerGetIdleSession
@@ -475,6 +461,7 @@ Next ==
   \/ ServerComplete
   \/ ServerUnknown
   \/ ServerCrashAfterClaim
+  \/ ClientAcknowledgeUnknown
   \/ ClientCancel
   \/ OtherAccountRead
   \/ Done
@@ -514,9 +501,9 @@ QueuedImpliesCommitted ==
     commits = 1
 
 \* Student cannot stay forever in a non-terminal job.
-\* unknown: no cancel, no new grade, no execute. recover() is absent, so this
-\* job never leaves unknown. crashed running can still cancelGrade.
+\* unknown is left by 结束等待 (cancelGrade). The tab-free case always has
+\* ClientAcknowledgeUnknown enabled, so unknown is not absorbing.
 NotStuckNonterminal ==
-  job # "unknown"
+  job # "unknown" \/ inflight # "none" \/ session = "own"
 
 ====

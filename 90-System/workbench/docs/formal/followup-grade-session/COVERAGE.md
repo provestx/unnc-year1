@@ -28,8 +28,7 @@
 | --- | --- |
 | `ClientOpenFollowup` | `NativeFollowupPanel.commit("open")`；`LearningMutationQueue.perform` |
 | `ServerAcceptOpen` | `LearningService.open`；`stage2-router` `POST /api/local/v2/learning/open` |
-| `ServerConflictOpen` | `LearningService.open` `hasActiveFollowup`；`repository.activeFollowupSession`；`errorResponse` |
-| `ServerConflictOpenMissingId` | 同上两拍之间 TOCTOU |
+| `ServerConflictOpen` | `LearningService.open` 单次 `activeFollowupSession`（含 fence 失败后再查）；`errorResponse` |
 | `ClientLoadConflictSession` | `NativeFollowupPanel.loadSession(conflictSessionId)` GET |
 | `ClientSaveAnswer` | `NativeFollowupPanel.saveDraft`；`PrivateLearningPanel.mutate("answer")`；`LearningService.saveAnswer` |
 | `ClientSubmitGrade` | `NativeFollowupPanel.commit("grade")`；`PrivateLearningPanel.mutate("grade")`；`LearningService.requestGrade` |
@@ -37,8 +36,7 @@
 | `ServerAcceptGrade` | `requestGrade` commit `queued`+`not_sent`；**不**调用 `budget.reserve` |
 | `ServerGradeReceiptLost` | `client.ts` 丢失回执仍保留同一 `operationId` |
 | `ServerGradeAbortBeforeCommit` | #378：中止后 `PENDING_OPERATION`，不新开操作 |
-| `ClientFollowupCheckStatus` | `NativeFollowupPanel.reconcile` → `confirmPendingGrade` → GET `session` |
-| `ClientRecallCheckStatus` | `PrivateLearningPanel.mutate()` → `queue.retry()`，无 receipt 时再 POST `/learning/grade` |
+| `ClientCheckStatus` | 追问 `confirmPendingGrade` 与原题无 route 的 `mutate()`：只 GET `session` |
 | `ServerGetSession` | `LearningService.readSession` + `owned`；`remaining` 只读额度 |
 | `ServerGetIdleSession` | 无 job、无 pending 时的 `loadSession` / `refresh` GET |
 | `ClientRefresh` | `NativeFollowupPanel.refresh`；`PrivateLearningPanel.restoreHistory` / `onRefresh` |
@@ -49,7 +47,8 @@
 | `ServerValidate` / `ServerComplete` | `grade.validated` / `completeValidatedGrade` |
 | `ServerUnknown` | `LearningModelFailure("unknown")` |
 | `ServerCrashAfterClaim` | claim 后进程丢失；`executeGrade(..., recoveryOnly)` 需要 `model.recover` |
-| `ClientCancel` | `LearningService.cancelGrade` |
+| `ClientAcknowledgeUnknown` | `cancelGrade` 对 `unknown`：failed + GRADE_UNCERTAIN + not_sent，不退额 |
+| `ClientCancel` | `LearningService.cancelGrade`（queued/running） |
 | `OtherAccountRead` | `owned`：`ownerId` 不符 → `NOT_FOUND` |
 | `Done` | 终态 stutter，避免 TLC 把完成当成死锁 |
 
@@ -62,7 +61,7 @@
 
 ## 与补题工作线的交叉点（未改这些文件）
 
-若补题分支同时改下列文件，需要协调，本 PR 只新增验证文件：
+若补题分支同时改下列文件，需要协调：
 
 - `90-System/workbench/lib/learning/client.ts`（队列与 409 信封）
 - `90-System/workbench/lib/learning/domain.ts`（`conflictSessionId`）

@@ -324,8 +324,7 @@ test("D1 UI: quota denial retains both saved and unsaved answers and retries onl
     .getByRole("alert")
     .filter({ hasText: "此轮未发送" })
     .waitFor();
-  assert.equal(bodies.length, 2);
-  assert.deepEqual(bodies[1], bodies[0]);
+  assert.equal(bodies.length, 1);
   assert.equal(await input.inputValue(), "SYNTHETIC_UNSAVED_AT_QUOTA");
   assert.equal(
     view.preview.fixture.sendCount,

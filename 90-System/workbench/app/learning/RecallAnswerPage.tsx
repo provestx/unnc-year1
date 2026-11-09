@@ -12,9 +12,12 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { LearningSession } from "../../lib/learning/domain";
+import {
+  sameAnswersAsUncertainJob,
+  type LearningSession,
+} from "../../lib/learning/domain";
 import type { FollowupBasis } from "../../lib/learning/followup-context";
-import { latestAnswers } from "../../lib/learning/completion";
+import { gradableAnswers, latestAnswers } from "../../lib/learning/completion";
 import {
   answerEditorText as editorText,
   nextAnswerSave,
@@ -64,6 +67,7 @@ type Props = {
   ) => Promise<LearningSession | undefined>;
   onGrade: () => void;
   onRefresh: () => void;
+  onEndUncertainGrade?: () => void;
   onBack: () => void;
   onEndChange?: (ended: boolean) => void;
   onDraftChange: (content: string) => void;
@@ -1139,6 +1143,30 @@ export function RecallAnswerPage(props: Props) {
           <button type="button" disabled={locked} onClick={props.onRefresh}>
             查看上次批改状态
           </button>
+        )}
+        {session.job?.state === "unknown" && (
+          <>
+            <p role="status">
+              发送结果无法确认。作答已保留。结束等待不会退回额度（当时无法确认是否已计费），也不会重新发送。之后若改写并再次检查，会作为新的一轮计费。
+            </p>
+            {props.onEndUncertainGrade && (
+              <button
+                type="button"
+                disabled={locked}
+                onClick={props.onEndUncertainGrade}
+              >
+                结束等待并保留作答
+              </button>
+            )}
+          </>
+        )}
+        {sameAnswersAsUncertainJob(
+          session.job,
+          gradableAnswers(session),
+        ) && (
+          <p role="status">
+            上次检查结果无法确认，额度不退。请先改写再检查；再次检查会作为新的一轮计费。
+          </p>
         )}
         {(hasGrades || session.job || (!dirty.length && !saving)) && (
           <a

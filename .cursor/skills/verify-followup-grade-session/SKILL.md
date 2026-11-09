@@ -37,11 +37,11 @@ description: >-
 
 1. **同一次作答最多扣一次额度。** 打破后学生会被多计一次批改。
 2. **只读操作不扣额度。** GET session、刷新、「查看上次批改状态」的追问路径、`remaining()` 不得 `reserve`。
-3. **会话不会永久卡在非终态。** `job=unknown` 不能取消、不能新开批改、也不能 execute；生产 `createLearningModel` 没有 `recover`。claim 之后 worker 丢失时仍可 `cancelGrade`，但不能恢复原结果。
+3. **会话不会永久卡在非终态。** `job=unknown` 可由「结束等待并保留作答」（`cancelGrade`）离开，变成 failed + GRADE_UNCERTAIN + not_sent，不退额。同一批 `answerIds` 仍不能 `requestGrade`。生产 `createLearningModel` 没有 `recover`。claim 之后 worker 丢失时仍可 `cancelGrade`，但不能恢复原结果。
 4. **409 一定能导向当前用户自己的会话。** 打开追问撞上未完成记录时，信封必须带本人的 `conflictSessionId`。
 5. **不会把别人的会话暴露给当前用户。** `owned` / `activeFollowupSession` 都按 `owner_id` 过滤。
 
-当前代码在模型里：**1、2、5 通过；3、4 有反例。** 不要为了让 TLC 变绿而改不变量。新的失败先对照代码：步骤在代码里走得通就是缺陷，走不通才是模型错了。
+当前代码在模型里：**1–5 应全部通过。** 不要为了让 TLC 变绿而改不变量含义。新的失败先对照代码：步骤在代码里走得通就是缺陷，走不通才是模型错了。本界不覆盖改写后再计费的第二轮（`commits=1`）。
 
 ## 怎么跑
 

@@ -333,6 +333,21 @@ export function archiveBlockedByGrade(
       job.delivery === "possibly_sent")
   );
 }
+// Same saved answers as an unresolved or acknowledged-uncertain job. A new
+// grade of these ids would bill the same 作答 again.
+export function sameAnswersAsUncertainJob(
+  job: GradeJob | null | undefined,
+  latest: readonly { answerId: string }[],
+): boolean {
+  return (
+    !!job &&
+    job.failureCode === "GRADE_UNCERTAIN" &&
+    job.state === "failed" &&
+    job.answerIds.length > 0 &&
+    latest.length === job.answerIds.length &&
+    latest.every((answer) => job.answerIds.includes(answer.answerId))
+  );
+}
 export const learningArchiveBlockedMessage =
   "批改仍在处理或结果待确认，暂不能删除此练习。请刷新当前练习核对状态，待批改完成或明确失败后再删除；状态持续未决时请联系管理员核对原批改，不要重复提交批改。";
 export type LearningSession = {
