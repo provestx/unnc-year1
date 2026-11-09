@@ -821,6 +821,7 @@ function OwnedLearningCalendar({
         onViewChange={onViewChange}
         onPractice={onPractice}
         onTasks={onTasks}
+        onSourceRetry={() => setRevision((value) => value + 1)}
         tasks={tasks}
         calendar={current}
         onTask={onTask}

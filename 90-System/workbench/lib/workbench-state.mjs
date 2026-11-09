@@ -70,6 +70,7 @@ const views = [
   "report",
   "history",
   "sync",
+  "admin",
 ];
 const paths = {
   monitor: "/courses/monitor",
@@ -81,6 +82,7 @@ const paths = {
   report: "/practice/reports",
   history: "/history",
   sync: "/sync",
+  admin: "/admin",
 };
 const dateValue = (v) =>
   /^\d{4}-\d{2}-\d{2}$/.test(v || "") &&
@@ -286,6 +288,7 @@ const pageLocationKeys = {
   monitor: ["course", "mid"],
   today: ["crdate", "crsid", "craid"],
   sync: [],
+  admin: [],
   tasks: ["troute", ...taskLocationKeys],
   courses: [
     "course",

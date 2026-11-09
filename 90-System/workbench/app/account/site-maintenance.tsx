@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { z } from "zod";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
@@ -33,6 +33,7 @@ export function SiteMaintenance({
   const [estimatedRestoreAt, setEstimatedRestoreAt] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [controlsHost, setControlsHost] = useState<HTMLElement | null>(null);
   const read = useCallback(async (signal?: AbortSignal) => {
     const response = await fetch("/api/public/maintenance", {
       cache: "no-store",
@@ -80,6 +81,12 @@ export function SiteMaintenance({
       onBlocked(false);
     };
   }, [blocked, onBlocked]);
+  useLayoutEffect(() => {
+    const node = showControls
+      ? document.getElementById("admin-maintenance-host")
+      : null;
+    setControlsHost((current) => (current === node ? current : node));
+  });
   async function refresh() {
     setBusy(true);
     try {
@@ -161,8 +168,8 @@ export function SiteMaintenance({
       document.body,
     );
   if (!canManage || !showControls) return null;
-  return (
-    <section className="account-today space-y-3" aria-label="维护设置">
+  const form = (
+    <section className="settings-card" aria-label="维护设置">
       <h2>网站维护</h2>
       {value?.enabled && !recovery && (
         <>
@@ -184,7 +191,7 @@ export function SiteMaintenance({
       <label className="block">
         预计恢复时间
         <input
-          className="block w-full rounded border p-2"
+          className="settings-field"
           maxLength={100}
           value={estimatedRestoreAt}
           placeholder="例如：今晚 22:00 或稍后"
@@ -194,8 +201,9 @@ export function SiteMaintenance({
       </label>
       <label className="block">
         维护说明（可选）
-        <input
-          className="block w-full rounded border p-2"
+        <textarea
+          className="settings-field"
+          rows={3}
           maxLength={300}
           value={message}
           disabled={!value || busy}
@@ -231,4 +239,5 @@ export function SiteMaintenance({
       </div>
     </section>
   );
+  return controlsHost ? createPortal(form, controlsHost) : null;
 }

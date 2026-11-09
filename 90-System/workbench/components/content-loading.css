@@ -20,7 +20,28 @@
   gap: 12px;
   padding: 16px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--ui-card-radius, 12px);
+}
+.content-loading-slow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+  color: var(--foreground);
+  font-size: var(--ui-text-min, 12px);
+}
+.content-loading-slow p {
+  margin: 0;
+}
+.content-loading-slow button {
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 1px solid var(--academic-primary, #1e3a8a);
+  border-radius: var(--ui-control-radius, 8px);
+  background: var(--card, #fff);
+  color: var(--academic-primary, #1e3a8a);
+  font-size: var(--ui-button-size, 13px);
 }
 .content-loading-line {
   display: block;

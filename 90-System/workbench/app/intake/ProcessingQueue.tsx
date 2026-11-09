@@ -29,6 +29,7 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "../../components/ui/button";
+import { ContentLoading } from "../../components/content-loading";
 import {
   createIntakeClient,
   canUseIntake,
@@ -1001,13 +1002,19 @@ export function ProcessingQueue({
           </p>
         )}
         {!page ? (
-          <p role="status" className="processing-empty">
-            {busy
-              ? "正在读取你的处理队列…"
-              : error
+          busy ? (
+            <ContentLoading
+              label="正在读取你的处理队列"
+              rows={3}
+              onRetry={() => void refresh()}
+            />
+          ) : (
+            <p role="status" className="processing-empty">
+              {error
                 ? "队列读取失败，暂时无法判断是否有资料。"
                 : "暂未读取到队列。请刷新进度重试。"}
-          </p>
+            </p>
+          )
         ) : !visible.length ? (
           <div className="processing-empty">
             <Clock3 size={24} aria-hidden="true" />

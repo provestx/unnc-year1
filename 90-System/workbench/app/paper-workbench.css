@@ -266,7 +266,7 @@
   small {
   margin-top: 3px;
   color: var(--muted-foreground);
-  font-size: 11px;
+  font-size: var(--ui-text-min, 12px);
 }
 
 .paper-workbench .topbar {
@@ -598,19 +598,110 @@
   margin: 8px 0 12px;
 }
 
+.workbench-mobile-bar {
+  display: none;
+}
 .paper-workbench .workbench-nav-toggle {
-  position: fixed;
-  right: 12px;
-  bottom: 12px;
-  z-index: 40;
-  background: var(--background);
-  box-shadow: 0 1px 6px #0002;
+  display: none;
 }
 @media (max-width: 767px) {
-  .paper-workbench .workbench-nav-toggle {
-    position: static;
-    align-self: flex-end;
-    flex-shrink: 0;
-    margin: 8px 12px 0;
+  .workbench-mobile-bar {
+    display: flex;
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    align-items: center;
+    gap: 8px;
+    height: 52px;
+    padding: 0 8px;
+    border-bottom: 1px solid var(--border);
+    background: var(--background);
   }
+  .paper-workbench .workbench-nav-toggle {
+    display: inline-flex;
+    position: static;
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    margin: 0;
+    box-shadow: none;
+    background: transparent;
+  }
+  .workbench-mobile-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--font-study-serif);
+    font-size: 18px;
+    font-weight: 600;
+  }
+}
+:is(.paper-workbench, [data-sidebar="sidebar"][data-mobile="true"])
+  .account-logout,
+:is(.paper-workbench, [data-sidebar="sidebar"][data-mobile="true"])
+  .workbench-settings-link {
+  font-size: var(--ui-button-size, 13px);
+}
+.settings-stack {
+  display: grid;
+  gap: 16px;
+  width: min(100%, var(--ui-content-max, 1040px));
+}
+.settings-card,
+.account-status-view,
+.account-management {
+  width: min(100%, var(--ui-content-max, 1040px));
+  max-width: var(--ui-content-max, 1040px);
+  padding: 20px;
+  border: 1px solid var(--academic-border, var(--border));
+  border-radius: var(--ui-card-radius, 12px);
+  background: var(--card, #fff);
+}
+.settings-card h2,
+.settings-card p {
+  margin: 0 0 12px;
+}
+.settings-field {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--academic-border, #e2e8f0);
+  border-radius: var(--ui-control-radius, 8px);
+  background: #fff;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 16px;
+}
+.settings-text-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--academic-primary, #1e3a8a);
+  border-radius: var(--ui-control-radius, 8px);
+  color: var(--academic-primary, #1e3a8a);
+  background: #fff;
+  font-size: var(--ui-button-size, 13px);
+  font-weight: 600;
+  text-decoration: none;
+}
+.legacy-history-fold {
+  display: inline-block;
+  margin-top: 16px;
+}
+.learning-history-controls label {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+  font-size: var(--ui-button-size, 13px);
+}
+.learning-history-controls input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+  margin: 0;
 }
