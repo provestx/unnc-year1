@@ -62,8 +62,12 @@ test("month grids reserve six rows and the new sidebar animation respects reduce
         '<div class="learning-calendar-container"></div><section class="today-current-learning"></section>';
       document.body.append(workspace);
       const learning = workspace.querySelector(".today-current-learning");
+      const calendar = workspace.querySelector(".learning-calendar-container");
       const full = Math.round(workspace.getBoundingClientRect().width);
       const used = Math.round(learning.getBoundingClientRect().width);
+      const calendarWidth = Math.round(calendar.getBoundingClientRect().width);
+      const columns =
+        getComputedStyle(workspace).gridTemplateColumns.split(" ").length;
       const grid = document.createElement("div");
       grid.className = "task-calendar";
       grid.style.width = "700px";
@@ -75,12 +79,27 @@ test("month grids reserve six rows and the new sidebar animation respects reduce
       );
       workspace.remove();
       grid.remove();
-      return { full, used, empty, busy };
+      const narrow = document.createElement("div");
+      narrow.className = "learning-calendar-container";
+      narrow.style.width = "700px";
+      narrow.innerHTML = '<section class="today-calendar"></section>';
+      document.body.append(narrow);
+      const sideBySide =
+        getComputedStyle(narrow.querySelector(".today-calendar"))
+          .gridTemplateColumns.split(" ")
+          .filter(Boolean).length > 1;
+      narrow.remove();
+      return { full, used, calendarWidth, columns, sideBySide, empty, busy };
     });
+    assert.ok(
+      placed.used < placed.full && placed.calendarWidth < placed.full,
+      "calendar and continuation keep their own columns",
+    );
+    assert.equal(placed.columns, 2, "today workspace stays two columns");
     assert.equal(
-      placed.used,
-      placed.full,
-      "continuation spans the today workspace",
+      placed.sideBySide,
+      true,
+      "a 700px calendar keeps the detail beside the month",
     );
     assert.equal(
       placed.empty,
