@@ -2000,17 +2000,13 @@ export function FirstUseGuide({
       </section>
     );
   if (historyState === "loading" || historyComplete) return null;
-  if (choice?.status === "done" && !historyComplete)
+  if (choice?.status === "done" && !historyComplete && choice.sessionId)
     return (
       <section
         className="first-use-guide first-practice-guide-idle"
         role="status"
       >
-        <span>
-          {choice.sessionId
-            ? "引导已完成，正在同步账号状态。"
-            : "本机引导已标记完成；因缺少该引导的可核验证明，完成状态暂无法跨设备同步。已有练习记录不受影响。"}
-        </span>
+        <span>引导已完成，正在同步账号状态。</span>
       </section>
     );
   if (finished) return null;
