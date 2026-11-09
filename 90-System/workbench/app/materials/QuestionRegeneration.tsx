@@ -231,7 +231,8 @@ function BoundQuestionRegeneration(props: Props) {
             // before the service creates a job or dispatches the model.
             if (
               failure instanceof IntakeClientError &&
-              failure.code === "SOURCE_UNAVAILABLE"
+              (failure.code === "SOURCE_UNAVAILABLE" ||
+                failure.code === "NO_PAGE_TEXT")
             )
               throw failure;
             setPending(true);

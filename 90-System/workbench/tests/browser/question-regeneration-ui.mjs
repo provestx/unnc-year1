@@ -232,7 +232,14 @@ async function open(t, respond, options = {}) {
       if (result.modelJob?.state === "complete") ready = true;
       return result.error
         ? route.fulfill({
-            status: result.error.code === "REVISION_CONFLICT" ? 409 : 403,
+            status:
+              result.error.code === "NOT_FOUND"
+                ? 404
+                : ["REVISION_CONFLICT", "NO_PAGE_TEXT"].includes(
+                      result.error.code,
+                    )
+                  ? 409
+                  : 403,
             json: result,
           })
         : json(result);
@@ -241,6 +248,11 @@ async function open(t, respond, options = {}) {
       initialReads++;
       return json(ready ? initial : null);
     }
+    if (url.pathname.endsWith("archived-ocr"))
+      return route.fulfill({
+        status: 403,
+        json: { contractVersion: version, error: { code: "FORBIDDEN" } },
+      });
     if (url.pathname.endsWith("preview")) {
       previewReads++;
       await previewGate;
@@ -681,6 +693,61 @@ for (const [code, message] of [
     assert.deepEqual(requests[0].body, requests[1].body);
   });
 }
+
+test("textless source exposes OCR without querying or resending the rejected operation", async (t) => {
+  const { page, requests } = await open(
+    t,
+    (_body, count) => ({
+      contractVersion: version,
+      error: {
+        code: count === 1 ? "NO_PAGE_TEXT" : "NOT_FOUND",
+        retryable: false,
+        requestId: "synthetic-request",
+      },
+    }),
+    { newLabels: true },
+  );
+  await page.getByRole("button", { name: "生成练习题", exact: true }).click();
+  await page.getByText(/这份资料没有可提取的文字/).waitFor();
+  await page
+    .getByRole("button", { name: "补识别并生成练习", exact: true })
+    .waitFor();
+  assert.deepEqual(
+    requests.map((request) => request.method),
+    ["POST"],
+  );
+  assert.equal(
+    await page.evaluate(
+      ([a, m]) => localStorage.getItem(`question-generation:${a}:${m}`),
+      [account, material],
+    ),
+    null,
+  );
+  assert.equal(await page.getByText(/这次生成还没有写入/).count(), 0);
+  assert.equal(await page.evaluate(() => window.__ready || 0), 0);
+});
+
+test("unavailable source remains a clear pre-send refusal", async (t) => {
+  const { page, requests } = await open(
+    t,
+    () => ({
+      contractVersion: version,
+      error: {
+        code: "SOURCE_UNAVAILABLE",
+        retryable: false,
+        requestId: "synthetic-request",
+      },
+    }),
+    { newLabels: true },
+  );
+  await page.getByRole("button", { name: "生成练习题", exact: true }).click();
+  await page.getByText(/原件当前不可用于补题/).waitFor();
+  assert.deepEqual(
+    requests.map((request) => request.method),
+    ["POST"],
+  );
+  assert.equal(await page.getByText(/这次生成还没有写入/).count(), 0);
+});
 
 test("reload adopts the persisted unknown operation without opening a new attempt or automatic retry", async (t) => {
   const persistedOperation = setId;
