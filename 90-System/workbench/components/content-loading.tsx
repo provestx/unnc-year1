@@ -24,12 +24,7 @@ export function ContentLoading({
   }, [label, slowAfterMs]);
   return (
     <div className="content-loading" data-layout={layout} role="status">
-      <span className="content-loading-label">
-        {label}
-        <span aria-hidden="true" className="content-loading-dots">
-          ···
-        </span>
-      </span>
+      <span className="content-loading-label">{label}</span>
       <div aria-hidden="true" className="content-loading-rows">
         {Array.from({ length: rows }, (_, index) => (
           <div className="content-loading-row" key={index}>

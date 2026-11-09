@@ -2597,14 +2597,14 @@ function WorkbenchContent() {
               )}
               {initialLoading ? (
                 <ContentLoading
-                  label="正在读取学习内容"
+                  label="正在读取学习内容…"
                   rows={4}
                   onRetry={() => void refresh()}
                 />
               ) : taskShellOnly && !["today", "practice"].includes(view) ? (
                 workspaceReadFailed ? null : (
                   <ContentLoading
-                    label="正在读取课程与资料"
+                    label="正在读取课程与资料…"
                     rows={3}
                     onRetry={() => void refresh()}
                   />

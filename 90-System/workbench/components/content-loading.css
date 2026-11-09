@@ -5,10 +5,6 @@
 .content-loading-label {
   display: block;
   margin: 0 0 12px;
-}
-.content-loading-dots {
-  display: inline-block;
-  margin-left: 3px;
   animation: content-loading-breathe 1.5s ease-in-out infinite;
 }
 .content-loading-rows {
@@ -80,7 +76,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .content-loading-line,
-  .content-loading-dots {
+  .content-loading-label {
     animation: none;
   }
 }

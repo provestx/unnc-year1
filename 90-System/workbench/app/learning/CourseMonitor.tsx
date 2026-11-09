@@ -389,7 +389,7 @@ export function CourseMonitor({
       </header>
       {loading && !result && (
         <ContentLoading
-          label="正在读取练习情况"
+          label="正在读取练习情况…"
           rows={3}
           onRetry={() => {
             forceCourseRead.current = true;

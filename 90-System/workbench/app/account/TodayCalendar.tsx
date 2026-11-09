@@ -794,7 +794,7 @@ export function TodayCalendar({
             <p>任务来源暂时无法核对，请稍后重试。</p>
           ) : (
             <ContentLoading
-              label="正在核对任务来源"
+              label="正在核对任务来源…"
               rows={2}
               onRetry={onSourceRetry}
             />
