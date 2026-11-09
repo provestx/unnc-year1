@@ -49,6 +49,38 @@ test("queue notes keep parse windows and do not restart recognize copy", () => {
     }),
     "正在识别整理，可以离开本页。",
   );
+  assert.equal(
+    queueActiveProgressNote({
+      state: "queued",
+      stage: "recognize",
+      parseProgress: { parsedPages: 120, totalPages: 120 },
+    }),
+    "识别整理尚未完成，正在排队继续。",
+  );
+  assert.equal(
+    queueActiveProgressNote({
+      state: "queued",
+      stage: "archive",
+      parseProgress: { parsedPages: 120, totalPages: 120 },
+    }),
+    "归档尚未完成，正在排队继续。",
+  );
+  assert.equal(
+    queueActiveProgressNote({
+      state: "failed",
+      stage: "parse",
+      parseProgress: { parsedPages: 80, totalPages: 120 },
+    }),
+    null,
+  );
+  assert.equal(
+    queueActiveProgressNote({
+      state: "paused",
+      stage: "parse",
+      parseProgress: { parsedPages: 8, totalPages: 36 },
+    }),
+    null,
+  );
 });
 
 test("queue course caption keeps the submitted name when the catalog is empty", () => {

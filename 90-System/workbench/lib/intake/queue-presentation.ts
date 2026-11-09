@@ -27,12 +27,14 @@ export function queueActiveProgressNote(item: {
   stage: "parse" | "recognize" | "archive" | null;
   parseProgress?: { parsedPages: number; totalPages: number };
 }): string | null {
-  if (item.parseProgress)
+  if (item.state !== "queued" && item.state !== "processing") return null;
+  // Checkpoints stay on the record after parse. Only the parse stage should
+  // show the page window; later stages keep their continue/processing copy.
+  if (item.parseProgress && (item.stage === "parse" || item.stage == null))
     return queueParseProgressNote(
       item.parseProgress.parsedPages,
       item.parseProgress.totalPages,
     );
-  if (item.state !== "queued" && item.state !== "processing") return null;
   if (item.state === "queued" && item.stage === "recognize")
     return "识别整理尚未完成，正在排队继续。";
   if (item.state === "queued" && item.stage === "archive")

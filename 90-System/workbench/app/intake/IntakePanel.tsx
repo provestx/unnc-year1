@@ -1582,7 +1582,7 @@ function OwnedIntakePanel({
                   ? "正在整理草稿"
                   : status.modelJob?.state === "unknown"
                     ? "处理异常，结果待确认"
-                    : status.parseProgress
+                    : status.parseProgress && status.state === "parsing"
                       ? queueParseProgressNote(
                           status.parseProgress.parsedPages,
                           status.parseProgress.totalPages,
