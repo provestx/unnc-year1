@@ -13,10 +13,15 @@ test("month grids reserve six rows and the new sidebar animation respects reduce
     const page = await browser.newPage({
       viewport: { width: 1200, height: 900 },
     });
-    const css =
-      fs.readFileSync("app/account/today-calendar.css", "utf8") +
-      "\n" +
-      fs.readFileSync("app/paper-workbench.css", "utf8");
+    const css = [
+      "app/design-tokens.css",
+      "app/account/today-calendar.css",
+      "app/today-workspace.css",
+      "app/tasks.css",
+      "app/paper-workbench.css",
+    ]
+      .map((file) => fs.readFileSync(file, "utf8"))
+      .join("\n");
     await page.setContent(
       '<div class="paper-workbench"><main data-slot="sidebar-inset"></main></div><div class="calendar-days calendar-month"></div>',
     );
@@ -48,6 +53,40 @@ test("month grids reserve six rows and the new sidebar animation respects reduce
         `calendar month stays compact at ${width}px, got ${compact}px`,
       );
     }
+    await page.setViewportSize({ width: 1200, height: 900 });
+    const placed = await page.evaluate(() => {
+      const workspace = document.createElement("section");
+      workspace.className = "today-workspace";
+      workspace.style.width = "1000px";
+      workspace.innerHTML =
+        '<div class="learning-calendar-container"></div><section class="today-current-learning"></section>';
+      document.body.append(workspace);
+      const learning = workspace.querySelector(".today-current-learning");
+      const full = Math.round(workspace.getBoundingClientRect().width);
+      const used = Math.round(learning.getBoundingClientRect().width);
+      const grid = document.createElement("div");
+      grid.className = "task-calendar";
+      grid.style.width = "700px";
+      grid.innerHTML =
+        '<div class="calendar-day"><strong>1</strong></div><div class="calendar-day"><strong>2</strong><button type="button">task</button></div>';
+      document.body.append(grid);
+      const [empty, busy] = [...grid.querySelectorAll(".calendar-day")].map(
+        (element) => Math.round(element.getBoundingClientRect().height),
+      );
+      workspace.remove();
+      grid.remove();
+      return { full, used, empty, busy };
+    });
+    assert.equal(
+      placed.used,
+      placed.full,
+      "continuation spans the today workspace",
+    );
+    assert.equal(
+      placed.empty,
+      placed.busy,
+      "task days in one row share a height",
+    );
     await page.emulateMedia({ reducedMotion: "reduce" });
     const reduced = await page
       .locator('[data-slot="sidebar-inset"]')

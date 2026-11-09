@@ -325,7 +325,6 @@
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 5px;
   min-width: 0;
-  align-items: start;
 }
 .task-calendar .calendar-day {
   min-height: 0;

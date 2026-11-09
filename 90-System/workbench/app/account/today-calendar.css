@@ -4,8 +4,10 @@
 }
 /* The calendar already has its own detail column. Leaving it in the
    workspace's side track squeezed each day to ~46px and made the fixed
-   row height look like a tall empty box. */
-.today-workspace .learning-calendar-container {
+   row height look like a tall empty box. The continuation follows it
+   across the row; otherwise it stays in column one and leaves a gap. */
+.today-workspace .learning-calendar-container,
+.today-workspace:has(.learning-calendar-container) > .today-current-learning {
   grid-column: 1 / -1;
 }
 .learning-calendar-container > [role="status"] {
