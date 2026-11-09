@@ -1163,6 +1163,7 @@ export function RecallAnswerPage(props: Props) {
         {sameAnswersAsUncertainJob(
           session.job,
           gradableAnswers(session),
+          session.answers,
         ) && (
           <p role="status">
             上次检查结果无法确认，额度不退。请先改写再检查；再次检查会作为新的一轮计费。

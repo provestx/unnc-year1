@@ -974,6 +974,72 @@ test("a new answer after ending unknown may start another billed grade", async (
   assert.equal(f.counters.reserves, 2);
 });
 
+test("saving the same text after ending unknown still cannot start another grade", async (t) => {
+  const f = await setup(t, {
+    async send() {
+      throw new Error("synthetic uncertain transport");
+    },
+  });
+  const q = await queued(f);
+  await rejects(
+    f.service.executeGrade(f.alice, q.receipt.sessionId, q.request.operationId),
+    "GRADE_UNCERTAIN",
+    503,
+  );
+  const current = await f.service.readSession(f.alice, q.receipt.sessionId);
+  const ended = await f.service.cancelGrade(f.alice, mutation(current));
+  const resaved = await f.service.saveAnswer(f.alice, {
+    ...mutation(ended),
+    questionId: "SYN-Q1",
+    answer: current.answers[0].text,
+  });
+  const afterSave = await f.service.readSession(f.alice, resaved.sessionId);
+  await rejects(
+    f.service.requestGrade(f.alice, mutation(afterSave)),
+    "GRADE_UNCERTAIN",
+    409,
+  );
+  assert.notEqual(
+    afterSave.answers.at(-1).answerId,
+    current.answers[0].answerId,
+  );
+  assert.equal(afterSave.answers.at(-1).text, current.answers[0].text);
+  assert.equal(f.counters.sends, 1);
+  assert.equal(f.counters.reserves, 1);
+});
+
+test("ending an unknown replay keeps GRADE_UNCERTAIN and blocks the same answers", async (t) => {
+  const remaining = {
+    day: "2026-10-14",
+    questions: 0,
+    practiceCostMicros: 1,
+    dailyCostMicros: 1,
+    totalCostMicros: 1,
+  };
+  const f = await setup(t, {
+    reserve: async () => {
+      throw new code.DailyUsageError("ATTEMPT_REPLAY", 409, remaining);
+    },
+  });
+  const q = await queued(f);
+  await assert.rejects(
+    f.service.executeGrade(f.alice, q.receipt.sessionId, q.request.operationId),
+  );
+  const current = await f.service.readSession(f.alice, q.receipt.sessionId);
+  assert.equal(current.job.state, "unknown");
+  const ended = await f.service.cancelGrade(f.alice, mutation(current));
+  const after = await f.service.readSession(f.alice, ended.sessionId);
+  assert.equal(after.job.state, "failed");
+  assert.equal(after.job.failureCode, "GRADE_UNCERTAIN");
+  await rejects(
+    f.service.requestGrade(f.alice, mutation(after)),
+    "GRADE_UNCERTAIN",
+    409,
+  );
+  assert.equal(f.counters.sends, 0);
+  assert.equal(f.counters.reserves, 1);
+});
+
 test("explicit running recovery uses CAS, is idempotent and fences a late return without resend", async (t) => {
   const entered = deferred(),
     release = deferred();

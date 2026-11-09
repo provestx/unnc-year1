@@ -2454,7 +2454,7 @@ export class PrivateLearningService {
     if (!latest.length) throw new LearningError("INVALID_INPUT");
     if (old.job?.delivery === "possibly_sent")
       throw new LearningError("GRADE_UNCERTAIN", 409);
-    if (sameAnswersAsUncertainJob(old.job, latest))
+    if (sameAnswersAsUncertainJob(old.job, latest, old.answers))
       throw new LearningError("GRADE_UNCERTAIN", 409);
     const next = this.next(old),
       attemptId = crypto.randomUUID();
@@ -2818,7 +2818,7 @@ export class PrivateLearningService {
       throw new LearningError("REVISION_CONFLICT", 409);
     const next = this.next(old);
     next.job!.state = "failed";
-    next.job!.failureCode = old.job.failureCode ?? "GRADE_UNCERTAIN";
+    next.job!.failureCode = "GRADE_UNCERTAIN";
     next.job!.delivery = "not_sent";
     return (
       await this.commit(

@@ -1174,7 +1174,11 @@ function BoundPrivateLearningPanel({
     !grading &&
     session.job?.state !== "unknown" &&
     session.job?.delivery !== "possibly_sent" &&
-    !sameAnswersAsUncertainJob(session.job, gradableAnswers(session));
+    !sameAnswersAsUncertainJob(
+      session.job,
+      gradableAnswers(session),
+      session.answers,
+    );
   useFirstPracticeEvidence(
     principal.kind === "account" ? principal.accountId : "",
     "preparation",
@@ -2274,6 +2278,7 @@ function BoundPrivateLearningPanel({
                 sameAnswersAsUncertainJob(
                   session.job,
                   gradableAnswers(session),
+                  session.answers,
                 ) ? (
                 <p role="status" className="learning-job-state">
                   上次检查结果无法确认，额度不退。请先改写再检查；再次检查会作为新的一轮计费。

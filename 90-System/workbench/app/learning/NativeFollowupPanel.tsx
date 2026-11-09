@@ -1048,7 +1048,11 @@ function BoundFollowupPanel({
     value.state === "active" &&
     !value.readOnly &&
     !uncertain(value) &&
-    !sameAnswersAsUncertainJob(value.job, gradableAnswers(value)) &&
+    !sameAnswersAsUncertainJob(
+      value.job,
+      gradableAnswers(value),
+      value.answers,
+    ) &&
     !grading(value) &&
     value.guided?.state !== "passed";
   const saveDraft = async (
@@ -2155,7 +2159,11 @@ function BoundFollowupPanel({
               </button>
             </>
           )}
-          {sameAnswersAsUncertainJob(session.job, gradableAnswers(session)) &&
+          {sameAnswersAsUncertainJob(
+            session.job,
+            gradableAnswers(session),
+            session.answers,
+          ) &&
             !pending && (
               <p role="status">
                 上次检查结果无法确认，额度不退。请先改写再检查；再次检查会作为新的一轮计费。

@@ -68,7 +68,7 @@ stateDiagram-v2
 
 ### 2. `NotStuckNonterminal`
 
-`cancelGrade` 接受 `unknown`：写成 `failed` + `GRADE_UNCERTAIN` + `delivery=not_sent`，不 abort、不 settle 退额。同一 `answerIds` 仍被 `sameAnswersAsUncertainJob` 挡住。学生看到「结束等待并保留作答」。
+`cancelGrade` 接受 `unknown`：写成 `failed` + `GRADE_UNCERTAIN` + `delivery=not_sent`，不 abort、不 settle 退额。`sameAnswersAsUncertainJob` 按已计费行的 `questionId` + `text` 判定同一作答（save 会换新 `answerId`）。学生看到「结束等待并保留作答」。
 
 ### 3. 原题「查看上次批改状态」
 
