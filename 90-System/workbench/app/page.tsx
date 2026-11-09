@@ -53,6 +53,7 @@ import {
 } from "../components/workbench-navigation";
 import { ContentLoading } from "../components/content-loading";
 import { HomeUploadChooser } from "./home-upload-chooser";
+import { TodayGreetingTitle } from "./today-greeting-title";
 import { ReviewTaskStart } from "./learning/ReviewTaskStart";
 import { HistoryWarmup } from "./learning/HistoryWarmup";
 import { TaskCompletion } from "./account/TaskCompletion";
@@ -238,6 +239,7 @@ type AccountSession = {
   account: {
     id: string;
     username: string;
+    usernameDisplay?: string;
     role: "admin" | "user";
     canResetPasswords?: boolean;
   };
@@ -2665,10 +2667,13 @@ function WorkbenchContent() {
                           </>
                         )}
                       </div>
-                      <h1>
-                        {view === "today"
-                          ? "今天，从这里开始。"
-                          : view === "practice"
+                      {view === "today" ? (
+                        <TodayGreetingTitle
+                          identity={accountSession?.account ?? account ?? null}
+                        />
+                      ) : (
+                        <h1>
+                          {view === "practice"
                             ? practiceMode === "drill"
                               ? "回忆练习 · 精细追问"
                               : "回忆练习"
@@ -2677,7 +2682,8 @@ function WorkbenchContent() {
                               : [...nav, ...secondaryPages, adminPage].find(
                                   (n) => n.id === view,
                                 )?.label}
-                      </h1>
+                        </h1>
+                      )}
                     </div>
                     {view === "practice" && (
                       <Button variant="outline" onClick={() => openHistory()}>
