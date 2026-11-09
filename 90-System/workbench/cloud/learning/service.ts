@@ -374,7 +374,7 @@ export class PrivateLearningService {
             const sourceKey = JSON.stringify([row.selection, row.fingerprint]);
             let promise = sourceCache.get(sourceKey);
             if (!promise) {
-              promise = this.source(principal, row.selection)
+              promise = this.source(principal, row.selection, undefined, "schedule")
                 .then((source) =>
                   source.fingerprint === row.fingerprint ? source : null,
                 )
@@ -695,10 +695,29 @@ export class PrivateLearningService {
     principal: TrustedPrincipal,
     selection: VerifiedSource["selection"],
     signal?: AbortSignal,
+    mode: "verified" | "schedule" = "verified",
   ) {
     await this.actor(principal, signal);
+    const materials =
+      mode === "schedule" && this.deps.materials.learningSourceMetadata
+        ? {
+            availability: this.deps.materials.availability,
+            initialQuestions: this.deps.materials.initialQuestions,
+            learningSourceRevision: this.deps.materials.learningSourceRevision,
+            learningSourceSnapshot: (
+              actor: TrustedPrincipal,
+              id: string,
+              sourceSignal?: AbortSignal,
+            ) =>
+              this.deps.materials.learningSourceMetadata!(
+                actor,
+                id,
+                sourceSignal,
+              ),
+          }
+        : this.deps.materials;
     const source = await timeLearning("source", () =>
-      resolveLearningSource(this.deps.materials, principal, selection, signal),
+      resolveLearningSource(materials, principal, selection, signal),
     );
     await this.actor(principal, signal);
     return source;

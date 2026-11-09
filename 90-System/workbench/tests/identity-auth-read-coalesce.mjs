@@ -49,10 +49,7 @@ for (const runtime of ["SQLite", "D1"])
       "FROM auth_users u LEFT JOIN account_profiles",
     );
     assert.ok(sessionReads >= 2 && sessionReads <= 3, String(sessionReads));
-    assert.ok(
-      authorityReads >= 2 && authorityReads <= 3,
-      String(authorityReads),
-    );
+    assert.equal(authorityReads, 0, String(authorityReads));
     const sequentialQueries = [];
     f.DB.prepare = (sql) => {
       sequentialQueries.push(sql);
@@ -120,7 +117,7 @@ for (const runtime of ["SQLite", "D1"])
       "FROM auth_users u LEFT JOIN account_profiles",
     );
     assert.ok(sessionReads >= 8, String(sessionReads));
-    assert.ok(authorityReads >= 8, String(authorityReads));
+    assert.equal(authorityReads, 0, String(authorityReads));
   });
 
 for (const runtime of ["SQLite", "D1"])

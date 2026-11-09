@@ -75,7 +75,7 @@ export async function readAccountAuthority(
   return record;
 }
 
-const authoritySql = `SELECT u.id,u.username,p.display_username,s.revision state_revision,
+export const authoritySql = `SELECT u.id,u.username,p.display_username,s.revision state_revision,
          (SELECT COUNT(*) FROM platform_owner) owner_count,
          (SELECT user_id FROM platform_owner WHERE singleton=1) owner_id,
          (SELECT revision FROM platform_owner WHERE singleton=1) owner_revision,
@@ -83,6 +83,151 @@ const authoritySql = `SELECT u.id,u.username,p.display_username,s.revision state
           FROM account_capability_grants WHERE user_id=u.id) grants
          FROM auth_users u LEFT JOIN account_profiles p ON p.user_id=u.id
          LEFT JOIN account_grant_state s ON s.user_id=u.id WHERE u.id=? AND u.role='user'`;
+
+export const sessionAuthoritySql = `SELECT s.user_id,s.role,s.created_at,s.last_seen_at,s.expires_at,
+         u.username,u.role user_role,p.display_username,gs.revision state_revision,
+         (SELECT COUNT(*) FROM platform_owner) owner_count,
+         (SELECT user_id FROM platform_owner WHERE singleton=1) owner_id,
+         (SELECT revision FROM platform_owner WHERE singleton=1) owner_revision,
+         (SELECT json_group_array(json_object('capability',capability,'revision',revision,'revokedAt',revoked_at))
+          FROM account_capability_grants WHERE user_id=u.id) grants
+         FROM auth_sessions s LEFT JOIN auth_users u ON u.id=s.user_id
+         LEFT JOIN account_profiles p ON p.user_id=u.id
+         LEFT JOIN account_grant_state gs ON gs.user_id=u.id
+         WHERE s.token_hash=?`;
+
+export const sessionAuthorityLifecycleSql = `SELECT s.user_id,s.role,s.created_at,s.last_seen_at,s.expires_at,
+         u.username,u.role user_role,p.display_username,gs.revision state_revision,
+         lc.state lifecycle_state,lc.revision lifecycle_revision,
+         (SELECT COUNT(*) FROM platform_owner) owner_count,
+         (SELECT user_id FROM platform_owner WHERE singleton=1) owner_id,
+         (SELECT revision FROM platform_owner WHERE singleton=1) owner_revision,
+         (SELECT json_group_array(json_object('capability',capability,'revision',revision,'revokedAt',revoked_at))
+          FROM account_capability_grants WHERE user_id=u.id) grants
+         FROM auth_sessions s LEFT JOIN auth_users u ON u.id=s.user_id
+         LEFT JOIN account_profiles p ON p.user_id=u.id
+         LEFT JOIN account_grant_state gs ON gs.user_id=u.id
+         LEFT JOIN account_lifecycle lc ON lc.user_id=u.id
+         WHERE s.token_hash=?`;
+
+type AuthoritySqlRow = {
+  id?: string;
+  user_id?: string | null;
+  username: string | null;
+  display_username: string | null;
+  state_revision: string | null;
+  owner_count: number;
+  owner_id: string | null;
+  owner_revision: string | null;
+  grants: string;
+};
+
+function assembleAuthority(
+  db: D1Database,
+  accountId: string,
+  row: AuthoritySqlRow,
+  lifecycle: { state: "active" | "deactivated"; revision: string | null },
+): AuthorityRecord | null {
+  if (lifecycle.state !== "active") return null;
+  if (
+    Number(row.owner_count) > 1 ||
+    (Number(row.owner_count) === 1 &&
+      (!uuid.safeParse(row.owner_id).success ||
+        !revisionValid(row.owner_revision))) ||
+    (row.state_revision !== null && !revisionValid(row.state_revision))
+  )
+    throw new Error("invalid authority");
+  const grants: unknown = JSON.parse(row.grants);
+  if (!Array.isArray(grants) || (!row.state_revision && grants.length))
+    throw new Error("invalid grants");
+  const active = new Set<Capability>();
+  for (const item of grants as Array<{
+    capability: Capability;
+    revision: string;
+    revokedAt: string | null;
+  }>) {
+    if (
+      !item ||
+      typeof item !== "object" ||
+      !knownCapabilities.includes(item.capability) ||
+      item.capability === "platform:admins:assign" ||
+      item.revision !== row.state_revision ||
+      (item.revokedAt !== null &&
+        (typeof item.revokedAt !== "string" ||
+          !Number.isFinite(Date.parse(item.revokedAt))))
+    )
+      throw new Error("invalid grant");
+    if (item.revokedAt === null) active.add(item.capability);
+  }
+  const ownerRevision = row.owner_id === accountId ? row.owner_revision : null;
+  const role = ownerRevision
+    ? "platform_owner"
+    : BUSINESS.some((cap) => active.has(cap))
+      ? "administrator"
+      : "user";
+  if (ownerRevision) {
+    BUSINESS.forEach((cap) => active.add(cap));
+    active.add("platform:admins:assign");
+  }
+  OWN_CAPABILITIES.forEach((cap) => active.add(cap));
+  const stateRevision = row.state_revision ?? "ungranted";
+  const principal: AccountPrincipal = Object.freeze({
+    kind: "account",
+    accountId,
+    dataOwner: accountId,
+    username: accountDisplayNames(db, {
+      accountId,
+      usernameNormalized: row.username ?? "",
+      usernameDisplay: row.display_username,
+    }).usernameDisplay!,
+    role,
+    capabilities: Object.freeze(
+      knownCapabilities.filter((cap) => active.has(cap)),
+    ),
+    grantRevision: grantRevision(stateRevision, ownerRevision),
+  });
+  return { principal, stateRevision, ownerRevision };
+}
+
+function lifecycleFromRow(row: {
+  lifecycle_state?: string | null;
+  lifecycle_revision?: string | null;
+}): { state: "active" | "deactivated"; revision: string | null } {
+  if (!row.lifecycle_state)
+    return { state: "active", revision: null };
+  if (
+    !["active", "deactivated"].includes(row.lifecycle_state) ||
+    !uuid.safeParse(row.lifecycle_revision).success
+  )
+    throw new AccessError("UNAVAILABLE", 503, true);
+  return {
+    state: row.lifecycle_state as "active" | "deactivated",
+    revision: row.lifecycle_revision!,
+  };
+}
+
+// Populate the request-scoped authority slot from a session JOIN that already
+// observed grants. Callers still re-read after a live identity fence.
+export function rememberAccountAuthorityRow(
+  db: D1Database,
+  accountId: string,
+  row: AuthoritySqlRow & {
+    lifecycle_state?: string | null;
+    lifecycle_revision?: string | null;
+  },
+): Promise<AuthorityRecord | null> {
+  if (!uuid.safeParse(accountId).success) return Promise.resolve(null);
+  return inflightReadOn(db, `account-authority:${accountId}`, () => {
+    try {
+      return Promise.resolve(
+        assembleAuthority(db, accountId, row, lifecycleFromRow(row)),
+      );
+    } catch (error) {
+      if (error instanceof AccessError) throw error;
+      throw new AccessError("UNAVAILABLE", 503, true);
+    }
+  });
+}
 
 async function readAccountAuthorityNow(
   db: D1Database,
@@ -94,16 +239,7 @@ async function readAccountAuthorityNow(
   assertAccessReadActive(signal);
   try {
     let lifecycle: Awaited<ReturnType<typeof accountLifecycleState>>;
-    let row: {
-      id: string;
-      username: string;
-      display_username: string | null;
-      state_revision: string | null;
-      owner_count: number;
-      owner_id: string | null;
-      owner_revision: string | null;
-      grants: string;
-    } | null;
+    let row: AuthoritySqlRow | null;
     if (accountLifecycleEnabled(db)) {
       const [lifeRow, authRow] = await Promise.all([
         db
@@ -112,7 +248,7 @@ async function readAccountAuthorityNow(
           )
           .bind(accountId)
           .first<{ state: string; revision: string }>(),
-        db.prepare(authoritySql).bind(accountId).first<typeof row>(),
+        db.prepare(authoritySql).bind(accountId).first<AuthoritySqlRow>(),
       ]);
       assertAccessReadActive(signal);
       if (!lifeRow) lifecycle = { state: "active" as const, revision: null };
@@ -133,63 +269,8 @@ async function readAccountAuthorityNow(
       row = await db.prepare(authoritySql).bind(accountId).first();
     }
     assertAccessReadActive(signal);
-    if (lifecycle.state !== "active") return null;
     if (!row) return null;
-    if (
-      Number(row.owner_count) > 1 ||
-      (Number(row.owner_count) === 1 &&
-        (!uuid.safeParse(row.owner_id).success ||
-          !revisionValid(row.owner_revision))) ||
-      (row.state_revision !== null && !revisionValid(row.state_revision))
-    )
-      throw new Error("invalid authority");
-    const grants: unknown = JSON.parse(row.grants);
-    if (!Array.isArray(grants) || (!row.state_revision && grants.length))
-      throw new Error("invalid grants");
-    const active = new Set<Capability>();
-    for (const item of grants) {
-      if (
-        !item ||
-        typeof item !== "object" ||
-        !knownCapabilities.includes(item.capability) ||
-        item.capability === "platform:admins:assign" ||
-        item.revision !== row.state_revision ||
-        (item.revokedAt !== null &&
-          (typeof item.revokedAt !== "string" ||
-            !Number.isFinite(Date.parse(item.revokedAt))))
-      )
-        throw new Error("invalid grant");
-      if (item.revokedAt === null) active.add(item.capability);
-    }
-    const ownerRevision =
-      row.owner_id === accountId ? row.owner_revision : null;
-    const role = ownerRevision
-      ? "platform_owner"
-      : BUSINESS.some((cap) => active.has(cap))
-        ? "administrator"
-        : "user";
-    if (ownerRevision) {
-      BUSINESS.forEach((cap) => active.add(cap));
-      active.add("platform:admins:assign");
-    }
-    OWN_CAPABILITIES.forEach((cap) => active.add(cap));
-    const stateRevision = row.state_revision ?? "ungranted";
-    const principal: AccountPrincipal = Object.freeze({
-      kind: "account",
-      accountId,
-      dataOwner: accountId,
-      username: accountDisplayNames(db, {
-        accountId,
-        usernameNormalized: row.username,
-        usernameDisplay: row.display_username,
-      }).usernameDisplay!,
-      role,
-      capabilities: Object.freeze(
-        knownCapabilities.filter((cap) => active.has(cap)),
-      ),
-      grantRevision: grantRevision(stateRevision, ownerRevision),
-    });
-    return { principal, stateRevision, ownerRevision };
+    return assembleAuthority(db, accountId, { ...row, id: accountId }, lifecycle);
   } catch {
     throw new AccessError("UNAVAILABLE", 503, true);
   }

@@ -26,6 +26,7 @@ import {
   largeOriginalIsolation,
   type R2LargeUploadStorage,
 } from "../intake/large-upload-storage";
+import { inflightReadOn } from "../access/inflight-read";
 import { assertLearningSourceSignal } from "./source";
 import { readCompletedOcrSource } from "./ocr-source";
 import {
@@ -566,34 +567,37 @@ export function createD1PrivateLearningSource(
   ) {
     assertLearningSourceSignal(signal);
     const ownerId = account(principal, "own:learning:read");
+    const snapshot = await inflightReadOn(
+      db,
+      `learning-source-bytes:${ownerId}:${versionId}`,
+      () => loadVerified(ownerId, versionId),
+    );
+    assertLearningSourceSignal(signal);
+    return snapshot;
+  }
+  async function loadVerified(ownerId: string, versionId: string) {
     const snapshot = await readPrivateOriginalSnapshot(db, ownerId, versionId, {
       ...options,
       preferQuestions: true,
-      signal,
     });
-    assertLearningSourceSignal(signal);
     if (!snapshot) return null;
     if (snapshot.receipt.byteLength > 20 * 1024 * 1024) {
       const ref = snapshot.original.original;
       if (
         !options.largeOriginalStorage ||
-        !(await options.largeOriginalStorage.verifyOriginal(
-          {
-            ownerId: ref.ownerId,
-            originalId: ref.originalId,
-            byteLength: snapshot.receipt.byteLength,
-            serverSha256: snapshot.receipt.serverSha256,
-            ...largeOriginalIsolation(ref),
-          },
-          signal,
-        ))
+        !(await options.largeOriginalStorage.verifyOriginal({
+          ownerId: ref.ownerId,
+          originalId: ref.originalId,
+          byteLength: snapshot.receipt.byteLength,
+          serverSha256: snapshot.receipt.serverSha256,
+          ...largeOriginalIsolation(ref),
+        }))
       )
         throw denied();
     } else {
       const bytes = await storage.get(
         snapshot.original.original.privateStorageKey,
       );
-      assertLearningSourceSignal(signal);
       if (
         !(bytes instanceof Uint8Array) ||
         bytes.byteLength !== snapshot.receipt.byteLength ||
@@ -601,15 +605,12 @@ export function createD1PrivateLearningSource(
       )
         throw denied();
     }
-    assertLearningSourceSignal(signal);
     // Metadata may have been revoked while the object read was in flight.
     const current = await readPrivateOriginalSnapshot(db, ownerId, versionId, {
       ...options,
       intakeId: snapshot.row.intakeId,
       receiptId: snapshot.row.receiptId,
-      signal,
     });
-    assertLearningSourceSignal(signal);
     if (
       !current ||
       current.sourceDigest !== snapshot.sourceDigest ||
@@ -828,16 +829,25 @@ export function createD1PrivateLearningSource(
       signal?: AbortSignal,
     ): Promise<LearningSourceSnapshot | null> {
       const ownerId = account(principal, "own:learning:read");
-      const snapshot = await readPrivateOriginalSnapshot(
+      assertLearningSourceSignal(signal);
+      const value = await inflightReadOn(
         db,
-        ownerId,
-        versionId,
-        { ...options, preferQuestions: true, signal },
+        `learning-source-meta:${ownerId}:${versionId}`,
+        async () => {
+          const snapshot = await readPrivateOriginalSnapshot(
+            db,
+            ownerId,
+            versionId,
+            { ...options, preferQuestions: true },
+          );
+          const metadata = await describe(snapshot);
+          return metadata && snapshot
+            ? { ...metadata, title: snapshot.title }
+            : null;
+        },
       );
-      const metadata = await describe(snapshot, signal);
-      return metadata && snapshot
-        ? { ...metadata, title: snapshot.title }
-        : null;
+      assertLearningSourceSignal(signal);
+      return value;
     },
     async learningSourceSnapshot(
       principal: TrustedPrincipal,

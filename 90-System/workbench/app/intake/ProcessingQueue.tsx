@@ -10,6 +10,10 @@ import { createLearningClient } from "../../lib/learning/client";
 import { useFirstPracticeEvidence } from "../account/first-practice-state";
 import { intakeCoverageMessage } from "../../lib/intake/coverage";
 import { intakeFailureDiagnosticMessages } from "../../lib/intake/failure-diagnostic";
+import {
+  queueActiveProgressNote,
+  queueCourseCaption,
+} from "../../lib/intake/queue-presentation";
 
 import {
   useCallback,
@@ -1089,13 +1093,7 @@ export function ProcessingQueue({
                             </span>
                           </div>
                           <p className="processing-course">
-                            {courses.find(
-                              (course) => course.courseId === item.courseId,
-                            )?.name ?? "当前课程名称暂不可用"}
-                            {courses.find(
-                              (course) => course.courseId === item.courseId,
-                            )?.name !== item.courseName &&
-                              `（提交时：${item.courseName}）`}
+                            {queueCourseCaption(courses, item)}
                           </p>
                           {!(
                             item.state === "needs_review" &&
@@ -1108,13 +1106,11 @@ export function ProcessingQueue({
                                   ? "此资料已移入回收站，关联练习题已隐藏，作答历史保留。可在 30 天内恢复。"
                                   : item.state === "cancelled"
                                     ? "已取消处理，不会自动整理或归档。"
-                                    : item.state === "processing"
-                                      ? item.stage === "parse" &&
-                                        item.parseProgress
-                                        ? `正在读取文件（${item.parseProgress.parsedPages} / ${item.parseProgress.totalPages} 页），可以离开本页。`
-                                        : `正在${item.stage ? stages[item.stage] : "处理资料"}，可以离开本页。`
-                                      : item.state === "queued"
-                                        ? "等待服务器处理，无需保持页面打开。"
+                                    : queueActiveProgressNote(item) ??
+                                        (item.state === "processing"
+                                        ? `正在${item.stage ? stages[item.stage] : "处理资料"}，可以离开本页。`
+                                        : item.state === "queued"
+                                          ? "等待服务器处理，无需保持页面打开。"
                                         : item.state === "unknown"
                                           ? "处理结果尚未确认。可以更新状态，或移除此条待处理记录。"
                                           : item.state === "paused"
@@ -1133,7 +1129,7 @@ export function ProcessingQueue({
                                                         "UNSAFE_OUTPUT"
                                                       ? "未能生成可用整理内容：可能未识别到文字，或结果未通过校验。可核对原件并手动处理。"
                                                       : "处理未完成。可以更新状态，或移除此条待处理记录。"
-                                              : "处理结果待查看。"}
+                                              : "处理结果待查看。")}
                             </p>
                           )}
                           {item.state === "needs_review" &&

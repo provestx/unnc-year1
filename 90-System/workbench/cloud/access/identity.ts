@@ -17,6 +17,7 @@ import {
   validAccountCsrf,
   mutationOrigin,
   resolveAccountIdentity,
+  identityAuthorityRow,
   tokenHash,
   type AccountEnv,
   type Identity,
@@ -25,6 +26,7 @@ import {
   AccessError,
   assertAccessReadActive,
   readAccountAuthority,
+  rememberAccountAuthorityRow,
   type AccountPrincipal,
 } from "./grants";
 import { accountLifecycleChecks } from "./account-lifecycle";
@@ -167,7 +169,10 @@ export function createIdentityPort(
     if (!identity) return null;
     let principal: TrustedPrincipal;
     if (identity.role === "user") {
-      const account = await readAccountAuthority(env.DB, identity.id, signal);
+      const observed = identityAuthorityRow(identity);
+      const account = observed
+        ? await rememberAccountAuthorityRow(env.DB, identity.id, observed)
+        : await readAccountAuthority(env.DB, identity.id, signal);
       assertAccessReadActive(signal);
       if (!account) return null;
       principal = Object.freeze({ ...account.principal });
@@ -366,18 +371,23 @@ export function createIdentityPort(
         )
       )
         throw new AccessError("FORBIDDEN");
-      if (actual.path !== "/api/local/v2/me")
-        await assertMaintenanceOpen(env.DB);
+      const maintenance =
+        actual.path === "/api/local/v2/me"
+          ? Promise.resolve()
+          : assertMaintenanceOpen(env.DB);
       if (
         isLegacyOwnerPrincipal(principal) &&
         actual.path !== "/api/local/v2/me" &&
         !["platform", "audited-business"].includes(actual.scope)
       )
         throw new AccessError("FORBIDDEN");
-      const fresh = await port.revalidateBusiness(
-        principal,
-        actual.capability === "authenticated" ? undefined : actual.capability,
-      );
+      const [fresh] = await Promise.all([
+        port.revalidateBusiness(
+          principal,
+          actual.capability === "authenticated" ? undefined : actual.capability,
+        ),
+        maintenance,
+      ]);
       if (
         actual.path === "/api/local/v2/model-status" &&
         (fresh.kind !== "account" ||

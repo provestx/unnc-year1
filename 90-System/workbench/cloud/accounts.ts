@@ -68,7 +68,12 @@ import {
   accountLifecycleEnabled,
   accountLifecycleState,
 } from "./access/account-lifecycle";
-import { assertAccessReadActive } from "./access/grants";
+import {
+  assertAccessReadActive,
+  rememberAccountAuthorityRow,
+  sessionAuthorityLifecycleSql,
+  sessionAuthoritySql,
+} from "./access/grants";
 import { inflightReadOn } from "./access/inflight-read";
 import { passwordResetAuthority } from "./access/password-reset-authority";
 import {
@@ -134,6 +139,11 @@ export type Identity = {
   legacy: boolean;
   usernameNormalized?: string;
 };
+type ObservedAuthorityRow = Parameters<typeof rememberAccountAuthorityRow>[2];
+const observedAuthority = new WeakMap<Identity, ObservedAuthorityRow>();
+export function identityAuthorityRow(identity: Identity) {
+  return observedAuthority.get(identity);
+}
 type Helpers = {
   readOnlyIdentity?: boolean;
   legacyRole: (r: Request, s: string) => Promise<"admin" | "preview" | null>;
@@ -667,7 +677,9 @@ async function identify(
     assertAccessReadActive(signal);
     const row = await inflightReadOn(env.DB, `auth-session:${digest}`, () =>
       env.DB.prepare(
-        "SELECT s.*,u.username,u.role user_role FROM auth_sessions s LEFT JOIN auth_users u ON u.id=s.user_id WHERE s.token_hash=?",
+        accountLifecycleEnabled(env.DB)
+          ? sessionAuthorityLifecycleSql
+          : sessionAuthoritySql,
       )
         .bind(digest)
         .first<{
@@ -675,6 +687,14 @@ async function identify(
           role: Identity["role"];
           username: string | null;
           user_role: string | null;
+          display_username: string | null;
+          state_revision: string | null;
+          owner_count: number;
+          owner_id: string | null;
+          owner_revision: string | null;
+          grants: string;
+          lifecycle_state?: string | null;
+          lifecycle_revision?: string | null;
           created_at: number;
           last_seen_at: number;
           expires_at: number;
@@ -753,7 +773,7 @@ async function identify(
         usernameDisplay: profile?.display_username ?? null,
       }).usernameDisplay!;
     }
-    return {
+    const identity: Identity = {
       id: row.user_id || "legacy:" + row.role,
       username,
       usernameNormalized: legacyBinding ? "provest" : row.username || row.role,
@@ -761,6 +781,20 @@ async function identify(
       token,
       legacy: false,
     };
+    if (row.role === "user" && row.user_id && row.grants != null)
+      observedAuthority.set(identity, {
+        id: row.user_id,
+        username: row.username,
+        display_username: row.display_username,
+        state_revision: row.state_revision,
+        owner_count: row.owner_count,
+        owner_id: row.owner_id,
+        owner_revision: row.owner_revision,
+        grants: row.grants,
+        lifecycle_state: row.lifecycle_state,
+        lifecycle_revision: row.lifecycle_revision,
+      });
+    return identity;
   }
   if (!env.SESSION_SECRET) return null;
   const role = await helpers.legacyRole(request, env.SESSION_SECRET);

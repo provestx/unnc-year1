@@ -6,6 +6,7 @@ import { useBackgroundIntakeUploads } from "../../hooks/use-background-intake-up
 import { useFirstPracticePublisher } from "../account/first-practice-state";
 import { intakeReviewReasons } from "../../lib/intake/review";
 import { intakeCoverageMessage } from "../../lib/intake/coverage";
+import { queueParseProgressNote } from "../../lib/intake/queue-presentation";
 import { intakeFailureDiagnosticMessages } from "../../lib/intake/failure-diagnostic";
 import { createPortal } from "react-dom";
 import { ArchivedIntakeDetails } from "./ArchivedIntakeDetails";
@@ -1581,8 +1582,11 @@ function OwnedIntakePanel({
                   ? "正在整理草稿"
                   : status.modelJob?.state === "unknown"
                     ? "处理异常，结果待确认"
-                    : status.state === "parsing" && status.parseProgress
-                      ? `正在读取文件（${status.parseProgress.parsedPages} / ${status.parseProgress.totalPages} 页）`
+                    : status.parseProgress
+                      ? queueParseProgressNote(
+                          status.parseProgress.parsedPages,
+                          status.parseProgress.totalPages,
+                        )
                       : stateLabels[status.state]}
           </span>
         )}
