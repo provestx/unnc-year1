@@ -214,6 +214,25 @@ export function greetingPeriodForHour(hour: number): GreetingPeriod {
   return "night";
 }
 
+export function greetingPeriodForDate(date: Date): GreetingPeriod {
+  return greetingPeriodForHour(date.getHours());
+}
+
+export function nextGreetingChangeAt(date: Date) {
+  const hour = date.getHours();
+  const bound = GREETING_PERIOD_BOUNDS.find(
+    (item) => hour >= item.startHour && hour < item.endHour,
+  );
+  const next = new Date(date.getTime());
+  next.setHours(bound?.endHour ?? 24, 0, 0, 0);
+  if (next.getTime() <= date.getTime()) next.setTime(date.getTime() + 1);
+  return next;
+}
+
+export function msUntilGreetingChange(date: Date) {
+  return nextGreetingChangeAt(date).getTime() - date.getTime();
+}
+
 export function localDateKey(date: Date) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -248,7 +267,7 @@ export function greetingForLocalTime(
   name: string | null | undefined,
   userKey = "",
 ) {
-  const period = greetingPeriodForHour(date.getHours());
+  const period = greetingPeriodForDate(date);
   const lines = GREETING_LINES[period];
   const resolved = cleanName(name);
   const key = userKey.trim() || resolved || "";
