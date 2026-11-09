@@ -68,14 +68,26 @@ async function liveTaskCount(db: D1Database): Promise<number> {
   const row = await db
     .prepare(
       `SELECT COUNT(*) AS n FROM workbench_snapshot
-      WHERE (id IN (?,?) OR id GLOB ?)
+      WHERE id GLOB ?
       AND json_valid(payload)
       AND julianday(json_extract(payload,'$.until'))>julianday('now')`,
     )
-    .bind(KEY, SECOND_KEY, `${AUTOMATIC_TASK_LEASE_PREFIX}*`)
+    .bind(`${AUTOMATIC_TASK_LEASE_PREFIX}*`)
     .first<{ n: number }>();
   if (!row || !Number.isInteger(row.n)) throw new IntakeError("UNAVAILABLE", 503);
   return row.n;
+}
+
+export async function automaticLeaseTokenIsLive(
+  db: D1Database,
+  token: string,
+): Promise<boolean> {
+  try {
+    await readLeaseRow(db, token);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function readLeaseRow(
@@ -227,7 +239,7 @@ export async function acquireAutomaticTask(
     token: crypto.randomUUID(),
     until: new Date(now.getTime() + AUTOMATIC_TASK_LEASE_MS).toISOString(),
   };
-  const capCheck = `(SELECT COUNT(*) FROM workbench_snapshot WHERE (id IN (?,?) OR id GLOB ?) AND json_valid(payload) AND julianday(json_extract(payload,'$.until'))>julianday('now'))<?`;
+  const capCheck = `(SELECT COUNT(*) FROM workbench_snapshot WHERE id GLOB ? AND json_valid(payload) AND julianday(json_extract(payload,'$.until'))>julianday('now'))<?`;
   const result = row
     ? await db
         .prepare(
@@ -237,8 +249,6 @@ export async function acquireAutomaticTask(
           JSON.stringify(lease),
           key,
           row.payload,
-          KEY,
-          SECOND_KEY,
           `${AUTOMATIC_TASK_LEASE_PREFIX}*`,
           AUTOMATIC_TASK_CONCURRENCY,
         )
@@ -250,8 +260,6 @@ export async function acquireAutomaticTask(
         .bind(
           key,
           JSON.stringify(lease),
-          KEY,
-          SECOND_KEY,
           `${AUTOMATIC_TASK_LEASE_PREFIX}*`,
           AUTOMATIC_TASK_CONCURRENCY,
         )

@@ -179,7 +179,9 @@ export function createTaskConfirmationPort(
   }
   function committedCondition(plan: TaskWritePlan): Predicate {
     const gate = gateCondition(plan),
-      next = nextCondition(plan);
+      next = nextCondition(plan),
+      value = metadata(plan);
+    if (!value.records.length) return gate;
     return {
       sql: `(${gate.sql}) AND (${next.sql})`,
       bindings: [...gate.bindings, ...next.bindings],
@@ -278,7 +280,8 @@ export function createTaskConfirmationPort(
         operationId: operation,
         savedAt: time,
       }));
-      const nextPayload = automatic
+      const nextPayload =
+        automatic || !drafts.length
           ? (payload ?? JSON.stringify(state))
           : JSON.stringify({
               ...state,
@@ -359,20 +362,22 @@ export function createTaskConfirmationPort(
           sql: "NOT EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=?)",
           bindings: [receiptId(accountId, operation)],
         },
-        writes: Statement[] = [
-          {
-            sql: `INSERT INTO workbench_snapshot(id,payload) SELECT ?,? WHERE (${gate.sql}) AND (${unreceipted.sql}) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload WHERE workbench_snapshot.payload=? AND (${gate.sql}) AND (${unreceipted.sql})`,
-            bindings: [
-              stateId(accountId),
-              nextPayload,
-              ...gate.bindings,
-              ...unreceipted.bindings,
-              payload,
-              ...gate.bindings,
-              ...unreceipted.bindings,
-            ],
-          },
-        ];
+        writes: Statement[] = drafts.length
+          ? [
+              {
+                sql: `INSERT INTO workbench_snapshot(id,payload) SELECT ?,? WHERE (${gate.sql}) AND (${unreceipted.sql}) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload WHERE workbench_snapshot.payload=? AND (${gate.sql}) AND (${unreceipted.sql})`,
+                bindings: [
+                  stateId(accountId),
+                  nextPayload,
+                  ...gate.bindings,
+                  ...unreceipted.bindings,
+                  payload,
+                  ...gate.bindings,
+                  ...unreceipted.bindings,
+                ],
+              },
+            ]
+          : [];
       for (const [index, record] of records.entries()) {
         writes.push({
           sql: `INSERT INTO account_task_content(owner_id,task_key,read_at,edited_at,payload) SELECT ?,?,?,?,? WHERE (${post.sql}) AND (${unreceipted.sql})`,
@@ -399,14 +404,19 @@ export function createTaskConfirmationPort(
           ],
         });
       }
-      const complete: Predicate = {
-        sql: `(${nextCondition(plan).sql}) AND EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=?)`,
-        bindings: [
-          ...nextCondition(plan).bindings,
-          receiptId(accountId, operation),
-          receiptPayload,
-        ],
-      };
+      const complete: Predicate = drafts.length
+        ? {
+            sql: `(${nextCondition(plan).sql}) AND EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=?)`,
+            bindings: [
+              ...nextCondition(plan).bindings,
+              receiptId(accountId, operation),
+              receiptPayload,
+            ],
+          }
+        : {
+            sql: "EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=?)",
+            bindings: [receiptId(accountId, operation), receiptPayload],
+          };
       writes.push(
         {
           sql: `INSERT INTO workbench_snapshot(id,payload) SELECT ?,? WHERE ${post.sql} ON CONFLICT(id) DO NOTHING`,
@@ -480,6 +490,7 @@ export function createTaskConfirmationPort(
         .first<{ payload: string }>();
       if (!receipt || receipt.payload !== value.receiptPayload)
         throw new TaskConfirmationError("REVISION_CONFLICT");
+      if (!value.records.length) return;
       const state = await env.DB.prepare(
         "SELECT payload FROM workbench_snapshot WHERE id=?",
       )
@@ -602,8 +613,10 @@ export function createTaskConfirmationPort(
         .map((check) => ` AND ((${check.sql})=1)`)
         .join("");
       const old = value.oldPayload,
-        predicate =
-          old === null
+        skipState = value.records.length === 0,
+        predicate = skipState
+          ? "1"
+          : old === null
             ? "NOT EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=?)"
             : "EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=?)";
       return {
@@ -615,8 +628,8 @@ export function createTaskConfirmationPort(
           plan.requestHash,
           value.gatePayload,
           value.createdAt,
-          stateId(plan.ownerId),
-          ...(old === null ? [] : [old]),
+          ...(skipState ? [] : [stateId(plan.ownerId)]),
+          ...(skipState || old === null ? [] : [old]),
           ...prerequisite.bindings,
           ...checks.flatMap((check) => [...check.bindings]),
         ],

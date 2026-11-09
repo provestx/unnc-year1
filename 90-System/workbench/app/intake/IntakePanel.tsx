@@ -66,6 +66,8 @@ export type IntakePanelProps = {
     courseId: string;
     courseName: string;
     state: string;
+    generateExercises?: boolean;
+    parseProgress?: { parsedPages: number; totalPages: number };
   };
   initialStatus?: { accountId: string; value: IntakeStatus };
   readStoredStatus?: () =>
@@ -376,6 +378,7 @@ function OwnedIntakePanel({
       : undefined;
   const coverageMessage = intakeCoverageMessage(
     status?.coverage ?? fallbackCoverage,
+    storedSummary?.generateExercises,
   );
   const draft = session.editedDraft;
   const deadlineIssues = (draft?.tasks ?? []).flatMap((task, index) => {
@@ -1582,10 +1585,18 @@ function OwnedIntakePanel({
                   ? "正在整理草稿"
                   : status.modelJob?.state === "unknown"
                     ? "处理异常，结果待确认"
-                    : status.parseProgress && status.state === "parsing"
+                    : (status.parseProgress ?? storedSummary?.parseProgress) &&
+                        (status.state === "parsing" ||
+                          storedSummary?.state === "queued" ||
+                          storedSummary?.state === "processing")
                       ? queueParseProgressNote(
-                          status.parseProgress.parsedPages,
-                          status.parseProgress.totalPages,
+                          Math.max(
+                            status.parseProgress?.parsedPages ?? 0,
+                            storedSummary?.parseProgress?.parsedPages ?? 0,
+                          ),
+                          status.parseProgress?.totalPages ??
+                            storedSummary?.parseProgress?.totalPages ??
+                            1,
                         )
                       : stateLabels[status.state]}
           </span>
@@ -2127,7 +2138,9 @@ function OwnedIntakePanel({
                   ? compactReview
                     ? "只保存勾选的待办。"
                     : "所选待办会随资料一起保存；可以编辑或取消选择全部待办。"
-                  : "自动草稿暂不可用。暂存有效时可填写标题保存原件，本次不会生成练习题或待办。"}
+                  : storedSummary?.generateExercises === false
+                    ? "原件已保存。暂存有效时可填写标题后确认归档，本次不会调用识别模型。"
+                    : "自动草稿暂不可用。暂存有效时可填写标题保存原件，本次不会生成练习题或待办。"}
                 {!status.draft &&
                   status.document?.sourceUnit === "slide" &&
                   " 课件中的图片可能尚未识别，请对照原件。"}

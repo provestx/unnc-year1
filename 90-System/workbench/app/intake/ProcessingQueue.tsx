@@ -378,9 +378,16 @@ export function ProcessingQueue({
   }, []);
   const detailsOpen = useRef(new Set<string>());
   const detailsClosed = useRef(new Set<string>());
+  const pendingVisibleRefresh = useRef(false);
   const refresh = useCallback(
     async (cursor?: string, silent = false) => {
-      if (reading.current !== null) return;
+      if (reading.current !== null) {
+        if (!silent) {
+          pendingVisibleRefresh.current = true;
+          setBusy(true);
+        }
+        return;
+      }
       const request = ++revision.current;
       reading.current = request;
       if (!silent) setBusy(true);
@@ -448,12 +455,25 @@ export function ProcessingQueue({
                       const prior = previous.items.find(
                         (value) => value.intakeId === item.intakeId,
                       );
+                      if (
+                        prior &&
+                        prior.state === item.state &&
+                        prior.stage === item.stage &&
+                        (prior.parseProgress?.parsedPages ?? -1) >
+                          (item.parseProgress?.parsedPages ?? -1)
+                      )
+                        return {
+                          ...item,
+                          parseProgress: prior.parseProgress,
+                        };
                       return prior &&
                         prior.state === item.state &&
                         prior.updatedAt === item.updatedAt &&
                         prior.stage === item.stage &&
                         prior.parseProgress?.parsedPages ===
-                          item.parseProgress?.parsedPages
+                          item.parseProgress?.parsedPages &&
+                        prior.parseProgress?.totalPages ===
+                          item.parseProgress?.totalPages
                         ? prior
                         : item;
                     }),
@@ -477,7 +497,10 @@ export function ProcessingQueue({
           );
       } finally {
         if (reading.current === request) reading.current = null;
-        if (mounted.current && request === revision.current) setBusy(false);
+        if (mounted.current && request === revision.current) {
+          pendingVisibleRefresh.current = false;
+          setBusy(false);
+        }
       }
     },
     [client, beginPageRead],
@@ -630,26 +653,6 @@ export function ProcessingQueue({
       return;
     setRowAction(item.intakeId, "archive");
     setCancelErrors((previous) => ({ ...previous, [item.intakeId]: "" }));
-    const previousItem = page?.items.find(
-      (entry) => entry.intakeId === item.intakeId,
-    );
-    setPage((current) =>
-      current
-        ? {
-            ...current,
-            items: current.items.map((entry) =>
-              entry.intakeId === item.intakeId
-                ? {
-                    ...entry,
-                    state: "archived",
-                    stage: null,
-                    errorCode: null,
-                  }
-                : entry,
-            ),
-          }
-        : current,
-    );
     try {
       const status = await client.status(item.intakeId);
       if (
@@ -673,20 +676,27 @@ export function ProcessingQueue({
         },
         status.receipt.receiptId,
       );
-      setNotice(`已确认归档：${item.filename}`);
-      onArchived();
-      void refresh(undefined, true);
-    } catch (failure) {
       setPage((current) =>
-        current && previousItem
+        current
           ? {
               ...current,
               items: current.items.map((entry) =>
-                entry.intakeId === item.intakeId ? previousItem : entry,
+                entry.intakeId === item.intakeId
+                  ? {
+                      ...entry,
+                      state: "archived",
+                      stage: null,
+                      errorCode: null,
+                    }
+                  : entry,
               ),
             }
           : current,
       );
+      setNotice(`已确认归档：${item.filename}`);
+      onArchived();
+      void refresh(undefined, true);
+    } catch (failure) {
       setCancelErrors((previous) => ({
         ...previous,
         [item.intakeId]:
@@ -1091,9 +1101,9 @@ export function ProcessingQueue({
                       entry.state === "needs_review" &&
                       !entry.generateExercises,
                   );
-                  void Promise.all(
-                    targets.map((entry) => confirmOriginal(entry)),
-                  ).finally(() => setBatchBusy(false));
+                  void (async () => {
+                    for (const entry of targets) await confirmOriginal(entry);
+                  })().finally(() => setBatchBusy(false));
                 }}
               >
                 {batchBusy ? "正在确认归档…" : "确认归档这些原件"}
@@ -1364,9 +1374,15 @@ export function ProcessingQueue({
                             ["archived", "needs_review", "failed"].includes(
                               item.state,
                             ) &&
-                            intakeCoverageMessage(item.coverage) && (
+                            intakeCoverageMessage(
+                              item.coverage,
+                              item.generateExercises,
+                            ) && (
                               <p className="processing-item-note">
-                                {intakeCoverageMessage(item.coverage)}
+                                {intakeCoverageMessage(
+                                  item.coverage,
+                                  item.generateExercises,
+                                )}
                               </p>
                             )}
                           {cancelling[item.intakeId] && (

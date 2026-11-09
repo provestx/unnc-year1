@@ -18,6 +18,7 @@ import {
   PARSE_MIN_WORK_WINDOW_MS,
   SECONDARY_MIN_WORK_WINDOW_MS,
   acquireAutomaticTask,
+  automaticLeaseTokenIsLive,
   automaticRunnerChecks,
   automaticTaskReady,
   clearAutomaticTaskStall,
@@ -27,7 +28,10 @@ import {
   secondaryHasWorkWindow,
   type AutomaticRunnerLease,
 } from "./automatic-runner-lease";
-import { resumableTextParse } from "./text-parse-progress";
+import {
+  incompleteTextParse,
+  resumableTextParse,
+} from "./text-parse-progress";
 import type { IntakeRepository } from "./repository";
 import type { IntakeService } from "./service";
 import type { IntakeRecord } from "./ports";
@@ -223,6 +227,13 @@ async function runOneAutomaticUpload(
         !resumableSingle
       )
         break;
+      const payloadLeaseLive =
+        !!record.autoProcess?.lease &&
+        Date.parse(record.autoProcess.lease.until) > Date.now() &&
+        (await automaticLeaseTokenIsLive(
+          repository.db,
+          record.autoProcess.lease.token,
+        ));
       if (
         (record.status.state === "failed" || job?.state === "failed") &&
         !resumableTextParse(record)
@@ -232,6 +243,7 @@ async function runOneAutomaticUpload(
           new Date(),
           fenceReady,
           runner.until,
+          payloadLeaseLive,
         );
         if (claimed) {
           claimed.autoProcess!.lease!.runnerToken = runner.token;
@@ -249,7 +261,13 @@ async function runOneAutomaticUpload(
       const parse =
         ["staged", "validating", "parsing"].includes(record.status.state) ||
         resumableTextParse(record);
-      if (skipAutomaticModel(record) && !parse) {
+      if (
+        skipAutomaticModel(record) &&
+        (!parse ||
+          ((record.largePdfPreparation ||
+            record.visualPreparation?.state === "collecting") &&
+            !incompleteTextParse(record)))
+      ) {
         let claimed: IntakeRecord | null;
         if (holdsLease(record)) {
           claimed = structuredClone(record);
@@ -265,6 +283,7 @@ async function runOneAutomaticUpload(
             new Date(),
             fenceReady,
             runner.until,
+            payloadLeaseLive,
           );
           if (!claimed) break;
           claimed.autoProcess!.lease!.runnerToken = runner.token;
@@ -308,7 +327,8 @@ async function runOneAutomaticUpload(
       if (
         parse &&
         record.workDeadline &&
-        Date.parse(record.workDeadline) > Date.now()
+        Date.parse(record.workDeadline) > Date.now() &&
+        payloadLeaseLive
       )
         break;
       const stage = parse
@@ -325,7 +345,11 @@ async function runOneAutomaticUpload(
             ? PARSE_MIN_WORK_WINDOW_MS
             : SECONDARY_MIN_WORK_WINDOW_MS;
       if (!secondaryHasWorkWindow(runner, Date.now(), minWindow)) break;
-      if (stage !== "parse" && record.visualPreparation?.state === "collecting")
+      if (
+        stage !== "parse" &&
+        record.visualPreparation?.state === "collecting" &&
+        record.autoProcess?.generateExercises !== false
+      )
         break;
       let claimed: IntakeRecord | null;
       if (holdsLease(record)) {
@@ -342,6 +366,7 @@ async function runOneAutomaticUpload(
           new Date(),
           fenceReady,
           runner.until,
+          payloadLeaseLive,
         );
         if (!claimed) break;
         claimed.autoProcess!.lease!.runnerToken = runner.token;

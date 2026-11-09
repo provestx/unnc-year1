@@ -166,6 +166,66 @@ function environment(t) {
   });
   return storage;
 }
+test("starting an upload drops file-less leftovers and does not treat the new row as unconfirmed", async (t) => {
+  const storage = environment(t);
+  storage.set(
+    `background-intake:${owner}`,
+    JSON.stringify({
+      entries: [
+        {
+          localId: `local:${crypto.randomUUID()}`,
+          operationId: crypto.randomUUID(),
+          courseId: course,
+          filename: "Vol2.pdf",
+          size: 12,
+          generateExercises: false,
+        },
+      ],
+    }),
+  );
+  globalThis.fetch = async () =>
+    new Promise(() => {
+      /* keep the new upload in flight */
+    });
+  const store = new BackgroundIntakeStore(owner, "synthetic-csrf", () => {});
+  store.activate();
+  const leftover = store.getSnapshot().entries[0];
+  assert.equal(leftover.outcomeUnconfirmed, true);
+  const localId = store.start({
+    file: file("Vol2.pdf"),
+    courseId: course,
+    generateExercises: false,
+  });
+  assert.equal(
+    store.getSnapshot().entries.some((entry) => entry.localId === leftover.localId),
+    false,
+  );
+  const current = store.get(localId);
+  assert.equal(current.outcomeUnconfirmed, false);
+  assert.doesNotMatch(current.message, /上次上传结果仍未确认/);
+  store.deactivate();
+});
+test("AI-off PDFs skip scan-page continuation even when the browser prepared later pages", async (t) => {
+  environment(t);
+  globalThis.pdfContinuation = true;
+  let visualContinuation = false;
+  globalThis.fetch = async (_url, init) => {
+    visualContinuation = init.body.get("visualContinuation") === "true";
+    return response(intakeA);
+  };
+  const store = new BackgroundIntakeStore(owner, "synthetic-csrf", () => {});
+  store.activate();
+  const localId = store.start({
+    file: file("synthetic.pdf"),
+    courseId: course,
+    generateExercises: false,
+  });
+  await until(() => store.get(localId)?.phase === "accepted");
+  assert.equal(visualContinuation, false);
+  assert.equal(store.get(localId).continuationPending, false);
+  assert.doesNotMatch(store.get(localId).message, /后续页面尚未全部交接/);
+  store.deactivate();
+});
 test("a leftover unconfirmed local record does not look like a page refresh", (t) => {
   const storage = environment(t);
   storage.set(
@@ -379,7 +439,7 @@ test("original-only PDF fallback remains bound to the same retry after reload", 
   restored.activate();
   restored.retry(id, original);
   await until(() => restored.get(id).phase === "accepted");
-  assert.deepEqual(globalThis.pdfPrepareModes, [false, true]);
+  assert.deepEqual(globalThis.pdfPrepareModes, [true, true]);
   assert.equal(ops[0], ops[1]);
   assert.match(restored.get(id).message, /图片及排版可能无法完整识别/);
   restored.deactivate();
@@ -397,7 +457,7 @@ test("uncertain upload does not switch to original-only on retry", async (t) => 
   const id = store.start({
     file: file("source.pdf"),
     courseId: course,
-    generateExercises: false,
+    generateExercises: true,
   });
   await until(() => store.get(id).phase === "unknown");
   globalThis.pdfFallback = true;
@@ -703,7 +763,7 @@ test("background scanned upload stages later pages and reconciles a lost batch r
   const localId = store.start({
     file: source,
     courseId: course,
-    generateExercises: false,
+    generateExercises: true,
   });
   await until(
     () =>
@@ -744,7 +804,7 @@ test("after refresh a staged original resumes later pages without uploading it a
           lastModified: source.lastModified,
           sourceSha256: digest,
           courseId: course,
-          generateExercises: false,
+          generateExercises: true,
           continuationPending: true,
         },
       ],
@@ -842,7 +902,7 @@ test("a lost parse response waits for parsing rather than issuing a conflicting 
   const localId = store.start({
     file: source,
     courseId: course,
-    generateExercises: false,
+    generateExercises: true,
   });
   await new Promise((resolve, reject) => {
     const deadline = Date.now() + 6000;

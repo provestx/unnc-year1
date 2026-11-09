@@ -4,8 +4,9 @@ import type { UploadQueueItem } from "../stage2-contracts";
 // provided screenshots do not prove that the model successfully read them.
 export function intakeCoverageMessage(
   coverage: UploadQueueItem["coverage"],
+  generateExercises = true,
 ): string | null {
-  if (!coverage) return null;
+  if (!coverage || generateExercises === false) return null;
   if (
     coverage.visualPagesProvided !== null &&
     coverage.visualPagesProvided < coverage.totalPages

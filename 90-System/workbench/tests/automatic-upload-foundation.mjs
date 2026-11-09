@@ -118,7 +118,7 @@ for (const runtime of ["SQLite", "D1"]) {
       ).items;
     assert.deepEqual((await get(ALICE, "facts-v2"))[0].coverage, {
       totalPages: 3,
-      textLayerEmptyPages: 2,
+      textLayerEmptyPages: 0,
       visualPagesProvided: null,
     });
     const statusUrl = `/intake/status?intakeId=${record.status.intakeId}`;
@@ -316,6 +316,56 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal("original" in item, false);
     assert.equal("draft" in item, false);
     assert.equal(f.jobs.length, 0);
+  });
+
+  test(`${runtime}: old checkpoints, dead payload leases and failed parse remain candidates`, async (t) => {
+    const f = await setup(t, runtime);
+    const now = new Date();
+    const record = await f.optIn();
+    record.status.state = "failed";
+    record.status.failure = { code: "UNAVAILABLE", retryable: true };
+    record.autoProcess.state = "failed";
+    record.autoProcess.stage = "parse";
+    record.autoProcess.errorCode = "UNAVAILABLE";
+    record.autoProcess.lease = {
+      token: crypto.randomUUID(),
+      until: new Date(now.getTime() + 120000).toISOString(),
+    };
+    record.status.document = {
+      mediaType: "application/pdf",
+      sourceUnit: "page",
+      unitCount: 769,
+    };
+    record.pages = Array.from({ length: 32 }, (_, index) => ({
+      page: index + 1,
+      text: `p${index + 1}`,
+    }));
+    record.textParse = { totalPages: 769 };
+    record.pages = record.pages.concat(
+      Array.from({ length: 700 }, (_, index) => ({
+        page: index + 33,
+        text: "x".repeat(80),
+      })),
+    );
+    await f.run(
+      "UPDATE material_intakes SET state='failed',payload=? WHERE intake_id=?",
+      JSON.stringify(record),
+      record.status.intakeId,
+    );
+    const claimed = f.api.automaticClaim(record, now, false, undefined, false);
+    assert.ok(claimed);
+    assert.equal(claimed.autoProcess.stage, "parse");
+    assert.equal((await f.repository.automaticCandidates(now)).length, 1);
+    const item = f.api.automaticQueueItem(record, now);
+    assert.equal(item.state, "failed");
+    assert.equal(item.parseProgress.parsedPages, record.pages.length);
+    assert.equal(item.parseProgress.totalPages, 769);
+    const page = await f.repository.automaticPage(ALICE, null, 20);
+    assert.ok(page[0].pages.every((p) => p.text === "x"));
+    assert.equal(
+      (await f.repository.courses(ALICE, [COURSE_ID])).length,
+      1,
+    );
   });
 
   test(`${runtime}: one durable lease wins and stale consent cannot overwrite it`, async (t) => {

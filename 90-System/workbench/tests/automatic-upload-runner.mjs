@@ -2246,7 +2246,8 @@ for (const runtime of ["SQLite", "D1"]) {
     f = await setup(t, runtime, {
       parser: {
         async parse(...args) {
-          const [record] = await f.repository.automaticPage(ALICE, null, 1);
+          const [summary] = await f.repository.automaticPage(ALICE, null, 1);
+          const record = await f.repository.load(summary.status.intakeId);
           rotated = structuredClone(record);
           rotated.autoProcess.lease.token = crypto.randomUUID();
           assert.equal(

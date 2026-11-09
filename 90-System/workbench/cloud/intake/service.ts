@@ -107,10 +107,12 @@ import {
   TEXT_PARSE_LOOP_SLACK_MS,
   TEXT_PARSE_WINDOW_PAGES,
   appendParsedPages,
+  compatibleTextParse,
   incompleteTextParse,
   mergePdfAnnotations,
   nextTextParseWindow,
   pendingTextParsePublish,
+  fillParsedWindow,
   resumableTextParse,
   uniqueWarnings,
 } from "./text-parse-progress";
@@ -1069,14 +1071,16 @@ export class IntakeService implements IntakePort {
       uploadOperationId: intent.uploadOperationId,
       originalSha256: record.original.serverSha256,
       state:
-        record.status.state === "failed" ||
-        record.status.modelJob?.state === "failed"
-          ? "failed"
-          : totalPages === null
-            ? record.status.state === "staged"
-              ? "staged"
-              : "parsing"
-            : (largePreparation?.state ?? preparation!.state),
+        intent.generateExercises === false
+          ? "unneeded"
+          : record.status.state === "failed" ||
+              record.status.modelJob?.state === "failed"
+            ? "failed"
+            : totalPages === null
+              ? record.status.state === "staged"
+                ? "staged"
+                : "parsing"
+              : (largePreparation?.state ?? preparation!.state),
       stagedThrough: largePreparation
         ? largePreparation.images.length
         : 8 + preparation!.images.length,
@@ -1638,15 +1642,16 @@ export class IntakeService implements IntakePort {
           !record.workDeadline ||
           Date.parse(record.workDeadline) <= this.now().getTime(),
       };
+    const parseCheckpoint = compatibleTextParse(record);
     if (
-      status.state === "parsing" &&
-      record.textParse?.version === 1 &&
-      record.textParse.originalSha256 === record.original.serverSha256 &&
-      record.pages.length <= record.textParse.totalPages
+      (status.state === "parsing" ||
+        status.state === "failed" ||
+        status.state === "validating") &&
+      parseCheckpoint
     )
       status.parseProgress = {
         parsedPages: record.pages.length,
-        totalPages: record.textParse.totalPages,
+        totalPages: parseCheckpoint.totalPages,
         ready:
           !record.workDeadline ||
           Date.parse(record.workDeadline) <= this.now().getTime(),
@@ -1805,11 +1810,18 @@ export class IntakeService implements IntakePort {
     const pageRows = rows.slice(0, limit);
     // One owned catalog read for review reasons; no writes, retries or model
     // calls. Derive reasons from this exact draft, including legacy records.
-    const courses = pageRows.some(
-      (r) => r.autoProcess?.state === "needs_review",
-    )
+    const courseIds = [
+      ...new Set(
+        pageRows.flatMap((row) =>
+          row.autoProcess?.state === "needs_review" && row.autoProcess.courseId
+            ? [row.autoProcess.courseId]
+            : [],
+        ),
+      ),
+    ];
+    const courses = courseIds.length
       ? await measureIntake("queue_catalog", true, () =>
-          this.options.repository.courses(owner),
+          this.options.repository.courses(owner, courseIds),
         )
       : [];
     const afterCatalog = mark();
@@ -2078,6 +2090,7 @@ export class IntakeService implements IntakePort {
     )
       throw new IntakeError("FORBIDDEN", 403);
     const continueDeadlineReady = (record: IntakeRecord) =>
+      automaticChecks.length > 0 ||
       !record.workDeadline ||
       Date.parse(record.workDeadline) <= this.now().getTime();
     const canContinueParsing = (record: IntakeRecord) =>
@@ -2138,36 +2151,66 @@ export class IntakeService implements IntakePort {
       previous = resumed;
     }
     if (previous.largePdfPreparation?.state === "collecting") {
-      if (
-        (!automaticChecks.length || !previous.autoProcess) &&
-        !(
-          requestOperation &&
-          !previous.autoProcess &&
-          this.options.largePdfRangeRenderer
+      if (previous.autoProcess?.generateExercises === false) {
+        const ready = this.next(previous);
+        delete ready.largePdfPreparation;
+        if (
+          !(await this.options.repository.change(
+            previous,
+            ready,
+            undefined,
+            automaticChecks,
+          ))
         )
-      )
-        throw new IntakeError("FORBIDDEN", 403);
-      return this.continueLargePdfPreparation(
-        previous,
-        automaticChecks,
-        !previous.autoProcess ? requestOperation : undefined,
-      );
+          return false;
+        previous = ready;
+      } else {
+        if (
+          (!automaticChecks.length || !previous.autoProcess) &&
+          !(
+            requestOperation &&
+            !previous.autoProcess &&
+            this.options.largePdfRangeRenderer
+          )
+        )
+          throw new IntakeError("FORBIDDEN", 403);
+        return this.continueLargePdfPreparation(
+          previous,
+          automaticChecks,
+          !previous.autoProcess ? requestOperation : undefined,
+        );
+      }
     }
     if (previous.largePdfPreparation?.state === "ready") {
-      if (
-        (!automaticChecks.length || !previous.autoProcess) &&
-        !(
-          requestOperation &&
-          !previous.autoProcess &&
-          this.options.largePdfRangeRenderer
+      if (previous.autoProcess?.generateExercises === false) {
+        const ready = this.next(previous);
+        delete ready.largePdfPreparation;
+        if (
+          !(await this.options.repository.change(
+            previous,
+            ready,
+            undefined,
+            automaticChecks,
+          ))
         )
-      )
-        throw new IntakeError("FORBIDDEN", 403);
-      return this.finishLargePdfPreparation(
-        previous,
-        automaticChecks,
-        !previous.autoProcess ? requestOperation : undefined,
-      );
+          return false;
+        previous = ready;
+      } else {
+        if (
+          (!automaticChecks.length || !previous.autoProcess) &&
+          !(
+            requestOperation &&
+            !previous.autoProcess &&
+            this.options.largePdfRangeRenderer
+          )
+        )
+          throw new IntakeError("FORBIDDEN", 403);
+        return this.finishLargePdfPreparation(
+          previous,
+          automaticChecks,
+          !previous.autoProcess ? requestOperation : undefined,
+        );
+      }
     }
     if (previous.status.state === "failed" && resumableTextParse(previous)) {
       const resumed = this.next(previous, "validating");
@@ -2359,7 +2402,10 @@ export class IntakeService implements IntakePort {
       let pages = [...previous.pages];
       let sourceWarnings = [...(previous.sourceWarnings ?? [])];
       let pdfAnnotations = previous.pdfAnnotations;
-      let totalPages = previous.textParse?.totalPages ?? null;
+      let totalPages =
+        compatibleTextParse(previous)?.totalPages ??
+        previous.textParse?.totalPages ??
+        null;
       let document: ParsedDocument | undefined;
       let progressed = false;
       let windowPages = largeDocument
@@ -2372,7 +2418,8 @@ export class IntakeService implements IntakePort {
         if (
           !release &&
           pages.length < totalPages &&
-          pages.length % TEXT_PARSE_CHECKPOINT_PAGES !== 0
+          pages.length % TEXT_PARSE_CHECKPOINT_PAGES !== 0 &&
+          !largeDocument
         )
           return true;
         if (
@@ -2418,7 +2465,7 @@ export class IntakeService implements IntakePort {
           mediaType: previous.status.document?.mediaType ?? "application/pdf",
           sourceUnit: previous.status.document?.sourceUnit ?? "page",
           pages,
-          pageCount: previous.textParse.totalPages,
+          pageCount: compatibleTextParse(previous)!.totalPages,
           warnings: sourceWarnings,
           ...(pdfAnnotations ? { pdfAnnotations } : {}),
         };
@@ -2458,10 +2505,18 @@ export class IntakeService implements IntakePort {
           !uploadMediaSchema.safeParse(chunk.mediaType).success ||
           chunk.mediaType !==
             (previous.status.document?.mediaType ?? "application/pdf") ||
-          !chunk.pages.length ||
           chunk.pages.length > MAX_PAGES
         )
           throw new IntakeError("INVALID_INPUT");
+        if (!chunk.pages.length) {
+          if (totalPages === null || window.first > totalPages)
+            throw new IntakeError("INVALID_INPUT");
+          chunk = {
+            ...chunk,
+            pages: [{ page: window.first, text: "", unit: "page" }],
+          };
+          windowPages = 1;
+        }
         const expectedLast =
           totalPages === null ? window.last : Math.min(window.last, totalPages);
         if (
@@ -2486,16 +2541,29 @@ export class IntakeService implements IntakePort {
           chunk.pages.length < expectedLast - window.first + 1
         )
           totalPages = pages.length + chunk.pages.length;
-        const incoming =
+        let incoming =
           totalPages !== null &&
           window.first === 1 &&
           chunk.pages.length === totalPages
-            ? chunk.pages
+            ? [...chunk.pages]
             : chunk.pages.filter(
                 (page) =>
                   page.page >= window.first &&
                   page.page <= (totalPages ?? window.last),
               );
+        if (totalPages !== null && window.first <= totalPages) {
+          const fillLast =
+            window.last >= totalPages
+              ? totalPages
+              : incoming.length
+                ? Math.max(...incoming.map((page) => page.page))
+                : window.first;
+          incoming = fillParsedWindow(
+            incoming,
+            window.first,
+            Math.min(fillLast, totalPages, window.last),
+          );
+        }
         const appended = appendParsedPages(pages, incoming, window.first);
         if (!appended) throw new IntakeError("INVALID_INPUT");
         pages = appended;
@@ -2544,7 +2612,9 @@ export class IntakeService implements IntakePort {
       // Text extraction and pdfimages cannot detect vector diagrams. Every
       // large PDF without the existing short-scan path therefore needs page
       // renderings to preserve visual content, subject to batch/cost limits.
+      const originalOnly = previous.autoProcess?.generateExercises === false;
       const preparingVisual = Boolean(
+        !originalOnly &&
         largeDocument &&
         document.mediaType === "application/pdf" &&
         !document.derivedVisualPages &&
@@ -2560,6 +2630,7 @@ export class IntakeService implements IntakePort {
       // manual uploads have a resumable visual-preparation path, do not publish
       // their text-only result as if the original PDF had been fully handled.
       if (
+        !originalOnly &&
         largeDocument &&
         document.mediaType === "application/pdf" &&
         this.options.largePdfRangeRenderer &&
@@ -5668,10 +5739,12 @@ export class IntakeService implements IntakePort {
       generateExercises: previous.autoProcess?.generateExercises,
       // Confirmation only needs the chosen course and the original proposal
       // whose provenance is being revalidated, not the entire catalog.
-      courses: (await this.options.repository.courses(owner)).filter(
-        (course) =>
-          course.courseId === input.classification.courseId ||
-          course.courseId === previous.draft?.value.classification.courseId,
+      courses: await this.options.repository.courses(
+        owner,
+        [
+          input.classification.courseId,
+          previous.draft?.value.classification.courseId,
+        ].filter((id): id is string => typeof id === "string"),
       ),
     };
     const selection = await validateSelection(
@@ -5893,7 +5966,8 @@ export class IntakeService implements IntakePort {
     if (previous.status.revision !== input.expectedRevision)
       return this.replayConflict(principal, owner, route, input, hash);
     const resumableFailedParse =
-      previous.status.state === "failed" && resumableTextParse(previous);
+      ["failed", "parsing", "validating"].includes(previous.status.state) &&
+      resumableTextParse(previous);
     if (
       (previous.autoProcess != null &&
         automaticIntent(previous) &&
@@ -5901,13 +5975,14 @@ export class IntakeService implements IntakePort {
       previous.draft ||
       previous.status.draft ||
       previous.status.receipt?.materialVersionId ||
-      previous.workDeadline ||
+      (previous.workDeadline && !resumableFailedParse) ||
       ["running", "unknown", "complete"].includes(
         previous.status.modelJob?.state ?? "",
       ) ||
       ![
         "staged",
         "validating",
+        "parsing",
         "awaiting_confirmation",
         "failed",
         "cancelled",

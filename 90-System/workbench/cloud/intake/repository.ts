@@ -23,6 +23,7 @@ import {
 } from "./durable-batch-slots";
 import {
   AUTOMATIC_TASK_BACKOFF_PREFIX,
+  AUTOMATIC_TASK_LEASE_PREFIX,
   parallelIntakeReady,
 } from "./automatic-runner-lease";
 import {
@@ -306,7 +307,9 @@ export class IntakeRepository implements MaterialReadRepository {
       throw new IntakeError("INVALID_INPUT", 422);
     const rows = await this.db
       .prepare(
-        `SELECT payload FROM material_intakes WHERE owner_id=?
+        `SELECT json_remove(payload,'$.pages','$.pdfAnnotations','$.sourceWarnings') AS payload,
+        COALESCE(json_array_length(payload,'$.pages'),0) AS page_count
+      FROM material_intakes WHERE owner_id=?
       AND json_extract(payload,'$.autoProcess.version')=1
       AND (? IS NULL OR json_extract(payload,'$.uploadedAt')<? OR
         (json_extract(payload,'$.uploadedAt')=? AND intake_id<?))
@@ -320,9 +323,14 @@ export class IntakeRepository implements MaterialReadRepository {
         cursor?.intakeId ?? null,
         limit + 1,
       )
-      .all<{ payload: string }>();
-    return rows.results.map(({ payload }) => {
+      .all<{ payload: string; page_count: number }>();
+    return rows.results.map(({ payload, page_count }) => {
       const record = JSON.parse(payload) as IntakeRecord;
+      const count = Number.isSafeInteger(page_count) ? page_count : 0;
+      record.pages = Array.from({ length: Math.max(0, count) }, (_, index) => ({
+        page: index + 1,
+        text: "x",
+      }));
       if (record.ownerId !== ownerId || !automaticIntent(record))
         throw new IntakeError("UNAVAILABLE", 503);
       return record;
@@ -457,27 +465,47 @@ export class IntakeRepository implements MaterialReadRepository {
       EXISTS(SELECT 1 FROM workbench_snapshot e WHERE e.id='stage2-budget:execution.' || json_extract(material_intakes.payload,'$.ownerId') || '.' || json_extract(material_intakes.payload,'$.status.modelJob.operationId')
         AND json_valid(e.payload) AND json_extract(e.payload,'$.state')='complete' AND json_type(e.payload,'$.receipt')='object'))`
       : "0";
+    const checkpoint = `(
+        (
+          json_extract(payload,'$.textParse.totalPages') IS NOT NULL
+          AND json_array_length(material_intakes.payload,'$.pages')<=json_extract(payload,'$.textParse.totalPages')
+          AND (
+            json_extract(payload,'$.textParse.originalSha256') IS NULL
+            OR json_extract(payload,'$.textParse.originalSha256')=json_extract(payload,'$.original.serverSha256')
+          )
+        )
+        OR (
+          json_extract(payload,'$.status.document.unitCount') IS NOT NULL
+          AND json_array_length(material_intakes.payload,'$.pages')<=json_extract(payload,'$.status.document.unitCount')
+        )
+      )`;
+    const staleLeaseGone = `NOT EXISTS (
+        SELECT 1 FROM workbench_snapshot s
+        WHERE json_valid(s.payload)
+        AND json_extract(s.payload,'$.token')=json_extract(material_intakes.payload,'$.autoProcess.lease.token')
+        AND (s.id IN ('automatic-upload-runner:v1','automatic-upload-runner:v1:slot:1')
+          OR s.id='${AUTOMATIC_TASK_LEASE_PREFIX}'||material_intakes.intake_id)
+        AND julianday(json_extract(s.payload,'$.until'))>julianday('now'))`;
     const eligible = `
       json_extract(payload,'$.autoProcess.version')=1
       AND json_extract(payload,'$.autoProcess.revokedAt') IS NULL
       AND (json_extract(payload,'$.autoProcess.state') IN ('queued','processing','failed') OR
-        (json_extract(payload,'$.autoProcess.state')='unknown' AND (json_type(payload,'$.textBatches')='object' OR json_type(payload,'$.visualBatches')='object' OR ${paidSingle} OR ${completedSingle}) AND json_extract(payload,'$.status.modelJob.state') IN ('unknown','running')))
+        (json_extract(payload,'$.autoProcess.state')='unknown' AND (json_type(payload,'$.textBatches')='object' OR json_type(payload,'$.visualBatches')='object' OR ${paidSingle} OR ${completedSingle} OR ${checkpoint}) AND (json_extract(payload,'$.status.modelJob.state') IN ('unknown','running') OR ${checkpoint})) OR
+        (json_extract(payload,'$.autoProcess.state')='paused' AND COALESCE(json_extract(payload,'$.autoProcess.errorCode'),'')!='CANCELLED' AND ${checkpoint}))
       AND (
         state IN ('staged','validating','parsing','awaiting_confirmation')
         OR (
           state='failed'
-          AND json_extract(payload,'$.textParse.version')=1
-          AND json_array_length(material_intakes.payload,'$.pages')>=1
-          AND json_array_length(material_intakes.payload,'$.pages')<=json_extract(payload,'$.textParse.totalPages')
+          AND ${checkpoint}
         )
       )
       AND retention_until>?
-      AND (state!='awaiting_confirmation' OR json_type(payload,'$.visualPreparation') IS NULL OR json_extract(payload,'$.visualPreparation.state') IN ('unneeded','ready'))
+      AND (state!='awaiting_confirmation' OR json_extract(payload,'$.autoProcess.generateExercises')=0 OR json_type(payload,'$.visualPreparation') IS NULL OR json_extract(payload,'$.visualPreparation.state') IN ('unneeded','ready'))
       AND (COALESCE(json_extract(payload,'$.status.modelJob.state'),'') NOT IN ('running','unknown') OR
         ((json_type(payload,'$.textBatches')='object' OR json_type(payload,'$.visualBatches')='object' OR ${paidSingle} OR ${completedSingle}) AND
          (json_extract(payload,'$.status.modelJob.state')='unknown' OR
           (json_extract(payload,'$.status.modelJob.state')='running' AND json_extract(payload,'$.workDeadline')<=?))))
-      AND (json_extract(payload,'$.autoProcess.lease.until') IS NULL OR json_extract(payload,'$.autoProcess.lease.until')<=?)
+      AND (json_extract(payload,'$.autoProcess.lease.until') IS NULL OR json_extract(payload,'$.autoProcess.lease.until')<=? OR ${staleLeaseGone})
       AND NOT EXISTS (
         SELECT 1 FROM workbench_snapshot b
         WHERE b.id='${AUTOMATIC_TASK_BACKOFF_PREFIX}'||material_intakes.intake_id
@@ -1248,15 +1276,30 @@ export class IntakeRepository implements MaterialReadRepository {
       throw new IntakeError("UNAVAILABLE", 503, true);
     return c;
   }
-  async courses(ownerId?: string): Promise<readonly CourseIdentity[]> {
+  async courses(
+    ownerId?: string,
+    courseIds?: readonly string[],
+  ): Promise<readonly CourseIdentity[]> {
     if (ownerId !== undefined && !uuid.safeParse(ownerId).success)
       throw new IntakeError("INVALID_INPUT");
+    const ids = [
+      ...new Set(
+        (courseIds ?? []).filter((id) => uuid.safeParse(id).success),
+      ),
+    ];
+    if (courseIds && !ids.length) return [];
     const result = await this.db
       .prepare(
-        `SELECT c.course_id AS courseId,c.payload,p.payload AS scopePayload FROM course_catalog c
+        ids.length
+          ? `SELECT c.course_id AS courseId,c.payload,p.payload AS scopePayload FROM course_catalog c
+        LEFT JOIN workbench_snapshot p ON p.id='private-course:'||c.course_id
+        WHERE c.course_id IN (${ids.map(() => "?").join(",")})
+        ORDER BY c.course_id`
+          : `SELECT c.course_id AS courseId,c.payload,p.payload AS scopePayload FROM course_catalog c
         LEFT JOIN workbench_snapshot p ON p.id='private-course:'||c.course_id
         ORDER BY c.course_id`,
       )
+      .bind(...ids)
       .all<{
         courseId: string;
         payload: string;

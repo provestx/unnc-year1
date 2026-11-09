@@ -466,4 +466,55 @@ for (const runtime of ["SQLite", "D1"]) {
     );
     assert.equal(f.jobs.length, f.initialJobs);
   });
+
+  test(`${runtime}: concurrent empty original-only confirms do not CAS site-tasks`, async (t) => {
+    const f = await setup(t, runtime),
+      stateKey = "site-tasks:" + ALICE,
+      existing = JSON.stringify(
+        {
+          version: 1,
+          ownerId: ALICE,
+          tasks: [
+            {
+              id: "existing_task",
+              title: "Keep me",
+              completed: false,
+              version: "site:existing",
+            },
+          ],
+          legacyPending: 0,
+          updatedAt: "2026-10-01T00:00:00Z",
+        },
+        null,
+        2,
+      );
+    await f.run("INSERT INTO workbench_snapshot VALUES(?,?)", stateKey, existing);
+    const first = await f.port.prepare(
+      f.principal,
+      crypto.randomUUID(),
+      "a".repeat(64),
+      [],
+      COURSE_ID,
+      crypto.randomUUID(),
+    );
+    const second = await f.port.prepare(
+      f.principal,
+      crypto.randomUUID(),
+      "b".repeat(64),
+      [],
+      COURSE_ID,
+      crypto.randomUUID(),
+    );
+    await Promise.all([f.apply(first), f.apply(second)]);
+    await f.port.verify(first);
+    await f.port.verify(second);
+    assert.equal(
+      (
+        await f.DB.prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+          .bind(stateKey)
+          .first()
+      ).payload,
+      existing,
+    );
+  });
 }

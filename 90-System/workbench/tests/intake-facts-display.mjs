@@ -63,6 +63,17 @@ test("coverage words reflect only supplied facts, never claim OCR success", () =
     }),
     /识别完成|成功/,
   );
+  assert.equal(
+    intakeCoverageMessage(
+      {
+        totalPages: 450,
+        textLayerEmptyPages: 2,
+        visualPagesProvided: 8,
+      },
+      false,
+    ),
+    null,
+  );
   assert.match(
     intakeFailureDiagnosticMessages.request_bytes,
     /请求超过大小上限/,
