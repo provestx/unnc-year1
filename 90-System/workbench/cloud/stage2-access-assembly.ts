@@ -288,7 +288,10 @@ export function createStage2AccessAssembly(
       const own = tasksOnly
         ? { ...emptyAccountData(), tasks: loaded.tasks }
         : loaded;
-      await overlaySiteTasks(env, own, await identity.taskScope(actor));
+      await overlaySiteTasks(env, own, {
+        ownerId: actor.accountId,
+        source: "provided",
+      });
       return own;
     },
   };

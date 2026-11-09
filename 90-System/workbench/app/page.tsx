@@ -120,6 +120,22 @@ function LazyViewFallback() {
   );
 }
 
+const PRIVATE_GET_LIMIT = 4;
+let privateGets = 0;
+const privateGetWaiters: Array<() => void> = [];
+function acquirePrivateGet() {
+  if (privateGets < PRIVATE_GET_LIMIT) {
+    privateGets += 1;
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve) => privateGetWaiters.push(resolve));
+}
+function releasePrivateGet() {
+  const next = privateGetWaiters.shift();
+  if (next) next();
+  else privateGets = Math.max(0, privateGets - 1);
+}
+
 function lazyView<P extends object>(
   load: () => Promise<{ default: ComponentType<P> }>,
 ) {
@@ -528,8 +544,18 @@ function WorkbenchContent() {
           });
         } else window.dispatchEvent(new Event("workbench-private-write"));
       }
-      return previousFetch
-        .call(window, input, scopedInit)
+      const limitPrivateGet =
+        ["GET", "HEAD"].includes(method) &&
+        url.origin === window.location.origin &&
+        url.pathname.startsWith("/api/local/") &&
+        url.pathname !== "/api/local/v2/me";
+      const dispatch = () => previousFetch.call(window, input, scopedInit);
+      const sent = limitPrivateGet
+        ? acquirePrivateGet().then(() =>
+            dispatch().finally(() => releasePrivateGet()),
+          )
+        : dispatch();
+      return sent
         .finally(() => {
           const settled = finishWrite?.();
           if (

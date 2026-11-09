@@ -24,6 +24,7 @@ import {
   type TrustedPrincipal,
 } from "../../lib/stage2-contracts";
 import { canonical } from "../../lib/intake/primitives";
+import { inflightReadFor } from "./inflight-read";
 import {
   productionOwnerOperationBinding,
   type ProductionOwnerOperationAuthority,
@@ -124,6 +125,12 @@ const bridgeBinding = (
   });
 
 export async function readLegacyOwnerBinding(
+  db: D1Database,
+): Promise<LegacyOwnerBinding | null> {
+  return inflightReadFor(db, () => readLegacyOwnerBindingNow(db));
+}
+
+async function readLegacyOwnerBindingNow(
   db: D1Database,
 ): Promise<LegacyOwnerBinding | null> {
   const bridge = bridgeFor(db);

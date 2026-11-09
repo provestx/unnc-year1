@@ -151,7 +151,7 @@ export function createIdentityPort(
         // profile together. The intermediate identity needs only the stable
         // session/account fields; do not read the same profile separately.
         // Every revalidation still resolves the current session and authority.
-        { touchSession, signal, readDisplayName: false },
+        { touchSession, signal, readDisplayName: false, skipLifecycle: true },
       );
     } catch {
       throw new AccessError("UNAVAILABLE", 503, true);
@@ -170,7 +170,7 @@ export function createIdentityPort(
       const account = await readAccountAuthority(env.DB, identity.id, signal);
       assertAccessReadActive(signal);
       if (!account) return null;
-      principal = account.principal;
+      principal = Object.freeze({ ...account.principal });
     } else if (identity.role === "admin") {
       const binding =
         !identity.legacy && /^v2\.[a-f0-9]{64}$/.test(identity.token)
