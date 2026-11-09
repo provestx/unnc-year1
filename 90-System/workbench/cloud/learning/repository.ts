@@ -420,24 +420,30 @@ export class D1LearningRepository implements LearningRepository {
       throw unavailable();
     return row.value;
   }
-  async hasActiveFollowup(
+  async activeFollowupSession(
     ownerId: string,
     basis: { sessionId: string; answerId: string },
-  ): Promise<boolean> {
+  ): Promise<string | null> {
     owner(ownerId);
     uuid.parse(basis.sessionId);
     uuid.parse(basis.answerId);
     const row = await this.db
       .prepare(
-        `SELECT 1 AS found FROM private_learning_sessions
+        `SELECT session_id AS sessionId FROM private_learning_sessions
       WHERE owner_id=? AND state='active'
         AND json_extract(payload,'$.guided.basis.sessionId')=?
         AND json_extract(payload,'$.guided.basis.answerId')=?
         AND json_extract(payload,'$.guided.state') IN ('answering','needs_correction') LIMIT 1`,
       )
       .bind(ownerId, basis.sessionId, basis.answerId)
-      .first<{ found: number }>();
-    return !!row;
+      .first<{ sessionId: string }>();
+    return row && uuid.safeParse(row.sessionId).success ? row.sessionId : null;
+  }
+  async hasActiveFollowup(
+    ownerId: string,
+    basis: { sessionId: string; answerId: string },
+  ): Promise<boolean> {
+    return (await this.activeFollowupSession(ownerId, basis)) !== null;
   }
   async archivedReviewOperationIds(
     ownerId: string,

@@ -195,9 +195,16 @@ const server = http.createServer(async (request, response) => {
       JSON.stringify({ contractVersion: "unnc-stage2-v1", ...value }),
     );
   };
-  const failure = (code = "UNAVAILABLE", status = 503) =>
+  const failure = (code = "UNAVAILABLE", status = 503, extra = {}) =>
     json(
-      { error: { code, retryable: status === 503, requestId: randomUUID() } },
+      {
+        error: {
+          code,
+          retryable: status === 503,
+          requestId: randomUUID(),
+          ...extra,
+        },
+      },
       status,
     );
   if (["/harness.js", "/harness.css"].includes(url.pathname)) {
@@ -543,6 +550,33 @@ const server = http.createServer(async (request, response) => {
     });
   }
   if (route === "open") {
+    if (scenario === "open-conflict") {
+      if (!state.session) {
+        const answerId = randomUUID();
+        state.session = fresh(body.basis);
+        state.session.answers = [
+          {
+            answerId,
+            questionId: "Q2",
+            text: "SYNTHETIC_PENDING_FOLLOWUP",
+            savedAt: date,
+            grade: null,
+          },
+        ];
+        state.session.job = {
+          operationId: randomUUID(),
+          attemptId: randomUUID(),
+          requestHash: "d".repeat(64),
+          answerIds: [answerId],
+          state: "unknown",
+          delivery: "possibly_sent",
+        };
+      }
+      return failure("REVISION_CONFLICT", 409, {
+        reason: "active-followup",
+        conflictSessionId: drillId,
+      });
+    }
     if (scenario === "stale") return failure("SOURCE_UNAVAILABLE", 403);
     // The intentional list candidate is a different question. Direct selection
     // must use the authenticated parent snapshot and exact immutable answer.
@@ -886,6 +920,32 @@ test("a guided correction report resumes its own session without a new grade", a
 });
 const start = (page) =>
   page.getByRole("button", { name: "开始这题追问", exact: true });
+test("an active followup conflict opens the pending record with GET-only status", async () => {
+  const scenario = "open-conflict";
+  const f = await open(scenario);
+  const { page } = f;
+  try {
+    await start(page).click();
+    await page
+      .getByRole("heading", { name: "当前小问题", exact: true })
+      .waitFor();
+    await page.getByText("批改结果待确认", { exact: true }).waitFor();
+    assert.equal(posts(scenario, "open").length, 1);
+    assert.equal(posts(scenario, "grade").length, 0);
+    assert.ok(
+      requests.some(
+        (entry) =>
+          entry.scenario === scenario &&
+          entry.method === "GET" &&
+          entry.path.endsWith("/session") &&
+          entry.id === drillId,
+      ),
+    );
+    assert.deepEqual(f.errors, []);
+  } finally {
+    await f.context.close();
+  }
+});
 for (const width of [375, 390, 1280])
   test(`cross-page state ${width}: a completed report and home agree with the retained editor without another submission`, async () => {
     const scenario = `cross-state-${width}`;
@@ -2299,15 +2359,12 @@ test("a later rejection cannot prove an earlier unknown request was unsent", asy
     await retry.waitFor();
     await retry.click();
     await f.page
-      .getByRole("alert")
-      .filter({ hasText: "操作结果尚未核对" })
+      .getByText("尚未读到这次检查的结果，请稍后再次核对。没有重新发送检查。", {
+        exact: true,
+      })
       .waitFor();
     assert.equal(await retry.isVisible(), true);
-    assert.equal(posts(scenario, "grade").length, 2);
-    assert.equal(
-      posts(scenario, "grade")[0].body.operationId,
-      posts(scenario, "grade")[1].body.operationId,
-    );
+    assert.equal(posts(scenario, "grade").length, 1);
     assert.equal(
       await f.page.evaluate(() =>
         Object.keys(sessionStorage).some((key) =>

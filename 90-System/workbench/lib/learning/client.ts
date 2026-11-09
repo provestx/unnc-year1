@@ -230,6 +230,11 @@ const errorEnvelope = z
         ]),
         retryable: z.boolean(),
         requestId: uuid,
+        reason: z
+          .string()
+          .regex(/^[a-z0-9-]{1,40}$/)
+          .optional(),
+        conflictSessionId: uuid.optional(),
       })
       .strict(),
   })
@@ -240,6 +245,8 @@ export class LearningClientError extends Error {
     readonly code: string,
     readonly status?: number,
     readonly retryable?: boolean,
+    readonly conflictSessionId?: string,
+    readonly reason?: string,
   ) {
     super(code);
     this.name = "LearningClientError";
@@ -479,6 +486,8 @@ export function createLearningClient(options: {
               : parsed.data.error.code,
             response.status,
             parsed.data.error.retryable,
+            parsed.data.error.conflictSessionId,
+            parsed.data.error.reason,
           )
         : response.status === 401 || response.status === 403
           ? new LearningResponseError(

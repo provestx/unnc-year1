@@ -687,6 +687,39 @@ test("a confirmed open conflict releases the rejected operation for history reco
   );
   assert.equal(queue.hasPending, false);
 });
+test("an open conflict envelope can name the existing session without extra disclosure", async () => {
+  const api = client(async () =>
+    json(
+      {
+        contractVersion: version,
+        error: {
+          code: "REVISION_CONFLICT",
+          retryable: false,
+          requestId: ids.operation,
+          reason: "active-followup",
+          conflictSessionId: ids.session,
+        },
+      },
+      409,
+    ),
+  );
+  await api
+    .mutate("open", {
+      operationId: ids.operation,
+      source: selection,
+    })
+    .then(
+      () => {
+        throw new Error("expected conflict");
+      },
+      (error) => {
+        assert.equal(error.code, "REVISION_CONFLICT");
+        assert.equal(error.status, 409);
+        assert.equal(error.reason, "active-followup");
+        assert.equal(error.conflictSessionId, ids.session);
+      },
+    );
+});
 test("initial questions bind exact version", async () => {
   const set = {
     ...selection,

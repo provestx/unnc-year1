@@ -261,11 +261,31 @@ function errorResponse(error: unknown, requestId: string) {
     error instanceof IntakeError ||
     error instanceof DailyUsageError;
   const code = known ? error.code : "UNAVAILABLE";
+  const reason =
+    known &&
+    "reason" in error &&
+    typeof error.reason === "string" &&
+    /^[a-z0-9-]{1,40}$/.test(error.reason)
+      ? error.reason
+      : undefined;
+  const conflictSessionId =
+    known &&
+    "conflictSessionId" in error &&
+    typeof error.conflictSessionId === "string" &&
+    uuid.safeParse(error.conflictSessionId).success
+      ? error.conflictSessionId
+      : undefined;
   return privateResponse(
     Response.json(
       {
         contractVersion: CONTRACT_VERSION,
-        error: { code, retryable: code === "UNAVAILABLE", requestId },
+        error: {
+          code,
+          retryable: code === "UNAVAILABLE",
+          requestId,
+          ...(reason ? { reason } : {}),
+          ...(conflictSessionId ? { conflictSessionId } : {}),
+        },
         ...(error instanceof DailyUsageError && error.remaining
           ? { remaining: error.remaining }
           : {}),

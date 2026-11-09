@@ -322,6 +322,7 @@ function BoundFollowupPanel({
   } | null>(null);
   const [loaded, setLoaded] = useState(false),
     [error, setError] = useState(""),
+    [conflictSessionId, setConflictSessionId] = useState<string | null>(null),
     [refreshError, setRefreshError] = useState(""),
     [notice, setNotice] = useState("");
   const [statusReadError, setStatusReadError] = useState("");
@@ -772,9 +773,11 @@ function BoundFollowupPanel({
     setRefreshLoading(false);
     setBusy(true);
     setError("");
+    setConflictSessionId(null);
     setStatusReadError("");
     setRefreshError("");
     setNotice("");
+    let resumeConflictId: string | null = null;
     try {
       await action(scope);
     } catch (failure) {
@@ -793,18 +796,24 @@ function BoundFollowupPanel({
         failure.code === "GRADE_UNCERTAIN"
       )
         gradeUncertain.current = true;
+      if (
+        failure instanceof LearningClientError &&
+        failure.code === "REVISION_CONFLICT" &&
+        pendingRoute.current === "open"
+      )
+        resumeConflictId = failure.conflictSessionId ?? null;
       if (live(scope))
         setError(
           failure instanceof RejectedUnsentGrade
             ? failure.code === "MODEL_DISABLED"
               ? "批改当前不可用，作答已保存；本次检查未发送。"
               : "当前作答不能提交检查，已保存的内容仍保留；本次检查未发送。"
-              : failure instanceof Error &&
-                  (failure.message === "FOLLOWUP_STORAGE_UNAVAILABLE" ||
-                    failure.message === "FOLLOWUP_OPERATION_UNREADABLE")
-                ? failure.message === "FOLLOWUP_STORAGE_UNAVAILABLE"
-                  ? "无法保留检查状态，请启用浏览器存储后重试；本次检查尚未发送。"
-                  : "这次检查的本地标记无法读取，作答已保留，可以重试。"
+            : failure instanceof Error &&
+                (failure.message === "FOLLOWUP_STORAGE_UNAVAILABLE" ||
+                  failure.message === "FOLLOWUP_OPERATION_UNREADABLE")
+              ? failure.message === "FOLLOWUP_STORAGE_UNAVAILABLE"
+                ? "无法保留检查状态，请启用浏览器存储后重试；本次检查尚未发送。"
+                : "这次检查的本地标记无法读取，作答已保留，可以重试。"
               : failure instanceof LearningClientError &&
                   failure.code === "ARCHIVE_BLOCKED"
                 ? learningArchiveBlockedMessage
@@ -819,19 +828,21 @@ function BoundFollowupPanel({
                       : failure instanceof LearningClientError &&
                           failure.code === "REVISION_CONFLICT" &&
                           pendingRoute.current === "open"
-                        ? "这道题可能已有未完成的追问，或反馈刚刚发生变化。请刷新后从最近追问记录继续。"
+                        ? resumeConflictId
+                          ? "这道题已有未完成的追问。正在打开待确认记录核对状态，不会重新发送检查。"
+                          : "这道题可能已有未完成的追问，或反馈刚刚发生变化。请从最近追问记录继续。"
                         : scope.queue.hasConflict
                           ? "练习状态已变化，草稿已保留。请只读刷新当前练习，核对后再保存。"
-                            : scope.queue.hasPending || retainedGrade.current
+                          : scope.queue.hasPending || retainedGrade.current
                             ? "批改请求尚未确认。请重试核对，不会重复扣额度。"
                             : failure instanceof LearningClientError &&
                                 failure.code === "INVALID_INPUT" &&
                                 pendingRoute.current === "grade"
                               ? "这次检查还没有发出，作答已保留，可以重试。"
-                            : failure instanceof LearningClientError &&
-                                failure.code === "USAGE_LIMIT"
-                              ? "批改额度不足，已保存的作答仍会保留，请稍后再检查。"
-                              : "此次读取或操作未完成，当前作答已保留，请重试。",
+                              : failure instanceof LearningClientError &&
+                                  failure.code === "USAGE_LIMIT"
+                                ? "批改额度不足，已保存的作答仍会保留，请稍后再检查。"
+                                : "此次读取或操作未完成，当前作答已保留，请重试。",
         );
     } finally {
       working.current = false;
@@ -840,6 +851,7 @@ function BoundFollowupPanel({
         setBusy(false);
         setPending(stillPending);
         setConflict(scope.queue.hasConflict);
+        if (resumeConflictId) setConflictSessionId(resumeConflictId);
         if (!stillPending) {
           pendingRoute.current = null;
           setOperationRoute(null);
@@ -1001,6 +1013,17 @@ function BoundFollowupPanel({
     void Promise.resolve().then(() => loadSession(practiceSessionId));
   });
   useEffect(() => {
+    if (
+      !active ||
+      !conflictSessionId ||
+      session?.sessionId === conflictSessionId ||
+      working.current ||
+      pending
+    )
+      return;
+    void loadSession(conflictSessionId);
+  }, [active, conflictSessionId, session?.sessionId, pending]);
+  useEffect(() => {
     const resumed = active && !previouslyActive.current;
     previouslyActive.current = active;
     if (resumed)
@@ -1116,27 +1139,13 @@ function BoundFollowupPanel({
         const current = await readSession(scope, session.sessionId);
         accept(current, scope);
         if (!live(scope)) return;
-        const record = retainedGrade.current;
-        if (!record || current.guided?.questionId !== record.questionId)
-          throw new LearningClientError("INVALID_RESPONSE");
-        const result = scope.queue.hasPending
-          ? await scope.queue.retry()
-          : await scope.queue.perform(
-              "grade",
-              {
-                sessionId: record.sessionId,
-                expectedRevision: record.expectedRevision,
-              },
-              {
-                backgroundGrade: true,
-                operationId: record.operationId,
-                recovery: true,
-              },
-            );
-        clearRetainedGrade(record.sessionId);
-        accept(result.session, scope);
-        gradeUncertain.current = uncertain(result.session);
-        if (live(scope)) setNotice("已确认本次检查，正在显示最新状态。");
+        gradeUncertain.current = uncertain(current);
+        if (live(scope))
+          setNotice(
+            current.job
+              ? "已读取当前批改状态，没有重新发送检查。"
+              : "尚未读到这次检查的结果，请稍后再次核对。没有重新发送检查。",
+          );
         return;
       }
       const result = await scope.queue.retry();
@@ -1632,7 +1641,23 @@ function BoundFollowupPanel({
                 : "正在核对操作结果…"}
           </p>
         )}
-        {error && <p role="alert">{error}</p>}
+        {error && (
+          <p role="alert">
+            {error}
+            {conflictSessionId && (
+              <>
+                {" "}
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void loadSession(conflictSessionId)}
+                >
+                  打开待确认的追问记录
+                </button>
+              </>
+            )}
+          </p>
+        )}
         {gradeMarkerUnreadable && (
           <p role="alert">
             本轮检查状态记录无法读取，作答仍保留。请先核对原操作，暂勿重新提交检查。
