@@ -253,8 +253,76 @@ test("monitor keeps readable owned materials when one source metadata is unavail
     result.materials.map((row) => [row.materialVersionId, row]),
   );
   assert.equal(byId[materialId].available, true);
+  assert.equal(byId[materialId].title, "Synthetic calculus.pdf");
   assert.equal(byId[brokenId].available, false);
-  assert.equal(byId[brokenId].points.length, 0);
+  assert.equal(byId[brokenId].title, "这份资料暂时无法核对");
+  assert.equal(byId[brokenId].courseId, null);
+  assert.deepEqual(byId[brokenId].evidence, []);
+  assert.deepEqual(byId[brokenId].points, []);
+  assert.equal(
+    JSON.stringify(byId[brokenId]).includes("Broken source.pdf"),
+    false,
+  );
+});
+test("monitor does not skip a material whose source metadata is a forbidden owner mismatch", async (t) => {
+  const f = await fixture(t);
+  const foreignId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const service = new code.PrivateLearningService({
+    ...f.dependencies,
+    repository: { ...f.repository, monitoringSessions: async () => [] },
+    materials: {
+      ...f.dependencies.materials,
+      learningSourceMetadata: async (_principal, id) => {
+        if (id === foreignId)
+          throw new code.LearningError("SOURCE_UNAVAILABLE", 403, false, false, {
+            reason: "session-owner-mismatch",
+          });
+        return {
+          availability: await f.dependencies.materials.availability(f.alice, id),
+          initialQuestions: await f.dependencies.materials.initialQuestions(
+            f.alice,
+            id,
+          ),
+          qualificationRevision: null,
+        };
+      },
+    },
+  });
+  await service
+    .readMonitoring(f.alice, [
+      library[0],
+      {
+        ...library[0],
+        materialVersionId: foreignId,
+        filename: "Foreign owner.pdf",
+      },
+    ])
+    .then(
+      (result) => {
+        throw new Error(
+          "expected denial, got " + JSON.stringify(result.materials),
+        );
+      },
+      (error) => {
+        assert.equal(error.code, "FORBIDDEN");
+        assert.equal(error.status, 403);
+        assert.equal(error.reason, "session-owner-mismatch");
+      },
+    );
+});
+test("monitor fails closed when material metadata is forbidden", async (t) => {
+  const f = await fixture(t);
+  const service = new code.PrivateLearningService({
+    ...f.dependencies,
+    repository: { ...f.repository, monitoringSessions: async () => [] },
+    materials: {
+      ...f.dependencies.materials,
+      learningSourceMetadata: async () => {
+        throw new code.LearningError("FORBIDDEN", 403);
+      },
+    },
+  });
+  await rejects(service.readMonitoring(f.alice, library), "FORBIDDEN", 403);
 });
 const options = [
   {

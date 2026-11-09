@@ -1546,6 +1546,12 @@ export class PrivateLearningService {
               error.code !== "SOURCE_UNAVAILABLE"
             )
               throw error;
+            if (error.reason === "session-owner-mismatch")
+              throw new LearningError("FORBIDDEN", 403, false, false, {
+                reason: "session-owner-mismatch",
+              });
+            row.title = "这份资料暂时无法核对";
+            row.courseId = null;
             try {
               console.warn(
                 JSON.stringify({
