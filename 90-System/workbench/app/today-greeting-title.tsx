@@ -32,6 +32,7 @@ function stopClock() {
   window.clearInterval(clockInterval);
   clockTimeout = 0;
   clockInterval = 0;
+  clockSnapshot = null;
 }
 
 function subscribeLocalClock(onStoreChange: () => void) {
