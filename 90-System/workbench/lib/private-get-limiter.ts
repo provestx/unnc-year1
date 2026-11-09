@@ -1,3 +1,21 @@
+export const PRIVATE_TODAY_GET_LIMIT = 8;
+
+const TODAY_UNLIMITED_GETS = new Set([
+  "/api/local/v2/learning/task-deadlines",
+  "/api/local/v2/learning/calendar",
+  "/api/local/v2/learning/calendar-provenance",
+  "/api/local/v2/learning/review-plan",
+  "/api/local/v2/learning/review-preferences",
+]);
+
+export function isLimitedPrivateGet(pathname: string) {
+  return (
+    pathname.startsWith("/api/local/") &&
+    pathname !== "/api/local/v2/me" &&
+    !TODAY_UNLIMITED_GETS.has(pathname)
+  );
+}
+
 export function createPrivateGetLimiter(limit: number) {
   let active = 0;
   const waiters: Array<() => void> = [];

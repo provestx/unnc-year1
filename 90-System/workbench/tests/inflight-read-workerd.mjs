@@ -55,6 +55,11 @@ await build({
               ]);
               return { ok: true, fetchId, first, second, ms: Date.now() - started };
             }
+            if (mode === 'sequential') {
+              const first = await readShared(env, waitMs);
+              const second = await readShared(env, 0);
+              return { ok: true, fetchId, first, second, ms: Date.now() - started };
+            }
             const row = await readShared(env, waitMs);
             return { ok: true, fetchId, ...row, ms: Date.now() - started };
           });
@@ -136,6 +141,20 @@ test("workerd concurrent HTTP reads each run their own D1 work and all finish", 
     assert.equal(new Set(bodies.map((body) => body.run)).size, 6);
     assert.ok(elapsed < 4000, `concurrent reads took ${elapsed}ms`);
     for (const body of bodies) assert.equal(body.n, 1);
+  });
+});
+
+test("workerd one request reuses a completed D1 read for a sequential follow-up", async () => {
+  await withRuntime(async (runtime) => {
+    const origin = await runtime.ready;
+    const response = await timedHttp(
+      origin + "/?mode=sequential&wait=200",
+      4000,
+    );
+    const body = await response.json();
+    assert.equal(body.ok, true, JSON.stringify(body));
+    assert.equal(body.first.run, body.second.run);
+    assert.equal(body.first.n, 1);
   });
 });
 

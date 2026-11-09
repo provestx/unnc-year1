@@ -102,7 +102,12 @@ import { canUsePrivateLearning } from "@/lib/learning/client";
 import { canOpenAdminShell } from "@/lib/admin-shell-access";
 import { canUseIntake } from "@/lib/intake/client";
 import type { CourseIdentity } from "@/lib/stage2-contracts";
-import { createPrivateGetLimiter, runLimited } from "@/lib/private-get-limiter";
+import {
+  PRIVATE_TODAY_GET_LIMIT,
+  createPrivateGetLimiter,
+  isLimitedPrivateGet,
+  runLimited,
+} from "@/lib/private-get-limiter";
 import "./course-workspace.css";
 import "./practice-workspace.css";
 import "./today-workspace.css";
@@ -122,7 +127,7 @@ function LazyViewFallback() {
   );
 }
 
-const privateGetLimiter = createPrivateGetLimiter(4);
+const privateGetLimiter = createPrivateGetLimiter(PRIVATE_TODAY_GET_LIMIT);
 
 function lazyView<P extends object>(
   load: () => Promise<{ default: ComponentType<P> }>,
@@ -536,8 +541,7 @@ function WorkbenchContent() {
       const limitPrivateGet =
         ["GET", "HEAD"].includes(method) &&
         url.origin === window.location.origin &&
-        url.pathname.startsWith("/api/local/") &&
-        url.pathname !== "/api/local/v2/me";
+        isLimitedPrivateGet(url.pathname);
       const dispatch = () => previousFetch.call(window, input, scopedInit);
       const sent = limitPrivateGet
         ? runLimited(privateGetLimiter, dispatch)

@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  PRIVATE_TODAY_GET_LIMIT,
   createPrivateGetLimiter,
+  isLimitedPrivateGet,
   runLimited,
 } from "../lib/private-get-limiter.ts";
 
@@ -57,6 +59,37 @@ test("at most four private GETs run; throw and timeout still release the slot", 
   assert.equal(limiter.waiting, 0);
   assert.equal(await runLimited(limiter, async () => "next"), "next");
   assert.equal(limiter.active, 0);
+});
+
+test("today calendar GETs are not queued behind history", async () => {
+  assert.equal(PRIVATE_TODAY_GET_LIMIT, 8);
+  assert.equal(isLimitedPrivateGet("/api/local/v2/learning/history"), true);
+  assert.equal(
+    isLimitedPrivateGet("/api/local/v2/learning/task-deadlines"),
+    false,
+  );
+  assert.equal(isLimitedPrivateGet("/api/local/v2/learning/calendar"), false);
+  assert.equal(
+    isLimitedPrivateGet("/api/local/v2/learning/calendar-provenance"),
+    false,
+  );
+  assert.equal(isLimitedPrivateGet("/api/local/v2/me"), false);
+  const limiter = createPrivateGetLimiter(PRIVATE_TODAY_GET_LIMIT);
+  let concurrent = 0;
+  let peak = 0;
+  const gates = [];
+  const hold = () =>
+    runLimited(limiter, async () => {
+      concurrent += 1;
+      peak = Math.max(peak, concurrent);
+      await new Promise((resolve) => gates.push(resolve));
+      concurrent -= 1;
+    });
+  const running = Array.from({ length: 8 }, hold);
+  await waitFor(() => gates.length === 8);
+  assert.equal(peak, 8);
+  for (const release of gates) release();
+  await Promise.all(running);
 });
 
 test("runLimited releases when work throws before returning a promise", async () => {
