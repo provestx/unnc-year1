@@ -1,0 +1,116 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  queueActiveProgressNote,
+  queueCourseCaption,
+  queueParseProgressNote,
+} from "../lib/intake/queue-presentation.ts";
+
+test("queue parse copy names the current window instead of restarting from page 1", () => {
+  assert.equal(
+    queueParseProgressNote(8, 36),
+    "正在识别第 9–16 页，共 36 页",
+  );
+  assert.equal(
+    queueParseProgressNote(32, 36),
+    "正在识别第 33–36 页，共 36 页",
+  );
+  assert.equal(queueParseProgressNote(36, 36), "正在识别，共 36 页");
+});
+
+test("queue notes keep parse windows and do not restart recognize copy", () => {
+  assert.equal(
+    queueActiveProgressNote({
+      state: "queued",
+      stage: "parse",
+      parseProgress: { parsedPages: 80, totalPages: 120 },
+    }),
+    "正在识别第 81–88 页，共 120 页",
+  );
+  assert.equal(
+    queueActiveProgressNote({
+      state: "processing",
+      stage: "parse",
+      parseProgress: { parsedPages: 112, totalPages: 120 },
+    }),
+    "正在识别第 113–120 页，共 120 页",
+  );
+  assert.equal(
+    queueActiveProgressNote({
+      state: "queued",
+      stage: "recognize",
+    }),
+    "识别整理尚未完成，正在排队继续。",
+  );
+  assert.equal(
+    queueActiveProgressNote({
+      state: "processing",
+      stage: "recognize",
+    }),
+    "正在识别整理，可以离开本页。",
+  );
+  assert.equal(
+    queueActiveProgressNote({
+      state: "queued",
+      stage: "recognize",
+      parseProgress: { parsedPages: 120, totalPages: 120 },
+    }),
+    "识别整理尚未完成，正在排队继续。",
+  );
+  assert.equal(
+    queueActiveProgressNote({
+      state: "queued",
+      stage: "archive",
+      parseProgress: { parsedPages: 120, totalPages: 120 },
+    }),
+    "归档尚未完成，正在排队继续。",
+  );
+  assert.equal(
+    queueActiveProgressNote({
+      state: "failed",
+      stage: "parse",
+      parseProgress: { parsedPages: 80, totalPages: 120 },
+    }),
+    null,
+  );
+  assert.equal(
+    queueActiveProgressNote({
+      state: "paused",
+      stage: "parse",
+      parseProgress: { parsedPages: 8, totalPages: 36 },
+    }),
+    null,
+  );
+});
+
+test("queue course caption keeps the submitted name when the catalog is empty", () => {
+  const item = {
+    courseId: "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA",
+    courseName: "E2E测试-1109",
+  };
+  assert.equal(queueCourseCaption([], item), "E2E测试-1109");
+  assert.equal(
+    queueCourseCaption(
+      [
+        {
+          courseId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          name: "E2E测试-1109",
+        },
+      ],
+      item,
+    ),
+    "E2E测试-1109",
+  );
+  assert.equal(
+    queueCourseCaption(
+      [
+        {
+          courseId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          name: "微积分",
+        },
+      ],
+      item,
+    ),
+    "微积分（提交时：E2E测试-1109）",
+  );
+});

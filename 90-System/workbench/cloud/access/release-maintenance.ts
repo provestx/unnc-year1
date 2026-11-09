@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { inflightReadOn } from "./inflight-read";
 import {
   hasSiteMaintenance,
   assertSiteMaintenanceOpen,
@@ -131,6 +132,14 @@ export async function releaseDigest(
 async function currentSnapshot(
   db: D1Database,
   b = boundFor(db),
+): Promise<ReleaseMaintenanceSnapshot> {
+  return inflightReadOn(db, "release-maintenance-snapshot", () =>
+    currentSnapshotNow(db, b),
+  );
+}
+async function currentSnapshotNow(
+  _db: D1Database,
+  b: Bound,
 ): Promise<ReleaseMaintenanceSnapshot> {
   try {
     const row = await b

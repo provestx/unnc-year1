@@ -150,8 +150,7 @@ export function intakeRecordFacts(record: IntakeRecord) {
     ...(failureDiagnostic?.success
       ? { failureDiagnostic: failureDiagnostic.data }
       : {}),
-    ...(record.status.state === "parsing" &&
-    record.textParse?.version === 1 &&
+    ...(record.textParse?.version === 1 &&
     record.textParse.originalSha256 === record.original.serverSha256 &&
     record.pages.length <= record.textParse.totalPages
       ? {

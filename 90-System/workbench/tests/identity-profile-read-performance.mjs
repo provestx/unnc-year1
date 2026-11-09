@@ -40,7 +40,7 @@ for (const runtime of ["SQLite", "D1"])
       queries.filter((sql) =>
         sql.includes("FROM auth_users u LEFT JOIN account_profiles"),
       ).length,
-      1,
+      0,
     );
     await f.run(
       "UPDATE account_profiles SET display_username='ALICE_DEMO' WHERE user_id=?",

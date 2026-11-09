@@ -26,6 +26,7 @@ import {
   largeOriginalIsolation,
   type R2LargeUploadStorage,
 } from "../intake/large-upload-storage";
+import { inflightReadOn } from "../access/inflight-read";
 import { assertLearningSourceSignal } from "./source";
 import { readCompletedOcrSource } from "./ocr-source";
 import {
@@ -566,6 +567,9 @@ export function createD1PrivateLearningSource(
   ) {
     assertLearningSourceSignal(signal);
     const ownerId = account(principal, "own:learning:read");
+    // Do not share this multi-phase original read. An AbortSignal belongs to
+    // one caller; coalescing the R2/D1 work would either ignore abort between
+    // phases or bind that signal into another caller of the same request.
     const snapshot = await readPrivateOriginalSnapshot(db, ownerId, versionId, {
       ...options,
       preferQuestions: true,
@@ -828,16 +832,25 @@ export function createD1PrivateLearningSource(
       signal?: AbortSignal,
     ): Promise<LearningSourceSnapshot | null> {
       const ownerId = account(principal, "own:learning:read");
-      const snapshot = await readPrivateOriginalSnapshot(
+      assertLearningSourceSignal(signal);
+      const value = await inflightReadOn(
         db,
-        ownerId,
-        versionId,
-        { ...options, preferQuestions: true, signal },
+        `learning-source-meta:${ownerId}:${versionId}`,
+        async () => {
+          const snapshot = await readPrivateOriginalSnapshot(
+            db,
+            ownerId,
+            versionId,
+            { ...options, preferQuestions: true },
+          );
+          const metadata = await describe(snapshot);
+          return metadata && snapshot
+            ? { ...metadata, title: snapshot.title }
+            : null;
+        },
       );
-      const metadata = await describe(snapshot, signal);
-      return metadata && snapshot
-        ? { ...metadata, title: snapshot.title }
-        : null;
+      assertLearningSourceSignal(signal);
+      return value;
     },
     async learningSourceSnapshot(
       principal: TrustedPrincipal,

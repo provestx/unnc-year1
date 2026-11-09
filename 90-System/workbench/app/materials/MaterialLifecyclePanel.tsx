@@ -66,11 +66,12 @@ export function MaterialLifecyclePanel(props: Props) {
     return null;
   return (
     <BoundMaterialLifecyclePanel
-      key={JSON.stringify([
-        props.principal,
+      key={[
+        props.principal.accountId,
+        props.principal.grantRevision,
         props.csrfToken,
-        props.materialVersionId,
-      ])}
+        props.materialVersionId ?? "",
+      ].join(":")}
       {...props}
       accountId={props.principal.accountId}
     />
