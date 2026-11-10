@@ -505,7 +505,7 @@ function RetainedIntakeRecord({ status }: { status: IntakeStatus }) {
             </a>
           )}
           <p className="processing-help">
-            原件是否仍可读取由服务器核对，回执不代表原件永久保留。
+            云端文件会按存储周期清理，重要资料建议本地留存。
           </p>
           <details className="legacy-intake-receipt">
             <summary>上传回执（只读）</summary>
@@ -537,7 +537,6 @@ function RetainedIntakeRecord({ status }: { status: IntakeStatus }) {
         <p>当前没有返回已验证的上传回执，不代表此前没有发送文件。</p>
       )}
       {status.modelJob && <p>上次识别：{modelStates[status.modelJob.state]}</p>}
-      {status.failure && <p>本次记录的状态编号：{status.failure.code}</p>}
       {draft ? (
         <>
           <h5>保留的识别结果</h5>

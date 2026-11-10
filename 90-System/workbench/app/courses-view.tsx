@@ -266,7 +266,7 @@ export function CoursesView({
     } catch {}
     if (pending) {
       setCourseCloseNotice(
-        "创建结果尚未确认，请等待结果或重试同一次创建；输入和原操作仍保留。",
+        "网络不稳定，请点击“重试”以完成创建。",
       );
       return;
     }

@@ -1536,7 +1536,7 @@ function BoundPrivateLearningPanel({
         </p>
         <p>
           上传内容、题目和作答会按操作交给 <ModelProviderName />{" "}
-          识别、出题或批改；管理员可按审计规则查看。
+          识别、出题或批改。内容仅本人可见，管理员查看会留记录。
         </p>
         {!historyOnly && (
           <>

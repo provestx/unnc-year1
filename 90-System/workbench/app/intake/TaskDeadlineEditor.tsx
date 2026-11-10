@@ -11,10 +11,10 @@ import {
 
 type Deadline = TaskDraft["deadline"];
 const basisLabels: Record<Deadline["basis"], string> = {
-  source: "资料中提供的截止时间",
-  proposed: "自己设定的截止时间",
-  none: "没有截止时间",
-  needs_confirmation: "截止时间待确认",
+  source: "课件默认截止",
+  proposed: "自定义截止",
+  none: "暂不设定",
+  needs_confirmation: "暂不设定",
 };
 
 export function TaskDeadlineEditor({
@@ -44,9 +44,9 @@ export function TaskDeadlineEditor({
   return (
     <>
       <label>
-        截止时间如何确定
+        时间类型
         <select
-          aria-label="截止时间如何确定"
+          aria-label="时间类型"
           value={deadline.basis}
           onChange={(event) => {
             const basis = event.target.value as Deadline["basis"];
@@ -62,11 +62,11 @@ export function TaskDeadlineEditor({
           }}
         >
           {original?.basis === "source" && (
-            <option value="source">资料中提供的截止时间</option>
+            <option value="source">课件默认截止</option>
           )}
-          <option value="proposed">自己设定的截止时间</option>
-          <option value="none">没有截止时间</option>
-          <option value="needs_confirmation">截止时间待确认</option>
+          <option value="proposed">自定义截止</option>
+          <option value="none">暂不设定</option>
+          <option value="needs_confirmation">暂不设定</option>
         </select>
       </label>
       <label>

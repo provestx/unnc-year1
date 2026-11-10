@@ -1176,9 +1176,9 @@ function BoundUnderstanding({
             !session &&
             sourceMissingConfirmed && (
               <div className="understanding-empty-next" role="status">
-                <h4>还没有可讲解的文字</h4>
+                <h4>暂无课件原文</h4>
                 <p>
-                  这份资料目前没有可用正文，所以不能直接提问。如果是扫描件，先补识别；有文字后可以在这里选页提问。
+                  暂无课件原文。请先完成出题准备，即可选择对应段落提问。
                 </p>
                 {onPrepareQuestions ? (
                   <Button onClick={onPrepareQuestions}>
@@ -1213,7 +1213,7 @@ function BoundUnderstanding({
                   value={draft.question}
                   maxLength={2000}
                   disabled={locked}
-                  placeholder="例如：这段推理为什么成立？"
+                  placeholder="对选中的课件内容有疑问？在这里输入，AI 将为你解答……"
                   onChange={(event) =>
                     setField({ question: event.target.value })
                   }
@@ -1236,10 +1236,7 @@ function BoundUnderstanding({
               </p>
               {followupContext && (
                 <details>
-                  <summary>本次携带的上次上下文</summary>
-                  <p>
-                    只携带上次问题前 300 字和讲解前 600 字，不包含完整对话。
-                  </p>
+                  <summary>上次问答摘要</summary>
                   <p>上次问题摘要：{followupContext.previousQuestion}</p>
                   <p>上次讲解摘要：{followupContext.previousExplanation}</p>
                 </details>
@@ -1308,7 +1305,7 @@ function BoundUnderstanding({
                   maxLength={1000}
                   disabled={locked}
                   value={followup}
-                  placeholder="例如：这一步为什么成立？"
+                  placeholder="对选中的课件内容有疑问？在这里输入，AI 将为你解答……"
                   onChange={(event) =>
                     checkDrafts.set(followupKey, event.target.value, "")
                   }
@@ -1325,7 +1322,9 @@ function BoundUnderstanding({
                     void submitFollowup();
                   }}
                 />
-                <NearLimitHint value={followup} max={1000} />
+                <small className="char-limit-hint">
+                  {followup.length} / 1000
+                </small>
               </label>
               <Button
                 disabled={
@@ -1350,7 +1349,7 @@ function BoundUnderstanding({
                 生成追问讲解
               </Button>
               <p className="understanding-muted">
-                追问会新开一条讲解记录，占用一次额度，只带上上次问题和讲解的摘要。
+                将结合当前上下文继续深入解答（消耗 1 次额度）。
               </p>
               {mode === "disabled" && (
                 <p className="understanding-disabled-reason">

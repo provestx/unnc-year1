@@ -180,7 +180,7 @@ export function SiteMaintenance({
       {recovery && (
         <p>恢复管理：此入口用于故障恢复，日常学习请登录本人账号。</p>
       )}
-      <p>维护期间普通账号暂停使用，owner 和管理员仍可验收。关闭后恢复使用。</p>
+      <p>网站维护模式（仅管理员可访问）。关闭后对所有用户开放。</p>
       <p role="status">
         {value
           ? value.enabled

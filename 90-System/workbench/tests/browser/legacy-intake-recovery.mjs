@@ -329,7 +329,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
     0,
   );
   await dialog
-    .getByText("识别完成，请核对后归档。", { exact: false })
+    .getByText("解析完成！请核对课件信息后保存入库。", { exact: false })
     .waitFor();
   await dialog
     .getByText("分类把握为中等，按当前归档规则需要你核对。", { exact: true })
@@ -543,7 +543,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "核对上次识别结果" }).click();
   await dialog
-    .getByText("识别完成，请核对后归档。", { exact: false })
+    .getByText("解析完成！请核对课件信息后保存入库。", { exact: false })
     .waitFor();
   await dialog.getByRole("button", { name: "关闭核对" }).click();
 

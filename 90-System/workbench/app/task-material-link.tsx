@@ -91,7 +91,7 @@ export function TaskMaterialLink({
     try {
       localStorage.setItem(storageKey, JSON.stringify(attempt));
     } catch {
-      setError("无法安全保存待确认操作，请启用本地存储后重试。");
+      setError("浏览器本地缓存不可用，请关闭无痕模式后重试。");
       return;
     }
     setOperation(attempt);

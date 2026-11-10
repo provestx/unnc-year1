@@ -14,6 +14,12 @@ export type UndatedTasksDockProps = {
   isTaskAvailable?: (task: Task) => boolean;
   availableTaskIds?: readonly string[];
 };
+function scheduleDateLabel(value: string) {
+  const parts = value.split("-").map(Number);
+  const month = parts[1];
+  const day = parts[2];
+  return month && day ? `${month}月${day}日` : value;
+}
 export function undatedAgeDays(
   savedAt: string | undefined,
   today: string,
@@ -202,7 +208,7 @@ export function UndatedTasksDock({
                   </p>
                   {(undatedAgeDays(task.savedAt, today) ?? -1) >= 14 && (
                     <p className="dock-stagnant-badge">
-                      距上次保存已满两周，尚未安排
+                      已放置超过两周
                     </p>
                   )}
                 </div>
@@ -326,10 +332,7 @@ export function UndatedTasksDock({
         (!availableTaskIds ||
           availableTaskIds.includes(taskRouteId(toast.task))) && (
           <div className="dock-toast" role="status">
-            <span>
-              已安排《{toast.task.title}》至 {toast.targetDate}。
-              {!changed && "可撤销本次安排。"}
-            </span>
+            <span>已排期至 {scheduleDateLabel(toast.targetDate)}。</span>
             <button
               type="button"
               className="dock-toast-undo"
@@ -338,9 +341,8 @@ export function UndatedTasksDock({
                 void handleSchedule(toast.task, null);
               }}
             >
-              撤销排期
+              撤销
             </button>
-            {changed && <span>任务已更新，请在任务中心调整。</span>}
           </div>
         )}
     </div>

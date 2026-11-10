@@ -91,7 +91,7 @@ export function AccountToday({
         <h2>本次学习</h2>
         {continuation || (
           <div className="today-continuation">
-            <p role="status">正在确认练习权限，暂时无法读取进度。</p>
+            <p role="status">正在连接学习服务…</p>
           </div>
         )}
       </section>

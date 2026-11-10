@@ -87,7 +87,7 @@ test(
     await disclosure
       .getByRole("button", { name: "创建课程", exact: true })
       .click();
-    await disclosure.getByText(/暂未确认是否创建成功/).waitFor();
+    await disclosure.getByText(/网络不稳定，请点击“重试”以完成创建/).waitFor();
     const courses = (await read("courses")).courses;
     const course = courses.find((item) => item.name === "FIRST_UNKNOWN_COURSE");
     assert.ok(
@@ -116,7 +116,7 @@ test(
     if (!(await disclosure.evaluate((element) => element.open)))
       await disclosure.locator("summary").click();
     await disclosure
-      .getByRole("button", { name: "重试同一次创建", exact: true })
+      .getByRole("button", { name: "重试", exact: true })
       .click();
     await until(
       () => new URL(page.url()).searchParams.get("course") === course.courseId,

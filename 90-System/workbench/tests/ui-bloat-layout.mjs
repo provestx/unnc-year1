@@ -42,7 +42,7 @@ test("processing queue groups collapse and compact archived rows", () => {
 test("upload notice follows the generate-exercises checkbox", () => {
   assert.match(intake, /仅保存原件，不调用识别模型/);
   assert.match(intake, /交由 <ModelProviderName \/>/);
-  assert.match(intake, /管理员可按审计规则查看正文/);
+  assert.match(intake, /内容仅本人可见，管理员查看会留记录/);
   assert.doesNotMatch(intake, /上传内容会交给/);
   assert.doesNotMatch(
     intake,

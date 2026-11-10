@@ -553,7 +553,7 @@ function BoundMaterialLifecyclePanel({
           <p>
             删除资料会将其移入本人的回收站，原件、已保存作答与评分历史仍保留。
           </p>
-          <p>撤回的材料可在 30 天保留期内恢复，永久清理尚未开放。</p>
+          <p>放入回收站的课件将保留 30 天，期间可随时恢复。</p>
         </>
       )}
       {error && !compact && <p role="alert">{error}</p>}
@@ -561,7 +561,7 @@ function BoundMaterialLifecyclePanel({
       {pending && (
         <div>
           <p>
-            上次撤回或恢复结果尚未确认。继续核对会复用相同操作编号，不会创建新的材料操作。
+            恢复失败，请刷新页面后重试。
           </p>
           <button type="button" disabled={busy} onClick={() => void change()}>
             继续核对原材料操作
@@ -769,7 +769,7 @@ function BoundMaterialLifecyclePanel({
                         恢复到本人资料
                       </button>
                       {!material.canRestore && (
-                        <p>当前不能恢复；原件没有被永久清理。</p>
+                        <p>恢复失败，请刷新页面后重试。</p>
                       )}
                     </>
                   );

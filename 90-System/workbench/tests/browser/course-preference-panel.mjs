@@ -96,10 +96,10 @@ test("course editor preserves an uncertain operation and can hide then restore",
   await page.getByLabel("选择本人课程").selectOption(courseId);
   await page.getByLabel("课程名称").fill("Corrected");
   await page.getByRole("button", { name: "保存课程信息" }).click();
-  await page.getByText(/尚未确认更改结果/).waitFor();
+  await page.getByText(/保存未成功，当前内容已保留/).waitFor();
   await page.reload();
   await page.getByText("管理课程信息与隐藏课程").click();
-  await page.getByRole("button", { name: "重试确认同一次操作" }).click();
+  await page.getByRole("button", { name: "重新提交" }).click();
   await page.getByText("已保存课程信息。").waitFor();
   assert.deepEqual(requests[1], requests[0]);
   await page.getByRole("button", { name: "在课程页隐藏" }).click();

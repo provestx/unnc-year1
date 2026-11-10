@@ -654,7 +654,7 @@ try {
       failTask = true;
       await lp.getByRole("button", { name: "刷新任务", exact: true }).click();
       await lp
-        .getByText("任务状态读取失败：Synthetic task read failure", {
+        .getByText("任务同步失败，当前显示的是离线数据。", {
           exact: false,
         })
         .waitFor();
@@ -662,7 +662,7 @@ try {
       assert.equal(await lp.locator(".task-center-card").count(), 1);
       failTask = false;
       await lp
-        .getByRole("button", { name: "重试读取任务", exact: true })
+        .getByRole("button", { name: "重新同步", exact: true })
         .click();
       await lp.waitForFunction(
         () =>

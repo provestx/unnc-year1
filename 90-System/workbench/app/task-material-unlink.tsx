@@ -70,7 +70,7 @@ export function TaskMaterialUnlink({
     try {
       localStorage.setItem(storageKey, JSON.stringify(attempt));
     } catch {
-      setMessage("无法保存待确认操作，请启用本地存储后重试。");
+      setMessage("浏览器本地缓存不可用，请关闭无痕模式后重试。");
       return;
     }
     setPending(attempt);
@@ -132,7 +132,9 @@ export function TaskMaterialUnlink({
   return (
     <section aria-label="管理手动关联资料">
       <h3>手动关联的资料</h3>
-      {unavailable && <p role="alert">待确认操作无法读取，暂不能修改关联。</p>}
+      {unavailable && (
+        <p role="alert">创建状态同步中，请刷新列表核对。</p>
+      )}
       {message && <p role="status">{message}</p>}
       {pending ? (
         <button

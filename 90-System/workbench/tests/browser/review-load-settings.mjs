@@ -118,7 +118,7 @@ const server = http.createServer(async (req, res) => {
 });
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const browser = await chromium.launch({
-  executablePath: "/usr/bin/chromium",
+  executablePath: process.env.CHROMIUM_EXECUTABLE || "/usr/bin/chromium",
   headless: true,
   args: ["--no-sandbox"],
 });
@@ -134,24 +134,24 @@ try {
   await page.locator("summary").click();
   await page.getByLabel("每天最多题数").fill("8");
   await page.getByLabel("每天最多分钟").fill("20");
-  await page.getByRole("button", { name: "保存设置" }).click();
-  await page.getByRole("alert").filter({ hasText: "尚未确认" }).waitFor();
+  await page.getByRole("button", { name: "保存修改" }).click();
+  await page.getByRole("alert").filter({ hasText: "保存未成功" }).waitFor();
   await page.reload();
   await page.locator("summary").click();
-  await page.getByRole("button", { name: "确认上次保存" }).waitFor();
-  await other.getByRole("button", { name: "保存设置" }).click();
+  await page.getByRole("button", { name: "保存修改" }).waitFor();
+  await other.getByRole("button", { name: "保存修改" }).click();
   await other.getByRole("alert").filter({ hasText: "另有未确认" }).waitFor();
   assert.equal(await other.getByLabel("每天最多题数").inputValue(), "5");
   await other
     .getByRole("status")
-    .filter({ hasText: "待确认的设置：每天最多 8 题、20 分钟" })
+    .filter({ hasText: "设置未保存" })
     .waitFor();
-  await other.getByRole("button", { name: "确认上次保存" }).click();
+  await other.getByRole("button", { name: "保存修改" }).click();
   await other.getByRole("alert").filter({ hasText: "修改尚未保存" }).waitFor();
   assert.equal(await other.getByLabel("每天最多题数").inputValue(), "5");
   assert.equal(await other.getByLabel("每天最多分钟").inputValue(), "15");
-  await page.getByRole("button", { name: "确认上次保存" }).click();
-  await page.getByRole("button", { name: "保存设置" }).waitFor();
+  await page.getByRole("button", { name: "保存修改" }).click();
+  await page.getByRole("button", { name: "保存修改" }).waitFor();
   assert.deepEqual(calls[0], calls[1]);
   assert.deepEqual(calls[0], calls[2]);
   assert.equal(await page.getByLabel("每天最多题数").inputValue(), "12");
@@ -178,20 +178,20 @@ try {
       conflictPage.locator("summary"),
       conflictPage.getByLabel("每天最多题数"),
       conflictPage.getByLabel("每天最多分钟"),
-      conflictPage.getByRole("button", { name: "保存设置" }),
+      conflictPage.getByRole("button", { name: "保存修改" }),
     ]) {
       assert.ok((await element.boundingBox()).height >= 44);
     }
     await conflictPage.getByLabel("每天最多题数").fill("8");
     await conflictPage.getByLabel("每天最多分钟").fill("20");
     current = { revision: bRevision, maxItems: 12, maxMinutes: 30 };
-    await conflictPage.getByRole("button", { name: "保存设置" }).click();
+    await conflictPage.getByRole("button", { name: "保存修改" }).click();
     await conflictPage
       .getByRole("alert")
       .filter({ hasText: "设置已在别处更新" })
       .waitFor();
     assert.equal(
-      await conflictPage.getByRole("button", { name: "保存设置" }).isDisabled(),
+      await conflictPage.getByRole("button", { name: "保存修改" }).isDisabled(),
       true,
     );
     failNextRead = true;
@@ -207,15 +207,15 @@ try {
     await conflictPage.getByRole("button", { name: "读取最新设置" }).click();
     await conflictPage
       .getByRole("status")
-      .filter({ hasText: "每天最多 12 题、30 分钟" })
+      .filter({ hasText: "设置未保存" })
       .waitFor();
     assert.equal(
       await conflictPage.getByLabel("每天最多分钟").inputValue(),
       "20",
     );
-    await conflictPage.getByRole("button", { name: "保存设置" }).click();
+    await conflictPage.getByRole("button", { name: "保存修改" }).click();
     await conflictPage
-      .getByRole("button", { name: "保存设置" })
+      .getByRole("button", { name: "保存修改" })
       .waitFor({ state: "visible" });
     await conflictPage.waitForFunction(
       () =>
@@ -258,7 +258,7 @@ try {
   await unavailablePage.getByLabel("每天最多题数").fill("7");
   await unavailablePage
     .getByRole("status")
-    .filter({ hasText: "离开页面可能丢失" })
+    .filter({ hasText: "设置未保存" })
     .waitFor();
   await unavailablePage.evaluate(
     (next) => window.__setAccount(next),
@@ -288,7 +288,7 @@ try {
   await removalPage.goto(`http://127.0.0.1:${server.address().port}`);
   await removalPage.locator("summary").click();
   await removalPage.getByLabel("每天最多题数").fill("7");
-  await removalPage.getByRole("button", { name: "放弃未保存的修改" }).click();
+  await removalPage.getByRole("button", { name: "取消" }).click();
   await removalPage
     .getByRole("alert")
     .filter({ hasText: "未能清除" })

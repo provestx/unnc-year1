@@ -1478,7 +1478,7 @@ function BoundFollowupPanel({
         <summary>检查方式与隐私说明</summary>
         <p>
           追问保留原答与补答。点击检查会将已保存的作答交给
-          <ModelProviderName /> 检查；管理员可按审计规则查看你的作答。
+          <ModelProviderName /> 检查。内容仅本人可见，管理员查看会留记录。
         </p>
         <p>
           {principal.kind !== "account" ||
@@ -2124,7 +2124,7 @@ function BoundFollowupPanel({
                 }}
               />
               <span className="followup-caption followup-char-count">
-                输入长度 {draft.length}/8000（按浏览器输入长度计算）。
+                {draft.length} / 8000
               </span>
               {draft.length >= 8000 && (
                 <span role="status">已达到输入上限，更多文字不会写入。</span>

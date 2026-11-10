@@ -1795,7 +1795,7 @@ function WorkspaceSession({
         )}
         {mode === "synthetic" ? (
           <p className="stage2-preview-notice">
-            隔离合成预览：使用测试资料和合成草稿，没有发送真实模型请求。
+            当前为演示数据
           </p>
         ) : mode !== "approved_live" ? (
           <p className="stage2-preview-notice">

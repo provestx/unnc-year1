@@ -113,7 +113,7 @@ const pages = {
   "upload-before": page(
     "upload-before",
     `<section class="intake-panel"><h2>上传资料</h2>
-    <p class="intake-help upload-privacy-note">上传内容会交给 OpenAI 识别并生成题目；管理员可按审计规则查看正文。</p>
+    <p class="intake-help upload-privacy-note">上传内容会交给 OpenAI 识别并生成题目。内容仅本人可见，管理员查看会留记录。</p>
     <p class="intake-help">选择 OpenAI 时，图片和扫描版 PDF 的识别可能因配置暂不可用，原件仍会保留。</p>
     <label class="intake-generation-option"><input type="checkbox"><span><strong>同时生成练习题</strong><small>不勾选时只保存原件，由你手动确认归档，不会调用识别模型。</small></span></label>
     <details class="upload-entry-details"><summary>文件限制与隐私</summary><p>不要上传他人的个人信息、成绩或证件；资料与原件仅供本人使用。</p></details></section>`,
@@ -122,14 +122,14 @@ const pages = {
     "upload-after",
     `<section class="intake-panel"><h2>上传资料</h2>
     <label class="intake-generation-option"><input type="checkbox"><span><strong>同时生成练习题</strong></span></label>
-    <p class="intake-help upload-privacy-note">仅保存原件，不调用识别模型；管理员可按审计规则查看正文。</p>
+    <p class="intake-help upload-privacy-note">仅保存原件，不调用识别模型。内容仅本人可见，管理员查看会留记录。</p>
     <details class="upload-entry-details"><summary>文件限制与隐私</summary><p>图片和扫描版 PDF 的识别可能因配置暂不可用，原件仍会保留。不要上传他人的个人信息、成绩或证件；资料与原件仅供本人使用。</p></details></section>`,
   ),
   "upload-after-checked": page(
     "upload-after-checked",
     `<section class="intake-panel"><h2>上传资料</h2>
     <label class="intake-generation-option"><input type="checkbox" checked><span><strong>同时生成练习题</strong></span></label>
-    <p class="intake-help upload-privacy-note">交由 OpenAI 识别并生成题目；管理员可按审计规则查看正文。</p>
+    <p class="intake-help upload-privacy-note">交由 OpenAI 识别并生成题目。内容仅本人可见，管理员查看会留记录。</p>
     <details class="upload-entry-details"><summary>文件限制与隐私</summary><p>图片和扫描版 PDF 的识别可能因配置暂不可用，原件仍会保留。</p></details></section>`,
   ),
   "course-before": page(

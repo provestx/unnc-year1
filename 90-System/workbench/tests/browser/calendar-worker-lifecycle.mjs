@@ -61,7 +61,7 @@ try {
   );
   await calendar.locator(".dock-toast").waitFor();
   response = taskWrite();
-  await calendar.getByRole("button", { name: "撤销排期", exact: true }).click();
+  await calendar.getByRole("button", { name: "撤销", exact: true }).click();
   const undone = await json(await response);
   assert.equal(undone.task.due, null);
   assert.equal(
@@ -86,7 +86,7 @@ try {
       }),
     );
   response = taskWrite();
-  await calendar.getByRole("button", { name: "撤销排期", exact: true }).click();
+  await calendar.getByRole("button", { name: "撤销", exact: true }).click();
   await json(await response, 409);
   const after = await json(
     await context.request.get(fixture.url + "/api/local/data"),

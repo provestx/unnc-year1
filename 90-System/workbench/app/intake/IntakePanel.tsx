@@ -159,7 +159,7 @@ const errors: Record<string, string> = {
   MODEL_DISABLED: "自动整理暂未启用。可以人工确认资料分类，不添加待办。",
   USAGE_LIMIT:
     "AI 服务当前无法受理请求。原件和已有草稿仍保留，请稍后查看状态。",
-  RECLAIMED: "暂存已结束，文件可能已回收。请重新上传。",
+  RECLAIMED: "会话已超时，请重新选择文件上传。",
   UNAVAILABLE: "服务暂时不可用，请稍后重试。",
   NETWORK_ERROR: "连接中断，结果尚未确认。请保留本页并重试同一次操作。",
   INVALID_RESPONSE:
@@ -1006,7 +1006,7 @@ function OwnedIntakePanel({
             : status?.modelJob?.state === "unknown" && !pending
               ? "处理结果尚未确认，请更新状态。"
               : confirmedExpired && !pending
-                ? "暂存已结束，请重新上传。"
+                ? "会话已超时，请重新选择文件上传。"
                 : session.hasConflict
                   ? "资料状态已变化，请先读取最新状态。"
                   : pendingOperation
@@ -1116,7 +1116,7 @@ function OwnedIntakePanel({
       {recognitionNeedsReview && (
         <div className="intake-notice" role="status">
           <p>
-            识别完成，请核对后归档。草稿和已生成题目已保留；确认使用已有结果，无需重新识别。
+            解析完成！请核对课件信息后保存入库。
           </p>
           {(status.draft?.value.recallQuestions?.length ?? 0) > 0 && (
             <p>
@@ -1183,9 +1183,7 @@ function OwnedIntakePanel({
           {backgroundConfirmation?.phase === "unknown" &&
             backgroundConfirmation.canRecover && (
               <>
-                <p className="intake-confirm-help">
-                  此操作仅核对并重试本页保留的同一次保存，不会重新识别资料。
-                </p>
+                <p className="intake-confirm-help">正在重试保存…</p>
                 <button
                   type="button"
                   onClick={() => background.retryConfirmation(intakeId!)}
@@ -1933,11 +1931,11 @@ function OwnedIntakePanel({
           !(
             pendingUpload?.autoProcess?.generateExercises ?? uploadExercises
           ) ? (
-            <>仅保存原件，不调用识别模型；管理员可按审计规则查看正文。</>
+            <>仅保存原件，不调用识别模型。内容仅本人可见，管理员查看会留记录。</>
           ) : (
             <>
               交由 <ModelProviderName />{" "}
-              识别并生成题目；管理员可按审计规则查看正文。
+              识别并生成题目。内容仅本人可见，管理员查看会留记录。
             </>
           )}
         </p>
@@ -2065,37 +2063,28 @@ function OwnedIntakePanel({
               !pending &&
               !pendingOperation &&
               !backgroundAttempt.current && (
-                <p role="status">暂存已结束，请重新上传。</p>
+                <p role="status">会话已超时，请重新选择文件上传。</p>
               )}
             {coverageMessage && (
               <p className="intake-notice">{coverageMessage}</p>
             )}
-            {pdfOriginalOnlyNotice && (
+            {(pdfOriginalOnlyNotice ||
+              statusDocument?.mediaType === "application/pdf" ||
+              (statusDocument?.mediaType &&
+                /officedocument\.(?:wordprocessingml|presentationml)\./.test(
+                  statusDocument.mediaType,
+                ))) && (
               <p className="intake-notice">
-                本设备未能准备 PDF
-                截图，服务器仅尝试提取原件中的文字；扫描页可能未识别，请对照原件。
+                支持 PDF、Word、PPT
+                格式。纯图片或扫描版课件可能无法完整提取文字。
               </p>
             )}
             {statusDocument?.mediaType === "application/pdf" && (
-              <>
-                <p className="intake-notice">
-                  手写标记及未能提取的批注可能未纳入识别，请对照原件。
-                </p>
-                <PdfAnnotations
-                  intakeId={status!.intakeId}
-                  refreshKey={status!.revision}
-                />
-              </>
+              <PdfAnnotations
+                intakeId={status!.intakeId}
+                refreshKey={status!.revision}
+              />
             )}
-            {statusDocument?.mediaType &&
-              /officedocument\.(?:wordprocessingml|presentationml)\./.test(
-                statusDocument.mediaType,
-              ) && (
-                <p className="intake-notice">
-                  Office 资料只提取原件内的文字；Word 脚注和 PPT
-                  演讲者备注可能并入所属文档或幻灯片来源，兼容备用分支可能与原件显示不同。嵌入对象、合并片段、外部模板、图片、公式、部分列表编号、其他备注和布局可能未包含，请对照原件。
-                </p>
-              )}
             {status.modelJob?.state === "unknown" && (
               <p className="intake-notice" role="status">
                 {recoveryOnly && status.state === "cancelled"
@@ -2108,7 +2097,7 @@ function OwnedIntakePanel({
               !compactReview && (
                 <div className="intake-notice">
                   <p>
-                    关闭面板只收起此窗口，不会取消识别或放弃晚到结果；不会重新识别或退额。结果仍可能无法找回，请稍后核对。
+                    文件已转入后台处理，关闭窗口不影响进度。稍后可在“处理队列”中查看。
                   </p>
                   <button type="button" onClick={onDismiss}>
                     暂不处理，关闭面板

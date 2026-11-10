@@ -52,7 +52,7 @@ export function WorkbenchNavigation({
                 disabled
                 aria-disabled="true"
                 className="nav-item account-nav-disabled"
-                title="正在确认练习权限"
+                title="正在连接学习服务…"
               >
                 <n.icon aria-hidden="true" />
                 <span>{n.label}</span>

@@ -2393,7 +2393,7 @@ function WorkbenchContent() {
             <div className="error-box session-unconfirmed" role="alert">
               <h1>无法确认当前账号</h1>
               <p>
-                会话检查暂时不可用，个人资料已暂停显示。未保存的内容保留在当前页面，重新确认同一账号后可继续。
+                登录已过期，请重新登录（当前未保存的内容已暂存）。
               </p>
               <Button
                 disabled={sessionValidationPending}
@@ -2589,9 +2589,9 @@ function WorkbenchContent() {
                       : isAccountPreview
                         ? "独立账号 · 内测"
                         : isPreview
-                          ? "预览模式 · 不同步云端"
+                          ? "演示模式（不保存数据）"
                           : data?.storageMode === "cloud"
-                            ? "个人版 · 云端运行"
+                            ? "云端已同步"
                             : "个人版 · 本机运行"}
                   </small>
                 </span>
@@ -2660,9 +2660,9 @@ function WorkbenchContent() {
                 ))}
               {taskReadError && (
                 <div role="alert" className="error-box">
-                  任务状态读取失败：{taskReadError}。上次有效任务仍保留。
+                  任务同步失败，当前显示的是离线数据。
                   <Button variant="outline" onClick={() => void refreshTasks()}>
-                    重试读取任务
+                    重新同步
                   </Button>
                 </div>
               )}
@@ -3063,31 +3063,6 @@ function WorkbenchContent() {
                       onTasks={() => navigate({ view: "tasks" })}
                     />
                   )}{" "}
-                  {view === "today" && !isAccountPreview && (
-                    <section className="retired-feature-note" role="status">
-                      <h2>学习空间已更新</h2>
-                      <p>
-                        较早的工作台交互已停用。请登录个人账号使用课程、任务和练习；保存过的作答仍保留只读记录。
-                      </p>
-                      <a href="/auth/login?returnTo=%2F">登录当前学习空间</a>
-                      <Button
-                        variant="outline"
-                        onClick={() =>
-                          navigate({
-                            view: "history",
-                            hmode: "",
-                            hsid: "",
-                            hquestion: "",
-                            hstatus: "",
-                            hcourse: "",
-                            hq: "",
-                          })
-                        }
-                      >
-                        查看已保存的作答
-                      </Button>
-                    </section>
-                  )}
                   {view === "tasks" && location.troute && (
                     <TaskDetailView
                       principal={stage2?.principal}

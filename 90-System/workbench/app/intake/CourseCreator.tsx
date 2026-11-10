@@ -94,7 +94,7 @@ export function CourseCreator({
           setCode(parsed.data.code ?? "");
           setAcademicYear(parsed.data.academicYear);
           setTerm(parsed.data.term);
-          setMessage("上次创建结果尚未确认，请重试同一次创建。");
+          setMessage("创建状态确认中，请刷新列表核对。");
         }
       }
     } catch (error) {
@@ -227,7 +227,7 @@ export function CourseCreator({
       }
       setMessage(
         retry
-          ? "暂未确认是否创建成功。输入已保留，请重试同一次创建。"
+          ? "网络不稳定，请点击“重试”以完成创建。"
           : failure instanceof IntakeClientError &&
               failure.code === "INVALID_INPUT"
             ? "请填写课程名称，课程代码只用英文字母和数字，并核对学年。"
@@ -254,7 +254,7 @@ export function CourseCreator({
       >
         <h3>新建课程</h3>
         <p className="intake-help">
-          填写课程名称即可开始。课程和上传资料只保存在你的账号中；管理员按审计规则查看。
+          输入课程名称即可新建。内容仅个人可见。
           {suggestion?.name && " AI 建议已填入，请核对后再创建。"}
         </p>
         <fieldset disabled={disabled || busy || Boolean(pending)}>
@@ -327,7 +327,7 @@ export function CourseCreator({
             {...actionPendingProps(busy)}
           >
             <ActionPendingLabel pending={busy} pendingLabel="正在创建…">
-              {pending ? "重试同一次创建" : "创建课程"}
+              {pending ? "重试" : "创建课程"}
             </ActionPendingLabel>
           </button>
           {onCancel && (
@@ -338,11 +338,11 @@ export function CourseCreator({
         </div>
         {!name.trim() && <p className="intake-help">先填写课程名称。</p>}
         {journalBroken && (
-          <p role="alert">待确认的课程创建记录无法读取，请先核对课程列表。</p>
+          <p role="alert">创建状态确认中，请刷新列表核对。</p>
         )}
         {journalUnavailable && (
           <p role="status">
-            此标签页无法保存创建恢复信息；若结果未确认，请保持页面打开并重试同一次创建。
+            网络不稳定，请点击“重试”以完成创建。
           </p>
         )}
         {message && (
