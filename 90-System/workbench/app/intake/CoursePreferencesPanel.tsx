@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { Settings2 } from "lucide-react";
 import { z } from "zod";
 import {
   CONTRACT_VERSION,
@@ -13,6 +14,15 @@ import {
   type CoursePreference,
   type PreferenceRequest,
 } from "../../lib/materials/course-preferences-client";
+import { Button } from "../../components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "../../components/ui/dialog";
 
 const journalSchema = z
   .object({
@@ -218,86 +228,40 @@ export function CoursePreferencesPanel({
             ? "课程信息已在别处更改，请重新读取后核对。"
             : "本次更改未保存，请核对信息和登录状态。",
         );
-      } else
-        setMessage(
-          "保存未成功，当前内容已保留，请点击重试。",
-        );
+      } else setMessage("保存未成功，当前内容已保留，请点击重试。");
     } finally {
       lock.current = false;
       if (alive.current) setBusy(false);
     }
   };
   return (
-    <details className="course-create-disclosure">
-      <summary>管理课程信息与隐藏课程</summary>
-      <p>
-        课程信息会用于当前课程显示；隐藏只影响课程页面。资料、任务和练习记录保留，隐藏后可在这里恢复。
-      </p>
-      {preferences === null ? (
-        <button type="button" onClick={() => setReload((n) => n + 1)}>
-          重新读取课程管理状态
-        </button>
-      ) : (
-        <>
-          <label>
-            选择本人课程
-            <select
-              value={selected}
-              disabled={
-                busy ||
-                !!pending ||
-                journalError ||
-                !journalReady ||
-                (needsReview && !reviewReady)
-              }
-              onChange={(e) => {
-                const course = courses.find(
-                  (item) => item.courseId === e.target.value,
-                );
-                if (course) choose(course);
-              }}
-            >
-              <option value="">请选择</option>
-              {courses.map((course) => {
-                const pref = preferences.find(
-                  (value) => value.course.courseId === course.courseId,
-                );
-                return (
-                  <option key={course.courseId} value={course.courseId}>
-                    {pref?.course.name ?? course.name}
-                    {pref?.hidden ? "（已隐藏）" : ""}
-                  </option>
-                );
-              })}
-            </select>
-          </label>
-          {needsReview && (
-            <p role="alert">
-              请重新读取，然后选择课程加载最新信息再编辑；当前输入会被替换，请先复制需要保留的文字。
-            </p>
-          )}
-          {needsReview && (
-            <button
-              type="button"
-              disabled={busy || !reviewReady}
-              onClick={() => {
-                const course = courses.find(
-                  (value) => value.courseId === selected,
-                );
-                if (course) choose(course);
-              }}
-            >
-              加载读取到的课程信息
-            </button>
-          )}
-          {selected && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void send(current?.hidden ?? false);
-              }}
-            >
-              <fieldset
+    <Dialog>
+      <DialogTrigger asChild>
+        <Button type="button" variant="outline">
+          <Settings2 size={16} aria-hidden="true" />
+          管理课程
+        </Button>
+      </DialogTrigger>
+      <DialogContent
+        className="paper-workbench short-form-card course-manage-dialog"
+        closeButtonLabel="关闭课程管理"
+      >
+        <DialogHeader>
+          <DialogTitle>管理课程</DialogTitle>
+          <DialogDescription>
+            隐藏只影响课程页；资料、任务和练习记录保留，可在此恢复。
+          </DialogDescription>
+        </DialogHeader>
+        {preferences === null ? (
+          <button type="button" onClick={() => setReload((n) => n + 1)}>
+            重新读取课程管理状态
+          </button>
+        ) : (
+          <>
+            <label>
+              选择本人课程
+              <select
+                value={selected}
                 disabled={
                   busy ||
                   !!pending ||
@@ -305,97 +269,157 @@ export function CoursePreferencesPanel({
                   !journalReady ||
                   (needsReview && !reviewReady)
                 }
+                onChange={(e) => {
+                  const course = courses.find(
+                    (item) => item.courseId === e.target.value,
+                  );
+                  if (course) choose(course);
+                }}
               >
-                <legend>课程信息</legend>
-                <label>
-                  课程名称
-                  <input
-                    value={form.name}
-                    maxLength={200}
-                    onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  />
-                </label>
-                <label>
-                  课程代码
-                  <input
-                    value={form.code}
-                    maxLength={40}
-                    onChange={(e) => setForm({ ...form, code: e.target.value })}
-                  />
-                </label>
-                <label>
-                  学年
-                  <input
-                    value={form.academicYear}
-                    maxLength={9}
-                    onChange={(e) =>
-                      setForm({ ...form, academicYear: e.target.value })
-                    }
-                  />
-                </label>
-                <label>
-                  学期
-                  <select
-                    value={form.term}
-                    onChange={(e) =>
-                      setForm({
-                        ...form,
-                        term: e.target.value as CourseIdentity["term"],
-                      })
-                    }
-                  >
-                    <option value="other">暂不指定</option>
-                    <option value="semester_1">第一学期</option>
-                    <option value="semester_2">第二学期</option>
-                    <option value="summer">暑期</option>
-                  </select>
-                </label>
-              </fieldset>
-              {pending ? (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void send(pending.hidden)}
+                <option value="">请选择</option>
+                {courses.map((course) => {
+                  const pref = preferences.find(
+                    (value) => value.course.courseId === course.courseId,
+                  );
+                  return (
+                    <option key={course.courseId} value={course.courseId}>
+                      {pref?.course.name ?? course.name}
+                      {pref?.hidden ? "（已隐藏）" : ""}
+                    </option>
+                  );
+                })}
+              </select>
+            </label>
+            {needsReview && (
+              <p role="alert">
+                请重新读取，然后选择课程加载最新信息再编辑；当前输入会被替换，请先复制需要保留的文字。
+              </p>
+            )}
+            {needsReview && (
+              <button
+                type="button"
+                disabled={busy || !reviewReady}
+                onClick={() => {
+                  const course = courses.find(
+                    (value) => value.courseId === selected,
+                  );
+                  if (course) choose(course);
+                }}
+              >
+                加载读取到的课程信息
+              </button>
+            )}
+            {selected && (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void send(current?.hidden ?? false);
+                }}
+              >
+                <fieldset
+                  disabled={
+                    busy ||
+                    !!pending ||
+                    journalError ||
+                    !journalReady ||
+                    (needsReview && !reviewReady)
+                  }
                 >
-                  重新提交
-                </button>
-              ) : (
-                <>
-                  <button
-                    type="submit"
-                    disabled={
-                      busy || journalError || needsReview || !form.name.trim()
-                    }
-                  >
-                    保存课程信息
-                  </button>
+                  <legend>课程信息</legend>
+                  <label>
+                    课程名称
+                    <input
+                      value={form.name}
+                      maxLength={200}
+                      onChange={(e) =>
+                        setForm({ ...form, name: e.target.value })
+                      }
+                    />
+                  </label>
+                  <label>
+                    课程代码
+                    <input
+                      value={form.code}
+                      maxLength={40}
+                      onChange={(e) =>
+                        setForm({ ...form, code: e.target.value })
+                      }
+                    />
+                  </label>
+                  <label>
+                    学年
+                    <input
+                      value={form.academicYear}
+                      maxLength={9}
+                      onChange={(e) =>
+                        setForm({ ...form, academicYear: e.target.value })
+                      }
+                    />
+                  </label>
+                  <label>
+                    学期
+                    <select
+                      value={form.term}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          term: e.target.value as CourseIdentity["term"],
+                        })
+                      }
+                    >
+                      <option value="other">暂不指定</option>
+                      <option value="semester_1">第一学期</option>
+                      <option value="semester_2">第二学期</option>
+                      <option value="summer">暑期</option>
+                    </select>
+                  </label>
+                </fieldset>
+                {pending ? (
                   <button
                     type="button"
-                    disabled={busy || journalError || needsReview}
-                    onClick={() => void send(!(current?.hidden ?? false), true)}
+                    disabled={busy}
+                    onClick={() => void send(pending.hidden)}
                   >
-                    {current?.hidden ? "恢复显示" : "在课程页隐藏"}
+                    重新提交
                   </button>
-                </>
-              )}
-            </form>
-          )}
-        </>
-      )}
-      {preferences !== null && !pending && (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => setReload((n) => n + 1)}
-        >
-          重新读取课程管理状态
-        </button>
-      )}
-      {!journalReady && <p role="status">正在同步…</p>}
-      {journalError && (
-        <p role="alert">创建状态同步中，请刷新列表核对。</p>
-      )}
-      {message && <p role="status">{message}</p>}
-    </details>
+                ) : (
+                  <>
+                    <button
+                      type="submit"
+                      disabled={
+                        busy || journalError || needsReview || !form.name.trim()
+                      }
+                    >
+                      保存课程信息
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy || journalError || needsReview}
+                      onClick={() =>
+                        void send(!(current?.hidden ?? false), true)
+                      }
+                    >
+                      {current?.hidden ? "恢复显示" : "在课程页隐藏"}
+                    </button>
+                  </>
+                )}
+              </form>
+            )}
+          </>
+        )}
+        {preferences !== null && !pending && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => setReload((n) => n + 1)}
+          >
+            重新读取课程管理状态
+          </button>
+        )}
+        {!journalReady && <p role="status">正在同步…</p>}
+        {journalError && <p role="alert">创建状态同步中，请刷新列表核对。</p>}
+        {message && <p role="status">{message}</p>}
+      </DialogContent>
+    </Dialog>
   );
 }

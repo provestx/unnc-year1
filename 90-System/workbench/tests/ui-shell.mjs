@@ -78,7 +78,13 @@ test("loading, course, and navigation shells use the agreed presentation", () =>
   assert.match(status, /正在刷新…/);
   assert.match(calendar, /正在核对任务来源…/);
   assert.match(monitor, /正在读取练习情况…/);
-  assert.match(courses, /更多课程操作/);
+  assert.match(
+    source("../app/intake/CoursePreferencesPanel.tsx"),
+    /管理课程/,
+  );
+  assert.match(courses, /处理队列/);
+  assert.doesNotMatch(courses, /更多课程操作/);
+  assert.doesNotMatch(courses, /查看处理队列/);
   assert.match(materials, /这个课程还没有资料/);
   assert.match(materials, /查看资料/);
   assert.match(materials, /练习本资料/);

@@ -382,23 +382,23 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px 16px;
+  min-height: 44px;
   margin-bottom: 20px;
 }
 .course-toolbar-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
+  margin-left: auto;
 }
-@media (min-width: 768px) {
-  .course-toolbar-more,
-  .course-toolbar-more-panel {
-    display: contents;
-  }
-  .course-toolbar-more-toggle {
-    display: none;
-  }
+.course-toolbar-row > * {
+  flex: 0 0 auto;
+}
+.course-toolbar-row button {
+  min-height: 44px;
 }
 @media (max-width: 767px) {
   .course-browser-toolbar > h2 {
@@ -406,58 +406,17 @@
   }
   .course-toolbar-row {
     flex: 1 0 100%;
-  }
-  .course-toolbar-more {
-    position: relative;
-    margin-left: auto;
-  }
-  .course-toolbar-more-toggle {
-    width: 44px;
-    height: 44px;
-    font-size: 20px;
-  }
-  .course-toolbar-more-panel {
-    position: absolute;
-    right: 0;
-    top: calc(100% + 8px);
-    z-index: 20;
-    display: none;
-    flex-direction: column;
-    gap: 8px;
-    min-width: 220px;
-    padding: 12px;
-    border: 1px solid var(--border);
-    border-radius: var(--ui-card-radius, 12px);
-    background: var(--card, #fff);
-    box-shadow: var(--shadow-floating, 0 12px 32px #17233d22);
-  }
-  .course-toolbar-more-panel[data-open="true"] {
-    display: flex;
+    justify-content: flex-start;
   }
 }
 .course-browser-toolbar > h2 {
-  margin-right: auto;
+  margin: 0 auto 0 0;
   font-size: 20px;
+  line-height: 1.3;
 }
-.workspace .learning-page .course-browser-toolbar > .course-create-disclosure {
+.workspace .learning-page .course-browser-toolbar .course-create-disclosure {
   margin: 0;
-}
-.workspace
-  .learning-page
-  .course-browser-toolbar
-  > details.course-create-disclosure {
   border: 0;
-}
-.workspace
-  .learning-page
-  .course-browser-toolbar
-  > details.course-create-disclosure
-  > summary {
-  min-height: 40px;
-  padding: 8px 10px;
-}
-.course-browser-toolbar > details[open] {
-  flex-basis: 100%;
 }
 .course-switcher {
   display: flex;

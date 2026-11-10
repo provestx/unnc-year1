@@ -39,9 +39,14 @@ test("course editor preserves an uncertain operation and can hide then restore",
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
+  const chrome =
+    process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
+    process.env.CHROMIUM_EXECUTABLE ||
+    (fs.existsSync("/usr/bin/chromium")
+      ? "/usr/bin/chromium"
+      : "/usr/local/bin/google-chrome");
   const browser = await chromium.launch({
-    executablePath:
-      process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined,
+    executablePath: chrome,
     args: ["--no-sandbox"],
   });
   t.after(() => browser.close());
@@ -92,13 +97,13 @@ test("course editor preserves an uncertain operation and can hide then restore",
     });
   });
   await page.goto(`http://127.0.0.1:${server.address().port}`);
-  await page.getByText("管理课程信息与隐藏课程").click();
+  await page.getByRole("button", { name: "管理课程" }).click();
   await page.getByLabel("选择本人课程").selectOption(courseId);
   await page.getByLabel("课程名称").fill("Corrected");
   await page.getByRole("button", { name: "保存课程信息" }).click();
   await page.getByText(/保存未成功，当前内容已保留/).waitFor();
   await page.reload();
-  await page.getByText("管理课程信息与隐藏课程").click();
+  await page.getByRole("button", { name: "管理课程" }).click();
   await page.getByRole("button", { name: "重新提交" }).click();
   await page.getByText("已保存课程信息。").waitFor();
   assert.deepEqual(requests[1], requests[0]);
