@@ -31,8 +31,7 @@ export function compatibleTextParse(
 ): TextParseCheckpoint | null {
   if (!numberedPages(record)) return null;
   const checkpoint = record.textParse as
-    | (Partial<TextParseCheckpoint> & { totalPages?: number })
-    | undefined;
+    (Partial<TextParseCheckpoint> & { totalPages?: number }) | undefined;
   if (
     checkpoint?.originalSha256 &&
     checkpoint.originalSha256 !== record.original.serverSha256
@@ -64,6 +63,37 @@ export function compatibleTextParse(
   };
 }
 
+function textParseFingerprintMismatch(record: IntakeRecord): boolean {
+  const checkpoint = record.textParse as
+    | (Partial<TextParseCheckpoint> & { originalSha256?: string })
+    | undefined;
+  return (
+    typeof checkpoint?.originalSha256 === "string" &&
+    checkpoint.originalSha256 !== record.original.serverSha256
+  );
+}
+
+function uncheckpointedNumberedPages(record: IntakeRecord): boolean {
+  return (
+    numberedPages(record) &&
+    record.pages.length > 0 &&
+    compatibleTextParse(record) === null &&
+    boundedTotal(record.status.document?.unitCount) === null &&
+    !textParseFingerprintMismatch(record)
+  );
+}
+
+export function uncheckpointedParseProgress(
+  record: IntakeRecord,
+): { parsedPages: number; totalPages: number } | null {
+  if (!uncheckpointedNumberedPages(record)) return null;
+  const parsedPages = record.pages.length;
+  return {
+    parsedPages,
+    totalPages: Math.min(MAX_PAGES, parsedPages + 1),
+  };
+}
+
 export function incompleteTextParse(
   record: IntakeRecord,
 ): record is IntakeRecord & { textParse: TextParseCheckpoint } {
@@ -79,7 +109,13 @@ export function pendingTextParsePublish(
 }
 
 export function resumableTextParse(record: IntakeRecord): boolean {
-  return incompleteTextParse(record) || pendingTextParsePublish(record);
+  if (incompleteTextParse(record) || pendingTextParsePublish(record))
+    return true;
+  // Failed records from before textParse checkpoints still keep numbered
+  // pages. Resume from the next page instead of wiping them on 重新处理.
+  // A different original fingerprint means those pages belong to another
+  // file; restart from scratch instead of appending onto the new bytes.
+  return uncheckpointedNumberedPages(record);
 }
 
 export function nextTextParseWindow(
@@ -142,8 +178,7 @@ export function uniqueWarnings(
 export function unreadPageWarning(pages: readonly number[]): string {
   const numbers = [...new Set(pages)].sort((left, right) => left - right);
   const listed = numbers.slice(0, 50).join("、");
-  const extra =
-    numbers.length > 50 ? `，另有 ${numbers.length - 50} 页` : "";
+  const extra = numbers.length > 50 ? `，另有 ${numbers.length - 50} 页` : "";
   return `PDF 页面文字提取失败（第 ${listed} 页${extra}），请对照原件。`;
 }
 

@@ -14,6 +14,7 @@ import {
   queueActiveProgressNote,
   queueArchivedQuestionNote,
   queueCourseCaption,
+  queueFailedParseNote,
 } from "../../lib/intake/queue-presentation";
 
 import {
@@ -1807,6 +1808,9 @@ export function ProcessingQueue({
                             {item.errorCode && (
                               <small className="processing-code">
                                 状态代码：{item.errorCode}
+                                {queueFailedParseNote(item)
+                                  ? `，${queueFailedParseNote(item)}`
+                                  : ""}
                               </small>
                             )}
                             <div className="processing-item-actions">
