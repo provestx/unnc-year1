@@ -194,6 +194,7 @@ export class Stage2BoundaryError extends Error {
   constructor(
     readonly code: ErrorCode,
     readonly status = statusFor[code],
+    readonly reason?: "still-processing" | "state-changed",
   ) {
     super(code);
   }
@@ -1637,13 +1638,18 @@ async function dispatch(
           purpose: z.enum(["understanding"]).optional(),
         }),
       );
-      if (asked.purpose === "understanding" && materials.learningSourceSnapshot) {
+      if (
+        asked.purpose === "understanding" &&
+        materials.learningSourceSnapshot
+      ) {
         const snapshot = await materials.learningSourceSnapshot(
           principal,
           asked.materialVersionId,
         );
         return json(
-          snapshot?.understandingQuestions ?? snapshot?.initialQuestions ?? null,
+          snapshot?.understandingQuestions ??
+            snapshot?.initialQuestions ??
+            null,
         );
       }
       return json(

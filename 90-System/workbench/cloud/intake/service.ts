@@ -480,7 +480,13 @@ export class IntakeService implements IntakePort {
       allowPending,
     );
     if (status) return status;
-    throw new IntakeError("REVISION_CONFLICT", 409);
+    throw new IntakeError(
+      "REVISION_CONFLICT",
+      409,
+      false,
+      undefined,
+      "state-changed",
+    );
   }
   private next(
     previous: IntakeRecord,
@@ -2380,12 +2386,9 @@ export class IntakeService implements IntakePort {
           });
       }
       const resumingText = resumableTextParse(previous);
-      if (
-        !(
-          pendingTextParsePublish(previous) &&
-          previous.status.state === "parsing"
-        )
-      ) {
+      if (!(
+        pendingTextParsePublish(previous) && previous.status.state === "parsing"
+      )) {
         const parsing = this.next(previous, "parsing");
         if (!resumingText) parsing.parseAttempts += 1;
         parsing.workDeadline = new Date(
@@ -2483,7 +2486,11 @@ export class IntakeService implements IntakePort {
         };
       }
       while (!document) {
-        const window = nextTextParseWindow(pages.length, totalPages, windowPages);
+        const window = nextTextParseWindow(
+          pages.length,
+          totalPages,
+          windowPages,
+        );
         if (!window) break;
         if (progressed && this.now().getTime() >= roundDeadline) {
           if (!(await persistTextProgress(true))) return false;
@@ -2614,12 +2621,15 @@ export class IntakeService implements IntakePort {
           chunk.pdfAnnotations,
         );
         if (totalPages !== null && pages.length >= totalPages) {
-          if (!(await persistTextProgress(true))) return false;
-          if (
+          const yieldRound =
             largeDocument &&
             automaticChecks.length > 0 &&
-            this.now().getTime() >= roundDeadline
-          ) {
+            this.now().getTime() >= roundDeadline;
+          // Releasing the deadline here would complete the pending draft
+          // operation with a still-parsing receipt; the publish step below
+          // cannot update that completed row.
+          if (!(await persistTextProgress(yieldRound))) return false;
+          if (yieldRound) {
             await this.dispatch(previous);
             return true;
           }
@@ -3171,11 +3181,18 @@ export class IntakeService implements IntakePort {
         : undefined);
     if (reason)
       next.failureDiagnostic = { revision: next.status.revision, reason };
-    if (next.status.modelJob?.state === "running")
+    if (
+      next.status.modelJob?.state === "running" ||
+      (next.status.modelJob?.intent === "recall_questions" &&
+        next.status.modelJob.state === "queued")
+    )
       next.status.modelJob = {
         ...next.status.modelJob,
         state:
-          this.options.provider.mode === "approved_live" ? "unknown" : "failed",
+          next.status.modelJob.state === "running" &&
+          this.options.provider.mode === "approved_live"
+            ? "unknown"
+            : "failed",
         revision: next.status.revision,
       };
     if (previous.status.state !== "committed") {
@@ -3351,10 +3368,14 @@ export class IntakeService implements IntakePort {
     );
     if (!source || source.receipt.materialVersionId !== input.materialVersionId)
       throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+    const live = current.status.modelJob;
     const status =
-      operation.state === "complete"
-        ? validatedStatus(operation.receipt, owner, operation.intakeId)
-        : this.statusSnapshot(current);
+      live?.operationId === input.operationId &&
+      live.intent === "recall_questions"
+        ? this.statusSnapshot(current)
+        : operation.state === "complete"
+          ? validatedStatus(operation.receipt, owner, operation.intakeId)
+          : this.statusSnapshot(current);
     const job = status.modelJob;
     if (
       status.receipt?.materialVersionId !== input.materialVersionId ||
@@ -3754,17 +3775,32 @@ export class IntakeService implements IntakePort {
       return this.regenerateQuestionsStatus(principal, input);
     return clone(next.status);
   }
-  async runPendingQuestionBatches(dryRun = true): Promise<readonly string[]> {
+  async runPendingQuestionBatches(
+    dryRun = true,
+    scope?: { ownerId: string; intakeId: string },
+  ): Promise<readonly string[]> {
+    const scoped = Boolean(scope);
     const row = await this.options.repository.db
       .prepare(
-        `SELECT intake_id,owner_id,payload FROM material_intakes
+        scoped
+          ? `SELECT intake_id,owner_id,payload FROM material_intakes
+      WHERE intake_id=? AND owner_id=? AND state='committed' AND json_valid(payload) AND json_type(payload,'$.textBatches')='object'
+      AND json_extract(payload,'$.status.modelJob.intent')='recall_questions'
+      AND (json_extract(payload,'$.status.modelJob.state') IN ('queued','unknown') OR
+        (json_extract(payload,'$.status.modelJob.state')='running' AND json_extract(payload,'$.workDeadline')<=?))
+      LIMIT 1`
+          : `SELECT intake_id,owner_id,payload FROM material_intakes
       WHERE state='committed' AND json_valid(payload) AND json_type(payload,'$.textBatches')='object'
       AND json_extract(payload,'$.status.modelJob.intent')='recall_questions'
       AND (json_extract(payload,'$.status.modelJob.state') IN ('queued','unknown') OR
         (json_extract(payload,'$.status.modelJob.state')='running' AND json_extract(payload,'$.workDeadline')<=?))
       ORDER BY json_extract(payload,'$.touchedAt'), intake_id LIMIT 1`,
       )
-      .bind(this.timestamp())
+      .bind(
+        ...(scoped
+          ? [scope!.intakeId, scope!.ownerId, this.timestamp()]
+          : [this.timestamp()]),
+      )
       .first<{ intake_id: string; owner_id: string; payload: string }>();
     if (!row) return [];
     if (dryRun) return [row.intake_id];
@@ -3791,6 +3827,18 @@ export class IntakeService implements IntakePort {
       else await this.recoverQuestions(actor.principal, input, true);
     } catch (error) {
       logIntakeFailure("intake_background", error, row.intake_id);
+      try {
+        const current = await this.options.repository.load(row.intake_id);
+        const job = current?.status.modelJob;
+        if (
+          current &&
+          job?.intent === "recall_questions" &&
+          job.state === "running"
+        )
+          await this.fail(current, error);
+      } catch (persistError) {
+        logIntakeFailure("intake_background", persistError, row.intake_id);
+      }
     } finally {
       // Rotate an unmodified row behind other work. The full-payload CAS
       // preserves concurrent progress, receipts and leases; it changes no
@@ -6047,7 +6095,13 @@ export class IntakeService implements IntakePort {
           previous.status.intakeId,
         ))
       )
-        throw new IntakeError("REVISION_CONFLICT", 409);
+        throw new IntakeError(
+          "REVISION_CONFLICT",
+          409,
+          false,
+          undefined,
+          "still-processing",
+        );
       const original = await this.options.repository.original(
         previous.original.originalId,
       );
@@ -6070,9 +6124,10 @@ export class IntakeService implements IntakePort {
     const restartLeaseChecks = restartFailedParse
       ? [
           {
-            sql: `SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM workbench_snapshot WHERE id=? AND json_valid(payload) AND julianday(json_extract(payload,'$.until'))>julianday('now')) THEN 1 ELSE 0 END`,
+            sql: `SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM workbench_snapshot WHERE id=? AND json_valid(payload) AND json_extract(payload,'$.until')>?) THEN 1 ELSE 0 END`,
             bindings: [
               `${AUTOMATIC_TASK_LEASE_PREFIX}${previous.status.intakeId}`,
+              this.timestamp(),
             ],
           },
         ]

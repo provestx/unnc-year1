@@ -49,14 +49,36 @@ export function queueActiveProgressNote(item: {
   return null;
 }
 
+export function queueArchivedQuestionNote(item: {
+  state: string;
+  questionGeneration?: {
+    state: string;
+    questionCount?: number;
+  };
+}): string | null {
+  if (item.state !== "archived" || !item.questionGeneration) return null;
+  if (item.questionGeneration.state === "queued") return "练习题排队生成中。";
+  if (item.questionGeneration.state === "running") return "正在生成练习题。";
+  if (item.questionGeneration.state === "complete") {
+    const count = item.questionGeneration.questionCount;
+    return Number.isSafeInteger(count) && count
+      ? `已完成 ${count} 题。`
+      : "练习题已生成。";
+  }
+  if (item.questionGeneration.state === "failed")
+    return "练习题生成失败。请打开资料查看原因和下一步。";
+  if (item.questionGeneration.state === "unknown")
+    return "练习题生成结果待确认。查看进度不会重复生成。";
+  return null;
+}
+
 export function queueCourseCaption(
   courses: readonly { courseId: string; name: string }[],
   item: { courseId: string; courseName: string },
 ): string {
   const current =
     courses.find(
-      (course) =>
-        course.courseId.toLowerCase() === item.courseId.toLowerCase(),
+      (course) => course.courseId.toLowerCase() === item.courseId.toLowerCase(),
     )?.name ?? item.courseName;
   return current === item.courseName
     ? current

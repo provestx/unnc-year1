@@ -147,9 +147,10 @@ export function intakeRecordFacts(record: IntakeRecord) {
       ? intakeFailureDiagnosticSchema.safeParse(record.failureDiagnostic.reason)
       : null;
   const pageTextsOmitted =
-    (record as IntakeRecord & { pageTextsOmitted?: boolean }).pageTextsOmitted ===
-    true;
-  const storedEmptyPages = record.textParse?.emptyPages ?? record.emptyPageCount;
+    (record as IntakeRecord & { pageTextsOmitted?: boolean })
+      .pageTextsOmitted === true;
+  const storedEmptyPages =
+    record.textParse?.emptyPages ?? record.emptyPageCount;
   const coverage =
     document?.mediaType === "application/pdf" &&
     document.unitCount !== null &&
@@ -317,6 +318,36 @@ export function automaticQueueItem(
     ...intakeRecordFacts(record),
     ...(state === "needs_review" && record.draft
       ? { reviewWarningCount: record.draft.value.warnings.length }
+      : {}),
+    ...(state === "archived" &&
+    record.status.modelJob?.intent === "recall_questions"
+      ? {
+          questionGeneration: {
+            state:
+              record.status.modelJob.state === "cancelled"
+                ? "failed"
+                : record.status.modelJob.state === "queued" ||
+                    record.status.modelJob.state === "running" ||
+                    record.status.modelJob.state === "complete" ||
+                    record.status.modelJob.state === "failed" ||
+                    record.status.modelJob.state === "unknown"
+                  ? record.status.modelJob.state
+                  : "unknown",
+            ...(record.status.modelJob.state === "complete"
+              ? {
+                  questionCount:
+                    record.draft?.value.recallQuestions?.length ||
+                    record.status.generatedQuestions?.questions.length ||
+                    undefined,
+                }
+              : {}),
+            ...((record.status.modelJob.state === "failed" ||
+              record.status.modelJob.state === "unknown") &&
+            record.status.failure?.code
+              ? { errorCode: record.status.failure.code }
+              : {}),
+          },
+        }
       : {}),
   });
 }

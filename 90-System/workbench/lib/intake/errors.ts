@@ -26,6 +26,7 @@ export class IntakeError extends Error {
       | "parser_engine"
       | "model_not_sent"
       | "source_unavailable",
+    public readonly reason?: "still-processing" | "state-changed",
   ) {
     super(code);
     this.name = "IntakeError";

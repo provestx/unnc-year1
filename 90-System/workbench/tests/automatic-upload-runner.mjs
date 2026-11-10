@@ -250,7 +250,10 @@ for (const runtime of ["SQLite", "D1"]) {
     };
     failed.parseAttempts = 3;
     await f.persist(failed);
-    assert.equal((await f.repository.automaticCandidates(new Date())).length, 0);
+    assert.equal(
+      (await f.repository.automaticCandidates(new Date())).length,
+      0,
+    );
     const input = {
       contractVersion: "unnc-stage2-v1",
       operationId: crypto.randomUUID(),
@@ -296,7 +299,10 @@ for (const runtime of ["SQLite", "D1"]) {
       },
     });
     assert.equal(again.status, 409);
-    assert.equal((await f.repository.load(uploaded.intakeId)).status.state, "awaiting_confirmation");
+    assert.equal(
+      (await f.repository.load(uploaded.intakeId)).status.state,
+      "awaiting_confirmation",
+    );
   });
 
   test(`${runtime}: live automatic lease blocks a second from-scratch reread`, async (t) => {
@@ -341,6 +347,7 @@ for (const runtime of ["SQLite", "D1"]) {
       },
     });
     assert.equal(rejected.status, 409);
+    assert.equal((await rejected.json()).error.reason, "still-processing");
     assert.deepEqual(await f.repository.load(uploaded.intakeId), before);
     assert.equal(f.calls(), 0);
   });
@@ -510,7 +517,93 @@ for (const runtime of ["SQLite", "D1"]) {
       },
     });
     assert.equal(rejected.status, 409);
+    assert.equal((await rejected.json()).error.reason, "still-processing");
     assert.deepEqual(await f.repository.load(uploaded.intakeId), before);
+    assert.equal(f.calls(), 0);
+  });
+
+  test(`${runtime}: expired task snapshot and payload lease do not block reread`, async (t) => {
+    const f = await setup(t, runtime, {
+      parser: {
+        async parse() {
+          throw new f.api.IntakeError(
+            "UNAVAILABLE",
+            503,
+            true,
+            "parser_timeout",
+          );
+        },
+      },
+    });
+    const uploaded = await f.upload(false);
+    await f.runAutomatic();
+    const failed = await f.repository.load(uploaded.intakeId);
+    const until = new Date(Date.now() - 1000).toISOString();
+    failed.autoProcess.lease = {
+      token: crypto.randomUUID(),
+      until,
+      runnerToken: crypto.randomUUID(),
+    };
+    await f.persist(failed);
+    await f.run(
+      "INSERT INTO workbench_snapshot(id,payload) VALUES(?,?)",
+      `automatic-upload-task:v1:${failed.status.intakeId}`,
+      JSON.stringify({
+        schemaVersion: "automatic-upload-runner-v1",
+        token: failed.autoProcess.lease.runnerToken,
+        until,
+      }),
+    );
+    const accepted = await f.call(ALICE, "/intake/enqueue", {
+      method: "POST",
+      input: {
+        contractVersion: "unnc-stage2-v1",
+        operationId: crypto.randomUUID(),
+        intakeId: uploaded.intakeId,
+        expectedRevision: failed.status.revision,
+        autoProcess: { courseId: COURSE_ID, generateExercises: false },
+      },
+    });
+    assert.equal(accepted.status, 200, await accepted.clone().text());
+    const queued = await f.repository.load(uploaded.intakeId);
+    assert.equal(queued.status.state, "validating");
+    assert.equal(queued.autoProcess.state, "queued");
+    assert.equal(queued.autoProcess.lease, null);
+    assert.equal(f.calls(), 0);
+  });
+
+  test(`${runtime}: stale expected revision says the record changed`, async (t) => {
+    const f = await setup(t, runtime, {
+      parser: {
+        async parse() {
+          throw new f.api.IntakeError(
+            "UNAVAILABLE",
+            503,
+            true,
+            "parser_timeout",
+          );
+        },
+      },
+    });
+    const uploaded = await f.upload(false);
+    await f.runAutomatic();
+    const failed = await f.repository.load(uploaded.intakeId);
+    const rejected = await f.call(ALICE, "/intake/enqueue", {
+      method: "POST",
+      input: {
+        contractVersion: "unnc-stage2-v1",
+        operationId: crypto.randomUUID(),
+        intakeId: uploaded.intakeId,
+        expectedRevision: "not-the-current-revision",
+        autoProcess: { courseId: COURSE_ID, generateExercises: false },
+      },
+    });
+    assert.equal(rejected.status, 409);
+    assert.equal((await rejected.json()).error.reason, "state-changed");
+    assert.equal(
+      (await f.repository.load(uploaded.intakeId)).status.revision,
+      failed.status.revision,
+    );
     assert.equal(f.calls(), 0);
   });
 
@@ -620,9 +713,18 @@ test("two files for one account and one file for another all advance in one swee
   const a2 = await f.upload(true, COURSE_ID, ALICE);
   const b1 = await f.upload(true, COURSE_ID, BOB);
   await f.runAutomatic();
-  assert.equal((await f.repository.load(a1.intakeId)).status.state, "committed");
-  assert.equal((await f.repository.load(a2.intakeId)).status.state, "committed");
-  assert.equal((await f.repository.load(b1.intakeId)).status.state, "committed");
+  assert.equal(
+    (await f.repository.load(a1.intakeId)).status.state,
+    "committed",
+  );
+  assert.equal(
+    (await f.repository.load(a2.intakeId)).status.state,
+    "committed",
+  );
+  assert.equal(
+    (await f.repository.load(b1.intakeId)).status.state,
+    "committed",
+  );
   assert.equal(f.calls(), 3);
 });
 
@@ -2164,9 +2266,14 @@ for (const runtime of ["SQLite", "D1"]) {
   test(`${runtime}: candidate selection rotates across owners instead of draining one account`, async (t) => {
     const f = await setup(t, runtime);
     const alice = [];
-    for (let i = 0; i < 3; i++) alice.push(await f.upload(false, COURSE_ID, ALICE));
+    for (let i = 0; i < 3; i++)
+      alice.push(await f.upload(false, COURSE_ID, ALICE));
     const bob = await f.upload(false, COURSE_ID, BOB);
-    const selected = await f.repository.automaticCandidates(new Date(), 2, false);
+    const selected = await f.repository.automaticCandidates(
+      new Date(),
+      2,
+      false,
+    );
     const ids = selected.map((record) => record.status.intakeId);
     assert.equal(selected.length, 2);
     assert.ok(ids.includes(alice[0].intakeId));
@@ -2192,7 +2299,10 @@ for (const runtime of ["SQLite", "D1"]) {
         )
         .run();
     }
-    assert.equal(await f.api.acquireAutomaticTask(f.DB, crypto.randomUUID()), null);
+    assert.equal(
+      await f.api.acquireAutomaticTask(f.DB, crypto.randomUUID()),
+      null,
+    );
   });
 
   test(`${runtime}: runner return after timeout is not proof provider work ended`, async (t) => {
@@ -2969,6 +3079,48 @@ test("an automatically archived upload without exercises can generate them later
   assert.equal(status.modelJob.state, "complete", JSON.stringify(status));
   assert.ok(status.draft.value.recallQuestions.length);
   assert.equal(f.calls(), before + 1);
+});
+
+test("archived original-only queue items show later question generation", async (t) => {
+  const f = await setup(t, "SQLite");
+  const uploaded = await f.upload(false);
+  await f.runAutomatic();
+  const ready = await f.repository.load(uploaded.intakeId);
+  const confirmed = await f.call(ALICE, "/intake/confirm", {
+    method: "POST",
+    input: f.confirmation(ready.status),
+  });
+  assert.equal(confirmed.status, 200, await confirmed.clone().text());
+  const committed = await f.repository.load(uploaded.intakeId);
+  const queuedRecord = structuredClone(committed);
+  queuedRecord.status.modelJob = {
+    operationId: crypto.randomUUID(),
+    state: "queued",
+    intent: "recall_questions",
+    revision: queuedRecord.status.revision,
+    attempt: queuedRecord.status.attempt,
+  };
+  const waitingItem = f.api.automaticQueueItem(queuedRecord);
+  assert.equal(waitingItem.state, "archived");
+  assert.equal(waitingItem.questionGeneration?.state, "queued");
+  const generated = await f.call(ALICE, "/materials/regenerate-questions", {
+    method: "POST",
+    headers: { "X-Workbench-Question-Status": "question-status-v3" },
+    input: {
+      contractVersion: "unnc-stage2-v1",
+      operationId: crypto.randomUUID(),
+      materialVersionId: committed.status.receipt.materialVersionId,
+    },
+  });
+  assert.equal(generated.status, 200, await generated.clone().text());
+  const done = await f.repository.load(uploaded.intakeId);
+  const doneItem = f.api.automaticQueueItem(done);
+  assert.equal(doneItem.state, "archived");
+  assert.equal(doneItem.questionGeneration?.state, "complete");
+  assert.equal(
+    doneItem.questionGeneration?.questionCount,
+    done.draft.value.recallQuestions.length,
+  );
 });
 
 for (const runtime of ["SQLite", "D1"])

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   queueActiveProgressNote,
+  queueArchivedQuestionNote,
   queueCourseCaption,
   queueParseProgressNote,
 } from "../lib/intake/queue-presentation.ts";
@@ -15,7 +16,10 @@ test("queue parse copy names the current window instead of restarting from page 
     queueParseProgressNote(32, 36),
     "正在读取第 33 页，已完成 32/36 页",
   );
-  assert.equal(queueParseProgressNote(36, 36), "文字已读完（共 36 页），正在保存");
+  assert.equal(
+    queueParseProgressNote(36, 36),
+    "文字已读完（共 36 页），正在保存",
+  );
   assert.equal(
     queueParseProgressNote(768, 769),
     "正在读取第 769 页，已完成 768/769 页",
@@ -108,6 +112,45 @@ test("queue notes keep parse windows and do not restart recognize copy", () => {
       parseProgress: { parsedPages: 8, totalPages: 36 },
     }),
     null,
+  );
+});
+
+test("archived queue notes name question generation progress", () => {
+  assert.equal(queueArchivedQuestionNote({ state: "archived" }), null);
+  assert.equal(
+    queueArchivedQuestionNote({
+      state: "archived",
+      questionGeneration: { state: "queued" },
+    }),
+    "练习题排队生成中。",
+  );
+  assert.equal(
+    queueArchivedQuestionNote({
+      state: "archived",
+      questionGeneration: { state: "running" },
+    }),
+    "正在生成练习题。",
+  );
+  assert.equal(
+    queueArchivedQuestionNote({
+      state: "archived",
+      questionGeneration: { state: "complete", questionCount: 6 },
+    }),
+    "已完成 6 题。",
+  );
+  assert.equal(
+    queueArchivedQuestionNote({
+      state: "archived",
+      questionGeneration: { state: "failed" },
+    }),
+    "练习题生成失败。请打开资料查看原因和下一步。",
+  );
+  assert.equal(
+    queueArchivedQuestionNote({
+      state: "archived",
+      questionGeneration: { state: "unknown" },
+    }),
+    "练习题生成结果待确认。查看进度不会重复生成。",
   );
 });
 

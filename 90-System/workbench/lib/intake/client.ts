@@ -140,6 +140,7 @@ const errorSchema = z
         code: z.enum(errorCodes),
         retryable: z.boolean(),
         requestId: z.string().min(1).max(200),
+        reason: z.enum(["still-processing", "state-changed"]).optional(),
       })
       .strict(),
   })
@@ -197,6 +198,7 @@ export class IntakeClientError extends Error {
     readonly uploadIssue?: UploadInputIssue,
     readonly requestId?: string,
     readonly uploadResource?: UploadResourceDiagnostic,
+    readonly reason?: "still-processing" | "state-changed",
   ) {
     super(code);
     this.name = "IntakeClientError";
@@ -423,6 +425,7 @@ export function createIntakeClient(
         undefined,
         parsed.data.error.requestId,
         trustedResource,
+        parsed.data.error.reason,
       );
     }
     return value;
