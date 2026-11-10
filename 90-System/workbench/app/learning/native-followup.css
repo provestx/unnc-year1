@@ -1,3 +1,5 @@
+@import "../study-atelier.css";
+
 .native-followup {
   /* The immersive portal uses the same paper tokens as the workbench. */
   --background: var(--academic-paper);
@@ -12,9 +14,9 @@
   --ring: var(--academic-ring);
   --destructive: #bd343f;
   min-width: 0;
-  padding: clamp(14px, 3vw, 24px);
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  padding: clamp(16px, 3vw, 28px);
+  border: 1px solid var(--atelier-rule, var(--border));
+  border-radius: var(--atelier-radius, 18px);
   background: var(--card);
   color: var(--foreground);
   line-height: 1.75;
@@ -84,11 +86,13 @@
   margin-block: 16px;
 }
 .native-followup :is(.followup-prompt, .followup-answer) {
-  padding: 14px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--background);
+  padding: 16px 18px;
+  border: 1px solid var(--atelier-rule, var(--border));
+  border-radius: 16px;
+  background: var(--atelier-inset, var(--background));
   white-space: pre-wrap;
+  font-size: 15px;
+  line-height: 1.7;
 }
 .native-followup [role="alert"] {
   color: var(--destructive, #bd343f);
@@ -154,12 +158,25 @@
 
 .native-followup .followup-header h3 {
   margin-top: 0;
-  font-size: clamp(1.2rem, 4vw, 1.5rem);
+  font-size: clamp(22px, 4vw, 26px);
+  font-weight: 650;
+  letter-spacing: -0.02em;
 }
 .native-followup .followup-header p {
   color: var(--muted-foreground);
-  margin-bottom: 16px;
-  font-size: 0.875rem;
+  margin-bottom: 12px;
+  font-size: 15px;
+  line-height: 1.7;
+}
+.native-followup .followup-progress-meta {
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border-left: var(--atelier-track, 3px solid var(--academic-primary));
+  border-radius: 0 12px 12px 0;
+  background: var(--atelier-inset, var(--academic-ice));
+  color: var(--academic-ink);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
 .native-followup .followup-meta {
   color: var(--muted-foreground);

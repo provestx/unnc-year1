@@ -13,12 +13,25 @@ export type ReviewEvidenceEvent = {
     | "failed";
   condition: "unknown" | "independent" | "hinted";
 };
+export type ReviewQueueItem = {
+  id: string;
+  date: string;
+  originalDate?: string;
+  kind?: string;
+  reason?: string;
+  source?: string;
+  materialVersionId?: string;
+  minutes?: number;
+};
 export function projectReview(
   events: readonly ReviewEvidenceEvent[],
 ): { date: string; reason: string; evidenceId: string; stage: number } | null;
-export function selectDailyReviews<
-  T extends { id: string; date: string; kind: string; minutes: number },
->(
+export function reviewKindFromReason(reason: string | undefined | null): string;
+export function orderReviewQueue<T extends ReviewQueueItem>(
+  items: readonly T[],
+  today: string,
+): T[];
+export function selectDailyReviews<T extends ReviewQueueItem>(
   items: readonly T[],
   today: string,
   maxItems?: number,

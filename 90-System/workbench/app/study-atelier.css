@@ -7,7 +7,10 @@
 .material-actions-card,
 .stage2-workspace:not([data-presentation="home"]) .practice-root-entry,
 .stage2-workspace:not([data-presentation="home"]) #owned-material-library,
-.stage2-workspace:not([data-presentation="home"]) .stage2-empty-action {
+.stage2-workspace:not([data-presentation="home"]) .stage2-empty-action,
+.course-monitor,
+.review-schedule,
+.native-followup {
   --atelier-radius: 18px;
   --atelier-rule: color-mix(
     in srgb,
@@ -29,7 +32,10 @@
 .stage2-workspace:not([data-presentation="home"])
   .practice-root-entry
   :is(h2, h3),
-.stage2-workspace:not([data-presentation="home"]) .material-library-heading h3 {
+.stage2-workspace:not([data-presentation="home"]) .material-library-heading h3,
+.course-monitor :is(h2, h3),
+.review-schedule :is(h2, h3),
+.native-followup :is(h2, h3) {
   letter-spacing: -0.02em;
 }
 
@@ -43,8 +49,23 @@
 .stage2-workspace:not([data-presentation="home"])
   #owned-material-library
   button,
-.stage2-workspace:not([data-presentation="home"]) .stage2-empty-action button {
+.stage2-workspace:not([data-presentation="home"]) .stage2-empty-action button,
+.course-monitor button,
+.review-schedule button,
+.native-followup button,
+.native-followup .followup-next-link {
   min-height: 44px;
+}
+
+.course-monitor .atelier-kicker,
+.review-schedule .atelier-kicker,
+.native-followup .atelier-kicker,
+.practice-root-entry[aria-label="精细追问首页"] .atelier-kicker {
+  margin: 0 0 8px;
+  color: var(--academic-muted);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.12em;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -56,7 +77,9 @@
   .material-actions-card .material-fixed-actions button:hover:not(:disabled),
   .stage2-workspace:not([data-presentation="home"])
     .practice-root-entry
-    button:hover:not(:disabled) {
+    button:hover:not(:disabled),
+  .review-schedule button:hover:not(:disabled),
+  .native-followup button:hover:not(:disabled) {
     transform: translateY(-1px);
     transition:
       transform 180ms ease-out,
@@ -82,9 +105,13 @@
   .stage2-workspace:not([data-presentation="home"])
     .practice-root-entry
     button:is(:hover, :active),
-  .stage2-workspace:not([data-presentation="home"])
-    .stage2-empty-action
-    button {
+  .stage2-workspace:not([data-presentation="home"]) .stage2-empty-action button,
+  .course-monitor button,
+  .review-schedule button,
+  .review-schedule button:is(:hover, :active),
+  .native-followup button,
+  .native-followup button:is(:hover, :active),
+  .native-followup .followup-waiting {
     transition: none;
     transform: none;
     animation: none;
@@ -99,7 +126,10 @@
   .material-actions-card,
   .stage2-workspace:not([data-presentation="home"]) .practice-root-entry,
   .stage2-workspace:not([data-presentation="home"]) #owned-material-library,
-  .stage2-workspace:not([data-presentation="home"]) .stage2-empty-action {
+  .stage2-workspace:not([data-presentation="home"]) .stage2-empty-action,
+  .review-schedule,
+  .native-followup,
+  .course-monitor .review-due {
     min-width: 0;
     max-width: 100%;
     overflow-x: hidden;

@@ -2,6 +2,13 @@
 // Inputs must be persisted, source-verified evidence supplied by the server.
 const intervals = [3, 7, 14, 30];
 const isoDay = /^\d{4}-\d{2}-\d{2}$/;
+const KIND_RANK = {
+  dont_know: 0,
+  incorrect: 0,
+  hinted: 1,
+  partial: 1,
+  other: 2,
+};
 function validDay(day) {
   if (typeof day !== "string" || !isoDay.test(day)) return false;
   const date = new Date(`${day}T00:00:00Z`);
@@ -11,6 +18,79 @@ function addDays(day, days) {
   const date = new Date(`${day}T00:00:00Z`);
   date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
+}
+function dayDiff(from, to) {
+  return Math.round(
+    (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) /
+      86400000,
+  );
+}
+/** Map persisted suggestion copy onto the queue's coarse weakness rank. */
+export function reviewKindFromReason(reason) {
+  if (typeof reason !== "string") return "other";
+  if (reason.includes("不会")) return "dont_know";
+  if (reason.includes("没有答对")) return "incorrect";
+  if (reason.includes("提示")) return "hinted";
+  if (reason.includes("遗漏")) return "partial";
+  return "other";
+}
+function sourceKey(item) {
+  return item.source || item.materialVersionId || "";
+}
+function dueDay(item) {
+  return item.originalDate && validDay(item.originalDate)
+    ? item.originalDate
+    : item.date;
+}
+function kindOf(item) {
+  return item.kind && KIND_RANK[item.kind] !== undefined
+    ? item.kind
+    : reviewKindFromReason(item.reason);
+}
+function compareReviewPriority(a, b, today) {
+  const aDue = dueDay(a);
+  const bDue = dueDay(b);
+  const aOverdue = validDay(aDue) && aDue <= today ? dayDiff(aDue, today) : -1;
+  const bOverdue = validDay(bDue) && bDue <= today ? dayDiff(bDue, today) : -1;
+  return (
+    bOverdue - aOverdue ||
+    (KIND_RANK[kindOf(a)] ?? 2) - (KIND_RANK[kindOf(b)] ?? 2) ||
+    aDue.localeCompare(bDue) ||
+    String(a.id).localeCompare(String(b.id))
+  );
+}
+function interleaveBySource(items) {
+  const groups = new Map();
+  const order = [];
+  for (const item of items) {
+    const key = sourceKey(item);
+    if (!groups.has(key)) {
+      groups.set(key, []);
+      order.push(key);
+    }
+    groups.get(key).push(item);
+  }
+  const selected = [];
+  while (selected.length < items.length) {
+    let progressed = false;
+    for (const key of order) {
+      const next = groups.get(key).shift();
+      if (!next) continue;
+      selected.push(next);
+      progressed = true;
+    }
+    if (!progressed) break;
+  }
+  return selected;
+}
+/**
+ * Overdue (older first) and weaker items before later/stronger ones, then
+ * round-robin across sources so one material does not fill the front.
+ */
+export function orderReviewQueue(items, today) {
+  if (!validDay(today)) throw new Error("Invalid daily review limits");
+  const ranked = [...items].sort((a, b) => compareReviewPriority(a, b, today));
+  return interleaveBySource(ranked);
 }
 /** Project one source-version/question's immutable evidence in chronological order. */
 export function projectReview(events) {
@@ -96,15 +176,10 @@ export function selectDailyReviews(
     maxMinutes <= 0
   )
     throw new Error("Invalid daily review limits");
-  const priority = { dont_know: 0, incorrect: 0, partial: 1, other: 2 };
-  const due = items
-    .filter((item) => validDay(item.date) && item.date <= today)
-    .sort(
-      (a, b) =>
-        a.date.localeCompare(b.date) ||
-        (priority[a.kind] ?? 2) - (priority[b.kind] ?? 2) ||
-        a.id.localeCompare(b.id),
-    );
+  const due = orderReviewQueue(
+    items.filter((item) => validDay(item.date) && item.date <= today),
+    today,
+  );
   const selected = [],
     deferred = [];
   let minutes = 0;

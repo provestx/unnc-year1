@@ -1585,10 +1585,20 @@ function BoundFollowupPanel({
                 {backLabel}
               </button>
             )}
+            <p className="atelier-kicker">精细追问</p>
             <h3 ref={preparationHeading} tabIndex={-1}>
               一次弄懂一个小问题
             </h3>
             <p>先自己解释，再看反馈、补答。每次只专注当前一问。</p>
+            <p className="followup-progress-meta">
+              {session
+                ? `当前进度：第 ${step} / 4 步`
+                : loaded
+                  ? materialVersionId
+                    ? `已选课件 · ${materialCandidates.length} 个可追问`
+                    : "选好课程后，只列出有题的课件，不会自动勾选"
+                  : "先选课程，再选有题的课件"}
+            </p>
           </header>
           <ol className="followup-steps" aria-label="追问流程">
             {["看问题", "自己作答", "看反馈", "继续追问"].map(

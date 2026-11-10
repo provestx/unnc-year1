@@ -204,10 +204,17 @@ const server = http.createServer(async (req, res) => {
     const body = text ? JSON.parse(text) : null;
     calls.push({ path: url.pathname, body, method: req.method });
     const json = (value, status = 200) => {
-      res.writeHead(status, {
+      const headers = {
         "Content-Type": "application/json",
         "Cache-Control": "private, no-store",
-      });
+      };
+      if (req.headers["x-workbench-read-scope"] === "1") {
+        headers["X-Workbench-Read-Owner"] = owner;
+        headers["X-Workbench-Read-Grant"] = encodeURIComponent(
+          principal.grantRevision,
+        );
+      }
+      res.writeHead(status, headers);
       res.end(JSON.stringify(value));
     };
     if (url.pathname.endsWith("/monitor"))
@@ -215,7 +222,16 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname.endsWith("/courses"))
       return json({
         contractVersion: version,
-        courses: [{ courseId: course, name: "微积分", code: "CALC" }],
+        courses: [
+          {
+            courseId: course,
+            academicYear: "2026-2027",
+            term: "semester_1",
+            name: "微积分",
+            code: "CALC",
+            aliases: [],
+          },
+        ],
       });
     if (url.pathname.endsWith("/review-task"))
       return json({ contractVersion: version, source, sessionId: session });
@@ -258,6 +274,8 @@ const server = http.createServer(async (req, res) => {
           ],
         },
       });
+    if (url.pathname.endsWith("/review-attempt"))
+      return json({ sessionId: null });
     if (url.pathname.endsWith("/review-target"))
       return json({ contractVersion: version, source, sessionId: session });
     if (url.pathname.endsWith("/session"))
@@ -384,6 +402,15 @@ try {
     const monitorBefore = calls.length;
     await page.goto(origin + "/monitor");
     const panel = page.getByRole("region", { name: "掌握情况", exact: true });
+    await panel
+      .getByRole("button", { name: "查看课程情况", exact: true })
+      .click();
+    await panel
+      .getByRole("button", { name: "查看课件情况", exact: true })
+      .click();
+    await panel
+      .getByRole("button", { name: "全部题目 (2)", exact: true })
+      .click();
     await panel
       .getByText("已作答 1 / 2 题 · 尚未练习 1 题", { exact: true })
       .waitFor();
