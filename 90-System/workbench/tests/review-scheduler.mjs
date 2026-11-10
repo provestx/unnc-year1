@@ -106,16 +106,16 @@ test("queue ranks longer overdue and weaker items first, then interleaves source
   ];
   assert.deepEqual(
     orderReviewQueue(items, "2026-10-13").map((item) => item.id),
-    ["a-old-weak", "b-old-partial", "a-old-ok", "a-fresh"],
+    ["a-old-weak", "a-fresh", "b-old-partial", "a-old-ok"],
   );
   const daily = selectDailyReviews(items, "2026-10-13", 3, 25);
   assert.deepEqual(
     daily.selected.map((item) => item.id),
-    ["a-old-weak", "b-old-partial", "a-old-ok"],
+    ["a-old-weak", "a-fresh", "b-old-partial"],
   );
   assert.deepEqual(
     daily.deferred.map((item) => item.id),
-    ["a-fresh"],
+    ["a-old-ok"],
   );
   const shuffled = [items[3], items[2], items[0], items[1]];
   assert.deepEqual(
@@ -129,4 +129,79 @@ test("reason copy maps onto weakness ranks used by the queue", () => {
   assert.equal(reviewKindFromReason("上次有遗漏"), "partial");
   assert.equal(reviewKindFromReason("上次使用了提示，需要独立确认"), "hinted");
   assert.equal(reviewKindFromReason("到了建议复习时间"), "other");
+});
+test("overdue and weak items stay ahead of source rotation, including 不会", () => {
+  const items = [
+    {
+      id: "seminar-carried-older",
+      date: "2026-11-10",
+      originalDate: "2026-10-20",
+      reason: "到了建议复习时间",
+      source: "seminar",
+      minutes: 2.5,
+    },
+    {
+      id: "e2e-uncarried",
+      date: "2026-11-10",
+      originalDate: "2026-10-28",
+      reason: "到了建议复习时间",
+      source: "e2e",
+      minutes: 2.5,
+    },
+    {
+      id: "seminar-carried-newer",
+      date: "2026-11-10",
+      originalDate: "2026-10-22",
+      reason: "到了建议复习时间",
+      source: "seminar",
+      minutes: 2.5,
+    },
+    {
+      id: "seminar-dont-know",
+      date: "2026-11-10",
+      originalDate: "2026-11-09",
+      reason: "上次标记了不会",
+      source: "seminar",
+      minutes: 2.5,
+    },
+  ];
+  assert.deepEqual(
+    orderReviewQueue(items, "2026-11-10").map((item) => item.id),
+    [
+      "seminar-dont-know",
+      "seminar-carried-older",
+      "seminar-carried-newer",
+      "e2e-uncarried",
+    ],
+  );
+  const samePriority = [
+    {
+      id: "s-a",
+      date: "2026-10-01",
+      originalDate: "2026-10-01",
+      kind: "other",
+      source: "A",
+      minutes: 2.5,
+    },
+    {
+      id: "s-a2",
+      date: "2026-10-01",
+      originalDate: "2026-10-01",
+      kind: "other",
+      source: "A",
+      minutes: 2.5,
+    },
+    {
+      id: "s-b",
+      date: "2026-10-01",
+      originalDate: "2026-10-01",
+      kind: "other",
+      source: "B",
+      minutes: 2.5,
+    },
+  ];
+  assert.deepEqual(
+    orderReviewQueue(samePriority, "2026-10-13").map((item) => item.id),
+    ["s-a", "s-b", "s-a2"],
+  );
 });

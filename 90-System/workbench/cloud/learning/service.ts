@@ -375,12 +375,10 @@ export class PrivateLearningService {
             const sourceKey = JSON.stringify([row.selection, row.fingerprint]);
             let promise = sourceCache.get(sourceKey);
             if (!promise) {
-              promise = this.source(
-                principal,
-                row.selection,
-                undefined,
-                "schedule",
-              )
+              // Opening a review uses the verified snapshot, not schedule
+              // metadata. Listing an item the student cannot open would show
+              // it in 建议复习 and then fail on click.
+              promise = this.source(principal, row.selection)
                 .then((source) =>
                   source.fingerprint === row.fingerprint ? source : null,
                 )

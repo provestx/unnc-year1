@@ -2339,6 +2339,13 @@ function WorkbenchContent() {
     return stop;
   }, [data, location, sessionValidationPending, sessionUnconfirmed]);
   const initialLoading = !data && !error;
+  const identityPending =
+    !isPreview &&
+    !account?.username &&
+    (initialLoading ||
+      sessionValidationPending ||
+      !data ||
+      data.storageMode === "cloud");
   return (
     <>
       <style>{sessionValidationCss}</style>
@@ -2514,19 +2521,26 @@ function WorkbenchContent() {
               )}
               <div className="profile">
                 <div>
-                  {account?.username?.slice(0, 1).toUpperCase() ||
-                    (isPreview ? "预" : "P")}
+                  {identityPending
+                    ? "…"
+                    : account?.username?.slice(0, 1).toUpperCase() ||
+                      (isPreview ? "预" : "P")}
                 </div>
                 <span>
-                  {account?.username || (isPreview ? "预览账号" : "个人账号")}
+                  {identityPending
+                    ? "账号"
+                    : account?.username ||
+                      (isPreview ? "预览账号" : "个人账号")}
                   <small>
-                    {isAccountPreview
-                      ? "独立账号 · 内测"
-                      : isPreview
-                        ? "预览模式 · 不同步云端"
-                        : data?.storageMode === "cloud"
-                          ? "个人版 · 云端运行"
-                          : "个人版 · 本机运行"}
+                    {identityPending
+                      ? "正在确认账号"
+                      : isAccountPreview
+                        ? "独立账号 · 内测"
+                        : isPreview
+                          ? "预览模式 · 不同步云端"
+                          : data?.storageMode === "cloud"
+                            ? "个人版 · 云端运行"
+                            : "个人版 · 本机运行"}
                   </small>
                 </span>
               </div>

@@ -33,6 +33,10 @@ test("loading, course, and navigation shells use the agreed presentation", () =>
   assert.match(loading, /加载时间比预期长/);
   assert.doesNotMatch(loading, /content-loading-dots/);
   assert.doesNotMatch(page, /initialLoading \|\| sessionValidationPending/);
+  const dueReview = source("../app/learning/DueReviewSummary.tsx");
+  assert.doesNotMatch(dueReview, /todayItems\.sort|reviews\.sort/);
+  assert.match(page, /正在确认账号/);
+  assert.match(page, /identityPending/);
   assert.match(page, /className="workbench-mobile-bar"/);
   assert.match(page, /showControls=\{view === "admin"\}/);
   assert.match(page, /这个页面只对网站管理员开放/);

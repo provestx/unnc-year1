@@ -21,6 +21,117 @@ const reviewId = (accountId, basis) => {
   return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-4${digest.slice(13, 16)}-${variant}${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
 };
 
+test("review plan omits a metadata-only source that cannot be opened, and open does not create a session", async (t) => {
+  const f = await setup(t);
+  const text = await answered(f);
+  const state = await f.service.readSession(f.alice, text.sessionId);
+  const saved = await f.service.saveAnswer(f.alice, {
+    ...mutation(state),
+    questionId: "SYN-Q1",
+    answer: "",
+    answerKind: "dont_know",
+    draft: true,
+  });
+  const session = await f.service.readSession(f.alice, saved.sessionId);
+  const answerId = session.answers.at(-1).answerId;
+  const before = f.sql
+    .prepare(
+      "SELECT count(*) AS n FROM private_learning_sessions WHERE owner_id=?",
+    )
+    .get(f.alice.accountId).n;
+  const live = f.dependencies.materials;
+  live.learningSourceMetadata = async (principal, id) => ({
+    availability: await live.availability(principal, id),
+    initialQuestions: await live.initialQuestions(principal, id),
+    understandingQuestions: null,
+    title: "Synthetic",
+    qualificationRevision: null,
+  });
+  live.learningSourceSnapshot = async () => null;
+  const plan = await f.service.readReviewPlan(
+    f.alice,
+    "2026-10-13",
+    "2026-10-31",
+  );
+  assert.deepEqual(
+    plan.reviews.map((item) => item.answerId),
+    [],
+  );
+  await rejects(
+    f.service.reviewTarget(f.alice, session.sessionId, answerId),
+    "SOURCE_UNAVAILABLE",
+  );
+  await rejects(
+    f.service.open(f.alice, {
+      operationId: reviewId(f.alice.accountId, {
+        sessionId: session.sessionId,
+        answerId,
+      }),
+      source: { ...selection, questionIds: ["SYN-Q1"] },
+      mode: "recall",
+      reviewBasis: { sessionId: session.sessionId, answerId },
+    }),
+    "SOURCE_UNAVAILABLE",
+  );
+  assert.equal(
+    f.sql
+      .prepare(
+        "SELECT count(*) AS n FROM private_learning_sessions WHERE owner_id=?",
+      )
+      .get(f.alice.accountId).n,
+    before,
+  );
+});
+
+test("review plan and reviewTarget still open when metadata and snapshot both verify", async (t) => {
+  const f = await setup(t);
+  const text = await answered(f);
+  const state = await f.service.readSession(f.alice, text.sessionId);
+  const saved = await f.service.saveAnswer(f.alice, {
+    ...mutation(state),
+    questionId: "SYN-Q1",
+    answer: "",
+    answerKind: "dont_know",
+    draft: true,
+  });
+  const session = await f.service.readSession(f.alice, saved.sessionId);
+  const answerId = session.answers.at(-1).answerId;
+  const live = f.dependencies.materials;
+  const snapshot = async (principal, id) => ({
+    availability: await live.availability(principal, id),
+    initialQuestions: await live.initialQuestions(principal, id),
+    understandingQuestions: null,
+    title: "Synthetic",
+    qualificationRevision: null,
+  });
+  live.learningSourceMetadata = snapshot;
+  live.learningSourceSnapshot = snapshot;
+  const plan = await f.service.readReviewPlan(
+    f.alice,
+    "2026-10-13",
+    "2026-10-31",
+  );
+  assert.equal(plan.reviews.length, 1);
+  assert.equal(plan.reviews[0].answerId, answerId);
+  const source = await f.service.reviewTarget(
+    f.alice,
+    session.sessionId,
+    answerId,
+  );
+  const receipt = await f.service.open(f.alice, {
+    operationId: reviewId(f.alice.accountId, {
+      sessionId: session.sessionId,
+      answerId,
+    }),
+    source,
+    mode: "recall",
+    reviewBasis: { sessionId: session.sessionId, answerId },
+  });
+  const opened = await f.service.readSession(f.alice, receipt.sessionId);
+  assert.equal(opened.readOnly, undefined);
+  assert.deepEqual(opened.source.selection.questionIds, ["SYN-Q1"]);
+});
+
 test("review target resolves one owned question, including explicit don't-know", async (t) => {
   const f = await setup(t);
   const saved = await answered(f);
