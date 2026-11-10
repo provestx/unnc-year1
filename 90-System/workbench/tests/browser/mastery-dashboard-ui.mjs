@@ -216,9 +216,10 @@ test(
     );
     assert.equal((await desktop.getByText("2/2题").count()) > 0, true);
     assert.equal(
-      (await desktop.getByText("2次 · 2题 · 50%").count()) > 0,
+      (await desktop.getByText("2次 · 作答50%").count()) > 0,
       true,
     );
+    assert.equal((await desktop.getByText("作答正确率").count()) > 0, true);
     await desktop
       .getByRole("button", { name: /检测 · 已完成 · 2\/2题/ })
       .click();

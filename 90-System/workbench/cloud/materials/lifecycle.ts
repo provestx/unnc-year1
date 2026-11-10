@@ -385,7 +385,26 @@ export class MaterialLifecycleService implements MaterialLifecyclePort {
       return null;
     }
   }
-  async read(principal: TrustedPrincipal, materialVersionId: string) {
+  private async committedReceiptIds(ownerId: string, versionId: string) {
+    const rows = await this.options.db
+      .prepare(
+        `SELECT receipt_id AS receiptId FROM material_upload_receipts
+         WHERE owner_id=? AND version_id=? AND committed_at IS NOT NULL
+           AND revoked_at IS NULL
+         ORDER BY receipt_id LIMIT 1000`,
+      )
+      .bind(ownerId, versionId)
+      .all<{ receiptId: string }>();
+    if (!rows.success) throw unavailable();
+    return rows.results
+      .map((row) => row.receiptId)
+      .filter((id) => uuid.safeParse(id).success);
+  }
+  async read(
+    principal: TrustedPrincipal,
+    materialVersionId: string,
+    options?: { preview?: boolean },
+  ) {
     const actor = await this.actor(principal);
     validId(materialVersionId);
     const stored = await timeLearning("lifecycle_row", () =>
@@ -394,20 +413,14 @@ export class MaterialLifecycleService implements MaterialLifecyclePort {
     let view: MaterialLifecycleView;
     if (stored) view = this.view(stored.record);
     else {
-      const snapshot = await timeLearning("lifecycle_row", () =>
-        this.snapshot(actor.accountId, materialVersionId),
+      const receiptIds = await timeLearning("lifecycle_row", () =>
+        this.committedReceiptIds(actor.accountId, materialVersionId),
       );
       view = materialLifecycleViewSchema.parse({
         materialVersionId,
         revision: null,
         state: "active",
-        receiptIds: snapshot.rows
-          .filter(
-            (r) =>
-              r.ownerId === actor.accountId &&
-              this.validated(r, snapshot, null),
-          )
-          .map((r) => r.receiptId),
+        receiptIds,
         withdrawnAt: null,
         retentionUntil: null,
         canRestore: false,
@@ -416,7 +429,11 @@ export class MaterialLifecycleService implements MaterialLifecyclePort {
     }
     if (!view.receiptIds.length) throw new IntakeError("NOT_FOUND", 404);
     let affectedQuestionCount: number | null = null;
-    if (view.state === "active" && view.receiptIds.length) {
+    if (
+      !options?.preview &&
+      view.state === "active" &&
+      view.receiptIds.length
+    ) {
       let counted = 0;
       try {
         counted = await timeLearning("lifecycle_questions", () =>

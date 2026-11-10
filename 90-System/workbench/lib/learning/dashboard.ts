@@ -264,6 +264,9 @@ export function projectMasteryDashboard(input: {
     const followup = rows.filter((row) => row.mode === "drill");
     const review = rows.filter((row) => row.review && row.mode === "recall");
     const recall = rows.filter((row) => !row.review && row.mode === "recall");
+    const reviewSchedule = rows.filter(
+      (row) => row.mode !== "drill" && row.mode !== "understanding",
+    );
     const coveredQuestions = new Set(
       rows
         .filter(
@@ -287,7 +290,7 @@ export function projectMasteryDashboard(input: {
       }),
       taskCell("followup", followup, today),
       taskCell("review", review, today, {
-        nextDate: nextReviewDate(rows),
+        nextDate: nextReviewDate(reviewSchedule),
       }),
       taskCell("recall", recall, today),
       taskCell("questions", [], today, {

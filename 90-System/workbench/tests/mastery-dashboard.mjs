@@ -29,6 +29,10 @@ await build({
 });
 const { projectMasteryDashboard, parseReviewAfterDays, beijingDay } =
   await import(pathToFileURL(path.join(temp, "dashboard.mjs")));
+const dashboardView = fs.readFileSync(
+  path.resolve("lib/learning/dashboard-view.ts"),
+  "utf8",
+);
 
 const ownerId = aliceId;
 const otherOwner = bobId;
@@ -62,6 +66,15 @@ const material = (overrides = {}) => ({
   sourceReady: "questions",
   questionCount: 2,
   ...overrides,
+});
+
+test("dashboard copy names attempt accuracy 作答 and check coverage as X/Y", () => {
+  assert.match(dashboardView, /作答\$\{cell\.accuracy\}%/);
+  assert.match(dashboardView, /\$\{Math\.min\(cell\.attemptCount, cell\.questionCount\)\}\/\$\{cell\.questionCount\}题/);
+  assert.doesNotMatch(
+    dashboardView,
+    /if \(cell\.questionCount != null\) bits\.push\(`\$\{cell\.questionCount\}题`\)/,
+  );
 });
 
 test("aggregates attempt counts, accuracy, and overdue review dates", () => {
@@ -157,6 +170,81 @@ test("unstarted materials and question-ready cells stay idle or done without inv
   assert.equal(parseReviewAfterDays("not-options"), null);
 });
 
+test("live recall example: 2 practices, 3 answers, 2 correct show 67% not 50%", () => {
+  const secondSession = "77777777-7777-4777-8777-777777777777";
+  const dashboard = projectMasteryDashboard({
+    ownerId,
+    materials: [material({ questionCount: 4 })],
+    facts: [
+      fact(),
+      fact({
+        answerId: "77777777-7777-4777-8777-777777777777",
+        questionId: "SYN-Q1",
+        verdict: "incorrect",
+        savedAt: "2026-10-12T13:00:00.000Z",
+      }),
+      fact({
+        answerId: "88888888-8888-4888-8888-888888888888",
+        sessionId: secondSession,
+        questionId: "SYN-Q2",
+        verdict: "correct",
+        savedAt: "2026-10-12T14:00:00.000Z",
+      }),
+    ],
+    factsLimited: false,
+    materialsLimited: false,
+    updatedAt: now,
+  });
+  const recall = dashboard.materials[0].cells.find(
+    (cell) => cell.key === "recall",
+  );
+  assert.equal(recall.attemptCount, 3);
+  assert.equal(recall.correct, 2);
+  assert.equal(recall.accuracy, 67);
+  assert.notEqual(recall.accuracy, 50);
+});
+
+test("drill dates stay out of 复习 and genuine recall reviews remain", () => {
+  const dashboard = projectMasteryDashboard({
+    ownerId,
+    materials: [material({ questionCount: 4 })],
+    facts: [
+      fact({
+        review: true,
+        reviewGeneratedAt: "2026-10-10T00:00:00.000Z",
+        reviewAfterDays: 1,
+      }),
+      fact({
+        answerId: "99999999-9999-4999-8999-999999999999",
+        sessionId: "77777777-7777-4777-8777-777777777777",
+        questionId: "SYN-Q1",
+        mode: "drill",
+        verdict: "correct",
+        savedAt: "2026-10-12T15:00:00.000Z",
+        reviewGeneratedAt: "2026-10-12T15:00:00.000Z",
+        reviewAfterDays: 1,
+      }),
+    ],
+    factsLimited: false,
+    materialsLimited: false,
+    updatedAt: now,
+  });
+  const followup = dashboard.materials[0].cells.find(
+    (cell) => cell.key === "followup",
+  );
+  const review = dashboard.materials[0].cells.find(
+    (cell) => cell.key === "review",
+  );
+  const check = dashboard.materials[0].cells.find(
+    (cell) => cell.key === "check",
+  );
+  assert.equal(followup.attemptCount, 1);
+  assert.equal(review.attemptCount, 1);
+  assert.equal(review.nextDate, "2026-10-11");
+  assert.equal(check.attemptCount, 1);
+  assert.equal(check.questionCount, 4);
+});
+
 test("check coverage does not reuse recall attempt accuracy", () => {
   const dashboard = projectMasteryDashboard({
     ownerId,
@@ -243,4 +331,54 @@ test("readMasteryDashboard isolates alice from bob and keeps an empty library em
     }).readMasteryDashboard(f.alice, library),
     (error) => error.code === "FORBIDDEN" && error.status === 403,
   );
+});
+
+test("question-bank coverage reads committed intake questions without 0025", async (t) => {
+  const f = await setup(t);
+  f.sql.exec(`
+    CREATE TABLE material_upload_receipts(
+      receipt_id TEXT, owner_id TEXT, version_id TEXT, intake_id TEXT,
+      original_id TEXT, committed_at TEXT, revoked_at TEXT, payload TEXT
+    );
+    CREATE TABLE material_intakes(
+      intake_id TEXT, owner_id TEXT, state TEXT, payload TEXT
+    );
+  `);
+  const intakeId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const receiptId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  f.sql
+    .prepare("INSERT INTO material_intakes VALUES(?,?,?,?)")
+    .run(
+      intakeId,
+      aliceId,
+      "committed",
+      JSON.stringify({
+        draft: {
+          value: {
+            recallQuestions: [
+              { questionId: "Q1" },
+              { questionId: "Q2" },
+              { questionId: "Q3" },
+              { questionId: "Q4" },
+            ],
+          },
+        },
+      }),
+    );
+  f.sql
+    .prepare("INSERT INTO material_upload_receipts VALUES(?,?,?,?,?,?,?,?)")
+    .run(
+      receiptId,
+      aliceId,
+      materialA,
+      intakeId,
+      materialA,
+      "2026-10-13T00:00:00.000Z",
+      null,
+      "{}",
+    );
+  const counts = await f.repository.dashboardQuestionCounts(aliceId);
+  assert.deepEqual(counts, [
+    { materialVersionId: materialA, questionCount: 4 },
+  ]);
 });

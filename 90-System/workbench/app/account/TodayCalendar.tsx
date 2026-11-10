@@ -12,6 +12,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { flushSync } from "react-dom";
 import { taskDuePresentation } from "@/lib/task-due-time.mjs";
 import { taskRouteId } from "@/lib/workbench-state.mjs";
 import {
@@ -301,7 +302,11 @@ export function TodayCalendar({
   const [editingReviewTaskId, setEditingReviewTaskId] = useState<string | null>(
     null,
   );
+  const [startLaunch, setStartLaunch] = useState(false);
   const [taskDraftBlocking, setTaskDraftBlocking] = useState(false);
+  useEffect(() => {
+    if (!reviewBusy) setStartLaunch(false);
+  }, [reviewBusy]);
   useEffect(() => {
     if (
       selected === today ||
@@ -941,24 +946,30 @@ export function TodayCalendar({
                 disabled={reviewBusy || !firstReview}
                 {...actionPendingProps(
                   Boolean(
-                    firstReview &&
-                    reviewPendingKey ===
-                      reviewActionKey(
-                        firstReview.sessionId,
-                        firstReview.answerId,
-                      ),
+                    startLaunch ||
+                      (firstReview &&
+                        reviewPendingKey ===
+                          reviewActionKey(
+                            firstReview.sessionId,
+                            firstReview.answerId,
+                          )),
                   ),
                 )}
-                onClick={() => firstReview && onReview(firstReview)}
+                onClick={() => {
+                  if (!firstReview) return;
+                  flushSync(() => setStartLaunch(true));
+                  onReview(firstReview);
+                }}
               >
                 <ActionPendingLabel
                   pending={Boolean(
-                    firstReview &&
-                    reviewPendingKey ===
-                      reviewActionKey(
-                        firstReview.sessionId,
-                        firstReview.answerId,
-                      ),
+                    startLaunch ||
+                      (firstReview &&
+                        reviewPendingKey ===
+                          reviewActionKey(
+                            firstReview.sessionId,
+                            firstReview.answerId,
+                          )),
                   )}
                   pendingLabel="正在开启复习…"
                 >
@@ -988,8 +999,9 @@ export function TodayCalendar({
                         item.legacyStatus === "uncertain"
                       }
                       {...actionPendingProps(
-                        reviewPendingKey ===
-                          reviewActionKey(item.sessionId, item.answerId),
+                        !startLaunch &&
+                          reviewPendingKey ===
+                            reviewActionKey(item.sessionId, item.answerId),
                       )}
                       onClick={() => onReview(item)}
                     >
@@ -1000,8 +1012,9 @@ export function TodayCalendar({
                       <span className="calendar-review-label">
                         <ActionPendingLabel
                           pending={
+                            !startLaunch &&
                             reviewPendingKey ===
-                            reviewActionKey(item.sessionId, item.answerId)
+                              reviewActionKey(item.sessionId, item.answerId)
                           }
                           pendingLabel="正在开启…"
                         >

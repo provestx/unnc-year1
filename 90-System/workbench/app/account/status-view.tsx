@@ -4,6 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { useRetainedState } from "@/hooks/use-retained-state";
 import { Button } from "@/components/ui/button";
 import { RefreshCw } from "lucide-react";
+import { ActionPendingLabel } from "@/components/action-control";
+import { beginPending } from "@/hooks/use-action-pending";
+import { actionPendingProps } from "@/lib/action-feedback";
 import type { Stage2Access } from "@/hooks/use-stage2-access";
 import {
   canUsePrivateLearning,
@@ -120,14 +123,17 @@ export function AccountStatusView({
         <Button
           variant="ghost"
           disabled={reading}
-          onClick={() => setRetry((n) => n + 1)}
+          {...actionPendingProps(reading, { spinner: "icon" })}
+          onClick={() => beginPending(() => setRetry((n) => n + 1))}
         >
           <RefreshCw
             size={15}
             className={reading ? "spin" : undefined}
             aria-hidden="true"
           />
-          刷新我的状态
+          <ActionPendingLabel pending={reading} pendingLabel="正在刷新…">
+            刷新我的状态
+          </ActionPendingLabel>
         </Button>
       </header>
       {error && (

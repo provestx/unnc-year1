@@ -13,6 +13,9 @@ import {
 import { z } from "zod";
 import { BookOpen, RefreshCw } from "lucide-react";
 import { Button } from "../../components/ui/button";
+import { ActionPendingLabel } from "../../components/action-control";
+import { beginPending } from "../../hooks/use-action-pending";
+import { actionPendingProps } from "../../lib/action-feedback";
 import { ContentLoading } from "../../components/content-loading";
 import { uuid, type TrustedPrincipal } from "../../lib/stage2-contracts";
 import {
@@ -247,9 +250,11 @@ export function CourseMonitor({
       ? masteryReadMessage(0)
       : "";
   const refresh = () => {
-    forceCourseRead.current = true;
-    dashboardRead.refresh();
-    courseRead.refresh();
+    beginPending(() => {
+      forceCourseRead.current = true;
+      dashboardRead.refresh();
+      courseRead.refresh();
+    });
   };
   const openCell = (
     materialVersionId: string,
@@ -303,9 +308,20 @@ export function CourseMonitor({
             </>
           )}
         </nav>
-        <Button variant="outline" disabled={loading} onClick={refresh}>
-          <RefreshCw size={16} aria-hidden="true" />
-          刷新
+        <Button
+          variant="outline"
+          disabled={loading}
+          {...actionPendingProps(updating, { spinner: "icon" })}
+          onClick={refresh}
+        >
+          <RefreshCw
+            size={16}
+            aria-hidden="true"
+            className={updating ? "spin" : undefined}
+          />
+          <ActionPendingLabel pending={updating} pendingLabel="正在刷新…">
+            刷新
+          </ActionPendingLabel>
         </Button>
       </header>
       {loading && !result && (
@@ -342,7 +358,7 @@ export function CourseMonitor({
             </div>
             <div>
               <strong>{formatAccuracy(result.overview.overallAccuracy)}</strong>
-              <span>整体正确率</span>
+              <span>作答正确率</span>
             </div>
             <div>
               <strong>{result.overview.notStartedMaterialCount}</strong>

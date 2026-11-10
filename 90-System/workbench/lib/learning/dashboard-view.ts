@@ -50,8 +50,7 @@ export function cellSummary(cell: MasteryTaskCell) {
   }
   if (cell.attemptCount === 0 && !cell.nextDate) return "未开始";
   const bits = [`${cell.attemptCount}次`];
-  if (cell.questionCount != null) bits.push(`${cell.questionCount}题`);
-  if (cell.accuracy != null) bits.push(`${cell.accuracy}%`);
+  if (cell.accuracy != null) bits.push(`作答${cell.accuracy}%`);
   if (cell.nextDate) bits.push(cell.nextDate.slice(5));
   return bits.join(" · ");
 }

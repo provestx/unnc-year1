@@ -115,6 +115,37 @@ test("deep links retain only both valid basis UUIDs and never raw answers or fee
   assert.equal(readLocation(query, "/practice/recall").pbsid, "");
 });
 
+test("followup first paint shows originals expanded and does not wait on list refresh", () => {
+  const panel = fs.readFileSync(
+    path.join(app, "app/learning/NativeFollowupPanel.tsx"),
+    "utf8",
+  );
+  const service = fs.readFileSync(
+    path.join(app, "cloud/learning/service.ts"),
+    "utf8",
+  );
+  assert.match(panel, /正在读取原题…/);
+  assert.doesNotMatch(panel, /正在只读读取原题、原答和反馈/);
+  assert.match(panel, /<details open>/);
+  assert.doesNotMatch(panel, /<details open=\{!session\}>/);
+  assert.match(panel, /waitingOnOriginals/);
+  assert.match(panel, /selectedHistoryBasis/);
+  assert.match(panel, /pendingOpenSession/);
+  assert.match(service, /Followup history is a saved-session index/);
+  assert.match(service, /if \(!page\)/);
+  const contextRead = service.slice(
+    service.indexOf("async readFollowupContext("),
+    service.indexOf("async readSession("),
+  );
+  assert.match(contextRead, /this\.owned\(/);
+  assert.match(contextRead, /account\(principal, "own:learning:read"\)/);
+  assert.doesNotMatch(contextRead, /this\.\w+\.bind\(/);
+  assert.doesNotMatch(
+    panel,
+    /learningSourceSnapshot:\s*(this\.[\w.]+|\w+\.bind)/,
+  );
+});
+
 test("canonical invalid-target marker survives refresh without retaining rejected values", () => {
   const state = readLocation(
     "?pbsid=PRIVATE_BAD_VALUE&pbaid=invalid",

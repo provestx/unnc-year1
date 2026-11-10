@@ -199,13 +199,14 @@ export function createMaterialLifecycleClient(options: {
   return {
     async lifecycle(
       materialVersionId: string,
-      read?: { timeoutMs?: number },
+      read?: { timeoutMs?: number; preview?: boolean },
     ): Promise<MaterialLifecycleView> {
       uuid.parse(materialVersionId);
       const parsed = lifecycleEnvelope.safeParse(
         await request(
           "lifecycle?materialVersionId=" +
-            encodeURIComponent(materialVersionId),
+            encodeURIComponent(materialVersionId) +
+            (read?.preview ? "&preview=1" : ""),
           undefined,
           read?.timeoutMs,
         ),

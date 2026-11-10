@@ -2,6 +2,7 @@
 import { ModelProviderName } from "../../components/model-provider-name";
 import { reconcileRead } from "../../lib/read-reconciliation";
 import { StudyText } from "../../components/StudyText";
+import { ActionPendingLabel } from "../../components/action-control";
 import {
   useCallback,
   useEffect,
@@ -167,6 +168,9 @@ function BoundFollowupPanel({
   const [session, setSession] = useState<LearningSession | null>(null);
   const [focusPaused, setFocusPaused] = useState(false);
   const [contextRetry, setContextRetry] = useState(0);
+  const [selectedHistoryBasis, setSelectedHistoryBasis] =
+    useState<FollowupBasis | null>(null);
+  const pendingOpenSession = useRef<string | null>(null);
   const [parentContext, setParentContext] = useState<{
     key: string;
     state: "loading" | "ready" | "unavailable" | "failed";
@@ -471,20 +475,6 @@ function BoundFollowupPanel({
     // History refresh must not recreate this scope. Doing so aborts an in-flight
     // grade when the page hides or the history loader identity changes.
   }, [accountId, csrfToken]);
-  useEffect(() => {
-    const scope = scopeRef.current;
-    if (!active || !scope) return;
-    let visible = true;
-    void Promise.resolve().then(() => {
-      if (visible && live(scope)) return refresh(scope);
-    });
-    return () => {
-      visible = false;
-    };
-  }, [active, live, refresh]);
-  useEffect(() => {
-    if (scopeRef.current) scopeRef.current.mode = mode;
-  }, [mode]);
   const currentInProgress = Boolean(
     session?.state === "active" && session.guided?.state !== "passed",
   );
@@ -498,7 +488,7 @@ function BoundFollowupPanel({
   const contextBasis =
     currentInProgress && session?.guided
       ? session.guided.basis
-      : (followupBasis ?? session?.guided?.basis);
+      : (followupBasis ?? selectedHistoryBasis ?? session?.guided?.basis);
   const contextSessionId = contextBasis?.sessionId;
   const contextAnswerId = contextBasis?.answerId;
   const contextKey =
@@ -506,6 +496,23 @@ function BoundFollowupPanel({
       ? `${contextSessionId}:${contextAnswerId}`
       : "";
   const context = parentContext?.key === contextKey ? parentContext : null;
+  useEffect(() => {
+    const scope = scopeRef.current;
+    if (!active || !scope) return;
+    const waitingOnOriginals =
+      Boolean(contextKey) && (!context || context.state === "loading");
+    if (waitingOnOriginals) return;
+    let visible = true;
+    void Promise.resolve().then(() => {
+      if (visible && live(scope)) return refresh(scope);
+    });
+    return () => {
+      visible = false;
+    };
+  }, [active, live, refresh, contextKey, context?.state]);
+  useEffect(() => {
+    if (scopeRef.current) scopeRef.current.mode = mode;
+  }, [mode]);
   useEffect(() => {
     const scope = scopeRef.current;
     if (!active || !scope || !contextSessionId || !contextAnswerId) return;
@@ -1051,9 +1058,21 @@ function BoundFollowupPanel({
       pending
     )
       return;
+    if (
+      followupBasis &&
+      (!context || context.state === "loading")
+    )
+      return;
     requested.current = request;
     void Promise.resolve().then(() => loadSession(practiceSessionId));
   });
+  useEffect(() => {
+    const id = pendingOpenSession.current;
+    if (!id) return;
+    if (contextKey && (!context || context.state === "loading")) return;
+    pendingOpenSession.current = null;
+    void loadSession(id);
+  }, [context, contextKey]);
   useEffect(() => {
     if (
       !active ||
@@ -1512,7 +1531,7 @@ function BoundFollowupPanel({
       {(!context || context.state === "loading") && (
         <p role="status">
           <span className="followup-waiting" aria-hidden="true" />
-          正在只读读取原题、原答和反馈…
+          正在读取原题…
         </p>
       )}
       {context?.state === "failed" && (
@@ -1540,7 +1559,7 @@ function BoundFollowupPanel({
               <StudyText>{context.value.prompt}</StudyText>
             </p>
           )}
-          <details open={!session}>
+          <details open>
             <summary>回看原题、我的原答与反馈</summary>
             <h5>回忆练习原题</h5>
             <p>
@@ -1908,7 +1927,15 @@ function BoundFollowupPanel({
                 <button
                   type="button"
                   disabled={locked}
-                  onClick={() => void loadSession(entry.sessionId)}
+                  onClick={() => {
+                    const basis = entry.summary?.basis;
+                    if (basis) {
+                      pendingOpenSession.current = entry.sessionId;
+                      setSelectedHistoryBasis(basis);
+                      return;
+                    }
+                    void loadSession(entry.sessionId);
+                  }}
                 >
                   追问 {index + 1} ·{" "}
                   {entry.summary?.materialTitle ?? "资料名称暂不可用"} ·{" "}
@@ -1943,21 +1970,18 @@ function BoundFollowupPanel({
             type="button"
             className="followup-refresh"
             disabled={locked || refreshLoading}
+            {...actionPendingProps(refreshLoading)}
             onClick={() => {
               const scope = scopeRef.current;
               if (scope) void refresh(scope);
             }}
           >
-            {refreshLoading && (
-              <span className="followup-waiting" aria-hidden="true" />
-            )}
-            {refreshLoading
-              ? loaded
-                ? "正在更新…"
-                : "正在读取…"
-              : refreshError
-                ? "重试读取"
-                : "刷新追问与最近记录"}
+            <ActionPendingLabel
+              pending={refreshLoading}
+              pendingLabel={loaded ? "正在更新…" : "正在读取…"}
+            >
+              {refreshError ? "重试读取" : "刷新追问与最近记录"}
+            </ActionPendingLabel>
           </button>
         </div>
       )}

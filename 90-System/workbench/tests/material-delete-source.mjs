@@ -1,6 +1,8 @@
 // Disposable SQLite/Miniflare D1, real routes and source guards. No live AI.
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { stage2Api } from "./fixtures/stage2-api.mjs";
 import {
   runtimeFixture,
@@ -11,6 +13,41 @@ import { syntheticProvider, textPdf } from "./fixtures/stage2-dataset.mjs";
 import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
 
 const op = () => crypto.randomUUID();
+test("compact delete confirms eligibility with a second-scale preview read", () => {
+  const app = path.resolve(import.meta.dirname, "..");
+  const panel = fs.readFileSync(
+    path.join(app, "app/materials/MaterialLifecyclePanel.tsx"),
+    "utf8",
+  );
+  const service = fs.readFileSync(
+    path.join(app, "cloud/materials/lifecycle.ts"),
+    "utf8",
+  );
+  assert.match(panel, /COMPACT_LIFECYCLE_READ_MS = 4000/);
+  assert.match(panel, /preview: true/);
+  assert.match(panel, /资料状态确认超时，请重试/);
+  assert.match(service, /committedReceiptIds/);
+  assert.match(service, /options\?\.preview/);
+  assert.match(
+    service.slice(
+      service.indexOf("private async committedReceiptIds"),
+      service.indexOf("async read("),
+    ),
+    /WHERE owner_id=\? AND version_id=\?/,
+  );
+  assert.doesNotMatch(
+    service.slice(
+      service.indexOf("async read("),
+      service.indexOf("private async readyQuestionCount"),
+    ),
+    /this\.snapshot\(/,
+  );
+  const mutate = service.slice(service.indexOf("private async mutate("));
+  assert.match(mutate, /const snapshot = await this\.snapshot\(/);
+  assert.match(mutate, /this\.validated\(/);
+  assert.match(panel, /disabled=\{!canDelete\}/);
+  assert.doesNotMatch(panel, /setDeleting\(true\).*TIMEOUT/s);
+});
 async function fixture(t, runtime) {
   const api = await stage2Api(t, {
     additionalExports: 'export * from "./cloud/learning/private-source.ts";',

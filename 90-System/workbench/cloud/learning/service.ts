@@ -2354,6 +2354,7 @@ export class PrivateLearningService {
           ...(page && row.followupPrompt
             ? { followupPrompt: row.followupPrompt }
             : {}),
+          ...(page && row.basis ? { basis: row.basis } : {}),
           ...(understanding && row.understandingQuestion
             ? { understandingQuestion: row.understandingQuestion }
             : {}),
@@ -2386,41 +2387,44 @@ export class PrivateLearningService {
           if (!title.success) throw new LearningError("UNAVAILABLE", 503);
           summary.materialTitle = title.data;
         }
-        try {
-          const current = await resolveLearningSource(
-            {
-              ...this.deps.materials,
-              learningSourceSnapshot: async () => snapshot,
-            },
-            principal,
-            row.source.selection,
-          );
-          const historical = await learningSourceFingerprint(
-            row.source.selection,
-            row.source.questions,
-            row.source.qualificationRevision ?? null,
-          );
-          if (
-            historical !== row.source.fingerprint ||
-            (await learningSourceFingerprint(
-              current.selection,
-              current.questions,
-            )) !==
+        // Followup history is a saved-session index. Opening still verifies
+        // the source; this page must not wait on that heavy read.
+        if (!page)
+          try {
+            const current = await resolveLearningSource(
+              {
+                ...this.deps.materials,
+                learningSourceSnapshot: async () => snapshot,
+              },
+              principal,
+              row.source.selection,
+            );
+            const historical = await learningSourceFingerprint(
+              row.source.selection,
+              row.source.questions,
+              row.source.qualificationRevision ?? null,
+            );
+            if (
+              historical !== row.source.fingerprint ||
               (await learningSourceFingerprint(
-                row.source.selection,
-                row.source.questions,
-              ))
-          )
-            throw new LearningError("SOURCE_UNAVAILABLE", 403);
-          summary.sourceAvailable = true;
-          summary.readOnly = current.fingerprint !== row.source.fingerprint;
-        } catch (error) {
-          if (
-            !(error instanceof LearningError) ||
-            error.code !== "SOURCE_UNAVAILABLE"
-          )
-            throw error;
-        }
+                current.selection,
+                current.questions,
+              )) !==
+                (await learningSourceFingerprint(
+                  row.source.selection,
+                  row.source.questions,
+                ))
+            )
+              throw new LearningError("SOURCE_UNAVAILABLE", 403);
+            summary.sourceAvailable = true;
+            summary.readOnly = current.fingerprint !== row.source.fingerprint;
+          } catch (error) {
+            if (
+              !(error instanceof LearningError) ||
+              error.code !== "SOURCE_UNAVAILABLE"
+            )
+              throw error;
+          }
         if (includeContinuation && row.continuation) {
           summary.continuation = summary.readOnly
             ? { ...row.continuation, action: "history" }

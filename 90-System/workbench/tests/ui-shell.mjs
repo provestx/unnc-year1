@@ -74,6 +74,8 @@ test("loading, course, and navigation shells use the agreed presentation", () =>
   assert.match(queue, /正在读取你的处理队列/);
   assert.match(status, /readGeneration/);
   assert.match(page, /正在读取课程与资料…/);
+  assert.match(page, /正在刷新…/);
+  assert.match(status, /正在刷新…/);
   assert.match(calendar, /正在核对任务来源…/);
   assert.match(monitor, /正在读取练习情况…/);
   assert.match(courses, /更多课程操作/);

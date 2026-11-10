@@ -90,6 +90,7 @@ export interface MaterialLifecyclePort {
   read(
     principal: import("../stage2-contracts").TrustedPrincipal,
     materialVersionId: string,
+    options?: { preview?: boolean },
   ): Promise<MaterialLifecycleView>;
   listTrash(
     principal: import("../stage2-contracts").TrustedPrincipal,

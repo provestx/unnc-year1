@@ -3,6 +3,9 @@ import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { z } from "zod";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
+import { ActionPendingLabel } from "@/components/action-control";
+import { beginPending } from "@/hooks/use-action-pending";
+import { actionPendingProps } from "@/lib/action-feedback";
 import { RangeAcceptance } from "./range-acceptance";
 import { OwnerDispatchCutover } from "./owner-dispatch-cutover";
 
@@ -88,7 +91,7 @@ export function SiteMaintenance({
     setControlsHost((current) => (current === node ? current : node));
   });
   async function refresh() {
-    setBusy(true);
+    beginPending(() => setBusy(true));
     try {
       const current = await read();
       setValue(current);
@@ -232,9 +235,12 @@ export function SiteMaintenance({
         <Button
           variant="outline"
           disabled={busy}
+          {...actionPendingProps(busy)}
           onClick={() => void refresh()}
         >
-          刷新维护状态
+          <ActionPendingLabel pending={busy} pendingLabel="正在刷新…">
+            刷新维护状态
+          </ActionPendingLabel>
         </Button>
       </div>
     </section>
