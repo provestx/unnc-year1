@@ -61,6 +61,19 @@ export function queueActiveProgressNote(item: {
   return null;
 }
 
+export function queueItemIsBackgroundWork(item: {
+  state: string;
+  questionGeneration?: { state?: string };
+}): boolean {
+  if (item.state === "queued" || item.state === "processing") return true;
+  return (
+    item.state === "archived" &&
+    ["queued", "running", "unknown"].includes(
+      item.questionGeneration?.state ?? "",
+    )
+  );
+}
+
 export function queueArchivedQuestionNote(item: {
   state: string;
   questionGeneration?: {

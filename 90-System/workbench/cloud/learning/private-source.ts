@@ -237,15 +237,12 @@ export async function readPrivateOriginalSnapshot(
     const receipt = receiptSchema.parse(JSON.parse(row.receiptPayload));
     const record = recordSchema.parse(JSON.parse(row.intakePayload));
     const status = validatedStatus(record.status, ownerId, row.intakeId);
-    if (
-      record.workDeadline !== null &&
-      !(
-        options.allowQuestionGeneration &&
-        status.modelJob?.intent === "recall_questions" &&
-        status.modelJob.state === "running"
-      )
-    )
-      throw denied();
+    // workDeadline is a worker lease, not an access gate. Owner preview and
+    // understanding reads must stay available while question generation runs
+    // or after the lease expires without a recovery write.
+    const generatingQuestions =
+      status.modelJob?.intent === "recall_questions" &&
+      ["queued", "running", "unknown"].includes(status.modelJob.state);
     const course = projectCourseCatalog(
       JSON.parse(row.coursePayload),
       row.scopePayload,
@@ -334,7 +331,7 @@ export async function readPrivateOriginalSnapshot(
       record.draft?.value.recallQuestions ??
       status.generatedQuestions?.questions ??
       [];
-    if (recallQuestions.length) {
+    if (recallQuestions.length && !generatingQuestions) {
       if (!row.completionPayload) throw denied();
       const completed = validatedStatus(
         JSON.parse(row.completionPayload),

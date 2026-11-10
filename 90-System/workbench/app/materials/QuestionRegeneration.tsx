@@ -51,11 +51,7 @@ type Props = {
 export function QuestionRegeneration(props: Props) {
   return (
     <BoundQuestionRegeneration
-      key={JSON.stringify([
-        props.accountId,
-        props.csrfToken,
-        props.materialVersionId,
-      ])}
+      key={JSON.stringify([props.accountId, props.materialVersionId])}
       {...props}
     />
   );
@@ -97,6 +93,7 @@ function BoundQuestionRegeneration(props: Props) {
   const operationKey = `question-generation:${accountId}:${materialVersionId}`;
   const confirmed = useRef(false);
   const reconcileOnly = useRef(false);
+  const restoredPending = useRef(false);
   const rememberOperation = useCallback(
     (id: string | null, persist = true, serverConfirmed = persist) => {
       operation.current = id;
@@ -171,8 +168,11 @@ function BoundQuestionRegeneration(props: Props) {
       if (uuid.safeParse(id).success) {
         operation.current = id;
         confirmed.current = serverConfirmed;
+        restoredPending.current = true;
         setPending(true);
-        setMessage("已提交，正在后台生成");
+        setMessage(
+          serverConfirmed ? "正在核对这次生成" : "已提交，正在后台生成",
+        );
       }
     });
     return () => {
@@ -272,8 +272,11 @@ function BoundQuestionRegeneration(props: Props) {
     return () => controller.abort();
   }, [questions, pageText, materialVersionId, csrfToken]);
   const generate = async () => {
-    const controller = scope.current;
-    if (!controller || running.current) return;
+    const parent = scope.current;
+    if (!parent || running.current) return;
+    const controller = new AbortController();
+    const stop = () => controller.abort();
+    parent.signal.addEventListener("abort", stop, { once: true });
     if (complete) {
       onReady();
       return;
@@ -457,6 +460,7 @@ function BoundQuestionRegeneration(props: Props) {
         );
       }
     } finally {
+      parent.signal.removeEventListener("abort", stop);
       running.current = false;
       if (!controller.signal.aborted) setBusy(false);
     }
@@ -613,9 +617,10 @@ function BoundQuestionRegeneration(props: Props) {
         );
         if (
           status.modelJob?.state === "queued" ||
-          status.modelJob?.state === "running"
+          status.modelJob?.state === "running" ||
+          status.modelJob?.state === "unknown"
         )
-          schedule(2000);
+          schedule(status.modelJob.state === "unknown" ? 8000 : 2000);
       } catch (failure) {
         if (!alive || controller.signal.aborted) return;
         if (
@@ -643,7 +648,8 @@ function BoundQuestionRegeneration(props: Props) {
         schedule(4000);
       }
     };
-    schedule(2000);
+    schedule(restoredPending.current ? 0 : 2000);
+    restoredPending.current = false;
     return () => {
       alive = false;
       controller.abort();

@@ -654,6 +654,22 @@ for (const runtime of ["SQLite", "D1"]) {
       await work;
     });
     await started;
+    const previewDuring = await f.call(
+      ALICE,
+      "/materials/preview?materialVersionId=" + receipt.materialVersionId,
+    );
+    assert.equal(previewDuring.status, 200, await previewDuring.clone().text());
+    const understandingDuring = await f.call(
+      ALICE,
+      "/materials/initial-questions?materialVersionId=" +
+        receipt.materialVersionId +
+        "&purpose=understanding",
+    );
+    assert.equal(
+      understandingDuring.status,
+      200,
+      await understandingDuring.clone().text(),
+    );
     const rows = async () =>
       Promise.all([
         f.DB.prepare(

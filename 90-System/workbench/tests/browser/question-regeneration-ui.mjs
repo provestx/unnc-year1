@@ -807,11 +807,13 @@ test("reload adopts the persisted unknown operation without opening a new attemp
   const postsBeforeReload = requests.filter(
     (request) => request.method === "POST",
   ).length;
+  const urlBeforeReload = page.url();
   await page.reload();
   await page
     .getByRole("button", { name: "查看生成进度", exact: true })
     .waitFor();
-  await page.getByRole("status").filter({ hasText: "已提交，正在后台生成" }).waitFor();
+  await page.getByText(/暂时无法确认是否已生成/).waitFor();
+  assert.equal(page.url(), urlBeforeReload);
   assert.equal(
     requests.filter((request) => request.method === "POST").length,
     postsBeforeReload,
@@ -823,10 +825,12 @@ test("reload adopts the persisted unknown operation without opening a new attemp
   );
   assert.equal(await page.getByText(/本次生成失败/).count(), 0);
   await check(page);
+  assert.equal(page.url(), urlBeforeReload);
   await page.getByText(/暂时无法确认是否已生成/).waitFor();
+  assert.equal(requests.at(-1)?.body.operationId, persistedOperation);
   assert.equal(
-    requests.at(-1)?.body.operationId,
-    persistedOperation,
+    await page.getByRole("status").filter({ hasText: "已提交，正在后台生成" }).count(),
+    0,
   );
 });
 test("an actual initial-question response hides generation and sends no generation request", async (t) => {

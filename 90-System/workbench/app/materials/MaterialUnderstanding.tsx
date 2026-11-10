@@ -23,7 +23,6 @@ import {
   ConfirmedUnsentGrade,
   RejectedUnsentGrade,
   LearningClientError,
-  LearningIdentityMismatchError,
   LearningMutationQueue,
   type LearningMutationInput,
   type LearningRoute,
@@ -38,6 +37,7 @@ import {
   normalizeUnderstandingWhitespace,
   unpackUnderstandingFollowup,
 } from "../../lib/learning/understanding";
+import { isPrivateMaterialAccessFailure } from "../../lib/learning/access-failure";
 import "./material-understanding.css";
 
 type Props = {
@@ -74,12 +74,7 @@ const freshDraft = (): Draft => ({
   questionId: "",
 });
 const accessFailure = (error: unknown) =>
-  error instanceof LearningIdentityMismatchError ||
-  (error instanceof LearningClientError &&
-    (error.status === 401 ||
-      error.status === 403 ||
-      error.code === "AUTH_REQUIRED" ||
-      error.code === "FORBIDDEN"));
+  isPrivateMaterialAccessFailure(error);
 class UnderstandingOperation {
   controller = new AbortController();
   client: ReturnType<typeof createLearningClient>;

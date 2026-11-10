@@ -78,6 +78,7 @@ import {
   type Stage2Access,
 } from "../hooks/use-stage2-access";
 import { WorkbenchLoadingScreen } from "@/components/workbench-loading-screen";
+import { confirmedAccountStillOwnsSession } from "@/lib/session-continuity";
 import {
   ActionLive,
   ActionPendingLabel,
@@ -1969,9 +1970,7 @@ function WorkbenchContent() {
           const previousSession = confirmedAccountSession.current;
           if (
             previousSession &&
-            (previousSession.account.role !== session.account.role ||
-              previousSession.account.username !== session.account.username ||
-              previousSession.csrfToken !== session.csrfToken)
+            !confirmedAccountStillOwnsSession(previousSession, session)
           ) {
             login();
             return;

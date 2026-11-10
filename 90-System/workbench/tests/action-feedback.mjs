@@ -43,6 +43,11 @@ test("action feedback primitives keep press, pending, and route progress togethe
   assert.match(page, /ActionLive result=\{manualRefreshResult\}/);
   assert.doesNotMatch(page, /setStatusRefreshRevision/);
   assert.match(page, /actionPendingProps\(loggingOut\)/);
+  assert.match(page, /confirmedAccountStillOwnsSession/);
+  assert.doesNotMatch(
+    page,
+    /previousSession\.csrfToken !== session\.csrfToken/,
+  );
   assert.match(source("../lib/action-feedback.ts"), /spinner\?: "overlay" \| "icon"/);
   assert.match(queue, /beginPending/);
   assert.match(queue, /actionPendingProps\(busy, \{ spinner: "icon" \}\)/);
