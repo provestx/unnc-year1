@@ -7,7 +7,7 @@ import { useFirstPracticePublisher } from "../account/first-practice-state";
 import { intakeReviewReasons } from "../../lib/intake/review";
 import { intakeCoverageMessage } from "../../lib/intake/coverage";
 import { queueParseProgressNote } from "../../lib/intake/queue-presentation";
-import { intakeFailureDiagnosticMessages } from "../../lib/intake/failure-diagnostic";
+import { describeIntakeFailure } from "../../lib/intake/failure-diagnostic";
 import { createPortal } from "react-dom";
 import { ArchivedIntakeDetails } from "./ArchivedIntakeDetails";
 import { PdfAnnotations } from "../materials/PdfAnnotations";
@@ -2005,6 +2005,9 @@ function OwnedIntakePanel({
               <p className="intake-upload-status" role="status">
                 {backgroundUpload?.message ?? "正在准备文件…"}
               </p>
+              <p className="intake-help">
+                进入处理队列页或关闭弹窗后，本次上传会在后台继续。刷新或关闭标签会中断准备，需要重新选择原文件。
+              </p>
               <button
                 type="button"
                 onClick={() => {
@@ -2130,7 +2133,10 @@ function OwnedIntakePanel({
                 <p>
                   {status.failureDiagnostic &&
                   ["awaiting_confirmation", "failed"].includes(status.state)
-                    ? intakeFailureDiagnosticMessages[status.failureDiagnostic]
+                    ? describeIntakeFailure(
+                        status.failureDiagnostic,
+                        status.parseProgress,
+                      )
                     : status.state === "awaiting_confirmation" &&
                         !status.draft &&
                         status.failure.code === "INVALID_INPUT"
@@ -2140,7 +2146,10 @@ function OwnedIntakePanel({
                         : (errors[status.failure.code] ??
                           "处理未完成，可以更新状态。")}{" "}
                   <span className="intake-error-code">
-                    {status.failure.code}
+                    {status.failureDiagnostic === "parser_timeout" &&
+                    status.failure.code === "UNAVAILABLE"
+                      ? "PARSER_TIMEOUT"
+                      : status.failure.code}
                   </span>
                 </p>
               )}

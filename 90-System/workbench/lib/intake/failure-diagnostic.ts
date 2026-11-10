@@ -15,7 +15,7 @@ export const intakeFailureDiagnosticMessages: Record<
   parser_limit: "读取文件时达到处理限制。可缩小或拆分文件后重新上传。",
   parser_rejected: "无法读取该文件的内容。可检查文件格式或另存后重新上传。",
   parser_timeout:
-    "读取文件多次超过处理时间，进度没有前进。可点重新处理从已读页继续，或拆分文件后重新上传。",
+    "读取文件多次超过处理时间，尚未读入任何页，进度没有前进。可点重新处理从头再读，或拆分文件后重新上传。",
   parser_range: "文件分段读取未完成，可稍后继续处理。",
   parser_render: "页面图像未能生成，可稍后继续处理。",
   parser_engine: "文件读取服务暂不可用，可稍后继续处理。",
@@ -23,3 +23,20 @@ export const intakeFailureDiagnosticMessages: Record<
   source_unavailable:
     "暂时无法核对已上传的原件。请保留记录并更新状态，必要时重新选择文件上传。",
 };
+
+export function describeIntakeFailure(
+  reason: z.infer<typeof intakeFailureDiagnosticSchema>,
+  progress?: { parsedPages: number; totalPages: number } | null,
+): string {
+  if (reason !== "parser_timeout")
+    return intakeFailureDiagnosticMessages[reason];
+  if (
+    progress &&
+    Number.isSafeInteger(progress.parsedPages) &&
+    Number.isSafeInteger(progress.totalPages) &&
+    progress.parsedPages >= 0 &&
+    progress.totalPages >= 1
+  )
+    return `读取文件多次超过处理时间，已读 ${progress.parsedPages}/${progress.totalPages} 页，进度没有前进。可点继续读取从已读页继续，或拆分文件后重新上传。`;
+  return intakeFailureDiagnosticMessages.parser_timeout;
+}

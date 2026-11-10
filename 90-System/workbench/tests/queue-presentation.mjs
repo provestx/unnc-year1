@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { describeIntakeFailure } from "../lib/intake/failure-diagnostic.ts";
 import {
   queueActiveProgressNote,
   queueArchivedQuestionNote,
@@ -113,6 +114,34 @@ test("queue notes keep parse windows and do not restart recognize copy", () => {
     }),
     null,
   );
+});
+
+test("failed parse notes name read pages instead of a generic unavailable code", () => {
+  assert.equal(
+    describeIntakeFailure("parser_timeout", {
+      parsedPages: 16,
+      totalPages: 120,
+    }),
+    "读取文件多次超过处理时间，已读 16/120 页，进度没有前进。可点继续读取从已读页继续，或拆分文件后重新上传。",
+  );
+  assert.match(describeIntakeFailure("parser_timeout"), /尚未读入任何页/);
+  assert.match(describeIntakeFailure("parser_timeout"), /重新处理/);
+  assert.doesNotMatch(describeIntakeFailure("parser_timeout"), /继续读取/);
+  assert.match(
+    describeIntakeFailure("parser_timeout", {
+      parsedPages: 16,
+      totalPages: 120,
+    }),
+    /继续读取/,
+  );
+  assert.doesNotMatch(
+    describeIntakeFailure("parser_timeout", {
+      parsedPages: 16,
+      totalPages: 120,
+    }),
+    /重新处理/,
+  );
+  assert.doesNotMatch(describeIntakeFailure("parser_timeout"), /UNAVAILABLE/);
 });
 
 test("archived queue notes name question generation progress", () => {

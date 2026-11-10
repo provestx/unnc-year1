@@ -49,9 +49,10 @@ async function setup(
     t.after(() => {
       api.IntakeService.prototype.parseAutomatic = original;
     });
-    api.IntakeService.prototype.parseAutomatic = async function parseAutomatic() {
-      return true;
-    };
+    api.IntakeService.prototype.parseAutomatic =
+      async function parseAutomatic() {
+        return true;
+      };
   }
   let modules,
     direct,
@@ -237,11 +238,14 @@ test("repeated parse stalls fail the intake so the queue can show reprocess", as
   await f.runAutomatic();
   const failed = await f.repository.load(uploaded.intakeId);
   assert.equal(failed.status.state, "failed");
+  assert.equal(failed.status.failure.code, "UNAVAILABLE");
   assert.equal(failed.failureDiagnostic.reason, "parser_timeout");
   const item = f.api.automaticQueueItem(failed);
   assert.equal(f.api.AUTOMATIC_TASK_STALL_LIMIT, 6);
   assert.equal(item.state, "failed");
   assert.equal(item.failureDiagnostic, "parser_timeout");
+  assert.equal(item.errorCode, "PARSER_TIMEOUT");
+  assert.equal(failed.status.failure.code, "UNAVAILABLE");
   assert.equal(item.parseProgress, undefined);
   assert.equal(f.calls(), 0);
   await f.run(
@@ -272,6 +276,45 @@ test("repeated parse stalls fail the intake so the queue can show reprocess", as
     await f.api.automaticTaskReady(f.DB, failed.status.intakeId),
     true,
   );
+});
+
+test("stall timeout with a checkpoint exposes read pages, not UNAVAILABLE", async (t) => {
+  const f = await setup(t, "SQLite", { parseNoop: true });
+  const uploaded = await f.upload(true);
+  const record = await f.repository.load(uploaded.intakeId);
+  record.pages = [
+    { page: 1, text: "p1", unit: "page" },
+    { page: 2, text: "p2", unit: "page" },
+  ];
+  record.textParse = {
+    version: 1,
+    originalSha256: record.original.serverSha256,
+    totalPages: 40,
+  };
+  record.status.document = {
+    mediaType: "application/pdf",
+    sourceUnit: "page",
+    unitCount: 40,
+  };
+  await f.persist(record);
+  await f.run(
+    "INSERT INTO workbench_snapshot(id,payload) VALUES(?,?)",
+    `automatic-upload-backoff:v1:${record.status.intakeId}`,
+    JSON.stringify({
+      schemaVersion: "automatic-upload-backoff-v1",
+      stalls: 5,
+      until: new Date(Date.now() - 1000).toISOString(),
+    }),
+  );
+  await f.runAutomatic();
+  const failed = await f.repository.load(uploaded.intakeId);
+  const item = f.api.automaticQueueItem(failed);
+  assert.equal(failed.status.state, "failed");
+  assert.equal(failed.status.failure.code, "UNAVAILABLE");
+  assert.equal(item.errorCode, "PARSER_TIMEOUT");
+  assert.equal(item.failureDiagnostic, "parser_timeout");
+  assert.deepEqual(item.parseProgress, { parsedPages: 2, totalPages: 40 });
+  assert.equal(failed.pages.length, 2);
 });
 
 test("completed parse waiting for recognize is not labeled unread text", async (t) => {

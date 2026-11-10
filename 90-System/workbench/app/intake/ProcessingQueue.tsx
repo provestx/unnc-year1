@@ -9,7 +9,7 @@ import { useBackgroundIntakeUploads } from "../../hooks/use-background-intake-up
 import { createLearningClient } from "../../lib/learning/client";
 import { useFirstPracticeEvidence } from "../account/first-practice-state";
 import { intakeCoverageMessage } from "../../lib/intake/coverage";
-import { intakeFailureDiagnosticMessages } from "../../lib/intake/failure-diagnostic";
+import { describeIntakeFailure } from "../../lib/intake/failure-diagnostic";
 import {
   queueActiveProgressNote,
   queueArchivedQuestionNote,
@@ -1446,9 +1446,10 @@ export function ProcessingQueue({
                                                     "RECLAIMED"
                                                     ? "暂存期已结束，处理已停止，文件可能已回收。不会重新识别或扣额；再次上传需要你主动选择文件。"
                                                     : item.failureDiagnostic
-                                                      ? intakeFailureDiagnosticMessages[
-                                                          item.failureDiagnostic
-                                                        ]
+                                                      ? describeIntakeFailure(
+                                                          item.failureDiagnostic,
+                                                          item.parseProgress,
+                                                        )
                                                       : item.errorCode ===
                                                           "PDF_PASSWORD_REQUIRED"
                                                         ? "PDF 需要密码才能读取。请先在本机解锁，再选择解锁后的文件上传。"
@@ -1475,11 +1476,10 @@ export function ProcessingQueue({
                           {item.state === "needs_review" &&
                             item.failureDiagnostic && (
                               <p className="processing-item-note">
-                                {
-                                  intakeFailureDiagnosticMessages[
-                                    item.failureDiagnostic
-                                  ]
-                                }
+                                {describeIntakeFailure(
+                                  item.failureDiagnostic,
+                                  item.parseProgress,
+                                )}
                               </p>
                             )}
                           {item.errorCode !== "RECLAIMED" &&
