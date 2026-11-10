@@ -1,4 +1,8 @@
 /* Short forms reuse existing dialog/popover primitives, with no new modal stack. */
+.material-name-popover form {
+  display: grid;
+  gap: 12px;
+}
 .short-form-card {
   min-width: 0;
   max-width: min(560px, calc(100vw - 32px));

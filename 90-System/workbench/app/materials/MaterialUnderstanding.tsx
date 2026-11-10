@@ -3,6 +3,7 @@ import { ModelProviderName } from "../../components/model-provider-name";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { StudyText } from "../../components/StudyText";
 import { Button } from "../../components/ui/button";
+import { NearLimitHint } from "../../components/near-limit-hint";
 import {
   useRetainedState,
   useRetainedOperation,
@@ -1197,7 +1198,17 @@ function BoundUnderstanding({
                   onChange={(event) =>
                     setField({ question: event.target.value })
                   }
+                  onKeyDown={(event) => {
+                    if (
+                      (event.metaKey || event.ctrlKey) &&
+                      event.key === "Enter"
+                    ) {
+                      event.preventDefault();
+                      void generate();
+                    }
+                  }}
                 />
+                <NearLimitHint value={draft.question} max={2000} />
               </label>
             </>
           )}
@@ -1274,7 +1285,17 @@ function BoundUnderstanding({
                   onChange={(event) =>
                     checkDrafts.set(followupKey, event.target.value, "")
                   }
+                  onKeyDown={(event) => {
+                    if (
+                      (event.metaKey || event.ctrlKey) &&
+                      event.key === "Enter"
+                    ) {
+                      event.preventDefault();
+                      void submitFollowup();
+                    }
+                  }}
                 />
+                <NearLimitHint value={followup} max={1000} />
               </label>
               <Button
                 disabled={
@@ -1323,7 +1344,17 @@ function BoundUnderstanding({
                       latest?.text ?? "",
                     )
                   }
+                  onKeyDown={(event) => {
+                    if (
+                      (event.metaKey || event.ctrlKey) &&
+                      event.key === "Enter"
+                    ) {
+                      event.preventDefault();
+                      void submitCheck();
+                    }
+                  }}
                 />
+                <NearLimitHint value={answer} max={8000} />
               </label>
               <Button
                 variant="outline"

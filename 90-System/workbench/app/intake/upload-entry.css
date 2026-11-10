@@ -9,6 +9,11 @@
   background: var(--background);
 }
 
+.upload-file-picker.is-dragover {
+  border-color: color-mix(in srgb, var(--primary) 55%, var(--border));
+  background: color-mix(in srgb, var(--primary) 4%, var(--background));
+}
+
 .intake-panel .upload-file-button {
   position: relative;
   display: inline-flex;

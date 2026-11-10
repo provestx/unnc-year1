@@ -42,6 +42,7 @@ export function PracticeUploadCard({
   children: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const pointerStartTarget = useRef<EventTarget | null>(null);
   const [localOpen, setLocalOpen] = useState(false);
   const open = requestedOpen ?? localOpen;
   const changeOpen = useCallback(
@@ -127,8 +128,16 @@ export function PracticeUploadCard({
           // A previous close event may arrive after a new open request.
           if (!dialog.current?.open) changeOpen(false);
         }}
-        onClick={(event) => {
-          if (!floating || event.target !== event.currentTarget) return;
+        onPointerDown={(event) => {
+          pointerStartTarget.current = event.target;
+        }}
+        onPointerUp={(event) => {
+          if (!floating) return;
+          const startedOnBackdrop =
+            pointerStartTarget.current === event.currentTarget;
+          pointerStartTarget.current = null;
+          if (!startedOnBackdrop || event.target !== event.currentTarget)
+            return;
           const box = event.currentTarget.getBoundingClientRect();
           if (
             event.clientX < box.left ||

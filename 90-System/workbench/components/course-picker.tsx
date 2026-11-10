@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { ArrowUpRight, BookOpen, Check, ChevronDown } from "lucide-react";
 import "./course-picker.css";
 
@@ -21,6 +21,25 @@ export function CoursePicker({
   onSelect: (id: string) => boolean;
 }) {
   const disclosure = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const element = disclosure.current;
+    if (!element) return;
+    const closeIfOutside = (event: MouseEvent) => {
+      if (element.open && !element.contains(event.target as Node))
+        element.open = false;
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (!element.open || event.key !== "Escape") return;
+      element.open = false;
+      element.querySelector("summary")?.focus();
+    };
+    document.addEventListener("click", closeIfOutside);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("click", closeIfOutside);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, []);
   const selected = courses.find((course) => course.id === selectedId);
   const cards = (
     <div
@@ -54,7 +73,13 @@ export function CoursePicker({
                 </span>
               )}
             </span>
-            <h2>{course.name}</h2>
+            <span
+              className="course-picker-card-title"
+              role="heading"
+              aria-level={2}
+            >
+              {course.name}
+            </span>
             {code &&
               code.toLowerCase() !== course.name.trim().toLowerCase() && (
                 <span className="course-picker-code">课程代码 {code}</span>

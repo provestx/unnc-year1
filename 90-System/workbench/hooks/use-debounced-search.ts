@@ -1,0 +1,73 @@
+"use client";
+
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type CompositionEvent,
+  type FocusEvent,
+} from "react";
+
+export function useDebouncedSearch(
+  value: string,
+  onCommit: (value: string) => void,
+  delay = 250,
+) {
+  const [local, setLocal] = useState(value);
+  const composing = useRef(false);
+  const focused = useRef(false);
+  const lastSent = useRef(value);
+  const onCommitRef = useRef(onCommit);
+  const delayRef = useRef(delay);
+  onCommitRef.current = onCommit;
+  delayRef.current = delay;
+
+  const flush = useCallback((next: string) => {
+    if (next === lastSent.current) return;
+    lastSent.current = next;
+    onCommitRef.current(next);
+  }, []);
+
+  useEffect(() => {
+    if (composing.current || focused.current) return;
+    setLocal(value);
+    lastSent.current = value;
+  }, [value]);
+
+  useEffect(() => {
+    if (composing.current || local === lastSent.current) return;
+    const timer = window.setTimeout(() => {
+      if (!composing.current) flush(local);
+    }, delayRef.current);
+    return () => window.clearTimeout(timer);
+  }, [flush, local]);
+
+  return {
+    value: local,
+    onChange: (event: ChangeEvent<HTMLInputElement>) => {
+      setLocal(event.target.value);
+    },
+    onCompositionStart: () => {
+      composing.current = true;
+    },
+    onCompositionEnd: (event: CompositionEvent<HTMLInputElement>) => {
+      composing.current = false;
+      const next = event.currentTarget.value;
+      setLocal(next);
+      window.setTimeout(() => {
+        if (!composing.current) flush(next);
+      }, delayRef.current);
+    },
+    onFocus: (event: FocusEvent<HTMLInputElement>) => {
+      focused.current = true;
+      event.currentTarget.dataset.searchFocused = "true";
+    },
+    onBlur: (event: FocusEvent<HTMLInputElement>) => {
+      focused.current = false;
+      delete event.currentTarget.dataset.searchFocused;
+      if (!composing.current) flush(local);
+    },
+  };
+}

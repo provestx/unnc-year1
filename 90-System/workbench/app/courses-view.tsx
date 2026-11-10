@@ -12,7 +12,7 @@ import {
   Plus,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { DebouncedSearchInput } from "@/components/debounced-search-input";
 import {
   Dialog,
   DialogContent,
@@ -646,14 +646,12 @@ export function CoursesView({
                 <span>
                   {filtered.length} / {selected.files.length} 份资料
                 </span>
-                <Input
+                <DebouncedSearchInput
                   aria-label="搜索文件名"
                   placeholder="搜索文件名关键词…"
                   value={location.q}
                   maxLength={100}
-                  onChange={(e) =>
-                    navigate({ q: e.target.value, fpage: 1 }, true, false)
-                  }
+                  onCommit={(q) => navigate({ q, fpage: 1 }, true, false)}
                 />
                 <Select
                   value={week}
