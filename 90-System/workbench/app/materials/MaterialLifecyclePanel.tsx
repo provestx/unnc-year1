@@ -9,6 +9,9 @@ import {
 } from "react";
 import { Lock } from "lucide-react";
 import { Button } from "../../components/ui/button";
+import { ActionPendingLabel } from "../../components/action-control";
+import { beginPending } from "../../hooks/use-action-pending";
+import { actionPendingProps } from "../../lib/action-feedback";
 import { uuid, type TrustedPrincipal } from "../../lib/stage2-contracts";
 import type {
   MaterialLifecycleAction,
@@ -58,7 +61,7 @@ type Scope = {
   currentRead: number;
   trashRead: number;
 };
-const COMPACT_LIFECYCLE_READ_MS = 5000;
+const COMPACT_LIFECYCLE_READ_MS = 4000;
 function lifecycleReadError(error: unknown) {
   return error instanceof MaterialLifecycleClientError &&
     error.code === "TIMEOUT"
@@ -218,7 +221,9 @@ function BoundMaterialLifecyclePanel({
       void client
         .lifecycle(
           materialVersionId,
-          compact ? { timeoutMs: COMPACT_LIFECYCLE_READ_MS } : undefined,
+          compact
+            ? { timeoutMs: COMPACT_LIFECYCLE_READ_MS, preview: true }
+            : undefined,
         )
         .then((view) => {
           if (!signal.aborted && scope.currentRead === 0) {
@@ -250,8 +255,10 @@ function BoundMaterialLifecyclePanel({
     )
       return;
     protectionVersion.current++;
-    setBusy(true);
-    setError("");
+    beginPending(() => {
+      setBusy(true);
+      setError("");
+    });
     const read = ++scope.trashRead;
     try {
       const page = await scope.client.trashPage(null);
@@ -318,14 +325,18 @@ function BoundMaterialLifecyclePanel({
     )
       return;
     protectionVersion.current++;
-    setBusy(true);
-    setError("");
+    beginPending(() => {
+      setBusy(true);
+      setError("");
+      setCurrentStatus("loading");
+    });
     const read = ++scope.currentRead;
-    setCurrentStatus("loading");
     try {
       const view = await scope.client.lifecycle(
         materialVersionId,
-        compact ? { timeoutMs: COMPACT_LIFECYCLE_READ_MS } : undefined,
+        compact
+          ? { timeoutMs: COMPACT_LIFECYCLE_READ_MS, preview: true }
+          : undefined,
       );
       if (!scope.controller.signal.aborted && scope.currentRead === read) {
         setCurrent(view);
@@ -662,9 +673,12 @@ function BoundMaterialLifecyclePanel({
           <button
             type="button"
             disabled={locked}
+            {...actionPendingProps(busy)}
             onClick={() => void refreshTrash()}
           >
-            刷新本人回收站
+            <ActionPendingLabel pending={busy} pendingLabel="正在刷新…">
+              刷新本人回收站
+            </ActionPendingLabel>
           </button>
           {trashStatus === "loading" && <p>正在读取本人回收站。</p>}
           {trashStatus === "error" && (

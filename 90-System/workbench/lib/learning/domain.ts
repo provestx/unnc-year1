@@ -435,6 +435,7 @@ export type LearningHistorySummary = {
   status?: LearningHistoryStatus;
   understandingQuestion?: string;
   followupPrompt?: string;
+  basis?: z.infer<typeof guidedBasisSchema>;
   materialVersionId: string;
   materialTitle: string | null;
   answeredQuestions: number;
@@ -455,6 +456,7 @@ export type LearningHistorySnapshot = {
   status?: LearningHistoryStatus;
   understandingQuestion?: string;
   followupPrompt?: string;
+  basis?: z.infer<typeof guidedBasisSchema>;
   entry: LearningHistoryEntry;
   source: VerifiedSource;
   answeredQuestions: number;

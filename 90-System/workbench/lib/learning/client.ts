@@ -148,6 +148,7 @@ const historyEntry = z
         status: z.enum(learningHistoryStatuses).optional(),
         understandingQuestion: z.string().trim().min(1).max(2000).optional(),
         followupPrompt: z.string().min(1).max(360).optional(),
+        basis: guidedBasisSchema.optional(),
         sourceAvailable: z.boolean(),
         readOnly: z.boolean(),
         continuation: z

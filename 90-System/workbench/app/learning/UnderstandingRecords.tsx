@@ -2,6 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/button";
+import { ActionPendingLabel } from "../../components/action-control";
+import { beginPending } from "../../hooks/use-action-pending";
+import { actionPendingProps } from "../../lib/action-feedback";
 import { MaterialUnderstanding } from "../materials/MaterialUnderstanding";
 import { useRetainedState } from "../../hooks/use-retained-state";
 import {
@@ -215,9 +218,12 @@ function OwnedRecords({
           variant={error ? "default" : "outline"}
           disabled={loading}
           title={loading ? "正在读取，请稍候" : undefined}
-          onClick={() => setRetry((value) => value + 1)}
+          {...actionPendingProps(loading)}
+          onClick={() => beginPending(() => setRetry((value) => value + 1))}
         >
-          {error ? "重试读取理解记录" : "刷新理解记录"}
+          <ActionPendingLabel pending={loading} pendingLabel="正在刷新…">
+            {error ? "重试读取理解记录" : "刷新理解记录"}
+          </ActionPendingLabel>
         </Button>
       )}
       {!sessionId && !loading && !error && history.length === 0 && (

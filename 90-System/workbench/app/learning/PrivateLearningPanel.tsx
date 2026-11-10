@@ -1159,8 +1159,10 @@ function BoundPrivateLearningPanel({
     const scope = scopeRef.current;
     if (!scope || inProgress.current || pending) return;
     inProgress.current = true;
-    setBusy(true);
-    setError("");
+    beginPending(() => {
+      setBusy(true);
+      setError("");
+    });
     try {
       await refreshHistory(scope);
     } finally {
@@ -1514,13 +1516,25 @@ function BoundPrivateLearningPanel({
           </p>
           <button
             type="button"
-            disabled={historyState === "loading"}
+            title={
+              historyState === "loading"
+                ? "练习记录仍在读取，额度会一并更新"
+                : remaining
+                  ? undefined
+                  : "点此读取今日题额"
+            }
+            {...actionPendingProps(historyState === "loading")}
             onClick={() => {
               const scope = scopeRef.current;
               if (scope) void refreshHistory(scope);
             }}
           >
-            刷新额度
+            <ActionPendingLabel
+              pending={historyState === "loading"}
+              pendingLabel="正在读取额度…"
+            >
+              刷新额度
+            </ActionPendingLabel>
           </button>
         </div>
       )}
@@ -1914,9 +1928,15 @@ function BoundPrivateLearningPanel({
             <button
               type="button"
               disabled={locked}
+              {...actionPendingProps(historyState === "loading")}
               onClick={() => void reloadHistory()}
             >
-              刷新练习列表
+              <ActionPendingLabel
+                pending={historyState === "loading"}
+                pendingLabel="正在刷新…"
+              >
+                刷新练习列表
+              </ActionPendingLabel>
             </button>
           </div>
         </div>

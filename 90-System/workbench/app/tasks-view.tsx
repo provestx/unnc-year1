@@ -921,15 +921,17 @@ export function TasksView({
       <div className="section-heading">
         {compact && <h2>课程任务</h2>}
         <div className="task-card-actions">
-          <Button
+          <ActionControl
             variant="outline"
             disabled={busy}
-            title={busy ? "正在保存，请稍候" : undefined}
+            pending={busy}
+            pendingLabel="正在刷新…"
+            title={busy ? "正在保存或刷新，请稍候" : undefined}
             onClick={onChanged}
           >
             <RefreshCw className="size-4" aria-hidden="true" />
             刷新任务
-          </Button>
+          </ActionControl>
           <Button
             disabled={!canWrite || busy}
             title={

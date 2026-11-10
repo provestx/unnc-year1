@@ -79,10 +79,12 @@ import {
 } from "../hooks/use-stage2-access";
 import { WorkbenchLoadingScreen } from "@/components/workbench-loading-screen";
 import {
+  ActionLive,
   ActionPendingLabel,
   ActionPressRoot,
   WorkbenchNavProgress,
 } from "@/components/action-control";
+import type { ActionResult } from "@/hooks/use-action-pending";
 import { beginPending } from "@/hooks/use-action-pending";
 import { actionPendingProps } from "@/lib/action-feedback";
 import {
@@ -324,7 +326,6 @@ function WorkbenchContent() {
     courses: readonly CourseIdentity[];
   } | null>(null);
   const [showLegacyHistory, setShowLegacyHistory] = useState(false);
-  const [statusRefreshRevision, setStatusRefreshRevision] = useState(0);
   const [nativeLearningTarget, setNativeLearningTarget] = useState<{
     scope: string;
     sequence: number;
@@ -350,6 +351,8 @@ function WorkbenchContent() {
     ),
     [loggingOut, setLoggingOut] = useState(false),
     [manualRefresh, setManualRefresh] = useState(false),
+    [manualRefreshResult, setManualRefreshResult] =
+      useState<ActionResult | null>(null),
     [sessionUnconfirmed, setSessionUnconfirmed] = useState(false),
     [sessionValidationPending, setSessionValidationPending] = useState(false),
     [stage2Confirmation, setStage2Confirmation] = useState<Stage2Access | null>(
@@ -2569,17 +2572,36 @@ function WorkbenchContent() {
                 {...actionPendingProps(manualRefresh)}
                 onClick={() => {
                   const token = ++manualRefreshGeneration.current;
-                  beginPending(() => setManualRefresh(true));
-                  void refresh().finally(() => {
-                    if (token === manualRefreshGeneration.current)
-                      setManualRefresh(false);
+                  beginPending(() => {
+                    setManualRefresh(true);
+                    setManualRefreshResult(null);
                   });
-                  if (view === "sync")
-                    setStatusRefreshRevision((value) => value + 1);
+                  void refresh()
+                    .then((ok) => {
+                      if (token !== manualRefreshGeneration.current) return;
+                      setManualRefreshResult(
+                        ok
+                          ? { tone: "status", message: "资料已更新" }
+                          : {
+                              tone: "alert",
+                              message: "刷新失败，请重试",
+                            },
+                      );
+                    })
+                    .finally(() => {
+                      if (token === manualRefreshGeneration.current)
+                        setManualRefresh(false);
+                    });
                 }}
               >
-                刷新资料
+                <ActionPendingLabel
+                  pending={manualRefresh}
+                  pendingLabel="正在刷新…"
+                >
+                  刷新资料
+                </ActionPendingLabel>
               </Button>
+              <ActionLive result={manualRefreshResult} />
               {requiresLogin && (
                 <Button
                   className="account-logout"
@@ -3618,7 +3640,6 @@ function WorkbenchContent() {
                       key={stage2ScopeKey}
                       access={stage2}
                       csrfToken={accountSession?.csrfToken ?? null}
-                      refreshRevision={statusRefreshRevision}
                       onPractice={() => navigate({ view: "practice" })}
                       onHistory={openHistory}
                     />

@@ -1821,7 +1821,7 @@ test("a stalled followup-context GET times out with a reason and retry, without 
   const f = await open(scenario);
   try {
     await f.page
-      .getByText("正在只读读取原题、原答和反馈…", { exact: true })
+      .getByText("正在读取原题…", { exact: true })
       .waitFor();
     await f.page
       .getByText("原作答读取超时，尚不能确认这道题的追问。这次只读没有调用检查模型，未创建或改开其他题。", {
@@ -1829,7 +1829,7 @@ test("a stalled followup-context GET times out with a reason and retry, without 
       })
       .waitFor({ timeout: 15000 });
     assert.equal(
-      await f.page.getByText("正在只读读取原题、原答和反馈…", { exact: true }).count(),
+      await f.page.getByText("正在读取原题…", { exact: true }).count(),
       0,
     );
     await f.page

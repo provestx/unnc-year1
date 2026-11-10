@@ -2,6 +2,9 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/button";
+import { ActionPendingLabel } from "../../components/action-control";
+import { beginPending } from "../../hooks/use-action-pending";
+import { actionPendingProps } from "../../lib/action-feedback";
 import { useRetainedState } from "../../hooks/use-retained-state";
 import { subscribeForegroundResume } from "../../lib/foreground-resume";
 import type { IntakeClient } from "../../lib/intake/client";
@@ -154,7 +157,7 @@ export function LegacyIntakeList({
     )
       return null;
     reading.current = true;
-    setBusy(true);
+    beginPending(() => setBusy(true));
     return ++generation.current;
   };
   const current = (token: number) =>
@@ -322,14 +325,19 @@ export function LegacyIntakeList({
             返回课程资料
           </Button>
         )}
-        <Button variant="outline" disabled={busy} onClick={() => void load()}>
-          {busy
-            ? "正在读取…"
-            : pending
+        <Button
+          variant="outline"
+          disabled={busy}
+          {...actionPendingProps(busy)}
+          onClick={() => void load()}
+        >
+          <ActionPendingLabel pending={busy} pendingLabel="正在读取…">
+            {pending
               ? "刷新占用名额资料"
               : page
                 ? "刷新上传记录"
                 : "读取上传记录"}
+          </ActionPendingLabel>
         </Button>
       </div>
       {onRemove && (

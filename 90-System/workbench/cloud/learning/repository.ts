@@ -1068,46 +1068,98 @@ export class D1LearningRepository implements LearningRepository {
     ownerId: string,
   ): Promise<readonly { materialVersionId: string; questionCount: number }[]> {
     owner(ownerId);
-    try {
-      const result = await timeLearning("db_read", () =>
-        this.db
-          .prepare(
-            `SELECT q.version_id AS material_version_id,
-              json_array_length(q.payload,'$.questions') AS question_count
-            FROM material_initial_questions q
-            JOIN material_upload_receipts r ON r.version_id=q.version_id
-            JOIN (
-              SELECT r2.version_id AS version_id, MAX(q2.revision) AS revision
-              FROM material_upload_receipts r2
-              JOIN material_initial_questions q2 ON q2.version_id=r2.version_id
-              WHERE r2.owner_id=? AND r2.revoked_at IS NULL
-              GROUP BY r2.version_id
-            ) latest ON latest.version_id=q.version_id AND latest.revision=q.revision
-            WHERE r.owner_id=? AND r.revoked_at IS NULL
-            LIMIT 1000`,
-          )
-          .bind(ownerId, ownerId)
-          .all<{ material_version_id: string; question_count: number }>(),
-      );
-      if (!result.success) throw unavailable();
-      return result.results.flatMap((row) =>
-        uuid.safeParse(row.material_version_id).success &&
-        Number.isInteger(row.question_count) &&
-        row.question_count >= 0 &&
-        row.question_count <= 100
-          ? [
-              {
-                materialVersionId: row.material_version_id,
-                questionCount: row.question_count,
-              },
-            ]
-          : [],
-      );
-    } catch (error) {
-      if (error instanceof LearningError) throw error;
-      if (/no such table/i.test(String(error))) return [];
-      throw unavailable();
-    }
+    const counts = new Map<string, number>();
+    const accept = (
+      rows: readonly {
+        material_version_id: string;
+        question_count: number | null;
+      }[],
+    ) => {
+      for (const row of rows) {
+        if (
+          counts.has(row.material_version_id) ||
+          !uuid.safeParse(row.material_version_id).success ||
+          !Number.isInteger(row.question_count) ||
+          row.question_count == null ||
+          row.question_count < 1 ||
+          row.question_count > 100
+        )
+          continue;
+        counts.set(row.material_version_id, row.question_count);
+      }
+    };
+    const read = async (sql: string, bindings: readonly string[]) => {
+      try {
+        const result = await timeLearning("db_read", () =>
+          this.db
+            .prepare(sql)
+            .bind(...bindings)
+            .all<{ material_version_id: string; question_count: number | null }>(),
+        );
+        if (!result.success) throw unavailable();
+        accept(result.results);
+      } catch (error) {
+        if (error instanceof LearningError) throw error;
+        if (!/no such table/i.test(String(error))) throw unavailable();
+      }
+    };
+    // Production questions live on committed intakes / OCR drafts. The
+    // verified initial-questions table is a fallback, not a new migration.
+    await read(
+      `SELECT r.version_id AS material_version_id,
+        CASE
+          WHEN COALESCE(json_array_length(i.payload,'$.draft.value.recallQuestions'),0)>0
+            THEN json_array_length(i.payload,'$.draft.value.recallQuestions')
+          WHEN COALESCE(json_array_length(i.payload,'$.status.generatedQuestions.questions'),0)>0
+            THEN json_array_length(i.payload,'$.status.generatedQuestions.questions')
+          ELSE NULL
+        END AS question_count
+      FROM material_upload_receipts r
+      JOIN (
+        SELECT owner_id, version_id, MAX(committed_at) AS committed_at
+        FROM material_upload_receipts
+        WHERE owner_id=? AND committed_at IS NOT NULL AND revoked_at IS NULL
+        GROUP BY owner_id, version_id
+      ) latest
+        ON latest.owner_id=r.owner_id
+        AND latest.version_id=r.version_id
+        AND latest.committed_at=r.committed_at
+      JOIN material_intakes i
+        ON i.intake_id=r.intake_id AND i.owner_id=r.owner_id AND i.state='committed'
+      WHERE r.owner_id=? AND r.revoked_at IS NULL
+      LIMIT 1000`,
+      [ownerId, ownerId],
+    );
+    await read(
+      `SELECT version_id AS material_version_id,
+        json_array_length(payload,'$.checkpoint.result.draft.recallQuestions') AS question_count
+      FROM material_ocr_revisions
+      WHERE owner_id=? AND state='complete'
+      LIMIT 1000`,
+      [ownerId],
+    );
+    await read(
+      `SELECT q.version_id AS material_version_id,
+        json_array_length(q.payload,'$.questions') AS question_count
+      FROM material_initial_questions q
+      JOIN material_upload_receipts r ON r.version_id=q.version_id
+      JOIN (
+        SELECT r2.version_id AS version_id, MAX(q2.revision) AS revision
+        FROM material_upload_receipts r2
+        JOIN material_initial_questions q2 ON q2.version_id=r2.version_id
+        WHERE r2.owner_id=? AND r2.revoked_at IS NULL
+        GROUP BY r2.version_id
+      ) latest ON latest.version_id=q.version_id AND latest.revision=q.revision
+      WHERE r.owner_id=? AND r.revoked_at IS NULL
+      LIMIT 1000`,
+      [ownerId, ownerId],
+    );
+    return [...counts.entries()].slice(0, 1000).map(
+      ([materialVersionId, questionCount]) => ({
+        materialVersionId,
+        questionCount,
+      }),
+    );
   }
   async history(
     ownerId: string,
@@ -1285,6 +1337,7 @@ export class D1LearningRepository implements LearningRepository {
                 followupPrompt: Array.from(session.guided.prompt)
                   .slice(0, 180)
                   .join(""),
+                basis: session.guided.basis,
               }
             : {}),
           ...(session.mode === "understanding" && session.understanding

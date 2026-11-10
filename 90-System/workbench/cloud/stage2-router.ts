@@ -1537,14 +1537,20 @@ async function dispatch(
         materials: await lifecycle.listTrash(principal),
       });
     }
-    if (path.endsWith("/lifecycle"))
+    if (path.endsWith("/lifecycle")) {
+      const input = query(
+        url,
+        queryVersion
+          .extend({ preview: z.literal("1").optional() })
+          .strict(),
+      );
       return json({
         contractVersion: CONTRACT_VERSION,
-        lifecycle: await lifecycle.read(
-          principal,
-          query(url, queryVersion).materialVersionId,
-        ),
+        lifecycle: await lifecycle.read(principal, input.materialVersionId, {
+          preview: input.preview === "1",
+        }),
       });
+    }
     const raw = await readJson(request);
     const input = parsed(
       z

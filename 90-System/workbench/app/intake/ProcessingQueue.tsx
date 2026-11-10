@@ -36,7 +36,11 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "../../components/ui/button";
-import { ActionPendingLabel } from "../../components/action-control";
+import {
+  ActionLive,
+  ActionPendingLabel,
+} from "../../components/action-control";
+import type { ActionResult } from "../../hooks/use-action-pending";
 import { ContentLoading } from "../../components/content-loading";
 import { beginPending } from "../../hooks/use-action-pending";
 import { actionPendingProps } from "../../lib/action-feedback";
@@ -340,7 +344,8 @@ export function ProcessingQueue({
   const [page, setPage, beginPageRead] =
     useRetainedState<UploadQueuePage | null>("queue:page", null);
   const [busy, setBusy] = useState(true),
-    [error, setError] = useState("");
+    [error, setError] = useState(""),
+    [refreshResult, setRefreshResult] = useState<ActionResult | null>(null);
   const [filter, setFilter] = useRetainedState("ui:queue:filter", "all");
   const [review, setReview] = useState<string | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -527,13 +532,21 @@ export function ProcessingQueue({
           }
           queueWindow.current = nextWindow;
           setError("");
+          if (!silent)
+            setRefreshResult({ tone: "status", message: "进度已更新" });
           return;
         }
       } catch {
-        if (mounted.current && request === revision.current)
+        if (mounted.current && request === revision.current) {
           setError(
             "队列读取失败，请重试。已读取的状态仍保留；刷新只读取进度，不会重新识别或扣额。",
           );
+          if (!silent)
+            setRefreshResult({
+              tone: "alert",
+              message: "刷新失败，请重试",
+            });
+        }
       } finally {
         if (reading.current === request) reading.current = null;
         if (!mounted.current || request !== revision.current) return;
@@ -1186,15 +1199,21 @@ export function ProcessingQueue({
             disabled={busy}
             {...actionPendingProps(busy, { spinner: "icon" })}
             title={busy ? "正在读取队列，请稍候" : undefined}
-            onClick={() => void refresh()}
+            onClick={() => {
+              setRefreshResult(null);
+              void refresh();
+            }}
           >
             <RefreshCw
               size={16}
               aria-hidden="true"
               className={busy ? "spin" : ""}
             />
-            刷新进度
+            <ActionPendingLabel pending={busy} pendingLabel="正在刷新…">
+              刷新进度
+            </ActionPendingLabel>
           </Button>
+          <ActionLive result={refreshResult} />
         </div>
       </div>
       {page ? (
