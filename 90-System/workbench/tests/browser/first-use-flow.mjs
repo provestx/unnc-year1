@@ -245,7 +245,7 @@ test(
     await material
       .getByRole("heading", { name: "first-use-source.docx", exact: true })
       .waitFor();
-    await material.getByRole("button", { name: "去练习", exact: true }).click();
+    await material.getByRole("button", { name: "练习本资料", exact: true }).click();
     await page
       .getByRole("button", { name: "前往准备回忆题", exact: true })
       .waitFor();
@@ -340,7 +340,7 @@ test(
     await material
       .getByRole("heading", { name: "first-use-source.docx", exact: true })
       .waitFor();
-    await material.getByRole("button", { name: "去练习", exact: true }).click();
+    await material.getByRole("button", { name: "练习本资料", exact: true }).click();
     await page
       .getByRole("button", { name: "开始个人练习", exact: true })
       .click();

@@ -79,6 +79,7 @@ test("loading, course, and navigation shells use the agreed presentation", () =>
   assert.match(courses, /更多课程操作/);
   assert.match(materials, /这个课程还没有资料/);
   assert.match(materials, /查看资料/);
+  assert.match(materials, /练习本资料/);
   assert.match(maintenance, /<textarea/);
   assert.doesNotMatch(maintenance, /showControls && view === "sync"/);
 });

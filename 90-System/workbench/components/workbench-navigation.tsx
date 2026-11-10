@@ -5,6 +5,7 @@ import {
   CircleCheck,
   ListTodo,
   History,
+  ChartNoAxesCombined,
 } from "lucide-react";
 import {
   SidebarMenuItem,
@@ -104,7 +105,11 @@ export function WorkbenchNavigation({
               <SidebarMenuSub className="practice-sub-menu">
                 {[
                   { id: "processing", label: "处理队列" },
-                  { id: "monitor", label: "掌握情况" },
+                  {
+                    id: "monitor",
+                    label: "掌握情况",
+                    icon: ChartNoAxesCombined,
+                  },
                 ].map((item) => (
                   <SidebarMenuSubItem key={item.id}>
                     <SidebarMenuSubButton
@@ -131,6 +136,9 @@ export function WorkbenchNavigation({
                           }
                         }}
                       >
+                        {"icon" in item && item.icon ? (
+                          <item.icon aria-hidden="true" />
+                        ) : null}
                         {item.label}
                       </a>
                     </SidebarMenuSubButton>

@@ -1,6 +1,6 @@
 /* Shared course and recall presentation. Editor ownership stays intact. */
 .workspace:is(.course-workspace, .practice-workspace, .processing-workspace) {
-  max-width: 1280px;
+  max-width: 1400px;
 }
 .course-upload-actions {
   display: flex;

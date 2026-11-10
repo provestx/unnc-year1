@@ -146,7 +146,7 @@ try {
         if (enterPractice) {
           await page
             .locator("dialog.material-actions-card[open]")
-            .getByRole("button", { name: "去练习", exact: true })
+            .getByRole("button", { name: "练习本资料", exact: true })
             .click();
           await page.waitForURL(
             (url) =>

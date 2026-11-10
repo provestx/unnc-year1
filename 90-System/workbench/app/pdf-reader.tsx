@@ -13,6 +13,13 @@ import type {
   RenderTask,
   TextLayer,
 } from "pdfjs-dist";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Search,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { clampPage } from "@/lib/workbench-state.mjs";
@@ -420,8 +427,10 @@ export function PdfReader({
           disabled={!doc || shownPage === 1 || loading}
           onClick={() => onPageChange(shownPage - 1)}
           title="上一页（阅读区快捷键：← 或 PageUp）"
+          aria-label="上一页"
         >
-          上一页
+          <ChevronLeft className="size-4" aria-hidden="true" />
+          <span className="pdf-toolbar-text">上一页</span>
         </Button>
         <span aria-live="polite">
           {doc ? `${shownPage} / ${doc.numPages}` : "读取中"}
@@ -432,8 +441,10 @@ export function PdfReader({
           disabled={!doc || shownPage === doc.numPages || loading}
           onClick={() => onPageChange(shownPage + 1)}
           title="下一页（阅读区快捷键：→、PageDown 或空格）"
+          aria-label="下一页"
         >
-          下一页
+          <span className="pdf-toolbar-text">下一页</span>
+          <ChevronRight className="size-4" aria-hidden="true" />
         </Button>
         <form
           className="pdf-jump"
@@ -465,16 +476,20 @@ export function PdfReader({
           variant="ghost"
           disabled={loading || zoom <= 0.75}
           onClick={() => setZoom((z) => z - 0.25)}
+          aria-label="缩小"
         >
-          缩小
+          <ZoomOut className="size-4" aria-hidden="true" />
+          <span className="pdf-toolbar-text">缩小</span>
         </Button>
         <Button
           size="sm"
           variant="ghost"
           disabled={loading || zoom >= 2}
           onClick={() => setZoom((z) => z + 0.25)}
+          aria-label="放大"
         >
-          放大
+          <ZoomIn className="size-4" aria-hidden="true" />
+          <span className="pdf-toolbar-text">放大</span>
         </Button>
         <details className="pdf-keyboard-help">
           <summary>键盘操作</summary>
@@ -505,8 +520,10 @@ export function PdfReader({
           size="sm"
           variant="outline"
           disabled={!doc || !searchInput.trim()}
+          aria-label="搜索"
         >
-          搜索
+          <Search className="size-4" aria-hidden="true" />
+          <span className="pdf-toolbar-text">搜索</span>
         </Button>
         {searchQuery && (
           <Button

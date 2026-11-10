@@ -1,11 +1,17 @@
 .grading-report-page {
   width: 100%;
-  max-width: 960px;
+  max-width: 1240px;
   min-width: 0;
   margin: 0 auto;
   padding: 28px 24px 48px;
   color: var(--foreground, #273138);
   overflow-wrap: anywhere;
+}
+.grading-report-page .report-question .report-section > :not(h4),
+.grading-report-page .report-question .report-prompt,
+.grading-report-page .report-question p,
+.grading-report-page .report-question li {
+  max-width: 68ch;
 }
 .grading-report-page .report-status code {
   overflow-wrap: anywhere;

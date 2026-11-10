@@ -987,7 +987,7 @@ test("course materials live in the tab and moving tabs preserves the mounted wor
       [
         "打开资料",
         "删除资料",
-        "去练习",
+        "练习本资料",
         "去精细追问",
         "查看相关练习记录",
         "帮我理解",

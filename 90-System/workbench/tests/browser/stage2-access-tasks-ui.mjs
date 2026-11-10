@@ -551,7 +551,7 @@ try {
           true,
         );
         for (const button of await page
-          .getByRole("button", { name: "删除", exact: true })
+          .getByRole("button", { name: "归档", exact: true })
           .all())
           assert.equal(await button.isDisabled(), true);
         assert.equal(calls.length, 0);
