@@ -1262,7 +1262,7 @@ test("mastery separates loading, read failure, no evidence and unavailable sourc
   await page.getByText("未开始", { exact: true }).first().waitFor();
   display.monitor.historyLimited = true;
   await page.getByRole("button", { name: "刷新", exact: true }).click();
-  await page.getByText(/这里只显示部分记录，其他记录的情况暂不清楚/).waitFor();
+  await page.getByText(/已显示近期练习；更早的历史可在“练习记录”中查看/).waitFor();
 });
 
 test("mastery omits the separator when a course has no code", async (t) => {
@@ -1938,7 +1938,9 @@ test("course permission failure during write refresh removes old options and all
   const { page } = await open(t, "user", display);
   await page.getByRole("link", { name: "掌握情况", exact: true }).click();
   const panel = page.getByRole("region", { name: "掌握情况", exact: true });
-  const course = panel.getByText("CALC · 微积分", { exact: true });
+  const course = panel
+    .locator(".mastery-table")
+    .getByText("CALC · 微积分", { exact: true });
   await course.waitFor();
   display.courseStatus = 403;
   await page.evaluate(async () => {
