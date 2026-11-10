@@ -74,6 +74,23 @@ const active = (item: UploadQueueItem) =>
   ["queued", "processing"].includes(item.state);
 const attention = (item: UploadQueueItem) =>
   ["needs_review", "failed", "unknown", "paused"].includes(item.state);
+function continueParseError(item: UploadQueueItem, failure: unknown) {
+  const code = failure instanceof IntakeClientError ? failure.code : null;
+  const resume = Boolean(item.parseProgress);
+  if (code === "RECLAIMED")
+    return resume
+      ? "原件已超过保留期或已回收，无法从上次进度继续。"
+      : "原件已超过保留期或已回收，无法从头重新处理。";
+  if (code === "UNAVAILABLE")
+    return "暂时无法核对已上传的原件。可打开处理详情核对后重试，必要时重新选择文件上传。";
+  if (code === "REVISION_CONFLICT")
+    return resume
+      ? "记录已变化，或仍有一次读取在进行。请查看最新状态后再继续读取。"
+      : "记录已变化，或仍有一次读取在进行。请查看最新状态后再重新处理。";
+  return resume
+    ? "未能从上次读取进度继续。可打开处理详情核对后重试。"
+    : "未能从头重新处理。可打开处理详情核对后重试。";
+}
 function reviewSummary(item: UploadQueueItem) {
   const descriptions = {
     CONFIDENCE_MEDIUM: "分类把握中等",
@@ -732,12 +749,10 @@ export function ProcessingQueue({
           : `已重新处理：${item.filename}`,
       );
       void refresh(undefined, true);
-    } catch {
+    } catch (failure) {
       setCancelErrors((previous) => ({
         ...previous,
-        [item.intakeId]: item.parseProgress
-          ? "未能从上次读取进度继续。可打开处理详情核对后重试。"
-          : "未能从头重新处理。可打开处理详情核对后重试。",
+        [item.intakeId]: continueParseError(item, failure),
       }));
     } finally {
       setRowAction(item.intakeId, null);

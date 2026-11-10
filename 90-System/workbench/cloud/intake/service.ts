@@ -157,7 +157,12 @@ import {
 import { readAccountAuthority } from "../access/grants";
 import { accountLifecycleChecks } from "../access/account-lifecycle";
 import { maintenanceOpenChecks } from "../access/release-maintenance";
-import { automaticRunnerChecks } from "./automatic-runner-lease";
+import {
+  AUTOMATIC_TASK_LEASE_PREFIX,
+  automaticPayloadLeaseHeld,
+  automaticRunnerChecks,
+  automaticTaskSnapshotHeld,
+} from "./automatic-runner-lease";
 import {
   automaticAuthorityContext,
   authorizeAutomaticIntake,
@@ -173,6 +178,8 @@ import {
   readAutomaticQueueCursor,
   automaticIntent,
   intakeRecordFacts,
+  resetRestartableAutomaticParse,
+  restartableFailedAutomatic,
 } from "./automatic-processing";
 
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -6005,14 +6012,16 @@ export class IntakeService implements IntakePort {
     const resumableFailedParse =
       ["failed", "parsing", "validating"].includes(previous.status.state) &&
       resumableTextParse(previous);
+    const restartFailedParse = restartableFailedAutomatic(previous);
     if (
       (previous.autoProcess != null &&
         automaticIntent(previous) &&
-        !resumableFailedParse) ||
+        !resumableFailedParse &&
+        !restartFailedParse) ||
       previous.draft ||
       previous.status.draft ||
       previous.status.receipt?.materialVersionId ||
-      (previous.workDeadline && !resumableFailedParse) ||
+      (previous.workDeadline && !resumableFailedParse && !restartFailedParse) ||
       ["running", "unknown", "complete"].includes(
         previous.status.modelJob?.state ?? "",
       ) ||
@@ -6027,8 +6036,47 @@ export class IntakeService implements IntakePort {
     )
       throw new IntakeError("REVISION_CONFLICT", 409);
     this.unexpired(previous);
+    if (restartFailedParse) {
+      if (
+        (await automaticPayloadLeaseHeld(
+          this.options.repository.db,
+          previous.autoProcess?.lease,
+        )) ||
+        (await automaticTaskSnapshotHeld(
+          this.options.repository.db,
+          previous.status.intakeId,
+        ))
+      )
+        throw new IntakeError("REVISION_CONFLICT", 409);
+      const original = await this.options.repository.original(
+        previous.original.originalId,
+      );
+      if (
+        !original ||
+        original.intakeId !== previous.status.intakeId ||
+        original.original.ownerId !== previous.ownerId ||
+        original.original.privateStorageKey !==
+          previous.original.privateStorageKey ||
+        original.original.serverSha256 !== previous.original.serverSha256
+      )
+        throw new IntakeError("UNAVAILABLE", 503, true, "source_unavailable");
+      if (
+        !(await this.originalVerified(previous.original, previous.byteLength))
+      )
+        throw new IntakeError("RECLAIMED", 409);
+    }
     const { authority, selectedCourse, consentChecks } =
       await this.backgroundConsent(principal, input.autoProcess);
+    const restartLeaseChecks = restartFailedParse
+      ? [
+          {
+            sql: `SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM workbench_snapshot WHERE id=? AND json_valid(payload) AND julianday(json_extract(payload,'$.until'))>julianday('now')) THEN 1 ELSE 0 END`,
+            bindings: [
+              `${AUTOMATIC_TASK_LEASE_PREFIX}${previous.status.intakeId}`,
+            ],
+          },
+        ]
+      : [];
     const next = this.next(
       previous,
       ["failed", "cancelled"].includes(previous.status.state)
@@ -6041,7 +6089,9 @@ export class IntakeService implements IntakePort {
       next.status.attempt++;
       if (previous.status.state === "failed") next.parseAttempts = 0;
       delete next.status.modelJob;
-      if (!next.largePdfPreparation && !resumableTextParse(previous)) {
+      if (restartFailedParse) {
+        resetRestartableAutomaticParse(next);
+      } else if (!next.largePdfPreparation && !resumableTextParse(previous)) {
         next.pages = [];
         delete next.textParse;
       }
@@ -6077,7 +6127,7 @@ export class IntakeService implements IntakePort {
         previous,
         next,
         this.op(owner, route, input.operationId, hash, next.status),
-        consentChecks,
+        [...consentChecks, ...restartLeaseChecks],
       ))
     )
       return this.replayConflict(principal, owner, route, input, hash);

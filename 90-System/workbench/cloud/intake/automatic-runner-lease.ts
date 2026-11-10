@@ -112,6 +112,24 @@ export async function automaticPayloadLeaseHeld(
   return false;
 }
 
+export async function automaticTaskSnapshotHeld(
+  db: D1Database,
+  intakeId: string,
+  now = new Date(),
+): Promise<boolean> {
+  const row = await db
+    .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+    .bind(taskLeaseKey(intakeId))
+    .first<{ payload: string }>();
+  if (!row) return false;
+  try {
+    const lease = leaseSchema.parse(JSON.parse(row.payload));
+    return Date.parse(lease.until) > now.getTime();
+  } catch {
+    throw new IntakeError("UNAVAILABLE", 503);
+  }
+}
+
 async function readLeaseRow(
   db: D1Database,
   token: string,

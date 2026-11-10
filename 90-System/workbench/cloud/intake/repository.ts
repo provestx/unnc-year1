@@ -1298,7 +1298,9 @@ export class IntakeRepository implements MaterialReadRepository {
     const result = await this.db
       .prepare(
         ids.length
-          ? `SELECT c.course_id AS courseId,c.payload,p.payload AS scopePayload FROM course_catalog c
+          ? `SELECT c.course_id AS courseId,c.payload,p.payload AS scopePayload,
+        (SELECT name FROM sqlite_schema WHERE type='table' AND name='private_course_preferences') AS preferencesTable
+        FROM course_catalog c
         LEFT JOIN workbench_snapshot p ON p.id='private-course:'||c.course_id
         WHERE c.course_id IN (${ids.map(() => "?").join(",")})
         ORDER BY c.course_id`
@@ -1311,6 +1313,7 @@ export class IntakeRepository implements MaterialReadRepository {
         courseId: string;
         payload: string;
         scopePayload: string | null;
+        preferencesTable?: string | null;
       }>();
     const courses = result.results.flatMap((row) => {
       const course = projectCourseCatalog(
@@ -1323,6 +1326,24 @@ export class IntakeRepository implements MaterialReadRepository {
       return course ? [course] : [];
     });
     if (!ownerId) return courses;
+    if (ids.length) {
+      if (!result.results.some((row) => row.preferencesTable)) return courses;
+      const preferences = await this.db
+        .prepare(
+          `SELECT p.course_id AS courseId,p.revision,p.payload FROM private_course_preferences p
+        WHERE p.owner_id=? AND p.course_id IN (${ids.map(() => "?").join(",")})
+        ORDER BY p.course_id`,
+        )
+        .bind(ownerId, ...ids)
+        .all<{ courseId: string; revision: string; payload: string }>();
+      const values = new Map(
+        preferences.results.map((row) => [
+          row.courseId,
+          parseCoursePreference(row.payload, row.courseId, row.revision).course,
+        ]),
+      );
+      return courses.map((course) => values.get(course.courseId) ?? course);
+    }
     const { preferences } = await readOwnedCoursePreferences(
       this.db,
       ownerId,

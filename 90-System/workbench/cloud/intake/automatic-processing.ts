@@ -195,6 +195,46 @@ export function intakeRecordFacts(record: IntakeRecord) {
       : {}),
   };
 }
+export function restartableFailedAutomatic(record: IntakeRecord): boolean {
+  if (record.autoProcess == null) return false;
+  const intent = automaticIntent(record);
+  return (
+    record.status.state === "failed" &&
+    !!intent &&
+    !intent.revokedAt &&
+    intent.errorCode !== "CANCELLED" &&
+    !record.draft &&
+    !record.status.draft &&
+    !record.status.receipt?.materialVersionId &&
+    !["running", "unknown", "complete"].includes(
+      record.status.modelJob?.state ?? "",
+    ) &&
+    !resumableTextParse(record)
+  );
+}
+
+export function resetRestartableAutomaticParse(record: IntakeRecord): void {
+  delete record.largePdfPreparation;
+  delete record.textBatches;
+  delete record.visualBatches;
+  delete record.pdfAnnotations;
+  delete record.failureDiagnostic;
+  delete record.sourceWarnings;
+  delete record.emptyPageCount;
+  delete record.visualPreparation;
+  delete record.images;
+  delete record.derivedLargePdfVisual;
+  delete record.questionRecovery;
+  delete record.draftCompletion;
+  record.pages = [];
+  delete record.textParse;
+  if (record.status.document) {
+    const document = { ...record.status.document, unitCount: null };
+    delete document.visualPageCount;
+    record.status.document = document;
+  }
+}
+
 export function automaticQueueItem(
   record: IntakeRecord,
   now = new Date(),
