@@ -2390,7 +2390,9 @@ function WorkbenchContent() {
   return (
     <>
       <style>{sessionValidationCss}</style>
-      {(sessionUnconfirmed || sessionValidationPending) && (
+      {(initialLoading ||
+        sessionValidationPending ||
+        sessionUnconfirmed) && (
         <WorkbenchLoadingScreen failed={sessionUnconfirmed}>
           {sessionUnconfirmed ? (
             <div className="error-box session-unconfirmed" role="alert">

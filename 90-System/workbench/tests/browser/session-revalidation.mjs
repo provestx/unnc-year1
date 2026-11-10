@@ -493,18 +493,16 @@ async function heldAuth(page, milliseconds) {
       if (milliseconds) timer = setTimeout(release, milliseconds);
     }
     try {
-      // The real Worker/D1 authenticates first; only delivery to this tab is
-      // held, so this is a transport delay rather than a mocked identity.
-      // Hold every overlapping /auth/me (React remounts a second fetch) until
-      // release; a later unheld continue would confirm the session early.
+      // Keep the tab blocked until release. Fetching the Worker before the
+      // gate can complete the page request in this Playwright/workerd pair.
+      await gate;
+      if (route.request().failure()) {
+        result = { ...(result || {}), aborted: true };
+        return;
+      }
       const response = await route.fetch(),
         body = await response.json();
       result = { status: response.status(), account: body.account?.username };
-      await gate;
-      if (route.request().failure()) {
-        result.aborted = true;
-        return;
-      }
       await route.fulfill({ response });
     } catch (caught) {
       const message = String(caught?.message || caught);
