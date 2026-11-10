@@ -1074,6 +1074,7 @@ export function RecallAnswerPage(props: Props) {
           disabled={Boolean(
             blocked || dirty.length || !props.gradeable || !props.aiEnabled,
           )}
+          aria-busy={grading || undefined}
           onClick={props.onGrade}
         >
           {grading ? "AI 批改中…" : "开始 AI 批改"}

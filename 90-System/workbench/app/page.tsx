@@ -79,6 +79,11 @@ import {
 } from "../hooks/use-stage2-access";
 import { WorkbenchLoadingScreen } from "@/components/workbench-loading-screen";
 import {
+  ActionPressRoot,
+  WorkbenchNavProgress,
+} from "@/components/action-control";
+import { beginPending } from "@/hooks/use-action-pending";
+import {
   WorkbenchPageTransition,
   useWorkbenchPageTransition,
 } from "@/components/workbench-page-transition";
@@ -340,6 +345,7 @@ function WorkbenchContent() {
       null,
     ),
     [loggingOut, setLoggingOut] = useState(false),
+    [manualRefresh, setManualRefresh] = useState(false),
     [sessionUnconfirmed, setSessionUnconfirmed] = useState(false),
     [sessionValidationPending, setSessionValidationPending] = useState(false),
     [stage2Confirmation, setStage2Confirmation] = useState<Stage2Access | null>(
@@ -1661,8 +1667,10 @@ function WorkbenchContent() {
       );
       return;
     }
-    setLoggingOut(true);
-    setError("");
+    beginPending(() => {
+      setLoggingOut(true);
+      setError("");
+    });
     const controller = new AbortController(),
       timeout = setTimeout(() => controller.abort(), 15000);
     try {
@@ -2398,6 +2406,8 @@ function WorkbenchContent() {
             } as CSSProperties
           }
         >
+          <ActionPressRoot />
+          <WorkbenchNavProgress />
           <a
             className="workbench-skip-link"
             href="#workbench-main"
@@ -2501,13 +2511,15 @@ function WorkbenchContent() {
                 variant="ghost"
                 className="account-logout"
                 disabled={busy}
+                aria-busy={manualRefresh || undefined}
                 onClick={() => {
-                  void refresh();
+                  beginPending(() => setManualRefresh(true));
+                  void refresh().finally(() => setManualRefresh(false));
                   if (view === "sync")
                     setStatusRefreshRevision((value) => value + 1);
                 }}
               >
-                刷新资料
+                {manualRefresh ? "正在刷新…" : "刷新资料"}
               </Button>
               {requiresLogin && (
                 <Button
@@ -2515,6 +2527,7 @@ function WorkbenchContent() {
                   variant="ghost"
                   onClick={() => void logout()}
                   disabled={loggingOut}
+                  aria-busy={loggingOut || undefined}
                 >
                   {loggingOut ? "正在退出…" : "退出登录"}
                 </Button>

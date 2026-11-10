@@ -933,6 +933,7 @@ export function TodayCalendar({
                 className="calendar-start"
                 type="button"
                 disabled={reviewBusy || !firstReview}
+                aria-busy={reviewBusy || undefined}
                 onClick={() => firstReview && onReview(firstReview)}
               >
                 {firstReview?.scheduled
@@ -959,6 +960,7 @@ export function TodayCalendar({
                         item.legacyStatus === "previous" ||
                         item.legacyStatus === "uncertain"
                       }
+                      aria-busy={reviewBusy || undefined}
                       onClick={() => onReview(item)}
                     >
                       {reviewTarget?.sessionId === item.sessionId &&
@@ -1031,6 +1033,7 @@ export function TodayCalendar({
                               arrangePending ||
                               scheduleDates[item.id]?.status === "unknown"
                             }
+                            aria-busy={scheduleBusy || undefined}
                             onClick={() => void schedule(item, item.date)}
                           >
                             {scheduleBusy

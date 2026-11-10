@@ -1,0 +1,52 @@
+export const WORKBENCH_NAVIGATING_ATTR = "data-workbench-navigating";
+
+const PRESSABLE =
+  'button, input[type="button"], input[type="submit"], input[type="reset"], a[href], [role="button"], [data-slot="button"]';
+
+export function markWorkbenchNavigating() {
+  if (typeof document === "undefined") return;
+  document.documentElement.setAttribute(WORKBENCH_NAVIGATING_ATTR, "true");
+}
+
+export function clearWorkbenchNavigating() {
+  if (typeof document === "undefined") return;
+  document.documentElement.removeAttribute(WORKBENCH_NAVIGATING_ATTR);
+}
+
+function pressable(event: Event) {
+  const target = event.target;
+  if (!(target instanceof Element)) return null;
+  const control = target.closest(PRESSABLE);
+  if (!(control instanceof HTMLElement)) return null;
+  if (control instanceof HTMLButtonElement && control.disabled) return null;
+  if (control instanceof HTMLInputElement && control.disabled) return null;
+  if (control.getAttribute("aria-disabled") === "true") return null;
+  if (control.hasAttribute("data-disabled")) return null;
+  return control;
+}
+
+export function bindActionPress(root: Document | HTMLElement = document) {
+  const down = (event: Event) => {
+    const pointer = event as PointerEvent;
+    if (typeof pointer.button === "number" && pointer.button !== 0) return;
+    const control = pressable(event);
+    if (!control) return;
+    control.setAttribute("data-action-pressed", "true");
+  };
+  const up = () => {
+    root
+      .querySelectorAll("[data-action-pressed]")
+      .forEach((node) => node.removeAttribute("data-action-pressed"));
+  };
+  root.addEventListener("pointerdown", down, true);
+  root.addEventListener("pointerup", up, true);
+  root.addEventListener("pointercancel", up, true);
+  window.addEventListener("blur", up);
+  return () => {
+    root.removeEventListener("pointerdown", down, true);
+    root.removeEventListener("pointerup", up, true);
+    root.removeEventListener("pointercancel", up, true);
+    window.removeEventListener("blur", up);
+    up();
+  };
+}

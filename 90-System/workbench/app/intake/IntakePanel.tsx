@@ -21,6 +21,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { beginPending } from "../../hooks/use-action-pending";
 import {
   CONTRACT_VERSION,
   uuid,
@@ -674,8 +675,10 @@ function OwnedIntakePanel({
   const run = async (action: () => Promise<void>) => {
     if (inProgress.current || foregroundRequest.current) return;
     inProgress.current = true;
-    setBusy(true);
-    setError(null);
+    beginPending(() => {
+      setBusy(true);
+      setError(null);
+    });
     try {
       await action();
     } catch (failure) {
@@ -1225,6 +1228,7 @@ function OwnedIntakePanel({
                   !canUpload ||
                   (!activeCourseId && !backgroundAttempt.current)
                 }
+                aria-busy={actionBusy || undefined}
                 onClick={() => void continueStored()}
               >
                 {actionBusy
@@ -2085,6 +2089,7 @@ function OwnedIntakePanel({
               <button
                 type="button"
                 disabled={actionBusy}
+                aria-busy={actionBusy || undefined}
                 data-first-practice={
                   compactReview ? "intake-review-action" : undefined
                 }

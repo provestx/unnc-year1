@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { beginPending } from "../../hooks/use-action-pending";
 import { z } from "zod";
 import { selectionSchema } from "../../lib/learning/domain";
 import { reviewOperationId } from "../../lib/learning/review-identity";
@@ -46,8 +47,10 @@ export function useStartReview({
     if (request.current) return;
     const controller = new AbortController();
     request.current = controller;
-    setBusy(true);
-    setError("");
+    beginPending(() => {
+      setBusy(true);
+      setError("");
+    });
     try {
       const signal = AbortSignal.any([
         controller.signal,

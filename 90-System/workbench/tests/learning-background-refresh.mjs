@@ -69,7 +69,7 @@ async function operationFactory(file, component, names) {
   });
   return new Function(
     "context",
-    `with(context){${compiled.code};return {${found.join(",")}};}`,
+    `var sameAnswersAsUncertainJob=context.sameAnswersAsUncertainJob;var gradableAnswers=context.gradableAnswers;var setConflictSessionId=context.setConflictSessionId;with(context){${compiled.code};return {${found.join(",")}};}`,
   );
 }
 const privateNames = [
@@ -363,6 +363,12 @@ function fixture(factory = privateFactory, drill = false) {
     LearningClientError,
     ConfirmedUnsentGrade,
     useCallback: (fn) => fn,
+    beginPending: (fn) => fn(),
+    sameAnswersAsUncertainJob: () => false,
+    gradableAnswers: (value) => value?.answers ?? [],
+    setConflictSessionId: (value) => {
+      context.conflictSessionId = value;
+    },
   };
   context.live = (value) =>
     !value.controller.signal.aborted && context.scopeRef.current === value;

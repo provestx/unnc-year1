@@ -56,6 +56,12 @@ test("loading, course, and navigation shells use the agreed presentation", () =>
     /identityPending|正在确认账号/,
   );
   assert.match(page, /className="workbench-mobile-bar"/);
+  assert.match(page, /ActionPressRoot/);
+  assert.match(page, /WorkbenchNavProgress/);
+  assert.match(
+    source("../app/action-feedback.css"),
+    /data-workbench-navigating/,
+  );
   assert.match(page, /showControls=\{view === "admin"\}/);
   assert.match(page, /这个页面只对网站管理员开放/);
   assert.match(

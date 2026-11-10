@@ -46,7 +46,34 @@ input, button { width: 100%; min-height: 44px; padding: 10px 12px; border-radius
 input { min-width: 0; border: 1px solid var(--input); color: var(--foreground); background: var(--card); }
 input:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
 button { margin-top: 20px; border: 1px solid transparent; background: var(--primary); color: var(--primary-foreground); cursor: pointer; font-size: 14px; font-weight: 500; line-height: 1.5; }
+button:not(:disabled):active, button[data-action-pressed="true"]:not(:disabled) { background-image: linear-gradient(rgb(0 0 0 / 8%), rgb(0 0 0 / 8%)); }
+@media (prefers-reduced-motion: no-preference) {
+  button:not(:disabled):active, button[data-action-pressed="true"]:not(:disabled) { scale: 0.985; }
+}
 button:disabled { cursor: default; opacity: .5; }
+form[aria-busy="true"] button::after, button[aria-busy="true"]::after {
+  content: "";
+  display: inline-block;
+  width: 0.85em;
+  height: 0.85em;
+  margin-inline-start: 0.4em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  vertical-align: -0.1em;
+}
+@media (prefers-reduced-motion: no-preference) {
+  form[aria-busy="true"] button::after, button[aria-busy="true"]::after {
+    animation: action-pending-turn 0.8s linear infinite;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  form[aria-busy="true"] button::after, button[aria-busy="true"]::after {
+    border-right-color: currentColor;
+    opacity: 0.7;
+  }
+}
+@keyframes action-pending-turn { to { transform: rotate(360deg); } }
 a { color: var(--primary); text-underline-offset: 3px; }
 a, button, input { touch-action: manipulation; }
 footer { margin-top: 12px; text-align: center; font-size: 14px; }

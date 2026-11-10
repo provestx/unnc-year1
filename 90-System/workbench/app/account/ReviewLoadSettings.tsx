@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { beginPending } from "@/hooks/use-action-pending";
 import { z } from "zod";
 import { boundedLearningJson } from "@/lib/learning/response-capacity";
 import { requestHash } from "@/lib/intake/primitives";
@@ -186,9 +187,11 @@ function OwnedReviewLoadSettings({
     }
     const abort = new AbortController();
     controller.current = abort;
-    setBusy(true);
-    setError("");
-    setRefreshed(false);
+    beginPending(() => {
+      setBusy(true);
+      setError("");
+      setRefreshed(false);
+    });
     try {
       if (!navigator.locks || !window.localStorage) throw Error("STORAGE");
       await navigator.locks.request(
@@ -397,6 +400,7 @@ function OwnedReviewLoadSettings({
           <button
             type="button"
             disabled={busy || needsRefresh || refreshing}
+            aria-busy={busy || undefined}
             onClick={() => void save()}
           >
             {busy ? "保存中…" : pending ? "确认上次保存" : "保存设置"}

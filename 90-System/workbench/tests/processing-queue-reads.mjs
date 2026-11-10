@@ -81,6 +81,7 @@ function fixture(states = []) {
     queueWindow: { current: { pages: 1, oldestId: null } },
     useCallback: (fn) => fn,
     useEffect: (fn) => effects.push(fn),
+    beginPending: (fn) => fn(),
     onProtectionChange: () => {},
     window: {
       setInterval(fn, delay) {

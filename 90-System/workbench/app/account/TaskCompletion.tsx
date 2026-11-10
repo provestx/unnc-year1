@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useId, useRef, useState } from "react";
+import { beginPending } from "@/hooks/use-action-pending";
 import type { Task } from "@/lib/workbench-types";
 import { taskRouteId } from "@/lib/workbench-state.mjs";
 import { confirmedSiteTask, type TaskSaveInput } from "@/lib/site-task-save";
@@ -58,8 +59,10 @@ export function TaskCompletion({
       baseVersion: task.version,
       patch: { completed: !task.completed },
     });
-    setBusy(true);
-    setMessage("");
+    beginPending(() => {
+      setBusy(true);
+      setMessage("");
+    });
     try {
       const response = await fetch("/api/local/v2/tasks/save", {
         method: "POST",
@@ -145,6 +148,7 @@ export function TaskCompletion({
         <button
           type="button"
           disabled={busy || !!(settled && settled.base === task.version)}
+          aria-busy={busy || undefined}
           onClick={() => void save()}
         >
           {busy

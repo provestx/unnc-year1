@@ -69,6 +69,7 @@ function ReviewRow({
         className="monitor-review-start"
         type="button"
         aria-label={`${action}：${item.title}`}
+        aria-busy={busy || undefined}
         disabled={busy || blocked}
         onClick={() => void startReview(item.sessionId, item.answerId)}
       >

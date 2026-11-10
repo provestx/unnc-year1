@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { beginPending } from "../../hooks/use-action-pending";
 import { createPortal } from "react-dom";
 import {
   CONTRACT_VERSION,
@@ -772,13 +773,15 @@ function BoundFollowupPanel({
     if (!scope || working.current) return;
     working.current = true;
     scope.read++;
-    setRefreshLoading(false);
-    setBusy(true);
-    setError("");
-    setConflictSessionId(null);
-    setStatusReadError("");
-    setRefreshError("");
-    setNotice("");
+    beginPending(() => {
+      setRefreshLoading(false);
+      setBusy(true);
+      setError("");
+      setConflictSessionId(null);
+      setStatusReadError("");
+      setRefreshError("");
+      setNotice("");
+    });
     let resumeConflictId: string | null = null;
     try {
       await action(scope);
@@ -2113,6 +2116,7 @@ function BoundFollowupPanel({
                   type="button"
                   className="followup-primary"
                   disabled={locked || !gradeReady}
+                  aria-busy={busy || undefined}
                   onClick={() => submit(true)}
                 >
                   提交并检查
@@ -2127,6 +2131,7 @@ function BoundFollowupPanel({
                     grading(session) ||
                     uncertain(session)
                   }
+                  aria-busy={busy || undefined}
                   onClick={() => submit(false)}
                 >
                   保存草稿

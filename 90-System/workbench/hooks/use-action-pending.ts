@@ -1,0 +1,50 @@
+"use client";
+
+import { useCallback, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+
+export type ActionResult = {
+  tone: "status" | "alert";
+  message: string;
+};
+
+export function beginPending(update: () => void) {
+  flushSync(update);
+}
+
+export function useActionPending() {
+  const [pending, setPending] = useState(false);
+  const [result, setResult] = useState<ActionResult | null>(null);
+  const generation = useRef(0);
+  const lock = useRef(false);
+  const run = useCallback(async (action: () => Promise<string | void>) => {
+    if (lock.current) return;
+    lock.current = true;
+    const id = ++generation.current;
+    beginPending(() => {
+      setPending(true);
+      setResult(null);
+    });
+    try {
+      const message = await action();
+      if (id !== generation.current) return;
+      if (typeof message === "string" && message)
+        setResult({ tone: "status", message });
+    } catch (failure) {
+      if (id !== generation.current) return;
+      setResult({
+        tone: "alert",
+        message:
+          failure instanceof Error && failure.message.trim()
+            ? failure.message
+            : "操作未完成，请重试。",
+      });
+    } finally {
+      if (id === generation.current) {
+        lock.current = false;
+        setPending(false);
+      }
+    }
+  }, []);
+  return { pending, result, run };
+}
