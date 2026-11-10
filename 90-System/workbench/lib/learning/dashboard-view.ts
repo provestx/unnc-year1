@@ -31,11 +31,22 @@ export function formatAccuracy(value: number | null) {
   return value == null ? "—" : `${value}%`;
 }
 
+export function cellStatusLabel(cell: MasteryTaskCell) {
+  if (cell.key === "check" && cell.status === "idle" && cell.attemptCount > 0)
+    return "未完成";
+  return masteryStatusLabels[cell.status];
+}
+
 export function cellSummary(cell: MasteryTaskCell) {
   if (cell.key === "questions") {
     if (cell.status === "done") return "题已齐";
-    if (cell.status === "overdue") return "待补题";
+    if (cell.questionCount === 0) return "待补题";
     return "未开始";
+  }
+  if (cell.key === "check") {
+    if (cell.questionCount == null)
+      return cell.attemptCount === 0 ? "未开始" : `${cell.attemptCount}题已测`;
+    return `${Math.min(cell.attemptCount, cell.questionCount)}/${cell.questionCount}题`;
   }
   if (cell.attemptCount === 0 && !cell.nextDate) return "未开始";
   const bits = [`${cell.attemptCount}次`];

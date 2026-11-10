@@ -187,6 +187,7 @@ function cellStatus(input: {
   attemptCount: number;
   today: string;
   done: boolean;
+  completeOnly?: boolean;
 }): MasteryCellStatus {
   if (input.nextDate) {
     if (input.overdue || input.nextDate < input.today) return "overdue";
@@ -194,7 +195,7 @@ function cellStatus(input: {
     return "future";
   }
   if (input.done) return "done";
-  if (input.attemptCount > 0) return "done";
+  if (!input.completeOnly && input.attemptCount > 0) return "done";
   return "idle";
 }
 
@@ -206,16 +207,20 @@ function taskCell(
     questionCount?: number | null;
     nextDate?: string | null;
     done?: boolean;
+    completeOnly?: boolean;
+    attemptCount?: number;
+    accuracy?: number | null;
   } = {},
 ): MasteryTaskCell {
   const stats = countsOf(facts);
   const nextDate = extras.nextDate ?? null;
   const overdue = Boolean(nextDate && nextDate < today);
+  const attemptCount = extras.attemptCount ?? stats.attemptCount;
   return {
     key,
     nextDate,
     overdue,
-    attemptCount: stats.attemptCount,
+    attemptCount,
     questionCount:
       extras.questionCount === undefined
         ? stats.questionCount
@@ -223,14 +228,15 @@ function taskCell(
     correct: stats.correct,
     wrong: stats.wrong,
     unknown: stats.unknown,
-    accuracy: stats.accuracy,
+    accuracy: extras.accuracy === undefined ? stats.accuracy : extras.accuracy,
     lastAnsweredAt: stats.lastAnsweredAt,
     status: cellStatus({
       nextDate,
       overdue,
-      attemptCount: stats.attemptCount,
+      attemptCount,
       today,
       done: Boolean(extras.done),
+      completeOnly: extras.completeOnly,
     }),
     sessionId: stats.sessionId,
   };
@@ -258,13 +264,26 @@ export function projectMasteryDashboard(input: {
     const followup = rows.filter((row) => row.mode === "drill");
     const review = rows.filter((row) => row.review && row.mode === "recall");
     const recall = rows.filter((row) => !row.review && row.mode === "recall");
-    const check = rows.filter(
-      (row) => row.mode !== "drill" && row.mode !== "understanding",
+    const coveredQuestions = new Set(
+      rows
+        .filter(
+          (row) =>
+            row.mode !== "drill" &&
+            row.mode !== "understanding" &&
+            isAttempt(row),
+        )
+        .map((row) => row.questionId),
     );
+    const coveredCount = coveredQuestions.size;
+    const bank = material.questionCount;
     const cells = [
       taskCell("understand", understand, today),
-      taskCell("check", check, today, {
-        questionCount: material.questionCount,
+      taskCell("check", [], today, {
+        questionCount: bank,
+        attemptCount: coveredCount,
+        accuracy: null,
+        completeOnly: true,
+        done: bank != null && bank > 0 && coveredCount >= bank,
       }),
       taskCell("followup", followup, today),
       taskCell("review", review, today, {
@@ -272,18 +291,17 @@ export function projectMasteryDashboard(input: {
       }),
       taskCell("recall", recall, today),
       taskCell("questions", [], today, {
-        questionCount: material.questionCount,
+        questionCount: bank,
         done: material.sourceReady === "questions",
         nextDate: null,
       }),
     ];
-    if (material.sourceReady === "empty_questions")
-      cells[5] = { ...cells[5], status: "overdue", overdue: false };
-    else if (
+    if (
       material.sourceReady === "page_text" ||
-      material.sourceReady === "none"
+      material.sourceReady === "none" ||
+      material.sourceReady === "empty_questions"
     )
-      cells[5] = { ...cells[5], status: "idle" };
+      cells[5] = { ...cells[5], status: "idle", overdue: false };
     return {
       materialVersionId: material.materialVersionId,
       title: material.title.slice(0, 200),

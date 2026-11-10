@@ -16,6 +16,7 @@ const owner = "11111111-1111-4111-8111-111111111111";
 const courseId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const materialA = "33333333-3333-4333-8333-333333333333";
 const materialB = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const reviewSession = "55555555-5555-4555-8555-555555555555";
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "mastery-dashboard-ui-"));
 after(() => fs.rmSync(temp, { recursive: true, force: true }));
 
@@ -57,9 +58,8 @@ const dashboard = {
         }),
         cell("check", {
           attemptCount: 2,
-          correct: 1,
-          wrong: 1,
-          accuracy: 50,
+          questionCount: 2,
+          accuracy: null,
           status: "done",
         }),
         cell("followup"),
@@ -70,6 +70,7 @@ const dashboard = {
           wrong: 1,
           accuracy: 0,
           status: "overdue",
+          sessionId: reviewSession,
         }),
         cell("recall", {
           attemptCount: 2,
@@ -108,7 +109,8 @@ import{ViewReadCacheProvider}from'./hooks/use-retained-state';
 import{CourseMonitor}from'./app/learning/CourseMonitor';
 const owner=${JSON.stringify(owner)};
 const principal={kind:'account',accountId:owner,dataOwner:owner,grantRevision:'grant1',capabilities:['own:learning:read','own:learning:write']};
-function App(){return <ViewReadCacheProvider scope='owner' accountId={owner} sessionToken='token' navigationKey='monitor'><CourseMonitor principal={principal} csrfToken='token' onMaterials={()=>{}} onMaterial={()=>{}} onPractice={()=>{}} onReport={()=>{}} onHistory={()=>{}} onOpenReview={()=>{}}/></ViewReadCacheProvider>}
+window.__opened=[];
+function App(){return <ViewReadCacheProvider scope='owner' accountId={owner} sessionToken='token' navigationKey='monitor'><CourseMonitor principal={principal} csrfToken='token' onMaterials={(course)=>window.__opened.push(['materials',course])} onMaterial={(id,course)=>window.__opened.push(['material',id,course])} onPractice={(id)=>window.__opened.push(['practice',id])} onDrill={(id)=>window.__opened.push(['drill',id])} onReport={()=>{}} onHistory={()=>window.__opened.push(['history'])} onOpenReview={(id)=>window.__opened.push(['review',id])}/></ViewReadCacheProvider>}
 createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMode>);`;
 
 const bundle = await build({
@@ -212,6 +214,32 @@ test(
       (await desktop.getByText("Unstarted reading.pdf").count()) > 0,
       true,
     );
+    assert.equal((await desktop.getByText("2/2题").count()) > 0, true);
+    assert.equal(
+      (await desktop.getByText("2次 · 2题 · 50%").count()) > 0,
+      true,
+    );
+    await desktop
+      .getByRole("button", { name: /检测 · 已完成 · 2\/2题/ })
+      .click();
+    await desktop
+      .getByRole("button", { name: /回忆练习 · 已完成 · 2次/ })
+      .click();
+    await desktop.getByRole("button", { name: /复习\/复测 · 已到期/ }).click();
+    await desktop
+      .getByRole("button", { name: /精细追问 · 未开始/ })
+      .first()
+      .click();
+    await desktop
+      .getByRole("button", { name: "Synthetic calculus.pdf", exact: true })
+      .click();
+    assert.deepEqual(await desktop.evaluate(() => window.__opened), [
+      ["practice", materialA],
+      ["practice", materialA],
+      ["review", reviewSession],
+      ["drill", materialA],
+      ["material", materialA, courseId],
+    ]);
     await desktop.screenshot({
       path: path.join(artifacts, "mastery_dashboard_desktop.png"),
       fullPage: true,
@@ -221,6 +249,12 @@ test(
     });
     await phone.goto(origin);
     await phone.getByRole("table").waitFor();
+    assert.equal(
+      await phone.evaluate(
+        () => document.documentElement.scrollWidth > innerWidth + 1,
+      ),
+      false,
+    );
     await phone.screenshot({
       path: path.join(artifacts, "mastery_dashboard_phone.png"),
       fullPage: true,

@@ -27,11 +27,11 @@ import {
   type MasteryTaskKey,
 } from "../../lib/learning/dashboard";
 import {
+  cellStatusLabel,
   cellSummary,
   emptyDashboardNextStep,
   formatAccuracy,
   masteryReadMessage,
-  masteryStatusLabels,
   masteryTaskLabels,
 } from "../../lib/learning/dashboard-view";
 import "./course-monitor.css";
@@ -426,10 +426,10 @@ export function CourseMonitor({
                                   cell,
                                 )
                               }
-                              aria-label={`${row.title} · ${masteryTaskLabels[cell.key]} · ${masteryStatusLabels[cell.status]} · ${cellSummary(cell)}`}
+                              aria-label={`${row.title} · ${masteryTaskLabels[cell.key]} · ${cellStatusLabel(cell)} · ${cellSummary(cell)}`}
                             >
                               <span className="mastery-cell-status">
-                                {masteryStatusLabels[cell.status]}
+                                {cellStatusLabel(cell)}
                               </span>
                               <span className="mastery-cell-numbers">
                                 {cellSummary(cell)}

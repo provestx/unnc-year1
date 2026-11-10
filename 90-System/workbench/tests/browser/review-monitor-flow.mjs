@@ -219,6 +219,65 @@ const server = http.createServer(async (req, res) => {
     };
     if (url.pathname.endsWith("/monitor"))
       return json({ contractVersion: version, monitor });
+    if (url.pathname.endsWith("/dashboard")) {
+      const idle = (key, extra = {}) => ({
+        key,
+        nextDate: null,
+        overdue: false,
+        attemptCount: 0,
+        questionCount: 2,
+        correct: 0,
+        wrong: 0,
+        unknown: 0,
+        accuracy: null,
+        lastAnsweredAt: null,
+        status: "idle",
+        sessionId: null,
+        ...extra,
+      });
+      return json({
+        contractVersion: version,
+        dashboard: {
+          overview: {
+            overdueTaskCount: 1,
+            overallAccuracy: 0,
+            notStartedMaterialCount: 0,
+            materialCount: 1,
+            dueTodayCount: 0,
+          },
+          materials: [
+            {
+              materialVersionId: material,
+              title: "Lecture 3.pdf",
+              courseId: course,
+              sourceReady: "questions",
+              cells: [
+                idle("understand"),
+                idle("check", { attemptCount: 1, status: "idle" }),
+                idle("followup"),
+                idle("review", {
+                  nextDate: recommendedDate,
+                  status: "future",
+                  sessionId: session,
+                }),
+                idle("recall", {
+                  attemptCount: 1,
+                  wrong: 1,
+                  accuracy: 0,
+                  status: "done",
+                  sessionId: session,
+                }),
+                idle("questions", { status: "done" }),
+              ],
+            },
+          ],
+          factsLimited: false,
+          materialsLimited: false,
+          updatedAt: now,
+          today: localToday,
+        },
+      });
+    }
     if (url.pathname.endsWith("/courses"))
       return json({
         contractVersion: version,
@@ -403,38 +462,11 @@ try {
     const monitorBefore = calls.length;
     await page.goto(origin + "/monitor");
     const panel = page.getByRole("region", { name: "掌握情况", exact: true });
+    await panel.getByText("Lecture 3.pdf", { exact: true }).waitFor();
+    await panel.getByRole("button", { name: /复习\/复测/ }).click();
+    assert.equal(await page.evaluate(() => window.__opened), session);
     await panel
-      .getByRole("button", { name: "查看课程情况", exact: true })
-      .click();
-    await panel
-      .getByRole("button", { name: "查看课件情况", exact: true })
-      .click();
-    await panel
-      .getByRole("button", { name: "全部题目 (2)", exact: true })
-      .click();
-    await panel
-      .getByText("已作答 1 / 2 题 · 尚未练习 1 题", { exact: true })
-      .waitFor();
-    await panel.getByText("待提交批改", { exact: true }).waitFor();
-    assert.equal(await panel.locator(".monitor-evidence > li").count(), 2);
-    assert.equal(
-      await panel.getByText("本次有缺漏", { exact: true }).isVisible(),
-      false,
-    );
-    await panel.locator(".monitor-history summary").click();
-    await panel
-      .getByRole("button", { name: "查看这次作答", exact: true })
-      .click();
-    assert.deepEqual(await page.evaluate(() => window.__report), {
-      sessionId: session,
-      answerId: oldAnswer,
-    });
-    await panel.getByText("解释导数的定义。", { exact: true }).waitFor();
-    await panel
-      .getByText("尚无当前来源的作答，练习后再判断。", { exact: true })
-      .waitFor();
-    await panel
-      .getByRole("button", { name: "查看此资料", exact: true })
+      .getByRole("button", { name: "Lecture 3.pdf", exact: true })
       .click();
     assert.deepEqual(await page.evaluate(() => window.__material), {
       id: material,
@@ -450,66 +482,9 @@ try {
       ),
       false,
     );
-    await panel
-      .getByRole("button", { name: "回看原题、原答与报告", exact: true })
-      .first()
-      .click();
-    assert.deepEqual(await page.evaluate(() => window.__report), {
-      sessionId: session,
-      answerId,
-    });
-    await panel
-      .getByRole("button", { name: "需复习 (0)", exact: true })
-      .click();
-    assert.equal(await panel.locator(".monitor-evidence > li").count(), 0);
-    await panel.getByText("当前没有需复习的题目", { exact: true }).waitFor();
-    assert.equal(
-      await panel.getByText("待提交批改", { exact: true }).count(),
-      0,
-    );
-    await panel
-      .getByRole("button", { name: "待反馈 (1)", exact: true })
-      .click();
-    assert.equal(await panel.locator(".monitor-evidence > li").count(), 1);
-    await panel.getByText("待提交批改", { exact: true }).waitFor();
-    await panel
-      .getByRole("button", { name: "回看原题、原答与报告", exact: true })
-      .click();
-    assert.deepEqual(await page.evaluate(() => window.__report), {
-      sessionId: session,
-      answerId,
-    });
     assert.ok(
       calls.slice(monitorBefore).every((call) => call.method === "GET"),
     );
-    const sharedReview = panel.getByRole("region", { name: "建议复习" });
-    await sharedReview.getByText(new RegExp(recommendedDate)).waitFor();
-    await sharedReview
-      .getByText("来源：Lecture 3.pdf", { exact: true })
-      .waitFor();
-    for (const control of await sharedReview
-      .locator(".monitor-review-start")
-      .all())
-      assert.ok((await control.boundingBox()).height >= 44);
-    assert.equal(
-      await sharedReview.locator(".monitor-review-item h3").count(),
-      1,
-    );
-    await sharedReview
-      .getByText("记录覆盖不完整，仅显示可核实的复习建议。", { exact: true })
-      .waitFor();
-    await sharedReview
-      .getByRole("button", { name: "继续：求复合函数的导数，并解释计算过程。" })
-      .click();
-    await page.waitForFunction(() => window.__opened);
-    const scheduledOpen = calls
-      .filter((call) => call.path.endsWith("/open"))
-      .at(-1);
-    assert.deepEqual(scheduledOpen.body.reviewBasis, {
-      sessionId: session,
-      answerId: oldAnswer,
-    });
-    assert.deepEqual(scheduledOpen.body.source, source);
     await page.goto(origin + "/task");
     await page.getByRole("button", { name: "开始复测", exact: true }).click();
     await page.waitForFunction(() => window.__opened);

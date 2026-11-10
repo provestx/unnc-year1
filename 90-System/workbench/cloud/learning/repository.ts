@@ -996,7 +996,7 @@ export class D1LearningRepository implements LearningRepository {
             json_extract(a.value,'$.questionId') AS question_id,
             json_extract(a.value,'$.savedAt') AS saved_at,
             json_extract(a.value,'$.kind') AS kind,
-            json_extract(a.value,'$.text') AS text,
+            CASE WHEN length(trim(COALESCE(json_extract(a.value,'$.text'),'')))>0 THEN 1 ELSE 0 END AS has_text,
             json_extract(a.value,'$.grade.verdict') AS verdict,
             json_extract(a.value,'$.grade.report.review.generatedAt') AS review_generated_at,
             json_extract(a.value,'$.grade.report.review.options') AS review_options
@@ -1004,6 +1004,7 @@ export class D1LearningRepository implements LearningRepository {
           WHERE s.owner_id=?
             AND json_extract(s.payload,'$.erased') IS NOT 1
             AND s.state='active'
+          ORDER BY s.updated_at DESC, s.session_id
           LIMIT 5001`,
         )
         .bind(ownerId)
@@ -1017,7 +1018,7 @@ export class D1LearningRepository implements LearningRepository {
           question_id: string | null;
           saved_at: string | null;
           kind: string | null;
-          text: string | null;
+          has_text: number | null;
           verdict: string | null;
           review_generated_at: string | null;
           review_options: string | null;
@@ -1049,7 +1050,7 @@ export class D1LearningRepository implements LearningRepository {
         questionId: row.question_id,
         savedAt: row.saved_at,
         kind: row.kind === "dont_know" || row.kind === "text" ? row.kind : null,
-        hasText: Boolean(String(row.text ?? "").trim()),
+        hasText: row.has_text === 1,
         verdict:
           row.verdict === "correct" ||
           row.verdict === "partial" ||

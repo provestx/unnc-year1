@@ -318,6 +318,24 @@ async function open(t, role, display = {}) {
           updatedAt: date,
         },
       });
+    if (url.pathname === "/api/local/v2/learning/dashboard")
+      return json({
+        contractVersion: version,
+        dashboard: {
+          overview: {
+            overdueTaskCount: 0,
+            overallAccuracy: null,
+            notStartedMaterialCount: 0,
+            materialCount: 0,
+            dueTodayCount: 0,
+          },
+          materials: [],
+          factsLimited: false,
+          materialsLimited: false,
+          updatedAt: date,
+          today: "2026-10-16",
+        },
+      });
     if (url.pathname === "/api/local/v2/learning/history")
       return json({ contractVersion: version, history: [] });
     if (

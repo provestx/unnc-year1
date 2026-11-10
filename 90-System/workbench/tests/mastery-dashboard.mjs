@@ -97,6 +97,9 @@ test("aggregates attempt counts, accuracy, and overdue review dates", () => {
   assert.equal(recall.wrong, 1);
   assert.equal(recall.accuracy, 50);
   assert.equal(check.questionCount, 2);
+  assert.equal(check.attemptCount, 2);
+  assert.equal(check.accuracy, null);
+  assert.equal(check.status, "done");
   assert.equal(review.nextDate, "2026-10-11");
   assert.equal(review.overdue, true);
   assert.equal(review.status, "overdue");
@@ -147,10 +150,42 @@ test("unstarted materials and question-ready cells stay idle or done without inv
   );
   assert.equal(idleQuestions.status, "idle");
   assert.equal(idleQuestions.nextDate, null);
-  assert.equal(emptyQuestions.status, "overdue");
+  assert.equal(emptyQuestions.status, "idle");
+  assert.equal(emptyQuestions.overdue, false);
   assert.equal(emptyQuestions.attemptCount, 0);
   assert.equal(parseReviewAfterDays([{ afterDays: 2 }, { afterDays: 5 }]), 2);
   assert.equal(parseReviewAfterDays("not-options"), null);
+});
+
+test("check coverage does not reuse recall attempt accuracy", () => {
+  const dashboard = projectMasteryDashboard({
+    ownerId,
+    materials: [material({ questionCount: 4 })],
+    facts: [
+      fact(),
+      fact({
+        answerId: "77777777-7777-4777-8777-777777777777",
+        questionId: "SYN-Q1",
+        verdict: "incorrect",
+        savedAt: "2026-10-12T13:00:00.000Z",
+      }),
+    ],
+    factsLimited: false,
+    materialsLimited: false,
+    updatedAt: now,
+  });
+  const recall = dashboard.materials[0].cells.find(
+    (cell) => cell.key === "recall",
+  );
+  const check = dashboard.materials[0].cells.find(
+    (cell) => cell.key === "check",
+  );
+  assert.equal(recall.attemptCount, 2);
+  assert.equal(recall.accuracy, 50);
+  assert.equal(check.attemptCount, 1);
+  assert.equal(check.questionCount, 4);
+  assert.equal(check.accuracy, null);
+  assert.equal(check.status, "idle");
 });
 
 test("readMasteryDashboard isolates alice from bob and keeps an empty library empty", async (t) => {
