@@ -940,16 +940,15 @@ test("an intake status revision cannot reset a pending course-creation operation
       .getByLabel("课程名称", { exact: true })
       .elementHandle();
     await page.getByRole("button", { name: "创建课程", exact: true }).click();
-    await page
-      .getByRole("button", { name: "重试", exact: true })
-      .waitFor();
+    const retryCreate = page
+      .getByRole("form", { name: "创建课程表单" })
+      .getByRole("button", { name: "重试", exact: true });
+    await retryCreate.waitFor();
     await page.evaluate(
       (courses) => window.__setCourses(courses),
       exactCourses,
     );
-    await page
-      .getByRole("button", { name: "重试", exact: true })
-      .waitFor();
+    await retryCreate.waitFor();
     const reread = page.waitForResponse((response) =>
       response.url().includes("/intake/status"),
     );
@@ -957,9 +956,7 @@ test("an intake status revision cannot reset a pending course-creation operation
       .getByRole("button", { name: "读取最新状态", exact: true })
       .click();
     await reread;
-    await page
-      .getByRole("button", { name: "重试", exact: true })
-      .waitFor();
+    await retryCreate.waitFor();
     assert.equal(
       await name.evaluate(
         (element) =>
@@ -967,12 +964,10 @@ test("an intake status revision cannot reset a pending course-creation operation
       ),
       true,
     );
-    await page
-      .getByRole("button", { name: "重试", exact: true })
-      .click();
+    await retryCreate.click();
     await page.waitForFunction(
       () =>
-        document.querySelector("select")?.value ===
+        document.querySelector('[aria-label="课程"]')?.value ===
         "22222222-2222-4222-8222-222222222222",
     );
     const posts = requests.filter(
@@ -1250,7 +1245,7 @@ test(
       await page.getByRole("button", { name: "创建课程", exact: true }).click();
       await page.waitForFunction(
         () =>
-          document.querySelector("select")?.value ===
+          document.querySelector('[aria-label="课程"]')?.value ===
           "22222222-2222-4222-8222-222222222222",
       );
       assert.equal(await save.isEnabled(), true);

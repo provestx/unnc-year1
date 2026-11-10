@@ -159,7 +159,7 @@ const errors: Record<string, string> = {
   MODEL_DISABLED: "自动整理暂未启用。可以人工确认资料分类，不添加待办。",
   USAGE_LIMIT:
     "AI 服务当前无法受理请求。原件和已有草稿仍保留，请稍后查看状态。",
-  RECLAIMED: "暂存已结束，文件可能已回收。请重新上传。",
+  RECLAIMED: "会话已超时，请重新选择文件上传。",
   UNAVAILABLE: "服务暂时不可用，请稍后重试。",
   NETWORK_ERROR: "连接中断，结果尚未确认。请保留本页并重试同一次操作。",
   INVALID_RESPONSE:

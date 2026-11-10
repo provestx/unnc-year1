@@ -1350,9 +1350,7 @@ export function TasksView({
                   </div>
                 )}
               </dl>
-              {quickTask.archived && (
-                <p>任务已移出待办，正文、来源与关联资料保留。</p>
-              )}
+              {quickTask.archived && <p>任务已归档</p>}
               {pendingTask?.id === taskRouteId(quickTask) && (
                 <p role="status">正在保存…</p>
               )}
