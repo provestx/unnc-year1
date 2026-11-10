@@ -83,6 +83,51 @@ test("review plan omits a metadata-only source that cannot be opened, and open d
   );
 });
 
+test("review plan loads a verified snapshot once per material version, not once per question", async (t) => {
+  const f = await setup(t);
+  const first = await answered(f, f.alice, "SYN-Q1", ["SYN-Q1"]);
+  const second = await answered(f, f.alice, "SYN-Q2", ["SYN-Q2"]);
+  const s1 = await f.service.readSession(f.alice, first.sessionId);
+  const s2 = await f.service.readSession(f.alice, second.sessionId);
+  await f.service.saveAnswer(f.alice, {
+    ...mutation(s1),
+    questionId: "SYN-Q1",
+    answer: "",
+    answerKind: "dont_know",
+    draft: true,
+  });
+  await f.service.saveAnswer(f.alice, {
+    ...mutation(s2),
+    questionId: "SYN-Q2",
+    answer: "",
+    answerKind: "dont_know",
+    draft: true,
+  });
+  const live = f.dependencies.materials;
+  let snapshotReads = 0;
+  live.learningSourceSnapshot = async (principal, id) => {
+    snapshotReads += 1;
+    return {
+      availability: await live.availability(principal, id),
+      initialQuestions: await live.initialQuestions(principal, id),
+      understandingQuestions: null,
+      title: "Synthetic",
+      qualificationRevision: null,
+    };
+  };
+  const plan = await f.service.readReviewPlan(
+    f.alice,
+    "2026-10-13",
+    "2026-10-31",
+  );
+  assert.equal(plan.reviews.length, 2);
+  assert.deepEqual(
+    [...new Set(plan.reviews.map((item) => item.questionId))].sort(),
+    ["SYN-Q1", "SYN-Q2"],
+  );
+  assert.equal(snapshotReads, 1);
+});
+
 test("review plan and reviewTarget still open when metadata and snapshot both verify", async (t) => {
   const f = await setup(t);
   const text = await answered(f);
@@ -118,11 +163,12 @@ test("review plan and reviewTarget still open when metadata and snapshot both ve
     session.sessionId,
     answerId,
   );
+  const operationId = reviewId(f.alice.accountId, {
+    sessionId: session.sessionId,
+    answerId,
+  });
   const receipt = await f.service.open(f.alice, {
-    operationId: reviewId(f.alice.accountId, {
-      sessionId: session.sessionId,
-      answerId,
-    }),
+    operationId,
     source,
     mode: "recall",
     reviewBasis: { sessionId: session.sessionId, answerId },
@@ -130,6 +176,20 @@ test("review plan and reviewTarget still open when metadata and snapshot both ve
   const opened = await f.service.readSession(f.alice, receipt.sessionId);
   assert.equal(opened.readOnly, undefined);
   assert.deepEqual(opened.source.selection.questionIds, ["SYN-Q1"]);
+  assert.deepEqual(
+    await f.service.open(f.alice, {
+      operationId,
+      source,
+      mode: "recall",
+      reviewBasis: { sessionId: session.sessionId, answerId },
+    }),
+    receipt,
+  );
+  assert.equal(
+    (await f.service.readReviewAttempt(f.alice, session.sessionId, answerId))
+      .sessionId,
+    receipt.sessionId,
+  );
 });
 
 test("review target resolves one owned question, including explicit don't-know", async (t) => {
