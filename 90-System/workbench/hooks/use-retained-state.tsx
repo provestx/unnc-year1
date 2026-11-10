@@ -855,12 +855,15 @@ function BoundReadCache({
     cache.setColdWarmScheduler(() => scheduleNavigationRead.current());
     const refreshVisibleQuietly = () => {
       // Resume listeners run in registration order. Session validate() sets
-      // data-workbench-revalidating in the same turn; wait so a quiet catalog
+      // data-workbench-auth-recheck in the same turn; wait so a quiet catalog
       // read cannot treat another cookie as an identity change.
       queueMicrotask(() => {
         if (
           document.documentElement.hasAttribute(
             "data-workbench-session-hidden",
+          ) ||
+          document.documentElement.hasAttribute(
+            "data-workbench-auth-recheck",
           ) ||
           document.documentElement.hasAttribute("data-workbench-revalidating") ||
           (cache.accountId && workbenchAccountId() !== cache.accountId)

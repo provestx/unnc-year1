@@ -388,6 +388,7 @@ function WorkbenchContent() {
       validationFocus.current = null;
       return;
     }
+    delete document.documentElement.dataset.workbenchAuthRecheck;
     delete document.documentElement.dataset.workbenchRevalidating;
     delete document.documentElement.dataset.workbenchSessionHidden;
     const saved = validationFocus.current;
@@ -1324,6 +1325,9 @@ function WorkbenchContent() {
           // may destroy the confirmed account.
           if (
             document.documentElement.hasAttribute(
+              "data-workbench-auth-recheck",
+            ) ||
+            document.documentElement.hasAttribute(
               "data-workbench-revalidating",
             )
           )
@@ -1860,7 +1864,9 @@ function WorkbenchContent() {
       // Mark the cookie check in-flight without concealing a confirmed
       // account. Quiet workspace SWR must not treat another cookie's data as
       // a completed identity change while this request can still 503.
-      document.documentElement.dataset.workbenchRevalidating = "true";
+      // This flag is not data-workbench-revalidating: that attribute blocks
+      // writes and is reserved for the privacy gate.
+      document.documentElement.dataset.workbenchAuthRecheck = "true";
       if (!silent && !confirmedSession.current) {
         concealSession();
         setSessionValidationPending(true);
@@ -1887,7 +1893,7 @@ function WorkbenchContent() {
               silentRetry = null;
               void validate(true, false);
             }, SILENT_SESSION_RETRY_MS);
-          else delete document.documentElement.dataset.workbenchRevalidating;
+          else delete document.documentElement.dataset.workbenchAuthRecheck;
           return;
         }
         suspendSession();
@@ -2212,6 +2218,7 @@ function WorkbenchContent() {
       validationController?.abort();
       cancelFocusRestore.current?.();
       cancelFocusRestore.current = null;
+      delete document.documentElement.dataset.workbenchAuthRecheck;
       delete document.documentElement.dataset.workbenchRevalidating;
       delete document.documentElement.dataset.workbenchSessionHidden;
       validationFocus.current = null;
