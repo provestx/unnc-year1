@@ -1331,7 +1331,7 @@ test("compact delete: hung lifecycle check times out with a retry, not a lock wa
     assert.ok(await remove.isDisabled());
     await card
       .getByText("资料状态确认超时，请重试。", { exact: true })
-      .waitFor({ timeout: 2500 });
+      .waitFor({ timeout: 8000 });
     const retry = card
       .locator(".material-lifecycle-action")
       .getByRole("button", { name: "重试", exact: true });

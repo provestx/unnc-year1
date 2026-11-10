@@ -426,11 +426,10 @@ export class MaterialLifecycleService implements MaterialLifecyclePort {
         counted = 0;
       }
       // json_array_length only proves a positive length. Zero, null, a
-      // non-array, or an old payload still goes through initialQuestions so
-      // an unproven source is not guessed as empty.
+      // non-array, or an old payload stays null so an unproven source is not
+      // guessed as empty. Delete preview must not load the full question
+      // snapshot; that path can hang and is not required to withdraw.
       if (counted > 0) affectedQuestionCount = counted;
-      // Unproven zero stays null. Delete preview must not load the full
-      // question snapshot; that path can hang and is not required to withdraw.
     }
     await withLiveIdentityRead(() => this.actor(principal));
     return { ...view, affectedQuestionCount };

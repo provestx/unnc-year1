@@ -358,8 +358,8 @@ test("aborted identity/selection scope rejects a late adapter response", async (
   await rejects(reading, "ABORTED");
 });
 test(
-  "compact lifecycle read times out in about one second without waiting on a hung GET",
-  { timeout: 4000 },
+  "compact lifecycle read times out in about five seconds without waiting on a hung GET",
+  { timeout: 8000 },
   async () => {
     let aborted = false;
     const started = Date.now();
@@ -379,10 +379,40 @@ test(
           { once: true },
         );
       });
-    }).lifecycle(ids.material, { timeoutMs: 1000 });
+    }).lifecycle(ids.material, { timeoutMs: 5000 });
     await rejects(reading, "TIMEOUT");
     assert.equal(aborted, true);
-    assert.ok(Date.now() - started < 2500);
+    const elapsed = Date.now() - started;
+    assert.ok(elapsed >= 4500);
+    assert.ok(elapsed < 7500);
+  },
+);
+test(
+  "omitted compact timeout keeps the 15s GET budget through a 2s Worker/D1 delay",
+  { timeout: 5000 },
+  async () => {
+    const started = Date.now();
+    const view = await client(async (url, init) => {
+      assert.match(url, /lifecycle\?materialVersionId=/);
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      assert.equal(init.signal.aborted, false);
+      return json(envelope(active()));
+    }).lifecycle(ids.material);
+    assert.equal(view.materialVersionId, ids.material);
+    assert.ok(Date.now() - started >= 1900);
+  },
+);
+test(
+  "compact 5s timeout still accepts a 2s delayed lifecycle GET",
+  { timeout: 5000 },
+  async () => {
+    const view = await client(async (url, init) => {
+      assert.match(url, /lifecycle\?materialVersionId=/);
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      assert.equal(init.signal.aborted, false);
+      return json(envelope(active({ affectedQuestionCount: null })));
+    }).lifecycle(ids.material, { timeoutMs: 5000 });
+    assert.equal(view.affectedQuestionCount, null);
   },
 );
 test("malformed content type and oversize streamed responses never expose a trash list", async () => {

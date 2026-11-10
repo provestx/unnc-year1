@@ -135,15 +135,21 @@ export function createMaterialLifecycleClient(options: {
   const request = async (
     path: string,
     body?: MaterialLifecycleMutation,
-    timeoutMs = 15_000,
+    timeoutMs?: number,
   ): Promise<unknown> => {
     if (options.signal.aborted)
       throw new MaterialLifecycleClientError("ABORTED");
+    const readTimeoutMs =
+      typeof timeoutMs === "number" &&
+      Number.isFinite(timeoutMs) &&
+      timeoutMs > 0
+        ? timeoutMs
+        : 15_000;
     const readController = body === undefined ? new AbortController() : null;
     const cancelRead = () => readController?.abort();
     options.signal.addEventListener("abort", cancelRead, { once: true });
     const timeout = readController
-      ? setTimeout(() => readController.abort(), timeoutMs)
+      ? setTimeout(() => readController.abort(), readTimeoutMs)
       : undefined;
     try {
       const response = await send("/api/local/v2/materials/" + path, {

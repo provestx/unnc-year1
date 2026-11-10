@@ -58,7 +58,7 @@ type Scope = {
   currentRead: number;
   trashRead: number;
 };
-const COMPACT_LIFECYCLE_READ_MS = 1000;
+const COMPACT_LIFECYCLE_READ_MS = 5000;
 function lifecycleReadError(error: unknown) {
   return error instanceof MaterialLifecycleClientError &&
     error.code === "TIMEOUT"
