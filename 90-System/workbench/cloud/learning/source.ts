@@ -43,15 +43,20 @@ export async function resolveLearningSource(
     ? snapshot.availability
     : await materials.availability(actor, selection.materialVersionId);
   assertLearningSourceSignal(signal);
+  const pageSelection = /^private-pages-v1:[a-f0-9]{64}$/.test(
+    selection.setRevision,
+  );
   if (
     !availability.available ||
     availability.materialVersionId !== selection.materialVersionId ||
-    availability.initialQuestions !== "ready"
+    (!pageSelection && availability.initialQuestions !== "ready")
   )
     throw new LearningError("SOURCE_UNAVAILABLE", 403);
   const parsed = initialSetSchema.safeParse(
     snapshot
-      ? snapshot.initialQuestions
+      ? pageSelection
+        ? snapshot.understandingQuestions
+        : snapshot.initialQuestions
       : await materials.initialQuestions(actor, selection.materialVersionId),
   );
   assertLearningSourceSignal(signal);
@@ -78,7 +83,8 @@ export async function resolveLearningSource(
   await assertLearningSourceText(
     safeQuestions,
     parsed.data.provenance === "private_original" ||
-      parsed.data.provenance === "private_ocr",
+      parsed.data.provenance === "private_ocr" ||
+      parsed.data.provenance === "private_pages",
   );
   assertLearningSourceSignal(signal);
   const qualificationRevision =

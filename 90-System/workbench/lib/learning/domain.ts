@@ -129,6 +129,7 @@ export const initialSetSchema = z
       "generated_verified",
       "private_original",
       "private_ocr",
+      "private_pages",
     ]),
     questions: z.array(learningQuestionSchema).min(1).max(100),
   })

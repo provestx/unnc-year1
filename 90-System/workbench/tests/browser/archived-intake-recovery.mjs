@@ -167,8 +167,19 @@ window.render({status:{state:'committed',receipt:{materialVersionId:'${ids.mater
     };
     if (url.pathname === "/api/local/v2/materials/initial-questions")
       return json(null);
-    if (url.pathname === "/api/local/v2/courses")
-      return json({ contractVersion: "unnc-stage2-v1", courses: courseRows });
+    if (url.pathname === "/api/local/v2/courses") {
+      res.writeHead(200, {
+        "Content-Type": "application/json",
+        "X-Workbench-Read-Owner": ids.account,
+        "X-Workbench-Read-Grant": encodeURIComponent("one"),
+      });
+      return res.end(
+        JSON.stringify({
+          contractVersion: "unnc-stage2-v1",
+          courses: courseRows,
+        }),
+      );
+    }
     if (url.pathname === "/api/local/v2/materials/mine")
       return json({
         contractVersion: "unnc-stage2-v1",
@@ -344,7 +355,7 @@ test("archive navigation uses the exact version without guessing from upload int
   try {
     await page.getByRole("button", { name: "查看这份课程资料" }).click();
     assert.deepEqual(await page.evaluate(() => window.navigation), [
-      [ids.material],
+      [ids.material, undefined],
     ]);
     await page.evaluate(() =>
       window.render({
@@ -368,6 +379,7 @@ test("archive navigation uses the exact version without guessing from upload int
     await page.getByRole("button", { name: "查看这份课程资料" }).click();
     assert.deepEqual((await page.evaluate(() => window.navigation))[1], [
       ids.material,
+      undefined,
     ]);
   } finally {
     await context.close();
@@ -455,7 +467,7 @@ test("queue to archived details to directory preserves the version without forci
       .getByRole("button", { name: "查看这份课程资料", exact: true })
       .click();
     assert.deepEqual(await page.evaluate(() => window.navigation), [
-      [undefined, ids.material],
+      [ids.course, ids.material],
     ]);
     assert.equal(await dialog.count(), 0);
     assert.equal(
@@ -519,7 +531,7 @@ test("archived queue entry does not force the old upload course after review", a
       .getByRole("button", { name: "查看这份课程资料", exact: true })
       .click();
     assert.deepEqual(await page.evaluate(() => window.navigation), [
-      [undefined, ids.material],
+      [ids.course, ids.material],
     ]);
   } finally {
     await context.close();
@@ -554,7 +566,7 @@ for (const entry of ["queue", "details"])
         .getByText("Synthetic archived course B", { exact: true })
         .waitFor();
       assert.deepEqual(await page.evaluate(() => window.navigation), [
-        [undefined, ids.material],
+        [ids.course, ids.material],
       ]);
       assert.equal(
         await material
@@ -576,7 +588,7 @@ test("an archive without generated questions keeps its version across queue, det
   try {
     const row = page.locator('[data-guide-intake="' + ids.intake + '"]');
     await row
-      .getByRole("button", { name: "去生成回忆题", exact: true })
+      .getByRole("button", { name: "去补题或补识别", exact: true })
       .click();
     assert.deepEqual(await page.evaluate(() => window.practiceNavigation), [
       ids.material,
@@ -601,7 +613,7 @@ test("an archive without generated questions keeps its version across queue, det
       .getByRole("button", { name: "查看这份课程资料", exact: true })
       .click();
     assert.deepEqual(await page.evaluate(() => window.navigation), [
-      [undefined, ids.material],
+      [ids.course, ids.material],
     ]);
     assert.ok(
       state.requests.some((request) =>

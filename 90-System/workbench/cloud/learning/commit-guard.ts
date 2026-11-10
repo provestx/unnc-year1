@@ -8,8 +8,10 @@ import type { AccessIdentityPort } from "../access/identity";
 import { resolveLearningSource, learningSourceFingerprint } from "./source";
 import {
   isPrivateOriginalSelection,
+  isPrivatePageSelection,
   readPrivateOriginalSnapshot,
   privateOriginalQuestionSet,
+  privateOriginalPageSourceSet,
   privateOcrQuestionSet,
   privateOriginalSnapshotChecks,
 } from "./private-source";
@@ -44,7 +46,8 @@ export function createD1LearningCommitGuard(
 
       if (
         isPrivateOriginalSelection(source.selection.setRevision) ||
-        isPrivateOcrSelection(source.selection.setRevision)
+        isPrivateOcrSelection(source.selection.setRevision) ||
+        isPrivatePageSelection(source.selection.setRevision)
       ) {
         const snapshot = await readPrivateOriginalSnapshot(
           db,
@@ -59,7 +62,9 @@ export function createD1LearningCommitGuard(
           : null;
         const set = isPrivateOcrSelection(source.selection.setRevision)
           ? (ocr?.set ?? null)
-          : await privateOriginalQuestionSet(snapshot);
+          : isPrivatePageSelection(source.selection.setRevision)
+            ? await privateOriginalPageSourceSet(snapshot, signal)
+            : await privateOriginalQuestionSet(snapshot);
         active();
         const verified = await resolveLearningSource(
           {

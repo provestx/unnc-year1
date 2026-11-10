@@ -9,6 +9,7 @@ export const personalOriginalSchema = z
     receiptId: uuid,
     originalId: uuid,
     initialQuestions: z.enum(["ready", "pending", "unavailable"]).optional(),
+    pageText: z.enum(["present", "empty"]).optional(),
   })
   .strict();
 export type PersonalOriginal = z.infer<typeof personalOriginalSchema>;
@@ -23,6 +24,7 @@ export const ownedMaterialSchema = z
     committedAt: z.string().datetime({ offset: true }),
     uploadedAt: z.string().datetime({ offset: true }).optional(),
     originalId: uuid.optional(),
+    sourceReady: z.enum(["questions", "page_text", "none"]).optional(),
   })
   .strict();
 export type OwnedMaterial = z.infer<typeof ownedMaterialSchema>;

@@ -52,6 +52,12 @@ import {
   type OwnedMaterial,
 } from "../lib/materials/display";
 import {
+  preferredPracticeMaterial,
+  practiceMaterialLabel,
+  rankPracticeMaterials,
+  groupPracticeMaterialsByCourse,
+} from "../lib/materials/practice-source";
+import {
   uuid,
   isLegacyOwnerPrincipal,
   type CourseIdentity,
@@ -93,6 +99,34 @@ function MaterialDirectoryLabel({ item }: { item: OwnedMaterial }) {
       <span className="material-library-open">查看资料</span>
     </>
   );
+}
+
+function PracticeMaterialOptions({
+  items,
+  mode,
+  courses,
+  groupByCourse,
+}: {
+  items: readonly OwnedMaterial[];
+  mode: "recall" | "drill";
+  courses: readonly CourseIdentity[];
+  groupByCourse: boolean;
+}) {
+  if (!groupByCourse)
+    return items.map((item) => (
+      <option key={item.materialVersionId} value={item.materialVersionId}>
+        {practiceMaterialLabel(item)}
+      </option>
+    ));
+  return groupPracticeMaterialsByCourse(items, courses, mode).map((group) => (
+    <optgroup key={group.courseId || "ungrouped"} label={group.name}>
+      {group.items.map((item) => (
+        <option key={item.materialVersionId} value={item.materialVersionId}>
+          {practiceMaterialLabel(item)}
+        </option>
+      ))}
+    </optgroup>
+  ));
 }
 
 const course = z
@@ -432,6 +466,14 @@ function WorkspaceSession({
       `${item.displayName ?? ""} ${item.filename}`.toLocaleLowerCase();
     return searchTerms.every((term) => names.includes(term));
   });
+  const rankedPracticeMaterials = rankPracticeMaterials(
+    matchingPracticeMaterials,
+    practiceMode === "drill" ? "drill" : "recall",
+  );
+  const preferredMaterial = preferredPracticeMaterial(
+    matchingPracticeMaterials,
+    practiceMode === "drill" ? "drill" : "recall",
+  );
   const choosePracticeCourse = (courseId: string) => {
     if (courseId === practiceCourse) return;
     if (onPracticeCourseChange && !onPracticeCourseChange(courseId)) {
@@ -541,7 +583,11 @@ function WorkspaceSession({
     pagination.all !== showAllCourses
   ) {
     setPagination({ scope: libraryPageScope, all: showAllCourses, page: 1 });
-    if (actionMaterial) setActionMaterial(null);
+    if (
+      actionMaterial &&
+      actionMaterial.materialVersionId !== practiceMaterialVersionId
+    )
+      setActionMaterial(null);
   }
   const [recycleOpen, setRecycleOpen] = useState(false);
   const [selectedMaterial, setSelectedMaterial] =
@@ -1425,16 +1471,16 @@ function WorkspaceSession({
                   }}
                 >
                   <option value="" disabled>
-                    选择已上传的课件
+                    {preferredMaterial
+                      ? "选择课件，已按最近可用正文排序"
+                      : "选择已上传的课件"}
                   </option>
-                  {matchingPracticeMaterials.map((item) => (
-                    <option
-                      key={item.materialVersionId}
-                      value={item.materialVersionId}
-                    >
-                      {item.displayName ?? item.filename}
-                    </option>
-                  ))}
+                  <PracticeMaterialOptions
+                    items={rankedPracticeMaterials}
+                    mode={practiceMode === "drill" ? "drill" : "recall"}
+                    courses={courses}
+                    groupByCourse={practiceCourse === "all"}
+                  />
                 </select>
               </label>
               {practiceSearchPicker}
@@ -1585,6 +1631,25 @@ function WorkspaceSession({
               </Button>
             )}
           </div>
+          {preferredMaterial && onPractice && (
+            <div className="practice-preferred-source">
+              <Button
+                data-preferred-practice-source={
+                  preferredMaterial.materialVersionId
+                }
+                onClick={() =>
+                  onPractice(
+                    undefined,
+                    practiceMode,
+                    preferredMaterial.materialVersionId,
+                  )
+                }
+              >
+                用最近可用资料开始：
+                {preferredMaterial.displayName ?? preferredMaterial.filename}
+              </Button>
+            </div>
+          )}
         </section>
       )}
       {presentation === "inline" && (
@@ -1806,22 +1871,23 @@ function WorkspaceSession({
                 }}
               >
                 <option value="" disabled>
-                  选择已上传的课件
+                  {preferredMaterial
+                    ? "选择课件，已按最近可用正文排序"
+                    : "选择已上传的课件"}
                 </option>
-                {practiceMaterials
-                  .filter(
-                    (item) =>
-                      item.materialVersionId === previewVersion ||
-                      matchingPracticeMaterials.includes(item),
-                  )
-                  .map((item) => (
-                    <option
-                      key={item.materialVersionId}
-                      value={item.materialVersionId}
-                    >
-                      {item.displayName ?? item.filename}
-                    </option>
-                  ))}
+                <PracticeMaterialOptions
+                  items={rankPracticeMaterials(
+                    practiceMaterials.filter(
+                      (item) =>
+                        item.materialVersionId === previewVersion ||
+                        matchingPracticeMaterials.includes(item),
+                    ),
+                    "recall",
+                  )}
+                  mode="recall"
+                  courses={courses}
+                  groupByCourse={practiceCourse === "all"}
+                />
               </select>
             </label>
             <label>
@@ -1835,9 +1901,28 @@ function WorkspaceSession({
               />
             </label>
             {searchTerms.length > 0 &&
-              matchingPracticeMaterials.length === 0 && (
-                <p role="status">没有匹配的课件，请换个关键词或清空搜索。</p>
-              )}
+                matchingPracticeMaterials.length === 0 && (
+                  <p role="status">没有匹配的课件，请换个关键词或清空搜索。</p>
+                )}
+            {preferredMaterial && onPractice && (
+              <div className="practice-preferred-source">
+                <Button
+                  data-preferred-practice-source={
+                    preferredMaterial.materialVersionId
+                  }
+                  onClick={() =>
+                    onPractice(
+                      undefined,
+                      "recall",
+                      preferredMaterial.materialVersionId,
+                    )
+                  }
+                >
+                  用最近可用资料开始：
+                  {preferredMaterial.displayName ?? preferredMaterial.filename}
+                </Button>
+              </div>
+            )}
             {libraryReadConfirmed &&
               coursesReady &&
               !coursesError &&
@@ -2313,7 +2398,9 @@ function WorkspaceSession({
         actionMaterial &&
         ((!onMaterial && !practiceMaterialVersionId) ||
           actionMaterial.materialVersionId === practiceMaterialVersionId) &&
-        (showAllCourses || actionMaterial.courseId === selectedCourseId) && (
+        (showAllCourses ||
+          actionMaterial.courseId === selectedCourseId ||
+          actionMaterial.materialVersionId === practiceMaterialVersionId) && (
           <MaterialActionsCard
             key={actionMaterial.materialVersionId}
             material={
@@ -2479,6 +2566,7 @@ function WorkspaceSession({
                 materialVersionId={previewVersion}
                 initialRevision={questionRevision}
                 initialQuestionReader={initialQuestionReader}
+                pageText={currentOriginal?.pageText}
                 onControl={setQuestionPreparationControl}
                 onReady={() => setQuestionRevision((value) => value + 1)}
                 onMaterial={

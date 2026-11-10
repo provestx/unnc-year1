@@ -391,7 +391,10 @@ function BoundUnderstanding({
           }
           return;
         }
-        const value = await readClient.initial(materialVersionId);
+        const value = await readClient.initial(
+          materialVersionId,
+          "understanding",
+        );
         if (!active) return;
         initialLoaded = true;
         setInitial(value);
@@ -423,15 +426,12 @@ function BoundUnderstanding({
             clearRevokedSource();
             return;
           }
-          const blocked = initialLoaded && current.queue.hasPending;
           setInitialReadState(initialLoaded ? "ready" : "failed");
-          setResumeReadFailed(blocked);
+          setResumeReadFailed(true);
           setError(
-            blocked
+            initialLoaded
               ? "资料已读取，但讲解记录未能核对。请重新读取记录后继续。"
-              : initialLoaded
-                ? "已有讲解记录暂时没有核对上，可以直接开始讲解。"
-                : "资料或讲解记录读取未完成。输入仍保留，请重新读取。",
+              : "资料或讲解记录读取未完成。输入仍保留，请重新读取。",
           );
         }
       } finally {
@@ -539,7 +539,6 @@ function BoundUnderstanding({
     session?.answers.filter(
       (answer) => answer.answerId !== explanationAnswer?.answerId,
     ) ?? [];
-  const [channel, setChannel] = useState<"check" | "followup">("check");
   const protectedInput =
     scope.queue.hasPending ||
     scope.working ||
@@ -580,6 +579,18 @@ function BoundUnderstanding({
     !!uncertain ||
     !!session?.readOnly ||
     session?.state === "archived";
+  const lockReason =
+    session?.state === "archived"
+      ? "这次讲解已经归档，不能继续改这一条。点下方「新建空白问题」即可另开一条。"
+      : resumeReadFailed
+        ? "讲解记录还没核对上。先重试读取，避免再发一次请求。"
+        : uncertain
+          ? "结果还没确认。请查看进度；查看不会再扣额度。"
+          : pendingJob
+            ? "正在生成讲解，请稍等。确认前不要另开一条。"
+            : session?.readOnly
+              ? "当前是只读记录，不能在这里继续提问。"
+              : "";
   const run = async (work: (current: typeof scope) => Promise<void>) => {
     const current = scope;
     if (!current.begin()) return;
@@ -766,7 +777,9 @@ function BoundUnderstanding({
           ]),
         });
         try {
-          setInitial(await readClient.initial(materialVersionId));
+          setInitial(
+            await readClient.initial(materialVersionId, "understanding"),
+          );
           initialLoaded = true;
           setInitialReadState("ready");
           if (draft.newQuestion || draft.question.trim() || draft.excerpt)
@@ -784,13 +797,10 @@ function BoundUnderstanding({
             return;
           }
           if (initialLoaded) {
-            const blocked = current.queue.hasPending;
             setInitialReadState("ready");
-            setResumeReadFailed(blocked);
+            setResumeReadFailed(true);
             setError(
-              blocked
-                ? "资料已读取，但讲解记录未能核对。请重新读取记录后继续。"
-                : "已有讲解记录暂时没有核对上，可以直接开始讲解。",
+              "资料已读取，但讲解记录未能核对。请重新读取记录后继续。",
             );
             return;
           }
@@ -805,7 +815,8 @@ function BoundUnderstanding({
     run(async (current) => {
       if (!session) return;
       const available =
-        initial ?? (await current.client.initial(materialVersionId));
+        initial ??
+        (await current.client.initial(materialVersionId, "understanding"));
       if (!selectionIsCurrent()) return;
       if (!available) {
         setError("当前资料片段尚未准备好，请先准备资料片段。");
@@ -977,17 +988,16 @@ function BoundUnderstanding({
             </div>
           )}
           {!readBlocked && (
-            <details className="understanding-help">
-              <summary>讲解与额度说明</summary>
-              <p>
-                选择资料片段并提出问题。讲解后可继续追问或回答小测；记录会单独保存，不计入独立检测。
-              </p>
-              <p className="understanding-muted">
-                内容会交给
-                <ModelProviderName />{" "}
-                用于讲解和检查；管理员可按审计规则查看。讲解和答案检查各占用一次现有练习额度。
-              </p>
-            </details>
+            <p className="understanding-muted">
+              选一页或一段原文，写下问题，再点解释。讲解后可继续追问。内容交给
+              <ModelProviderName />
+              ；讲解和检查各占用一次练习额度。
+            </p>
+          )}
+          {lockReason && (
+            <div className="understanding-read-state" role="status">
+              <p>{lockReason}</p>
+            </div>
           )}
           {originalId && (
             <a
@@ -1007,7 +1017,7 @@ function BoundUnderstanding({
               <label>
                 当前资料片段
                 <select
-                  aria-label="当前资料片段"
+                  aria-label="当前资料页或片段"
                   value={sourceQuestion?.questionId ?? ""}
                   disabled={locked}
                   onChange={(event) =>
@@ -1023,7 +1033,9 @@ function BoundUnderstanding({
                     .filter((q) => q.sourceText?.length)
                     .map((q) => (
                       <option key={q.questionId} value={q.questionId}>
-                        {`${q.sourceText![0].unit ?? "page"} ${q.sourceText![0].page}: ${normalizeUnderstandingWhitespace(q.sourceText![0].text).slice(0, 100)}`}
+                        {q.prompt.startsWith("第 ")
+                          ? `${q.prompt}：${normalizeUnderstandingWhitespace(q.sourceText![0].text).slice(0, 80)}`
+                          : `${q.sourceText![0].unit ?? "page"} ${q.sourceText![0].page}: ${normalizeUnderstandingWhitespace(q.sourceText![0].text).slice(0, 100)}`}
                       </option>
                     ))}
                 </select>
@@ -1127,12 +1139,12 @@ function BoundUnderstanding({
               <div className="understanding-empty-next" role="status">
                 <h4>还没有可讲解的文字</h4>
                 <p>
-                  讲解使用练习题关联的资料原文。请先前往练习准备，生成题目后再回来选择原文。
+                  这份资料目前没有可用正文，所以不能直接提问。如果是扫描件，先补识别；有文字后可以在这里选页提问。
                 </p>
                 {onPrepareQuestions ? (
-                  <Button onClick={onPrepareQuestions}>前往生成练习题</Button>
+                  <Button onClick={onPrepareQuestions}>去补识别或生成练习题</Button>
                 ) : (
-                  <p>当前没有可用的片段准备入口。</p>
+                  <p>当前没有补识别入口，请打开回忆练习或课程资料后再试。</p>
                 )}
               </div>
             )
@@ -1230,85 +1242,66 @@ function BoundUnderstanding({
                 <StudyText>{explanation.limitation}</StudyText>{" "}
                 请对照下方实际来源核对。
               </p>
-              <div className="understanding-actions" aria-label="选择下一步">
-                <Button
-                  variant={channel === "check" ? "default" : "outline"}
-                  onClick={() => setChannel("check")}
-                >
-                  回答小测
-                </Button>
-                <Button
-                  variant={channel === "followup" ? "default" : "outline"}
-                  onClick={() => setChannel("followup")}
-                >
-                  继续追问
-                </Button>
+              <div className="understanding-actions" aria-label="讲解后的下一步">
+                <p>可以直接追问，或按提示做一次理解检查。</p>
               </div>
-              {channel === "followup" ? (
-                <>
-                  <p>
-                    追问将以新讲解记录保存，携带当前资料片段、上次问题前 300
-                    字和讲解前 600
-                    字；会占用一次讲解额度。可在追问中写明需要解释的内容。
-                  </p>
-                  <label>
-                    你的追问
-                    <textarea
-                      aria-label="继续追问"
-                      maxLength={1000}
-                      disabled={locked}
-                      value={followup}
-                      onChange={(event) =>
-                        checkDrafts.set(followupKey, event.target.value, "")
-                      }
-                    />
-                  </label>
-                  <Button
-                    disabled={
-                      locked ||
-                      mode === "disabled" ||
-                      !followup.trim() ||
-                      !!scope.queue.hasPending
-                    }
-                    onClick={() => void submitFollowup()}
-                  >
-                    生成追问讲解
-                  </Button>
-                </>
-              ) : (
-                <>
-                  <label>
-                    <strong>理解检查 · 有讲解辅助</strong>
-                    <StudyText>
-                      {session?.understanding?.checkPrompt ?? ""}
-                    </StudyText>
-                    <textarea
-                      aria-label="理解检查答案"
-                      value={answer}
-                      maxLength={8000}
-                      disabled={locked}
-                      onChange={(event) =>
-                        checkDrafts.set(
-                          checkKey,
-                          event.target.value,
-                          latest?.text ?? "",
-                        )
-                      }
-                    />
-                  </label>
-                  <Button
-                    disabled={
-                      locked ||
-                      mode === "disabled" ||
-                      !answer.trim() ||
-                      !!scope.queue.hasPending
-                    }
-                    onClick={() => void submitCheck()}
-                  >
-                    保存并检查我的理解
-                  </Button>
-                </>
-              )}
+              <label>
+                继续追问
+                <textarea
+                  aria-label="继续追问"
+                  maxLength={1000}
+                  disabled={locked}
+                  value={followup}
+                  placeholder="例如：这一步为什么成立？"
+                  onChange={(event) =>
+                    checkDrafts.set(followupKey, event.target.value, "")
+                  }
+                />
+              </label>
+              <Button
+                disabled={
+                  locked ||
+                  mode === "disabled" ||
+                  !followup.trim() ||
+                  !!scope.queue.hasPending
+                }
+                onClick={() => void submitFollowup()}
+              >
+                生成追问讲解
+              </Button>
+              <p className="understanding-muted">
+                追问会新开一条讲解记录，占用一次额度，只带上上次问题和讲解的摘要。
+              </p>
+              <label>
+                <strong>理解检查 · 有讲解辅助</strong>
+                <StudyText>
+                  {session?.understanding?.checkPrompt ?? ""}
+                </StudyText>
+                <textarea
+                  aria-label="理解检查答案"
+                  value={answer}
+                  maxLength={8000}
+                  disabled={locked}
+                  onChange={(event) =>
+                    checkDrafts.set(
+                      checkKey,
+                      event.target.value,
+                      latest?.text ?? "",
+                    )
+                  }
+                />
+              </label>
+              <Button
+                disabled={
+                  locked ||
+                  mode === "disabled" ||
+                  !answer.trim() ||
+                  !!scope.queue.hasPending
+                }
+                onClick={() => void submitCheck()}
+              >
+                保存并检查我的理解
+              </Button>
               {checkAnswers.length > 0 && (
                 <div aria-label="辅助检查记录">
                   <h4>辅助检查记录</h4>
@@ -1463,7 +1456,9 @@ function BoundUnderstanding({
                   ? "核对／重试同一操作"
                   : "重新读取当前状态"}
               </Button>
-              {session && !locked && !scope.queue.hasPending && (
+              {session &&
+                !scope.queue.hasPending &&
+                (session.state === "archived" || !locked) && (
                 <>
                   <Button
                     variant="ghost"
@@ -1471,12 +1466,14 @@ function BoundUnderstanding({
                   >
                     新建空白问题
                   </Button>
-                  <Button
-                    variant="ghost"
-                    onClick={() => void startNewQuestion(true)}
-                  >
-                    基于当前资料片段提问
-                  </Button>
+                  {session.state !== "archived" && (
+                    <Button
+                      variant="ghost"
+                      onClick={() => void startNewQuestion(true)}
+                    >
+                      基于当前资料片段提问
+                    </Button>
+                  )}
                 </>
               )}
             </div>

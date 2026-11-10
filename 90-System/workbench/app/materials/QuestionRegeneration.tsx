@@ -37,6 +37,8 @@ type Props = {
   onMaterial?: () => void;
   initialRevision?: number;
   initialQuestionReader?: InitialQuestionReader;
+  pageText?: "present" | "empty";
+  alwaysVisible?: boolean;
 };
 export function QuestionRegeneration(props: Props) {
   return (
@@ -60,6 +62,8 @@ function BoundQuestionRegeneration(props: Props) {
     onControl,
     onReady,
     onMaterial,
+    pageText,
+    alwaysVisible,
   } = props;
   const operation = useRef<string | null>(null);
   const readyCallback = useRef(onReady);
@@ -197,6 +201,25 @@ function BoundQuestionRegeneration(props: Props) {
     readRetry,
     rememberOperation,
   ]);
+  useEffect(() => {
+    if (questions !== "empty") return;
+    if (pageText === "present") {
+      setNeedsOcr(false);
+      return;
+    }
+    if (pageText === "empty") setNeedsOcr(true);
+    const controller = new AbortController();
+    void archivedOcrStatus({
+      materialVersionId,
+      csrfToken,
+      signal: controller.signal,
+    })
+      .then(() => {
+        if (!controller.signal.aborted) setNeedsOcr(true);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [questions, pageText, materialVersionId, csrfToken]);
   const generate = async () => {
     const controller = scope.current;
     if (!controller || running.current) return;
@@ -263,6 +286,7 @@ function BoundQuestionRegeneration(props: Props) {
         setCanRecoverCaptured(false);
         setCanRetryRejected(true);
         setPending(true);
+        rememberOperation(status.modelJob?.operationId ?? operation.current);
         setMessage(
           "AI 服务商拒绝了这次请求，未取得结果；费用状态仍待核对。可以主动发起新的生成，旧记录会保留。",
         );
@@ -456,6 +480,10 @@ function BoundQuestionRegeneration(props: Props) {
           <p key={index}>{notice}</p>
         ))}
       </div>
+    ) : alwaysVisible ? (
+      <p className="learning-preparation-detail" role="status">
+        这份资料已有练习题，可以直接开始作答。
+      </p>
     ) : null;
   if (questions === "loading")
     return (
@@ -509,13 +537,21 @@ function BoundQuestionRegeneration(props: Props) {
             ? "正在等待生成结果"
             : complete
               ? "正在读取生成的题目"
-              : "为这份课件生成练习题"}
+              : needsOcr
+                ? "这份资料需要先补识别"
+                : "为这份课件生成练习题"}
       </h3>
+      {needsOcr && !pending && (
+        <p className="learning-preparation-detail">
+          当前没有可提取的文字，不能直接生成练习题。补识别会把页面截图交给
+          AI，原件保留；识别成功后再生成题目，不会同时发出两次生成。
+        </p>
+      )}
       <Button
         ref={onControl}
         data-first-practice="generate-questions"
         type="button"
-        disabled={busy}
+        disabled={busy || (needsOcr && !pending && !complete)}
         onClick={() => void generate()}
       >
         {busy
@@ -524,7 +560,9 @@ function BoundQuestionRegeneration(props: Props) {
             ? "查看生成进度"
             : complete
               ? "重新读取练习题"
-              : "生成练习题"}
+              : needsOcr
+                ? "需要先补识别"
+                : "生成练习题"}
       </Button>
       {pending && canRecoverCaptured && (
         <Button

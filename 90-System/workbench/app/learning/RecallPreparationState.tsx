@@ -30,7 +30,7 @@ export function RecallPreparationState({
       ) : (
         <>
           <p>
-            当前没有可选的练习资料。请先前往课程资料，选好资料后再开始练习。
+            当前没有可选的练习资料。请先前往课程资料上传或打开一份资料，归档后就可以在这里生成练习题。
           </p>
           <Button type="button" onClick={onCourses}>
             前往课程资料

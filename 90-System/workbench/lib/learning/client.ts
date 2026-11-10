@@ -593,11 +593,13 @@ export function createLearningClient(options: {
   return {
     async initial(
       materialVersionId: string,
+      purpose?: "understanding",
     ): Promise<InitialQuestionSet | null> {
       uuid.parse(materialVersionId);
       const value = await request(
         "materials/initial-questions?materialVersionId=" +
-          encodeURIComponent(materialVersionId),
+          encodeURIComponent(materialVersionId) +
+          (purpose === "understanding" ? "&purpose=understanding" : ""),
       );
       if (value === null) return null;
       const parsed = initialSetSchema.safeParse(value);
