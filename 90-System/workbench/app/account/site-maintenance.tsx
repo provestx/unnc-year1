@@ -3,6 +3,8 @@ import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { z } from "zod";
 import { createPortal } from "react-dom";
 import { Button } from "@/components/ui/button";
+import { RefreshCw, RotateCcw, Save, Wrench } from "lucide-react";
+import { ControlIcon } from "../../components/control-icon";
 import { ActionPendingLabel } from "@/components/action-control";
 import { beginPending } from "@/hooks/use-action-pending";
 import { actionPendingProps } from "@/lib/action-feedback";
@@ -164,6 +166,7 @@ export function SiteMaintenance({
           </p>
           {error && <p>{error}</p>}
           <Button disabled={busy} onClick={() => void refresh()}>
+            <ControlIcon icon={RefreshCw} />
             {busy ? "正在检查…" : "检查是否恢复"}
           </Button>
         </section>
@@ -219,6 +222,7 @@ export function SiteMaintenance({
           disabled={!value || busy}
           onClick={() => value && void update(!value.enabled)}
         >
+          <ControlIcon icon={value?.enabled ? RotateCcw : Wrench} />
           {busy
             ? "正在确认…"
             : value?.enabled
@@ -230,6 +234,7 @@ export function SiteMaintenance({
           disabled={!value || busy}
           onClick={() => value && void update(value.enabled)}
         >
+          <ControlIcon icon={Save} />
           保存维护说明
         </Button>
         <Button
@@ -238,6 +243,7 @@ export function SiteMaintenance({
           {...actionPendingProps(busy)}
           onClick={() => void refresh()}
         >
+          <ControlIcon icon={RefreshCw} />
           <ActionPendingLabel pending={busy} pendingLabel="正在刷新…">
             刷新维护状态
           </ActionPendingLabel>

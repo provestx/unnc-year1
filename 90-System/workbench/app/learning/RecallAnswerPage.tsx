@@ -1,4 +1,5 @@
 "use client";
+import { DisclosureSummary } from "../../components/disclosure-summary";
 import { useFirstPracticeEvidence } from "../account/first-practice-state";
 import { StudyText } from "../../components/StudyText";
 import { StudyMarkdown } from "../../components/StudyMarkdown";
@@ -14,6 +15,25 @@ import {
   type ReactNode,
 } from "react";
 import { ActionPendingLabel } from "../../components/action-control";
+import { ControlIcon } from "../../components/control-icon";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Circle,
+  CircleHelp,
+  ClipboardCheck,
+  FileText,
+  Flag,
+  LayoutGrid,
+  List,
+  Pencil,
+  Save,
+  ScanSearch,
+  Sparkles,
+  SquareStop,
+  X,
+} from "lucide-react";
 import { actionPendingProps } from "../../lib/action-feedback";
 import {
   sameAnswersAsUncertainJob,
@@ -28,6 +48,10 @@ import {
   type RecallDraftSnapshot,
 } from "../../lib/learning/autosave";
 import { nextSavedQuestion } from "../../lib/learning/continuation";
+import {
+  formatQuestionSourceList,
+  uniqueSourcePages,
+} from "../../lib/learning/question-sources";
 import { LearningProgressStatus } from "./LearningProgressStatus";
 import { PracticeSaveFeedback } from "./PracticeSaveFeedback";
 import "./recall-answer-page.css";
@@ -548,6 +572,7 @@ export function RecallAnswerPage(props: Props) {
         {props.messages}
         {saveFailed && dirty.length > 0 && !locked && !props.pending && (
           <button type="button" onClick={retryAutoSave}>
+            <ControlIcon icon={Save} />
             重试保存待存作答
           </button>
         )}
@@ -562,7 +587,7 @@ export function RecallAnswerPage(props: Props) {
           )}
         />
         <details className="recall-ended-answers" open>
-          <summary>查看本轮题目与作答</summary>
+          <DisclosureSummary>查看本轮题目与作答</DisclosureSummary>
           {session.source.questions.map((question, index) => (
             <section key={question.questionId}>
               <h3>第 {index + 1} 题</h3>
@@ -594,6 +619,7 @@ export function RecallAnswerPage(props: Props) {
               setEnded(false);
             }}
           >
+            <ControlIcon icon={Pencil} />
             继续本轮作答
           </button>
           {props.onViewReport && !dirty.length && !saving && (
@@ -602,11 +628,13 @@ export function RecallAnswerPage(props: Props) {
               data-first-practice="ended-report"
               onClick={props.onViewReport}
             >
+              <ControlIcon icon={ClipboardCheck} />
               {hasGrades || session.job ? "查看本轮批改状态" : "查看本轮结果"}
             </button>
           )}
           {!dirty.length && !locked && (
             <button type="button" onClick={props.onBack}>
+              <ControlIcon icon={ArrowLeft} />
               返回回忆练习
             </button>
           )}
@@ -632,6 +660,7 @@ export function RecallAnswerPage(props: Props) {
             className="recall-back-button"
             onClick={backToPractice}
           >
+            <ControlIcon icon={ArrowLeft} />
             返回回忆练习
           </button>
           <button
@@ -639,6 +668,7 @@ export function RecallAnswerPage(props: Props) {
             className="recall-end-button"
             onClick={endPractice}
           >
+            <ControlIcon icon={SquareStop} />
             结束本次练习
           </button>
         </div>
@@ -665,6 +695,7 @@ export function RecallAnswerPage(props: Props) {
               type="button"
               onClick={retryAutoSave}
             >
+              <ControlIcon icon={Save} />
               重试自动保存
             </button>
           )}
@@ -688,6 +719,7 @@ export function RecallAnswerPage(props: Props) {
           aria-pressed={!focusMode}
           onClick={() => setFocusMode(false)}
         >
+          <ControlIcon icon={List} />
           全景滚动
         </button>
         <button
@@ -697,6 +729,7 @@ export function RecallAnswerPage(props: Props) {
             setFocusMode(true);
           }}
         >
+          <ControlIcon icon={LayoutGrid} />
           单题聚焦
         </button>
         {focusMode && (
@@ -716,6 +749,7 @@ export function RecallAnswerPage(props: Props) {
                   );
               }}
             >
+              <ControlIcon icon={ArrowLeft} />
               上一题
             </button>
             <button
@@ -733,6 +767,7 @@ export function RecallAnswerPage(props: Props) {
                   );
               }}
             >
+              <ControlIcon icon={ArrowRight} />
               下一题
             </button>
           </>
@@ -755,10 +790,10 @@ export function RecallAnswerPage(props: Props) {
                   aria-label={`第 ${index + 1} 题，${unknown ? "不会" : filled ? "已填写" : "未填写"}`}
                   onClick={() => jumpToQuestion(question.questionId)}
                 >
+                  <ControlIcon
+                    icon={unknown ? CircleHelp : filled ? Check : Circle}
+                  />
                   <span>{index + 1}</span>
-                  <span aria-hidden="true">
-                    {unknown ? "?" : filled ? "✓" : "○"}
-                  </span>
                 </button>
               );
             })}
@@ -770,6 +805,7 @@ export function RecallAnswerPage(props: Props) {
               firstIncomplete && jumpToQuestion(firstIncomplete.questionId)
             }
           >
+            <ControlIcon icon={Flag} />
             跳到首道未完成题
           </button>
         </nav>
@@ -804,28 +840,9 @@ export function RecallAnswerPage(props: Props) {
             </span>
           </label>
           <p className="recall-question-source">
-            来源：
-            {question.sources
-              .map((source) =>
-                source.unit === "slide"
-                  ? `第 ${source.page} 张幻灯片`
-                  : source.unit === "document"
-                    ? `文档单位 ${source.page}（非页码）`
-                    : source.unit === "image"
-                      ? `第 ${source.page} 张图片`
-                      : source.unit === "page"
-                        ? `第 ${source.page} 页`
-                        : `来源位置 ${source.page}`,
-              )
-              .join("、")}
+            来源：{formatQuestionSourceList(question.sources)}
           </p>
-          {[
-            ...new Set(
-              question.sources
-                .filter((source) => source.unit === "page" || !source.unit)
-                .map((source) => source.page),
-            ),
-          ].map((page) => (
+          {uniqueSourcePages(question.sources).map((page) => (
             <button
               key={page}
               id={`recall-source-${question.questionId}-${page}`}
@@ -845,6 +862,7 @@ export function RecallAnswerPage(props: Props) {
                 });
               }}
             >
+              <ControlIcon icon={FileText} />
               参考原资料第 {page} 页
             </button>
           ))}
@@ -854,6 +872,7 @@ export function RecallAnswerPage(props: Props) {
                 ? "参考状态尚未确认，请先处理保存状态。"
                 : "正在保存参考状态，确认后打开原资料…"}{" "}
               <button type="button" onClick={() => setSourceRequest(null)}>
+                <ControlIcon icon={X} />
                 取消打开
               </button>
             </p>
@@ -916,8 +935,8 @@ export function RecallAnswerPage(props: Props) {
             }}
           />
           {kinds[question.questionId] !== "dont_know" && (
-            <details>
-              <summary>预览文字和公式</summary>
+            <details open>
+              <DisclosureSummary>预览文字和公式</DisclosureSummary>
               <AnswerPreview text={drafts[question.questionId] ?? ""} />
             </details>
           )}
@@ -959,7 +978,17 @@ export function RecallAnswerPage(props: Props) {
                 }));
               }}
             >
-              {kinds[question.questionId] === "dont_know" ? "改为作答" : "不会"}
+              {kinds[question.questionId] === "dont_know" ? (
+                <>
+                  <ControlIcon icon={Pencil} />
+                  改为作答
+                </>
+              ) : (
+                <>
+                  <ControlIcon icon={CircleHelp} />
+                  不会
+                </>
+              )}
             </button>
             <span>
               {kinds[question.questionId] === "dont_know"
@@ -967,14 +996,14 @@ export function RecallAnswerPage(props: Props) {
                 : "可以写答案，或明确选择不会。"}
             </span>
           </div>
-          <details className="recall-condition">
-            <summary>
+          <details className="recall-condition" open>
+            <DisclosureSummary>
               {conditions[question.questionId] === "hinted"
                 ? "已标记参考提示或资料"
                 : conditions[question.questionId] === "independent"
                   ? "已标记没有参考"
                   : "标记作答时是否参考资料（可选）"}
-            </summary>
+            </DisclosureSummary>
             <label>
               本次是否参考了提示或资料？
               <select
@@ -1105,6 +1134,7 @@ export function RecallAnswerPage(props: Props) {
           {...actionPendingProps(grading)}
           onClick={props.onGrade}
         >
+          <ControlIcon icon={Sparkles} />
           <ActionPendingLabel pending={grading} pendingLabel="AI 批改中…">
             开始 AI 批改
           </ActionPendingLabel>
@@ -1164,6 +1194,7 @@ export function RecallAnswerPage(props: Props) {
             type="button"
             onClick={retryAutoSave}
           >
+            <ControlIcon icon={Save} />
             重试保存本轮作答
           </button>
         )}
@@ -1172,6 +1203,7 @@ export function RecallAnswerPage(props: Props) {
           session.job?.state === "unknown" ||
           session.job?.delivery === "possibly_sent") && (
           <button type="button" disabled={locked} onClick={props.onRefresh}>
+            <ControlIcon icon={ScanSearch} />
             查看上次批改状态
           </button>
         )}
@@ -1186,6 +1218,7 @@ export function RecallAnswerPage(props: Props) {
                 disabled={locked}
                 onClick={props.onEndUncertainGrade}
               >
+                <ControlIcon icon={SquareStop} />
                 结束等待并保留作答
               </button>
             )}
@@ -1206,6 +1239,7 @@ export function RecallAnswerPage(props: Props) {
             className="recall-report-primary"
             onClick={() => jumpToQuestion(firstIncomplete.questionId)}
           >
+            <ControlIcon icon={ArrowRight} />
             下一题
           </button>
         )}
@@ -1235,6 +1269,7 @@ export function RecallAnswerPage(props: Props) {
               }
             }}
           >
+            <ControlIcon icon={ClipboardCheck} />
             {hasGrades
               ? "查看批改报告"
               : session.job
@@ -1250,6 +1285,7 @@ export function RecallAnswerPage(props: Props) {
               firstIncomplete && jumpToQuestion(firstIncomplete.questionId)
             }
           >
+            <ControlIcon icon={Flag} />
             跳到首道未完成题
           </button>
         )}
@@ -1258,6 +1294,7 @@ export function RecallAnswerPage(props: Props) {
           className="recall-end-button"
           onClick={endPractice}
         >
+          <ControlIcon icon={SquareStop} />
           结束本次练习
         </button>
       </footer>

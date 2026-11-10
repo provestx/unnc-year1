@@ -1319,13 +1319,15 @@ test("course and sidebar mastery entries preserve explicit scope and clear impli
       assert.ok(
         await page.getByRole("button", { name: "新建课程" }).isVisible(),
       );
-      assert.ok(await page.getByText("管理课程信息与隐藏课程").isVisible());
+      assert.ok(
+        await page.getByRole("button", { name: "管理课程" }).isVisible(),
+      );
     }
   }
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.getByText("管理课程信息与隐藏课程").click();
+  await page.getByRole("button", { name: "管理课程" }).click();
   await page.getByLabel("选择本人课程").waitFor();
-  await page.getByText("管理课程信息与隐藏课程").click();
+  await page.getByRole("button", { name: "关闭课程管理" }).click();
   await page.getByRole("button", { name: "新建课程" }).click();
   await page.getByLabel("课程名称", { exact: true }).waitFor();
   await page.getByRole("button", { name: "关闭新建课程" }).click();

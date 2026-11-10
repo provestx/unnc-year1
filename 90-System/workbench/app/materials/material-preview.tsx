@@ -1,5 +1,6 @@
 "use client";
-import { LoaderCircle } from "lucide-react";
+import { ClipboardCheck, FileText, LoaderCircle, RefreshCw } from "lucide-react";
+import { ControlIcon } from "../../components/control-icon";
 import { PdfAnnotations } from "./PdfAnnotations";
 import { StudyText } from "../../components/StudyText";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -164,6 +165,7 @@ function BoundPreview({
             data-preferred="true"
             aria-busy={accessBusy}
           >
+            <ControlIcon icon={FileText} />
             我的私人原件
           </button>
         ) : null}
@@ -173,6 +175,7 @@ function BoundPreview({
           aria-busy={initialBusy}
           onClick={() => void loadInitial()}
         >
+          <ControlIcon icon={ClipboardCheck} />
           查看回忆题
         </button>
       </div>
@@ -206,6 +209,7 @@ function BoundPreview({
               void loadAccess();
             }}
           >
+            <ControlIcon icon={RefreshCw} />
             重新读取本人资料状态
           </button>
         </div>

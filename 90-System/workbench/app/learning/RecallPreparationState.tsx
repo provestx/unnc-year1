@@ -1,5 +1,7 @@
 "use client";
 
+import { FolderOpen } from "lucide-react";
+import { ControlIcon } from "../../components/control-icon";
 import { Button } from "../../components/ui/button";
 import "./recall-preparation.css";
 
@@ -33,6 +35,7 @@ export function RecallPreparationState({
             当前没有可选的练习资料。请先前往课程资料上传或打开一份资料，归档后就可以在这里生成练习题。
           </p>
           <Button type="button" onClick={onCourses}>
+            <ControlIcon icon={FolderOpen} />
             前往课程资料
           </Button>
         </>

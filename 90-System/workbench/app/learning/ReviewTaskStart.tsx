@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { History, Play, RefreshCw } from "lucide-react";
+import { ControlIcon } from "../../components/control-icon";
 import { z } from "zod";
 import { Button } from "../../components/ui/button";
 import { ActionPendingLabel } from "../../components/action-control";
@@ -105,7 +107,12 @@ export function ReviewTaskStart({
     return (
       <section className="review-schedule" role="status">
         <p>无法确认这项旧复测的原题，未开启其他练习。</p>
-        {onHistory && <Button onClick={onHistory}>查看练习记录</Button>}
+        {onHistory && (
+          <Button onClick={onHistory}>
+            <ControlIcon icon={History} />
+            查看练习记录
+          </Button>
+        )}
       </section>
     );
   return (
@@ -118,7 +125,10 @@ export function ReviewTaskStart({
         <p role="status">对应练习或资料当前不可用于复测，请查看练习记录。</p>
       )}
       {sourceUnavailable && onHistory && (
-        <Button onClick={onHistory}>查看练习记录</Button>
+        <Button onClick={onHistory}>
+          <ControlIcon icon={History} />
+          查看练习记录
+        </Button>
       )}
       {target && (
         <Button
@@ -126,13 +136,17 @@ export function ReviewTaskStart({
           {...actionPendingProps(busy)}
           onClick={() => void startReview(target.sessionId, answerId)}
         >
+          <ControlIcon icon={Play} />
           <ActionPendingLabel pending={busy} pendingLabel="正在开启复测…">
             开始复测
           </ActionPendingLabel>
         </Button>
       )}
       {readError && (
-        <Button onClick={() => setRetry((value) => value + 1)}>重试读取</Button>
+        <Button onClick={() => setRetry((value) => value + 1)}>
+          <ControlIcon icon={RefreshCw} />
+          重试读取
+        </Button>
       )}
       {(readError || error) && <p role="alert">{readError || error}</p>}
     </section>

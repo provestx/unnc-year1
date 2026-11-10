@@ -394,6 +394,7 @@ const calendarClick = await page.evaluate(async () => {
     busy: buttons.map((node) => node.getAttribute("aria-busy")),
     pending: buttons.map((node) => node.getAttribute("data-action-pending")),
     idleW,
+    idleH: buttons[0]?.getBoundingClientRect().height,
     busyW: buttons[1]?.getBoundingClientRect().width,
     after: after(buttons[1]),
   };
@@ -412,6 +413,10 @@ assert.deepEqual(calendarClick.busy, [null, "true"]);
 assert.deepEqual(calendarClick.pending, [null, "true"]);
 assert.notEqual(calendarClick.after, "none");
 assert.equal(calendarClick.idleW, calendarClick.busyW);
+assert.ok(
+  calendarClick.idleH >= 40 && calendarClick.idleH <= 56,
+  JSON.stringify({ height: calendarClick.idleH }),
+);
 await page.waitForFunction(
   () => !document.querySelector("#calendar-harness .calendar-start")?.disabled,
   null,
@@ -434,10 +439,7 @@ const calendarStart = await page.evaluate(async () => {
   const idle = start?.getBoundingClientRect();
   start?.click();
   const deadline = Date.now() + 2000;
-  while (
-    start?.getAttribute("aria-busy") !== "true" &&
-    Date.now() < deadline
-  )
+  while (start?.getAttribute("aria-busy") !== "true" && Date.now() < deadline)
     await new Promise((resolve) => requestAnimationFrame(resolve));
   const busy = start?.getBoundingClientRect();
   const style = start ? getComputedStyle(start, "::after") : null;
@@ -462,8 +464,7 @@ assert.equal(calendarStart.startBusy, "true");
 assert.equal(calendarStart.startPending, "true");
 assert.notEqual(calendarStart.startAfter, "none");
 assert.deepEqual(calendarStart.cardBusy, [null, null]);
-for (const content of calendarStart.cardAfter)
-  assert.match(content, /none|^$/);
+for (const content of calendarStart.cardAfter) assert.match(content, /none|^$/);
 assert.deepEqual(calendarStart.cardDisabled, [true, true]);
 assert.deepEqual(calendarStart.scheduleBusy, [null, null]);
 assert.equal(calendarStart.idleW, calendarStart.busyW);

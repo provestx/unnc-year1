@@ -479,26 +479,20 @@ try {
         await nav(page, "课程与资料", "/courses");
         await noOverflow(page);
         await check(
-          "新建课程默认折叠，展开和折叠保持同一输入草稿",
+          "新建课程默认关闭，打开和关闭保持同一输入草稿",
           async () => {
-            const disclosure = page.locator("details.course-create-disclosure"),
-              summary = disclosure.locator(":scope > summary");
-            assert.equal(
-              await disclosure.evaluate((element) => element.open),
-              false,
-            );
-            await summary.click();
-            const name = disclosure.getByLabel("课程名称", { exact: true });
+            const openCreate = page.getByRole("button", {
+              name: "新建课程",
+              exact: true,
+            });
+            await openCreate.click();
+            const name = page.getByLabel("课程名称", { exact: true });
             await name.fill("Synthetic retained course draft");
             await name.evaluate((element) => {
               window.__uiFlowCourseName = element;
             });
-            await summary.click();
-            assert.equal(
-              await disclosure.evaluate((element) => element.open),
-              false,
-            );
-            await summary.click();
+            await page.getByRole("button", { name: "关闭新建课程" }).click();
+            await openCreate.click();
             assert.equal(
               await name.inputValue(),
               "Synthetic retained course draft",
@@ -510,7 +504,7 @@ try {
               true,
             );
             await name.fill("");
-            await summary.click();
+            await page.getByRole("button", { name: "关闭新建课程" }).click();
           },
         );
         await check(

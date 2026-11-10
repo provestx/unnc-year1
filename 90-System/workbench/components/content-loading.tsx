@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { RefreshCw } from "lucide-react";
+import { ControlIcon } from "./control-icon";
 import "./content-loading.css";
 
 /** A content-shaped placeholder for initial reads, with one accessible status. */
@@ -41,6 +43,7 @@ export function ContentLoading({
           <p>加载时间比预期长。可以留在这里，或重试读取。</p>
           {onRetry && (
             <button type="button" onClick={onRetry}>
+              <ControlIcon icon={RefreshCw} />
               重试
             </button>
           )}

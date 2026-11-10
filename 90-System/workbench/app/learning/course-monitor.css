@@ -294,6 +294,11 @@
   gap: 8px;
   min-width: 0;
 }
+.monitor-breadcrumb button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 
 .mastery-overview {
   display: grid;
@@ -350,7 +355,9 @@
   color: var(--muted-foreground);
 }
 .mastery-title {
-  display: block;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   border: 0;
   padding: 0;
   background: transparent;
@@ -366,7 +373,8 @@
 }
 .mastery-cell {
   display: grid;
-  gap: 4px;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 4px 6px;
   width: 100%;
   min-height: 44px;
   padding: 6px;
@@ -377,15 +385,22 @@
   text-align: left;
   cursor: pointer;
 }
+.mastery-cell > .control-icon {
+  grid-row: 1 / 3;
+  margin-top: 2px;
+}
 .mastery-cell-status {
+  grid-column: 2;
   font-weight: 650;
 }
 .mastery-cell-numbers {
+  grid-column: 2;
   color: var(--muted-foreground);
   font-variant-numeric: tabular-nums;
 }
 .mastery-bar {
   display: block;
+  grid-column: 1 / -1;
   height: 4px;
   border-radius: 99px;
   background: var(--muted);
@@ -415,6 +430,9 @@
   box-shadow: inset 3px 0 0 var(--primary);
 }
 .mastery-retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   margin-left: 8px;
   border: 0;
   background: transparent;
@@ -471,6 +489,7 @@
   }
   .mastery-overview strong,
   .mastery-title {
+    display: inline-flex;
     color: #9ec1ff;
   }
   .mastery-overview span,

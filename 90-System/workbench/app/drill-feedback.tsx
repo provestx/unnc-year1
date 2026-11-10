@@ -1,3 +1,4 @@
+import { DisclosureSummary } from "../components/disclosure-summary";
 import { StudyText } from "../components/StudyText";
 import type { DrillAttempt } from "@/lib/workbench-types";
 
@@ -56,8 +57,8 @@ export function DrillFeedback({
 export function DrillAttempts({ attempts }: { attempts?: DrillAttempt[] }) {
   if (!attempts?.length) return null;
   return (
-    <details className="drill-attempts">
-      <summary>查看 {attempts.length} 次原答与补答</summary>
+    <details className="drill-attempts" open>
+      <DisclosureSummary>查看 {attempts.length} 次原答与补答</DisclosureSummary>
       {attempts.map((a, n) => (
         <div key={n}>
           <strong>

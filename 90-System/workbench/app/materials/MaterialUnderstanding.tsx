@@ -1,4 +1,5 @@
 "use client";
+import { DisclosureSummary } from "../../components/disclosure-summary";
 import { ModelProviderName } from "../../components/model-provider-name";
 import {
   useEffect,
@@ -8,7 +9,18 @@ import {
   type KeyboardEvent,
 } from "react";
 import { StudyText } from "../../components/StudyText";
+import {
+  ArrowDown,
+  Check,
+  CircleHelp,
+  Plus,
+  RefreshCw,
+  Save,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { Button } from "../../components/ui/button";
+import { ControlIcon } from "../../components/control-icon";
 import { NearLimitHint } from "../../components/near-limit-hint";
 import { ActionPendingLabel } from "../../components/action-control";
 import { beginPending } from "../../hooks/use-action-pending";
@@ -73,8 +85,7 @@ const freshDraft = (): Draft => ({
   excerpt: "",
   questionId: "",
 });
-const accessFailure = (error: unknown) =>
-  isPrivateMaterialAccessFailure(error);
+const accessFailure = (error: unknown) => isPrivateMaterialAccessFailure(error);
 class UnderstandingOperation {
   controller = new AbortController();
   client: ReturnType<typeof createLearningClient>;
@@ -936,6 +947,7 @@ function BoundUnderstanding({
               onClick={() => setField({ open: !draft.open })}
               aria-expanded={draft.open}
             >
+              <ControlIcon icon={CircleHelp} />
               帮我理解
             </Button>
           )}
@@ -987,12 +999,13 @@ function BoundUnderstanding({
               </p>
               {initialReadState === "failed" && (
                 <Button disabled={busy} onClick={() => void refresh()}>
+                  <ControlIcon icon={RefreshCw} />
                   重新读取资料
                 </Button>
               )}
               {(draft.question || draft.excerpt) && (
-                <details className="understanding-retained">
-                  <summary>保留的输入</summary>
+                <details className="understanding-retained" open>
+                  <DisclosureSummary>保留的输入</DisclosureSummary>
                   {draft.excerpt && <p>已选片段：{draft.excerpt}</p>}
                   <label>
                     你的问题
@@ -1012,6 +1025,7 @@ function BoundUnderstanding({
             <div className="understanding-read-state" role="alert">
               <p>资料已读取，但讲解记录尚未核对。为避免重复提交，请先重试。</p>
               <Button disabled={busy} onClick={() => void refresh()}>
+                <ControlIcon icon={RefreshCw} />
                 重试读取讲解记录
               </Button>
             </div>
@@ -1092,6 +1106,7 @@ function BoundUnderstanding({
               variant="outline"
               onClick={() => questionInput.current?.focus()}
             >
+              <ControlIcon icon={ArrowDown} />
               跳到提问输入框
             </Button>
           )}
@@ -1161,6 +1176,7 @@ function BoundUnderstanding({
                       disabled={locked}
                       onClick={() => setField({ excerpt: text.text })}
                     >
+                      <ControlIcon icon={Check} />
                       使用这一段
                     </Button>
                   )}
@@ -1172,11 +1188,10 @@ function BoundUnderstanding({
             sourceMissingConfirmed && (
               <div className="understanding-empty-next" role="status">
                 <h4>暂无课件原文</h4>
-                <p>
-                  暂无课件原文。请先完成出题准备，即可选择对应段落提问。
-                </p>
+                <p>暂无课件原文。请先完成出题准备，即可选择对应段落提问。</p>
                 {onPrepareQuestions ? (
                   <Button onClick={onPrepareQuestions}>
+                    <ControlIcon icon={Sparkles} />
                     去补识别或生成练习题
                   </Button>
                 ) : (
@@ -1196,6 +1211,7 @@ function BoundUnderstanding({
                     title={locked ? lockReason || "当前不能改选择" : undefined}
                     onClick={() => setField({ excerpt: "" })}
                   >
+                    <ControlIcon icon={X} />
                     清除选择
                   </Button>
                 </div>
@@ -1230,8 +1246,8 @@ function BoundUnderstanding({
                 {followupContext?.question ?? rawQuestion}
               </p>
               {followupContext && (
-                <details>
-                  <summary>上次问答摘要</summary>
+                <details open>
+                  <DisclosureSummary>上次问答摘要</DisclosureSummary>
                   <p>上次问题摘要：{followupContext.previousQuestion}</p>
                   <p>上次讲解摘要：{followupContext.previousExplanation}</p>
                 </details>
@@ -1246,6 +1262,9 @@ function BoundUnderstanding({
                 onClick={() => void generate()}
                 {...actionPendingProps(busy && !explanation)}
               >
+                <ControlIcon
+                  icon={session?.job?.state === "failed" ? RefreshCw : Sparkles}
+                />
                 <ActionPendingLabel
                   pending={busy && !explanation}
                   pendingLabel="正在生成讲解…"
@@ -1276,8 +1295,8 @@ function BoundUnderstanding({
               {explanation.example && (
                 <div className="understanding-example" aria-label="补充例子">
                   <h4>补充例子 · AI 假设情境，非资料原文</h4>
-                  <details>
-                    <summary>查看例子</summary>
+                  <details open>
+                    <DisclosureSummary>查看例子</DisclosureSummary>
                     <StudyText>{explanation.example}</StudyText>
                   </details>
                 </div>
@@ -1341,6 +1360,7 @@ function BoundUnderstanding({
                 }
                 onClick={() => void submitFollowup()}
               >
+                <ControlIcon icon={Sparkles} />
                 生成追问讲解
               </Button>
               <p className="understanding-muted">
@@ -1404,6 +1424,7 @@ function BoundUnderstanding({
                 }
                 onClick={() => void submitCheck()}
               >
+                <ControlIcon icon={Save} />
                 保存并检查我的理解
               </Button>
               {checkAnswers.length > 0 && (
@@ -1467,7 +1488,7 @@ function BoundUnderstanding({
                     : "本次请求已保存，正在自动核对结果。可从理解记录回到这次任务。"}
               </p>
             </div>
-          ) : busy && !readBlocked ? (
+          ) : scope.working && !readBlocked ? (
             <p role="status" className="understanding-progress">
               {explanation
                 ? "正在核对并保存本次操作，请保留本页；确认前不要重复提交。"
@@ -1502,7 +1523,7 @@ function BoundUnderstanding({
           )}
           {session && (
             <details className="understanding-used-source" open>
-              <summary>本次使用的资料原文</summary>
+              <DisclosureSummary>本次使用的资料原文</DisclosureSummary>
               <p>
                 {materialName ?? "当前课程资料"} ·
                 以下是随请求提供的资料片段，不代表整份资料。
@@ -1563,6 +1584,7 @@ function BoundUnderstanding({
                 disabled={busy}
                 onClick={() => void refresh()}
               >
+                <ControlIcon icon={RefreshCw} />
                 {scope.queue.hasPending
                   ? "核对／重试同一操作"
                   : "重新读取当前状态"}
@@ -1575,6 +1597,7 @@ function BoundUnderstanding({
                       variant="ghost"
                       onClick={() => void startNewQuestion(false)}
                     >
+                      <ControlIcon icon={Plus} />
                       新建空白问题
                     </Button>
                     {session.state !== "archived" && (
@@ -1582,6 +1605,7 @@ function BoundUnderstanding({
                         variant="ghost"
                         onClick={() => void startNewQuestion(true)}
                       >
+                        <ControlIcon icon={CircleHelp} />
                         基于当前资料片段提问
                       </Button>
                     )}

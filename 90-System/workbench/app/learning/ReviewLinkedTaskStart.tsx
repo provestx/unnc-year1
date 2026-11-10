@@ -1,4 +1,6 @@
 "use client";
+import { Play } from "lucide-react";
+import { ControlIcon } from "../../components/control-icon";
 import { Button } from "../../components/ui/button";
 import { ActionPendingLabel } from "../../components/action-control";
 import { useStartReview } from "./useStartReview";
@@ -33,6 +35,7 @@ export function ReviewLinkedTaskStart({
         {...actionPendingProps(busy)}
         onClick={() => void startReview(sessionId, answerId)}
       >
+        <ControlIcon icon={Play} />
         <ActionPendingLabel pending={busy} pendingLabel="正在开启…">
           开始复习
         </ActionPendingLabel>

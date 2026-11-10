@@ -17,11 +17,28 @@
   padding: 24px;
   font-family: var(--font-study-sans);
 }
-.course-create-dialog > [data-slot="dialog-header"] {
+.course-create-dialog > [data-slot="dialog-header"],
+.course-manage-dialog > [data-slot="dialog-header"] {
   padding-right: 28px;
   text-align: left;
 }
+.course-manage-dialog [data-slot="dialog-description"] {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+.course-manage-dialog {
+  display: grid;
+  gap: 12px;
+}
+.course-manage-dialog label,
+.course-manage-dialog fieldset {
+  display: grid;
+  gap: 6px;
+}
 .course-create-dialog [data-slot="dialog-title"],
+.course-manage-dialog [data-slot="dialog-title"],
 .material-name-popover > h3 {
   margin: 0;
   font-size: 20px;

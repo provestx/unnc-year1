@@ -11,7 +11,22 @@ import {
   scopedPrivateReadResponse,
 } from "../../lib/private-read-scope";
 import { z } from "zod";
-import { BookOpen, FolderOpen, History, RefreshCw } from "lucide-react";
+import {
+  BookOpen,
+  CircleHelp,
+  ClipboardCheck,
+  FileText,
+  FolderOpen,
+  History,
+  LayoutGrid,
+  ListChecks,
+  MessageCircleQuestion,
+  Pencil,
+  RefreshCw,
+  RotateCcw,
+  type LucideIcon,
+} from "lucide-react";
+import { ControlIcon } from "../../components/control-icon";
 import { Button } from "../../components/ui/button";
 import {
   Breadcrumb,
@@ -184,6 +199,15 @@ function cellBadgeVariant(status: MasteryTaskCell["status"]) {
   }
 }
 
+const masteryCellIcons: Record<MasteryTaskKey, LucideIcon> = {
+  understand: CircleHelp,
+  check: ClipboardCheck,
+  followup: MessageCircleQuestion,
+  review: RotateCcw,
+  recall: Pencil,
+  questions: ListChecks,
+};
+
 function cellProgress(cell: MasteryTaskCell) {
   if (cell.accuracy != null) return cell.accuracy;
   if (cell.questionCount && cell.questionCount > 0)
@@ -321,6 +345,7 @@ export function CourseMonitor({
               {scopedCourse ? (
                 <BreadcrumbLink asChild>
                   <button type="button" onClick={() => onCourseChange?.("")}>
+                    <ControlIcon icon={LayoutGrid} />
                     全部课程
                   </button>
                 </BreadcrumbLink>
@@ -397,6 +422,7 @@ export function CourseMonitor({
             ? " 当前显示上次读取的结果，可能不是最新状态。"
             : ""}{" "}
           <button type="button" className="mastery-retry" onClick={refresh}>
+            <ControlIcon icon={RefreshCw} />
             重试
           </button>
         </p>
@@ -450,11 +476,7 @@ export function CourseMonitor({
               </EmptyHeader>
               <EmptyContent>
                 <Button onClick={() => onMaterials(scopedCourse)}>
-                  <FolderOpen
-                    size={15}
-                    className="mr-1.5"
-                    aria-hidden="true"
-                  />
+                  <ControlIcon icon={FolderOpen} />
                   查看课程资料
                 </Button>
               </EmptyContent>
@@ -497,6 +519,7 @@ export function CourseMonitor({
                               )
                             }
                           >
+                            <ControlIcon icon={FileText} />
                             {row.title}
                           </button>
                           <small>
@@ -521,6 +544,7 @@ export function CourseMonitor({
                               }
                               aria-label={`${row.title} · ${masteryTaskLabels[cell.key]} · ${cellStatusLabel(cell)} · ${cellSummary(cell)}`}
                             >
+                              <ControlIcon icon={masteryCellIcons[cell.key]} />
                               <Badge
                                 variant={cellBadgeVariant(cell.status)}
                                 className="mastery-cell-status"
@@ -548,7 +572,7 @@ export function CourseMonitor({
         </>
       )}
       <Button variant="outline" onClick={onHistory}>
-        <History size={15} className="mr-1.5" aria-hidden="true" />
+        <ControlIcon icon={History} />
         查看全部练习记录与报告
       </Button>
     </section>

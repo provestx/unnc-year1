@@ -939,7 +939,33 @@
   margin-top: 14px;
 }
 .calendar-review-cards .calendar-scheduling .calendar-schedule-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: auto;
+  min-height: 44px;
+  padding: 8px 14px;
+  line-height: 1.3;
+  color: #fff;
+  background: var(--primary, #1e3a8a);
+}
+.calendar-review-cards
+  .calendar-scheduling
+  .calendar-schedule-primary
+  .action-control-face {
+  display: inline-grid;
+  grid-template-areas: "label";
+  align-items: center;
+  justify-items: center;
+  color: inherit;
+}
+.calendar-review-cards
+  .calendar-scheduling
+  .calendar-schedule-primary
+  .action-control-face
+  > * {
+  grid-area: label;
+  color: inherit;
 }
 .calendar-review-cards .calendar-scheduling details {
   font-size: 13px;

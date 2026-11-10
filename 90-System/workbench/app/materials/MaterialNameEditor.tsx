@@ -1,4 +1,5 @@
 "use client";
+import { DisclosureSummary } from "../../components/disclosure-summary";
 import { useShortFormPending } from "../../hooks/use-short-form-navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { beginPending } from "../../hooks/use-action-pending";
@@ -16,7 +17,9 @@ import {
   deviceReadEpoch,
   revalidateResultQueries,
 } from "../../lib/device-result-cache";
+import { Pencil, Save, X } from "lucide-react";
 import { Button } from "../../components/ui/button";
+import { ControlIcon } from "../../components/control-icon";
 import { NearLimitHint } from "../../components/near-limit-hint";
 import { Popover, PopoverTrigger } from "../../components/ui/popover";
 import { Popover as PopoverPrimitive } from "radix-ui";
@@ -323,6 +326,7 @@ function Editor({
             disabled={disabled || busy}
             {...actionPendingProps(pendingKind === "read")}
           >
+            <ControlIcon icon={Pencil} />
             <ActionPendingLabel
               pending={busy && !editing}
               pendingLabel="正在读取名称…"
@@ -384,8 +388,8 @@ function Editor({
                 />
               </label>
               <NearLimitHint value={input} max={200} />
-              <details>
-                <summary>查看原始文件名</summary>
+              <details open>
+                <DisclosureSummary>查看原始文件名</DisclosureSummary>
                 <p>{view?.originalFilename}</p>
               </details>
               {error && (
@@ -399,6 +403,7 @@ function Editor({
                   disabled={busy || disabled}
                   {...actionPendingProps(pendingKind === "save")}
                 >
+                  <ControlIcon icon={Save} />
                   <ActionPendingLabel
                     pending={busy}
                     pendingLabel="正在核对保存…"
@@ -412,6 +417,7 @@ function Editor({
                   disabled={busy || pending}
                   onClick={close}
                 >
+                  <ControlIcon icon={X} />
                   取消编辑
                 </Button>
               </div>

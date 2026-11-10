@@ -1,5 +1,7 @@
 "use client";
 import { useState } from "react";
+import { RefreshCw, Unlink } from "lucide-react";
+import { ControlIcon } from "../components/control-icon";
 import {
   STORAGE_UNAVAILABLE,
   useStorageSnapshot,
@@ -142,6 +144,7 @@ export function TaskMaterialUnlink({
           disabled={busy || unavailable || loadedKey !== storageKey}
           onClick={() => void run(pending.materialVersionId)}
         >
+          <ControlIcon icon={RefreshCw} />
           重试确认撤销
         </button>
       ) : (
@@ -153,6 +156,7 @@ export function TaskMaterialUnlink({
               disabled={busy || unavailable || loadedKey !== storageKey}
               onClick={() => void run(item.materialVersionId)}
             >
+              <ControlIcon icon={Unlink} />
               撤销关联
             </button>
           </div>

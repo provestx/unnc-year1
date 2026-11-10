@@ -17,7 +17,14 @@ import type { TrustedPrincipal } from "@/lib/stage2-contracts";
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { ArrowLeft, ExternalLink, FileText, RefreshCw } from "lucide-react";
+import { ControlIcon } from "../components/control-icon";
+import {
+  ArrowLeft,
+  CalendarDays,
+  ExternalLink,
+  FileText,
+  RefreshCw,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { Data } from "@/lib/workbench-types";
 import { useMemoryRead } from "@/hooks/use-retained-state";
@@ -449,6 +456,7 @@ export function TaskDetailView({
               read.refresh();
             }}
           >
+            <ControlIcon icon={RefreshCw} />
             重试读取详情
           </Button>
         </section>
@@ -471,6 +479,7 @@ export function TaskDetailView({
               <p role="status">
                 更新失败，显示上次读取的内容。{" "}
                 <button type="button" onClick={read.refresh}>
+                  <ControlIcon icon={RefreshCw} />
                   重试
                 </button>
               </p>
@@ -605,6 +614,7 @@ export function TaskDetailView({
                       else onReviewCalendar();
                     }}
                   >
+                    <ControlIcon icon={CalendarDays} />
                     在日历调整日期
                   </button>
                 )}

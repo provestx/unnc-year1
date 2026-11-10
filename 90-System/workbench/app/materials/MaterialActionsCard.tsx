@@ -6,7 +6,17 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { beginPending } from "../../hooks/use-action-pending";
 import { actionPendingProps } from "../../lib/action-feedback";
 import { z } from "zod";
-import { Lock } from "lucide-react";
+import {
+  ArrowLeft,
+  BarChart3,
+  CircleHelp,
+  FileText,
+  History,
+  Lock,
+  Sparkles,
+  X,
+} from "lucide-react";
+import { ControlIcon } from "../../components/control-icon";
 import { practiceLaunchState } from "../../lib/materials/practice-source";
 import { Button } from "../../components/ui/button";
 import {
@@ -233,7 +243,9 @@ export function MaterialActionsCard({
         className="material-actions-scrim"
         aria-label="关闭资料"
         onClick={close}
-      />
+      >
+        <ControlIcon icon={X} />
+      </button>
       <aside
         ref={dialog}
         className="material-actions-card"
@@ -269,6 +281,7 @@ export function MaterialActionsCard({
             aria-label="关闭资料操作"
             onClick={close}
           >
+            <ControlIcon icon={X} />
             关闭
           </Button>
         </header>
@@ -322,6 +335,7 @@ export function MaterialActionsCard({
                 {...actionPendingProps(opening)}
                 onClick={() => void open()}
               >
+                <ControlIcon icon={FileText} />
                 打开资料
               </Button>
             )}
@@ -360,6 +374,7 @@ export function MaterialActionsCard({
               disabled={!learningEnabled}
               onClick={() => chooseDetail("history")}
             >
+              <ControlIcon icon={History} />
               查看相关练习记录
             </Button>
             <small>
@@ -373,6 +388,7 @@ export function MaterialActionsCard({
                 disabled={withdrawn}
                 onClick={() => chooseDetail("understanding")}
               >
+                <ControlIcon icon={CircleHelp} />
                 帮我理解
               </Button>
               <small>选一页或一段原文提问</small>
@@ -394,6 +410,7 @@ export function MaterialActionsCard({
                 disabled={withdrawn}
                 onClick={() => chooseDetail("questions")}
               >
+                <ControlIcon icon={Sparkles} />
                 生成练习题
               </Button>
               <small>
@@ -421,6 +438,7 @@ export function MaterialActionsCard({
                   onClose();
                 }}
               >
+                <ControlIcon icon={BarChart3} />
                 查看掌握情况
               </Button>
               <small>查看此资料的作答证据与缺漏</small>
@@ -501,6 +519,7 @@ export function MaterialActionsCard({
                   if (canLeaveDetail()) setDetail(null);
                 }}
               >
+                <ControlIcon icon={ArrowLeft} />
                 返回资料操作
               </Button>
               <h3 ref={understandingHeading} tabIndex={-1}>
@@ -557,6 +576,7 @@ export function MaterialActionsCard({
                     if (canLeaveDetail()) setDetail(null);
                   }}
                 >
+                  <ControlIcon icon={ArrowLeft} />
                   返回资料操作
                 </Button>
                 <h3>生成练习题</h3>

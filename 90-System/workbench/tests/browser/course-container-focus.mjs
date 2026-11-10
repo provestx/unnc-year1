@@ -123,9 +123,7 @@ try {
         "explicit skip navigation retains its accessible main target",
       );
       await title.click();
-      await page
-        .getByRole("button", { name: "← 所有课程", exact: true })
-        .click();
+      await page.getByRole("button", { name: "所有课程", exact: true }).click();
       await page.locator(".course-picker-grid").waitFor();
       await page
         .locator(`.course-picker-card[data-course-id="${courseId}"]`)

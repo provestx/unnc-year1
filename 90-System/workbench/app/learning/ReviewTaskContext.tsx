@@ -1,4 +1,7 @@
 "use client";
+import { DisclosureSummary } from "../../components/disclosure-summary";
+import { Eye, RefreshCw } from "lucide-react";
+import { ControlIcon } from "../../components/control-icon";
 
 import { useEffect, useState } from "react";
 import { StudyText } from "../../components/StudyText";
@@ -95,20 +98,22 @@ export function ReviewTaskContext({
             setRetry((value) => value + 1);
           }}
         >
+          <ControlIcon icon={RefreshCw} />
           重试读取原题
         </button>
       )}
       {sourcePage && (
         <>
           <button type="button" onClick={() => setPage(sourcePage)}>
+            <ControlIcon icon={Eye} />
             查看原资料第 {sourcePage} 页
           </button>
           <p>看过原资料后，请在复测作答条件中标记参考过资料。</p>
         </>
       )}
       {current?.session && (
-        <details>
-          <summary>回看原作答与反馈</summary>
+        <details open>
+          <DisclosureSummary>回看原作答与反馈</DisclosureSummary>
           <p>看过后，请在复测作答条件中标记参考过资料。</p>
           {answer?.text?.trim() && (
             <>

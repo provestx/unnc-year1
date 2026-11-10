@@ -1,4 +1,5 @@
 "use client";
+import { DisclosureSummary } from "../../components/disclosure-summary";
 import {
   readCancelJournal,
   writeCancelJournal,
@@ -15,7 +16,10 @@ import {
   queueArchivedQuestionNote,
   queueCourseCaption,
   queueFailedParseNote,
+  queueItemIsArchivedReady,
   queueItemIsBackgroundWork,
+  queueItemNeedsAttention,
+  queueSummaryCounts,
 } from "../../lib/intake/queue-presentation";
 
 import {
@@ -29,11 +33,16 @@ import {
   type ReactNode,
 } from "react";
 import {
+  Archive,
   BookOpen,
+  ClipboardCheck,
   Clock3,
   FileText,
   RefreshCw,
+  RotateCcw,
+  Settings2,
   Sparkles,
+  Trash2,
   X,
 } from "lucide-react";
 import { Button } from "../../components/ui/button";
@@ -41,6 +50,7 @@ import {
   ActionLive,
   ActionPendingLabel,
 } from "../../components/action-control";
+import { ControlIcon } from "../../components/control-icon";
 import type { ActionResult } from "../../hooks/use-action-pending";
 import { ContentLoading } from "../../components/content-loading";
 import { beginPending } from "../../hooks/use-action-pending";
@@ -85,8 +95,7 @@ const stages = {
   archive: "归档资料",
 };
 const active = (item: UploadQueueItem) => queueItemIsBackgroundWork(item);
-const attention = (item: UploadQueueItem) =>
-  ["needs_review", "failed", "unknown", "paused"].includes(item.state);
+const attention = (item: UploadQueueItem) => queueItemNeedsAttention(item);
 function continueParseError(item: UploadQueueItem, failure: unknown) {
   const code = failure instanceof IntakeClientError ? failure.code : null;
   const resume = Boolean(item.parseProgress);
@@ -242,6 +251,7 @@ function VisualResumeButton({
             .finally(() => setBusy(false));
         }}
       >
+        <ControlIcon icon={RefreshCw} />
         <ActionPendingLabel pending={busy} pendingLabel="正在继续…">
           继续处理剩余扫描页
         </ActionPendingLabel>
@@ -1112,10 +1122,7 @@ export function ProcessingQueue({
       id: "ready",
       title: "已归档，可以继续学习",
       description: "查看课程资料，或进入练习页检查题目与生成选项。",
-      items: remaining.filter(
-        (item) =>
-          item.state === "archived" && !queueItemIsBackgroundWork(item),
-      ),
+      items: remaining.filter((item) => queueItemIsArchivedReady(item)),
     },
     {
       id: "history",
@@ -1126,6 +1133,8 @@ export function ProcessingQueue({
       ),
     },
   ];
+  const summary = queueSummaryCounts(remaining);
+  const currentCount = visible.filter(isCurrent).length;
   return (
     <section className="processing-queue" aria-label="资料处理队列">
       <div className="processing-toolbar">
@@ -1183,6 +1192,7 @@ export function ProcessingQueue({
                   });
                 }}
               >
+                <Archive size={16} aria-hidden="true" />
                 <ActionPendingLabel
                   pending={batchBusy}
                   pendingLabel={batchProgress || "正在确认归档…"}
@@ -1217,31 +1227,22 @@ export function ProcessingQueue({
           <ActionLive result={refreshResult} />
         </div>
       </div>
-      {page ? (
-        <div className="processing-summary" aria-label="已读取的资料状态">
-          {[
-            [
-              "后台整理",
-              items.filter((item) =>
-                ["queued", "processing"].includes(item.state),
-              ).length,
-            ],
-            ["需处理", items.filter((item) => attention(item)).length],
-            [
-              "已归档",
-              items.filter((item) => item.state === "archived").length,
-            ],
-          ].map(([label, count]) => (
-            <div key={label}>
-              <span>{label}</span>
-              <strong>
-                {page ? count : "—"}
-                <small>份</small>
-              </strong>
-            </div>
-          ))}
-        </div>
-      ) : null}
+      <div className="processing-summary" aria-label="已读取的资料状态">
+        {[
+          ["本次上传", page ? currentCount : "—"],
+          ["后台整理", page ? summary.background : "—"],
+          ["需处理", page ? summary.attention : "—"],
+          ["已归档", page ? summary.archived : "—"],
+        ].map(([label, count]) => (
+          <div key={label}>
+            <span>{label}</span>
+            <strong>
+              {count}
+              <small>份</small>
+            </strong>
+          </div>
+        ))}
+      </div>
       <BackgroundUploadList
         serverIntakeIds={page?.items.map((item) => item.intakeId) ?? []}
         onOpen={(id, clickedEntry) => {
@@ -1283,6 +1284,7 @@ export function ProcessingQueue({
                 variant="outline"
                 onClick={() => onCourses(archivedCourseId, archivedVersion)}
               >
+                <ControlIcon icon={BookOpen} />
                 查看这份课程资料
               </Button>
             </section>
@@ -1300,6 +1302,7 @@ export function ProcessingQueue({
                   openReview(currentIntakeId, event.currentTarget, true, true)
                 }
               >
+                <ControlIcon icon={FileText} />
                 查看本次上传
               </Button>
             </div>
@@ -1354,16 +1357,13 @@ export function ProcessingQueue({
                   key={group.id}
                   className="processing-group"
                   data-group={group.id}
-                  defaultOpen={
-                    filter !== "all" ||
-                    ["current", "attention", "active"].includes(group.id)
-                  }
+                  defaultOpen
                 >
-                  <summary className="processing-group-heading">
+                  <DisclosureSummary className="processing-group-heading">
                     <h2>
                       {group.title} <span>{group.items.length}</span>
                     </h2>
-                  </summary>
+                  </DisclosureSummary>
                   <p className="processing-group-copy">{group.description}</p>
                   <ul className="processing-list">
                     {group.items.map((item) => (
@@ -1437,6 +1437,7 @@ export function ProcessingQueue({
                                     )
                                   }
                                 >
+                                  <ControlIcon icon={FileText} />
                                   查看原件
                                 </Button>
                               </p>
@@ -1556,6 +1557,7 @@ export function ProcessingQueue({
                                     }
                                     onClick={() => void confirmOriginal(item)}
                                   >
+                                    <ControlIcon icon={Archive} />
                                     <ActionPendingLabel
                                       pending={
                                         rowBusy[item.intakeId] === "archive"
@@ -1587,6 +1589,7 @@ export function ProcessingQueue({
                                     }
                                     onClick={() => void continueParse(item)}
                                   >
+                                    <ControlIcon icon={RefreshCw} />
                                     <ActionPendingLabel
                                       pending={
                                         rowBusy[item.intakeId] === "resume"
@@ -1631,6 +1634,7 @@ export function ProcessingQueue({
                                       )
                                     }
                                   >
+                                    <ControlIcon icon={FileText} />
                                     {item.state === "needs_review"
                                       ? item.generateExercises
                                         ? "查看结果"
@@ -1677,6 +1681,7 @@ export function ProcessingQueue({
                                       )
                                     }
                                   >
+                                    <ControlIcon icon={BookOpen} />
                                     查看这份课程资料
                                   </Button>
                                 </>
@@ -1704,6 +1709,7 @@ export function ProcessingQueue({
                                       void cancel(item.intakeId, true)
                                     }
                                   >
+                                    <ControlIcon icon={Trash2} />
                                     <ActionPendingLabel
                                       pending={Boolean(
                                         cancelling[item.intakeId],
@@ -1735,8 +1741,15 @@ export function ProcessingQueue({
                                         ? "正在取消，请稍候"
                                         : undefined
                                     }
-                                    onClick={() => void cancel(item.intakeId)}
+                                      onClick={() => void cancel(item.intakeId)}
                                   >
+                                    <ControlIcon
+                                      icon={
+                                        cancelAttempts[item.intakeId]
+                                          ? RefreshCw
+                                          : X
+                                      }
+                                    />
                                     <ActionPendingLabel
                                       pending={Boolean(
                                         cancelling[item.intakeId],
@@ -1760,9 +1773,7 @@ export function ProcessingQueue({
                             )}
                           <QueueItemDetails
                             initialOpen={
-                              detailsOpen.current.has(item.intakeId) ||
-                              (item.state === "deleted" &&
-                                !detailsClosed.current.has(item.intakeId))
+                              !detailsClosed.current.has(item.intakeId)
                             }
                             onToggle={(open) => {
                               if (open) {
@@ -1774,13 +1785,13 @@ export function ProcessingQueue({
                               }
                             }}
                           >
-                            <summary>
+                            <DisclosureSummary>
                               {item.state === "archived"
                                 ? "归档详情与管理"
                                 : item.state === "deleted"
                                   ? "资料详情与恢复"
                                   : "处理详情"}
-                            </summary>
+                            </DisclosureSummary>
                             <div className="processing-meta">
                               <span>
                                 {item.generateExercises ? (
@@ -1847,6 +1858,7 @@ export function ProcessingQueue({
                                     )
                                   }
                                 >
+                                  <ControlIcon icon={FileText} />
                                   查看归档资料
                                 </Button>
                               )}
@@ -1881,6 +1893,7 @@ export function ProcessingQueue({
                                         )
                                       }
                                     >
+                                      <ControlIcon icon={BookOpen} />
                                       查看这份课程资料
                                     </Button>
                                   </>
@@ -1905,6 +1918,13 @@ export function ProcessingQueue({
                                         setManaged(item);
                                     }}
                                   >
+                                    <ControlIcon
+                                      icon={
+                                        item.state === "deleted"
+                                          ? RotateCcw
+                                          : Settings2
+                                      }
+                                    />
                                     {item.state === "deleted"
                                       ? "查看恢复选项"
                                       : "管理与删除资料"}
@@ -1931,6 +1951,7 @@ export function ProcessingQueue({
                                           setManaged(null);
                                       }}
                                     >
+                                      <ControlIcon icon={X} />
                                       关闭管理
                                     </Button>
                                   </div>
@@ -1970,6 +1991,7 @@ export function ProcessingQueue({
               title={busy ? "正在读取队列，请稍候" : undefined}
               onClick={() => void refresh(page.nextCursor!)}
             >
+              <ControlIcon icon={RefreshCw} />
               读取更多资料
             </Button>
           </div>
@@ -2186,6 +2208,9 @@ function ArchivedPracticeButton({
       title={!materialId ? "这份资料还没有可打开的练习入口" : undefined}
       onClick={() => materialId && onPractice(materialId)}
     >
+      <ControlIcon
+        icon={state === "empty" ? Sparkles : ClipboardCheck}
+      />
       {state === "ready"
         ? "选择题目开始练习"
         : state === "empty"
