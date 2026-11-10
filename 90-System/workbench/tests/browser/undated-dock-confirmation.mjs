@@ -187,7 +187,7 @@ try {
   await page.getByRole("button", { name: "纳入今日", exact: true }).click();
   await page.locator(".dock-toast").waitFor();
   assert.equal(await page.locator(".dock-item").count(), 0);
-  await page.getByRole("button", { name: "撤销排期", exact: true }).click();
+  await page.getByRole("button", { name: "撤销", exact: true }).click();
   await page.getByText("已撤销排期。", { exact: true }).waitFor();
   assert.equal(own("last").length, 2);
   assert.equal(own("last")[1].body.baseVersion, "v2");
@@ -303,7 +303,7 @@ try {
   await page.locator(".dock-toast").waitFor();
   await page.clock.runFor(600_000);
   assert.equal(await page.locator(".dock-toast").count(), 1);
-  await page.getByRole("button", { name: "撤销排期", exact: true }).click();
+  await page.getByRole("button", { name: "撤销", exact: true }).click();
   await page.getByText("已撤销排期。", { exact: true }).waitFor();
   assert.equal(states.get("delayedcsrf-A").due, null);
   results.push({
@@ -322,7 +322,7 @@ try {
   );
   assert.ok(
     await page
-      .getByRole("button", { name: "撤销排期", exact: true })
+      .getByRole("button", { name: "撤销", exact: true })
       .isDisabled(),
   );
   assert.equal(own("manual").length, 1);
@@ -331,7 +331,7 @@ try {
   page = await open("race");
   await page.getByRole("button", { name: "纳入今日", exact: true }).click();
   await page.locator(".dock-toast").waitFor();
-  await page.getByRole("button", { name: "撤销排期", exact: true }).click();
+  await page.getByRole("button", { name: "撤销", exact: true }).click();
   await page
     .getByText("任务已更新，请刷新列表后再安排。", { exact: true })
     .waitFor();

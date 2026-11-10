@@ -159,7 +159,7 @@ export function SavedPracticeDialog({
             </p>
             {(session.job?.state === "unknown" ||
               session.job?.delivery === "possibly_sent") && (
-              <p role="status">此前批改结果待确认，不会自动重发或退额。</p>
+              <p role="status">批改结果正在排队确认中，请勿重复提交。</p>
             )}
             {!archived && archiveBlocked && (
               <>
@@ -170,7 +170,7 @@ export function SavedPracticeDialog({
               </>
             )}
             {session.readOnly && (
-              <p role="status">材料资格已变化，此练习只读。</p>
+              <p role="status">对应课件已移除，练习转为只读浏览。</p>
             )}
             <div className="saved-practice-actions">
               {onViewReport && (
@@ -310,9 +310,9 @@ export function SavedPracticeDialog({
                     ) : (
                       <p>
                         {saved.kind === "dont_know"
-                          ? "已选择不会，未判断为答对。"
+                          ? "记不清了（未得分）"
                           : !saved.text.trim()
-                            ? "未作答，本题没有提交批改。"
+                            ? "未作答"
                             : session.job?.validatedGrade?.failures?.some(
                                   (item) =>
                                     item.answerId === saved.answerId &&

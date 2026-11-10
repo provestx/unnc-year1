@@ -79,7 +79,7 @@ try {
   });
   await page.clock.setFixedTime(new Date(`${today}T16:01:00Z`));
   await page.clock.runFor(60_001);
-  await page.getByText(/任务状态读取失败/).waitFor();
+  await page.getByText(/任务同步失败/).waitFor();
   assert.equal(
     await page.locator(".calendar-summary-heading h3").innerText(),
     "今天",

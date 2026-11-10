@@ -100,12 +100,14 @@ export function UploadFilePicker({
       <div className="upload-file-description" id={descriptionId}>
         <p className="upload-file-name" role="status">
           {file && <FileText size={16} aria-hidden="true" />}
-          <span>{file ? file.name : "尚未选择文件"}</span>
+          <span>
+            {file
+              ? file.name
+              : "点击或将课件拖拽到这里（支持 PDF、PPT、Word、图片）"}
+          </span>
         </p>
         <small>
-          {file
-            ? `${Math.max(1, Math.round(file.size / 1024))} KB`
-            : "PDF、PPTX、DOCX、PNG/JPEG"}
+          {file ? `${Math.max(1, Math.round(file.size / 1024))} KB` : ""}
         </small>
       </div>
     </div>

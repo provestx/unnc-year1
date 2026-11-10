@@ -244,31 +244,26 @@ export function TasksView({
         setNoteError("正在保存，请稍候再关闭。");
         return false;
       }
-      const message = uncertain
-        ? "备注保存结果尚未确认。关闭会丢弃重试信息，确认关闭吗？"
-        : "备注尚未保存，确认关闭并丢弃吗？";
+      const message =
+        "当前任务尚未保存，确定退出吗？未保存的内容将丢失。";
       return onConfirmLeave
         ? onConfirmLeave(message, true, ["task-notes:" + quickTaskId])
         : window.confirm(message);
     }
     if (busyRef.current) {
-      setError("任务正在保存或处理，已保留当前表单，请完成后再关闭或切换。");
+      setError("正在保存…");
       return false;
     }
     if (
       (dirty || attempted) &&
       !(onConfirmLeave
         ? onConfirmLeave(
-            uncertain
-              ? "保存结果尚未确认。关闭会丢弃本次重试信息，请先刷新核对是否已保存。确认关闭吗？"
-              : "任务修改尚未保存。确认关闭并丢弃吗？",
+            "当前任务尚未保存，确定退出吗？未保存的内容将丢失。",
             true,
             [editorId.current],
           )
         : window.confirm(
-            uncertain
-              ? "保存结果尚未确认。关闭会丢弃本次重试信息，请先刷新核对是否已保存。确认关闭吗？"
-              : "任务修改尚未保存。确认关闭并丢弃吗？",
+            "当前任务尚未保存，确定退出吗？未保存的内容将丢失。",
           ))
     ) {
       setError("已保留当前任务表单。请先保存，再关闭或切换任务。");
@@ -765,7 +760,7 @@ export function TasksView({
     if (kind === "create") {
       if (canWrite) return undefined;
       return showingDeviceCache
-        ? "正在核对最新任务，核对完成前暂不新增"
+        ? "正在同步任务…"
         : "当前不能新增任务";
     }
     if (!t) return undefined;
@@ -858,7 +853,7 @@ export function TasksView({
           </div>
           {pending && (
             <span className="task-sync-status" role="status">
-              正在保存到网站，结果待确认…
+              正在保存…
             </span>
           )}
           {taskError && taskError.id === taskRouteId(t) && (
@@ -949,12 +944,12 @@ export function TasksView({
       </div>
       {!preview && !storageReady && (
         <p className="sync-warning">
-          网站任务存储暂不可用，当前只读展示已有任务。请稍后刷新重试。
+          任务服务维护中，当前仅供浏览。
         </p>
       )}
       {!preview && storageReady && showingDeviceCache && (
         <p className="sync-warning" role="status">
-          正在核对最新任务。已保存的任务仍可查看，核对完成前暂不新增。
+          正在同步任务…
         </p>
       )}
       {preview && (
@@ -1279,7 +1274,7 @@ export function TasksView({
       {!compact && !accountPreview && (
         <details className="task-view-details">
           <summary>保存说明</summary>
-          <p>任务修改保存成功后才会确认；未确认的编辑会保留。</p>
+          <p>正在保存…</p>
         </details>
       )}
       {location.tdetail && (
@@ -1359,7 +1354,7 @@ export function TasksView({
                 <p>任务已移出待办，正文、来源与关联资料保留。</p>
               )}
               {pendingTask?.id === taskRouteId(quickTask) && (
-                <p role="status">正在保存到网站，结果待确认…</p>
+                <p role="status">正在保存…</p>
               )}
               {taskError?.id === taskRouteId(quickTask) && (
                 <p className="task-sync-status failed" role="status">
@@ -1647,11 +1642,11 @@ export function TasksView({
           </fieldset>
           {error && <p role="alert">{error}</p>}
           <Button disabled={busy} onClick={submit}>
-            {busy ? "保存中…" : attempted ? "重试保存" : "保存任务"}
+            {busy ? "正在保存…" : attempted ? "重试保存" : "保存任务"}
           </Button>
           {uncertain && (
             <p>
-              保存结果尚未确认，已保留本次内容。重试使用同一请求，不会重复新增。
+              保存未成功，当前内容已保留，请点击重试。
             </p>
           )}
         </DialogContent>

@@ -463,7 +463,7 @@ try {
   await (
     await visible("review")
   )
-    .getByRole("button", { name: "放弃未保存的修改" })
+    .getByRole("button", { name: "取消" })
     .click();
   assert.equal(await itemInput.inputValue(), "10");
   mode = "empty";

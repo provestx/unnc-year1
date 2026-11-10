@@ -61,6 +61,7 @@ function OwnedReviewLoadSettings({
   const [needsRefresh, setNeedsRefresh] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshed, setRefreshed] = useState(false);
+  const [savedNotice, setSavedNotice] = useState(false);
   const [draftState, setDraftState] = useState<
     "none" | "saved" | "unavailable"
   >("none");
@@ -76,6 +77,7 @@ function OwnedReviewLoadSettings({
         JSON.stringify({ items: nextItems, minutes: nextMinutes }),
       );
       setDraftState("saved");
+      setSavedNotice(false);
     } catch {
       try {
         window.sessionStorage.removeItem(draftKey);
@@ -290,11 +292,12 @@ function OwnedReviewLoadSettings({
             setMinutes(String(value.preferences.maxMinutes));
             if (!clearDraft())
               setError(
-                "设置已保存，但旧的暂存输入无法清除。重新进入时请核对数值。",
+                "已保存，但暂存输入未能清除。",
               );
           } else {
             setError("上次设置已确认；你输入的修改尚未保存。");
           }
+          setSavedNotice(true);
           onSaved();
         },
       );
@@ -302,12 +305,12 @@ function OwnedReviewLoadSettings({
       if (!abort.signal.aborted)
         setError(
           cause instanceof Error && cause.message === "CONFLICT"
-            ? "设置已在别处更新。请读取最新设置，你的输入会保留。"
+            ? "设置已在别处更新，请先读取最新设置。"
             : cause instanceof Error && cause.message === "OTHER_PENDING"
-              ? "另有未确认的设置，请先确认；你输入的修改会保留。"
+              ? "另有未确认的设置，请先确认。"
               : cause instanceof Error && cause.message === "STORAGE"
-                ? "当前浏览器无法安全保存设置，请使用支持本地存储及跨标签锁的浏览器。"
-                : "尚未确认保存结果，请重试原设置。",
+                ? "浏览器本地缓存不可用，请关闭无痕模式后重试。"
+                : "保存未成功，请点击保存修改。",
         );
     } finally {
       if (controller.current === abort) {
@@ -353,18 +356,11 @@ function OwnedReviewLoadSettings({
               }}
             />
           </label>{" "}
-          {draftState !== "none" && (
-            <p role="status">
-              {draftState === "saved"
-                ? "尚未保存，可继续调整后一起保存。"
-                : "浏览器无法暂存或清除输入；离开页面可能丢失，重新进入时也可能显示旧输入。请先保存并核对。"}
-            </p>
+          {(draftState !== "none" || pending || refreshed) && (
+            <p role="status">设置未保存</p>
           )}
-          {pending && (
-            <p role="status">
-              待确认的设置：每天最多 {pending.maxItems} 题、{pending.maxMinutes}{" "}
-              分钟。
-            </p>
+          {savedNotice && !pending && draftState === "none" && (
+            <p role="status">已保存</p>
           )}
           {draftState !== "none" && !pending && !busy && !needsRefresh && (
             <button
@@ -376,7 +372,7 @@ function OwnedReviewLoadSettings({
                 } else setError("未能清除暂存输入，请稍后重试。");
               }}
             >
-              放弃未保存的修改
+              取消
             </button>
           )}
           {needsRefresh && (
@@ -393,23 +389,14 @@ function OwnedReviewLoadSettings({
               {refreshing ? "正在读取…" : "读取最新设置"}
             </button>
           )}
-          {refreshed && (
-            <p role="status">
-              当前已保存：每天最多 {values.maxItems} 题、{values.maxMinutes}{" "}
-              分钟。你的输入未保存，可检查后再次保存。
-            </p>
-          )}
           <button
             type="button"
             disabled={busy || needsRefresh || refreshing}
             {...actionPendingProps(busy)}
             onClick={() => void save()}
           >
-            <ActionPendingLabel
-              pending={busy}
-              pendingLabel="保存中…"
-            >
-              {pending ? "确认上次保存" : "保存设置"}
+            <ActionPendingLabel pending={busy} pendingLabel="保存中…">
+              保存修改
             </ActionPendingLabel>
           </button>
         </div>

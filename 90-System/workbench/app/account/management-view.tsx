@@ -22,7 +22,7 @@ export function AccountManagement({
   return (
     <details className="account-management">
       <summary>平台管理</summary>
-      <p>管理权限与本人学习分开；读取他人正文仍按原规则留下审计记录。</p>
+      <p>内容仅本人可见，管理员查看会留记录。</p>
       <AdminTargetView principal={principal} csrfToken={csrfToken} />
       <ConnectedAdminBodyView
         enabled={principal.capabilities.includes("business:body:read")}

@@ -100,7 +100,7 @@ test(
     await courseCard
       .getByRole("button", { name: "创建课程", exact: true })
       .click();
-    await courseCard.getByText(/暂未确认是否创建成功/).waitFor();
+    await courseCard.getByText(/网络不稳定，请点击“重试”以完成创建/).waitFor();
     await page.goBack();
     await page.waitForURL((u) => u.pathname === "/courses");
     await courseCard.waitFor();
@@ -114,7 +114,7 @@ test(
       fullPage: true,
     });
     await courseCard
-      .getByRole("button", { name: "重试同一次创建", exact: true })
+      .getByRole("button", { name: "重试", exact: true })
       .click();
     await courseCard.waitFor({ state: "hidden" });
     await page.waitForURL((u) => Boolean(u.searchParams.get("course")));

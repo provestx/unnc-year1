@@ -1019,7 +1019,7 @@ test(
     assert.equal(latest.revision, epoch.material.revision);
     assert.equal(await restore(view.page).isDisabled(), true);
     await panel(view.page)
-      .getByText("当前不能恢复；原件没有被永久清理。", { exact: true })
+      .getByText("恢复失败，请刷新页面后重试。", { exact: true })
       .waitFor();
     assert.equal(writes(view).length, 2);
     await noRejectedCommit(view, rejected);

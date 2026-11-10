@@ -220,7 +220,7 @@ export function CoursePreferencesPanel({
         );
       } else
         setMessage(
-          "尚未确认更改结果，原操作已保留。请点击重试确认同一次操作。",
+          "保存未成功，当前内容已保留，请点击重试。",
         );
     } finally {
       lock.current = false;
@@ -357,7 +357,7 @@ export function CoursePreferencesPanel({
                   disabled={busy}
                   onClick={() => void send(pending.hidden)}
                 >
-                  重试确认同一次操作
+                  重新提交
                 </button>
               ) : (
                 <>
@@ -391,9 +391,9 @@ export function CoursePreferencesPanel({
           重新读取课程管理状态
         </button>
       )}
-      {!journalReady && <p role="status">正在读取待确认操作…</p>}
+      {!journalReady && <p role="status">正在同步…</p>}
       {journalError && (
-        <p role="alert">待确认的课程操作无法读取，本页暂不能发起新的更改。</p>
+        <p role="alert">创建状态同步中，请刷新列表核对。</p>
       )}
       {message && <p role="status">{message}</p>}
     </details>

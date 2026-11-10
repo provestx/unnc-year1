@@ -66,7 +66,7 @@ const server = http.createServer(async (req, res) => {
 });
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const browser = await chromium.launch({
-  executablePath: "/usr/bin/chromium",
+  executablePath: process.env.CHROMIUM_EXECUTABLE || "/usr/bin/chromium",
   headless: true,
   args: ["--no-sandbox"],
 });
@@ -88,7 +88,7 @@ try {
   );
   await page.getByLabel("课程代码（选填）", { exact: true }).fill("");
   await page.getByRole("button", { name: "创建课程", exact: true }).click();
-  await page.getByText(/暂未确认是否创建成功/).waitFor();
+  await page.getByText(/网络不稳定，请点击“重试”以完成创建/).waitFor();
   await page.goto(`${origin}/?account=${other}`);
   await page.getByRole("button", { name: "创建课程", exact: true }).waitFor();
   assert.equal(
@@ -96,7 +96,7 @@ try {
     "",
   );
   await page.goto(`${origin}/?account=${account}`);
-  await page.getByRole("button", { name: "重试同一次创建" }).click();
+  await page.getByRole("button", { name: "重试" }).click();
   await page.locator("#result").getByText(course).waitFor();
   assert.deepEqual(calls[1], calls[0]);
   assert.equal(
@@ -113,7 +113,7 @@ try {
   await page.reload();
   await page
     .getByRole("alert")
-    .getByText(/记录无法读取/)
+    .getByText(/创建状态确认中/)
     .waitFor();
   assert.equal(
     await page
@@ -138,7 +138,7 @@ try {
     };
   });
   await noStorage.goto(`${origin}/?account=${other}`);
-  await noStorage.getByText(/无法保存创建恢复信息/).waitFor();
+  await noStorage.getByText(/网络不稳定，请点击“重试”以完成创建/).waitFor();
   await noStorage
     .getByLabel("课程名称", { exact: true })
     .fill("Another synthetic course");

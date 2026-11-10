@@ -689,7 +689,7 @@ test(
       );
       await page.reload();
       await page
-        .getByText("交由 OpenAI 识别并生成题目；管理员可按审计规则查看正文。", {
+        .getByText("交由 OpenAI 识别并生成题目。内容仅本人可见，管理员查看会留记录。", {
           exact: true,
         })
         .waitFor();
@@ -941,14 +941,14 @@ test("an intake status revision cannot reset a pending course-creation operation
       .elementHandle();
     await page.getByRole("button", { name: "创建课程", exact: true }).click();
     await page
-      .getByRole("button", { name: "重试同一次创建", exact: true })
+      .getByRole("button", { name: "重试", exact: true })
       .waitFor();
     await page.evaluate(
       (courses) => window.__setCourses(courses),
       exactCourses,
     );
     await page
-      .getByRole("button", { name: "重试同一次创建", exact: true })
+      .getByRole("button", { name: "重试", exact: true })
       .waitFor();
     const reread = page.waitForResponse((response) =>
       response.url().includes("/intake/status"),
@@ -958,7 +958,7 @@ test("an intake status revision cannot reset a pending course-creation operation
       .click();
     await reread;
     await page
-      .getByRole("button", { name: "重试同一次创建", exact: true })
+      .getByRole("button", { name: "重试", exact: true })
       .waitFor();
     assert.equal(
       await name.evaluate(
@@ -968,7 +968,7 @@ test("an intake status revision cannot reset a pending course-creation operation
       true,
     );
     await page
-      .getByRole("button", { name: "重试同一次创建", exact: true })
+      .getByRole("button", { name: "重试", exact: true })
       .click();
     await page.waitForFunction(
       () =>
@@ -1535,7 +1535,7 @@ test("failed intake recovery allows choosing an available replacement course", a
 test("expired diagnostic never claims that the original can definitely be saved", async () => {
   const { context, page, external, errors } = await open("facts-expired");
   try {
-    await page.getByText("暂存已结束，请重新上传。", { exact: true }).waitFor();
+    await page.getByText("会话已超时，请重新选择文件上传。", { exact: true }).waitFor();
     await page
       .getByLabel("资料标题", { exact: true })
       .fill("Synthetic expired source");
@@ -1545,7 +1545,7 @@ test("expired diagnostic never claims that the original can definitely be saved"
         .isDisabled(),
       true,
     );
-    await page.getByText("暂存已结束，请重新上传。", { exact: true }).waitFor();
+    await page.getByText("会话已超时，请重新选择文件上传。", { exact: true }).waitFor();
     assert.equal(
       await page
         .getByText("原件已保留，可填写分类后保存资料", { exact: false })
@@ -1610,8 +1610,8 @@ test("first server-confirmed expiry rejects a new operation without trapping a f
     await page
       .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
       .click();
-    await page.getByRole("alert").filter({ hasText: "暂存已结束" }).waitFor();
-    await page.getByText("暂存已结束，请重新上传。", { exact: true }).waitFor();
+    await page.getByRole("alert").filter({ hasText: "会话已超时" }).waitFor();
+    await page.getByText("会话已超时，请重新选择文件上传。", { exact: true }).waitFor();
     assert.equal(
       await page
         .getByRole("button", { name: "确认上次保存结果", exact: true })
@@ -1644,7 +1644,7 @@ for (const scenario of ["facts-expired-draft", "facts-expired-draft-compact"])
     try {
       await page.getByLabel("资料标题", { exact: true }).waitFor();
       await page
-        .getByText("暂存已结束，请重新上传。", { exact: true })
+        .getByText("会话已超时，请重新选择文件上传。", { exact: true })
         .waitFor();
       const refresh = page.getByRole("button", {
         name: "读取最新状态",
@@ -1670,7 +1670,7 @@ for (const scenario of ["facts-expired-draft", "facts-expired-draft-compact"])
       );
       assert.equal(
         await page
-          .getByText("识别完成，请核对后归档。", { exact: false })
+          .getByText("解析完成！请核对课件信息后保存入库。", { exact: false })
           .count(),
         0,
       );
@@ -1692,7 +1692,7 @@ test("expired failed work cannot start new processing, while unknown work stays 
     try {
       if (scenario === "facts-failed-expired") {
         await page
-          .getByText("暂存已结束，请重新上传。", { exact: true })
+          .getByText("会话已超时，请重新选择文件上传。", { exact: true })
           .waitFor();
         assert.equal(
           await page
@@ -1714,7 +1714,7 @@ test("expired failed work cannot start new processing, while unknown work stays 
           .waitFor();
         assert.equal(
           await page
-            .getByText("暂存已结束，请重新上传。", { exact: true })
+            .getByText("会话已超时，请重新选择文件上传。", { exact: true })
             .count(),
           0,
         );
