@@ -117,6 +117,11 @@ test("queue ranks longer overdue and weaker items first, then interleaves source
     daily.deferred.map((item) => item.id),
     ["a-fresh"],
   );
+  const shuffled = [items[3], items[2], items[0], items[1]];
+  assert.deepEqual(
+    orderReviewQueue(shuffled, "2026-10-13").map((item) => item.id),
+    orderReviewQueue(items, "2026-10-13").map((item) => item.id),
+  );
 });
 test("reason copy maps onto weakness ranks used by the queue", () => {
   assert.equal(reviewKindFromReason("上次标记了不会"), "dont_know");
