@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, FolderOpen, History, RefreshCw } from "lucide-react";
+import { ControlIcon } from "../../components/control-icon";
 import { Button } from "../../components/ui/button";
 import { ActionPendingLabel } from "../../components/action-control";
 import { beginPending } from "../../hooks/use-action-pending";
@@ -197,6 +199,7 @@ function OwnedRecords({
       </p>
       {sessionId ? (
         <Button type="button" variant="outline" onClick={() => onSelect("")}>
+          <ControlIcon icon={ArrowLeft} />
           返回理解记录
         </Button>
       ) : (
@@ -221,6 +224,7 @@ function OwnedRecords({
           {...actionPendingProps(loading)}
           onClick={() => beginPending(() => setRetry((value) => value + 1))}
         >
+          <ControlIcon icon={RefreshCw} />
           <ActionPendingLabel pending={loading} pendingLabel="正在刷新…">
             {error ? "重试读取理解记录" : "刷新理解记录"}
           </ActionPendingLabel>
@@ -290,6 +294,7 @@ function OwnedRecords({
           title={loading || olderLoading ? "正在读取，请稍候" : undefined}
           onClick={() => void loadOlder()}
         >
+          <ControlIcon icon={History} />
           {olderLoading ? "正在读取较早理解记录…" : "加载更早理解记录"}
         </Button>
       )}
@@ -307,6 +312,7 @@ function OwnedRecords({
               onMaterial(selected.source.selection.materialVersionId)
             }
           >
+            <ControlIcon icon={FolderOpen} />
             回到这份课程资料
           </Button>
           <MaterialUnderstanding

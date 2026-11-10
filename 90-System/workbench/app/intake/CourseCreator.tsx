@@ -17,6 +17,8 @@ import {
 } from "../../lib/materials/courses";
 import { IntakeClientError } from "../../lib/intake/client";
 import { ActionPendingLabel } from "../../components/action-control";
+import { ControlIcon } from "../../components/control-icon";
+import { BookOpen, RefreshCw, X } from "lucide-react";
 import { actionPendingProps } from "../../lib/action-feedback";
 import "./intake.css";
 
@@ -326,12 +328,14 @@ export function CourseCreator({
             }
             {...actionPendingProps(busy)}
           >
+            <ControlIcon icon={pending ? RefreshCw : BookOpen} />
             <ActionPendingLabel pending={busy} pendingLabel="正在创建…">
               {pending ? "重试" : "创建课程"}
             </ActionPendingLabel>
           </button>
           {onCancel && (
             <button type="button" onClick={onCancel}>
+              <ControlIcon icon={X} />
               取消新建
             </button>
           )}

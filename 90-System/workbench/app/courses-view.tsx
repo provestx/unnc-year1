@@ -3,14 +3,19 @@ import { coursePeriod } from "../lib/materials/course-display";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CoursePicker } from "../components/course-picker";
 import { StudyMarkdown } from "../components/StudyMarkdown";
+import { ControlIcon } from "../components/control-icon";
 import {
   BookOpen,
+  ChartColumn,
   FileText,
   ExternalLink,
+  FilterX,
   FolderOpen,
+  History,
   ArrowLeft,
   ListTodo,
   Plus,
+  RefreshCw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DebouncedSearchInput } from "@/components/debounced-search-input";
@@ -522,6 +527,7 @@ export function CoursesView({
                       })
                     }
                   >
+                    <ControlIcon icon={ChartColumn} />
                     查看本课程掌握情况
                   </Button>
                 )}
@@ -566,6 +572,9 @@ export function CoursesView({
                 aria-current={location.ctab === ctab ? "page" : undefined}
                 onClick={() => navigate({ ctab })}
               >
+                <ControlIcon
+                  icon={ctab === "materials" ? FolderOpen : ListTodo}
+                />
                 {label}
                 {ctab === "practice" && practiceDisabled ? " · 未开放" : ""}
               </Button>
@@ -577,10 +586,12 @@ export function CoursesView({
                 这个课程分区已调整。课程资料与任务保留在本页，已保存的练习与反馈请到练习记录查看。
               </p>
               <Button onClick={() => navigate({ ctab: "materials" })}>
+                <ControlIcon icon={FolderOpen} />
                 查看课程资料
               </Button>
               {onHistory && (
                 <Button variant="outline" onClick={() => onHistory("")}>
+                  <ControlIcon icon={History} />
                   查看练习记录
                 </Button>
               )}
@@ -723,6 +734,7 @@ export function CoursesView({
                         })
                       }
                     >
+                      <ControlIcon icon={FilterX} />
                       清除筛选
                     </Button>
                   )}
@@ -817,6 +829,7 @@ export function CoursesView({
                     setRetry((n) => n + 1);
                   }}
                 >
+                  <ControlIcon icon={RefreshCw} />
                   重试读取
                 </Button>
               </div>

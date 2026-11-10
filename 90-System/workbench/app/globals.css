@@ -273,16 +273,46 @@ a:focus-visible {
 }
 .workbench-page {
   min-width: 0;
+  min-height: min(72vh, 56rem);
   view-transition-name: workbench-page;
+}
+.control-icon {
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  min-height: 16px;
+  flex: 0 0 16px;
+}
+.disclosure-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  list-style: none;
+}
+.disclosure-summary::-webkit-details-marker {
+  display: none;
+}
+.disclosure-summary .control-icon {
+  transition: transform 180ms ease;
+}
+details[open] > .disclosure-summary .control-icon {
+  transform: rotate(180deg);
 }
 ::view-transition {
   pointer-events: none;
 }
+::view-transition-group(workbench-page) {
+  background-color: var(--background, #f7f5ef);
+}
 ::view-transition-old(workbench-page) {
   animation: workbench-page-out 180ms ease-out both;
+  z-index: 1;
 }
 ::view-transition-new(workbench-page) {
   animation: workbench-page-in 180ms ease-out both;
+  z-index: 2;
 }
 @keyframes workbench-page-out {
   to {
@@ -662,6 +692,9 @@ html[data-workbench-session-hidden]
   ::view-transition-old(workbench-page),
   ::view-transition-new(workbench-page) {
     animation: none !important;
+  }
+  .disclosure-summary .control-icon {
+    transition: none;
   }
   .nav-item,
   .workspace *,

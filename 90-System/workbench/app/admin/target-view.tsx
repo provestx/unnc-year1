@@ -10,6 +10,8 @@ import {
   type AdminAssignmentInput,
   type AdminAssignmentTarget,
 } from "./assignment-view";
+import { Search } from "lucide-react";
+import { ControlIcon } from "../../components/control-icon";
 import { ActionPendingLabel } from "../../components/action-control";
 import { actionPendingProps } from "../../lib/action-feedback";
 import "./target-view.css";
@@ -134,6 +136,7 @@ function TargetPanel({
           disabled={busy || !/^[A-Za-z0-9_]{1,32}$/.test(username)}
           {...actionPendingProps(busy)}
         >
+          <ControlIcon icon={Search} />
           <ActionPendingLabel pending={busy} pendingLabel="正在查询…">
             查询账号
           </ActionPendingLabel>

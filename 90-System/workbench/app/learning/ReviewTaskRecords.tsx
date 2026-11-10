@@ -1,5 +1,7 @@
 "use client";
 
+import { RefreshCw } from "lucide-react";
+import { ControlIcon } from "../../components/control-icon";
 import { useEffect, useState } from "react";
 import { z } from "zod";
 import { uuid } from "../../lib/stage2-contracts";
@@ -66,6 +68,7 @@ export function ReviewTaskRecords({
               setRetry((value) => value + 1);
             }}
           >
+            <ControlIcon icon={RefreshCw} />
             重试读取本次记录
           </button>
         </p>

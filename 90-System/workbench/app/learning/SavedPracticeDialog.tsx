@@ -1,5 +1,17 @@
 "use client";
 import { StudyText } from "../../components/StudyText";
+import {
+  BookOpen,
+  ChevronUp,
+  ClipboardCheck,
+  Eye,
+  Pencil,
+  RefreshCw,
+  ScanSearch,
+  Trash2,
+  Undo2,
+} from "lucide-react";
+import { ControlIcon } from "../../components/control-icon";
 
 import { useState } from "react";
 import {
@@ -147,6 +159,7 @@ export function SavedPracticeDialog({
         {recovery}
         {!session && !busy && !pending && (
           <button type="button" onClick={onRetry}>
+            <ControlIcon icon={RefreshCw} />
             重试读取练习
           </button>
         )}
@@ -165,6 +178,7 @@ export function SavedPracticeDialog({
               <>
                 <p role="status">{learningArchiveBlockedMessage}</p>
                 <button type="button" disabled={locked} onClick={onRetry}>
+                  <ControlIcon icon={RefreshCw} />
                   刷新当前练习
                 </button>
               </>
@@ -184,11 +198,22 @@ export function SavedPracticeDialog({
                   onClick={onViewReport}
                 >
                   {session.job?.state === "complete" ||
-                  session.answers.some((answer) => answer.grade)
-                    ? "查看批改报告"
-                    : session.job
-                      ? "查看批改状态"
-                      : "查看本轮结果"}
+                  session.answers.some((answer) => answer.grade) ? (
+                    <>
+                      <ControlIcon icon={ClipboardCheck} />
+                      查看批改报告
+                    </>
+                  ) : session.job ? (
+                    <>
+                      <ControlIcon icon={ScanSearch} />
+                      查看批改状态
+                    </>
+                  ) : (
+                    <>
+                      <ControlIcon icon={Eye} />
+                      查看本轮结果
+                    </>
+                  )}
                 </button>
               )}
               {!archived && (
@@ -200,6 +225,7 @@ export function SavedPracticeDialog({
                   disabled={locked || session.readOnly}
                   onClick={onContinue}
                 >
+                  <ControlIcon icon={Pencil} />
                   继续答题
                 </button>
               )}
@@ -208,6 +234,7 @@ export function SavedPracticeDialog({
                 disabled={locked}
                 onClick={() => setFeedback((value) => !value)}
               >
+                <ControlIcon icon={feedback ? ChevronUp : Eye} />
                 {feedback ? "收起反馈" : "查看反馈"}
               </button>
               {archived ? (
@@ -216,6 +243,7 @@ export function SavedPracticeDialog({
                   disabled={locked || session.readOnly}
                   onClick={onRestore}
                 >
+                  <ControlIcon icon={Undo2} />
                   恢复练习
                 </button>
               ) : (
@@ -224,6 +252,7 @@ export function SavedPracticeDialog({
                   disabled={locked || archiveBlocked}
                   onClick={() => setConfirmDelete(true)}
                 >
+                  <ControlIcon icon={Trash2} />
                   删除该练习
                 </button>
               )}
@@ -303,6 +332,7 @@ export function SavedPracticeDialog({
                                 })
                               }
                             >
+                              <ControlIcon icon={BookOpen} />
                               针对这题补练
                             </button>
                           )}

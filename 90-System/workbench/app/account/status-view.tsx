@@ -1,9 +1,11 @@
 "use client";
+import { DisclosureSummary } from "../../components/disclosure-summary";
 import { reconcileRead } from "../../lib/read-reconciliation";
 import { useEffect, useRef, useState } from "react";
 import { useRetainedState } from "@/hooks/use-retained-state";
 import { Button } from "@/components/ui/button";
-import { RefreshCw } from "lucide-react";
+import { BookOpen, History, RefreshCw } from "lucide-react";
+import { ControlIcon } from "../../components/control-icon";
 import { ActionPendingLabel } from "@/components/action-control";
 import { beginPending } from "@/hooks/use-action-pending";
 import { actionPendingProps } from "@/lib/action-feedback";
@@ -164,13 +166,17 @@ export function AccountStatusView({
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Button onClick={onPractice}>进入回忆练习</Button>
+            <Button onClick={onPractice}>
+              <ControlIcon icon={BookOpen} />
+              进入回忆练习
+            </Button>
             <Button variant="outline" onClick={onHistory}>
+              <ControlIcon icon={History} />
               查看我的练习记录
             </Button>
           </div>
-          <details className="account-status-details">
-            <summary>额度详情</summary>
+          <details className="account-status-details" open>
+            <DisclosureSummary>额度详情</DisclosureSummary>
             <p>
               批改前会核对本轮题数和费用，已保存的作答保留。题额按自然日重置。
             </p>

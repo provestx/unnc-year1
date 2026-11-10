@@ -1,4 +1,6 @@
 "use client";
+import { BookOpen, ClipboardCheck } from "lucide-react";
+import { ControlIcon } from "../../components/control-icon";
 import { MaterialNameEditor } from "../materials/MaterialNameEditor";
 import type { CourseIdentity, IntakeStatus } from "../../lib/stage2-contracts";
 import { MaterialPreview } from "../materials/material-preview";
@@ -36,11 +38,13 @@ export function ArchivedIntakeDetails({
       <div className="intake-actions" aria-label="归档后的下一步">
         {onPractice && (
           <button type="button" onClick={() => onPractice(version)}>
+            <ControlIcon icon={ClipboardCheck} />
             查看这份资料的练习准备
           </button>
         )}
         {onMaterial && (
           <button type="button" onClick={() => onMaterial(version, courseId)}>
+            <ControlIcon icon={BookOpen} />
             查看这份课程资料
           </button>
         )}

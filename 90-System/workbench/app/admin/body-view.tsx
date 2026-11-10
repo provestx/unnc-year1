@@ -1,5 +1,7 @@
 "use client";
 
+import { Check, ChevronDown, RefreshCw, Search, Trash2 } from "lucide-react";
+import { ControlIcon } from "../../components/control-icon";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import type { z } from "zod";
@@ -406,6 +408,7 @@ function AdminBodyPanel({
               !/^[A-Za-z0-9_]{1,32}$/.test(username)
             }
           >
+            <ControlIcon icon={Search} />
             {directoryBusy ? "正在核对…" : "查询用户与资源"}
           </button>
         </form>
@@ -422,6 +425,7 @@ function AdminBodyPanel({
           disabled={!enabled || directoryBusy}
           onClick={() => void moreResources()}
         >
+          <ControlIcon icon={nextCursor ? ChevronDown : RefreshCw} />
           {nextCursor ? "加载更多资源" : "重新核对资源"}
         </button>
       )}
@@ -545,6 +549,7 @@ function AdminBodyPanel({
             我已确认目标与用途，同意记录此次读取
           </label>
           <button type="submit" disabled={busy || !confirmed || !input}>
+            <ControlIcon icon={Check} />
             {busy ? "正在读取…" : "确认并读取一次"}
           </button>
         </fieldset>
@@ -575,6 +580,7 @@ function AdminBodyPanel({
             </>
           )}
           <button type="button" onClick={clear}>
+            <ControlIcon icon={Trash2} />
             清空本次正文
           </button>
         </div>

@@ -1,17 +1,22 @@
 "use client";
+import { DisclosureSummary } from "../components/disclosure-summary";
 import { useRef, useState, useEffect, useLayoutEffect } from "react";
 import { useDebouncedSearch } from "@/hooks/use-debounced-search";
+import { ControlIcon } from "../components/control-icon";
 import {
   Archive,
   CalendarDays,
   CheckCircle2,
   Columns3,
   Eye,
+  FileText,
   List,
   Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
+  Save,
+  X,
 } from "lucide-react";
 import { ActionControl } from "@/components/action-control";
 import { beginPending } from "@/hooks/use-action-pending";
@@ -1139,9 +1144,9 @@ export function TasksView({
           />
           {location.tshow === "all" && doneTasks.length > 0 && (
             <details className="task-completed" open>
-              <summary>
+              <DisclosureSummary>
                 已完成 <span>{doneTasks.length}</span>
-              </summary>
+              </DisclosureSummary>
               <div className="task-center-list">{pagedDone.map(card)}</div>
               <ListPagination
                 page={donePage}
@@ -1157,6 +1162,7 @@ export function TasksView({
               variant="ghost"
               onClick={() => change({ tshow: "done" })}
             >
+              <ControlIcon icon={CheckCircle2} />
               查看已完成（{doneTasks.length}）
             </Button>
           )}
@@ -1203,6 +1209,7 @@ export function TasksView({
                         data-task-open={taskRouteId(t)}
                         onClick={() => openDetail(t)}
                       >
+                        <ControlIcon icon={CalendarDays} />
                         <span>
                           {dueViews.get(t)?.allDay
                             ? "全天"
@@ -1250,6 +1257,7 @@ export function TasksView({
               无截止日期：{tasks.filter((t) => !dueViews.get(t)).length} 项
             </span>
             <Button variant="ghost" onClick={() => change({ tview: "list" })}>
+              <ControlIcon icon={List} />
               转到列表查看
             </Button>
           </div>
@@ -1278,8 +1286,8 @@ export function TasksView({
           </p>
         )}
       {!compact && !accountPreview && (
-        <details className="task-view-details">
-          <summary>保存说明</summary>
+        <details className="task-view-details" open>
+          <DisclosureSummary>保存说明</DisclosureSummary>
           <p>正在保存…</p>
         </details>
       )}
@@ -1290,6 +1298,7 @@ export function TasksView({
             variant="ghost"
             onClick={() => navigate({ tdetail: "" }, false, !protectedEditor)}
           >
+            <ControlIcon icon={X} />
             关闭详情
           </Button>
         </p>
@@ -1385,6 +1394,7 @@ export function TasksView({
                     }
                     onClick={saveNotes}
                   >
+                    <ControlIcon icon={attempted ? RefreshCw : Save} />
                     {busy && attempted
                       ? "保存中…"
                       : attempted
@@ -1429,6 +1439,7 @@ export function TasksView({
                         setSourceRetry((value) => value + 1);
                       }}
                     >
+                      <ControlIcon icon={RefreshCw} />
                       重试读取来源
                     </Button>
                   )}
@@ -1517,6 +1528,7 @@ export function TasksView({
                     if (closeQuick()) openDetail(quickTask, true);
                   }}
                 >
+                  <ControlIcon icon={FileText} />
                   查看正文与来源
                 </Button>
                 <Button
@@ -1531,6 +1543,7 @@ export function TasksView({
                     if (closeQuick()) open(quickTask, true);
                   }}
                 >
+                  <ControlIcon icon={Pencil} />
                   编辑任务
                 </Button>
                 {removeButton(quickTask)}
@@ -1646,6 +1659,7 @@ export function TasksView({
           </fieldset>
           {error && <p role="alert">{error}</p>}
           <Button disabled={busy} onClick={submit}>
+            <ControlIcon icon={attempted ? RefreshCw : Save} />
             {busy ? "正在保存…" : attempted ? "重试保存" : "保存任务"}
           </Button>
           {uncertain && <p>保存未成功，当前内容已保留，请点击重试。</p>}

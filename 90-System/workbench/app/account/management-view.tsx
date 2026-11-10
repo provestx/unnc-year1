@@ -1,4 +1,5 @@
 "use client";
+import { DisclosureSummary } from "../../components/disclosure-summary";
 import type { TrustedPrincipal } from "@/lib/stage2-contracts";
 import { isLegacyOwnerPrincipal } from "@/lib/stage2-contracts";
 import { AdminTargetView } from "../admin/target-view";
@@ -20,8 +21,8 @@ export function AccountManagement({
   )
     return null;
   return (
-    <details className="account-management">
-      <summary>平台管理</summary>
+    <details className="account-management" open>
+      <DisclosureSummary>平台管理</DisclosureSummary>
       <p>内容仅本人可见，管理员查看会留记录。</p>
       <AdminTargetView principal={principal} csrfToken={csrfToken} />
       <ConnectedAdminBodyView

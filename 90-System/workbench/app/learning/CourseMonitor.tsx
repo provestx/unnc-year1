@@ -11,7 +11,16 @@ import {
   scopedPrivateReadResponse,
 } from "../../lib/private-read-scope";
 import { z } from "zod";
-import { BookOpen, RefreshCw } from "lucide-react";
+import {
+  BookOpen,
+  ClipboardList,
+  FileText,
+  FolderOpen,
+  LayoutGrid,
+  Play,
+  RefreshCw,
+} from "lucide-react";
+import { ControlIcon } from "../../components/control-icon";
 import { Button } from "../../components/ui/button";
 import { ActionPendingLabel } from "../../components/action-control";
 import { beginPending } from "../../hooks/use-action-pending";
@@ -288,6 +297,7 @@ export function CourseMonitor({
         <nav className="monitor-breadcrumb" aria-label="掌握情况路径">
           {scopedCourse ? (
             <button type="button" onClick={() => onCourseChange?.("")}>
+              <ControlIcon icon={LayoutGrid} />
               全部课程
             </button>
           ) : (
@@ -340,6 +350,7 @@ export function CourseMonitor({
             ? " 当前显示上次读取的结果，可能不是最新状态。"
             : ""}{" "}
           <button type="button" className="mastery-retry" onClick={refresh}>
+            <ControlIcon icon={RefreshCw} />
             重试
           </button>
         </p>
@@ -379,6 +390,7 @@ export function CourseMonitor({
               <h2>还没有可汇总的课件</h2>
               <p>{emptyDashboardNextStep(result)}</p>
               <Button onClick={() => onMaterials(scopedCourse)}>
+                <ControlIcon icon={FolderOpen} />
                 查看课程资料
               </Button>
             </div>
@@ -420,6 +432,7 @@ export function CourseMonitor({
                               )
                             }
                           >
+                            <ControlIcon icon={FileText} />
                             {row.title}
                           </button>
                           <small>
@@ -444,6 +457,7 @@ export function CourseMonitor({
                               }
                               aria-label={`${row.title} · ${masteryTaskLabels[cell.key]} · ${cellStatusLabel(cell)} · ${cellSummary(cell)}`}
                             >
+                              <ControlIcon icon={Play} />
                               <span className="mastery-cell-status">
                                 {cellStatusLabel(cell)}
                               </span>
@@ -468,6 +482,7 @@ export function CourseMonitor({
         </>
       )}
       <Button variant="outline" onClick={onHistory}>
+        <ControlIcon icon={ClipboardList} />
         查看全部练习记录与报告
       </Button>
     </section>

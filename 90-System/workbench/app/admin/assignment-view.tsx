@@ -2,6 +2,8 @@
 
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { Check, RefreshCw } from "lucide-react";
+import { ControlIcon } from "../../components/control-icon";
 import { z } from "zod";
 import {
   adminAssignmentSchema,
@@ -293,6 +295,7 @@ function AssignmentPanel({
             type="submit"
             disabled={busy || !confirmed || !actionReady || Boolean(receipt)}
           >
+            <ControlIcon icon={operation ? RefreshCw : Check} />
             {busy ? "正在确认…" : operation ? "用原操作重试" : "确认任免"}
           </button>
         </fieldset>

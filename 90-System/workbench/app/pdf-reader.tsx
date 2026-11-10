@@ -1,4 +1,5 @@
 "use client";
+import { DisclosureSummary } from "../components/disclosure-summary";
 import {
   useEffect,
   useEffectEvent,
@@ -13,9 +14,14 @@ import type {
   RenderTask,
   TextLayer,
 } from "pdfjs-dist";
+import { ControlIcon } from "../components/control-icon";
 import {
+  ArrowRight,
   ChevronLeft,
   ChevronRight,
+  FileText,
+  FilterX,
+  RefreshCw,
   Search,
   ZoomIn,
   ZoomOut,
@@ -468,6 +474,7 @@ export function PdfReader({
             variant="outline"
             disabled={!doc || loading}
           >
+            <ControlIcon icon={ArrowRight} />
             跳转
           </Button>
         </form>
@@ -491,8 +498,8 @@ export function PdfReader({
           <ZoomIn className="size-4" aria-hidden="true" />
           <span className="pdf-toolbar-text">放大</span>
         </Button>
-        <details className="pdf-keyboard-help">
-          <summary>键盘操作</summary>
+        <details className="pdf-keyboard-help" open>
+          <DisclosureSummary>键盘操作</DisclosureSummary>
           <span className="pdf-keyboard-hint">
             聚焦阅读区后：← / →、PageUp / PageDown 或空格翻页
           </span>
@@ -536,6 +543,7 @@ export function PdfReader({
               setSearchResult(null);
             }}
           >
+            <ControlIcon icon={FilterX} />
             取消搜索
           </Button>
         )}
@@ -564,6 +572,7 @@ export function PdfReader({
                 variant="outline"
                 onClick={() => onPageChange(resultPage)}
               >
+                <ControlIcon icon={FileText} />
                 第 {resultPage} 页
               </Button>
             ))}
@@ -579,6 +588,7 @@ export function PdfReader({
           {error === "document" ? "原文件读取失败。" : "此页显示失败。"}{" "}
           可重试，或使用原文件入口。
           <button type="button" onClick={() => setRetry((value) => value + 1)}>
+            <ControlIcon icon={RefreshCw} />
             重新读取
           </button>
         </p>

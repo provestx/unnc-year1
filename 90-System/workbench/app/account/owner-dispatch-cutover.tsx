@@ -1,5 +1,7 @@
 "use client";
 import { useState } from "react";
+import { Check } from "lucide-react";
+import { ControlIcon } from "../../components/control-icon";
 import {
   installOwnerDispatchCutover,
   parseOwnerDispatchHandoff,
@@ -39,6 +41,7 @@ export function OwnerDispatchCutover({ csrfToken }: { csrfToken: string }) {
         />
       </label>
       <button type="button" disabled={attempted} onClick={() => void install()}>
+        <ControlIcon icon={Check} />
         确认扫描切换
       </button>
       <p role="status">{state}</p>

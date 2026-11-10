@@ -1,4 +1,5 @@
 "use client";
+import { DisclosureSummary } from "../components/disclosure-summary";
 import { CourseWorkspaceSurface } from "../components/course-workspace-surface";
 import { WorkbenchBrand } from "../components/workbench-brand";
 import {
@@ -24,10 +25,12 @@ import {
 } from "@/hooks/use-workbench-location";
 import { LeavePromptCoordinator } from "@/lib/leave-prompt.mjs";
 import { isRetiredPracticeEntry, taskRouteId } from "@/lib/workbench-state.mjs";
+import { ControlIcon } from "../components/control-icon";
 import {
   BookOpen,
   CalendarDays,
   Brain,
+  KeyRound,
   Link2,
   Layers,
   History,
@@ -2425,6 +2428,7 @@ function WorkbenchContent() {
                 disabled={sessionValidationPending}
                 onClick={() => void retrySessionValidation.current?.()}
               >
+                <ControlIcon icon={RefreshCw} />
                 重新检查会话
               </Button>
               <a
@@ -2529,7 +2533,10 @@ function WorkbenchContent() {
                   variant="ghost"
                   asChild
                 >
-                  <a href="/auth/accounts">密码重置</a>
+                  <a href="/auth/accounts">
+                    <ControlIcon icon={KeyRound} />
+                    密码重置
+                  </a>
                 </Button>
               )}
               {accountSession?.emailMockAvailable &&
@@ -2547,6 +2554,7 @@ function WorkbenchContent() {
                         emailReturnPending.current = true;
                       }}
                     >
+                      <ControlIcon icon={Mail} />
                       验证邮箱
                     </a>
                   </Button>
@@ -2712,6 +2720,7 @@ function WorkbenchContent() {
                 <div role="alert" className="error-box">
                   任务同步失败，当前显示的是离线数据。
                   <Button variant="outline" onClick={() => void refreshTasks()}>
+                    <ControlIcon icon={RefreshCw} />
                     重新同步
                   </Button>
                 </div>
@@ -2724,6 +2733,7 @@ function WorkbenchContent() {
                     disabled={busy}
                     onClick={() => void refresh()}
                   >
+                    <ControlIcon icon={RefreshCw} />
                     重试读取课程与资料
                   </Button>
                 </div>
@@ -2809,6 +2819,7 @@ function WorkbenchContent() {
                     </div>
                     {view === "practice" && (
                       <Button variant="outline" onClick={() => openHistory()}>
+                        <ControlIcon icon={History} />
                         练习记录
                       </Button>
                     )}
@@ -3506,6 +3517,7 @@ function WorkbenchContent() {
                             aria-pressed={location.hmode !== "understanding"}
                             onClick={() => openHistory()}
                           >
+                            <ControlIcon icon={History} />
                             回忆与追问记录
                           </Button>
                           <Button
@@ -3517,6 +3529,7 @@ function WorkbenchContent() {
                             aria-pressed={location.hmode === "understanding"}
                             onClick={() => openUnderstandingRecord()}
                           >
+                            <ControlIcon icon={Brain} />
                             理解记录
                           </Button>
                         </div>
@@ -3558,9 +3571,9 @@ function WorkbenchContent() {
                           setShowLegacyHistory(event.currentTarget.open)
                         }
                       >
-                        <summary className="legacy-history-fold">
+                        <DisclosureSummary className="legacy-history-fold">
                           较早的作答记录（只读）
-                        </summary>
+                        </DisclosureSummary>
                         {(showLegacyHistory ||
                           location.hmode === "legacy" ||
                           Boolean(location.hsid || location.hquestion)) && (
@@ -3607,6 +3620,7 @@ function WorkbenchContent() {
                           })
                         }
                       >
+                        <ControlIcon icon={History} />
                         查看已保存的作答
                       </Button>
                     </section>
@@ -3633,6 +3647,7 @@ function WorkbenchContent() {
                             emailReturnPending.current = true;
                           }}
                         >
+                          <ControlIcon icon={Mail} />
                           更改邮箱
                         </a>
                       )}
@@ -3693,6 +3708,7 @@ function AccountFeatureUnavailable({
       <h2>{feature}暂未开放</h2>
       <p>暂时无法确认练习权限，请刷新页面重试。已保存的资料和作答仍会保留。</p>
       <Button variant="outline" onClick={onCourses}>
+        <ControlIcon icon={BookOpen} />
         查看我的课程
       </Button>
     </section>

@@ -1,7 +1,8 @@
 "use client";
+import { DisclosureSummary } from "./disclosure-summary";
 
 import { useEffect, useRef } from "react";
-import { ArrowUpRight, BookOpen, Check, ChevronDown } from "lucide-react";
+import { ArrowUpRight, BookOpen, Check } from "lucide-react";
 import "./course-picker.css";
 
 type CourseOption = {
@@ -98,13 +99,13 @@ export function CoursePicker({
     <details
       ref={disclosure}
       className="course-picker course-picker-disclosure"
+      open
     >
-      <summary aria-label={`切换课程：${selected.name}`}>
+      <DisclosureSummary aria-label={`切换课程：${selected.name}`}>
         <BookOpen size={18} aria-hidden="true" />
         <strong>{selected.name}</strong>
         <span>切换课程</span>
-        <ChevronDown size={16} aria-hidden="true" />
-      </summary>
+      </DisclosureSummary>
       {cards}
     </details>
   ) : (

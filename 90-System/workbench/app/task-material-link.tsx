@@ -1,5 +1,7 @@
 "use client";
 import { useState } from "react";
+import { Link2, RefreshCw, Save, X } from "lucide-react";
+import { ControlIcon } from "../components/control-icon";
 import { z } from "zod";
 import { ownedMaterialSchema } from "@/lib/materials/display";
 import { invalidatePrivateReads } from "@/lib/device-result-cache";
@@ -167,6 +169,7 @@ export function TaskMaterialLink({
   if (!open)
     return (
       <button type="button" onClick={() => void load()}>
+        <ControlIcon icon={Link2} />
         关联练习资料
       </button>
     );
@@ -185,6 +188,7 @@ export function TaskMaterialLink({
         <p>
           没有可选择的本人资料。
           <button type="button" onClick={() => void load()}>
+            <ControlIcon icon={RefreshCw} />
             重试读取
           </button>
         </p>
@@ -211,6 +215,7 @@ export function TaskMaterialLink({
         disabled={busy || !selected || journalUnavailable}
         onClick={() => void save()}
       >
+        <ControlIcon icon={operation ? RefreshCw : Save} />
         {operation ? "重试确认" : "保存关联"}
       </button>
       <button
@@ -222,6 +227,7 @@ export function TaskMaterialLink({
           setError("");
         }}
       >
+        <ControlIcon icon={X} />
         取消
       </button>
     </section>

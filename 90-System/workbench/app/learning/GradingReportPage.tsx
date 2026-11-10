@@ -1,4 +1,22 @@
 "use client";
+import { DisclosureSummary } from "../../components/disclosure-summary";
+import {
+  ArrowLeft,
+  BarChart3,
+  BookOpen,
+  Eye,
+  FolderOpen,
+  List,
+  ListFilter,
+  MessageCircleQuestion,
+  Pencil,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  ScanSearch,
+  Trash2,
+} from "lucide-react";
+import { ControlIcon } from "../../components/control-icon";
 import { useFirstPracticeEvidence } from "../account/first-practice-state";
 import { ReviewSchedule } from "./ReviewSchedule";
 import type { Task } from "../../lib/workbench-types";
@@ -654,10 +672,12 @@ export function GradingReportPage({
     >
       <header className="report-header">
         <button className="report-back" type="button" onClick={onBack}>
+          <ControlIcon icon={ArrowLeft} />
           {backLabel}
         </button>
         {onReturnReviewSource && (
           <button type="button" onClick={onReturnReviewSource.onReturn}>
+            <ControlIcon icon={ArrowLeft} />
             {onReturnReviewSource.label}
           </button>
         )}
@@ -718,6 +738,7 @@ export function GradingReportPage({
                 }
               }}
             >
+              <ControlIcon icon={Trash2} />
               {archive?.phase === "pending"
                 ? "正在删除…"
                 : archive
@@ -757,6 +778,7 @@ export function GradingReportPage({
                       setHistoricalRetry((n) => n + 1);
                     }}
                   >
+                    <ControlIcon icon={RefreshCw} />
                     重试读取历史报告
                   </button>
                 )}
@@ -833,6 +855,7 @@ export function GradingReportPage({
                     setRetry((n) => n + 1);
                   }}
                 >
+                  <ControlIcon icon={RefreshCw} />
                   重试读取报告
                 </button>
               </div>
@@ -853,6 +876,7 @@ export function GradingReportPage({
                           className="report-action-primary"
                           onClick={() => onResume("recall")}
                         >
+                          <ControlIcon icon={Pencil} />
                           返回本轮作答
                         </button>
                       )}
@@ -869,6 +893,7 @@ export function GradingReportPage({
                         }
                         onClick={() => onMaterial(report.materialVersionId!)}
                       >
+                        <ControlIcon icon={FolderOpen} />
                         返回原资料
                       </button>
                     )}
@@ -889,9 +914,17 @@ export function GradingReportPage({
                         onResume?.(report.mode === "drill" ? "drill" : "recall")
                       }
                     >
-                      {guidedNeedsCorrection
-                        ? "继续补答当前追问"
-                        : "继续本轮作答"}
+                      {guidedNeedsCorrection ? (
+                        <>
+                          <ControlIcon icon={MessageCircleQuestion} />
+                          继续补答当前追问
+                        </>
+                      ) : (
+                        <>
+                          <ControlIcon icon={Pencil} />
+                          继续本轮作答
+                        </>
+                      )}
                     </button>
                   )}
                   {!canContinueCurrent && followup && onFollowup && (
@@ -905,6 +938,7 @@ export function GradingReportPage({
                         })
                       }
                     >
+                      <ControlIcon icon={BookOpen} />
                       从第 {followup.index + 1} 题开始补练
                     </button>
                   )}
@@ -926,6 +960,7 @@ export function GradingReportPage({
                         }, "next-round")
                       }
                     >
+                      <ControlIcon icon={Play} />
                       <ActionPendingLabel
                         pending={nextRound.pendingKey === "next-round"}
                         pendingLabel="正在开始新一轮…"
@@ -946,6 +981,7 @@ export function GradingReportPage({
                       type="button"
                       onClick={() => onMaterial(report.materialVersionId!)}
                     >
+                      <ControlIcon icon={Eye} />
                       回看本轮资料
                     </button>
                   )}
@@ -971,6 +1007,7 @@ export function GradingReportPage({
                                 setFollowupRetry((value) => value + 1);
                               }}
                             >
+                              <ControlIcon icon={ScanSearch} />
                               重新核对补练资格
                             </button>
                           </div>
@@ -989,6 +1026,7 @@ export function GradingReportPage({
                     setRetry((n) => n + 1);
                   }}
                 >
+                  <ControlIcon icon={ScanSearch} />
                   重新读取批改状态
                 </button>
               )}
@@ -998,6 +1036,7 @@ export function GradingReportPage({
               report.state === "active" &&
               !report.readOnly && (
                 <button type="button" onClick={() => onResume("recall")}>
+                  <ControlIcon icon={RotateCcw} />
                   返回作答页核对后重试
                 </button>
               )}
@@ -1031,6 +1070,7 @@ export function GradingReportPage({
                   aria-pressed={!needsReviewOnly}
                   onClick={() => setNeedsReviewOnly(false)}
                 >
+                  <ControlIcon icon={List} />
                   全部题目
                 </button>
                 <button
@@ -1038,6 +1078,7 @@ export function GradingReportPage({
                   aria-pressed={needsReviewOnly}
                   onClick={() => setNeedsReviewOnly(true)}
                 >
+                  <ControlIcon icon={ListFilter} />
                   需复习或未完成
                 </button>
               </div>
@@ -1138,12 +1179,12 @@ export function GradingReportPage({
                         answer.grade.report?.missingPoints?.length !== 0
                       }
                     >
-                      <summary>
+                      <DisclosureSummary>
                         {answer?.grade?.verdict === "correct" &&
                         answer.grade.report?.missingPoints?.length === 0
                           ? "本次答对 · 展开作答与解析"
                           : "作答与反馈"}
-                      </summary>
+                      </DisclosureSummary>
                       <GradingAnswerFeedback
                         answer={answer}
                         guided={report.mode === "drill"}
@@ -1168,6 +1209,7 @@ export function GradingReportPage({
                               })
                             }
                           >
+                            <ControlIcon icon={MessageCircleQuestion} />
                             针对这题精细追问
                           </button>
                         ) : report.mode === "recall" &&
@@ -1206,10 +1248,10 @@ export function GradingReportPage({
                         />
                       )}
                     {earlier.length > 0 && (
-                      <details className="report-history">
-                        <summary>
+                      <details className="report-history" open>
+                        <DisclosureSummary>
                           查看本题更早的批改记录（{earlier.length}）
-                        </summary>
+                        </DisclosureSummary>
                         {earlier.map((item, i) => (
                           <div className="report-earlier" key={item.answerId}>
                             <h4>第 {i + 1} 次批改记录</h4>
@@ -1237,8 +1279,8 @@ export function GradingReportPage({
                     </p>
                   )}
                 {overview && overview.gaps.length > 0 && (
-                  <details className="report-gaps">
-                    <summary>查看本轮已记录的遗漏</summary>
+                  <details className="report-gaps" open>
+                    <DisclosureSummary>查看本轮已记录的遗漏</DisclosureSummary>
                     <ul>
                       {overview.gaps.map((gap, i) => (
                         <li key={i}>
@@ -1277,6 +1319,7 @@ export function GradingReportPage({
                         type="button"
                         onClick={() => onMastery(report.materialVersionId!)}
                       >
+                        <ControlIcon icon={BarChart3} />
                         查看此资料的掌握情况
                       </button>
                     )}

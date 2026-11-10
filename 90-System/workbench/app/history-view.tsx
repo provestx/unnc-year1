@@ -5,11 +5,16 @@ import { ContentLoading } from "../components/content-loading";
 
 import { useRetainedState } from "../hooks/use-retained-state";
 import { useEffect, useLayoutEffect, useState, useRef } from "react";
+import { ControlIcon } from "../components/control-icon";
 import {
   Archive,
   BookOpen,
   ArrowRight,
   ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
+  Filter,
+  FilterX,
   History,
   List,
   RefreshCw,
@@ -747,6 +752,7 @@ export function HistoryView({
                   size="sm"
                   onClick={archiveSupport.retry}
                 >
+                  <ControlIcon icon={RefreshCw} />
                   重新检查已归档记录
                 </Button>
               )}
@@ -820,6 +826,7 @@ export function HistoryView({
               className="history-text-button"
               onClick={() => change({ course: "", week: "" })}
             >
+              <ControlIcon icon={BookOpen} />
               查看全部课程
             </button>
           )}
@@ -862,6 +869,7 @@ export function HistoryView({
                 navigate({ htab: t, hpage: 1, hsid: "", hquestion: "" });
               }}
             >
+              <ControlIcon icon={t === "rounds" ? History : List} />
               {t === "rounds" ? "按练习回看" : "按题目回看"}
             </button>
           ))}
@@ -927,6 +935,7 @@ export function HistoryView({
             aria-expanded={expanded}
             onClick={() => setExpanded((v) => !v)}
           >
+            <ControlIcon icon={Filter} />
             {expanded ? "收起筛选" : "展开筛选 · 周次 / 模式 / 状态 / 日期"}
           </button>
           <div className="history-date-filters">
@@ -950,6 +959,7 @@ export function HistoryView({
                 change({ ...emptyFilters, course: filters.course })
               }
             >
+              <ControlIcon icon={FilterX} />
               清除筛选
             </button>
           </div>
@@ -1059,6 +1069,7 @@ export function HistoryView({
               disabled={!page || list.loading}
               onClick={() => navigate({ hpage: page })}
             >
+              <ControlIcon icon={ChevronLeft} />
               上一页
             </Button>
             <span>第 {page + 1} 页</span>
@@ -1068,6 +1079,7 @@ export function HistoryView({
               disabled={!list.data?.nextCursor || list.loading}
               onClick={nextPage}
             >
+              <ControlIcon icon={ChevronRight} />
               下一页
             </Button>
           </div>
@@ -1195,6 +1207,7 @@ export function HistoryView({
                     disabled={!timelinePage}
                     onClick={() => navigate({ htpage: timelinePage })}
                   >
+                    <ControlIcon icon={ChevronLeft} />
                     较新记录
                   </Button>
                   <span>第 {timelinePage + 1} 页</span>
@@ -1207,6 +1220,7 @@ export function HistoryView({
                         navigate({ htpage: timelinePage + 2 });
                     }}
                   >
+                    <ControlIcon icon={ChevronRight} />
                     更早记录
                   </Button>
                 </div>

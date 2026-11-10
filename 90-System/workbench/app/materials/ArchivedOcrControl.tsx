@@ -3,7 +3,9 @@ import { useEffect, useRef, useState } from "react";
 import { beginPending } from "../../hooks/use-action-pending";
 import { actionPendingProps } from "../../lib/action-feedback";
 import { ActionPendingLabel } from "../../components/action-control";
+import { RefreshCw, Sparkles } from "lucide-react";
 import { Button } from "../../components/ui/button";
+import { ControlIcon } from "../../components/control-icon";
 import { prepareArchivedPdfBatch } from "../../lib/intake/pdf-upload";
 import { IntakeClientError } from "../../lib/intake/client";
 import { stageArchivedPdfPages } from "../../lib/materials/archived-ocr-preparation";
@@ -189,6 +191,16 @@ export function ArchivedOcrControl({
         title={busy ? "正在识别，请稍候" : undefined}
         onClick={() => void run()}
       >
+        <ControlIcon
+          icon={
+            progress &&
+            (progress.state === "failed" ||
+              progress.state === "unknown" ||
+              progress.state === "queued")
+              ? RefreshCw
+              : Sparkles
+          }
+        />
         <ActionPendingLabel pending={busy} pendingLabel="正在处理…">
           {!progress
             ? "补识别并生成练习"

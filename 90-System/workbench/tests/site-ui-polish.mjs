@@ -21,3 +21,17 @@ test("queue groups and completed-task lists open by default", () => {
   assert.doesNotMatch(queue, /defaultOpen=\{\s*filter !== "all"/);
   assert.match(tasks, /className="task-completed" open/);
 });
+
+test("processing summary lists current upload separately and matches remaining groups", () => {
+  const queue = source("../app/intake/ProcessingQueue.tsx");
+  assert.match(queue, /queueSummaryCounts\(remaining\)/);
+  assert.match(queue, /\["本次上传", page \? currentCount : "—"\]/);
+  assert.match(queue, /processing-summary/);
+});
+
+test("page shell keeps height and skips flash on reduced motion", () => {
+  const css = source("../app/globals.css");
+  assert.match(css, /min-height: min\(72vh, 56rem\)/);
+  assert.match(css, /::view-transition-group\(workbench-page\)/);
+  assert.match(css, /\.control-icon \{[\s\S]*flex: 0 0 16px/);
+});
