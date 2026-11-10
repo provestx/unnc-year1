@@ -429,6 +429,15 @@ export function RecallAnswerPage(props: Props) {
   const allGraded = session.source.questions.every(
     (question) => saved.get(question.questionId)?.grade,
   );
+  const seenGrades = useRef(hasGrades);
+  useEffect(() => {
+    if (hasGrades && !seenGrades.current) {
+      document
+        .getElementById(`recall-next-${session.sessionId}`)
+        ?.scrollIntoView({ block: "nearest" });
+    }
+    seenGrades.current = hasGrades;
+  }, [hasGrades, session.sessionId]);
   useFirstPracticeEvidence(session.ownerId, "answer", {
     sessionId: session.sessionId,
     ended,
@@ -1174,11 +1183,23 @@ export function RecallAnswerPage(props: Props) {
             上次检查结果无法确认，额度不退。请先改写再检查；再次检查会作为新的一轮计费。
           </p>
         )}
+        {hasGrades && firstIncomplete && (
+          <button
+            type="button"
+            className="recall-report-primary"
+            onClick={() => jumpToQuestion(firstIncomplete.questionId)}
+          >
+            下一题
+          </button>
+        )}
         {(hasGrades || session.job || (!dirty.length && !saving)) && (
           <a
             data-first-practice="view-results"
             className={
-              !dirty.length && !saving && (allGraded || !props.gradeable)
+              !dirty.length &&
+              !saving &&
+              (allGraded || !props.gradeable) &&
+              !firstIncomplete
                 ? "recall-report-primary"
                 : undefined
             }

@@ -1,6 +1,17 @@
 "use client";
 import { useRef, useState, useEffect, useLayoutEffect } from "react";
 import { useDebouncedSearch } from "@/hooks/use-debounced-search";
+import {
+  Archive,
+  CheckCircle2,
+  Eye,
+  Pencil,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+} from "lucide-react";
+import { ActionControl } from "@/components/action-control";
+import { beginPending } from "@/hooks/use-action-pending";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -689,11 +700,13 @@ export function TasksView({
     if (busyRef.current || !(field === "archived" ? canMove(t) : canEdit(t)))
       return;
     busyRef.current = true;
-    setBusy(true);
-    setError("");
-    setTaskError(null);
-    setSuccess("");
-    setPendingTask({ id: taskRouteId(t), field, value: !t[field] });
+    beginPending(() => {
+      setBusy(true);
+      setError("");
+      setTaskError(null);
+      setSuccess("");
+      setPendingTask({ id: taskRouteId(t), field, value: !t[field] });
+    });
     try {
       const request = {
         kind: "update" as const,
@@ -723,7 +736,7 @@ export function TasksView({
         saved[field] !== request.patch[field]
           ? `原操作已保存，“${saved.title}”随后又有更新，请核对当前状态。`
           : field === "archived"
-            ? `“${saved.title}”${saved.archived ? "已删除，可在已删除中恢复" : "已恢复"}。`
+            ? `“${saved.title}”${saved.archived ? "已归档，可在已归档中恢复" : "已恢复"}。`
             : `“${saved.title}”${saved.completed ? "已完成" : "已重新打开"}，已保存到网站。`,
       );
       onChanged();
@@ -757,7 +770,7 @@ export function TasksView({
     }
     if (!t) return undefined;
     if (kind === "remove" && protectedNotes) return "请先保存或关闭备注";
-    if (t.archived) return "已删除的任务请先恢复";
+    if (t.archived) return "已归档的任务请先恢复";
     if (!canWrite) return "当前不能修改任务";
     if (!t.version || !taskRouteId(t)) return "任务版本尚未确认，请先刷新任务";
     return undefined;
@@ -768,10 +781,12 @@ export function TasksView({
       pendingTask.id === taskRouteId(t) &&
       pendingTask.field === "archived";
     return (
-      <Button
-        className="task-remove"
+      <ActionControl
+        className={t.archived ? "task-restore" : "task-remove"}
         variant="ghost"
         size="sm"
+        pending={Boolean(pending)}
+        pendingLabel={pendingTask?.value ? "正在归档…" : "正在恢复…"}
         disabled={!canMove(t) || busy || protectedNotes}
         title={
           !canMove(t) || busy || protectedNotes
@@ -780,14 +795,13 @@ export function TasksView({
         }
         onClick={() => mutateTask(t, "archived")}
       >
-        {pending
-          ? pendingTask?.value
-            ? "正在删除…"
-            : "正在恢复…"
-          : t.archived
-            ? "恢复"
-            : "删除"}
-      </Button>
+        {t.archived ? (
+          <RotateCcw className="size-4" aria-hidden="true" />
+        ) : (
+          <Archive className="size-4" aria-hidden="true" />
+        )}
+        {t.archived ? "恢复" : "归档"}
+      </ActionControl>
     );
   }
   function card(t: Task) {
@@ -838,7 +852,7 @@ export function TasksView({
               {dueLabel(t)}
             </span>
             <span>{taskCourseLabel(t, data.courses)}</span>
-            {t.archived && <span>已删除 · 可恢复</span>}
+            {t.archived && <span>已归档 · 可恢复</span>}
             {t.legacyPending && <span>历史请求未确认</span>}
             {t.syncStatus === "legacy-draft" && <span>草稿待保存</span>}
           </div>
@@ -856,23 +870,22 @@ export function TasksView({
         <div className="task-card-actions">
           {!t.archived && (
             <>
-              <Button
+              <ActionControl
                 variant={t.completed ? "outline" : "default"}
                 size="sm"
+                pending={pending && pendingTask?.field === "completed"}
+                pendingLabel={
+                  pendingTask?.value ? "标记完成中…" : "正在重新打开…"
+                }
                 disabled={!canEdit(t) || busy}
                 title={
                   !canEdit(t) || busy ? blockedReason(t, "edit") : undefined
                 }
                 onClick={() => mutateTask(t, "completed")}
               >
-                {pending && pendingTask?.field === "completed"
-                  ? pendingTask.value
-                    ? "标记完成中…"
-                    : "正在重新打开…"
-                  : t.completed
-                    ? "重新打开"
-                    : "完成"}
-              </Button>
+                <CheckCircle2 className="size-4" aria-hidden="true" />
+                {t.completed ? "重新打开" : "完成"}
+              </ActionControl>
               <Button
                 variant="ghost"
                 size="sm"
@@ -882,6 +895,7 @@ export function TasksView({
                 }
                 onClick={() => open(t)}
               >
+                <Pencil className="size-4" aria-hidden="true" />
                 编辑
               </Button>
             </>
@@ -893,6 +907,7 @@ export function TasksView({
               data-task-open={taskRouteId(t)}
               onClick={() => openQuick(t)}
             >
+              <Eye className="size-4" aria-hidden="true" />
               详情
             </Button>
           )}
@@ -917,6 +932,7 @@ export function TasksView({
             title={busy ? "正在保存，请稍候" : undefined}
             onClick={onChanged}
           >
+            <RefreshCw className="size-4" aria-hidden="true" />
             刷新任务
           </Button>
           <Button
@@ -926,6 +942,7 @@ export function TasksView({
             }
             onClick={() => open(null)}
           >
+            <Plus className="size-4" aria-hidden="true" />
             新增任务
           </Button>
         </div>
@@ -970,7 +987,12 @@ export function TasksView({
             <span className="task-next-meta">{dueLabel(nextTask)}</span>
           </div>
           <div className="task-next-actions">
-            <Button
+            <ActionControl
+              pending={
+                pendingTask?.id === taskRouteId(nextTask) &&
+                pendingTask.field === "completed"
+              }
+              pendingLabel="标记完成中…"
               disabled={!canEdit(nextTask) || busy}
               title={
                 !canEdit(nextTask) || busy
@@ -979,14 +1001,12 @@ export function TasksView({
               }
               onClick={() => mutateTask(nextTask, "completed")}
             >
-              {pendingTask &&
-              pendingTask.id === taskRouteId(nextTask) &&
-              pendingTask.field === "completed"
-                ? "标记完成中…"
-                : "完成"}
-            </Button>
+              <CheckCircle2 className="size-4" aria-hidden="true" />
+              完成
+            </ActionControl>
             {canReadDetails && taskRouteId(nextTask) && (
               <Button variant="ghost" onClick={() => openQuick(nextTask)}>
+                <Eye className="size-4" aria-hidden="true" />
                 查看任务
               </Button>
             )}
@@ -1006,9 +1026,9 @@ export function TasksView({
               }
             }}
           >
-            {showArchived ? "返回任务" : `已删除（${archivedCount}）`}
+            {showArchived ? "返回任务" : `已归档（${archivedCount}）`}
           </Button>
-          {showArchived && <span>已删除任务可恢复，课件与练习记录保留。</span>}
+          {showArchived && <span>已归档任务可恢复，课件与练习记录保留。</span>}
         </div>
         <div className="task-toolbar">
           {!course && (
@@ -1236,6 +1256,7 @@ export function TasksView({
       )}
       {!tasks.length &&
         (mode === "list" ||
+          mode === "board" ||
           showArchived ||
           (accountPreview && !data.tasks.length) ||
           ((course || filter) &&
@@ -1244,7 +1265,7 @@ export function TasksView({
             ))) && (
           <p className="empty-line">
             {showArchived
-              ? "没有匹配的已删除任务。"
+              ? "没有匹配的已归档任务。"
               : (course || filter) &&
                   data.tasks.some((t) =>
                     ["missing", "unmapped"].includes(t.courseMapping || ""),
@@ -1292,7 +1313,7 @@ export function TasksView({
             </DialogTitle>
             <DialogDescription>
               {quickTask?.archived
-                ? "已删除 · 可恢复"
+                ? "已归档 · 可恢复"
                 : quickTask?.completed
                   ? "已完成"
                   : "未完成"}{" "}

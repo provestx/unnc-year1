@@ -559,13 +559,13 @@ try {
     .getByText("The condition is still missing.", { exact: true })
     .waitFor();
   assert.equal(
-    await page.getByRole("button", { name: "继续下一项", exact: true }).count(),
+    await page.getByRole("button", { name: "下一题", exact: true }).count(),
     0,
   );
   await page.getByLabel("我的补答", { exact: true }).fill("COMPLETE");
   await page.getByRole("button", { name: "提交并检查", exact: true }).click();
   await page
-    .getByText("这一小问已通过，可以继续下一项。", { exact: true })
+    .getByText("这一小问已通过。", { exact: true })
     .waitFor();
   assert.deepEqual(
     await page.locator(".followup-answer > p").allTextContents(),
@@ -749,7 +749,7 @@ try {
   );
   assert.equal(
     await dontKnow
-      .getByRole("button", { name: "继续下一项", exact: true })
+      .getByRole("button", { name: "下一题", exact: true })
       .count(),
     0,
   );

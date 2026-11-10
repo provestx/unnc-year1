@@ -24,6 +24,7 @@ const {
   practiceMaterialLabel,
   practiceSourceScore,
   preferredPracticeMaterial,
+  practiceLaunchState,
 } = await import(pathToFileURL(path.join(temp, "practice-source.mjs")));
 
 test("sourceReady distinguishes finished generation with no usable questions", () => {
@@ -77,5 +78,32 @@ test("sourceReady distinguishes finished generation with no usable questions", (
       "drill",
     ),
     null,
+  );
+});
+
+test("practice launch stays closed until the material has questions", () => {
+  const base = {
+    materialVersionId: "11111111-1111-4111-8111-111111111111",
+    filename: "week.pdf",
+    courseId: "22222222-2222-4222-8222-222222222222",
+    committedAt: "2026-11-10T12:00:00.000Z",
+  };
+  assert.equal(practiceLaunchState(base, true).ready, true);
+  assert.equal(
+    practiceLaunchState({ ...base, sourceReady: "questions" }, true).ready,
+    true,
+  );
+  assert.equal(
+    practiceLaunchState({ ...base, sourceReady: "page_text" }, true).reason,
+    "先生成练习题后再练",
+  );
+  assert.equal(
+    practiceLaunchState({ ...base, sourceReady: "empty_questions" }, true)
+      .ready,
+    false,
+  );
+  assert.equal(
+    practiceLaunchState({ ...base, courseId: null }, true).ready,
+    false,
   );
 });

@@ -3,10 +3,7 @@ import type { OwnedMaterial } from "./display";
 import { materialsForCourse } from "./display";
 
 export type PracticeSourceReady =
-  | "questions"
-  | "page_text"
-  | "empty_questions"
-  | "none";
+  "questions" | "page_text" | "empty_questions" | "none";
 export type PracticeSelectMode = "recall" | "drill";
 
 export function practiceSourceReady(
@@ -51,8 +48,7 @@ export function preferredPracticeMaterial(
   const ranked = rankPracticeMaterials(items, mode);
   const top = ranked[0];
   if (!top) return null;
-  if (mode === "drill")
-    return top.sourceReady === "questions" ? top : null;
+  if (mode === "drill") return top.sourceReady === "questions" ? top : null;
   if (
     top.sourceReady !== "questions" &&
     top.sourceReady !== "page_text" &&
@@ -60,6 +56,27 @@ export function preferredPracticeMaterial(
   )
     return null;
   return top;
+}
+
+export function practiceLaunchState(
+  item: OwnedMaterial,
+  learningEnabled: boolean,
+) {
+  if (!item.courseId)
+    return { ready: false as const, reason: "课程归属尚未确认" };
+  if (!learningEnabled)
+    return { ready: false as const, reason: "当前练习入口不可用" };
+  if (item.sourceReady && item.sourceReady !== "questions")
+    return {
+      ready: false as const,
+      reason:
+        item.sourceReady === "empty_questions"
+          ? "这份资料还没有练习题"
+          : item.sourceReady === "page_text"
+            ? "先生成练习题后再练"
+            : "没有可提取文字，需补识别",
+    };
+  return { ready: true as const, reason: "已选定此资料" };
 }
 
 export function practiceMaterialLabel(

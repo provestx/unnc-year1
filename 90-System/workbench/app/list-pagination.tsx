@@ -1,4 +1,5 @@
 "use client";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 export function ListPagination({
   page,
@@ -28,6 +29,7 @@ export function ListPagination({
           disabled={page <= 1}
           onClick={() => onPage(page - 1)}
         >
+          <ChevronLeft className="size-4" aria-hidden="true" />
           上一页
         </Button>
         <span>
@@ -40,6 +42,7 @@ export function ListPagination({
           onClick={() => onPage(page + 1)}
         >
           下一页
+          <ChevronRight className="size-4" aria-hidden="true" />
         </Button>
       </div>
     </nav>

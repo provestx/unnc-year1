@@ -567,9 +567,13 @@
   color: var(--muted-foreground);
 }
 .task-remove {
-  color: #a34736;
+  color: var(--ui-danger, #b42318);
 }
-.task-card-actions .task-remove {
+.task-restore {
+  color: var(--primary);
+}
+.task-card-actions .task-remove,
+.task-card-actions .task-restore {
   margin-left: 4px;
 }
 
@@ -597,6 +601,10 @@
 .task-remove:disabled {
   opacity: 1;
   color: var(--ui-danger, #b42318);
+}
+.task-next-actions .task-restore,
+.task-card-actions .task-restore {
+  color: var(--primary-foreground, #fff);
 }
 .tasks-view .sync-warning {
   color: var(--ui-warning-text, #7a4a00);

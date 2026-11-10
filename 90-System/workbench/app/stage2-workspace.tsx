@@ -53,6 +53,7 @@ import {
 } from "../lib/materials/display";
 import {
   preferredPracticeMaterial,
+  practiceLaunchState,
   practiceMaterialLabel,
   rankPracticeMaterials,
   groupPracticeMaterialsByCourse,
@@ -191,6 +192,8 @@ type WorkspaceProps = {
     sessionId?: string,
     mode?: RecallMode,
     materialVersionId?: string,
+    reviewStart?: boolean,
+    courseId?: string,
   ) => void;
   onChanged: () => void;
   onReviewTaskChanged?: () => void;
@@ -2268,6 +2271,7 @@ function WorkspaceSession({
                   const item = pagedLibrary.find(
                     (item) => item.materialVersionId === row.materialVersionId,
                   )!;
+                  const launch = practiceLaunchState(item, learningEnabled);
                   return (
                     <div className="material-directory-row-actions">
                       <button
@@ -2292,17 +2296,24 @@ function WorkspaceSession({
                           <Button
                             data-guide-material={item.materialVersionId}
                             className="material-direct-practice"
-                            disabled={locked}
+                            disabled={locked || !launch.ready}
+                            title={launch.reason}
                             onClick={() =>
                               onPractice(
                                 undefined,
                                 "recall",
                                 item.materialVersionId,
+                                false,
+                                item.courseId ?? undefined,
                               )
                             }
-                            aria-label={`从${item.displayName ?? item.filename}进入练习`}
+                            aria-label={
+                              launch.ready
+                                ? `练习本资料：${item.displayName ?? item.filename}`
+                                : `练习本资料不可用：${launch.reason}`
+                            }
                           >
-                            去练习
+                            练习本资料
                           </Button>
                         )}
                     </div>

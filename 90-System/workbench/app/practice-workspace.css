@@ -94,6 +94,17 @@
   padding-top: 14px;
   border-top: 1px solid var(--border);
 }
+.learning-grade-advance .practice-advance {
+  display: inline-flex;
+  margin-top: 10px;
+  min-height: 44px;
+  padding: 10px 16px;
+  border: 1px solid var(--primary, #30529c);
+  border-radius: 8px;
+  background: var(--primary, #30529c);
+  color: var(--primary-foreground, #fff);
+  font-weight: 650;
+}
 .workspace .practice-page .private-learning-panel .learning-answer {
   min-height: 200px;
   padding: 14px 16px;

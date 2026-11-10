@@ -7,6 +7,7 @@ import { beginPending } from "../../hooks/use-action-pending";
 import { actionPendingProps } from "../../lib/action-feedback";
 import { z } from "zod";
 import { Lock } from "lucide-react";
+import { practiceLaunchState } from "../../lib/materials/practice-source";
 import { Button } from "../../components/ui/button";
 import {
   personalOriginalSchema,
@@ -56,6 +57,8 @@ export function MaterialActionsCard({
     sessionId?: string,
     mode?: RecallMode,
     materialVersionId?: string,
+    reviewStart?: boolean,
+    courseId?: string,
   ) => void;
   onFollowup?: (basis: FollowupBasis) => void;
   onMastery?: (materialVersionId: string, courseId?: string) => void;
@@ -162,7 +165,13 @@ export function MaterialActionsCard({
   };
   const practice = (mode: RecallMode) => {
     if (!canLeaveDetail()) return;
-    onPractice?.(undefined, mode, material.materialVersionId);
+    onPractice?.(
+      undefined,
+      mode,
+      material.materialVersionId,
+      false,
+      material.courseId ?? undefined,
+    );
     onClose();
   };
   // Old cached lists may lack the display-only original id. Only an explicit
@@ -207,12 +216,10 @@ export function MaterialActionsCard({
       setOpening(false);
     }
   };
-  const practiceReady = learningEnabled && !!onPractice && !!material.courseId;
-  const practiceReason = !material.courseId
-    ? "课程归属尚未确认"
-    : !learningEnabled || !onPractice
-      ? "当前练习入口不可用"
-      : "已选定此资料";
+  const launch = practiceLaunchState(material, learningEnabled && !!onPractice);
+  const practiceReady = launch.ready;
+  const practiceReason = launch.reason;
+  const drillReady = practiceReady;
   const canRegenerate =
     !withdrawn &&
     principal.kind === "account" &&
@@ -326,18 +333,18 @@ export function MaterialActionsCard({
               onClick={() => practice("recall")}
             >
               {!practiceReady && <Lock aria-hidden="true" size={14} />}
-              去练习
+              练习本资料
             </Button>
             <small>{practiceReason}</small>
           </div>
           <div>
             <Button
               variant="outline"
-              disabled={!practiceReady}
-              title={practiceReady ? undefined : practiceReason}
+              disabled={!drillReady}
+              title={drillReady ? undefined : practiceReason}
               onClick={() => practice("drill")}
             >
-              {!practiceReady && <Lock aria-hidden="true" size={14} />}
+              {!drillReady && <Lock aria-hidden="true" size={14} />}
               去精细追问
             </Button>
             <small>

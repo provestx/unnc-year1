@@ -800,7 +800,13 @@ test("ten rows per page, boundary controls, retained page and immediate fixed mo
       await card
         .locator(".material-fixed-actions button,.material-fixed-actions a")
         .allTextContents(),
-      ["打开资料", "去练习", "去精细追问", "查看相关练习记录", "生成练习题"],
+      [
+        "打开资料",
+        "练习本资料",
+        "去精细追问",
+        "查看相关练习记录",
+        "生成练习题",
+      ],
     );
     assert.ok((await card.textContent()).includes("2026/10/17"));
     assert.ok(
@@ -812,7 +818,7 @@ test("ten rows per page, boundary controls, retained page and immediate fixed mo
     );
     assert.equal(
       await card
-        .getByRole("button", { name: "去练习", exact: true })
+        .getByRole("button", { name: "练习本资料", exact: true })
         .isDisabled(),
       true,
     );
@@ -989,7 +995,7 @@ test("browser Back restores course, material page and scroll using the existing 
       .click();
     const top = await page.evaluate(() => window.scrollY);
     assert.ok(top > 0);
-    await page.getByRole("button", { name: "去练习", exact: true }).click();
+    await page.getByRole("button", { name: "练习本资料", exact: true }).click();
     await page.getByText("练习目的地", { exact: true }).waitFor();
     await page.goBack();
     await page

@@ -1155,15 +1155,18 @@ function WorkbenchContent() {
     mode: RecallMode = "recall",
     materialVersionId?: string,
     reviewStart = false,
+    courseId?: string,
   ) {
     if (
       !navigate(
         {
           view: "practice",
           mode,
-          ...(location.view === "courses" && location.course
-            ? { pcourse: location.course }
-            : {}),
+          ...(courseId
+            ? { pcourse: courseId }
+            : location.view === "courses" && location.course
+              ? { pcourse: location.course }
+              : {}),
           psid: sessionId || "",
           mid: materialVersionId || "",
           pbsid: "",
@@ -2598,17 +2601,19 @@ function WorkbenchContent() {
               }}
               className={
                 "workspace" +
-                (view === "courses"
-                  ? " course-workspace"
-                  : view === "practice"
-                    ? " practice-workspace"
-                    : view === "processing"
-                      ? " processing-workspace"
-                      : view === "monitor"
-                        ? " monitor-workspace"
-                        : view === "history"
-                          ? " history-workspace"
-                          : "")
+                (view === "today"
+                  ? " today-page"
+                  : view === "courses"
+                    ? " course-workspace"
+                    : view === "practice"
+                      ? " practice-workspace"
+                      : view === "processing"
+                        ? " processing-workspace"
+                        : view === "monitor"
+                          ? " monitor-workspace"
+                          : view === "history"
+                            ? " history-workspace"
+                            : "")
               }
             >
               <SiteMaintenance

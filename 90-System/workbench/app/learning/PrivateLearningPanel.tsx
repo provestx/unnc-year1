@@ -1144,6 +1144,11 @@ function BoundPrivateLearningPanel({
   const latestAnswer = session?.answers
     .filter((a) => a.questionId === questionId)
     .at(-1);
+  const gradeAdvance = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (latestAnswer?.grade)
+      gradeAdvance.current?.scrollIntoView({ block: "nearest" });
+  }, [latestAnswer?.answerId, latestAnswer?.grade]);
   const grading =
     session?.job &&
     ["queued", "running", "validated"].includes(session.job.state);
@@ -2158,17 +2163,64 @@ function BoundPrivateLearningPanel({
                   <StudyText>{latestAnswer.text}</StudyText>
                 </p>
                 {latestAnswer.grade && (
-                  <p className="learning-grade">
-                    评分：
-                    {
+                  <div className="learning-grade-advance" ref={gradeAdvance}>
+                    <p className="learning-grade">
+                      评分：
                       {
-                        correct: "正确",
-                        partial: "部分正确",
-                        incorrect: "需要修正",
-                      }[latestAnswer.grade.verdict]
-                    }
-                    。<StudyText>{latestAnswer.grade.feedback}</StudyText>
-                  </p>
+                        {
+                          correct: "正确",
+                          partial: "部分正确",
+                          incorrect: "需要修正",
+                        }[latestAnswer.grade.verdict]
+                      }
+                      。<StudyText>{latestAnswer.grade.feedback}</StudyText>
+                    </p>
+                    {(() => {
+                      const index = session.source.questions.findIndex(
+                        (item) => item.questionId === questionId,
+                      );
+                      const following = session.source.questions[index + 1];
+                      if (following)
+                        return (
+                          <button
+                            type="button"
+                            className="practice-advance"
+                            disabled={locked}
+                            onClick={() => {
+                              if (!allowReplacement()) return;
+                              setQuestionId(following.questionId);
+                              setAnswer("");
+                              setNotice("");
+                            }}
+                          >
+                            下一题
+                          </button>
+                        );
+                      if (onViewReport)
+                        return (
+                          <button
+                            type="button"
+                            className="practice-advance"
+                            disabled={locked}
+                            onClick={() =>
+                              viewReport(session.sessionId, session)
+                            }
+                          >
+                            查看报告
+                          </button>
+                        );
+                      return (
+                        <button
+                          type="button"
+                          className="practice-advance"
+                          disabled={locked}
+                          onClick={() => onSessionClose?.()}
+                        >
+                          结束
+                        </button>
+                      );
+                    })()}
+                  </div>
                 )}
               </div>
             )

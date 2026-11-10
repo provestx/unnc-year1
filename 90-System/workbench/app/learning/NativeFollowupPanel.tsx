@@ -1392,10 +1392,15 @@ function BoundFollowupPanel({
   const immersive = active && Boolean(session?.guided) && !focusPaused;
   const questionHeading = useRef<HTMLHeadingElement>(null);
   const preparationHeading = useRef<HTMLHeadingElement>(null);
+  const completeAction = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (immersive && !interactedSinceSessionRead.current)
       questionHeading.current?.focus({ preventScroll: true });
   }, [immersive, session?.sessionId]);
+  useLayoutEffect(() => {
+    if (session?.guided.state === "passed")
+      completeAction.current?.scrollIntoView({ block: "nearest" });
+  }, [session?.guided.state, session?.sessionId]);
   const exitPractice = () => {
     if (!session || busy || (draft && !localDraftSaved)) return;
     if (pending) {
@@ -2306,8 +2311,12 @@ function BoundFollowupPanel({
             </div>
           </details>
           {session.guided.state === "passed" && (
-            <div role="status" className="followup-complete">
-              <p>这一小问已通过，可以继续下一项。</p>
+            <div
+              role="status"
+              className="followup-complete"
+              ref={completeAction}
+            >
+              <p>这一小问已通过。</p>
               {next && !followupBasis && !invalidFollowupTarget ? (
                 <button
                   type="button"
@@ -2318,12 +2327,28 @@ function BoundFollowupPanel({
                   {...actionPendingProps(pendingControl === "open-next")}
                   onClick={openNext}
                 >
-                  继续下一项
+                  下一题
                 </button>
               ) : (
-                <p>当前没有其他可用追问。</p>
+                <button
+                  type="button"
+                  className="followup-primary"
+                  disabled={locked || session.readOnly}
+                  {...(contextSessionId && contextAnswerId && onBack
+                    ? {}
+                    : actionPendingProps(pendingControl === "finish"))}
+                  onClick={
+                    contextSessionId && contextAnswerId && onBack
+                      ? onBack
+                      : finish
+                  }
+                >
+                  {contextSessionId && contextAnswerId && onBack
+                    ? backLabel || "查看报告"
+                    : "结束"}
+                </button>
               )}
-              {contextSessionId && contextAnswerId && onBack && (
+              {next && contextSessionId && contextAnswerId && onBack && (
                 <button
                   type="button"
                   disabled={busy || Boolean(draft && !localDraftSaved)}
