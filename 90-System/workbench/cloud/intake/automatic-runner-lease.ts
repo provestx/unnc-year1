@@ -24,6 +24,9 @@ export const AUTOMATIC_TASK_BACKOFF_PREFIX = "automatic-upload-backoff:v1:";
 // while letting several accounts keep multiple files moving.
 export const AUTOMATIC_TASK_CONCURRENCY = 24;
 export const AUTOMATIC_TASK_LEASE_MS = 300000;
+// A parse round that saves no new pages or visuals counts as a stall.
+// Six empty rounds with backoff still finish within about half an hour.
+export const AUTOMATIC_TASK_STALL_LIMIT = 6;
 const backoffSchema = z
   .object({
     schemaVersion: z.literal("automatic-upload-backoff-v1"),

@@ -44,6 +44,7 @@ import type { Data } from "../lib/workbench-types";
 import { logIntakeFailure } from "../lib/intake/errors";
 import {
   AUTOMATIC_UPLOAD_WAKEUP,
+  isAutomaticQueueRefresh,
   notifyAutomaticUploadWakeup,
 } from "./intake/automatic-wakeup";
 import type { RoutineFireNamespace } from "./routine-fire";
@@ -387,13 +388,24 @@ export function createStage2Runtime(
           }
         } else await wakeup;
       }
-      if (options.requestDrivenIntake)
-        await notifyAutomaticUploadWakeup(
+      if (options.requestDrivenIntake) {
+        const wakeup = notifyAutomaticUploadWakeup(
           request,
           response,
           (env as AccountEnv & { ROUTINE_FIRE?: RoutineFireNamespace })
             .ROUTINE_FIRE,
         );
+        // Queue polls must not wait for Durable Object alarm persistence.
+        // Upload POSTs still await so the receipt is not returned before the
+        // shared scheduler has a durable wake.
+        if (isAutomaticQueueRefresh(request) && waitUntil) {
+          try {
+            waitUntil(wakeup);
+          } catch (error) {
+            logIntakeFailure("intake_wait_until", error);
+          }
+        } else await wakeup;
+      }
       if (
         !options.requestDrivenIntake &&
         waitUntil &&

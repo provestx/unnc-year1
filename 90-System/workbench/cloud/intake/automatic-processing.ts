@@ -301,6 +301,20 @@ export function automaticQueueItem(
   // Old workers stored this normal review gate as INVALID_INPUT. Project the
   // known reasons without rewriting the record or hiding other input failures.
   if (reviewReasons.length && errorCode === "INVALID_INPUT") errorCode = null;
+  if (["queued", "processing"].includes(state)) {
+    if (
+      ["staged", "validating", "parsing"].includes(record.status.state) ||
+      resumableTextParse(record)
+    )
+      stage = "parse";
+    else if (
+      record.status.modelJob &&
+      ["queued", "running", "unknown"].includes(record.status.modelJob.state)
+    )
+      stage = "recognize";
+    else if (record.status.state === "awaiting_confirmation")
+      stage = "archive";
+  }
   return uploadQueueItemSchema.parse({
     intakeId: record.status.intakeId,
     filename: record.filename,

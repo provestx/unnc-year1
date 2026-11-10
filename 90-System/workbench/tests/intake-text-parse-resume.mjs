@@ -729,6 +729,53 @@ test("legacy unitCount checkpoints and empty last windows still complete origina
   assert.equal(ready.largePdfPreparation, undefined);
 });
 
+test("a full page set left in parsing without textParse still publishes instead of reading past the end", async () => {
+  parser = {
+    async parse() {
+      throw new Error("complete pages must not reopen the PDF");
+    },
+  };
+  service = create();
+  const status = await uploaded();
+  const staged = await repo.load(status.intakeId);
+  const validating = structuredClone(staged);
+  validating.status = {
+    ...staged.status,
+    state: "validating",
+    revision: crypto.randomUUID(),
+  };
+  assert.equal(await repo.change(staged, validating), true);
+  const parsing = structuredClone(validating);
+  parsing.status = {
+    ...validating.status,
+    state: "parsing",
+    revision: crypto.randomUUID(),
+  };
+  parsing.pages = pagesFor(1, TOTAL);
+  parsing.status.document = {
+    mediaType: "application/pdf",
+    sourceUnit: "page",
+    unitCount: TOTAL,
+  };
+  delete parsing.textParse;
+  parsing.workDeadline = null;
+  assert.equal(await repo.change(validating, parsing), true);
+  assert.equal(compatibleTextParse(parsing)?.totalPages, TOTAL);
+  assert.equal(pendingTextParsePublish(parsing), true);
+  assert.equal(
+    await service.process({
+      intakeId: parsing.status.intakeId,
+      revision: parsing.status.revision,
+      attempt: parsing.status.attempt,
+    }),
+    true,
+  );
+  const done = await repo.load(status.intakeId);
+  assert.equal(done.status.state, "awaiting_confirmation");
+  assert.equal(done.pages.length, TOTAL);
+  assert.equal(windows.length, 0);
+});
+
 test("exercise path does not fill unread last-window pages as complete blanks", async () => {
   const total = 12;
   parser = {

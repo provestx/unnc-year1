@@ -163,6 +163,7 @@ import {
   automaticPayloadLeaseHeld,
   automaticRunnerChecks,
   automaticTaskSnapshotHeld,
+  clearAutomaticTaskStall,
 } from "./automatic-runner-lease";
 import {
   automaticAuthorityContext,
@@ -1959,6 +1960,33 @@ export class IntakeService implements IntakePort {
       record,
     );
   }
+  async failAutomaticWork(
+    authority: AutomaticIntakeAuthority,
+    record: IntakeRecord,
+    error: unknown,
+  ): Promise<boolean> {
+    const context = automaticAuthorityContext(
+      authority,
+      this.options.repository,
+      record,
+    );
+    let current = record;
+    if (current.status.state === "staged") {
+      const validating = this.next(current, "validating");
+      validating.workDeadline = null;
+      if (
+        !(await this.options.repository.change(
+          current,
+          validating,
+          undefined,
+          context.executionChecks,
+        ))
+      )
+        return false;
+      current = validating;
+    }
+    return this.fail(current, error, context.executionChecks);
+  }
   async prepareOriginalWithoutModel(
     authority: AutomaticIntakeAuthority,
     record: IntakeRecord,
@@ -2457,7 +2485,9 @@ export class IntakeService implements IntakePort {
       let document: ParsedDocument | undefined;
       let progressed = false;
       let windowPages = largeDocument
-        ? TEXT_PARSE_LOADED_WINDOW_PAGES
+        ? automaticChecks.length > 0
+          ? TEXT_PARSE_WINDOW_PAGES
+          : TEXT_PARSE_LOADED_WINDOW_PAGES
         : TEXT_PARSE_WINDOW_PAGES;
       const originalOnlyParse =
         previous.autoProcess?.generateExercises === false;
@@ -2650,7 +2680,14 @@ export class IntakeService implements IntakePort {
         if (!appended) throw new IntakeError("INVALID_INPUT");
         pages = appended;
         progressed = true;
-        if (largeDocument && windowPages < TEXT_PARSE_LOADED_WINDOW_PAGES)
+        // Request-driven large reads may grow to 32 pages. Automatic rounds
+        // stay at 8 so a Worker CPU kill cannot replay a 32-page window and
+        // stall with no new checkpoint.
+        if (
+          largeDocument &&
+          automaticChecks.length === 0 &&
+          windowPages < TEXT_PARSE_LOADED_WINDOW_PAGES
+        )
           windowPages = TEXT_PARSE_LOADED_WINDOW_PAGES;
         sourceWarnings = uniqueWarnings(sourceWarnings, chunk.warnings);
         pdfAnnotations = mergePdfAnnotations(
@@ -2658,18 +2695,10 @@ export class IntakeService implements IntakePort {
           chunk.pdfAnnotations,
         );
         if (totalPages !== null && pages.length >= totalPages) {
-          const yieldRound =
-            largeDocument &&
-            automaticChecks.length > 0 &&
-            this.now().getTime() >= roundDeadline;
-          // Releasing the deadline here would complete the pending draft
-          // operation with a still-parsing receipt; the publish step below
-          // cannot update that completed row.
-          if (!(await persistTextProgress(yieldRound))) return false;
-          if (yieldRound) {
-            await this.dispatch(previous);
-            return true;
-          }
+          // Keep the parse deadline. Releasing it would complete the pending
+          // draft operation with a still-parsing receipt, and the publish step
+          // below could not update that completed row.
+          if (!(await persistTextProgress(false))) return false;
           document = {
             ...chunk,
             pages,
@@ -2834,7 +2863,6 @@ export class IntakeService implements IntakePort {
         throw new IntakeError("INVALID_INPUT", 413, false, "parsed_characters");
       if (preparingVisual && originalVersion) {
         const preparing = this.next(previous);
-        delete preparing.textParse;
         preparing.pages = clone(document.pages);
         preparing.emptyPageCount = preparing.pages.filter(
           (page) => !page.text.trim(),
@@ -6243,6 +6271,10 @@ export class IntakeService implements IntakePort {
       ))
     )
       return this.replayConflict(principal, owner, route, input, hash);
+    await clearAutomaticTaskStall(
+      this.options.repository.db,
+      previous.status.intakeId,
+    );
     return clone(next.status);
   }
   async resume(
@@ -6346,7 +6378,13 @@ export class IntakeService implements IntakePort {
     if (target === "cancelled") {
       this.controllers.get(input.intakeId)?.abort();
     }
-    if (target === "validating") await this.dispatch(next);
+    if (target === "validating") {
+      await clearAutomaticTaskStall(
+        this.options.repository.db,
+        previous.status.intakeId,
+      );
+      await this.dispatch(next);
+    }
     return clone(next.status);
   }
   // Maintenance is opt-in and invoked only by the integration's approved runner.

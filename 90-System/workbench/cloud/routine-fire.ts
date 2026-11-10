@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { appCommit } from "virtual:workbench-version";
+import { logIntakeFailure } from "../lib/intake/errors";
 import type { CloudEnv } from "./handler";
 import {
   AUTOMATIC_UPLOAD_TASK_PREFIX,
@@ -90,8 +91,18 @@ export class RoutineFire extends DurableObject<CloudEnv> {
     if (task?.ownerId && task.intakeId) {
       await ensureConfiguredProductionRuntime(env, appCommit, range);
       const runtime = stage2Runtime(env);
-      if (runtime)
-        await runtime.automaticCandidate(task.ownerId, task.intakeId);
+      let started = false;
+      try {
+        if (runtime) {
+          const ids = await runtime.automaticCandidate(
+            task.ownerId,
+            task.intakeId,
+          );
+          started = Array.isArray(ids) && ids.length > 0;
+        }
+      } catch (error) {
+        logIntakeFailure("intake_dispatch", error, task.intakeId);
+      }
       const still = await env.DB.prepare(
         `SELECT intake_id AS intakeId FROM material_intakes
         WHERE intake_id=? AND owner_id=?
@@ -139,7 +150,7 @@ export class RoutineFire extends DurableObject<CloudEnv> {
         )
         .first<{ intakeId: string }>();
       if (still && (await this.ctx.storage.getAlarm()) === null)
-        await this.ctx.storage.setAlarm(Date.now() + 1);
+        await this.ctx.storage.setAlarm(Date.now() + (started ? 1 : 5000));
       return;
     }
     if (!this.isUploadScheduler()) return;

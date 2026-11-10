@@ -36,6 +36,7 @@ async function setup(
     parseTimeoutMs,
     withoutPreferences = false,
     syntheticParallelEnabled = true,
+    parseNoop = false,
   } = {},
 ) {
   const api = await stage2Api(t, {
@@ -43,6 +44,15 @@ async function setup(
     additionalExports:
       'export {R2LargeUploadStorage} from "./cloud/intake/large-upload-storage.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {IntakeService} from "./cloud/intake/service.ts";export {IntakeError} from "./lib/intake/errors.ts";export {draftValidator} from "./lib/intake/validation.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export * from "./cloud/intake/automatic-processing.ts";export * from "./cloud/intake/automatic-runner-lease.ts";export * from "./cloud/access/automatic-intake-authority.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";',
   });
+  if (parseNoop) {
+    const original = api.IntakeService.prototype.parseAutomatic;
+    t.after(() => {
+      api.IntakeService.prototype.parseAutomatic = original;
+    });
+    api.IntakeService.prototype.parseAutomatic = async function parseAutomatic() {
+      return true;
+    };
+  }
   let modules,
     direct,
     calls = 0,
@@ -209,6 +219,86 @@ test("automatic parse failure preserves a non-sensitive diagnostic through queue
     "parser_range",
   );
   assert.equal(f.calls(), 0);
+});
+
+test("repeated parse stalls fail the intake so the queue can show reprocess", async (t) => {
+  const f = await setup(t, "SQLite", { parseNoop: true });
+  const uploaded = await f.upload(true);
+  const record = await f.repository.load(uploaded.intakeId);
+  await f.run(
+    "INSERT INTO workbench_snapshot(id,payload) VALUES(?,?)",
+    `automatic-upload-backoff:v1:${record.status.intakeId}`,
+    JSON.stringify({
+      schemaVersion: "automatic-upload-backoff-v1",
+      stalls: 5,
+      until: new Date(Date.now() - 1000).toISOString(),
+    }),
+  );
+  await f.runAutomatic();
+  const failed = await f.repository.load(uploaded.intakeId);
+  assert.equal(failed.status.state, "failed");
+  assert.equal(failed.failureDiagnostic.reason, "parser_timeout");
+  const item = f.api.automaticQueueItem(failed);
+  assert.equal(f.api.AUTOMATIC_TASK_STALL_LIMIT, 6);
+  assert.equal(item.state, "failed");
+  assert.equal(item.failureDiagnostic, "parser_timeout");
+  assert.equal(item.parseProgress, undefined);
+  assert.equal(f.calls(), 0);
+  await f.run(
+    "INSERT INTO workbench_snapshot(id,payload) VALUES(?,?)",
+    `automatic-upload-backoff:v1:${failed.status.intakeId}`,
+    JSON.stringify({
+      schemaVersion: "automatic-upload-backoff-v1",
+      stalls: 3,
+      until: new Date(Date.now() + 120000).toISOString(),
+    }),
+  );
+  assert.equal(
+    await f.api.automaticTaskReady(f.DB, failed.status.intakeId),
+    false,
+  );
+  const accepted = await f.call(ALICE, "/intake/enqueue", {
+    method: "POST",
+    input: {
+      contractVersion: "unnc-stage2-v1",
+      operationId: crypto.randomUUID(),
+      intakeId: failed.status.intakeId,
+      expectedRevision: failed.status.revision,
+      autoProcess: { courseId: COURSE_ID, generateExercises: true },
+    },
+  });
+  assert.equal(accepted.status, 200, await accepted.clone().text());
+  assert.equal(
+    await f.api.automaticTaskReady(f.DB, failed.status.intakeId),
+    true,
+  );
+});
+
+test("completed parse waiting for recognize is not labeled unread text", async (t) => {
+  const f = await setup(t, "SQLite");
+  const uploaded = await f.upload(true);
+  const record = await f.repository.load(uploaded.intakeId);
+  record.status.state = "awaiting_confirmation";
+  record.pages = [{ page: 1, text: "SYNTHETIC_SOURCE_ONLY" }];
+  record.status.document = {
+    mediaType: "application/pdf",
+    sourceUnit: "page",
+    unitCount: 1,
+  };
+  delete record.textParse;
+  record.status.modelJob = {
+    operationId: crypto.randomUUID(),
+    state: "queued",
+    revision: record.status.revision,
+    attempt: record.status.attempt,
+  };
+  record.autoProcess.state = "queued";
+  record.autoProcess.stage = "parse";
+  record.autoProcess.lease = null;
+  const item = f.api.automaticQueueItem(record);
+  assert.equal(item.state, "queued");
+  assert.equal(item.stage, "recognize");
+  assert.equal(item.parseProgress, undefined);
 });
 
 for (const runtime of ["SQLite", "D1"]) {
