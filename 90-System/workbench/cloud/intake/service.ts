@@ -115,6 +115,7 @@ import {
   pendingTextParsePublish,
   fillParsedWindow,
   resumableTextParse,
+  uncheckpointedParseProgress,
   uniqueWarnings,
   unreadPageWarning,
 } from "./text-parse-progress";
@@ -1659,15 +1660,18 @@ export class IntakeService implements IntakePort {
           Date.parse(record.workDeadline) <= this.now().getTime(),
       };
     const parseCheckpoint = compatibleTextParse(record);
+    const legacyParseProgress = uncheckpointedParseProgress(record);
     if (
       (status.state === "parsing" ||
         status.state === "failed" ||
         status.state === "validating") &&
-      parseCheckpoint
+      (parseCheckpoint || legacyParseProgress)
     )
       status.parseProgress = {
         parsedPages: record.pages.length,
-        totalPages: parseCheckpoint.totalPages,
+        totalPages: parseCheckpoint
+          ? parseCheckpoint.totalPages
+          : legacyParseProgress!.totalPages,
         ready:
           !record.workDeadline ||
           Date.parse(record.workDeadline) <= this.now().getTime(),

@@ -410,6 +410,10 @@ test("old UNAVAILABLE failure with unread checkpoint pages can continue from the
     record.status.document = { ...record.status.document, unitCount: null };
   await f.persist(record);
   assert.equal(f.api.restartableFailedAutomatic(record), false);
+  assert.deepEqual(f.api.automaticQueueItem(record).parseProgress, {
+    parsedPages: 8,
+    totalPages: 9,
+  });
   const accepted = await f.call(ALICE, "/intake/enqueue", {
     method: "POST",
     input: {
@@ -430,6 +434,77 @@ test("old UNAVAILABLE failure with unread checkpoint pages can continue from the
   const done = await f.repository.load(uploaded.intakeId);
   assert.notEqual(done.status.state, "failed");
   assert.ok(done.pages.length > 8);
+  assert.equal(
+    done.pages.filter((page) => page.page === 1 && page.text === "kept-1")
+      .length,
+    1,
+  );
+});
+
+test("old numbered pages from a different original fingerprint restart instead of appending", async (t) => {
+  const starts = [];
+  const f = await setup(t, "SQLite", {
+    parser: {
+      async parse(_bytes, _filename, options) {
+        const firstPage = options?.pageRange?.first ?? 1;
+        starts.push(firstPage);
+        return {
+          mediaType: "application/pdf",
+          pageCount: 4,
+          pages: Array.from({ length: 4 }, (_, index) => ({
+            page: index + 1,
+            text: `fresh-${index + 1}`,
+          })),
+        };
+      },
+    },
+  });
+  const uploaded = await f.upload(false);
+  const record = await f.repository.load(uploaded.intakeId);
+  record.status.state = "failed";
+  record.status.failure = { code: "UNAVAILABLE", retryable: true };
+  record.autoProcess.state = "failed";
+  record.autoProcess.errorCode = "UNAVAILABLE";
+  record.autoProcess.stage = "parse";
+  record.autoProcess.lease = null;
+  record.workDeadline = null;
+  record.pages = Array.from({ length: 8 }, (_, index) => ({
+    page: index + 1,
+    text: `stale-${index + 1}`,
+  }));
+  record.textParse = {
+    version: 1,
+    originalSha256: "ab".repeat(32),
+    totalPages: 40,
+  };
+  if (record.status.document)
+    record.status.document = { ...record.status.document, unitCount: null };
+  await f.persist(record);
+  assert.equal(f.api.restartableFailedAutomatic(record), true);
+  assert.equal(f.api.automaticQueueItem(record).parseProgress, undefined);
+  const accepted = await f.call(ALICE, "/intake/enqueue", {
+    method: "POST",
+    input: {
+      contractVersion: "unnc-stage2-v1",
+      operationId: crypto.randomUUID(),
+      intakeId: record.status.intakeId,
+      expectedRevision: record.status.revision,
+      autoProcess: { courseId: COURSE_ID, generateExercises: false },
+    },
+  });
+  assert.equal(accepted.status, 200, await accepted.clone().text());
+  const queued = await f.repository.load(uploaded.intakeId);
+  assert.equal(queued.pages.length, 0);
+  assert.equal(queued.textParse, undefined);
+  starts.length = 0;
+  await f.runAutomatic();
+  assert.equal(starts[0], 1);
+  const done = await f.repository.load(uploaded.intakeId);
+  assert.equal(done.pages[0].text, "fresh-1");
+  assert.equal(
+    done.pages.some((page) => String(page.text).startsWith("stale-")),
+    false,
+  );
 });
 
 test("stall timeout with a checkpoint exposes read pages, not UNAVAILABLE", async (t) => {

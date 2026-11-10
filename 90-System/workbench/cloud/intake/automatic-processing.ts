@@ -16,7 +16,11 @@ import { intakeReviewReasons } from "../../lib/intake/review";
 import { IntakeError } from "../../lib/intake/errors";
 import type { IntakeRecord } from "./ports";
 import { parallelIntakeRolloutReady } from "./automatic-runner-lease";
-import { compatibleTextParse, resumableTextParse } from "./text-parse-progress";
+import {
+  compatibleTextParse,
+  resumableTextParse,
+  uncheckpointedParseProgress,
+} from "./text-parse-progress";
 
 const timestamp = z.string().datetime({ offset: true });
 export const automaticUploadIntentSchema = z
@@ -151,6 +155,8 @@ export function intakeRecordFacts(record: IntakeRecord) {
       .pageTextsOmitted === true;
   const storedEmptyPages =
     record.textParse?.emptyPages ?? record.emptyPageCount;
+  const parseCheckpoint = compatibleTextParse(record);
+  const legacyParseProgress = uncheckpointedParseProgress(record);
   const coverage =
     document?.mediaType === "application/pdf" &&
     document.unitCount !== null &&
@@ -186,14 +192,16 @@ export function intakeRecordFacts(record: IntakeRecord) {
     ...(failureDiagnostic?.success
       ? { failureDiagnostic: failureDiagnostic.data }
       : {}),
-    ...(compatibleTextParse(record)
+    ...(parseCheckpoint
       ? {
           parseProgress: {
             parsedPages: record.pages.length,
-            totalPages: compatibleTextParse(record)!.totalPages,
+            totalPages: parseCheckpoint.totalPages,
           },
         }
-      : {}),
+      : legacyParseProgress
+        ? { parseProgress: legacyParseProgress }
+        : {}),
   };
 }
 export function restartableFailedAutomatic(record: IntakeRecord): boolean {

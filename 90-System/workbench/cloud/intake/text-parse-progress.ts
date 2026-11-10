@@ -63,6 +63,37 @@ export function compatibleTextParse(
   };
 }
 
+function textParseFingerprintMismatch(record: IntakeRecord): boolean {
+  const checkpoint = record.textParse as
+    | (Partial<TextParseCheckpoint> & { originalSha256?: string })
+    | undefined;
+  return (
+    typeof checkpoint?.originalSha256 === "string" &&
+    checkpoint.originalSha256 !== record.original.serverSha256
+  );
+}
+
+function uncheckpointedNumberedPages(record: IntakeRecord): boolean {
+  return (
+    numberedPages(record) &&
+    record.pages.length > 0 &&
+    compatibleTextParse(record) === null &&
+    boundedTotal(record.status.document?.unitCount) === null &&
+    !textParseFingerprintMismatch(record)
+  );
+}
+
+export function uncheckpointedParseProgress(
+  record: IntakeRecord,
+): { parsedPages: number; totalPages: number } | null {
+  if (!uncheckpointedNumberedPages(record)) return null;
+  const parsedPages = record.pages.length;
+  return {
+    parsedPages,
+    totalPages: Math.min(MAX_PAGES, parsedPages + 1),
+  };
+}
+
 export function incompleteTextParse(
   record: IntakeRecord,
 ): record is IntakeRecord & { textParse: TextParseCheckpoint } {
@@ -82,12 +113,9 @@ export function resumableTextParse(record: IntakeRecord): boolean {
     return true;
   // Failed records from before textParse checkpoints still keep numbered
   // pages. Resume from the next page instead of wiping them on 重新处理.
-  return (
-    numberedPages(record) &&
-    record.pages.length > 0 &&
-    compatibleTextParse(record) === null &&
-    boundedTotal(record.status.document?.unitCount) === null
-  );
+  // A different original fingerprint means those pages belong to another
+  // file; restart from scratch instead of appending onto the new bytes.
+  return uncheckpointedNumberedPages(record);
 }
 
 export function nextTextParseWindow(
