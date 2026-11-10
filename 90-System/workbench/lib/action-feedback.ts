@@ -1,10 +1,14 @@
 export const WORKBENCH_NAVIGATING_ATTR = "data-workbench-navigating";
 export const ACTION_PENDING_ATTR = "data-action-pending";
 
-export function actionPendingProps(pending?: boolean) {
-  return pending
-    ? { "aria-busy": true as const, "data-action-pending": true as const }
-    : {};
+export function actionPendingProps(
+  pending?: boolean,
+  options?: { spinner?: "overlay" | "icon" },
+) {
+  if (!pending) return {};
+  return options?.spinner === "icon"
+    ? { "aria-busy": true as const }
+    : { "aria-busy": true as const, "data-action-pending": true as const };
 }
 
 export function reviewActionKey(sessionId: string, answerId: string) {

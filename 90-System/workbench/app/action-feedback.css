@@ -42,7 +42,7 @@
   [role="button"],
   [data-slot="button"],
   a[href]
-)[data-action-pending] {
+)[data-action-pending]:not(:has(svg)) {
   position: relative;
 }
 :is(
@@ -54,14 +54,14 @@
     [role="button"],
     [data-slot="button"],
     a[href]
-  )[data-action-pending]::after {
+  )[data-action-pending]:not(:has(svg))::after {
   content: "";
   position: absolute;
   top: 50%;
-  inset-inline-end: 0.32em;
+  inset-inline-end: 0.22em;
   box-sizing: border-box;
-  width: 0.72em;
-  height: 0.72em;
+  width: 0.62em;
+  height: 0.62em;
   pointer-events: none;
   border: 2px solid currentColor;
   border-right-color: transparent;
@@ -78,7 +78,7 @@
       [role="button"],
       [data-slot="button"],
       a[href]
-    )[data-action-pending]::after {
+    )[data-action-pending]:not(:has(svg))::after {
     animation: action-pending-turn 0.8s linear infinite;
   }
 }
@@ -139,7 +139,7 @@ html[data-workbench-navigating] .workbench-nav-progress {
       [role="button"],
       [data-slot="button"],
       a[href]
-    )[data-action-pending]::after {
+    )[data-action-pending]:not(:has(svg))::after {
     animation: none;
     border-right-color: currentColor;
     opacity: 0.7;

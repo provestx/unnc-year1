@@ -2,6 +2,7 @@
 import { useShortFormPending } from "../../hooks/use-short-form-navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { beginPending } from "../../hooks/use-action-pending";
+import { ActionPendingLabel } from "../../components/action-control";
 import { actionPendingProps } from "../../lib/action-feedback";
 import {
   materialDisplayNameSchema,
@@ -320,7 +321,12 @@ function Editor({
             disabled={disabled || busy}
             {...actionPendingProps(pendingKind === "read")}
           >
-            {busy && !editing ? "正在读取名称…" : "编辑资料名称"}
+            <ActionPendingLabel
+              pending={busy && !editing}
+              pendingLabel="正在读取名称…"
+            >
+              编辑资料名称
+            </ActionPendingLabel>
           </Button>
         </PopoverTrigger>
         <PopoverPrimitive.Portal container={portalContainer}>
@@ -371,11 +377,12 @@ function Editor({
                 {...actionPendingProps(pendingKind === "save")}
                 onClick={() => void save()}
               >
-                {busy
-                  ? "正在核对保存…"
-                  : pending
-                    ? "核对并重试本次保存"
-                    : "保存名称"}
+                <ActionPendingLabel
+                  pending={busy}
+                  pendingLabel="正在核对保存…"
+                >
+                  {pending ? "核对并重试本次保存" : "保存名称"}
+                </ActionPendingLabel>
               </Button>
               <Button
                 type="button"

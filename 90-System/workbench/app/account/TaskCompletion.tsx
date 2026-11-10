@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useId, useRef, useState } from "react";
 import { beginPending } from "@/hooks/use-action-pending";
+import { ActionPendingLabel } from "@/components/action-control";
 import { actionPendingProps } from "@/lib/action-feedback";
 import type { Task } from "@/lib/workbench-types";
 import { taskRouteId } from "@/lib/workbench-state.mjs";
@@ -152,9 +153,8 @@ export function TaskCompletion({
           {...actionPendingProps(busy)}
           onClick={() => void save()}
         >
-          {busy
-            ? "正在保存…"
-            : conflict && conflictVersion === task.version
+          <ActionPendingLabel pending={busy} pendingLabel="正在保存…">
+            {conflict && conflictVersion === task.version
               ? "读取最新任务"
               : settled && settled.base === task.version
                 ? "已保存，正在更新…"
@@ -163,6 +163,7 @@ export function TaskCompletion({
                   : task.completed
                     ? "重新打开"
                     : "标记完成"}
+          </ActionPendingLabel>
         </button>
       )}
       {message && <p role="status">{message}</p>}

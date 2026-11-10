@@ -16,6 +16,7 @@ import {
   type CourseCreation,
 } from "../../lib/materials/courses";
 import { IntakeClientError } from "../../lib/intake/client";
+import { ActionPendingLabel } from "../../components/action-control";
 import { actionPendingProps } from "../../lib/action-feedback";
 import "./intake.css";
 
@@ -325,7 +326,9 @@ export function CourseCreator({
             }
             {...actionPendingProps(busy)}
           >
-            {busy ? "正在创建…" : pending ? "重试同一次创建" : "创建课程"}
+            <ActionPendingLabel pending={busy} pendingLabel="正在创建…">
+              {pending ? "重试同一次创建" : "创建课程"}
+            </ActionPendingLabel>
           </button>
           {onCancel && (
             <button type="button" onClick={onCancel}>

@@ -34,6 +34,32 @@ export function ActionLive({ result }: { result: ActionResult | null }) {
   );
 }
 
+export function ActionPendingLabel({
+  pending = false,
+  pendingLabel,
+  children,
+}: {
+  pending?: boolean;
+  pendingLabel?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <span className="action-control-face">
+      <span className="action-control-sizer" aria-hidden="true">
+        {children}
+      </span>
+      {pendingLabel ? (
+        <span className="action-control-sizer" aria-hidden="true">
+          {pendingLabel}
+        </span>
+      ) : null}
+      <span className="action-control-label">
+        {pending ? (pendingLabel ?? children) : children}
+      </span>
+    </span>
+  );
+}
+
 export function ActionControl({
   pending = false,
   pendingLabel,
@@ -60,19 +86,9 @@ export function ActionControl({
       disabled={disabled || busy}
       {...actionPendingProps(busy)}
     >
-      <span className="action-control-face">
-        <span className="action-control-sizer" aria-hidden="true">
-          {children}
-        </span>
-        {pendingLabel ? (
-          <span className="action-control-sizer" aria-hidden="true">
-            {pendingLabel}
-          </span>
-        ) : null}
-        <span className="action-control-label">
-          {busy ? (pendingLabel ?? children) : children}
-        </span>
-      </span>
+      <ActionPendingLabel pending={busy} pendingLabel={pendingLabel}>
+        {children}
+      </ActionPendingLabel>
     </Button>
   );
 }

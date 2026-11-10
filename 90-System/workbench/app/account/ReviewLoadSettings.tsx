@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { beginPending } from "@/hooks/use-action-pending";
+import { ActionPendingLabel } from "@/components/action-control";
 import { actionPendingProps } from "@/lib/action-feedback";
 import { z } from "zod";
 import { boundedLearningJson } from "@/lib/learning/response-capacity";
@@ -404,7 +405,12 @@ function OwnedReviewLoadSettings({
             {...actionPendingProps(busy)}
             onClick={() => void save()}
           >
-            {busy ? "保存中…" : pending ? "确认上次保存" : "保存设置"}
+            <ActionPendingLabel
+              pending={busy}
+              pendingLabel="保存中…"
+            >
+              {pending ? "确认上次保存" : "保存设置"}
+            </ActionPendingLabel>
           </button>
         </div>
       ) : error ? (

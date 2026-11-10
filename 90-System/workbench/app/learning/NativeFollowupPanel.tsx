@@ -1122,7 +1122,7 @@ function BoundFollowupPanel({
         }
         void refresh(scope);
       },
-      check ? "grade" : "draft",
+      check ? "grade" : markUnknown ? "skip" : "draft",
     );
   };
   const confirmOriginalGrade = async (scope: Scope) => {
@@ -1227,7 +1227,10 @@ function BoundFollowupPanel({
       candidate.basis.sessionId !== session.guided.basis.sessionId ||
       candidate.basis.answerId !== session.guided.basis.answerId,
   );
-  const openCandidate = (candidate: FollowupCandidate | undefined | null) => {
+  const openCandidate = (
+    candidate: FollowupCandidate | undefined | null,
+    control = "open",
+  ) => {
     if (
       !candidate ||
       invalidFollowupTarget ||
@@ -1249,10 +1252,11 @@ function BoundFollowupPanel({
       accept(opened, scope, true);
       if (live(scope)) rememberSession(opened);
       void refresh(scope);
-    });
+    }, control);
   };
   const openNext = () => {
-    if (!followupBasis && !invalidFollowupTarget) openCandidate(next);
+    if (!followupBasis && !invalidFollowupTarget)
+      openCandidate(next, "open-next");
   };
   const loadMoreFollowups = async () => {
     const scope = scopeRef.current;
@@ -1355,7 +1359,7 @@ function BoundFollowupPanel({
         );
       }
       void refresh(scope);
-    });
+    }, "finish");
   };
   const latest = session?.answers.at(-1),
     locked = busy || pending || cachedRead;
@@ -1541,7 +1545,10 @@ function BoundFollowupPanel({
               locked ||
               Boolean(session && (grading(session) || uncertain(session)))
             }
-            onClick={() => openCandidate(context.value?.candidate)}
+            {...actionPendingProps(pendingControl === "open-context")}
+            onClick={() =>
+              openCandidate(context.value?.candidate, "open-context")
+            }
           >
             开始这题追问
           </button>
@@ -1781,6 +1788,7 @@ function BoundFollowupPanel({
                 type="button"
                 className="followup-primary"
                 disabled={locked}
+                {...actionPendingProps(pendingControl === "open-next")}
                 onClick={openNext}
               >
                 开始一个小问题
@@ -2206,6 +2214,7 @@ function BoundFollowupPanel({
                   uncertain(session) ||
                   !!draft.trim()
                 }
+                {...actionPendingProps(pendingControl === "skip")}
                 onClick={() => submit(false, "", true)}
               >
                 暂时不会
@@ -2222,6 +2231,7 @@ function BoundFollowupPanel({
                     grading(session) ||
                     uncertain(session)
                   }
+                  {...actionPendingProps(pendingControl === "finish")}
                   onClick={finish}
                 >
                   保存并提前结束
@@ -2275,6 +2285,7 @@ function BoundFollowupPanel({
                     locked || session.state !== "active" || session.readOnly
                   }
                   className="followup-primary"
+                  {...actionPendingProps(pendingControl === "open-next")}
                   onClick={openNext}
                 >
                   继续下一项

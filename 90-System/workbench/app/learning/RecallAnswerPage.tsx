@@ -12,6 +12,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { ActionPendingLabel } from "../../components/action-control";
 import { actionPendingProps } from "../../lib/action-feedback";
 import {
   sameAnswersAsUncertainJob,
@@ -1078,7 +1079,9 @@ export function RecallAnswerPage(props: Props) {
           {...actionPendingProps(grading)}
           onClick={props.onGrade}
         >
-          {grading ? "AI 批改中…" : "开始 AI 批改"}
+          <ActionPendingLabel pending={grading} pendingLabel="AI 批改中…">
+            开始 AI 批改
+          </ActionPendingLabel>
         </button>
         {(props.conflict ||
           props.pending ||

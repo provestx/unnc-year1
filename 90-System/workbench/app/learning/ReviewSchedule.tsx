@@ -10,6 +10,7 @@ import {
   locationHref,
 } from "../../lib/workbench-state.mjs";
 import { useArrangeReview } from "./useArrangeReview";
+import { ActionPendingLabel } from "../../components/action-control";
 import { actionPendingProps } from "../../lib/action-feedback";
 import { boundedLearningJson } from "../../lib/learning/response-capacity";
 import "./review-surface.css";
@@ -100,6 +101,7 @@ export function ReviewSchedule({
     activity,
     pending: pendingArrangement,
     pendingItemId,
+    pendingDate,
     busy,
     error: arrangeError,
   } = useArrangeReview({
@@ -157,6 +159,15 @@ export function ReviewSchedule({
     (Boolean(busy) &&
       pendingArrangement?.payload.sessionId === sessionId &&
       pendingArrangement?.payload.answerId === answer.answerId);
+  const suggestedDate = result?.state === "ready" ? result.date : null;
+  const arrangingDate = pendingDate ?? pendingArrangement?.payload.date;
+  const arrangingSuggested =
+    arrangingThis && (arrangingDate == null || arrangingDate === suggestedDate);
+  const arrangingCustom =
+    arrangingThis &&
+    arrangingDate != null &&
+    suggestedDate != null &&
+    arrangingDate !== suggestedDate;
   const taskHref = task
     ? locationHref({
         ...locationDefaults,
@@ -293,7 +304,7 @@ export function ReviewSchedule({
                 disabled={
                   busy || Boolean(pendingArrangement) || state !== "ready"
                 }
-                {...actionPendingProps(arrangingThis)}
+                {...actionPendingProps(arrangingSuggested)}
                 onClick={() =>
                   void arrange(
                     {
@@ -306,7 +317,12 @@ export function ReviewSchedule({
                   )
                 }
               >
-                {arrangingThis ? "正在安排…" : "按建议安排复习"}
+                <ActionPendingLabel
+                  pending={arrangingSuggested}
+                  pendingLabel="正在安排…"
+                >
+                  按建议安排复习
+                </ActionPendingLabel>
               </button>
               <details>
                 <summary>选择其他日期</summary>
@@ -322,11 +338,7 @@ export function ReviewSchedule({
                 <button
                   type="button"
                   disabled={busy || Boolean(pendingArrangement)}
-                  {...actionPendingProps(
-                    arrangingThis &&
-                      Boolean(selectedDate) &&
-                      selectedDate !== result.date,
-                  )}
+                  {...actionPendingProps(arrangingCustom)}
                   onClick={() =>
                     void arrange(
                       {
@@ -339,9 +351,12 @@ export function ReviewSchedule({
                     )
                   }
                 >
-                  {arrangingThis && selectedDate && selectedDate !== result.date
-                    ? "正在保存…"
-                    : "保存安排"}
+                  <ActionPendingLabel
+                    pending={arrangingCustom}
+                    pendingLabel="正在保存…"
+                  >
+                    保存安排
+                  </ActionPendingLabel>
                 </button>
               </details>
               <a

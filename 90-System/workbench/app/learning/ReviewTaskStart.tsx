@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { Button } from "../../components/ui/button";
+import { ActionPendingLabel } from "../../components/action-control";
 import { selectionSchema } from "../../lib/learning/domain";
 import { uuid } from "../../lib/stage2-contracts";
 import { boundedLearningJson } from "../../lib/learning/response-capacity";
@@ -125,7 +126,9 @@ export function ReviewTaskStart({
           {...actionPendingProps(busy)}
           onClick={() => void startReview(target.sessionId, answerId)}
         >
-          {busy ? "正在开启复测…" : "开始复测"}
+          <ActionPendingLabel pending={busy} pendingLabel="正在开启复测…">
+            开始复测
+          </ActionPendingLabel>
         </Button>
       )}
       {readError && (

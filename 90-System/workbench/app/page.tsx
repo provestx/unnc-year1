@@ -79,6 +79,7 @@ import {
 } from "../hooks/use-stage2-access";
 import { WorkbenchLoadingScreen } from "@/components/workbench-loading-screen";
 import {
+  ActionPendingLabel,
   ActionPressRoot,
   WorkbenchNavProgress,
 } from "@/components/action-control";
@@ -2515,7 +2516,7 @@ function WorkbenchContent() {
               <Button
                 variant="ghost"
                 className="account-logout"
-                disabled={busy || manualRefresh}
+                disabled={busy || manualRefresh || loggingOut}
                 {...actionPendingProps(manualRefresh)}
                 onClick={() => {
                   const token = ++manualRefreshGeneration.current;
@@ -2535,10 +2536,15 @@ function WorkbenchContent() {
                   className="account-logout"
                   variant="ghost"
                   onClick={() => void logout()}
-                  disabled={loggingOut}
+                  disabled={loggingOut || manualRefresh}
                   {...actionPendingProps(loggingOut)}
                 >
-                  {loggingOut ? "正在退出…" : "退出登录"}
+                  <ActionPendingLabel
+                    pending={loggingOut}
+                    pendingLabel="正在退出…"
+                  >
+                    退出登录
+                  </ActionPendingLabel>
                 </Button>
               )}
               <div className="profile">

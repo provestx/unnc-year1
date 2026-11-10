@@ -22,6 +22,7 @@ import {
   useState,
 } from "react";
 import { beginPending } from "../../hooks/use-action-pending";
+import { ActionPendingLabel } from "../../components/action-control";
 import { actionPendingProps } from "../../lib/action-feedback";
 import {
   CONTRACT_VERSION,
@@ -1150,11 +1151,14 @@ function OwnedIntakePanel({
             {...actionPendingProps(backgroundConfirmation?.checking)}
             onClick={() => background.checkConfirmation(intakeId!)}
           >
-            {backgroundConfirmation?.phase === "saving"
-              ? "正在保存…"
-              : backgroundConfirmation?.checking
-                ? "正在读取保存状态…"
+            <ActionPendingLabel
+              pending={Boolean(backgroundConfirmation?.checking)}
+              pendingLabel="正在读取保存状态…"
+            >
+              {backgroundConfirmation?.phase === "saving"
+                ? "正在保存…"
                 : "更新保存状态"}
+            </ActionPendingLabel>
           </button>
           {backgroundConfirmation?.phase === "unknown" &&
             backgroundConfirmation.canRecover && (
@@ -1232,11 +1236,14 @@ function OwnedIntakePanel({
                 {...actionPendingProps(actionBusy)}
                 onClick={() => void continueStored()}
               >
-                {actionBusy
-                  ? "正在提交云端…"
-                  : backgroundAttempt.current
+                <ActionPendingLabel
+                  pending={actionBusy}
+                  pendingLabel="正在提交云端…"
+                >
+                  {backgroundAttempt.current
                     ? "核对上次后台受理"
                     : "交给云端继续处理"}
+                </ActionPendingLabel>
               </button>
             </>
           )}

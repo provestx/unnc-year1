@@ -17,7 +17,8 @@ const app = fileURLToPath(new URL("../../", import.meta.url)),
   bundle = path.join(temporary, "app.js"),
   css =
     fs.readFileSync(path.join(app, "app/action-feedback.css"), "utf8") +
-    fs.readFileSync(path.join(app, "app/account/today-calendar.css"), "utf8"),
+    fs.readFileSync(path.join(app, "app/account/today-calendar.css"), "utf8") +
+    ".spin{animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}",
   evidence =
     process.env.ACTION_FEEDBACK_EVIDENCE || "/tmp/unnc-action-feedback";
 fs.mkdirSync(evidence, { recursive: true });
@@ -49,6 +50,13 @@ await build({
       function NavDemo() {
         const nav = useWorkbenchLocation(() => false);
         return <button id="nav" onClick={() => nav.navigate({view:"tasks"})}>任务中心</button>;
+      }
+      function QueueRefresh() {
+        const {pending, run} = useActionPending();
+        return <button id="queue-refresh" type="button" disabled={pending} {...actionPendingProps(pending, {spinner:"icon"})} onClick={() => run(() => new Promise((resolve) => setTimeout(resolve, 4000)))}>
+          <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" className={pending ? "spin" : undefined}><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="2" /></svg>
+          刷新进度
+        </button>;
       }
       function ReviewList() {
         const {pending, pendingKey, run} = useActionPending();
@@ -104,6 +112,7 @@ await build({
           <ImmediateAction />
           <SlowLegacy />
           <NavDemo />
+          <QueueRefresh />
           <ReviewList />
           <CalendarList />
         </>;
@@ -262,6 +271,32 @@ assert.match(reducedSpinner, /none/i);
 assert.equal(size.position, "absolute");
 assert.equal(size.idleW, size.busyW);
 assert.equal(size.idleH, size.busyH);
+const queueRefresh = await page.evaluate(async () => {
+  const node = document.querySelector("#queue-refresh");
+  const after = (el) => getComputedStyle(el, "::after").content;
+  const idle = node.getBoundingClientRect();
+  node.click();
+  const deadline = Date.now() + 2000;
+  while (node.getAttribute("aria-busy") !== "true" && Date.now() < deadline)
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  const busy = node.getBoundingClientRect();
+  return {
+    text: node.textContent.replace(/\s+/g, " ").trim(),
+    busy: node.getAttribute("aria-busy"),
+    pending: node.getAttribute("data-action-pending"),
+    after: after(node),
+    idleW: idle.width,
+    busyW: busy.width,
+    idleH: idle.height,
+    busyH: busy.height,
+  };
+});
+assert.equal(queueRefresh.text, "刷新进度");
+assert.equal(queueRefresh.busy, "true");
+assert.equal(queueRefresh.pending, null);
+assert.match(queueRefresh.after, /none|^$/);
+assert.equal(queueRefresh.idleW, queueRefresh.busyW);
+assert.equal(queueRefresh.idleH, queueRefresh.busyH);
 const list = await page.evaluate(async () => {
   const after = (node) => getComputedStyle(node, "::after").content;
   document.querySelector('[data-schedule="item-b"]').click();
@@ -377,6 +412,87 @@ assert.deepEqual(calendarClick.busy, [null, "true"]);
 assert.deepEqual(calendarClick.pending, [null, "true"]);
 assert.notEqual(calendarClick.after, "none");
 assert.equal(calendarClick.idleW, calendarClick.busyW);
+await page.waitForFunction(
+  () => !document.querySelector("#calendar-harness .calendar-start")?.disabled,
+  null,
+  { timeout: 6000 },
+);
+const calendarStart = await page.evaluate(async () => {
+  const after = (node) =>
+    node ? getComputedStyle(node, "::after").content : null;
+  const start = document.querySelector("#calendar-harness .calendar-start");
+  const cards = [
+    ...document.querySelectorAll(
+      "#calendar-harness .calendar-review-cards > li > button",
+    ),
+  ];
+  const buttons = [
+    ...document.querySelectorAll(
+      "#calendar-harness .calendar-schedule-primary",
+    ),
+  ];
+  const idle = start?.getBoundingClientRect();
+  start?.click();
+  const deadline = Date.now() + 2000;
+  while (
+    start?.getAttribute("aria-busy") !== "true" &&
+    Date.now() < deadline
+  )
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  const busy = start?.getBoundingClientRect();
+  const style = start ? getComputedStyle(start, "::after") : null;
+  return {
+    startBusy: start?.getAttribute("aria-busy") ?? null,
+    startPending: start?.getAttribute("data-action-pending") ?? null,
+    startAfter: after(start),
+    startDisabled: start?.disabled ?? null,
+    cardBusy: cards.map((node) => node.getAttribute("aria-busy")),
+    cardAfter: cards.map((node) => after(node)),
+    cardDisabled: cards.map((node) => node.disabled),
+    scheduleBusy: buttons.map((node) => node.getAttribute("aria-busy")),
+    idleW: idle?.width,
+    busyW: busy?.width,
+    idleH: idle?.height,
+    busyH: busy?.height,
+    spinnerRight: style?.insetInlineEnd,
+    spinnerWidth: style?.width,
+  };
+});
+assert.equal(calendarStart.startBusy, "true");
+assert.equal(calendarStart.startPending, "true");
+assert.notEqual(calendarStart.startAfter, "none");
+assert.deepEqual(calendarStart.cardBusy, [null, null]);
+for (const content of calendarStart.cardAfter)
+  assert.match(content, /none|^$/);
+assert.deepEqual(calendarStart.cardDisabled, [true, true]);
+assert.deepEqual(calendarStart.scheduleBusy, [null, null]);
+assert.equal(calendarStart.idleW, calendarStart.busyW);
+assert.equal(calendarStart.idleH, calendarStart.busyH);
+await page.emulateMedia({ colorScheme: "dark" });
+const dark = await page.evaluate(() => {
+  document.documentElement.style.colorScheme = "dark";
+  document.documentElement.style.setProperty("--primary", "#93c5fd");
+  document.documentElement.style.setProperty("--card", "#1e293b");
+  document.documentElement.style.setProperty("--foreground", "#e2e8f0");
+  document.documentElement.style.background = "#0f172a";
+  document.documentElement.style.color = "#e2e8f0";
+  const start = document.querySelector("#calendar-harness .calendar-start");
+  const after = start ? getComputedStyle(start, "::after") : null;
+  const card = document.querySelector(
+    "#calendar-harness .calendar-review-cards > li",
+  );
+  const heading = document.querySelector(
+    "#calendar-harness .calendar-heading h2",
+  );
+  return {
+    spinnerColor: after?.borderTopColor,
+    spinnerDisplay: after?.content,
+    cardBg: card ? getComputedStyle(card).backgroundColor : null,
+    headingColor: heading ? getComputedStyle(heading).color : null,
+  };
+});
+assert.notEqual(dark.spinnerDisplay, "none");
+assert.ok(dark.spinnerColor && dark.spinnerColor !== "rgba(0, 0, 0, 0)");
 await browser.close();
 await new Promise((resolve) => server.close(resolve));
 console.log(JSON.stringify(table, null, 2));

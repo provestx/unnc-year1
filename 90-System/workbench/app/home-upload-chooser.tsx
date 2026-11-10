@@ -35,7 +35,7 @@ export function HomeUploadChooser({
       {!available && <p role="status">正在确认上传权限，请稍后重试。</p>}
       <div className="home-upload-options">
         <button
-          disabled={!available}
+          disabled={!available || chosen !== null}
           aria-busy={chosen === "schedule" || undefined}
           onClick={() => pick("schedule")}
         >
@@ -48,7 +48,7 @@ export function HomeUploadChooser({
           </span>
         </button>
         <button
-          disabled={!available}
+          disabled={!available || chosen !== null}
           aria-busy={chosen === "material" || undefined}
           onClick={() => pick("material")}
         >

@@ -10,6 +10,7 @@ import {
   type AdminAssignmentInput,
   type AdminAssignmentTarget,
 } from "./assignment-view";
+import { ActionPendingLabel } from "../../components/action-control";
 import { actionPendingProps } from "../../lib/action-feedback";
 import "./target-view.css";
 
@@ -133,7 +134,9 @@ function TargetPanel({
           disabled={busy || !/^[A-Za-z0-9_]{1,32}$/.test(username)}
           {...actionPendingProps(busy)}
         >
-          {busy ? "正在查询…" : "查询账号"}
+          <ActionPendingLabel pending={busy} pendingLabel="正在查询…">
+            查询账号
+          </ActionPendingLabel>
         </button>
       </form>
       {busy && <p role="status">正在查询账号，查询完成前无法选择任免动作。</p>}

@@ -24,6 +24,7 @@ import {
 import type { Task } from "@/lib/workbench-types";
 import { locationDefaults, locationHref } from "@/lib/workbench-state.mjs";
 import { ContentLoading } from "../../components/content-loading";
+import { ActionPendingLabel } from "@/components/action-control";
 import { actionPendingProps, reviewActionKey } from "@/lib/action-feedback";
 import "./today-calendar.css";
 
@@ -1053,21 +1054,16 @@ export function TodayCalendar({
                             )}
                             onClick={() => void schedule(item, item.date)}
                           >
-                            <span className="action-control-face">
-                              <span
-                                className="action-control-sizer"
-                                aria-hidden="true"
-                              >
-                                {`按建议安排 · ${item.date}`}
-                              </span>
-                              <span className="action-control-label">
-                                {schedulePendingId === item.id &&
+                            <ActionPendingLabel
+                              pending={
+                                schedulePendingId === item.id &&
                                 (scheduleDates[item.id]?.date ?? item.date) ===
                                   item.date
-                                  ? "正在安排…"
-                                  : `按建议安排 · ${item.date}`}
-                              </span>
-                            </span>
+                              }
+                              pendingLabel="正在安排…"
+                            >
+                              {`按建议安排 · ${item.date}`}
+                            </ActionPendingLabel>
                           </button>
                           <details
                             onToggle={(event) => {
@@ -1122,11 +1118,17 @@ export function TodayCalendar({
                                 )
                               }
                             >
-                              {schedulePendingId === item.id &&
-                              scheduleDates[item.id]?.status === "pending" &&
-                              scheduleDates[item.id]?.date !== item.date
-                                ? "正在保存…"
-                                : "保存安排"}
+                              <ActionPendingLabel
+                                pending={
+                                  schedulePendingId === item.id &&
+                                  scheduleDates[item.id]?.status ===
+                                    "pending" &&
+                                  scheduleDates[item.id]?.date !== item.date
+                                }
+                                pendingLabel="正在保存…"
+                              >
+                                保存安排
+                              </ActionPendingLabel>
                             </button>
                           </details>
                         </div>

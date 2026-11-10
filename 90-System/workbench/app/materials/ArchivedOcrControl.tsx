@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { beginPending } from "../../hooks/use-action-pending";
 import { actionPendingProps } from "../../lib/action-feedback";
+import { ActionPendingLabel } from "../../components/action-control";
 import { Button } from "../../components/ui/button";
 import { prepareArchivedPdfBatch } from "../../lib/intake/pdf-upload";
 import { IntakeClientError } from "../../lib/intake/client";
@@ -188,9 +189,8 @@ export function ArchivedOcrControl({
         title={busy ? "正在识别，请稍候" : undefined}
         onClick={() => void run()}
       >
-        {busy
-          ? "正在处理…"
-          : !progress
+        <ActionPendingLabel pending={busy} pendingLabel="正在处理…">
+          {!progress
             ? "补识别并生成练习"
             : progress.state === "failed" && progress.resumable
               ? "重试未发送批次"
@@ -199,6 +199,7 @@ export function ArchivedOcrControl({
                 : progress.state === "queued"
                   ? "继续识别"
                   : "查看识别进度"}
+        </ActionPendingLabel>
       </Button>
       {message && <p role="status">{message}</p>}
     </div>

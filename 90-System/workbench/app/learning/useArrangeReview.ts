@@ -70,6 +70,7 @@ export function useArrangeReview({
   const request = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false),
     [activeItemId, setActiveItemId] = useState<string | null>(null),
+    [activeDate, setActiveDate] = useState<string | null>(null),
     [error, setError] = useState("");
   const [activity, setActivity] = useState<"saving" | "checking" | null>(
     () => accountActivity.get(accountId) ?? null,
@@ -97,6 +98,7 @@ export function useArrangeReview({
       storageFailed.current = false;
       setBusy(false);
       setActiveItemId(null);
+      setActiveDate(null);
       setError("");
     }
     if (loaded.current && !force) return;
@@ -205,6 +207,7 @@ export function useArrangeReview({
     beginPending(() => {
       setBusy(true);
       setActiveItemId(row.itemId);
+      setActiveDate(row.payload.date);
       setError("");
     });
     setVerification("unknown");
@@ -294,6 +297,7 @@ export function useArrangeReview({
         if (!controller.signal.aborted) {
           setBusy(false);
           setActiveItemId(null);
+          setActiveDate(null);
         }
       }
     }
@@ -307,6 +311,7 @@ export function useArrangeReview({
     beginPending(() => {
       setBusy(true);
       setActiveItemId(row.itemId);
+      setActiveDate(row.payload.date);
       setError("");
     });
     let sent = false;
@@ -426,7 +431,10 @@ export function useArrangeReview({
         request.current = null;
         if (!controller.signal.aborted) {
           setBusy(false);
-          if (!checkAfter) setActiveItemId(null);
+          if (!checkAfter) {
+            setActiveItemId(null);
+            setActiveDate(null);
+          }
         }
       }
       if (checkAfter)
@@ -457,6 +465,7 @@ export function useArrangeReview({
     beginPending(() => {
       setBusy(true);
       setActiveItemId(item.id);
+      setActiveDate(date);
       setError("");
     });
     let opId: string;
@@ -466,6 +475,7 @@ export function useArrangeReview({
       request.current = null;
       setBusy(false);
       setActiveItemId(null);
+      setActiveDate(null);
       setError("无法准备安排，请重试。");
       return "not-sent";
     }
@@ -473,6 +483,7 @@ export function useArrangeReview({
       request.current = null;
       setBusy(false);
       setActiveItemId(null);
+      setActiveDate(null);
       return "not-sent";
     }
     const row: Pending = {
@@ -498,6 +509,7 @@ export function useArrangeReview({
       request.current = null;
       setBusy(false);
       setActiveItemId(null);
+      setActiveDate(null);
       return "not-sent";
     }
     request.current = null;
@@ -528,6 +540,14 @@ export function useArrangeReview({
         ? (activeItemId ??
           (pendingState.owner === accountId
             ? pendingState.row?.itemId
+            : null) ??
+          null)
+        : null,
+    pendingDate:
+      busy || activity !== null
+        ? (activeDate ??
+          (pendingState.owner === accountId
+            ? pendingState.row?.payload.date
             : null) ??
           null)
         : null,
