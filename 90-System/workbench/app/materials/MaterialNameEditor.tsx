@@ -1,6 +1,7 @@
 "use client";
 import { useShortFormPending } from "../../hooks/use-short-form-navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { beginPending } from "../../hooks/use-action-pending";
 import {
   materialDisplayNameSchema,
   materialNameRequestHash,
@@ -134,8 +135,10 @@ function Editor({
         undefined,
     );
     running.current = true;
-    setBusy(true);
-    setError("");
+    beginPending(() => {
+      setBusy(true);
+      setError("");
+    });
     const request = ++sequence.current;
     try {
       const { current, epoch } = await read();
@@ -169,10 +172,12 @@ function Editor({
     }
     const operation = mutation.current;
     running.current = true;
-    setBusy(true);
-    setPending(true);
-    markPending(true);
-    setError("");
+    beginPending(() => {
+      setBusy(true);
+      setPending(true);
+      markPending(true);
+      setError("");
+    });
     const request = ++sequence.current;
     try {
       const response = await fetch("/api/local/v2/materials/name", {

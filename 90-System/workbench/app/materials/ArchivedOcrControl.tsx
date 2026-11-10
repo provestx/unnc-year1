@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { beginPending } from "../../hooks/use-action-pending";
 import { Button } from "../../components/ui/button";
 import { prepareArchivedPdfBatch } from "../../lib/intake/pdf-upload";
 import { IntakeClientError } from "../../lib/intake/client";
@@ -64,8 +65,10 @@ export function ArchivedOcrControl({
     const controller = scope.current;
     if (!controller || running.current) return;
     running.current = true;
-    setBusy(true);
-    setMessage("");
+    beginPending(() => {
+      setBusy(true);
+      setMessage("");
+    });
     const ctx = { materialVersionId, csrfToken, signal: controller.signal };
     let preparingPages = false;
     try {
@@ -177,6 +180,7 @@ export function ArchivedOcrControl({
       <Button
         type="button"
         disabled={busy}
+        aria-busy={busy || undefined}
         title={busy ? "正在识别，请稍候" : undefined}
         onClick={() => void run()}
       >

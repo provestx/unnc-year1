@@ -8,6 +8,10 @@ import {
 } from "react";
 import { flushSync } from "react-dom";
 import {
+  clearWorkbenchNavigating,
+  markWorkbenchNavigating,
+} from "@/lib/action-feedback";
+import {
   locationDefaults,
   locationSearch,
   locationHref,
@@ -41,8 +45,25 @@ export function useWorkbenchLocation(
   const entryPositions = useRef(new Map<number, number>());
   const presentedLocation = useRef(locationDefaults);
   const scrollRestorePending = useRef(false);
+  const skipNavigatingClear = useRef(true);
   useLayoutEffect(() => {
     presentedLocation.current = location;
+  }, [location]);
+  useLayoutEffect(() => {
+    if (skipNavigatingClear.current) {
+      skipNavigatingClear.current = false;
+      return;
+    }
+    let cancelled = false;
+    const outer = window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        if (!cancelled) clearWorkbenchNavigating();
+      });
+    });
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(outer);
+    };
   }, [location]);
   const current = useRef(locationDefaults),
     index = useRef(0),
@@ -444,6 +465,7 @@ export function useWorkbenchLocation(
         entryPositions.current.delete(
           entryPositions.current.keys().next().value!,
         );
+      if (routeChanged) markWorkbenchNavigating();
       window.history[replace ? "replaceState" : "pushState"](
         {
           ...window.history.state,

@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { beginPending } from "../../hooks/use-action-pending";
 import { Button } from "../../components/ui/button";
 import { useFirstPracticeEvidence } from "../account/first-practice-state";
 import { uuid } from "../../lib/stage2-contracts";
@@ -228,8 +229,10 @@ function BoundQuestionRegeneration(props: Props) {
       return;
     }
     running.current = true;
-    setBusy(true);
-    setMessage("");
+    beginPending(() => {
+      setBusy(true);
+      setMessage("");
+    });
     const checking =
       (confirmed.current || reconcileOnly.current) &&
       operation.current !== null;
@@ -420,8 +423,10 @@ function BoundQuestionRegeneration(props: Props) {
     const controller = scope.current;
     if (!controller || running.current || !operation.current) return;
     running.current = true;
-    setBusy(true);
-    setMessage("");
+    beginPending(() => {
+      setBusy(true);
+      setMessage("");
+    });
     try {
       const status = await recoverCapturedQuestions({
         accountId,
@@ -554,6 +559,7 @@ function BoundQuestionRegeneration(props: Props) {
           type="button"
           variant={needsOcr && !pending && !complete ? "outline" : "default"}
           disabled={busy || (needsOcr && !pending && !complete)}
+          aria-busy={busy || undefined}
           title={
             busy
               ? "正在处理，请稍候"

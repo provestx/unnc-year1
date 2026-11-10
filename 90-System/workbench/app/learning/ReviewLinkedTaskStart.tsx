@@ -28,6 +28,7 @@ export function ReviewLinkedTaskStart({
       </p>
       <Button
         disabled={busy}
+        aria-busy={busy || undefined}
         onClick={() => void startReview(sessionId, answerId)}
       >
         {busy ? "正在开启…" : "开始复习"}

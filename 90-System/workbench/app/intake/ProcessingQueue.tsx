@@ -36,6 +36,7 @@ import {
 } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { ContentLoading } from "../../components/content-loading";
+import { beginPending } from "../../hooks/use-action-pending";
 import {
   createIntakeClient,
   canUseIntake,
@@ -412,13 +413,13 @@ export function ProcessingQueue({
       if (reading.current !== null) {
         if (!silent) {
           pendingVisibleRefresh.current = true;
-          setBusy(true);
+          beginPending(() => setBusy(true));
         }
         return;
       }
       const request = ++revision.current;
       reading.current = request;
-      if (!silent) setBusy(true);
+      if (!silent) beginPending(() => setBusy(true));
       try {
         for (let attempt = 0; attempt < 3; attempt++) {
           const confirmPage = beginPageRead();
@@ -526,10 +527,13 @@ export function ProcessingQueue({
           );
       } finally {
         if (reading.current === request) reading.current = null;
-        if (mounted.current && request === revision.current) {
+        if (!mounted.current || request !== revision.current) return;
+        if (pendingVisibleRefresh.current) {
           pendingVisibleRefresh.current = false;
-          setBusy(false);
+          void refresh();
+          return;
         }
+        if (!silent) setBusy(false);
       }
     },
     [client, beginPageRead],
@@ -678,8 +682,10 @@ export function ProcessingQueue({
     });
   const confirmOriginal = async (item: UploadQueueItem) => {
     if (!canConfirm || rowBusy[item.intakeId] || item.generateExercises) return;
-    setRowAction(item.intakeId, "archive");
-    setCancelErrors((previous) => ({ ...previous, [item.intakeId]: "" }));
+    beginPending(() => {
+      setRowAction(item.intakeId, "archive");
+      setCancelErrors((previous) => ({ ...previous, [item.intakeId]: "" }));
+    });
     try {
       const status = await client.status(item.intakeId);
       if (
@@ -738,7 +744,7 @@ export function ProcessingQueue({
   };
   const continueParse = async (item: UploadQueueItem) => {
     if (!canCancel || rowBusy[item.intakeId]) return;
-    setRowAction(item.intakeId, "resume");
+    beginPending(() => setRowAction(item.intakeId, "resume"));
     setCancelErrors((previous) => ({ ...previous, [item.intakeId]: "" }));
     try {
       const status = await client.status(item.intakeId);
@@ -781,8 +787,10 @@ export function ProcessingQueue({
       return;
     activeCancelOperations.add(operationKey);
     cancelLock.current.add(operationKey);
-    setCancelling((previous) => ({ ...previous, [intakeId]: true }));
-    setCancelErrors((previous) => ({ ...previous, [intakeId]: "" }));
+    beginPending(() => {
+      setCancelling((previous) => ({ ...previous, [intakeId]: true }));
+      setCancelErrors((previous) => ({ ...previous, [intakeId]: "" }));
+    });
     let attempt: CancelAttempt = attemptsRef.current[intakeId] ??
       readCancelJournal(journalAccount)[intakeId] ?? {
         intakeId,
@@ -1163,6 +1171,7 @@ export function ProcessingQueue({
             variant="outline"
             data-first-practice="queue-refresh"
             disabled={busy}
+            aria-busy={busy || undefined}
             title={busy ? "正在读取队列，请稍候" : undefined}
             onClick={() => void refresh()}
           >

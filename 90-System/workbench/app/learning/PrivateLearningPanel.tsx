@@ -13,6 +13,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { beginPending } from "../../hooks/use-action-pending";
 import {
   uuid,
   type InitialQuestionSet,
@@ -760,10 +761,12 @@ function BoundPrivateLearningPanel({
         route === "grade" || route === "cancel" || route === "restore";
     inProgress.current = true;
     invalidateReads(scope);
-    setBusy(true);
-    setWriting(true);
-    setError("");
-    setNotice("");
+    beginPending(() => {
+      setBusy(true);
+      setWriting(true);
+      setError("");
+      setNotice("");
+    });
     try {
       if (
         !route &&
@@ -1536,7 +1539,12 @@ function BoundPrivateLearningPanel({
         </p>
       )}
       {pending && !conflict && (
-        <button type="button" disabled={busy} onClick={() => void mutate()}>
+        <button
+          type="button"
+          disabled={busy}
+          aria-busy={busy || undefined}
+          onClick={() => void mutate()}
+        >
           {reconcileLabel}
         </button>
       )}

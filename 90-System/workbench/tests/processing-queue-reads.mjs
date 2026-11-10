@@ -81,6 +81,7 @@ function fixture(states = []) {
     queueWindow: { current: { pages: 1, oldestId: null } },
     useCallback: (fn) => fn,
     useEffect: (fn) => effects.push(fn),
+    beginPending: (fn) => fn(),
     onProtectionChange: () => {},
     window: {
       setInterval(fn, delay) {
@@ -217,6 +218,12 @@ test("effect cleanup invalidates late reads and old finally cannot release a new
     items: [{ state: "archived", intakeId: "new-scope" }],
   });
   await fresh;
+  await tick();
+  assert.equal(f.requests.length, 3);
+  f.requests[2].resolve({
+    items: [{ state: "archived", intakeId: "new-scope" }],
+  });
+  await tick();
   assert.equal(f.context.page.items[0].intakeId, "new-scope");
   assert.equal(f.context.busy, false);
   assert.equal(f.context.reading.current, null);
@@ -257,6 +264,24 @@ test("explicit refresh while a silent poll holds the lock shows 正在读取", a
   assert.equal(f.context.busy, true);
   assert.equal(f.context.pendingVisibleRefresh.current, true);
   assert.equal(f.requests.length, 0);
+});
+
+test("visible refresh queued during a silent poll runs after the lock releases", async () => {
+  const f = fixture(["processing"]);
+  const silent = f.operations.refresh(undefined, true);
+  assert.equal(f.requests.length, 1);
+  f.operations.refresh();
+  assert.equal(f.context.busy, true);
+  assert.equal(f.context.pendingVisibleRefresh.current, true);
+  assert.equal(f.requests.length, 1);
+  f.requests[0].resolve({ items: [{ state: "processing", intakeId: "0" }] });
+  await silent;
+  await tick();
+  assert.equal(f.requests.length, 2);
+  assert.equal(f.context.pendingVisibleRefresh.current, false);
+  f.requests[1].resolve({ items: [{ state: "processing", intakeId: "0" }] });
+  await tick();
+  assert.equal(f.context.busy, false);
 });
 
 test("refresh reads the loaded window and retains the older active item and polling", async () => {

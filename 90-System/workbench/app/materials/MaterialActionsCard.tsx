@@ -3,6 +3,7 @@ import { PdfReader } from "../pdf-reader";
 import { MaterialNameEditor } from "./MaterialNameEditor";
 
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { beginPending } from "../../hooks/use-action-pending";
 import { z } from "zod";
 import { Lock } from "lucide-react";
 import { Button } from "../../components/ui/button";
@@ -169,8 +170,10 @@ export function MaterialActionsCard({
     if (opening) return;
     const target = window.open("about:blank", "_blank");
     if (target) target.opener = null;
-    setOpening(true);
-    setError("");
+    beginPending(() => {
+      setOpening(true);
+      setError("");
+    });
     try {
       const response = await fetch(
         "/api/local/v2/materials/preview?materialVersionId=" +

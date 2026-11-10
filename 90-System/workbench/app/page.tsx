@@ -79,6 +79,11 @@ import {
 } from "../hooks/use-stage2-access";
 import { WorkbenchLoadingScreen } from "@/components/workbench-loading-screen";
 import {
+  ActionPressRoot,
+  WorkbenchNavProgress,
+} from "@/components/action-control";
+import { beginPending } from "@/hooks/use-action-pending";
+import {
   WorkbenchPageTransition,
   useWorkbenchPageTransition,
 } from "@/components/workbench-page-transition";
@@ -340,6 +345,7 @@ function WorkbenchContent() {
       null,
     ),
     [loggingOut, setLoggingOut] = useState(false),
+    [manualRefresh, setManualRefresh] = useState(false),
     [sessionUnconfirmed, setSessionUnconfirmed] = useState(false),
     [sessionValidationPending, setSessionValidationPending] = useState(false),
     [stage2Confirmation, setStage2Confirmation] = useState<Stage2Access | null>(
@@ -350,6 +356,8 @@ function WorkbenchContent() {
     leavePrompts = useRef(new LeavePromptCoordinator()),
     protections = useRef<Record<string, boolean>>({}),
     readSequence = useRef(0),
+    workspaceBusyGeneration = useRef(0),
+    manualRefreshGeneration = useRef(0),
     sessionIdentity = useRef(""),
     pendingWorkspace = useRef<Data | null>(null),
     confirmedWorkspace = useRef<Data | null>(null),
@@ -1251,7 +1259,8 @@ function WorkbenchContent() {
       setError("");
       const sequence = ++readSequence.current;
       const attempt = ++workspaceAttempt.current;
-      if (showBusy) setBusy(true);
+      const busyId = showBusy ? ++workspaceBusyGeneration.current : 0;
+      if (showBusy) beginPending(() => setBusy(true));
       const controller = new AbortController(),
         timeout = setTimeout(() => controller.abort(), 20000);
       try {
@@ -1332,7 +1341,8 @@ function WorkbenchContent() {
             setWorkspaceRecoverySignal((value) => value + 1);
           }
         }
-        if (showBusy) setBusy(false);
+        if (showBusy && busyId === workspaceBusyGeneration.current)
+          setBusy(false);
       }
     },
     [login],
@@ -1661,8 +1671,10 @@ function WorkbenchContent() {
       );
       return;
     }
-    setLoggingOut(true);
-    setError("");
+    beginPending(() => {
+      setLoggingOut(true);
+      setError("");
+    });
     const controller = new AbortController(),
       timeout = setTimeout(() => controller.abort(), 15000);
     try {
@@ -2398,6 +2410,8 @@ function WorkbenchContent() {
             } as CSSProperties
           }
         >
+          <ActionPressRoot />
+          <WorkbenchNavProgress />
           <a
             className="workbench-skip-link"
             href="#workbench-main"
@@ -2500,9 +2514,15 @@ function WorkbenchContent() {
               <Button
                 variant="ghost"
                 className="account-logout"
-                disabled={busy}
+                disabled={busy || manualRefresh}
+                aria-busy={manualRefresh || undefined}
                 onClick={() => {
-                  void refresh();
+                  const token = ++manualRefreshGeneration.current;
+                  beginPending(() => setManualRefresh(true));
+                  void refresh().finally(() => {
+                    if (token === manualRefreshGeneration.current)
+                      setManualRefresh(false);
+                  });
                   if (view === "sync")
                     setStatusRefreshRevision((value) => value + 1);
                 }}
@@ -2515,6 +2535,7 @@ function WorkbenchContent() {
                   variant="ghost"
                   onClick={() => void logout()}
                   disabled={loggingOut}
+                  aria-busy={loggingOut || undefined}
                 >
                   {loggingOut ? "正在退出…" : "退出登录"}
                 </Button>
@@ -2795,7 +2816,7 @@ function WorkbenchContent() {
                             true,
                           )
                         )
-                          return;
+                          return false;
                         setUploadKind(kind);
                         setUploadChooserScope(null);
                         onUploadOpenChange(true);

@@ -121,6 +121,7 @@ export function ReviewTaskStart({
       {target && (
         <Button
           disabled={busy}
+          aria-busy={busy || undefined}
           onClick={() => void startReview(target.sessionId, answerId)}
         >
           {busy ? "正在开启复测…" : "开始复测"}
