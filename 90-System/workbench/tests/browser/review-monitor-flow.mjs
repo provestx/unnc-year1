@@ -270,6 +270,7 @@ const server = http.createServer(async (req, res) => {
               materialVersionId: material,
               sessionId: session,
               answerId: oldAnswer,
+              attemptOpen: true,
             },
           ],
         },
@@ -497,7 +498,9 @@ try {
     await sharedReview
       .getByText("记录覆盖不完整，仅显示可核实的复习建议。", { exact: true })
       .waitFor();
-    await sharedReview.getByRole("button", { name: /求复合函数/ }).click();
+    await sharedReview
+      .getByRole("button", { name: "继续：求复合函数的导数，并解释计算过程。" })
+      .click();
     await page.waitForFunction(() => window.__opened);
     const scheduledOpen = calls
       .filter((call) => call.path.endsWith("/open"))

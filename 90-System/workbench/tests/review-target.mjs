@@ -190,6 +190,13 @@ test("review plan and reviewTarget still open when metadata and snapshot both ve
       .sessionId,
     receipt.sessionId,
   );
+  const afterOpen = await f.service.readReviewPlan(
+    f.alice,
+    "2026-10-13",
+    "2026-10-31",
+  );
+  assert.equal(afterOpen.reviews[0].answerId, answerId);
+  assert.equal(afterOpen.reviews[0].attemptOpen, true);
 });
 
 test("review target resolves one owned question, including explicit don't-know", async (t) => {
@@ -542,7 +549,9 @@ test("archived review sessions suppress only their own cycle until restored", as
   assert.equal((await plan(f.alice)).reviews.length, 0);
   assert.equal((await plan(f.bob)).reviews[0].answerId, bobBasis.answerId);
   const restored = await f.service.restore(f.alice, mutation(archived));
-  assert.deepEqual((await plan(f.alice)).reviews, original);
+  assert.deepEqual((await plan(f.alice)).reviews, [
+    { ...original[0], attemptOpen: true },
+  ]);
   assert.equal(
     (await f.service.open(f.alice, open)).sessionId,
     opened.sessionId,

@@ -209,6 +209,16 @@ try {
   await (
     await visible("review")
   )
+    .getByRole("link", { name: "去检测", exact: true })
+    .waitFor();
+  await (
+    await visible("review")
+  )
+    .getByRole("link", { name: "去做回忆练习", exact: true })
+    .waitFor();
+  await (
+    await visible("review")
+  )
     .getByText("每日复习上限", { exact: true })
     .click();
   const itemInput = reviewPanel.getByLabel("每天最多题数");
@@ -462,6 +472,11 @@ try {
     await visible("review")
   )
     .getByText("记录覆盖不完整，暂未找到可核实的复习建议。", { exact: true })
+    .waitFor();
+  await (
+    await visible("review")
+  )
+    .getByRole("link", { name: "去检测", exact: true })
     .waitFor();
 
   await (

@@ -12,6 +12,7 @@ const itemSchema = z.object({
   reason: z.string().min(1).max(300),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   scheduled: z.boolean().optional(),
+  attemptOpen: z.boolean().optional(),
   legacyStatus: z.enum(["verified", "previous", "uncertain"]).optional(),
   materialVersionId: z.string().uuid(),
   sessionId: z.string().uuid(),
@@ -45,6 +46,8 @@ function ReviewRow({
   const blocked =
     item.legacyStatus === "previous" || item.legacyStatus === "uncertain";
   const retest = item.scheduled === true;
+  const resume = item.attemptOpen === true;
+  const action = retest ? "继续复测" : resume ? "继续" : "开始复习";
   return (
     <li className="monitor-review-item">
       <div className="monitor-review-copy">
@@ -65,13 +68,11 @@ function ReviewRow({
       <button
         className="monitor-review-start"
         type="button"
-        aria-label={
-          retest ? `继续复测：${item.title}` : `开始复习：${item.title}`
-        }
+        aria-label={`${action}：${item.title}`}
         disabled={busy || blocked}
         onClick={() => void startReview(item.sessionId, item.answerId)}
       >
-        {retest ? "继续复测" : "开始复习"}
+        {action}
       </button>
     </li>
   );

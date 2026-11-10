@@ -466,6 +466,26 @@ export class D1LearningRepository implements LearningRepository {
     if (!result.success) throw unavailable();
     return result.results.map((row) => row.operationId);
   }
+  async activeReviewOpenOperationIds(
+    ownerId: string,
+  ): Promise<readonly string[]> {
+    owner(ownerId);
+    const result = await this.db
+      .prepare(
+        `
+      SELECT o.operation_id AS operationId
+      FROM private_learning_operations o
+      JOIN private_learning_sessions s
+        ON s.owner_id=o.owner_id AND s.session_id=o.session_id
+      WHERE o.owner_id=? AND o.route='open' AND s.state='active'
+        AND json_type(s.payload,'$.reviewBasis')='object'
+    `,
+      )
+      .bind(ownerId)
+      .all<{ operationId: string }>();
+    if (!result.success) throw unavailable();
+    return result.results.map((row) => row.operationId);
+  }
   async reviewEvidence(ownerId: string) {
     owner(ownerId);
     const result = await this.db

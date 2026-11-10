@@ -237,6 +237,74 @@ test("original-only archive with page text exposes understanding pages without r
     (row) => row.materialVersionId === receipt.materialVersionId,
   );
   assert.equal(listed.sourceReady, "page_text");
+  const ocrSource = await f.DB.prepare(
+    `SELECT r.receipt_id receiptId, r.original_id originalId, r.intake_id intakeId, v.server_hash hash
+     FROM material_upload_receipts r
+     JOIN material_versions v ON v.version_id=r.version_id
+     WHERE r.version_id=? AND r.owner_id=?`,
+  )
+    .bind(receipt.materialVersionId, ALICE)
+    .first();
+  const revisionId = crypto.randomUUID();
+  const ocrOperationId = crypto.randomUUID();
+  const rowRevision = crypto.randomUUID();
+  const ocrPayload = {
+    revisionId,
+    ownerId: ALICE,
+    versionId: receipt.materialVersionId,
+    receiptId: ocrSource.receiptId,
+    intakeId: ocrSource.intakeId,
+    originalId: ocrSource.originalId,
+    originalSha256: ocrSource.hash,
+    originalByteLength: 1000,
+    pageCount: 2,
+    operationId: ocrOperationId,
+    grantRevision: "test",
+    sourceHash: ocrSource.hash,
+    rowRevision,
+    state: "complete",
+    createdAt: "2026-11-10T12:00:00.000Z",
+    workDeadline: null,
+    checkpoint: {
+      result: {
+        pages: [{ page: 1, text: "OCR recovered page text about limits." }],
+        draft: { recallQuestions: [] },
+      },
+    },
+  };
+  await f.DB.prepare(
+    "INSERT INTO material_ocr_revisions VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+  )
+    .bind(
+      revisionId,
+      ALICE,
+      receipt.materialVersionId,
+      ocrSource.receiptId,
+      ocrSource.intakeId,
+      ocrSource.originalId,
+      ocrSource.hash,
+      ocrOperationId,
+      ocrSource.hash,
+      "complete",
+      rowRevision,
+      JSON.stringify(ocrPayload),
+    )
+    .run();
+  const afterOcr = await (
+    await f.call(ALICE, "/materials/mine", {
+      headers: {
+        "X-Workbench-Material-Course": "1",
+        "X-Workbench-Material-Details": "1",
+        "X-Workbench-Material-Format": "personal-v1",
+      },
+    })
+  ).json();
+  assert.equal(
+    afterOcr.materials.find(
+      (row) => row.materialVersionId === receipt.materialVersionId,
+    )?.sourceReady,
+    "empty_questions",
+  );
   const preview = await (
     await f.call(
       ALICE,

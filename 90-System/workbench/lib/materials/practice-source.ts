@@ -2,14 +2,20 @@ import type { CourseIdentity } from "../stage2-contracts";
 import type { OwnedMaterial } from "./display";
 import { materialsForCourse } from "./display";
 
-export type PracticeSourceReady = "questions" | "page_text" | "none";
+export type PracticeSourceReady =
+  | "questions"
+  | "page_text"
+  | "empty_questions"
+  | "none";
 export type PracticeSelectMode = "recall" | "drill";
 
 export function practiceSourceReady(
   hasQuestions: boolean,
   hasPageText: boolean,
+  questionAttemptFinished = false,
 ): PracticeSourceReady {
   if (hasQuestions) return "questions";
+  if (questionAttemptFinished) return "empty_questions";
   if (hasPageText) return "page_text";
   return "none";
 }
@@ -19,7 +25,8 @@ export function practiceSourceScore(
   mode: PracticeSelectMode,
 ) {
   if (ready === "questions") return 2;
-  if (ready === "page_text") return mode === "drill" ? 0 : 1;
+  if (ready === "page_text" || ready === "empty_questions")
+    return mode === "drill" ? 0 : 1;
   if (ready === "none") return -1;
   return 0;
 }
@@ -46,7 +53,11 @@ export function preferredPracticeMaterial(
   if (!top) return null;
   if (mode === "drill")
     return top.sourceReady === "questions" ? top : null;
-  if (top.sourceReady !== "questions" && top.sourceReady !== "page_text")
+  if (
+    top.sourceReady !== "questions" &&
+    top.sourceReady !== "page_text" &&
+    top.sourceReady !== "empty_questions"
+  )
     return null;
   return top;
 }
@@ -61,7 +72,9 @@ export function practiceMaterialLabel(
       ? `${name}（没有可提取文字，需补识别）`
       : item.sourceReady === "page_text"
         ? `${name}（有正文，待生成练习题）`
-        : name;
+        : item.sourceReady === "empty_questions"
+          ? `${name}（已识别，无可用练习题）`
+          : name;
   return courseName ? `${courseName} · ${tagged}` : tagged;
 }
 

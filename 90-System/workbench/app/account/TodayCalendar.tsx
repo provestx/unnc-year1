@@ -22,6 +22,7 @@ import {
   type CalendarActivityDay,
 } from "@/lib/learning/calendar-provenance";
 import type { Task } from "@/lib/workbench-types";
+import { locationDefaults, locationHref } from "@/lib/workbench-state.mjs";
 import { ContentLoading } from "../../components/content-loading";
 import "./today-calendar.css";
 
@@ -35,6 +36,7 @@ export type ReviewItem = {
   deferred: boolean;
   deferReason: "overdue" | "capacity" | null;
   scheduled?: boolean;
+  attemptOpen?: boolean;
   scheduledDate?: string;
   taskId?: string;
   legacyStatus?: "verified" | "previous" | "uncertain";
@@ -564,6 +566,21 @@ export function TodayCalendar({
     (item) =>
       item.legacyStatus !== "previous" && item.legacyStatus !== "uncertain",
   );
+  const recallHref = locationHref({
+    ...locationDefaults,
+    view: "practice",
+    mode: "recall",
+  });
+  const monitorHref = locationHref({
+    ...locationDefaults,
+    view: "monitor",
+  });
+  const reviewEmptyNext = (
+    <div className="calendar-review-next">
+      <a href={monitorHref}>去检测</a>
+      <a href={recallHref}>去做回忆练习</a>
+    </div>
+  );
   const renderDays = (days: string[]) =>
     days.map((day) => {
       const bucket = dayBuckets.get(day);
@@ -918,7 +935,11 @@ export function TodayCalendar({
                 disabled={reviewBusy || !firstReview}
                 onClick={() => firstReview && onReview(firstReview)}
               >
-                开始复习
+                {firstReview?.scheduled
+                  ? "继续复测"
+                  : firstReview?.attemptOpen
+                    ? "继续"
+                    : "开始复习"}
               </button>
               <ul className="calendar-items calendar-review-cards">
                 {reviews.map((item) => (
@@ -944,7 +965,13 @@ export function TodayCalendar({
                         reviewTarget?.answerId === item.answerId && (
                           <span>目标复习</span>
                         )}
-                      <span className="calendar-review-label">复习建议</span>
+                      <span className="calendar-review-label">
+                        {item.scheduled
+                          ? "继续复测"
+                          : item.attemptOpen
+                            ? "继续"
+                            : "复习建议"}
+                      </span>
                       <strong>{item.title}</strong>
                       <span>
                         来源：
@@ -1071,11 +1098,17 @@ export function TodayCalendar({
               )}
             </>
           ) : calendar.reviewCoverage === "partial" ? (
-            <p className="calendar-status">
-              记录覆盖不完整，暂未找到可核实的复习建议。
-            </p>
+            <div className="calendar-status calendar-review-empty">
+              <p>记录覆盖不完整，暂未找到可核实的复习建议。</p>
+              <p>可以先去做检测，或去做回忆练习。</p>
+              {reviewEmptyNext}
+            </div>
           ) : (
-            <p className="calendar-status">当天暂无复习建议。</p>
+            <div className="calendar-status calendar-review-empty">
+              <p>当天暂无复习建议。</p>
+              <p>可以先去做检测，或去做回忆练习。</p>
+              {reviewEmptyNext}
+            </div>
           )}
           <div className="calendar-controls">
             {settings}

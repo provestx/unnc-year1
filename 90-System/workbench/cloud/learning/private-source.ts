@@ -758,6 +758,12 @@ export function createD1PrivateLearningSource(
         CASE WHEN EXISTS (
             SELECT 1 FROM material_ocr_revisions ocr
             WHERE ocr.owner_id=r.owner_id AND ocr.version_id=r.version_id AND ocr.state='complete'
+          ) THEN 1
+          WHEN json_type(i.payload,'$.status.generatedQuestions')='object' THEN 1
+          ELSE 0 END hasFinishedQuestionAttempt,
+        CASE WHEN EXISTS (
+            SELECT 1 FROM material_ocr_revisions ocr
+            WHERE ocr.owner_id=r.owner_id AND ocr.version_id=r.version_id AND ocr.state='complete'
               AND EXISTS (
                 SELECT 1 FROM json_each(COALESCE(json_extract(ocr.payload,'$.checkpoint.result.pages'),'[]'))
                 WHERE length(trim(COALESCE(json_extract(value,'$.text'),'')))>0
@@ -891,9 +897,11 @@ export function createD1PrivateLearningSource(
                   sourceReady:
                     Number(row.hasQuestions) === 1
                       ? "questions"
-                      : Number(row.hasPageText) === 1
-                        ? "page_text"
-                        : "none",
+                      : Number(row.hasFinishedQuestionAttempt) === 1
+                        ? "empty_questions"
+                        : Number(row.hasPageText) === 1
+                          ? "page_text"
+                          : "none",
                 }),
               );
               if (!versionIds && result.length === 1000) return result;

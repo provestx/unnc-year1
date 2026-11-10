@@ -228,6 +228,29 @@
   border-radius: 9px;
   background: var(--accent, #f0f5ff);
 }
+.calendar-review-empty p {
+  margin: 0 0 8px;
+}
+.calendar-review-empty p:last-of-type {
+  margin-bottom: 0;
+}
+.calendar-review-next {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.calendar-review-next a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border, #d5dde6);
+  color: var(--primary, #1e3a8a);
+  text-decoration: none;
+  font-weight: 600;
+}
 .calendar-items {
   list-style: none;
   padding: 0;
