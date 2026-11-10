@@ -248,7 +248,8 @@ test("original-only archive with page text exposes understanding pages without r
   const revisionId = crypto.randomUUID();
   const ocrOperationId = crypto.randomUUID();
   const rowRevision = crypto.randomUUID();
-  const ocrPayload = {
+  const ocrPages = [{ page: 1, text: "OCR recovered page text about limits." }];
+  const ocrPayload = (state, checkpoint) => ({
     revisionId,
     ownerId: ALICE,
     versionId: receipt.materialVersionId,
@@ -262,16 +263,25 @@ test("original-only archive with page text exposes understanding pages without r
     grantRevision: "test",
     sourceHash: ocrSource.hash,
     rowRevision,
-    state: "complete",
+    state,
     createdAt: "2026-11-10T12:00:00.000Z",
     workDeadline: null,
-    checkpoint: {
-      result: {
-        pages: [{ page: 1, text: "OCR recovered page text about limits." }],
-        draft: { recallQuestions: [] },
-      },
-    },
-  };
+    checkpoint,
+  });
+  const listedReady = async () =>
+    (
+      await (
+        await f.call(ALICE, "/materials/mine", {
+          headers: {
+            "X-Workbench-Material-Course": "1",
+            "X-Workbench-Material-Details": "1",
+            "X-Workbench-Material-Format": "personal-v1",
+          },
+        })
+      ).json()
+    ).materials.find(
+      (row) => row.materialVersionId === receipt.materialVersionId,
+    )?.sourceReady;
   await f.DB.prepare(
     "INSERT INTO material_ocr_revisions VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
   )
@@ -285,26 +295,60 @@ test("original-only archive with page text exposes understanding pages without r
       ocrSource.hash,
       ocrOperationId,
       ocrSource.hash,
-      "complete",
+      "running",
       rowRevision,
-      JSON.stringify(ocrPayload),
+      JSON.stringify(ocrPayload("running", { result: { pages: ocrPages } })),
     )
     .run();
-  const afterOcr = await (
-    await f.call(ALICE, "/materials/mine", {
-      headers: {
-        "X-Workbench-Material-Course": "1",
-        "X-Workbench-Material-Details": "1",
-        "X-Workbench-Material-Format": "personal-v1",
-      },
-    })
-  ).json();
-  assert.equal(
-    afterOcr.materials.find(
-      (row) => row.materialVersionId === receipt.materialVersionId,
-    )?.sourceReady,
-    "empty_questions",
-  );
+  assert.equal(await listedReady(), "page_text");
+  await f.DB.prepare(
+    "UPDATE material_ocr_revisions SET state=?,payload=? WHERE revision_id=? AND owner_id=?",
+  )
+    .bind(
+      "complete",
+      JSON.stringify(
+        ocrPayload("complete", { result: { pages: ocrPages } }),
+      ),
+      revisionId,
+      ALICE,
+    )
+    .run();
+  assert.equal(await listedReady(), "page_text");
+  await f.DB.prepare(
+    "UPDATE material_ocr_revisions SET payload=? WHERE revision_id=? AND owner_id=?",
+  )
+    .bind(
+      JSON.stringify(
+        ocrPayload("complete", {
+          result: { pages: ocrPages, draft: { recallQuestions: [] } },
+        }),
+      ),
+      revisionId,
+      ALICE,
+    )
+    .run();
+  assert.equal(await listedReady(), "empty_questions");
+  await f.DB.prepare(
+    "UPDATE material_intakes SET payload=json_set(payload,'$.status.modelJob',json(?)) WHERE intake_id=?",
+  )
+    .bind(
+      JSON.stringify({
+        operationId: crypto.randomUUID(),
+        state: "running",
+        intent: "recall_questions",
+        revision: crypto.randomUUID(),
+        attempt: 1,
+      }),
+      ocrSource.intakeId,
+    )
+    .run();
+  assert.equal(await listedReady(), "page_text");
+  await f.DB.prepare(
+    "UPDATE material_intakes SET payload=json_remove(payload,'$.status.modelJob') WHERE intake_id=?",
+  )
+    .bind(ocrSource.intakeId)
+    .run();
+  assert.equal(await listedReady(), "empty_questions");
   const preview = await (
     await f.call(
       ALICE,

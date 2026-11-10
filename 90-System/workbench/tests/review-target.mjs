@@ -545,9 +545,12 @@ test("archived review sessions suppress only their own cycle until restored", as
     reviewBasis: basis,
   };
   const opened = await f.service.open(f.alice, open);
+  assert.equal((await plan(f.alice)).reviews[0].attemptOpen, true);
+  assert.notEqual((await plan(f.bob)).reviews[0].attemptOpen, true);
   const archived = await f.service.archive(f.alice, mutation(opened));
   assert.equal((await plan(f.alice)).reviews.length, 0);
   assert.equal((await plan(f.bob)).reviews[0].answerId, bobBasis.answerId);
+  assert.notEqual((await plan(f.bob)).reviews[0].attemptOpen, true);
   const restored = await f.service.restore(f.alice, mutation(archived));
   assert.deepEqual((await plan(f.alice)).reviews, [
     { ...original[0], attemptOpen: true },

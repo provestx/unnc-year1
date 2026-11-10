@@ -749,25 +749,17 @@ export function createD1PrivateLearningSource(
         l.state lifecycleState,l.revision lifecycleRevision,
         CASE WHEN COALESCE(json_array_length(i.payload,'$.draft.value.recallQuestions'),0)>0
           OR COALESCE(json_array_length(i.payload,'$.status.generatedQuestions.questions'),0)>0
-          OR EXISTS (
-            SELECT 1 FROM material_ocr_revisions ocr
-            WHERE ocr.owner_id=r.owner_id AND ocr.version_id=r.version_id AND ocr.state='complete'
-              AND COALESCE(json_array_length(json_extract(ocr.payload,'$.checkpoint.result.draft.recallQuestions')),0)>0
-          )
+          OR COALESCE(json_array_length(json_extract(ocr.payload,'$.checkpoint.result.draft.recallQuestions')),0)>0
           THEN 1 ELSE 0 END hasQuestions,
-        CASE WHEN EXISTS (
-            SELECT 1 FROM material_ocr_revisions ocr
-            WHERE ocr.owner_id=r.owner_id AND ocr.version_id=r.version_id AND ocr.state='complete'
-          ) THEN 1
-          WHEN json_type(i.payload,'$.status.generatedQuestions')='object' THEN 1
+        CASE WHEN json_extract(i.payload,'$.status.modelJob.intent')='recall_questions'
+          AND json_extract(i.payload,'$.status.modelJob.state') IN ('running','queued')
+          THEN 0
+          WHEN json_type(ocr.payload,'$.checkpoint.result.draft')='object' THEN 1
+          WHEN json_type(i.payload,'$.status.generatedQuestions.questions')='array' THEN 1
           ELSE 0 END hasFinishedQuestionAttempt,
         CASE WHEN EXISTS (
-            SELECT 1 FROM material_ocr_revisions ocr
-            WHERE ocr.owner_id=r.owner_id AND ocr.version_id=r.version_id AND ocr.state='complete'
-              AND EXISTS (
-                SELECT 1 FROM json_each(COALESCE(json_extract(ocr.payload,'$.checkpoint.result.pages'),'[]'))
-                WHERE length(trim(COALESCE(json_extract(value,'$.text'),'')))>0
-              )
+            SELECT 1 FROM json_each(COALESCE(json_extract(ocr.payload,'$.checkpoint.result.pages'),'[]'))
+            WHERE length(trim(COALESCE(json_extract(value,'$.text'),'')))>0
           ) THEN 1
           WHEN json_type(i.payload,'$.emptyPageCount')='integer'
           AND COALESCE(json_array_length(i.payload,'$.pages'),0)
@@ -783,6 +775,7 @@ export function createD1PrivateLearningSource(
         LEFT JOIN workbench_snapshot s ON s.id='private-course:'||c.course_id
         JOIN material_originals o ON o.original_id=r.original_id AND o.owner_id=r.owner_id AND o.intake_id=r.intake_id
         JOIN material_intakes i ON i.intake_id=r.intake_id AND i.owner_id=r.owner_id AND i.state='committed'
+        LEFT JOIN material_ocr_revisions ocr ON ocr.owner_id=r.owner_id AND ocr.version_id=r.version_id AND ocr.state='complete'
         LEFT JOIN material_display_names n ON n.owner_id=r.owner_id AND n.version_id=r.version_id
         LEFT JOIN material_lifecycle l ON l.owner_id=r.owner_id AND l.version_id=r.version_id
         WHERE r.owner_id=? AND r.version_id IS NOT NULL AND r.committed_at IS NOT NULL AND r.revoked_at IS NULL
