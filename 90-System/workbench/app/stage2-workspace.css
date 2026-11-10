@@ -1,3 +1,5 @@
+@import "./study-atelier.css";
+
 .stage2-workspace {
   margin: 0 0 28px;
   min-width: 0;
@@ -691,4 +693,86 @@
 
 .material-actions-card {
   z-index: 100;
+  border-color: var(--atelier-rule, var(--border));
+  border-radius: var(--atelier-radius, 16px);
+  background: color-mix(in srgb, var(--card) 92%, var(--academic-ice));
+}
+.material-actions-card header p {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--academic-muted, var(--muted-foreground));
+}
+.material-actions-card h3 {
+  font-size: 22px;
+  font-weight: 650;
+}
+.material-actions-card header button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.material-fixed-actions button,
+.material-open-action {
+  border-color: var(--atelier-rule, var(--border));
+  border-radius: 12px;
+  background: var(--card);
+  min-height: 46px;
+}
+.stage2-workspace:not([data-presentation="home"]) .practice-root-entry {
+  border-color: var(--atelier-rule, var(--border));
+  border-radius: var(--atelier-radius, 16px);
+  background: var(--atelier-inset, var(--card));
+  box-shadow: var(--atelier-lift, var(--shadow-paper));
+  padding: 24px;
+}
+.stage2-workspace:not([data-presentation="home"]) .practice-root-entry h2 {
+  font-size: 24px;
+  font-weight: 650;
+}
+.stage2-workspace:not([data-presentation="home"]) .practice-root-picker {
+  gap: 6px;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: var(--academic-muted, var(--muted-foreground));
+}
+.stage2-workspace:not([data-presentation="home"]) .practice-root-picker select,
+.stage2-workspace:not([data-presentation="home"])
+  .practice-root-picker
+  input[type="search"] {
+  min-height: 48px;
+  border-color: var(--atelier-rule, var(--border));
+  border-radius: 12px;
+  background-color: var(--card);
+  color: var(--foreground);
+  font-size: 15px;
+  letter-spacing: 0;
+}
+.stage2-workspace:not([data-presentation="home"]) .material-library-heading h3 {
+  font-size: 20px;
+  font-weight: 650;
+}
+.stage2-workspace:not([data-presentation="home"]) .practice-picker-empty,
+.stage2-workspace:not([data-presentation="home"]) .stage2-empty-action {
+  border: 1px solid var(--atelier-rule, var(--border));
+  border-radius: var(--atelier-radius, 16px);
+  background: var(--atelier-inset, var(--card));
+  padding: 20px;
+}
+.stage2-workspace:not([data-presentation="home"]) .learning-preparation-state,
+.stage2-workspace:not([data-presentation="home"]) .learning-preparation-notice,
+.stage2-workspace:not([data-presentation="home"]) .learning-preparation-ready {
+  border-color: var(--atelier-rule, var(--border));
+  border-radius: var(--atelier-radius, 16px);
+  background: var(--atelier-inset, var(--card));
+}
+.learning-preparation-state,
+.learning-preparation-notice,
+.learning-preparation-ready {
+  border-color: var(--atelier-rule, var(--border));
+  border-radius: var(--atelier-radius, 16px);
+}
+.learning-preparation-ocr {
+  padding-top: 18px;
 }

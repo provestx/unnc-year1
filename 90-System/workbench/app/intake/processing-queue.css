@@ -1,3 +1,5 @@
+@import "../study-atelier.css";
+
 .processing-queue {
   display: grid;
   gap: 20px;
@@ -845,4 +847,59 @@
 }
 .processing-review-footer .intake-actions > .intake-primary {
   flex: 0 1 240px;
+}
+
+.processing-intro {
+  border-color: var(--atelier-rule, var(--border));
+  border-radius: var(--atelier-radius, 16px);
+  background: var(--atelier-inset, var(--card));
+  box-shadow: var(--atelier-lift, var(--shadow-paper));
+}
+.processing-intro h2 {
+  font-weight: 650;
+}
+.processing-summary {
+  border-color: var(--atelier-rule, var(--border));
+  border-radius: var(--atelier-radius, 16px);
+  background: var(--atelier-inset, var(--card));
+}
+.processing-summary strong {
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  color: var(--academic-ink, var(--foreground));
+}
+.processing-summary span {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+}
+.processing-item {
+  border-color: var(--atelier-rule, var(--border));
+  border-radius: var(--atelier-radius, 16px);
+  border-left-width: 3px;
+  animation-duration: 220ms;
+}
+.processing-group[data-group="current"] .processing-item {
+  border-left: var(--atelier-track, 3px solid var(--primary));
+}
+.processing-state {
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.processing-empty {
+  border: 1px solid var(--atelier-rule, var(--border));
+  border-radius: var(--atelier-radius, 16px);
+  background: var(--atelier-inset, var(--card));
+  padding: 48px 24px;
+}
+.processing-next-card {
+  border-color: var(--atelier-rule, var(--border));
+  border-radius: var(--atelier-radius, 16px);
+  background: var(--atelier-inset, var(--card));
+  border-left: var(--atelier-track, 3px solid var(--primary));
+}
+.processing-toolbar label {
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  color: var(--academic-muted, var(--muted-foreground));
 }

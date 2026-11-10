@@ -1,3 +1,5 @@
+@import "../study-atelier.css";
+
 .material-understanding {
   margin-block: 20px;
   min-width: 0;
@@ -227,4 +229,40 @@
 }
 .understanding-content {
   overflow-wrap: anywhere;
+}
+
+.understanding-content > h3 {
+  font-size: 1.2rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+.understanding-empty-next,
+.understanding-result,
+.understanding-example,
+.understanding-question,
+.understanding-excerpt,
+.understanding-read-state {
+  border-color: var(--atelier-rule, var(--border));
+  border-radius: var(--atelier-radius, 16px);
+}
+.understanding-read-state,
+.understanding-result {
+  border-left: var(--atelier-track, 3px solid var(--academic-primary));
+}
+.understanding-empty-next {
+  background: var(--atelier-inset, var(--card));
+  text-align: center;
+}
+.understanding-help > summary {
+  letter-spacing: 0.01em;
+}
+.understanding-content textarea,
+.understanding-content select {
+  border-color: var(--atelier-rule, var(--border));
+  border-radius: 10px;
+  background: var(--card);
+}
+.understanding-source,
+.understanding-used-source blockquote {
+  border-left-color: var(--academic-primary);
 }
