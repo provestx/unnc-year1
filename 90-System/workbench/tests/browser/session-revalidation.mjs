@@ -142,9 +142,7 @@ async function login(page, username) {
   await page.getByLabel("密码", { exact: true }).fill(credentials[username]);
   await page.getByRole("button", { name: "进入工作台", exact: true }).click();
   await page
-    .locator(
-      ".page-heading:visible, .today-workspace:visible, .retired-feature-note:visible",
-    )
+    .locator(".page-heading:visible, .today-workspace:visible")
     .first()
     .waitFor();
 }
@@ -502,11 +500,19 @@ async function heldAuth(page, milliseconds) {
       }
       const response = await route.fetch(),
         body = await response.json();
-      result = { status: response.status(), account: body.account?.username };
+      // A silent retry can share this hold: keep the aborted flag from the
+      // timed-out request while recording the fresh cookie-backed response.
+      result = {
+        ...(result || {}),
+        status: response.status(),
+        account: body.account?.username,
+      };
       await route.fulfill({ response });
     } catch (caught) {
       const message = String(caught?.message || caught);
-      if (!/abort|canceled|cancelled|closed/i.test(message)) error = caught;
+      if (/abort|canceled|cancelled|closed/i.test(message))
+        result = { ...(result || {}), aborted: true };
+      else error = caught;
     } finally {
       inflight--;
       if (released && inflight === 0) completed();
