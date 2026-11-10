@@ -3,6 +3,10 @@ import { understandingHasExcerpt } from "../../lib/learning/understanding";
 import { learningEvidence } from "../../lib/learning/evidence";
 import type { OwnedMaterial } from "../../lib/materials/display";
 import type { CourseMonitoring } from "../../lib/learning/monitor";
+import {
+  projectMasteryDashboard,
+  type MasteryDashboard,
+} from "../../lib/learning/dashboard";
 import { reviewTime } from "../../lib/learning/review";
 import { reviewOperationId } from "../../lib/learning/review-identity";
 import { taskDuePresentation } from "../../lib/task-due-time.mjs";
@@ -1781,6 +1785,61 @@ export class PrivateLearningService {
       materialsLimited: library.length > 100,
       updatedAt: this.now(),
     };
+  }
+  async readMasteryDashboard(
+    principal: TrustedPrincipal,
+    librarySource:
+      readonly OwnedMaterial[] | (() => Promise<readonly OwnedMaterial[]>),
+    courseId?: string,
+  ): Promise<MasteryDashboard> {
+    const ownerId = await this.actor(principal);
+    if (courseId && !uuid.safeParse(courseId).success)
+      throw new LearningError("INVALID_INPUT", 422);
+    if (
+      !this.deps.repository.dashboardAnswerFacts ||
+      !this.deps.repository.dashboardQuestionCounts
+    )
+      throw new LearningError("UNAVAILABLE", 503);
+    const [answerRows, library, questionRows] = await Promise.all([
+      Promise.resolve().then(() =>
+        this.deps.repository.dashboardAnswerFacts!(ownerId),
+      ),
+      Promise.resolve().then(() =>
+        typeof librarySource === "function" ? librarySource() : librarySource,
+      ),
+      Promise.resolve().then(() =>
+        this.deps.repository.dashboardQuestionCounts!(ownerId),
+      ),
+    ]);
+    if (answerRows.facts.some((fact) => fact.ownerId !== ownerId))
+      throw new LearningError("FORBIDDEN", 403, false, false, {
+        reason: "session-owner-mismatch",
+      });
+    const questionCount = new Map(
+      questionRows.map((row) => [row.materialVersionId, row.questionCount]),
+    );
+    const chosen = library
+      .filter((material) => (courseId ? material.courseId === courseId : true))
+      .slice(0, 100)
+      .map((material) => ({
+        materialVersionId: material.materialVersionId,
+        title: material.displayName ?? material.filename,
+        courseId: material.courseId ?? null,
+        sourceReady: material.sourceReady ?? null,
+        questionCount: questionCount.get(material.materialVersionId) ?? null,
+      }));
+    const allowed = new Set(chosen.map((row) => row.materialVersionId));
+    await this.actor(principal);
+    return projectMasteryDashboard({
+      ownerId,
+      materials: chosen.sort((a, b) => a.title.localeCompare(b.title)),
+      facts: answerRows.facts.filter((fact) =>
+        allowed.has(fact.materialVersionId),
+      ),
+      factsLimited: answerRows.limited,
+      materialsLimited: library.length > 100,
+      updatedAt: this.now(),
+    });
   }
   async reviewSelection(principal: TrustedPrincipal, answerId: string) {
     const ownerId = await this.actor(principal);

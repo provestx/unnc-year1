@@ -2911,6 +2911,13 @@ function WorkbenchContent() {
                             materialVersionId,
                           )
                         }
+                        onDrill={(materialVersionId) =>
+                          openNativePractice(
+                            undefined,
+                            "drill",
+                            materialVersionId,
+                          )
+                        }
                         onReport={(sessionId, answerId) =>
                           openGradingReport(sessionId, undefined, answerId)
                         }

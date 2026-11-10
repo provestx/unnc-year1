@@ -1,6 +1,7 @@
 // Actual monitor and catalog loaders against a local synthetic server.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import http from "node:http";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -41,11 +42,9 @@ const server = http.createServer((req, res) => {
     return res.end(bundle.outputFiles[0].contents);
   }
   if (
-    [
-      "/fake-history",
-      "/api/local/v2/learning/monitor",
-      "/api/local/v2/courses",
-    ].includes(req.url)
+    req.url === "/fake-history" ||
+    req.url?.startsWith("/api/local/v2/learning/dashboard") ||
+    req.url === "/api/local/v2/courses"
   ) {
     calls.push(req.url);
     if (req.url !== "/fake-history")
@@ -74,7 +73,7 @@ const server = http.createServer((req, res) => {
             ],
           }),
         );
-      } else if (req.url.endsWith("monitor")) {
+      } else if (req.url.includes("/learning/dashboard")) {
         if (monitorScope !== "missing") {
           res.setHeader(
             "X-Workbench-Read-Owner",
@@ -87,14 +86,51 @@ const server = http.createServer((req, res) => {
             monitorScope === "grant" ? "wrong" : "grant1",
           );
         }
+        const idle = (key) => ({
+          key,
+          nextDate: null,
+          overdue: false,
+          attemptCount: 0,
+          questionCount: key === "questions" ? 2 : 0,
+          correct: 0,
+          wrong: 0,
+          unknown: 0,
+          accuracy: null,
+          lastAnsweredAt: null,
+          status: key === "questions" ? "done" : "idle",
+          sessionId: null,
+        });
         res.end(
           JSON.stringify({
             contractVersion: "unnc-stage2-v1",
-            monitor: {
-              materials: [],
-              historyLimited: false,
+            dashboard: {
+              overview: {
+                overdueTaskCount: 0,
+                overallAccuracy: null,
+                notStartedMaterialCount: 1,
+                materialCount: 1,
+                dueTodayCount: 0,
+              },
+              materials: [
+                {
+                  materialVersionId: "33333333-3333-4333-8333-333333333333",
+                  title: "Synthetic.pdf",
+                  courseId: "22222222-2222-4222-8222-222222222222",
+                  sourceReady: "questions",
+                  cells: [
+                    "understand",
+                    "check",
+                    "followup",
+                    "review",
+                    "recall",
+                    "questions",
+                  ].map(idle),
+                },
+              ],
+              factsLimited: false,
               materialsLimited: false,
               updatedAt: "2026-11-04T00:00:00Z",
+              today: "2026-11-04",
             },
           }),
         );
@@ -106,7 +142,11 @@ const server = http.createServer((req, res) => {
 });
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const browser = await chromium.launch({
-  executablePath: process.env.CHROMIUM_EXECUTABLE || chromium.executablePath(),
+  executablePath:
+    process.env.CHROMIUM_EXECUTABLE ||
+    (fs.existsSync("/usr/bin/chromium")
+      ? "/usr/bin/chromium"
+      : "/usr/bin/google-chrome"),
   args: ["--no-sandbox"],
   headless: true,
 });
@@ -130,7 +170,10 @@ test(
     assert.equal(maxActive, 1);
     assert.deepEqual(scopedHeaders, ["1", "1"]);
     assert.equal(calls.filter((x) => x === "/fake-history").length, 1);
-    assert.equal(calls.filter((x) => x.endsWith("/monitor")).length, 1);
+    assert.equal(
+      calls.filter((x) => x.includes("/learning/dashboard")).length,
+      1,
+    );
     assert.equal(calls.filter((x) => x.endsWith("/courses")).length, 1);
     await page.getByRole("button", { name: "open" }).click();
     await page.getByText("SYN · Synthetic course").waitFor();
@@ -182,7 +225,7 @@ test(
       monitorScope = mode;
       calls.length = 0;
       await page.goto(origin);
-      while (!calls.some((x) => x.endsWith("/monitor")))
+      while (!calls.some((x) => x.includes("/learning/dashboard")))
         await new Promise((resolve) => setTimeout(resolve, 50));
       await page.waitForTimeout(300);
       await page.getByRole("button", { name: "open" }).click();

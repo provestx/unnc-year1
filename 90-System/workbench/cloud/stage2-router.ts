@@ -897,6 +897,19 @@ async function dispatch(
         ),
       });
     }
+    if (path.endsWith("/dashboard")) {
+      const input = query(
+        url,
+        z.object({ courseId: uuid.optional() }).strict(),
+      );
+      return learningJson({
+        dashboard: await learning.readMasteryDashboard(
+          principal,
+          () => requireAdapter(adapters.materialLibrary)(principal),
+          input.courseId,
+        ),
+      });
+    }
     if (path.endsWith("/schedule-review")) {
       const library = await requireAdapter(adapters.materialLibrary)(principal);
       const input = await learning.reviewTaskInput(

@@ -543,6 +543,13 @@ export interface LearningRepository {
     ownerId: string,
     limit: number,
   ): Promise<readonly LearningSession[]>;
+  dashboardAnswerFacts?(ownerId: string): Promise<{
+    facts: readonly import("./dashboard").DashboardAnswerFact[];
+    limited: boolean;
+  }>;
+  dashboardQuestionCounts?(
+    ownerId: string,
+  ): Promise<readonly { materialVersionId: string; questionCount: number }[]>;
   session(ownerId: string, sessionId: string): Promise<LearningSession | null>;
   history(
     ownerId: string,
