@@ -1460,6 +1460,70 @@ test("new Luna question without independent zero-send proof retains its reservat
   assert.equal(sends, 1);
 });
 
+test("DeepSeek preserves an old unknown question operation across early failure and provider mismatch", async (t) => {
+  const f = await fixture(t);
+  const input = { ...f.intake, generationIntent: "recall_questions" };
+  const key = `execution.${f.resolved.actor.accountId}.${input.operationId}`;
+  const saved = JSON.stringify({
+    requestHash: "a".repeat(64),
+    actorHash: await api.modelActorHash(f.resolved.actor),
+    attemptId: f.resolved.attemptId,
+    state: "unknown",
+  });
+  assert.equal(await f.store.compareAndSwap(key, null, saved), true);
+  let calls = 0;
+  const opts = f.options();
+  const overrides = {
+    templates: { ...opts.templates, intakeRecall: "domain-intake_draft" },
+    execution: {
+      ...opts.execution,
+      transport: async () => {
+        calls++;
+        throw new Error("must not send");
+      },
+    },
+  };
+  const interrupted = f.bridge({
+    ...overrides,
+    resolveIntake: async () => {
+      throw new api.ModelNotSentError();
+    },
+  });
+  await assert.rejects(
+    interrupted.draftProvider.classify(input),
+    (error) =>
+      error.code === "UNAVAILABLE" && !(error instanceof api.ModelNotSentError),
+  );
+  const resumed = f.bridge({
+    ...overrides,
+    resolveIntake: async () => ({
+      ...f.resolved,
+      committedQuestionGeneration: true,
+    }),
+  });
+  await assert.rejects(
+    resumed.draftProvider.classify(input),
+    (error) => error.code === "UNAVAILABLE" && error.retryable,
+  );
+  assert.equal(await f.store.read(key), saved);
+  assert.equal(calls, 0);
+});
+
+test("capture-only scan recovery never reports a local source failure as unsent", async (t) => {
+  const f = await fixture(t);
+  const pair = f.bridge({
+    resolveIntake: async () => {
+      throw new api.ModelNotSentError();
+    },
+  });
+  await assert.rejects(
+    pair.draftProvider.recoverCaptured(f.intake),
+    (error) =>
+      error.code === "UNAVAILABLE" && !(error instanceof api.ModelNotSentError),
+  );
+  assert.equal(f.sends(), 0);
+});
+
 test("old Luna question operation keeps its original request hash and is never resent", async (t) => {
   const f = await fixture(t),
     e = clone(evidence),
@@ -1579,7 +1643,7 @@ test("old Luna question operation keeps its original request hash and is never r
   });
   await assert.rejects(
     () => racing.draftProvider.classify(input),
-    (error) => error.code === "IDEMPOTENCY_CONFLICT",
+    (error) => error.code === "UNAVAILABLE" && error.retryable,
   );
   assert.equal(await f.store.read(key), saved);
   assert.equal(sends, 0);

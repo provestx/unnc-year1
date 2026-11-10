@@ -433,8 +433,11 @@ function bridge(
         ? ("approved_live" as const)
         : ("synthetic" as const),
     async classify(raw: DraftInput, capturedOnly = false) {
-      let executionEntered = false;
+      // Capture-only recovery can refer to a previously sent request even
+      // when source authorization or preparation fails before the store read.
+      let executionEntered = capturedOnly;
       let executorInvoked = false;
+      let recallOperation = false;
       try {
         // Do not infer a prior operation was unsent from malformed or
         // unpreparable input. Inspect only an own data property, never a getter.
@@ -442,10 +445,11 @@ function bridge(
           raw &&
           typeof raw === "object" &&
           Object.getOwnPropertyDescriptor(raw, "generationIntent")?.value ===
-            "recall_questions" &&
-          modelProofProvider(options.authority) === "openai"
-        )
+            "recall_questions"
+        ) {
+          recallOperation = true;
           executionEntered = true;
+        }
         dataRecord(raw, [
           "intakeId",
           "extractedPages",
@@ -773,6 +777,13 @@ function bridge(
       } catch (error) {
         // A resumed operation may already have sent. A pre-executor failure
         // cannot issue an unsent proof for it; retain executor proofs as-is.
+        if (
+          recallOperation &&
+          executionEntered &&
+          error instanceof IntakeError &&
+          error.code === "IDEMPOTENCY_CONFLICT"
+        )
+          throw new IntakeError("UNAVAILABLE", 503, true);
         if (
           executionEntered &&
           !executorInvoked &&

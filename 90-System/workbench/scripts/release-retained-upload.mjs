@@ -160,6 +160,16 @@ export async function serializeRetained({
   if (typeof prepareRangeBrowser !== "boolean")
     throw new Error("Range browser preparation unavailable");
   if (!/^[a-f0-9]{40}$/.test(sha ?? "")) throw new Error("Missing release SHA");
+  // A provider switch without its inherited secret disables all AI routes.
+  // Inspect the binding inventory only; never read or print its value.
+  if (
+    !prepareRangeBrowser &&
+    !validation &&
+    !active?.version?.resources?.bindings?.some(
+      ({ name, type }) => name === "GRADER_API_KEY" && type === "secret_text",
+    )
+  )
+    throw new Error("DeepSeek secret binding GRADER_API_KEY is unavailable");
   const input = JSON.parse(fs.readFileSync(configPath, "utf8"));
   // `versions upload` cannot build or roll out Containers. Refuse rather than
   // silently discarding a candidate's container declarations or migrations.
@@ -290,6 +300,7 @@ export async function serializeRetained({
       addEmailBinding,
       emailRecipient,
       preserveMaintenance,
+      forceDeepSeek: !prepareRangeBrowser && !validation,
     });
     metadata.keep_bindings = [
       "plain_text",
@@ -406,6 +417,7 @@ export async function uploadRetained({
           addEmailBinding,
           emailRecipient,
           preserveMaintenance,
+          forceDeepSeek: true,
         }).valid)
   )
     throw new Error("Uploaded candidate configuration did not read back");

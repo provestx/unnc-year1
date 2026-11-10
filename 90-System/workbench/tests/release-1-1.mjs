@@ -831,15 +831,18 @@ test("real Wrangler serialization retains assets and inherits every existing bin
         if (++reads < 3) throw missingCandidate();
         return {
           resources: {
-            bindings: active.version.resources.bindings.map((row) =>
-              Object.hasOwn(releaseVariables, row.name)
-                ? {
-                    name: row.name,
-                    type: "plain_text",
-                    text: releaseVariables[row.name],
-                  }
-                : row,
-            ),
+            bindings: [
+              ...active.version.resources.bindings.map((row) =>
+                Object.hasOwn(releaseVariables, row.name)
+                  ? {
+                      name: row.name,
+                      type: "plain_text",
+                      text: releaseVariables[row.name],
+                    }
+                  : row,
+              ),
+              { name: "MODEL_PROVIDER", type: "plain_text", text: "deepseek" },
+            ],
             script_runtime: { assets: { run_worker_first: true } },
           },
         };
@@ -860,6 +863,7 @@ test("real Wrangler serialization retains assets and inherits every existing bin
           type: "plain_text",
           text,
         })),
+        { name: "MODEL_PROVIDER", type: "plain_text", text: "deepseek" },
       ]);
       assert.equal(JSON.stringify(metadata).includes("LOCAL_FIXTURE"), false);
       return { id: candidateId };
@@ -946,6 +950,11 @@ test("real retained upload prepares a closed browser binding and verifies readba
             ),
             browser,
             flag,
+            ...[
+              "LARGE_UPLOADS_ENABLED",
+              "LARGE_OFFICE_UPLOADS_ENABLED",
+              "LARGE_IMAGE_UPLOADS_ENABLED",
+            ].map((name) => ({ name, type: "plain_text", text: "false" })),
             versionMetadata,
           ],
           script_runtime: { assets: { run_worker_first: true } },
@@ -1265,6 +1274,7 @@ test("email opt-in serializes only the approved sender and synthetic test recipi
             ),
             email,
             from,
+            { name: "MODEL_PROVIDER", type: "plain_text", text: "deepseek" },
           ],
           script_runtime: { assets: { run_worker_first: true } },
         },

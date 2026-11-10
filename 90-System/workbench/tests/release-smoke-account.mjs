@@ -10,9 +10,76 @@ import {
   SMOKE_KEY,
 } from "../scripts/release-smoke-account.mjs";
 import {
+  bindingDeclarations,
   candidateConfiguration,
   releaseVariables,
 } from "../scripts/release-candidate-config.mjs";
+import { serializeRetained } from "../scripts/release-retained-upload.mjs";
+
+test("ordinary DeepSeek release refuses a missing secret before upload preparation", async () => {
+  let called = false;
+  const active = {
+    version: {
+      resources: {
+        bindings: [
+          { name: "MODEL_PROVIDER", type: "plain_text", text: "openai" },
+        ],
+      },
+    },
+  };
+  await assert.rejects(
+    serializeRetained({
+      active,
+      sha: "a".repeat(40),
+      run: async () => {
+        called = true;
+      },
+    }),
+    /DeepSeek secret binding GRADER_API_KEY is unavailable/,
+  );
+  assert.equal(called, false);
+});
+
+test("DeepSeek switch changes only provider and verifies the selected value", () => {
+  const bindings = [
+    { name: "MODEL_PROVIDER", type: "plain_text", text: "openai" },
+    { name: "GRADER_API_KEY", type: "secret_text" },
+    { name: "OTHER_SETTING", type: "plain_text", text: "retained" },
+    ...Object.entries(releaseVariables)
+      .filter(([name]) => name !== "MODEL_PROVIDER")
+      .map(([name, text]) => ({ name, type: "plain_text", text })),
+  ];
+  const declarations = bindingDeclarations(bindings, { forceDeepSeek: true });
+  assert.deepEqual(
+    declarations.find((row) => row.name === "MODEL_PROVIDER"),
+    { name: "MODEL_PROVIDER", type: "plain_text", text: "deepseek" },
+  );
+  assert.deepEqual(
+    declarations.find((row) => row.name === "GRADER_API_KEY"),
+    { name: "GRADER_API_KEY", type: "inherit" },
+  );
+  const version = (rows) => ({
+    resources: {
+      bindings: rows,
+      script_runtime: { assets: { run_worker_first: true } },
+    },
+  });
+  const current = version(bindings);
+  const candidate = version(
+    bindings.map((row) =>
+      row.name === "MODEL_PROVIDER" ? { ...row, text: "deepseek" } : row,
+    ),
+  );
+  assert.equal(
+    candidateConfiguration(current, candidate, { forceDeepSeek: true }).valid,
+    true,
+  );
+  assert.equal(
+    candidateConfiguration(current, current, { forceDeepSeek: true }).valid,
+    false,
+  );
+  assert.equal(candidateConfiguration(current, current).valid, true);
+});
 
 test("temporary smoke account retires safely in actual D1, including lost write responses", async (t) => {
   const originalEnv = { ...process.env };

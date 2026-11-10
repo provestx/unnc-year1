@@ -103,9 +103,16 @@ export const bindingStructure = (version) =>
   version.resources.bindings
     .map(({ name, type }) => ({ name, type }))
     .sort((a, b) => a.name.localeCompare(b.name));
-export const requiredFlags = (version, { preserveMaintenance = false } = {}) =>
+const selectedVariables = (forceDeepSeek) =>
+  forceDeepSeek
+    ? { ...releaseVariables, MODEL_PROVIDER: "deepseek" }
+    : releaseVariables;
+export const requiredFlags = (
+  version,
+  { preserveMaintenance = false, forceDeepSeek = false } = {},
+) =>
   Object.fromEntries(
-    Object.entries(releaseVariables)
+    Object.entries(selectedVariables(forceDeepSeek))
       .filter(
         ([name]) =>
           !preserveMaintenance || name !== "STAGE2_MAINTENANCE_ENABLED",
@@ -127,15 +134,21 @@ export const requiredFlags = (version, { preserveMaintenance = false } = {}) =>
 const emailSender = "noreply@unncstudy.online";
 export function bindingDeclarations(
   structure,
-  { addEmailBinding = false, emailRecipient, preserveMaintenance = false } = {},
+  {
+    addEmailBinding = false,
+    emailRecipient,
+    preserveMaintenance = false,
+    forceDeepSeek = false,
+  } = {},
 ) {
+  const variables = selectedVariables(forceDeepSeek);
   const overrides = preserveMaintenance
     ? Object.fromEntries(
-        Object.entries(releaseVariables).filter(
+        Object.entries(variables).filter(
           ([name]) => name !== "STAGE2_MAINTENANCE_ENABLED",
         ),
       )
-    : releaseVariables;
+    : variables;
   if (preserveMaintenance) {
     const row = structure.find(
       ({ name }) => name === "STAGE2_MAINTENANCE_ENABLED",
@@ -236,11 +249,17 @@ function resourceValues(version) {
 export function candidateConfiguration(
   before,
   candidate,
-  { addEmailBinding = false, emailRecipient, preserveMaintenance = false } = {},
+  {
+    addEmailBinding = false,
+    emailRecipient,
+    preserveMaintenance = false,
+    forceDeepSeek = false,
+  } = {},
 ) {
+  const variables = selectedVariables(forceDeepSeek);
   const inherited = (version) =>
     bindingStructure(version).filter(
-      ({ name }) => !Object.hasOwn(releaseVariables, name),
+      ({ name }) => !Object.hasOwn(variables, name),
     );
   const assets = (version) => version.resources.script_runtime.assets;
   const retained = (version) =>
@@ -252,7 +271,10 @@ export function candidateConfiguration(
   const unique = (version) =>
     new Set(version.resources.bindings.map(({ name }) => name)).size ===
     version.resources.bindings.length;
-  const flags = requiredFlags(candidate, { preserveMaintenance });
+  const flags = requiredFlags(candidate, {
+    preserveMaintenance,
+    forceDeepSeek,
+  });
   const maintenance = (version) =>
     version.resources.bindings.find(
       (row) => row.name === "STAGE2_MAINTENANCE_ENABLED",
@@ -315,7 +337,7 @@ export function candidateConfiguration(
       ...(!addedEmailNames.has("EMAIL_FROM") && {
         from: fromValue && { type: fromValue.type, text: fromValue.text },
       }),
-      ...(!Object.hasOwn(releaseVariables, "EMAIL_VERIFICATION_ENABLED") && {
+      ...(!Object.hasOwn(variables, "EMAIL_VERIFICATION_ENABLED") && {
         enabled: enabled && { type: enabled.type, text: enabled.text },
       }),
     };
@@ -337,7 +359,7 @@ export function candidateConfiguration(
       .filter(
         ({ name, type }) =>
           type === "plain_text" &&
-          !Object.hasOwn(releaseVariables, name) &&
+          !Object.hasOwn(variables, name) &&
           !addedEmailNames.has(name),
       )
       .map(({ name, text }) => ({ name, text }))
@@ -362,12 +384,12 @@ export function candidateConfiguration(
       inheritedEmailUnchanged,
     intentionalAdded: bindingStructure(candidate).filter(
       ({ name }) =>
-        Object.hasOwn(releaseVariables, name) &&
+        Object.hasOwn(variables, name) &&
         !before.resources.bindings.some((row) => row.name === name),
     ),
     intentionalOverridden: bindingStructure(candidate).filter(
       ({ name }) =>
-        Object.hasOwn(releaseVariables, name) &&
+        Object.hasOwn(variables, name) &&
         before.resources.bindings.some((row) => row.name === name),
     ),
     retainedAssetSettingsPreserved:
