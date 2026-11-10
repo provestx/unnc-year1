@@ -16,7 +16,6 @@ const NEW_PAGE_TEXT = `CASE WHEN json_type(payload,'$.emptyPageCount')='integer'
   AND COALESCE(json_array_length(payload,'$.pages'),0)
     > CAST(json_extract(payload,'$.emptyPageCount') AS INTEGER)
   THEN 1
-  WHEN json_type(payload,'$.emptyPageCount')='integer' THEN 0
   WHEN EXISTS (
     SELECT 1 FROM json_each(COALESCE(json_extract(payload,'$.pages'),'[]'))
     WHERE length(trim(COALESCE(json_extract(value,'$.text'),'')))>0
@@ -55,6 +54,10 @@ function measureSql(sql, rows, repeats = 8) {
   return { ms, last };
 }
 
+function hasPageText(sql, row) {
+  return measureSql(sql, [row], 1).last[0].hasPageText;
+}
+
 test("library hasPageText uses emptyPageCount without scanning page bodies", () => {
   const pages = Array.from({ length: 450 }, (_, index) =>
     index % 17 === 0 ? `page ${index + 1} synthetic` : " ",
@@ -66,19 +69,35 @@ test("library hasPageText uses emptyPageCount without scanning page bodies", () 
     80,
   );
   const emptyMissing = payload(Array.from({ length: 80 }, () => "  "));
-  assert.equal(
-    measureSql(NEW_PAGE_TEXT, [withCount], 1).last[0].hasPageText,
-    1,
+  const emptyArray = payload([], 0);
+  const nullCount = JSON.stringify({
+    pages: pages.map((text, index) => ({ page: index + 1, text })),
+    emptyPageCount: null,
+  });
+  const staleOcr = payload(
+    Array.from({ length: 12 }, (_, index) =>
+      index < 3 ? "" : `ocr page ${index + 1}`,
+    ),
+    12,
   );
-  assert.equal(measureSql(NEW_PAGE_TEXT, [empty], 1).last[0].hasPageText, 0);
-  assert.equal(
-    measureSql(NEW_PAGE_TEXT, [emptyMissing], 1).last[0].hasPageText,
-    0,
-  );
-  assert.equal(
-    measureSql(OLD_PAGE_TEXT, [withCount], 1).last[0].hasPageText,
-    1,
-  );
+  const spaceOnly = payload(["  ", " ", ""], 3);
+  const newlineOnly = payload(["\n"], 1);
+  assert.equal(hasPageText(NEW_PAGE_TEXT, withCount), 1);
+  assert.equal(hasPageText(NEW_PAGE_TEXT, empty), 0);
+  assert.equal(hasPageText(NEW_PAGE_TEXT, emptyMissing), 0);
+  assert.equal(hasPageText(NEW_PAGE_TEXT, emptyArray), 0);
+  assert.equal(hasPageText(NEW_PAGE_TEXT, nullCount), 1);
+  assert.equal(hasPageText(OLD_PAGE_TEXT, nullCount), 1);
+  assert.equal(hasPageText(NEW_PAGE_TEXT, staleOcr), 1);
+  assert.equal(hasPageText(OLD_PAGE_TEXT, staleOcr), 1);
+  assert.equal(hasPageText(NEW_PAGE_TEXT, spaceOnly), 0);
+  assert.equal(hasPageText(OLD_PAGE_TEXT, spaceOnly), 0);
+  // SQLite trim() drops spaces only; a newline-only page stays "present" in
+  // json_each. emptyPageCount uses JS trim, so the fast path must not treat
+  // count===length as empty.
+  assert.equal(hasPageText(NEW_PAGE_TEXT, newlineOnly), 1);
+  assert.equal(hasPageText(OLD_PAGE_TEXT, newlineOnly), 1);
+  assert.equal(hasPageText(OLD_PAGE_TEXT, withCount), 1);
   const old = measureSql(OLD_PAGE_TEXT, Array.from({ length: 4 }, () => withCount));
   const next = measureSql(NEW_PAGE_TEXT, Array.from({ length: 4 }, () => withCount));
   const fallback = measureSql(

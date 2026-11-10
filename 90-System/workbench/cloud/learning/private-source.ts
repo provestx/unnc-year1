@@ -740,7 +740,6 @@ export function createD1PrivateLearningSource(
           AND COALESCE(json_array_length(i.payload,'$.pages'),0)
             > CAST(json_extract(i.payload,'$.emptyPageCount') AS INTEGER)
           THEN 1
-          WHEN json_type(i.payload,'$.emptyPageCount')='integer' THEN 0
           WHEN EXISTS (
             SELECT 1 FROM json_each(COALESCE(json_extract(i.payload,'$.pages'),'[]'))
             WHERE length(trim(COALESCE(json_extract(value,'$.text'),'')))>0

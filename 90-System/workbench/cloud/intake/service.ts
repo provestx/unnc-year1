@@ -1873,11 +1873,19 @@ export class IntakeService implements IntakePort {
           }
         })
       : Promise.resolve(null);
-    const [courses, lifecycle] = await Promise.all([
+    // Keep serial error order: catalog first, then lifecycle. Both reads still
+    // start on this request; a catalog failure does not hide a later lifecycle
+    // rejection, and a faster lifecycle failure does not replace the catalog
+    // error.
+    const [catalogResult, lifecycleResult] = await Promise.allSettled([
       catalogTask,
       lifecycleTask,
     ]);
     const afterFollow = mark();
+    if (catalogResult.status === "rejected") throw catalogResult.reason;
+    if (lifecycleResult.status === "rejected") throw lifecycleResult.reason;
+    const courses = catalogResult.value;
+    const lifecycle = lifecycleResult.value;
     const courseById = new Map(
       courses.map((course) => [course.courseId, course] as const),
     );
