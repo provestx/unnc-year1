@@ -315,6 +315,7 @@ export function automaticQueueItem(
     else if (record.status.state === "awaiting_confirmation")
       stage = "archive";
   }
+  const facts = intakeRecordFacts(record);
   return uploadQueueItemSchema.parse({
     intakeId: record.status.intakeId,
     filename: record.filename,
@@ -325,11 +326,16 @@ export function automaticQueueItem(
     generateExercises: intent.generateExercises,
     state,
     stage,
-    errorCode,
+    errorCode:
+      state === "failed" &&
+      errorCode === "UNAVAILABLE" &&
+      facts.failureDiagnostic === "parser_timeout"
+        ? "PARSER_TIMEOUT"
+        : errorCode,
     materialVersionId,
     reviewRequired: intent.reviewRequired,
     reviewReasons,
-    ...intakeRecordFacts(record),
+    ...facts,
     ...(state === "needs_review" && record.draft
       ? { reviewWarningCount: record.draft.value.warnings.length }
       : {}),

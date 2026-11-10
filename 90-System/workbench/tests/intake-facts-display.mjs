@@ -25,9 +25,11 @@ await build({
   platform: "node",
   format: "esm",
 });
-const { intakeCoverageMessage, intakeFailureDiagnosticMessages } = await import(
-  pathToFileURL(path.join(dir, "api.mjs"))
-);
+const {
+  intakeCoverageMessage,
+  intakeFailureDiagnosticMessages,
+  describeIntakeFailure,
+} = await import(pathToFileURL(path.join(dir, "api.mjs")));
 
 test("coverage words reflect only supplied facts, never claim OCR success", () => {
   assert.equal(intakeCoverageMessage(undefined), null);
@@ -79,4 +81,28 @@ test("coverage words reflect only supplied facts, never claim OCR success", () =
     /请求超过大小上限/,
   );
   assert.doesNotMatch(intakeFailureDiagnosticMessages.parser_rejected, /损坏/);
+  assert.match(
+    describeIntakeFailure("parser_timeout", {
+      parsedPages: 8,
+      totalPages: 40,
+    }),
+    /已读 8\/40 页/,
+  );
+  assert.match(
+    describeIntakeFailure("parser_timeout", {
+      parsedPages: 8,
+      totalPages: 40,
+    }),
+    /继续读取/,
+  );
+  assert.doesNotMatch(
+    describeIntakeFailure("parser_timeout", {
+      parsedPages: 8,
+      totalPages: 40,
+    }),
+    /重新处理/,
+  );
+  assert.match(describeIntakeFailure("parser_timeout"), /尚未读入任何页/);
+  assert.match(describeIntakeFailure("parser_timeout"), /重新处理/);
+  assert.doesNotMatch(describeIntakeFailure("parser_timeout"), /UNAVAILABLE/);
 });
