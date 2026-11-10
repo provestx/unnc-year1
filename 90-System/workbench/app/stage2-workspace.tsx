@@ -956,7 +956,11 @@ function WorkspaceSession({
       : undefined;
   const recallMaterial = publicRecallTarget
     ? (practiceMaterialVersionId ??
-      (practiceSessionId ? verifiedRecallMaterial : previewVersion))
+      (practiceSessionId
+        ? verifiedRecallMaterial
+        : reviewStartBasis
+          ? undefined
+          : previewVersion))
     : (recallTarget?.materialId ?? previewVersion);
   const requestedRouteMaterial =
     practiceMaterialVersionId ??
