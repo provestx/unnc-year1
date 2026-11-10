@@ -13,15 +13,38 @@ import {
 import { z } from "zod";
 import {
   BookOpen,
-  ClipboardList,
+  CircleHelp,
+  ClipboardCheck,
   FileText,
   FolderOpen,
+  History,
   LayoutGrid,
-  Play,
+  ListChecks,
+  MessageCircleQuestion,
+  Pencil,
   RefreshCw,
+  RotateCcw,
+  type LucideIcon,
 } from "lucide-react";
 import { ControlIcon } from "../../components/control-icon";
 import { Button } from "../../components/ui/button";
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from "../../components/ui/breadcrumb";
+import { Badge } from "../../components/ui/badge";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "../../components/ui/empty";
 import { ActionPendingLabel } from "../../components/action-control";
 import { beginPending } from "../../hooks/use-action-pending";
 import { actionPendingProps } from "../../lib/action-feedback";
@@ -163,6 +186,28 @@ export function WarmCourseMonitor({
   return null;
 }
 
+function cellBadgeVariant(status: MasteryTaskCell["status"]) {
+  switch (status) {
+    case "overdue":
+      return "destructive" as const;
+    case "today":
+      return "default" as const;
+    case "future":
+      return "secondary" as const;
+    default:
+      return "outline" as const;
+  }
+}
+
+const masteryCellIcons: Record<MasteryTaskKey, LucideIcon> = {
+  understand: CircleHelp,
+  check: ClipboardCheck,
+  followup: MessageCircleQuestion,
+  review: RotateCcw,
+  recall: Pencil,
+  questions: ListChecks,
+};
+
 function cellProgress(cell: MasteryTaskCell) {
   if (cell.accuracy != null) return cell.accuracy;
   if (cell.questionCount && cell.questionCount > 0)
@@ -294,30 +339,57 @@ export function CourseMonitor({
       aria-busy={loading}
     >
       <header className="monitor-toolbar">
-        <nav className="monitor-breadcrumb" aria-label="掌握情况路径">
-          {scopedCourse ? (
-            <button type="button" onClick={() => onCourseChange?.("")}>
-              <ControlIcon icon={LayoutGrid} />
-              全部课程
-            </button>
-          ) : (
-            <strong>课程掌握情况</strong>
-          )}
-          {scopedCourse && (
-            <>
-              <span aria-hidden="true">/</span>
-              <strong>
-                {courses.find((course) => course.courseId === scopedCourse)
-                  ? courseLabel(
-                      courses.find(
-                        (course) => course.courseId === scopedCourse,
-                      )!,
+        <Breadcrumb className="monitor-breadcrumb" aria-label="掌握情况路径">
+          <BreadcrumbList>
+            <BreadcrumbItem>
+              {scopedCourse ? (
+                <BreadcrumbLink asChild>
+                  <button type="button" onClick={() => onCourseChange?.("")}>
+                    <ControlIcon icon={LayoutGrid} />
+                    全部课程
+                  </button>
+                </BreadcrumbLink>
+              ) : (
+                <BreadcrumbPage>课程掌握情况</BreadcrumbPage>
+              )}
+            </BreadcrumbItem>
+            {scopedCourse && (
+              <>
+                <BreadcrumbSeparator />
+                <BreadcrumbItem>
+                  <BreadcrumbPage>
+                    {courses.find(
+                      (course) => course.courseId === scopedCourse,
                     )
-                  : "本课程"}
-              </strong>
-            </>
-          )}
-        </nav>
+                      ? courseLabel(
+                          courses.find(
+                            (course) => course.courseId === scopedCourse,
+                          )!,
+                        )
+                      : "本课程"}
+                  </BreadcrumbPage>
+                </BreadcrumbItem>
+              </>
+            )}
+          </BreadcrumbList>
+        </Breadcrumb>
+        {courses.length > 1 && (
+          <label className="monitor-scope">
+            <span>切换课程</span>
+            <select
+              value={scopedCourse}
+              onChange={(event) => onCourseChange?.(event.target.value)}
+              aria-label="切换课程"
+            >
+              <option value="">全部课程</option>
+              {courses.map((course) => (
+                <option key={course.courseId} value={course.courseId}>
+                  {courseLabel(course)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <Button
           variant="outline"
           disabled={loading}
@@ -359,7 +431,7 @@ export function CourseMonitor({
         <>
           {(result.factsLimited || result.materialsLimited) && (
             <p className="monitor-unavailable" role="status">
-              这里只显示部分记录，其他记录的情况暂不清楚。
+              已显示近期练习；更早的历史可在“练习记录”中查看。
             </p>
           )}
           <div className="mastery-overview" aria-label="课程总览">
@@ -385,15 +457,30 @@ export function CourseMonitor({
             </div>
           </div>
           {result.materials.length === 0 ? (
-            <div className="monitor-empty">
-              <BookOpen aria-hidden="true" />
-              <h2>还没有可汇总的课件</h2>
-              <p>{emptyDashboardNextStep(result)}</p>
-              <Button onClick={() => onMaterials(scopedCourse)}>
-                <ControlIcon icon={FolderOpen} />
-                查看课程资料
-              </Button>
-            </div>
+            <Empty className="monitor-empty">
+              <EmptyHeader>
+                <EmptyMedia variant="icon">
+                  <BookOpen
+                    aria-hidden="true"
+                    className="size-6 text-muted-foreground"
+                  />
+                </EmptyMedia>
+                <EmptyTitle>
+                  <h2 className="text-lg font-medium tracking-tight">
+                    还没有可汇总的课件
+                  </h2>
+                </EmptyTitle>
+                <EmptyDescription>
+                  {emptyDashboardNextStep(result)}
+                </EmptyDescription>
+              </EmptyHeader>
+              <EmptyContent>
+                <Button onClick={() => onMaterials(scopedCourse)}>
+                  <ControlIcon icon={FolderOpen} />
+                  查看课程资料
+                </Button>
+              </EmptyContent>
+            </Empty>
           ) : (
             <div className="mastery-table-wrap">
               <table className="mastery-table">
@@ -457,10 +544,13 @@ export function CourseMonitor({
                               }
                               aria-label={`${row.title} · ${masteryTaskLabels[cell.key]} · ${cellStatusLabel(cell)} · ${cellSummary(cell)}`}
                             >
-                              <ControlIcon icon={Play} />
-                              <span className="mastery-cell-status">
+                              <ControlIcon icon={masteryCellIcons[cell.key]} />
+                              <Badge
+                                variant={cellBadgeVariant(cell.status)}
+                                className="mastery-cell-status"
+                              >
                                 {cellStatusLabel(cell)}
-                              </span>
+                              </Badge>
                               <span className="mastery-cell-numbers">
                                 {cellSummary(cell)}
                               </span>
@@ -482,7 +572,7 @@ export function CourseMonitor({
         </>
       )}
       <Button variant="outline" onClick={onHistory}>
-        <ControlIcon icon={ClipboardList} />
+        <ControlIcon icon={History} />
         查看全部练习记录与报告
       </Button>
     </section>

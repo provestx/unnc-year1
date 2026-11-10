@@ -2773,6 +2773,9 @@ function WorkbenchContent() {
                       (view === "tasks" && !!location.troute) ||
                       view === "report" ||
                       (view === "courses" && Boolean(location.course)) ||
+                      (view === "monitor" &&
+                        (Boolean(location.course) ||
+                          Boolean(location.mid))) ||
                       view === "admin"
                     }
                   >
