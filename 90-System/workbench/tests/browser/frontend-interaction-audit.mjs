@@ -49,7 +49,7 @@ test("frontend interaction audit regressions", async (t) => {
     res.end(
       file
         ? fs.readFileSync(path.join(temp, "harness.js"))
-        : '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>*,*::before,*::after{animation:none!important;transition:none!important}.touch-hit-area{position:relative}.touch-hit-area::after{content:"";position:absolute;top:50%;left:50%;width:44px;height:44px;transform:translate(-50%,-50%)}</style><div id="root"></div><script src="/harness.js"></script>',
+        : '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>*,*::before,*::after{animation:none!important;transition:none!important}.touch-hit-area{position:relative;isolation:isolate}.touch-hit-area::after{content:"";position:absolute;z-index:-1;top:50%;left:50%;width:44px;height:44px;transform:translate(-50%,-50%)}</style><div id="root"></div><script src="/harness.js"></script>',
     );
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -169,7 +169,26 @@ test("frontend interaction audit regressions", async (t) => {
       );
       await input.focus();
       await page.getByTestId("search-external").evaluate((el) => el.click());
-      assert.equal(await input.inputValue(), "计算");
+      assert.equal(await input.inputValue(), "external");
+      await input.evaluate((el) => {
+        el.dispatchEvent(
+          new CompositionEvent("compositionstart", { bubbles: true }),
+        );
+        el.value = "jisuan";
+        el.dispatchEvent(
+          new InputEvent("input", { bubbles: true, data: "jisuan" }),
+        );
+      });
+      await page.getByTestId("search-external").evaluate((el) => el.click());
+      assert.equal(await input.inputValue(), "jisuan");
+      await input.evaluate((el) => {
+        el.dispatchEvent(
+          new CompositionEvent("compositionend", {
+            bubbles: true,
+            data: "jisuan",
+          }),
+        );
+      });
     },
   );
 
@@ -178,6 +197,23 @@ test("frontend interaction audit regressions", async (t) => {
     async () => {
       const field = page.getByRole("textbox", { name: "资料显示名称" });
       await field.click();
+      await field.evaluate((el) => {
+        el.dispatchEvent(
+          new CompositionEvent("compositionstart", { bubbles: true }),
+        );
+      });
+      await page.keyboard.press("Enter");
+      assert.equal(
+        await page
+          .getByTestId("name-form")
+          .evaluate((form) => form.dataset.saved ?? ""),
+        "",
+      );
+      await field.evaluate((el) => {
+        el.dispatchEvent(
+          new CompositionEvent("compositionend", { bubbles: true }),
+        );
+      });
       await page.keyboard.press("Enter");
       assert.equal(
         await page
@@ -193,6 +229,7 @@ test("frontend interaction audit regressions", async (t) => {
         await page.locator(".char-limit-hint").innerText(),
         "900/1000",
       );
+      await followup.press("Control+Enter");
       await followup.press("Control+Enter");
       assert.equal(await page.getByTestId("followup-submits").innerText(), "1");
     },
@@ -221,6 +258,20 @@ test("frontend interaction audit regressions", async (t) => {
         await page.locator(".upload-file-name span").innerText(),
         "notes.pdf",
       );
+      const rejected = await picker.evaluate((root) => {
+        const input = root.querySelector("input[type=file]");
+        const transfer = new DataTransfer();
+        transfer.items.add(new File(["exe"], "virus.exe", { type: "application/x-msdownload" }));
+        root.dispatchEvent(
+          new DragEvent("drop", {
+            bubbles: true,
+            cancelable: true,
+            dataTransfer: transfer,
+          }),
+        );
+        return input?.files?.[0]?.name ?? "";
+      });
+      assert.equal(rejected, "notes.pdf");
       const cancelled = await page.evaluate(() => {
         const transfer = new DataTransfer();
         transfer.items.add(new File(["x"], "slide.pptx"));
@@ -233,6 +284,33 @@ test("frontend interaction audit regressions", async (t) => {
         return blocked || event.defaultPrevented;
       });
       assert.equal(cancelled, true);
+      const textDragAllowed = await page.evaluate(() => {
+        const transfer = new DataTransfer();
+        transfer.setData("text/plain", "hello");
+        const event = new DragEvent("drop", {
+          bubbles: true,
+          cancelable: true,
+          dataTransfer: transfer,
+        });
+        window.dispatchEvent(event);
+        return event.defaultPrevented;
+      });
+      assert.equal(textDragAllowed, false);
+      const inputDropAllowed = await page.evaluate(() => {
+        const input = document.querySelector("[data-testid=standalone-file]");
+        const transfer = new DataTransfer();
+        transfer.items.add(
+          new File(["pdf"], "other.pdf", { type: "application/pdf" }),
+        );
+        const event = new DragEvent("drop", {
+          bubbles: true,
+          cancelable: true,
+          dataTransfer: transfer,
+        });
+        input.dispatchEvent(event);
+        return event.defaultPrevented;
+      });
+      assert.equal(inputDropAllowed, false);
     },
   );
 
@@ -259,12 +337,11 @@ test("frontend interaction audit regressions", async (t) => {
     const layout = fs.readFileSync(path.join(app, "app/layout.tsx"), "utf8");
     assert.match(layout, /<Toaster/);
     assert.match(layout, /<FileDropGuard/);
-    assert.ok(
-      (await page
-        .locator(
-          ".toaster, [data-sonner-toaster], section[aria-label*=Notifications]",
-        )
-        .count()) >= 1,
+    const toasterCount = await page.locator("[data-sonner-toaster]").count();
+    assert.equal(toasterCount, 1);
+    assert.equal(
+      await page.locator(".toaster.group, .toaster").count(),
+      1,
     );
   });
 
@@ -291,6 +368,23 @@ test("frontend interaction audit regressions", async (t) => {
       assert.ok(clearHit.width >= 44 && clearHit.height >= 44);
       assert.ok(switchBox && switchBox.height < 32 && switchBox.width < 40);
       assert.ok(clearBox && clearBox.height <= 28 && clearBox.width <= 28);
+      const gapOwner = await page.evaluate(() => {
+        const switchBox = document
+          .querySelector('[data-slot="switch"]')
+          .getBoundingClientRect();
+        const clearBox = document
+          .querySelector('[data-slot="combobox-clear"]')
+          .getBoundingClientRect();
+        const x = (switchBox.right + clearBox.left) / 2;
+        const y = switchBox.top + switchBox.height / 2;
+        const node = document.elementFromPoint(x, y);
+        return {
+          gap: clearBox.left - switchBox.right,
+          slot: node?.closest("[data-slot]")?.getAttribute("data-slot") ?? "",
+        };
+      });
+      assert.ok(gapOwner.gap >= 24);
+      assert.equal(["switch", "combobox-clear"].includes(gapOwner.slot), false);
       assert.match(
         fs.readFileSync(path.join(app, "components/ui/combobox.tsx"), "utf8"),
         /touch-hit-area/,

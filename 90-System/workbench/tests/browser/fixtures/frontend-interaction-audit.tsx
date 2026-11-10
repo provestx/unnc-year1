@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { toast } from "sonner";
 import { createRoot } from "react-dom/client";
 import { CommandDialog, CommandInput } from "../../../components/ui/command";
@@ -24,6 +24,8 @@ function App() {
   const [name, setName] = useState("资料");
   const [followup, setFollowup] = useState("");
   const [followupSubmits, setFollowupSubmits] = useState(0);
+  const [followupPending, setFollowupPending] = useState(false);
+  const composingName = useRef(false);
   useEffect(() => {
     toast("ready");
   }, []);
@@ -73,6 +75,12 @@ function App() {
         inputRef={fileInput}
         disabled={false}
         onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+      />
+      <input
+        data-testid="standalone-file"
+        type="file"
+        accept=".pdf,.pptx,.docx,.png,.jpg,.jpeg"
+        aria-label="重新选择原文件"
       />
       {practiceOpen && (
         <SavedPracticeDialog
@@ -135,23 +143,48 @@ function App() {
       >
         外部写入
       </button>
-      <Switch aria-label="示例开关" />
-      <button
-        type="button"
-        data-slot="combobox-clear"
-        className="touch-hit-area"
-        style={{ width: 24, height: 24 }}
-        aria-label="清除"
-      />
+      <div
+        data-testid="touch-row"
+        style={{ display: "flex", gap: 32, alignItems: "center" }}
+      >
+        <Switch aria-label="示例开关" />
+        <button
+          type="button"
+          data-slot="combobox-clear"
+          className="touch-hit-area"
+          style={{ width: 24, height: 24 }}
+          aria-label="清除"
+        />
+      </div>
       <form
         data-testid="name-form"
         onSubmit={(event) => {
           event.preventDefault();
-          event.currentTarget.dataset.saved = "1";
+          if (composingName.current) return;
+          event.currentTarget.dataset.saved = String(
+            Number(event.currentTarget.dataset.saved ?? "0") + 1,
+          );
           setName("saved");
         }}
       >
-        <input aria-label="资料显示名称" defaultValue="资料" maxLength={200} />
+        <input
+          aria-label="资料显示名称"
+          defaultValue="资料"
+          maxLength={200}
+          onCompositionStart={() => {
+            composingName.current = true;
+          }}
+          onCompositionEnd={() => {
+            composingName.current = false;
+          }}
+          onKeyDown={(event) => {
+            if (
+              event.key === "Enter" &&
+              (event.nativeEvent.isComposing || event.keyCode === 229)
+            )
+              event.stopPropagation();
+          }}
+        />
         <NearLimitHint value={name} max={200} />
         <button type="submit">保存名称</button>
       </form>
@@ -160,11 +193,18 @@ function App() {
         maxLength={1000}
         value={followup}
         onChange={(event) => setFollowup(event.target.value)}
-        onKeyDown={(event) => {
-          if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
-            event.preventDefault();
-            setFollowupSubmits((count) => count + 1);
-          }
+        onKeyDown={(event: KeyboardEvent<HTMLTextAreaElement>) => {
+          if (
+            !(event.metaKey || event.ctrlKey) ||
+            event.key !== "Enter" ||
+            event.nativeEvent.isComposing ||
+            event.repeat
+          )
+            return;
+          event.preventDefault();
+          if (followupPending || !event.currentTarget.value.trim()) return;
+          setFollowupPending(true);
+          setFollowupSubmits((count) => count + 1);
         }}
       />
       <NearLimitHint value={followup} max={1000} />

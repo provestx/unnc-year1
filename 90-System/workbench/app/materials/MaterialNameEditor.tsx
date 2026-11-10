@@ -75,7 +75,8 @@ function Editor({
   } | null>(null);
   const inputElement = useRef<HTMLInputElement>(null),
     editButton = useRef<HTMLButtonElement>(null),
-    wasEditing = useRef(false);
+    wasEditing = useRef(false),
+    composingName = useRef(false);
   useLayoutEffect(() => {
     if (editing) inputElement.current?.focus({ preventScroll: true });
     else if (wasEditing.current)
@@ -354,6 +355,7 @@ function Editor({
             <form
               onSubmit={(event) => {
                 event.preventDefault();
+                if (composingName.current || running.current) return;
                 void save();
               }}
             >
@@ -366,6 +368,19 @@ function Editor({
                   disabled={busy || pending || disabled}
                   maxLength={200}
                   onChange={(e) => setInput(e.target.value)}
+                  onCompositionStart={() => {
+                    composingName.current = true;
+                  }}
+                  onCompositionEnd={() => {
+                    composingName.current = false;
+                  }}
+                  onKeyDown={(event) => {
+                    if (
+                      event.key === "Enter" &&
+                      (event.nativeEvent.isComposing || event.keyCode === 229)
+                    )
+                      event.stopPropagation();
+                  }}
                 />
               </label>
               <NearLimitHint value={input} max={200} />

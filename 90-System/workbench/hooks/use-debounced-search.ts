@@ -21,6 +21,7 @@ export function useDebouncedSearch(
   const lastSent = useRef(value);
   const onCommitRef = useRef(onCommit);
   const delayRef = useRef(delay);
+  const compositionFlush = useRef<number>(0);
   onCommitRef.current = onCommit;
   delayRef.current = delay;
 
@@ -31,7 +32,8 @@ export function useDebouncedSearch(
   }, []);
 
   useEffect(() => {
-    if (composing.current || focused.current) return;
+    if (composing.current) return;
+    if (value === lastSent.current) return;
     setLocal(value);
     lastSent.current = value;
   }, [value]);
@@ -44,6 +46,13 @@ export function useDebouncedSearch(
     return () => window.clearTimeout(timer);
   }, [flush, local]);
 
+  useEffect(
+    () => () => {
+      window.clearTimeout(compositionFlush.current);
+    },
+    [],
+  );
+
   return {
     value: local,
     onChange: (event: ChangeEvent<HTMLInputElement>) => {
@@ -51,14 +60,16 @@ export function useDebouncedSearch(
     },
     onCompositionStart: () => {
       composing.current = true;
+      window.clearTimeout(compositionFlush.current);
     },
     onCompositionEnd: (event: CompositionEvent<HTMLInputElement>) => {
       composing.current = false;
       const next = event.currentTarget.value;
       setLocal(next);
-      window.setTimeout(() => {
+      window.clearTimeout(compositionFlush.current);
+      compositionFlush.current = window.setTimeout(() => {
         if (!composing.current) flush(next);
-      }, delayRef.current);
+      }, 0);
     },
     onFocus: (event: FocusEvent<HTMLInputElement>) => {
       focused.current = true;

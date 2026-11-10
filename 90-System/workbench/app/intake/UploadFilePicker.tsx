@@ -8,13 +8,30 @@ import {
 import { FileText, Upload } from "lucide-react";
 import "./upload-entry.css";
 
+function fileMatchesAccept(file: File, accept: string) {
+  if (!accept.trim()) return true;
+  const name = file.name.toLowerCase();
+  const type = file.type.toLowerCase();
+  return accept.split(",").some((raw) => {
+    const token = raw.trim().toLowerCase();
+    if (!token) return false;
+    if (token.startsWith(".")) return name.endsWith(token);
+    if (token.endsWith("/*")) return type.startsWith(token.slice(0, -1));
+    return type === token;
+  });
+}
+
 function assignDroppedFiles(
   input: HTMLInputElement,
   files: FileList | undefined,
 ) {
   if (!files?.length) return;
   const transfer = new DataTransfer();
-  const chosen = input.multiple ? [...files] : [files[0]];
+  const matched = [...files].filter((file) =>
+    fileMatchesAccept(file, input.accept),
+  );
+  const chosen = input.multiple ? matched : matched.slice(0, 1);
+  if (!chosen.length) return;
   for (const file of chosen) transfer.items.add(file);
   input.files = transfer.files;
   input.dispatchEvent(new Event("change", { bubbles: true }));
@@ -56,6 +73,7 @@ export function UploadFilePicker({
   return (
     <div
       className={"upload-file-picker" + (dragging ? " is-dragover" : "")}
+      data-file-drop-zone=""
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
