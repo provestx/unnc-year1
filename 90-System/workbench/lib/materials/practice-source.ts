@@ -1,0 +1,112 @@
+import type { CourseIdentity } from "../stage2-contracts";
+import type { OwnedMaterial } from "./display";
+import { materialsForCourse } from "./display";
+
+export type PracticeSourceReady = "questions" | "page_text" | "none";
+export type PracticeSelectMode = "recall" | "drill";
+
+export function practiceSourceReady(
+  hasQuestions: boolean,
+  hasPageText: boolean,
+): PracticeSourceReady {
+  if (hasQuestions) return "questions";
+  if (hasPageText) return "page_text";
+  return "none";
+}
+
+export function practiceSourceScore(
+  ready: PracticeSourceReady | undefined,
+  mode: PracticeSelectMode,
+) {
+  if (ready === "questions") return 2;
+  if (ready === "page_text") return mode === "drill" ? 0 : 1;
+  if (ready === "none") return -1;
+  return 0;
+}
+
+export function rankPracticeMaterials(
+  items: readonly OwnedMaterial[],
+  mode: PracticeSelectMode,
+): OwnedMaterial[] {
+  return [...items].sort((left, right) => {
+    const delta =
+      practiceSourceScore(right.sourceReady, mode) -
+      practiceSourceScore(left.sourceReady, mode);
+    if (delta) return delta;
+    return right.committedAt.localeCompare(left.committedAt);
+  });
+}
+
+export function preferredPracticeMaterial(
+  items: readonly OwnedMaterial[],
+  mode: PracticeSelectMode,
+): OwnedMaterial | null {
+  const ranked = rankPracticeMaterials(items, mode);
+  const top = ranked[0];
+  if (!top) return null;
+  if (mode === "drill")
+    return top.sourceReady === "questions" ? top : null;
+  if (top.sourceReady !== "questions" && top.sourceReady !== "page_text")
+    return null;
+  return top;
+}
+
+export function practiceMaterialLabel(
+  item: OwnedMaterial,
+  courseName?: string,
+) {
+  const name = item.displayName ?? item.filename;
+  const tagged =
+    item.sourceReady === "none"
+      ? `${name}（没有可提取文字，需补识别）`
+      : item.sourceReady === "page_text"
+        ? `${name}（有正文，待生成练习题）`
+        : name;
+  return courseName ? `${courseName} · ${tagged}` : tagged;
+}
+
+export function practiceMaterialsByCourse(
+  items: readonly OwnedMaterial[],
+  courses: readonly CourseIdentity[],
+  courseId: string,
+): OwnedMaterial[] {
+  return courseId === "all" ? [...items] : materialsForCourse(items, courseId);
+}
+
+export function courseNameForMaterial(
+  item: OwnedMaterial,
+  courses: readonly CourseIdentity[],
+) {
+  return courses.find((course) => course.courseId === item.courseId)?.name;
+}
+
+export function groupPracticeMaterialsByCourse(
+  items: readonly OwnedMaterial[],
+  courses: readonly CourseIdentity[],
+  mode: PracticeSelectMode,
+) {
+  const groups = new Map<string, OwnedMaterial[]>();
+  for (const item of items) {
+    const courseId = item.courseId ?? "";
+    const current = groups.get(courseId);
+    if (current) current.push(item);
+    else groups.set(courseId, [item]);
+  }
+  return [...groups.entries()]
+    .map(([courseId, groupItems]) => ({
+      courseId,
+      name:
+        courses.find((course) => course.courseId === courseId)?.name ??
+        "未分课程",
+      items: rankPracticeMaterials(groupItems, mode),
+    }))
+    .sort((left, right) => {
+      const delta =
+        practiceSourceScore(right.items[0]?.sourceReady, mode) -
+        practiceSourceScore(left.items[0]?.sourceReady, mode);
+      if (delta) return delta;
+      return (right.items[0]?.committedAt ?? "").localeCompare(
+        left.items[0]?.committedAt ?? "",
+      );
+    });
+}

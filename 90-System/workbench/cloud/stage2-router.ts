@@ -1594,10 +1594,12 @@ async function dispatch(
                     courseId,
                     uploadedAt: _uploadedAt,
                     originalId: _originalId,
+                    sourceReady: _sourceReady,
                     ...material
                   }) => {
                     void _uploadedAt;
                     void _originalId;
+                    void _sourceReady;
                     return courseMetadata
                       ? { ...material, courseId }
                       : material;
@@ -1628,13 +1630,26 @@ async function dispatch(
         principal,
         query(url, queryOriginal).originalId,
       );
-    if (path.endsWith("/initial-questions"))
-      return json(
-        await materials.initialQuestions(
-          principal,
-          query(url, queryVersion).materialVersionId,
-        ),
+    if (path.endsWith("/initial-questions")) {
+      const asked = query(
+        url,
+        queryVersion.extend({
+          purpose: z.enum(["understanding"]).optional(),
+        }),
       );
+      if (asked.purpose === "understanding" && materials.learningSourceSnapshot) {
+        const snapshot = await materials.learningSourceSnapshot(
+          principal,
+          asked.materialVersionId,
+        );
+        return json(
+          snapshot?.understandingQuestions ?? snapshot?.initialQuestions ?? null,
+        );
+      }
+      return json(
+        await materials.initialQuestions(principal, asked.materialVersionId),
+      );
+    }
   }
   throw new Stage2BoundaryError("NOT_FOUND");
 }

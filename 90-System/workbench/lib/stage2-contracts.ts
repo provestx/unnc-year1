@@ -1068,6 +1068,7 @@ export type MaterialAvailability = {
   receiptId: string | null;
   available: boolean;
   initialQuestions: "ready" | "pending" | "unavailable";
+  pageText?: "present" | "empty";
 };
 export type InitialQuestionSet = {
   setId: string;
@@ -1077,7 +1078,8 @@ export type InitialQuestionSet = {
     | "existing_verified"
     | "generated_verified"
     | "private_original"
-    | "private_ocr";
+    | "private_ocr"
+    | "private_pages";
   questions: readonly {
     questionId: string;
     prompt: string;
@@ -1371,6 +1373,7 @@ export type LearningSourceSnapshot = {
   title?: string;
   availability: MaterialAvailability;
   initialQuestions: InitialQuestionSet | null;
+  understandingQuestions?: InitialQuestionSet | null;
   qualificationRevision: string | null;
 };
 export interface MaterialPort {

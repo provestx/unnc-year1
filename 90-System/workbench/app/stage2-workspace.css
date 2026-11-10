@@ -453,6 +453,9 @@
 .material-learning-heading button {
   color: var(--primary);
 }
+.practice-preferred-source {
+  margin: 12px 0;
+}
 .learning-preparation-state {
   max-width: 760px;
   padding: 20px;

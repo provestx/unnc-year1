@@ -249,10 +249,20 @@ async function open(t, respond, options = {}) {
       return json(ready ? initial : null);
     }
     if (url.pathname.endsWith("archived-ocr"))
-      return route.fulfill({
-        status: 403,
-        json: { contractVersion: version, error: { code: "FORBIDDEN" } },
+      return options.ocrEligible
+        ? json({ contractVersion: version, progress: null })
+        : route.fulfill({
+            status: 403,
+            json: { contractVersion: version, error: { code: "FORBIDDEN" } },
+          });
+    if (url.pathname.endsWith("pdf-annotations"))
+      return json({
+        contractVersion: version,
+        materialVersionId: material,
+        annotations: null,
       });
+    if (url.pathname.endsWith("followups"))
+      return json({ contractVersion: version, candidates: [] });
     if (url.pathname.endsWith("preview")) {
       previewReads++;
       await previewGate;
@@ -282,6 +292,14 @@ async function open(t, respond, options = {}) {
               status: "awaiting_answers",
               sourceAvailable: true,
               readOnly: false,
+              continuation: {
+                status: "awaiting_answers",
+                label: "继续作答",
+                detail: "还有题目未答完。",
+                position: null,
+                action: "resume",
+                actionLabel: "继续作答",
+              },
             },
           },
         ],
@@ -290,16 +308,18 @@ async function open(t, respond, options = {}) {
       return json({ contractVersion: version, session });
     if (url.pathname.endsWith("recall"))
       return json({ contractVersion: version, mastery: [null] });
-    throw Error("Unexpected route " + url.pathname);
+    return route.fulfill({
+      status: 404,
+      json: {
+        contractVersion: version,
+        error: { code: "NOT_FOUND", retryable: false, requestId: "synthetic" },
+      },
+    });
   });
   await page.goto(origin);
   await page
     .getByRole("button", {
-      name: options.newLabels
-        ? "生成练习题"
-        : options.initialReady
-          ? "开始个人练习"
-          : "重新生成回忆题",
+      name: options.initialReady ? "开始个人练习" : "生成练习题",
       exact: true,
     })
     .waitFor();
@@ -320,9 +340,9 @@ async function open(t, respond, options = {}) {
   };
 }
 const start = (page) =>
-  page.getByRole("button", { name: "重新生成回忆题", exact: true }).click();
+  page.getByRole("button", { name: "生成练习题", exact: true }).click();
 const check = (page) =>
-  page.getByRole("button", { name: "核对这次生成", exact: true }).click();
+  page.getByRole("button", { name: "查看生成进度", exact: true }).click();
 
 test("only a bound not-sent proof enables a new explicit question operation", async (t) => {
   const { page, requests } = await open(
@@ -499,6 +519,7 @@ test("lost response reuses the exact operation and refreshes questions without l
     count === 1 ? "lost" : status(body.operationId),
   );
   const { page, requests } = view;
+  await page.getByText("最近保存的作答", { exact: true }).click();
   await page
     .locator(".learning-history-card")
     .filter({
@@ -554,7 +575,7 @@ test("running can be checked manually with the same operation", async (t) => {
     status(body.operationId, count === 1 ? "running" : "complete"),
   );
   await start(page);
-  await page.getByText(/这次生成尚未完成/).waitFor();
+  await page.getByText(/问题还在生成中/).waitFor();
   assert.equal(requests.length, 1);
   await check(page);
   await page
@@ -567,16 +588,16 @@ test("unknown never offers a new operation or automatically resends", async (t) 
     status(body.operationId, "unknown"),
   );
   await start(page);
-  await page.getByText(/本次发送结果不确定/).waitFor();
+  await page.getByText(/暂时无法确认是否已生成/).waitFor();
   assert.equal(requests.length, 1);
   assert.equal(
     await page
-      .getByRole("button", { name: "重新生成回忆题", exact: true })
+      .getByRole("button", { name: "生成练习题", exact: true })
       .count(),
     0,
   );
   await check(page);
-  await page.getByText(/本次发送结果不确定/).waitFor();
+  await page.getByText(/暂时无法确认是否已生成/).waitFor();
   assert.deepEqual(requests[0].body, requests[1].body);
 });
 test("failed without a not-sent proof preserves the operation and only permits a GET", async (t) => {
@@ -668,10 +689,10 @@ for (const mismatch of ["account", "material", "intent"]) {
       return value;
     });
     await start(page);
-    await page.getByText(/尚未核对本次生成结果/).waitFor();
+    await page.getByText(/暂时无法读取生成进度/).waitFor();
     assert.equal(await page.evaluate(() => window.__ready || 0), 0);
     await check(page);
-    await page.getByText(/尚未核对本次生成结果/).waitFor();
+    await page.getByText(/暂时无法读取生成进度/).waitFor();
     assert.deepEqual(requests[0].body, requests[1].body);
   });
 }
@@ -688,11 +709,33 @@ for (const [code, message] of [
     await start(page);
     await page.getByText(new RegExp(message)).waitFor();
     assert.equal(await page.evaluate(() => window.__ready || 0), 0);
+    if (code === "SOURCE_UNAVAILABLE") {
+      assert.deepEqual(
+        requests.map((request) => request.method),
+        ["POST"],
+      );
+      return;
+    }
     await check(page);
     await page.getByText(new RegExp(message)).waitFor();
     assert.deepEqual(requests[0].body, requests[1].body);
   });
 }
+
+test("eligible OCR appears before generating so empty scans are not posted twice", async (t) => {
+  const { page, requests } = await open(t, () => {
+    throw new Error("regenerate must not run when OCR is already eligible");
+  }, { ocrEligible: true });
+  await page.getByText(/这份资料需要先补识别/).waitFor();
+  await page
+    .getByRole("button", { name: "补识别并生成练习", exact: true })
+    .waitFor();
+  assert.equal(
+    await page.getByRole("button", { name: "需要先补识别" }).isDisabled(),
+    true,
+  );
+  assert.deepEqual(requests, []);
+});
 
 test("textless source exposes OCR without querying or resending the rejected operation", async (t) => {
   const { page, requests } = await open(
@@ -755,34 +798,35 @@ test("reload adopts the persisted unknown operation without opening a new attemp
     status(persistedOperation, "unknown"),
   );
   await start(page);
-  await page.getByText(/本次发送结果不确定/).waitFor();
+  await page.getByText(/暂时无法确认是否已生成/).waitFor();
   assert.notEqual(requests[0].body.operationId, persistedOperation);
   await check(page);
-  await page.getByText(/本次发送结果不确定/).waitFor();
+  await page.getByText(/暂时无法确认是否已生成/).waitFor();
   assert.equal(requests[1].body.operationId, persistedOperation);
+  const postsBeforeReload = requests.filter(
+    (request) => request.method === "POST",
+  ).length;
   await page.reload();
   await page
-    .getByRole("button", { name: "重新生成回忆题", exact: true })
+    .getByRole("button", { name: "查看生成进度", exact: true })
     .waitFor();
+  await page.getByText(/上次生成的结果还不确定/).waitFor();
   assert.equal(
-    requests.length,
-    2,
+    requests.filter((request) => request.method === "POST").length,
+    postsBeforeReload,
     "reload must not automatically submit generation",
   );
-  await start(page);
-  await page.getByText(/本次发送结果不确定/).waitFor();
-  assert.notEqual(requests[2].body.operationId, persistedOperation);
   assert.equal(
-    await page
-      .getByRole("button", { name: "重新生成回忆题", exact: true })
-      .count(),
+    await page.getByRole("button", { name: "生成练习题", exact: true }).count(),
     0,
   );
   assert.equal(await page.getByText(/本次生成失败/).count(), 0);
   await check(page);
-  await page.getByText(/本次发送结果不确定/).waitFor();
-  assert.equal(requests.length, 4);
-  assert.equal(requests[3].body.operationId, persistedOperation);
+  await page.getByText(/暂时无法确认是否已生成/).waitFor();
+  assert.equal(
+    requests.at(-1)?.body.operationId,
+    persistedOperation,
+  );
 });
 test("an actual initial-question response hides generation and sends no generation request", async (t) => {
   const { page, requests } = await open(

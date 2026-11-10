@@ -192,6 +192,8 @@ export type PrivateOriginalSnapshot = {
 const denied = () => new LearningError("SOURCE_UNAVAILABLE", 403);
 export const isPrivateOriginalSelection = (setRevision: string) =>
   /^private-original-v1:[a-f0-9]{64}$/.test(setRevision);
+export const isPrivatePageSelection = (setRevision: string) =>
+  /^private-pages-v1:[a-f0-9]{64}$/.test(setRevision);
 
 export async function readPrivateOriginalSnapshot(
   db: D1Database,
@@ -446,6 +448,49 @@ export async function privateOriginalQuestionSet(
   };
 }
 
+function digestSetId(digest: string) {
+  return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-5${digest.slice(13, 16)}-8${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
+}
+
+export async function privateOriginalPageSourceSet(
+  snapshot: PrivateOriginalSnapshot,
+  signal?: AbortSignal,
+): Promise<InitialQuestionSet | null> {
+  assertLearningSourceSignal(signal);
+  const pages = snapshot.pages
+    .filter((page) => page.text.trim())
+    .slice(0, 100);
+  if (!pages.length) return null;
+  const digest = snapshot.sourceDigest;
+  const questions = await Promise.all(
+    pages.map(async (page) => {
+      assertLearningSourceSignal(signal);
+      const text = page.text.trim().slice(0, 4000);
+      const excerptHash = await bytesHash(new TextEncoder().encode(text));
+      assertLearningSourceSignal(signal);
+      const source = {
+        page: page.page,
+        excerptHash,
+        ...(page.unit ? { unit: page.unit } : {}),
+      };
+      return {
+        questionId: `PAGE-${digest.slice(0, 16)}-${page.page}`,
+        prompt: page.unit === "slide" ? `第 ${page.page} 张幻灯片` : `第 ${page.page} 页资料`,
+        sources: [source],
+        sourceText: [{ ...source, text }],
+      };
+    }),
+  );
+  assertLearningSourceSignal(signal);
+  return {
+    setId: digestSetId(digest),
+    materialVersionId: snapshot.version.materialVersionId,
+    revision: `private-pages-v1:${digest}`,
+    provenance: "private_pages",
+    questions,
+  };
+}
+
 export async function privateOcrQuestionSet(
   db: D1Database,
   snapshot: PrivateOriginalSnapshot,
@@ -549,14 +594,22 @@ export function createD1PrivateLearningSource(
       (await privateOcrQuestionSet(db, snapshot, signal))?.set ??
       null;
     assertLearningSourceSignal(signal);
+    const understandingQuestions =
+      initialQuestions ??
+      (await privateOriginalPageSourceSet(snapshot, signal));
+    assertLearningSourceSignal(signal);
     return {
       availability: {
         materialVersionId: snapshot.version.materialVersionId,
         receiptId: snapshot.receipt.receiptId,
         available: true,
         initialQuestions: initialQuestions ? "ready" : "unavailable",
+        pageText: snapshot.pages.some((page) => page.text.trim())
+          ? "present"
+          : "empty",
       },
       initialQuestions,
+      understandingQuestions,
       qualificationRevision: snapshot.lifecycleRevision,
     };
   };
@@ -679,7 +732,12 @@ export function createD1PrivateLearningSource(
           'filename',json_extract(i.payload,'$.filename'),'uploadedAt',json_extract(i.payload,'$.uploadedAt'),'byteLength',json_extract(i.payload,'$.byteLength'),
           'revision',json_extract(i.payload,'$.status.revision'),'receipt',json_extract(i.payload,'$.status.receipt')) intakeMetadata,
         n.display_name displayName,n.revision nameRevision,
-        l.state lifecycleState,l.revision lifecycleRevision
+        l.state lifecycleState,l.revision lifecycleRevision,
+        CASE WHEN COALESCE(json_array_length(json_extract(i.payload,'$.draft.value.recallQuestions')),0)>0 THEN 1 ELSE 0 END hasQuestions,
+        CASE WHEN EXISTS (
+          SELECT 1 FROM json_each(COALESCE(json_extract(i.payload,'$.pages'),'[]'))
+          WHERE length(trim(COALESCE(json_extract(value,'$.text'),'')))>0
+        ) THEN 1 ELSE 0 END hasPageText
         FROM material_upload_receipts r
         JOIN material_versions v ON v.version_id=r.version_id
         JOIN course_catalog c ON c.course_id=v.course_id
@@ -797,6 +855,12 @@ export function createD1PrivateLearningSource(
                   committedAt: row.committedAt,
                   uploadedAt: intake.uploadedAt ?? undefined,
                   originalId: original.original.originalId,
+                  sourceReady:
+                    Number(row.hasQuestions) === 1
+                      ? "questions"
+                      : Number(row.hasPageText) === 1
+                        ? "page_text"
+                        : "none",
                 }),
               );
               if (!versionIds && result.length === 1000) return result;

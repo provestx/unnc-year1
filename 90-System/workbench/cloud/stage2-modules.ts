@@ -668,6 +668,9 @@ export function createStage2Modules(
               ...descriptor,
               initialQuestions:
                 source?.availability.initialQuestions ?? "unavailable",
+              ...(source?.availability.pageText
+                ? { pageText: source.availability.pageText }
+                : {}),
             }
           : null;
       }),

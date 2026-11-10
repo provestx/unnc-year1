@@ -154,6 +154,23 @@ test("manual archive of an empty scan stays on its course and asks for OCR inste
   assert.equal(materials[0].materialVersionId, receipt.materialVersionId);
   assert.equal(materials[0].courseId, COURSE_ID);
   assert.equal(materials[0].filename, "e2e-test-derivatives.pdf");
+  assert.equal(materials[0].sourceReady, "none");
+  const preview = await f.call(
+    ALICE,
+    "/materials/preview?materialVersionId=" + receipt.materialVersionId,
+  );
+  assert.equal(preview.status, 200, await preview.clone().text());
+  const descriptor = (await preview.json()).personalOriginal;
+  assert.equal(descriptor.initialQuestions, "unavailable");
+  assert.equal(descriptor.pageText, "empty");
+  const understanding = await f.call(
+    ALICE,
+    "/materials/initial-questions?materialVersionId=" +
+      receipt.materialVersionId +
+      "&purpose=understanding",
+  );
+  assert.equal(understanding.status, 200, await understanding.clone().text());
+  assert.equal((await understanding.json())?.questions?.length ?? 0, 0);
   const regenerated = await f.call(ALICE, "/materials/regenerate-questions", {
     method: "POST",
     headers: { "X-Workbench-Question-Status": "question-status-v2" },

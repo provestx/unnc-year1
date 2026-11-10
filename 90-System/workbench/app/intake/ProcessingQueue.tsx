@@ -1947,7 +1947,7 @@ function ArchivedPracticeButton({
       {state === "ready"
         ? "选择题目开始练习"
         : state === "empty"
-          ? "去生成回忆题"
+          ? "去补题或补识别"
           : "查看练习准备"}
     </Button>
   );

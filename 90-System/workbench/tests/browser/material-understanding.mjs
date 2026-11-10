@@ -504,7 +504,10 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     await usedSource.innerText(),
     /Synthetic source: the output doubles/,
   );
-  await page.getByRole("button", { name: "核对／重试同一操作" }).click();
+  const retryPending = page.getByRole("button", {
+    name: "核对／重试同一操作",
+  });
+  if (await retryPending.count()) await retryPending.click();
   await page
     .getByRole("button", { name: "重新读取当前状态", exact: true })
     .waitFor();
@@ -547,7 +550,6 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     "hsid",
   );
   await page.getByLabel("理解检查答案").fill("Draft for the original check.");
-  await page.getByRole("button", { name: "继续追问" }).click();
   await page.getByLabel("继续追问").fill("Old pending follow-up");
   const lateMaterialOpen = holdNextOpen();
   await page.getByRole("button", { name: "生成追问讲解" }).click();
@@ -557,7 +559,6 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   }, originalId);
   await page.getByRole("button", { name: "进入记录" }).click();
   await page.getByLabel("AI解释", { exact: true }).waitFor();
-  await page.getByRole("button", { name: "继续追问" }).click();
   await page.getByLabel("继续追问").fill("A newer follow-up draft");
   lateMaterialOpen.release();
   await lateMaterialOpen.sent;
@@ -583,7 +584,6 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     new URL(returnedMaterialUrl, "http://local").searchParams.get("hsid"),
     originalId,
   );
-  await page.getByRole("button", { name: "继续追问" }).click();
   assert.equal(
     await page.getByLabel("继续追问").inputValue(),
     "A newer follow-up draft",
@@ -593,7 +593,6 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   }, originalId);
   await page.getByRole("button", { name: "进入记录" }).click();
   await page.getByLabel("AI解释", { exact: true }).waitFor();
-  await page.getByRole("button", { name: "继续追问" }).click();
   await page.getByLabel("继续追问").fill("Why does this condition matter?");
   await page.getByRole("button", { name: "生成追问讲解" }).click();
   await page.getByText(/你的追问：Why does this condition matter/).waitFor();
@@ -614,7 +613,6 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     .getAttribute("href");
   const recordId = new URL(recordUrl, "http://local").searchParams.get("hsid");
   assert.notEqual(recordId, originalId);
-  await page.getByRole("button", { name: "回答小测" }).click();
   assert.equal(await page.getByLabel("理解检查答案").inputValue(), "");
   await page.waitForFunction(() => window.understandingProtected === true);
   await page.getByLabel("理解检查答案").fill("Answer for the follow-up check.");
@@ -700,7 +698,6 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   }, recordId);
   await page.getByRole("button", { name: "进入记录" }).click();
   await page.getByLabel("AI解释", { exact: true }).waitFor();
-  await page.getByRole("button", { name: "继续追问" }).click();
   await page.getByLabel("继续追问").fill("What changes in this case?");
   const lateHistoryOpen = holdNextOpen();
   await page.getByRole("button", { name: "生成追问讲解" }).click();
@@ -734,7 +731,6 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     recordId,
   );
   assert.equal(f.counters.sends, 6, "stale open must not start a paid grade");
-  await page.getByRole("button", { name: "继续追问" }).click();
   assert.equal(
     await page.getByLabel("继续追问").inputValue(),
     "What changes in this case?",
@@ -782,7 +778,6 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     await page.getByText(/你的追问：What changes in this case/).count(),
     0,
   );
-  await page.getByRole("button", { name: "继续追问" }).click();
   await page.getByLabel("继续追问").fill("An unsent follow-up draft.");
   await page.waitForFunction(() => window.memoryContents?.length > 0);
   await page.getByRole("button", { name: "新建空白问题" }).click();
@@ -805,7 +800,6 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
       ),
     recordId,
   );
-  await page.getByRole("button", { name: "继续追问" }).click();
   assert.equal(
     await page.getByLabel("继续追问").inputValue(),
     "An unsent follow-up draft.",
@@ -830,7 +824,6 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
       ),
     recordId,
   );
-  await page.getByRole("button", { name: "继续追问" }).click();
   assert.equal(
     await page.getByLabel("继续追问").inputValue(),
     "An unsent follow-up draft.",

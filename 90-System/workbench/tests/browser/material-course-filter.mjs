@@ -1440,13 +1440,13 @@ test("empty understanding source opens preparation for the same material", async
       .getByRole("button", { name: "帮我理解", exact: true })
       .click();
     await f.page
-      .getByRole("button", { name: "前往生成练习题", exact: true })
+      .getByRole("button", { name: "去补识别或生成练习题", exact: true })
       .click();
-    assert.deepEqual(await f.page.evaluate(() => window.__practice), {
-      id: undefined,
-      mode: "recall",
-      materialVersionId: material,
-    });
+    await f.page.getByText("为这份资料生成练习题", { exact: true }).waitFor();
+    assert.equal(
+      await f.page.evaluate(() => window.__practice),
+      undefined,
+    );
     assert.deepEqual(f.external, []);
     assert.deepEqual(f.errors, []);
   } finally {

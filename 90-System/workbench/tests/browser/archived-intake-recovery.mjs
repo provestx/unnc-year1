@@ -576,7 +576,7 @@ test("an archive without generated questions keeps its version across queue, det
   try {
     const row = page.locator('[data-guide-intake="' + ids.intake + '"]');
     await row
-      .getByRole("button", { name: "去生成回忆题", exact: true })
+      .getByRole("button", { name: "去补题或补识别", exact: true })
       .click();
     assert.deepEqual(await page.evaluate(() => window.practiceNavigation), [
       ids.material,
@@ -601,7 +601,7 @@ test("an archive without generated questions keeps its version across queue, det
       .getByRole("button", { name: "查看这份课程资料", exact: true })
       .click();
     assert.deepEqual(await page.evaluate(() => window.navigation), [
-      [undefined, ids.material],
+      [ids.course, ids.material],
     ]);
     assert.ok(
       state.requests.some((request) =>
