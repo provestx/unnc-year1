@@ -877,6 +877,19 @@ function automaticIntent(record, generateExercises, principal, course) {
   };
 }
 
+async function activeAutomaticRunner(f) {
+  const runner = {
+    schemaVersion: "automatic-upload-runner-v1",
+    token: crypto.randomUUID(),
+    until: new Date(Date.now() + 600000).toISOString(),
+  };
+  await f.run(
+    "INSERT INTO workbench_snapshot(id,payload) VALUES('automatic-upload-runner:v1',?)",
+    JSON.stringify(runner),
+  );
+  return runner;
+}
+
 test("D1: scheduler recovers a single paid scan failure without sending again", async (t) => {
   const f = await setup(t, {
     syntheticParallelEnabled: true,
@@ -1254,6 +1267,7 @@ test("D1: scheduler restores a completed single scan after slot reuse and failed
 
 test("D1: configured recognition-only choice comes from the persisted intake, uses its trusted template and revalidates replay", async (t) => {
   const f = await setup(t, { syntheticParallelEnabled: true });
+  const runner = await activeAutomaticRunner(f);
   const input = await f.input();
   const { principal } = await f.api.readAccountAuthority(f.DB, ALICE);
   await f.alter(input, (record) => {
@@ -1263,6 +1277,8 @@ test("D1: configured recognition-only choice comes from the persisted intake, us
       principal,
       input.courses[0],
     );
+    record.autoProcess.lease.runnerToken = runner.token;
+    record.autoProcess.lease.until = runner.until;
   });
   const oldFetch = globalThis.fetch;
   globalThis.fetch = async (url, init) => {
@@ -1677,6 +1693,7 @@ for (const mode of ["manual", "automatic-off", "automatic-on"])
       ).payload,
     );
     if (mode !== "manual") {
+      const runner = await activeAutomaticRunner(f);
       input.generateExercises = mode === "automatic-on";
       const { principal } = await f.api.readAccountAuthority(f.DB, ALICE);
       await f.alter(input, (r) => {
@@ -1686,6 +1703,8 @@ for (const mode of ["manual", "automatic-off", "automatic-on"])
           principal,
           input.courses[0],
         );
+        r.autoProcess.lease.runnerToken = runner.token;
+        r.autoProcess.lease.until = runner.until;
       });
     }
     const original = JSON.parse(
