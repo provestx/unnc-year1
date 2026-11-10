@@ -158,8 +158,10 @@ import { readAccountAuthority } from "../access/grants";
 import { accountLifecycleChecks } from "../access/account-lifecycle";
 import { maintenanceOpenChecks } from "../access/release-maintenance";
 import {
+  AUTOMATIC_TASK_LEASE_PREFIX,
   automaticPayloadLeaseHeld,
   automaticRunnerChecks,
+  automaticTaskSnapshotHeld,
 } from "./automatic-runner-lease";
 import {
   automaticAuthorityContext,
@@ -176,6 +178,7 @@ import {
   readAutomaticQueueCursor,
   automaticIntent,
   intakeRecordFacts,
+  resetRestartableAutomaticParse,
   restartableFailedAutomatic,
 } from "./automatic-processing";
 
@@ -6033,15 +6036,18 @@ export class IntakeService implements IntakePort {
     )
       throw new IntakeError("REVISION_CONFLICT", 409);
     this.unexpired(previous);
-    if (
-      restartFailedParse &&
-      (await automaticPayloadLeaseHeld(
-        this.options.repository.db,
-        previous.autoProcess?.lease,
-      ))
-    )
-      throw new IntakeError("REVISION_CONFLICT", 409);
     if (restartFailedParse) {
+      if (
+        (await automaticPayloadLeaseHeld(
+          this.options.repository.db,
+          previous.autoProcess?.lease,
+        )) ||
+        (await automaticTaskSnapshotHeld(
+          this.options.repository.db,
+          previous.status.intakeId,
+        ))
+      )
+        throw new IntakeError("REVISION_CONFLICT", 409);
       const original = await this.options.repository.original(
         previous.original.originalId,
       );
@@ -6054,9 +6060,23 @@ export class IntakeService implements IntakePort {
         original.original.serverSha256 !== previous.original.serverSha256
       )
         throw new IntakeError("UNAVAILABLE", 503, true, "source_unavailable");
+      if (
+        !(await this.originalVerified(previous.original, previous.byteLength))
+      )
+        throw new IntakeError("RECLAIMED", 409);
     }
     const { authority, selectedCourse, consentChecks } =
       await this.backgroundConsent(principal, input.autoProcess);
+    const restartLeaseChecks = restartFailedParse
+      ? [
+          {
+            sql: `SELECT CASE WHEN NOT EXISTS (SELECT 1 FROM workbench_snapshot WHERE id=? AND json_valid(payload) AND julianday(json_extract(payload,'$.until'))>julianday('now')) THEN 1 ELSE 0 END`,
+            bindings: [
+              `${AUTOMATIC_TASK_LEASE_PREFIX}${previous.status.intakeId}`,
+            ],
+          },
+        ]
+      : [];
     const next = this.next(
       previous,
       ["failed", "cancelled"].includes(previous.status.state)
@@ -6070,14 +6090,7 @@ export class IntakeService implements IntakePort {
       if (previous.status.state === "failed") next.parseAttempts = 0;
       delete next.status.modelJob;
       if (restartFailedParse) {
-        delete next.largePdfPreparation;
-        delete next.textBatches;
-        delete next.visualBatches;
-        delete next.pdfAnnotations;
-        delete next.failureDiagnostic;
-        next.pages = [];
-        delete next.textParse;
-        if (next.status.document) next.status.document.unitCount = null;
+        resetRestartableAutomaticParse(next);
       } else if (!next.largePdfPreparation && !resumableTextParse(previous)) {
         next.pages = [];
         delete next.textParse;
@@ -6114,7 +6127,7 @@ export class IntakeService implements IntakePort {
         previous,
         next,
         this.op(owner, route, input.operationId, hash, next.status),
-        consentChecks,
+        [...consentChecks, ...restartLeaseChecks],
       ))
     )
       return this.replayConflict(principal, owner, route, input, hash);

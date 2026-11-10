@@ -382,6 +382,172 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(current.status.revision, failed.status.revision);
     assert.equal(f.calls(), 0);
   });
+
+  test(`${runtime}: leftover visual markers are cleared before a from-scratch reread`, async (t) => {
+    let allowParse = false;
+    let parseStarts = 0;
+    const f = await setup(t, runtime, {
+      parser: {
+        async parse() {
+          parseStarts += 1;
+          if (!allowParse)
+            throw new f.api.IntakeError(
+              "UNAVAILABLE",
+              503,
+              true,
+              "parser_timeout",
+            );
+          return {
+            mediaType: "application/pdf",
+            pages: [{ page: 1, text: "SYNTHETIC_SOURCE_ONLY" }],
+          };
+        },
+      },
+    });
+    const uploaded = await f.upload(false);
+    await f.runAutomatic();
+    const failed = await f.repository.load(uploaded.intakeId);
+    failed.sourceWarnings = [
+      "PDF 没有可用文字，可归档后补做识别。",
+      "PDF 部分页面没有可用文字，可能是空白页或图片页，请对照原件。",
+    ];
+    failed.emptyPageCount = 4;
+    failed.visualPreparation = {
+      version: 1,
+      uploadOperationId: crypto.randomUUID(),
+      state: "collecting",
+      images: [],
+    };
+    failed.images = [
+      {
+        sha256: "aa".repeat(32),
+        byteLength: 12,
+        mediaType: "image/jpeg",
+      },
+    ];
+    failed.derivedLargePdfVisual = true;
+    failed.questionRecovery = {
+      operationId: crypto.randomUUID(),
+      workingRevision: failed.status.revision,
+      attempt: 1,
+    };
+    if (failed.status.document)
+      failed.status.document = {
+        ...failed.status.document,
+        unitCount: null,
+      };
+    await f.persist(failed);
+    const accepted = await f.call(ALICE, "/intake/enqueue", {
+      method: "POST",
+      input: {
+        contractVersion: "unnc-stage2-v1",
+        operationId: crypto.randomUUID(),
+        intakeId: uploaded.intakeId,
+        expectedRevision: failed.status.revision,
+        autoProcess: { courseId: COURSE_ID, generateExercises: false },
+      },
+    });
+    assert.equal(accepted.status, 200, await accepted.clone().text());
+    const queued = await f.repository.load(uploaded.intakeId);
+    assert.equal(queued.status.state, "validating");
+    assert.equal(queued.sourceWarnings, undefined);
+    assert.equal(queued.emptyPageCount, undefined);
+    assert.equal(queued.visualPreparation, undefined);
+    assert.equal(queued.images, undefined);
+    assert.equal(queued.derivedLargePdfVisual, undefined);
+    assert.equal(queued.questionRecovery, undefined);
+    assert.equal(queued.pages.length, 0);
+    assert.equal(queued.textParse, undefined);
+    assert.equal(queued.status.document?.unitCount ?? null, null);
+    assert.equal(queued.status.document?.visualPageCount, undefined);
+    allowParse = true;
+    const beforeParse = parseStarts;
+    await f.runAutomatic();
+    const done = await f.repository.load(uploaded.intakeId);
+    assert.equal(done.status.state, "awaiting_confirmation");
+    assert.equal(done.autoProcess.state, "needs_review");
+    assert.equal(done.status.modelJob, undefined);
+    assert.ok(parseStarts > beforeParse);
+    assert.equal(f.calls(), 0);
+  });
+
+  test(`${runtime}: live task snapshot blocks reread after payload lease is cleared`, async (t) => {
+    const f = await setup(t, runtime, {
+      parser: {
+        async parse() {
+          throw new f.api.IntakeError(
+            "UNAVAILABLE",
+            503,
+            true,
+            "parser_timeout",
+          );
+        },
+      },
+    });
+    const uploaded = await f.upload(false);
+    await f.runAutomatic();
+    const failed = await f.repository.load(uploaded.intakeId);
+    failed.autoProcess.lease = null;
+    await f.persist(failed);
+    await f.run(
+      "INSERT INTO workbench_snapshot(id,payload) VALUES(?,?)",
+      `automatic-upload-task:v1:${failed.status.intakeId}`,
+      JSON.stringify({
+        schemaVersion: "automatic-upload-runner-v1",
+        token: crypto.randomUUID(),
+        until: new Date(Date.now() + 120000).toISOString(),
+      }),
+    );
+    const before = await f.repository.load(uploaded.intakeId);
+    const rejected = await f.call(ALICE, "/intake/enqueue", {
+      method: "POST",
+      input: {
+        contractVersion: "unnc-stage2-v1",
+        operationId: crypto.randomUUID(),
+        intakeId: uploaded.intakeId,
+        expectedRevision: failed.status.revision,
+        autoProcess: { courseId: COURSE_ID, generateExercises: false },
+      },
+    });
+    assert.equal(rejected.status, 409);
+    assert.deepEqual(await f.repository.load(uploaded.intakeId), before);
+    assert.equal(f.calls(), 0);
+  });
+
+  test(`${runtime}: missing original bytes reclaim a from-scratch reread`, async (t) => {
+    const f = await setup(t, runtime, {
+      parser: {
+        async parse() {
+          throw new f.api.IntakeError(
+            "UNAVAILABLE",
+            503,
+            true,
+            "parser_timeout",
+          );
+        },
+      },
+    });
+    const uploaded = await f.upload(false);
+    await f.runAutomatic();
+    const failed = await f.repository.load(uploaded.intakeId);
+    await f.storage.remove(failed.original.privateStorageKey);
+    const rejected = await f.call(ALICE, "/intake/enqueue", {
+      method: "POST",
+      input: {
+        contractVersion: "unnc-stage2-v1",
+        operationId: crypto.randomUUID(),
+        intakeId: uploaded.intakeId,
+        expectedRevision: failed.status.revision,
+        autoProcess: { courseId: COURSE_ID, generateExercises: false },
+      },
+    });
+    assert.equal(rejected.status, 409);
+    assert.equal((await rejected.json()).error.code, "RECLAIMED");
+    const current = await f.repository.load(uploaded.intakeId);
+    assert.equal(current.status.state, "failed");
+    assert.equal(current.status.revision, failed.status.revision);
+    assert.equal(f.calls(), 0);
+  });
 }
 
 test("ordinary scan without screenshots is parked for review without a model request", async (t) => {
