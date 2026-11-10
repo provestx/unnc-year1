@@ -28,6 +28,7 @@ import {
   type LegacyIntakePage,
   type Confirmation,
   type ConfirmationReceipt,
+  type CourseIdentity,
   type DraftProviderPort,
   type DraftValidationPort,
   type IntakePort,
@@ -1833,40 +1834,76 @@ export class IntakeService implements IntakePort {
         ),
       ),
     ];
-    const courses = courseIds.length
-      ? await measureIntake("queue_catalog", true, () =>
-          this.options.repository.courses(owner, courseIds),
-        )
+    const versions = this.options.repository.options.materialLifecycle
+      ? [
+          ...new Set(
+            pageRows.flatMap((row) => {
+              const id = row.status.receipt?.materialVersionId;
+              return id && uuid.safeParse(id).success ? [id] : [];
+            }),
+          ),
+        ]
       : [];
-    const afterCatalog = mark();
+    let catalogMs = 0;
+    let lifecycleMs = 0;
+    // Catalog and withdrawn-lifecycle reads do not share rows. Start both on
+    // this request only; do not reuse the promises, statements or results.
+    const catalogTask = courseIds.length
+      ? measureIntake("queue_catalog", true, async () => {
+          const began = mark();
+          try {
+            return await this.options.repository.courses(owner, courseIds);
+          } finally {
+            catalogMs = mark() - began;
+          }
+        })
+      : Promise.resolve([] as CourseIdentity[]);
+    const lifecycleTask = versions.length
+      ? measureIntake("queue_lifecycle", true, async () => {
+          const began = mark();
+          try {
+            return await this.options.repository.db
+              .prepare(
+                `SELECT version_id FROM material_lifecycle WHERE owner_id=? AND state='withdrawn' AND version_id IN (${versions.map(() => "?").join(",")})`,
+              )
+              .bind(owner, ...versions)
+              .all<{ version_id: string }>();
+          } finally {
+            lifecycleMs = mark() - began;
+          }
+        })
+      : Promise.resolve(null);
+    // Keep serial error order: catalog first, then lifecycle. Both reads still
+    // start on this request; a catalog failure does not hide a later lifecycle
+    // rejection, and a faster lifecycle failure does not replace the catalog
+    // error.
+    const [catalogResult, lifecycleResult] = await Promise.allSettled([
+      catalogTask,
+      lifecycleTask,
+    ]);
+    const afterFollow = mark();
+    if (catalogResult.status === "rejected") throw catalogResult.reason;
+    if (lifecycleResult.status === "rejected") throw lifecycleResult.reason;
+    const courses = catalogResult.value;
+    const lifecycle = lifecycleResult.value;
+    const courseById = new Map(
+      courses.map((course) => [course.courseId, course] as const),
+    );
     const items = pageRows.map((r) =>
       automaticQueueItem(
         r,
         this.now(),
-        courses.find((course) => course.courseId === r.autoProcess?.courseId),
+        courseById.get(r.autoProcess?.courseId ?? ""),
       ),
     );
-    if (this.options.repository.options.materialLifecycle) {
-      const versions = items.flatMap((item) =>
-        item.materialVersionId ? [item.materialVersionId] : [],
-      );
-      if (versions.length) {
-        const lifecycle = await measureIntake("queue_lifecycle", true, () =>
-          this.options.repository.db
-            .prepare(
-              `SELECT version_id FROM material_lifecycle WHERE owner_id=? AND state='withdrawn' AND version_id IN (${versions.map(() => "?").join(",")})`,
-            )
-            .bind(owner, ...versions)
-            .all<{ version_id: string }>(),
-        );
-        const deleted = new Set(lifecycle.results.map((row) => row.version_id));
-        for (const item of items)
-          if (item.materialVersionId && deleted.has(item.materialVersionId)) {
-            item.state = "deleted";
-            item.stage = null;
-            item.errorCode = null;
-          }
-      }
+    if (lifecycle) {
+      const deleted = new Set(lifecycle.results.map((row) => row.version_id));
+      for (const item of items)
+        if (item.materialVersionId && deleted.has(item.materialVersionId)) {
+          item.state = "deleted";
+          item.stage = null;
+          item.errorCode = null;
+        }
     }
     const page = {
       contractVersion: CONTRACT_VERSION,
@@ -1878,7 +1915,7 @@ export class IntakeService implements IntakePort {
       Math.round(Math.min(86_400_000, Math.max(0, value)) * 1000) / 1000;
     queueResponseTiming.set(
       page,
-      `queue_db;dur=${round(afterPage - started)}, queue_catalog;dur=${round(afterCatalog - afterPage)}, queue_rest;dur=${round(mark() - afterCatalog)}`,
+      `queue_db;dur=${round(afterPage - started)}, queue_catalog;dur=${round(catalogMs)}, queue_lifecycle;dur=${round(lifecycleMs)}, queue_rest;dur=${round(mark() - afterFollow)}`,
     );
     return page;
   }
