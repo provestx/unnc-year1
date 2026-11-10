@@ -192,7 +192,8 @@ function stored(accountId: string): Snapshot {
                 e.acknowledged === true,
               outcomeUnconfirmed:
                 !e.intakeId &&
-                !["preparing", "uploading"].includes(e.phase ?? ""),
+                e.phase !== "preparing" &&
+                !(e.phase === "interrupted" && e.outcomeUnconfirmed === false),
               phase:
                 e.intakeId &&
                 !(
@@ -210,7 +211,9 @@ function stored(accountId: string): Snapshot {
                     ? e.originalOnly || e.generateExercises === false
                       ? "原件已接收。有文字层的文件会提取文字；扫描件需要之后补识别，本次未调用识别模型。"
                       : "上传已接收，可在处理队列查看当前结果。"
-                    : ["preparing", "uploading"].includes(e.phase ?? "")
+                    : e.phase === "preparing" ||
+                        (e.phase === "interrupted" &&
+                          e.outcomeUnconfirmed === false)
                       ? "上传已中断，请重新选择原文件继续。"
                       : "上次上传结果仍未确认。请选择原文件重试，或移除这条本地记录。",
             };
@@ -307,6 +310,8 @@ class BackgroundIntakeStore {
   private confirmationAttempts = new Map<string, ConfirmationInput>();
   private confirmationVersions = new Map<string, number>();
   private generation = 0;
+  private holds = 0;
+  private releaseTimer: ReturnType<typeof setTimeout> | null = null;
   private trackedLocalId: string | null = null;
   private scope: AbortController | null = null;
   constructor(
@@ -365,6 +370,7 @@ class BackgroundIntakeStore {
     for (const listener of this.listeners) listener();
   }
   activate() {
+    if (this.scope && !this.scope.signal.aborted) return;
     this.scope = new AbortController();
     ++this.generation;
     const latest = this.trackedLocalId
@@ -378,7 +384,29 @@ class BackgroundIntakeStore {
         ...(latest.intakeId ? { intakeId: latest.intakeId } : {}),
       });
   }
+  retain() {
+    this.holds += 1;
+    if (this.releaseTimer) {
+      clearTimeout(this.releaseTimer);
+      this.releaseTimer = null;
+    }
+    this.activate();
+  }
+  release() {
+    this.holds = Math.max(0, this.holds - 1);
+    if (this.holds > 0) return;
+    if (this.releaseTimer) clearTimeout(this.releaseTimer);
+    this.releaseTimer = setTimeout(() => {
+      this.releaseTimer = null;
+      if (this.holds === 0) this.deactivate();
+    }, 0);
+  }
   deactivate() {
+    if (this.releaseTimer) {
+      clearTimeout(this.releaseTimer);
+      this.releaseTimer = null;
+    }
+    this.holds = 0;
     this.scope?.abort();
     this.scope = null;
     ++this.generation;
@@ -391,6 +419,7 @@ class BackgroundIntakeStore {
     this.confirmationAttempts.clear();
     this.confirmationVersions.clear();
     this.files.clear();
+    this.prepared.clear();
     const latest = this.trackedLocalId
       ? this.get(this.trackedLocalId)
       : undefined;
@@ -401,18 +430,21 @@ class BackgroundIntakeStore {
         state: "failed",
       });
     this.put({
-      entries: this.snapshot.entries.map((e) =>
-        ["preparing", "uploading"].includes(e.phase)
-          ? {
-              ...e,
-              phase: "interrupted",
-              hasFile: false,
-              message: e.outcomeUnconfirmed
-                ? "上传已中断，上次上传结果仍未确认。"
-                : "上传准备已中断，文件尚未发送。",
-            }
-          : { ...e, hasFile: false },
-      ),
+      entries: this.snapshot.entries.map((e) => {
+        if (!["preparing", "uploading"].includes(e.phase))
+          return { ...e, hasFile: false };
+        const dispatched =
+          e.phase === "uploading" || e.outcomeUnconfirmed === true;
+        return {
+          ...e,
+          phase: "interrupted",
+          hasFile: false,
+          outcomeUnconfirmed: dispatched,
+          message: dispatched
+            ? "上传已中断，上次上传结果仍未确认。"
+            : "上传准备已中断，文件尚未发送。",
+        };
+      }),
       confirmations: this.snapshot.confirmations.map((e) =>
         e.phase === "saving"
           ? {
@@ -461,8 +493,7 @@ class BackgroundIntakeStore {
       this.put({
         ...this.snapshot,
         entries: this.snapshot.entries.filter(
-          (entry) =>
-            !leftovers.some((item) => item.localId === entry.localId),
+          (entry) => !leftovers.some((item) => item.localId === entry.localId),
         ),
       });
     const localId = `local:${crypto.randomUUID()}`;
@@ -670,7 +701,7 @@ class BackgroundIntakeStore {
           if (
             prepared.originalOnly &&
             entry.outcomeUnconfirmed &&
-            !entry.originalOnly
+            entry.originalOnly === false
           )
             throw new IntakeClientError(
               "UNAVAILABLE",
@@ -751,6 +782,7 @@ class BackgroundIntakeStore {
         phase: "accepted",
         outcomeUnconfirmed: false,
         intakeId: status.intakeId,
+        ...(restartRestored ? { acknowledged: true } : {}),
         message: originalOnly
           ? /\.(?:png|jpe?g)$/i.test(file.name)
             ? "图片原件已接收，服务器将生成识别预览，请对照原件。"
@@ -1324,8 +1356,8 @@ export function BackgroundIntakeUploadProvider({
     store.getServerSnapshot,
   );
   useEffect(() => {
-    store.activate();
-    return () => store.deactivate();
+    store.retain();
+    return () => store.release();
   }, [store]);
   return (
     <Context.Provider

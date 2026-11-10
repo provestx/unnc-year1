@@ -404,6 +404,13 @@ function OwnedIntakePanel({
   const backgroundConfirmation = intakeId
     ? background.getConfirmation(intakeId)
     : undefined;
+  const backgroundUpload = backgroundUploadId
+    ? background.get(backgroundUploadId)
+    : undefined;
+  const backgroundInFlight = Boolean(
+    backgroundUpload &&
+    ["preparing", "uploading"].includes(backgroundUpload.phase),
+  );
   const knownExpired = Boolean(
     status &&
     (status.retentionExpired === true ||
@@ -673,6 +680,19 @@ function OwnedIntakePanel({
   useEffect(() => {
     if (editable && alignSelectedCourse()) render((value) => value + 1);
   }, [editable, draft, alignSelectedCourse]);
+  useEffect(() => {
+    if (!backgroundUploadId) return;
+    const upload = background.get(backgroundUploadId);
+    if (!upload || ["preparing", "uploading"].includes(upload.phase)) {
+      if (!upload) {
+        inProgress.current = false;
+        setBusy(false);
+      }
+      return;
+    }
+    inProgress.current = false;
+    setBusy(false);
+  }, [background.entries, background.get, backgroundUploadId]);
 
   const run = async (action: () => Promise<void>) => {
     if (inProgress.current || foregroundRequest.current) return;
@@ -1481,7 +1501,7 @@ function OwnedIntakePanel({
         )}
       </>
     );
-  if (backgroundUploadId) {
+  if (backgroundUploadId && !backgroundInFlight && !actionBusy) {
     const upload = background.get(backgroundUploadId);
     return (
       <section
@@ -1576,7 +1596,11 @@ function OwnedIntakePanel({
         {!compactReview && (
           <div>
             <h2 id="intake-title">
-              {recoveryOnly ? "核对已有资料" : "上传资料"}
+              {recoveryOnly
+                ? "核对已有资料"
+                : backgroundInFlight || (actionBusy && backgroundUploadId)
+                  ? "正在上传"
+                  : "上传资料"}
             </h2>
             <p>
               {recoveryOnly
@@ -1647,6 +1671,12 @@ function OwnedIntakePanel({
               (queueUploads ||
                 (!pendingUpload && file && requiresLargeUpload(file)))
             ) {
+              if (inProgress.current) return;
+              beginPending(() => {
+                setBusy(true);
+                setError(null);
+              });
+              inProgress.current = true;
               try {
                 if (!file || !selectedCourse || newCourse)
                   throw new IntakeClientError("INVALID_INPUT");
@@ -1659,12 +1689,11 @@ function OwnedIntakePanel({
                     : {}),
                 });
                 setBackgroundUploadId(localId);
-                setFile(null);
-                setError(null);
                 setCourseChoiceTouched(false);
-                if (fileInput.current) fileInput.current.value = "";
                 onProtectionChange?.(false, []);
               } catch (failure) {
+                inProgress.current = false;
+                setBusy(false);
                 setError(safeError(failure));
               }
               return;
@@ -1940,14 +1969,15 @@ function OwnedIntakePanel({
               newCourse ||
               (courseCatalogState !== "ready" && !pendingUpload)
             }
+            {...actionPendingProps(busy)}
           >
-            {busy
-              ? "正在上传…"
-              : pendingUpload
+            <ActionPendingLabel pending={busy} pendingLabel="正在上传…">
+              {pendingUpload
                 ? "重试同一次上传"
                 : queueUploads
                   ? "上传并加入队列"
                   : "上传并读取"}
+            </ActionPendingLabel>
           </button>
           <p
             className="intake-help"
@@ -1963,6 +1993,35 @@ function OwnedIntakePanel({
                   ? "上传成功后进入处理队列，离开页面也会继续整理。"
                   : "3 · 识别完成后核对草稿，再确认保存。"}
           </p>
+          {backgroundInFlight && (
+            <>
+              <p className="intake-upload-status" role="status">
+                {backgroundUpload?.message ?? "正在准备文件…"}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setBackgroundUploadId(null);
+                  inProgress.current = false;
+                  setBusy(false);
+                  requestAnimationFrame(() => fileInput.current?.focus());
+                }}
+              >
+                继续上传资料
+              </button>
+              {onQueued && (
+                <button
+                  type="button"
+                  className="intake-primary"
+                  onClick={() =>
+                    onQueued(backgroundUpload?.intakeId ?? backgroundUploadId)
+                  }
+                >
+                  进入处理队列页面
+                </button>
+              )}
+            </>
+          )}
         </div>
       )}
 

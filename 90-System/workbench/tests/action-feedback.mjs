@@ -14,6 +14,7 @@ test("action feedback primitives keep press, pending, and route progress togethe
   const queue = source("../app/intake/ProcessingQueue.tsx");
   const review = source("../app/learning/useStartReview.ts");
   const followup = source("../app/learning/NativeFollowupPanel.tsx");
+  const intake = source("../app/intake/IntakePanel.tsx");
   const auth = source("../cloud/auth-page-styles.ts");
   assert.match(hook, /flushSync/);
   assert.match(hook, /beginPending/);
@@ -48,6 +49,9 @@ test("action feedback primitives keep press, pending, and route progress togethe
   assert.match(review, /beginPending/);
   assert.match(review, /pendingKey/);
   assert.match(followup, /pendingControl/);
+  assert.match(intake, /beginPending/);
+  assert.match(intake, /actionPendingProps\(busy\)/);
+  assert.match(intake, /pendingLabel="正在上传…"/);
   assert.match(auth, /form\[aria-busy="true"\] button\[type="submit"\]/);
   const calendar = source("../app/account/TodayCalendar.tsx");
   assert.match(calendar, /reviewPendingKey/);
