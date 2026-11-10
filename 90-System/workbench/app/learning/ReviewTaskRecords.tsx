@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { z } from "zod";
 import { uuid } from "../../lib/stage2-contracts";
 import { boundedLearningJson } from "../../lib/learning/response-capacity";
+import "./review-surface.css";
 
 export function ReviewTaskRecords({
   sessionId,

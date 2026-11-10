@@ -3,27 +3,24 @@
 import { useEffect, useState } from "react";
 import { z } from "zod";
 import { boundedLearningJson } from "../../lib/learning/response-capacity";
+import { locationDefaults, locationHref } from "../../lib/workbench-state.mjs";
 import { useStartReview } from "./useStartReview";
 
+const itemSchema = z.object({
+  id: z.string().min(1).max(600),
+  title: z.string().min(1).max(4000),
+  reason: z.string().min(1).max(300),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  scheduled: z.boolean().optional(),
+  legacyStatus: z.enum(["verified", "previous", "uncertain"]).optional(),
+  materialVersionId: z.string().uuid(),
+  sessionId: z.string().uuid(),
+  answerId: z.string().uuid(),
+});
 const schema = z.object({
   reviewPlan: z.object({
     coverage: z.enum(["complete", "partial"]),
-    reviews: z
-      .array(
-        z.object({
-          id: z.string().min(1).max(600),
-          title: z.string().min(1).max(4000),
-          reason: z.string().min(1).max(300),
-          date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-          legacyStatus: z
-            .enum(["verified", "previous", "uncertain"])
-            .optional(),
-          materialVersionId: z.string().uuid(),
-          sessionId: z.string().uuid(),
-          answerId: z.string().uuid(),
-        }),
-      )
-      .max(10000),
+    reviews: z.array(itemSchema).max(10000),
   }),
 });
 function today() {
@@ -33,6 +30,51 @@ function today() {
     month: "2-digit",
     day: "2-digit",
   }).format(new Date());
+}
+function ReviewRow({
+  item,
+  materialNames,
+  busy,
+  startReview,
+}: {
+  item: z.infer<typeof itemSchema>;
+  materialNames: Readonly<Record<string, string>>;
+  busy: boolean;
+  startReview: (sessionId: string, answerId: string) => Promise<unknown>;
+}) {
+  const blocked =
+    item.legacyStatus === "previous" || item.legacyStatus === "uncertain";
+  const retest = item.scheduled === true;
+  return (
+    <li className="monitor-review-item">
+      <div className="monitor-review-copy">
+        <p className="atelier-kicker">{retest ? "已安排复测" : "到期复习"}</p>
+        <h3>{item.title}</h3>
+        <p className="monitor-review-source">
+          来源：
+          {materialNames[item.materialVersionId] ?? "来源资料待核对"}
+        </p>
+        <div className="monitor-review-meta">
+          <time dateTime={item.date}>建议 {item.date}</time>
+          <span>{item.reason}</span>
+        </div>
+        {blocked && (
+          <p className="monitor-review-note">请先在任务中心核对旧安排</p>
+        )}
+      </div>
+      <button
+        className="monitor-review-start"
+        type="button"
+        aria-label={
+          retest ? `继续复测：${item.title}` : `开始复习：${item.title}`
+        }
+        disabled={busy || blocked}
+        onClick={() => void startReview(item.sessionId, item.answerId)}
+      >
+        {retest ? "继续复测" : "开始复习"}
+      </button>
+    </li>
+  );
 }
 export function DueReviewSummary({
   accountId,
@@ -98,12 +140,36 @@ export function DueReviewSummary({
     window.addEventListener("workbench-private-write", refresh);
     return () => window.removeEventListener("workbench-private-write", refresh);
   }, [accountId]);
+  const dueDay = today();
   const reviews =
     result?.reviews.filter((item) =>
       allowedMaterials.includes(item.materialVersionId),
     ) ?? [];
+  const todayItems = reviews.filter((item) => item.date <= dueDay);
+  const upcomingItems = reviews.filter((item) => item.date > dueDay);
+  const shownToday = todayItems.slice(0, 3);
+  const shownUpcoming = upcomingItems.slice(
+    0,
+    Math.max(0, 3 - shownToday.length),
+  );
+  const remaining = Math.max(
+    0,
+    todayItems.length -
+      shownToday.length +
+      upcomingItems.length -
+      shownUpcoming.length,
+  );
+  const recallHref = locationHref({
+    ...locationDefaults,
+    view: "practice",
+    mode: "recall",
+  });
+  const monitorHref = locationHref({
+    ...locationDefaults,
+    view: "monitor",
+  });
   return (
-    <section className="monitor-next" aria-label="建议复习">
+    <section className="monitor-next review-due" aria-label="建议复习">
       <div>
         <p className="monitor-eyebrow">建议复习</p>
         {failed ? (
@@ -115,63 +181,67 @@ export function DueReviewSummary({
           <p>正在读取复习安排…</p>
         ) : reviews.length ? (
           <>
-            <ul className="monitor-review-list">
-              {reviews.slice(0, 3).map((item) => (
-                <li key={item.id} className="monitor-review-item">
-                  <div className="monitor-review-copy">
-                    <h3>{item.title}</h3>
-                    <p className="monitor-review-source">
-                      来源：
-                      {materialNames[item.materialVersionId] ??
-                        "来源资料待核对"}
-                    </p>
-                    <div className="monitor-review-meta">
-                      <time dateTime={item.date}>建议 {item.date}</time>
-                      <span>{item.reason}</span>
-                    </div>
-                    {(item.legacyStatus === "previous" ||
-                      item.legacyStatus === "uncertain") && (
-                      <p className="monitor-review-note">
-                        请先在任务中心核对旧安排
-                      </p>
-                    )}
-                  </div>
-                  <button
-                    className="monitor-review-start"
-                    type="button"
-                    aria-label={`开始复习：${item.title}`}
-
-                    disabled={
-                      busy ||
-                      item.legacyStatus === "previous" ||
-                      item.legacyStatus === "uncertain"
-                    }
-                    onClick={() =>
-                      void startReview(item.sessionId, item.answerId)
-                    }
-                  >
-                    开始复习
-                  </button>
-                </li>
-              ))}
-            </ul>
-            <p>
-              显示今天至未来第 61 天的建议
-              {reviews.length > 3
-                ? `，共 ${reviews.length} 项，以上显示前 3 项`
+            <h2>
+              {todayItems.length
+                ? `今天要做 ${todayItems.length} 项`
+                : "今天没有到期项"}
+            </h2>
+            <p className="review-due-progress">
+              剩余 {reviews.length} 项
+              {todayItems.length
+                ? ` · 其中到期或逾期 ${todayItems.length} 项`
+                : ` · 接下来 ${upcomingItems.length} 项`}
+              {shownToday.length + shownUpcoming.length < reviews.length
+                ? `，以下显示 ${shownToday.length + shownUpcoming.length} 项`
                 : ""}
-              。
+              {remaining ? `，另有 ${remaining} 项未列出` : ""}。
             </p>
+            {shownToday.length > 0 && (
+              <ul className="monitor-review-list">
+                {shownToday.map((item) => (
+                  <ReviewRow
+                    key={item.id}
+                    item={item}
+                    materialNames={materialNames}
+                    busy={busy}
+                    startReview={startReview}
+                  />
+                ))}
+              </ul>
+            )}
+            {shownUpcoming.length > 0 && (
+              <>
+                <p className="atelier-kicker">接下来</p>
+                <ul className="monitor-review-list">
+                  {shownUpcoming.map((item) => (
+                    <ReviewRow
+                      key={item.id}
+                      item={item}
+                      materialNames={materialNames}
+                      busy={busy}
+                      startReview={startReview}
+                    />
+                  ))}
+                </ul>
+              </>
+            )}
             {result.coverage === "partial" && (
               <p>记录覆盖不完整，仅显示可核实的复习建议。</p>
             )}
           </>
         ) : (
-          <p>
-            {result.coverage === "partial"
-              ? "记录覆盖不完整，暂未找到可核实的复习建议。"
-              : "暂无复习建议。"}
-          </p>
+          <div className="review-due-empty">
+            <h2>今天没有可复习的内容</h2>
+            <p>
+              {result.coverage === "partial"
+                ? "记录覆盖不完整，暂未找到可核实的复习建议。可以先去做检测或补题。"
+                : "暂无到期复习。可以先去做检测，或在课程资料里补题后再回来。"}
+            </p>
+            <div className="review-due-next">
+              <a href={monitorHref}>去检测</a>
+              <a href={recallHref}>去做回忆练习</a>
+            </div>
+          </div>
         )}
         {error && <p role="alert">{error}</p>}
       </div>

@@ -11,6 +11,7 @@ import {
 } from "../../lib/workbench-state.mjs";
 import { useArrangeReview } from "./useArrangeReview";
 import { boundedLearningJson } from "../../lib/learning/response-capacity";
+import "./review-surface.css";
 
 const itemSchema = z.discriminatedUnion("state", [
   z.object({
@@ -162,6 +163,7 @@ export function ReviewSchedule({
       aria-label="复习安排"
       aria-busy={state === "loading" || busy}
     >
+      <p className="atelier-kicker">复习安排</p>
       <h3>复习建议</h3>
       {pendingArrangement &&
         pendingArrangement.payload.sessionId === sessionId &&
@@ -243,7 +245,7 @@ export function ReviewSchedule({
         <p>请先在任务中心核对早期复习安排；当前记录尚未确认关联。</p>
       ) : result?.state === "ready" ? (
         <>
-          <p>
+          <p className="review-next-when">
             {result.scheduled
               ? result.scheduledDate
                 ? `已安排复习：${result.scheduledDate}`

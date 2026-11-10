@@ -1,3 +1,5 @@
+@import "../study-atelier.css";
+
 .workspace.monitor-workspace {
   max-width: 1400px;
   padding-top: 24px;
@@ -88,10 +90,60 @@
   justify-content: space-between;
   gap: 16px;
   padding: 18px 20px;
-  border-radius: 12px;
-  border: 1px solid #ccdcca;
-  background: #f0f5ef;
+  border-radius: var(--atelier-radius, 18px);
+  border: 1px solid var(--atelier-rule, #ccdcca);
+  background: var(--atelier-inset, #f0f5ef);
   min-width: 0;
+}
+.course-monitor .review-due {
+  align-items: stretch;
+  flex-direction: column;
+}
+.course-monitor .review-due h2 {
+  margin: 4px 0 8px;
+  font-size: clamp(22px, 3vw, 26px);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  color: var(--academic-ink);
+}
+.course-monitor .review-due-progress {
+  margin: 0 0 12px;
+  color: var(--academic-muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.course-monitor .review-due-empty {
+  padding: 28px 16px;
+  text-align: center;
+  background: var(--atelier-inset, var(--academic-ice));
+  border-radius: var(--atelier-radius, 18px);
+}
+.course-monitor .review-due-empty h2 {
+  margin-bottom: 8px;
+}
+.course-monitor .review-due-next {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+.course-monitor .review-due-next a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--atelier-rule, var(--border));
+  background: var(--academic-primary);
+  color: #fff;
+  text-decoration: none;
+  font-weight: 650;
+}
+.course-monitor .review-due-next a:last-child {
+  background: transparent;
+  color: var(--academic-ink);
 }
 .monitor-next > div {
   min-width: 0;
@@ -319,11 +371,17 @@
   }
 }
 
-.monitor-next p:not(.monitor-eyebrow) {
+.monitor-next p:not(.monitor-eyebrow):not(.review-due-progress) {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+.course-monitor .review-due .review-due-empty p,
+.course-monitor .review-due .monitor-review-copy p {
+  display: block;
+  -webkit-line-clamp: unset;
+  overflow: visible;
 }
 
 .monitor-next > div {
@@ -341,10 +399,11 @@
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 18px;
-  padding: 16px;
-  border: 1px solid var(--academic-border);
-  border-radius: 10px;
-  background: var(--academic-paper);
+  padding: 16px 16px 16px 18px;
+  border: 1px solid var(--atelier-rule, var(--academic-border));
+  border-left: var(--atelier-track, 3px solid var(--academic-primary));
+  border-radius: var(--atelier-radius, 16px);
+  background: var(--card, var(--academic-paper));
   text-align: left;
 }
 .monitor-next .monitor-review-copy {

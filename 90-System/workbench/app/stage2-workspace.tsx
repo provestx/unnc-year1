@@ -1448,7 +1448,15 @@ function WorkspaceSession({
             practiceMode === "drill" ? "精细追问首页" : "回忆练习首页"
           }
         >
+          {practiceMode === "drill" && (
+            <p className="atelier-kicker">精细追问</p>
+          )}
           <h2>{practiceMode === "drill" ? "开始精细追问" : "开始回忆练习"}</h2>
+          {practiceMode === "drill" && (
+            <p>
+              先选课程，再选有题的课件。选好课程后只推荐有题的课件，不会自动勾选。
+            </p>
+          )}
           {practiceCoursePicker}
           {practiceMode === "drill" &&
             !libraryReadConfirmed &&

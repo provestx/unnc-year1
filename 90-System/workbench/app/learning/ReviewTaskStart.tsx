@@ -6,6 +6,7 @@ import { selectionSchema } from "../../lib/learning/domain";
 import { uuid } from "../../lib/stage2-contracts";
 import { boundedLearningJson } from "../../lib/learning/response-capacity";
 import { useStartReview } from "./useStartReview";
+import "./review-surface.css";
 
 // Older tasks have no stored structured link. The server recovers their
 // exact original basis only when the saved creation receipt proves it.
@@ -107,8 +108,9 @@ export function ReviewTaskStart({
     );
   return (
     <section className="review-schedule">
+      <p className="atelier-kicker">独立复测</p>
       <h2>开始独立复测</h2>
-      <p>使用对应资料中的同一题目独立作答。</p>
+      <p>使用对应资料中的同一题目独立作答。不会再抽出正在复习的同一道题。</p>
       {reading && <p role="status">正在读取复测安排…</p>}
       {sourceUnavailable && (
         <p role="status">对应练习或资料当前不可用于复测，请查看练习记录。</p>
