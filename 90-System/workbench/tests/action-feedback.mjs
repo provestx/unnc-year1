@@ -23,24 +23,41 @@ test("action feedback primitives keep press, pending, and route progress togethe
   assert.match(control, /aria-live/);
   assert.match(css, /data-action-pressed/);
   assert.match(css, /prefers-reduced-motion: reduce/);
-  assert.match(css, /aria-busy="true"\]::after/);
+  assert.match(css, /\[data-action-pending\]::after/);
+  assert.match(css, /:is\(\s*button/);
   assert.match(css, /position:\s*absolute/);
   assert.match(css, /color-mix\(in srgb, currentColor/);
   assert.match(css, /data-workbench-navigating/);
+  assert.doesNotMatch(css, /\[aria-busy="true"\]::after/);
   assert.match(globals, /action-feedback\.css/);
   assert.match(location, /markWorkbenchNavigating/);
   assert.match(source("../lib/action-feedback.ts"), /NAVIGATING_CLEAR_MS/);
+  assert.match(source("../lib/action-feedback.ts"), /actionPendingProps/);
   assert.match(page, /ActionPressRoot/);
   assert.match(page, /WorkbenchNavProgress/);
-  assert.match(page, /aria-busy=\{manualRefresh/);
+  assert.match(page, /actionPendingProps\(manualRefresh\)/);
   assert.match(page, /刷新资料/);
   assert.doesNotMatch(page, /正在刷新…/);
-  assert.match(page, /aria-busy=\{loggingOut/);
+  assert.match(page, /actionPendingProps\(loggingOut\)/);
   assert.match(queue, /beginPending/);
-  assert.match(queue, /aria-busy=\{busy/);
+  assert.match(queue, /actionPendingProps\(busy/);
   assert.match(review, /beginPending/);
-  assert.match(followup, /aria-busy=\{busy/);
-  assert.match(auth, /form\[aria-busy="true"\]/);
+  assert.match(review, /pendingKey/);
+  assert.match(followup, /pendingControl/);
+  assert.match(auth, /form\[aria-busy="true"\] button\[type="submit"\]/);
+  const calendar = source("../app/account/TodayCalendar.tsx");
+  assert.match(calendar, /reviewPendingKey/);
+  assert.match(calendar, /schedulePendingId/);
+  assert.doesNotMatch(calendar, /aria-busy=\{reviewBusy/);
+  assert.doesNotMatch(calendar, /aria-busy=\{scheduleBusy/);
+  assert.match(
+    source("../app/learning/DueReviewSummary.tsx"),
+    /reviewActionKey\(item\.sessionId, item\.answerId\)/,
+  );
+  assert.doesNotMatch(
+    source("../app/learning/DueReviewSummary.tsx"),
+    /aria-busy=\{busy/,
+  );
   assert.doesNotMatch(
     source("../app/account/TodayCalendar.tsx"),
     /正在开始复习/,

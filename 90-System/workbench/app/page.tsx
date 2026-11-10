@@ -83,6 +83,7 @@ import {
   WorkbenchNavProgress,
 } from "@/components/action-control";
 import { beginPending } from "@/hooks/use-action-pending";
+import { actionPendingProps } from "@/lib/action-feedback";
 import {
   WorkbenchPageTransition,
   useWorkbenchPageTransition,
@@ -2515,7 +2516,7 @@ function WorkbenchContent() {
                 variant="ghost"
                 className="account-logout"
                 disabled={busy || manualRefresh}
-                aria-busy={manualRefresh || undefined}
+                {...actionPendingProps(manualRefresh)}
                 onClick={() => {
                   const token = ++manualRefreshGeneration.current;
                   beginPending(() => setManualRefresh(true));
@@ -2535,7 +2536,7 @@ function WorkbenchContent() {
                   variant="ghost"
                   onClick={() => void logout()}
                   disabled={loggingOut}
-                  aria-busy={loggingOut || undefined}
+                  {...actionPendingProps(loggingOut)}
                 >
                   {loggingOut ? "正在退出…" : "退出登录"}
                 </Button>

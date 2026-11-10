@@ -99,7 +99,7 @@ export function renderResetPage({
         if(pending||!token)return;
         validate();
         if(!form.reportValidity())return;
-        pending=true;fields.disabled=true;form.setAttribute('aria-busy','true');button.textContent='正在设置…';announce('正在保存新密码，请稍候。');
+        pending=true;fields.disabled=true;form.setAttribute('aria-busy','true');button.setAttribute('data-action-pending','true');button.textContent='正在设置…';announce('正在保存新密码，请稍候。');
         const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),30000);
         let complete=false;
         try {
@@ -112,7 +112,7 @@ export function renderResetPage({
         finally {
           clearTimeout(timeout);password.value='';confirmation.value='';
           const ready=complete?false:await refreshCsrf();
-          pending=false;form.removeAttribute('aria-busy');fields.disabled=complete||!ready;button.textContent=ready?'设置新密码':'请重新打开链接';
+          pending=false;form.removeAttribute('aria-busy');button.removeAttribute('data-action-pending');fields.disabled=complete||!ready;button.textContent=ready?'设置新密码':'请重新打开链接';
           if(!complete&&!ready)announce(status.textContent+' 请重新打开管理员发给你的链接后再试。',true);
         }
       });
@@ -181,7 +181,7 @@ export function renderAdminResetPage({ nonce }: { nonce: string }): string {
     form.addEventListener('submit',async event=>{
       event.preventDefault();update();const account=selected();
       if(locked()||!account||button.disabled||!form.reportValidity())return;
-      pending=true;clearResult();fields.disabled=true;form.setAttribute('aria-busy','true');button.textContent='正在生成…';announce('正在生成重置链接，请稍候。');
+      pending=true;clearResult();fields.disabled=true;form.setAttribute('aria-busy','true');button.setAttribute('data-action-pending','true');button.textContent='正在生成…';announce('正在生成重置链接，请稍候。');
       const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),30000),issuedVersion=version,issuedCsrf=csrfToken;
       mutationController=controller;
       try {
@@ -201,7 +201,7 @@ export function renderAdminResetPage({ nonce }: { nonce: string }): string {
         link.value=url.href;expires.textContent='有效期至 '+expiration.toLocaleString('zh-CN')+'，只能使用一次。';result.hidden=false;copy.disabled=false;
         announce('链接已生成。请仅私下发给已核实身份的账号本人。');
       } catch {if(!ended&&allowed&&issuedVersion===version){clearResult();announce('请求未完成，请稍后重新生成。重新生成会使之前的链接失效。',true);}}
-      finally {clearTimeout(timeout);pending=false;if(mutationController===controller)mutationController=null;form.removeAttribute('aria-busy');button.textContent='生成一次性链接';if(!ended&&allowed&&issuedVersion!==version)announce('请重新核对账号后生成链接。');update();}
+      finally {clearTimeout(timeout);pending=false;if(mutationController===controller)mutationController=null;form.removeAttribute('aria-busy');button.removeAttribute('data-action-pending');button.textContent='生成一次性链接';if(!ended&&allowed&&issuedVersion!==version)announce('请重新核对账号后生成链接。');update();}
     });
     copy.addEventListener('click',async()=>{
       if(locked()||copy.disabled||!link.value)return;

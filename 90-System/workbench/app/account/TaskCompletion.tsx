@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useId, useRef, useState } from "react";
 import { beginPending } from "@/hooks/use-action-pending";
+import { actionPendingProps } from "@/lib/action-feedback";
 import type { Task } from "@/lib/workbench-types";
 import { taskRouteId } from "@/lib/workbench-state.mjs";
 import { confirmedSiteTask, type TaskSaveInput } from "@/lib/site-task-save";
@@ -148,7 +149,7 @@ export function TaskCompletion({
         <button
           type="button"
           disabled={busy || !!(settled && settled.base === task.version)}
-          aria-busy={busy || undefined}
+          {...actionPendingProps(busy)}
           onClick={() => void save()}
         >
           {busy

@@ -37,6 +37,7 @@ import {
 import { Button } from "../../components/ui/button";
 import { ContentLoading } from "../../components/content-loading";
 import { beginPending } from "../../hooks/use-action-pending";
+import { actionPendingProps } from "../../lib/action-feedback";
 import {
   createIntakeClient,
   canUseIntake,
@@ -1127,7 +1128,7 @@ export function ProcessingQueue({
             ).length > 1 && (
               <Button
                 type="button"
-                aria-busy={batchBusy}
+                {...actionPendingProps(batchBusy)}
                 disabled={
                   batchBusy || items.some((item) => rowBusy[item.intakeId])
                 }
@@ -1171,7 +1172,7 @@ export function ProcessingQueue({
             variant="outline"
             data-first-practice="queue-refresh"
             disabled={busy}
-            aria-busy={busy || undefined}
+            {...actionPendingProps(busy)}
             title={busy ? "正在读取队列，请稍候" : undefined}
             onClick={() => void refresh()}
           >
@@ -1460,9 +1461,9 @@ export function ProcessingQueue({
                               canConfirm && (
                                 <Button
                                   type="button"
-                                  aria-busy={
-                                    rowBusy[item.intakeId] === "archive"
-                                  }
+                                  {...actionPendingProps(
+                                    rowBusy[item.intakeId] === "archive",
+                                  )}
                                   disabled={Boolean(rowBusy[item.intakeId])}
                                   title={
                                     rowBusy[item.intakeId]
@@ -1486,9 +1487,9 @@ export function ProcessingQueue({
                                   !item.parseProgress)) && (
                                 <Button
                                   type="button"
-                                  aria-busy={
-                                    rowBusy[item.intakeId] === "resume"
-                                  }
+                                  {...actionPendingProps(
+                                    rowBusy[item.intakeId] === "resume",
+                                  )}
                                   disabled={Boolean(rowBusy[item.intakeId])}
                                   title={
                                     rowBusy[item.intakeId]
@@ -1592,7 +1593,9 @@ export function ProcessingQueue({
                               ) && (
                                 <Button
                                   variant="outline"
-                                  aria-busy={Boolean(cancelling[item.intakeId])}
+                                  {...actionPendingProps(
+                                    Boolean(cancelling[item.intakeId]),
+                                  )}
                                   disabled={Boolean(cancelling[item.intakeId])}
                                   title={
                                     cancelling[item.intakeId]
@@ -1618,7 +1621,9 @@ export function ProcessingQueue({
                                 Boolean(cancelAttempts[item.intakeId])) && (
                                 <Button
                                   variant="outline"
-                                  aria-busy={Boolean(cancelling[item.intakeId])}
+                                  {...actionPendingProps(
+                                    Boolean(cancelling[item.intakeId]),
+                                  )}
                                   disabled={Boolean(cancelling[item.intakeId])}
                                   title={
                                     cancelling[item.intakeId]

@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { beginPending } from "../../hooks/use-action-pending";
 import { z } from "zod";
 import { boundedLearningJson } from "../../lib/learning/response-capacity";
 import { CONTRACT_VERSION, uuid } from "../../lib/stage2-contracts";
@@ -68,6 +69,7 @@ export function useArrangeReview({
 }) {
   const request = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false),
+    [activeItemId, setActiveItemId] = useState<string | null>(null),
     [error, setError] = useState("");
   const [activity, setActivity] = useState<"saving" | "checking" | null>(
     () => accountActivity.get(accountId) ?? null,
@@ -94,6 +96,7 @@ export function useArrangeReview({
       pendingRef.current = null;
       storageFailed.current = false;
       setBusy(false);
+      setActiveItemId(null);
       setError("");
     }
     if (loaded.current && !force) return;
@@ -199,8 +202,11 @@ export function useArrangeReview({
     announceActivity(accountId, "checking");
     const controller = new AbortController();
     request.current = controller;
-    setBusy(true);
-    setError("");
+    beginPending(() => {
+      setBusy(true);
+      setActiveItemId(row.itemId);
+      setError("");
+    });
     setVerification("unknown");
     let identified = false;
     try {
@@ -285,7 +291,10 @@ export function useArrangeReview({
       announceActivity(accountId);
       if (request.current === controller) {
         request.current = null;
-        if (!controller.signal.aborted) setBusy(false);
+        if (!controller.signal.aborted) {
+          setBusy(false);
+          setActiveItemId(null);
+        }
       }
     }
   }
@@ -295,8 +304,11 @@ export function useArrangeReview({
     announceActivity(accountId, "saving");
     const controller = new AbortController();
     request.current = controller;
-    setBusy(true);
-    setError("");
+    beginPending(() => {
+      setBusy(true);
+      setActiveItemId(row.itemId);
+      setError("");
+    });
     let sent = false;
     let checkAfter = false;
     try {
@@ -412,7 +424,10 @@ export function useArrangeReview({
       announceActivity(accountId);
       if (request.current === controller) {
         request.current = null;
-        if (!controller.signal.aborted) setBusy(false);
+        if (!controller.signal.aborted) {
+          setBusy(false);
+          if (!checkAfter) setActiveItemId(null);
+        }
       }
       if (checkAfter)
         queueMicrotask(() => {
@@ -439,16 +454,25 @@ export function useArrangeReview({
     // Lock before hashing so rapid clicks cannot start a second operation.
     const lock = new AbortController();
     request.current = lock;
+    beginPending(() => {
+      setBusy(true);
+      setActiveItemId(item.id);
+      setError("");
+    });
     let opId: string;
     try {
       opId = await operationId(accountId, item, date);
     } catch {
       request.current = null;
+      setBusy(false);
+      setActiveItemId(null);
       setError("无法准备安排，请重试。");
       return "not-sent";
     }
     if (lock.signal.aborted) {
       request.current = null;
+      setBusy(false);
+      setActiveItemId(null);
       return "not-sent";
     }
     const row: Pending = {
@@ -472,6 +496,8 @@ export function useArrangeReview({
       !persist(row)
     ) {
       request.current = null;
+      setBusy(false);
+      setActiveItemId(null);
       return "not-sent";
     }
     request.current = null;
@@ -497,6 +523,14 @@ export function useArrangeReview({
     activity,
     pending: pendingState.owner === accountId ? pendingState.row : null,
     busy: busy || activity !== null,
+    pendingItemId:
+      busy || activity !== null
+        ? (activeItemId ??
+          (pendingState.owner === accountId
+            ? pendingState.row?.itemId
+            : null) ??
+          null)
+        : null,
     error,
   };
 }

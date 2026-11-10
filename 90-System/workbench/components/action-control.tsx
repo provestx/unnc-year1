@@ -3,7 +3,7 @@
 import { useEffect, type ComponentProps, type ReactNode } from "react";
 import { Button, buttonVariants } from "./ui/button";
 import type { VariantProps } from "class-variance-authority";
-import { bindActionPress } from "@/lib/action-feedback";
+import { actionPendingProps, bindActionPress } from "@/lib/action-feedback";
 import type { ActionResult } from "@/hooks/use-action-pending";
 import { cn } from "@/lib/utils";
 
@@ -58,26 +58,21 @@ export function ActionControl({
       className={cn("action-control", className)}
       {...props}
       disabled={disabled || busy}
-      aria-busy={busy || undefined}
-      data-action-pending={busy || undefined}
+      {...actionPendingProps(busy)}
     >
-      {busy ? (
-        <span className="action-control-face">
-          <span className="action-control-sizer" aria-hidden="true">
-            {children}
-          </span>
-          {pendingLabel ? (
-            <span className="action-control-sizer" aria-hidden="true">
-              {pendingLabel}
-            </span>
-          ) : null}
-          <span className="action-control-label">
-            {pendingLabel ?? children}
-          </span>
+      <span className="action-control-face">
+        <span className="action-control-sizer" aria-hidden="true">
+          {children}
         </span>
-      ) : (
-        children
-      )}
+        {pendingLabel ? (
+          <span className="action-control-sizer" aria-hidden="true">
+            {pendingLabel}
+          </span>
+        ) : null}
+        <span className="action-control-label">
+          {busy ? (pendingLabel ?? children) : children}
+        </span>
+      </span>
     </Button>
   );
 }

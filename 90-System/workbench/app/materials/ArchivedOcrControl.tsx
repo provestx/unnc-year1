@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { beginPending } from "../../hooks/use-action-pending";
+import { actionPendingProps } from "../../lib/action-feedback";
 import { Button } from "../../components/ui/button";
 import { prepareArchivedPdfBatch } from "../../lib/intake/pdf-upload";
 import { IntakeClientError } from "../../lib/intake/client";
@@ -49,7 +50,10 @@ export function ArchivedOcrControl({
               ? "已确认这一批未发送，可再次尝试。"
               : "未能从资料中生成可用结果，请对照原件。",
           );
-        else if (state.state === "preparing" && state.stagedPages < state.pageCount)
+        else if (
+          state.state === "preparing" &&
+          state.stagedPages < state.pageCount
+        )
           setMessage(
             `上次页面准备未完成（${state.stagedPages}/${state.pageCount}）。可继续，不会重复发送已准备页。`,
           );
@@ -180,7 +184,7 @@ export function ArchivedOcrControl({
       <Button
         type="button"
         disabled={busy}
-        aria-busy={busy || undefined}
+        {...actionPendingProps(busy)}
         title={busy ? "正在识别，请稍候" : undefined}
         onClick={() => void run()}
       >

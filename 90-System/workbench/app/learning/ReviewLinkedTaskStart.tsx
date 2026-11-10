@@ -1,6 +1,7 @@
 "use client";
 import { Button } from "../../components/ui/button";
 import { useStartReview } from "./useStartReview";
+import { actionPendingProps } from "../../lib/action-feedback";
 import "./review-surface.css";
 export function ReviewLinkedTaskStart({
   accountId,
@@ -28,7 +29,7 @@ export function ReviewLinkedTaskStart({
       </p>
       <Button
         disabled={busy}
-        aria-busy={busy || undefined}
+        {...actionPendingProps(busy)}
         onClick={() => void startReview(sessionId, answerId)}
       >
         {busy ? "正在开启…" : "开始复习"}

@@ -4,6 +4,7 @@ import { MaterialNameEditor } from "./MaterialNameEditor";
 
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { beginPending } from "../../hooks/use-action-pending";
+import { actionPendingProps } from "../../lib/action-feedback";
 import { z } from "zod";
 import { Lock } from "lucide-react";
 import { Button } from "../../components/ui/button";
@@ -308,7 +309,7 @@ export function MaterialActionsCard({
               <Button
                 className="material-action-primary"
                 disabled={opening}
-                aria-busy={opening}
+                {...actionPendingProps(opening)}
                 onClick={() => void open()}
               >
                 打开资料

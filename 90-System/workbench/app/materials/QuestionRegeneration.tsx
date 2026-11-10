@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { beginPending } from "../../hooks/use-action-pending";
+import { actionPendingProps } from "../../lib/action-feedback";
 import { Button } from "../../components/ui/button";
 import { useFirstPracticeEvidence } from "../account/first-practice-state";
 import { uuid } from "../../lib/stage2-contracts";
@@ -559,7 +560,7 @@ function BoundQuestionRegeneration(props: Props) {
           type="button"
           variant={needsOcr && !pending && !complete ? "outline" : "default"}
           disabled={busy || (needsOcr && !pending && !complete)}
-          aria-busy={busy || undefined}
+          {...actionPendingProps(busy)}
           title={
             busy
               ? "正在处理，请稍候"

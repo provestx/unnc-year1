@@ -22,6 +22,7 @@ import {
   useState,
 } from "react";
 import { beginPending } from "../../hooks/use-action-pending";
+import { actionPendingProps } from "../../lib/action-feedback";
 import {
   CONTRACT_VERSION,
   uuid,
@@ -1146,7 +1147,7 @@ function OwnedIntakePanel({
               backgroundConfirmation?.phase === "saving" ||
               backgroundConfirmation?.checking
             }
-            aria-busy={backgroundConfirmation?.checking}
+            {...actionPendingProps(backgroundConfirmation?.checking)}
             onClick={() => background.checkConfirmation(intakeId!)}
           >
             {backgroundConfirmation?.phase === "saving"
@@ -1228,7 +1229,7 @@ function OwnedIntakePanel({
                   !canUpload ||
                   (!activeCourseId && !backgroundAttempt.current)
                 }
-                aria-busy={actionBusy || undefined}
+                {...actionPendingProps(actionBusy)}
                 onClick={() => void continueStored()}
               >
                 {actionBusy
@@ -2089,7 +2090,7 @@ function OwnedIntakePanel({
               <button
                 type="button"
                 disabled={actionBusy}
-                aria-busy={actionBusy || undefined}
+                {...actionPendingProps(actionBusy)}
                 data-first-practice={
                   compactReview ? "intake-review-action" : undefined
                 }

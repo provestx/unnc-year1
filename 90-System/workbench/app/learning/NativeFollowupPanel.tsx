@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import { beginPending } from "../../hooks/use-action-pending";
+import { actionPendingProps } from "../../lib/action-feedback";
 import { createPortal } from "react-dom";
 import {
   CONTRACT_VERSION,
@@ -315,6 +316,7 @@ function BoundFollowupPanel({
     remaining?.temporaryUnlimitedUntil,
   );
   const [busy, setBusy] = useState(false),
+    [pendingControl, setPendingControl] = useState<string | null>(null),
     [pending, setPending] = useState(false),
     [conflict, setConflict] = useState(false);
   const [refreshLoading, setRefreshLoading] = useState(false);
@@ -768,7 +770,10 @@ function BoundFollowupPanel({
     statusReadRetry,
     live,
   ]);
-  const run = async (action: (scope: Scope) => Promise<void>) => {
+  const run = async (
+    action: (scope: Scope) => Promise<void>,
+    control = "action",
+  ) => {
     const scope = scopeRef.current;
     if (!scope || working.current) return;
     working.current = true;
@@ -776,6 +781,7 @@ function BoundFollowupPanel({
     beginPending(() => {
       setRefreshLoading(false);
       setBusy(true);
+      setPendingControl(control);
       setError("");
       setConflictSessionId(null);
       setStatusReadError("");
@@ -854,6 +860,7 @@ function BoundFollowupPanel({
       if (live(scope)) {
         const stillPending = scope.queue.hasPending || !!retainedGrade.current;
         setBusy(false);
+        setPendingControl(null);
         setPending(stillPending);
         setConflict(scope.queue.hasConflict);
         if (resumeConflictId) setConflictSessionId(resumeConflictId);
@@ -1093,27 +1100,30 @@ function BoundFollowupPanel({
   const submit = (check: boolean, text = draft, markUnknown = false) => {
     if (!session || !writable || pending || (check && !canGrade(session)))
       return;
-    void run(async (scope) => {
-      const saved =
-        text.trim() || markUnknown
-          ? await saveDraft(scope, session, text, markUnknown)
-          : session;
-      if (!live(scope)) return;
-      if (
-        check &&
-        scope.mode !== "disabled" &&
-        canGrade(saved) &&
-        saved.answers.at(-1) &&
-        !isGuidedUnknownAnswer(saved.answers.at(-1)) &&
-        !saved.answers.at(-1)!.grade
-      ) {
-        await commit(scope, "grade", {
-          sessionId: saved.sessionId,
-          expectedRevision: saved.revision,
-        });
-      }
-      void refresh(scope);
-    });
+    void run(
+      async (scope) => {
+        const saved =
+          text.trim() || markUnknown
+            ? await saveDraft(scope, session, text, markUnknown)
+            : session;
+        if (!live(scope)) return;
+        if (
+          check &&
+          scope.mode !== "disabled" &&
+          canGrade(saved) &&
+          saved.answers.at(-1) &&
+          !isGuidedUnknownAnswer(saved.answers.at(-1)) &&
+          !saved.answers.at(-1)!.grade
+        ) {
+          await commit(scope, "grade", {
+            sessionId: saved.sessionId,
+            expectedRevision: saved.revision,
+          });
+        }
+        void refresh(scope);
+      },
+      check ? "grade" : "draft",
+    );
   };
   const confirmOriginalGrade = async (scope: Scope) => {
     if (scope.queue.hasPending) return scope.queue.confirmPendingGrade();
@@ -2115,8 +2125,8 @@ function BoundFollowupPanel({
                 <button
                   type="button"
                   className="followup-primary"
-                  disabled={locked || !gradeReady}
-                  aria-busy={busy || undefined}
+                  disabled={locked || !gradeReady || busy}
+                  {...actionPendingProps(pendingControl === "grade")}
                   onClick={() => submit(true)}
                 >
                   提交并检查
@@ -2129,9 +2139,10 @@ function BoundFollowupPanel({
                     !writable ||
                     !draft.trim() ||
                     grading(session) ||
-                    uncertain(session)
+                    uncertain(session) ||
+                    busy
                   }
-                  aria-busy={busy || undefined}
+                  {...actionPendingProps(pendingControl === "draft")}
                   onClick={() => submit(false)}
                 >
                   保存草稿

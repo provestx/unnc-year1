@@ -15,7 +15,9 @@ const app = fileURLToPath(new URL("../../", import.meta.url)),
   { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright"),
   temporary = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-action-feedback-")),
   bundle = path.join(temporary, "app.js"),
-  css = fs.readFileSync(path.join(app, "app/action-feedback.css"), "utf8"),
+  css =
+    fs.readFileSync(path.join(app, "app/action-feedback.css"), "utf8") +
+    fs.readFileSync(path.join(app, "app/account/today-calendar.css"), "utf8"),
   evidence =
     process.env.ACTION_FEEDBACK_EVIDENCE || "/tmp/unnc-action-feedback";
 fs.mkdirSync(evidence, { recursive: true });
@@ -28,6 +30,8 @@ await build({
       import {ActionControl, ActionLive, ActionPressRoot, WorkbenchNavProgress} from "./components/action-control.tsx";
       import {useActionPending} from "./hooks/use-action-pending.ts";
       import {useWorkbenchLocation} from "./hooks/use-workbench-location.ts";
+      import {actionPendingProps} from "./lib/action-feedback.ts";
+      import {TodayCalendar} from "./app/account/TodayCalendar.tsx";
       function SlowLegacy() {
         const [busy, setBusy] = useState(false);
         return <button id="legacy" aria-busy={busy || undefined} onClick={async () => {
@@ -46,6 +50,53 @@ await build({
         const nav = useWorkbenchLocation(() => false);
         return <button id="nav" onClick={() => nav.navigate({view:"tasks"})}>任务中心</button>;
       }
+      function ReviewList() {
+        const {pending, pendingKey, run} = useActionPending();
+        const items = [
+          {id:"item-a", title:"What association did the study report between time spent on food preparation and fruit and vegetable consumption?"},
+          {id:"item-b", title:"What was the study's purpose, and which relationships did it quantitatively assess?"},
+        ];
+        return <div id="review-list">
+          <button id="start-review" type="button" disabled={pending} {...actionPendingProps(pendingKey==="start")}>开始复习</button>
+          <ul className="calendar-review-cards">
+            {items.map((item) => (
+              <li key={item.id}>
+                <button type="button" className="review-card" data-card={item.id} disabled={pending}>
+                  <span className="calendar-review-label">复习建议</span>
+                  <strong>{item.title}</strong>
+                </button>
+                <button type="button" className="calendar-schedule-primary" data-schedule={item.id} disabled={pending} {...actionPendingProps(pendingKey===item.id)} onClick={() => run(() => new Promise((resolve) => setTimeout(resolve, 4000)), item.id)}>
+                  {pendingKey===item.id ? "正在安排…" : "按建议安排"}
+                </button>
+              </li>
+            ))}
+          </ul>
+          <h2 id="busy-heading" aria-busy="true">标题不应转圈</h2>
+          <section id="busy-section" aria-busy="true">容器不应转圈</section>
+        </div>;
+      }
+      const reviews = [
+        {id:"item-a", title:"Question A lastword", reason:"上次没有答对", date:"2026-11-10", originalDate:"2026-11-10", deferred:false, deferReason:null, materialVersionId:"11111111-1111-4111-8111-111111111111", sessionId:"22222222-2222-4222-8222-222222222222", answerId:"33333333-3333-4333-8333-333333333333"},
+        {id:"item-b", title:"Question B lastword", reason:"上次没有答对", date:"2026-11-10", originalDate:"2026-11-10", deferred:false, deferReason:null, materialVersionId:"11111111-1111-4111-8111-111111111111", sessionId:"44444444-4444-4444-8444-444444444444", answerId:"55555555-5555-4555-8555-555555555555"},
+      ];
+      function CalendarList() {
+        const {pending, pendingKey, run} = useActionPending();
+        return <div id="calendar-harness">
+          <TodayCalendar
+            today="2026-11-10"
+            tasks={[]}
+            initialView={{selected:"2026-11-10", module:"review"}}
+            calendar={{activity:{}, coverage:"complete", reviews, reviewCoverage:"complete", reviewVerified:true}}
+            onTask={() => {}}
+            onReview={(item) => run(() => new Promise((resolve) => setTimeout(resolve, 4000)), "review:"+item.sessionId+":"+item.answerId)}
+            onSchedule={(item) => run(() => new Promise((resolve) => setTimeout(resolve, 4000)), "schedule:"+item.id)}
+            reviewBusy={pending}
+            reviewPendingKey={pendingKey?.startsWith("review:") ? pendingKey.slice(7) : null}
+            scheduleBusy={pending}
+            schedulePendingId={pendingKey?.startsWith("schedule:") ? pendingKey.slice(9) : null}
+          />
+        </div>;
+      }
       function App() {
         return <>
           <ActionPressRoot />
@@ -53,6 +104,8 @@ await build({
           <ImmediateAction />
           <SlowLegacy />
           <NavDemo />
+          <ReviewList />
+          <CalendarList />
         </>;
       }
       createRoot(document.getElementById("root")).render(<App/>);`,
@@ -160,7 +213,7 @@ const reduced = await page.emulateMedia({ reducedMotion: "reduce" });
 void reduced;
 const reducedSpinner = await page.evaluate(() => {
   const node = document.createElement("button");
-  node.setAttribute("aria-busy", "true");
+  node.setAttribute("data-action-pending", "true");
   document.body.append(node);
   const animation = getComputedStyle(node, "::after").animationName;
   node.remove();
@@ -173,7 +226,7 @@ const size = await page.evaluate(() => {
     "display:inline-flex;align-items:center;font:16px sans-serif;padding:8px 12px";
   document.body.append(node);
   const idle = node.getBoundingClientRect();
-  node.setAttribute("aria-busy", "true");
+  node.setAttribute("data-action-pending", "true");
   const busy = node.getBoundingClientRect();
   const after = getComputedStyle(node, "::after");
   const measured = {
@@ -209,6 +262,121 @@ assert.match(reducedSpinner, /none/i);
 assert.equal(size.position, "absolute");
 assert.equal(size.idleW, size.busyW);
 assert.equal(size.idleH, size.busyH);
+const list = await page.evaluate(async () => {
+  const after = (node) => getComputedStyle(node, "::after").content;
+  document.querySelector('[data-schedule="item-b"]').click();
+  const deadline = Date.now() + 2000;
+  while (
+    document
+      .querySelector('[data-schedule="item-b"]')
+      .getAttribute("aria-busy") !== "true" &&
+    Date.now() < deadline
+  )
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  const start = document.querySelector("#start-review");
+  const cardA = document.querySelector('[data-card="item-a"]');
+  const cardB = document.querySelector('[data-card="item-b"]');
+  const a = document.querySelector('[data-schedule="item-a"]');
+  const b = document.querySelector('[data-schedule="item-b"]');
+  const title = cardB.querySelector("strong");
+  return {
+    startBusy: start.getAttribute("aria-busy"),
+    startPending: start.getAttribute("data-action-pending"),
+    startAfter: after(start),
+    cardABusy: cardA.getAttribute("aria-busy"),
+    cardBBusy: cardB.getAttribute("aria-busy"),
+    cardBAfter: after(cardB),
+    titleAfter: after(title),
+    headingAfter: after(document.querySelector("#busy-heading")),
+    sectionAfter: after(document.querySelector("#busy-section")),
+    aBusy: a.getAttribute("aria-busy"),
+    aPending: a.getAttribute("data-action-pending"),
+    aText: a.textContent,
+    aAfter: after(a),
+    bBusy: b.getAttribute("aria-busy"),
+    bPending: b.getAttribute("data-action-pending"),
+    bText: b.textContent.trim(),
+    bAfter: after(b),
+    bW: b.getBoundingClientRect().width,
+  };
+});
+assert.equal(list.startBusy, null);
+assert.equal(list.startPending, null);
+assert.equal(list.cardABusy, null);
+assert.equal(list.cardBBusy, null);
+assert.match(list.cardBAfter, /none|^$/);
+assert.match(list.titleAfter, /none|^$/);
+assert.match(list.headingAfter, /none|^$/);
+assert.match(list.sectionAfter, /none|^$/);
+assert.equal(list.aBusy, null);
+assert.equal(list.aText, "按建议安排");
+assert.match(list.aAfter, /none|^$/);
+assert.equal(list.bBusy, "true");
+assert.equal(list.bPending, "true");
+assert.equal(list.bText, "正在安排…");
+assert.notEqual(list.bAfter, "none");
+const calendarClick = await page.evaluate(async () => {
+  const after = (node) =>
+    node ? getComputedStyle(node, "::after").content : null;
+  const buttons = [
+    ...document.querySelectorAll(
+      "#calendar-harness .calendar-schedule-primary",
+    ),
+  ];
+  const start = document.querySelector("#calendar-harness .calendar-start");
+  const cards = [
+    ...document.querySelectorAll(
+      "#calendar-harness .calendar-review-cards > li > button",
+    ),
+  ];
+  const titles = [
+    ...document.querySelectorAll(
+      "#calendar-harness .calendar-review-cards strong",
+    ),
+  ];
+  const idleW = buttons[1]?.getBoundingClientRect().width;
+  buttons[1]?.click();
+  const deadline = Date.now() + 2000;
+  while (
+    buttons[1]?.getAttribute("aria-busy") !== "true" &&
+    Date.now() < deadline
+  )
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  return {
+    count: buttons.length,
+    startBusy: start?.getAttribute("aria-busy") ?? null,
+    startPending: start?.getAttribute("data-action-pending") ?? null,
+    startAfter: after(start),
+    startDisabled: start?.disabled ?? null,
+    cardBusy: cards.map((node) => node.getAttribute("aria-busy")),
+    cardAfter: cards.map((node) => after(node)),
+    titleAfter: titles.map((node) => after(node)),
+    labels: buttons.map(
+      (node) =>
+        node.querySelector(".action-control-label")?.textContent.trim() ||
+        node.textContent.trim(),
+    ),
+    busy: buttons.map((node) => node.getAttribute("aria-busy")),
+    pending: buttons.map((node) => node.getAttribute("data-action-pending")),
+    idleW,
+    busyW: buttons[1]?.getBoundingClientRect().width,
+    after: after(buttons[1]),
+  };
+});
+assert.equal(calendarClick.count, 2, JSON.stringify(calendarClick));
+assert.equal(calendarClick.startBusy, null);
+assert.equal(calendarClick.startPending, null);
+assert.equal(calendarClick.startDisabled, true);
+assert.deepEqual(calendarClick.cardBusy, [null, null]);
+for (const content of calendarClick.cardAfter) assert.match(content, /none|^$/);
+for (const content of calendarClick.titleAfter)
+  assert.match(content, /none|^$/);
+assert.match(calendarClick.labels[0], /按建议安排/);
+assert.equal(calendarClick.labels[1], "正在安排…");
+assert.deepEqual(calendarClick.busy, [null, "true"]);
+assert.deepEqual(calendarClick.pending, [null, "true"]);
+assert.notEqual(calendarClick.after, "none");
+assert.equal(calendarClick.idleW, calendarClick.busyW);
 await browser.close();
 await new Promise((resolve) => server.close(resolve));
 console.log(JSON.stringify(table, null, 2));

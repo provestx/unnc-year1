@@ -10,6 +10,7 @@ import {
   type AdminAssignmentInput,
   type AdminAssignmentTarget,
 } from "./assignment-view";
+import { actionPendingProps } from "../../lib/action-feedback";
 import "./target-view.css";
 
 export function AdminTargetView({
@@ -130,6 +131,7 @@ function TargetPanel({
         <button
           type="submit"
           disabled={busy || !/^[A-Za-z0-9_]{1,32}$/.test(username)}
+          {...actionPendingProps(busy)}
         >
           {busy ? "正在查询…" : "查询账号"}
         </button>
