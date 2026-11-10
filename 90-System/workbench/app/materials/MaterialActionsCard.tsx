@@ -155,9 +155,7 @@ export function MaterialActionsCard({
     !nameLocked &&
     (!protectedSlots.current.size ||
       window.confirm("当前资料操作或练习尚未保存、核对，确认切换？"));
-  const chooseDetail = (
-    value: "history" | "understanding" | "questions",
-  ) => {
+  const chooseDetail = (value: "history" | "understanding" | "questions") => {
     if (detail !== value && canLeaveDetail()) setDetail(value);
   };
   const practice = (mode: RecallMode) => {
@@ -468,8 +466,16 @@ export function MaterialActionsCard({
             </>
           )}
         </div>
-        {error && <p role="alert">{error}</p>}
-        {notice && <p role="status">{notice}</p>}
+        {error && (
+          <p className="material-actions-alert" role="alert">
+            {error}
+          </p>
+        )}
+        {notice && (
+          <p className="material-actions-notice" role="status">
+            {notice}
+          </p>
+        )}
         {detail === "understanding" && (
           <div hidden={withdrawn} className="material-understanding-workspace">
             <div className="material-understanding-heading">
@@ -521,40 +527,45 @@ export function MaterialActionsCard({
             </div>
           </div>
         )}
-        {detail === "questions" && canRegenerate && principal.kind === "account" && (
-          <div hidden={withdrawn} className="material-understanding-workspace">
-            <div className="material-understanding-heading">
-              <Button
-                variant="ghost"
-                onClick={() => {
-                  if (canLeaveDetail()) setDetail(null);
+        {detail === "questions" &&
+          canRegenerate &&
+          principal.kind === "account" && (
+            <div
+              hidden={withdrawn}
+              className="material-understanding-workspace"
+            >
+              <div className="material-understanding-heading">
+                <Button
+                  variant="ghost"
+                  onClick={() => {
+                    if (canLeaveDetail()) setDetail(null);
+                  }}
+                >
+                  返回资料操作
+                </Button>
+                <h3>为这份资料生成练习题</h3>
+              </div>
+              <QuestionRegeneration
+                alwaysVisible
+                accountId={principal.accountId}
+                csrfToken={csrfToken}
+                materialVersionId={material.materialVersionId}
+                initialRevision={questionRevision}
+                pageText={
+                  material.sourceReady === "none"
+                    ? "empty"
+                    : material.sourceReady === "page_text" ||
+                        material.sourceReady === "questions"
+                      ? "present"
+                      : undefined
+                }
+                onReady={() => {
+                  setQuestionRevision((value) => value + 1);
+                  onChanged();
                 }}
-              >
-                返回资料操作
-              </Button>
-              <h3>为这份资料生成练习题</h3>
+              />
             </div>
-            <QuestionRegeneration
-              alwaysVisible
-              accountId={principal.accountId}
-              csrfToken={csrfToken}
-              materialVersionId={material.materialVersionId}
-              initialRevision={questionRevision}
-              pageText={
-                material.sourceReady === "none"
-                  ? "empty"
-                  : material.sourceReady === "page_text" ||
-                      material.sourceReady === "questions"
-                    ? "present"
-                    : undefined
-              }
-              onReady={() => {
-                setQuestionRevision((value) => value + 1);
-                onChanged();
-              }}
-            />
-          </div>
-        )}
+          )}
         {detail === "history" && (
           <PrivateLearningPanel
             principal={principal}

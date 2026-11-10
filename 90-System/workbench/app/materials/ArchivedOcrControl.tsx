@@ -137,15 +137,15 @@ export function ArchivedOcrControl({
     }
   };
   return (
-    <div className="learning-preparation-actions">
+    <div className="learning-preparation-ocr">
       <p>
         如果这是没有可用文字的扫描 PDF，可以补充识别后生成练习。页面截图会交给
         AI 处理。
       </p>
       <Button
         type="button"
-        variant="outline"
         disabled={busy}
+        title={busy ? "正在识别，请稍候" : undefined}
         onClick={() => void run()}
       >
         {busy

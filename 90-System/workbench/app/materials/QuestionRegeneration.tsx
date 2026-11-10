@@ -475,13 +475,13 @@ function BoundQuestionRegeneration(props: Props) {
   };
   if (questions === "present")
     return generationNotices.length ? (
-      <div role="status">
+      <div className="learning-preparation-notice" role="status">
         {generationNotices.map((notice, index) => (
           <p key={index}>{notice}</p>
         ))}
       </div>
     ) : alwaysVisible ? (
-      <p className="learning-preparation-detail" role="status">
+      <p className="learning-preparation-ready" role="status">
         这份资料已有练习题，可以直接开始作答。
       </p>
     ) : null;
@@ -547,47 +547,59 @@ function BoundQuestionRegeneration(props: Props) {
           AI，原件保留；识别成功后再生成题目，不会同时发出两次生成。
         </p>
       )}
-      <Button
-        ref={onControl}
-        data-first-practice="generate-questions"
-        type="button"
-        disabled={busy || (needsOcr && !pending && !complete)}
-        onClick={() => void generate()}
-      >
-        {busy
-          ? "正在处理…"
-          : pending
-            ? "查看生成进度"
-            : complete
-              ? "重新读取练习题"
-              : needsOcr
-                ? "需要先补识别"
-                : "生成练习题"}
-      </Button>
-      {pending && canRecoverCaptured && (
+      <div className="learning-preparation-actions">
         <Button
+          ref={onControl}
+          data-first-practice="generate-questions"
           type="button"
-          variant="outline"
-          disabled={busy}
-          onClick={() => void recover()}
+          variant={needsOcr && !pending && !complete ? "outline" : "default"}
+          disabled={busy || (needsOcr && !pending && !complete)}
+          title={
+            busy
+              ? "正在处理，请稍候"
+              : needsOcr && !pending && !complete
+                ? "需要先补识别，才能生成练习题"
+                : undefined
+          }
+          onClick={() => void generate()}
         >
-          尝试接回已生成结果
+          {busy
+            ? "正在处理…"
+            : pending
+              ? "查看生成进度"
+              : complete
+                ? "重新读取练习题"
+                : needsOcr
+                  ? "需要先补识别"
+                  : "生成练习题"}
         </Button>
-      )}
-      {pending && canRetryRejected && (
-        <Button
-          type="button"
-          variant="outline"
-          disabled={busy}
-          onClick={() => {
-            rememberOperation(null);
-            setCanRetryRejected(false);
-            void generate();
-          }}
-        >
-          重新生成练习题
-        </Button>
-      )}
+        {pending && canRecoverCaptured && (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy}
+            title={busy ? "正在处理，请稍候" : undefined}
+            onClick={() => void recover()}
+          >
+            尝试接回已生成结果
+          </Button>
+        )}
+        {pending && canRetryRejected && (
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy}
+            title={busy ? "正在处理，请稍候" : undefined}
+            onClick={() => {
+              rememberOperation(null);
+              setCanRetryRejected(false);
+              void generate();
+            }}
+          >
+            重新生成练习题
+          </Button>
+        )}
+      </div>
       {needsOcr && !pending && (
         <ArchivedOcrControl
           accountId={accountId}

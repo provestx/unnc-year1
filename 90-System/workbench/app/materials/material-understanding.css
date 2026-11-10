@@ -1,13 +1,24 @@
 .material-understanding {
   margin-block: 20px;
+  min-width: 0;
+}
+.understanding-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 8px;
 }
 .understanding-record-link {
-  display: inline-block;
-  margin-inline-start: 12px;
-  padding-block: 10px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 4px;
+  color: var(--muted-foreground);
+  font-size: 14px;
 }
 .understanding-content {
-  max-width: 760px;
+  max-width: min(760px, 100%);
   padding-block: 8px 24px;
   line-height: 1.65;
 }
@@ -18,12 +29,14 @@
 .understanding-empty-next,
 .understanding-result,
 .understanding-example,
-.understanding-question {
+.understanding-question,
+.understanding-excerpt {
   margin: 16px 0;
   padding: 20px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--ui-card-radius, 12px);
   background: var(--card);
+  box-shadow: var(--shadow-paper);
 }
 .understanding-empty-next h4,
 .understanding-result h4,
@@ -83,6 +96,14 @@
     max-height: none;
     overflow: visible;
   }
+  .understanding-content :is(textarea, select) {
+    font-size: 16px;
+  }
+  .understanding-toolbar > button,
+  .understanding-content > button,
+  .understanding-actions > button {
+    width: 100%;
+  }
 }
 .understanding-source blockquote {
   white-space: pre-wrap;
@@ -111,8 +132,13 @@
 .understanding-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
   margin-top: 16px;
+}
+.understanding-content > button,
+.understanding-actions > button,
+.understanding-excerpt > button {
+  min-height: 44px;
 }
 .understanding-content > .understanding-actions:last-child {
   padding-top: 12px;
@@ -140,8 +166,35 @@
   padding: 20px;
   border: 1px solid var(--border);
   border-left: 3px solid var(--primary);
-  border-radius: 10px;
+  border-radius: var(--ui-card-radius, 12px);
   background: var(--card);
+  box-shadow: var(--shadow-paper);
+}
+.understanding-alert,
+.understanding-disabled-reason {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border-radius: var(--ui-control-radius, 8px);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.understanding-alert {
+  border: 1px solid #eed6d4;
+  background: #fff5f4;
+  color: var(--destructive);
+}
+.understanding-disabled-reason {
+  border: 1px solid var(--border);
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+.understanding-original-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin: 4px 0 12px;
+  color: var(--primary);
+  font-size: 14px;
 }
 .understanding-read-state h3 {
   margin: 0 0 8px;
@@ -161,10 +214,8 @@
   color: var(--muted-foreground);
   cursor: pointer;
 }
-.material-understanding > .understanding-record-link {
+.material-understanding .understanding-toolbar > .understanding-record-link {
   margin-inline-start: 0;
-  color: var(--muted-foreground);
-  font-size: 14px;
 }
 
 .understanding-content,

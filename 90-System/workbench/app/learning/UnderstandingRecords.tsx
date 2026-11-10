@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Button } from "../../components/ui/button";
 import { MaterialUnderstanding } from "../materials/MaterialUnderstanding";
 import { useRetainedState } from "../../hooks/use-retained-state";
 import {
@@ -188,27 +189,42 @@ function OwnedRecords({
       <h2 ref={heading} tabIndex={-1}>
         理解记录
       </h2>
-      <p>讲解和辅助检查单独保存，不计入独立检测。</p>
+      <p className="understanding-records-lead">
+        讲解和辅助检查单独保存，不计入独立检测。
+      </p>
       {sessionId ? (
-        <button type="button" onClick={() => onSelect("")}>
+        <Button type="button" variant="outline" onClick={() => onSelect("")}>
           返回理解记录
-        </button>
+        </Button>
       ) : (
-        <p>按最近更新排序。</p>
+        <p className="understanding-records-lead">按最近更新排序。</p>
       )}
-      {loading && <p role="status">正在读取理解记录…</p>}
-      {error && <p role="alert">{error}</p>}
+      {loading && (
+        <p className="understanding-records-status" role="status">
+          正在读取理解记录…
+        </p>
+      )}
+      {error && (
+        <p className="understanding-records-alert" role="alert">
+          {error}
+        </p>
+      )}
       {(!sessionId || !selected) && (
-        <button
+        <Button
           type="button"
+          variant={error ? "default" : "outline"}
           disabled={loading}
+          title={loading ? "正在读取，请稍候" : undefined}
           onClick={() => setRetry((value) => value + 1)}
         >
           {error ? "重试读取理解记录" : "刷新理解记录"}
-        </button>
+        </Button>
       )}
       {!sessionId && !loading && !error && history.length === 0 && (
-        <p>还没有理解记录。可从课程资料的“帮我理解”提出问题。</p>
+        <div className="understanding-records-empty" role="status">
+          <h3>还没有理解记录</h3>
+          <p>可从课程资料的「帮我理解」选一页提问。</p>
+        </div>
       )}
       {!sessionId && (
         <ul>
@@ -261,25 +277,32 @@ function OwnedRecords({
         </ul>
       )}
       {!sessionId && olderAvailable && (
-        <button
+        <Button
           type="button"
+          variant="outline"
           disabled={loading || olderLoading}
+          title={loading || olderLoading ? "正在读取，请稍候" : undefined}
           onClick={() => void loadOlder()}
         >
           {olderLoading ? "正在读取较早理解记录…" : "加载更早理解记录"}
-        </button>
+        </Button>
       )}
-      {olderError && <p role="alert">{olderError}</p>}
+      {olderError && (
+        <p className="understanding-records-alert" role="alert">
+          {olderError}
+        </p>
+      )}
       {sessionId && selected && (
         <>
-          <button
+          <Button
             type="button"
+            variant="outline"
             onClick={() =>
               onMaterial(selected.source.selection.materialVersionId)
             }
           >
             回到这份课程资料
-          </button>
+          </Button>
           <MaterialUnderstanding
             principal={principal}
             csrfToken={csrfToken}

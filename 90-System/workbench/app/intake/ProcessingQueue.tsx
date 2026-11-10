@@ -315,10 +315,8 @@ export function ProcessingQueue({
     scope: reviewCacheScope,
     values: new Map<string, IntakeStatus>(),
   });
-  const [page, setPage, beginPageRead] = useRetainedState<UploadQueuePage | null>(
-    "queue:page",
-    null,
-  );
+  const [page, setPage, beginPageRead] =
+    useRetainedState<UploadQueuePage | null>("queue:page", null);
   const [busy, setBusy] = useState(true),
     [error, setError] = useState("");
   const [filter, setFilter] = useRetainedState("ui:queue:filter", "all");
@@ -454,49 +452,50 @@ export function ProcessingQueue({
               (cursor ? queueWindow.current.oldestId : null),
           };
           const accepted = confirmPage((previous) => {
-            const merged = cursor && previous
-              ? {
-                  ...next,
-                  items: Array.from(
-                    new Map(
-                      [...previous.items, ...next.items].map((item) => [
-                        item.intakeId,
-                        item,
-                      ]),
-                    ).values(),
-                  ),
-                }
-              : previous && !cursor
+            const merged =
+              cursor && previous
                 ? {
                     ...next,
-                    items: next.items.map((item) => {
-                      const prior = previous.items.find(
-                        (value) => value.intakeId === item.intakeId,
-                      );
-                      if (
-                        prior &&
-                        prior.state === item.state &&
-                        prior.stage === item.stage &&
-                        (prior.parseProgress?.parsedPages ?? -1) >
-                          (item.parseProgress?.parsedPages ?? -1)
-                      )
-                        return {
-                          ...item,
-                          parseProgress: prior.parseProgress,
-                        };
-                      return prior &&
-                        prior.state === item.state &&
-                        prior.updatedAt === item.updatedAt &&
-                        prior.stage === item.stage &&
-                        prior.parseProgress?.parsedPages ===
-                          item.parseProgress?.parsedPages &&
-                        prior.parseProgress?.totalPages ===
-                          item.parseProgress?.totalPages
-                        ? prior
-                        : item;
-                    }),
+                    items: Array.from(
+                      new Map(
+                        [...previous.items, ...next.items].map((item) => [
+                          item.intakeId,
+                          item,
+                        ]),
+                      ).values(),
+                    ),
                   }
-                : next;
+                : previous && !cursor
+                  ? {
+                      ...next,
+                      items: next.items.map((item) => {
+                        const prior = previous.items.find(
+                          (value) => value.intakeId === item.intakeId,
+                        );
+                        if (
+                          prior &&
+                          prior.state === item.state &&
+                          prior.stage === item.stage &&
+                          (prior.parseProgress?.parsedPages ?? -1) >
+                            (item.parseProgress?.parsedPages ?? -1)
+                        )
+                          return {
+                            ...item,
+                            parseProgress: prior.parseProgress,
+                          };
+                        return prior &&
+                          prior.state === item.state &&
+                          prior.updatedAt === item.updatedAt &&
+                          prior.stage === item.stage &&
+                          prior.parseProgress?.parsedPages ===
+                            item.parseProgress?.parsedPages &&
+                          prior.parseProgress?.totalPages ===
+                            item.parseProgress?.totalPages
+                          ? prior
+                          : item;
+                      }),
+                    }
+                  : next;
             return merged;
           });
           if (!accepted) {
@@ -568,8 +567,7 @@ export function ProcessingQueue({
     false;
   useEffect(() => {
     let timer = 0;
-    const pollMs = () =>
-      document.visibilityState === "hidden" ? 30000 : 6000;
+    const pollMs = () => (document.visibilityState === "hidden" ? 30000 : 6000);
     const arm = () => {
       if (timer) window.clearInterval(timer);
       timer = 0;
@@ -667,8 +665,7 @@ export function ProcessingQueue({
       return next;
     });
   const confirmOriginal = async (item: UploadQueueItem) => {
-    if (!canConfirm || rowBusy[item.intakeId] || item.generateExercises)
-      return;
+    if (!canConfirm || rowBusy[item.intakeId] || item.generateExercises) return;
     setRowAction(item.intakeId, "archive");
     setCancelErrors((previous) => ({ ...previous, [item.intakeId]: "" }));
     try {
@@ -1114,6 +1111,13 @@ export function ProcessingQueue({
                 disabled={
                   batchBusy || items.some((item) => rowBusy[item.intakeId])
                 }
+                title={
+                  batchBusy
+                    ? "正在批量确认，请稍候"
+                    : items.some((item) => rowBusy[item.intakeId])
+                      ? "有资料正在处理，请稍后再批量确认"
+                      : undefined
+                }
                 onClick={() => {
                   if (batchBusy) return;
                   setBatchBusy(true);
@@ -1147,6 +1151,7 @@ export function ProcessingQueue({
             variant="outline"
             data-first-practice="queue-refresh"
             disabled={busy}
+            title={busy ? "正在读取队列，请稍候" : undefined}
             onClick={() => void refresh()}
           >
             <RefreshCw
@@ -1206,7 +1211,10 @@ export function ProcessingQueue({
       <>
         {archivedVersion &&
           !items.some((item) => item.materialVersionId === archivedVersion) && (
-            <section className="processing-help" aria-label="本次归档的下一步">
+            <section
+              className="processing-next-card"
+              aria-label="本次归档的下一步"
+            >
               <p role="status">资料已归档。</p>
               <ArchivedPracticeButton
                 accountId={
@@ -1229,7 +1237,7 @@ export function ProcessingQueue({
           !busy &&
           !currentInBackground &&
           !items.some((item) => item.intakeId === currentIntakeId) && (
-            <div className="processing-help">
+            <div className="processing-next-card">
               <p role="status">已读取的列表中没有这份上传，可单独查看状态。</p>
               <Button
                 variant="outline"
@@ -1352,30 +1360,30 @@ export function ProcessingQueue({
                                   ? "此资料已移入回收站，关联练习题已隐藏，作答历史保留。可在 30 天内恢复。"
                                   : item.state === "cancelled"
                                     ? "已取消处理，不会自动整理或归档。"
-                                    : queueActiveProgressNote(item) ??
-                                        (item.state === "processing"
+                                    : (queueActiveProgressNote(item) ??
+                                      (item.state === "processing"
                                         ? `正在${item.stage ? (item.generateExercises === false && item.stage !== "parse" ? "保存原件" : stages[item.stage]) : "处理资料"}，可以离开本页。`
                                         : item.state === "queued"
                                           ? "等待服务器处理，无需保持页面打开。"
-                                        : item.state === "unknown"
-                                          ? "处理结果尚未确认。可以更新状态，或移除此条待处理记录。"
-                                          : item.state === "paused"
-                                            ? "处理暂时暂停，资料仍保留。请稍后读取最新进度。"
-                                            : item.state === "failed"
-                                              ? item.errorCode === "RECLAIMED"
-                                                ? "暂存期已结束，处理已停止，文件可能已回收。不会重新识别或扣额；再次上传需要你主动选择文件。"
-                                                : item.failureDiagnostic
-                                                  ? intakeFailureDiagnosticMessages[
-                                                      item.failureDiagnostic
-                                                    ]
-                                                  : item.errorCode ===
-                                                      "PDF_PASSWORD_REQUIRED"
-                                                    ? "PDF 需要密码才能读取。请先在本机解锁，再选择解锁后的文件上传。"
+                                          : item.state === "unknown"
+                                            ? "处理结果尚未确认。可以更新状态，或移除此条待处理记录。"
+                                            : item.state === "paused"
+                                              ? "处理暂时暂停，资料仍保留。请稍后读取最新进度。"
+                                              : item.state === "failed"
+                                                ? item.errorCode === "RECLAIMED"
+                                                  ? "暂存期已结束，处理已停止，文件可能已回收。不会重新识别或扣额；再次上传需要你主动选择文件。"
+                                                  : item.failureDiagnostic
+                                                    ? intakeFailureDiagnosticMessages[
+                                                        item.failureDiagnostic
+                                                      ]
                                                     : item.errorCode ===
-                                                        "UNSAFE_OUTPUT"
-                                                      ? "未能生成可用整理内容：可能未识别到文字，或结果未通过校验。可核对原件并手动处理。"
-                                                      : "处理未完成。可以更新状态，或移除此条待处理记录。"
-                                              : "处理结果待查看。")}
+                                                        "PDF_PASSWORD_REQUIRED"
+                                                      ? "PDF 需要密码才能读取。请先在本机解锁，再选择解锁后的文件上传。"
+                                                      : item.errorCode ===
+                                                          "UNSAFE_OUTPUT"
+                                                        ? "未能生成可用整理内容：可能未识别到文字，或结果未通过校验。可核对原件并手动处理。"
+                                                        : "处理未完成。可以更新状态，或移除此条待处理记录。"
+                                                : "处理结果待查看。"))}
                             </p>
                           )}
                           {item.state === "needs_review" &&
@@ -1430,8 +1438,15 @@ export function ProcessingQueue({
                               canConfirm && (
                                 <Button
                                   type="button"
-                                  aria-busy={rowBusy[item.intakeId] === "archive"}
+                                  aria-busy={
+                                    rowBusy[item.intakeId] === "archive"
+                                  }
                                   disabled={Boolean(rowBusy[item.intakeId])}
+                                  title={
+                                    rowBusy[item.intakeId]
+                                      ? "正在处理这条资料，请稍候"
+                                      : undefined
+                                  }
                                   onClick={() => void confirmOriginal(item)}
                                 >
                                   {rowBusy[item.intakeId] === "archive"
@@ -1449,8 +1464,15 @@ export function ProcessingQueue({
                                   !item.parseProgress)) && (
                                 <Button
                                   type="button"
-                                  aria-busy={rowBusy[item.intakeId] === "resume"}
+                                  aria-busy={
+                                    rowBusy[item.intakeId] === "resume"
+                                  }
                                   disabled={Boolean(rowBusy[item.intakeId])}
+                                  title={
+                                    rowBusy[item.intakeId]
+                                      ? "正在处理这条资料，请稍候"
+                                      : undefined
+                                  }
                                   onClick={() => void continueParse(item)}
                                 >
                                   {rowBusy[item.intakeId] === "resume"
@@ -1550,6 +1572,11 @@ export function ProcessingQueue({
                                   variant="outline"
                                   aria-busy={Boolean(cancelling[item.intakeId])}
                                   disabled={Boolean(cancelling[item.intakeId])}
+                                  title={
+                                    cancelling[item.intakeId]
+                                      ? "正在移除，请稍候"
+                                      : undefined
+                                  }
                                   onClick={() =>
                                     void cancel(item.intakeId, true)
                                   }
@@ -1571,6 +1598,11 @@ export function ProcessingQueue({
                                   variant="outline"
                                   aria-busy={Boolean(cancelling[item.intakeId])}
                                   disabled={Boolean(cancelling[item.intakeId])}
+                                  title={
+                                    cancelling[item.intakeId]
+                                      ? "正在取消，请稍候"
+                                      : undefined
+                                  }
                                   onClick={() => void cancel(item.intakeId)}
                                 >
                                   {cancelAttempts[item.intakeId]
@@ -1742,6 +1774,7 @@ export function ProcessingQueue({
             <Button
               variant="outline"
               disabled={busy}
+              title={busy ? "正在读取队列，请稍候" : undefined}
               onClick={() => void refresh(page.nextCursor!)}
             >
               读取更多资料
@@ -1957,6 +1990,7 @@ function ArchivedPracticeButton({
       data-first-practice="archived-practice"
       data-question-readiness={state}
       disabled={!materialId}
+      title={!materialId ? "这份资料还没有可打开的练习入口" : undefined}
       onClick={() => materialId && onPractice(materialId)}
     >
       {state === "ready"
