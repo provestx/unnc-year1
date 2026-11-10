@@ -18,6 +18,11 @@ import type { InitialQuestionReader } from "../../lib/materials/initial-question
 import { ArchivedOcrControl } from "./ArchivedOcrControl";
 import { archivedOcrStatus } from "../../lib/materials/archived-ocr-client";
 
+// POST wait is 120s; keep the unconfirmed id at least that long so a late
+// commit is retried as the same operation instead of a second paid attempt.
+const SUBMIT_GRACE_MS = 130_000;
+const POLL_ERROR_LIMIT = 3;
+
 const failures: Record<string, string> = {
   USAGE_LIMIT: "本次生成未开始：AI 服务当前无法受理请求，请稍后查看状态。",
   MODEL_DISABLED: "本次生成未开始：AI 暂未开放，请稍后再试。",
@@ -100,8 +105,7 @@ function BoundQuestionRegeneration(props: Props) {
       const write = (store: Storage) => {
         if (id && persist) {
           store.setItem(operationKey, id);
-          if (!store.getItem(`${operationKey}:at`))
-            store.setItem(`${operationKey}:at`, String(Date.now()));
+          store.setItem(`${operationKey}:at`, String(Date.now()));
           if (serverConfirmed) store.setItem(`${operationKey}:ok`, "1");
           else store.removeItem(`${operationKey}:ok`);
         } else if (!id) {
@@ -123,11 +127,31 @@ function BoundQuestionRegeneration(props: Props) {
     for (const store of [sessionStorage, localStorage]) {
       try {
         const at = Number(store.getItem(`${operationKey}:at`) || "");
-        if (Number.isFinite(at) && Date.now() - at < 60_000) return true;
+        if (Number.isFinite(at) && Date.now() - at < SUBMIT_GRACE_MS)
+          return true;
       } catch {}
     }
     return false;
   }, [operationKey]);
+  const releaseUnstored = useCallback(
+    (checking: boolean) => {
+      const retryId = unstoredQuestionOperation(checking).reuseUnconfirmedId
+        ? operation.current
+        : null;
+      rememberOperation(null, false);
+      if (retryId) {
+        operation.current = retryId;
+        confirmed.current = false;
+      }
+      reconcileOnly.current = false;
+      setPending(false);
+      setCheckingResult(false);
+      setMessage(
+        "这次生成还没有写入，可以重新生成。未入库的进度不会再卡住，也不会重复扣已有额度。",
+      );
+    },
+    [rememberOperation],
+  );
   useEffect(() => {
     let active = true;
     void Promise.resolve().then(() => {
@@ -396,21 +420,7 @@ function BoundQuestionRegeneration(props: Props) {
             setMessage("已提交，正在后台生成");
             return;
           }
-          const decision = unstoredQuestionOperation(checking);
-          const retryId = decision.reuseUnconfirmedId
-            ? operation.current
-            : null;
-          rememberOperation(null, false);
-          if (retryId) {
-            operation.current = retryId;
-            confirmed.current = false;
-          }
-          reconcileOnly.current = false;
-          setPending(false);
-          setCheckingResult(false);
-          setMessage(
-            "这次生成还没有写入，可以重新生成。未入库的进度不会再卡住，也不会重复扣已有额度。",
-          );
+          releaseUnstored(checking);
           return;
         }
         const sourceRejected =
@@ -514,9 +524,16 @@ function BoundQuestionRegeneration(props: Props) {
     if (!pending || busy || complete || !operation.current) return;
     const controller = new AbortController();
     let timer = 0;
+    let alive = true;
+    let pollErrors = 0;
+    const schedule = (delay: number) => {
+      if (!alive || controller.signal.aborted) return;
+      timer = window.setTimeout(tick, delay);
+    };
     const tick = async () => {
+      if (!alive || controller.signal.aborted) return;
       if (running.current) {
-        timer = window.setTimeout(tick, 2000);
+        schedule(2000);
         return;
       }
       try {
@@ -527,7 +544,8 @@ function BoundQuestionRegeneration(props: Props) {
           operationId: operation.current!,
           signal: controller.signal,
         });
-        if (controller.signal.aborted) return;
+        if (!alive || controller.signal.aborted) return;
+        pollErrors = 0;
         if (status.providerRejection === "access_denied_partial") {
           setCanRecoverCaptured(false);
           setCanRetryRejected(false);
@@ -597,33 +615,37 @@ function BoundQuestionRegeneration(props: Props) {
           status.modelJob?.state === "queued" ||
           status.modelJob?.state === "running"
         )
-          timer = window.setTimeout(tick, 2000);
+          schedule(2000);
       } catch (failure) {
-        if (controller.signal.aborted) return;
+        if (!alive || controller.signal.aborted) return;
         if (
           failure instanceof IntakeClientError &&
           failure.code === "NOT_FOUND" &&
           submittedRecently()
         ) {
-          timer = window.setTimeout(tick, 2000);
+          schedule(2000);
           return;
         }
         if (
           failure instanceof IntakeClientError &&
           failure.code === "NOT_FOUND"
         ) {
-          rememberOperation(null, false);
-          setPending(false);
+          releaseUnstored(confirmed.current || reconcileOnly.current);
+          return;
+        }
+        pollErrors += 1;
+        if (pollErrors >= POLL_ERROR_LIMIT) {
           setMessage(
-            "这次生成还没有写入，可以重新生成。未入库的进度不会再卡住，也不会重复扣已有额度。",
+            "暂时无法读取生成进度，已保留这次操作；请稍后再查看，不会重复生成。",
           );
           return;
         }
-        timer = window.setTimeout(tick, 4000);
+        schedule(4000);
       }
     };
-    timer = window.setTimeout(tick, 2000);
+    schedule(2000);
     return () => {
+      alive = false;
       controller.abort();
       window.clearTimeout(timer);
     };
@@ -635,6 +657,7 @@ function BoundQuestionRegeneration(props: Props) {
     csrfToken,
     materialVersionId,
     rememberOperation,
+    releaseUnstored,
     submittedRecently,
   ]);
   const showProgress = pending || busy || complete;
