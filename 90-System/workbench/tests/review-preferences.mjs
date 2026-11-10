@@ -197,6 +197,139 @@ test("review-plan uses saved limit for both time and item capacities", async (t)
   assert.equal(plan.reviews.filter((x) => x.date === "2026-10-15").length, 1);
 });
 
+test("review-plan interleaves sources, keeps one row per question, and isolates owners", async (t) => {
+  const f = await setup(t);
+  const other = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const rows = [
+    {
+      order: 1,
+      route: "save",
+      sessionId: op(),
+      selection: { ...selection, questionIds: ["QA1"] },
+      fingerprint: "1".repeat(64),
+      questionId: "QA1",
+      answerId: op(),
+      day: "2026-10-01",
+      anchorDay: "2026-10-01",
+      result: "dont_know",
+      condition: "unknown",
+    },
+    {
+      order: 2,
+      route: "save",
+      sessionId: op(),
+      selection: { ...selection, questionIds: ["QA2"] },
+      fingerprint: "1".repeat(64),
+      questionId: "QA2",
+      answerId: op(),
+      day: "2026-10-01",
+      anchorDay: "2026-10-01",
+      result: "dont_know",
+      condition: "unknown",
+    },
+    {
+      order: 3,
+      route: "save",
+      sessionId: op(),
+      selection: {
+        ...selection,
+        materialVersionId: other,
+        questionIds: ["QB1"],
+      },
+      fingerprint: "1".repeat(64),
+      questionId: "QB1",
+      answerId: op(),
+      day: "2026-10-01",
+      anchorDay: "2026-10-01",
+      result: "dont_know",
+      condition: "unknown",
+    },
+  ];
+  f.repository.reviewEvidence = async (ownerId) =>
+    ownerId === f.alice.accountId ? rows : [];
+  f.service.source = async (_principal, sel) => ({
+    selection: sel,
+    fingerprint: "1".repeat(64),
+    questions: [
+      {
+        questionId: sel.questionIds[0],
+        prompt: "Question " + sel.questionIds[0],
+      },
+    ],
+  });
+  const plan = await f.service.readReviewPlan(
+    f.alice,
+    "2026-10-13",
+    "2026-10-31",
+  );
+  assert.deepEqual(
+    plan.reviews.map((item) => item.questionId),
+    ["QA1", "QB1", "QA2"],
+  );
+  assert.equal(new Set(plan.reviews.map((item) => item.id)).size, 3);
+  assert.deepEqual(
+    (await f.service.readReviewPlan(f.bob, "2026-10-13", "2026-10-31")).reviews,
+    [],
+  );
+});
+
+test("review-plan omits unavailable sources even when evidence still exists", async (t) => {
+  const f = await setup(t);
+  const gone = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  f.repository.reviewEvidence = async () => [
+    {
+      order: 1,
+      route: "save",
+      sessionId: op(),
+      selection: {
+        ...selection,
+        materialVersionId: gone,
+        questionIds: ["GONE"],
+      },
+      fingerprint: "1".repeat(64),
+      questionId: "GONE",
+      answerId: op(),
+      day: "2026-10-01",
+      anchorDay: "2026-10-01",
+      result: "dont_know",
+      condition: "unknown",
+    },
+    {
+      order: 2,
+      route: "save",
+      sessionId: op(),
+      selection: { ...selection, questionIds: ["KEEP"] },
+      fingerprint: "1".repeat(64),
+      questionId: "KEEP",
+      answerId: op(),
+      day: "2026-10-01",
+      anchorDay: "2026-10-01",
+      result: "dont_know",
+      condition: "unknown",
+    },
+  ];
+  f.service.source = async (_principal, sel) => {
+    if (sel.materialVersionId === gone) {
+      const error = new code.LearningError("SOURCE_UNAVAILABLE", 403);
+      throw error;
+    }
+    return {
+      selection: sel,
+      fingerprint: "1".repeat(64),
+      questions: [{ questionId: "KEEP", prompt: "Keep" }],
+    };
+  };
+  const plan = await f.service.readReviewPlan(
+    f.alice,
+    "2026-10-13",
+    "2026-10-31",
+  );
+  assert.deepEqual(
+    plan.reviews.map((item) => item.questionId),
+    ["KEEP"],
+  );
+});
+
 test("preference route enforces origin, authentication and input schema", async (t) => {
   const f = await setup(t),
     origin = "https://synthetic.invalid";

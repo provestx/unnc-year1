@@ -7,7 +7,9 @@ import { reviewTime } from "../../lib/learning/review";
 import { reviewOperationId } from "../../lib/learning/review-identity";
 import { taskDuePresentation } from "../../lib/task-due-time.mjs";
 import {
+  orderReviewQueue,
   projectReview,
+  reviewKindFromReason,
   type ReviewEvidenceEvent,
 } from "../../lib/learning/review-scheduler.mjs";
 import { timeLearning } from "./timing";
@@ -373,7 +375,12 @@ export class PrivateLearningService {
             const sourceKey = JSON.stringify([row.selection, row.fingerprint]);
             let promise = sourceCache.get(sourceKey);
             if (!promise) {
-              promise = this.source(principal, row.selection, undefined, "schedule")
+              promise = this.source(
+                principal,
+                row.selection,
+                undefined,
+                "schedule",
+              )
                 .then((source) =>
                   source.fingerprint === row.fingerprint ? source : null,
                 )
@@ -453,18 +460,16 @@ export class PrivateLearningService {
       new Date(Date.parse(day + "T00:00:00Z") + 86400000)
         .toISOString()
         .slice(0, 10);
-    const priority = (item: Item) =>
-      item.reason.includes("不会") || item.reason.includes("没有答对")
-        ? 0
-        : item.reason.includes("遗漏")
-          ? 1
-          : 2;
-    candidates.sort(
-      (a, b) =>
-        a.originalDate.localeCompare(b.originalDate) ||
-        priority(a) - priority(b) ||
-        a.id.localeCompare(b.id),
+    const ranked = orderReviewQueue(
+      candidates.map((item) => ({
+        ...item,
+        kind: reviewKindFromReason(item.reason),
+        source: item.materialVersionId,
+      })),
+      today,
     );
+    candidates.length = 0;
+    candidates.push(...ranked);
     const load = new Map<string, number>();
     const activeCandidates: Item[] = [];
     let legacyLibrary: Promise<readonly OwnedMaterial[]> | undefined;
@@ -641,15 +646,25 @@ export class PrivateLearningService {
             ? "overdue"
             : null;
     }
-    const reviews = activeCandidates
-      .filter((item) => internal || (item.date >= from && item.date <= to))
-      .sort(
-        (a, b) =>
-          a.date.localeCompare(b.date) ||
-          a.originalDate.localeCompare(b.originalDate) ||
-          priority(a) - priority(b) ||
-          a.id.localeCompare(b.id),
-      );
+    const inRange = activeCandidates.filter(
+      (item) => internal || (item.date >= from && item.date <= to),
+    );
+    const byDate = new Map<string, Item[]>();
+    for (const item of inRange) {
+      const rows = byDate.get(item.date) ?? [];
+      rows.push(item);
+      byDate.set(item.date, rows);
+    }
+    const reviews = [...byDate.keys()].sort().flatMap((date) =>
+      orderReviewQueue(
+        (byDate.get(date) ?? []).map((item) => ({
+          ...item,
+          kind: reviewKindFromReason(item.reason),
+          source: item.materialVersionId,
+        })),
+        today,
+      ),
+    );
     await withLiveIdentityRead(() => this.actor(principal));
     return { from, to, coverage: "partial" as const, preferences, reviews };
   }

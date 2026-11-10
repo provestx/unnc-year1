@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  orderReviewQueue,
   projectReview,
+  reviewKindFromReason,
   selectDailyReviews,
 } from "../lib/learning/review-scheduler.mjs";
 const ev = (
@@ -66,4 +68,60 @@ test("load cap retains overflow and original dates", () => {
   assert.equal(result.selected.length, 10);
   assert.equal(result.deferred.length, 2);
   assert.equal(result.deferred[0].date, "2026-10-01");
+});
+test("queue ranks longer overdue and weaker items first, then interleaves sources", () => {
+  const items = [
+    {
+      id: "a-fresh",
+      date: "2026-10-12",
+      originalDate: "2026-10-12",
+      kind: "dont_know",
+      source: "A",
+      minutes: 2.5,
+    },
+    {
+      id: "a-old-weak",
+      date: "2026-10-01",
+      originalDate: "2026-10-01",
+      kind: "incorrect",
+      source: "A",
+      minutes: 2.5,
+    },
+    {
+      id: "a-old-ok",
+      date: "2026-10-01",
+      originalDate: "2026-10-01",
+      kind: "other",
+      source: "A",
+      minutes: 2.5,
+    },
+    {
+      id: "b-old-partial",
+      date: "2026-10-01",
+      originalDate: "2026-10-01",
+      kind: "partial",
+      source: "B",
+      minutes: 2.5,
+    },
+  ];
+  assert.deepEqual(
+    orderReviewQueue(items, "2026-10-13").map((item) => item.id),
+    ["a-old-weak", "b-old-partial", "a-old-ok", "a-fresh"],
+  );
+  const daily = selectDailyReviews(items, "2026-10-13", 3, 25);
+  assert.deepEqual(
+    daily.selected.map((item) => item.id),
+    ["a-old-weak", "b-old-partial", "a-old-ok"],
+  );
+  assert.deepEqual(
+    daily.deferred.map((item) => item.id),
+    ["a-fresh"],
+  );
+});
+test("reason copy maps onto weakness ranks used by the queue", () => {
+  assert.equal(reviewKindFromReason("上次标记了不会"), "dont_know");
+  assert.equal(reviewKindFromReason("上次没有答对"), "incorrect");
+  assert.equal(reviewKindFromReason("上次有遗漏"), "partial");
+  assert.equal(reviewKindFromReason("上次使用了提示，需要独立确认"), "hinted");
+  assert.equal(reviewKindFromReason("到了建议复习时间"), "other");
 });
