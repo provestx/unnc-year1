@@ -854,23 +854,29 @@ function BoundReadCache({
     };
     cache.setColdWarmScheduler(() => scheduleNavigationRead.current());
     const refreshVisibleQuietly = () => {
-      if (
-        document.documentElement.hasAttribute(
-          "data-workbench-session-hidden",
-        ) ||
-        (cache.accountId && workbenchAccountId() !== cache.accountId)
-      )
-        return;
-      for (const [key, entry] of cache.memoryReads) {
-        if (!entry.background || entry.pending || cache.blocked(key)) continue;
+      // Resume listeners run in registration order. Session validate() sets
+      // data-workbench-revalidating in the same turn; wait so a quiet catalog
+      // read cannot treat another cookie as an identity change.
+      queueMicrotask(() => {
         if (
-          entry.value !== undefined &&
-          Date.now() - entry.savedAt < (entry.freshMs ?? MEMORY_FRESH_MS)
+          document.documentElement.hasAttribute(
+            "data-workbench-session-hidden",
+          ) ||
+          document.documentElement.hasAttribute("data-workbench-revalidating") ||
+          (cache.accountId && workbenchAccountId() !== cache.accountId)
         )
-          continue;
-        entry.background();
-      }
-      schedule();
+          return;
+        for (const [key, entry] of cache.memoryReads) {
+          if (!entry.background || entry.pending || cache.blocked(key)) continue;
+          if (
+            entry.value !== undefined &&
+            Date.now() - entry.savedAt < (entry.freshMs ?? MEMORY_FRESH_MS)
+          )
+            continue;
+          entry.background();
+        }
+        schedule();
+      });
     };
     const stopResume = subscribeForegroundResume((event) => {
       if (!event.visible) return;

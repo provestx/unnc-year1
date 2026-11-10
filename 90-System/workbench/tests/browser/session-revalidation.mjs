@@ -799,6 +799,20 @@ try {
                   "data-workbench-revalidating",
                 ),
             );
+            // Identity is confirmed. Catalog still waits: keep the today/course
+            // shell, not a second full-page session screen, and no private flash.
+            assert.equal(
+              await page.locator("#workbench-session-validation").count(),
+              0,
+            );
+            for (const privateNode of await page
+              .locator(privateSelectors)
+              .all())
+              assert.equal(await privateNode.isVisible(), false);
+            assert.doesNotMatch(
+              await page.locator("body").ariaSnapshot(),
+              /ALICE_ONLY_SYNTHETIC/,
+            );
           } else {
             releaseData();
             await dataDone;
@@ -812,9 +826,9 @@ try {
               await page.locator("html[data-workbench-revalidating]").count(),
               1,
             );
+            await continuous();
+            assert.deepEqual(await screen.boundingBox(), bounds);
           }
-          await continuous();
-          assert.deepEqual(await screen.boundingBox(), bounds);
           await page.screenshot({
             path: path.join(
               evidence,
@@ -846,9 +860,10 @@ try {
             viewport: "375px touch/mobile",
             firstResponse: first,
             actualWorkerAccount: "alice_demo",
-            continuousLoadingScreen: true,
-            continuousQuoteAndNode: true,
-            loadingScreensBetweenResponses: 1,
+            continuousLoadingScreen: first === "data",
+            identityThenTodayShell: first === "auth",
+            continuousQuoteAndNode: first === "data",
+            loadingScreensBetweenResponses: first === "data" ? 1 : 0,
             visibleOrAccessiblePrivateNodesBeforeBothComplete: 0,
           });
         } finally {

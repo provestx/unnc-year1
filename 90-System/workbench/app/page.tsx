@@ -1319,6 +1319,15 @@ function WorkbenchContent() {
           sessionIdentity.current &&
           d.account.id !== sessionIdentity.current
         ) {
+          // Workspace catalog is not identity evidence. A focus 503 can race
+          // a quiet /api/local/data read against another cookie; only /auth/me
+          // may destroy the confirmed account.
+          if (
+            document.documentElement.hasAttribute(
+              "data-workbench-revalidating",
+            )
+          )
+            return false;
           login();
           return false;
         }
@@ -1848,6 +1857,10 @@ function WorkbenchContent() {
       if (silentRetry) clearTimeout(silentRetry);
       silentRetry = null;
       lastSessionValidation.current = Date.now();
+      // Mark the cookie check in-flight without concealing a confirmed
+      // account. Quiet workspace SWR must not treat another cookie's data as
+      // a completed identity change while this request can still 503.
+      document.documentElement.dataset.workbenchRevalidating = "true";
       if (!silent && !confirmedSession.current) {
         concealSession();
         setSessionValidationPending(true);
@@ -1874,6 +1887,7 @@ function WorkbenchContent() {
               silentRetry = null;
               void validate(true, false);
             }, SILENT_SESSION_RETRY_MS);
+          else delete document.documentElement.dataset.workbenchRevalidating;
           return;
         }
         suspendSession();
@@ -2134,6 +2148,7 @@ function WorkbenchContent() {
           );
           setSessionUnconfirmed(false);
           setSessionValidationPending(false);
+          revealSession();
           if (!identityAnnounced.current) {
             identityAnnounced.current = true;
             try {
@@ -2390,9 +2405,7 @@ function WorkbenchContent() {
   return (
     <>
       <style>{sessionValidationCss}</style>
-      {(initialLoading ||
-        sessionValidationPending ||
-        sessionUnconfirmed) && (
+      {(sessionUnconfirmed || sessionValidationPending) && (
         <WorkbenchLoadingScreen failed={sessionUnconfirmed}>
           {sessionUnconfirmed ? (
             <div className="error-box session-unconfirmed" role="alert">
