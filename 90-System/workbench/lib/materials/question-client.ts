@@ -27,6 +27,7 @@ const publicFailure = z
         ]),
         retryable: z.boolean(),
         requestId: z.string().min(1),
+        reason: z.enum(["still-processing", "state-changed"]).optional(),
       })
       .strict(),
   })

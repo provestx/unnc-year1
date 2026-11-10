@@ -3,7 +3,7 @@ import { z } from "zod";
 // Shared Stage 2 boundary. Not registered in production; ownership: integrator.
 export const CONTRACT_VERSION = "unnc-stage2-v1" as const;
 // Additive revision: existing v1 PDF requests remain valid.
-export const CONTRACT_REVISION = 7 as const;
+export const CONTRACT_REVISION = 8 as const;
 export const UPLOAD_MEDIA_TYPES = [
   "application/pdf",
   "application/vnd.openxmlformats-officedocument.presentationml.presentation",
@@ -132,6 +132,18 @@ export const uploadQueueItemSchema = z
       .strict()
       .optional(),
     failureDiagnostic: intakeFailureDiagnosticSchema.optional(),
+    questionGeneration: z
+      .object({
+        state: z.enum(["queued", "running", "complete", "failed", "unknown"]),
+        questionCount: z.number().int().min(1).max(20).optional(),
+        errorCode: z
+          .string()
+          .regex(/^[A-Z][A-Z0-9_]{0,79}$/)
+          .nullable()
+          .optional(),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 export type UploadQueueItem = z.infer<typeof uploadQueueItemSchema>;

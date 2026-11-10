@@ -459,7 +459,11 @@ export function createStage2Modules(
       // still serializes the strict generic body and allowlists its headers.
       if (error instanceof UploadResourceError) throw error;
       if (error instanceof IntakeError || error instanceof AccessError)
-        throw new Stage2BoundaryError(error.code, error.status);
+        throw new Stage2BoundaryError(
+          error.code,
+          error.status,
+          error instanceof IntakeError ? error.reason : undefined,
+        );
       throw error;
     }
   }
@@ -1091,10 +1095,21 @@ export function createStage2Modules(
         return runAutomaticUploads(repository, intake, dryRun, true);
       },
       async automaticCandidate(ownerId: string, intakeId: string) {
-        return runAutomaticUploads(repository, intake, false, false, {
+        const uploads = await runAutomaticUploads(
+          repository,
+          intake,
+          false,
+          false,
+          {
+            ownerId,
+            intakeId,
+          },
+        );
+        const questions = await intake.runPendingQuestionBatches(false, {
           ownerId,
           intakeId,
         });
+        return [...uploads, ...questions];
       },
       async process(job) {
         if (options.requestDrivenIntake) return false;

@@ -152,7 +152,11 @@ test("polling runs every six seconds only for queued or processing items, and cl
       const hidden = [...f.intervals.values()].at(-1);
       assert.equal(hidden.delay, 30000);
       hidden.fn();
-      assert.equal(f.requests.length, 1, "hidden pages still poll at a lower rate");
+      assert.equal(
+        f.requests.length,
+        1,
+        "hidden pages still poll at a lower rate",
+      );
       f.context.document.visibilityState = "visible";
       f.listeners.get("visibilitychange")();
       hidden.fn();
@@ -237,6 +241,8 @@ test("failed queue GET retains confirmed data and never dispatches recognition",
   assert.match(source, /重新处理/);
   assert.match(source, /暂时无法核对已上传的原件/);
   assert.match(source, /仍有一次读取在进行/);
+  assert.match(source, /后台仍在处理这份资料，请稍候/);
+  assert.match(source, /状态已变，请刷新后查看最新进度/);
   assert.match(source, /正在确认归档 \$\{index \+ 1\}\/\$\{targets.length\}/);
   assert.match(source, /refresh\(undefined, true\)/);
   assert.match(source, /pendingVisibleRefresh/);

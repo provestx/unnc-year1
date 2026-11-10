@@ -12,6 +12,7 @@ import { intakeCoverageMessage } from "../../lib/intake/coverage";
 import { intakeFailureDiagnosticMessages } from "../../lib/intake/failure-diagnostic";
 import {
   queueActiveProgressNote,
+  queueArchivedQuestionNote,
   queueCourseCaption,
 } from "../../lib/intake/queue-presentation";
 
@@ -83,10 +84,21 @@ function continueParseError(item: UploadQueueItem, failure: unknown) {
       : "原件已超过保留期或已回收，无法从头重新处理。";
   if (code === "UNAVAILABLE")
     return "暂时无法核对已上传的原件。可打开处理详情核对后重试，必要时重新选择文件上传。";
-  if (code === "REVISION_CONFLICT")
+  if (code === "REVISION_CONFLICT") {
+    const reason =
+      failure instanceof IntakeClientError ? failure.reason : undefined;
+    if (reason === "still-processing")
+      return resume
+        ? "后台仍在处理这份资料，请稍候再继续读取。"
+        : "后台仍在处理这份资料，请稍候再重新处理。";
+    if (reason === "state-changed")
+      return resume
+        ? "状态已变，请刷新后查看最新进度再继续读取。"
+        : "状态已变，请刷新后查看最新进度再重新处理。";
     return resume
       ? "记录已变化，或仍有一次读取在进行。请查看最新状态后再继续读取。"
       : "记录已变化，或仍有一次读取在进行。请查看最新状态后再重新处理。";
+  }
   return resume
     ? "未能从上次读取进度继续。可打开处理详情核对后重试。"
     : "未能从头重新处理。可打开处理详情核对后重试。";
@@ -1355,7 +1367,8 @@ export function ProcessingQueue({
                           ) && (
                             <p className="processing-item-note">
                               {item.state === "archived"
-                                ? "资料已归档。"
+                                ? (queueArchivedQuestionNote(item) ??
+                                  "资料已归档。")
                                 : item.state === "deleted"
                                   ? "此资料已移入回收站，关联练习题已隐藏，作答历史保留。可在 30 天内恢复。"
                                   : item.state === "cancelled"

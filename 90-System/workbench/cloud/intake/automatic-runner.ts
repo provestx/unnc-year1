@@ -10,6 +10,7 @@ import {
   automaticClaim,
   automaticIntent,
   recoverableSingleScan,
+  restartableFailedAutomatic,
 } from "./automatic-processing";
 import {
   ARCHIVE_MIN_WORK_WINDOW_MS,
@@ -28,10 +29,7 @@ import {
   secondaryHasWorkWindow,
   type AutomaticRunnerLease,
 } from "./automatic-runner-lease";
-import {
-  incompleteTextParse,
-  resumableTextParse,
-} from "./text-parse-progress";
+import { incompleteTextParse, resumableTextParse } from "./text-parse-progress";
 import type { IntakeRepository } from "./repository";
 import type { IntakeService } from "./service";
 import type { IntakeRecord } from "./ports";
@@ -77,6 +75,7 @@ export async function runAutomaticUploads(
   const selected: IntakeRecord[] = [];
   const leases: AutomaticRunnerLease[] = [];
   for (const candidate of candidates) {
+    if (restartableFailedAutomatic(candidate)) continue;
     if (!(await automaticTaskReady(repository.db, candidate.status.intakeId)))
       continue;
     const lease = await acquireAutomaticTask(
@@ -526,7 +525,10 @@ async function runOneAutomaticUpload(
           await finish(latest, "queued");
           break;
         }
-        if (latest.autoProcess?.generateExercises === false && holdsLease(latest))
+        if (
+          latest.autoProcess?.generateExercises === false &&
+          holdsLease(latest)
+        )
           continue;
         const scanWithoutInput =
           latest.status.document?.mediaType === "application/pdf" &&

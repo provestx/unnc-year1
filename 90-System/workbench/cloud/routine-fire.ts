@@ -104,16 +104,39 @@ export class RoutineFire extends DurableObject<CloudEnv> {
           )
           OR (
             state='failed'
-            AND json_extract(payload,'$.autoProcess.state') IN ('queued','processing','failed','unknown','paused')
+            AND json_extract(payload,'$.autoProcess.state') IN ('queued','processing')
             AND (
               json_extract(payload,'$.textParse.totalPages') IS NOT NULL
               OR json_extract(payload,'$.status.document.unitCount') IS NOT NULL
             )
           )
+          OR (
+            state='failed'
+            AND json_array_length(json_extract(payload,'$.pages')) < COALESCE(
+              json_extract(payload,'$.textParse.totalPages'),
+              json_extract(payload,'$.status.document.unitCount')
+            )
+          )
+          OR (
+            state='committed'
+            AND json_extract(payload,'$.status.modelJob.intent')='recall_questions'
+            AND (
+              json_extract(payload,'$.status.modelJob.state') IN ('queued','unknown')
+              OR (
+                json_extract(payload,'$.status.modelJob.state')='running'
+                AND json_extract(payload,'$.workDeadline')<=?
+              )
+            )
+          )
         )
         LIMIT 1`,
       )
-        .bind(task.intakeId, task.ownerId, new Date().toISOString())
+        .bind(
+          task.intakeId,
+          task.ownerId,
+          new Date().toISOString(),
+          new Date().toISOString(),
+        )
         .first<{ intakeId: string }>();
       if (still && (await this.ctx.storage.getAlarm()) === null)
         await this.ctx.storage.setAlarm(Date.now() + 1);

@@ -801,4 +801,94 @@ test("queued regeneration stays account-scoped and completes in background", asy
     "a blocked task cannot starve a later task",
   );
   assert.equal(sends.length, beforeSkip + 1);
+
+  const candidateSource = await uploadWithoutQuestions(
+    "Per-intake candidate question source",
+  );
+  const candidateInput = {
+    ...input,
+    operationId: crypto.randomUUID(),
+    materialVersionId: candidateSource.receipt.materialVersionId,
+  };
+  const candidateQueued = await call(ALICE, "/materials/regenerate-questions", {
+    method: "POST",
+    input: candidateInput,
+  });
+  assert.equal(candidateQueued.modelJob.state, "queued");
+  const beforeCandidate = sends.length;
+  await runtime.automaticCandidate(ALICE, candidateQueued.intakeId);
+  const candidateDone = await call(
+    ALICE,
+    "/materials/regenerate-questions?" + new URLSearchParams(candidateInput),
+    { headers: { "X-Workbench-Question-Status": "question-status-v3" } },
+  );
+  assert.equal(candidateDone.modelJob.state, "complete");
+  assert.equal(sends.length, beforeCandidate + 1);
+  assert.ok(candidateDone.draft.value.recallQuestions.length);
+
+  const failedSource = await uploadWithoutQuestions(
+    "Visible question generation failure",
+  );
+  const failedInput = {
+    ...input,
+    operationId: crypto.randomUUID(),
+    materialVersionId: failedSource.receipt.materialVersionId,
+  };
+  const failedQueued = await call(ALICE, "/materials/regenerate-questions", {
+    method: "POST",
+    input: failedInput,
+  });
+  assert.equal(failedQueued.modelJob.state, "queued");
+  rejectRecall = true;
+  await runtime.automaticCandidate(ALICE, failedQueued.intakeId);
+  rejectRecall = false;
+  const failedStatus = await call(
+    ALICE,
+    "/materials/regenerate-questions?" + new URLSearchParams(failedInput),
+    { headers: { "X-Workbench-Question-Status": "question-status-v3" } },
+  );
+  assert.notEqual(failedStatus.modelJob.state, "queued");
+  assert.ok(
+    failedStatus.modelJob.state === "failed" ||
+      failedStatus.modelJob.state === "unknown",
+  );
+  assert.ok(failedStatus.failure?.code);
+
+  const revokedCandidateSource = await uploadWithoutQuestions(
+    "Per-intake revoked source must not stay queued",
+  );
+  const revokedCandidateInput = {
+    ...input,
+    operationId: crypto.randomUUID(),
+    materialVersionId: revokedCandidateSource.receipt.materialVersionId,
+  };
+  const revokedQueued = await call(ALICE, "/materials/regenerate-questions", {
+    method: "POST",
+    input: revokedCandidateInput,
+  });
+  assert.equal(revokedQueued.modelJob.state, "queued");
+  const revokedAtCandidate = new Date().toISOString();
+  await f.run(
+    "UPDATE material_upload_receipts SET revoked_at=?, payload=json_set(payload,'$.revokedAt',?) WHERE version_id=?",
+    revokedAtCandidate,
+    revokedAtCandidate,
+    revokedCandidateInput.materialVersionId,
+  );
+  const beforeRevokedCandidate = sends.length;
+  await runtime.automaticCandidate(
+    ALICE,
+    revokedCandidateSource.receipt.intakeId,
+  );
+  const revokedCandidateRecord = JSON.parse(
+    (
+      await f.DB.prepare(
+        "SELECT payload FROM material_intakes WHERE intake_id=?",
+      )
+        .bind(revokedCandidateSource.receipt.intakeId)
+        .first()
+    ).payload,
+  );
+  assert.equal(revokedCandidateRecord.status.modelJob.state, "failed");
+  assert.ok(revokedCandidateRecord.status.failure?.code);
+  assert.equal(sends.length, beforeRevokedCandidate);
 });
