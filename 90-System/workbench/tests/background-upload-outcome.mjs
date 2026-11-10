@@ -273,14 +273,14 @@ test("a live pre-send failure is definite, while reload cannot prove its snapsho
   assert.equal(calls, 1);
   restored.deactivate();
 });
-test("live preparation interruption is known unsent, but reload remains conservative", async (t) => {
+test("live preparation interruption stays unsent after reload and can retry", async (t) => {
   environment(t);
   let release,
     calls = 0;
   globalThis.pdfGate = new Promise((resolve) => (release = resolve));
   globalThis.fetch = async () => {
     calls++;
-    return rejection(403);
+    return calls === 1 ? rejection(403) : response(intakeA);
   };
   const original = file("preparing.pdf"),
     first = new BackgroundIntakeStore(owner, "synthetic", () => {});
@@ -296,15 +296,51 @@ test("live preparation interruption is known unsent, but reload remains conserva
   assert.match(first.get(id).message, /尚未发送/);
   const restored = new BackgroundIntakeStore(owner, "synthetic", () => {});
   restored.activate();
-  assert.equal(restored.get(id).outcomeUnconfirmed, true);
+  assert.equal(restored.get(id).outcomeUnconfirmed, false);
+  assert.match(restored.get(id).message, /重新选择原文件|尚未发送/);
+  assert.doesNotMatch(restored.get(id).message, /上次上传结果仍未确认/);
   assert.equal(calls, 0);
   globalThis.pdfGate = null;
   release();
   restored.retry(id, original);
-  await until(() => restored.get(id).phase === "unknown");
-  assert.equal(restored.get(id).outcomeUnconfirmed, true);
+  await until(() => restored.get(id).phase === "failed");
+  assert.equal(restored.get(id).outcomeUnconfirmed, false);
   assert.equal(calls, 1);
+  assert.match(restored.get(id).message, /不能上传|未被接收|重新登录/);
+  restored.retry(id, original);
+  await until(() => restored.get(id).phase === "accepted");
+  assert.equal(calls, 2);
   restored.deactivate();
+});
+test("live upload interrupt after dispatch stays unconfirmed and is not a safe unsent retry", async (t) => {
+  environment(t);
+  let release,
+    calls = 0;
+  globalThis.fetch = () => {
+    calls++;
+    return new Promise((resolve) => (release = resolve));
+  };
+  const original = file("dispatch.docx"),
+    first = new BackgroundIntakeStore(owner, "synthetic", () => {});
+  first.activate();
+  const id = first.start({
+    file: original,
+    courseId: course,
+    generateExercises: false,
+  });
+  await until(() => calls === 1);
+  assert.equal(first.get(id).phase, "uploading");
+  first.deactivate();
+  assert.equal(first.get(id).outcomeUnconfirmed, true);
+  assert.match(first.get(id).message, /仍未确认/);
+  const restored = new BackgroundIntakeStore(owner, "synthetic", () => {});
+  restored.activate();
+  assert.equal(restored.get(id).outcomeUnconfirmed, true);
+  assert.equal(restored.get(id).phase, "interrupted");
+  assert.match(restored.get(id).message, /仍未确认/);
+  assert.doesNotMatch(restored.get(id).message, /尚未发送/);
+  restored.deactivate();
+  release(response(intakeA));
 });
 
 test("storage refusing the dispatch marker cannot restore a false not-sent claim", async (t) => {

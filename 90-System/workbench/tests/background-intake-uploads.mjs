@@ -38,7 +38,7 @@ await build({
         }));
         builder.onLoad({ filter: /.*/, namespace: "synthetic-docx" }, () => ({
           contents:
-            "export async function preparePdfUploadOrOriginal(_file, originalOnly=false){globalThis.pdfPrepareModes?.push(originalOnly);if(globalThis.pdfContinuation)return {images:Array.from({length:8},(_,i)=>new File(['x'],`page-${i+1}.png`,{type:'image/png'})),originalOnly:false,continuationPages:9};return {images:[], originalOnly: originalOnly || Boolean(globalThis.pdfFallback)}} export async function preparePdfUploadBatch(_file,first){return [new File(['x'],`page-${first}.png`,{type:'image/png'})]}",
+            "export async function preparePdfUploadOrOriginal(_file, originalOnly=false){if(globalThis.pdfGate)await globalThis.pdfGate;if(globalThis.pdfFailure)throw globalThis.pdfFailure;globalThis.pdfPrepareModes?.push(originalOnly);if(globalThis.pdfContinuation)return {images:Array.from({length:8},(_,i)=>new File(['x'],`page-${i+1}.png`,{type:'image/png'})),originalOnly:false,continuationPages:9};return {images:[], originalOnly: originalOnly || Boolean(globalThis.pdfFallback)}} export async function preparePdfUploadBatch(_file,first){return [new File(['x'],`page-${first}.png`,{type:'image/png'})]}",
           loader: "js",
         }));
       },
@@ -135,6 +135,18 @@ const file = (name) =>
   new File(["SYNTHETIC_PRIVATE_BYTES_NOT_PERSISTED"], name, {
     lastModified: 7,
   });
+const rejection = (status) =>
+  Response.json(
+    {
+      contractVersion: "unnc-stage2-v1",
+      error: {
+        code: status === 415 ? "INVALID_INPUT" : "FORBIDDEN",
+        retryable: false,
+        requestId: "synthetic-rejection",
+      },
+    },
+    { status },
+  );
 const until = async (condition) => {
   const end = Date.now() + 3000;
   while (Date.now() < end) {
@@ -151,6 +163,8 @@ function environment(t) {
     pdfFallback: globalThis.pdfFallback,
     pdfPrepareModes: globalThis.pdfPrepareModes,
     pdfContinuation: globalThis.pdfContinuation,
+    pdfGate: globalThis.pdfGate,
+    pdfFailure: globalThis.pdfFailure,
   };
   const storage = new Map();
   globalThis.window = new EventTarget();
@@ -197,7 +211,9 @@ test("starting an upload drops file-less leftovers and does not treat the new ro
     generateExercises: false,
   });
   assert.equal(
-    store.getSnapshot().entries.some((entry) => entry.localId === leftover.localId),
+    store
+      .getSnapshot()
+      .entries.some((entry) => entry.localId === leftover.localId),
     false,
   );
   const current = store.get(localId);
@@ -980,4 +996,120 @@ test("a manually reviewed long scan keeps the original prepared pages and review
   assert.deepEqual(globalThis.pdfPrepareModes, []);
   assert.ok(boundParent);
   store.deactivate();
+});
+
+test("remount during prepare keeps the unsent upload running", async (t) => {
+  environment(t);
+  let release;
+  globalThis.pdfGate = new Promise((resolve) => (release = resolve));
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    return response(intakeA);
+  };
+  const store = new BackgroundIntakeStore(owner, "csrf", () => {});
+  store.retain();
+  const id = store.start({
+    file: file("preparing.pdf"),
+    courseId: course,
+    generateExercises: true,
+  });
+  assert.equal(store.get(id).phase, "preparing");
+  store.release();
+  store.retain();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(store.get(id).phase, "preparing");
+  assert.equal(store.get(id).outcomeUnconfirmed, false);
+  globalThis.pdfGate = null;
+  release();
+  await until(() => store.get(id).phase === "accepted");
+  assert.equal(calls, 1);
+  store.deactivate();
+});
+
+test("reselecting the original file after a prepare unmount uploads and clears the leftover", async (t) => {
+  environment(t);
+  globalThis.pdfFallback = true;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    return response(intakeA);
+  };
+  const original = file("lecture.pdf");
+  const first = new BackgroundIntakeStore(owner, "csrf", () => {});
+  first.activate();
+  const id = first.start({
+    file: original,
+    courseId: course,
+    generateExercises: true,
+  });
+  first.deactivate();
+  assert.equal(first.get(id).outcomeUnconfirmed, false);
+  const restored = new BackgroundIntakeStore(owner, "csrf", () => {});
+  restored.activate();
+  assert.equal(restored.get(id).phase, "interrupted");
+  assert.equal(restored.get(id).outcomeUnconfirmed, false);
+  assert.doesNotMatch(restored.get(id).message, /上次上传结果仍未确认/);
+  restored.retry(id, original);
+  await until(() => restored.get(id).phase === "accepted");
+  assert.equal(calls, 1);
+  assert.equal(restored.get(id).intakeId, intakeA);
+  assert.equal(restored.get(id).acknowledged, true);
+  restored.deactivate();
+});
+
+test("a failed original-file retry stays failed with a reason and can be tried again", async (t) => {
+  environment(t);
+  globalThis.pdfFallback = true;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    if (calls === 1) return rejection(415);
+    return response(intakeA);
+  };
+  const original = file("lecture.pdf");
+  const first = new BackgroundIntakeStore(owner, "csrf", () => {});
+  first.activate();
+  const id = first.start({
+    file: original,
+    courseId: course,
+    generateExercises: true,
+  });
+  first.deactivate();
+  const restored = new BackgroundIntakeStore(owner, "csrf", () => {});
+  restored.activate();
+  restored.retry(id, original);
+  await until(() => restored.get(id).phase === "failed");
+  assert.equal(calls, 1);
+  assert.equal(restored.get(id).outcomeUnconfirmed, false);
+  assert.match(restored.get(id).message, /格式未被接收|重新选择/);
+  restored.retry(id, original);
+  await until(() => restored.get(id).phase === "accepted");
+  assert.equal(calls, 2);
+  restored.deactivate();
+});
+
+test("retain counts do not leak across accounts and nested holds stay alive until the last release", async (t) => {
+  environment(t);
+  globalThis.pdfGate = new Promise(() => {});
+  const other = "55555555-5555-4555-8555-555555555555";
+  const first = new BackgroundIntakeStore(owner, "csrf", () => {});
+  const second = new BackgroundIntakeStore(other, "csrf", () => {});
+  first.retain();
+  first.retain();
+  second.retain();
+  const id = first.start({
+    file: file("held.pdf"),
+    courseId: course,
+    generateExercises: true,
+  });
+  second.release();
+  first.release();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(first.get(id).phase, "preparing");
+  first.release();
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(first.get(id).phase, "interrupted");
+  assert.equal(first.get(id).outcomeUnconfirmed, false);
+  second.deactivate();
 });
