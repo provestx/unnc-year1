@@ -441,7 +441,7 @@ test("original-only PDF fallback remains bound to the same retry after reload", 
   await until(() => restored.get(id).phase === "accepted");
   assert.deepEqual(globalThis.pdfPrepareModes, [true, true]);
   assert.equal(ops[0], ops[1]);
-  assert.match(restored.get(id).message, /图片及排版可能无法完整识别/);
+  assert.match(restored.get(id).message, /扫描件需要之后补识别/);
   restored.deactivate();
 });
 test("uncertain upload does not switch to original-only on retry", async (t) => {

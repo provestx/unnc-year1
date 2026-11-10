@@ -28,7 +28,7 @@ export async function stageArchivedPdfPages(options: {
   const start = (first: number): NonNullable<typeof pending> => {
     const controller = new AbortController();
     const signal = AbortSignal.any([options.signal, controller.signal]);
-    const expectedPages = Math.min(8, state.pageCount - first + 1);
+    const expectedPages = Math.min(1, state.pageCount - first + 1);
     const work: NonNullable<typeof pending> = {
       first,
       controller,
@@ -60,7 +60,7 @@ export async function stageArchivedPdfPages(options: {
       const result = await current.result;
       if ("error" in result) throw result.error;
       const images = result.images;
-      if (images.length !== Math.min(8, state.pageCount - first + 1))
+      if (images.length !== Math.min(1, state.pageCount - first + 1))
         throw new IntakeClientError("INVALID_RESPONSE", true);
       const next = first + images.length;
       if (next <= state.pageCount) pending = start(next);

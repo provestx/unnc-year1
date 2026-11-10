@@ -28,7 +28,10 @@ import {
 } from "../intake/large-upload-storage";
 import { inflightReadOn } from "../access/inflight-read";
 import { assertLearningSourceSignal } from "./source";
-import { readCompletedOcrSource } from "./ocr-source";
+import {
+  peekCompletedOcrSource,
+  readCompletedOcrSource,
+} from "./ocr-source";
 import {
   ownedMaterialSchema,
   type OwnedMaterial,
@@ -589,14 +592,23 @@ export function createD1PrivateLearningSource(
   ): Promise<LearningSourceSnapshot | null> => {
     assertLearningSourceSignal(signal);
     if (!snapshot) return null;
+    const ocr = await peekCompletedOcrSource(db, snapshot);
+    assertLearningSourceSignal(signal);
     const initialQuestions =
       (await privateOriginalQuestionSet(snapshot, signal)) ??
-      (await privateOcrQuestionSet(db, snapshot, signal))?.set ??
+      (ocr?.questions.length
+        ? (await privateOcrQuestionSet(db, snapshot, signal))?.set
+        : null) ??
       null;
     assertLearningSourceSignal(signal);
     const understandingQuestions =
       initialQuestions ??
-      (await privateOriginalPageSourceSet(snapshot, signal));
+      (ocr?.pages.some((page) => page.text.trim())
+        ? await privateOriginalPageSourceSet(
+            { ...snapshot, pages: ocr.pages, sourceDigest: ocr.digest },
+            signal,
+          )
+        : await privateOriginalPageSourceSet(snapshot, signal));
     assertLearningSourceSignal(signal);
     return {
       availability: {
@@ -604,9 +616,11 @@ export function createD1PrivateLearningSource(
         receiptId: snapshot.receipt.receiptId,
         available: true,
         initialQuestions: initialQuestions ? "ready" : "unavailable",
-        pageText: snapshot.pages.some((page) => page.text.trim())
-          ? "present"
-          : "empty",
+        pageText:
+          snapshot.pages.some((page) => page.text.trim()) ||
+          Boolean(ocr?.pages.some((page) => page.text.trim()))
+            ? "present"
+            : "empty",
       },
       initialQuestions,
       understandingQuestions,
@@ -735,8 +749,21 @@ export function createD1PrivateLearningSource(
         l.state lifecycleState,l.revision lifecycleRevision,
         CASE WHEN COALESCE(json_array_length(i.payload,'$.draft.value.recallQuestions'),0)>0
           OR COALESCE(json_array_length(i.payload,'$.status.generatedQuestions.questions'),0)>0
+          OR EXISTS (
+            SELECT 1 FROM material_ocr_revisions ocr
+            WHERE ocr.owner_id=r.owner_id AND ocr.version_id=r.version_id AND ocr.state='complete'
+              AND COALESCE(json_array_length(json_extract(ocr.payload,'$.checkpoint.result.draft.recallQuestions')),0)>0
+          )
           THEN 1 ELSE 0 END hasQuestions,
-        CASE WHEN json_type(i.payload,'$.emptyPageCount')='integer'
+        CASE WHEN EXISTS (
+            SELECT 1 FROM material_ocr_revisions ocr
+            WHERE ocr.owner_id=r.owner_id AND ocr.version_id=r.version_id AND ocr.state='complete'
+              AND EXISTS (
+                SELECT 1 FROM json_each(COALESCE(json_extract(ocr.payload,'$.checkpoint.result.pages'),'[]'))
+                WHERE length(trim(COALESCE(json_extract(value,'$.text'),'')))>0
+              )
+          ) THEN 1
+          WHEN json_type(i.payload,'$.emptyPageCount')='integer'
           AND COALESCE(json_array_length(i.payload,'$.pages'),0)
             > CAST(json_extract(i.payload,'$.emptyPageCount') AS INTEGER)
           THEN 1

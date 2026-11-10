@@ -33,8 +33,33 @@ export function ArchivedOcrControl({
   useEffect(() => {
     const controller = new AbortController();
     scope.current = controller;
+    void archivedOcrStatus({
+      materialVersionId,
+      csrfToken,
+      signal: controller.signal,
+    })
+      .then((state) => {
+        if (controller.signal.aborted) return;
+        setProgress(state);
+        if (!state) return;
+        if (state.state === "failed")
+          setMessage(
+            state.resumable
+              ? "已确认这一批未发送，可再次尝试。"
+              : "未能从资料中生成可用结果，请对照原件。",
+          );
+        else if (state.state === "preparing" && state.stagedPages < state.pageCount)
+          setMessage(
+            `上次页面准备未完成（${state.stagedPages}/${state.pageCount}）。可继续，不会重复发送已准备页。`,
+          );
+        else if (state.state === "unknown")
+          setMessage("暂时无法确认这一批结果，请稍后查看进度；不会重复发送。");
+        else if (state.state === "queued" || state.state === "running")
+          setMessage("识别尚未完成，可继续查看进度。不会重复发送。");
+      })
+      .catch(() => {});
     return () => controller.abort();
-  }, []);
+  }, [csrfToken, materialVersionId]);
   const run = async () => {
     const controller = scope.current;
     if (!controller || running.current) return;
@@ -129,7 +154,14 @@ export function ArchivedOcrControl({
             ? preparingPages
               ? "AI 服务当前无法受理，原资料和已准备页面已保留，可稍后继续。"
               : "AI 服务当前无法受理，原资料和已完成批次已保留。"
-            : "处理暂未完成，请稍后查看进度。已保留这次操作，不会重复发送。",
+            : error instanceof IntakeClientError &&
+                (error.status === 413 ||
+                  error.uploadIssue === "pdf_resource_limit")
+              ? "页面截图超过发送上限，这一页没有发出。已保留原件和已准备页面，可缩小后重试；不会重复发送。"
+              : error instanceof IntakeClientError &&
+                  error.code === "INVALID_INPUT"
+                ? "页面准备失败，没有发出识别请求。已保留原件，可稍后重试。"
+                : "处理暂未完成，请稍后查看进度。已保留这次操作，不会重复发送。",
         );
     } finally {
       running.current = false;

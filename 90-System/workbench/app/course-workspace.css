@@ -497,7 +497,16 @@
   overflow-wrap: anywhere;
 }
 .course-browser.has-selection .course-history-actions {
-  gap: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 20px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+.course-browser.has-selection .course-history-actions > * {
+  flex: 0 0 auto;
   min-width: 0;
 }
 .course-browser.has-selection .course-history-actions button {

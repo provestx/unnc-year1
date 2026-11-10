@@ -30,7 +30,7 @@ const state = (stagedPages, pageCount = 16) => ({
   stagedPages,
   pageCount,
 });
-const images = (first, count = 8) =>
+const images = (first, count = 1) =>
   Array.from(
     { length: count },
     (_, i) => new File(["synthetic"], `page-${first + i}.png`),
@@ -55,7 +55,7 @@ test("prepares the next batch during uploads while preserving exact page order",
     signal: new AbortController().signal,
     prepare: async (first) => {
       prepared.push(first);
-      if (first === 9) preparedNext.resolve();
+      if (first === 2) preparedNext.resolve();
       return images(first);
     },
     stage: async (_revision, page, image) => {
@@ -73,7 +73,10 @@ test("prepares the next batch during uploads while preserving exact page order",
   assert.deepEqual(sent, [[1, "page-1.png"]]);
   release.resolve();
   assert.equal((await running).stagedPages, 16);
-  assert.deepEqual(prepared, [1, 9]);
+  assert.deepEqual(
+    prepared,
+    Array.from({ length: 16 }, (_, i) => i + 1),
+  );
   assert.deepEqual(
     sent,
     Array.from({ length: 16 }, (_, i) => [i + 1, `page-${i + 1}.png`]),
@@ -105,14 +108,14 @@ test("failed upload cancels speculative preparation and never stages later pages
             }),
       stage: async (_revision, page) => {
         sent.push(page);
-        if (page === 3) throw failure;
+        if (page === 1) throw failure;
         return state(page);
       },
       progress: () => {},
     }),
     (error) => error === failure,
   );
-  assert.deepEqual(sent, [1, 2, 3]);
+  assert.deepEqual(sent, [1]);
   assert.equal(nextSignal.aborted, true);
 });
 
@@ -160,7 +163,7 @@ test("an incomplete prefetched range stops subsequent uploads", async () => {
     prepare: async (first) => {
       if (first === 1) return images(1);
       prepared.resolve();
-      return images(9, 1);
+      return images(2, 0);
     },
     stage: async (_revision, page) => {
       sent.push(page);
@@ -186,7 +189,7 @@ test("resumes from the server checkpoint and rejects incomplete prepared ranges"
     signal: new AbortController().signal,
     prepare: async (first) => {
       prepared.push(first);
-      return images(first, 2);
+      return images(first);
     },
     stage: async (_revision, page) => {
       sent.push(page);
@@ -195,13 +198,13 @@ test("resumes from the server checkpoint and rejects incomplete prepared ranges"
     progress: () => {},
   });
   assert.equal(result.stagedPages, 10);
-  assert.deepEqual(prepared, [9]);
+  assert.deepEqual(prepared, [9, 10]);
   assert.deepEqual(sent, [9, 10]);
   await assert.rejects(
     stageArchivedPdfPages({
       initial: state(8, 10),
       signal: new AbortController().signal,
-      prepare: async () => images(9, 1),
+      prepare: async () => images(9, 2),
       stage: async () => {
         throw new Error("must not stage");
       },

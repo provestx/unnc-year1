@@ -3,6 +3,9 @@
 // the ordinary size range, including just below the 20 MiB boundary.
 export const ORDINARY_FILE_LIMIT = 20 * 1024 * 1024;
 export const BOUNDARY_PDF_IMAGE_BUDGET = 512 * 1024;
+// One archived OCR page is posted alone (not with the PDF). Keep it under the
+// 8 MiB image / 9 MiB multipart checks on /materials/archived-ocr-page.
+export const ARCHIVED_OCR_PAGE_IMAGE_BUDGET = 4 * 1024 * 1024;
 export function ordinaryCombinedLimit(
   fileSize: number,
   filename: string,

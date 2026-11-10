@@ -33,6 +33,21 @@ const denied = (): never => {
 export const isPrivateOcrSelection = (revision: string) =>
   /^private-ocr-v1:[a-f0-9]{64}$/.test(revision);
 
+// Preview/library reads must not deny the original when an OCR row cannot be
+// joined. Commit and practice selection still use readCompletedOcrSource.
+export async function peekCompletedOcrSource(
+  db: D1Database,
+  source: PrivateOriginalSnapshot,
+): Promise<Awaited<ReturnType<typeof readCompletedOcrSource>>> {
+  try {
+    return await readCompletedOcrSource(db, source);
+  } catch (error) {
+    if (error instanceof LearningError && error.code === "SOURCE_UNAVAILABLE")
+      return null;
+    throw error;
+  }
+}
+
 export async function readCompletedOcrSource(
   db: D1Database,
   source: PrivateOriginalSnapshot,
