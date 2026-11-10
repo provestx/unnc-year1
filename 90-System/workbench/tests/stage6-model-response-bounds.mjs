@@ -178,6 +178,12 @@ for (const [name, wrap] of [
   ["plain fence", (json) => "```\n" + json + "\n```"],
   ["CRLF and uppercase fence", (json) => "```JSON \r\n" + json + "\r\n```"],
   ["BOM and fenced JSON", (json) => "\uFEFF \n```json\n" + json + "\n```\n"],
+  ["JSON string wrapper", (json) => JSON.stringify(json)],
+  [
+    "fenced JSON string",
+    (json) => "```json\n" + JSON.stringify(json) + "\n```",
+  ],
+  ["double JSON string", (json) => JSON.stringify(JSON.stringify(json))],
 ])
   test(`grading parser accepts only presentation changes: ${name}`, () => {
     const raw = wrap(gradeJson);
@@ -185,6 +191,71 @@ for (const [name, wrap] of [
     if (!raw.startsWith("{") && !/^[ \r\n\t]*\{/u.test(raw))
       assert.throws(() => parseStrictModelJson(raw), unsafe);
   });
+
+test("DeepSeek string-wrapped private grade JSON unwraps to the business object", () => {
+  const option = (afterDays, reason) => ({
+    afterDays,
+    localTime: "19:00",
+    durationMinutes: 10,
+    reason,
+  });
+  const item = (answerId, questionId, feedback, nextPrompt) => ({
+    answerId,
+    questionId,
+    verdict: "incorrect",
+    errorKind: "core",
+    feedback,
+    nextPrompt,
+    report: {
+      missingPoints: ["三类互动项目名称"],
+      allPoints: ["摆摊活动用于互动的三类项目名称"],
+      review: {
+        options: [
+          option(1, "先对照资料补全互动项目名称。"),
+          option(3, "隔几天再用自己的话复述三类项目。"),
+        ],
+      },
+    },
+  });
+  const grade = {
+    schemaVersion: "unnc-private-grade-v1",
+    items: [
+      item(
+        "46109010-47d9-4935-a739-1b1c9a1cea26",
+        "PRIVATE-32d7826631cadce5-1",
+        "答案“sad1”未回答题目……",
+        "请说出该摆摊活动用于互动的三类项目名称。",
+      ),
+      item(
+        "56109010-47d9-4935-a739-1b1c9a1cea26",
+        "PRIVATE-32d7826631cadce5-2",
+        "第二题仍未抓住要点。",
+        "请用资料里的原词回答第二问。",
+      ),
+      item(
+        "66109010-47d9-4935-a739-1b1c9a1cea26",
+        "PRIVATE-32d7826631cadce5-3",
+        "第三题缺少必要条件。",
+        "请补上该活动成立的必要条件。",
+      ),
+    ],
+  };
+  const json = JSON.stringify(grade);
+  const shownOnPage = JSON.stringify(json);
+  assert.equal(shownOnPage[0], '"');
+  assert.match(
+    shownOnPage,
+    /^"\{\\"schemaVersion\\":\\"unnc-private-grade-v1\\"/,
+  );
+  assert.deepEqual(parseGradeModelJson(json), grade);
+  assert.deepEqual(parseGradeModelJson(shownOnPage), grade);
+  assert.deepEqual(parseGradeModelJson(JSON.stringify(shownOnPage)), grade);
+  assert.deepEqual(
+    parseGradeModelJson("```json\n" + shownOnPage + "\n```"),
+    grade,
+  );
+  assert.throws(() => parseStrictModelJson(shownOnPage), unsafe);
+});
 
 test("one complete grading object may be extracted from prose or a single fence", () => {
   for (const raw of [

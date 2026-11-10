@@ -1,4 +1,5 @@
 import { IntakeError } from "../lib/intake/errors";
+import { unwrapJsonStringLayers } from "../lib/learning/decode-grade-json";
 import {
   modelOutputDiagnostic,
   unsafeModelOutput,
@@ -246,7 +247,11 @@ export function parseGradeModelJson(
 ): Record<string, unknown> {
   insist(typeof raw === "string");
   insist(new TextEncoder().encode(raw).byteLength <= maxBytes, "json_size");
-  const content = raw.trim();
+  let content = unwrapJsonStringLayers(raw);
+  insist(content.length > 0, "json_empty");
+  const fence =
+    /^\s*```(?:json)?[\t ]*\r?\n([\s\S]*?)\r?\n```[\t ]*\s*$/iu.exec(content);
+  if (fence) content = unwrapJsonStringLayers(fence[1]);
   insist(content.length > 0, "json_empty");
   const json = sanitizeModelJsonEscapes(extractModelJson(content));
   try {
