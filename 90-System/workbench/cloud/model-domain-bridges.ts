@@ -433,7 +433,9 @@ function bridge(
         ? ("approved_live" as const)
         : ("synthetic" as const),
     async classify(raw: DraftInput, capturedOnly = false) {
-      let executionEntered = false;
+      // Capture-only recovery can refer to a previously sent request even
+      // when source authorization or preparation fails before the store read.
+      let executionEntered = capturedOnly;
       let executorInvoked = false;
       let recallOperation = false;
       try {

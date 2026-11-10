@@ -1509,6 +1509,21 @@ test("DeepSeek preserves an old unknown question operation across early failure 
   assert.equal(calls, 0);
 });
 
+test("capture-only scan recovery never reports a local source failure as unsent", async (t) => {
+  const f = await fixture(t);
+  const pair = f.bridge({
+    resolveIntake: async () => {
+      throw new api.ModelNotSentError();
+    },
+  });
+  await assert.rejects(
+    pair.draftProvider.recoverCaptured(f.intake),
+    (error) =>
+      error.code === "UNAVAILABLE" && !(error instanceof api.ModelNotSentError),
+  );
+  assert.equal(f.sends(), 0);
+});
+
 test("old Luna question operation keeps its original request hash and is never resent", async (t) => {
   const f = await fixture(t),
     e = clone(evidence),
