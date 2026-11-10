@@ -280,6 +280,13 @@ export class PrivateLearningService {
         this.deps.repository.archivedReviewOperationIds!(ownerId),
       ),
     );
+    const openAttemptIds = new Set(
+      this.deps.repository.activeReviewOpenOperationIds
+        ? await timeLearning("db_read", () =>
+            this.deps.repository.activeReviewOpenOperationIds!(ownerId),
+          )
+        : [],
+    );
     const groups = new Map<string, (typeof evidence)[number][]>();
     for (const row of evidence) {
       const key = JSON.stringify([
@@ -307,6 +314,7 @@ export class PrivateLearningService {
       sessionId: string;
       answerId: string;
       scheduled: boolean;
+      attemptOpen?: boolean;
       taskId?: string;
       scheduledDate?: string;
       legacyStatus?: "verified" | "previous" | "uncertain";
@@ -694,6 +702,14 @@ export class PrivateLearningService {
         today,
       ),
     );
+    for (const item of reviews) {
+      if (
+        openAttemptIds.has(
+          await reviewOperationId(ownerId, item.sessionId, item.answerId),
+        )
+      )
+        item.attemptOpen = true;
+    }
     await withLiveIdentityRead(() => this.actor(principal));
     return { from, to, coverage: "partial" as const, preferences, reviews };
   }

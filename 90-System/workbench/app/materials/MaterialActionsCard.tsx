@@ -387,7 +387,9 @@ export function MaterialActionsCard({
                   ? "没有可提取文字时，可在这里补识别"
                   : material.sourceReady === "page_text"
                     ? "归档后可在这里补题，不必重新上传"
-                    : "查看或补做这份资料的练习题"}
+                    : material.sourceReady === "empty_questions"
+                      ? "识别已完成，没有可用练习题；仍可在这里对照原件补题"
+                      : "查看或补做这份资料的练习题"}
               </small>
             </div>
           )}
@@ -555,7 +557,8 @@ export function MaterialActionsCard({
                   material.sourceReady === "none"
                     ? "empty"
                     : material.sourceReady === "page_text" ||
-                        material.sourceReady === "questions"
+                        material.sourceReady === "questions" ||
+                        material.sourceReady === "empty_questions"
                       ? "present"
                       : undefined
                 }

@@ -503,6 +503,7 @@ export interface LearningRepository {
     basis: z.infer<typeof guidedBasisSchema>,
   ): Promise<string | null>;
   archivedReviewOperationIds?(ownerId: string): Promise<readonly string[]>;
+  activeReviewOpenOperationIds?(ownerId: string): Promise<readonly string[]>;
   legacyReviewReceiptHash?(
     ownerId: string,
     answerId: string,

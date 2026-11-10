@@ -24,7 +24,9 @@ export const ownedMaterialSchema = z
     committedAt: z.string().datetime({ offset: true }),
     uploadedAt: z.string().datetime({ offset: true }).optional(),
     originalId: uuid.optional(),
-    sourceReady: z.enum(["questions", "page_text", "none"]).optional(),
+    sourceReady: z
+      .enum(["questions", "page_text", "empty_questions", "none"])
+      .optional(),
   })
   .strict();
 export type OwnedMaterial = z.infer<typeof ownedMaterialSchema>;

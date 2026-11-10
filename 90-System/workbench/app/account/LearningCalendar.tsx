@@ -70,6 +70,7 @@ const reviewResponseSchema = z.object({
           deferred: z.boolean(),
           deferReason: z.enum(["overdue", "capacity"]).nullable(),
           scheduled: z.boolean().optional(),
+          attemptOpen: z.boolean().optional(),
           scheduledDate: day.optional(),
           taskId: z.string().optional(),
           legacyStatus: z
