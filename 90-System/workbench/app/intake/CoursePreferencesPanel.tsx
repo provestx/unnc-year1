@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Settings2 } from "lucide-react";
+import { BookOpen, EyeOff, RefreshCw, RotateCcw, Save, Settings2 } from "lucide-react";
+import { ControlIcon } from "../../components/control-icon";
 import { z } from "zod";
 import {
   CONTRACT_VERSION,
@@ -254,6 +255,7 @@ export function CoursePreferencesPanel({
         </DialogHeader>
         {preferences === null ? (
           <button type="button" onClick={() => setReload((n) => n + 1)}>
+            <ControlIcon icon={RefreshCw} />
             重新读取课程管理状态
           </button>
         ) : (
@@ -306,6 +308,7 @@ export function CoursePreferencesPanel({
                   if (course) choose(course);
                 }}
               >
+                <ControlIcon icon={BookOpen} />
                 加载读取到的课程信息
               </button>
             )}
@@ -380,6 +383,7 @@ export function CoursePreferencesPanel({
                     disabled={busy}
                     onClick={() => void send(pending.hidden)}
                   >
+                    <ControlIcon icon={RefreshCw} />
                     重新提交
                   </button>
                 ) : (
@@ -390,6 +394,7 @@ export function CoursePreferencesPanel({
                         busy || journalError || needsReview || !form.name.trim()
                       }
                     >
+                      <ControlIcon icon={Save} />
                       保存课程信息
                     </button>
                     <button
@@ -399,6 +404,9 @@ export function CoursePreferencesPanel({
                         void send(!(current?.hidden ?? false), true)
                       }
                     >
+                      <ControlIcon
+                        icon={current?.hidden ? RotateCcw : EyeOff}
+                      />
                       {current?.hidden ? "恢复显示" : "在课程页隐藏"}
                     </button>
                   </>
@@ -413,6 +421,7 @@ export function CoursePreferencesPanel({
             disabled={busy}
             onClick={() => setReload((n) => n + 1)}
           >
+            <ControlIcon icon={RefreshCw} />
             重新读取课程管理状态
           </button>
         )}

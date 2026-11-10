@@ -1,4 +1,5 @@
 "use client";
+import { DisclosureSummary } from "../../components/disclosure-summary";
 import { useEffect, useState } from "react";
 import { z } from "zod";
 import {
@@ -78,8 +79,8 @@ export function PdfAnnotations(
   )
     return null;
   return (
-    <details className="intake-notice">
-      <summary>PDF 批注与手写标记</summary>
+    <details className="intake-notice" open>
+      <DisclosureSummary>PDF 批注与手写标记</DisclosureSummary>
       <p>以下文字来自 PDF 批注，不是讲义正文，也未用于生成题目。</p>
       {annotations.entries.length > 0 && (
         <ol>

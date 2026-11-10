@@ -1,6 +1,8 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { Info, Save } from "lucide-react";
+import { ControlIcon } from "../../components/control-icon";
 import {
   Popover,
   PopoverContent,
@@ -36,6 +38,7 @@ export function PracticeSaveFeedback({
             data-practice-feedback-trigger
             data-first-practice={recovery ? "save-recovery" : undefined}
           >
+            <ControlIcon icon={recovery ? Save : Info} />
             {recovery ? "保存与恢复" : "保存详情"}
           </button>
         </PopoverTrigger>

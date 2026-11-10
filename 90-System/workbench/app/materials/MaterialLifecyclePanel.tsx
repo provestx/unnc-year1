@@ -7,7 +7,8 @@ import {
   useRef,
   useState,
 } from "react";
-import { Lock } from "lucide-react";
+import { ArrowLeft, ArrowRight, Lock, RefreshCw, RotateCcw } from "lucide-react";
+import { ControlIcon } from "../../components/control-icon";
 import { Button } from "../../components/ui/button";
 import { ActionPendingLabel } from "../../components/action-control";
 import { beginPending } from "../../hooks/use-action-pending";
@@ -575,6 +576,7 @@ function BoundMaterialLifecyclePanel({
             恢复失败，请刷新页面后重试。
           </p>
           <button type="button" disabled={busy} onClick={() => void change()}>
+            <ControlIcon icon={RefreshCw} />
             继续核对原材料操作
           </button>
         </div>
@@ -594,6 +596,7 @@ function BoundMaterialLifecyclePanel({
             disabled={locked}
             onClick={() => void refreshRejected(operation.materialVersionId)}
           >
+            <ControlIcon icon={RefreshCw} />
             {rejected.length === 1
               ? "核对冲突材料最新状态"
               : `核对冲突材料 ${index + 1} 最新状态`}
@@ -641,6 +644,7 @@ function BoundMaterialLifecyclePanel({
                 }
                 onClick={() => void change("restore", current)}
               >
+                <ControlIcon icon={RotateCcw} />
                 恢复此资料
               </button>
             </div>
@@ -653,6 +657,7 @@ function BoundMaterialLifecyclePanel({
               disabled={locked || deleting}
               onClick={() => void refreshCurrent()}
             >
+              <ControlIcon icon={RefreshCw} />
               重试
             </button>
           )}
@@ -676,6 +681,7 @@ function BoundMaterialLifecyclePanel({
             {...actionPendingProps(busy)}
             onClick={() => void refreshTrash()}
           >
+            <ControlIcon icon={RefreshCw} />
             <ActionPendingLabel pending={busy} pendingLabel="正在刷新…">
               刷新本人回收站
             </ActionPendingLabel>
@@ -780,6 +786,7 @@ function BoundMaterialLifecyclePanel({
                         }
                         onClick={() => void change("restore", material)}
                       >
+                        <ControlIcon icon={RotateCcw} />
                         恢复到本人资料
                       </button>
                       {!material.canRestore && (
@@ -799,6 +806,7 @@ function BoundMaterialLifecyclePanel({
                   disabled={locked || currentTrashPage <= 1}
                   onClick={() => setTrashPage(currentTrashPage - 1)}
                 >
+                  <ControlIcon icon={ArrowLeft} />
                   上一页
                 </button>
                 <button
@@ -806,6 +814,7 @@ function BoundMaterialLifecyclePanel({
                   disabled={locked || currentTrashPage >= trashPages}
                   onClick={() => setTrashPage(currentTrashPage + 1)}
                 >
+                  <ControlIcon icon={ArrowRight} />
                   下一页
                 </button>
               </nav>
@@ -817,6 +826,7 @@ function BoundMaterialLifecyclePanel({
               disabled={locked}
               onClick={() => void loadMoreTrash()}
             >
+              <ControlIcon icon={RefreshCw} />
               加载更多资料
             </button>
           )}

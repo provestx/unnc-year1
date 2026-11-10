@@ -1,4 +1,6 @@
 "use client";
+import { RefreshCw, X } from "lucide-react";
+import { ControlIcon } from "../../components/control-icon";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { PdfReader } from "../pdf-reader";
@@ -87,6 +89,7 @@ export function QuestionSourceViewer({
           <p>来源第 {page} 页</p>
         </div>
         <button type="button" onClick={onClose}>
+          <ControlIcon icon={X} />
           关闭并返回题目
         </button>
       </header>
@@ -100,6 +103,7 @@ export function QuestionSourceViewer({
               setRetry((value) => value + 1);
             }}
           >
+            <ControlIcon icon={RefreshCw} />
             重试读取原资料
           </button>
         </div>

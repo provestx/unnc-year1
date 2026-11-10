@@ -60,6 +60,9 @@
 
 .recall-answer-page button,
 .recall-answer-page footer a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   min-height: 44px;
   max-width: 100%;
   border: 1px solid var(--border, #e3e1d9);

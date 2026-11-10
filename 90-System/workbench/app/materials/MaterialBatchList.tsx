@@ -1,4 +1,5 @@
 "use client";
+import { DisclosureSummary } from "../../components/disclosure-summary";
 
 import {
   useEffect,
@@ -7,6 +8,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { RefreshCw, RotateCcw, Trash2 } from "lucide-react";
+import { ControlIcon } from "../../components/control-icon";
 import type {
   MaterialLifecycleAction,
   MaterialLifecycleView,
@@ -302,7 +305,7 @@ function BoundMaterialBatchList(props: Props) {
         open={managing || locked}
         onToggle={(event) => setManaging(event.currentTarget.open)}
       >
-        <summary
+        <DisclosureSummary
           onClick={(event) => {
             if (locked) event.preventDefault();
           }}
@@ -311,7 +314,7 @@ function BoundMaterialBatchList(props: Props) {
           {selection.selected.length > 0
             ? ` · 已选 ${selection.selected.length} 份`
             : ""}
-        </summary>
+        </DisclosureSummary>
         <MaterialSelectionBar
           total={rows.length}
           selected={selection.selected.length}
@@ -324,10 +327,14 @@ function BoundMaterialBatchList(props: Props) {
             disabled={locked || props.disabled || !selection.selected.length}
             onClick={() => void run()}
           >
+            <ControlIcon
+              icon={action === "withdraw" ? Trash2 : RotateCcw}
+            />
             {action === "withdraw" ? "批量删除（移入回收站）" : "批量恢复"}
           </button>
           {action === "restore" && (
             <button type="button" disabled title="尚无安全的永久删除接口">
+              <ControlIcon icon={Trash2} />
               永久删除（尚未开放）
             </button>
           )}
@@ -350,6 +357,7 @@ function BoundMaterialBatchList(props: Props) {
               disabled={busy || props.retryDisabled}
               onClick={() => void run(true)}
             >
+              <ControlIcon icon={RefreshCw} />
               继续核对原批量操作
             </button>
           </p>

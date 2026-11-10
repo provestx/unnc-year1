@@ -1,4 +1,5 @@
 "use client";
+import { DisclosureSummary } from "../../components/disclosure-summary";
 import { ModelProviderName } from "../../components/model-provider-name";
 import { useFirstPracticeEvidence } from "../account/first-practice-state";
 import { reconcileRead } from "../../lib/read-reconciliation";
@@ -15,6 +16,36 @@ import {
 } from "react";
 import { beginPending } from "../../hooks/use-action-pending";
 import { ActionPendingLabel } from "../../components/action-control";
+import { ControlIcon } from "../../components/control-icon";
+import {
+  Archive,
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  ClipboardCheck,
+  Eye,
+  FileText,
+  FolderSearch,
+  History,
+  Layers,
+  ListChecks,
+  ListOrdered,
+  MessageCircleQuestion,
+  Pencil,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  ScanSearch,
+  Send,
+  Sparkles,
+  SquareStop,
+  Trash2,
+  Undo2,
+  Wallet,
+  X,
+  Zap,
+} from "lucide-react";
 import { actionPendingProps } from "../../lib/action-feedback";
 import { useStartReview } from "./useStartReview";
 import {
@@ -1204,6 +1235,7 @@ function BoundPrivateLearningPanel({
         disabled={locked}
         onClick={() => void restoreHistory(practiceSessionId)}
       >
+        <ControlIcon icon={RefreshCw} />
         重新读取本轮练习
       </button>
     ) : null;
@@ -1415,6 +1447,7 @@ function BoundPrivateLearningPanel({
                     setResumeRetry((value) => value + 1);
                   }}
                 >
+                  <ControlIcon icon={RotateCcw} />
                   重新读取本轮状态
                 </button>
               </p>
@@ -1434,6 +1467,7 @@ function BoundPrivateLearningPanel({
                 disabled={busy}
                 onClick={() => void mutate()}
               >
+                <ControlIcon icon={ScanSearch} />
                 {reconcileLabel}
               </button>
             )}
@@ -1444,6 +1478,7 @@ function BoundPrivateLearningPanel({
                 disabled={busy}
                 onClick={() => void recoverConflict()}
               >
+                <ControlIcon icon={RefreshCw} />
                 刷新当前练习并保留作答
               </button>
             )}
@@ -1491,11 +1526,13 @@ function BoundPrivateLearningPanel({
             ? "选择本轮题目"
             : "我的练习"}
       </h3>
-      {!historyOnly && !openingReview && initial?.provenance === "private_ocr" && (
-        <p>
-          题目依据 AI 识别的页面文字生成，识别结果未经人工核实，请对照原件。
-        </p>
-      )}
+      {!historyOnly &&
+        !openingReview &&
+        initial?.provenance === "private_ocr" && (
+          <p>
+            题目依据 AI 识别的页面文字生成，识别结果未经人工核实，请对照原件。
+          </p>
+        )}
       {!historyOnly && !openingReview && initial?.questions.length && (
         <div className="learning-quota" role="status">
           {remaining && remainingReadAt ? (
@@ -1529,6 +1566,7 @@ function BoundPrivateLearningPanel({
               if (scope) void refreshHistory(scope);
             }}
           >
+            <ControlIcon icon={Wallet} />
             <ActionPendingLabel
               pending={historyState === "loading"}
               pendingLabel="正在读取额度…"
@@ -1538,8 +1576,8 @@ function BoundPrivateLearningPanel({
           </button>
         </div>
       )}
-      <details className="learning-secondary-details">
-        <summary>{historyOnly ? "记录说明" : "保存、批改与额度"}</summary>
+      <details className="learning-secondary-details" open>
+        <DisclosureSummary>{historyOnly ? "记录说明" : "保存、批改与额度"}</DisclosureSummary>
         <p>
           {historyOnly
             ? "回看已保存的原答、补答和反馈；继续作答请前往练习页。"
@@ -1602,6 +1640,7 @@ function BoundPrivateLearningPanel({
             )
           }
         >
+          <ControlIcon icon={Play} />
           重试开启复习
         </button>
       )}
@@ -1632,6 +1671,7 @@ function BoundPrivateLearningPanel({
           {...actionPendingProps(busy)}
           onClick={() => void mutate()}
         >
+          <ControlIcon icon={ScanSearch} />
           {reconcileLabel}
         </button>
       )}
@@ -1641,6 +1681,7 @@ function BoundPrivateLearningPanel({
           disabled={busy}
           onClick={() => void recoverConflict()}
         >
+          <ControlIcon icon={RefreshCw} />
           刷新当前练习并保留作答
         </button>
       )}
@@ -1654,6 +1695,7 @@ function BoundPrivateLearningPanel({
                 type="button"
                 onClick={() => onMaterial(materialVersionId!)}
               >
+                <ControlIcon icon={FolderSearch} />
                 核对这份资料状态
               </button>
             )}
@@ -1668,10 +1710,10 @@ function BoundPrivateLearningPanel({
           <legend>回忆练习 · 选择题目（最多 20 题）</legend>
           <div className="learning-round-options" aria-label="练习长度">
             {[
-              { label: "快速 3 题", count: 3 },
-              { label: "标准 5 题", count: 5 },
-              { label: "长练习（最多 20 题）", count: 20 },
-            ].map(({ label, count }) => (
+              { label: "快速 3 题", count: 3, icon: Zap },
+              { label: "标准 5 题", count: 5, icon: ListOrdered },
+              { label: "长练习（最多 20 题）", count: 20, icon: Layers },
+            ].map(({ label, count, icon }) => (
               <button
                 key={count}
                 type="button"
@@ -1686,6 +1728,7 @@ function BoundPrivateLearningPanel({
                   );
                 }}
               >
+                <ControlIcon icon={icon} />
                 {label}
               </button>
             ))}
@@ -1697,6 +1740,7 @@ function BoundPrivateLearningPanel({
                 customQuestions.current?.focus();
               }}
             >
+              <ControlIcon icon={ListChecks} />
               自选题目
             </button>
           </div>
@@ -1719,6 +1763,7 @@ function BoundPrivateLearningPanel({
               })
             }
           >
+            <ControlIcon icon={Play} />
             <ActionPendingLabel
               pending={busy && operationRoute === "open"}
               pendingLabel="正在开始练习…"
@@ -1726,8 +1771,8 @@ function BoundPrivateLearningPanel({
               开始个人练习
             </ActionPendingLabel>
           </button>
-          <details ref={questionList} className="learning-question-list">
-            <summary>已选 {selected.length} 题 · 查看题目</summary>
+          <details ref={questionList} className="learning-question-list" open>
+            <DisclosureSummary>已选 {selected.length} 题 · 查看题目</DisclosureSummary>
             <p>快捷选择均匀覆盖题集；再次点击可选择另一组。也可手动调整。</p>
             <p role="status" className="learning-picker-status">
               本轮 {selected.length} 题 · 可用 {initial.questions.length} 题
@@ -1774,6 +1819,7 @@ function BoundPrivateLearningPanel({
               disabled={locked}
               onClick={() => setInitialRetry((value) => value + 1)}
             >
+              <ControlIcon icon={RefreshCw} />
               重试读取回忆题
             </button>
           </div>
@@ -1782,6 +1828,7 @@ function BoundPrivateLearningPanel({
             <p>这份资料还没有可用的回忆题，无需重新上传。</p>
             {onPrepareQuestions ? (
               <Button type="button" onClick={onPrepareQuestions}>
+                <ControlIcon icon={Sparkles} />
                 前往准备回忆题
               </Button>
             ) : (
@@ -1792,6 +1839,7 @@ function BoundPrivateLearningPanel({
                     type="button"
                     onClick={() => onMaterial(materialVersionId)}
                   >
+                    <ControlIcon icon={ArrowLeft} />
                     返回这份资料
                   </button>
                 )}
@@ -1823,6 +1871,7 @@ function BoundPrivateLearningPanel({
                     })
                   }
                 >
+                  <ControlIcon icon={ScanSearch} />
                   {reconcileLabel}
                 </button>
               )}
@@ -1832,6 +1881,7 @@ function BoundPrivateLearningPanel({
                   disabled={busy}
                   onClick={() => void recoverConflict()}
                 >
+                  <ControlIcon icon={RefreshCw} />
                   刷新当前练习并保留作答
                 </button>
               )}
@@ -1895,13 +1945,17 @@ function BoundPrivateLearningPanel({
           }}
         />
       )}
-      <HistoryContainer aria-label="本人练习历史" className="learning-history">
+      <HistoryContainer
+        aria-label="本人练习历史"
+        className="learning-history"
+        {...(!historyOnly ? { open: true } : {})}
+      >
         {historyOnly && history.length >= 50 && (
           <p role="status">
             列表读取最多包含最近更新的 50 条记录，较早记录可能未列出。
           </p>
         )}
-        {!historyOnly && <summary>最近保存的作答</summary>}
+        {!historyOnly && <DisclosureSummary>最近保存的作答</DisclosureSummary>}
         <div className="learning-history-toolbar">
           <div>
             {!historyOnly && (
@@ -1931,6 +1985,7 @@ function BoundPrivateLearningPanel({
               {...actionPendingProps(historyState === "loading")}
               onClick={() => void reloadHistory()}
             >
+              <ControlIcon icon={RefreshCw} />
               <ActionPendingLabel
                 pending={historyState === "loading"}
                 pendingLabel="正在刷新…"
@@ -2043,25 +2098,42 @@ function BoundPrivateLearningPanel({
                 >
                   {["partial", "not_known"].includes(
                     entry.summary?.status ?? "",
-                  )
-                    ? "查看本轮结果"
-                    : entry.summary?.hasFeedback
-                      ? "查看批改报告"
-                      : entry.summary?.status === "awaiting_answers" &&
-                          entry.state === "active" &&
-                          entry.summary?.sourceAvailable !== false &&
-                          !entry.summary?.readOnly &&
-                          entry.mode !== "drill"
-                        ? "继续作答"
-                        : [
-                              "queued",
-                              "grading",
-                              "failed",
-                              "unknown",
-                              "cancelled",
-                            ].includes(entry.summary?.status ?? "")
-                          ? "查看批改状态"
-                          : "查看作答记录"}
+                  ) ? (
+                    <>
+                      <ControlIcon icon={Eye} />
+                      查看本轮结果
+                    </>
+                  ) : entry.summary?.hasFeedback ? (
+                    <>
+                      <ControlIcon icon={ClipboardCheck} />
+                      查看批改报告
+                    </>
+                  ) : entry.summary?.status === "awaiting_answers" &&
+                    entry.state === "active" &&
+                    entry.summary?.sourceAvailable !== false &&
+                    !entry.summary?.readOnly &&
+                    entry.mode !== "drill" ? (
+                    <>
+                      <ControlIcon icon={Pencil} />
+                      继续作答
+                    </>
+                  ) : [
+                      "queued",
+                      "grading",
+                      "failed",
+                      "unknown",
+                      "cancelled",
+                    ].includes(entry.summary?.status ?? "") ? (
+                    <>
+                      <ControlIcon icon={ScanSearch} />
+                      查看批改状态
+                    </>
+                  ) : (
+                    <>
+                      <ControlIcon icon={FileText} />
+                      查看作答记录
+                    </>
+                  )}
                 </button>
                 {(entry.state === "active" ||
                   ["failed", "conflict"].includes(
@@ -2081,6 +2153,7 @@ function BoundPrivateLearningPanel({
                       }
                     }}
                   >
+                    <ControlIcon icon={Trash2} />
                     {archives.items.has(entry.sessionId)
                       ? "重试删除"
                       : "删除记录"}
@@ -2103,6 +2176,7 @@ function BoundPrivateLearningPanel({
               disabled={locked || olderLoading}
               onClick={() => void loadOlderHistory()}
             >
+              <ControlIcon icon={History} />
               {olderLoading ? "正在读取较早记录…" : "加载更早记录"}
             </button>
           )}
@@ -2212,6 +2286,7 @@ function BoundPrivateLearningPanel({
                                 })
                               }
                             >
+                              <ControlIcon icon={MessageCircleQuestion} />
                               针对这题精细追问
                             </button>
                           )}
@@ -2242,6 +2317,7 @@ function BoundPrivateLearningPanel({
                     )
                   }
                 >
+                  <ControlIcon icon={BookOpen} />
                   去练习页继续
                 </button>
               )}
@@ -2284,6 +2360,7 @@ function BoundPrivateLearningPanel({
                               setNotice("");
                             }}
                           >
+                            <ControlIcon icon={ArrowRight} />
                             下一题
                           </button>
                         );
@@ -2297,6 +2374,7 @@ function BoundPrivateLearningPanel({
                               viewReport(session.sessionId, session)
                             }
                           >
+                            <ControlIcon icon={ClipboardCheck} />
                             查看报告
                           </button>
                         );
@@ -2307,6 +2385,7 @@ function BoundPrivateLearningPanel({
                           disabled={locked}
                           onClick={() => onSessionClose?.()}
                         >
+                          <ControlIcon icon={SquareStop} />
                           结束
                         </button>
                       );
@@ -2362,6 +2441,7 @@ function BoundPrivateLearningPanel({
                     })
                   }
                 >
+                  <ControlIcon icon={Save} />
                   保存本题作答
                 </button>
                 <button
@@ -2371,6 +2451,7 @@ function BoundPrivateLearningPanel({
                     mutationInput && void mutate("grade", mutationInput)
                   }
                 >
+                  <ControlIcon icon={Send} />
                   {mode === "synthetic"
                     ? "模拟批改已保存作答"
                     : "AI 批改已保存作答"}
@@ -2383,6 +2464,7 @@ function BoundPrivateLearningPanel({
                       mutationInput && void mutate("cancel", mutationInput)
                     }
                   >
+                    <ControlIcon icon={SquareStop} />
                     结束等待并保留作答
                   </button>
                 ) : (
@@ -2393,6 +2475,7 @@ function BoundPrivateLearningPanel({
                       mutationInput && void mutate("cancel", mutationInput)
                     }
                   >
+                    <ControlIcon icon={X} />
                     取消当前批改
                   </button>
                 )}
@@ -2411,7 +2494,17 @@ function BoundPrivateLearningPanel({
                     )
                   }
                 >
-                  {session.state === "archived" ? "恢复练习" : "归档练习"}
+                  {session.state === "archived" ? (
+                    <>
+                      <ControlIcon icon={Undo2} />
+                      恢复练习
+                    </>
+                  ) : (
+                    <>
+                      <ControlIcon icon={Archive} />
+                      归档练习
+                    </>
+                  )}
                 </button>
                 {session.state !== "archived" &&
                   archiveBlockedByGrade(session.job) && (
@@ -2422,6 +2515,7 @@ function BoundPrivateLearningPanel({
                         disabled={locked}
                         onClick={() => void restoreHistory(session.sessionId)}
                       >
+                        <ControlIcon icon={RefreshCw} />
                         刷新当前练习
                       </button>
                     </>

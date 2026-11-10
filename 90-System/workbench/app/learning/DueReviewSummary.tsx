@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { z } from "zod";
+import { Play, RefreshCw } from "lucide-react";
+import { Button } from "../../components/ui/button";
 import { boundedLearningJson } from "../../lib/learning/response-capacity";
 import { locationDefaults, locationHref } from "../../lib/workbench-state.mjs";
 import { useStartReview } from "./useStartReview";
@@ -69,7 +71,7 @@ function ReviewRow({
           <p className="monitor-review-note">请先在任务中心核对旧安排</p>
         )}
       </div>
-      <button
+      <Button
         className="monitor-review-start"
         type="button"
         aria-label={`${action}：${item.title}`}
@@ -77,10 +79,11 @@ function ReviewRow({
         {...actionPendingProps(pending)}
         onClick={() => void startReview(item.sessionId, item.answerId)}
       >
+        <Play size={14} className="mr-1.5" aria-hidden="true" />
         <ActionPendingLabel pending={pending} pendingLabel="正在开启复习…">
           {action}
         </ActionPendingLabel>
-      </button>
+      </Button>
     </li>
   );
 }
@@ -183,7 +186,14 @@ export function DueReviewSummary({
         {failed ? (
           <p role="alert">
             复习安排读取失败。
-            <button onClick={() => setRevision((v) => v + 1)}>重试</button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setRevision((v) => v + 1)}
+            >
+              <RefreshCw size={14} className="mr-1" aria-hidden="true" />
+              重试
+            </Button>
           </p>
         ) : !result ? (
           <p>正在读取复习安排…</p>

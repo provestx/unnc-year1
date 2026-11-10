@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { Check } from "lucide-react";
+import { ControlIcon } from "../../components/control-icon";
 import { z } from "zod";
 import { startRuntimeAcceptance } from "../../lib/intake/range-runtime-acceptance";
 
@@ -125,6 +127,7 @@ export function RangeAcceptance() {
         />
       </label>
       <button type="button" disabled={started} onClick={() => void run()}>
+        <ControlIcon icon={Check} />
         开始验收
       </button>
       <p role="status">{state}</p>

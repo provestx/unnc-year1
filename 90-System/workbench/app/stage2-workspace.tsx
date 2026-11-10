@@ -1,4 +1,5 @@
 "use client";
+import { DisclosureSummary } from "../components/disclosure-summary";
 import { useFirstPracticeEvidence } from "./account/first-practice-state";
 import { MaterialNameEditor } from "./materials/MaterialNameEditor";
 import {
@@ -23,7 +24,24 @@ import { practiceOwnerIdentity } from "../lib/practice-owner.mjs";
 import { z } from "zod";
 import { Button } from "../components/ui/button";
 import { InlinePending } from "../components/inline-pending";
-import { FileText, Search } from "lucide-react";
+import { ControlIcon } from "../components/control-icon";
+import {
+  ArrowLeft,
+  BookOpen,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  FileText,
+  FilterX,
+  FolderOpen,
+  History,
+  MessageCircleQuestion,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Trash2,
+  Upload,
+} from "lucide-react";
 import { PracticeUploadCard } from "../components/practice-upload-card";
 import { canUseIntake } from "../lib/intake/client";
 import { canUsePrivateLearning } from "../lib/learning/client";
@@ -524,6 +542,7 @@ function WorkspaceSession({
         <div role="status">
           课程读取失败。{" "}
           <button type="button" onClick={() => setCoursesRetry((n) => n + 1)}>
+            <ControlIcon icon={RefreshCw} />
             重试读取课程
           </button>
         </div>
@@ -599,7 +618,7 @@ function WorkspaceSession({
     )
       setActionMaterial(null);
   }
-  const [recycleOpen, setRecycleOpen] = useState(false);
+  const [recycleOpen, setRecycleOpen] = useState(true);
   const [selectedMaterial, setSelectedMaterial] =
     useState<OwnedMaterial | null>(null);
   const observedSidebarRoot = useRef(sidebarRootRevision);
@@ -1604,6 +1623,7 @@ function WorkspaceSession({
                     });
                 }}
               >
+                <ControlIcon icon={ChevronDown} />
                 {moreMaterialsBusy ? "正在读取较早资料…" : "加载较早资料"}
               </Button>
               {moreMaterialsError && <p role="alert">{moreMaterialsError}</p>}
@@ -1623,6 +1643,7 @@ function WorkspaceSession({
                     onCourseMaterials(resolvedPracticeCourse ?? undefined)
                   }
                 >
+                  <ControlIcon icon={Upload} />
                   查看或上传课程资料
                 </Button>
               )}
@@ -1633,11 +1654,13 @@ function WorkspaceSession({
                   onCourseMaterials?.(resolvedPracticeCourse ?? undefined)
                 }
               >
+                <ControlIcon icon={FolderOpen} />
                 选择课程资料
               </Button>
             )}
             {practiceMode === "recall" && onPracticeHistory && (
               <Button variant="outline" onClick={onPracticeHistory}>
+                <ControlIcon icon={History} />
                 练习记录
               </Button>
             )}
@@ -1663,6 +1686,7 @@ function WorkspaceSession({
                     );
                 }}
               >
+                <ControlIcon icon={RotateCcw} />
                 恢复上次{practiceMode === "drill" ? "追问" : "作答"}
               </Button>
             )}
@@ -1681,6 +1705,7 @@ function WorkspaceSession({
                   )
                 }
               >
+                <ControlIcon icon={BookOpen} />
                 用最近可用资料开始：
                 {preferredMaterial.displayName ?? preferredMaterial.filename}
               </Button>
@@ -1724,6 +1749,7 @@ function WorkspaceSession({
                 setLibraryRetry((value) => value + 1);
               }}
             >
+              <ControlIcon icon={RefreshCw} />
               {libraryBusy ? "正在重新读取资料列表…" : "重新读取资料列表"}
             </Button>
             {onCourseMaterials && (
@@ -1731,6 +1757,7 @@ function WorkspaceSession({
                 variant="outline"
                 onClick={() => onCourseMaterials(currentCourseId)}
               >
+                <ControlIcon icon={FolderOpen} />
                 查看课程资料
               </Button>
             )}
@@ -1752,6 +1779,7 @@ function WorkspaceSession({
               setLibraryRetry((value) => value + 1);
             }}
           >
+            <ControlIcon icon={RefreshCw} />
             {libraryBusy ? "正在重新读取本人课件…" : "重新读取本人课件"}
           </Button>
         </div>
@@ -1771,6 +1799,7 @@ function WorkspaceSession({
               setOriginalRetry((value) => value + 1);
             }}
           >
+            <ControlIcon icon={RefreshCw} />
             {originalBusy ? "正在重新读取原件引用…" : "重新读取原件引用"}
           </Button>
         </div>
@@ -1817,6 +1846,7 @@ function WorkspaceSession({
                 setCoursesRetry((value) => value + 1);
               }}
             >
+              <ControlIcon icon={RefreshCw} />
               {coursesBusy ? "正在重新读取课程目录…" : "重新读取课程目录"}
             </Button>
           </div>
@@ -1894,6 +1924,7 @@ function WorkspaceSession({
                     type="button"
                     onClick={() => setPracticeSourceExpanded(true)}
                   >
+                    <ControlIcon icon={RefreshCw} />
                     更换
                   </button>
                 </p>
@@ -1980,6 +2011,7 @@ function WorkspaceSession({
                         )
                       }
                     >
+                      <ControlIcon icon={BookOpen} />
                       用最近可用资料开始：
                       {preferredMaterial.displayName ??
                         preferredMaterial.filename}
@@ -2049,6 +2081,7 @@ function WorkspaceSession({
                     data-first-practice="upload"
                     onClick={() => onUploadOpenChange(true)}
                   >
+                    <ControlIcon icon={Upload} />
                     上传资料
                   </Button>
                 )}
@@ -2080,6 +2113,7 @@ function WorkspaceSession({
                           variant="ghost"
                           onClick={() => void withdrawals.retry(entry.id)}
                         >
+                          <ControlIcon icon={Trash2} />
                           确认上次删除
                         </Button>
                       )}
@@ -2100,6 +2134,7 @@ function WorkspaceSession({
                             }
                           }}
                         >
+                          <ControlIcon icon={RefreshCw} />
                           重新操作
                         </Button>
                       )}
@@ -2128,6 +2163,7 @@ function WorkspaceSession({
                     disabled={batchLocked || trashLocked}
                     onClick={() => setMaterialSearch("")}
                   >
+                    <ControlIcon icon={FilterX} />
                     清除搜索
                   </Button>
                 )}
@@ -2162,6 +2198,7 @@ function WorkspaceSession({
                     disabled={batchLocked || trashLocked}
                     onClick={() => setMaterialSearch("")}
                   >
+                    <ControlIcon icon={FilterX} />
                     清除搜索
                   </Button>
                 </div>
@@ -2204,6 +2241,7 @@ function WorkspaceSession({
                         data-first-practice="upload"
                         onClick={() => onUploadOpenChange(true)}
                       >
+                        <ControlIcon icon={Upload} />
                         上传资料
                       </Button>
                     )}
@@ -2295,6 +2333,7 @@ function WorkspaceSession({
                             : setActionMaterial(item)
                         }
                       >
+                        <ControlIcon icon={FileText} />
                         <MaterialDirectoryLabel item={item} />
                       </button>
                       {learningEnabled &&
@@ -2320,6 +2359,7 @@ function WorkspaceSession({
                                 : `练习本资料不可用：${launch.reason}`
                             }
                           >
+                            <ControlIcon icon={BookOpen} />
                             练习本资料
                           </Button>
                         )}
@@ -2346,6 +2386,7 @@ function WorkspaceSession({
                           : selectMaterial(item)
                       }
                     >
+                      <ControlIcon icon={FileText} />
                       <MaterialDirectoryLabel item={item} />
                     </button>
                   </li>
@@ -2373,6 +2414,7 @@ function WorkspaceSession({
                     })
                   }
                 >
+                  <ControlIcon icon={ChevronLeft} />
                   上一页
                 </Button>
                 {[
@@ -2418,6 +2460,7 @@ function WorkspaceSession({
                               })
                             }
                           >
+                            <ControlIcon icon={FileText} />
                             {page}
                           </Button>
                         </span>
@@ -2437,6 +2480,7 @@ function WorkspaceSession({
                     })
                   }
                 >
+                  <ControlIcon icon={ChevronRight} />
                   下一页
                 </Button>
               </div>
@@ -2444,11 +2488,12 @@ function WorkspaceSession({
             {directoryPresentation && directoryLifecycleMounted && (
               <details
                 className="material-legacy-entry"
+                open
                 onToggle={(event) => {
                   if (event.currentTarget.open) setRecycleOpen(true);
                 }}
               >
-                <summary>资料回收站</summary>
+                <DisclosureSummary>资料回收站</DisclosureSummary>
                 {recycleOpen && (
                   <MaterialLifecyclePanel
                     principal={principal}
@@ -2619,6 +2664,13 @@ function WorkspaceSession({
                   )
                 }
               >
+                <ControlIcon
+                  icon={
+                    learningPurpose === "practice"
+                      ? MessageCircleQuestion
+                      : ArrowLeft
+                  }
+                />
                 {learningPurpose === "practice" ? "需要讲解？" : "返回练习准备"}
               </Button>
             </header>

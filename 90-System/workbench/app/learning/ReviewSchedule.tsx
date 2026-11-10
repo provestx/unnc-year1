@@ -1,4 +1,13 @@
 "use client";
+import { DisclosureSummary } from "../../components/disclosure-summary";
+import {
+  CalendarPlus,
+  ListTodo,
+  RefreshCw,
+  Save,
+  ScanSearch,
+} from "lucide-react";
+import { ControlIcon } from "../../components/control-icon";
 
 import { useEffect, useState } from "react";
 import { z } from "zod";
@@ -200,6 +209,7 @@ export function ReviewSchedule({
                   disabled={busy}
                   onClick={() => void retryArrangement()}
                 >
+                  <ControlIcon icon={ScanSearch} />
                   核对原复习安排
                 </button>
                 {verification === "absent" && (
@@ -208,6 +218,7 @@ export function ReviewSchedule({
                     disabled={busy}
                     onClick={() => void retryOriginal()}
                   >
+                    <ControlIcon icon={RefreshCw} />
                     使用原操作重试
                   </button>
                 )}
@@ -232,6 +243,7 @@ export function ReviewSchedule({
                   disabled={busy}
                   onClick={() => void retryArrangement()}
                 >
+                  <ControlIcon icon={ScanSearch} />
                   核对另一道题的原安排
                 </button>
                 {verification === "absent" && (
@@ -240,6 +252,7 @@ export function ReviewSchedule({
                     disabled={busy}
                     onClick={() => void retryOriginal()}
                   >
+                    <ControlIcon icon={RefreshCw} />
                     使用另一道题的原操作重试
                   </button>
                 )}
@@ -254,6 +267,7 @@ export function ReviewSchedule({
         <p role="alert">
           复习建议暂不可用。{" "}
           <button type="button" onClick={() => setRevision((v) => v + 1)}>
+            <ControlIcon icon={RefreshCw} />
             重试
           </button>
         </p>
@@ -317,6 +331,7 @@ export function ReviewSchedule({
                   )
                 }
               >
+                <ControlIcon icon={CalendarPlus} />
                 <ActionPendingLabel
                   pending={arrangingSuggested}
                   pendingLabel="正在安排…"
@@ -324,8 +339,8 @@ export function ReviewSchedule({
                   按建议安排复习
                 </ActionPendingLabel>
               </button>
-              <details>
-                <summary>选择其他日期</summary>
+              <details open>
+                <DisclosureSummary>选择其他日期</DisclosureSummary>
                 <label>
                   复习日期
                   <input
@@ -351,6 +366,7 @@ export function ReviewSchedule({
                     )
                   }
                 >
+                  <ControlIcon icon={Save} />
                   <ActionPendingLabel
                     pending={arrangingCustom}
                     pendingLabel="正在保存…"
@@ -399,6 +415,7 @@ export function ReviewSchedule({
       )}
       {onTasks && (
         <button type="button" onClick={onTasks}>
+          <ControlIcon icon={ListTodo} />
           查看任务中心
         </button>
       )}

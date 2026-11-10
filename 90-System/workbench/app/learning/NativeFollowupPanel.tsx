@@ -1,5 +1,28 @@
 "use client";
+import { DisclosureSummary } from "../../components/disclosure-summary";
 import { ModelProviderName } from "../../components/model-provider-name";
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  CircleHelp,
+  ClipboardCheck,
+  Cloud,
+  Eye,
+  Flag,
+  FolderOpen,
+  History,
+  MessageCircleQuestion,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  ScanSearch,
+  Send,
+  SquareStop,
+  Undo2,
+} from "lucide-react";
+import { ControlIcon } from "../../components/control-icon";
 import { reconcileRead } from "../../lib/read-reconciliation";
 import { StudyText } from "../../components/StudyText";
 import { ActionPendingLabel } from "../../components/action-control";
@@ -1497,8 +1520,8 @@ function BoundFollowupPanel({
       : "";
   const metadata = (
     <div className="followup-meta">
-      <details className="followup-help">
-        <summary>检查方式与隐私说明</summary>
+      <details className="followup-help" open>
+        <DisclosureSummary>检查方式与隐私说明</DisclosureSummary>
         <p>
           追问保留原答与补答。点击检查会将已保存的作答交给
           <ModelProviderName /> 检查。内容仅本人可见，管理员查看会留记录。
@@ -1560,7 +1583,7 @@ function BoundFollowupPanel({
             </p>
           )}
           <details open>
-            <summary>回看原题、我的原答与反馈</summary>
+            <DisclosureSummary>回看原题、我的原答与反馈</DisclosureSummary>
             <h5>回忆练习原题</h5>
             <p>
               <StudyText>{context.value.question}</StudyText>
@@ -1608,6 +1631,7 @@ function BoundFollowupPanel({
               openCandidate(context.value?.candidate, "open-context")
             }
           >
+            <ControlIcon icon={Play} />
             开始这题追问
           </button>
         )}
@@ -1617,6 +1641,7 @@ function BoundFollowupPanel({
           disabled={locked}
           onClick={() => setContextRetry((value) => value + 1)}
         >
+          <ControlIcon icon={RefreshCw} />
           重新读取原题与反馈
         </button>
       )}
@@ -1636,6 +1661,7 @@ function BoundFollowupPanel({
             onClick={exitPractice}
             disabled={busy || Boolean(draft && !localDraftSaved)}
           >
+            <ControlIcon icon={ArrowLeft} />
             返回追问准备
           </button>
           {session?.guided?.state !== "passed" &&
@@ -1647,6 +1673,7 @@ function BoundFollowupPanel({
                 onClick={onBack}
                 disabled={busy || pending || Boolean(draft && !localDraftSaved)}
               >
+                <ControlIcon icon={ArrowLeft} />
                 {backLabel}
               </button>
             )}
@@ -1660,6 +1687,7 @@ function BoundFollowupPanel({
           <header className="followup-header">
             {onBack && (
               <button type="button" onClick={onBack}>
+                <ControlIcon icon={ArrowLeft} />
                 {backLabel}
               </button>
             )}
@@ -1707,6 +1735,7 @@ function BoundFollowupPanel({
               setFocusPaused(false);
             }}
           >
+            <ControlIcon icon={Eye} />
             继续查看本轮追问
           </button>
         </div>
@@ -1721,6 +1750,7 @@ function BoundFollowupPanel({
                 type="button"
                 onClick={() => void loadSession(session.sessionId)}
               >
+                <ControlIcon icon={Cloud} />
                 重新核对云端状态
               </button>
             )}
@@ -1747,6 +1777,7 @@ function BoundFollowupPanel({
                   disabled={busy}
                   onClick={() => void loadSession(conflictSessionId)}
                 >
+                  <ControlIcon icon={FolderOpen} />
                   打开待确认的追问记录
                 </button>
               </>
@@ -1791,6 +1822,7 @@ function BoundFollowupPanel({
                 });
               }}
             >
+              <ControlIcon icon={Undo2} />
               恢复已返回结果
             </button>
           )}
@@ -1800,13 +1832,21 @@ function BoundFollowupPanel({
         {notice && !session?.guided && <p role="status">{notice}</p>}
         {pending && (
           <button type="button" disabled={busy} onClick={reconcile}>
-            {conflict
-              ? "刷新当前练习并保留草稿"
-              : operationRoute === "grade"
-                ? "查看上次批改状态"
-                : operationRoute === "answer"
-                  ? "确认上次保存结果"
-                  : "确认上次操作结果"}
+            {conflict ? (
+              <>
+                <ControlIcon icon={RefreshCw} />
+                刷新当前练习并保留草稿
+              </>
+            ) : (
+              <>
+                <ControlIcon icon={ScanSearch} />
+                {operationRoute === "grade"
+                  ? "查看上次批改状态"
+                  : operationRoute === "answer"
+                    ? "确认上次保存结果"
+                    : "确认上次操作结果"}
+              </>
+            )}
           </button>
         )}
       </div>
@@ -1849,10 +1889,11 @@ function BoundFollowupPanel({
                 {...actionPendingProps(pendingControl === "open-next")}
                 onClick={openNext}
               >
+                <ControlIcon icon={Play} />
                 开始一个小问题
               </button>
-              <details className="followup-secondary">
-                <summary>选择已读取的小问题</summary>
+              <details className="followup-secondary" open>
+                <DisclosureSummary>选择已读取的小问题</DisclosureSummary>
                 <ul>
                   {materialCandidates.map((candidate) => (
                     <li
@@ -1863,6 +1904,7 @@ function BoundFollowupPanel({
                         disabled={locked}
                         onClick={() => openCandidate(candidate)}
                       >
+                        <ControlIcon icon={MessageCircleQuestion} />
                         <StudyText>{candidate.prompt}</StudyText>
                       </button>
                     </li>
@@ -1885,6 +1927,7 @@ function BoundFollowupPanel({
                       : "")
                   }
                 >
+                  <ControlIcon icon={BookOpen} />
                   前往回忆练习
                 </a>
               )}
@@ -1896,6 +1939,7 @@ function BoundFollowupPanel({
               disabled={locked || moreFollowupsLoading}
               onClick={() => void loadMoreFollowups()}
             >
+              <ControlIcon icon={History} />
               {moreFollowupsLoading ? "正在读取更多追问…" : "读取更多追问"}
             </button>
           )}
@@ -1910,14 +1954,19 @@ function BoundFollowupPanel({
               disabled={locked}
               onClick={() => void loadSession(practiceSessionId)}
             >
+              <ControlIcon icon={Play} />
               继续选中的追问
             </button>
           )}
         </section>
       )}
       {!immersive && canChoose && saved.length > 0 && (
-        <details aria-label="最近保存的追问" className="followup-secondary">
-          <summary>最近保存的追问</summary>
+        <details
+          aria-label="最近保存的追问"
+          className="followup-secondary"
+          open
+        >
+          <DisclosureSummary>最近保存的追问</DisclosureSummary>
           <p className="followup-caption">
             按最近保存排序；其他设备有更新时可刷新列表。
           </p>
@@ -1937,6 +1986,7 @@ function BoundFollowupPanel({
                     void loadSession(entry.sessionId);
                   }}
                 >
+                  <ControlIcon icon={MessageCircleQuestion} />
                   追问 {index + 1} ·{" "}
                   {entry.summary?.materialTitle ?? "资料名称暂不可用"} ·{" "}
                   {entry.summary?.followupPrompt ?? "小问题内容暂不可用"} ·{" "}
@@ -1951,6 +2001,7 @@ function BoundFollowupPanel({
               disabled={locked || moreHistoryLoading}
               onClick={() => void loadMoreHistory()}
             >
+              <ControlIcon icon={History} />
               {moreHistoryLoading ? "正在读取更多记录…" : "读取更多追问记录"}
             </button>
           )}
@@ -1976,6 +2027,7 @@ function BoundFollowupPanel({
               if (scope) void refresh(scope);
             }}
           >
+            <ControlIcon icon={RefreshCw} />
             <ActionPendingLabel
               pending={refreshLoading}
               pendingLabel={loaded ? "正在更新…" : "正在读取…"}
@@ -2069,11 +2121,11 @@ function BoundFollowupPanel({
               open={index === session.answers.length - 1}
               key={answer.answerId}
             >
-              <summary>
+              <DisclosureSummary>
                 {index === session.answers.length - 1
                   ? "本轮作答与反馈"
                   : `回看第 ${index + 1} 轮作答与反馈`}
-              </summary>
+              </DisclosureSummary>
               <article
                 className="followup-answer"
                 key={answer.answerId}
@@ -2168,6 +2220,7 @@ function BoundFollowupPanel({
                 retainDraft(session, previousDraft.text);
               }}
             >
+              <ControlIcon icon={RotateCcw} />
               恢复之前的作答
             </button>
           )}
@@ -2200,6 +2253,7 @@ function BoundFollowupPanel({
                   {...actionPendingProps(pendingControl === "grade")}
                   onClick={() => submit(true)}
                 >
+                  <ControlIcon icon={Send} />
                   提交并检查
                 </button>
                 <button
@@ -2216,6 +2270,7 @@ function BoundFollowupPanel({
                   {...actionPendingProps(pendingControl === "draft")}
                   onClick={() => submit(false)}
                 >
+                  <ControlIcon icon={Save} />
                   保存草稿
                 </button>
               </>
@@ -2228,6 +2283,7 @@ function BoundFollowupPanel({
               disabled={busy}
               onClick={() => void loadSession(session.sessionId)}
             >
+              <ControlIcon icon={ScanSearch} />
               读取已有批改结果
             </button>
           )}
@@ -2252,6 +2308,7 @@ function BoundFollowupPanel({
                   })
                 }
               >
+                <ControlIcon icon={SquareStop} />
                 结束等待并保留作答
               </button>
             </>
@@ -2280,6 +2337,7 @@ function BoundFollowupPanel({
                 {...actionPendingProps(pendingControl === "skip")}
                 onClick={() => submit(false, "", true)}
               >
+                <ControlIcon icon={CircleHelp} />
                 暂时不会
               </button>
             )}
@@ -2297,6 +2355,7 @@ function BoundFollowupPanel({
                   {...actionPendingProps(pendingControl === "finish")}
                   onClick={finish}
                 >
+                  <ControlIcon icon={Flag} />
                   保存并提前结束
                 </button>
               )}
@@ -2307,8 +2366,8 @@ function BoundFollowupPanel({
               <p>提前结束后保留 30 天，符合条件时可从练习记录恢复。</p>
             </>
           )}
-          <details className="followup-secondary">
-            <summary>其他操作</summary>
+          <details className="followup-secondary" open>
+            <DisclosureSummary>其他操作</DisclosureSummary>
             <div className="followup-actions">
               {!(grading(session) || uncertain(session)) && (
                 <button
@@ -2316,6 +2375,7 @@ function BoundFollowupPanel({
                   disabled={locked}
                   onClick={() => void loadSession(session.sessionId)}
                 >
+                  <ControlIcon icon={ScanSearch} />
                   读取已有批改结果
                 </button>
               )}
@@ -2333,6 +2393,7 @@ function BoundFollowupPanel({
                     })
                   }
                 >
+                  <ControlIcon icon={Undo2} />
                   恢复此追问
                 </button>
               ) : null}
@@ -2355,6 +2416,7 @@ function BoundFollowupPanel({
                   {...actionPendingProps(pendingControl === "open-next")}
                   onClick={openNext}
                 >
+                  <ControlIcon icon={ArrowRight} />
                   下一题
                 </button>
               ) : (
@@ -2371,9 +2433,19 @@ function BoundFollowupPanel({
                       : finish
                   }
                 >
-                  {contextSessionId && contextAnswerId && onBack
-                    ? backLabel || "查看报告"
-                    : "结束"}
+                  {contextSessionId && contextAnswerId && onBack ? (
+                    <>
+                      <ControlIcon
+                        icon={backLabel ? ArrowLeft : ClipboardCheck}
+                      />
+                      {backLabel || "查看报告"}
+                    </>
+                  ) : (
+                    <>
+                      <ControlIcon icon={SquareStop} />
+                      结束
+                    </>
+                  )}
                 </button>
               )}
               {next && contextSessionId && contextAnswerId && onBack && (
@@ -2382,6 +2454,7 @@ function BoundFollowupPanel({
                   disabled={busy || Boolean(draft && !localDraftSaved)}
                   onClick={onBack}
                 >
+                  <ControlIcon icon={ArrowLeft} />
                   {backLabel}
                 </button>
               )}

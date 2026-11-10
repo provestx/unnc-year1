@@ -2,6 +2,8 @@
 
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { X } from "lucide-react";
+import { ControlIcon } from "../../components/control-icon";
 import "./material-selection.css";
 
 // Selection belongs to the visible page, never to the cached library or URL.
@@ -89,6 +91,7 @@ export function MaterialSelectionBar({
         disabled={disabled || selected === 0}
         onClick={onClear}
       >
+        <ControlIcon icon={X} />
         取消选择
       </button>
       {children}

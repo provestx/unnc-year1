@@ -1,14 +1,22 @@
 "use client";
+import { DisclosureSummary } from "../components/disclosure-summary";
 import { useRef, useState, useEffect, useLayoutEffect } from "react";
 import { useDebouncedSearch } from "@/hooks/use-debounced-search";
+import { ControlIcon } from "../components/control-icon";
 import {
   Archive,
+  CalendarDays,
   CheckCircle2,
+  Columns3,
   Eye,
+  FileText,
+  List,
   Pencil,
   Plus,
   RefreshCw,
   RotateCcw,
+  Save,
+  X,
 } from "lucide-react";
 import { ActionControl } from "@/components/action-control";
 import { beginPending } from "@/hooks/use-action-pending";
@@ -244,8 +252,7 @@ export function TasksView({
         setNoteError("正在保存，请稍候再关闭。");
         return false;
       }
-      const message =
-        "当前任务尚未保存，确定退出吗？未保存的内容将丢失。";
+      const message = "当前任务尚未保存，确定退出吗？未保存的内容将丢失。";
       return onConfirmLeave
         ? onConfirmLeave(message, true, ["task-notes:" + quickTaskId])
         : window.confirm(message);
@@ -262,9 +269,7 @@ export function TasksView({
             true,
             [editorId.current],
           )
-        : window.confirm(
-            "当前任务尚未保存，确定退出吗？未保存的内容将丢失。",
-          ))
+        : window.confirm("当前任务尚未保存，确定退出吗？未保存的内容将丢失。"))
     ) {
       setError("已保留当前任务表单。请先保存，再关闭或切换任务。");
       return false;
@@ -759,9 +764,7 @@ export function TasksView({
     if (busy) return "正在保存，请稍候";
     if (kind === "create") {
       if (canWrite) return undefined;
-      return showingDeviceCache
-        ? "正在同步任务…"
-        : "当前不能新增任务";
+      return showingDeviceCache ? "正在同步任务…" : "当前不能新增任务";
     }
     if (!t) return undefined;
     if (kind === "remove" && protectedNotes) return "请先保存或关闭备注";
@@ -945,9 +948,7 @@ export function TasksView({
         </div>
       </div>
       {!preview && !storageReady && (
-        <p className="sync-warning">
-          任务服务维护中，当前仅供浏览。
-        </p>
+        <p className="sync-warning">任务服务维护中，当前仅供浏览。</p>
       )}
       {!preview && storageReady && showingDeviceCache && (
         <p className="sync-warning" role="status">
@@ -1023,6 +1024,7 @@ export function TasksView({
               }
             }}
           >
+            <Archive className="size-4" aria-hidden="true" />
             {showArchived ? "返回任务" : `已归档（${archivedCount}）`}
           </Button>
           {showArchived && <span>已归档任务可恢复，课件与练习记录保留。</span>}
@@ -1080,6 +1082,13 @@ export function TasksView({
                 data-active={mode === m}
                 onClick={() => change({ tview: m })}
               >
+                {m === "list" ? (
+                  <List className="size-4" aria-hidden="true" />
+                ) : m === "board" ? (
+                  <Columns3 className="size-4" aria-hidden="true" />
+                ) : (
+                  <CalendarDays className="size-4" aria-hidden="true" />
+                )}
                 {m === "list" ? "列表" : m === "board" ? "看板" : "日历"}
               </Button>
             ))}
@@ -1134,10 +1143,10 @@ export function TasksView({
             label="任务分页"
           />
           {location.tshow === "all" && doneTasks.length > 0 && (
-            <details className="task-completed">
-              <summary>
+            <details className="task-completed" open>
+              <DisclosureSummary>
                 已完成 <span>{doneTasks.length}</span>
-              </summary>
+              </DisclosureSummary>
               <div className="task-center-list">{pagedDone.map(card)}</div>
               <ListPagination
                 page={donePage}
@@ -1153,6 +1162,7 @@ export function TasksView({
               variant="ghost"
               onClick={() => change({ tshow: "done" })}
             >
+              <ControlIcon icon={CheckCircle2} />
               查看已完成（{doneTasks.length}）
             </Button>
           )}
@@ -1199,6 +1209,7 @@ export function TasksView({
                         data-task-open={taskRouteId(t)}
                         onClick={() => openDetail(t)}
                       >
+                        <ControlIcon icon={CalendarDays} />
                         <span>
                           {dueViews.get(t)?.allDay
                             ? "全天"
@@ -1246,6 +1257,7 @@ export function TasksView({
               无截止日期：{tasks.filter((t) => !dueViews.get(t)).length} 项
             </span>
             <Button variant="ghost" onClick={() => change({ tview: "list" })}>
+              <ControlIcon icon={List} />
               转到列表查看
             </Button>
           </div>
@@ -1274,8 +1286,8 @@ export function TasksView({
           </p>
         )}
       {!compact && !accountPreview && (
-        <details className="task-view-details">
-          <summary>保存说明</summary>
+        <details className="task-view-details" open>
+          <DisclosureSummary>保存说明</DisclosureSummary>
           <p>正在保存…</p>
         </details>
       )}
@@ -1286,6 +1298,7 @@ export function TasksView({
             variant="ghost"
             onClick={() => navigate({ tdetail: "" }, false, !protectedEditor)}
           >
+            <ControlIcon icon={X} />
             关闭详情
           </Button>
         </p>
@@ -1381,6 +1394,7 @@ export function TasksView({
                     }
                     onClick={saveNotes}
                   >
+                    <ControlIcon icon={attempted ? RefreshCw : Save} />
                     {busy && attempted
                       ? "保存中…"
                       : attempted
@@ -1425,6 +1439,7 @@ export function TasksView({
                         setSourceRetry((value) => value + 1);
                       }}
                     >
+                      <ControlIcon icon={RefreshCw} />
                       重试读取来源
                     </Button>
                   )}
@@ -1513,6 +1528,7 @@ export function TasksView({
                     if (closeQuick()) openDetail(quickTask, true);
                   }}
                 >
+                  <ControlIcon icon={FileText} />
                   查看正文与来源
                 </Button>
                 <Button
@@ -1527,6 +1543,7 @@ export function TasksView({
                     if (closeQuick()) open(quickTask, true);
                   }}
                 >
+                  <ControlIcon icon={Pencil} />
                   编辑任务
                 </Button>
                 {removeButton(quickTask)}
@@ -1642,13 +1659,10 @@ export function TasksView({
           </fieldset>
           {error && <p role="alert">{error}</p>}
           <Button disabled={busy} onClick={submit}>
+            <ControlIcon icon={attempted ? RefreshCw : Save} />
             {busy ? "正在保存…" : attempted ? "重试保存" : "保存任务"}
           </Button>
-          {uncertain && (
-            <p>
-              保存未成功，当前内容已保留，请点击重试。
-            </p>
-          )}
+          {uncertain && <p>保存未成功，当前内容已保留，请点击重试。</p>}
         </DialogContent>
       </Dialog>
     </section>

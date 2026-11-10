@@ -3,7 +3,9 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { beginPending } from "../../hooks/use-action-pending";
 import { actionPendingProps } from "../../lib/action-feedback";
 import { ActionPendingLabel } from "../../components/action-control";
+import { ArrowLeft, RefreshCw, RotateCcw, Sparkles } from "lucide-react";
 import { Button } from "../../components/ui/button";
+import { ControlIcon } from "../../components/control-icon";
 import { useFirstPracticeEvidence } from "../account/first-practice-state";
 import { uuid } from "../../lib/stage2-contracts";
 import {
@@ -706,10 +708,12 @@ function BoundQuestionRegeneration(props: Props) {
             data-first-practice="prepare-retry"
             onClick={() => setReadRetry((value) => value + 1)}
           >
+            <ControlIcon icon={RefreshCw} />
             重新读取资料
           </Button>
           {onMaterial && (
             <Button variant="ghost" onClick={onMaterial}>
+              <ControlIcon icon={ArrowLeft} />
               返回这份资料
             </Button>
           )}
@@ -760,6 +764,9 @@ function BoundQuestionRegeneration(props: Props) {
           }
           onClick={() => void generate()}
         >
+          <ControlIcon
+            icon={pending || complete ? RefreshCw : Sparkles}
+          />
           <ActionPendingLabel
             pending={busy}
             pendingLabel={checkingResult ? "正在核对…" : "正在生成…"}
@@ -783,6 +790,7 @@ function BoundQuestionRegeneration(props: Props) {
             title={busy ? "正在处理，请稍候" : undefined}
             onClick={() => void recover()}
           >
+            <ControlIcon icon={RotateCcw} />
             尝试接回已生成结果
           </Button>
         )}
@@ -798,6 +806,7 @@ function BoundQuestionRegeneration(props: Props) {
               void generate();
             }}
           >
+            <ControlIcon icon={Sparkles} />
             重新生成练习题
           </Button>
         )}

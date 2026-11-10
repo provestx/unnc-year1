@@ -8,6 +8,15 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
+import {
+  ArrowRight,
+  BookOpen,
+  Check,
+  FastForward,
+  RefreshCw,
+  RotateCcw,
+} from "lucide-react";
+import { ControlIcon } from "../../components/control-icon";
 import { useGuideAttention } from "../../hooks/use-guide-attention";
 import { guideControl, useGuideLocator } from "../../hooks/use-guide-locator";
 import "./guide-attention.css";
@@ -193,6 +202,7 @@ function CompactGuide({
             onClick={(event) => onPause(event.detail === 0)}
             aria-label="暂停引导"
           >
+            <ControlIcon icon={FastForward} />
             跳过
           </button>
         </div>
@@ -2001,6 +2011,7 @@ export function FirstUseGuide({
           </p>
         </div>
         <button type="button" onClick={() => setCompletionNotice(null)}>
+          <ControlIcon icon={Check} />
           知道了
         </button>
       </section>
@@ -2030,6 +2041,7 @@ export function FirstUseGuide({
             setRetry((value) => value + 1);
           }}
         >
+          <ControlIcon icon={RefreshCw} />
           重新核对引导状态
         </button>
       </section>
@@ -2051,6 +2063,9 @@ export function FirstUseGuide({
             setChoice((previous) => ({ ...previous, status: "active" }));
           }}
         >
+          <ControlIcon
+            icon={choice?.status === "paused" ? RotateCcw : BookOpen}
+          />
           {choice?.status === "paused" ? "恢复本轮引导" : "带我完成一轮练习"}
         </button>
         {historyState === "failed" && (
@@ -2061,6 +2076,7 @@ export function FirstUseGuide({
               setRetry((value) => value + 1);
             }}
           >
+            <ControlIcon icon={RefreshCw} />
             重新核对引导状态
           </button>
         )}
@@ -2083,6 +2099,7 @@ export function FirstUseGuide({
           onClick={() => pause("paused")}
           aria-label="暂停引导"
         >
+          <ControlIcon icon={FastForward} />
           跳过引导
         </button>
       </div>
@@ -2114,6 +2131,7 @@ export function FirstUseGuide({
           }
           onClick={locate}
         >
+          <ControlIcon icon={ArrowRight} />
           {waitingForCurrentPage ? action : inPlace ? "定位当前操作" : action}
         </button>
       </div>
@@ -2134,6 +2152,7 @@ export function FirstUseGuide({
               <div className="first-practice-context-heading">
                 <span>一轮练习 · {step}/7</span>
                 <button tabIndex={-1} type="button">
+                  <ControlIcon icon={FastForward} />
                   跳过
                 </button>
               </div>

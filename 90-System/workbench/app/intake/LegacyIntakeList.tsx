@@ -1,8 +1,11 @@
 "use client";
+import { DisclosureSummary } from "../../components/disclosure-summary";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ArrowLeft, FileText, RefreshCw, Trash2 } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { ActionPendingLabel } from "../../components/action-control";
+import { ControlIcon } from "../../components/control-icon";
 import { beginPending } from "../../hooks/use-action-pending";
 import { actionPendingProps } from "../../lib/action-feedback";
 import { useRetainedState } from "../../hooks/use-retained-state";
@@ -322,6 +325,7 @@ export function LegacyIntakeList({
         <h3>{pending ? "占用上传名额的资料" : "较早上传记录（只读）"}</h3>
         {onReturn && (
           <Button variant="outline" onClick={onReturn}>
+            <ControlIcon icon={ArrowLeft} />
             返回课程资料
           </Button>
         )}
@@ -331,6 +335,7 @@ export function LegacyIntakeList({
           {...actionPendingProps(busy)}
           onClick={() => void load()}
         >
+          <ControlIcon icon={RefreshCw} />
           <ActionPendingLabel pending={busy} pendingLabel="正在读取…">
             {pending
               ? "刷新占用名额资料"
@@ -403,6 +408,9 @@ export function LegacyIntakeList({
                   void inspect(item.intakeId);
                 }}
               >
+                <ControlIcon
+                  icon={selected === item.intakeId ? RefreshCw : FileText}
+                />
                 {selected === item.intakeId ? "刷新这条状态" : "查看保留记录"}
               </Button>
               {onRemove &&
@@ -419,6 +427,13 @@ export function LegacyIntakeList({
                     disabled={Boolean(removals[item.intakeId])}
                     onClick={() => onRemove(item.intakeId)}
                   >
+                    <ControlIcon
+                      icon={
+                        item.intakeId in removals && !removals[item.intakeId]
+                          ? RefreshCw
+                          : Trash2
+                      }
+                    />
                     {item.intakeId in removals
                       ? removals[item.intakeId]
                         ? "正在移除…"
@@ -432,6 +447,7 @@ export function LegacyIntakeList({
                   aria-label={item.filename + "的状态详情"}
                 >
                   <Button variant="outline" onClick={closeDetail}>
+                    <ControlIcon icon={ArrowLeft} />
                     返回记录列表
                   </Button>
                   {busy && <p role="status">正在读取这条记录的状态…</p>}
@@ -440,8 +456,8 @@ export function LegacyIntakeList({
                     <RetainedIntakeRecord status={record} />
                   )}
                   {detail?.intakeId === item.intakeId && (
-                    <details className="legacy-intake-metadata">
-                      <summary>状态、记录编号与保留期限</summary>
+                    <details className="legacy-intake-metadata" open>
+                      <DisclosureSummary>状态、记录编号与保留期限</DisclosureSummary>
                       <dl>
                         <dt>当前状态</dt>
                         <dd>{states[detail.state]}</dd>
@@ -482,6 +498,7 @@ export function LegacyIntakeList({
           disabled={busy}
           onClick={() => void load(true)}
         >
+          <ControlIcon icon={RefreshCw} />
           读取更多上传记录
         </Button>
       )}
@@ -520,8 +537,8 @@ function RetainedIntakeRecord({ status }: { status: IntakeStatus }) {
           <p className="processing-help">
             云端文件会按存储周期清理，重要资料建议本地留存。
           </p>
-          <details className="legacy-intake-receipt">
-            <summary>上传回执（只读）</summary>
+          <details className="legacy-intake-receipt" open>
+            <DisclosureSummary>上传回执（只读）</DisclosureSummary>
             <dl>
               <dt>回执编号</dt>
               <dd>{receipt.receiptId}</dd>
@@ -591,8 +608,8 @@ function RetainedIntakeRecord({ status }: { status: IntakeStatus }) {
           ) : (
             <p>此结果未返回练习题。</p>
           )}
-          <details>
-            <summary>完整识别结果与来源（只读）</summary>
+          <details open>
+            <DisclosureSummary>完整识别结果与来源（只读）</DisclosureSummary>
             <pre>{JSON.stringify(draft, null, 2)}</pre>
           </details>
         </>

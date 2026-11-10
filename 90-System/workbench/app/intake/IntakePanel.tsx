@@ -1,4 +1,5 @@
 "use client";
+import { DisclosureSummary } from "../../components/disclosure-summary";
 import { ModelProviderName } from "../../components/model-provider-name";
 import { UploadFilePicker } from "./UploadFilePicker";
 import { ReviewReasons } from "./ReviewReasons";
@@ -23,6 +24,23 @@ import {
 } from "react";
 import { beginPending } from "../../hooks/use-action-pending";
 import { ActionPendingLabel } from "../../components/action-control";
+import { ControlIcon } from "../../components/control-icon";
+import {
+  Archive,
+  BookOpen,
+  Check,
+  ClipboardCheck,
+  FileText,
+  List,
+  Pencil,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  Sparkles,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react";
 import { actionPendingProps } from "../../lib/action-feedback";
 import {
   CONTRACT_VERSION,
@@ -1171,6 +1189,7 @@ function OwnedIntakePanel({
             {...actionPendingProps(backgroundConfirmation?.checking)}
             onClick={() => background.checkConfirmation(intakeId!)}
           >
+            <ControlIcon icon={RefreshCw} />
             <ActionPendingLabel
               pending={Boolean(backgroundConfirmation?.checking)}
               pendingLabel="正在读取保存状态…"
@@ -1188,6 +1207,7 @@ function OwnedIntakePanel({
                   type="button"
                   onClick={() => background.retryConfirmation(intakeId!)}
                 >
+                  <ControlIcon icon={RefreshCw} />
                   核对并重试原保存
                 </button>
               </>
@@ -1201,6 +1221,7 @@ function OwnedIntakePanel({
             )}
           {onDismiss && (
             <button type="button" onClick={onDismiss}>
+              <ControlIcon icon={X} />
               继续其他任务
             </button>
           )}
@@ -1254,6 +1275,7 @@ function OwnedIntakePanel({
                 {...actionPendingProps(actionBusy)}
                 onClick={() => void continueStored()}
               >
+                <ControlIcon icon={RefreshCw} />
                 <ActionPendingLabel
                   pending={actionBusy}
                   pendingLabel="正在提交云端…"
@@ -1281,6 +1303,7 @@ function OwnedIntakePanel({
                   : void performOperation(pendingOperation.action)
               }
             >
+              <ControlIcon icon={RefreshCw} />
               {foregroundChain.current?.pending
                 ? "读取本次处理结果"
                 : busy
@@ -1314,6 +1337,15 @@ function OwnedIntakePanel({
                 }
                 onClick={() => void confirm()}
               >
+                <ControlIcon
+                  icon={
+                    compactReview && !pending && !busy
+                      ? Archive
+                      : pending
+                        ? Check
+                        : Save
+                  }
+                />
                 {busy
                   ? "正在保存，结果待确认…"
                   : pending
@@ -1341,6 +1373,7 @@ function OwnedIntakePanel({
                 }
                 onClick={() => void performOperation("draft")}
               >
+                <ControlIcon icon={Sparkles} />
                 尝试自动整理
               </button>
             )}
@@ -1374,11 +1407,13 @@ function OwnedIntakePanel({
                   void performOperation("cancel");
                 }}
               >
+                <ControlIcon icon={X} />
                 {recoveryOnly ? "结束等待，保留原件" : "取消处理"}
               </button>
             )}
           {compactReview && onRemove && !pending && (
             <button type="button" onClick={onRemove}>
+              <ControlIcon icon={Trash2} />
               移除上传记录
             </button>
           )}
@@ -1397,6 +1432,7 @@ function OwnedIntakePanel({
                 }
                 onClick={() => void performOperation("resume")}
               >
+                <ControlIcon icon={RotateCcw} />
                 重新验证并恢复
               </button>
             )}
@@ -1446,6 +1482,7 @@ function OwnedIntakePanel({
                 setStoredReadRetry((value) => value + 1);
               }}
             >
+              <ControlIcon icon={RefreshCw} />
               重新读取
             </button>
           </div>
@@ -1471,6 +1508,7 @@ function OwnedIntakePanel({
               disabled={backgroundConfirmation.checking}
               onClick={() => background.checkConfirmation(intakeId!)}
             >
+              <ControlIcon icon={RefreshCw} />
               {backgroundConfirmation.checking
                 ? "正在读取保存状态…"
                 : "更新保存状态"}
@@ -1492,8 +1530,8 @@ function OwnedIntakePanel({
           }
         />
         {session.retainedEdits && (
-          <details>
-            <summary>保留的未确认编辑副本（只读）</summary>
+          <details open>
+            <DisclosureSummary>保留的未确认编辑副本（只读）</DisclosureSummary>
             <pre>{JSON.stringify(session.retainedEdits, null, 2)}</pre>
           </details>
         )}
@@ -1530,6 +1568,7 @@ function OwnedIntakePanel({
               requestAnimationFrame(() => fileInput.current?.focus());
             }}
           >
+            <ControlIcon icon={Upload} />
             继续上传资料
           </button>
           {upload?.reviewBeforeArchive &&
@@ -1547,6 +1586,7 @@ function OwnedIntakePanel({
                   })
                 }
               >
+                <ControlIcon icon={FileText} />
                 查看处理结果
               </button>
             )}
@@ -1556,6 +1596,7 @@ function OwnedIntakePanel({
               className="intake-primary"
               onClick={() => onQueued(upload.intakeId ?? backgroundUploadId)}
             >
+              <ControlIcon icon={List} />
               进入处理队列页面
             </button>
           )}
@@ -1585,6 +1626,7 @@ function OwnedIntakePanel({
               type="button"
               onClick={() => setStoredReadRetry((value) => value + 1)}
             >
+              <ControlIcon icon={RefreshCw} />
               重新读取
             </button>
           )}
@@ -1832,6 +1874,7 @@ function OwnedIntakePanel({
                   type="button"
                   onClick={() => setCourseChooserOpen(true)}
                 >
+                  <ControlIcon icon={BookOpen} />
                   更换课程
                 </button>
               </div>
@@ -1941,8 +1984,8 @@ function OwnedIntakePanel({
         </p>
       )}
       {!status && !intakeId && canUpload && (
-        <details className="intake-help upload-entry-details">
-          <summary>文件限制与隐私</summary>
+        <details className="intake-help upload-entry-details" open>
+          <DisclosureSummary>文件限制与隐私</DisclosureSummary>
           <p>
             {queueUploads || background.available
               ? "大文件处理启用后，PDF、PPTX、DOCX、PNG/JPEG 单文件最多 90 MB；未启用时 PDF、PPTX、DOCX 最多 20 MiB，PNG/JPEG 最多 8 MiB。"
@@ -1976,6 +2019,7 @@ function OwnedIntakePanel({
             }
             {...actionPendingProps(busy)}
           >
+            <ControlIcon icon={pendingUpload ? RefreshCw : Upload} />
             <ActionPendingLabel pending={busy} pendingLabel="正在上传…">
               {pendingUpload
                 ? "重试同一次上传"
@@ -2015,6 +2059,7 @@ function OwnedIntakePanel({
                   requestAnimationFrame(() => fileInput.current?.focus());
                 }}
               >
+                <ControlIcon icon={Upload} />
                 继续上传资料
               </button>
               {onQueued && (
@@ -2025,6 +2070,7 @@ function OwnedIntakePanel({
                     onQueued(backgroundUpload?.intakeId ?? backgroundUploadId)
                   }
                 >
+                  <ControlIcon icon={List} />
                   进入处理队列页面
                 </button>
               )}
@@ -2100,6 +2146,7 @@ function OwnedIntakePanel({
                     文件已转入后台处理，关闭窗口不影响进度。稍后可在“处理队列”中查看。
                   </p>
                   <button type="button" onClick={onDismiss}>
+                    <ControlIcon icon={X} />
                     暂不处理，关闭面板
                   </button>
                 </div>
@@ -2167,12 +2214,13 @@ function OwnedIntakePanel({
                 }
                 onClick={() => void refresh()}
               >
+                <ControlIcon icon={RefreshCw} />
                 {recoveryOnly ? "更新处理状态" : "读取最新状态"}
               </button>
             )}
             {compactReview && (
-              <details className="intake-review-info">
-                <summary>识别与保存详情</summary>
+              <details className="intake-review-info" open>
+                <DisclosureSummary>识别与保存详情</DisclosureSummary>
                 {savedStatusDetails}
                 {!recoveryOnly &&
                   !confirmedExpired &&
@@ -2185,6 +2233,7 @@ function OwnedIntakePanel({
                       disabled={actionBusy}
                       onClick={() => void refresh()}
                     >
+                      <ControlIcon icon={RefreshCw} />
                       {recoveryOnly ? "更新处理状态" : "读取最新状态"}
                     </button>
                   )}
@@ -2192,8 +2241,8 @@ function OwnedIntakePanel({
             )}
           </div>
           {session.retainedEdits && (
-            <details className="intake-notice">
-              <summary>上一轮编辑副本（只读）</summary>
+            <details className="intake-notice" open>
+              <DisclosureSummary>上一轮编辑副本（只读）</DisclosureSummary>
               <p>
                 已保留旧编辑。新解析或新草稿需要重新核对；旧任务编号和依据不会自动套入。
               </p>
@@ -2270,8 +2319,8 @@ function OwnedIntakePanel({
                     </select>
                   </label>
                   {compactReview ? (
-                    <details className="intake-review-info intake-wide intake-academic-details">
-                      <summary>学年、学期与教学周</summary>
+                    <details className="intake-review-info intake-wide intake-academic-details" open>
+                      <DisclosureSummary>学年、学期与教学周</DisclosureSummary>
                       <div className="intake-fields">{academicFields}</div>
                     </details>
                   ) : (
@@ -2289,8 +2338,8 @@ function OwnedIntakePanel({
               )}
               {draft.warnings.length > 0 &&
                 (compactReview ? (
-                  <details className="intake-review-info">
-                    <summary>识别提示 · {draft.warnings.length} 条</summary>
+                  <details className="intake-review-info" open>
+                    <DisclosureSummary>识别提示 · {draft.warnings.length} 条</DisclosureSummary>
                     <ul className="intake-warnings">
                       {draft.warnings.map((warning, index) => (
                         <li key={index}>{warning}</li>
@@ -2443,6 +2492,7 @@ function OwnedIntakePanel({
                   render((value) => value + 1);
                 }}
               >
+                <ControlIcon icon={Pencil} />
                 保留修改，继续编辑
               </button>
             </div>
@@ -2462,6 +2512,7 @@ function OwnedIntakePanel({
                   type="button"
                   onClick={() => onPractice(session.receipt!.materialVersionId)}
                 >
+                  <ControlIcon icon={ClipboardCheck} />
                   开始这份资料的练习
                 </button>
               )}
@@ -2477,6 +2528,7 @@ function OwnedIntakePanel({
                     )
                   }
                 >
+                  <ControlIcon icon={FileText} />
                   查看这份归档资料
                 </button>
               )}
@@ -2495,6 +2547,7 @@ function OwnedIntakePanel({
                   if (!inProgress.current) onStartNew?.();
                 }}
               >
+                <ControlIcon icon={Upload} />
                 上传另一份资料
               </button>
             </div>
@@ -2507,8 +2560,8 @@ function OwnedIntakePanel({
 
 function Evidence({ evidence }: { evidence: Classification["evidence"] }) {
   return (
-    <details className="intake-evidence">
-      <summary>查看材料依据</summary>
+    <details className="intake-evidence" open>
+      <DisclosureSummary>查看材料依据</DisclosureSummary>
       {evidence.map((source, index) => (
         <blockquote key={index}>
           <span>
