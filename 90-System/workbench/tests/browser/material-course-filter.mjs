@@ -226,11 +226,13 @@ const server = http.createServer(async (req, res) => {
         : [],
       ...(url.searchParams.has("page") ? { nextCursor: null } : {}),
     });
-  if (url.pathname === "/api/local/v2/materials/lifecycle")
+  if (url.pathname === "/api/local/v2/materials/lifecycle") {
+    if (scenario === "/delete-hang") return new Promise(() => {});
     return json({
       contractVersion: "unnc-stage2-v1",
       lifecycle: lifecycle(url.searchParams.get("materialVersionId"), scenario),
     });
+  }
   if (
     url.pathname === "/api/local/v2/materials/initial-questions" &&
     (scenario.startsWith("/delete-understanding") ||
@@ -702,7 +704,9 @@ test("a read failure is distinct from empty; retry reads the list without upload
     await f.page.getByRole("alert").waitFor();
     assert.equal(
       await f.page
-        .getByRole("status").filter({ hasText: "这个课程还没有资料" }).first()
+        .getByRole("status")
+        .filter({ hasText: "这个课程还没有资料" })
+        .first()
         .count(),
       0,
     );
@@ -724,7 +728,9 @@ test("a read failure is distinct from empty; retry reads the list without upload
   const empty = await open("empty");
   try {
     await empty.page
-      .getByRole("status").filter({ hasText: "这个课程还没有资料" }).first()
+      .getByRole("status")
+      .filter({ hasText: "这个课程还没有资料" })
+      .first()
       .waitFor();
     assert.equal(await empty.page.getByRole("alert").count(), 0);
   } finally {
@@ -794,13 +800,7 @@ test("ten rows per page, boundary controls, retained page and immediate fixed mo
       await card
         .locator(".material-fixed-actions button,.material-fixed-actions a")
         .allTextContents(),
-      [
-        "打开资料",
-        "去练习",
-        "去精细追问",
-        "查看相关练习记录",
-        "生成练习题",
-      ],
+      ["打开资料", "去练习", "去精细追问", "查看相关练习记录", "生成练习题"],
     );
     assert.ok((await card.textContent()).includes("2026/10/17"));
     assert.ok(
@@ -845,7 +845,11 @@ test("ten rows per page, boundary controls, retained page and immediate fixed mo
       materialVersionId: "aaaaaaaa-aaaa-4aaa-8aaa-000000000021",
     });
     await page.evaluate((course) => window.__course(course), B);
-    await page.getByRole("status").filter({ hasText: "这个课程还没有资料" }).first().waitFor();
+    await page
+      .getByRole("status")
+      .filter({ hasText: "这个课程还没有资料" })
+      .first()
+      .waitFor();
     await page.evaluate((course) => window.__course(course), A);
     await list
       .getByRole("button", { name: "Lecture 1.pdf", exact: true })
@@ -1135,17 +1139,29 @@ test("compact delete: one accurate confirmation, double clicks send one operatio
     await card.waitFor({ state: "detached" });
     assert.equal(confirmations, 2, "one cancel plus one confirmed action");
     assert.equal(mutations.length - before, 1);
-    await page.getByRole("status").filter({ hasText: "这个课程还没有资料" }).first().waitFor();
+    await page
+      .getByRole("status")
+      .filter({ hasText: "这个课程还没有资料" })
+      .first()
+      .waitFor();
     await page.evaluate(() => window.__visible(false));
     await page.getByText("其他页面", { exact: true }).waitFor();
     await page.evaluate(() => window.__visible(true));
-    await page.getByRole("status").filter({ hasText: "这个课程还没有资料" }).first().waitFor();
+    await page
+      .getByRole("status")
+      .filter({ hasText: "这个课程还没有资料" })
+      .first()
+      .waitFor();
     await page.evaluate((course) => window.__course(course), B);
     await page
       .getByRole("button", { name: "A-misleading-name.pdf", exact: true })
       .waitFor();
     await page.evaluate((course) => window.__course(course), A);
-    await page.getByRole("status").filter({ hasText: "这个课程还没有资料" }).first().waitFor();
+    await page
+      .getByRole("status")
+      .filter({ hasText: "这个课程还没有资料" })
+      .first()
+      .waitFor();
     assert.deepEqual(f.errors, []);
     assert.deepEqual(f.external, []);
   } finally {
@@ -1273,8 +1289,31 @@ test("compact delete: conflict readback sends no replacement, fresh consent star
   }
 });
 
-test("compact delete: unknown impact blocks deletion and supports read-only refresh", async () => {
+test("compact delete: unknown impact still allows deletion without a lock", async () => {
   const f = await open("delete-unknown");
+  try {
+    const { page } = f;
+    const { card, remove } = await deleteCard(f);
+    assert.equal(await remove.locator(".material-delete-lock").count(), 0);
+    assert.equal(await remove.isDisabled(), false);
+    page.once("dialog", async (dialog) => {
+      assert.match(dialog.message(), /隐藏关联练习题/);
+      assert.doesNotMatch(dialog.message(), /隐藏 null/);
+      await dialog.dismiss();
+    });
+    const before = mutations.length;
+    await remove.click();
+    assert.equal(mutations.length, before);
+    assert.ok(await card.isVisible());
+    assert.deepEqual(f.errors, []);
+  } finally {
+    await f.context.close();
+  }
+});
+
+test("compact delete: hung lifecycle check times out with a retry, not a lock wait", async () => {
+  const f = await open("delete-hang");
+  const before = mutations.length;
   try {
     const { page } = f;
     await page
@@ -1285,33 +1324,39 @@ test("compact delete: unknown impact blocks deletion and supports read-only refr
       .getByRole("button", { name: "B-misleading-name.pdf", exact: true })
       .click();
     const card = page.getByRole("dialog");
-    const refresh = card
+    const remove = card.getByRole("button", { name: "删除资料", exact: true });
+    await remove.waitFor();
+    await card.getByText("正在确认能否删除…", { exact: true }).waitFor();
+    assert.equal(await remove.locator(".material-delete-lock").count(), 0);
+    assert.ok(await remove.isDisabled());
+    await card
+      .getByText("资料状态确认超时，请重试。", { exact: true })
+      .waitFor({ timeout: 8000 });
+    const retry = card
       .locator(".material-lifecycle-action")
-      .getByRole("button", {
-        name: "重试",
-        exact: true,
-      });
-    await refresh.waitFor();
-    assert.ok(
-      await card
-        .getByRole("button", { name: "删除资料", exact: true })
-        .isDisabled(),
-    );
-    const before = mutations.length;
-    const read = page.waitForResponse(
-      (response) =>
-        new URL(response.url()).pathname ===
-          "/api/local/v2/materials/lifecycle" &&
-        response.request().method() === "GET",
-    );
-    await refresh.click();
-    await read;
+      .getByRole("button", { name: "重试", exact: true });
+    await retry.waitFor();
+    assert.ok(await retry.isEnabled());
     assert.equal(mutations.length, before);
-    assert.ok(
-      await card
-        .getByRole("button", { name: "删除资料", exact: true })
-        .isDisabled(),
-    );
+    assert.deepEqual(f.errors, []);
+  } finally {
+    await f.context.close();
+  }
+});
+
+test("compact delete: confirmed delete shows 正在删除 then success", async () => {
+  const f = await open("delete-progress");
+  try {
+    const { page } = f;
+    const { remove } = await deleteCard(f);
+    page.once("dialog", (dialog) => dialog.accept());
+    await remove.click();
+    await page.getByRole("status").filter({ hasText: "正在删除…" }).waitFor();
+    await page
+      .getByRole("status")
+      .filter({ hasText: "这个课程还没有资料" })
+      .first()
+      .waitFor();
     assert.deepEqual(f.errors, []);
   } finally {
     await f.context.close();
@@ -1452,10 +1497,7 @@ test("empty understanding source opens preparation for the same material", async
       .getByRole("button", { name: "去补识别或生成练习题", exact: true })
       .click();
     await f.page.getByText("为这份资料生成练习题", { exact: true }).waitFor();
-    assert.equal(
-      await f.page.evaluate(() => window.__practice),
-      undefined,
-    );
+    assert.equal(await f.page.evaluate(() => window.__practice), undefined);
     assert.deepEqual(f.external, []);
     assert.deepEqual(f.errors, []);
   } finally {

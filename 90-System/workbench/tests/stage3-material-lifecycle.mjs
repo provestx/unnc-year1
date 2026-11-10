@@ -864,3 +864,27 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(f.objects.size, 3);
   });
 }
+
+test("lifecycle read does not wait on hanging initialQuestions fallback", async (t) => {
+  const f = await fixture(t, "SQLite");
+  let started = false;
+  const service = new f.MaterialLifecycleService({
+    db: f.DB,
+    identity: f.instance.access.identity,
+    storage: f.storage,
+    now: () => new Date(),
+    initialQuestions: async () => {
+      started = true;
+      await new Promise(() => {});
+    },
+  });
+  const view = await Promise.race([
+    service.read(f.principal, f.materialVersionId),
+    new Promise((_, reject) =>
+      setTimeout(() => reject(new Error("lifecycle read hung")), 1000),
+    ),
+  ]);
+  assert.equal(view.state, "active");
+  assert.equal(view.affectedQuestionCount, null);
+  assert.equal(started, false);
+});
