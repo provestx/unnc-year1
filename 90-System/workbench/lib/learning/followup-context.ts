@@ -24,8 +24,9 @@ export const sameFollowupBasis = (
   left.sessionId === right.sessionId &&
   left.answerId === right.answerId;
 
-// Display context comes only from a validated, authenticated session read. This
-// does not grant availability: the existing open endpoint performs that check.
+// Display context comes only from a validated, authenticated owner session row.
+// The dedicated followup-context read does not re-resolve originals or call a
+// model. This does not grant availability: open still performs that check.
 export function followupContext(
   parent: LearningSession,
   basis: FollowupBasis,

@@ -30,6 +30,7 @@ import {
   type FollowupHistoryCursor,
 } from "./domain";
 import { canonical, requestHash } from "../intake/primitives";
+import type { FollowupContext } from "./followup-context";
 import {
   boundedLearningJson,
   LEARNING_DEFAULT_RESPONSE_MAX_BYTES,
@@ -194,6 +195,16 @@ export const practiceRemainingSchema = z
   })
   .strict();
 export type PracticeRemaining = z.infer<typeof practiceRemainingSchema>;
+const followupDisplaySchema = z
+  .object({
+    basis: guidedBasisSchema,
+    question: z.string().min(1).max(8000),
+    answer: z.string().max(8000),
+    feedback: z.string().min(1).max(2000),
+    prompt: z.string().min(1).max(4000),
+    candidate: followupCandidateSchema.nullable(),
+  })
+  .strict();
 const envelope = {
   contractVersion: z.literal(CONTRACT_VERSION),
   remaining: practiceRemainingSchema.nullable().optional(),
@@ -422,39 +433,50 @@ export function createLearningClient(options: {
     // Material initial-question reads do not carry quota and must not suppress
     // a concurrent history/session quota update.
     const read = path.startsWith("learning/") ? ++remainingRead : 0;
-    const response = await send("/api/local/v2/" + path, {
-      credentials: "same-origin",
-      cache: "no-store",
-      signal,
-      ...(path === "learning/history" || path.startsWith("learning/history?")
-        ? {
-            headers: {
-              "X-Learning-History": understandingHistory
-                ? "understanding-summary"
-                : "summary",
-              "X-Learning-Continuation": "1",
-            },
-          }
-        : {}),
-      ...(body === undefined
-        ? {}
-        : {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "X-Workbench-CSRF": options.csrfToken,
-              "X-Guided-Answer-Contract": "2",
-              ...(includeSession ? { "X-Learning-Readback": "session" } : {}),
-              ...(backgroundGrade
-                ? { "X-Learning-Execution": "background" }
-                : {}),
-            },
-            body: JSON.stringify({
-              contractVersion: CONTRACT_VERSION,
-              ...(body as object),
+    let response: Response;
+    try {
+      response = await send("/api/local/v2/" + path, {
+        credentials: "same-origin",
+        cache: "no-store",
+        signal,
+        ...(path === "learning/history" || path.startsWith("learning/history?")
+          ? {
+              headers: {
+                "X-Learning-History": understandingHistory
+                  ? "understanding-summary"
+                  : "summary",
+                "X-Learning-Continuation": "1",
+              },
+            }
+          : {}),
+        ...(body === undefined
+          ? {}
+          : {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "X-Workbench-CSRF": options.csrfToken,
+                "X-Guided-Answer-Contract": "2",
+                ...(includeSession ? { "X-Learning-Readback": "session" } : {}),
+                ...(backgroundGrade
+                  ? { "X-Learning-Execution": "background" }
+                  : {}),
+              },
+              body: JSON.stringify({
+                contractVersion: CONTRACT_VERSION,
+                ...(body as object),
+              }),
             }),
-          }),
-    });
+      });
+    } catch (error) {
+      if (
+        signal.aborted ||
+        (error instanceof DOMException &&
+          (error.name === "AbortError" || error.name === "TimeoutError"))
+      )
+        throw new LearningClientError("ABORTED");
+      throw error;
+    }
     let value: unknown;
     try {
       value = await boundedJson(
@@ -773,6 +795,36 @@ export function createLearningClient(options: {
       )
         throw invalid();
       return parsed.data;
+    },
+    async readFollowupContext(
+      sessionId: string,
+      answerId: string,
+      readSignal?: AbortSignal,
+    ): Promise<FollowupContext | null> {
+      uuid.parse(sessionId);
+      uuid.parse(answerId);
+      const parsed = z
+        .object({
+          ...envelope,
+          context: followupDisplaySchema.nullable(),
+        })
+        .strict()
+        .safeParse(
+          await request(
+            "learning/followup-context?sessionId=" +
+              encodeURIComponent(sessionId) +
+              "&answerId=" +
+              encodeURIComponent(answerId),
+            undefined,
+            LEARNING_DEFAULT_RESPONSE_MAX_BYTES,
+            false,
+            false,
+            false,
+            readSignal,
+          ),
+        );
+      if (!parsed.success) throw invalid();
+      return parsed.data.context;
     },
     async session(
       sessionId: string,

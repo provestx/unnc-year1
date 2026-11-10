@@ -199,6 +199,8 @@ const server = http.createServer((req, res) => {
       history: [],
       ...(url.searchParams.has("followupPage") ? { nextCursor: null } : {}),
     });
+  if (url.pathname.endsWith("/followup-context"))
+    return json({ contractVersion: "unnc-stage2-v1", context: null });
   if (url.pathname.endsWith("/followups"))
     return json({
       contractVersion: "unnc-stage2-v1",

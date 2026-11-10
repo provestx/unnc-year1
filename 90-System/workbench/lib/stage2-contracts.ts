@@ -352,6 +352,7 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
   },
   ...[
     "session",
+    "followup-context",
     "history",
     "followups",
     "monitor",
