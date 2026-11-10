@@ -9,6 +9,7 @@ import { reviewOperationId } from "../../lib/learning/review-identity";
 import { uuid } from "../../lib/stage2-contracts";
 import { createLearningClient } from "../../lib/learning/client";
 import { boundedLearningJson } from "../../lib/learning/response-capacity";
+import { reviewStartFailureMessage } from "../../lib/learning/review-start-error";
 
 const savedOpenSchema = z
   .object({
@@ -155,15 +156,7 @@ export function useStartReview({
       else await run();
     } catch (cause) {
       if (!controller.signal.aborted)
-        setError(
-          cause instanceof Error && cause.message === "ARCHIVED_REVIEW"
-            ? "这次复习已归档，请在练习记录中恢复后继续。"
-            : cause instanceof Error &&
-                (cause.message === "STALE_REVIEW" ||
-                  ("code" in cause && cause.code === "REVISION_CONFLICT"))
-              ? "复习安排已变化，请刷新后重新选择。"
-              : "复习暂未开启，请重试。资料更新或不可用时，请重新选择课程资料。",
-        );
+        setError(reviewStartFailureMessage(cause));
     } finally {
       if (request.current === controller) {
         request.current = null;

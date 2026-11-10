@@ -252,6 +252,7 @@ export class PrivateLearningService {
     from: string,
     to: string,
     internal = false,
+    focus?: { sessionId: string; answerId: string },
   ) {
     if (!validCalendarRange(from, to, internal ? 366 : 61))
       throw new LearningError("INVALID_INPUT", 422);
@@ -387,16 +388,24 @@ export class PrivateLearningService {
         return { key, rows, date: "9999-12-31", priority: 3 };
       }
     };
-    const entries = [...groups]
+    const orderedGroups = [...groups]
       .map(preliminary)
       .sort(
         (a, b) =>
           a.date.localeCompare(b.date) ||
           a.priority - b.priority ||
           a.key.localeCompare(b.key),
-      )
-      .slice(0, 200)
-      .map(({ key, rows }) => [key, rows] as const);
+      );
+    const selected = focus
+      ? orderedGroups.filter(({ rows }) =>
+          rows.some(
+            (row) =>
+              row.sessionId === focus.sessionId &&
+              row.answerId === focus.answerId,
+          ),
+        )
+      : orderedGroups.slice(0, 200);
+    const entries = selected.map(({ key, rows }) => [key, rows] as const);
     let cursor = 0;
     await Promise.all(
       Array.from({ length: Math.min(4, entries.length) }, async () => {
@@ -1835,7 +1844,10 @@ export class PrivateLearningService {
     const end = new Date(Date.parse(today + "T00:00:00Z") + 61 * 86400000)
       .toISOString()
       .slice(0, 10);
-    const plan = await this.readReviewPlan(principal, today, end, true);
+    const plan = await this.readReviewPlan(principal, today, end, true, {
+      sessionId,
+      answerId,
+    });
     const active = plan.reviews.find(
       (item) => item.sessionId === sessionId && item.answerId === answerId,
     );

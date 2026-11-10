@@ -6,6 +6,9 @@ import { StudyText } from "../../components/StudyText";
 import { InlinePending } from "../../components/inline-pending";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useActionPending } from "../../hooks/use-action-pending";
+import { ActionPendingLabel } from "../../components/action-control";
+import { actionPendingProps } from "../../lib/action-feedback";
 import { uuid, type TrustedPrincipal } from "../../lib/stage2-contracts";
 import {
   canUsePrivateLearning,
@@ -238,6 +241,7 @@ export function GradingReportPage({
     {},
   );
   const accountId = principal.kind === "account" ? principal.accountId : "";
+  const nextRound = useActionPending();
   const archives = usePracticeArchive(accountId, csrfToken);
   const archive = archives.items.get(sessionId);
   const eligible =
@@ -911,9 +915,22 @@ export function GradingReportPage({
                           : "report-action-primary"
                       }
                       type="button"
-                      onClick={() => onPractice!(report.materialVersionId!)}
+                      disabled={nextRound.pending}
+                      {...actionPendingProps(
+                        nextRound.pendingKey === "next-round",
+                      )}
+                      onClick={() =>
+                        void nextRound.run(async () => {
+                          onPractice!(report.materialVersionId!);
+                        }, "next-round")
+                      }
                     >
-                      开始新一轮练习
+                      <ActionPendingLabel
+                        pending={nextRound.pendingKey === "next-round"}
+                        pendingLabel="正在开始新一轮…"
+                      >
+                        开始新一轮练习
+                      </ActionPendingLabel>
                     </button>
                   )}
                   {report.materialVersionId && onMaterial && (

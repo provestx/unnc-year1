@@ -16,6 +16,7 @@ import {
 import { beginPending } from "../../hooks/use-action-pending";
 import { ActionPendingLabel } from "../../components/action-control";
 import { actionPendingProps } from "../../lib/action-feedback";
+import { useStartReview } from "./useStartReview";
 import {
   uuid,
   type InitialQuestionSet,
@@ -79,6 +80,7 @@ type Props = {
   presentation?: "inline" | "practice" | "history";
   practiceSessionId?: string;
   practiceRequestId?: number;
+  reviewStartBasis?: FollowupBasis;
   suspended?: boolean;
   onContinue?: (sessionId: string, mode?: RecallMode) => void;
   onViewReport?: (sessionId: string, operationId?: string) => void;
@@ -132,6 +134,7 @@ function BoundPrivateLearningPanel({
   presentation = "inline",
   practiceSessionId,
   practiceRequestId = 0,
+  reviewStartBasis,
   suspended = false,
   onContinue,
   onViewReport,
@@ -352,6 +355,40 @@ function BoundPrivateLearningPanel({
   );
   const [questionId, setQuestionId] = useState("");
   const [answer, setAnswer] = useState("");
+  const startedReview = useRef("");
+  const {
+    startReview,
+    busy: reviewOpening,
+    error: startReviewError,
+  } = useStartReview({
+    accountId,
+    csrfToken,
+    onOpen: (sessionId) => onSessionOpen?.(sessionId),
+  });
+  useEffect(() => {
+    if (
+      !reviewStartBasis ||
+      practiceSessionId ||
+      suspended ||
+      presentation !== "practice"
+    )
+      return;
+    const key = `${practiceRequestId}:${reviewStartBasis.sessionId}:${reviewStartBasis.answerId}`;
+    if (startedReview.current === key) return;
+    startedReview.current = key;
+    void startReview(reviewStartBasis.sessionId, reviewStartBasis.answerId);
+  }, [
+    practiceRequestId,
+    practiceSessionId,
+    presentation,
+    reviewStartBasis,
+    suspended,
+  ]);
+  const openingReview =
+    Boolean(reviewStartBasis) &&
+    presentation === "practice" &&
+    !practiceSessionId &&
+    !session;
   const [busy, setBusy] = useState(false);
   const [writing, setWriting] = useState(false);
   const [pending, setPending] = useState(false);
@@ -1427,6 +1464,7 @@ function BoundPrivateLearningPanel({
     preparationManaged &&
     !historyOnly &&
     !practiceSessionId &&
+    !reviewStartBasis &&
     !error &&
     !initial?.questions.length &&
     !session &&
@@ -1518,7 +1556,39 @@ function BoundPrivateLearningPanel({
           </>
         )}
       </details>
-      {error && <p role="alert">{error}</p>}
+      {openingReview && (
+        <ContentLoading
+          label={
+            reviewOpening ? "正在开启复习，题目仍在后台核对…" : "正在准备复习…"
+          }
+          rows={3}
+          onRetry={
+            startReviewError && reviewStartBasis
+              ? () =>
+                  void startReview(
+                    reviewStartBasis.sessionId,
+                    reviewStartBasis.answerId,
+                  )
+              : undefined
+          }
+        />
+      )}
+      {(error || startReviewError) && (
+        <p role="alert">{startReviewError || error}</p>
+      )}
+      {startReviewError && reviewStartBasis && (
+        <button
+          type="button"
+          onClick={() =>
+            void startReview(
+              reviewStartBasis.sessionId,
+              reviewStartBasis.answerId,
+            )
+          }
+        >
+          重试开启复习
+        </button>
+      )}
       {sessionReadRecovery}
       {!historyOnly && historyError && <p role="alert">{historyError}</p>}
       {notice && <p role="status">{notice}</p>}

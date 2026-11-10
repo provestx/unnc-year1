@@ -951,11 +951,23 @@ export function TodayCalendar({
                 )}
                 onClick={() => firstReview && onReview(firstReview)}
               >
-                {firstReview?.scheduled
-                  ? "继续复测"
-                  : firstReview?.attemptOpen
-                    ? "继续"
-                    : "开始复习"}
+                <ActionPendingLabel
+                  pending={Boolean(
+                    firstReview &&
+                    reviewPendingKey ===
+                      reviewActionKey(
+                        firstReview.sessionId,
+                        firstReview.answerId,
+                      ),
+                  )}
+                  pendingLabel="正在开启复习…"
+                >
+                  {firstReview?.scheduled
+                    ? "继续复测"
+                    : firstReview?.attemptOpen
+                      ? "继续"
+                      : "开始复习"}
+                </ActionPendingLabel>
               </button>
               <ul className="calendar-items calendar-review-cards">
                 {reviews.map((item) => (
@@ -975,6 +987,10 @@ export function TodayCalendar({
                         item.legacyStatus === "previous" ||
                         item.legacyStatus === "uncertain"
                       }
+                      {...actionPendingProps(
+                        reviewPendingKey ===
+                          reviewActionKey(item.sessionId, item.answerId),
+                      )}
                       onClick={() => onReview(item)}
                     >
                       {reviewTarget?.sessionId === item.sessionId &&
@@ -982,11 +998,19 @@ export function TodayCalendar({
                           <span>目标复习</span>
                         )}
                       <span className="calendar-review-label">
-                        {item.scheduled
-                          ? "继续复测"
-                          : item.attemptOpen
-                            ? "继续"
-                            : "复习建议"}
+                        <ActionPendingLabel
+                          pending={
+                            reviewPendingKey ===
+                            reviewActionKey(item.sessionId, item.answerId)
+                          }
+                          pendingLabel="正在开启…"
+                        >
+                          {item.scheduled
+                            ? "继续复测"
+                            : item.attemptOpen
+                              ? "继续"
+                              : "复习建议"}
+                        </ActionPendingLabel>
                       </span>
                       <strong>{item.title}</strong>
                       <span>

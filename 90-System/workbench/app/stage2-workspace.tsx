@@ -173,6 +173,7 @@ type WorkspaceProps = {
   onPracticeHistory?: () => void;
   practiceSessionId?: string;
   practiceRequestId?: number;
+  reviewStartBasis?: FollowupBasis;
   practiceMaterialVersionId?: string;
   practiceCourseId?: string;
   onPracticeCourseChange?: (courseId: string) => boolean;
@@ -254,6 +255,7 @@ function WorkspaceSession({
   onPracticeHistory,
   practiceSessionId,
   practiceRequestId = 0,
+  reviewStartBasis,
   practiceMaterialVersionId,
   practiceCourseId,
   onPracticeCourseChange,
@@ -293,6 +295,7 @@ function WorkspaceSession({
     practiceSessionId ||
     practiceMaterialVersionId ||
     followupBasis ||
+    reviewStartBasis ||
     invalidFollowupTarget,
   );
   const practiceRoot =
@@ -2658,6 +2661,7 @@ function WorkspaceSession({
                 mode={learningMode}
                 presentation={presentation === "inline" ? "inline" : "practice"}
                 practiceSessionId={recallSession}
+                reviewStartBasis={reviewStartBasis}
                 practiceRequestId={
                   publicRecallTarget
                     ? practiceRequestId

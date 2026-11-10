@@ -5,6 +5,7 @@ import { z } from "zod";
 import { boundedLearningJson } from "../../lib/learning/response-capacity";
 import { locationDefaults, locationHref } from "../../lib/workbench-state.mjs";
 import { useStartReview } from "./useStartReview";
+import { ActionPendingLabel } from "../../components/action-control";
 import { actionPendingProps, reviewActionKey } from "../../lib/action-feedback";
 
 const itemSchema = z.object({
@@ -76,7 +77,9 @@ function ReviewRow({
         {...actionPendingProps(pending)}
         onClick={() => void startReview(item.sessionId, item.answerId)}
       >
-        {action}
+        <ActionPendingLabel pending={pending} pendingLabel="正在开启复习…">
+          {action}
+        </ActionPendingLabel>
       </button>
     </li>
   );

@@ -128,6 +128,50 @@ test("review plan loads a verified snapshot once per material version, not once 
   assert.equal(snapshotReads, 1);
 });
 
+test("reviewTarget only verifies the focused question group", async (t) => {
+  const f = await setup(t);
+  const first = await answered(f, f.alice, "SYN-Q1", ["SYN-Q1"]);
+  const second = await answered(f, f.alice, "SYN-Q2", ["SYN-Q2"]);
+  const s1 = await f.service.readSession(f.alice, first.sessionId);
+  const s2 = await f.service.readSession(f.alice, second.sessionId);
+  await f.service.saveAnswer(f.alice, {
+    ...mutation(s1),
+    questionId: "SYN-Q1",
+    answer: "",
+    answerKind: "dont_know",
+    draft: true,
+  });
+  await f.service.saveAnswer(f.alice, {
+    ...mutation(s2),
+    questionId: "SYN-Q2",
+    answer: "",
+    answerKind: "dont_know",
+    draft: true,
+  });
+  const live = f.dependencies.materials;
+  const seen = [];
+  live.learningSourceSnapshot = async (principal, id) => {
+    seen.push(id);
+    if (seen.length > 2)
+      throw new Error("reviewTarget loaded another group's source");
+    return {
+      availability: await live.availability(principal, id),
+      initialQuestions: await live.initialQuestions(principal, id),
+      understandingQuestions: null,
+      title: "Synthetic",
+      qualificationRevision: null,
+    };
+  };
+  const session = await f.service.readSession(f.alice, first.sessionId);
+  const answerId = session.answers.at(-1).answerId;
+  seen.length = 0;
+  assert.deepEqual(
+    await f.service.reviewTarget(f.alice, session.sessionId, answerId),
+    { ...selection, questionIds: ["SYN-Q1"] },
+  );
+  assert.ok(seen.length >= 1 && seen.length <= 2);
+});
+
 test("review plan and reviewTarget still open when metadata and snapshot both verify", async (t) => {
   const f = await setup(t);
   const text = await answered(f);

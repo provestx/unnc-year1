@@ -330,6 +330,7 @@ function WorkbenchContent() {
     mode: RecallMode;
     sessionId?: string;
     materialVersionId?: string;
+    reviewBasis?: { sessionId: string; answerId: string };
   } | null>(null);
   const uploadDialogId = useId();
   const [uploadChooserScope, setUploadChooserScope] = useState<string | null>(
@@ -1182,6 +1183,26 @@ function WorkbenchContent() {
       mode,
       sessionId,
       materialVersionId,
+    }));
+  }
+  function openNativeReview(basis: { sessionId: string; answerId: string }) {
+    if (
+      !navigate({
+        view: "practice",
+        mode: "recall",
+        psid: "",
+        mid: "",
+        pbsid: "",
+        pbaid: "",
+        pbinvalid: false,
+      })
+    )
+      return;
+    setNativeLearningTarget((previous) => ({
+      scope: stage2ScopeKey,
+      sequence: (previous?.sequence ?? 0) + 1,
+      mode: "recall",
+      reviewBasis: basis,
     }));
   }
   function openNativeMaterial(materialVersionId: string, courseId?: string) {
@@ -3007,6 +3028,9 @@ function WorkbenchContent() {
                                 true,
                               )
                             }
+                            onReviewStart={(sessionId, answerId) =>
+                              openNativeReview({ sessionId, answerId })
+                            }
                           />
                         ) : undefined
                       }
@@ -3253,6 +3277,11 @@ function WorkbenchContent() {
                             : undefined
                         }
                         practiceSessionId={location.psid || undefined}
+                        reviewStartBasis={
+                          nativeLearningTarget?.scope === stage2ScopeKey
+                            ? nativeLearningTarget.reviewBasis
+                            : undefined
+                        }
                         invalidFollowupTarget={location.pbinvalid}
                         followupBasis={
                           location.pbsid && location.pbaid
