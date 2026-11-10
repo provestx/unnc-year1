@@ -1,6 +1,7 @@
 import { storedRecallModeSchema } from "./legacy-mode";
 import type { Answer, LearningSession } from "./domain";
 import { gradeSchema, gradeFailureSchema, type ValidatedGrade } from "./domain";
+import { recoverEncodedGradeDisplay } from "./decode-grade-json";
 import { z } from "zod";
 import { uuid, sourceUnitSchema } from "../stage2-contracts";
 
@@ -162,6 +163,7 @@ export function cachedGradingReport(
   return value;
 }
 export function gradingReport(session: LearningSession): GradingReport {
+  session = recoverEncodedGradeDisplay(session);
   const answersByQuestion = new Map<string, LearningSession["answers"]>();
   for (const answer of session.answers) {
     const answers = answersByQuestion.get(answer.questionId) ?? [];

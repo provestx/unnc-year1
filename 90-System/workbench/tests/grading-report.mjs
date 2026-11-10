@@ -19,6 +19,8 @@ import {
   code,
   syntheticGrade,
   initialSet,
+  materialId,
+  setId,
   mutation,
   op,
 } from "./stage3-learning-fixture.mjs";
@@ -189,6 +191,126 @@ test("legacy grades remain readable and missing feedback stays missing; cache re
   });
   assert.equal(cache["7"].revision, "new");
 });
+test("read path unwraps a stored DeepSeek string-wrapped grade without writing", () => {
+  const stamp = "2026-11-10T12:00:00.000Z";
+  const option = (afterDays, reason) => ({
+    afterDays,
+    localTime: "19:00",
+    durationMinutes: 10,
+    reason,
+  });
+  const questions = [
+    {
+      questionId: "PRIVATE-32d7826631cadce5-1",
+      prompt: "说出互动项目。",
+      sources: [{ page: 1, excerptHash: "1".repeat(64), unit: "page" }],
+    },
+    {
+      questionId: "PRIVATE-32d7826631cadce5-2",
+      prompt: "说出第二问。",
+      sources: [{ page: 2, excerptHash: "2".repeat(64), unit: "page" }],
+    },
+    {
+      questionId: "PRIVATE-32d7826631cadce5-3",
+      prompt: "说出第三问。",
+      sources: [{ page: 3, excerptHash: "3".repeat(64), unit: "page" }],
+    },
+  ];
+  const items = questions.map((question, index) => ({
+    answerId: [
+      "46109010-47d9-4935-a739-1b1c9a1cea26",
+      "56109010-47d9-4935-a739-1b1c9a1cea26",
+      "66109010-47d9-4935-a739-1b1c9a1cea26",
+    ][index],
+    questionId: question.questionId,
+    verdict: "incorrect",
+    errorKind: "core",
+    feedback:
+      index === 0 ? "答案“sad1”未回答题目……" : `第${index + 1}题未抓住要点。`,
+    nextPrompt:
+      index === 0
+        ? "请说出该摆摊活动用于互动的三类项目名称。"
+        : `请用资料回答第${index + 1}问。`,
+    report: {
+      missingPoints: ["三类互动项目名称"],
+      allPoints: ["摆摊活动用于互动的三类项目名称"],
+      review: {
+        options: [
+          option(1, "先对照资料补全互动项目名称。"),
+          option(3, "隔几天再用自己的话复述三类项目。"),
+        ],
+      },
+    },
+  }));
+  const wrapped = JSON.stringify(
+    JSON.stringify({
+      schemaVersion: "unnc-private-grade-v1",
+      items,
+    }),
+  );
+  const answers = items.map((item, index) => ({
+    answerId: item.answerId,
+    questionId: item.questionId,
+    text: index === 0 ? "sad1" : "draft",
+    savedAt: stamp,
+    grade: null,
+  }));
+  const session = {
+    ownerId: "11111111-1111-4111-8111-111111111111",
+    sessionId: "22222222-2222-4222-8222-222222222222",
+    revision: "33333333-3333-4333-8333-333333333333",
+    source: {
+      selection: {
+        materialVersionId: materialId,
+        setId,
+        setRevision: initialSet.revision,
+        questionIds: questions.map((question) => question.questionId),
+      },
+      fingerprint: "a".repeat(64),
+      questions,
+    },
+    answers,
+    job: {
+      operationId: "44444444-4444-4444-8444-444444444444",
+      attemptId: "55555555-5555-4555-8555-555555555555",
+      requestHash: "b".repeat(64),
+      state: "complete",
+      answerIds: answers.map((answer) => answer.answerId),
+      delivery: "returned",
+      validatedGrade: {
+        schemaVersion: "unnc-private-grade-v1",
+        items: [],
+        failures: answers.map(({ answerId, questionId }) => ({
+          answerId,
+          questionId,
+          reason: "missing",
+        })),
+        formatUnmatched: { raw: wrapped, truncated: false },
+      },
+    },
+    state: "active",
+    createdAt: stamp,
+    updatedAt: stamp,
+    archivedAt: null,
+    retentionUntil: null,
+  };
+  const report = gradingReport(session);
+  assert.equal(session.answers[0].grade, null);
+  assert.equal(session.job.validatedGrade.items.length, 0);
+  assert.equal(report.formatUnmatched, undefined);
+  assert.equal(report.failures, undefined);
+  assert.equal(
+    reportedAnswer(report.questions[0]).grade.feedback,
+    "答案“sad1”未回答题目……",
+  );
+  assert.equal(reportedAnswer(report.questions[0]).grade.verdict, "incorrect");
+  assert.equal(
+    reportedAnswer(report.questions[1]).grade.nextPrompt.includes("2"),
+    true,
+  );
+  assert.equal(reportedAnswer(report.questions[2]).grade.sources[0].page, 3);
+});
+
 test("report text remains bound to the submitted answer and isolates invalid or unsafe item fields", async () => {
   const answerId = op(),
     request = {
