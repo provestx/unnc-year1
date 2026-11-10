@@ -854,6 +854,13 @@ function BoundReadCache({
     };
     cache.setColdWarmScheduler(() => scheduleNavigationRead.current());
     const refreshVisibleQuietly = () => {
+      if (
+        document.documentElement.hasAttribute(
+          "data-workbench-session-hidden",
+        ) ||
+        (cache.accountId && workbenchAccountId() !== cache.accountId)
+      )
+        return;
       for (const [key, entry] of cache.memoryReads) {
         if (!entry.background || entry.pending || cache.blocked(key)) continue;
         if (

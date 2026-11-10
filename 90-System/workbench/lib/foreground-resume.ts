@@ -207,6 +207,29 @@ export function clearForegroundDraft(
   }
 }
 
+function storageKeys(store: Storage) {
+  if (typeof store.key === "function" && typeof store.length === "number")
+    return Array.from({ length: store.length }, (_, index) =>
+      store.key(index),
+    ).filter((key): key is string => Boolean(key));
+  return Object.keys(store);
+}
+
+export function clearForegroundSessionMemory(accountId?: string): void {
+  try {
+    const store = storage();
+    if (!store) return;
+    const prefixes = accountId
+      ? [`${PREFIX}draft:${accountId}:`, `${PREFIX}scroll:${accountId}:`]
+      : [PREFIX];
+    for (const key of storageKeys(store))
+      if (prefixes.some((prefix) => key.startsWith(prefix)))
+        store.removeItem(key);
+  } catch {
+    /* Optional per-tab memory cannot block sign-out. */
+  }
+}
+
 export function rememberForegroundScroll(
   accountId: string,
   href: string,

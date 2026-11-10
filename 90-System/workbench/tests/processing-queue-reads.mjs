@@ -191,7 +191,9 @@ test("terminal queues refresh on mount, visibility, and explicit user refresh", 
   const pollCleanup = f.effects[1]();
   assert.equal(f.listeners.has("resume"), true);
   f.context.document.visibilityState = "visible";
-  f.listeners.get("resume")();
+  f.listeners.get("resume")({ reason: "focus" });
+  assert.equal(f.requests.length, 1, "focus does not start another queue GET");
+  f.listeners.get("resume")({ reason: "visible" });
   assert.equal(f.requests.length, 2);
   f.requests[1].resolve(f.context.page);
   await tick();

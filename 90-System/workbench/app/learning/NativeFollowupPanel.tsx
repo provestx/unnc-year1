@@ -781,6 +781,7 @@ function BoundFollowupPanel({
       schedule();
     };
     const stopResume = subscribeForegroundResume((event) => {
+      if (event.reason === "focus") return;
       if (event.reason === "online" || event.visible) resumeRead();
     });
     timer = setTimeout(read, 1500);

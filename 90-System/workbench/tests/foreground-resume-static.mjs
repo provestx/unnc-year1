@@ -23,7 +23,7 @@ const skipDir = new Set([
   ".wrangler",
 ]);
 const listener =
-  /(?:\bwindow\.addEventListener\(\s*(['"])(focus|pageshow|online)\1|\bdocument\.addEventListener\(\s*(['"])(visibilitychange)\3)/g;
+  /\b(?:window|document|self|globalThis)\s*\.\s*addEventListener\s*\(\s*(['"])(focus|pageshow|online|visibilitychange)\1/g;
 const reload =
   /\blocation\.reload\s*\(|\bwindow\.location\.reload\s*\(|\brouter\.refresh\s*\(/;
 
@@ -49,7 +49,7 @@ function offenders() {
         found.push({
           file: relative,
           kind: "listener",
-          event: match[2] || match[4],
+          event: match[2],
         });
       }
     }
@@ -63,6 +63,26 @@ function offenders() {
   }
   return found;
 }
+
+test("the listener pattern catches window, document, self, and globalThis variants", () => {
+  const samples = [
+    [`window.addEventListener("visibilitychange", fn)`, "visibilitychange"],
+    [`document.addEventListener('focus', fn)`, "focus"],
+    [`self.addEventListener("pageshow", fn)`, "pageshow"],
+    [`globalThis.addEventListener("online", fn)`, "online"],
+    [
+      `window . addEventListener(\n  "visibilitychange", fn)`,
+      "visibilitychange",
+    ],
+  ];
+  for (const [source, event] of samples) {
+    listener.lastIndex = 0;
+    const match = listener.exec(source);
+    assert.equal(match?.[2], event, source);
+  }
+  listener.lastIndex = 0;
+  assert.equal(listener.exec(`document.addEventListener("focusin", fn)`), null);
+});
 
 test("app code cannot attach visibility/focus/pageshow/online listeners outside the shared resume bus", () => {
   const found = offenders().filter((item) => item.kind === "listener");

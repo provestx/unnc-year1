@@ -137,7 +137,8 @@ export function LegacyIntakeList({
       attributeFilter: [...privacyAttributes],
     });
     const stopResume = subscribeForegroundResume((event) => {
-      if (event.visible && !isBlocked()) void loadLatestRef.current?.();
+      if (event.reason === "focus" || !event.visible || isBlocked()) return;
+      void loadLatestRef.current?.();
     });
     return () => {
       stop();

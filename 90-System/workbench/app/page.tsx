@@ -1085,6 +1085,7 @@ function WorkbenchContent() {
     // new write gated until the old account's document has actually gone away.
     document.documentElement.dataset.workbenchRevalidating = "true";
     document.documentElement.dataset.workbenchSessionHidden = "true";
+    delete document.documentElement.dataset.workbenchAccount;
     confirmedSession.current = false;
     pendingWorkspace.current = null;
     confirmedWorkspace.current = null;
@@ -2159,20 +2160,27 @@ function WorkbenchContent() {
     const retry = () => validate();
     retrySessionValidation.current = retry;
     const stopResume = subscribeForegroundResume((event) => {
-      if (!event.visible && !event.persisted) return;
-      if (event.persisted) readSequence.current++;
+      if (event.persisted) {
+        readSequence.current++;
+        if (confirmedSession.current) void validate(true);
+        else
+          void validate().then(() => {
+            if (!sessionEnded.current) void refresh(false);
+          });
+        return;
+      }
+      if (!event.visible) return;
       if (
         validationController ||
         (!emailReturnPending.current &&
-          !event.persisted &&
           Date.now() - lastSessionValidation.current <
             SESSION_RECHECK_INTERVAL_MS)
       )
         return;
       emailReturnPending.current = false;
-      void validate(true);
-      if (event.persisted && confirmedSession.current && !sessionEnded.current)
-        void refresh(false);
+      // Confirmed identity stays on screen during the silent recheck. An
+      // unconfirmed or failed identity still conceals private content first.
+      void validate(confirmedSession.current);
     });
     void validate();
     const onReadMismatch = () => {

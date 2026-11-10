@@ -600,7 +600,8 @@ export function ProcessingQueue({
         void refresh(undefined, true);
       }, pollMs());
     };
-    const onVisible = () => {
+    const onVisible = (event?: { reason?: string }) => {
+      if (event?.reason === "focus") return;
       if (document.visibilityState === "visible") void refresh(undefined, true);
       arm();
     };

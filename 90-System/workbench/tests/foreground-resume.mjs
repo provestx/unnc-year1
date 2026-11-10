@@ -35,6 +35,10 @@ test("drafts and scroll restore are account-scoped sessionStorage, and empty wri
     removeItem: (key) => {
       store.delete(key);
     },
+    key: (index) => [...store.keys()][index] ?? null,
+    get length() {
+      return store.size;
+    },
   };
   const previousStorage = globalThis.sessionStorage;
   Object.defineProperty(globalThis, "sessionStorage", {
@@ -81,4 +85,63 @@ test("drafts and scroll restore are account-scoped sessionStorage, and empty wri
     field: "understanding:draft:m1",
   });
   assert.equal(api.retainedDraftStorage("learning:history"), null);
+  api.writeForegroundDraft("acct", "practice", "recall-draft:s1", {
+    text: "未提交作答",
+  });
+  api.rememberForegroundScroll("acct", "/practice", 480);
+  api.writeForegroundDraft("other", "practice", "recall-draft:s1", {
+    text: "另一账号",
+  });
+  api.clearForegroundSessionMemory("acct");
+  assert.equal(
+    api.readForegroundDraft("acct", "practice", "recall-draft:s1"),
+    null,
+  );
+  assert.equal(api.restoreForegroundScroll("acct", "/practice"), null);
+  assert.deepEqual(
+    api.readForegroundDraft("other", "practice", "recall-draft:s1"),
+    { text: "另一账号" },
+  );
+  api.clearForegroundSessionMemory();
+  assert.equal(
+    api.readForegroundDraft("other", "practice", "recall-draft:s1"),
+    null,
+  );
+});
+
+test("recall draft restore never overlays a later submitted answer", async () => {
+  const compiled = await build({
+    entryPoints: [path.join(app, "lib/learning/autosave.ts")],
+    bundle: true,
+    write: false,
+    format: "esm",
+    platform: "node",
+  });
+  const api = await import(
+    "data:text/javascript;base64," +
+      Buffer.from(compiled.outputFiles[0].contents).toString("base64")
+  );
+  const saved = new Map([
+    ["q1", { kind: "text", text: "已提交", condition: "independent" }],
+  ]);
+  const stale = {
+    revision: "1",
+    drafts: { q1: "旧草稿" },
+    kinds: { q1: "text" },
+    conditions: { q1: "unknown" },
+    ids: ["q1"],
+  };
+  assert.equal(api.shouldRestoreRecallDraft(stale, "q1", "2", saved), false);
+  const sameRevision = { ...stale, revision: "2" };
+  assert.equal(
+    api.shouldRestoreRecallDraft(sameRevision, "q1", "2", saved),
+    true,
+  );
+  const matching = {
+    ...sameRevision,
+    drafts: { q1: "已提交" },
+    conditions: { q1: "independent" },
+  };
+  assert.equal(api.shouldRestoreRecallDraft(matching, "q1", "2", saved), false);
+  assert.equal(api.shouldRestoreRecallDraft(stale, "q1", "2", new Map()), true);
 });
