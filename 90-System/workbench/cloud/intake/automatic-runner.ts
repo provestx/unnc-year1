@@ -518,7 +518,10 @@ async function runOneAutomaticUpload(
         latest.pages.length <= pagesBefore &&
         (latest.largePdfPreparation?.images.length ?? 0) <= visualsBefore
       ) {
-        if (pendingTextParsePublish(latest)) {
+        if (
+          pendingTextParsePublish(latest) &&
+          latest.largePdfPreparation?.state !== "collecting"
+        ) {
           await clearAutomaticTaskStall(repository.db, id);
           await finish(latest, "queued");
           break;

@@ -163,6 +163,7 @@ import {
   automaticPayloadLeaseHeld,
   automaticRunnerChecks,
   automaticTaskSnapshotHeld,
+  clearAutomaticTaskStall,
 } from "./automatic-runner-lease";
 import {
   automaticAuthorityContext,
@@ -6270,6 +6271,10 @@ export class IntakeService implements IntakePort {
       ))
     )
       return this.replayConflict(principal, owner, route, input, hash);
+    await clearAutomaticTaskStall(
+      this.options.repository.db,
+      previous.status.intakeId,
+    );
     return clone(next.status);
   }
   async resume(
@@ -6373,7 +6378,13 @@ export class IntakeService implements IntakePort {
     if (target === "cancelled") {
       this.controllers.get(input.intakeId)?.abort();
     }
-    if (target === "validating") await this.dispatch(next);
+    if (target === "validating") {
+      await clearAutomaticTaskStall(
+        this.options.repository.db,
+        previous.status.intakeId,
+      );
+      await this.dispatch(next);
+    }
     return clone(next.status);
   }
   // Maintenance is opt-in and invoked only by the integration's approved runner.

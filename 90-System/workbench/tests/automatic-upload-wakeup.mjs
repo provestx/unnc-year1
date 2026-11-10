@@ -543,6 +543,23 @@ test("actual authenticated upload notifies only after durable save; rejected upl
   assert.equal(wakes, 1);
   assert.equal((await f.call(ALICE, "/intake/queue?limit=20")).status, 200);
   assert.equal(wakes, 2);
+  let persist;
+  f.env.ROUTINE_FIRE.get = () => ({
+    scheduleAutomaticUploads() {
+      wakes++;
+      return new Promise((resolve) => (persist = resolve));
+    },
+  });
+  const pending = [];
+  const deferred = await f.instance.request(
+    await f.request(ALICE, "/intake/queue?limit=20"),
+    (work) => pending.push(work),
+  );
+  assert.equal(deferred.status, 200);
+  assert.equal(pending.length, 1);
+  persist();
+  await Promise.all(pending);
+  assert.equal(wakes, 3);
 });
 
 test("native workerd alarm continues after successful upload notification returns, with outbound traffic disabled", async (t) => {

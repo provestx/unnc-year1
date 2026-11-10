@@ -7,6 +7,13 @@ import { QUESTION_RECOVERY_HEADER } from "../../lib/materials/wire-format";
 export const AUTOMATIC_UPLOAD_WAKEUP = "automatic-upload-wakeup-v1";
 export const AUTOMATIC_UPLOAD_TASK_PREFIX = "automatic-upload-task:";
 
+export function isAutomaticQueueRefresh(request: Request): boolean {
+  return (
+    request.method === "GET" &&
+    /\/api\/local\/v2\/intake\/queue\/?$/.test(new URL(request.url).pathname)
+  );
+}
+
 export async function notifyAutomaticUploadWakeup(
   request: Request,
   response: Response,
@@ -14,9 +21,7 @@ export async function notifyAutomaticUploadWakeup(
 ): Promise<void> {
   if (!namespace || !response.ok) return;
   const path = new URL(request.url).pathname;
-  const queueRefresh =
-    request.method === "GET" &&
-    /\/api\/local\/v2\/intake\/queue\/?$/.test(path);
+  const queueRefresh = isAutomaticQueueRefresh(request);
   if (request.method !== "POST" && !queueRefresh) return;
   const upload =
     /^\/api\/local\/v2\/intake\/(upload|large-publish|resume|enqueue|visual-batch|visual-resume)$/.test(

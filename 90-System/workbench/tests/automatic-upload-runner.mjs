@@ -241,8 +241,37 @@ test("repeated parse stalls fail the intake so the queue can show reprocess", as
   const item = f.api.automaticQueueItem(failed);
   assert.equal(f.api.AUTOMATIC_TASK_STALL_LIMIT, 6);
   assert.equal(item.state, "failed");
+  assert.equal(item.failureDiagnostic, "parser_timeout");
   assert.equal(item.parseProgress, undefined);
   assert.equal(f.calls(), 0);
+  await f.run(
+    "INSERT INTO workbench_snapshot(id,payload) VALUES(?,?)",
+    `automatic-upload-backoff:v1:${failed.status.intakeId}`,
+    JSON.stringify({
+      schemaVersion: "automatic-upload-backoff-v1",
+      stalls: 3,
+      until: new Date(Date.now() + 120000).toISOString(),
+    }),
+  );
+  assert.equal(
+    await f.api.automaticTaskReady(f.DB, failed.status.intakeId),
+    false,
+  );
+  const accepted = await f.call(ALICE, "/intake/enqueue", {
+    method: "POST",
+    input: {
+      contractVersion: "unnc-stage2-v1",
+      operationId: crypto.randomUUID(),
+      intakeId: failed.status.intakeId,
+      expectedRevision: failed.status.revision,
+      autoProcess: { courseId: COURSE_ID, generateExercises: true },
+    },
+  });
+  assert.equal(accepted.status, 200, await accepted.clone().text());
+  assert.equal(
+    await f.api.automaticTaskReady(f.DB, failed.status.intakeId),
+    true,
+  );
 });
 
 test("completed parse waiting for recognize is not labeled unread text", async (t) => {
