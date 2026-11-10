@@ -476,8 +476,16 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   await page.waitForFunction(() => window.memoryContents?.length > 0);
   await page.getByRole("button", { name: "填满缓存" }).click();
   await page.getByRole("button", { name: "回到资料" }).click();
-  if ((await page.getByLabel("针对当前资料的问题").count()) === 0)
-    await page.getByRole("button", { name: "帮我理解", exact: true }).click();
+  const understandingToggle = page.getByRole("button", {
+    name: "帮我理解",
+    exact: true,
+  });
+  await understandingToggle.waitFor();
+  // Returning remounts with the retained open panel. The question box is
+  // omitted while the source is still loading; clicking the toggle then
+  // would close the panel instead of waiting for the restored draft.
+  if ((await understandingToggle.getAttribute("aria-expanded")) !== "true")
+    await understandingToggle.click();
   await page.getByLabel("针对当前资料的问题").waitFor();
   assert.equal(
     await page.getByLabel("针对当前资料的问题").inputValue(),
