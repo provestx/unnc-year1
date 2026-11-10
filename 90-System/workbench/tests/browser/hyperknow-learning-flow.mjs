@@ -98,6 +98,7 @@ try {
   );
   await page.getByRole("button", { name: "快速 3 题", exact: true }).waitFor();
   const picker = page.locator(".learning-question-picker");
+  await picker.locator(".learning-question-list > summary").click();
   await page.getByText(/北京时间.*剩余.*题；练习费用余额/).waitFor();
   await page.waitForFunction(
     () =>

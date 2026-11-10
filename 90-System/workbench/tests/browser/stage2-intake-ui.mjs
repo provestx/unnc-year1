@@ -689,16 +689,13 @@ test(
       );
       await page.reload();
       await page
-        .getByText(
-          "上传内容会交给 OpenAI 识别并生成题目；管理员可按审计规则查看正文。",
-          { exact: true },
-        )
+        .getByText("交由 OpenAI 识别并生成题目；管理员可按审计规则查看正文。", {
+          exact: true,
+        })
         .waitFor();
+      await page.getByText("文件限制与隐私", { exact: true }).click();
       await page
-        .getByText(
-          "选择 OpenAI 时，图片和扫描版 PDF 暂不支持 AI 识别，原件仍会保留。",
-          { exact: true },
-        )
+        .getByText(/图片和扫描版 PDF 的识别可能因配置暂不可用，原件仍会保留/)
         .waitFor();
       assert.deepEqual(external, []);
       assert.deepEqual(errors, []);

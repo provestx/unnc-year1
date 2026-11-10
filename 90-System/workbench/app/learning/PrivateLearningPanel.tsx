@@ -14,6 +14,7 @@ import {
   useState,
 } from "react";
 import { beginPending } from "../../hooks/use-action-pending";
+import { ActionPendingLabel } from "../../components/action-control";
 import { actionPendingProps } from "../../lib/action-feedback";
 import {
   uuid,
@@ -318,6 +319,7 @@ function BoundPrivateLearningPanel({
   const selectionSource = useRef("");
   const quickRound = useRef(0);
   const customQuestions = useRef<HTMLDivElement>(null);
+  const questionList = useRef<HTMLDetailsElement>(null);
   const [session, setSession] = useState<LearningSession | null>(null);
   const [sessionRead, setSessionRead] = useState<{
     sessionId: string;
@@ -1602,42 +1604,19 @@ function BoundPrivateLearningPanel({
               type="button"
               onClick={() => {
                 setSelected([]);
+                if (questionList.current) questionList.current.open = true;
                 customQuestions.current?.focus();
               }}
             >
               自选题目
             </button>
           </div>
-          <p>快捷选择均匀覆盖题集；再次点击可选择另一组。也可手动调整。</p>
-          <p role="status" className="learning-picker-status">
-            本轮 {selected.length} 题 · 可用 {initial.questions.length} 题
-          </p>
-          <div ref={customQuestions} tabIndex={-1}>
-            {initial.questions.map((q, index) => (
-              <label key={q.questionId} style={{ display: "block" }}>
-                <input
-                  type="checkbox"
-                  checked={selected.includes(q.questionId)}
-                  disabled={
-                    locked ||
-                    (!selected.includes(q.questionId) && selected.length >= 20)
-                  }
-                  onChange={(event) =>
-                    setSelected((ids) =>
-                      event.target.checked
-                        ? [...ids, q.questionId]
-                        : ids.filter((id) => id !== q.questionId),
-                    )
-                  }
-                />
-                第 {index + 1} 题：<StudyText>{q.prompt}</StudyText>
-              </label>
-            ))}
-          </div>
           <button
             type="button"
+            className="learning-start-practice"
             data-first-practice="start-practice"
             disabled={locked || selected.length === 0}
+            {...actionPendingProps(busy && operationRoute === "open")}
             onClick={() =>
               void mutate("open", {
                 source: {
@@ -1651,8 +1630,43 @@ function BoundPrivateLearningPanel({
               })
             }
           >
-            开始个人练习
+            <ActionPendingLabel
+              pending={busy && operationRoute === "open"}
+              pendingLabel="正在开始练习…"
+            >
+              开始个人练习
+            </ActionPendingLabel>
           </button>
+          <details ref={questionList} className="learning-question-list">
+            <summary>已选 {selected.length} 题 · 查看题目</summary>
+            <p>快捷选择均匀覆盖题集；再次点击可选择另一组。也可手动调整。</p>
+            <p role="status" className="learning-picker-status">
+              本轮 {selected.length} 题 · 可用 {initial.questions.length} 题
+            </p>
+            <div ref={customQuestions} tabIndex={-1}>
+              {initial.questions.map((q, index) => (
+                <label key={q.questionId} style={{ display: "block" }}>
+                  <input
+                    type="checkbox"
+                    checked={selected.includes(q.questionId)}
+                    disabled={
+                      locked ||
+                      (!selected.includes(q.questionId) &&
+                        selected.length >= 20)
+                    }
+                    onChange={(event) =>
+                      setSelected((ids) =>
+                        event.target.checked
+                          ? [...ids, q.questionId]
+                          : ids.filter((id) => id !== q.questionId),
+                      )
+                    }
+                  />
+                  第 {index + 1} 题：<StudyText>{q.prompt}</StudyText>
+                </label>
+              ))}
+            </div>
+          </details>
         </fieldset>
       )}
       {!historyOnly &&

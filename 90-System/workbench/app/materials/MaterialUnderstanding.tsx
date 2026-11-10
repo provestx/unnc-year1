@@ -1003,7 +1003,7 @@ function BoundUnderstanding({
           )}
           {!readBlocked && (
             <p className="understanding-muted">
-              选一页或一段原文，写下问题，再点解释。讲解后可继续追问。内容交给
+              内容交给
               <ModelProviderName />
               ；讲解和检查各占用一次练习额度。
             </p>
@@ -1056,6 +1056,13 @@ function BoundUnderstanding({
                 </select>
               </label>
             )}
+          {!readBlocked &&
+            !session &&
+            initial?.questions.some((q) => q.sourceText?.length) && (
+              <p className="understanding-muted">
+                讲解仅使用所选片段，可能不覆盖整份资料。
+              </p>
+            )}
           {sourceChanged && (
             <p className="understanding-alert" role="alert">
               原资料片段或题集已变化，请重新选择片段；问题草稿仍保留。
@@ -1076,9 +1083,6 @@ function BoundUnderstanding({
           {!session && !readBlocked && sourceQuestion?.sourceText?.length ? (
             <div aria-label="资料原文">
               <h4>选择要讲解的原文</h4>
-              <p className="understanding-muted">
-                选择部分文字或使用整段。以下内容可能不覆盖整份资料。
-              </p>
               {sourceQuestion.sourceText.map((text, index) => (
                 <div key={index} className="understanding-source">
                   <strong>
@@ -1217,11 +1221,6 @@ function BoundUnderstanding({
           )}
           {!explanation && showQuestionControls && (
             <>
-              {!session &&
-                !draft.excerpt &&
-                sourceQuestion?.sourceText?.length && (
-                  <p>本次使用上方当前资料片段，不代表整份资料。</p>
-                )}
               <Button
                 disabled={Boolean(generateBlockedReason)}
                 title={generateBlockedReason || undefined}

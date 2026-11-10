@@ -530,6 +530,17 @@
   > div:first-child {
   min-width: 0;
 }
+@media (max-width: 640px) {
+  .course-browser.has-selection .files-panel > .section-heading {
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .course-browser.has-selection .course-history-actions {
+    flex: 0 0 auto;
+    width: 100%;
+    justify-content: flex-start;
+  }
+}
 @media (max-width: 600px) {
   .course-browser-toolbar {
     gap: 8px;

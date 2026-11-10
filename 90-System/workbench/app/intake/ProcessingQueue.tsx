@@ -1324,23 +1324,31 @@ export function ProcessingQueue({
             {groups
               .filter((group) => group.items.length > 0)
               .map((group) => (
-                <section
+                <details
                   key={group.id}
                   className="processing-group"
                   data-group={group.id}
-                  aria-label={group.title}
+                  defaultOpen={
+                    filter !== "all" ||
+                    ["current", "attention", "active"].includes(group.id)
+                  }
                 >
-                  <header className="processing-group-heading">
+                  <summary className="processing-group-heading">
                     <h2>
                       {group.title} <span>{group.items.length}</span>
                     </h2>
-                    <p>{group.description}</p>
-                  </header>
+                  </summary>
+                  <p className="processing-group-copy">{group.description}</p>
                   <ul className="processing-list">
                     {group.items.map((item) => (
                       <li
                         key={item.intakeId}
-                        className="processing-item"
+                        className={
+                          item.state === "archived" &&
+                          !(item.reviewRequired && item.generateExercises)
+                            ? "processing-item processing-item-compact"
+                            : "processing-item"
+                        }
                         data-guide-intake={item.intakeId}
                         data-state={item.state}
                       >
@@ -1364,57 +1372,93 @@ export function ProcessingQueue({
                               {item.state === "failed" &&
                               item.errorCode === "RECLAIMED"
                                 ? "暂存已结束"
-                                : item.state === "needs_review" &&
-                                    !item.generateExercises
-                                  ? "待手动归档确认"
+                                : item.state === "archived" &&
+                                    item.reviewRequired &&
+                                    item.generateExercises
+                                  ? "AI 待核对"
                                   : item.state === "needs_review" &&
-                                      item.reviewReasons?.length
-                                    ? "识别完成"
-                                    : labels[item.state]}
+                                      !item.generateExercises
+                                    ? "待手动归档确认"
+                                    : item.state === "needs_review" &&
+                                        item.reviewReasons?.length
+                                      ? "识别完成"
+                                      : labels[item.state]}
                             </span>
                           </div>
-                          <p className="processing-course">
-                            {queueCourseCaption(courses, item)}
-                          </p>
                           {!(
-                            item.state === "needs_review" &&
-                            (item.reviewReasons?.length ||
-                              !item.generateExercises)
+                            item.state === "archived" &&
+                            !(item.reviewRequired && item.generateExercises)
                           ) && (
-                            <p className="processing-item-note">
-                              {item.state === "archived"
-                                ? (queueArchivedQuestionNote(item) ??
-                                  "资料已归档。")
-                                : item.state === "deleted"
-                                  ? "此资料已移入回收站，关联练习题已隐藏，作答历史保留。可在 30 天内恢复。"
-                                  : item.state === "cancelled"
-                                    ? "已取消处理，不会自动整理或归档。"
-                                    : (queueActiveProgressNote(item) ??
-                                      (item.state === "processing"
-                                        ? `正在${item.stage ? (item.generateExercises === false && item.stage !== "parse" ? "保存原件" : stages[item.stage]) : "处理资料"}，可以离开本页。`
-                                        : item.state === "queued"
-                                          ? "等待服务器处理，无需保持页面打开。"
-                                          : item.state === "unknown"
-                                            ? "处理结果尚未确认。可以更新状态，或移除此条待处理记录。"
-                                            : item.state === "paused"
-                                              ? "处理暂时暂停，资料仍保留。请稍后读取最新进度。"
-                                              : item.state === "failed"
-                                                ? item.errorCode === "RECLAIMED"
-                                                  ? "暂存期已结束，处理已停止，文件可能已回收。不会重新识别或扣额；再次上传需要你主动选择文件。"
-                                                  : item.failureDiagnostic
-                                                    ? intakeFailureDiagnosticMessages[
-                                                        item.failureDiagnostic
-                                                      ]
-                                                    : item.errorCode ===
-                                                        "PDF_PASSWORD_REQUIRED"
-                                                      ? "PDF 需要密码才能读取。请先在本机解锁，再选择解锁后的文件上传。"
-                                                      : item.errorCode ===
-                                                          "UNSAFE_OUTPUT"
-                                                        ? "未能生成可用整理内容：可能未识别到文字，或结果未通过校验。可核对原件并手动处理。"
-                                                        : "处理未完成。可以更新状态，或移除此条待处理记录。"
-                                                : "处理结果待查看。"))}
+                            <p className="processing-course">
+                              {queueCourseCaption(courses, item)}
                             </p>
                           )}
+                          {item.state === "archived" &&
+                            !(
+                              item.reviewRequired && item.generateExercises
+                            ) && (
+                              <p className="processing-compact-line">
+                                已归档 ·{" "}
+                                <Button
+                                  variant="outline"
+                                  onClick={(event) =>
+                                    openReview(
+                                      item.intakeId,
+                                      event.currentTarget,
+                                      true,
+                                      true,
+                                      "committed",
+                                    )
+                                  }
+                                >
+                                  查看原件
+                                </Button>
+                              </p>
+                            )}
+                          {!(
+                            item.state === "archived" &&
+                            !(item.reviewRequired && item.generateExercises)
+                          ) &&
+                            !(
+                              item.state === "needs_review" &&
+                              (item.reviewReasons?.length ||
+                                !item.generateExercises)
+                            ) && (
+                              <p className="processing-item-note">
+                                {item.state === "archived"
+                                  ? (queueArchivedQuestionNote(item) ??
+                                    "资料已归档。")
+                                  : item.state === "deleted"
+                                    ? "此资料已移入回收站，关联练习题已隐藏，作答历史保留。可在 30 天内恢复。"
+                                    : item.state === "cancelled"
+                                      ? "已取消处理，不会自动整理或归档。"
+                                      : (queueActiveProgressNote(item) ??
+                                        (item.state === "processing"
+                                          ? `正在${item.stage ? (item.generateExercises === false && item.stage !== "parse" ? "保存原件" : stages[item.stage]) : "处理资料"}，可以离开本页。`
+                                          : item.state === "queued"
+                                            ? "等待服务器处理，无需保持页面打开。"
+                                            : item.state === "unknown"
+                                              ? "处理结果尚未确认。可以更新状态，或移除此条待处理记录。"
+                                              : item.state === "paused"
+                                                ? "处理暂时暂停，资料仍保留。请稍后读取最新进度。"
+                                                : item.state === "failed"
+                                                  ? item.errorCode ===
+                                                    "RECLAIMED"
+                                                    ? "暂存期已结束，处理已停止，文件可能已回收。不会重新识别或扣额；再次上传需要你主动选择文件。"
+                                                    : item.failureDiagnostic
+                                                      ? intakeFailureDiagnosticMessages[
+                                                          item.failureDiagnostic
+                                                        ]
+                                                      : item.errorCode ===
+                                                          "PDF_PASSWORD_REQUIRED"
+                                                        ? "PDF 需要密码才能读取。请先在本机解锁，再选择解锁后的文件上传。"
+                                                        : item.errorCode ===
+                                                            "UNSAFE_OUTPUT"
+                                                          ? "未能生成可用整理内容：可能未识别到文字，或结果未通过校验。可核对原件并手动处理。"
+                                                          : "处理未完成。可以更新状态，或移除此条待处理记录。"
+                                                  : "处理结果待查看。"))}
+                              </p>
+                            )}
                           {item.state === "needs_review" &&
                             !item.generateExercises && (
                               <p className="processing-item-note">
@@ -1442,6 +1486,10 @@ export function ProcessingQueue({
                             ["archived", "needs_review", "failed"].includes(
                               item.state,
                             ) &&
+                            !(
+                              item.state === "archived" &&
+                              !(item.reviewRequired && item.generateExercises)
+                            ) &&
                             intakeCoverageMessage(
                               item.coverage,
                               item.generateExercises,
@@ -1461,212 +1509,229 @@ export function ProcessingQueue({
                           {cancelErrors[item.intakeId] && (
                             <p role="alert">{cancelErrors[item.intakeId]}</p>
                           )}
-                          <div className="processing-item-actions">
-                            {item.state === "needs_review" &&
-                              !item.generateExercises &&
-                              canConfirm && (
-                                <Button
-                                  type="button"
-                                  {...actionPendingProps(
-                                    rowBusy[item.intakeId] === "archive",
-                                  )}
-                                  disabled={Boolean(rowBusy[item.intakeId])}
-                                  title={
-                                    rowBusy[item.intakeId]
-                                      ? "正在处理这条资料，请稍候"
-                                      : undefined
-                                  }
-                                  onClick={() => void confirmOriginal(item)}
-                                >
-                                  <ActionPendingLabel
-                                    pending={rowBusy[item.intakeId] === "archive"}
-                                    pendingLabel="正在确认归档…"
+                          {!(
+                            item.state === "archived" &&
+                            !(item.reviewRequired && item.generateExercises)
+                          ) && (
+                            <div className="processing-item-actions">
+                              {item.state === "needs_review" &&
+                                !item.generateExercises &&
+                                canConfirm && (
+                                  <Button
+                                    type="button"
+                                    {...actionPendingProps(
+                                      rowBusy[item.intakeId] === "archive",
+                                    )}
+                                    disabled={Boolean(rowBusy[item.intakeId])}
+                                    title={
+                                      rowBusy[item.intakeId]
+                                        ? "正在处理这条资料，请稍候"
+                                        : undefined
+                                    }
+                                    onClick={() => void confirmOriginal(item)}
                                   >
-                                    确认归档
-                                  </ActionPendingLabel>
-                                </Button>
-                              )}
-                            {item.errorCode !== "RECLAIMED" &&
-                              item.errorCode !== "CANCELLED" &&
-                              ((item.parseProgress &&
-                                ["failed", "paused", "unknown"].includes(
-                                  item.state,
-                                )) ||
-                                (item.state === "failed" &&
-                                  !item.parseProgress)) && (
-                                <Button
-                                  type="button"
-                                  {...actionPendingProps(
-                                    rowBusy[item.intakeId] === "resume",
-                                  )}
-                                  disabled={Boolean(rowBusy[item.intakeId])}
-                                  title={
-                                    rowBusy[item.intakeId]
-                                      ? "正在处理这条资料，请稍候"
-                                      : undefined
-                                  }
-                                  onClick={() => void continueParse(item)}
-                                >
-                                  <ActionPendingLabel
-                                    pending={rowBusy[item.intakeId] === "resume"}
-                                    pendingLabel={
-                                      item.parseProgress
-                                        ? "正在继续读取…"
-                                        : "正在重新处理…"
+                                    <ActionPendingLabel
+                                      pending={
+                                        rowBusy[item.intakeId] === "archive"
+                                      }
+                                      pendingLabel="正在确认归档…"
+                                    >
+                                      确认归档
+                                    </ActionPendingLabel>
+                                  </Button>
+                                )}
+                              {item.errorCode !== "RECLAIMED" &&
+                                item.errorCode !== "CANCELLED" &&
+                                ((item.parseProgress &&
+                                  ["failed", "paused", "unknown"].includes(
+                                    item.state,
+                                  )) ||
+                                  (item.state === "failed" &&
+                                    !item.parseProgress)) && (
+                                  <Button
+                                    type="button"
+                                    {...actionPendingProps(
+                                      rowBusy[item.intakeId] === "resume",
+                                    )}
+                                    disabled={Boolean(rowBusy[item.intakeId])}
+                                    title={
+                                      rowBusy[item.intakeId]
+                                        ? "正在处理这条资料，请稍候"
+                                        : undefined
+                                    }
+                                    onClick={() => void continueParse(item)}
+                                  >
+                                    <ActionPendingLabel
+                                      pending={
+                                        rowBusy[item.intakeId] === "resume"
+                                      }
+                                      pendingLabel={
+                                        item.parseProgress
+                                          ? "正在继续读取…"
+                                          : "正在重新处理…"
+                                      }
+                                    >
+                                      {item.parseProgress
+                                        ? "继续读取"
+                                        : "重新处理"}
+                                    </ActionPendingLabel>
+                                  </Button>
+                                )}
+                              {[
+                                "needs_review",
+                                "failed",
+                                "unknown",
+                                "paused",
+                              ].includes(item.state) &&
+                                item.errorCode !== "RECLAIMED" && (
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    aria-haspopup="dialog"
+                                    data-guide-review-open={item.intakeId}
+                                    aria-expanded={
+                                      reviewOpen && review === item.intakeId
+                                    }
+                                    aria-controls={
+                                      review === item.intakeId
+                                        ? reviewRegionId
+                                        : undefined
+                                    }
+                                    onClick={(event) =>
+                                      openReview(
+                                        item.intakeId,
+                                        event.currentTarget,
+                                        item.state !== "needs_review",
+                                      )
                                     }
                                   >
-                                    {item.parseProgress
-                                      ? "继续读取"
-                                      : "重新处理"}
-                                  </ActionPendingLabel>
-                                </Button>
-                              )}
-                            {[
-                              "needs_review",
-                              "failed",
-                              "unknown",
-                              "paused",
-                            ].includes(item.state) &&
-                              item.errorCode !== "RECLAIMED" && (
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  aria-haspopup="dialog"
-                                  data-guide-review-open={item.intakeId}
-                                  aria-expanded={
-                                    reviewOpen && review === item.intakeId
-                                  }
-                                  aria-controls={
-                                    review === item.intakeId
-                                      ? reviewRegionId
-                                      : undefined
-                                  }
-                                  onClick={(event) =>
-                                    openReview(
-                                      item.intakeId,
-                                      event.currentTarget,
-                                      item.state !== "needs_review",
-                                    )
-                                  }
-                                >
-                                  {item.state === "needs_review"
-                                    ? item.generateExercises
-                                      ? "查看结果"
-                                      : "查看原件"
-                                    : "查看处理状态"}
-                                </Button>
-                              )}
-                            {item.state === "failed" &&
-                              item.failureDiagnostic === "model_not_sent" && (
-                                <VisualResumeButton
-                                  client={client}
-                                  intakeId={item.intakeId}
-                                  revision={item.updatedAt}
-                                  onRefresh={() => void refresh()}
-                                />
-                              )}
-                            {item.state === "archived" && (
-                              <>
-                                <ArchivedPracticeButton
-                                  accountId={
-                                    principal.kind === "account"
-                                      ? principal.accountId
-                                      : ""
-                                  }
-                                  csrfToken={csrfToken}
-                                  materialId={item.materialVersionId}
-                                  inspect={
-                                    item.intakeId === currentIntakeId ||
-                                    item.materialVersionId === archivedVersion
-                                  }
-                                  revision={item.updatedAt}
-                                  onPractice={onPractice}
-                                />
-                                <Button
-                                  variant="outline"
-                                  disabled={!item.materialVersionId}
-                                  onClick={() =>
-                                    // Open the course recorded for this archive.
-                                    // The directory still widens if the saved
-                                    // version belongs to another course.
-                                    onCourses(
-                                      item.courseId,
-                                      item.materialVersionId ?? undefined,
-                                    )
-                                  }
-                                >
-                                  查看这份课程资料
-                                </Button>
-                              </>
-                            )}
-                            {!item.materialVersionId &&
-                              canCancel &&
-                              !cancelAttempts[item.intakeId] &&
-                              ["failed", "unknown", "paused"].includes(
-                                item.state,
-                              ) && (
-                                <Button
-                                  variant="outline"
-                                  {...actionPendingProps(
-                                    Boolean(cancelling[item.intakeId]),
-                                  )}
-                                  disabled={Boolean(cancelling[item.intakeId])}
-                                  title={
-                                    cancelling[item.intakeId]
-                                      ? "正在移除，请稍候"
-                                      : undefined
-                                  }
-                                  onClick={() =>
-                                    void cancel(item.intakeId, true)
-                                  }
-                                >
-                                  <ActionPendingLabel
-                                    pending={Boolean(cancelling[item.intakeId])}
-                                    pendingLabel="正在移除…"
+                                    {item.state === "needs_review"
+                                      ? item.generateExercises
+                                        ? "查看结果"
+                                        : "查看原件"
+                                      : "查看处理状态"}
+                                  </Button>
+                                )}
+                              {item.state === "failed" &&
+                                item.failureDiagnostic === "model_not_sent" && (
+                                  <VisualResumeButton
+                                    client={client}
+                                    intakeId={item.intakeId}
+                                    revision={item.updatedAt}
+                                    onRefresh={() => void refresh()}
+                                  />
+                                )}
+                              {item.state === "archived" && (
+                                <>
+                                  <ArchivedPracticeButton
+                                    accountId={
+                                      principal.kind === "account"
+                                        ? principal.accountId
+                                        : ""
+                                    }
+                                    csrfToken={csrfToken}
+                                    materialId={item.materialVersionId}
+                                    inspect={
+                                      item.intakeId === currentIntakeId ||
+                                      item.materialVersionId === archivedVersion
+                                    }
+                                    revision={item.updatedAt}
+                                    onPractice={onPractice}
+                                  />
+                                  <Button
+                                    variant="outline"
+                                    disabled={!item.materialVersionId}
+                                    onClick={() =>
+                                      // Open the course recorded for this archive.
+                                      // The directory still widens if the saved
+                                      // version belongs to another course.
+                                      onCourses(
+                                        item.courseId,
+                                        item.materialVersionId ?? undefined,
+                                      )
+                                    }
                                   >
-                                    移除上传记录
-                                  </ActionPendingLabel>
-                                </Button>
+                                    查看这份课程资料
+                                  </Button>
+                                </>
                               )}
-                            {!item.materialVersionId &&
-                              ([
-                                "queued",
-                                "processing",
-                                "paused",
-                                "needs_review",
-                              ].includes(item.state) ||
-                                Boolean(cancelAttempts[item.intakeId])) && (
-                                <Button
-                                  variant="outline"
-                                  {...actionPendingProps(
-                                    Boolean(cancelling[item.intakeId]),
-                                  )}
-                                  disabled={Boolean(cancelling[item.intakeId])}
-                                  title={
-                                    cancelling[item.intakeId]
-                                      ? "正在取消，请稍候"
-                                      : undefined
-                                  }
-                                  onClick={() => void cancel(item.intakeId)}
-                                >
-                                  <ActionPendingLabel
-                                    pending={Boolean(cancelling[item.intakeId])}
-                                    pendingLabel="正在移除…"
+                              {!item.materialVersionId &&
+                                canCancel &&
+                                !cancelAttempts[item.intakeId] &&
+                                ["failed", "unknown", "paused"].includes(
+                                  item.state,
+                                ) && (
+                                  <Button
+                                    variant="outline"
+                                    {...actionPendingProps(
+                                      Boolean(cancelling[item.intakeId]),
+                                    )}
+                                    disabled={Boolean(
+                                      cancelling[item.intakeId],
+                                    )}
+                                    title={
+                                      cancelling[item.intakeId]
+                                        ? "正在移除，请稍候"
+                                        : undefined
+                                    }
+                                    onClick={() =>
+                                      void cancel(item.intakeId, true)
+                                    }
                                   >
-                                    {cancelAttempts[item.intakeId]
-                                      ? "核对或重试移除"
-                                      : "取消处理"}
-                                  </ActionPendingLabel>
-                                </Button>
-                              )}
-                          </div>
-                          {item.state === "archived" && item.reviewRequired && (
-                            <p className="processing-review-reminder">
-                              {item.generateExercises
-                                ? "AI 整理内容尚待人工核对，可查看归档详情与原件。"
-                                : "原件已按提交时的课程归档，可查看详情与原件。"}
-                            </p>
+                                    <ActionPendingLabel
+                                      pending={Boolean(
+                                        cancelling[item.intakeId],
+                                      )}
+                                      pendingLabel="正在移除…"
+                                    >
+                                      移除上传记录
+                                    </ActionPendingLabel>
+                                  </Button>
+                                )}
+                              {!item.materialVersionId &&
+                                ([
+                                  "queued",
+                                  "processing",
+                                  "paused",
+                                  "needs_review",
+                                ].includes(item.state) ||
+                                  Boolean(cancelAttempts[item.intakeId])) && (
+                                  <Button
+                                    variant="outline"
+                                    {...actionPendingProps(
+                                      Boolean(cancelling[item.intakeId]),
+                                    )}
+                                    disabled={Boolean(
+                                      cancelling[item.intakeId],
+                                    )}
+                                    title={
+                                      cancelling[item.intakeId]
+                                        ? "正在取消，请稍候"
+                                        : undefined
+                                    }
+                                    onClick={() => void cancel(item.intakeId)}
+                                  >
+                                    <ActionPendingLabel
+                                      pending={Boolean(
+                                        cancelling[item.intakeId],
+                                      )}
+                                      pendingLabel="正在移除…"
+                                    >
+                                      {cancelAttempts[item.intakeId]
+                                        ? "核对或重试移除"
+                                        : "取消处理"}
+                                    </ActionPendingLabel>
+                                  </Button>
+                                )}
+                            </div>
                           )}
+                          {item.state === "archived" &&
+                            item.reviewRequired &&
+                            item.generateExercises && (
+                              <p className="processing-review-reminder">
+                                AI 整理内容尚待人工核对，可查看归档详情与原件。
+                              </p>
+                            )}
                           <QueueItemDetails
                             initialOpen={
                               detailsOpen.current.has(item.intakeId) ||
@@ -1705,6 +1770,23 @@ export function ProcessingQueue({
                                 {date(item.uploadedAt)} 上传
                               </time>
                             </div>
+                            {item.state === "archived" &&
+                              !(
+                                item.reviewRequired && item.generateExercises
+                              ) && (
+                                <>
+                                  <p>{queueCourseCaption(courses, item)}</p>
+                                  <p>
+                                    {queueArchivedQuestionNote(item) ??
+                                      "资料已归档。"}
+                                  </p>
+                                  {item.reviewRequired && (
+                                    <p>
+                                      原件已按提交时的课程归档，可查看详情与原件。
+                                    </p>
+                                  )}
+                                </>
+                              )}
                             {item.state === "needs_review" && (
                               <>
                                 <p>
@@ -1739,6 +1821,41 @@ export function ProcessingQueue({
                                   查看归档资料
                                 </Button>
                               )}
+                              {item.state === "archived" &&
+                                !(
+                                  item.reviewRequired && item.generateExercises
+                                ) && (
+                                  <>
+                                    <ArchivedPracticeButton
+                                      accountId={
+                                        principal.kind === "account"
+                                          ? principal.accountId
+                                          : ""
+                                      }
+                                      csrfToken={csrfToken}
+                                      materialId={item.materialVersionId}
+                                      inspect={
+                                        item.intakeId === currentIntakeId ||
+                                        item.materialVersionId ===
+                                          archivedVersion
+                                      }
+                                      revision={item.updatedAt}
+                                      onPractice={onPractice}
+                                    />
+                                    <Button
+                                      variant="outline"
+                                      disabled={!item.materialVersionId}
+                                      onClick={() =>
+                                        onCourses(
+                                          item.courseId,
+                                          item.materialVersionId ?? undefined,
+                                        )
+                                      }
+                                    >
+                                      查看这份课程资料
+                                    </Button>
+                                  </>
+                                )}
                               {item.materialVersionId &&
                                 ["archived", "deleted"].includes(
                                   item.state,
@@ -1812,7 +1929,7 @@ export function ProcessingQueue({
                       </li>
                     ))}
                   </ul>
-                </section>
+                </details>
               ))}
           </div>
         )}

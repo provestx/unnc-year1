@@ -21,10 +21,28 @@
   margin-top: 24px;
   background: #f7faf8;
 }
-.workspace .practice-page .learning-question-picker > button:not(:disabled) {
+.workspace .practice-page .learning-question-picker > button:not(:disabled),
+.workspace .practice-page .learning-start-practice:not(:disabled) {
   border-color: var(--primary);
   background: var(--primary);
   color: var(--primary-foreground);
+}
+.workspace .practice-page .learning-start-practice {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  width: 100%;
+  margin: 12px 0 8px;
+  padding: 10px 14px;
+}
+.workspace .practice-page .learning-question-list {
+  margin: 8px 0 0;
+}
+.workspace .practice-page .learning-question-list > summary {
+  min-height: 44px;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 500;
 }
 .workspace .practice-page .learning-history > ul {
   display: grid;
@@ -273,4 +291,19 @@
   margin-top: 10px;
   color: var(--muted-foreground);
   font-size: 13px;
+}
+.workspace .practice-page .practice-current-course,
+.workspace .practice-page .practice-current-source {
+  margin: 0;
+  color: var(--foreground);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.workspace .practice-page .practice-current-source button {
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  font: inherit;
 }
