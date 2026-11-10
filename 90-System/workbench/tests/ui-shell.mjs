@@ -33,6 +33,24 @@ test("loading, course, and navigation shells use the agreed presentation", () =>
   assert.match(loading, /加载时间比预期长/);
   assert.doesNotMatch(loading, /content-loading-dots/);
   assert.doesNotMatch(page, /initialLoading \|\| sessionValidationPending/);
+  const dueReview = source("../app/learning/DueReviewSummary.tsx");
+  assert.doesNotMatch(dueReview, /todayItems\.sort|reviews\.sort/);
+  assert.match(page, /正在确认账号/);
+  assert.match(page, /identityPending/);
+  assert.match(page, /个人版 · 本机运行/);
+  assert.match(page, /!data \|\|\s*\n\s*data\.storageMode === "cloud"/);
+  assert.doesNotMatch(
+    source("../app/today-greeting-title.tsx"),
+    /identityPending|正在确认账号/,
+  );
+  assert.doesNotMatch(
+    source("../app/account/TodayCalendar.tsx"),
+    /identityPending|正在确认账号/,
+  );
+  assert.doesNotMatch(
+    source("../app/account/AccountToday.tsx"),
+    /identityPending|正在确认账号/,
+  );
   assert.match(page, /className="workbench-mobile-bar"/);
   assert.match(page, /showControls=\{view === "admin"\}/);
   assert.match(page, /这个页面只对网站管理员开放/);

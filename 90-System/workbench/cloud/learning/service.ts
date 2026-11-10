@@ -316,6 +316,31 @@ export class PrivateLearningService {
     };
     const candidates: Item[] = [];
     const sourceCache = new Map<string, Promise<VerifiedSource | null>>();
+    // Opening still verifies original bytes. Listing must use that same
+    // snapshot, but one plan request should not re-read the same version for
+    // every question or session subset.
+    const snapshotByVersion = new Map<
+      string,
+      Promise<LearningSourceSnapshot | null>
+    >();
+    const snapshot = this.deps.materials.learningSourceSnapshot;
+    const materialsForPlan = snapshot
+      ? {
+          ...this.deps.materials,
+          learningSourceSnapshot: (
+            actor: TrustedPrincipal,
+            id: string,
+            signal?: AbortSignal,
+          ) => {
+            let pending = snapshotByVersion.get(id);
+            if (!pending) {
+              pending = snapshot.call(this.deps.materials, actor, id, signal);
+              snapshotByVersion.set(id, pending);
+            }
+            return pending;
+          },
+        }
+      : this.deps.materials;
     // Rank the bounded evidence window before selecting groups. This ranking
     // is only a work-order hint: every selected source is still verified below.
     // It prevents recent, later-due groups from displacing an older due group.
@@ -375,11 +400,15 @@ export class PrivateLearningService {
             const sourceKey = JSON.stringify([row.selection, row.fingerprint]);
             let promise = sourceCache.get(sourceKey);
             if (!promise) {
+              // Opening a review uses the verified snapshot, not schedule
+              // metadata. Listing an item the student cannot open would show
+              // it in 建议复习 and then fail on click.
               promise = this.source(
                 principal,
                 row.selection,
                 undefined,
-                "schedule",
+                "verified",
+                materialsForPlan,
               )
                 .then((source) =>
                   source.fingerprint === row.fingerprint ? source : null,
@@ -710,26 +739,22 @@ export class PrivateLearningService {
     selection: VerifiedSource["selection"],
     signal?: AbortSignal,
     mode: "verified" | "schedule" = "verified",
+    materialsPort: LearningDependencies["materials"] = this.deps.materials,
   ) {
     await this.actor(principal, signal);
     const materials =
-      mode === "schedule" && this.deps.materials.learningSourceMetadata
+      mode === "schedule" && materialsPort.learningSourceMetadata
         ? {
-            availability: this.deps.materials.availability,
-            initialQuestions: this.deps.materials.initialQuestions,
-            learningSourceRevision: this.deps.materials.learningSourceRevision,
+            availability: materialsPort.availability,
+            initialQuestions: materialsPort.initialQuestions,
+            learningSourceRevision: materialsPort.learningSourceRevision,
             learningSourceSnapshot: (
               actor: TrustedPrincipal,
               id: string,
               sourceSignal?: AbortSignal,
-            ) =>
-              this.deps.materials.learningSourceMetadata!(
-                actor,
-                id,
-                sourceSignal,
-              ),
+            ) => materialsPort.learningSourceMetadata!(actor, id, sourceSignal),
           }
-        : this.deps.materials;
+        : materialsPort;
     const source = await timeLearning("source", () =>
       resolveLearningSource(materials, principal, selection, signal),
     );

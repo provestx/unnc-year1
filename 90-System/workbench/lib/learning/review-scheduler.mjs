@@ -47,17 +47,22 @@ function kindOf(item) {
     ? item.kind
     : reviewKindFromReason(item.reason);
 }
+function overdueDays(item, today) {
+  const due = dueDay(item);
+  return validDay(due) && due <= today ? dayDiff(due, today) : -1;
+}
 function compareReviewPriority(a, b, today) {
-  const aDue = dueDay(a);
-  const bDue = dueDay(b);
-  const aOverdue = validDay(aDue) && aDue <= today ? dayDiff(aDue, today) : -1;
-  const bOverdue = validDay(bDue) && bDue <= today ? dayDiff(bDue, today) : -1;
   return (
-    bOverdue - aOverdue ||
+    overdueDays(b, today) - overdueDays(a, today) ||
     (KIND_RANK[kindOf(a)] ?? 2) - (KIND_RANK[kindOf(b)] ?? 2) ||
-    aDue.localeCompare(bDue) ||
+    dueDay(a).localeCompare(dueDay(b)) ||
     String(a.id).localeCompare(String(b.id))
   );
+}
+/** Overdue days plus a weakness boost so 不会/错题 can keep pace with older due items. */
+function reviewUrgency(item, today) {
+  const kind = KIND_RANK[kindOf(item)] ?? 2;
+  return overdueDays(item, today) + (2 - kind) * 14;
 }
 function interleaveBySource(items) {
   const groups = new Map();
@@ -84,13 +89,24 @@ function interleaveBySource(items) {
   return selected;
 }
 /**
- * Overdue (older first) and weaker items before later/stronger ones, then
- * round-robin across sources so one material does not fill the front.
+ * Overdue and weaker items before later/stronger ones. Round-robin across
+ * sources only among items whose urgency is already close, so one PDF does
+ * not fill the front of a mixed-priority list.
  */
 export function orderReviewQueue(items, today) {
   if (!validDay(today)) throw new Error("Invalid daily review limits");
-  const ranked = [...items].sort((a, b) => compareReviewPriority(a, b, today));
-  return interleaveBySource(ranked);
+  const ranked = [...items].sort((a, b) => {
+    const urgency = reviewUrgency(b, today) - reviewUrgency(a, today);
+    return urgency || compareReviewPriority(a, b, today);
+  });
+  const groups = [];
+  for (const item of ranked) {
+    const band = Math.floor(reviewUrgency(item, today) / 3);
+    const last = groups.at(-1);
+    if (last && last.band === band) last.items.push(item);
+    else groups.push({ band, items: [item] });
+  }
+  return groups.flatMap((group) => interleaveBySource(group.items));
 }
 /** Project one source-version/question's immutable evidence in chronological order. */
 export function projectReview(events) {
