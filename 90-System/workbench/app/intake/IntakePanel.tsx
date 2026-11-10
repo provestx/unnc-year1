@@ -1767,14 +1767,6 @@ function OwnedIntakePanel({
               setFile(event.target.files?.[0] ?? null);
             }}
           />
-          <p className="intake-help upload-privacy-note">
-            上传内容会交给 <ModelProviderName />{" "}
-            识别并生成题目；管理员可按审计规则查看正文。
-          </p>
-          <p className="intake-help">
-            选择 OpenAI 时，图片和扫描版 PDF
-            的识别可能因配置暂不可用，原件仍会保留。
-          </p>
         </form>
       )}
 
@@ -1899,14 +1891,28 @@ function OwnedIntakePanel({
             />
             <span>
               <strong>同时生成练习题</strong>
-              <small>
-                {tutorialExercisesRequired && !pendingUpload
-                  ? "本轮引导需要练习题，已自动勾选。"
-                  : "不勾选时只保存原件，由你手动确认归档，不会调用识别模型。"}
-              </small>
+              {tutorialExercisesRequired && !pendingUpload && (
+                <small>本轮引导需要练习题，已自动勾选。</small>
+              )}
             </span>
           </label>
         )}
+      {!status && !intakeId && canUpload && (
+        <p className="intake-help upload-privacy-note">
+          {queueUploads &&
+          uploadKind !== "schedule" &&
+          !(
+            pendingUpload?.autoProcess?.generateExercises ?? uploadExercises
+          ) ? (
+            <>仅保存原件，不调用识别模型；管理员可按审计规则查看正文。</>
+          ) : (
+            <>
+              交由 <ModelProviderName />{" "}
+              识别并生成题目；管理员可按审计规则查看正文。
+            </>
+          )}
+        </p>
+      )}
       {!status && !intakeId && canUpload && (
         <details className="intake-help upload-entry-details">
           <summary>文件限制与隐私</summary>
@@ -1917,7 +1923,8 @@ function OwnedIntakePanel({
             {queueUploads || background.available
               ? "小型扫描 PDF 会分批识别，每批截图最多 8 页、合计最多 8 MiB；原件与截图合计最多 20 MiB 加 512 KiB。大于 20 MiB 的 PDF 在队列中按页图分批识别，生成的页图单份最多 32 MiB，可能需要更多识别请求；请核对结果。"
               : "扫描 PDF 最多识别前 8 页，截图合计最多 8 MiB；原件与截图合计最多 20 MiB 加 512 KiB。"}
-            PNG 动图和部分 JPEG 动态照片只识别静态画面，原件完整保留。
+            图片和扫描版 PDF 的识别可能因配置暂不可用，原件仍会保留。 PNG
+            动图和部分 JPEG 动态照片只识别静态画面，原件完整保留。
             {queueUploads
               ? "上传后可在处理队列查看整理进度。"
               : "识别后可查看草稿，再确认保存。"}

@@ -429,6 +429,7 @@ function WorkspaceSession({
   const [localPracticeCourse, setLocalPracticeCourse] = useState("all");
   const [practiceCourseNotice, setPracticeCourseNotice] = useState("");
   const [practiceSearch, setPracticeSearch] = useState("");
+  const [practiceSourceExpanded, setPracticeSourceExpanded] = useState(false);
   const practiceSourceMaterial =
     practiceMaterialVersionId ??
     (practiceSessionId &&
@@ -439,6 +440,9 @@ function WorkspaceSession({
   const currentPracticeMaterial = presentLibrary.find(
     (item) => item.materialVersionId === practiceSourceMaterial,
   );
+  useEffect(() => {
+    setPracticeSourceExpanded(false);
+  }, [practiceSourceMaterial]);
   const requestedPracticeCourse = currentPracticeMaterial
     ? (currentPracticeMaterial.courseId ?? "all")
     : practiceSourceMaterial
@@ -923,6 +927,14 @@ function WorkspaceSession({
     practiceMaterialVersionId ??
     selectedMaterial?.materialVersionId ??
     receipt?.materialVersionId;
+  const previewLibraryItem = library.find(
+    (item) => item.materialVersionId === previewVersion,
+  );
+  const previewCourseName = courses.find(
+    (course) => course.courseId === previewLibraryItem?.courseId,
+  )?.name;
+  const compactRecallSource =
+    Boolean(previewLibraryItem) && !practiceSourceExpanded;
   const publicRecallTarget =
     presentation === "practice" &&
     practiceMode === "recall" &&
@@ -1858,97 +1870,125 @@ function WorkspaceSession({
             className="practice-material-picker"
             aria-label="选择练习课件"
           >
-            {practiceCoursePicker}
-            <label>
-              练习课件
-              <select
-                aria-label="练习课件"
-                value={
-                  library.some(
-                    (item) => item.materialVersionId === previewVersion,
-                  ) &&
-                  practiceMaterials.some(
-                    (item) => item.materialVersionId === previewVersion,
-                  )
-                    ? previewVersion
-                    : ""
-                }
-                onChange={(event) => {
-                  const item = library.find(
-                    (item) => item.materialVersionId === event.target.value,
-                  );
-                  if (item) {
-                    if (onPractice)
-                      onPractice(undefined, "recall", item.materialVersionId);
-                    else selectMaterial(item);
-                  }
-                }}
-              >
-                <option value="" disabled>
-                  {preferredMaterial
-                    ? "选择课件，已按最近可用正文排序"
-                    : "选择已上传的课件"}
-                </option>
-                <PracticeMaterialOptions
-                  items={rankPracticeMaterials(
-                    practiceMaterials.filter(
-                      (item) =>
-                        item.materialVersionId === previewVersion ||
-                        matchingPracticeMaterials.includes(item),
-                    ),
-                    "recall",
+            {compactRecallSource ? (
+              <>
+                <p className="practice-current-course">
+                  当前课程：{previewCourseName ?? "未指定课程"}
+                </p>
+                <p className="practice-current-source">
+                  当前资料：
+                  {previewLibraryItem?.displayName ??
+                    previewLibraryItem?.filename}
+                  {" · "}
+                  <button
+                    type="button"
+                    onClick={() => setPracticeSourceExpanded(true)}
+                  >
+                    更换
+                  </button>
+                </p>
+              </>
+            ) : (
+              <>
+                {practiceCoursePicker}
+                <label>
+                  练习课件
+                  <select
+                    aria-label="练习课件"
+                    value={
+                      library.some(
+                        (item) => item.materialVersionId === previewVersion,
+                      ) &&
+                      practiceMaterials.some(
+                        (item) => item.materialVersionId === previewVersion,
+                      )
+                        ? previewVersion
+                        : ""
+                    }
+                    onChange={(event) => {
+                      const item = library.find(
+                        (item) => item.materialVersionId === event.target.value,
+                      );
+                      if (item) {
+                        if (onPractice)
+                          onPractice(
+                            undefined,
+                            "recall",
+                            item.materialVersionId,
+                          );
+                        else selectMaterial(item);
+                      }
+                    }}
+                  >
+                    <option value="" disabled>
+                      {preferredMaterial
+                        ? "选择课件，已按最近可用正文排序"
+                        : "选择已上传的课件"}
+                    </option>
+                    <PracticeMaterialOptions
+                      items={rankPracticeMaterials(
+                        practiceMaterials.filter(
+                          (item) =>
+                            item.materialVersionId === previewVersion ||
+                            matchingPracticeMaterials.includes(item),
+                        ),
+                        "recall",
+                      )}
+                      mode="recall"
+                      courses={courses}
+                      groupByCourse={practiceCourse === "all"}
+                    />
+                  </select>
+                </label>
+                <label>
+                  搜索练习课件
+                  <input
+                    type="search"
+                    aria-label="搜索练习课件"
+                    value={practiceSearch}
+                    onChange={(event) => setPracticeSearch(event.target.value)}
+                    placeholder="输入课件名称或文件名"
+                  />
+                </label>
+                {searchTerms.length > 0 &&
+                  matchingPracticeMaterials.length === 0 && (
+                    <p className="practice-picker-empty" role="status">
+                      没有匹配的课件，请换个关键词或清空搜索。
+                    </p>
                   )}
-                  mode="recall"
-                  courses={courses}
-                  groupByCourse={practiceCourse === "all"}
-                />
-              </select>
-            </label>
-            <label>
-              搜索练习课件
-              <input
-                type="search"
-                aria-label="搜索练习课件"
-                value={practiceSearch}
-                onChange={(event) => setPracticeSearch(event.target.value)}
-                placeholder="输入课件名称或文件名"
-              />
-            </label>
-            {searchTerms.length > 0 &&
-              matchingPracticeMaterials.length === 0 && (
-                <p className="practice-picker-empty" role="status">
-                  没有匹配的课件，请换个关键词或清空搜索。
-                </p>
-              )}
-            {preferredMaterial && onPractice && (
-              <div className="practice-preferred-source">
-                <Button
-                  data-preferred-practice-source={
-                    preferredMaterial.materialVersionId
-                  }
-                  onClick={() =>
-                    onPractice(
-                      undefined,
-                      "recall",
-                      preferredMaterial.materialVersionId,
-                    )
-                  }
-                >
-                  用最近可用资料开始：
-                  {preferredMaterial.displayName ?? preferredMaterial.filename}
-                </Button>
-              </div>
+                {preferredMaterial && onPractice && !previewVersion && (
+                  <div className="practice-preferred-source">
+                    <Button
+                      data-preferred-practice-source={
+                        preferredMaterial.materialVersionId
+                      }
+                      onClick={() =>
+                        onPractice(
+                          undefined,
+                          "recall",
+                          preferredMaterial.materialVersionId,
+                        )
+                      }
+                    >
+                      用最近可用资料开始：
+                      {preferredMaterial.displayName ??
+                        preferredMaterial.filename}
+                    </Button>
+                  </div>
+                )}
+                {libraryReadConfirmed &&
+                  coursesReady &&
+                  !coursesError &&
+                  !libraryError &&
+                  (practiceCourse === "all" ||
+                    Boolean(resolvedPracticeCourse)) &&
+                  practiceMaterials.length === 0 && (
+                    <p className="practice-picker-empty">
+                      未在已读取的资料中找到课件，可前往课程资料查看。
+                    </p>
+                  )}
+              </>
             )}
-            {libraryReadConfirmed &&
-              coursesReady &&
-              !coursesError &&
-              !libraryError &&
-              (practiceCourse === "all" || Boolean(resolvedPracticeCourse)) &&
-              practiceMaterials.length === 0 && (
-                <p className="practice-picker-empty">
-                  未在已读取的资料中找到课件，可前往课程资料查看。
-                </p>
-              )}
           </section>
         )}
       {(directoryPresentation || presentation !== "home") &&

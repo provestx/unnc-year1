@@ -152,6 +152,12 @@
   background: #e8f3ec;
   color: #276b48;
 }
+.processing-item[data-state="archived"]:not(.processing-item-compact)
+  .processing-state {
+  background: #faf1db;
+  color: #80601d;
+  font-weight: 600;
+}
 .processing-item:is([data-state="needs_review"], [data-state="paused"])
   .processing-state {
   background: #faf1db;
@@ -497,6 +503,52 @@
 }
 .processing-groups {
   gap: 32px;
+}
+.processing-group > summary.processing-group-heading {
+  cursor: pointer;
+  list-style: none;
+}
+.processing-group > summary.processing-group-heading::-webkit-details-marker {
+  display: none;
+}
+.processing-group-copy {
+  margin: 0 0 8px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.processing-item-compact {
+  padding: 10px 14px;
+}
+.processing-item-compact .processing-file-icon {
+  width: 36px;
+  height: 36px;
+}
+.processing-compact-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 0;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+.processing-item:is(
+    [data-state="needs_review"],
+    [data-state="failed"],
+    [data-state="unknown"],
+    [data-state="paused"],
+    [data-state="queued"],
+    [data-state="processing"]
+  )
+  .processing-state {
+  font-weight: 600;
+}
+.processing-item[data-state="archived"] .processing-state:not(:empty) {
+  font-weight: 500;
+}
+.processing-item-compact .processing-item-details {
+  margin-top: 4px;
 }
 .processing-group-heading h2,
 .processing-legacy > h2 {
