@@ -301,6 +301,17 @@ function fixture(factory = privateFactory, drill = false) {
             nextCursor: null,
           })),
         session: (id) => read(() => client.session(id)),
+        readFollowupContext: (sessionId, answerId) =>
+          read(() =>
+            client.session(sessionId).then((parent) => ({
+              basis: { sessionId, answerId },
+              question: parent.source.questions[0]?.prompt ?? "SYNTHETIC",
+              answer: parent.answers[0]?.text ?? "",
+              feedback: parent.answers[0]?.grade?.feedback ?? "SYNTHETIC",
+              prompt: parent.guided?.prompt ?? "Which condition was missing?",
+              candidate: null,
+            })),
+          ),
       };
     },
     mutationVersion: { current: 0 },

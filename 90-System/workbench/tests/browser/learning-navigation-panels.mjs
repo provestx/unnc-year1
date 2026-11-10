@@ -248,6 +248,8 @@ const server = http.createServer(async (request, response) => {
         },
       ],
     });
+  if (url.pathname.endsWith("/followup-context"))
+    return json({ context: null });
   if (url.pathname.endsWith("/followups"))
     return json({
       ...(url.searchParams.has("page") ? { nextCursor: null } : {}),

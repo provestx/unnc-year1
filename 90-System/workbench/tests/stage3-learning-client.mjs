@@ -1517,3 +1517,35 @@ test("an aborted grade keeps its operation and does not send a second POST", asy
   assert.equal(queue.releasePending(), true);
   assert.equal(queue.hasPending, false);
 });
+test("followup context GET is a bounded display read without remaining or session payload", async () => {
+  const seen = [];
+  const context = {
+    basis: { sessionId: ids.session, answerId: ids.answer },
+    question: "Specified original question?",
+    answer: "Specified saved answer",
+    feedback: "Specified feedback",
+    prompt: "Which specific condition was missing?",
+    candidate: null,
+  };
+  const api = createLearningClient({
+    accountId: ids.owner,
+    csrfToken: "synthetic-csrf",
+    signal: new AbortController().signal,
+    onRemaining: (value) => seen.push(value),
+    fetch: async (url) => {
+      assert.equal(
+        url,
+        "/api/local/v2/learning/followup-context?sessionId=" +
+          ids.session +
+          "&answerId=" +
+          ids.answer,
+      );
+      return json({ contractVersion: version, context });
+    },
+  });
+  assert.deepEqual(
+    await api.readFollowupContext(ids.session, ids.answer),
+    context,
+  );
+  assert.deepEqual(seen, []);
+});

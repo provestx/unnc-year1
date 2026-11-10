@@ -83,6 +83,47 @@ const candidate = {
   prompt: "Which unrelated condition was missing?",
   feedback: "UNRELATED_LIST_FEEDBACK",
 };
+function displayContext(session, target) {
+  const answer = session.answers.find(
+    (item) => item.answerId === target.answerId,
+  );
+  const question = session.source.questions.find(
+    (item) => item.questionId === answer?.questionId,
+  );
+  if (
+    session.sessionId !== target.sessionId ||
+    session.mode === "drill" ||
+    !answer?.grade ||
+    !question
+  )
+    return null;
+  const latest = session.answers
+    .filter((item) => item.questionId === answer.questionId && item.grade)
+    .at(-1);
+  const usable =
+    !session.readOnly &&
+    answer.grade.verdict !== "correct" &&
+    latest?.answerId === answer.answerId;
+  return {
+    basis: target,
+    question: question.prompt,
+    answer: answer.text,
+    feedback: answer.grade.feedback,
+    prompt: answer.grade.nextPrompt,
+    candidate: usable
+      ? {
+          basis: target,
+          source: {
+            ...session.source.selection,
+            questionIds: [question.questionId],
+          },
+          questionId: question.questionId,
+          prompt: answer.grade.nextPrompt,
+          feedback: answer.grade.feedback,
+        }
+      : null,
+  };
+}
 const fresh = (target = basis) => ({
   ownerId: owner,
   sessionId: drillId,
@@ -373,6 +414,35 @@ const server = http.createServer(async (request, response) => {
         },
       ],
     });
+  if (url.pathname.endsWith("/operation-receipt"))
+    return json({ receipt: null });
+  if (url.pathname.endsWith("/followup-context")) {
+    const sessionId = url.searchParams.get("sessionId");
+    const answerId = url.searchParams.get("answerId");
+    if (scenario === "foreign") return failure("FORBIDDEN", 403);
+    const sample =
+      sessionId === parentId
+        ? structuredClone(
+            scenario === "readonly" ? { ...parent, readOnly: true } : parent,
+          )
+        : sessionId === drillId && state.session
+          ? structuredClone(state.session)
+          : null;
+    if (!sample) return failure("NOT_FOUND", 404);
+    if (scenario === "typography" || scenario.startsWith("presentation-")) {
+      sample.source.questions[1].prompt =
+        "解释机会成本的含义，并说明它与货币支出的区别。Explain opportunity cost using a simple example.";
+      sample.answers[1].text =
+        "我认为机会成本就是做一件事情花掉的钱。\n例如，用一小时去图书馆学习，就花掉了这一小时。";
+      sample.answers[1].grade.feedback =
+        "你注意到了时间也涉及取舍，但机会成本还需要说明所放弃的最佳替代选择。请区分支出与选择的代价。";
+      sample.answers[1].grade.nextPrompt =
+        "当你选择用一小时学习时，如何判断这次选择的机会成本？";
+    }
+    return json({
+      context: displayContext(sample, { sessionId, answerId }),
+    });
+  }
   if (url.pathname.endsWith("/followups")) {
     if (scenario === "report-followup-stalled" && !state.followupReleased)
       await new Promise((resolve) => {
@@ -2809,7 +2879,7 @@ test("device-cached followup is immediate but read-only until revalidated; cache
     assert.equal(
       await page
         .getByRole("textbox", { name: "我的补答", exact: true })
-        .isDisabled(),
+        .evaluate((el) => el.readOnly),
       true,
     );
     assert.equal(

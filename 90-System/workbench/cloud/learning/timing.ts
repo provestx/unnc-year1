@@ -105,7 +105,7 @@ export async function withLearningTiming(
           ? "courses"
           : pathname === "/api/local/v2/materials/lifecycle"
             ? "lifecycle"
-            : /^\/api\/local\/v2\/learning\/(open|answer|grade|cancel|archive|restore|session|history|followups|review-plan|review-preferences|monitor|calendar|calendar-provenance|task-deadlines)$/.exec(
+            : /^\/api\/local\/v2\/learning\/(open|answer|grade|cancel|archive|restore|session|followup-context|history|followups|review-plan|review-preferences|monitor|calendar|calendar-provenance|task-deadlines)$/.exec(
                 pathname,
               )?.[1];
   if (

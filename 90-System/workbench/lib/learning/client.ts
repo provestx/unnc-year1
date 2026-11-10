@@ -30,6 +30,7 @@ import {
   type FollowupHistoryCursor,
 } from "./domain";
 import { canonical, requestHash } from "../intake/primitives";
+import type { FollowupContext } from "./followup-context";
 import {
   boundedLearningJson,
   LEARNING_DEFAULT_RESPONSE_MAX_BYTES,
@@ -194,6 +195,16 @@ export const practiceRemainingSchema = z
   })
   .strict();
 export type PracticeRemaining = z.infer<typeof practiceRemainingSchema>;
+const followupDisplaySchema = z
+  .object({
+    basis: guidedBasisSchema,
+    question: z.string().min(1).max(8000),
+    answer: z.string().max(8000),
+    feedback: z.string().min(1).max(2000),
+    prompt: z.string().min(1).max(4000),
+    candidate: followupCandidateSchema.nullable(),
+  })
+  .strict();
 const envelope = {
   contractVersion: z.literal(CONTRACT_VERSION),
   remaining: practiceRemainingSchema.nullable().optional(),
@@ -773,6 +784,36 @@ export function createLearningClient(options: {
       )
         throw invalid();
       return parsed.data;
+    },
+    async readFollowupContext(
+      sessionId: string,
+      answerId: string,
+      readSignal?: AbortSignal,
+    ): Promise<FollowupContext | null> {
+      uuid.parse(sessionId);
+      uuid.parse(answerId);
+      const parsed = z
+        .object({
+          ...envelope,
+          context: followupDisplaySchema.nullable(),
+        })
+        .strict()
+        .safeParse(
+          await request(
+            "learning/followup-context?sessionId=" +
+              encodeURIComponent(sessionId) +
+              "&answerId=" +
+              encodeURIComponent(answerId),
+            undefined,
+            LEARNING_DEFAULT_RESPONSE_MAX_BYTES,
+            false,
+            false,
+            false,
+            readSignal,
+          ),
+        );
+      if (!parsed.success) throw invalid();
+      return parsed.data.context;
     },
     async session(
       sessionId: string,

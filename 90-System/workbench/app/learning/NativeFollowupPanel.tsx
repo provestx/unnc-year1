@@ -49,7 +49,6 @@ import {
   type PracticeRemaining,
 } from "../../lib/learning/client";
 import {
-  followupContext,
   sameFollowupBasis,
   type FollowupBasis,
   type FollowupContext,
@@ -81,6 +80,7 @@ type Scope = {
   read: number;
   mode: Props["mode"];
 };
+const FOLLOWUP_CONTEXT_TIMEOUT_MS = 8000;
 const uncertain = (value: LearningSession) =>
   value.job?.state === "unknown" || value.job?.delivery === "possibly_sent";
 const grading = (value: LearningSession) =>
@@ -165,6 +165,7 @@ function BoundFollowupPanel({
   const [parentContext, setParentContext] = useState<{
     key: string;
     state: "loading" | "ready" | "unavailable" | "failed";
+    timedOut?: boolean;
     value?: FollowupContext;
   } | null>(null);
   const [gradeOperationId, setGradeOperationId] = useState<string | null>(null);
@@ -357,6 +358,18 @@ function BoundFollowupPanel({
     },
     [accountId, csrfToken, live],
   );
+  const readFollowupContext = useCallback(
+    (scope: Scope, sessionId: string, answerId: string) =>
+      createLearningClient({
+        accountId,
+        csrfToken,
+        signal: AbortSignal.any([
+          scope.controller.signal,
+          AbortSignal.timeout(FOLLOWUP_CONTEXT_TIMEOUT_MS),
+        ]),
+      }).readFollowupContext(sessionId, answerId),
+    [accountId, csrfToken],
+  );
   useEffect(() => {
     onProtectionChange?.(
       !!draft || busy || pending,
@@ -496,19 +509,28 @@ function BoundFollowupPanel({
       if (!visible || !live(scope)) return;
       setParentContext({ key, state: "loading" });
       try {
-        const parent = await readSession(scope, contextSessionId);
+        const value = await readFollowupContext(
+          scope,
+          contextSessionId,
+          contextAnswerId,
+        );
         if (!visible || !live(scope)) return;
-        const value = followupContext(parent, {
-          sessionId: contextSessionId,
-          answerId: contextAnswerId,
-        });
         setParentContext(
           value
             ? { key, state: "ready", value }
             : { key, state: "unavailable" },
         );
-      } catch {
-        if (visible && live(scope)) setParentContext({ key, state: "failed" });
+      } catch (failure) {
+        if (visible && live(scope))
+          setParentContext({
+            key,
+            state: "failed",
+            timedOut:
+              (failure instanceof LearningClientError &&
+                failure.code === "ABORTED") ||
+              (failure instanceof DOMException &&
+                failure.name === "AbortError"),
+          });
       }
     });
     return () => {
@@ -520,7 +542,7 @@ function BoundFollowupPanel({
     contextAnswerId,
     contextRetry,
     live,
-    readSession,
+    readFollowupContext,
   ]);
   useEffect(() => {
     if (
@@ -1477,14 +1499,18 @@ function BoundFollowupPanel({
       {(!context || context.state === "loading") && (
         <p role="status">
           <span className="followup-waiting" aria-hidden="true" />
-          正在只读核对原题、原答和反馈…
+          正在只读读取原题、原答和反馈…
         </p>
       )}
       {context?.state === "failed" && (
         <p role="alert">
-          {session
-            ? "原作答读取失败，当前追问仍保留；请重新读取核对。"
-            : "原作答读取失败，尚不能确认这道题的追问。未创建或改开其他题。"}
+          {context.timedOut
+            ? session
+              ? "原作答读取超时，当前追问仍保留。这次只读没有调用检查模型，可重试。"
+              : "原作答读取超时，尚不能确认这道题的追问。这次只读没有调用检查模型，未创建或改开其他题。"
+            : session
+              ? "原作答读取失败，当前追问仍保留；请重新读取。这次只读没有调用检查模型。"
+              : "原作答读取失败，尚不能确认这道题的追问。这次只读没有调用检查模型，未创建或改开其他题。"}
         </p>
       )}
       {context?.state === "unavailable" && (

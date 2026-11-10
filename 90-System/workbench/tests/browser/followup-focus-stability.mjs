@@ -184,6 +184,8 @@ const server = http.createServer(async (request, response) => {
         delay,
       );
     }
+    if (url.pathname.endsWith("/followup-context"))
+      return send({ context: null });
     if (url.pathname.endsWith("/followups"))
       return send({
         candidates: [],

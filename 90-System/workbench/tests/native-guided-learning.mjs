@@ -1302,3 +1302,111 @@ test("dont-know after feedback remains counted when assistance condition is hint
   assert.equal(day.answered, 0);
   assert.equal(day.guidedAnswered, 0);
 });
+
+test("specified followup context is a small owned session read without source, quota or model", async (t) => {
+  const f = await fixture(t);
+  const { session, candidate } = await formalBasis(f);
+  const sends = f.counters.sends;
+  let sourceReads = 0;
+  const availability = f.dependencies.materials.availability.bind(
+    f.dependencies.materials,
+  );
+  const initialQuestions = f.dependencies.materials.initialQuestions.bind(
+    f.dependencies.materials,
+  );
+  f.dependencies.materials.availability = async (...args) => {
+    sourceReads++;
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    return availability(...args);
+  };
+  f.dependencies.materials.initialQuestions = async (...args) => {
+    sourceReads++;
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    return initialQuestions(...args);
+  };
+  const started = Date.now();
+  const context = await f.service.readFollowupContext(
+    f.alice,
+    candidate.basis.sessionId,
+    candidate.basis.answerId,
+  );
+  const elapsed = Date.now() - started;
+  assert.ok(
+    elapsed < 1000,
+    `followup context took ${elapsed}ms with a delayed source`,
+  );
+  assert.equal(sourceReads, 0);
+  assert.equal(f.counters.sends, sends);
+  assert.equal(context.question, initialSet.questions[0].prompt);
+  assert.equal(context.answer, "INDEPENDENT_CORE_ERROR");
+  assert.equal(context.feedback, "The synthetic condition is missing.");
+  assert.equal(context.prompt, followupPrompt);
+  assert.deepEqual(context.basis, candidate.basis);
+  assert.equal(context.candidate.questionId, candidate.questionId);
+  const sessionStarted = Date.now();
+  await f.service.readSession(f.alice, session.sessionId);
+  assert.ok(
+    Date.now() - sessionStarted >= 1400,
+    "full session read still waits on source verification",
+  );
+  assert.ok(sourceReads > 0);
+  await rejects(
+    f.service.readFollowupContext(
+      f.bob,
+      candidate.basis.sessionId,
+      candidate.basis.answerId,
+    ),
+    "NOT_FOUND",
+    404,
+  );
+});
+
+test("the followup-context router returns only the cookie owner's saved Q/A/feedback", async (t) => {
+  const f = await fixture(t);
+  const { candidate } = await formalBasis(f);
+  const origin = "https://synthetic.invalid";
+  const adapters = {
+    identity: f.identity,
+    learning: f.service,
+    mutationGuard: async (_request, principal) =>
+      f.identity.revalidate(principal),
+  };
+  const query =
+    "?sessionId=" +
+    candidate.basis.sessionId +
+    "&answerId=" +
+    candidate.basis.answerId;
+  const own = await code.stage2Request(
+    new Request(origin + "/api/local/v2/learning/followup-context" + query, {
+      headers: { Cookie: "__Host-workbench=v2." + "1".repeat(64) },
+    }),
+    adapters,
+  );
+  assert.equal(own.status, 200);
+  assert.equal(own.headers.get("Cache-Control"), "private, no-store");
+  const body = await own.json();
+  assert.equal(body.contractVersion, "unnc-stage2-v1");
+  assert.equal(body.context.question, initialSet.questions[0].prompt);
+  assert.equal(body.context.answer, "INDEPENDENT_CORE_ERROR");
+  assert.equal(body.session, undefined);
+  const foreign = await code.stage2Request(
+    new Request(origin + "/api/local/v2/learning/followup-context" + query, {
+      headers: { Cookie: "__Host-workbench=v2." + "2".repeat(64) },
+    }),
+    adapters,
+  );
+  assert.equal(foreign.status, 404);
+  assert.equal((await foreign.json()).context, undefined);
+  const extra = await code.stage2Request(
+    new Request(
+      origin +
+        "/api/local/v2/learning/followup-context" +
+        query +
+        "&ownerId=" +
+        aliceId,
+      { headers: { Cookie: "__Host-workbench=v2." + "1".repeat(64) } },
+    ),
+    adapters,
+  );
+  assert.equal(extra.status, 422);
+});

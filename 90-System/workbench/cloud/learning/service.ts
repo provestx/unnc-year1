@@ -50,6 +50,7 @@ import {
   LearningModelFailure,
 } from "./model";
 import { resolveLearningSource, learningSourceFingerprint } from "./source";
+import { followupContext } from "../../lib/learning/followup-context";
 import { DailyUsageError } from "../intake/daily-usage";
 import {
   allQuestionsAnswered,
@@ -1533,6 +1534,22 @@ export class PrivateLearningService {
       }
       throw error;
     }
+  }
+  // Display-only: one owned session row, one answer. Opening still verifies
+  // the current source. This path never reads originals, remaining quota, or a model.
+  async readFollowupContext(
+    principal: TrustedPrincipal,
+    sessionId: string,
+    answerId: string,
+  ) {
+    const session = await this.owned(principal, parse(uuid, sessionId));
+    account(principal, "own:learning:read");
+    const value = followupContext(session, {
+      sessionId: session.sessionId,
+      answerId: parse(uuid, answerId),
+    });
+    await this.actor(principal);
+    return value;
   }
   async readSession(principal: TrustedPrincipal, sessionId: string) {
     const value = await this.owned(principal, sessionId);

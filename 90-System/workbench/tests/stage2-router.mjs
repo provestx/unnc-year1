@@ -864,6 +864,70 @@ test("opt-in private GET scope binds resolved owner/grant without changing old-c
   assert.match(scoped.headers.get("Vary"), /Cookie.*X-Workbench-Read-Scope/);
   assert.equal(f.calls.mutation, 0);
 });
+test("followup context does not wait on remaining, source, or a model", async () => {
+  const f = fixture();
+  f.principal.capabilities.push("own:learning:read");
+  const context = {
+    basis: { sessionId: versionId, answerId: intakeId },
+    question: "Specified original question?",
+    answer: "Specified saved answer",
+    feedback: "Specified feedback",
+    prompt: "Which specific condition was missing?",
+    candidate: null,
+  };
+  let remainingReads = 0,
+    sessionReads = 0,
+    sourceReads = 0,
+    modelReads = 0;
+  f.adapters.learning = {
+    remaining: async () => {
+      remainingReads++;
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      return null;
+    },
+    readSession: async () => {
+      sessionReads++;
+      throw new Error("full session read used");
+    },
+    readFollowupContext: async (principal, sessionId, answerId) => {
+      assert.equal(principal, f.principal);
+      assert.equal(sessionId, versionId);
+      assert.equal(answerId, intakeId);
+      return context;
+    },
+    source: async () => {
+      sourceReads++;
+      throw new Error("source used");
+    },
+    requestGrade: async () => {
+      modelReads++;
+      throw new Error("model used");
+    },
+  };
+  const started = Date.now();
+  const response = await stage2Request(
+    f.request(
+      "/api/local/v2/learning/followup-context?sessionId=" +
+        versionId +
+        "&answerId=" +
+        intakeId,
+      { method: "GET" },
+    ),
+    f.adapters,
+  );
+  const elapsed = Date.now() - started;
+  assert.equal(response.status, 200);
+  assert.ok(elapsed < 1000, `followup-context waited ${elapsed}ms`);
+  assert.deepEqual(await response.json(), {
+    contractVersion: "unnc-stage2-v1",
+    context,
+  });
+  assert.equal(remainingReads, 0);
+  assert.equal(sessionReads, 0);
+  assert.equal(sourceReads, 0);
+  assert.equal(modelReads, 0);
+  assert.equal(f.calls.mutation, 0);
+});
 test("a revoked opt-in read cannot release its already prepared private body", async () => {
   const f = fixture();
   f.adapters.courses = async () => [{ name: "SYNTHETIC_PRIVATE_BODY" }];

@@ -716,6 +716,22 @@ async function dispatch(
         ),
         timeLearning("quota", () => learning.remaining(principal)),
       ]);
+    if (path.endsWith("/followup-context")) {
+      const input = query(
+        url,
+        z.object({ sessionId: uuid, answerId: uuid }).strict(),
+      );
+      return json({
+        contractVersion: CONTRACT_VERSION,
+        context: await timeLearning("readback", () =>
+          learning.readFollowupContext(
+            principal,
+            input.sessionId,
+            input.answerId,
+          ),
+        ),
+      });
+    }
     if (path.endsWith("/session")) {
       const sessionId = query(
         url,
