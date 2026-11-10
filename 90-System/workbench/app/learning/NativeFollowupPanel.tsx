@@ -81,6 +81,10 @@ type Scope = {
   mode: Props["mode"];
 };
 const FOLLOWUP_CONTEXT_TIMEOUT_MS = 8000;
+const contextReadAborted = (failure: unknown) =>
+  (failure instanceof LearningClientError && failure.code === "ABORTED") ||
+  (failure instanceof DOMException &&
+    (failure.name === "AbortError" || failure.name === "TimeoutError"));
 const uncertain = (value: LearningSession) =>
   value.job?.state === "unknown" || value.job?.delivery === "possibly_sent";
 const grading = (value: LearningSession) =>
@@ -359,12 +363,13 @@ function BoundFollowupPanel({
     [accountId, csrfToken, live],
   );
   const readFollowupContext = useCallback(
-    (scope: Scope, sessionId: string, answerId: string) =>
+    (scope: Scope, sessionId: string, answerId: string, signal: AbortSignal) =>
       createLearningClient({
         accountId,
         csrfToken,
         signal: AbortSignal.any([
           scope.controller.signal,
+          signal,
           AbortSignal.timeout(FOLLOWUP_CONTEXT_TIMEOUT_MS),
         ]),
       }).readFollowupContext(sessionId, answerId),
@@ -504,6 +509,7 @@ function BoundFollowupPanel({
     const scope = scopeRef.current;
     if (!active || !scope || !contextSessionId || !contextAnswerId) return;
     let visible = true;
+    const controller = new AbortController();
     const key = `${contextSessionId}:${contextAnswerId}`;
     void Promise.resolve().then(async () => {
       if (!visible || !live(scope)) return;
@@ -513,6 +519,7 @@ function BoundFollowupPanel({
           scope,
           contextSessionId,
           contextAnswerId,
+          controller.signal,
         );
         if (!visible || !live(scope)) return;
         setParentContext(
@@ -525,16 +532,13 @@ function BoundFollowupPanel({
           setParentContext({
             key,
             state: "failed",
-            timedOut:
-              (failure instanceof LearningClientError &&
-                failure.code === "ABORTED") ||
-              (failure instanceof DOMException &&
-                failure.name === "AbortError"),
+            timedOut: contextReadAborted(failure),
           });
       }
     });
     return () => {
       visible = false;
+      controller.abort();
     };
   }, [
     active,

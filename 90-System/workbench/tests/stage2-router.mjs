@@ -928,6 +928,46 @@ test("followup context does not wait on remaining, source, or a model", async ()
   assert.equal(modelReads, 0);
   assert.equal(f.calls.mutation, 0);
 });
+test("followup context rejects missing identity and missing learning-read without calling the service", async () => {
+  const path =
+    "/api/local/v2/learning/followup-context?sessionId=" +
+    versionId +
+    "&answerId=" +
+    intakeId;
+  let reads = 0;
+  for (const [principal, status, error] of [
+    [null, 401, "AUTH_REQUIRED"],
+    [
+      {
+        kind: "account",
+        accountId: id,
+        dataOwner: id,
+        username: "Alice_1",
+        role: "user",
+        capabilities: [],
+        grantRevision: "g1",
+      },
+      403,
+      "FORBIDDEN",
+    ],
+  ]) {
+    const f = fixture();
+    f.adapters.identity.resolve = async () => principal;
+    f.adapters.learning = {
+      readFollowupContext: async () => {
+        reads++;
+        throw new Error("unauthenticated followup-context read");
+      },
+    };
+    await code(
+      await stage2Request(f.request(path, { method: "GET" }), f.adapters),
+      status,
+      error,
+    );
+    assert.equal(f.calls.mutation, 0);
+  }
+  assert.equal(reads, 0);
+});
 test("a revoked opt-in read cannot release its already prepared private body", async () => {
   const f = fixture();
   f.adapters.courses = async () => [{ name: "SYNTHETIC_PRIVATE_BODY" }];

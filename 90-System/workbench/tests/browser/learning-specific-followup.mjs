@@ -419,6 +419,13 @@ const server = http.createServer(async (request, response) => {
   if (url.pathname.endsWith("/followup-context")) {
     const sessionId = url.searchParams.get("sessionId");
     const answerId = url.searchParams.get("answerId");
+    if (scenario === "context-stalled") {
+      state.contextAttempts = (state.contextAttempts ?? 0) + 1;
+      if (state.contextAttempts === 1) {
+        await new Promise((resolve) => request.on("close", resolve));
+        return;
+      }
+    }
     if (scenario === "foreign") return failure("FORBIDDEN", 403);
     const sample =
       sessionId === parentId
@@ -1804,6 +1811,33 @@ test("visible finish saves the draft and ends without checking", async () => {
       "SYNTHETIC_FINISH_DRAFT",
     );
     assert.equal(posts(scenario, "grade").length, 0);
+    assert.deepEqual(f.errors, []);
+  } finally {
+    await f.context.close();
+  }
+});
+test("a stalled followup-context GET times out with a reason and retry, without opening or grading", async () => {
+  const scenario = "context-stalled";
+  const f = await open(scenario);
+  try {
+    await f.page
+      .getByText("正在只读读取原题、原答和反馈…", { exact: true })
+      .waitFor();
+    await f.page
+      .getByText("原作答读取超时，尚不能确认这道题的追问。这次只读没有调用检查模型，未创建或改开其他题。", {
+        exact: true,
+      })
+      .waitFor({ timeout: 15000 });
+    assert.equal(
+      await f.page.getByText("正在只读读取原题、原答和反馈…", { exact: true }).count(),
+      0,
+    );
+    await f.page
+      .getByRole("button", { name: "重新读取原题与反馈", exact: true })
+      .click();
+    await assertContext(f.page);
+    assert.equal(await start(f.page).isEnabled(), true);
+    assert.equal(posts(scenario).length, 0);
     assert.deepEqual(f.errors, []);
   } finally {
     await f.context.close();

@@ -433,39 +433,50 @@ export function createLearningClient(options: {
     // Material initial-question reads do not carry quota and must not suppress
     // a concurrent history/session quota update.
     const read = path.startsWith("learning/") ? ++remainingRead : 0;
-    const response = await send("/api/local/v2/" + path, {
-      credentials: "same-origin",
-      cache: "no-store",
-      signal,
-      ...(path === "learning/history" || path.startsWith("learning/history?")
-        ? {
-            headers: {
-              "X-Learning-History": understandingHistory
-                ? "understanding-summary"
-                : "summary",
-              "X-Learning-Continuation": "1",
-            },
-          }
-        : {}),
-      ...(body === undefined
-        ? {}
-        : {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "X-Workbench-CSRF": options.csrfToken,
-              "X-Guided-Answer-Contract": "2",
-              ...(includeSession ? { "X-Learning-Readback": "session" } : {}),
-              ...(backgroundGrade
-                ? { "X-Learning-Execution": "background" }
-                : {}),
-            },
-            body: JSON.stringify({
-              contractVersion: CONTRACT_VERSION,
-              ...(body as object),
+    let response: Response;
+    try {
+      response = await send("/api/local/v2/" + path, {
+        credentials: "same-origin",
+        cache: "no-store",
+        signal,
+        ...(path === "learning/history" || path.startsWith("learning/history?")
+          ? {
+              headers: {
+                "X-Learning-History": understandingHistory
+                  ? "understanding-summary"
+                  : "summary",
+                "X-Learning-Continuation": "1",
+              },
+            }
+          : {}),
+        ...(body === undefined
+          ? {}
+          : {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                "X-Workbench-CSRF": options.csrfToken,
+                "X-Guided-Answer-Contract": "2",
+                ...(includeSession ? { "X-Learning-Readback": "session" } : {}),
+                ...(backgroundGrade
+                  ? { "X-Learning-Execution": "background" }
+                  : {}),
+              },
+              body: JSON.stringify({
+                contractVersion: CONTRACT_VERSION,
+                ...(body as object),
+              }),
             }),
-          }),
-    });
+      });
+    } catch (error) {
+      if (
+        signal.aborted ||
+        (error instanceof DOMException &&
+          (error.name === "AbortError" || error.name === "TimeoutError"))
+      )
+        throw new LearningClientError("ABORTED");
+      throw error;
+    }
     let value: unknown;
     try {
       value = await boundedJson(

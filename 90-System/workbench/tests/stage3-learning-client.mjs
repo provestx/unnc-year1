@@ -1549,3 +1549,31 @@ test("followup context GET is a bounded display read without remaining or sessio
   );
   assert.deepEqual(seen, []);
 });
+test("followup context GET abort stays a display failure without remaining", async () => {
+  const seen = [];
+  const controller = new AbortController();
+  const api = createLearningClient({
+    accountId: ids.owner,
+    csrfToken: "synthetic-csrf",
+    signal: controller.signal,
+    onRemaining: (value) => seen.push(value),
+    fetch: async (_url, init) => {
+      controller.abort();
+      await new Promise((_, reject) => {
+        init.signal.addEventListener(
+          "abort",
+          () => reject(new DOMException("Aborted", "AbortError")),
+          { once: true },
+        );
+        if (init.signal.aborted)
+          reject(new DOMException("Aborted", "AbortError"));
+      });
+      return json({ contractVersion: version, remaining: null, context: null });
+    },
+  });
+  await assert.rejects(
+    () => api.readFollowupContext(ids.session, ids.answer),
+    (error) => error.code === "ABORTED",
+  );
+  assert.deepEqual(seen, []);
+});

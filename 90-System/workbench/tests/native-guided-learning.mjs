@@ -1307,6 +1307,8 @@ test("specified followup context is a small owned session read without source, q
   const f = await fixture(t);
   const { session, candidate } = await formalBasis(f);
   const sends = f.counters.sends;
+  const reserves = f.counters.reserves;
+  const sendPermissions = f.counters.sendPermissions;
   let sourceReads = 0;
   const availability = f.dependencies.materials.availability.bind(
     f.dependencies.materials,
@@ -1324,6 +1326,12 @@ test("specified followup context is a small owned session read without source, q
     await new Promise((resolve) => setTimeout(resolve, 1500));
     return initialQuestions(...args);
   };
+  let remainingReads = 0;
+  const remaining = f.service.remaining.bind(f.service);
+  f.service.remaining = async (...args) => {
+    remainingReads++;
+    return remaining(...args);
+  };
   const started = Date.now();
   const context = await f.service.readFollowupContext(
     f.alice,
@@ -1336,7 +1344,10 @@ test("specified followup context is a small owned session read without source, q
     `followup context took ${elapsed}ms with a delayed source`,
   );
   assert.equal(sourceReads, 0);
+  assert.equal(remainingReads, 0);
   assert.equal(f.counters.sends, sends);
+  assert.equal(f.counters.reserves, reserves);
+  assert.equal(f.counters.sendPermissions, sendPermissions);
   assert.equal(context.question, initialSet.questions[0].prompt);
   assert.equal(context.answer, "INDEPENDENT_CORE_ERROR");
   assert.equal(context.feedback, "The synthetic condition is missing.");
@@ -1359,6 +1370,47 @@ test("specified followup context is a small owned session read without source, q
     "NOT_FOUND",
     404,
   );
+  assert.equal(
+    await f.service.readFollowupContext(
+      f.alice,
+      candidate.basis.sessionId,
+      crypto.randomUUID(),
+    ),
+    null,
+  );
+  const bobOpened = await f.service.open(f.bob, {
+    operationId: op(),
+    mode: "recall",
+    source: oneQuestion,
+  });
+  const bobGraded = await gradeSaved(
+    f,
+    await f.service.saveAnswer(f.bob, {
+      ...mutation(bobOpened),
+      questionId,
+      answer: "INDEPENDENT_CORE_ERROR",
+    }),
+    f.bob,
+  );
+  const bobAnswerId = bobGraded.session.answers[0].answerId;
+  await rejects(
+    f.service.readFollowupContext(
+      f.alice,
+      bobGraded.session.sessionId,
+      bobAnswerId,
+    ),
+    "NOT_FOUND",
+    404,
+  );
+  assert.equal(
+    await f.service.readFollowupContext(
+      f.alice,
+      candidate.basis.sessionId,
+      bobAnswerId,
+    ),
+    null,
+  );
+  assert.equal(remainingReads, 0);
 });
 
 test("the followup-context router returns only the cookie owner's saved Q/A/feedback", async (t) => {
@@ -1389,6 +1441,7 @@ test("the followup-context router returns only the cookie owner's saved Q/A/feed
   assert.equal(body.context.question, initialSet.questions[0].prompt);
   assert.equal(body.context.answer, "INDEPENDENT_CORE_ERROR");
   assert.equal(body.session, undefined);
+  assert.equal(body.remaining, undefined);
   const foreign = await code.stage2Request(
     new Request(origin + "/api/local/v2/learning/followup-context" + query, {
       headers: { Cookie: "__Host-workbench=v2." + "2".repeat(64) },
@@ -1396,7 +1449,30 @@ test("the followup-context router returns only the cookie owner's saved Q/A/feed
     adapters,
   );
   assert.equal(foreign.status, 404);
-  assert.equal((await foreign.json()).context, undefined);
+  const foreignBody = await foreign.json();
+  assert.equal(foreignBody.context, undefined);
+  assert.equal(foreignBody.session, undefined);
+  assert.equal(foreignBody.error.code, "NOT_FOUND");
+  assert.equal(
+    JSON.stringify(foreignBody).includes("INDEPENDENT_CORE_ERROR"),
+    false,
+  );
+  assert.equal(
+    JSON.stringify(foreignBody).includes(initialSet.questions[0].prompt),
+    false,
+  );
+  const anonymous = await code.stage2Request(
+    new Request(origin + "/api/local/v2/learning/followup-context" + query),
+    adapters,
+  );
+  assert.equal(anonymous.status, 401);
+  const anonymousBody = await anonymous.json();
+  assert.equal(anonymousBody.context, undefined);
+  assert.equal(anonymousBody.error.code, "AUTH_REQUIRED");
+  assert.equal(
+    JSON.stringify(anonymousBody).includes("INDEPENDENT_CORE_ERROR"),
+    false,
+  );
   const extra = await code.stage2Request(
     new Request(
       origin +
@@ -1409,4 +1485,5 @@ test("the followup-context router returns only the cookie owner's saved Q/A/feed
     adapters,
   );
   assert.equal(extra.status, 422);
+  assert.equal((await extra.json()).context, undefined);
 });
