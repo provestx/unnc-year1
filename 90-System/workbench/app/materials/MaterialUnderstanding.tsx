@@ -73,8 +73,7 @@ const freshDraft = (): Draft => ({
   excerpt: "",
   questionId: "",
 });
-const accessFailure = (error: unknown) =>
-  isPrivateMaterialAccessFailure(error);
+const accessFailure = (error: unknown) => isPrivateMaterialAccessFailure(error);
 class UnderstandingOperation {
   controller = new AbortController();
   client: ReturnType<typeof createLearningClient>;
@@ -1172,9 +1171,7 @@ function BoundUnderstanding({
             sourceMissingConfirmed && (
               <div className="understanding-empty-next" role="status">
                 <h4>暂无课件原文</h4>
-                <p>
-                  暂无课件原文。请先完成出题准备，即可选择对应段落提问。
-                </p>
+                <p>暂无课件原文。请先完成出题准备，即可选择对应段落提问。</p>
                 {onPrepareQuestions ? (
                   <Button onClick={onPrepareQuestions}>
                     去补识别或生成练习题
@@ -1467,7 +1464,7 @@ function BoundUnderstanding({
                     : "本次请求已保存，正在自动核对结果。可从理解记录回到这次任务。"}
               </p>
             </div>
-          ) : busy && !readBlocked ? (
+          ) : scope.working && !readBlocked ? (
             <p role="status" className="understanding-progress">
               {explanation
                 ? "正在核对并保存本次操作，请保留本页；确认前不要重复提交。"

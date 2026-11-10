@@ -8,6 +8,7 @@ import {
   queueFailedParseNote,
   queueItemIsBackgroundWork,
   queueParseProgressNote,
+  queueSummaryCounts,
 } from "../lib/intake/queue-presentation.ts";
 
 test("queue parse copy names the current window instead of restarting from page 1", () => {
@@ -204,6 +205,19 @@ test("archived in-flight question generation stays in the background group", () 
   );
   assert.equal(queueItemIsBackgroundWork({ state: "queued" }), true);
   assert.equal(queueItemIsBackgroundWork({ state: "archived" }), false);
+  assert.deepEqual(
+    queueSummaryCounts([
+      { state: "queued" },
+      { state: "needs_review" },
+      { state: "archived" },
+      {
+        state: "archived",
+        questionGeneration: { state: "running" },
+      },
+      { state: "archived", questionGeneration: { state: "complete" } },
+    ]),
+    { background: 2, attention: 1, archived: 2 },
+  );
 });
 
 test("archived queue notes name question generation progress", () => {

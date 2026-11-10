@@ -28,6 +28,10 @@ import {
   type RecallDraftSnapshot,
 } from "../../lib/learning/autosave";
 import { nextSavedQuestion } from "../../lib/learning/continuation";
+import {
+  formatQuestionSourceList,
+  uniqueSourcePages,
+} from "../../lib/learning/question-sources";
 import { LearningProgressStatus } from "./LearningProgressStatus";
 import { PracticeSaveFeedback } from "./PracticeSaveFeedback";
 import "./recall-answer-page.css";
@@ -804,28 +808,9 @@ export function RecallAnswerPage(props: Props) {
             </span>
           </label>
           <p className="recall-question-source">
-            来源：
-            {question.sources
-              .map((source) =>
-                source.unit === "slide"
-                  ? `第 ${source.page} 张幻灯片`
-                  : source.unit === "document"
-                    ? `文档单位 ${source.page}（非页码）`
-                    : source.unit === "image"
-                      ? `第 ${source.page} 张图片`
-                      : source.unit === "page"
-                        ? `第 ${source.page} 页`
-                        : `来源位置 ${source.page}`,
-              )
-              .join("、")}
+            来源：{formatQuestionSourceList(question.sources)}
           </p>
-          {[
-            ...new Set(
-              question.sources
-                .filter((source) => source.unit === "page" || !source.unit)
-                .map((source) => source.page),
-            ),
-          ].map((page) => (
+          {uniqueSourcePages(question.sources).map((page) => (
             <button
               key={page}
               id={`recall-source-${question.questionId}-${page}`}

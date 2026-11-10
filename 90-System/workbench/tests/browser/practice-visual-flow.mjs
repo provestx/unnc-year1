@@ -597,12 +597,10 @@ try {
         await check(
           "共享编辑器切页仍保护未保存的新建课程草稿，取消后留在课程页",
           async () => {
-            const disclosure = view.page.locator(
-              "details.course-create-disclosure",
-            );
-            if (!(await disclosure.evaluate((element) => element.open)))
-              await disclosure.locator(":scope > summary").click();
-            const name = disclosure.getByLabel("课程名称", { exact: true });
+            await view.page
+              .getByRole("button", { name: "新建课程", exact: true })
+              .click();
+            const name = view.page.getByLabel("课程名称", { exact: true });
             await name.fill("Synthetic course draft must remain protected");
             let prompted = false;
             view.page.removeAllListeners("dialog");

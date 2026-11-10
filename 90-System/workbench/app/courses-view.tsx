@@ -9,6 +9,7 @@ import {
   ExternalLink,
   FolderOpen,
   ArrowLeft,
+  ListTodo,
   Plus,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -192,7 +193,6 @@ export function CoursesView({
     !snapshot.courses.some((course) => course.id === id);
   const courseProtection = useRef<Array<{ id: string; content: string }>>([]);
   const [courseCreateOpen, setCourseCreateOpen] = useState(false);
-  const [courseMenu, setCourseMenu] = useState(false);
   const [courseCloseNotice, setCourseCloseNotice] = useState("");
   const courseDraftContent = useRef("");
   const [courseProtectionId] = useState(() => crypto.randomUUID());
@@ -265,9 +265,7 @@ export function CoursesView({
       );
     } catch {}
     if (pending) {
-      setCourseCloseNotice(
-        "网络不稳定，请点击“重试”以完成创建。",
-      );
+      setCourseCloseNotice("网络不稳定，请点击“重试”以完成创建。");
       return;
     }
     if (courseProtection.current.length) {
@@ -359,7 +357,8 @@ export function CoursesView({
                 navigate({ course: "", file: "", ctab: "materials", mid: "" })
               }
             >
-              ← 所有课程
+              <ArrowLeft size={16} aria-hidden="true" />
+              所有课程
             </Button>
             <CoursePicker
               courses={data.courses}
@@ -381,105 +380,87 @@ export function CoursesView({
         ) : (
           <h2>{data.courses.length ? "选择课程" : "建一门课，开始整理资料"}</h2>
         )}
-        <div
-          className={selected ? "course-toolbar-more" : "course-toolbar-row"}
-        >
-          {selected && (
-            <Button
-              type="button"
-              variant="outline"
-              className="course-toolbar-more-toggle"
-              aria-expanded={courseMenu}
-              aria-label="更多课程操作"
-              onClick={() => setCourseMenu((open) => !open)}
-            >
-              ⋯
+        <div className="course-toolbar-row">
+          {canUseIntake(principal ?? null, "own:uploads:write") && (
+            <div className="course-create-disclosure">
+              <Dialog
+                open={courseCreateOpen}
+                onOpenChange={(open) => {
+                  if (open) {
+                    setCourseCloseNotice("");
+                    setCourseCreateOpen(true);
+                  } else closeCourseCreator();
+                }}
+              >
+                <DialogTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="default"
+                    data-first-practice="open-course"
+                  >
+                    <Plus size={16} aria-hidden="true" />
+                    新建课程
+                  </Button>
+                </DialogTrigger>
+                <DialogContent
+                  className="paper-workbench short-form-card course-create-dialog"
+                  closeButtonLabel="关闭新建课程"
+                  aria-describedby={undefined}
+                >
+                  <DialogHeader>
+                    <DialogTitle>新建课程</DialogTitle>
+                  </DialogHeader>
+                  <CourseCreator
+                    key={principal?.accountId ?? "no-account"}
+                    accountId={principal?.accountId ?? ""}
+                    csrfToken={csrfToken}
+                    onDraftChange={registerCourseDraft}
+                    onCancel={closeCourseCreator}
+                    onCreated={(course) => {
+                      registerCourseDraft("");
+                      setCourseCloseNotice("");
+                      setCourseCreateOpen(false);
+                      onCourseCreated?.();
+                      onChanged?.();
+                      navigate({
+                        course: course.courseId,
+                        ctab: "materials",
+                        file: "",
+                        page: 1,
+                        fpage: 1,
+                      });
+                    }}
+                  />
+                  {courseCloseNotice && (
+                    <p className="short-form-notice" role="status">
+                      {courseCloseNotice}
+                    </p>
+                  )}
+                </DialogContent>
+              </Dialog>
+            </div>
+          )}
+          {onProcessing && (
+            <Button variant="outline" onClick={onProcessing}>
+              <ListTodo size={16} aria-hidden="true" />
+              处理队列
             </Button>
           )}
-          <div
-            className={selected ? "course-toolbar-more-panel" : undefined}
-            data-open={selected && courseMenu ? "true" : undefined}
-          >
-            {onProcessing && (
-              <Button variant="ghost" onClick={onProcessing}>
-                查看处理队列
-              </Button>
+          {canUseIntake(principal ?? null, "own:uploads:write") &&
+            accountId &&
+            csrfToken && (
+              <CoursePreferencesPanel
+                key={accountId}
+                accountId={accountId}
+                csrfToken={csrfToken}
+                refreshKey={privateCourses
+                  .map((course) => course.courseId)
+                  .sort()
+                  .join(",")}
+                onPreferences={onPreferences}
+                onSaved={onCoursePreferenceSaved}
+              />
             )}
-            {canUseIntake(principal ?? null, "own:uploads:write") && (
-              <div className="course-create-disclosure">
-                <Dialog
-                  open={courseCreateOpen}
-                  onOpenChange={(open) => {
-                    if (open) {
-                      setCourseCloseNotice("");
-                      setCourseCreateOpen(true);
-                    } else closeCourseCreator();
-                  }}
-                >
-                  <DialogTrigger asChild>
-                    <Button
-                      type="button"
-                      variant={data.courses.length ? "outline" : "default"}
-                      data-first-practice="open-course"
-                    >
-                      <Plus size={17} aria-hidden="true" />
-                      新建课程
-                    </Button>
-                  </DialogTrigger>
-                  <DialogContent
-                    className="paper-workbench short-form-card course-create-dialog"
-                    closeButtonLabel="关闭新建课程"
-                    aria-describedby={undefined}
-                  >
-                    <DialogHeader>
-                      <DialogTitle>新建课程</DialogTitle>
-                    </DialogHeader>
-                    <CourseCreator
-                      key={principal?.accountId ?? "no-account"}
-                      accountId={principal?.accountId ?? ""}
-                      csrfToken={csrfToken}
-                      onDraftChange={registerCourseDraft}
-                      onCancel={closeCourseCreator}
-                      onCreated={(course) => {
-                        registerCourseDraft("");
-                        setCourseCloseNotice("");
-                        setCourseCreateOpen(false);
-                        onCourseCreated?.();
-                        onChanged?.();
-                        navigate({
-                          course: course.courseId,
-                          ctab: "materials",
-                          file: "",
-                          page: 1,
-                          fpage: 1,
-                        });
-                      }}
-                    />
-                    {courseCloseNotice && (
-                      <p className="short-form-notice" role="status">
-                        {courseCloseNotice}
-                      </p>
-                    )}
-                  </DialogContent>
-                </Dialog>
-              </div>
-            )}
-            {canUseIntake(principal ?? null, "own:uploads:write") &&
-              accountId &&
-              csrfToken && (
-                <CoursePreferencesPanel
-                  key={accountId}
-                  accountId={accountId}
-                  csrfToken={csrfToken}
-                  refreshKey={privateCourses
-                    .map((course) => course.courseId)
-                    .sort()
-                    .join(",")}
-                  onPreferences={onPreferences}
-                  onSaved={onCoursePreferenceSaved}
-                />
-              )}
-          </div>
         </div>
       </div>
       {leaveError && (

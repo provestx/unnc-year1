@@ -74,6 +74,30 @@ export function queueItemIsBackgroundWork(item: {
   );
 }
 
+export function queueItemNeedsAttention(item: { state: string }): boolean {
+  return ["needs_review", "failed", "unknown", "paused"].includes(item.state);
+}
+
+export function queueItemIsArchivedReady(item: {
+  state: string;
+  questionGeneration?: { state?: string };
+}): boolean {
+  return item.state === "archived" && !queueItemIsBackgroundWork(item);
+}
+
+export function queueSummaryCounts(
+  items: readonly {
+    state: string;
+    questionGeneration?: { state?: string };
+  }[],
+) {
+  return {
+    background: items.filter((item) => queueItemIsBackgroundWork(item)).length,
+    attention: items.filter((item) => queueItemNeedsAttention(item)).length,
+    archived: items.filter((item) => queueItemIsArchivedReady(item)).length,
+  };
+}
+
 export function queueArchivedQuestionNote(item: {
   state: string;
   questionGeneration?: {

@@ -170,9 +170,8 @@ function BoundQuestionRegeneration(props: Props) {
         confirmed.current = serverConfirmed;
         restoredPending.current = true;
         setPending(true);
-        setMessage(
-          serverConfirmed ? "正在核对这次生成" : "已提交，正在后台生成",
-        );
+        setCheckingResult(true);
+        setMessage("正在核对这次生成");
       }
     });
     return () => {
@@ -610,6 +609,7 @@ function BoundQuestionRegeneration(props: Props) {
           return;
         }
         setCanRecoverCaptured(status.modelJob?.state === "unknown");
+        setCheckingResult(status.modelJob?.state === "unknown");
         setMessage(
           status.modelJob?.state === "unknown"
             ? "暂时无法确认是否已生成。查看进度不会重复生成；若多次仍未确认，请保留记录并联系支持核对。"

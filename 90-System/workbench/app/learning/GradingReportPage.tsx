@@ -22,6 +22,7 @@ import {
   removeResourceResults,
 } from "../../lib/device-result-cache";
 import { useRetainedState } from "../../hooks/use-retained-state";
+import { formatQuestionSourceList } from "../../lib/learning/question-sources";
 import {
   GRADING_REPORT_CACHE_KEY,
   gradingReport,
@@ -1114,7 +1115,7 @@ export function GradingReportPage({
                       </p>
                       <p>
                         {question.sources?.length
-                          ? `题目来源：${question.sources.map(({ page, unit }) => (unit === "document" ? `文档单位 ${page}（非页码）` : unit === "image" ? `第 ${page} 张图片` : unit === "slide" ? `第 ${page} 张幻灯片` : unit === "page" ? `第 ${page} 页` : `来源位置 ${page}`)).join("、")}`
+                          ? `题目来源：${formatQuestionSourceList(question.sources)}`
                           : "题目来源位置未记录。"}
                       </p>
                       {answer?.kind === "dont_know" && (

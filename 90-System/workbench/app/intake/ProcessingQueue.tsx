@@ -15,7 +15,10 @@ import {
   queueArchivedQuestionNote,
   queueCourseCaption,
   queueFailedParseNote,
+  queueItemIsArchivedReady,
   queueItemIsBackgroundWork,
+  queueItemNeedsAttention,
+  queueSummaryCounts,
 } from "../../lib/intake/queue-presentation";
 
 import {
@@ -85,8 +88,7 @@ const stages = {
   archive: "归档资料",
 };
 const active = (item: UploadQueueItem) => queueItemIsBackgroundWork(item);
-const attention = (item: UploadQueueItem) =>
-  ["needs_review", "failed", "unknown", "paused"].includes(item.state);
+const attention = (item: UploadQueueItem) => queueItemNeedsAttention(item);
 function continueParseError(item: UploadQueueItem, failure: unknown) {
   const code = failure instanceof IntakeClientError ? failure.code : null;
   const resume = Boolean(item.parseProgress);
@@ -1112,10 +1114,7 @@ export function ProcessingQueue({
       id: "ready",
       title: "已归档，可以继续学习",
       description: "查看课程资料，或进入练习页检查题目与生成选项。",
-      items: remaining.filter(
-        (item) =>
-          item.state === "archived" && !queueItemIsBackgroundWork(item),
-      ),
+      items: remaining.filter((item) => queueItemIsArchivedReady(item)),
     },
     {
       id: "history",
@@ -1126,6 +1125,7 @@ export function ProcessingQueue({
       ),
     },
   ];
+  const summary = queueSummaryCounts(items);
   return (
     <section className="processing-queue" aria-label="资料处理队列">
       <div className="processing-toolbar">
@@ -1220,17 +1220,9 @@ export function ProcessingQueue({
       {page ? (
         <div className="processing-summary" aria-label="已读取的资料状态">
           {[
-            [
-              "后台整理",
-              items.filter((item) =>
-                ["queued", "processing"].includes(item.state),
-              ).length,
-            ],
-            ["需处理", items.filter((item) => attention(item)).length],
-            [
-              "已归档",
-              items.filter((item) => item.state === "archived").length,
-            ],
+            ["后台整理", summary.background],
+            ["需处理", summary.attention],
+            ["已归档", summary.archived],
           ].map(([label, count]) => (
             <div key={label}>
               <span>{label}</span>
