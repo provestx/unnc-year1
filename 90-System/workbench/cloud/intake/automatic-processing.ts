@@ -195,6 +195,24 @@ export function intakeRecordFacts(record: IntakeRecord) {
       : {}),
   };
 }
+export function restartableFailedAutomatic(record: IntakeRecord): boolean {
+  if (record.autoProcess == null) return false;
+  const intent = automaticIntent(record);
+  return (
+    record.status.state === "failed" &&
+    !!intent &&
+    !intent.revokedAt &&
+    intent.errorCode !== "CANCELLED" &&
+    !record.draft &&
+    !record.status.draft &&
+    !record.status.receipt?.materialVersionId &&
+    !["running", "unknown", "complete"].includes(
+      record.status.modelJob?.state ?? "",
+    ) &&
+    !resumableTextParse(record)
+  );
+}
+
 export function automaticQueueItem(
   record: IntakeRecord,
   now = new Date(),

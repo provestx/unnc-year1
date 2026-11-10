@@ -157,7 +157,10 @@ import {
 import { readAccountAuthority } from "../access/grants";
 import { accountLifecycleChecks } from "../access/account-lifecycle";
 import { maintenanceOpenChecks } from "../access/release-maintenance";
-import { automaticRunnerChecks } from "./automatic-runner-lease";
+import {
+  automaticPayloadLeaseHeld,
+  automaticRunnerChecks,
+} from "./automatic-runner-lease";
 import {
   automaticAuthorityContext,
   authorizeAutomaticIntake,
@@ -173,6 +176,7 @@ import {
   readAutomaticQueueCursor,
   automaticIntent,
   intakeRecordFacts,
+  restartableFailedAutomatic,
 } from "./automatic-processing";
 
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -6005,14 +6009,16 @@ export class IntakeService implements IntakePort {
     const resumableFailedParse =
       ["failed", "parsing", "validating"].includes(previous.status.state) &&
       resumableTextParse(previous);
+    const restartFailedParse = restartableFailedAutomatic(previous);
     if (
       (previous.autoProcess != null &&
         automaticIntent(previous) &&
-        !resumableFailedParse) ||
+        !resumableFailedParse &&
+        !restartFailedParse) ||
       previous.draft ||
       previous.status.draft ||
       previous.status.receipt?.materialVersionId ||
-      (previous.workDeadline && !resumableFailedParse) ||
+      (previous.workDeadline && !resumableFailedParse && !restartFailedParse) ||
       ["running", "unknown", "complete"].includes(
         previous.status.modelJob?.state ?? "",
       ) ||
@@ -6027,6 +6033,28 @@ export class IntakeService implements IntakePort {
     )
       throw new IntakeError("REVISION_CONFLICT", 409);
     this.unexpired(previous);
+    if (
+      restartFailedParse &&
+      (await automaticPayloadLeaseHeld(
+        this.options.repository.db,
+        previous.autoProcess?.lease,
+      ))
+    )
+      throw new IntakeError("REVISION_CONFLICT", 409);
+    if (restartFailedParse) {
+      const original = await this.options.repository.original(
+        previous.original.originalId,
+      );
+      if (
+        !original ||
+        original.intakeId !== previous.status.intakeId ||
+        original.original.ownerId !== previous.ownerId ||
+        original.original.privateStorageKey !==
+          previous.original.privateStorageKey ||
+        original.original.serverSha256 !== previous.original.serverSha256
+      )
+        throw new IntakeError("UNAVAILABLE", 503, true, "source_unavailable");
+    }
     const { authority, selectedCourse, consentChecks } =
       await this.backgroundConsent(principal, input.autoProcess);
     const next = this.next(
@@ -6041,7 +6069,16 @@ export class IntakeService implements IntakePort {
       next.status.attempt++;
       if (previous.status.state === "failed") next.parseAttempts = 0;
       delete next.status.modelJob;
-      if (!next.largePdfPreparation && !resumableTextParse(previous)) {
+      if (restartFailedParse) {
+        delete next.largePdfPreparation;
+        delete next.textBatches;
+        delete next.visualBatches;
+        delete next.pdfAnnotations;
+        delete next.failureDiagnostic;
+        next.pages = [];
+        delete next.textParse;
+        if (next.status.document) next.status.document.unitCount = null;
+      } else if (!next.largePdfPreparation && !resumableTextParse(previous)) {
         next.pages = [];
         delete next.textParse;
       }

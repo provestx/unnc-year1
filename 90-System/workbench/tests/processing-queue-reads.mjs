@@ -235,6 +235,8 @@ test("failed queue GET retains confirmed data and never dispatches recognition",
   assert.match(source, /确认归档/);
   assert.match(source, /继续读取/);
   assert.match(source, /重新处理/);
+  assert.match(source, /暂时无法核对已上传的原件/);
+  assert.match(source, /仍有一次读取在进行/);
   assert.match(source, /正在确认归档 \$\{index \+ 1\}\/\$\{targets.length\}/);
   assert.match(source, /refresh\(undefined, true\)/);
   assert.match(source, /pendingVisibleRefresh/);

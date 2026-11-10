@@ -211,6 +211,179 @@ test("automatic parse failure preserves a non-sensitive diagnostic through queue
   assert.equal(f.calls(), 0);
 });
 
+for (const runtime of ["SQLite", "D1"]) {
+  test(`${runtime}: old parser_timeout without checkpoint can enqueue a from-scratch reread`, async (t) => {
+    let allowParse = false;
+    let parseStarts = 0;
+    const f = await setup(t, runtime, {
+      parser: {
+        async parse() {
+          parseStarts += 1;
+          if (!allowParse)
+            throw new f.api.IntakeError(
+              "UNAVAILABLE",
+              503,
+              true,
+              "parser_timeout",
+            );
+          return {
+            mediaType: "application/pdf",
+            pages: [{ page: 1, text: "SYNTHETIC_SOURCE_ONLY" }],
+          };
+        },
+      },
+    });
+    const uploaded = await f.upload(false);
+    await f.runAutomatic();
+    const failed = await f.repository.load(uploaded.intakeId);
+    assert.equal(failed.status.state, "failed");
+    assert.equal(failed.pages.length, 0);
+    assert.equal(failed.textParse, undefined);
+    assert.equal(failed.status.document?.unitCount ?? null, null);
+    assert.equal(f.api.automaticQueueItem(failed).parseProgress, undefined);
+    assert.equal(f.api.automaticClaim(failed, new Date()), null);
+    const now = Date.now();
+    failed.workDeadline = new Date(now + 120000).toISOString();
+    failed.autoProcess.lease = {
+      token: crypto.randomUUID(),
+      until: new Date(now + 120000).toISOString(),
+    };
+    failed.parseAttempts = 3;
+    await f.persist(failed);
+    assert.equal((await f.repository.automaticCandidates(new Date())).length, 0);
+    const input = {
+      contractVersion: "unnc-stage2-v1",
+      operationId: crypto.randomUUID(),
+      intakeId: uploaded.intakeId,
+      expectedRevision: failed.status.revision,
+      autoProcess: { courseId: COURSE_ID, generateExercises: false },
+    };
+    const accepted = await f.call(ALICE, "/intake/enqueue", {
+      method: "POST",
+      input,
+    });
+    assert.equal(accepted.status, 200, await accepted.clone().text());
+    const queued = await f.repository.load(uploaded.intakeId);
+    assert.equal(queued.status.state, "validating");
+    assert.equal(queued.autoProcess.state, "queued");
+    assert.equal(queued.autoProcess.lease, null);
+    assert.equal(queued.workDeadline, null);
+    assert.equal(queued.pages.length, 0);
+    assert.equal(queued.textParse, undefined);
+    assert.equal(queued.parseAttempts, 0);
+    assert.equal(queued.status.failure, null);
+    const replay = await f.call(ALICE, "/intake/enqueue", {
+      method: "POST",
+      input,
+    });
+    assert.equal(replay.status, 200);
+    assert.equal(f.calls(), 0);
+    allowParse = true;
+    const beforeParse = parseStarts;
+    await f.runAutomatic();
+    const done = await f.repository.load(uploaded.intakeId);
+    assert.equal(done.status.state, "awaiting_confirmation");
+    assert.equal(done.autoProcess.state, "needs_review");
+    assert.equal(done.status.modelJob, undefined);
+    assert.ok(parseStarts > beforeParse);
+    assert.equal(f.calls(), 0);
+    const again = await f.call(ALICE, "/intake/enqueue", {
+      method: "POST",
+      input: {
+        ...input,
+        operationId: crypto.randomUUID(),
+        expectedRevision: done.status.revision,
+      },
+    });
+    assert.equal(again.status, 409);
+    assert.equal((await f.repository.load(uploaded.intakeId)).status.state, "awaiting_confirmation");
+  });
+
+  test(`${runtime}: live automatic lease blocks a second from-scratch reread`, async (t) => {
+    const f = await setup(t, runtime, {
+      parser: {
+        async parse() {
+          throw new f.api.IntakeError(
+            "UNAVAILABLE",
+            503,
+            true,
+            "parser_timeout",
+          );
+        },
+      },
+    });
+    const uploaded = await f.upload(false);
+    await f.runAutomatic();
+    const failed = await f.repository.load(uploaded.intakeId);
+    const token = crypto.randomUUID();
+    const runnerToken = crypto.randomUUID();
+    const until = new Date(Date.now() + 120000).toISOString();
+    failed.autoProcess.lease = { token, until, runnerToken };
+    await f.persist(failed);
+    await f.run(
+      "INSERT INTO workbench_snapshot(id,payload) VALUES(?,?)",
+      `automatic-upload-task:v1:${failed.status.intakeId}`,
+      JSON.stringify({
+        schemaVersion: "automatic-upload-runner-v1",
+        token: runnerToken,
+        until,
+      }),
+    );
+    const before = await f.repository.load(uploaded.intakeId);
+    const rejected = await f.call(ALICE, "/intake/enqueue", {
+      method: "POST",
+      input: {
+        contractVersion: "unnc-stage2-v1",
+        operationId: crypto.randomUUID(),
+        intakeId: uploaded.intakeId,
+        expectedRevision: failed.status.revision,
+        autoProcess: { courseId: COURSE_ID, generateExercises: false },
+      },
+    });
+    assert.equal(rejected.status, 409);
+    assert.deepEqual(await f.repository.load(uploaded.intakeId), before);
+    assert.equal(f.calls(), 0);
+  });
+
+  test(`${runtime}: missing original tells enqueue the source is unavailable`, async (t) => {
+    const f = await setup(t, runtime, {
+      parser: {
+        async parse() {
+          throw new f.api.IntakeError(
+            "UNAVAILABLE",
+            503,
+            true,
+            "parser_timeout",
+          );
+        },
+      },
+    });
+    const uploaded = await f.upload(false);
+    await f.runAutomatic();
+    const failed = await f.repository.load(uploaded.intakeId);
+    await f.run(
+      "DELETE FROM material_originals WHERE original_id=?",
+      failed.original.originalId,
+    );
+    const rejected = await f.call(ALICE, "/intake/enqueue", {
+      method: "POST",
+      input: {
+        contractVersion: "unnc-stage2-v1",
+        operationId: crypto.randomUUID(),
+        intakeId: uploaded.intakeId,
+        expectedRevision: failed.status.revision,
+        autoProcess: { courseId: COURSE_ID, generateExercises: false },
+      },
+    });
+    assert.equal(rejected.status, 503);
+    assert.equal((await rejected.json()).error.code, "UNAVAILABLE");
+    const current = await f.repository.load(uploaded.intakeId);
+    assert.equal(current.status.state, "failed");
+    assert.equal(current.status.revision, failed.status.revision);
+    assert.equal(f.calls(), 0);
+  });
+}
+
 test("ordinary scan without screenshots is parked for review without a model request", async (t) => {
   const f = await setup(t, "SQLite", {
     parser: {
