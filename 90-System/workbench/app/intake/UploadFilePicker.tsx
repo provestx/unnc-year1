@@ -1,6 +1,41 @@
-import { useId, type ChangeEventHandler, type RefObject } from "react";
+import {
+  useId,
+  useState,
+  type ChangeEventHandler,
+  type DragEvent,
+  type RefObject,
+} from "react";
 import { FileText, Upload } from "lucide-react";
 import "./upload-entry.css";
+
+function fileMatchesAccept(file: File, accept: string) {
+  if (!accept.trim()) return true;
+  const name = file.name.toLowerCase();
+  const type = file.type.toLowerCase();
+  return accept.split(",").some((raw) => {
+    const token = raw.trim().toLowerCase();
+    if (!token) return false;
+    if (token.startsWith(".")) return name.endsWith(token);
+    if (token.endsWith("/*")) return type.startsWith(token.slice(0, -1));
+    return type === token;
+  });
+}
+
+function assignDroppedFiles(
+  input: HTMLInputElement,
+  files: FileList | undefined,
+) {
+  if (!files?.length) return;
+  const transfer = new DataTransfer();
+  const matched = [...files].filter((file) =>
+    fileMatchesAccept(file, input.accept),
+  );
+  const chosen = input.multiple ? matched : matched.slice(0, 1);
+  if (!chosen.length) return;
+  for (const file of chosen) transfer.items.add(file);
+  input.files = transfer.files;
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+}
 
 export function UploadFilePicker({
   file,
@@ -16,8 +51,33 @@ export function UploadFilePicker({
   onChange: ChangeEventHandler<HTMLInputElement>;
 }) {
   const descriptionId = useId();
+  const [dragging, setDragging] = useState(false);
+  const onDragOver = (event: DragEvent<HTMLDivElement>) => {
+    if (![...event.dataTransfer.types].includes("Files")) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = disabled ? "none" : "copy";
+    if (!disabled) setDragging(true);
+  };
+  const onDragLeave = (event: DragEvent<HTMLDivElement>) => {
+    if (event.currentTarget.contains(event.relatedTarget as Node | null))
+      return;
+    setDragging(false);
+  };
+  const onDrop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    setDragging(false);
+    if (disabled) return;
+    const input = inputRef.current;
+    if (input) assignDroppedFiles(input, event.dataTransfer.files);
+  };
   return (
-    <div className="upload-file-picker">
+    <div
+      className={"upload-file-picker" + (dragging ? " is-dragover" : "")}
+      data-file-drop-zone=""
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+    >
       <label
         className="upload-file-button"
         data-disabled={disabled || undefined}

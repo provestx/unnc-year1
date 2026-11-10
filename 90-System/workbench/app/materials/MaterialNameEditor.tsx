@@ -17,6 +17,7 @@ import {
   revalidateResultQueries,
 } from "../../lib/device-result-cache";
 import { Button } from "../../components/ui/button";
+import { NearLimitHint } from "../../components/near-limit-hint";
 import { Popover, PopoverTrigger } from "../../components/ui/popover";
 import { Popover as PopoverPrimitive } from "radix-ui";
 import "../short-form-cards.css";
@@ -74,7 +75,8 @@ function Editor({
   } | null>(null);
   const inputElement = useRef<HTMLInputElement>(null),
     editButton = useRef<HTMLButtonElement>(null),
-    wasEditing = useRef(false);
+    wasEditing = useRef(false),
+    composingName = useRef(false);
   useLayoutEffect(() => {
     if (editing) inputElement.current?.focus({ preventScroll: true });
     else if (wasEditing.current)
@@ -350,49 +352,70 @@ function Editor({
             }}
           >
             <h3>编辑资料名称</h3>
-            <label>
-              资料显示名称
-              <input
-                ref={inputElement}
-                aria-label="资料显示名称"
-                value={input}
-                disabled={busy || pending || disabled}
-                maxLength={200}
-                onChange={(e) => setInput(e.target.value)}
-              />
-            </label>
-            <details>
-              <summary>查看原始文件名</summary>
-              <p>{view?.originalFilename}</p>
-            </details>
-            {error && (
-              <p className="short-form-notice" role="alert">
-                {error}
-              </p>
-            )}
-            <div className="short-form-actions">
-              <Button
-                type="button"
-                disabled={busy || disabled}
-                {...actionPendingProps(pendingKind === "save")}
-                onClick={() => void save()}
-              >
-                <ActionPendingLabel
-                  pending={busy}
-                  pendingLabel="正在核对保存…"
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (composingName.current || running.current) return;
+                void save();
+              }}
+            >
+              <label>
+                资料显示名称
+                <input
+                  ref={inputElement}
+                  aria-label="资料显示名称"
+                  value={input}
+                  disabled={busy || pending || disabled}
+                  maxLength={200}
+                  onChange={(e) => setInput(e.target.value)}
+                  onCompositionStart={() => {
+                    composingName.current = true;
+                  }}
+                  onCompositionEnd={() => {
+                    composingName.current = false;
+                  }}
+                  onKeyDown={(event) => {
+                    if (
+                      event.key === "Enter" &&
+                      (event.nativeEvent.isComposing || event.keyCode === 229)
+                    )
+                      event.stopPropagation();
+                  }}
+                />
+              </label>
+              <NearLimitHint value={input} max={200} />
+              <details>
+                <summary>查看原始文件名</summary>
+                <p>{view?.originalFilename}</p>
+              </details>
+              {error && (
+                <p className="short-form-notice" role="alert">
+                  {error}
+                </p>
+              )}
+              <div className="short-form-actions">
+                <Button
+                  type="submit"
+                  disabled={busy || disabled}
+                  {...actionPendingProps(pendingKind === "save")}
                 >
-                  {pending ? "核对并重试本次保存" : "保存名称"}
-                </ActionPendingLabel>
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                disabled={busy || pending}
-                onClick={close}
-              >
-                取消编辑
-              </Button>
-            </div>
+                  <ActionPendingLabel
+                    pending={busy}
+                    pendingLabel="正在核对保存…"
+                  >
+                    {pending ? "核对并重试本次保存" : "保存名称"}
+                  </ActionPendingLabel>
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={busy || pending}
+                  onClick={close}
+                >
+                  取消编辑
+                </Button>
+              </div>
+            </form>
           </PopoverPrimitive.Content>
         </PopoverPrimitive.Portal>
       </Popover>

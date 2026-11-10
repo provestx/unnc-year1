@@ -92,7 +92,10 @@ export function SavedPracticeDialog({
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open && !writing && !pending) onClose();
+        if (!open && !writing && !pending) {
+          setConfirmDelete(false);
+          onClose();
+        }
       }}
     >
       <DialogContent
@@ -325,27 +328,31 @@ export function SavedPracticeDialog({
             )}
           </>
         )}
-        <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
-          <AlertDialogContent className="saved-practice-delete">
-            <AlertDialogTitle>删除这份练习？</AlertDialogTitle>
-            <AlertDialogDescription>
-              {readOnly
-                ? "练习会移出常用列表，原资料仍保留。当前资料不可用，暂不能恢复。"
-                : "练习会移出常用列表，保留 30 天可恢复；原资料仍保留。"}
-              已发送或结果待确认的批改不会自动重发或退额。
-            </AlertDialogDescription>
-            <AlertDialogFooter>
-              <AlertDialogCancel>保留练习</AlertDialogCancel>
-              <AlertDialogAction
-                disabled={locked || archiveBlocked}
-                onClick={onDelete}
-              >
-                确认删除练习
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
       </DialogContent>
+      <AlertDialog
+        open={confirmDelete}
+        onOpenChange={setConfirmDelete}
+        modal={false}
+      >
+        <AlertDialogContent className="saved-practice-delete">
+          <AlertDialogTitle>删除这份练习？</AlertDialogTitle>
+          <AlertDialogDescription>
+            {readOnly
+              ? "练习会移出常用列表，原资料仍保留。当前资料不可用，暂不能恢复。"
+              : "练习会移出常用列表，保留 30 天可恢复；原资料仍保留。"}
+            已发送或结果待确认的批改不会自动重发或退额。
+          </AlertDialogDescription>
+          <AlertDialogFooter>
+            <AlertDialogCancel>保留练习</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={locked || archiveBlocked}
+              onClick={onDelete}
+            >
+              确认删除练习
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Dialog>
   );
 }

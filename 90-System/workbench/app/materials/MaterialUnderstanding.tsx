@@ -1,8 +1,15 @@
 "use client";
 import { ModelProviderName } from "../../components/model-provider-name";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
 import { StudyText } from "../../components/StudyText";
 import { Button } from "../../components/ui/button";
+import { NearLimitHint } from "../../components/near-limit-hint";
 import {
   useRetainedState,
   useRetainedOperation,
@@ -122,6 +129,14 @@ class UnderstandingOperation {
 }
 const disposeScope = (value: { controller: AbortController }) =>
   value.controller.abort();
+function isModEnter(event: KeyboardEvent<HTMLTextAreaElement>) {
+  return (
+    (event.metaKey || event.ctrlKey) &&
+    event.key === "Enter" &&
+    !event.nativeEvent.isComposing &&
+    !event.repeat
+  );
+}
 export function MaterialUnderstanding(props: Props) {
   if (
     props.principal.kind !== "account" ||
@@ -1197,7 +1212,14 @@ function BoundUnderstanding({
                   onChange={(event) =>
                     setField({ question: event.target.value })
                   }
+                  onKeyDown={(event) => {
+                    if (!isModEnter(event)) return;
+                    event.preventDefault();
+                    if (generateBlockedReason) return;
+                    void generate();
+                  }}
                 />
+                <NearLimitHint value={draft.question} max={2000} />
               </label>
             </>
           )}
@@ -1274,7 +1296,20 @@ function BoundUnderstanding({
                   onChange={(event) =>
                     checkDrafts.set(followupKey, event.target.value, "")
                   }
+                  onKeyDown={(event) => {
+                    if (!isModEnter(event)) return;
+                    event.preventDefault();
+                    if (
+                      locked ||
+                      mode === "disabled" ||
+                      !followup.trim() ||
+                      scope.queue.hasPending
+                    )
+                      return;
+                    void submitFollowup();
+                  }}
                 />
+                <NearLimitHint value={followup} max={1000} />
               </label>
               <Button
                 disabled={
@@ -1323,7 +1358,20 @@ function BoundUnderstanding({
                       latest?.text ?? "",
                     )
                   }
+                  onKeyDown={(event) => {
+                    if (!isModEnter(event)) return;
+                    event.preventDefault();
+                    if (
+                      locked ||
+                      mode === "disabled" ||
+                      !answer.trim() ||
+                      scope.queue.hasPending
+                    )
+                      return;
+                    void submitCheck();
+                  }}
                 />
+                <NearLimitHint value={answer} max={8000} />
               </label>
               <Button
                 variant="outline"

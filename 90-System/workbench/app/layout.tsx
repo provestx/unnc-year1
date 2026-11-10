@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import "katex/dist/katex.min.css";
 import "./globals.css";
+import { FileDropGuard } from "@/components/file-drop-guard";
+import { Toaster } from "@/components/ui/sonner";
 
 export const metadata: Metadata = {
   title: "UNNC 学习工作台",
@@ -21,7 +23,11 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="zh-CN">
-      <body className="antialiased">{children}</body>
+      <body className="antialiased">
+        {children}
+        <FileDropGuard />
+        <Toaster position="top-right" />
+      </body>
     </html>
   );
 }

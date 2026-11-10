@@ -1,5 +1,6 @@
 "use client";
 import { useRef, useState, useEffect, useLayoutEffect } from "react";
+import { useDebouncedSearch } from "@/hooks/use-debounced-search";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -188,6 +189,9 @@ export function TasksView({
     protectedNotes = !!quickTaskId && (notesDirty || busy || attempted),
     protectedEditor = (show && (dirty || busy || attempted)) || protectedNotes,
     editorContent = JSON.stringify(form);
+  const taskSearch = useDebouncedSearch(q, (tq) =>
+    navigate({ tq, tpage: 1 }, true, !protectedEditor),
+  );
   useLayoutEffect(() => {
     noteDirtyRef.current = notesDirty || attempted;
   }, [notesDirty, attempted]);
@@ -1041,10 +1045,9 @@ export function TasksView({
             <input
               type="search"
               aria-label="任务搜索"
-              value={q}
-              onChange={(e) => change({ tq: e.target.value }, true)}
               placeholder="任务名称"
               maxLength={100}
+              {...taskSearch}
             />
           </label>
           <div

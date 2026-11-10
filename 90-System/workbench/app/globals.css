@@ -24,6 +24,30 @@ html {
   scrollbar-gutter: stable;
 }
 
+.touch-hit-area {
+  position: relative;
+  isolation: isolate;
+}
+
+.touch-hit-area::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: 50%;
+  left: 50%;
+  width: 44px;
+  height: 44px;
+  transform: translate(-50%, -50%);
+}
+
+.char-limit-hint {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--muted-foreground);
+}
+
 :root {
   --font-study-sans:
     ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
