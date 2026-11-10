@@ -118,6 +118,31 @@ test("derived images use bounded JPEG alternatives only when needed to fit the o
   );
 });
 
+test("archived OCR page images use a per-page budget and prefer JPEG", () => {
+  const blob = (size, type) => new Blob([new Uint8Array(size)], { type });
+  const page = [
+    {
+      png: blob(3_500_000, "image/png"),
+      jpeg: blob(900_000, "image/jpeg"),
+    },
+  ];
+  const chosen = selectPreparedPdfImages(143_000, page, 1, true, true);
+  assert.equal(chosen.length, 1);
+  assert.equal(chosen[0].type, "image/jpeg");
+  assert.equal(chosen[0].size, 900_000);
+  assert.throws(
+    () =>
+      selectPreparedPdfImages(
+        143_000,
+        [{ png: blob(5_000_000, "image/png"), jpeg: null }],
+        1,
+        true,
+        true,
+      ),
+    { code: "INVALID_INPUT", status: 413 },
+  );
+});
+
 test("90 MB PDF image preparation retains the existing combined byte boundary", () => {
   const available = Math.min(8 * 1024 * 1024, 100 * 1024 * 1024 - 90_000_000);
   const page = (size) =>

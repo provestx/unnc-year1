@@ -154,3 +154,105 @@ test("browser prepares a scanned PDF and recovers an unknown batch without resta
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test("oversized archived OCR page shows a visible failure instead of the start prompt", async () => {
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url, "http://localhost");
+    const json = (status, value) => {
+      res.statusCode = status;
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify(value));
+    };
+    if (url.pathname === "/") {
+      res.setHeader("content-type", "text/html");
+      res.end('<div id="root"></div><script src="/app.js"></script>');
+      return;
+    }
+    if (url.pathname === "/app.js") {
+      res.setHeader("content-type", "text/javascript");
+      res.end(fs.readFileSync(path.join(temp, "app.js")));
+      return;
+    }
+    if (url.pathname.endsWith("/preview")) {
+      json(200, {
+        contractVersion: "unnc-stage2-v1",
+        materialVersionId: material,
+        personalOriginal: {
+          materialVersionId: material,
+          receiptId: receipt,
+          originalId: original,
+        },
+      });
+      return;
+    }
+    if (url.pathname.endsWith("/original")) {
+      res.setHeader("content-type", "application/pdf");
+      res.end("synthetic pdf");
+      return;
+    }
+    if (url.pathname.endsWith("/archived-ocr") && req.method === "GET") {
+      json(200, { contractVersion: "unnc-stage2-v1", progress: null });
+      return;
+    }
+    if (url.pathname.endsWith("/regenerate-questions")) {
+      json(403, {
+        contractVersion: "unnc-stage2-v1",
+        error: {
+          code: "SOURCE_UNAVAILABLE",
+          retryable: false,
+          requestId: "synthetic",
+        },
+      });
+      return;
+    }
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    if (url.pathname.endsWith("/archived-ocr") && req.method === "POST") {
+      json(200, {
+        contractVersion: "unnc-stage2-v1",
+        progress: {
+          revisionId: revision,
+          operationId: JSON.parse(Buffer.concat(chunks).toString()).operationId,
+          materialVersionId: material,
+          state: "preparing",
+          pageCount: 2,
+          stagedPages: 0,
+          resumable: false,
+        },
+      });
+      return;
+    }
+    if (url.pathname.endsWith("/archived-ocr-page")) {
+      json(413, {
+        contractVersion: "unnc-stage2-v1",
+        error: {
+          code: "INVALID_INPUT",
+          retryable: false,
+          requestId: "synthetic",
+        },
+      });
+      return;
+    }
+    res.statusCode = 404;
+    res.end();
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const browser = await chromium.launch({
+    headless: true,
+    executablePath: process.env.CHROMIUM_EXECUTABLE || "/usr/bin/chromium",
+    args: ["--no-sandbox"],
+  });
+  try {
+    const page = await browser.newPage();
+    await page.goto(`http://127.0.0.1:${server.address().port}`);
+    await page.getByRole("button", { name: "补识别并生成练习" }).click();
+    await page.getByText("页面截图超过发送上限", { exact: false }).waitFor();
+    assert.equal(
+      await page.getByRole("button", { name: "查看识别进度" }).count(),
+      1,
+    );
+  } finally {
+    await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});

@@ -208,7 +208,7 @@ function stored(accountId: string): Snapshot {
                   ? "原件已接收，后续页面尚未全部交接；请重新选择同一原件继续。"
                   : e.intakeId
                     ? e.originalOnly || e.generateExercises === false
-                      ? "原件已接收，服务器将尝试提取文字；扫描页可能无法识别，请对照原件。"
+                      ? "原件已接收。有文字层的文件会提取文字；扫描件需要之后补识别，本次未调用识别模型。"
                       : "上传已接收，可在处理队列查看当前结果。"
                     : ["preparing", "uploading"].includes(e.phase ?? "")
                       ? "上传已中断，请重新选择原文件继续。"
@@ -754,7 +754,7 @@ class BackgroundIntakeStore {
         message: originalOnly
           ? /\.(?:png|jpe?g)$/i.test(file.name)
             ? "图片原件已接收，服务器将生成识别预览，请对照原件。"
-            : "原件已接收，服务器将尝试提取文字；图片及排版可能无法完整识别，请对照原件。"
+            : "原件已接收。有文字层的文件会提取文字；扫描件需要之后补识别，本次未调用识别模型。"
           : "上传已接收，可在处理队列查看当前结果。",
       });
       if (this.trackedLocalId === localId) {

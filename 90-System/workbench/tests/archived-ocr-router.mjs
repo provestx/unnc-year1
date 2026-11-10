@@ -116,6 +116,24 @@ test("OCR routes enforce mutation origin and parse bounded, single-page multipar
   );
   assert.equal(response.status, 422);
   assert.equal(pages, 1);
+  const oversized = new FormData();
+  oversized.set("contractVersion", "unnc-stage2-v1");
+  oversized.set("revisionId", id(2));
+  oversized.set("page", "1");
+  oversized.set(
+    "image",
+    new Blob([new Uint8Array(8 * 1024 * 1024 + 1)], { type: "image/png" }),
+  );
+  response = await stage2Request(
+    new Request(origin + "/api/local/v2/materials/archived-ocr-page", {
+      method: "POST",
+      headers: { origin },
+      body: oversized,
+    }),
+    adapters,
+  );
+  assert.equal(response.status, 413);
+  assert.equal(pages, 1);
   response = await stage2Request(
     new Request(
       origin +

@@ -920,7 +920,9 @@ function WorkspaceSession({
     setLibraryLoaded,
   ]);
   const previewVersion =
-    selectedMaterial?.materialVersionId ?? receipt?.materialVersionId;
+    practiceMaterialVersionId ??
+    selectedMaterial?.materialVersionId ??
+    receipt?.materialVersionId;
   const publicRecallTarget =
     presentation === "practice" &&
     practiceMode === "recall" &&

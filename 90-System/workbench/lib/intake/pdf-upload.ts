@@ -3,22 +3,28 @@ import { IntakeClientError } from "./client";
 import { PdfDocumentParser, type PdfJsAdapter } from "./parsing";
 import { IntakeError } from "./errors";
 import { MAX_NEW_UPLOAD_BYTES } from "./upload-limits";
-import { ordinaryCombinedLimit } from "./upload-limits";
+import {
+  ARCHIVED_OCR_PAGE_IMAGE_BUDGET,
+  ordinaryCombinedLimit,
+} from "./upload-limits";
 
 export function selectPreparedPdfImages(
   fileSize: number,
   pages: readonly { png: Blob; jpeg: Blob | null }[],
   firstPage = 1,
   allowLarge = false,
+  archivedPage = false,
 ): File[] {
   if (!Number.isSafeInteger(firstPage) || firstPage < 1 || firstPage > 2000)
     throw new IntakeError("INVALID_INPUT");
-  const available = Math.min(
-    8 * 1024 * 1024,
-    (allowLarge && fileSize > 20 * 1024 * 1024
-      ? 100 * 1024 * 1024
-      : ordinaryCombinedLimit(fileSize, "source.pdf")) - fileSize,
-  );
+  const available = archivedPage
+    ? ARCHIVED_OCR_PAGE_IMAGE_BUDGET
+    : Math.min(
+        8 * 1024 * 1024,
+        (allowLarge && fileSize > 20 * 1024 * 1024
+          ? 100 * 1024 * 1024
+          : ordinaryCombinedLimit(fileSize, "source.pdf")) - fileSize,
+      );
   if (fileSize > MAX_NEW_UPLOAD_BYTES)
     throw new IntakeError("INVALID_INPUT", 413);
   if (!Number.isSafeInteger(fileSize) || fileSize < 1 || available < 1)
@@ -35,9 +41,11 @@ export function selectPreparedPdfImages(
         jpeg?.type === "image/jpeg" && jpeg.size > 0 ? png.size - jpeg.size : 0,
     }))
     .filter((item) => item.saving > 0)
-    .sort((a, b) => b.saving - a.saving);
+    .sort((a, b) =>
+      archivedPage ? a.index - b.index : b.saving - a.saving,
+    );
   for (const item of alternatives) {
-    if (total <= available) break;
+    if (!archivedPage && total <= available) break;
     chosen[item.index] = item.jpeg!;
     total -= item.saving;
   }
@@ -62,6 +70,7 @@ export async function fitPreparedPdfImages(
   signal: AbortSignal,
   firstPage = 1,
   allowLarge = false,
+  archivedPage = false,
 ): Promise<File[]> {
   if (
     !Number.isSafeInteger(fileSize) ||
@@ -74,7 +83,13 @@ export async function fitPreparedPdfImages(
     if (signal.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
     const pages = await render(dimension);
     try {
-      return selectPreparedPdfImages(fileSize, pages, firstPage, allowLarge);
+      return selectPreparedPdfImages(
+        fileSize,
+        pages,
+        firstPage,
+        allowLarge,
+        archivedPage,
+      );
     } catch (error) {
       if (
         !(error instanceof IntakeError) ||
@@ -142,7 +157,15 @@ export async function prepareArchivedPdfBatch(
   signal?: AbortSignal,
 ): Promise<File[]> {
   return (
-    await preparePdfUploadDetails(file, firstPage, false, true, signal, true)
+    await preparePdfUploadDetails(
+      file,
+      firstPage,
+      false,
+      true,
+      signal,
+      true,
+      true,
+    )
   ).images;
 }
 async function preparePdfUploadDetails(
@@ -152,6 +175,7 @@ async function preparePdfUploadDetails(
   forceRender = false,
   signal?: AbortSignal,
   allowLarge = false,
+  archivedPage = false,
 ): Promise<{ images: File[]; totalPages: number }> {
   if (!Number.isSafeInteger(firstPage) || firstPage < 1 || firstPage > 2000)
     throw new IntakeClientError("INVALID_INPUT");
@@ -167,7 +191,8 @@ async function preparePdfUploadDetails(
           if (firstPage > pdf.numPages) throw new IntakeError("INVALID_INPUT");
           for (
             let number = firstPage;
-            number <= Math.min(firstPage + 7, pdf.numPages);
+            number <=
+            Math.min(firstPage + (archivedPage ? 0 : 7), pdf.numPages);
             number++
           ) {
             if (signal.aborted) throw new Error();
@@ -214,6 +239,7 @@ async function preparePdfUploadDetails(
         signal,
         firstPage,
         allowLarge,
+        archivedPage,
       );
     };
     if (allowLarge && file.size > 20 * 1024 * 1024) {

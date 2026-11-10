@@ -605,8 +605,10 @@
 .course-history-actions {
   display: flex;
   align-items: center;
-  gap: 14px;
+  justify-content: flex-end;
+  gap: 10px 20px;
   flex-wrap: wrap;
+  min-width: 0;
 }
 .practice-history-heading {
   display: flex;

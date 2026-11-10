@@ -688,6 +688,24 @@ test("unknown delivery recovers the same captured batch without sending again", 
   const materialSource = createD1PrivateLearningSource(f.db, f.storage, {
     materialLifecycle: true,
   });
+  assert.equal(
+    f.db.db
+      .prepare(
+        `SELECT CASE WHEN EXISTS (
+          SELECT 1 FROM material_ocr_revisions ocr
+          WHERE ocr.owner_id=? AND ocr.version_id=? AND ocr.state='complete'
+            AND COALESCE(json_array_length(json_extract(ocr.payload,'$.checkpoint.result.draft.recallQuestions')),0)>0
+        ) THEN 1 ELSE 0 END n`,
+      )
+      .get(aliceId, f.versionId).n,
+    1,
+  );
+  const meta = await materialSource.learningSourceMetadata(
+    learningActor,
+    f.versionId,
+  );
+  assert.equal(meta?.availability.pageText, "present");
+  assert.equal(meta?.availability.initialQuestions, "ready");
   const set = await materialSource.initialQuestions(learningActor, f.versionId);
   assert.deepEqual(set, replacement.set);
   const selection = {
@@ -721,6 +739,10 @@ test("unknown delivery recovers the same captured batch without sending again", 
     )
     .run(JSON.stringify(corrupted), start.revisionId);
   await assert.rejects(privateOcrQuestionSet(f.db, original));
+  assert.equal(
+    await materialSource.initialQuestions(learningActor, f.versionId),
+    null,
+  );
   assert.equal(
     f.db.db
       .prepare(
