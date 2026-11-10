@@ -1,0 +1,108 @@
+/* Scoped atelier tokens for study work surfaces only. Do not attach to :root. */
+.processing-queue,
+.understanding-records,
+.material-understanding,
+.learning-preparation-state,
+.learning-preparation-ocr,
+.material-actions-card,
+.stage2-workspace:not([data-presentation="home"]) .practice-root-entry,
+.stage2-workspace:not([data-presentation="home"]) #owned-material-library,
+.stage2-workspace:not([data-presentation="home"]) .stage2-empty-action {
+  --atelier-radius: 18px;
+  --atelier-rule: color-mix(
+    in srgb,
+    var(--academic-primary) 16%,
+    var(--border)
+  );
+  --atelier-inset: color-mix(in srgb, var(--academic-ice) 58%, var(--card));
+  --atelier-lift:
+    0 1px 0 color-mix(in srgb, var(--academic-ink) 5%, transparent),
+    0 14px 32px color-mix(in srgb, var(--academic-ink) 7%, transparent);
+  --atelier-track: 3px solid var(--academic-primary);
+}
+
+.processing-queue :is(h2, h3),
+.understanding-records > h2,
+.material-understanding h3,
+.learning-preparation-state h3,
+.material-actions-card h3,
+.stage2-workspace:not([data-presentation="home"])
+  .practice-root-entry
+  :is(h2, h3),
+.stage2-workspace:not([data-presentation="home"]) .material-library-heading h3 {
+  letter-spacing: -0.02em;
+}
+
+.processing-queue button,
+.understanding-records [data-slot="button"],
+.material-understanding button,
+.learning-preparation-state button,
+.learning-preparation-ocr button,
+.material-actions-card button,
+.stage2-workspace:not([data-presentation="home"]) .practice-root-entry button,
+.stage2-workspace:not([data-presentation="home"])
+  #owned-material-library
+  button,
+.stage2-workspace:not([data-presentation="home"]) .stage2-empty-action button {
+  min-height: 44px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .processing-queue button:hover:not(:disabled),
+  .understanding-records [data-slot="button"]:hover:not(:disabled),
+  .material-understanding button:hover:not(:disabled),
+  .learning-preparation-state button:hover:not(:disabled),
+  .learning-preparation-ocr button:hover:not(:disabled),
+  .material-actions-card .material-fixed-actions button:hover:not(:disabled),
+  .stage2-workspace:not([data-presentation="home"])
+    .practice-root-entry
+    button:hover:not(:disabled) {
+    transform: translateY(-1px);
+    transition:
+      transform 180ms ease-out,
+      box-shadow 220ms ease-out,
+      background-color 180ms ease-out;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .processing-queue button,
+  .processing-queue button:is(:hover, :active),
+  .understanding-records [data-slot="button"],
+  .understanding-records [data-slot="button"]:is(:hover, :active),
+  .material-understanding button,
+  .material-understanding button:is(:hover, :active),
+  .learning-preparation-state button,
+  .learning-preparation-state button:is(:hover, :active),
+  .learning-preparation-ocr button,
+  .learning-preparation-ocr button:is(:hover, :active),
+  .material-actions-card button,
+  .material-actions-card button:is(:hover, :active),
+  .stage2-workspace:not([data-presentation="home"]) .practice-root-entry button,
+  .stage2-workspace:not([data-presentation="home"])
+    .practice-root-entry
+    button:is(:hover, :active),
+  .stage2-workspace:not([data-presentation="home"])
+    .stage2-empty-action
+    button {
+    transition: none;
+    transform: none;
+    animation: none;
+  }
+}
+
+@media (max-width: 360px) {
+  .processing-queue,
+  .understanding-records,
+  .material-understanding,
+  .learning-preparation-state,
+  .material-actions-card,
+  .stage2-workspace:not([data-presentation="home"]) .practice-root-entry,
+  .stage2-workspace:not([data-presentation="home"]) #owned-material-library,
+  .stage2-workspace:not([data-presentation="home"]) .stage2-empty-action {
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: hidden;
+    overflow-wrap: anywhere;
+  }
+}

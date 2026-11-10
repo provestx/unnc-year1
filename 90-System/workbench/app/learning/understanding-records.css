@@ -1,3 +1,5 @@
+@import "../study-atelier.css";
+
 .understanding-records {
   min-width: 0;
   max-width: var(--ui-content-max, 1040px);
@@ -113,4 +115,50 @@
     grid-row: auto;
     justify-self: start;
   }
+}
+
+.understanding-records > h2 {
+  font-size: 24px;
+  font-weight: 650;
+}
+.understanding-records-lead {
+  max-width: 42rem;
+  font-size: 15px;
+  line-height: 1.7;
+}
+.understanding-records-empty {
+  border: 1px solid var(--atelier-rule, var(--border));
+  border-radius: var(--atelier-radius, 16px);
+  background: var(--atelier-inset, var(--card));
+  padding: 48px 24px;
+  box-shadow: none;
+}
+.understanding-records li {
+  border-color: var(--atelier-rule, var(--border));
+  border-radius: var(--atelier-radius, 16px);
+  border-left: var(--atelier-track, 3px solid var(--academic-primary));
+  padding: 18px 20px;
+}
+.understanding-records li > strong {
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  line-height: 1.5;
+}
+.understanding-record-status {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--academic-ice, #f0f5ff);
+  color: var(--academic-primary, var(--primary));
+  font-size: 12px;
+  font-weight: 650;
+}
+.understanding-records li > a {
+  border-color: var(--atelier-rule, var(--border));
+  border-radius: 10px;
+  color: var(--academic-primary, var(--primary));
+  font-size: 14px;
 }
