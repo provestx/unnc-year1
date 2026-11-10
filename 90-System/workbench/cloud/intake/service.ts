@@ -3816,7 +3816,21 @@ export class IntakeService implements IntakePort {
         this.options.repository.db,
         row.owner_id,
       );
-      if (!job || !versionId || !actor) return [row.intake_id];
+      if (!job || !versionId || !actor) {
+        if (
+          scoped &&
+          job?.intent === "recall_questions" &&
+          job.state === "queued" &&
+          (!versionId || !actor)
+        ) {
+          try {
+            await this.fail(record, new IntakeError("UNAVAILABLE", 503, true));
+          } catch (persistError) {
+            logIntakeFailure("intake_background", persistError, row.intake_id);
+          }
+        }
+        return [row.intake_id];
+      }
       const input = {
         contractVersion: CONTRACT_VERSION,
         operationId: job.operationId,
@@ -3830,10 +3844,16 @@ export class IntakeService implements IntakePort {
       try {
         const current = await this.options.repository.load(row.intake_id);
         const job = current?.status.modelJob;
+        const conflict =
+          error instanceof IntakeError && error.code === "REVISION_CONFLICT";
+        // Unscoped sweeps rotate a skipped queued row via touchedAt. A
+        // per-intake wakeup has nowhere else to go: leaving it queued
+        // retriggers the 1ms upload-task alarm forever.
         if (
           current &&
           job?.intent === "recall_questions" &&
-          job.state === "running"
+          (job.state === "running" ||
+            (scoped && job.state === "queued" && !conflict))
         )
           await this.fail(current, error);
       } catch (persistError) {
