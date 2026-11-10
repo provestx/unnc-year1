@@ -5,6 +5,7 @@ import {
   queueActiveProgressNote,
   queueArchivedQuestionNote,
   queueCourseCaption,
+  queueFailedParseNote,
   queueParseProgressNote,
 } from "../lib/intake/queue-presentation.ts";
 
@@ -142,6 +143,33 @@ test("failed parse notes name read pages instead of a generic unavailable code",
     /重新处理/,
   );
   assert.doesNotMatch(describeIntakeFailure("parser_timeout"), /UNAVAILABLE/);
+});
+
+test("failed queue notes name saved parse pages instead of hiding them", () => {
+  assert.equal(
+    queueFailedParseNote({
+      state: "failed",
+      failureDiagnostic: "parser_timeout",
+      parseProgress: { parsedPages: 16, totalPages: 120 },
+    }),
+    "已读 16/120 页",
+  );
+  assert.equal(
+    queueFailedParseNote({
+      state: "failed",
+      failureDiagnostic: "parser_timeout",
+    }),
+    "已读 0 页",
+  );
+  assert.equal(
+    queueFailedParseNote({
+      state: "queued",
+      failureDiagnostic: "parser_timeout",
+      parseProgress: { parsedPages: 8, totalPages: 36 },
+    }),
+    null,
+  );
+  assert.equal(queueFailedParseNote({ state: "failed" }), null);
 });
 
 test("archived queue notes name question generation progress", () => {

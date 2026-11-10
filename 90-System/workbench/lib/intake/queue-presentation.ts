@@ -19,6 +19,18 @@ export function queueParseProgressNote(
   return `正在读取第 ${first} 页，已完成 ${parsedPages}/${totalPages} 页`;
 }
 
+export function queueFailedParseNote(item: {
+  state: string;
+  failureDiagnostic?: string;
+  parseProgress?: { parsedPages: number; totalPages: number };
+}): string | null {
+  if (item.state !== "failed") return null;
+  if (item.parseProgress)
+    return `已读 ${item.parseProgress.parsedPages}/${item.parseProgress.totalPages} 页`;
+  if (item.failureDiagnostic === "parser_timeout") return "已读 0 页";
+  return null;
+}
+
 export function queueActiveProgressNote(item: {
   state: string;
   stage: "parse" | "recognize" | "archive" | null;

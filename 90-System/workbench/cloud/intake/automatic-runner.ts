@@ -538,7 +538,7 @@ async function runOneAutomaticUpload(
             new IntakeError("UNAVAILABLE", 503, true, "parser_timeout"),
           );
           const failed = (await repository.load(id)) ?? latest;
-          await finish(failed, "failed", "UNAVAILABLE");
+          await finish(failed, "failed", "PARSER_TIMEOUT");
           await clearAutomaticTaskStall(repository.db, id);
           break;
         }

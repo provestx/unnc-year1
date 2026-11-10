@@ -31,8 +31,7 @@ export function compatibleTextParse(
 ): TextParseCheckpoint | null {
   if (!numberedPages(record)) return null;
   const checkpoint = record.textParse as
-    | (Partial<TextParseCheckpoint> & { totalPages?: number })
-    | undefined;
+    (Partial<TextParseCheckpoint> & { totalPages?: number }) | undefined;
   if (
     checkpoint?.originalSha256 &&
     checkpoint.originalSha256 !== record.original.serverSha256
@@ -79,7 +78,16 @@ export function pendingTextParsePublish(
 }
 
 export function resumableTextParse(record: IntakeRecord): boolean {
-  return incompleteTextParse(record) || pendingTextParsePublish(record);
+  if (incompleteTextParse(record) || pendingTextParsePublish(record))
+    return true;
+  // Failed records from before textParse checkpoints still keep numbered
+  // pages. Resume from the next page instead of wiping them on 重新处理.
+  return (
+    numberedPages(record) &&
+    record.pages.length > 0 &&
+    compatibleTextParse(record) === null &&
+    boundedTotal(record.status.document?.unitCount) === null
+  );
 }
 
 export function nextTextParseWindow(
@@ -142,8 +150,7 @@ export function uniqueWarnings(
 export function unreadPageWarning(pages: readonly number[]): string {
   const numbers = [...new Set(pages)].sort((left, right) => left - right);
   const listed = numbers.slice(0, 50).join("、");
-  const extra =
-    numbers.length > 50 ? `，另有 ${numbers.length - 50} 页` : "";
+  const extra = numbers.length > 50 ? `，另有 ${numbers.length - 50} 页` : "";
   return `PDF 页面文字提取失败（第 ${listed} 页${extra}），请对照原件。`;
 }
 
