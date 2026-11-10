@@ -757,6 +757,10 @@ try {
     assert.equal(new Set(seen).size, 29);
     assert.equal(seen.length, 29);
     await page.getByLabel("任务搜索").fill("合成任务 many28");
+    await page.getByLabel("任务搜索").blur();
+    await page.waitForFunction(
+      () => document.querySelectorAll(".task-center-title").length === 1,
+    );
     assert.equal(await page.locator(".task-center-title").count(), 1);
     assert.equal(await page.evaluate(() => window.controls.location.tpage), 1);
   }
