@@ -462,15 +462,17 @@ async function check(name, run, id) {
   console.log("PASS " + name);
 }
 async function heldAuth(page, milliseconds) {
-  let release,
+  let releaseGate,
     entered,
     completed,
     timer,
     result,
     error,
-    started = false;
+    started = false,
+    inflight = 0,
+    released = false;
   const gate = new Promise((resolve) => {
-      release = resolve;
+      releaseGate = resolve;
     }),
     arrival = new Promise((resolve) => {
       entered = resolve;
@@ -478,14 +480,23 @@ async function heldAuth(page, milliseconds) {
     done = new Promise((resolve) => {
       completed = resolve;
     });
+  const release = () => {
+    released = true;
+    releaseGate();
+    if (inflight === 0 && started) completed();
+  };
   const handler = async (route) => {
-    if (started) return route.continue();
-    started = true;
-    entered(Date.now());
-    if (milliseconds) timer = setTimeout(release, milliseconds);
+    inflight++;
+    if (!started) {
+      started = true;
+      entered(Date.now());
+      if (milliseconds) timer = setTimeout(release, milliseconds);
+    }
     try {
       // The real Worker/D1 authenticates first; only delivery to this tab is
       // held, so this is a transport delay rather than a mocked identity.
+      // Hold every overlapping /auth/me (React remounts a second fetch) until
+      // release; a later unheld continue would confirm the session early.
       const response = await route.fetch(),
         body = await response.json();
       result = { status: response.status(), account: body.account?.username };
@@ -496,9 +507,11 @@ async function heldAuth(page, milliseconds) {
       }
       await route.fulfill({ response });
     } catch (caught) {
-      error = caught;
+      const message = String(caught?.message || caught);
+      if (!/abort|canceled|cancelled|closed/i.test(message)) error = caught;
     } finally {
-      completed();
+      inflight--;
+      if (released && inflight === 0) completed();
     }
   };
   await page.route("**/auth/me", handler);
