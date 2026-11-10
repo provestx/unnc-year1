@@ -1048,6 +1048,7 @@ try {
         if (request.method() !== "GET")
           writes.push(new URL(request.url()).pathname);
       });
+      await panel.locator(".learning-question-list > summary").click();
       const selected = panel.getByRole("checkbox").first();
       await selected.uncheck();
       await selected.check();

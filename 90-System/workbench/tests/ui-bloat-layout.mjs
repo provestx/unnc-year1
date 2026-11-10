@@ -15,6 +15,7 @@ const practiceCss = source("../app/practice-workspace.css");
 test("recall question list starts collapsed with start before the list", () => {
   assert.match(recall, /已选 \{selected\.length\} 题 · 查看题目/);
   assert.match(recall, /className="learning-start-practice"/);
+  assert.match(recall, /正在开始练习…/);
   assert.match(recall, /className="learning-question-list"/);
   assert.match(practiceCss, /position:\s*sticky/);
   const startAt = recall.indexOf('data-first-practice="start-practice"');

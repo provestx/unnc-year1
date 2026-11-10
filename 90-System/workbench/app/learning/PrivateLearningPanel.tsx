@@ -14,6 +14,7 @@ import {
   useState,
 } from "react";
 import { beginPending } from "../../hooks/use-action-pending";
+import { ActionPendingLabel } from "../../components/action-control";
 import { actionPendingProps } from "../../lib/action-feedback";
 import {
   uuid,
@@ -1615,6 +1616,7 @@ function BoundPrivateLearningPanel({
             className="learning-start-practice"
             data-first-practice="start-practice"
             disabled={locked || selected.length === 0}
+            {...actionPendingProps(busy && operationRoute === "open")}
             onClick={() =>
               void mutate("open", {
                 source: {
@@ -1628,7 +1630,12 @@ function BoundPrivateLearningPanel({
               })
             }
           >
-            开始个人练习
+            <ActionPendingLabel
+              pending={busy && operationRoute === "open"}
+              pendingLabel="正在开始练习…"
+            >
+              开始个人练习
+            </ActionPendingLabel>
           </button>
           <details ref={questionList} className="learning-question-list">
             <summary>已选 {selected.length} 题 · 查看题目</summary>

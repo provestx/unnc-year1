@@ -1657,7 +1657,7 @@ function WorkspaceSession({
               </Button>
             )}
           </div>
-          {preferredMaterial && onPractice && (
+          {preferredMaterial && onPractice && !previewVersion && (
             <div className="practice-preferred-source">
               <Button
                 data-preferred-practice-source={
