@@ -48,6 +48,39 @@
 .understanding-example {
   background: var(--muted, #f5f7fa);
 }
+.understanding-example details {
+  margin: 0;
+}
+.understanding-example summary {
+  cursor: pointer;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-weight: 600;
+}
+.understanding-progress {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0;
+}
+.understanding-progress::before {
+  content: "";
+  width: 1em;
+  height: 1em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .understanding-progress::before {
+    animation: understanding-spin 0.7s linear infinite;
+  }
+  @keyframes understanding-spin {
+    to {
+      transform: rotate(1turn);
+    }
+  }
+}
 .understanding-limitation {
   padding: 12px 16px;
   border-left: 3px solid var(--border);

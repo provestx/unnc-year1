@@ -151,9 +151,10 @@ export function MaterialActionsCard({
     };
   }, []);
   useLayoutEffect(() => {
-    if (detail === "understanding") {
+    if (detail === "understanding" || detail === "questions") {
       dialog.current?.scrollTo({ top: 0 });
-      understandingHeading.current?.focus({ preventScroll: true });
+      if (detail === "understanding")
+        understandingHeading.current?.focus({ preventScroll: true });
     }
   }, [detail]);
   const canLeaveDetail = () =>
@@ -161,7 +162,8 @@ export function MaterialActionsCard({
     (!protectedSlots.current.size ||
       window.confirm("当前资料操作或练习尚未保存、核对，确认切换？"));
   const chooseDetail = (value: "history" | "understanding" | "questions") => {
-    if (detail !== value && canLeaveDetail()) setDetail(value);
+    if (detail !== value && canLeaveDetail())
+      beginPending(() => setDetail(value));
   };
   const practice = (mode: RecallMode) => {
     if (!canLeaveDetail()) return;
@@ -236,6 +238,7 @@ export function MaterialActionsCard({
         ref={dialog}
         className="material-actions-card"
         data-understanding={detail === "understanding" || undefined}
+        data-questions={detail === "questions" || undefined}
         data-reading={
           (detail === "understanding" &&
             !!material.originalId &&
@@ -556,7 +559,7 @@ export function MaterialActionsCard({
                 >
                   返回资料操作
                 </Button>
-                <h3>为这份资料生成练习题</h3>
+                <h3>生成练习题</h3>
               </div>
               <QuestionRegeneration
                 alwaysVisible

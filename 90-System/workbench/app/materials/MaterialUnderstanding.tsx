@@ -10,6 +10,9 @@ import {
 import { StudyText } from "../../components/StudyText";
 import { Button } from "../../components/ui/button";
 import { NearLimitHint } from "../../components/near-limit-hint";
+import { ActionPendingLabel } from "../../components/action-control";
+import { beginPending } from "../../hooks/use-action-pending";
+import { actionPendingProps } from "../../lib/action-feedback";
 import {
   useRetainedState,
   useRetainedOperation,
@@ -609,8 +612,10 @@ function BoundUnderstanding({
   const run = async (work: (current: typeof scope) => Promise<void>) => {
     const current = scope;
     if (!current.begin()) return;
-    setBusy(true);
-    setError("");
+    beginPending(() => {
+      setBusy(true);
+      setError("");
+    });
     try {
       await work(current);
     } catch (failure) {
@@ -1247,12 +1252,20 @@ function BoundUnderstanding({
                 disabled={Boolean(generateBlockedReason)}
                 title={generateBlockedReason || undefined}
                 onClick={() => void generate()}
+                {...actionPendingProps(busy && !explanation)}
               >
-                {mode === "synthetic"
-                  ? "生成合成讲解"
-                  : session
-                    ? "继续生成讲解"
-                    : "解释这段资料"}
+                <ActionPendingLabel
+                  pending={busy && !explanation}
+                  pendingLabel="正在生成讲解…"
+                >
+                  {mode === "synthetic"
+                    ? "生成合成讲解"
+                    : session?.job?.state === "failed"
+                      ? "重试"
+                      : session
+                        ? "继续生成讲解"
+                        : "解释这段资料"}
+                </ActionPendingLabel>
               </Button>
               {generateBlockedReason &&
                 generateBlockedReason !== lockReason && (
@@ -1271,7 +1284,10 @@ function BoundUnderstanding({
               {explanation.example && (
                 <div className="understanding-example" aria-label="补充例子">
                   <h4>补充例子 · AI 假设情境，非资料原文</h4>
-                  <StudyText>{explanation.example}</StudyText>
+                  <details>
+                    <summary>查看例子</summary>
+                    <StudyText>{explanation.example}</StudyText>
+                  </details>
                 </div>
               )}
               <p className="understanding-limitation">
@@ -1424,6 +1440,7 @@ function BoundUnderstanding({
               role="status"
               aria-live="polite"
               aria-atomic="true"
+              className="understanding-progress"
               aria-label={explanation ? "理解检查处理状态" : "讲解处理状态"}
               data-understanding-phase={
                 pollState === "active" ? session?.job?.state : pollState
@@ -1457,8 +1474,10 @@ function BoundUnderstanding({
               </p>
             </div>
           ) : busy && !readBlocked ? (
-            <p role="status">
-              正在核对并保存本次操作，请保留本页；确认前不要重复提交。
+            <p role="status" className="understanding-progress">
+              {explanation
+                ? "正在核对并保存本次操作，请保留本页；确认前不要重复提交。"
+                : "正在生成讲解"}
             </p>
           ) : null}
           {uncertain && (

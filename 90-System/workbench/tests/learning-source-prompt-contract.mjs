@@ -74,6 +74,7 @@ test("grading instructions describe object fields without invalid JSON-shaped ex
     '"options" key is an array',
     '"afterDays", "localTime", "durationMinutes", and "reason"',
     '"explanation", "example", and "limitation"',
+    "must not repeat or rephrase the explanation",
   ])
     assert.ok(prompt.includes(text), text);
   assert.doesNotMatch(

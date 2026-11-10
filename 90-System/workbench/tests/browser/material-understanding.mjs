@@ -529,6 +529,17 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     await page.getByLabel("补充例子", { exact: true }).innerText(),
     /非资料原文/,
   );
+  assert.equal(
+    await page
+      .getByLabel("补充例子", { exact: true })
+      .locator("details")
+      .getAttribute("open"),
+    null,
+  );
+  await page
+    .getByLabel("补充例子", { exact: true })
+    .getByText("查看例子", { exact: true })
+    .waitFor();
   await page.getByLabel("理解检查答案").fill("The constant stays fixed.");
   await page.getByRole("button", { name: "保存并检查我的理解" }).click();
   await page
