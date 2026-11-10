@@ -170,7 +170,8 @@ test("unstarted materials and question-ready cells stay idle or done without inv
   assert.equal(parseReviewAfterDays("not-options"), null);
 });
 
-test("recall accuracy is per graded attempt and drill review dates stay out of å¤ä¹ ", () => {
+test("live recall example: 2 practices, 3 answers, 2 correct show 67% not 50%", () => {
+  const secondSession = "77777777-7777-4777-8777-777777777777";
   const dashboard = projectMasteryDashboard({
     ownerId,
     materials: [material({ questionCount: 4 })],
@@ -184,9 +185,34 @@ test("recall accuracy is per graded attempt and drill review dates stay out of å
       }),
       fact({
         answerId: "88888888-8888-4888-8888-888888888888",
+        sessionId: secondSession,
         questionId: "SYN-Q2",
         verdict: "correct",
         savedAt: "2026-10-12T14:00:00.000Z",
+      }),
+    ],
+    factsLimited: false,
+    materialsLimited: false,
+    updatedAt: now,
+  });
+  const recall = dashboard.materials[0].cells.find(
+    (cell) => cell.key === "recall",
+  );
+  assert.equal(recall.attemptCount, 3);
+  assert.equal(recall.correct, 2);
+  assert.equal(recall.accuracy, 67);
+  assert.notEqual(recall.accuracy, 50);
+});
+
+test("drill dates stay out of å¤ä¹  and genuine recall reviews remain", () => {
+  const dashboard = projectMasteryDashboard({
+    ownerId,
+    materials: [material({ questionCount: 4 })],
+    facts: [
+      fact({
+        review: true,
+        reviewGeneratedAt: "2026-10-10T00:00:00.000Z",
+        reviewAfterDays: 1,
       }),
       fact({
         answerId: "99999999-9999-4999-8999-999999999999",
@@ -203,9 +229,6 @@ test("recall accuracy is per graded attempt and drill review dates stay out of å
     materialsLimited: false,
     updatedAt: now,
   });
-  const recall = dashboard.materials[0].cells.find(
-    (cell) => cell.key === "recall",
-  );
   const followup = dashboard.materials[0].cells.find(
     (cell) => cell.key === "followup",
   );
@@ -215,13 +238,10 @@ test("recall accuracy is per graded attempt and drill review dates stay out of å
   const check = dashboard.materials[0].cells.find(
     (cell) => cell.key === "check",
   );
-  assert.equal(recall.attemptCount, 3);
-  assert.equal(recall.correct, 2);
-  assert.equal(recall.accuracy, 67);
   assert.equal(followup.attemptCount, 1);
-  assert.equal(review.attemptCount, 0);
-  assert.equal(review.nextDate, null);
-  assert.equal(check.attemptCount, 2);
+  assert.equal(review.attemptCount, 1);
+  assert.equal(review.nextDate, "2026-10-11");
+  assert.equal(check.attemptCount, 1);
   assert.equal(check.questionCount, 4);
 });
 

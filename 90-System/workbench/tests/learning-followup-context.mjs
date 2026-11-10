@@ -133,6 +133,17 @@ test("followup first paint shows originals expanded and does not wait on list re
   assert.match(panel, /pendingOpenSession/);
   assert.match(service, /Followup history is a saved-session index/);
   assert.match(service, /if \(!page\)/);
+  const contextRead = service.slice(
+    service.indexOf("async readFollowupContext("),
+    service.indexOf("async readSession("),
+  );
+  assert.match(contextRead, /this\.owned\(/);
+  assert.match(contextRead, /account\(principal, "own:learning:read"\)/);
+  assert.doesNotMatch(contextRead, /this\.\w+\.bind\(/);
+  assert.doesNotMatch(
+    panel,
+    /learningSourceSnapshot:\s*(this\.[\w.]+|\w+\.bind)/,
+  );
 });
 
 test("canonical invalid-target marker survives refresh without retaining rejected values", () => {

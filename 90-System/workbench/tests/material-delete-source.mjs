@@ -25,8 +25,16 @@ test("compact delete confirms eligibility with a second-scale preview read", () 
   );
   assert.match(panel, /COMPACT_LIFECYCLE_READ_MS = 4000/);
   assert.match(panel, /preview: true/);
+  assert.match(panel, /资料状态确认超时，请重试/);
   assert.match(service, /committedReceiptIds/);
   assert.match(service, /options\?\.preview/);
+  assert.match(
+    service.slice(
+      service.indexOf("private async committedReceiptIds"),
+      service.indexOf("async read("),
+    ),
+    /WHERE owner_id=\? AND version_id=\?/,
+  );
   assert.doesNotMatch(
     service.slice(
       service.indexOf("async read("),
@@ -34,6 +42,11 @@ test("compact delete confirms eligibility with a second-scale preview read", () 
     ),
     /this\.snapshot\(/,
   );
+  const mutate = service.slice(service.indexOf("private async mutate("));
+  assert.match(mutate, /const snapshot = await this\.snapshot\(/);
+  assert.match(mutate, /this\.validated\(/);
+  assert.match(panel, /disabled=\{!canDelete\}/);
+  assert.doesNotMatch(panel, /setDeleting\(true\).*TIMEOUT/s);
 });
 async function fixture(t, runtime) {
   const api = await stage2Api(t, {
