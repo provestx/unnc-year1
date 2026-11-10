@@ -13,6 +13,10 @@ import { guideControl, useGuideLocator } from "../../hooks/use-guide-locator";
 import "./guide-attention.css";
 import type { WorkbenchLocation } from "../../hooks/use-workbench-location";
 import { readSharedLearningHistory } from "../../lib/learning/shared-history";
+import {
+  subscribeForegroundPause,
+  subscribeForegroundResume,
+} from "../../lib/foreground-resume";
 import { uuid } from "../../lib/stage2-contracts";
 import { useFirstPracticeState } from "./first-practice-state";
 import "./first-use-guide.css";
@@ -1750,7 +1754,8 @@ export function FirstUseGuide({
     });
     window.addEventListener("resize", schedule);
     window.addEventListener("scroll", schedule, true);
-    document.addEventListener("visibilitychange", visibilityChange);
+    const stopResume = subscribeForegroundResume(visibilityChange);
+    const stopPause = subscribeForegroundPause(visibilityChange);
     document.addEventListener("focusin", schedule);
     document.addEventListener("focusout", schedule);
     document.addEventListener("transitionend", schedule, true);
@@ -1769,7 +1774,8 @@ export function FirstUseGuide({
       layoutObserver.disconnect();
       window.removeEventListener("resize", schedule);
       window.removeEventListener("scroll", schedule, true);
-      document.removeEventListener("visibilitychange", visibilityChange);
+      stopResume();
+      stopPause();
       document.removeEventListener("focusin", schedule);
       document.removeEventListener("focusout", schedule);
       document.removeEventListener("transitionend", schedule, true);

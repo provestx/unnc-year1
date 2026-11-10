@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef } from "react";
+import { subscribeForegroundResume } from "../lib/foreground-resume";
 
 const attentionAttribute = "data-guide-attention";
 const attentionDuration = 2200;
@@ -146,14 +147,14 @@ export function useGuideAttention({
       ],
     });
     document.addEventListener("focusout", schedule);
-    document.addEventListener("visibilitychange", schedule);
+    const stopResume = subscribeForegroundResume(() => schedule());
     window.addEventListener("popstate", cancelPending);
     window.addEventListener("pagehide", cancelPending);
     schedule();
     return () => {
       observer.disconnect();
       document.removeEventListener("focusout", schedule);
-      document.removeEventListener("visibilitychange", schedule);
+      stopResume();
       window.removeEventListener("popstate", cancelPending);
       window.removeEventListener("pagehide", cancelPending);
       cancelAnimationFrame(frame);

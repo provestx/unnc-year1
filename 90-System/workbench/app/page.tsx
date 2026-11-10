@@ -104,6 +104,7 @@ import {
   type PrivateReadScope,
 } from "@/lib/private-read-scope";
 import { restoreSessionFocus } from "@/lib/session-focus";
+import { subscribeForegroundResume } from "@/lib/foreground-resume";
 import { privateWriteCoordinator as writeCoordinator } from "@/lib/private-write-coordinator";
 import { canUsePrivateLearning } from "@/lib/learning/client";
 import { canOpenAdminShell } from "@/lib/admin-shell-access";
@@ -402,6 +403,11 @@ function WorkbenchContent() {
     );
   }, []);
   useEffect(() => () => cancelFocusRestore.current?.(), []);
+  useLayoutEffect(() => {
+    const id = accountSession?.account.id;
+    if (id) document.documentElement.dataset.workbenchAccount = id;
+    else delete document.documentElement.dataset.workbenchAccount;
+  }, [accountSession]);
   useLayoutEffect(() => {
     if (!sessionValidationPending && !sessionUnconfirmed) revealSession();
   }, [
@@ -2152,28 +2158,22 @@ function WorkbenchContent() {
     };
     const retry = () => validate();
     retrySessionValidation.current = retry;
-    const onPageShow = (event: PageTransitionEvent) => {
-      if (event.persisted) {
-        readSequence.current++;
-        if (confirmedSession.current) void validate(true);
-        else
-          void validate().then(() => {
-            if (!sessionEnded.current) void refresh(false);
-          });
-      }
-    };
-    const onVisible = () => {
+    const stopResume = subscribeForegroundResume((event) => {
+      if (!event.visible && !event.persisted) return;
+      if (event.persisted) readSequence.current++;
       if (
-        document.visibilityState === "visible" &&
-        !validationController &&
-        (emailReturnPending.current ||
-          Date.now() - lastSessionValidation.current >=
+        validationController ||
+        (!emailReturnPending.current &&
+          !event.persisted &&
+          Date.now() - lastSessionValidation.current <
             SESSION_RECHECK_INTERVAL_MS)
-      ) {
-        emailReturnPending.current = false;
-        void validate(confirmedSession.current);
-      }
-    };
+      )
+        return;
+      emailReturnPending.current = false;
+      void validate(true);
+      if (event.persisted && confirmedSession.current && !sessionEnded.current)
+        void refresh(false);
+    });
     void validate();
     const onReadMismatch = () => {
       concealSession();
@@ -2183,9 +2183,6 @@ function WorkbenchContent() {
     window.addEventListener("workbench-email-verified", onEmailVerified);
     window.addEventListener("workbench-private-read-mismatch", onReadMismatch);
     window.addEventListener("workbench-auth-expired", login);
-    window.addEventListener("pageshow", onPageShow);
-    window.addEventListener("focus", onVisible);
-    document.addEventListener("visibilitychange", onVisible);
     return () => {
       active = false;
       if (silentRetry) clearTimeout(silentRetry);
@@ -2203,9 +2200,7 @@ function WorkbenchContent() {
         onReadMismatch,
       );
       window.removeEventListener("workbench-auth-expired", login);
-      window.removeEventListener("pageshow", onPageShow);
-      window.removeEventListener("focus", onVisible);
-      document.removeEventListener("visibilitychange", onVisible);
+      stopResume();
     };
   }, [login, refresh, suspendSession, revealSession, concealSession]);
   useEffect(() => {

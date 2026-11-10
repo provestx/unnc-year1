@@ -52,6 +52,10 @@ import type {
   UploadQueuePage,
 } from "../../lib/stage2-contracts";
 import { useRetainedState } from "../../hooks/use-retained-state";
+import {
+  subscribeForegroundPause,
+  subscribeForegroundResume,
+} from "../../lib/foreground-resume";
 import { ReviewReasons } from "./ReviewReasons";
 import { IntakePanel } from "./IntakePanel";
 import { MaterialLifecyclePanel } from "../materials/MaterialLifecyclePanel";
@@ -600,11 +604,13 @@ export function ProcessingQueue({
       if (document.visibilityState === "visible") void refresh(undefined, true);
       arm();
     };
-    document.addEventListener("visibilitychange", onVisible);
+    const stopResume = subscribeForegroundResume(onVisible);
+    const stopPause = subscribeForegroundPause(arm);
     arm();
     return () => {
       if (timer) window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisible);
+      stopResume();
+      stopPause();
     };
   }, [hasRunningItems, refresh]);
   useLayoutEffect(() => {
@@ -643,10 +649,8 @@ export function ProcessingQueue({
       attributes: true,
       attributeFilter: privacyAttributes,
     });
-    document.addEventListener("visibilitychange", closeForPrivacy);
     return () => {
       observer.disconnect();
-      document.removeEventListener("visibilitychange", closeForPrivacy);
     };
   }, []);
   const protectReview = useCallback(

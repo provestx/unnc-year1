@@ -20,6 +20,17 @@ import {
   deviceReadEpoch,
   invalidatePrivateReads,
 } from "../lib/device-result-cache";
+import {
+  clearForegroundDraft,
+  readForegroundDraft,
+  rememberForegroundScroll,
+  restoreForegroundScroll,
+  retainedDraftStorage,
+  subscribeForegroundPause,
+  subscribeForegroundResume,
+  workbenchAccountId,
+  writeForegroundDraft,
+} from "../lib/foreground-resume";
 import { privateWriteCoordinator } from "../lib/private-write-coordinator";
 
 // One verified document identity owns this memory. Optional device read models
@@ -202,13 +213,7 @@ export function useMemoryRead<T>(
   const initiallyLoading = () => {
     if (!options.enabled) return false;
     const entry = cache?.memoryReads.get(key);
-    return (
-      !entry ||
-      entry.value === undefined ||
-      entry.dirty ||
-      Boolean(cache?.blocked(key)) ||
-      Date.now() - entry.savedAt >= (options.freshMs ?? MEMORY_FRESH_MS)
-    );
+    return !entry || entry.value === undefined || Boolean(cache?.blocked(key));
   };
   const [state, setState] = useState<{
     key: string;
@@ -324,7 +329,12 @@ export function useMemoryRead<T>(
       };
     }
     queueMicrotask(() => {
-      if (current) setState({ key, value, loading: true });
+      if (current)
+        setState({
+          key,
+          value,
+          loading: value === undefined || Boolean(cache?.blocked(key)),
+        });
     });
     const pending = startMemoryRead(
       cache,
@@ -843,10 +853,35 @@ function BoundReadCache({
       cancelWarm = () => window.clearTimeout(timer);
     };
     cache.setColdWarmScheduler(() => scheduleNavigationRead.current());
-    const onVisibilityChange = () => {
-      if (document.visibilityState !== "visible") cancelBackground();
-      else schedule();
+    const refreshVisibleQuietly = () => {
+      for (const [key, entry] of cache.memoryReads) {
+        if (!entry.background || entry.pending || cache.blocked(key)) continue;
+        if (
+          entry.value !== undefined &&
+          Date.now() - entry.savedAt < (entry.freshMs ?? MEMORY_FRESH_MS)
+        )
+          continue;
+        entry.background();
+      }
+      schedule();
     };
+    const stopResume = subscribeForegroundResume((event) => {
+      if (!event.visible) return;
+      const account = cache.accountId || workbenchAccountId();
+      const href = window.location.pathname + window.location.search;
+      const top = account ? restoreForegroundScroll(account, href) : null;
+      if (top != null) window.scrollTo({ top, behavior: "instant" });
+      refreshVisibleQuietly();
+    });
+    const stopPause = subscribeForegroundPause(() => {
+      cancelBackground();
+      const account = cache.accountId || workbenchAccountId();
+      if (account)
+        rememberForegroundScroll(
+          account,
+          window.location.pathname + window.location.search,
+        );
+    });
     const onFocus = (event: FocusEvent) => {
       const target = event.target;
       if (
@@ -940,7 +975,6 @@ function BoundReadCache({
       "workbench-read-idle-revalidate",
       scheduleRecentReads,
     );
-    document.addEventListener("visibilitychange", onVisibilityChange);
     document.addEventListener("focusin", onFocus);
     document.addEventListener("focusout", onBlur);
     document.addEventListener("pointerdown", onNavigationInteraction);
@@ -959,7 +993,8 @@ function BoundReadCache({
         "workbench-read-idle-revalidate",
         scheduleRecentReads,
       );
-      document.removeEventListener("visibilitychange", onVisibilityChange);
+      stopResume();
+      stopPause();
       document.removeEventListener("focusin", onFocus);
       document.removeEventListener("focusout", onBlur);
       document.removeEventListener("pointerdown", onNavigationInteraction);
@@ -976,6 +1011,15 @@ function BoundReadCache({
   useEffect(() => {
     if (navigationKey) scheduleNavigationRead.current();
   }, [navigationKey, cache]);
+  useLayoutEffect(() => {
+    const account = accountId || workbenchAccountId();
+    if (!account) return;
+    const top = restoreForegroundScroll(
+      account,
+      window.location.pathname + window.location.search,
+    );
+    if (top != null) window.scrollTo({ top, behavior: "instant" });
+  }, [accountId, cache]);
   return <Context.Provider value={cache}>{children}</Context.Provider>;
 }
 export function ViewReadCacheProvider({
@@ -1014,18 +1058,25 @@ export function useRetainedState<T>(
   () => (update: SetStateAction<T>) => boolean,
 ] {
   const cache = useContext(Context);
-  const create = () =>
-    cache?.entries.has(key)
-      ? (cache.entries.get(key) as T)
-      : cache?.accountId &&
-          /^(ui:|queue:|courses:|materials:|tasks:|learning:reports:)/.test(
-            key,
-          ) &&
-          readDeviceResult<T>(cache.accountId, key) !== null
-        ? (readDeviceResult<T>(cache.accountId, key) as T)
-        : typeof initial === "function"
-          ? (initial as () => T)()
-          : initial;
+  const create = () => {
+    if (cache?.entries.has(key)) return cache.entries.get(key) as T;
+    const draft = retainedDraftStorage(key);
+    if (cache?.accountId && draft) {
+      const stored = readForegroundDraft<T>(
+        cache.accountId,
+        draft.page,
+        draft.field,
+      );
+      if (stored != null) return stored;
+    }
+    if (
+      cache?.accountId &&
+      /^(ui:|queue:|courses:|materials:|tasks:|learning:reports:)/.test(key) &&
+      readDeviceResult<T>(cache.accountId, key) !== null
+    )
+      return readDeviceResult<T>(cache.accountId, key) as T;
+    return typeof initial === "function" ? (initial as () => T)() : initial;
+  };
   const [state, setState] = useState(() => ({ key, value: create() }));
   const live = useRef(state);
   if (state.key !== key) setState({ key, value: create() });
@@ -1058,6 +1109,18 @@ export function useRetainedState<T>(
           /^(ui:|queue:|courses:|materials:|tasks:|learning:reports:)/.test(key)
         )
           writeDeviceResult(cache.accountId, key, value);
+        const draft = retainedDraftStorage(key);
+        if (cache.accountId && draft) {
+          if (value == null)
+            clearForegroundDraft(cache.accountId, draft.page, draft.field);
+          else
+            writeForegroundDraft(
+              cache.accountId,
+              draft.page,
+              draft.field,
+              value,
+            );
+        }
         if (cache.entries.size > 100)
           cache.entries.delete(cache.entries.keys().next().value!);
       }

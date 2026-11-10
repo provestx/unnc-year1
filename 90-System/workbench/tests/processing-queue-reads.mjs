@@ -83,6 +83,14 @@ function fixture(states = []) {
     useEffect: (fn) => effects.push(fn),
     beginPending: (fn) => fn(),
     onProtectionChange: () => {},
+    subscribeForegroundResume: (fn) => {
+      listeners.set("resume", fn);
+      return () => listeners.delete("resume");
+    },
+    subscribeForegroundPause: (fn) => {
+      listeners.set("pause", fn);
+      return () => listeners.delete("pause");
+    },
     window: {
       setInterval(fn, delay) {
         intervals.set(1, { fn, delay });
@@ -148,7 +156,7 @@ test("polling runs every six seconds only for queued or processing items, and cl
       const interval = f.intervals.get(1);
       assert.equal(interval.delay, 6000);
       f.context.document.visibilityState = "hidden";
-      f.listeners.get("visibilitychange")();
+      f.listeners.get("pause")();
       assert.equal(f.requests.length, 0);
       const hidden = [...f.intervals.values()].at(-1);
       assert.equal(hidden.delay, 30000);
@@ -159,7 +167,7 @@ test("polling runs every six seconds only for queued or processing items, and cl
         "hidden pages still poll at a lower rate",
       );
       f.context.document.visibilityState = "visible";
-      f.listeners.get("visibilitychange")();
+      f.listeners.get("resume")();
       hidden.fn();
       assert.equal(f.requests.length, 1, "in-flight reads are coalesced");
       f.requests[0].resolve({ items: [{ state: "archived", intakeId: "0" }] });
@@ -181,9 +189,9 @@ test("terminal queues refresh on mount, visibility, and explicit user refresh", 
   f.requests[0].resolve(f.context.page);
   await tick();
   const pollCleanup = f.effects[1]();
-  assert.equal(f.listeners.has("visibilitychange"), true);
+  assert.equal(f.listeners.has("resume"), true);
   f.context.document.visibilityState = "visible";
-  f.listeners.get("visibilitychange")();
+  f.listeners.get("resume")();
   assert.equal(f.requests.length, 2);
   f.requests[1].resolve(f.context.page);
   await tick();
