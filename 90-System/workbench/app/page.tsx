@@ -31,6 +31,9 @@ import {
   Link2,
   Layers,
   History,
+  LogOut,
+  Mail,
+  RefreshCw,
   Upload,
 } from "lucide-react";
 import {
@@ -1331,9 +1334,7 @@ function WorkbenchContent() {
             document.documentElement.hasAttribute(
               "data-workbench-auth-recheck",
             ) ||
-            document.documentElement.hasAttribute(
-              "data-workbench-revalidating",
-            )
+            document.documentElement.hasAttribute("data-workbench-revalidating")
           )
             return false;
           login();
@@ -2419,9 +2420,7 @@ function WorkbenchContent() {
           {sessionUnconfirmed ? (
             <div className="error-box session-unconfirmed" role="alert">
               <h1>无法确认当前账号</h1>
-              <p>
-                登录已过期，请重新登录（当前未保存的内容已暂存）。
-              </p>
+              <p>登录已过期，请重新登录（当前未保存的内容已暂存）。</p>
               <Button
                 disabled={sessionValidationPending}
                 onClick={() => void retrySessionValidation.current?.()}
@@ -2561,7 +2560,10 @@ function WorkbenchContent() {
                     variant="ghost"
                     asChild
                   >
-                    <a href="/auth/email-invites">指定邮箱邀请</a>
+                    <a href="/auth/email-invites">
+                      <Mail size={16} aria-hidden="true" />
+                      指定邮箱邀请
+                    </a>
                   </Button>
                 )}
               <Button
@@ -2593,6 +2595,7 @@ function WorkbenchContent() {
                     });
                 }}
               >
+                <RefreshCw size={16} aria-hidden="true" />
                 <ActionPendingLabel
                   pending={manualRefresh}
                   pendingLabel="正在刷新…"
@@ -2609,6 +2612,7 @@ function WorkbenchContent() {
                   disabled={loggingOut || manualRefresh}
                   {...actionPendingProps(loggingOut)}
                 >
+                  <LogOut size={16} aria-hidden="true" />
                   <ActionPendingLabel
                     pending={loggingOut}
                     pendingLabel="正在退出…"

@@ -279,10 +279,10 @@ a:focus-visible {
   pointer-events: none;
 }
 ::view-transition-old(workbench-page) {
-  animation: workbench-page-out 70ms ease-out both;
+  animation: workbench-page-out 180ms ease-out both;
 }
 ::view-transition-new(workbench-page) {
-  animation: workbench-page-in 90ms ease-out both;
+  animation: workbench-page-in 180ms ease-out both;
 }
 @keyframes workbench-page-out {
   to {

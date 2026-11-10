@@ -3,8 +3,11 @@ import { useRef, useState, useEffect, useLayoutEffect } from "react";
 import { useDebouncedSearch } from "@/hooks/use-debounced-search";
 import {
   Archive,
+  CalendarDays,
   CheckCircle2,
+  Columns3,
   Eye,
+  List,
   Pencil,
   Plus,
   RefreshCw,
@@ -244,8 +247,7 @@ export function TasksView({
         setNoteError("正在保存，请稍候再关闭。");
         return false;
       }
-      const message =
-        "当前任务尚未保存，确定退出吗？未保存的内容将丢失。";
+      const message = "当前任务尚未保存，确定退出吗？未保存的内容将丢失。";
       return onConfirmLeave
         ? onConfirmLeave(message, true, ["task-notes:" + quickTaskId])
         : window.confirm(message);
@@ -262,9 +264,7 @@ export function TasksView({
             true,
             [editorId.current],
           )
-        : window.confirm(
-            "当前任务尚未保存，确定退出吗？未保存的内容将丢失。",
-          ))
+        : window.confirm("当前任务尚未保存，确定退出吗？未保存的内容将丢失。"))
     ) {
       setError("已保留当前任务表单。请先保存，再关闭或切换任务。");
       return false;
@@ -759,9 +759,7 @@ export function TasksView({
     if (busy) return "正在保存，请稍候";
     if (kind === "create") {
       if (canWrite) return undefined;
-      return showingDeviceCache
-        ? "正在同步任务…"
-        : "当前不能新增任务";
+      return showingDeviceCache ? "正在同步任务…" : "当前不能新增任务";
     }
     if (!t) return undefined;
     if (kind === "remove" && protectedNotes) return "请先保存或关闭备注";
@@ -945,9 +943,7 @@ export function TasksView({
         </div>
       </div>
       {!preview && !storageReady && (
-        <p className="sync-warning">
-          任务服务维护中，当前仅供浏览。
-        </p>
+        <p className="sync-warning">任务服务维护中，当前仅供浏览。</p>
       )}
       {!preview && storageReady && showingDeviceCache && (
         <p className="sync-warning" role="status">
@@ -1023,6 +1019,7 @@ export function TasksView({
               }
             }}
           >
+            <Archive className="size-4" aria-hidden="true" />
             {showArchived ? "返回任务" : `已归档（${archivedCount}）`}
           </Button>
           {showArchived && <span>已归档任务可恢复，课件与练习记录保留。</span>}
@@ -1080,6 +1077,13 @@ export function TasksView({
                 data-active={mode === m}
                 onClick={() => change({ tview: m })}
               >
+                {m === "list" ? (
+                  <List className="size-4" aria-hidden="true" />
+                ) : m === "board" ? (
+                  <Columns3 className="size-4" aria-hidden="true" />
+                ) : (
+                  <CalendarDays className="size-4" aria-hidden="true" />
+                )}
                 {m === "list" ? "列表" : m === "board" ? "看板" : "日历"}
               </Button>
             ))}
@@ -1134,7 +1138,7 @@ export function TasksView({
             label="任务分页"
           />
           {location.tshow === "all" && doneTasks.length > 0 && (
-            <details className="task-completed">
+            <details className="task-completed" open>
               <summary>
                 已完成 <span>{doneTasks.length}</span>
               </summary>
@@ -1644,11 +1648,7 @@ export function TasksView({
           <Button disabled={busy} onClick={submit}>
             {busy ? "正在保存…" : attempted ? "重试保存" : "保存任务"}
           </Button>
-          {uncertain && (
-            <p>
-              保存未成功，当前内容已保留，请点击重试。
-            </p>
-          )}
+          {uncertain && <p>保存未成功，当前内容已保留，请点击重试。</p>}
         </DialogContent>
       </Dialog>
     </section>

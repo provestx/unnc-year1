@@ -32,6 +32,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  Archive,
   BookOpen,
   Clock3,
   FileText,
@@ -1183,6 +1184,7 @@ export function ProcessingQueue({
                   });
                 }}
               >
+                <Archive size={16} aria-hidden="true" />
                 <ActionPendingLabel
                   pending={batchBusy}
                   pendingLabel={batchProgress || "正在确认归档…"}
@@ -1217,23 +1219,21 @@ export function ProcessingQueue({
           <ActionLive result={refreshResult} />
         </div>
       </div>
-      {page ? (
-        <div className="processing-summary" aria-label="已读取的资料状态">
-          {[
-            ["后台整理", summary.background],
-            ["需处理", summary.attention],
-            ["已归档", summary.archived],
-          ].map(([label, count]) => (
-            <div key={label}>
-              <span>{label}</span>
-              <strong>
-                {page ? count : "—"}
-                <small>份</small>
-              </strong>
-            </div>
-          ))}
-        </div>
-      ) : null}
+      <div className="processing-summary" aria-label="已读取的资料状态">
+        {[
+          ["后台整理", page ? summary.background : "—"],
+          ["需处理", page ? summary.attention : "—"],
+          ["已归档", page ? summary.archived : "—"],
+        ].map(([label, count]) => (
+          <div key={label}>
+            <span>{label}</span>
+            <strong>
+              {count}
+              <small>份</small>
+            </strong>
+          </div>
+        ))}
+      </div>
       <BackgroundUploadList
         serverIntakeIds={page?.items.map((item) => item.intakeId) ?? []}
         onOpen={(id, clickedEntry) => {
@@ -1346,10 +1346,7 @@ export function ProcessingQueue({
                   key={group.id}
                   className="processing-group"
                   data-group={group.id}
-                  defaultOpen={
-                    filter !== "all" ||
-                    ["current", "attention", "active"].includes(group.id)
-                  }
+                  defaultOpen
                 >
                   <summary className="processing-group-heading">
                     <h2>

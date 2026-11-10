@@ -5,7 +5,16 @@ import { ContentLoading } from "../components/content-loading";
 
 import { useRetainedState } from "../hooks/use-retained-state";
 import { useEffect, useLayoutEffect, useState, useRef } from "react";
-import { BookOpen, ArrowRight, ArrowLeft, Search, History } from "lucide-react";
+import {
+  Archive,
+  BookOpen,
+  ArrowRight,
+  ArrowLeft,
+  History,
+  List,
+  RefreshCw,
+  Search,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -647,6 +656,7 @@ export function HistoryView({
             disabled={!canPractice}
             onClick={() => onPractice()}
           >
+            <BookOpen size={16} aria-hidden="true" />
             前往当前练习
           </Button>
         </div>
@@ -682,6 +692,7 @@ export function HistoryView({
           title={!canPractice ? "此账号暂未开放练习提交" : undefined}
           onClick={() => onPractice()}
         >
+          <BookOpen size={16} aria-hidden="true" />
           {canPractice ? "前往当前练习" : "登录后进入当前练习"}{" "}
           <ArrowRight size={15} />
         </Button>
@@ -694,6 +705,7 @@ export function HistoryView({
               navigate({ trash: false, hpage: 1, hsid: "", hquestion: "" });
             }}
           >
+            <List size={16} aria-hidden="true" />
             练习历史
           </Button>
           <Button
@@ -710,6 +722,7 @@ export function HistoryView({
               });
             }}
           >
+            <Archive size={16} aria-hidden="true" />
             已归档记录
           </Button>
           <span>
@@ -779,6 +792,7 @@ export function HistoryView({
         <div className="error-box" role="alert">
           分类读取失败：{meta.error}
           <Button variant="outline" onClick={meta.retry}>
+            <RefreshCw size={16} aria-hidden="true" />
             重试
           </Button>
         </div>
@@ -970,6 +984,7 @@ export function HistoryView({
             <div className="history-error" role="alert">
               {list.error}
               <Button variant="outline" onClick={list.retry}>
+                <RefreshCw size={16} aria-hidden="true" />
                 重试
               </Button>
             </div>
@@ -1089,7 +1104,10 @@ export function HistoryView({
               ) : detail.error ? (
                 <div role="alert">
                   {detail.error}
-                  <Button onClick={detail.retry}>重试</Button>
+                  <Button onClick={detail.retry}>
+                    <RefreshCw size={16} aria-hidden="true" />
+                    重试
+                  </Button>
                 </div>
               ) : (
                 currentSession && (
@@ -1145,7 +1163,10 @@ export function HistoryView({
             ) : timeline.error ? (
               <div role="alert">
                 {timeline.error}
-                <Button onClick={timeline.retry}>重试</Button>
+                <Button onClick={timeline.retry}>
+                  <RefreshCw size={16} aria-hidden="true" />
+                  重试
+                </Button>
               </div>
             ) : (
               <>

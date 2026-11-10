@@ -1491,11 +1491,13 @@ function BoundPrivateLearningPanel({
             ? "选择本轮题目"
             : "我的练习"}
       </h3>
-      {!historyOnly && !openingReview && initial?.provenance === "private_ocr" && (
-        <p>
-          题目依据 AI 识别的页面文字生成，识别结果未经人工核实，请对照原件。
-        </p>
-      )}
+      {!historyOnly &&
+        !openingReview &&
+        initial?.provenance === "private_ocr" && (
+          <p>
+            题目依据 AI 识别的页面文字生成，识别结果未经人工核实，请对照原件。
+          </p>
+        )}
       {!historyOnly && !openingReview && initial?.questions.length && (
         <div className="learning-quota" role="status">
           {remaining && remainingReadAt ? (
@@ -1726,7 +1728,7 @@ function BoundPrivateLearningPanel({
               开始个人练习
             </ActionPendingLabel>
           </button>
-          <details ref={questionList} className="learning-question-list">
+          <details ref={questionList} className="learning-question-list" open>
             <summary>已选 {selected.length} 题 · 查看题目</summary>
             <p>快捷选择均匀覆盖题集；再次点击可选择另一组。也可手动调整。</p>
             <p role="status" className="learning-picker-status">
