@@ -209,8 +209,8 @@ async function questionGenerationRequest(
 export function unstoredQuestionOperation(confirmed: boolean) {
   return {
     pending: false as const,
-    // A page-local id can be posted again so a late commit stays one operation.
-    // An id that was only remembered before any server confirmation is dropped.
+    // A page-local unconfirmed id can be posted again so a late commit stays
+    // one operation. A previously confirmed id is not reused for a new POST.
     reuseUnconfirmedId: !confirmed,
   };
 }

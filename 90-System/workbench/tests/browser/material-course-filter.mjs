@@ -235,6 +235,65 @@ const server = http.createServer(async (req, res) => {
   }
   if (
     url.pathname === "/api/local/v2/materials/initial-questions" &&
+    scenario === "/generate-panel"
+  )
+    return json(null);
+  if (
+    url.pathname === "/api/local/v2/materials/regenerate-questions" &&
+    scenario === "/generate-panel"
+  ) {
+    let raw = "";
+    for await (const chunk of req) raw += chunk;
+    const body = raw ? JSON.parse(raw) : Object.fromEntries(url.searchParams);
+    return json({
+      contractVersion: "unnc-stage2-v1",
+      intakeId: A,
+      revision: "intake-1",
+      state: "committed",
+      attempt: 1,
+      receipt: {
+        receiptId: B,
+        intakeId: A,
+        accountId: "99999999-9999-4999-8999-999999999999",
+        serverSha256: "b".repeat(64),
+        byteLength: 64,
+        originalId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+        verifiedAt: "2026-10-18T09:00:00Z",
+        materialVersionId: material,
+        committedAt: "2026-10-18T09:00:00Z",
+      },
+      modelJob: {
+        operationId: body.operationId,
+        state: "queued",
+        revision: "job-1",
+        attempt: 1,
+        intent: "recall_questions",
+      },
+      draft: {
+        revision: "draft-1",
+        value: {
+          schemaVersion: "unnc-stage2-v1",
+          classification: {
+            courseId: A,
+            academicYear: "2026-2027",
+            term: "semester_1",
+            officialWeek: 1,
+            materialType: "lecture",
+            title: "Synthetic upload",
+            confidence: "high",
+            evidence: [{ page: 1, excerpt: "Synthetic source" }],
+          },
+          tasks: [],
+          warnings: [],
+          recallQuestions: [],
+        },
+      },
+      failure: null,
+      retentionUntil: "2026-10-23T09:00:00.000Z",
+    });
+  }
+  if (
+    url.pathname === "/api/local/v2/materials/initial-questions" &&
     (scenario.startsWith("/delete-understanding") ||
       scenario === "/empty-understanding")
   ) {
@@ -1502,9 +1561,72 @@ test("empty understanding source opens preparation for the same material", async
     await f.page
       .getByRole("button", { name: "去补识别或生成练习题", exact: true })
       .click();
-    await f.page.getByText("为这份资料生成练习题", { exact: true }).waitFor();
+    await f.page
+      .getByRole("heading", { name: "生成练习题", exact: true })
+      .waitFor();
     assert.equal(await f.page.evaluate(() => window.__practice), undefined);
     assert.deepEqual(f.external, []);
+    assert.deepEqual(f.errors, []);
+  } finally {
+    await f.context.close();
+  }
+});
+
+test("generate panel replaces the material menu with one on-screen start button", async () => {
+  const shots = "/opt/cursor/artifacts";
+  fs.mkdirSync(shots, { recursive: true });
+  const f = await open("generate-panel");
+  try {
+    const { page } = f;
+    page.on("dialog", (dialog) => dialog.accept());
+    await page.evaluate(() => {
+      window.__enable();
+      localStorage.clear();
+      sessionStorage.clear();
+    });
+    for (const [width, name] of [
+      [1280, "generate-after-desktop.png"],
+      [390, "generate-after-mobile.png"],
+    ]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.evaluate(() => {
+        localStorage.clear();
+        sessionStorage.clear();
+      });
+      await page
+        .getByRole("button", { name: "B-misleading-name.pdf", exact: true })
+        .click();
+      const card = page.getByRole("dialog");
+      await page.evaluate(() => {
+        localStorage.clear();
+        sessionStorage.clear();
+      });
+      await card.getByRole("button", { name: "生成练习题", exact: true }).click();
+      await card.getByRole("heading", { name: "生成练习题", exact: true }).waitFor();
+      const start = card.getByRole("button", { name: "开始生成", exact: true });
+      await start.waitFor();
+      assert.equal(
+        await card.getByRole("button", { name: "删除资料", exact: true }).count(),
+        0,
+      );
+      assert.equal(
+        await card.getByRole("button", { name: "去练习", exact: true }).count(),
+        0,
+      );
+      const box = await start.boundingBox();
+      assert.ok(box);
+      assert.ok(box.y + box.height <= 800, "start button stays on first screen");
+      await page.screenshot({ path: path.join(shots, name) });
+      await start.click();
+      await card.getByText("已提交，正在后台生成").waitFor();
+      await page.screenshot({
+        path: path.join(shots, name.replace("-after-", "-pending-")),
+      });
+      await card.getByRole("button", { name: "关闭资料操作", exact: true }).click();
+      await card.waitFor({ state: "hidden" }).catch(async () => {
+        await card.waitFor({ state: "detached" });
+      });
+    }
     assert.deepEqual(f.errors, []);
   } finally {
     await f.context.close();

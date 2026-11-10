@@ -616,6 +616,27 @@
   ) {
   display: none;
 }
+.material-actions-card[data-questions]
+  > :is(
+    .material-name-editor,
+    .material-course-name,
+    .material-upload-time,
+    .material-fixed-actions,
+    .material-danger-zone
+  ) {
+  display: none;
+}
+.material-actions-card[data-questions] .learning-preparation-state {
+  max-width: none;
+  margin: 0;
+  padding: 8px 0 0;
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+}
+.material-actions-card[data-questions] .learning-preparation-state h3 {
+  font-size: 16px;
+}
 @media (min-width: 768px) {
   .material-actions-card[data-reading] {
     width: min(1440px, calc(100vw - var(--sidebar-width, 16rem) - 24px));

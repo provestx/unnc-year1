@@ -319,8 +319,9 @@ async function open(t, respond, options = {}) {
   await page.goto(origin);
   await page
     .getByRole("button", {
-      name: options.initialReady ? "开始个人练习" : "生成练习题",
-      exact: true,
+      name: options.initialReady
+        ? "开始个人练习"
+        : /^(生成练习题|需要先补识别|开始生成)$/,
     })
     .waitFor();
   t.after(async () => {
@@ -575,7 +576,7 @@ test("running can be checked manually with the same operation", async (t) => {
     status(body.operationId, count === 1 ? "running" : "complete"),
   );
   await start(page);
-  await page.getByText(/问题还在生成中/).waitFor();
+  await page.getByRole("status").filter({ hasText: "已提交，正在后台生成" }).waitFor();
   assert.equal(requests.length, 1);
   await check(page);
   await page
@@ -810,7 +811,7 @@ test("reload adopts the persisted unknown operation without opening a new attemp
   await page
     .getByRole("button", { name: "查看生成进度", exact: true })
     .waitFor();
-  await page.getByText(/上次生成的结果还不确定/).waitFor();
+  await page.getByRole("status").filter({ hasText: "已提交，正在后台生成" }).waitFor();
   assert.equal(
     requests.filter((request) => request.method === "POST").length,
     postsBeforeReload,
