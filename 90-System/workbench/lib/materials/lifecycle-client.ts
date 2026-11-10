@@ -135,6 +135,7 @@ export function createMaterialLifecycleClient(options: {
   const request = async (
     path: string,
     body?: MaterialLifecycleMutation,
+    timeoutMs = 15_000,
   ): Promise<unknown> => {
     if (options.signal.aborted)
       throw new MaterialLifecycleClientError("ABORTED");
@@ -142,7 +143,7 @@ export function createMaterialLifecycleClient(options: {
     const cancelRead = () => readController?.abort();
     options.signal.addEventListener("abort", cancelRead, { once: true });
     const timeout = readController
-      ? setTimeout(() => readController.abort(), 15000)
+      ? setTimeout(() => readController.abort(), timeoutMs)
       : undefined;
     try {
       const response = await send("/api/local/v2/materials/" + path, {
@@ -177,18 +178,30 @@ export function createMaterialLifecycleClient(options: {
           : invalid();
       }
       return value;
+    } catch (error) {
+      if (error instanceof MaterialLifecycleClientError) throw error;
+      if (options.signal.aborted)
+        throw new MaterialLifecycleClientError("ABORTED");
+      if (readController?.signal.aborted)
+        throw new MaterialLifecycleClientError("TIMEOUT");
+      throw error;
     } finally {
       clearTimeout(timeout);
       options.signal.removeEventListener("abort", cancelRead);
     }
   };
   return {
-    async lifecycle(materialVersionId: string): Promise<MaterialLifecycleView> {
+    async lifecycle(
+      materialVersionId: string,
+      read?: { timeoutMs?: number },
+    ): Promise<MaterialLifecycleView> {
       uuid.parse(materialVersionId);
       const parsed = lifecycleEnvelope.safeParse(
         await request(
           "lifecycle?materialVersionId=" +
             encodeURIComponent(materialVersionId),
+          undefined,
+          read?.timeoutMs,
         ),
       );
       if (

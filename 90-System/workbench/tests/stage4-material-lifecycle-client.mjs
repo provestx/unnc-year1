@@ -357,6 +357,34 @@ test("aborted identity/selection scope rejects a late adapter response", async (
   release();
   await rejects(reading, "ABORTED");
 });
+test(
+  "compact lifecycle read times out in about one second without waiting on a hung GET",
+  { timeout: 4000 },
+  async () => {
+    let aborted = false;
+    const started = Date.now();
+    const reading = client((url, init) => {
+      assert.match(url, /lifecycle\?materialVersionId=/);
+      return new Promise((_, reject) => {
+        init.signal.addEventListener(
+          "abort",
+          () => {
+            aborted = true;
+            reject(
+              typeof DOMException === "function"
+                ? new DOMException("Aborted", "AbortError")
+                : Object.assign(new Error("Aborted"), { name: "AbortError" }),
+            );
+          },
+          { once: true },
+        );
+      });
+    }).lifecycle(ids.material, { timeoutMs: 1000 });
+    await rejects(reading, "TIMEOUT");
+    assert.equal(aborted, true);
+    assert.ok(Date.now() - started < 2500);
+  },
+);
 test("malformed content type and oversize streamed responses never expose a trash list", async () => {
   await rejects(
     client(
