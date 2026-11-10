@@ -12,6 +12,12 @@ import {
   markWorkbenchNavigating,
 } from "@/lib/action-feedback";
 import {
+  rememberForegroundScroll,
+  restoreForegroundScroll,
+  subscribeForegroundPause,
+  workbenchAccountId,
+} from "@/lib/foreground-resume";
+import {
   locationDefaults,
   locationSearch,
   locationHref,
@@ -210,10 +216,16 @@ export function useWorkbenchLocation(
       );
     }
     function hide() {
-      if (document.visibilityState === "hidden") rememberScroll();
+      rememberScroll();
+      const account = workbenchAccountId();
+      if (account)
+        rememberForegroundScroll(
+          account,
+          window.location.pathname + window.location.search,
+        );
     }
     function unload(event: BeforeUnloadEvent) {
-      rememberScroll();
+      hide();
       if (guard.current()) {
         event.preventDefault();
         event.returnValue = "";
@@ -221,21 +233,28 @@ export function useWorkbenchLocation(
     }
     window.addEventListener("popstate", pop);
     window.addEventListener("beforeunload", unload);
-    window.addEventListener("pagehide", rememberScroll);
-    document.addEventListener("visibilitychange", hide);
+    window.addEventListener("pagehide", hide);
+    const stopPause = subscribeForegroundPause(hide);
     return () => {
       window.history.scrollRestoration = previousScrollRestoration;
       window.removeEventListener("popstate", pop);
       window.removeEventListener("beforeunload", unload);
-      window.removeEventListener("pagehide", rememberScroll);
-      document.removeEventListener("visibilitychange", hide);
+      window.removeEventListener("pagehide", hide);
+      stopPause();
       window.cancelAnimationFrame(restoreFrame.current);
       restoreFrame.current = 0;
       restoring.current = null;
     };
   }, []);
   useLayoutEffect(() => {
-    const top = window.history.state?.workbenchScrollY;
+    const remembered = window.history.state?.workbenchScrollY;
+    const top =
+      typeof remembered === "number" && Number.isFinite(remembered)
+        ? remembered
+        : restoreForegroundScroll(
+            workbenchAccountId(),
+            window.location.pathname + window.location.search,
+          );
     if (typeof top !== "number" || !Number.isFinite(top)) return;
     scrollRestorePending.current = true;
     // Cached content usually restores in one frame; allow a delayed read to

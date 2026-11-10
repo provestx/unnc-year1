@@ -56,6 +56,7 @@ import {
 import { useRetainedState } from "../../hooks/use-retained-state";
 import "./native-followup.css";
 import { learningProgress } from "../../lib/learning/progress";
+import { subscribeForegroundResume } from "../../lib/foreground-resume";
 
 type Props = {
   principal: TrustedPrincipal;
@@ -779,12 +780,15 @@ function BoundFollowupPanel({
       setStatusReadError("");
       schedule();
     };
-    window.addEventListener("online", resumeRead);
+    const stopResume = subscribeForegroundResume((event) => {
+      if (event.reason === "focus") return;
+      if (event.reason === "online" || event.visible) resumeRead();
+    });
     timer = setTimeout(read, 1500);
     return () => {
       watching = false;
       clearTimeout(timer);
-      window.removeEventListener("online", resumeRead);
+      stopResume();
     };
   }, [
     active,

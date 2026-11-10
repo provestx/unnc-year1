@@ -142,9 +142,7 @@ async function login(page, username) {
   await page.getByLabel("密码", { exact: true }).fill(credentials[username]);
   await page.getByRole("button", { name: "进入工作台", exact: true }).click();
   await page
-    .locator(
-      ".page-heading:visible, .today-workspace:visible, .retired-feature-note:visible",
-    )
+    .locator(".page-heading:visible, .today-workspace:visible")
     .first()
     .waitFor();
 }
@@ -462,15 +460,17 @@ async function check(name, run, id) {
   console.log("PASS " + name);
 }
 async function heldAuth(page, milliseconds) {
-  let release,
+  let releaseGate,
     entered,
     completed,
     timer,
     result,
     error,
-    started = false;
+    started = false,
+    inflight = 0,
+    released = false;
   const gate = new Promise((resolve) => {
-      release = resolve;
+      releaseGate = resolve;
     }),
     arrival = new Promise((resolve) => {
       entered = resolve;
@@ -478,27 +478,44 @@ async function heldAuth(page, milliseconds) {
     done = new Promise((resolve) => {
       completed = resolve;
     });
+  const release = () => {
+    released = true;
+    releaseGate();
+    if (inflight === 0 && started) completed();
+  };
   const handler = async (route) => {
-    if (started) return route.continue();
-    started = true;
-    entered(Date.now());
-    if (milliseconds) timer = setTimeout(release, milliseconds);
+    inflight++;
+    if (!started) {
+      started = true;
+      entered(Date.now());
+      if (milliseconds) timer = setTimeout(release, milliseconds);
+    }
     try {
-      // The real Worker/D1 authenticates first; only delivery to this tab is
-      // held, so this is a transport delay rather than a mocked identity.
-      const response = await route.fetch(),
-        body = await response.json();
-      result = { status: response.status(), account: body.account?.username };
+      // Keep the tab blocked until release. Fetching the Worker before the
+      // gate can complete the page request in this Playwright/workerd pair.
       await gate;
       if (route.request().failure()) {
-        result.aborted = true;
+        result = { ...(result || {}), aborted: true };
         return;
       }
+      const response = await route.fetch(),
+        body = await response.json();
+      // A silent retry can share this hold: keep the aborted flag from the
+      // timed-out request while recording the fresh cookie-backed response.
+      result = {
+        ...(result || {}),
+        status: response.status(),
+        account: body.account?.username,
+      };
       await route.fulfill({ response });
     } catch (caught) {
-      error = caught;
+      const message = String(caught?.message || caught);
+      if (/abort|canceled|cancelled|closed/i.test(message))
+        result = { ...(result || {}), aborted: true };
+      else error = caught;
     } finally {
-      completed();
+      inflight--;
+      if (released && inflight === 0) completed();
     }
   };
   await page.route("**/auth/me", handler);
@@ -788,6 +805,20 @@ try {
                   "data-workbench-revalidating",
                 ),
             );
+            // Identity is confirmed. Catalog still waits: keep the today/course
+            // shell, not a second full-page session screen, and no private flash.
+            assert.equal(
+              await page.locator("#workbench-session-validation").count(),
+              0,
+            );
+            for (const privateNode of await page
+              .locator(privateSelectors)
+              .all())
+              assert.equal(await privateNode.isVisible(), false);
+            assert.doesNotMatch(
+              await page.locator("body").ariaSnapshot(),
+              /ALICE_ONLY_SYNTHETIC/,
+            );
           } else {
             releaseData();
             await dataDone;
@@ -801,9 +832,9 @@ try {
               await page.locator("html[data-workbench-revalidating]").count(),
               1,
             );
+            await continuous();
+            assert.deepEqual(await screen.boundingBox(), bounds);
           }
-          await continuous();
-          assert.deepEqual(await screen.boundingBox(), bounds);
           await page.screenshot({
             path: path.join(
               evidence,
@@ -835,9 +866,10 @@ try {
             viewport: "375px touch/mobile",
             firstResponse: first,
             actualWorkerAccount: "alice_demo",
-            continuousLoadingScreen: true,
-            continuousQuoteAndNode: true,
-            loadingScreensBetweenResponses: 1,
+            continuousLoadingScreen: first === "data",
+            identityThenTodayShell: first === "auth",
+            continuousQuoteAndNode: first === "data",
+            loadingScreensBetweenResponses: first === "data" ? 1 : 0,
             visibleOrAccessiblePrivateNodesBeforeBothComplete: 0,
           });
         } finally {

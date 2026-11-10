@@ -104,6 +104,7 @@ import {
   type PrivateReadScope,
 } from "@/lib/private-read-scope";
 import { restoreSessionFocus } from "@/lib/session-focus";
+import { subscribeForegroundResume } from "@/lib/foreground-resume";
 import { privateWriteCoordinator as writeCoordinator } from "@/lib/private-write-coordinator";
 import { canUsePrivateLearning } from "@/lib/learning/client";
 import { canOpenAdminShell } from "@/lib/admin-shell-access";
@@ -387,6 +388,7 @@ function WorkbenchContent() {
       validationFocus.current = null;
       return;
     }
+    delete document.documentElement.dataset.workbenchAuthRecheck;
     delete document.documentElement.dataset.workbenchRevalidating;
     delete document.documentElement.dataset.workbenchSessionHidden;
     const saved = validationFocus.current;
@@ -402,6 +404,11 @@ function WorkbenchContent() {
     );
   }, []);
   useEffect(() => () => cancelFocusRestore.current?.(), []);
+  useLayoutEffect(() => {
+    const id = accountSession?.account.id;
+    if (id) document.documentElement.dataset.workbenchAccount = id;
+    else delete document.documentElement.dataset.workbenchAccount;
+  }, [accountSession]);
   useLayoutEffect(() => {
     if (!sessionValidationPending && !sessionUnconfirmed) revealSession();
   }, [
@@ -1079,6 +1086,7 @@ function WorkbenchContent() {
     // new write gated until the old account's document has actually gone away.
     document.documentElement.dataset.workbenchRevalidating = "true";
     document.documentElement.dataset.workbenchSessionHidden = "true";
+    delete document.documentElement.dataset.workbenchAccount;
     confirmedSession.current = false;
     pendingWorkspace.current = null;
     confirmedWorkspace.current = null;
@@ -1312,6 +1320,18 @@ function WorkbenchContent() {
           sessionIdentity.current &&
           d.account.id !== sessionIdentity.current
         ) {
+          // Workspace catalog is not identity evidence. A focus 503 can race
+          // a quiet /api/local/data read against another cookie; only /auth/me
+          // may destroy the confirmed account.
+          if (
+            document.documentElement.hasAttribute(
+              "data-workbench-auth-recheck",
+            ) ||
+            document.documentElement.hasAttribute(
+              "data-workbench-revalidating",
+            )
+          )
+            return false;
           login();
           return false;
         }
@@ -1841,6 +1861,12 @@ function WorkbenchContent() {
       if (silentRetry) clearTimeout(silentRetry);
       silentRetry = null;
       lastSessionValidation.current = Date.now();
+      // Mark the cookie check in-flight without concealing a confirmed
+      // account. Quiet workspace SWR must not treat another cookie's data as
+      // a completed identity change while this request can still 503.
+      // This flag is not data-workbench-revalidating: that attribute blocks
+      // writes and is reserved for the privacy gate.
+      document.documentElement.dataset.workbenchAuthRecheck = "true";
       if (!silent && !confirmedSession.current) {
         concealSession();
         setSessionValidationPending(true);
@@ -1867,6 +1893,7 @@ function WorkbenchContent() {
               silentRetry = null;
               void validate(true, false);
             }, SILENT_SESSION_RETRY_MS);
+          else delete document.documentElement.dataset.workbenchAuthRecheck;
           return;
         }
         suspendSession();
@@ -2127,6 +2154,7 @@ function WorkbenchContent() {
           );
           setSessionUnconfirmed(false);
           setSessionValidationPending(false);
+          revealSession();
           if (!identityAnnounced.current) {
             identityAnnounced.current = true;
             try {
@@ -2152,7 +2180,7 @@ function WorkbenchContent() {
     };
     const retry = () => validate();
     retrySessionValidation.current = retry;
-    const onPageShow = (event: PageTransitionEvent) => {
+    const stopResume = subscribeForegroundResume((event) => {
       if (event.persisted) {
         readSequence.current++;
         if (confirmedSession.current) void validate(true);
@@ -2160,20 +2188,21 @@ function WorkbenchContent() {
           void validate().then(() => {
             if (!sessionEnded.current) void refresh(false);
           });
+        return;
       }
-    };
-    const onVisible = () => {
+      if (!event.visible) return;
       if (
-        document.visibilityState === "visible" &&
-        !validationController &&
-        (emailReturnPending.current ||
-          Date.now() - lastSessionValidation.current >=
+        validationController ||
+        (!emailReturnPending.current &&
+          Date.now() - lastSessionValidation.current <
             SESSION_RECHECK_INTERVAL_MS)
-      ) {
-        emailReturnPending.current = false;
-        void validate(confirmedSession.current);
-      }
-    };
+      )
+        return;
+      emailReturnPending.current = false;
+      // Confirmed identity stays on screen during the silent recheck. An
+      // unconfirmed or failed identity still conceals private content first.
+      void validate(confirmedSession.current);
+    });
     void validate();
     const onReadMismatch = () => {
       concealSession();
@@ -2183,15 +2212,13 @@ function WorkbenchContent() {
     window.addEventListener("workbench-email-verified", onEmailVerified);
     window.addEventListener("workbench-private-read-mismatch", onReadMismatch);
     window.addEventListener("workbench-auth-expired", login);
-    window.addEventListener("pageshow", onPageShow);
-    window.addEventListener("focus", onVisible);
-    document.addEventListener("visibilitychange", onVisible);
     return () => {
       active = false;
       if (silentRetry) clearTimeout(silentRetry);
       validationController?.abort();
       cancelFocusRestore.current?.();
       cancelFocusRestore.current = null;
+      delete document.documentElement.dataset.workbenchAuthRecheck;
       delete document.documentElement.dataset.workbenchRevalidating;
       delete document.documentElement.dataset.workbenchSessionHidden;
       validationFocus.current = null;
@@ -2203,9 +2230,7 @@ function WorkbenchContent() {
         onReadMismatch,
       );
       window.removeEventListener("workbench-auth-expired", login);
-      window.removeEventListener("pageshow", onPageShow);
-      window.removeEventListener("focus", onVisible);
-      document.removeEventListener("visibilitychange", onVisible);
+      stopResume();
     };
   }, [login, refresh, suspendSession, revealSession, concealSession]);
   useEffect(() => {
@@ -2387,8 +2412,8 @@ function WorkbenchContent() {
   return (
     <>
       <style>{sessionValidationCss}</style>
-      {sessionUnconfirmed && (
-        <WorkbenchLoadingScreen failed>
+      {(sessionUnconfirmed || sessionValidationPending) && (
+        <WorkbenchLoadingScreen failed={sessionUnconfirmed}>
           {sessionUnconfirmed ? (
             <div className="error-box session-unconfirmed" role="alert">
               <h1>无法确认当前账号</h1>

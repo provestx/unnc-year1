@@ -225,8 +225,7 @@ function BoundPrivateLearningPanel({
   );
   useEffect(() => {
     const conceal = () => {
-      if (privatePracticeBlocked() || document.visibilityState !== "visible")
-        setHistoryCard(null);
+      if (privatePracticeBlocked()) setHistoryCard(null);
     };
     const observer = new MutationObserver(conceal);
     observer.observe(document.documentElement, {
@@ -237,10 +236,8 @@ function BoundPrivateLearningPanel({
         "data-workbench-maintenance",
       ],
     });
-    document.addEventListener("visibilitychange", conceal);
     return () => {
       observer.disconnect();
-      document.removeEventListener("visibilitychange", conceal);
     };
   }, []);
   const [history, setHistory, beginHistoryRead] =

@@ -4,6 +4,7 @@ import { StudyText } from "../../components/StudyText";
 import { StudyMarkdown } from "../../components/StudyMarkdown";
 import { QuestionSourceViewer } from "./QuestionSourceViewer";
 import { useRetainedState } from "../../hooks/use-retained-state";
+import { useForegroundPause } from "../../hooks/use-foreground-resume";
 import {
   memo,
   useDeferredValue,
@@ -23,6 +24,8 @@ import { gradableAnswers, latestAnswers } from "../../lib/learning/completion";
 import {
   answerEditorText as editorText,
   nextAnswerSave,
+  shouldRestoreRecallDraft,
+  type RecallDraftSnapshot,
 } from "../../lib/learning/autosave";
 import { nextSavedQuestion } from "../../lib/learning/continuation";
 import { LearningProgressStatus } from "./LearningProgressStatus";
@@ -105,20 +108,23 @@ export function RecallAnswerPage(props: Props) {
   const overviewHeading = useRef<HTMLHeadingElement>(null);
   const previouslyEnded = useRef(ended);
   const saved = latestAnswers(session);
-  const [retainedDraft, retainDraft] = useRetainedState<{
-    revision: string;
-    drafts: Record<string, string>;
-    kinds: Record<string, "text" | "dont_know">;
-    conditions: Record<string, "unknown" | "independent" | "hinted">;
-    ids: string[];
-  } | null>(`recall-draft:${session.sessionId}`, null);
+  const [retainedDraft, retainDraft] =
+    useRetainedState<RecallDraftSnapshot | null>(
+      `recall-draft:${session.sessionId}`,
+      null,
+    );
   const restored = retainedDraft;
+  const restoreQuestion = (questionId: string) =>
+    shouldRestoreRecallDraft(restored, questionId, session.revision, saved);
+  const restoredIds = session.source.questions
+    .map(({ questionId }) => questionId)
+    .filter(restoreQuestion);
   const [drafts, setDrafts] = useState<Record<string, string>>(() =>
     Object.fromEntries(
       session.source.questions.map(({ questionId }) => [
         questionId,
-        restored?.ids.includes(questionId)
-          ? restored.drafts[questionId]
+        restoreQuestion(questionId)
+          ? restored!.drafts[questionId]
           : editorText(saved.get(questionId)?.text),
       ]),
     ),
@@ -127,8 +133,8 @@ export function RecallAnswerPage(props: Props) {
     Object.fromEntries(
       session.source.questions.map(({ questionId }) => [
         questionId,
-        restored?.ids.includes(questionId)
-          ? restored.kinds[questionId]
+        restoreQuestion(questionId)
+          ? restored!.kinds[questionId]
           : saved.get(questionId)?.kind === "dont_know"
             ? "dont_know"
             : "text",
@@ -141,13 +147,13 @@ export function RecallAnswerPage(props: Props) {
     Object.fromEntries(
       session.source.questions.map(({ questionId }) => [
         questionId,
-        restored?.ids.includes(questionId)
-          ? restored.conditions[questionId]
+        restoreQuestion(questionId)
+          ? restored!.conditions[questionId]
           : (saved.get(questionId)?.condition ?? "unknown"),
       ]),
     ),
   );
-  const editedQuestions = useRef(new Set(restored?.ids ?? []));
+  const editedQuestions = useRef(new Set(restoredIds));
   const editedAt = useRef(new Map<string, number>());
   useEffect(() => {
     const confirmedAnswers = latestAnswers(session);
@@ -215,17 +221,17 @@ export function RecallAnswerPage(props: Props) {
   }, [session, kinds, conditions]);
   const [saveFailed, setSaveFailed] = useState(
     Boolean(
-      restored?.ids.length &&
-      restored.revision !== session.revision &&
-      restored.ids.some(
+      restoredIds.length &&
+      restored?.revision !== session.revision &&
+      restoredIds.some(
         (questionId) =>
-          editorText(restored.drafts[questionId]) !==
+          editorText(restored!.drafts[questionId]) !==
             editorText(saved.get(questionId)?.text) ||
-          restored.kinds[questionId] !==
+          restored!.kinds[questionId] !==
             (saved.get(questionId)?.kind === "dont_know"
               ? "dont_know"
               : "text") ||
-          restored.conditions[questionId] !==
+          restored!.conditions[questionId] !==
             (saved.get(questionId)?.condition ?? "unknown"),
       ),
     ),
@@ -258,6 +264,27 @@ export function RecallAnswerPage(props: Props) {
   const dirty = session.source.questions.filter(
     (question) => !matchesSaved(question.questionId),
   );
+  const persistDraft = () =>
+    retainDraft(
+      dirty.length
+        ? {
+            revision: session.revision,
+            drafts,
+            kinds,
+            conditions,
+            ids: dirty.map((q) => q.questionId),
+          }
+        : null,
+    );
+  useForegroundPause(persistDraft);
+  useEffect(() => {
+    if (!dirty.length) retainDraft(null);
+  }, [dirty.length, retainDraft]);
+  useEffect(() => {
+    const hide = () => persistDraft();
+    window.addEventListener("pagehide", hide);
+    return () => window.removeEventListener("pagehide", hide);
+  });
   const sourceConfirmed = Boolean(
     sourceRequest &&
     !saving &&
@@ -489,17 +516,7 @@ export function RecallAnswerPage(props: Props) {
                 ? "尚未作答"
                 : "作答已自动保存并确认";
   const backToPractice = () => {
-    retainDraft(
-      dirty.length
-        ? {
-            revision: session.revision,
-            drafts,
-            kinds,
-            conditions,
-            ids: dirty.map((q) => q.questionId),
-          }
-        : null,
-    );
+    persistDraft();
     props.onBack();
   };
   const endPractice = () => {

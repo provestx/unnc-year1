@@ -252,7 +252,30 @@ let sql =
     path.join(app, "cloud/migrations/0005-password-reset.sql"),
     "utf8",
   ) +
-  "\nCREATE TABLE IF NOT EXISTS verified_account_emails (user_id TEXT PRIMARY KEY, email TEXT NOT NULL COLLATE NOCASE UNIQUE, revision TEXT NOT NULL UNIQUE, verified_at INTEGER NOT NULL);\n";
+  "\nCREATE TABLE IF NOT EXISTS verified_account_emails (user_id TEXT PRIMARY KEY, email TEXT NOT NULL COLLATE NOCASE UNIQUE, revision TEXT NOT NULL UNIQUE, verified_at INTEGER NOT NULL);\n" +
+  // Session identify joins these identity-audit tables. Isolated preview stays
+  // read-only and inserts no grants or owner rows; empty tables let GET /
+  // succeed after login instead of throwing an unknown 503.
+  "CREATE TABLE IF NOT EXISTS account_profiles (\n" +
+  " user_id TEXT PRIMARY KEY REFERENCES auth_users(id),\n" +
+  " display_username TEXT NOT NULL UNIQUE COLLATE NOCASE CHECK(length(display_username) BETWEEN 5 AND 15 AND display_username NOT GLOB '*[^A-Za-z0-9_]*')\n" +
+  ");\n" +
+  "CREATE TABLE IF NOT EXISTS account_grant_state (\n" +
+  " user_id TEXT PRIMARY KEY REFERENCES auth_users(id),\n" +
+  " revision TEXT NOT NULL CHECK(length(revision) BETWEEN 1 AND 50 AND revision NOT GLOB '*[^A-Za-z0-9_-]*')\n" +
+  ");\n" +
+  "CREATE TABLE IF NOT EXISTS account_capability_grants (\n" +
+  " user_id TEXT NOT NULL REFERENCES auth_users(id),\n" +
+  " capability TEXT NOT NULL CHECK(capability IN ('own:tasks:write','own:uploads:write','own:intake:confirm','business:manage','business:body:read')),\n" +
+  " revision TEXT NOT NULL CHECK(length(revision) BETWEEN 1 AND 50 AND revision NOT GLOB '*[^A-Za-z0-9_-]*'),\n" +
+  " revoked_at TEXT,\n" +
+  " PRIMARY KEY(user_id,capability)\n" +
+  ");\n" +
+  "CREATE TABLE IF NOT EXISTS platform_owner (\n" +
+  " singleton INTEGER PRIMARY KEY CHECK(singleton=1),\n" +
+  " user_id TEXT NOT NULL UNIQUE REFERENCES auth_users(id),\n" +
+  " revision TEXT NOT NULL CHECK(length(revision) BETWEEN 1 AND 50 AND revision NOT GLOB '*[^A-Za-z0-9_-]*')\n" +
+  ");\n";
 const ownerIds = {
   alice_demo: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
   bob_demo: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",

@@ -366,7 +366,10 @@ async function prepareReservation(
 ) {
   const ip = request.headers.get("CF-Connecting-IP") || "isolated-local",
     now = Date.now();
-  const budget = RATE_LIMITS[scope];
+  const budget =
+    isolatedAccountMode(env) && scope === "login"
+      ? { windowMs: 900000, perIp: 500, perKeyIp: 200, perKey: 500 }
+      : RATE_LIMITS[scope];
   if (!budget) throw new AuthError("账号服务暂时不可用", 503);
   const window = budget.windowMs,
     key = scope === "form" ? "global" : username;

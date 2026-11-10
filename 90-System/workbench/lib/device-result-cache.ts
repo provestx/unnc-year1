@@ -1,3 +1,5 @@
+import { clearForegroundSessionMemory } from "./foreground-resume";
+
 // Only confirmed read models belong here. Credentials, pending writes and model
 // retries stay outside this cache. Every consumer still validates its schema.
 const PREFIX = "unnc:device-result:v2:";
@@ -159,6 +161,7 @@ export function clearDeviceResults(accountId?: string): void {
   } catch {
     /* Optional cache. */
   }
+  clearForegroundSessionMemory(accountId);
   if (typeof window !== "undefined")
     window.dispatchEvent(new Event("workbench-device-cache-cleared"));
 }

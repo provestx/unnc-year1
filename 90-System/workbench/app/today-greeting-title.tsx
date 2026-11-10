@@ -7,9 +7,15 @@ import {
   resolveGreetingName,
   type GreetingIdentity,
 } from "@/lib/today-greeting";
+import {
+  subscribeForegroundPause,
+  subscribeForegroundResume,
+} from "@/lib/foreground-resume";
 
 let clockSnapshot: number | null = null;
 let clockTimeout = 0;
+let stopClockResume: (() => void) | undefined;
+let stopClockPause: (() => void) | undefined;
 const clockListeners = new Set<() => void>();
 
 function emitClock() {
@@ -58,15 +64,17 @@ function subscribeLocalClock(onStoreChange: () => void) {
   const first = clockListeners.size === 0;
   clockListeners.add(onStoreChange);
   if (first) {
-    document.addEventListener("visibilitychange", onClockVisible);
-    window.addEventListener("pageshow", onClockVisible);
+    stopClockResume = subscribeForegroundResume(onClockVisible);
+    stopClockPause = subscribeForegroundPause(onClockVisible);
     startClock();
   }
   return () => {
     clockListeners.delete(onStoreChange);
     if (clockListeners.size === 0) {
-      document.removeEventListener("visibilitychange", onClockVisible);
-      window.removeEventListener("pageshow", onClockVisible);
+      stopClockResume?.();
+      stopClockPause?.();
+      stopClockResume = undefined;
+      stopClockPause = undefined;
       stopClock();
     }
   };

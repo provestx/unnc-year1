@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { useRetainedState } from "../../hooks/use-retained-state";
+import { subscribeForegroundResume } from "../../lib/foreground-resume";
 import type { IntakeClient } from "../../lib/intake/client";
 import type {
   IntakeMetadata,
@@ -126,19 +127,23 @@ export function LegacyIntakeList({
     };
     stop();
     const hide = () => {
-      if (isBlocked() || document.visibilityState !== "visible") invalidate();
-      else void loadLatestRef.current?.();
+      if (isBlocked()) invalidate();
+      else if (document.visibilityState === "visible")
+        void loadLatestRef.current?.();
     };
     const observer = new MutationObserver(hide);
     observer.observe(document.documentElement, {
       attributes: true,
       attributeFilter: [...privacyAttributes],
     });
-    document.addEventListener("visibilitychange", hide);
+    const stopResume = subscribeForegroundResume((event) => {
+      if (event.reason === "focus" || !event.visible || isBlocked()) return;
+      void loadLatestRef.current?.();
+    });
     return () => {
       stop();
       observer.disconnect();
-      document.removeEventListener("visibilitychange", hide);
+      stopResume();
     };
   }, [client, isBlocked, privacyAttributes, setPage, pending]);
   const begin = () => {
