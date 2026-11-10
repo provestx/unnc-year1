@@ -6,10 +6,12 @@
 
 .practice-root-entry {
   max-width: var(--ui-form-max, 720px);
+  min-width: 0;
   padding: 20px;
   border: 1px solid var(--border);
   border-radius: var(--ui-card-radius, 12px);
   background: var(--card);
+  box-shadow: var(--shadow-paper);
 }
 
 .practice-root-entry h2 {

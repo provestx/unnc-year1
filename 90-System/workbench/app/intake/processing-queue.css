@@ -1,6 +1,8 @@
 .processing-queue {
   display: grid;
   gap: 20px;
+  max-width: var(--ui-content-max, 1040px);
+  min-width: 0;
 }
 .legacy-intake-capacity {
   display: flex;
@@ -115,8 +117,9 @@
   gap: 12px;
   padding: 16px 18px;
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--ui-card-radius, 12px);
   background: var(--card);
+  box-shadow: var(--shadow-paper);
   animation: processing-enter 160ms ease-out;
 }
 .processing-item-body {
@@ -304,9 +307,25 @@
     flex-wrap: wrap;
     gap: 8px;
   }
+  .processing-toolbar {
+    display: grid;
+    gap: 10px;
+  }
+  .processing-toolbar label {
+    display: grid;
+    gap: 8px;
+    width: 100%;
+  }
   .processing-toolbar select {
     font-size: 16px;
-    max-width: 180px;
+    max-width: none;
+    width: 100%;
+  }
+  .processing-toolbar-actions {
+    width: 100%;
+  }
+  .processing-toolbar-actions > button {
+    flex: 1 1 calc(50% - 8px);
   }
 }
 
@@ -759,7 +778,7 @@
 }
 
 .processing-queue {
-  gap: 12px;
+  gap: 16px;
 }
 .processing-toolbar-actions {
   display: flex;
@@ -768,10 +787,27 @@
   gap: 8px;
 }
 .processing-summary {
-  padding: 10px 12px;
+  padding: 12px 16px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--ui-card-radius, 12px);
   background: var(--card);
+  box-shadow: var(--shadow-paper);
+}
+.processing-next-card {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--ui-card-radius, 12px);
+  background: var(--card);
+  box-shadow: var(--shadow-paper);
+}
+.processing-next-card p {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 14px;
+  line-height: 1.65;
 }
 
 /* Review the destination first, then the editable classification. */

@@ -799,9 +799,7 @@ function BoundUnderstanding({
           if (initialLoaded) {
             setInitialReadState("ready");
             setResumeReadFailed(true);
-            setError(
-              "资料已读取，但讲解记录未能核对。请重新读取记录后继续。",
-            );
+            setError("资料已读取，但讲解记录未能核对。请重新读取记录后继续。");
             return;
           }
           setInitialReadState("failed");
@@ -901,37 +899,53 @@ function BoundUnderstanding({
   const followupContext = unpackUnderstandingFollowup(rawQuestion);
   const actualSources = session?.source.questions[0]?.sourceText ?? [];
   const excerpt = session?.understanding?.excerpt;
+  const generateBlockedReason =
+    mode === "disabled"
+      ? "当前模型未启用，输入仍保留。"
+      : locked
+        ? lockReason || "正在处理，请稍候。"
+        : !sourceQuestion?.sourceText?.length
+          ? "还没有可讲解的文字。"
+          : !session && !draft.question.trim() && !draft.excerpt
+            ? "请先选一段原文，或写下你的问题。"
+            : scope.queue.hasPending
+              ? "还有未完成的操作，请先核对或重试。"
+              : "";
   return (
     <section className="material-understanding" aria-label="帮我理解当前资料">
-      {!embedded && (
-        <Button
-          variant="outline"
-          onClick={() => setField({ open: !draft.open })}
-          aria-expanded={draft.open}
-        >
-          帮我理解
-        </Button>
-      )}
-      {!inRecord && (
-        <a
-          className="understanding-record-link"
-          href="/history?hmode=understanding"
-          onClick={(event) => {
-            if (
-              onViewRecord &&
-              event.button === 0 &&
-              !event.metaKey &&
-              !event.ctrlKey &&
-              !event.shiftKey &&
-              !event.altKey
-            ) {
-              event.preventDefault();
-              onViewRecord();
-            }
-          }}
-        >
-          理解记录
-        </a>
+      {(!embedded || !inRecord) && (
+        <div className="understanding-toolbar">
+          {!embedded && (
+            <Button
+              variant="outline"
+              onClick={() => setField({ open: !draft.open })}
+              aria-expanded={draft.open}
+            >
+              帮我理解
+            </Button>
+          )}
+          {!inRecord && (
+            <a
+              className="understanding-record-link"
+              href="/history?hmode=understanding"
+              onClick={(event) => {
+                if (
+                  onViewRecord &&
+                  event.button === 0 &&
+                  !event.metaKey &&
+                  !event.ctrlKey &&
+                  !event.shiftKey &&
+                  !event.altKey
+                ) {
+                  event.preventDefault();
+                  onViewRecord();
+                }
+              }}
+            >
+              理解记录
+            </a>
+          )}
+        </div>
       )}
       {draft.open && accessDenied && (
         <div className="understanding-read-state" role="alert">
@@ -1001,6 +1015,7 @@ function BoundUnderstanding({
           )}
           {originalId && (
             <a
+              className="understanding-original-link"
               href={
                 "/api/local/v2/materials/original?originalId=" +
                 encodeURIComponent(originalId)
@@ -1042,7 +1057,7 @@ function BoundUnderstanding({
               </label>
             )}
           {sourceChanged && (
-            <p role="alert">
+            <p className="understanding-alert" role="alert">
               原资料片段或题集已变化，请重新选择片段；问题草稿仍保留。
             </p>
           )}
@@ -1142,7 +1157,9 @@ function BoundUnderstanding({
                   这份资料目前没有可用正文，所以不能直接提问。如果是扫描件，先补识别；有文字后可以在这里选页提问。
                 </p>
                 {onPrepareQuestions ? (
-                  <Button onClick={onPrepareQuestions}>去补识别或生成练习题</Button>
+                  <Button onClick={onPrepareQuestions}>
+                    去补识别或生成练习题
+                  </Button>
                 ) : (
                   <p>当前没有补识别入口，请打开回忆练习或课程资料后再试。</p>
                 )}
@@ -1152,11 +1169,12 @@ function BoundUnderstanding({
           {!session && showQuestionControls && (
             <>
               {draft.excerpt && (
-                <div>
+                <div className="understanding-excerpt">
                   <p>已选择：{draft.excerpt}</p>
                   <Button
                     variant="ghost"
                     disabled={locked}
+                    title={locked ? lockReason || "当前不能改选择" : undefined}
                     onClick={() => setField({ excerpt: "" })}
                   >
                     清除选择
@@ -1205,13 +1223,8 @@ function BoundUnderstanding({
                   <p>本次使用上方当前资料片段，不代表整份资料。</p>
                 )}
               <Button
-                disabled={
-                  locked ||
-                  mode === "disabled" ||
-                  !sourceQuestion?.sourceText?.length ||
-                  (!session && !draft.question.trim() && !draft.excerpt) ||
-                  !!scope.queue.hasPending
-                }
+                disabled={Boolean(generateBlockedReason)}
+                title={generateBlockedReason || undefined}
                 onClick={() => void generate()}
               >
                 {mode === "synthetic"
@@ -1220,10 +1233,13 @@ function BoundUnderstanding({
                     ? "继续生成讲解"
                     : "解释这段资料"}
               </Button>
+              {generateBlockedReason &&
+                generateBlockedReason !== lockReason && (
+                  <p className="understanding-disabled-reason">
+                    {generateBlockedReason}
+                  </p>
+                )}
             </>
-          )}
-          {mode === "disabled" && showQuestionControls && (
-            <p>当前模型未启用，输入仍保留。</p>
           )}
           {explanation && (
             <>
@@ -1242,7 +1258,10 @@ function BoundUnderstanding({
                 <StudyText>{explanation.limitation}</StudyText>{" "}
                 请对照下方实际来源核对。
               </p>
-              <div className="understanding-actions" aria-label="讲解后的下一步">
+              <div
+                className="understanding-actions"
+                aria-label="讲解后的下一步"
+              >
                 <p>可以直接追问，或按提示做一次理解检查。</p>
               </div>
               <label>
@@ -1265,6 +1284,17 @@ function BoundUnderstanding({
                   !followup.trim() ||
                   !!scope.queue.hasPending
                 }
+                title={
+                  locked
+                    ? lockReason || "当前不能追问"
+                    : mode === "disabled"
+                      ? "当前模型未启用，输入仍保留。"
+                      : !followup.trim()
+                        ? "请先写下要追问的内容。"
+                        : scope.queue.hasPending
+                          ? "还有未完成的操作，请先核对或重试。"
+                          : undefined
+                }
                 onClick={() => void submitFollowup()}
               >
                 生成追问讲解
@@ -1272,6 +1302,11 @@ function BoundUnderstanding({
               <p className="understanding-muted">
                 追问会新开一条讲解记录，占用一次额度，只带上上次问题和讲解的摘要。
               </p>
+              {mode === "disabled" && (
+                <p className="understanding-disabled-reason">
+                  当前模型未启用，输入仍保留。
+                </p>
+              )}
               <label>
                 <strong>理解检查 · 有讲解辅助</strong>
                 <StudyText>
@@ -1292,11 +1327,23 @@ function BoundUnderstanding({
                 />
               </label>
               <Button
+                variant="outline"
                 disabled={
                   locked ||
                   mode === "disabled" ||
                   !answer.trim() ||
                   !!scope.queue.hasPending
+                }
+                title={
+                  locked
+                    ? lockReason || "当前不能提交检查"
+                    : mode === "disabled"
+                      ? "当前模型未启用，输入仍保留。"
+                      : !answer.trim()
+                        ? "请先写下你的理解。"
+                        : scope.queue.hasPending
+                          ? "还有未完成的操作，请先核对或重试。"
+                          : undefined
                 }
                 onClick={() => void submitCheck()}
               >
@@ -1388,7 +1435,11 @@ function BoundUnderstanding({
                 本次结果不可用，输入已保留。不会自动重新生成；请核对当前状态后决定是否重试。
               </p>
             )}
-          {error && !readBlocked && <p role="alert">{error}</p>}
+          {error && !readBlocked && (
+            <p className="understanding-alert" role="alert">
+              {error}
+            </p>
+          )}
           {session && (
             <details className="understanding-used-source" open>
               <summary>本次使用的资料原文</summary>
@@ -1459,23 +1510,23 @@ function BoundUnderstanding({
               {session &&
                 !scope.queue.hasPending &&
                 (session.state === "archived" || !locked) && (
-                <>
-                  <Button
-                    variant="ghost"
-                    onClick={() => void startNewQuestion(false)}
-                  >
-                    新建空白问题
-                  </Button>
-                  {session.state !== "archived" && (
+                  <>
                     <Button
                       variant="ghost"
-                      onClick={() => void startNewQuestion(true)}
+                      onClick={() => void startNewQuestion(false)}
                     >
-                      基于当前资料片段提问
+                      新建空白问题
                     </Button>
-                  )}
-                </>
-              )}
+                    {session.state !== "archived" && (
+                      <Button
+                        variant="ghost"
+                        onClick={() => void startNewQuestion(true)}
+                      >
+                        基于当前资料片段提问
+                      </Button>
+                    )}
+                  </>
+                )}
             </div>
           )}
         </div>

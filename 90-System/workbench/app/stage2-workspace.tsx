@@ -1486,7 +1486,9 @@ function WorkspaceSession({
               {practiceSearchPicker}
               {searchTerms.length > 0 &&
                 matchingPracticeMaterials.length === 0 && (
-                  <p role="status">没有匹配的课件，请换个关键词或清空搜索。</p>
+                  <p className="practice-picker-empty" role="status">
+                    没有匹配的课件，请换个关键词或清空搜索。
+                  </p>
                 )}
             </>
           )}
@@ -1496,7 +1498,9 @@ function WorkspaceSession({
             !libraryError &&
             (practiceCourse === "all" || Boolean(resolvedPracticeCourse)) &&
             practiceMaterials.length === 0 && (
-              <p>未在已读取的资料中找到课件，请前往课程资料查看或上传。</p>
+              <p className="practice-picker-empty">
+                未在已读取的资料中找到课件，请前往课程资料查看或上传。
+              </p>
             )}
           {hasMoreMaterials && library.length > 0 && (
             <div>
@@ -1901,9 +1905,11 @@ function WorkspaceSession({
               />
             </label>
             {searchTerms.length > 0 &&
-                matchingPracticeMaterials.length === 0 && (
-                  <p role="status">没有匹配的课件，请换个关键词或清空搜索。</p>
-                )}
+              matchingPracticeMaterials.length === 0 && (
+                <p className="practice-picker-empty" role="status">
+                  没有匹配的课件，请换个关键词或清空搜索。
+                </p>
+              )}
             {preferredMaterial && onPractice && (
               <div className="practice-preferred-source">
                 <Button
@@ -1929,7 +1935,9 @@ function WorkspaceSession({
               !libraryError &&
               (practiceCourse === "all" || Boolean(resolvedPracticeCourse)) &&
               practiceMaterials.length === 0 && (
-                <p>未在已读取的资料中找到课件，可前往课程资料查看。</p>
+                <p className="practice-picker-empty">
+                  未在已读取的资料中找到课件，可前往课程资料查看。
+                </p>
               )}
           </section>
         )}

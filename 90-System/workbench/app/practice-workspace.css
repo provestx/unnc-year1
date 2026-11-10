@@ -244,11 +244,13 @@
 .workspace .practice-page .practice-material-picker {
   display: grid;
   gap: 14px;
+  max-width: var(--ui-content-max, 1040px);
   margin-bottom: 20px;
   padding: 20px;
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--ui-card-radius, 12px);
   background: var(--card);
+  box-shadow: var(--shadow-paper);
 }
 .workspace .practice-page .practice-material-picker label {
   display: grid;
