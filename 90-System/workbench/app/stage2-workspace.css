@@ -760,18 +760,12 @@
   background: var(--atelier-inset, var(--card));
   padding: 20px;
 }
-.stage2-workspace:not([data-presentation="home"]) .learning-preparation-state,
-.stage2-workspace:not([data-presentation="home"]) .learning-preparation-notice,
-.stage2-workspace:not([data-presentation="home"]) .learning-preparation-ready {
-  border-color: var(--atelier-rule, var(--border));
-  border-radius: var(--atelier-radius, 16px);
-  background: var(--atelier-inset, var(--card));
-}
 .learning-preparation-state,
 .learning-preparation-notice,
 .learning-preparation-ready {
   border-color: var(--atelier-rule, var(--border));
   border-radius: var(--atelier-radius, 16px);
+  background: var(--atelier-inset, var(--card));
 }
 .learning-preparation-ocr {
   padding-top: 18px;

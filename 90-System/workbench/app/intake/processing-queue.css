@@ -250,8 +250,10 @@
 .processing-queue button {
   min-height: 44px;
 }
-.processing-queue button:active:not(:disabled) {
-  transform: scale(0.98);
+@media (prefers-reduced-motion: no-preference) {
+  .processing-queue button:active:not(:disabled) {
+    transform: scale(0.98);
+  }
 }
 .processing-queue button[aria-busy="true"] {
   opacity: 0.72;
