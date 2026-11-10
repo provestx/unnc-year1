@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { CalendarDays, BookOpen } from "lucide-react";
 import { PracticeUploadCard } from "../components/practice-upload-card";
+import { beginPending } from "@/hooks/use-action-pending";
 export function HomeUploadChooser({
   open,
   onOpenChange,
@@ -11,15 +12,15 @@ export function HomeUploadChooser({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   available: boolean;
-  onChoose: (kind: "schedule" | "material") => void;
+  onChoose: (kind: "schedule" | "material") => boolean | void;
 }) {
   const [chosen, setChosen] = useState<"schedule" | "material" | null>(null);
   useEffect(() => {
     if (!open) setChosen(null);
   }, [open]);
   const pick = (kind: "schedule" | "material") => {
-    setChosen(kind);
-    onChoose(kind);
+    beginPending(() => setChosen(kind));
+    if (onChoose(kind) === false) setChosen(null);
   };
   return (
     <PracticeUploadCard

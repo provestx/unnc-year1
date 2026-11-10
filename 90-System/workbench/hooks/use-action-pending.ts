@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 export type ActionResult = {
@@ -9,7 +9,13 @@ export type ActionResult = {
 };
 
 export function beginPending(update: () => void) {
-  flushSync(update);
+  // flushSync is only for the discrete click/key that still owns window.event.
+  // Mount, effects, and post-await continuations use a normal setState.
+  if (typeof window !== "undefined" && window.event) {
+    flushSync(update);
+    return;
+  }
+  update();
 }
 
 export function useActionPending() {
@@ -17,6 +23,13 @@ export function useActionPending() {
   const [result, setResult] = useState<ActionResult | null>(null);
   const generation = useRef(0);
   const lock = useRef(false);
+  useEffect(
+    () => () => {
+      generation.current += 1;
+      lock.current = false;
+    },
+    [],
+  );
   const run = useCallback(async (action: () => Promise<string | void>) => {
     if (lock.current) return;
     lock.current = true;

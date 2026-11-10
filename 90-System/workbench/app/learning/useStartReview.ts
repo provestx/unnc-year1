@@ -166,7 +166,7 @@ export function useStartReview({
     } finally {
       if (request.current === controller) {
         request.current = null;
-        if (!controller.signal.aborted) setBusy(false);
+        setBusy(false);
       }
     }
   }

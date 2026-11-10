@@ -356,6 +356,8 @@ function WorkbenchContent() {
     leavePrompts = useRef(new LeavePromptCoordinator()),
     protections = useRef<Record<string, boolean>>({}),
     readSequence = useRef(0),
+    workspaceBusyGeneration = useRef(0),
+    manualRefreshGeneration = useRef(0),
     sessionIdentity = useRef(""),
     pendingWorkspace = useRef<Data | null>(null),
     confirmedWorkspace = useRef<Data | null>(null),
@@ -1257,7 +1259,8 @@ function WorkbenchContent() {
       setError("");
       const sequence = ++readSequence.current;
       const attempt = ++workspaceAttempt.current;
-      if (showBusy) setBusy(true);
+      const busyId = showBusy ? ++workspaceBusyGeneration.current : 0;
+      if (showBusy) beginPending(() => setBusy(true));
       const controller = new AbortController(),
         timeout = setTimeout(() => controller.abort(), 20000);
       try {
@@ -1338,7 +1341,8 @@ function WorkbenchContent() {
             setWorkspaceRecoverySignal((value) => value + 1);
           }
         }
-        if (showBusy) setBusy(false);
+        if (showBusy && busyId === workspaceBusyGeneration.current)
+          setBusy(false);
       }
     },
     [login],
@@ -2510,16 +2514,20 @@ function WorkbenchContent() {
               <Button
                 variant="ghost"
                 className="account-logout"
-                disabled={busy}
+                disabled={busy || manualRefresh}
                 aria-busy={manualRefresh || undefined}
                 onClick={() => {
+                  const token = ++manualRefreshGeneration.current;
                   beginPending(() => setManualRefresh(true));
-                  void refresh().finally(() => setManualRefresh(false));
+                  void refresh().finally(() => {
+                    if (token === manualRefreshGeneration.current)
+                      setManualRefresh(false);
+                  });
                   if (view === "sync")
                     setStatusRefreshRevision((value) => value + 1);
                 }}
               >
-                {manualRefresh ? "正在刷新…" : "刷新资料"}
+                刷新资料
               </Button>
               {requiresLogin && (
                 <Button
@@ -2808,7 +2816,7 @@ function WorkbenchContent() {
                             true,
                           )
                         )
-                          return;
+                          return false;
                         setUploadKind(kind);
                         setUploadChooserScope(null);
                         onUploadOpenChange(true);

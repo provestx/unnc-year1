@@ -527,10 +527,13 @@ export function ProcessingQueue({
           );
       } finally {
         if (reading.current === request) reading.current = null;
-        if (mounted.current && request === revision.current) {
+        if (!mounted.current || request !== revision.current) return;
+        if (pendingVisibleRefresh.current) {
           pendingVisibleRefresh.current = false;
-          setBusy(false);
+          void refresh();
+          return;
         }
+        if (!silent) setBusy(false);
       }
     },
     [client, beginPageRead],

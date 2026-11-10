@@ -46,21 +46,24 @@ input, button { width: 100%; min-height: 44px; padding: 10px 12px; border-radius
 input { min-width: 0; border: 1px solid var(--input); color: var(--foreground); background: var(--card); }
 input:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
 button { margin-top: 20px; border: 1px solid transparent; background: var(--primary); color: var(--primary-foreground); cursor: pointer; font-size: 14px; font-weight: 500; line-height: 1.5; }
-button:not(:disabled):active, button[data-action-pressed="true"]:not(:disabled) { background-image: linear-gradient(rgb(0 0 0 / 8%), rgb(0 0 0 / 8%)); }
+button:not(:disabled):active, button[data-action-pressed="true"]:not(:disabled) { background-image: linear-gradient(color-mix(in srgb, currentColor 14%, transparent), color-mix(in srgb, currentColor 14%, transparent)); }
 @media (prefers-reduced-motion: no-preference) {
   button:not(:disabled):active, button[data-action-pressed="true"]:not(:disabled) { scale: 0.985; }
 }
 button:disabled { cursor: default; opacity: .5; }
+form[aria-busy="true"] button, button[aria-busy="true"] { position: relative; }
 form[aria-busy="true"] button::after, button[aria-busy="true"]::after {
   content: "";
-  display: inline-block;
+  position: absolute;
+  top: 50%;
+  right: 0.7em;
   width: 0.85em;
   height: 0.85em;
-  margin-inline-start: 0.4em;
+  pointer-events: none;
   border: 2px solid currentColor;
   border-right-color: transparent;
   border-radius: 50%;
-  vertical-align: -0.1em;
+  translate: 0 -50%;
 }
 @media (prefers-reduced-motion: no-preference) {
   form[aria-busy="true"] button::after, button[aria-busy="true"]::after {

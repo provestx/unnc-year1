@@ -11,7 +11,10 @@
   ):not(:disabled):not([disabled]):not([aria-disabled="true"]):not(
     [data-disabled]
   )[data-action-pressed="true"] {
-  background-image: linear-gradient(rgb(0 0 0 / 8%), rgb(0 0 0 / 8%));
+  background-image: linear-gradient(
+    color-mix(in srgb, currentColor 14%, transparent),
+    color-mix(in srgb, currentColor 14%, transparent)
+  );
 }
 @media (prefers-reduced-motion: no-preference) {
   :is(
@@ -30,6 +33,9 @@
   }
 }
 
+:is(button, [role="button"], [data-slot="button"], a[href])[aria-busy="true"] {
+  position: relative;
+}
 :is(
     button,
     [role="button"],
@@ -37,14 +43,17 @@
     a[href]
   )[aria-busy="true"]::after {
   content: "";
+  position: absolute;
+  top: 50%;
+  right: 0.45em;
   box-sizing: border-box;
   width: 0.85em;
   height: 0.85em;
-  margin-inline-start: 0.4em;
+  pointer-events: none;
   border: 2px solid currentColor;
   border-right-color: transparent;
   border-radius: 50%;
-  flex-shrink: 0;
+  translate: 0 -50%;
 }
 @media (prefers-reduced-motion: no-preference) {
   :is(

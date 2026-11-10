@@ -166,6 +166,26 @@ const reducedSpinner = await page.evaluate(() => {
   node.remove();
   return animation;
 });
+const size = await page.evaluate(() => {
+  const node = document.createElement("button");
+  node.textContent = "开始复习";
+  node.style.cssText =
+    "display:inline-flex;align-items:center;font:16px sans-serif;padding:8px 12px";
+  document.body.append(node);
+  const idle = node.getBoundingClientRect();
+  node.setAttribute("aria-busy", "true");
+  const busy = node.getBoundingClientRect();
+  const after = getComputedStyle(node, "::after");
+  const measured = {
+    idleW: idle.width,
+    busyW: busy.width,
+    idleH: idle.height,
+    busyH: busy.height,
+    position: after.position,
+  };
+  node.remove();
+  return measured;
+});
 
 const table = {
   pressed,
@@ -173,6 +193,7 @@ const table = {
   legacy,
   nav,
   reducedSpinner,
+  size,
   errors,
 };
 fs.writeFileSync(
@@ -185,6 +206,9 @@ assert.ok(pending && pending.ms < 50, "pending is immediate: " + pending?.ms);
 assert.ok(legacy && legacy.ms > 300, "legacy waits for the delayed setState");
 assert.ok(nav && nav.ms < 50, "route progress is immediate: " + nav?.ms);
 assert.match(reducedSpinner, /none/i);
+assert.equal(size.position, "absolute");
+assert.equal(size.idleW, size.busyW);
+assert.equal(size.idleH, size.busyH);
 await browser.close();
 await new Promise((resolve) => server.close(resolve));
 console.log(JSON.stringify(table, null, 2));

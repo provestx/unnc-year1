@@ -172,10 +172,12 @@ function Editor({
     }
     const operation = mutation.current;
     running.current = true;
-    setBusy(true);
-    setPending(true);
-    markPending(true);
-    setError("");
+    beginPending(() => {
+      setBusy(true);
+      setPending(true);
+      markPending(true);
+      setError("");
+    });
     const request = ++sequence.current;
     try {
       const response = await fetch("/api/local/v2/materials/name", {

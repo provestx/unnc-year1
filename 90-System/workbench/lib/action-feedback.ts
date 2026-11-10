@@ -3,12 +3,24 @@ export const WORKBENCH_NAVIGATING_ATTR = "data-workbench-navigating";
 const PRESSABLE =
   'button, input[type="button"], input[type="submit"], input[type="reset"], a[href], [role="button"], [data-slot="button"]';
 
+const NAVIGATING_CLEAR_MS = 8000;
+let navigatingWatchdog = 0;
+
 export function markWorkbenchNavigating() {
   if (typeof document === "undefined") return;
   document.documentElement.setAttribute(WORKBENCH_NAVIGATING_ATTR, "true");
+  if (typeof window === "undefined") return;
+  window.clearTimeout(navigatingWatchdog);
+  navigatingWatchdog = window.setTimeout(() => {
+    clearWorkbenchNavigating();
+  }, NAVIGATING_CLEAR_MS);
 }
 
 export function clearWorkbenchNavigating() {
+  if (typeof window !== "undefined") {
+    window.clearTimeout(navigatingWatchdog);
+    navigatingWatchdog = 0;
+  }
   if (typeof document === "undefined") return;
   document.documentElement.removeAttribute(WORKBENCH_NAVIGATING_ATTR);
 }
