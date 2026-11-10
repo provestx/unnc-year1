@@ -1,0 +1,211 @@
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "url";
+import {
+  setup,
+  queued,
+  code,
+  aliceId,
+  bobId,
+  materialId,
+} from "./stage3-learning-fixture.mjs";
+
+const require = createRequire(import.meta.url);
+const { build } = createRequire(require.resolve("wrangler/package.json"))(
+  "esbuild",
+);
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), "mastery-dashboard-"));
+after(() => fs.rmSync(temp, { recursive: true, force: true }));
+await build({
+  entryPoints: [path.resolve("lib/learning/dashboard.ts")],
+  outfile: path.join(temp, "dashboard.mjs"),
+  bundle: true,
+  platform: "node",
+  format: "esm",
+});
+const { projectMasteryDashboard, parseReviewAfterDays, beijingDay } =
+  await import(pathToFileURL(path.join(temp, "dashboard.mjs")));
+
+const ownerId = aliceId;
+const otherOwner = bobId;
+const materialA = materialId;
+const materialB = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const session = "55555555-5555-4555-8555-555555555555";
+const answer = "66666666-6666-4666-8666-666666666666";
+const now = "2026-10-13T00:00:00.000Z";
+
+const fact = (overrides = {}) => ({
+  ownerId,
+  materialVersionId: materialA,
+  sessionId: session,
+  mode: "recall",
+  review: false,
+  answerId: answer,
+  questionId: "SYN-Q1",
+  savedAt: "2026-10-12T12:00:00.000Z",
+  kind: "text",
+  hasText: true,
+  verdict: "correct",
+  reviewGeneratedAt: null,
+  reviewAfterDays: null,
+  ...overrides,
+});
+
+const material = (overrides = {}) => ({
+  materialVersionId: materialA,
+  title: "Synthetic calculus.pdf",
+  courseId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  sourceReady: "questions",
+  questionCount: 2,
+  ...overrides,
+});
+
+test("aggregates attempt counts, accuracy, and overdue review dates", () => {
+  const dashboard = projectMasteryDashboard({
+    ownerId,
+    materials: [material()],
+    facts: [
+      fact(),
+      fact({
+        answerId: "77777777-7777-4777-8777-777777777777",
+        questionId: "SYN-Q2",
+        verdict: "incorrect",
+        savedAt: "2026-10-12T13:00:00.000Z",
+        reviewGeneratedAt: "2026-10-10T00:00:00.000Z",
+        reviewAfterDays: 1,
+      }),
+    ],
+    factsLimited: false,
+    materialsLimited: false,
+    updatedAt: now,
+  });
+  const recall = dashboard.materials[0].cells.find(
+    (cell) => cell.key === "recall",
+  );
+  const review = dashboard.materials[0].cells.find(
+    (cell) => cell.key === "review",
+  );
+  const check = dashboard.materials[0].cells.find(
+    (cell) => cell.key === "check",
+  );
+  assert.equal(recall.attemptCount, 2);
+  assert.equal(recall.correct, 1);
+  assert.equal(recall.wrong, 1);
+  assert.equal(recall.accuracy, 50);
+  assert.equal(check.questionCount, 2);
+  assert.equal(review.nextDate, "2026-10-11");
+  assert.equal(review.overdue, true);
+  assert.equal(review.status, "overdue");
+  assert.equal(dashboard.overview.overallAccuracy, 50);
+  assert.equal(dashboard.overview.overdueTaskCount >= 1, true);
+  assert.equal(dashboard.today, beijingDay(now));
+});
+
+test("empty library is an empty dashboard, not inferred zeros from other owners", () => {
+  const dashboard = projectMasteryDashboard({
+    ownerId,
+    materials: [],
+    facts: [fact({ ownerId: otherOwner })],
+    factsLimited: false,
+    materialsLimited: false,
+    updatedAt: now,
+  });
+  assert.deepEqual(dashboard.materials, []);
+  assert.equal(dashboard.overview.materialCount, 0);
+  assert.equal(dashboard.overview.notStartedMaterialCount, 0);
+  assert.equal(dashboard.overview.overallAccuracy, null);
+  assert.equal(dashboard.overview.overdueTaskCount, 0);
+});
+
+test("unstarted materials and question-ready cells stay idle or done without invented dates", () => {
+  const dashboard = projectMasteryDashboard({
+    ownerId,
+    materials: [
+      material({ sourceReady: "page_text", questionCount: null }),
+      material({
+        materialVersionId: materialB,
+        title: "Empty questions.pdf",
+        sourceReady: "empty_questions",
+        questionCount: 0,
+      }),
+    ],
+    facts: [],
+    factsLimited: false,
+    materialsLimited: false,
+    updatedAt: now,
+  });
+  assert.equal(dashboard.overview.notStartedMaterialCount, 2);
+  const idleQuestions = dashboard.materials[0].cells.find(
+    (cell) => cell.key === "questions",
+  );
+  const emptyQuestions = dashboard.materials[1].cells.find(
+    (cell) => cell.key === "questions",
+  );
+  assert.equal(idleQuestions.status, "idle");
+  assert.equal(idleQuestions.nextDate, null);
+  assert.equal(emptyQuestions.status, "overdue");
+  assert.equal(emptyQuestions.attemptCount, 0);
+  assert.equal(parseReviewAfterDays([{ afterDays: 2 }, { afterDays: 5 }]), 2);
+  assert.equal(parseReviewAfterDays("not-options"), null);
+});
+
+test("readMasteryDashboard isolates alice from bob and keeps an empty library empty", async (t) => {
+  const f = await setup(t);
+  const library = [
+    {
+      materialVersionId: materialId,
+      filename: "Synthetic calculus.pdf",
+      courseId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      committedAt: "2026-10-13T00:00:00.000Z",
+      contributor: null,
+      sourceReady: "questions",
+    },
+  ];
+  const { receipt } = await queued(f, f.alice);
+  await f.service.executeGrade(f.alice, receipt.sessionId, receipt.operationId);
+  const bobQueued = await queued(f, f.bob);
+  await f.service.executeGrade(
+    f.bob,
+    bobQueued.receipt.sessionId,
+    bobQueued.receipt.operationId,
+  );
+  const aliceBoard = await f.service.readMasteryDashboard(f.alice, library);
+  const bobBoard = await f.service.readMasteryDashboard(f.bob, library);
+  const empty = await f.service.readMasteryDashboard(f.alice, []);
+  const aliceRecall = aliceBoard.materials[0].cells.find(
+    (cell) => cell.key === "recall",
+  );
+  const bobRecall = bobBoard.materials[0].cells.find(
+    (cell) => cell.key === "recall",
+  );
+  assert.equal(aliceRecall.attemptCount, 1);
+  assert.equal(bobRecall.attemptCount, 1);
+  assert.equal(aliceRecall.sessionId, receipt.sessionId);
+  assert.equal(bobRecall.sessionId, bobQueued.receipt.sessionId);
+  assert.notEqual(aliceRecall.sessionId, bobRecall.sessionId);
+  assert.equal(empty.materials.length, 0);
+  assert.equal(empty.overview.materialCount, 0);
+  await assert.rejects(
+    new code.PrivateLearningService({
+      ...f.dependencies,
+      repository: {
+        dashboardAnswerFacts: async () => ({
+          facts: [
+            fact({
+              ownerId: otherOwner,
+              sessionId: bobQueued.receipt.sessionId,
+            }),
+          ],
+          limited: false,
+        }),
+        dashboardQuestionCounts: (id) =>
+          f.repository.dashboardQuestionCounts(id),
+      },
+    }).readMasteryDashboard(f.alice, library),
+    (error) => error.code === "FORBIDDEN" && error.status === 403,
+  );
+});

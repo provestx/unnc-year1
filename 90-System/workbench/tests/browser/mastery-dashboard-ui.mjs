@@ -1,0 +1,229 @@
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import http from "node:http";
+import { createRequire } from "node:module";
+
+const app = path.resolve(import.meta.dirname, "../..");
+const require = createRequire(path.join(app, "package.json"));
+const { build } = createRequire(require.resolve("wrangler/package.json"))(
+  "esbuild",
+);
+const { chromium } = require("playwright");
+const owner = "11111111-1111-4111-8111-111111111111";
+const courseId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const materialA = "33333333-3333-4333-8333-333333333333";
+const materialB = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), "mastery-dashboard-ui-"));
+after(() => fs.rmSync(temp, { recursive: true, force: true }));
+
+const cell = (key, overrides = {}) => ({
+  key,
+  nextDate: null,
+  overdue: false,
+  attemptCount: 0,
+  questionCount: 2,
+  correct: 0,
+  wrong: 0,
+  unknown: 0,
+  accuracy: null,
+  lastAnsweredAt: null,
+  status: "idle",
+  sessionId: null,
+  ...overrides,
+});
+const dashboard = {
+  overview: {
+    overdueTaskCount: 2,
+    overallAccuracy: 50,
+    notStartedMaterialCount: 1,
+    materialCount: 2,
+    dueTodayCount: 1,
+  },
+  materials: [
+    {
+      materialVersionId: materialA,
+      title: "Synthetic calculus.pdf",
+      courseId,
+      sourceReady: "questions",
+      cells: [
+        cell("understand", {
+          attemptCount: 1,
+          correct: 1,
+          accuracy: 100,
+          status: "done",
+        }),
+        cell("check", {
+          attemptCount: 2,
+          correct: 1,
+          wrong: 1,
+          accuracy: 50,
+          status: "done",
+        }),
+        cell("followup"),
+        cell("review", {
+          nextDate: "2026-10-11",
+          overdue: true,
+          attemptCount: 1,
+          wrong: 1,
+          accuracy: 0,
+          status: "overdue",
+        }),
+        cell("recall", {
+          attemptCount: 2,
+          correct: 1,
+          wrong: 1,
+          accuracy: 50,
+          status: "done",
+        }),
+        cell("questions", { status: "done", questionCount: 2 }),
+      ],
+    },
+    {
+      materialVersionId: materialB,
+      title: "Unstarted reading.pdf",
+      courseId,
+      sourceReady: "page_text",
+      cells: [
+        cell("understand"),
+        cell("check", { questionCount: null }),
+        cell("followup"),
+        cell("review", { questionCount: null }),
+        cell("recall", { questionCount: null }),
+        cell("questions", { questionCount: null, status: "idle" }),
+      ],
+    },
+  ],
+  factsLimited: false,
+  materialsLimited: false,
+  updatedAt: "2026-10-13T00:00:00.000Z",
+  today: "2026-10-13",
+};
+
+const entry = `
+import React,{StrictMode}from'react';import{createRoot}from'react-dom/client';
+import{ViewReadCacheProvider}from'./hooks/use-retained-state';
+import{CourseMonitor}from'./app/learning/CourseMonitor';
+const owner=${JSON.stringify(owner)};
+const principal={kind:'account',accountId:owner,dataOwner:owner,grantRevision:'grant1',capabilities:['own:learning:read','own:learning:write']};
+function App(){return <ViewReadCacheProvider scope='owner' accountId={owner} sessionToken='token' navigationKey='monitor'><CourseMonitor principal={principal} csrfToken='token' onMaterials={()=>{}} onMaterial={()=>{}} onPractice={()=>{}} onReport={()=>{}} onHistory={()=>{}} onOpenReview={()=>{}}/></ViewReadCacheProvider>}
+createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMode>);`;
+
+const bundle = await build({
+  stdin: { contents: entry, resolveDir: app, loader: "tsx" },
+  outfile: path.join(temp, "app.js"),
+  bundle: true,
+  platform: "browser",
+  format: "iife",
+  jsx: "automatic",
+  alias: { "@": app },
+  loader: { ".css": "css" },
+  define: { "process.env.NODE_ENV": '"production"' },
+});
+void bundle;
+const compiledCss = (
+  await require("postcss")([require("@tailwindcss/postcss")()]).process(
+    fs.readFileSync(path.join(app, "app/globals.css"), "utf8"),
+    { from: path.join(app, "app/globals.css") },
+  )
+).css;
+const server = http.createServer((req, res) => {
+  if (req.url === "/app.js") {
+    res.setHeader("content-type", "text/javascript");
+    return res.end(fs.readFileSync(path.join(temp, "app.js")));
+  }
+  if (req.url === "/app.css") {
+    res.setHeader("content-type", "text/css");
+    return res.end(
+      compiledCss + "\n" + fs.readFileSync(path.join(temp, "app.css"), "utf8"),
+    );
+  }
+  if (req.url?.startsWith("/api/local/v2/learning/dashboard")) {
+    res.setHeader("content-type", "application/json");
+    res.setHeader("X-Workbench-Read-Owner", owner);
+    res.setHeader("X-Workbench-Read-Grant", "grant1");
+    return res.end(
+      JSON.stringify({
+        contractVersion: "unnc-stage2-v1",
+        dashboard,
+      }),
+    );
+  }
+  if (req.url?.startsWith("/api/local/v2/courses")) {
+    res.setHeader("content-type", "application/json");
+    res.setHeader("X-Workbench-Read-Owner", owner);
+    res.setHeader("X-Workbench-Read-Grant", "grant1");
+    return res.end(
+      JSON.stringify({
+        contractVersion: "unnc-stage2-v1",
+        courses: [
+          {
+            courseId,
+            academicYear: "2026",
+            term: "semester_1",
+            name: "Synthetic course",
+            code: "SYN",
+            aliases: [],
+          },
+        ],
+      }),
+    );
+  }
+  res.setHeader("content-type", "text/html; charset=utf-8");
+  res.end(
+    `<!doctype html><html lang="zh-CN"><head><link rel="stylesheet" href="/app.css"></head><body><div id="root"></div><script src="/app.js"></script></body></html>`,
+  );
+});
+await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+const origin = `http://127.0.0.1:${server.address().port}`;
+const browser = await chromium.launch({
+  executablePath:
+    process.env.CHROMIUM_EXECUTABLE ||
+    (fs.existsSync("/usr/bin/chromium")
+      ? "/usr/bin/chromium"
+      : "/usr/bin/google-chrome"),
+  args: ["--no-sandbox"],
+  headless: true,
+});
+const artifacts = "/opt/cursor/artifacts";
+fs.mkdirSync(artifacts, { recursive: true });
+
+test(
+  "synthetic dashboard renders desktop and phone layouts",
+  { timeout: 60000 },
+  async (t) => {
+    t.after(async () => {
+      await browser.close();
+      await new Promise((resolve) => server.close(resolve));
+    });
+    const desktop = await browser.newPage({
+      viewport: { width: 1280, height: 800 },
+    });
+    await desktop.goto(origin);
+    await desktop.getByRole("table").waitFor();
+    assert.equal((await desktop.getByText("到期任务").count()) > 0, true);
+    assert.equal(
+      (await desktop.getByText("Synthetic calculus.pdf").count()) > 0,
+      true,
+    );
+    assert.equal(
+      (await desktop.getByText("Unstarted reading.pdf").count()) > 0,
+      true,
+    );
+    await desktop.screenshot({
+      path: path.join(artifacts, "mastery_dashboard_desktop.png"),
+      fullPage: true,
+    });
+    const phone = await browser.newPage({
+      viewport: { width: 390, height: 844 },
+    });
+    await phone.goto(origin);
+    await phone.getByRole("table").waitFor();
+    await phone.screenshot({
+      path: path.join(artifacts, "mastery_dashboard_phone.png"),
+      fullPage: true,
+    });
+  },
+);

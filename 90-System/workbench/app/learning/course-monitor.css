@@ -476,3 +476,211 @@
   font-size: 18px;
   font-weight: 600;
 }
+
+.mastery-overview {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  padding: 12px 4px;
+}
+.mastery-overview > div {
+  display: grid;
+  gap: 2px;
+  text-align: center;
+}
+.mastery-overview > div + div {
+  border-left: 1px solid var(--border);
+}
+.mastery-overview strong {
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+  color: var(--primary);
+}
+.mastery-overview span {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.mastery-table-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+}
+.mastery-table {
+  width: 100%;
+  min-width: 860px;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.mastery-table th,
+.mastery-table td {
+  border-bottom: 1px solid var(--border);
+  padding: 8px;
+  vertical-align: top;
+  text-align: left;
+}
+.mastery-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--card);
+  font-weight: 650;
+  color: var(--muted-foreground);
+}
+.mastery-title {
+  display: block;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--primary);
+  font: inherit;
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+}
+.mastery-table small {
+  display: block;
+  color: var(--muted-foreground);
+}
+.mastery-cell {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.mastery-cell-status {
+  font-weight: 650;
+}
+.mastery-cell-numbers {
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.mastery-bar {
+  display: block;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--muted);
+  overflow: hidden;
+}
+.mastery-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--primary);
+}
+.mastery-table td[data-status="overdue"] .mastery-cell {
+  background: var(--status-ddl-bg);
+  color: var(--status-ddl);
+}
+.mastery-table td[data-status="today"] .mastery-cell {
+  background: var(--status-practice-bg);
+  color: var(--status-practice);
+}
+.mastery-table td[data-status="future"] .mastery-cell {
+  background: var(--status-review-bg);
+  color: var(--status-review);
+}
+.mastery-table td[data-status="done"] .mastery-cell {
+  background: var(--academic-ice);
+}
+.mastery-table tr[data-current="true"] th {
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+.mastery-retry {
+  margin-left: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  text-decoration: underline;
+  cursor: pointer;
+}
+@media (max-width: 720px) {
+  .mastery-overview {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .mastery-table {
+    min-width: 0;
+  }
+  .mastery-table thead {
+    display: none;
+  }
+  .mastery-table,
+  .mastery-table tbody,
+  .mastery-table tr,
+  .mastery-table th,
+  .mastery-table td {
+    display: block;
+    width: 100%;
+  }
+  .mastery-table tr {
+    padding: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .mastery-table td {
+    padding: 4px 0;
+  }
+  .mastery-table td::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 2px;
+    color: var(--muted-foreground);
+    font-weight: 650;
+  }
+}
+@media (prefers-color-scheme: dark) {
+  .mastery-dashboard {
+    color: #e8eef6;
+  }
+  .mastery-overview,
+  .mastery-table-wrap,
+  .mastery-dashboard .monitor-empty,
+  .mastery-dashboard .monitor-course {
+    background: #121821;
+    border-color: #2a3545;
+  }
+  .mastery-overview strong,
+  .mastery-title {
+    color: #9ec1ff;
+  }
+  .mastery-overview span,
+  .mastery-table small,
+  .mastery-cell-numbers,
+  .mastery-dashboard .monitor-empty p {
+    color: #9aa8b8;
+  }
+  .mastery-table thead th {
+    background: #121821;
+    color: #9aa8b8;
+  }
+  .mastery-table th,
+  .mastery-table td,
+  .mastery-overview > div + div {
+    border-color: #2a3545;
+  }
+  .mastery-table td[data-status="overdue"] .mastery-cell {
+    background: #3a1520;
+    color: #ffb4c0;
+  }
+  .mastery-table td[data-status="today"] .mastery-cell {
+    background: #15233a;
+    color: #9ec1ff;
+  }
+  .mastery-table td[data-status="future"] .mastery-cell {
+    background: #123028;
+    color: #8ee0c4;
+  }
+  .mastery-table td[data-status="done"] .mastery-cell {
+    background: #1a2430;
+  }
+  .mastery-bar {
+    background: #2a3545;
+  }
+}

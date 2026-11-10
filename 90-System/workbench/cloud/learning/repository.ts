@@ -26,6 +26,11 @@ import {
   type Receipt,
   type SqlCheck,
 } from "../../lib/learning/domain";
+import {
+  dashboardAnswerFactSchema,
+  parseReviewAfterDays,
+  type DashboardAnswerFact,
+} from "../../lib/learning/dashboard";
 
 const text = z.string().min(1).max(120);
 const time = z.string().min(1).max(64);
@@ -973,6 +978,135 @@ export class D1LearningRepository implements LearningRepository {
       .all<SessionRow>();
     if (!result.success) throw unavailable();
     return result.results.map((row) => this.decodeSession(row));
+  }
+  async dashboardAnswerFacts(ownerId: string): Promise<{
+    facts: readonly DashboardAnswerFact[];
+    limited: boolean;
+  }> {
+    owner(ownerId);
+    const result = await timeLearning("db_read", () =>
+      this.db
+        .prepare(
+          `SELECT s.owner_id AS owner_id,
+            s.session_id AS session_id,
+            json_extract(s.payload,'$.source.selection.materialVersionId') AS material_version_id,
+            COALESCE(json_extract(s.payload,'$.mode'),'recall') AS mode,
+            CASE WHEN json_type(s.payload,'$.reviewBasis')='object' THEN 1 ELSE 0 END AS is_review,
+            json_extract(a.value,'$.answerId') AS answer_id,
+            json_extract(a.value,'$.questionId') AS question_id,
+            json_extract(a.value,'$.savedAt') AS saved_at,
+            json_extract(a.value,'$.kind') AS kind,
+            json_extract(a.value,'$.text') AS text,
+            json_extract(a.value,'$.grade.verdict') AS verdict,
+            json_extract(a.value,'$.grade.report.review.generatedAt') AS review_generated_at,
+            json_extract(a.value,'$.grade.report.review.options') AS review_options
+          FROM private_learning_sessions s, json_each(s.payload,'$.answers') a
+          WHERE s.owner_id=?
+            AND json_extract(s.payload,'$.erased') IS NOT 1
+            AND s.state='active'
+          LIMIT 5001`,
+        )
+        .bind(ownerId)
+        .all<{
+          owner_id: string;
+          session_id: string;
+          material_version_id: string | null;
+          mode: string | null;
+          is_review: number;
+          answer_id: string | null;
+          question_id: string | null;
+          saved_at: string | null;
+          kind: string | null;
+          text: string | null;
+          verdict: string | null;
+          review_generated_at: string | null;
+          review_options: string | null;
+        }>(),
+    );
+    if (!result.success) throw unavailable();
+    const limited = result.results.length > 5000;
+    const facts: DashboardAnswerFact[] = [];
+    for (const row of result.results.slice(0, 5000)) {
+      if (row.owner_id !== ownerId) throw new LearningError("FORBIDDEN", 403);
+      let options: unknown = row.review_options;
+      if (typeof options === "string") {
+        try {
+          options = JSON.parse(options);
+        } catch {
+          options = null;
+        }
+      }
+      const parsed = dashboardAnswerFactSchema.safeParse({
+        ownerId: row.owner_id,
+        materialVersionId: row.material_version_id,
+        sessionId: row.session_id,
+        mode:
+          row.mode === "drill" || row.mode === "understanding"
+            ? row.mode
+            : "recall",
+        review: row.is_review === 1,
+        answerId: row.answer_id,
+        questionId: row.question_id,
+        savedAt: row.saved_at,
+        kind: row.kind === "dont_know" || row.kind === "text" ? row.kind : null,
+        hasText: Boolean(String(row.text ?? "").trim()),
+        verdict:
+          row.verdict === "correct" ||
+          row.verdict === "partial" ||
+          row.verdict === "incorrect"
+            ? row.verdict
+            : null,
+        reviewGeneratedAt: row.review_generated_at,
+        reviewAfterDays: parseReviewAfterDays(options),
+      });
+      if (parsed.success) facts.push(parsed.data);
+    }
+    return { facts, limited };
+  }
+  async dashboardQuestionCounts(
+    ownerId: string,
+  ): Promise<readonly { materialVersionId: string; questionCount: number }[]> {
+    owner(ownerId);
+    try {
+      const result = await timeLearning("db_read", () =>
+        this.db
+          .prepare(
+            `SELECT q.version_id AS material_version_id,
+              json_array_length(q.payload,'$.questions') AS question_count
+            FROM material_initial_questions q
+            JOIN material_upload_receipts r ON r.version_id=q.version_id
+            JOIN (
+              SELECT r2.version_id AS version_id, MAX(q2.revision) AS revision
+              FROM material_upload_receipts r2
+              JOIN material_initial_questions q2 ON q2.version_id=r2.version_id
+              WHERE r2.owner_id=? AND r2.revoked_at IS NULL
+              GROUP BY r2.version_id
+            ) latest ON latest.version_id=q.version_id AND latest.revision=q.revision
+            WHERE r.owner_id=? AND r.revoked_at IS NULL
+            LIMIT 1000`,
+          )
+          .bind(ownerId, ownerId)
+          .all<{ material_version_id: string; question_count: number }>(),
+      );
+      if (!result.success) throw unavailable();
+      return result.results.flatMap((row) =>
+        uuid.safeParse(row.material_version_id).success &&
+        Number.isInteger(row.question_count) &&
+        row.question_count >= 0 &&
+        row.question_count <= 100
+          ? [
+              {
+                materialVersionId: row.material_version_id,
+                questionCount: row.question_count,
+              },
+            ]
+          : [],
+      );
+    } catch (error) {
+      if (error instanceof LearningError) throw error;
+      if (/no such table/i.test(String(error))) return [];
+      throw unavailable();
+    }
   }
   async history(
     ownerId: string,
