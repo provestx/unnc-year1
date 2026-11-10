@@ -37,6 +37,13 @@ const account = { id: "11111111-1111-4111-8111-111111111111", role: "user" };
 test("silent revalidation keeps the same account when only CSRF or username rotated", () => {
   assert.equal(
     confirmedAccountStillOwnsSession(
+      { account, csrfToken: "old" },
+      { account, csrfToken: "new" },
+    ),
+    true,
+  );
+  assert.equal(
+    confirmedAccountStillOwnsSession(
       { account },
       { account: { ...account, username: "alice" } },
     ),
