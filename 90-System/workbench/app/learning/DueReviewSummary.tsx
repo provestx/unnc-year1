@@ -5,6 +5,7 @@ import { z } from "zod";
 import { boundedLearningJson } from "../../lib/learning/response-capacity";
 import { locationDefaults, locationHref } from "../../lib/workbench-state.mjs";
 import { useStartReview } from "./useStartReview";
+import { actionPendingProps, reviewActionKey } from "../../lib/action-feedback";
 
 const itemSchema = z.object({
   id: z.string().min(1).max(600),
@@ -36,11 +37,13 @@ function ReviewRow({
   item,
   materialNames,
   busy,
+  pending,
   startReview,
 }: {
   item: z.infer<typeof itemSchema>;
   materialNames: Readonly<Record<string, string>>;
   busy: boolean;
+  pending: boolean;
   startReview: (sessionId: string, answerId: string) => Promise<unknown>;
 }) {
   const blocked =
@@ -69,8 +72,8 @@ function ReviewRow({
         className="monitor-review-start"
         type="button"
         aria-label={`${action}：${item.title}`}
-        aria-busy={busy || undefined}
         disabled={busy || blocked}
+        {...actionPendingProps(pending)}
         onClick={() => void startReview(item.sessionId, item.answerId)}
       >
         {action}
@@ -96,7 +99,7 @@ export function DueReviewSummary({
   >(null);
   const [failed, setFailed] = useState(false);
   const [revision, setRevision] = useState(0);
-  const { startReview, busy, error } = useStartReview({
+  const { startReview, busy, pendingKey, error } = useStartReview({
     accountId,
     csrfToken,
     onOpen,
@@ -206,6 +209,10 @@ export function DueReviewSummary({
                     item={item}
                     materialNames={materialNames}
                     busy={busy}
+                    pending={
+                      pendingKey ===
+                      reviewActionKey(item.sessionId, item.answerId)
+                    }
                     startReview={startReview}
                   />
                 ))}
@@ -221,6 +228,10 @@ export function DueReviewSummary({
                       item={item}
                       materialNames={materialNames}
                       busy={busy}
+                      pending={
+                        pendingKey ===
+                        reviewActionKey(item.sessionId, item.answerId)
+                      }
                       startReview={startReview}
                     />
                   ))}

@@ -14,6 +14,7 @@ import {
   useState,
 } from "react";
 import { beginPending } from "../../hooks/use-action-pending";
+import { actionPendingProps } from "../../lib/action-feedback";
 import {
   uuid,
   type InitialQuestionSet,
@@ -768,11 +769,7 @@ function BoundPrivateLearningPanel({
       setNotice("");
     });
     try {
-      if (
-        !route &&
-        operationRoute === "grade" &&
-        !scope.queue.hasConflict
-      ) {
+      if (!route && operationRoute === "grade" && !scope.queue.hasConflict) {
         const confirmed =
           scope.queue.hasPending && scope.queue.pendingRoute === "grade"
             ? await scope.queue.confirmPendingGrade()
@@ -1414,8 +1411,8 @@ function BoundPrivateLearningPanel({
             )}
             {session.job?.state !== "unknown" &&
               session.job?.delivery === "possibly_sent" && (
-              <p role="status">此前批改发送状态待核对，暂不能重新批改。</p>
-            )}
+                <p role="status">此前批改发送状态待核对，暂不能重新批改。</p>
+              )}
           </>
         }
       />
@@ -1542,7 +1539,7 @@ function BoundPrivateLearningPanel({
         <button
           type="button"
           disabled={busy}
-          aria-busy={busy || undefined}
+          {...actionPendingProps(busy)}
           onClick={() => void mutate()}
         >
           {reconcileLabel}

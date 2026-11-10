@@ -153,6 +153,7 @@ function OwnedLearningCalendar({
   const {
     startReview,
     busy,
+    pendingKey: reviewPendingKey,
     error: startError,
   } = useStartReview({ accountId, csrfToken, onOpen });
   const {
@@ -163,6 +164,7 @@ function OwnedLearningCalendar({
     activity,
     pending: pendingArrangement,
     busy: scheduleBusy,
+    pendingItemId: schedulePendingId,
     error: scheduleError,
   } = useArrangeReview({
     accountId,
@@ -831,9 +833,11 @@ function OwnedLearningCalendar({
         }
         reviewTarget={reviewTarget}
         reviewBusy={busy || writeBlocked || !verified.reviews}
+        reviewPendingKey={reviewPendingKey}
         deadlineBasis={deadlineBasis}
         onSchedule={(review, date) => arrange(review, date)}
         scheduleBusy={scheduleBusy || writeBlocked || !verified.reviews}
+        schedulePendingId={schedulePendingId}
         arrangePending={Boolean(pendingArrangement)}
         onScheduleTask={handleTaskSchedule}
         pendingReviews={saveTaskDeadline.pendingReviews()}

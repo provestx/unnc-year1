@@ -51,14 +51,14 @@ button:not(:disabled):active, button[data-action-pressed="true"]:not(:disabled) 
   button:not(:disabled):active, button[data-action-pressed="true"]:not(:disabled) { scale: 0.985; }
 }
 button:disabled { cursor: default; opacity: .5; }
-form[aria-busy="true"] button, button[aria-busy="true"] { position: relative; }
-form[aria-busy="true"] button::after, button[aria-busy="true"]::after {
+form[aria-busy="true"] button[type="submit"], button[data-action-pending] { position: relative; padding-inline-end: 1.8em; }
+form[aria-busy="true"] button[type="submit"]::after, button[data-action-pending]::after {
   content: "";
   position: absolute;
   top: 50%;
-  right: 0.7em;
-  width: 0.85em;
-  height: 0.85em;
+  inset-inline-end: 0.7em;
+  width: 0.72em;
+  height: 0.72em;
   pointer-events: none;
   border: 2px solid currentColor;
   border-right-color: transparent;
@@ -66,12 +66,12 @@ form[aria-busy="true"] button::after, button[aria-busy="true"]::after {
   translate: 0 -50%;
 }
 @media (prefers-reduced-motion: no-preference) {
-  form[aria-busy="true"] button::after, button[aria-busy="true"]::after {
+  form[aria-busy="true"] button[type="submit"]::after, button[data-action-pending]::after {
     animation: action-pending-turn 0.8s linear infinite;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  form[aria-busy="true"] button::after, button[aria-busy="true"]::after {
+  form[aria-busy="true"] button[type="submit"]::after, button[data-action-pending]::after {
     border-right-color: currentColor;
     opacity: 0.7;
   }

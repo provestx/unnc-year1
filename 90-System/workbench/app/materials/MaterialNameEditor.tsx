@@ -2,6 +2,8 @@
 import { useShortFormPending } from "../../hooks/use-short-form-navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { beginPending } from "../../hooks/use-action-pending";
+import { ActionPendingLabel } from "../../components/action-control";
+import { actionPendingProps } from "../../lib/action-feedback";
 import {
   materialDisplayNameSchema,
   materialNameRequestHash,
@@ -57,6 +59,7 @@ function Editor({
     [input, setInput] = useState(""),
     [view, setView] = useState<MaterialNameView | null>(null),
     [busy, setBusy] = useState(false),
+    [pendingKind, setPendingKind] = useState<"read" | "save" | null>(null),
     [pending, setPending] = useState(false),
     [error, setError] = useState("");
   const scope = useRef(new AbortController()),
@@ -137,6 +140,7 @@ function Editor({
     running.current = true;
     beginPending(() => {
       setBusy(true);
+      setPendingKind("read");
       setError("");
     });
     const request = ++sequence.current;
@@ -151,7 +155,10 @@ function Editor({
       if (!scope.current.signal.aborted) setError("资料名称读取失败，请重试。");
     } finally {
       running.current = false;
-      if (!scope.current.signal.aborted) setBusy(false);
+      if (!scope.current.signal.aborted) {
+        setBusy(false);
+        setPendingKind(null);
+      }
     }
   };
   const save = async () => {
@@ -174,6 +181,7 @@ function Editor({
     running.current = true;
     beginPending(() => {
       setBusy(true);
+      setPendingKind("save");
       setPending(true);
       markPending(true);
       setError("");
@@ -273,7 +281,10 @@ function Editor({
         );
     } finally {
       running.current = false;
-      if (!scope.current.signal.aborted) setBusy(false);
+      if (!scope.current.signal.aborted) {
+        setBusy(false);
+        setPendingKind(null);
+      }
     }
   };
   const close = () => {
@@ -308,9 +319,14 @@ function Editor({
             type="button"
             variant="outline"
             disabled={disabled || busy}
-            aria-busy={busy || undefined}
+            {...actionPendingProps(pendingKind === "read")}
           >
-            {busy && !editing ? "正在读取名称…" : "编辑资料名称"}
+            <ActionPendingLabel
+              pending={busy && !editing}
+              pendingLabel="正在读取名称…"
+            >
+              编辑资料名称
+            </ActionPendingLabel>
           </Button>
         </PopoverTrigger>
         <PopoverPrimitive.Portal container={portalContainer}>
@@ -358,14 +374,15 @@ function Editor({
               <Button
                 type="button"
                 disabled={busy || disabled}
-                aria-busy={busy || undefined}
+                {...actionPendingProps(pendingKind === "save")}
                 onClick={() => void save()}
               >
-                {busy
-                  ? "正在核对保存…"
-                  : pending
-                    ? "核对并重试本次保存"
-                    : "保存名称"}
+                <ActionPendingLabel
+                  pending={busy}
+                  pendingLabel="正在核对保存…"
+                >
+                  {pending ? "核对并重试本次保存" : "保存名称"}
+                </ActionPendingLabel>
               </Button>
               <Button
                 type="button"

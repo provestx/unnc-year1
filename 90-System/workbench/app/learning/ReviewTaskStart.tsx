@@ -2,10 +2,12 @@
 import { useEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { Button } from "../../components/ui/button";
+import { ActionPendingLabel } from "../../components/action-control";
 import { selectionSchema } from "../../lib/learning/domain";
 import { uuid } from "../../lib/stage2-contracts";
 import { boundedLearningJson } from "../../lib/learning/response-capacity";
 import { useStartReview } from "./useStartReview";
+import { actionPendingProps } from "../../lib/action-feedback";
 import "./review-surface.css";
 
 // Older tasks have no stored structured link. The server recovers their
@@ -121,10 +123,12 @@ export function ReviewTaskStart({
       {target && (
         <Button
           disabled={busy}
-          aria-busy={busy || undefined}
+          {...actionPendingProps(busy)}
           onClick={() => void startReview(target.sessionId, answerId)}
         >
-          {busy ? "正在开启复测…" : "开始复测"}
+          <ActionPendingLabel pending={busy} pendingLabel="正在开启复测…">
+            开始复测
+          </ActionPendingLabel>
         </Button>
       )}
       {readError && (

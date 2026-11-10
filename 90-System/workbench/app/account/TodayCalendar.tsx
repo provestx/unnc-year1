@@ -24,6 +24,8 @@ import {
 import type { Task } from "@/lib/workbench-types";
 import { locationDefaults, locationHref } from "@/lib/workbench-state.mjs";
 import { ContentLoading } from "../../components/content-loading";
+import { ActionPendingLabel } from "@/components/action-control";
+import { actionPendingProps, reviewActionKey } from "@/lib/action-feedback";
 import "./today-calendar.css";
 
 type DayActivity = CalendarActivityDay;
@@ -202,9 +204,11 @@ export function TodayCalendar({
   onReview,
   onRangeChange,
   reviewBusy = false,
+  reviewPendingKey = null,
   settings,
   onSchedule,
   scheduleBusy = false,
+  schedulePendingId = null,
   arrangePending,
   deadlineBasis = {},
   initialView,
@@ -227,6 +231,7 @@ export function TodayCalendar({
   onReview: (review: ReviewItem) => void;
   onRangeChange?: (from: string, to: string) => void;
   reviewBusy?: boolean;
+  reviewPendingKey?: string | null;
   settings?: ReactNode;
   onSchedule?: (
     review: ReviewItem,
@@ -234,6 +239,7 @@ export function TodayCalendar({
   ) => Promise<boolean | "saved" | "not-sent" | "rejected" | "unknown">;
   arrangePending?: boolean;
   scheduleBusy?: boolean;
+  schedulePendingId?: string | null;
   deadlineBasis?: Record<string, "source" | "proposed" | "unknown">;
   initialView?: CalendarView;
   onViewChange?: (view: CalendarView) => void;
@@ -933,7 +939,16 @@ export function TodayCalendar({
                 className="calendar-start"
                 type="button"
                 disabled={reviewBusy || !firstReview}
-                aria-busy={reviewBusy || undefined}
+                {...actionPendingProps(
+                  Boolean(
+                    firstReview &&
+                    reviewPendingKey ===
+                      reviewActionKey(
+                        firstReview.sessionId,
+                        firstReview.answerId,
+                      ),
+                  ),
+                )}
                 onClick={() => firstReview && onReview(firstReview)}
               >
                 {firstReview?.scheduled
@@ -960,7 +975,6 @@ export function TodayCalendar({
                         item.legacyStatus === "previous" ||
                         item.legacyStatus === "uncertain"
                       }
-                      aria-busy={reviewBusy || undefined}
                       onClick={() => onReview(item)}
                     >
                       {reviewTarget?.sessionId === item.sessionId &&
@@ -1033,12 +1047,23 @@ export function TodayCalendar({
                               arrangePending ||
                               scheduleDates[item.id]?.status === "unknown"
                             }
-                            aria-busy={scheduleBusy || undefined}
+                            {...actionPendingProps(
+                              schedulePendingId === item.id &&
+                                (scheduleDates[item.id]?.date ?? item.date) ===
+                                  item.date,
+                            )}
                             onClick={() => void schedule(item, item.date)}
                           >
-                            {scheduleBusy
-                              ? "正在安排…"
-                              : `按建议安排 · ${item.date}`}
+                            <ActionPendingLabel
+                              pending={
+                                schedulePendingId === item.id &&
+                                (scheduleDates[item.id]?.date ?? item.date) ===
+                                  item.date
+                              }
+                              pendingLabel="正在安排…"
+                            >
+                              {`按建议安排 · ${item.date}`}
+                            </ActionPendingLabel>
                           </button>
                           <details
                             onToggle={(event) => {
@@ -1080,6 +1105,12 @@ export function TodayCalendar({
                             <button
                               type="button"
                               disabled={scheduleBusy || arrangePending}
+                              {...actionPendingProps(
+                                schedulePendingId === item.id &&
+                                  scheduleDates[item.id]?.status ===
+                                    "pending" &&
+                                  scheduleDates[item.id]?.date !== item.date,
+                              )}
                               onClick={() =>
                                 void schedule(
                                   item,
@@ -1087,7 +1118,17 @@ export function TodayCalendar({
                                 )
                               }
                             >
-                              保存安排
+                              <ActionPendingLabel
+                                pending={
+                                  schedulePendingId === item.id &&
+                                  scheduleDates[item.id]?.status ===
+                                    "pending" &&
+                                  scheduleDates[item.id]?.date !== item.date
+                                }
+                                pendingLabel="正在保存…"
+                              >
+                                保存安排
+                              </ActionPendingLabel>
                             </button>
                           </details>
                         </div>

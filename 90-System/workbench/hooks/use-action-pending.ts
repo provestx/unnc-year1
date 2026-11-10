@@ -19,7 +19,7 @@ export function beginPending(update: () => void) {
 }
 
 export function useActionPending() {
-  const [pending, setPending] = useState(false);
+  const [pendingKey, setPendingKey] = useState<string | null>(null);
   const [result, setResult] = useState<ActionResult | null>(null);
   const generation = useRef(0);
   const lock = useRef(false);
@@ -30,34 +30,37 @@ export function useActionPending() {
     },
     [],
   );
-  const run = useCallback(async (action: () => Promise<string | void>) => {
-    if (lock.current) return;
-    lock.current = true;
-    const id = ++generation.current;
-    beginPending(() => {
-      setPending(true);
-      setResult(null);
-    });
-    try {
-      const message = await action();
-      if (id !== generation.current) return;
-      if (typeof message === "string" && message)
-        setResult({ tone: "status", message });
-    } catch (failure) {
-      if (id !== generation.current) return;
-      setResult({
-        tone: "alert",
-        message:
-          failure instanceof Error && failure.message.trim()
-            ? failure.message
-            : "操作未完成，请重试。",
+  const run = useCallback(
+    async (action: () => Promise<string | void>, key = "default") => {
+      if (lock.current) return;
+      lock.current = true;
+      const id = ++generation.current;
+      beginPending(() => {
+        setPendingKey(key);
+        setResult(null);
       });
-    } finally {
-      if (id === generation.current) {
-        lock.current = false;
-        setPending(false);
+      try {
+        const message = await action();
+        if (id !== generation.current) return;
+        if (typeof message === "string" && message)
+          setResult({ tone: "status", message });
+      } catch (failure) {
+        if (id !== generation.current) return;
+        setResult({
+          tone: "alert",
+          message:
+            failure instanceof Error && failure.message.trim()
+              ? failure.message
+              : "操作未完成，请重试。",
+        });
+      } finally {
+        if (id === generation.current) {
+          lock.current = false;
+          setPendingKey(null);
+        }
       }
-    }
-  }, []);
-  return { pending, result, run };
+    },
+    [],
+  );
+  return { pending: pendingKey !== null, pendingKey, result, run };
 }

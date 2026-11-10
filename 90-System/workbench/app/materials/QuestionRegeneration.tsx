@@ -1,6 +1,8 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { beginPending } from "../../hooks/use-action-pending";
+import { actionPendingProps } from "../../lib/action-feedback";
+import { ActionPendingLabel } from "../../components/action-control";
 import { Button } from "../../components/ui/button";
 import { useFirstPracticeEvidence } from "../account/first-practice-state";
 import { uuid } from "../../lib/stage2-contracts";
@@ -559,7 +561,7 @@ function BoundQuestionRegeneration(props: Props) {
           type="button"
           variant={needsOcr && !pending && !complete ? "outline" : "default"}
           disabled={busy || (needsOcr && !pending && !complete)}
-          aria-busy={busy || undefined}
+          {...actionPendingProps(busy)}
           title={
             busy
               ? "正在处理，请稍候"
@@ -569,15 +571,15 @@ function BoundQuestionRegeneration(props: Props) {
           }
           onClick={() => void generate()}
         >
-          {busy
-            ? "正在处理…"
-            : pending
+          <ActionPendingLabel pending={busy} pendingLabel="正在处理…">
+            {pending
               ? "查看生成进度"
               : complete
                 ? "重新读取练习题"
                 : needsOcr
                   ? "需要先补识别"
                   : "生成练习题"}
+          </ActionPendingLabel>
         </Button>
         {pending && canRecoverCaptured && (
           <Button

@@ -35,8 +35,10 @@ import {
   X,
 } from "lucide-react";
 import { Button } from "../../components/ui/button";
+import { ActionPendingLabel } from "../../components/action-control";
 import { ContentLoading } from "../../components/content-loading";
 import { beginPending } from "../../hooks/use-action-pending";
+import { actionPendingProps } from "../../lib/action-feedback";
 import {
   createIntakeClient,
   canUseIntake,
@@ -231,7 +233,9 @@ function VisualResumeButton({
             .finally(() => setBusy(false));
         }}
       >
-        {busy ? "正在继续…" : "继续处理剩余扫描页"}
+        <ActionPendingLabel pending={busy} pendingLabel="正在继续…">
+          继续处理剩余扫描页
+        </ActionPendingLabel>
       </Button>
       {message && <span role="status">{message}</span>}
     </>
@@ -1127,7 +1131,7 @@ export function ProcessingQueue({
             ).length > 1 && (
               <Button
                 type="button"
-                aria-busy={batchBusy}
+                {...actionPendingProps(batchBusy)}
                 disabled={
                   batchBusy || items.some((item) => rowBusy[item.intakeId])
                 }
@@ -1159,9 +1163,12 @@ export function ProcessingQueue({
                   });
                 }}
               >
-                {batchBusy
-                  ? batchProgress || "正在确认归档…"
-                  : "确认归档这些原件"}
+                <ActionPendingLabel
+                  pending={batchBusy}
+                  pendingLabel={batchProgress || "正在确认归档…"}
+                >
+                  确认归档这些原件
+                </ActionPendingLabel>
               </Button>
             )}
           <Button variant="ghost" onClick={() => onCourses()}>
@@ -1171,7 +1178,7 @@ export function ProcessingQueue({
             variant="outline"
             data-first-practice="queue-refresh"
             disabled={busy}
-            aria-busy={busy || undefined}
+            {...actionPendingProps(busy, { spinner: "icon" })}
             title={busy ? "正在读取队列，请稍候" : undefined}
             onClick={() => void refresh()}
           >
@@ -1180,7 +1187,7 @@ export function ProcessingQueue({
               aria-hidden="true"
               className={busy ? "spin" : ""}
             />
-            {busy ? "正在读取…" : "刷新进度"}
+            刷新进度
           </Button>
         </div>
       </div>
@@ -1460,9 +1467,9 @@ export function ProcessingQueue({
                               canConfirm && (
                                 <Button
                                   type="button"
-                                  aria-busy={
-                                    rowBusy[item.intakeId] === "archive"
-                                  }
+                                  {...actionPendingProps(
+                                    rowBusy[item.intakeId] === "archive",
+                                  )}
                                   disabled={Boolean(rowBusy[item.intakeId])}
                                   title={
                                     rowBusy[item.intakeId]
@@ -1471,9 +1478,12 @@ export function ProcessingQueue({
                                   }
                                   onClick={() => void confirmOriginal(item)}
                                 >
-                                  {rowBusy[item.intakeId] === "archive"
-                                    ? "正在确认归档…"
-                                    : "确认归档"}
+                                  <ActionPendingLabel
+                                    pending={rowBusy[item.intakeId] === "archive"}
+                                    pendingLabel="正在确认归档…"
+                                  >
+                                    确认归档
+                                  </ActionPendingLabel>
                                 </Button>
                               )}
                             {item.errorCode !== "RECLAIMED" &&
@@ -1486,9 +1496,9 @@ export function ProcessingQueue({
                                   !item.parseProgress)) && (
                                 <Button
                                   type="button"
-                                  aria-busy={
-                                    rowBusy[item.intakeId] === "resume"
-                                  }
+                                  {...actionPendingProps(
+                                    rowBusy[item.intakeId] === "resume",
+                                  )}
                                   disabled={Boolean(rowBusy[item.intakeId])}
                                   title={
                                     rowBusy[item.intakeId]
@@ -1497,13 +1507,18 @@ export function ProcessingQueue({
                                   }
                                   onClick={() => void continueParse(item)}
                                 >
-                                  {rowBusy[item.intakeId] === "resume"
-                                    ? item.parseProgress
-                                      ? "正在继续读取…"
-                                      : "正在重新处理…"
-                                    : item.parseProgress
+                                  <ActionPendingLabel
+                                    pending={rowBusy[item.intakeId] === "resume"}
+                                    pendingLabel={
+                                      item.parseProgress
+                                        ? "正在继续读取…"
+                                        : "正在重新处理…"
+                                    }
+                                  >
+                                    {item.parseProgress
                                       ? "继续读取"
                                       : "重新处理"}
+                                  </ActionPendingLabel>
                                 </Button>
                               )}
                             {[
@@ -1592,7 +1607,9 @@ export function ProcessingQueue({
                               ) && (
                                 <Button
                                   variant="outline"
-                                  aria-busy={Boolean(cancelling[item.intakeId])}
+                                  {...actionPendingProps(
+                                    Boolean(cancelling[item.intakeId]),
+                                  )}
                                   disabled={Boolean(cancelling[item.intakeId])}
                                   title={
                                     cancelling[item.intakeId]
@@ -1603,9 +1620,12 @@ export function ProcessingQueue({
                                     void cancel(item.intakeId, true)
                                   }
                                 >
-                                  {cancelling[item.intakeId]
-                                    ? "正在移除…"
-                                    : "移除上传记录"}
+                                  <ActionPendingLabel
+                                    pending={Boolean(cancelling[item.intakeId])}
+                                    pendingLabel="正在移除…"
+                                  >
+                                    移除上传记录
+                                  </ActionPendingLabel>
                                 </Button>
                               )}
                             {!item.materialVersionId &&
@@ -1618,7 +1638,9 @@ export function ProcessingQueue({
                                 Boolean(cancelAttempts[item.intakeId])) && (
                                 <Button
                                   variant="outline"
-                                  aria-busy={Boolean(cancelling[item.intakeId])}
+                                  {...actionPendingProps(
+                                    Boolean(cancelling[item.intakeId]),
+                                  )}
                                   disabled={Boolean(cancelling[item.intakeId])}
                                   title={
                                     cancelling[item.intakeId]
@@ -1627,11 +1649,14 @@ export function ProcessingQueue({
                                   }
                                   onClick={() => void cancel(item.intakeId)}
                                 >
-                                  {cancelAttempts[item.intakeId]
-                                    ? cancelling[item.intakeId]
-                                      ? "正在移除…"
-                                      : "核对或重试移除"
-                                    : "取消处理"}
+                                  <ActionPendingLabel
+                                    pending={Boolean(cancelling[item.intakeId])}
+                                    pendingLabel="正在移除…"
+                                  >
+                                    {cancelAttempts[item.intakeId]
+                                      ? "核对或重试移除"
+                                      : "取消处理"}
+                                  </ActionPendingLabel>
                                 </Button>
                               )}
                           </div>

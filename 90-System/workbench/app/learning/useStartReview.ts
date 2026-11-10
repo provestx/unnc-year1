@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { beginPending } from "../../hooks/use-action-pending";
+import { reviewActionKey } from "../../lib/action-feedback";
 import { z } from "zod";
 import { selectionSchema } from "../../lib/learning/domain";
 import { reviewOperationId } from "../../lib/learning/review-identity";
@@ -34,7 +35,7 @@ export function useStartReview({
 }) {
   const request = useRef<AbortController | null>(null);
   const pending = useRef(new Map<string, string>());
-  const [busy, setBusy] = useState(false);
+  const [pendingKey, setPendingKey] = useState<string | null>(null);
   const [error, setError] = useState("");
   useEffect(
     () => () => {
@@ -48,7 +49,7 @@ export function useStartReview({
     const controller = new AbortController();
     request.current = controller;
     beginPending(() => {
-      setBusy(true);
+      setPendingKey(reviewActionKey(sessionId, answerId));
       setError("");
     });
     try {
@@ -166,9 +167,9 @@ export function useStartReview({
     } finally {
       if (request.current === controller) {
         request.current = null;
-        setBusy(false);
+        setPendingKey(null);
       }
     }
   }
-  return { startReview, busy, error };
+  return { startReview, busy: pendingKey !== null, pendingKey, error };
 }
