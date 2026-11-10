@@ -22,6 +22,7 @@ import {
   automaticPayloadLeaseHeld,
   automaticRunnerChecks,
   automaticTaskReady,
+  AUTOMATIC_TASK_STALL_LIMIT,
   clearAutomaticTaskStall,
   parallelIntakeReady,
   recordAutomaticTaskStall,
@@ -29,7 +30,11 @@ import {
   secondaryHasWorkWindow,
   type AutomaticRunnerLease,
 } from "./automatic-runner-lease";
-import { incompleteTextParse, resumableTextParse } from "./text-parse-progress";
+import {
+  incompleteTextParse,
+  pendingTextParsePublish,
+  resumableTextParse,
+} from "./text-parse-progress";
 import type { IntakeRepository } from "./repository";
 import type { IntakeService } from "./service";
 import type { IntakeRecord } from "./ports";
@@ -403,6 +408,8 @@ async function runOneAutomaticUpload(
         break;
       }
       const pagesBefore = currentRecord.pages.length;
+      const visualsBefore =
+        currentRecord.largePdfPreparation?.images.length ?? 0;
       if (stage === "parse")
         await measureIntake("parse_total", true, () =>
           service.parseAutomatic(authority, currentRecord),
@@ -508,9 +515,30 @@ async function runOneAutomaticUpload(
       if (
         stage === "parse" &&
         ["staged", "validating", "parsing"].includes(latest.status.state) &&
-        latest.pages.length <= pagesBefore
+        latest.pages.length <= pagesBefore &&
+        (latest.largePdfPreparation?.images.length ?? 0) <= visualsBefore
       ) {
-        await recordAutomaticTaskStall(repository.db, id);
+        if (pendingTextParsePublish(latest)) {
+          await clearAutomaticTaskStall(repository.db, id);
+          await finish(latest, "queued");
+          break;
+        }
+        const stalls = await recordAutomaticTaskStall(repository.db, id);
+        if (stalls >= AUTOMATIC_TASK_STALL_LIMIT) {
+          const failedAuthority = await authorizeAutomaticIntake(
+            repository,
+            latest,
+          );
+          await service.failAutomaticWork(
+            failedAuthority,
+            latest,
+            new IntakeError("UNAVAILABLE", 503, true, "parser_timeout"),
+          );
+          const failed = (await repository.load(id)) ?? latest;
+          await finish(failed, "failed", "UNAVAILABLE");
+          await clearAutomaticTaskStall(repository.db, id);
+          break;
+        }
         await finish(latest, "queued");
         break;
       } else await clearAutomaticTaskStall(repository.db, id);

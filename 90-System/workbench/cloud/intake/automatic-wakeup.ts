@@ -12,13 +12,17 @@ export async function notifyAutomaticUploadWakeup(
   response: Response,
   namespace?: RoutineFireNamespace,
 ): Promise<void> {
-  if (!namespace || !response.ok || request.method !== "POST") return;
+  if (!namespace || !response.ok) return;
   const path = new URL(request.url).pathname;
+  const queueRefresh =
+    request.method === "GET" &&
+    /\/api\/local\/v2\/intake\/queue\/?$/.test(path);
+  if (request.method !== "POST" && !queueRefresh) return;
   const upload =
     /^\/api\/local\/v2\/intake\/(upload|large-publish|resume|enqueue|visual-batch|visual-resume)$/.test(
       path,
     );
-  if (!upload) {
+  if (!upload && !queueRefresh) {
     if (
       path !== "/api/local/v2/materials/regenerate-questions" ||
       request.headers.has(QUESTION_RECOVERY_HEADER)

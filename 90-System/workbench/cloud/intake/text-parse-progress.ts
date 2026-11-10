@@ -42,7 +42,21 @@ export function compatibleTextParse(
     boundedTotal(checkpoint?.totalPages) ??
     boundedTotal(record.status.document?.unitCount);
   if (total === null || record.pages.length > total) return null;
-  if (!checkpoint && record.pages.length === total) return null;
+  if (!checkpoint && record.pages.length === total) {
+    // Text already covers the document. Parsing/failed rows still need this
+    // so a lost checkpoint can publish instead of reading past the last page.
+    if (
+      record.status.state === "parsing" ||
+      record.status.state === "validating" ||
+      record.status.state === "failed"
+    )
+      return {
+        version: 1,
+        originalSha256: record.original.serverSha256,
+        totalPages: total,
+      };
+    return null;
+  }
   return {
     version: 1,
     originalSha256: record.original.serverSha256,

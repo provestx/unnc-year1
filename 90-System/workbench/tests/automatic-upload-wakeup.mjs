@@ -103,6 +103,7 @@ test("notification awaits persistence, skips rejected/unrelated requests, and le
       return {
         scheduleAutomaticUploads() {
           calls++;
+          if (calls > 1) return Promise.resolve();
           return new Promise((resolve) => (persist = resolve));
         },
       };
@@ -138,6 +139,14 @@ test("notification awaits persistence, skips rejected/unrelated requests, and le
       namespace,
     );
   assert.equal(calls, 1);
+  await api.notifyAutomaticUploadWakeup(
+    new Request("https://synthetic.invalid/api/local/v2/intake/queue?limit=20", {
+      method: "GET",
+    }),
+    new Response(JSON.stringify({ contractVersion: "unnc-stage2-v1", items: [] })),
+    namespace,
+  );
+  assert.equal(calls, 2);
   const logs = [];
   const oldError = console.error;
   console.error = (value) => logs.push(value);
@@ -532,6 +541,8 @@ test("actual authenticated upload notifies only after durable save; rejected upl
     200,
   );
   assert.equal(wakes, 1);
+  assert.equal((await f.call(ALICE, "/intake/queue?limit=20")).status, 200);
+  assert.equal(wakes, 2);
 });
 
 test("native workerd alarm continues after successful upload notification returns, with outbound traffic disabled", async (t) => {
@@ -862,4 +873,51 @@ test("unknown visual capture schedules only one recovery wake per child", async 
   alarm = null;
   await instance.alarm();
   assert.equal(alarm, null);
+});
+
+test("a per-intake queued parse that cannot start does not spin a 1ms alarm", async (t) => {
+  const { api } = await bundle(t);
+  const sql = new DatabaseSync(":memory:");
+  t.after(() => sql.close());
+  sql.exec(
+    "CREATE TABLE events(kind TEXT,value TEXT); CREATE TABLE material_intakes(intake_id TEXT,owner_id TEXT,state TEXT,payload TEXT,retention_until TEXT)",
+  );
+  const ownerId = "11111111-1111-4111-8111-111111111111";
+  const intakeId = "22222222-2222-4222-8222-222222222222";
+  sql
+    .prepare("INSERT INTO material_intakes VALUES(?,?,?,?,?)")
+    .run(
+      intakeId,
+      ownerId,
+      "staged",
+      JSON.stringify({
+        autoProcess: { state: "queued", revokedAt: null, stage: "parse" },
+      }),
+      "2999-01-01T00:00:00.000Z",
+    );
+  t.mock.method(Date, "now", () => 100000);
+  let alarm = null;
+  const env = {
+    DB: sqliteDriver(sql),
+    ROUTINE_FIRE: { idFromName: (name) => name },
+  };
+  const ctx = {
+    id: {
+      equals: (name) => name === `${api.AUTOMATIC_UPLOAD_TASK_PREFIX}${intakeId}`,
+    },
+    storage: {
+      async getAlarm() {
+        return alarm;
+      },
+      async setAlarm(value) {
+        alarm = value;
+      },
+      async get(key) {
+        return key === "task" ? { ownerId, intakeId } : undefined;
+      },
+      async put() {},
+    },
+  };
+  await new api.RoutineFire(ctx, env).alarm();
+  assert.equal(alarm, 105000);
 });
