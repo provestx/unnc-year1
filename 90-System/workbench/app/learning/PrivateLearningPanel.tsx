@@ -16,6 +16,7 @@ import {
 import { beginPending } from "../../hooks/use-action-pending";
 import { ActionPendingLabel } from "../../components/action-control";
 import { actionPendingProps } from "../../lib/action-feedback";
+import { useStartReview } from "./useStartReview";
 import {
   uuid,
   type InitialQuestionSet,
@@ -79,6 +80,7 @@ type Props = {
   presentation?: "inline" | "practice" | "history";
   practiceSessionId?: string;
   practiceRequestId?: number;
+  reviewStartBasis?: FollowupBasis;
   suspended?: boolean;
   onContinue?: (sessionId: string, mode?: RecallMode) => void;
   onViewReport?: (sessionId: string, operationId?: string) => void;
@@ -132,6 +134,7 @@ function BoundPrivateLearningPanel({
   presentation = "inline",
   practiceSessionId,
   practiceRequestId = 0,
+  reviewStartBasis,
   suspended = false,
   onContinue,
   onViewReport,
@@ -352,6 +355,39 @@ function BoundPrivateLearningPanel({
   );
   const [questionId, setQuestionId] = useState("");
   const [answer, setAnswer] = useState("");
+  const startedReview = useRef("");
+  const {
+    startReview,
+    busy: reviewOpening,
+    error: startReviewError,
+  } = useStartReview({
+    accountId,
+    csrfToken,
+    onOpen: (sessionId) => onSessionOpen?.(sessionId),
+  });
+  useEffect(() => {
+    if (
+      !reviewStartBasis ||
+      practiceSessionId ||
+      suspended ||
+      presentation !== "practice"
+    )
+      return;
+    const key = `${practiceRequestId}:${reviewStartBasis.sessionId}:${reviewStartBasis.answerId}`;
+    if (startedReview.current === key) return;
+    startedReview.current = key;
+    void startReview(reviewStartBasis.sessionId, reviewStartBasis.answerId);
+  }, [
+    practiceRequestId,
+    practiceSessionId,
+    presentation,
+    reviewStartBasis,
+    suspended,
+  ]);
+  const openingReview =
+    Boolean(reviewStartBasis) &&
+    presentation === "practice" &&
+    !practiceSessionId;
   const [busy, setBusy] = useState(false);
   const [writing, setWriting] = useState(false);
   const [pending, setPending] = useState(false);
@@ -1293,7 +1329,8 @@ function BoundPrivateLearningPanel({
     presentation === "practice" &&
     focused &&
     session &&
-    session.mode !== "drill"
+    session.mode !== "drill" &&
+    !openingReview
   ) {
     return (
       <RecallAnswerPage
@@ -1432,6 +1469,7 @@ function BoundPrivateLearningPanel({
     preparationManaged &&
     !historyOnly &&
     !practiceSessionId &&
+    !reviewStartBasis &&
     !error &&
     !initial?.questions.length &&
     !session &&
@@ -1454,12 +1492,12 @@ function BoundPrivateLearningPanel({
             ? "选择本轮题目"
             : "我的练习"}
       </h3>
-      {!historyOnly && initial?.provenance === "private_ocr" && (
+      {!historyOnly && !openingReview && initial?.provenance === "private_ocr" && (
         <p>
           题目依据 AI 识别的页面文字生成，识别结果未经人工核实，请对照原件。
         </p>
       )}
-      {!historyOnly && initial?.questions.length && (
+      {!historyOnly && !openingReview && initial?.questions.length && (
         <div className="learning-quota" role="status">
           {remaining && remainingReadAt ? (
             <p>
@@ -1523,26 +1561,60 @@ function BoundPrivateLearningPanel({
           </>
         )}
       </details>
-      {error && <p role="alert">{error}</p>}
+      {openingReview && (
+        <ContentLoading
+          label={
+            reviewOpening ? "正在开启复习，题目仍在后台核对…" : "正在准备复习…"
+          }
+          rows={3}
+          onRetry={
+            startReviewError && reviewStartBasis
+              ? () =>
+                  void startReview(
+                    reviewStartBasis.sessionId,
+                    reviewStartBasis.answerId,
+                  )
+              : undefined
+          }
+        />
+      )}
+      {(error || startReviewError) && (
+        <p role="alert">{startReviewError || error}</p>
+      )}
+      {startReviewError && reviewStartBasis && (
+        <button
+          type="button"
+          onClick={() =>
+            void startReview(
+              reviewStartBasis.sessionId,
+              reviewStartBasis.answerId,
+            )
+          }
+        >
+          重试开启复习
+        </button>
+      )}
       {sessionReadRecovery}
       {!historyOnly && historyError && <p role="alert">{historyError}</p>}
       {notice && <p role="status">{notice}</p>}
-      <LearningProgressStatus
-        session={session}
-        requestPending={writing && operationRoute === "grade"}
-        operationId={gradeOperationId}
-        unconfirmedInput={Boolean(
-          answer || (pending && operationRoute === "answer"),
-        )}
-      />
-      {busy && (
+      {!openingReview && (
+        <LearningProgressStatus
+          session={session}
+          requestPending={writing && operationRoute === "grade"}
+          operationId={gradeOperationId}
+          unconfirmedInput={Boolean(
+            answer || (pending && operationRoute === "answer"),
+          )}
+        />
+      )}
+      {!openingReview && busy && (
         <p role="status">
           {writing
             ? "正在保存并核对练习，请稍候，无需重复提交。"
             : "正在读取练习记录，请稍候。"}
         </p>
       )}
-      {pending && !conflict && (
+      {!openingReview && pending && !conflict && (
         <button
           type="button"
           disabled={busy}
@@ -1552,7 +1624,7 @@ function BoundPrivateLearningPanel({
           {reconcileLabel}
         </button>
       )}
-      {conflict && (
+      {!openingReview && conflict && (
         <button
           type="button"
           disabled={busy}
@@ -1561,7 +1633,8 @@ function BoundPrivateLearningPanel({
           刷新当前练习并保留作答
         </button>
       )}
-      {withdrawnMaterialVersionId &&
+      {!openingReview &&
+        withdrawnMaterialVersionId &&
         withdrawnMaterialVersionId === materialVersionId && (
           <div role="status">
             <p>资料当前不可用，关联题目暂时隐藏。作答草稿仍留在本页。</p>
@@ -1575,7 +1648,7 @@ function BoundPrivateLearningPanel({
             )}
           </div>
         )}
-      {!historyOnly && initial && (
+      {!historyOnly && !openingReview && initial && (
         <fieldset
           hidden={initial.materialVersionId === withdrawnMaterialVersionId}
           disabled={locked}
@@ -1675,6 +1748,7 @@ function BoundPrivateLearningPanel({
         </fieldset>
       )}
       {!historyOnly &&
+        !openingReview &&
         !preparationManaged &&
         !initial &&
         materialVersionId &&

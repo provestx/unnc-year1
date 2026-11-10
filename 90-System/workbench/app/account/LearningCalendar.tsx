@@ -15,6 +15,8 @@ import { useRetainedOperation } from "@/hooks/use-retained-state";
 import { useTaskDeadlineMutation } from "@/hooks/use-task-deadline-mutation";
 import { useStartReview } from "@/app/learning/useStartReview";
 import { useArrangeReview } from "@/app/learning/useArrangeReview";
+import { beginPending } from "@/hooks/use-action-pending";
+import { reviewActionKey } from "@/lib/action-feedback";
 import {
   CALENDAR_RESPONSE_MAX_BYTES,
   activityCountersSchema,
@@ -123,6 +125,7 @@ function OwnedLearningCalendar({
   csrfToken,
   onTask,
   onOpen,
+  onReviewStart,
   onTasksChanged,
   initialView,
   onViewChange,
@@ -139,6 +142,7 @@ function OwnedLearningCalendar({
   onTask: (task: Task) => void;
   csrfToken: string;
   onOpen: (sessionId: string) => void;
+  onReviewStart?: (sessionId: string, answerId: string) => void;
   onTasksChanged: () => void;
   initialView?: CalendarView;
   onViewChange?: (view: CalendarView) => void;
@@ -156,6 +160,10 @@ function OwnedLearningCalendar({
     pendingKey: reviewPendingKey,
     error: startError,
   } = useStartReview({ accountId, csrfToken, onOpen });
+  const [launchKey, setLaunchKey] = useState<string | null>(null);
+  useEffect(() => {
+    if (!active) setLaunchKey(null);
+  }, [active]);
   const {
     arrange,
     retry: retryArrangement,
@@ -828,12 +836,21 @@ function OwnedLearningCalendar({
         tasks={tasks}
         calendar={current}
         onTask={onTask}
-        onReview={(review: ReviewItem) =>
-          void startReview(review.sessionId, review.answerId)
-        }
+        onReview={(review: ReviewItem) => {
+          if (onReviewStart) {
+            beginPending(() =>
+              setLaunchKey(reviewActionKey(review.sessionId, review.answerId)),
+            );
+            onReviewStart(review.sessionId, review.answerId);
+            return;
+          }
+          void startReview(review.sessionId, review.answerId);
+        }}
         reviewTarget={reviewTarget}
-        reviewBusy={busy || writeBlocked || !verified.reviews}
-        reviewPendingKey={reviewPendingKey}
+        reviewBusy={
+          busy || writeBlocked || !verified.reviews || Boolean(launchKey)
+        }
+        reviewPendingKey={launchKey ?? reviewPendingKey}
         deadlineBasis={deadlineBasis}
         onSchedule={(review, date) => arrange(review, date)}
         scheduleBusy={scheduleBusy || writeBlocked || !verified.reviews}
