@@ -583,7 +583,11 @@ function WorkspaceSession({
     pagination.all !== showAllCourses
   ) {
     setPagination({ scope: libraryPageScope, all: showAllCourses, page: 1 });
-    if (actionMaterial) setActionMaterial(null);
+    if (
+      actionMaterial &&
+      actionMaterial.materialVersionId !== practiceMaterialVersionId
+    )
+      setActionMaterial(null);
   }
   const [recycleOpen, setRecycleOpen] = useState(false);
   const [selectedMaterial, setSelectedMaterial] =
@@ -1569,25 +1573,6 @@ function WorkspaceSession({
               {moreMaterialsError && <p role="alert">{moreMaterialsError}</p>}
             </div>
           )}
-          {preferredMaterial && onPractice && (
-            <div className="practice-preferred-source">
-              <Button
-                data-preferred-practice-source={
-                  preferredMaterial.materialVersionId
-                }
-                onClick={() =>
-                  onPractice(
-                    undefined,
-                    practiceMode,
-                    preferredMaterial.materialVersionId,
-                  )
-                }
-              >
-                用最近可用资料开始：
-                {preferredMaterial.displayName ?? preferredMaterial.filename}
-              </Button>
-            </div>
-          )}
           <div className="flex flex-wrap gap-2">
             {practiceMode === "drill" &&
               libraryReadConfirmed &&
@@ -1646,6 +1631,25 @@ function WorkspaceSession({
               </Button>
             )}
           </div>
+          {preferredMaterial && onPractice && (
+            <div className="practice-preferred-source">
+              <Button
+                data-preferred-practice-source={
+                  preferredMaterial.materialVersionId
+                }
+                onClick={() =>
+                  onPractice(
+                    undefined,
+                    practiceMode,
+                    preferredMaterial.materialVersionId,
+                  )
+                }
+              >
+                用最近可用资料开始：
+                {preferredMaterial.displayName ?? preferredMaterial.filename}
+              </Button>
+            </div>
+          )}
         </section>
       )}
       {presentation === "inline" && (
@@ -2394,7 +2398,9 @@ function WorkspaceSession({
         actionMaterial &&
         ((!onMaterial && !practiceMaterialVersionId) ||
           actionMaterial.materialVersionId === practiceMaterialVersionId) &&
-        (showAllCourses || actionMaterial.courseId === selectedCourseId) && (
+        (showAllCourses ||
+          actionMaterial.courseId === selectedCourseId ||
+          actionMaterial.materialVersionId === practiceMaterialVersionId) && (
           <MaterialActionsCard
             key={actionMaterial.materialVersionId}
             material={

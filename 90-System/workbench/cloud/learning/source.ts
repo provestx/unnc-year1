@@ -43,7 +43,9 @@ export async function resolveLearningSource(
     ? snapshot.availability
     : await materials.availability(actor, selection.materialVersionId);
   assertLearningSourceSignal(signal);
-  const pageSelection = selection.setRevision.startsWith("private-pages-v1:");
+  const pageSelection = /^private-pages-v1:[a-f0-9]{64}$/.test(
+    selection.setRevision,
+  );
   if (
     !availability.available ||
     availability.materialVersionId !== selection.materialVersionId ||

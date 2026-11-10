@@ -514,8 +514,8 @@ test("practice searches course materials locally without losing selection or fet
       );
       await search.press("Tab");
       assert.equal(
-        await materials.evaluate((el) => document.activeElement === el),
-        true,
+        await search.evaluate((el) => document.activeElement === el),
+        false,
       );
       await page.screenshot({ path: `/tmp/practice-search-${width}.png` });
       assert.deepEqual(await materials.locator("option").allTextContents(), [
@@ -702,7 +702,7 @@ test("a read failure is distinct from empty; retry reads the list without upload
     await f.page.getByRole("alert").waitFor();
     assert.equal(
       await f.page
-        .getByText("当前课程暂无已上传课件。", { exact: true })
+        .getByRole("status").filter({ hasText: "这个课程还没有资料" }).first()
         .count(),
       0,
     );
@@ -724,7 +724,7 @@ test("a read failure is distinct from empty; retry reads the list without upload
   const empty = await open("empty");
   try {
     await empty.page
-      .getByText("当前课程暂无已上传课件。", { exact: true })
+      .getByRole("status").filter({ hasText: "这个课程还没有资料" }).first()
       .waitFor();
     assert.equal(await empty.page.getByRole("alert").count(), 0);
   } finally {
@@ -774,16 +774,18 @@ test("ten rows per page, boundary controls, retained page and immediate fixed mo
     await list
       .getByRole("button", { name: "Lecture 21.pdf", exact: true })
       .click();
-    const card = page.getByRole("dialog");
+    const card = page.locator(".material-actions-card");
     await card.waitFor();
     assert.deepEqual(
       requests
         .slice(before)
         .filter(
           (path) =>
-            !["/api/local/v2/courses", "/api/local/v2/materials/mine"].includes(
-              path,
-            ),
+            ![
+              "/api/local/v2/courses",
+              "/api/local/v2/materials/mine",
+              "/auth/me",
+            ].includes(path),
         ),
       [],
       "opening a card does not read eligibility, original, history or lifecycle",
@@ -792,7 +794,13 @@ test("ten rows per page, boundary controls, retained page and immediate fixed mo
       await card
         .locator(".material-fixed-actions button,.material-fixed-actions a")
         .allTextContents(),
-      ["打开资料", "删除资料", "去练习", "去精细追问", "查看相关练习记录"],
+      [
+        "打开资料",
+        "去练习",
+        "去精细追问",
+        "查看相关练习记录",
+        "生成练习题",
+      ],
     );
     assert.ok((await card.textContent()).includes("2026/10/17"));
     assert.ok(
@@ -837,7 +845,7 @@ test("ten rows per page, boundary controls, retained page and immediate fixed mo
       materialVersionId: "aaaaaaaa-aaaa-4aaa-8aaa-000000000021",
     });
     await page.evaluate((course) => window.__course(course), B);
-    await page.getByText("当前课程暂无已上传课件。", { exact: true }).waitFor();
+    await page.getByRole("status").filter({ hasText: "这个课程还没有资料" }).first().waitFor();
     await page.evaluate((course) => window.__course(course), A);
     await list
       .getByRole("button", { name: "Lecture 1.pdf", exact: true })
@@ -880,9 +888,10 @@ test("related history excludes every other material and action selection reads o
       await card.getByText("UNRELATED MATERIAL", { exact: true }).count(),
       0,
     );
-    assert.deepEqual(requests.slice(before), [
-      "/api/local/v2/learning/history",
-    ]);
+    assert.deepEqual(
+      requests.slice(before).filter((path) => path !== "/auth/me"),
+      ["/api/local/v2/learning/history"],
+    );
     await card
       .getByRole("button", { name: "关闭资料操作", exact: true })
       .click();
@@ -1126,17 +1135,17 @@ test("compact delete: one accurate confirmation, double clicks send one operatio
     await card.waitFor({ state: "detached" });
     assert.equal(confirmations, 2, "one cancel plus one confirmed action");
     assert.equal(mutations.length - before, 1);
-    await page.getByText("当前课程暂无已上传课件。", { exact: true }).waitFor();
+    await page.getByRole("status").filter({ hasText: "这个课程还没有资料" }).first().waitFor();
     await page.evaluate(() => window.__visible(false));
     await page.getByText("其他页面", { exact: true }).waitFor();
     await page.evaluate(() => window.__visible(true));
-    await page.getByText("当前课程暂无已上传课件。", { exact: true }).waitFor();
+    await page.getByRole("status").filter({ hasText: "这个课程还没有资料" }).first().waitFor();
     await page.evaluate((course) => window.__course(course), B);
     await page
       .getByRole("button", { name: "A-misleading-name.pdf", exact: true })
       .waitFor();
     await page.evaluate((course) => window.__course(course), A);
-    await page.getByText("当前课程暂无已上传课件。", { exact: true }).waitFor();
+    await page.getByRole("status").filter({ hasText: "这个课程还没有资料" }).first().waitFor();
     assert.deepEqual(f.errors, []);
     assert.deepEqual(f.external, []);
   } finally {

@@ -171,6 +171,18 @@ test("manual archive of an empty scan stays on its course and asks for OCR inste
   );
   assert.equal(understanding.status, 200, await understanding.clone().text());
   assert.equal((await understanding.json())?.questions?.length ?? 0, 0);
+  const foreignUnderstanding = await f.call(
+    BOB,
+    "/materials/initial-questions?materialVersionId=" +
+      receipt.materialVersionId +
+      "&purpose=understanding",
+  );
+  assert.equal(
+    foreignUnderstanding.status,
+    200,
+    await foreignUnderstanding.clone().text(),
+  );
+  assert.equal(await foreignUnderstanding.json(), null);
   const regenerated = await f.call(ALICE, "/materials/regenerate-questions", {
     method: "POST",
     headers: { "X-Workbench-Question-Status": "question-status-v2" },

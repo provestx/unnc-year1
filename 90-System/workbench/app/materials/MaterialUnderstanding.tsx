@@ -797,13 +797,10 @@ function BoundUnderstanding({
             return;
           }
           if (initialLoaded) {
-            const blocked = current.queue.hasPending;
             setInitialReadState("ready");
-            setResumeReadFailed(blocked);
+            setResumeReadFailed(true);
             setError(
-              blocked
-                ? "资料已读取，但讲解记录未能核对。请重新读取记录后继续。"
-                : "已有讲解记录暂时没有核对上，可以直接开始讲解。",
+              "资料已读取，但讲解记录未能核对。请重新读取记录后继续。",
             );
             return;
           }

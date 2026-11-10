@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   runtimeFixture,
   ALICE,
+  BOB,
 } from "./fixtures/stage2-runtime-fixture.mjs";
 import { stage2Api } from "./fixtures/stage2-api.mjs";
 import { COURSE_ID, textPdf } from "./fixtures/stage2-dataset.mjs";
@@ -263,6 +264,30 @@ test("original-only archive with page text exposes understanding pages without r
   assert.equal(pages.provenance, "private_pages");
   assert.equal(pages.questions.length, 1);
   assert.match(pages.questions[0].prompt, /第 1 页/);
+  assert.ok(pages.questions[0].sourceText?.[0]?.text);
+  const foreignPages = await f.call(
+    BOB,
+    "/materials/initial-questions?materialVersionId=" +
+      receipt.materialVersionId +
+      "&purpose=understanding",
+  );
+  assert.equal(foreignPages.status, 200, await foreignPages.clone().text());
+  assert.equal(await foreignPages.json(), null);
+  const foreignLibrary = await (
+    await f.call(BOB, "/materials/mine", {
+      headers: {
+        "X-Workbench-Material-Course": "1",
+        "X-Workbench-Material-Details": "1",
+        "X-Workbench-Material-Format": "personal-v1",
+      },
+    })
+  ).json();
+  assert.equal(
+    foreignLibrary.materials.some(
+      (row) => row.materialVersionId === receipt.materialVersionId,
+    ),
+    false,
+  );
   const actor = await identity.resolve(
     await f.request(ALICE, "/learning/history"),
   );
@@ -297,4 +322,35 @@ test("original-only archive with page text exposes understanding pages without r
     },
   });
   assert.equal(replayed.sessionId, opened.sessionId);
+  await f.DB.prepare(
+    "UPDATE material_intakes SET payload=json_set(json_remove(payload,'$.draft.value.recallQuestions'),'$.status.generatedQuestions',json(?)) WHERE intake_id=?",
+  )
+    .bind(
+      JSON.stringify({
+        operationId: crypto.randomUUID(),
+        questions: [
+          {
+            prompt: "Generated-only question",
+            sources: [{ page: 1, excerpt: "limits", unit: "page" }],
+          },
+        ],
+      }),
+      staged.intakeId,
+    )
+    .run();
+  const afterGenerated = await (
+    await f.call(ALICE, "/materials/mine", {
+      headers: {
+        "X-Workbench-Material-Course": "1",
+        "X-Workbench-Material-Details": "1",
+        "X-Workbench-Material-Format": "personal-v1",
+      },
+    })
+  ).json();
+  assert.equal(
+    afterGenerated.materials.find(
+      (row) => row.materialVersionId === receipt.materialVersionId,
+    )?.sourceReady,
+    "questions",
+  );
 });

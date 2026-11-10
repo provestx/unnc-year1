@@ -144,7 +144,6 @@ test("browser prepares a scanned PDF and recovers an unknown batch without resta
   try {
     const page = await browser.newPage();
     await page.goto(`http://127.0.0.1:${server.address().port}`);
-    await page.getByRole("button", { name: "生成练习题", exact: true }).click();
     await page.getByRole("button", { name: "补识别并生成练习" }).click();
     await page.waitForFunction(() => document.body.dataset.ready === "yes");
     assert.equal(starts, 1);

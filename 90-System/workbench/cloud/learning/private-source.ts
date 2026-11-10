@@ -733,7 +733,9 @@ export function createD1PrivateLearningSource(
           'revision',json_extract(i.payload,'$.status.revision'),'receipt',json_extract(i.payload,'$.status.receipt')) intakeMetadata,
         n.display_name displayName,n.revision nameRevision,
         l.state lifecycleState,l.revision lifecycleRevision,
-        CASE WHEN COALESCE(json_array_length(json_extract(i.payload,'$.draft.value.recallQuestions')),0)>0 THEN 1 ELSE 0 END hasQuestions,
+        CASE WHEN COALESCE(json_array_length(json_extract(i.payload,'$.draft.value.recallQuestions')),0)>0
+          OR COALESCE(json_array_length(json_extract(i.payload,'$.status.generatedQuestions.questions')),0)>0
+          THEN 1 ELSE 0 END hasQuestions,
         CASE WHEN EXISTS (
           SELECT 1 FROM json_each(COALESCE(json_extract(i.payload,'$.pages'),'[]'))
           WHERE length(trim(COALESCE(json_extract(value,'$.text'),'')))>0
