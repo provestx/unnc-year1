@@ -51,6 +51,7 @@ import {
 } from "./access/release-maintenance";
 import { validateCourseIdentity } from "../lib/materials/courses";
 import { Stage2BoundaryError } from "./stage2-router";
+import { LearningError } from "../lib/learning/domain";
 import type { Stage2Package } from "./stage2-runtime";
 import type {
   DocumentParser,
@@ -665,7 +666,18 @@ export function createStage2Modules(
       safe(async () => {
         const fresh = await ports.identity.revalidate(actor);
         const descriptor = await materials.personalOriginal(fresh, id);
-        const source = await privateSource.learningSourceMetadata?.(fresh, id);
+        let source = null;
+        try {
+          source = await privateSource.learningSourceMetadata?.(fresh, id);
+        } catch (error) {
+          // Preview is the owned descriptor. An unreadable original snapshot
+          // must not turn the owner's material card into a permission denial.
+          if (
+            !(error instanceof LearningError) ||
+            error.code !== "SOURCE_UNAVAILABLE"
+          )
+            throw error;
+        }
         await ports.identity.revalidate(actor);
         return descriptor
           ? {

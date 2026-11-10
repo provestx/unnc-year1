@@ -6,6 +6,7 @@ import {
   queueArchivedQuestionNote,
   queueCourseCaption,
   queueFailedParseNote,
+  queueItemIsBackgroundWork,
   queueParseProgressNote,
 } from "../lib/intake/queue-presentation.ts";
 
@@ -170,6 +171,39 @@ test("failed queue notes name saved parse pages instead of hiding them", () => {
     null,
   );
   assert.equal(queueFailedParseNote({ state: "failed" }), null);
+});
+
+test("archived in-flight question generation stays in the background group", () => {
+  assert.equal(
+    queueItemIsBackgroundWork({
+      state: "archived",
+      questionGeneration: { state: "queued" },
+    }),
+    true,
+  );
+  assert.equal(
+    queueItemIsBackgroundWork({
+      state: "archived",
+      questionGeneration: { state: "running" },
+    }),
+    true,
+  );
+  assert.equal(
+    queueItemIsBackgroundWork({
+      state: "archived",
+      questionGeneration: { state: "unknown" },
+    }),
+    true,
+  );
+  assert.equal(
+    queueItemIsBackgroundWork({
+      state: "archived",
+      questionGeneration: { state: "complete", questionCount: 4 },
+    }),
+    false,
+  );
+  assert.equal(queueItemIsBackgroundWork({ state: "queued" }), true);
+  assert.equal(queueItemIsBackgroundWork({ state: "archived" }), false);
 });
 
 test("archived queue notes name question generation progress", () => {

@@ -124,6 +124,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   let allowBeforeFailure = 0;
   let failedReadsRemaining = 0;
   let failHistory = 0;
+  let failInitial = "";
   let holdAnswerSessionId = "";
   let releaseHeld;
   let signalHeld;
@@ -170,7 +171,22 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
           '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>*{box-sizing:border-box}body{font:16px sans-serif;margin:20px}button{padding:10px}[hidden]{display:none!important}</style><link rel="stylesheet" href="/harness.css"><div id="root"></div><script src="/harness.js"></script>',
         );
       }
-      if (url.pathname.endsWith("/initial-questions")) return json(initial);
+      if (url.pathname.endsWith("/initial-questions")) {
+        if (failInitial) {
+          return json(
+            {
+              contractVersion: "unnc-stage2-v1",
+              error: {
+                code: failInitial,
+                retryable: false,
+                requestId: randomUUID(),
+              },
+            },
+            403,
+          );
+        }
+        return json(initial);
+      }
       if (url.pathname.endsWith("/history") && failHistory) {
         if (failHistory === -2) return; // Simulate an unresponsive read.
         if (failHistory === -403) {
@@ -615,10 +631,10 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   await page.getByRole("button", { name: "生成追问讲解" }).click();
   await page.getByText(/你的追问：Why does this condition matter/).waitFor();
   await page.getByLabel("AI解释", { exact: true }).waitFor();
-  await page.getByText("本次携带的上次上下文", { exact: true }).click();
+  await page.getByText("上次问答摘要", { exact: true }).click();
   assert.match(
     await page.locator(".understanding-question").innerText(),
-    /不包含完整对话/,
+    /上次问题摘要：Why must the constant stay fixed/,
   );
   assert.equal(modelRequests.at(-1).understanding.checkPrompt, undefined);
   assert.match(
@@ -951,6 +967,31 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     "status reads never resend the model",
   );
 
+  failInitial = "SOURCE_UNAVAILABLE";
+  const sourceUnavailablePage = await browser.newPage();
+  await sourceUnavailablePage.route("**/*", (route) =>
+    route.request().url().startsWith("http://127.0.0.1:")
+      ? route.continue()
+      : route.abort(),
+  );
+  await sourceUnavailablePage.goto(`http://127.0.0.1:${server.address().port}`);
+  await sourceUnavailablePage
+    .getByRole("button", { name: "帮我理解", exact: true })
+    .click();
+  await sourceUnavailablePage
+    .getByRole("alert")
+    .filter({ hasText: "资料尚未就绪" })
+    .waitFor();
+  assert.equal(
+    await sourceUnavailablePage
+      .getByRole("alert")
+      .filter({ hasText: "已隐藏资料" })
+      .count(),
+    0,
+  );
+  assert.equal(await sourceUnavailablePage.getByLabel("资料原文").count(), 0);
+  await sourceUnavailablePage.close();
+  failInitial = "";
   assert.equal(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,

@@ -171,6 +171,80 @@ test("manual archive of an empty scan stays on its course and asks for OCR inste
   );
   assert.equal(understanding.status, 200, await understanding.clone().text());
   assert.equal((await understanding.json())?.questions?.length ?? 0, 0);
+  const storedPayload = JSON.parse(
+    (
+      await f.DB.prepare(
+        "SELECT payload FROM material_intakes WHERE intake_id=?",
+      )
+        .bind(draft.intakeId)
+        .first()
+    ).payload,
+  );
+  storedPayload.workDeadline = new Date(Date.now() + 120_000).toISOString();
+  storedPayload.status.modelJob = {
+    operationId: storedPayload.status.modelJob?.operationId ?? crypto.randomUUID(),
+    state: "running",
+    revision: storedPayload.status.revision,
+    attempt: storedPayload.status.attempt,
+    intent: "recall_questions",
+  };
+  await f.run(
+    "UPDATE material_intakes SET payload=? WHERE intake_id=?",
+    JSON.stringify(storedPayload),
+    draft.intakeId,
+  );
+  const previewDuringGeneration = await f.call(
+    ALICE,
+    "/materials/preview?materialVersionId=" + receipt.materialVersionId,
+  );
+  assert.equal(
+    previewDuringGeneration.status,
+    200,
+    await previewDuringGeneration.clone().text(),
+  );
+  const understandingDuringGeneration = await f.call(
+    ALICE,
+    "/materials/initial-questions?materialVersionId=" +
+      receipt.materialVersionId +
+      "&purpose=understanding",
+  );
+  assert.equal(
+    understandingDuringGeneration.status,
+    200,
+    await understandingDuringGeneration.clone().text(),
+  );
+  storedPayload.workDeadline = "2020-01-01T00:00:00.000Z";
+  storedPayload.status.modelJob.state = "unknown";
+  await f.run(
+    "UPDATE material_intakes SET payload=? WHERE intake_id=?",
+    JSON.stringify(storedPayload),
+    draft.intakeId,
+  );
+  const previewAfterExpiry = await f.call(
+    ALICE,
+    "/materials/preview?materialVersionId=" + receipt.materialVersionId,
+  );
+  assert.equal(
+    previewAfterExpiry.status,
+    200,
+    await previewAfterExpiry.clone().text(),
+  );
+  const understandingAfterExpiry = await f.call(
+    ALICE,
+    "/materials/initial-questions?materialVersionId=" +
+      receipt.materialVersionId +
+      "&purpose=understanding",
+  );
+  assert.equal(
+    understandingAfterExpiry.status,
+    200,
+    await understandingAfterExpiry.clone().text(),
+  );
+  await f.run(
+    "UPDATE material_intakes SET payload=? WHERE intake_id=?",
+    JSON.stringify(stored),
+    draft.intakeId,
+  );
   const foreignUnderstanding = await f.call(
     BOB,
     "/materials/initial-questions?materialVersionId=" +
