@@ -99,7 +99,6 @@ export function CoursePicker({
     <details
       ref={disclosure}
       className="course-picker course-picker-disclosure"
-      open
     >
       <DisclosureSummary aria-label={`切换课程：${selected.name}`}>
         <BookOpen size={18} aria-hidden="true" />

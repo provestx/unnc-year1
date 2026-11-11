@@ -167,6 +167,16 @@
   margin-bottom: 14px;
 }
 
+/* The grid's own display:grid beats the user-agent rule that hides a
+   closed disclosure's content, so hide it explicitly when closed. */
+.paper-workbench
+  .workspace
+  .learning-page
+  .course-picker-disclosure:not([open])
+  > .course-picker-grid {
+  display: none;
+}
+
 .course-picker-disclosure[open] > summary > svg:last-child {
   transform: rotate(180deg);
 }
