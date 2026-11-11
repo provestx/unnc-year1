@@ -1576,8 +1576,10 @@ function BoundPrivateLearningPanel({
           </button>
         </div>
       )}
-      <details className="learning-secondary-details" open>
-        <DisclosureSummary>{historyOnly ? "记录说明" : "保存、批改与额度"}</DisclosureSummary>
+      <details className="learning-secondary-details">
+        <DisclosureSummary>
+          {historyOnly ? "记录说明" : "保存、批改与额度"}
+        </DisclosureSummary>
         <p>
           {historyOnly
             ? "回看已保存的原答、补答和反馈；继续作答请前往练习页。"
@@ -1772,7 +1774,9 @@ function BoundPrivateLearningPanel({
             </ActionPendingLabel>
           </button>
           <details ref={questionList} className="learning-question-list" open>
-            <DisclosureSummary>已选 {selected.length} 题 · 查看题目</DisclosureSummary>
+            <DisclosureSummary>
+              已选 {selected.length} 题 · 查看题目
+            </DisclosureSummary>
             <p>快捷选择均匀覆盖题集；再次点击可选择另一组。也可手动调整。</p>
             <p role="status" className="learning-picker-status">
               本轮 {selected.length} 题 · 可用 {initial.questions.length} 题

@@ -498,7 +498,7 @@ export function PdfReader({
           <ZoomIn className="size-4" aria-hidden="true" />
           <span className="pdf-toolbar-text">放大</span>
         </Button>
-        <details className="pdf-keyboard-help" open>
+        <details className="pdf-keyboard-help">
           <DisclosureSummary>键盘操作</DisclosureSummary>
           <span className="pdf-keyboard-hint">
             聚焦阅读区后：← / →、PageUp / PageDown 或空格翻页
@@ -572,8 +572,7 @@ export function PdfReader({
                 variant="outline"
                 onClick={() => onPageChange(resultPage)}
               >
-                <ControlIcon icon={FileText} />
-                第 {resultPage} 页
+                <ControlIcon icon={FileText} />第 {resultPage} 页
               </Button>
             ))}
           </div>

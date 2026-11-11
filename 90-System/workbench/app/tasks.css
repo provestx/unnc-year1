@@ -20,6 +20,27 @@
   flex-wrap: wrap;
   align-items: center;
 }
+.task-card-actions button,
+.task-card-actions [data-slot="button"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  height: 32px;
+  padding: 0 10px;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 500;
+  border-radius: 6px;
+  transition: all 0.15s ease-in-out;
+}
+.task-card-actions button svg,
+.task-card-actions [data-slot="button"] svg {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+}
 .task-controls {
   padding: 14px 16px 12px;
   margin: 16px 0 20px;

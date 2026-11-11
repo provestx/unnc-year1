@@ -57,7 +57,7 @@ export function DrillFeedback({
 export function DrillAttempts({ attempts }: { attempts?: DrillAttempt[] }) {
   if (!attempts?.length) return null;
   return (
-    <details className="drill-attempts" open>
+    <details className="drill-attempts">
       <DisclosureSummary>查看 {attempts.length} 次原答与补答</DisclosureSummary>
       {attempts.map((a, n) => (
         <div key={n}>

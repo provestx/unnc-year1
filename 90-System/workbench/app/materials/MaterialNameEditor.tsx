@@ -388,7 +388,7 @@ function Editor({
                 />
               </label>
               <NearLimitHint value={input} max={200} />
-              <details open>
+              <details>
                 <DisclosureSummary>查看原始文件名</DisclosureSummary>
                 <p>{view?.originalFilename}</p>
               </details>

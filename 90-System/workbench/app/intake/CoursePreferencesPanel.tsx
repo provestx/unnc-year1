@@ -1,6 +1,13 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { BookOpen, EyeOff, RefreshCw, RotateCcw, Save, Settings2 } from "lucide-react";
+import {
+  BookOpen,
+  EyeOff,
+  RefreshCw,
+  RotateCcw,
+  Save,
+  Settings2,
+} from "lucide-react";
 import { ControlIcon } from "../../components/control-icon";
 import { z } from "zod";
 import {
@@ -254,10 +261,14 @@ export function CoursePreferencesPanel({
           </DialogDescription>
         </DialogHeader>
         {preferences === null ? (
-          <button type="button" onClick={() => setReload((n) => n + 1)}>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => setReload((n) => n + 1)}
+          >
             <ControlIcon icon={RefreshCw} />
             重新读取课程管理状态
-          </button>
+          </Button>
         ) : (
           <>
             <label>
@@ -298,8 +309,9 @@ export function CoursePreferencesPanel({
               </p>
             )}
             {needsReview && (
-              <button
+              <Button
                 type="button"
+                variant="outline"
                 disabled={busy || !reviewReady}
                 onClick={() => {
                   const course = courses.find(
@@ -310,7 +322,7 @@ export function CoursePreferencesPanel({
               >
                 <ControlIcon icon={BookOpen} />
                 加载读取到的课程信息
-              </button>
+              </Button>
             )}
             {selected && (
               <form
@@ -349,81 +361,95 @@ export function CoursePreferencesPanel({
                       }
                     />
                   </label>
-                  <label>
-                    学年
-                    <input
-                      value={form.academicYear}
-                      maxLength={9}
-                      onChange={(e) =>
-                        setForm({ ...form, academicYear: e.target.value })
-                      }
-                    />
-                  </label>
-                  <label>
-                    学期
-                    <select
-                      value={form.term}
-                      onChange={(e) =>
-                        setForm({
-                          ...form,
-                          term: e.target.value as CourseIdentity["term"],
-                        })
-                      }
-                    >
-                      <option value="other">暂不指定</option>
-                      <option value="semester_1">第一学期</option>
-                      <option value="semester_2">第二学期</option>
-                      <option value="summer">暑期</option>
-                    </select>
-                  </label>
-                </fieldset>
-                {pending ? (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void send(pending.hidden)}
-                  >
-                    <ControlIcon icon={RefreshCw} />
-                    重新提交
-                  </button>
-                ) : (
-                  <>
-                    <button
-                      type="submit"
-                      disabled={
-                        busy || journalError || needsReview || !form.name.trim()
-                      }
-                    >
-                      <ControlIcon icon={Save} />
-                      保存课程信息
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy || journalError || needsReview}
-                      onClick={() =>
-                        void send(!(current?.hidden ?? false), true)
-                      }
-                    >
-                      <ControlIcon
-                        icon={current?.hidden ? RotateCcw : EyeOff}
+                  <div className="course-manage-row">
+                    <label>
+                      学年
+                      <input
+                        value={form.academicYear}
+                        maxLength={9}
+                        onChange={(e) =>
+                          setForm({ ...form, academicYear: e.target.value })
+                        }
                       />
-                      {current?.hidden ? "恢复显示" : "在课程页隐藏"}
-                    </button>
-                  </>
-                )}
+                    </label>
+                    <label>
+                      学期
+                      <select
+                        value={form.term}
+                        onChange={(e) =>
+                          setForm({
+                            ...form,
+                            term: e.target.value as CourseIdentity["term"],
+                          })
+                        }
+                      >
+                        <option value="other">暂不指定</option>
+                        <option value="semester_1">第一学期</option>
+                        <option value="semester_2">第二学期</option>
+                        <option value="summer">暑期</option>
+                      </select>
+                    </label>
+                  </div>
+                </fieldset>
+                <div className="course-manage-actions">
+                  {pending ? (
+                    <Button
+                      type="button"
+                      variant="default"
+                      disabled={busy}
+                      onClick={() => void send(pending.hidden)}
+                    >
+                      <ControlIcon icon={RefreshCw} />
+                      重新提交
+                    </Button>
+                  ) : (
+                    <>
+                      <Button
+                        type="submit"
+                        variant="default"
+                        disabled={
+                          busy ||
+                          journalError ||
+                          needsReview ||
+                          !form.name.trim()
+                        }
+                      >
+                        <ControlIcon icon={Save} />
+                        保存课程信息
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={busy || journalError || needsReview}
+                        onClick={() =>
+                          void send(!(current?.hidden ?? false), true)
+                        }
+                      >
+                        <ControlIcon
+                          icon={current?.hidden ? RotateCcw : EyeOff}
+                        />
+                        {current?.hidden ? "恢复显示" : "在课程页隐藏"}
+                      </Button>
+                    </>
+                  )}
+                </div>
               </form>
             )}
           </>
         )}
         {preferences !== null && !pending && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => setReload((n) => n + 1)}
-          >
-            <ControlIcon icon={RefreshCw} />
-            重新读取课程管理状态
-          </button>
+          <div className="course-manage-footer">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={busy}
+              onClick={() => setReload((n) => n + 1)}
+            >
+              <ControlIcon icon={RefreshCw} />
+              重新读取课程管理状态
+            </Button>
+          </div>
         )}
         {!journalReady && <p role="status">正在同步…</p>}
         {journalError && <p role="alert">创建状态同步中，请刷新列表核对。</p>}

@@ -1286,7 +1286,7 @@ export function TasksView({
           </p>
         )}
       {!compact && !accountPreview && (
-        <details className="task-view-details" open>
+        <details className="task-view-details">
           <DisclosureSummary>保存说明</DisclosureSummary>
           <p>正在保存…</p>
         </details>

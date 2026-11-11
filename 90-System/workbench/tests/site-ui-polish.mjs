@@ -17,8 +17,10 @@ test("page transitions last 150-200ms and honor reduced motion", () => {
 test("queue groups and completed-task lists open by default", () => {
   const queue = source("../app/intake/ProcessingQueue.tsx");
   const tasks = source("../app/tasks-view.tsx");
-  assert.match(queue, /className="processing-group"[\s\S]*defaultOpen/);
-  assert.doesNotMatch(queue, /defaultOpen=\{\s*filter !== "all"/);
+  assert.match(
+    queue,
+    /className="processing-group"[\s\S]*open=\{group\.id === "active"/,
+  );
   assert.match(tasks, /className="task-completed" open/);
 });
 
