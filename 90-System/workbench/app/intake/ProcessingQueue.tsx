@@ -1421,14 +1421,15 @@ export function ProcessingQueue({
                                       : labels[item.state]}
                             </span>
                           </div>
-                          {!(
-                            item.state === "archived" &&
-                            !(item.reviewRequired && item.generateExercises)
-                          ) && (
-                            <p className="processing-course">
-                              {queueCourseCaption(courses, item)}
-                            </p>
-                          )}
+                          <p className="processing-course">
+                            <span
+                              className="processing-course-badge"
+                              title={`关联课程：${queueCourseCaption(courses, item)}`}
+                            >
+                              <BookOpen size={12} aria-hidden="true" />
+                              <span>课程：{queueCourseCaption(courses, item)}</span>
+                            </span>
+                          </p>
                           {item.state === "archived" &&
                             !(
                               item.reviewRequired && item.generateExercises
@@ -1437,6 +1438,21 @@ export function ProcessingQueue({
                                 已归档 ·{" "}
                                 <Button
                                   variant="outline"
+                                  size="sm"
+                                  disabled={!item.materialVersionId}
+                                  onClick={() =>
+                                    onCourses(
+                                      item.courseId,
+                                      item.materialVersionId ?? undefined,
+                                    )
+                                  }
+                                >
+                                  <ControlIcon icon={BookOpen} />
+                                  查看这份课程资料
+                                </Button>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
                                   onClick={(event) =>
                                     openReview(
                                       item.intakeId,
@@ -1821,18 +1837,35 @@ export function ProcessingQueue({
                               !(
                                 item.reviewRequired && item.generateExercises
                               ) && (
-                                <>
-                                  <p>{queueCourseCaption(courses, item)}</p>
-                                  <p>
-                                    {queueArchivedQuestionNote(item) ??
-                                      "资料已归档。"}
-                                  </p>
+                                <div className="processing-details-meta-grid">
+                                  <div className="processing-details-meta-item">
+                                    <span className="processing-details-meta-label">
+                                      关联课程：
+                                    </span>
+                                    <span className="processing-details-meta-val">
+                                      {queueCourseCaption(courses, item)}
+                                    </span>
+                                  </div>
+                                  <div className="processing-details-meta-item">
+                                    <span className="processing-details-meta-label">
+                                      归档状态：
+                                    </span>
+                                    <span className="processing-details-meta-val">
+                                      {queueArchivedQuestionNote(item) ??
+                                        "资料已归档。"}
+                                    </span>
+                                  </div>
                                   {item.reviewRequired && (
-                                    <p>
-                                      原件已按提交时的课程归档，可查看详情与原件。
-                                    </p>
+                                    <div className="processing-details-meta-item">
+                                      <span className="processing-details-meta-label">
+                                        原件归档：
+                                      </span>
+                                      <span className="processing-details-meta-val">
+                                        原件已按提交时的课程归档，可查看详情与原件。
+                                      </span>
+                                    </div>
                                   )}
-                                </>
+                                </div>
                               )}
                             {item.state === "needs_review" && (
                               <>
