@@ -108,3 +108,32 @@ export function createTestSchema({ profile = "current" } = {}) {
     sha256: createHash("sha256").update(sql).digest("hex"),
   });
 }
+// Local disposable account tests: schema.sql plus identity migrations read
+// from cloud/migrations. Email verification files are applied afterwards so
+// legacy-table snapshots stay stable. Does not apply 0021/0022/0025.
+export function disposableAccountPreviewSchemaSql() {
+  const cloud = new URL("../../cloud/", import.meta.url);
+  return [
+    "schema.sql",
+    "migrations/0002-isolated-account-preview.sql",
+    "migrations/0004-student-email.sql",
+    "migrations/0006-stage2-identity-audit.sql",
+  ]
+    .map((name) => fs.readFileSync(new URL(name, cloud), "utf8"))
+    .join("\n");
+}
+
+export function disposableAccountEmailSchemaSql() {
+  const migrationsDir = new URL("../../cloud/migrations/", import.meta.url);
+  return ["0016", "0017", "0019"]
+    .flatMap((prefix) =>
+      fs
+        .readdirSync(migrationsDir)
+        .filter(
+          (name) => name.startsWith(prefix + "-") && name.endsWith(".sql"),
+        )
+        .sort(),
+    )
+    .map((name) => fs.readFileSync(new URL(name, migrationsDir), "utf8"))
+    .join("\n");
+}

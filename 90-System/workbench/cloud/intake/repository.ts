@@ -204,7 +204,6 @@ const checkpoint = (
   sql: `SELECT CASE WHEN (${condition}) THEN 1 ELSE json('stage2-transaction-guard-failed') END AS stage2_guard`,
   bindings,
 });
-
 // Existing work may complete even if legacy rows already exceed a new bound.
 // A new upload acquires a queue slot without acquiring an execution slot.
 // Only a capacity increase must acquire a free slot. Project both versions at
@@ -496,6 +495,7 @@ export class IntakeRepository implements MaterialReadRepository {
     const eligible = `
       json_extract(payload,'$.autoProcess.version')=1
       AND json_extract(payload,'$.autoProcess.revokedAt') IS NULL
+      AND COALESCE(json_extract(payload,'$.autoProcess.errorCode'),'')!='PARSER_TIMEOUT'
       AND (json_extract(payload,'$.autoProcess.state') IN ('queued','processing','failed') OR
         (json_extract(payload,'$.autoProcess.state')='unknown' AND (json_type(payload,'$.textBatches')='object' OR json_type(payload,'$.visualBatches')='object' OR ${paidSingle} OR ${completedSingle} OR ${checkpoint}) AND (json_extract(payload,'$.status.modelJob.state') IN ('unknown','running') OR ${checkpoint})) OR
         (json_extract(payload,'$.autoProcess.state')='paused' AND COALESCE(json_extract(payload,'$.autoProcess.errorCode'),'')!='CANCELLED' AND ${checkpoint}))
@@ -1290,9 +1290,7 @@ export class IntakeRepository implements MaterialReadRepository {
     if (ownerId !== undefined && !uuid.safeParse(ownerId).success)
       throw new IntakeError("INVALID_INPUT");
     const ids = [
-      ...new Set(
-        (courseIds ?? []).filter((id) => uuid.safeParse(id).success),
-      ),
+      ...new Set((courseIds ?? []).filter((id) => uuid.safeParse(id).success)),
     ];
     if (courseIds && !ids.length) return [];
     const result = await this.db

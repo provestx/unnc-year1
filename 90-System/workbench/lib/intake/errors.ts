@@ -34,9 +34,11 @@ export class IntakeError extends Error {
 }
 export class UploadResourceError extends IntakeError {
   constructor(public readonly diagnostic: UploadResourceDiagnostic) {
-    // A later resource observation cannot establish why a write failed or
-    // turn an uncertain result into a definite rejection safe for a new ID.
-    const definite = diagnostic.stage === "preflight";
+    // Pending-intake cap is a definite admission refusal once the write did
+    // not land. Daily-byte observations after an uncertain write stay 503.
+    const definite =
+      diagnostic.stage === "preflight" ||
+      diagnostic.reason === "ACTIVE_INTAKES";
     super(
       definite ? "USAGE_LIMIT" : "UNAVAILABLE",
       definite ? 429 : 503,

@@ -9,6 +9,10 @@ import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
 import { resetAccessSchema } from "./stage2-access-reset-fixture.mjs";
+import {
+  disposableAccountPreviewSchemaSql,
+  disposableAccountEmailSchemaSql,
+} from "./fixtures/test-schema.mjs";
 
 const app = path.resolve(import.meta.dirname, "..");
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-multiuser-tests-"));
@@ -65,18 +69,7 @@ const productionMessages = [];
 installLocalEmailMock(async (message) => {
   localMessages.push(message);
 });
-const schema =
-  fs.readFileSync(path.join(app, "cloud/schema.sql"), "utf8") +
-  "\n" +
-  fs.readFileSync(
-    path.join(app, "cloud/migrations/0002-isolated-account-preview.sql"),
-    "utf8",
-  ) +
-  "\n" +
-  fs.readFileSync(
-    path.join(app, "cloud/migrations/0004-student-email.sql"),
-    "utf8",
-  );
+const schema = disposableAccountPreviewSchemaSql();
 const origin = "https://workbench.invalid";
 const PASSWORD = "Synthetic-only password 2026!";
 const ADMIN_PASSWORD = "Synthetic-admin password 2026!";
@@ -489,13 +482,24 @@ function csrfInput(html) {
 }
 function enableCurrentEmailSchema() {
   if (localVerificationReady) return;
-  sql.exec(resetAccessSchema);
-  for (const name of [
-    "0016-email-verification.sql",
-    "0017-invitation-verification.sql",
-    "0019-registration-email-verification.sql",
-  ])
-    sql.exec(fs.readFileSync(path.join(app, "cloud/migrations", name), "utf8"));
+  const hasProfiles = sql
+    .prepare(
+      "SELECT 1 AS n FROM sqlite_master WHERE type='table' AND name='account_profiles'",
+    )
+    .get();
+  const hasLifecycle = sql
+    .prepare(
+      "SELECT 1 AS n FROM sqlite_master WHERE type='table' AND name='account_lifecycle'",
+    )
+    .get();
+  if (!hasProfiles) sql.exec(resetAccessSchema);
+  else if (!hasLifecycle)
+    sql.exec(
+      resetAccessSchema.match(
+        /CREATE TABLE account_lifecycle \([\s\S]*?\);/,
+      )[0],
+    );
+  sql.exec(disposableAccountEmailSchemaSql());
   localVerificationReady = true;
 }
 async function form(route, env = baseEnv, registrationEmail) {

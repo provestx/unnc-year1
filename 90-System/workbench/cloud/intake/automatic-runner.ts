@@ -82,6 +82,7 @@ export async function runAutomaticUploads(
   const leases: AutomaticRunnerLease[] = [];
   for (const candidate of candidates) {
     if (restartableFailedAutomatic(candidate)) continue;
+    if (terminalAutomaticParseFailure(candidate)) continue;
     if (!(await automaticTaskReady(repository.db, candidate.status.intakeId)))
       continue;
     const lease = await acquireAutomaticTask(

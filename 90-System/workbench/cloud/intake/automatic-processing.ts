@@ -214,6 +214,10 @@ export function terminalAutomaticParseFailure(record: IntakeRecord): boolean {
     record.status.modelJob?.state !== "failed"
   )
     return false;
+  // Automatic stall PARSER_TIMEOUT is a final stop. The scheduler must not
+  // treat a completed text checkpoint as “still resumable” and pick the
+  // intake up again; only 继续读取 / 重新处理 clears this errorCode.
+  if (record.autoProcess?.errorCode === "PARSER_TIMEOUT") return true;
   if (record.status.failure?.retryable === false) return true;
   return !resumableTextParse(record);
 }

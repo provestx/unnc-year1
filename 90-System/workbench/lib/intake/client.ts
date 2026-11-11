@@ -413,6 +413,10 @@ export function createIntakeClient(
         ((resource.stage === "preflight" &&
           response.status === 429 &&
           parsed.data.error.code === "USAGE_LIMIT") ||
+          (resource.reason === "ACTIVE_INTAKES" &&
+            resource.stage === "after_write_failure" &&
+            response.status === 429 &&
+            parsed.data.error.code === "USAGE_LIMIT") ||
           (resource.stage === "after_write_failure" &&
             response.status === 503 &&
             parsed.data.error.code === "UNAVAILABLE"))
