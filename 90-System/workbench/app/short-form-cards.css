@@ -32,6 +32,17 @@
   display: grid;
   gap: 12px;
 }
+/* Plain dialog buttons pair a ControlIcon with their label. Tailwind's
+   preflight makes svg display:block, so without a flex row the icon sits
+   above the text instead of beside it. */
+.course-manage-dialog button:not([data-slot]),
+.course-create-dialog .course-creator button:not([data-slot]) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+}
 .course-manage-dialog label,
 .course-manage-dialog fieldset {
   display: grid;
