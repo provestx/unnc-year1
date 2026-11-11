@@ -11,6 +11,10 @@ import { pathToFileURL } from "node:url";
 import { historyApi } from "../lib/history.mjs";
 import { readLocation, locationHref } from "../lib/workbench-state.mjs";
 import { resetAccessSchema } from "./stage2-access-reset-fixture.mjs";
+import {
+  disposableAccountPreviewSchemaSql,
+  disposableAccountEmailSchemaSql,
+} from "./fixtures/test-schema.mjs";
 
 const app = path.resolve(import.meta.dirname, ".."),
   temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-multiuser-history-"));
@@ -42,18 +46,7 @@ await build({
 const { cloudRequest, sessionToken, digest, loginDestination } = await import(
   pathToFileURL(path.join(temp, "handler.mjs"))
 );
-const schema =
-  fs.readFileSync(path.join(app, "cloud/schema.sql"), "utf8") +
-  "\n" +
-  fs.readFileSync(
-    path.join(app, "cloud/migrations/0002-isolated-account-preview.sql"),
-    "utf8",
-  ) +
-  "\n" +
-  fs.readFileSync(
-    path.join(app, "cloud/migrations/0004-student-email.sql"),
-    "utf8",
-  );
+const schema = disposableAccountPreviewSchemaSql();
 const origin = "https://workbench.invalid",
   password = "Synthetic history account password!";
 const registrationPassword = "Synthetic-history-beta-gate-only!";
@@ -385,13 +378,24 @@ beforeEach(async () => {
   sql = new DatabaseSync(":memory:");
   sql.exec("PRAGMA foreign_keys=ON");
   sql.exec(schema);
-  sql.exec(resetAccessSchema);
-  for (const name of [
-    "0016-email-verification.sql",
-    "0017-invitation-verification.sql",
-    "0019-registration-email-verification.sql",
-  ])
-    sql.exec(fs.readFileSync(path.join(app, "cloud/migrations", name), "utf8"));
+  const hasProfiles = sql
+    .prepare(
+      "SELECT 1 AS n FROM sqlite_master WHERE type='table' AND name='account_profiles'",
+    )
+    .get();
+  const hasLifecycle = sql
+    .prepare(
+      "SELECT 1 AS n FROM sqlite_master WHERE type='table' AND name='account_lifecycle'",
+    )
+    .get();
+  if (!hasProfiles) sql.exec(resetAccessSchema);
+  else if (!hasLifecycle)
+    sql.exec(
+      resetAccessSchema.match(
+        /CREATE TABLE account_lifecycle \([\s\S]*?\);/,
+      )[0],
+    );
+  sql.exec(disposableAccountEmailSchemaSql());
   queries = [];
   externalCalls = 0;
   assetReads = 0;

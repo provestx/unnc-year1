@@ -43,15 +43,23 @@ export function createBrowserRunRangeRenderers<Binding>(
     // Defense in depth if a malformed document causes an unexpected fetch.
     // Whether interception works with this guardrail must also be verified
     // against the actual Browser Run service before the candidate is enabled.
-    const opening = launch(binding, {
-      guardrails: { allowedDomains: [] },
-    }).then(async (browser) => {
-      if (abandoned) {
-        await browser.close();
+    const opening = Promise.resolve()
+      .then(() =>
+        launch(binding, {
+          guardrails: { allowedDomains: [] },
+        }),
+      )
+      .then(async (browser) => {
+        if (abandoned) {
+          await browser.close();
+          throw new IntakeError("UNAVAILABLE", 503, true);
+        }
+        return browser;
+      })
+      .catch((error: unknown) => {
+        if (error instanceof IntakeError) throw error;
         throw new IntakeError("UNAVAILABLE", 503, true);
-      }
-      return browser;
-    });
+      });
     let browser: Browser;
     try {
       browser = await Promise.race([

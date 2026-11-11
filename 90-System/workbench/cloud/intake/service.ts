@@ -980,7 +980,7 @@ export class IntakeService implements IntakePort {
         visualArtifacts,
         consentChecks,
       );
-    } catch {
+    } catch (error) {
       // A rejected response does not prove D1 rolled back. Read the operation
       // first; unavailable/ambiguous state keeps bytes and durable intent.
       let replay: IntakeOperation | null;
@@ -991,12 +991,12 @@ export class IntakeService implements IntakePort {
           input.operationId,
           hash,
         );
-      } catch (error) {
+      } catch (replayError) {
         if (
-          error instanceof IntakeError &&
-          error.code === "IDEMPOTENCY_CONFLICT"
+          replayError instanceof IntakeError &&
+          replayError.code === "IDEMPOTENCY_CONFLICT"
         )
-          throw error;
+          throw replayError;
         throw new IntakeError("UNAVAILABLE", 503, true);
       }
       try {
@@ -1015,6 +1015,12 @@ export class IntakeService implements IntakePort {
           input.bytes.length,
         );
       }
+      if (
+        error instanceof UploadResourceError &&
+        error.diagnostic.reason === "ACTIVE_INTAKES" &&
+        error.code === "USAGE_LIMIT"
+      )
+        throw error;
       const currentStamp = this.timestamp();
       const currentUsage = await this.options.repository.usage(
         owner,

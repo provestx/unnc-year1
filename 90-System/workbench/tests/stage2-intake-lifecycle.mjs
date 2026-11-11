@@ -599,14 +599,9 @@ test("twenty pending uploads are race-safe, overflow leaves no original, and ful
   const rejected = results.filter((result) => result.status === "rejected");
   assert.equal(rejected.length, 1);
   assert.equal(rejected[0].reason.diagnostic?.reason, "ACTIVE_INTAKES");
-  assert.ok(
-    (rejected[0].reason.code === "USAGE_LIMIT" &&
-      rejected[0].reason.status === 429 &&
-      rejected[0].reason.diagnostic.stage === "preflight") ||
-      (rejected[0].reason.code === "UNAVAILABLE" &&
-        rejected[0].reason.status === 503 &&
-        rejected[0].reason.diagnostic.stage === "after_write_failure"),
-  );
+  assert.equal(rejected[0].reason.code, "USAGE_LIMIT");
+  assert.equal(rejected[0].reason.status, 429);
+  assert.equal(rejected[0].reason.diagnostic?.reason, "ACTIVE_INTAKES");
   assert.equal(storage.objects.size, 20);
   for (const table of [
     "material_intakes",

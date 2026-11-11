@@ -128,12 +128,10 @@ async function setup(t) {
   };
 }
 function expectedResource(error, reason, stage) {
-  assert.equal(
-    error.code,
-    stage === "preflight" ? "USAGE_LIMIT" : "UNAVAILABLE",
-  );
-  assert.equal(error.status, stage === "preflight" ? 429 : 503);
-  assert.equal(error.retryable, stage !== "preflight");
+  const definite = stage === "preflight" || reason === "ACTIVE_INTAKES";
+  assert.equal(error.code, definite ? "USAGE_LIMIT" : "UNAVAILABLE");
+  assert.equal(error.status, definite ? 429 : 503);
+  assert.equal(error.retryable, !definite);
   assert.deepEqual(error.uploadResource, { reason, stage });
   return true;
 }
@@ -178,17 +176,22 @@ for (const [reason, usage] of [["ACTIVE_INTAKES", { active: 20, bytes: 0 }]]) {
     safeLogs(f, reason, "preflight");
   });
   for (const failure of ["storage", "create"])
-    test(`${reason}: ${failure} failure plus a later policy observation remains uncertain 503`, async (t) => {
+    test(`${reason}: ${failure} failure plus a later policy observation remains a definite 429`, async (t) => {
       const f = await setup(t);
       f.flags.usage.push({ active: 0, bytes: 0 }, usage);
       if (failure === "storage") f.flags.putFailure = true;
       else f.flags.create = "throw";
       await assert.rejects(f.upload(), (error) => {
         expectedResource(error, reason, "after_write_failure");
-        assert.match(
-          f.api.uploadErrorMessage(error),
-          /结果尚未确认.*写入失败后观察到.*同一次/,
-        );
+        if (reason === "ACTIVE_INTAKES") {
+          assert.equal(error.status, 429);
+          assert.equal(error.code, "USAGE_LIMIT");
+        } else {
+          assert.match(
+            f.api.uploadErrorMessage(error),
+            /结果尚未确认.*写入失败后观察到.*同一次/,
+          );
+        }
         return true;
       });
       assert.equal(await f.rowCount(), 0);

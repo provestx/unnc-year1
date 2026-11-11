@@ -371,22 +371,25 @@ test("failed collecting stalls still accumulate until automatic work stops", asy
   const latest = await f.repository.load(uploaded.intakeId);
   assert.equal(latest.largePdfPreparation.images.length, 1);
   const item = f.api.automaticQueueItem(latest);
-  assert.equal(
-    latest.status.state === "failed" || item.state === "failed",
-    true,
-  );
-  assert.equal(
-    item.errorCode === "PARSER_TIMEOUT" ||
-      item.failureDiagnostic === "parser_timeout" ||
-      latest.failureDiagnostic?.reason === "parser_timeout",
-    true,
-  );
+  assert.equal(latest.status.state, "failed");
+  assert.equal(item.state, "failed");
+  assert.equal(item.errorCode, "PARSER_TIMEOUT");
+  assert.equal(latest.autoProcess.errorCode, "PARSER_TIMEOUT");
+  assert.equal(latest.failureDiagnostic?.reason, "parser_timeout");
+  assert.equal(f.api.terminalAutomaticParseFailure(latest), true);
+  const renderedAfterStop = f.pagesRendered.length;
   f.pagesRendered.length = 0;
   await f.api.runAutomaticUploads(f.repository, service, false);
   const still = await f.repository.load(uploaded.intakeId);
+  assert.equal(still.status.state, "failed");
+  assert.equal(still.autoProcess.errorCode, "PARSER_TIMEOUT");
   assert.equal(still.largePdfPreparation.images.length, 1);
-  assert.ok(
-    f.pagesRendered.length < 8,
-    "automatic work must not spin through the inner phase loop",
+  assert.equal(f.pagesRendered.length, 0);
+  assert.equal(
+    (await f.repository.automaticCandidates(new Date(), 24)).some(
+      (candidate) => candidate.status.intakeId === uploaded.intakeId,
+    ),
+    false,
   );
+  void renderedAfterStop;
 });

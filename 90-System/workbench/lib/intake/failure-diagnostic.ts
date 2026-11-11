@@ -36,7 +36,10 @@ export function describeIntakeFailure(
     Number.isSafeInteger(progress.totalPages) &&
     progress.parsedPages >= 0 &&
     progress.totalPages >= 1
-  )
+  ) {
+    if (progress.parsedPages >= progress.totalPages)
+      return `读取文件多次超过处理时间，文字已读完（${progress.parsedPages}/${progress.totalPages} 页），页面图像仍未收齐，进度没有前进。可点继续读取继续收集，或拆分文件后重新上传。`;
     return `读取文件多次超过处理时间，已读 ${progress.parsedPages}/${progress.totalPages} 页，进度没有前进。可点继续读取从已读页继续，或拆分文件后重新上传。`;
+  }
   return intakeFailureDiagnosticMessages.parser_timeout;
 }

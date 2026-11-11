@@ -56,12 +56,8 @@ const capacityError = (error) =>
   error.code === "INVALID_INPUT" && error.status === 413;
 const uploadCapacityError = (error) =>
   error.diagnostic?.reason === "ACTIVE_INTAKES" &&
-  ((error.code === "USAGE_LIMIT" &&
-    error.status === 429 &&
-    error.diagnostic.stage === "preflight") ||
-    (error.code === "UNAVAILABLE" &&
-      error.status === 503 &&
-      error.diagnostic.stage === "after_write_failure"));
+  error.code === "USAGE_LIMIT" &&
+  error.status === 429;
 const executionBusy = (error) =>
   error.code === "UNAVAILABLE" &&
   error.status === 503 &&
