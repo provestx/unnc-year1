@@ -13,13 +13,21 @@
   color: var(--muted-foreground);
 }
 .material-selection-bar button {
-  min-height: 44px;
-  padding: 8px 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 14px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--card);
   color: inherit;
   font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
 }
 .material-selection-bar button:disabled {
   opacity: 0.5;

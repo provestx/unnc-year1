@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { ArrowLeft, ArrowRight, Lock, RefreshCw, RotateCcw } from "lucide-react";
+import { ArrowLeft, ArrowRight, FileText, Lock, RefreshCw, RotateCcw } from "lucide-react";
 import { ControlIcon } from "../../components/control-icon";
 import { Button } from "../../components/ui/button";
 import { ActionPendingLabel } from "../../components/action-control";
@@ -744,55 +744,67 @@ function BoundMaterialLifecyclePanel({
                     (item) => item.materialVersionId === row.materialVersionId,
                   )!;
                   return (
-                    <>
-                      <MaterialNameEditor
-                        materialVersionId={row.materialVersionId}
-                        csrfToken={csrfToken}
-                        scopeKey={accountId}
-                        disabled={
-                          batchLocked || busy || pending || externallyLocked
-                        }
-                        onProtectionChange={protectName}
-                        onChanged={(view) =>
-                          setTrash((items) =>
-                            items.map((item) =>
-                              item.materialVersionId === view.materialVersionId
-                                ? { ...item, displayName: view.displayName }
-                                : item,
-                            ),
-                          )
-                        }
-                      />
-                      <p>
-                        {row.name} ·{" "}
-                        {new Date(material.withdrawnAt!).toLocaleString(
-                          "zh-CN",
-                        )}
-                      </p>
-                      <p>
-                        恢复期限：
-                        {new Date(material.retentionUntil!).toLocaleString(
-                          "zh-CN",
-                        )}
-                        。保留期内可恢复到本人资料。
-                      </p>
-                      <button
-                        type="button"
-                        disabled={
-                          locked ||
-                          batchBusy ||
-                          needsReconciliation(material.materialVersionId) ||
-                          !material.canRestore
-                        }
-                        onClick={() => void change("restore", material)}
-                      >
-                        <ControlIcon icon={RotateCcw} />
-                        恢复到本人资料
-                      </button>
+                    <div className="material-trash-card">
+                      <div className="material-trash-header">
+                        <div className="material-trash-info">
+                          <h4 className="material-trash-name">
+                            <ControlIcon icon={FileText} />
+                            <span>
+                              {row.name} ·{" "}
+                              <time className="material-trash-date">
+                                {new Date(material.withdrawnAt!).toLocaleString(
+                                  "zh-CN",
+                                )}
+                              </time>
+                            </span>
+                          </h4>
+                          <p className="material-trash-meta">
+                            恢复期限：
+                            {new Date(material.retentionUntil!).toLocaleString(
+                              "zh-CN",
+                            )}
+                            。保留期内可恢复到本人资料。
+                          </p>
+                        </div>
+                        <div className="material-trash-actions">
+                          <MaterialNameEditor
+                            materialVersionId={row.materialVersionId}
+                            csrfToken={csrfToken}
+                            scopeKey={accountId}
+                            disabled={
+                              batchLocked || busy || pending || externallyLocked
+                            }
+                            onProtectionChange={protectName}
+                            onChanged={(view) =>
+                              setTrash((items) =>
+                                items.map((item) =>
+                                  item.materialVersionId === view.materialVersionId
+                                    ? { ...item, displayName: view.displayName }
+                                    : item,
+                                ),
+                              )
+                            }
+                          />
+                          <button
+                            type="button"
+                            className="material-restore-button"
+                            disabled={
+                              locked ||
+                              batchBusy ||
+                              needsReconciliation(material.materialVersionId) ||
+                              !material.canRestore
+                            }
+                            onClick={() => void change("restore", material)}
+                          >
+                            <ControlIcon icon={RotateCcw} />
+                            恢复到本人资料
+                          </button>
+                        </div>
+                      </div>
                       {!material.canRestore && (
-                        <p>恢复失败，请刷新页面后重试。</p>
+                        <p role="alert">恢复失败，请刷新页面后重试。</p>
                       )}
-                    </>
+                    </div>
                   );
                 }}
               </MaterialBatchList>
@@ -801,22 +813,24 @@ function BoundMaterialLifecyclePanel({
                   {trashCursor ? "已加载" : "共"} {trash.length} 份 · 第{" "}
                   {currentTrashPage} / {trashPages} 页
                 </p>
-                <button
-                  type="button"
-                  disabled={locked || currentTrashPage <= 1}
-                  onClick={() => setTrashPage(currentTrashPage - 1)}
-                >
-                  <ControlIcon icon={ArrowLeft} />
-                  上一页
-                </button>
-                <button
-                  type="button"
-                  disabled={locked || currentTrashPage >= trashPages}
-                  onClick={() => setTrashPage(currentTrashPage + 1)}
-                >
-                  <ControlIcon icon={ArrowRight} />
-                  下一页
-                </button>
+                <div className="material-trash-pagination-buttons">
+                  <button
+                    type="button"
+                    disabled={locked || currentTrashPage <= 1}
+                    onClick={() => setTrashPage(currentTrashPage - 1)}
+                  >
+                    <ControlIcon icon={ArrowLeft} />
+                    上一页
+                  </button>
+                  <button
+                    type="button"
+                    disabled={locked || currentTrashPage >= trashPages}
+                    onClick={() => setTrashPage(currentTrashPage + 1)}
+                  >
+                    <ControlIcon icon={ArrowRight} />
+                    下一页
+                  </button>
+                </div>
               </nav>
             </>
           )}

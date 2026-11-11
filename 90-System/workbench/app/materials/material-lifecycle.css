@@ -17,16 +17,28 @@
   overflow-wrap: anywhere;
 }
 .material-lifecycle-panel button {
-  min-height: 44px;
-  margin: 8px 10px 8px 0;
-  padding: 9px 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  margin: 4px 6px 4px 0;
+  padding: 6px 14px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--card);
-  color: var(--primary);
+  color: var(--foreground);
   font: inherit;
-  font-size: 14px;
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+.material-lifecycle-panel button:not(:disabled):hover {
+  background: var(--muted);
+  border-color: var(--input);
+  color: var(--primary);
 }
 .material-lifecycle-panel button:disabled {
   opacity: 0.5;
@@ -55,15 +67,124 @@
   list-style: none;
 }
 .material-lifecycle-panel li {
-  padding: 14px 16px;
+  padding: 16px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--ui-card-radius, 12px);
+  background: var(--card, #ffffff);
+  box-shadow: var(--shadow-paper, 0 1px 3px rgba(0, 0, 0, 0.04));
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
+.material-lifecycle-panel li:hover {
+  box-shadow: var(--shadow-card, 0 2px 6px rgba(0, 0, 0, 0.06));
+}
+
+/* Trash Material Card Layout */
+.material-trash-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.material-trash-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+}
+.material-trash-info {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+.material-trash-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--foreground);
+  line-height: 1.4;
+  word-break: break-all;
+}
+.material-trash-name .control-icon {
+  color: var(--muted-foreground);
+  flex-shrink: 0;
+}
+.material-trash-date {
+  font-weight: 400;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+.material-trash-meta {
+  margin: 0 !important;
+  color: var(--muted-foreground);
+  font-size: 13px !important;
+  line-height: 1.5;
+}
+.material-trash-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.material-trash-actions button,
+.material-trash-actions [data-slot="button"] {
+  min-height: 34px;
+  margin: 0;
+}
+.material-lifecycle-panel .material-restore-button {
+  border-color: var(--primary);
+  color: var(--primary);
+  font-weight: 600;
+}
+.material-lifecycle-panel .material-restore-button:not(:disabled):hover {
+  background: var(--primary);
+  color: var(--primary-foreground, #ffffff);
+}
+.material-trash-error {
+  margin: 6px 0 0 !important;
+  color: var(--destructive);
+  font-size: 13px;
+}
+
+/* Pagination toolbar */
+.material-lifecycle-panel nav[aria-label="回收站分页"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.material-lifecycle-panel nav[aria-label="回收站分页"] p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+.material-lifecycle-panel .material-trash-pagination-buttons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.material-lifecycle-panel .material-trash-pagination-buttons button {
+  margin: 0;
+}
+
 .material-lifecycle-panel [role="alert"] {
   color: var(--destructive);
 }
 @media (max-width: 600px) {
   .material-lifecycle-panel {
     padding: 16px;
+  }
+  .material-trash-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .material-trash-actions {
+    justify-content: flex-start;
   }
 }

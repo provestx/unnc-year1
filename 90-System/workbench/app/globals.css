@@ -308,6 +308,16 @@ a:focus-visible {
   min-height: 16px;
   flex: 0 0 16px;
 }
+/* Universal icon layout guard:
+   Buttons and summaries pairing a control-icon or svg with text must keep
+   them aligned on a single row, preventing Tailwind's block SVG preflight from breaking them. */
+button:has(> .control-icon),
+button:has(> svg:first-child) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
 .disclosure-summary {
   display: flex;
   flex-wrap: wrap;
