@@ -7,6 +7,7 @@ import {
 } from "../../lib/intake/cancel-journal";
 import { BackgroundUploadList } from "./BackgroundUploadList";
 import { useBackgroundIntakeUploads } from "../../hooks/use-background-intake-uploads";
+import { useAutoExpandOnActive } from "../../hooks/use-auto-expand";
 import { createLearningClient } from "../../lib/learning/client";
 import { useFirstPracticeEvidence } from "../account/first-practice-state";
 import { intakeCoverageMessage } from "../../lib/intake/coverage";
@@ -431,9 +432,6 @@ export function ProcessingQueue({
   }, []);
   const detailsOpen = useRef(new Set<string>());
   const detailsClosed = useRef(new Set<string>());
-  // React has no defaultOpen support for <details> (it renders a dead
-  // defaultopen attribute), so the auto-expanded group is controlled.
-  const [activeGroupOpen, setActiveGroupOpen] = useState(true);
   const pendingVisibleRefresh = useRef(false);
   const refresh = useCallback(
     async (cursor?: string, silent = false) => {
@@ -1140,12 +1138,7 @@ export function ProcessingQueue({
   const currentCount = visible.filter(isCurrent).length;
   const activeCount =
     groups.find((group) => group.id === "active")?.items.length ?? 0;
-  const prevActiveCount = useRef(activeCount);
-  useEffect(() => {
-    if (prevActiveCount.current === 0 && activeCount > 0)
-      setActiveGroupOpen(true);
-    prevActiveCount.current = activeCount;
-  }, [activeCount]);
+  const [activeGroupOpen, setActiveGroupOpen] = useAutoExpandOnActive(activeCount, true);
   return (
     <section className="processing-queue" aria-label="资料处理队列">
       <div className="processing-toolbar">

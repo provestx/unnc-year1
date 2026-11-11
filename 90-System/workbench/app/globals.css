@@ -325,6 +325,11 @@ a:focus-visible {
 details[open] > .disclosure-summary .control-icon {
   transform: rotate(180deg);
 }
+/* Ensure closed disclosures reliably hide all content children across all browsers,
+   even when child elements specify display: grid / display: flex */
+details:not([open]) > :not(summary) {
+  display: none !important;
+}
 ::view-transition {
   pointer-events: none;
 }
