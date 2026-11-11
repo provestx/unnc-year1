@@ -999,8 +999,11 @@ export class IntakeService implements IntakePort {
           throw replayError;
         throw new IntakeError("UNAVAILABLE", 503, true);
       }
+      let claimedUncreated = false;
       try {
-        if (await this.options.repository.claimUncreatedUpload(record)) {
+        claimedUncreated =
+          (await this.options.repository.claimUncreatedUpload(record)) === true;
+        if (claimedUncreated) {
           await this.options.storage.remove(record.original.privateStorageKey);
           await this.options.repository.markArtifactReclaimed(originalId);
         }
@@ -1015,19 +1018,13 @@ export class IntakeService implements IntakePort {
           input.bytes.length,
         );
       }
-      if (
-        error instanceof UploadResourceError &&
-        error.diagnostic.reason === "ACTIVE_INTAKES" &&
-        error.code === "USAGE_LIMIT"
-      )
-        throw error;
       const currentStamp = this.timestamp();
       const currentUsage = await this.options.repository.usage(
         owner,
         currentStamp.slice(0, 10),
         currentStamp,
       );
-      if (currentUsage.active >= MAX_PENDING_INTAKES)
+      if (claimedUncreated && currentUsage.active >= MAX_PENDING_INTAKES)
         throw new UploadResourceError({
           reason: "ACTIVE_INTAKES",
           stage: "after_write_failure",
@@ -6396,11 +6393,7 @@ export class IntakeService implements IntakePort {
         ? new Date(this.now().getTime() + this.timeoutMs).toISOString()
         : null;
     if (target === "validating") {
-      if (
-        next.largePdfPreparation &&
-        next.autoProcess &&
-        !next.autoProcess.revokedAt
-      )
+      if (next.autoProcess && !next.autoProcess.revokedAt)
         next.autoProcess = {
           ...next.autoProcess,
           state: "queued",

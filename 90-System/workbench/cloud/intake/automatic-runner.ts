@@ -545,10 +545,14 @@ async function runOneAutomaticUpload(
             repository,
             latest,
           );
+          const stallReason =
+            latest.failureDiagnostic?.reason === "parser_engine"
+              ? "parser_engine"
+              : "parser_timeout";
           await service.failAutomaticWork(
             failedAuthority,
             latest,
-            new IntakeError("UNAVAILABLE", 503, true, "parser_timeout"),
+            new IntakeError("UNAVAILABLE", 503, true, stallReason),
           );
           const failed = (await repository.load(id)) ?? latest;
           await finish(failed, "failed", "PARSER_TIMEOUT");

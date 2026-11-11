@@ -477,6 +477,15 @@ test("persistent render outage: plain launch Error follows stall backoff then te
     });
   }
   assertStallThenTerminal(trail);
+  const stopped = await f.repository.load(uploaded.intakeId);
+  assert.equal(stopped.failureDiagnostic?.reason, "parser_engine");
+  assert.match(
+    describeIntakeFailure(
+      stopped.failureDiagnostic.reason,
+      f.api.automaticQueueItem(stopped).parseProgress,
+    ),
+    /页面渲染服务暂时不可用.*继续读取/,
+  );
 });
 
 test("PARSER_TIMEOUT on a completed text / collecting-images scan is not auto-resumed for 10 more sweeps", async (t) => {

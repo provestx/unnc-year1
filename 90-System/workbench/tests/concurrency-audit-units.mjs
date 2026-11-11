@@ -119,6 +119,7 @@ test("Range browser renderer: a rejected browser launch is a retryable 503 Intak
   assert.equal(err.code, "UNAVAILABLE");
   assert.equal(err.status, 503);
   assert.equal(err.retryable, true);
+  assert.equal(err.failureReason, "parser_engine");
 });
 
 test("KDF slots: a request that never releases its slot keeps the slot in that isolate", async (t) => {

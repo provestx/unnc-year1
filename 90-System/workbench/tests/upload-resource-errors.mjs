@@ -17,6 +17,7 @@ async function setup(t) {
     puts: 0,
     models: 0,
     create: null,
+    claim: null,
     readFailure: false,
     putFailure: false,
   };
@@ -38,6 +39,15 @@ async function setup(t) {
       flags.readFailure = true;
       throw Error("Synthetic result unknown");
     }
+  };
+  const claimUncreated = api.IntakeRepository.prototype.claimUncreatedUpload;
+  api.IntakeRepository.prototype.claimUncreatedUpload = async function (
+    ...args
+  ) {
+    if (flags.claim === "false") return false;
+    if (flags.claim === "throw")
+      throw Error("Synthetic claim read unavailable");
+    return claimUncreated.apply(this, args);
   };
   const operation = api.IntakeRepository.prototype.operation;
   api.IntakeRepository.prototype.operation = async function (...args) {
@@ -186,6 +196,9 @@ for (const [reason, usage] of [["ACTIVE_INTAKES", { active: 20, bytes: 0 }]]) {
         if (reason === "ACTIVE_INTAKES") {
           assert.equal(error.status, 429);
           assert.equal(error.code, "USAGE_LIMIT");
+          assert.match(f.api.uploadErrorMessage(error), /待处理资料较多/);
+          assert.doesNotMatch(f.api.uploadErrorMessage(error), /结果尚未确认/);
+          assert.match(f.api.uploadErrorMessage(error, true), /待处理资料较多/);
         } else {
           assert.match(
             f.api.uploadErrorMessage(error),
@@ -199,6 +212,22 @@ for (const [reason, usage] of [["ACTIVE_INTAKES", { active: 20, bytes: 0 }]]) {
       safeLogs(f, reason, "after_write_failure");
     });
 }
+
+for (const claim of ["false", "throw"])
+  test(`ACTIVE_INTAKES: create failure keeps 503 when claimUncreatedUpload is ${claim}`, async (t) => {
+    const f = await setup(t);
+    f.flags.usage.push({ active: 0, bytes: 0 }, { active: 20, bytes: 0 });
+    f.flags.create = "throw";
+    f.flags.claim = claim;
+    await assert.rejects(
+      f.upload(),
+      (error) =>
+        error.code === "UNAVAILABLE" &&
+        error.status === 503 &&
+        error.uploadResource === undefined,
+    );
+    assert.equal(await f.rowCount(), 0);
+  });
 
 test("prior daily uploaded bytes do not block a new ordinary upload", async (t) => {
   const f = await setup(t);

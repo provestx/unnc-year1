@@ -32,10 +32,14 @@ export function uploadErrorMessage(
   if (error.code === "PDF_PASSWORD_REQUIRED")
     return "PDF 需要密码才能读取，文件尚未上传。请先在本机解锁，再选择解锁后的文件。";
   if (error.uploadResource) {
-    const label =
-      error.uploadResource.reason === "ACTIVE_INTAKES"
-        ? "待处理资料数量"
-        : "每日上传量";
+    if (error.uploadResource.reason === "ACTIVE_INTAKES") {
+      if (error.uploadResource.stage === "after_write_failure")
+        return "待处理资料较多，请先完成或移除队列中的资料。";
+      return resultUnconfirmed
+        ? "当前待处理资料数量校验拒绝了请求，上次上传结果仍未确认。请保留本页和错误编号，确认同一次上传结果。"
+        : "系统的待处理资料数量校验拒绝了本次上传。请保留错误编号以便核对计量。";
+    }
+    const label = "每日上传量";
     return error.uploadResource.stage === "preflight"
       ? resultUnconfirmed
         ? `当前${label}校验拒绝了请求，上次上传结果仍未确认。请保留本页和错误编号，确认同一次上传结果。`

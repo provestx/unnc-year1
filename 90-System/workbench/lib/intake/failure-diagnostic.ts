@@ -18,7 +18,8 @@ export const intakeFailureDiagnosticMessages: Record<
     "读取文件多次超过处理时间，尚未读入任何页，进度没有前进。可点重新处理从头再读，或拆分文件后重新上传。",
   parser_range: "文件分段读取未完成，可稍后继续处理。",
   parser_render: "页面图像未能生成，可稍后继续处理。",
-  parser_engine: "文件读取服务暂不可用，可稍后继续处理。",
+  parser_engine:
+    "页面渲染服务暂时不可用，可稍后点「继续读取」。",
   model_not_sent: "已确认本次请求未发送给模型。",
   source_unavailable:
     "暂时无法核对已上传的原件。请保留记录并更新状态，必要时重新选择文件上传。",

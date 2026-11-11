@@ -1790,7 +1790,9 @@ function OwnedIntakePanel({
                         failure.status === 403) ||
                         (failure.code === "USAGE_LIMIT" &&
                           failure.status === 429 &&
-                          failure.uploadResource?.stage === "preflight"))))
+                          (failure.uploadResource?.stage === "preflight" ||
+                            failure.uploadResource?.reason ===
+                              "ACTIVE_INTAKES")))))
                 )
                   setPendingUpload(null);
                 throw failure;
