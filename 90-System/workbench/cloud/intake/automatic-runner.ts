@@ -11,6 +11,7 @@ import {
   automaticIntent,
   recoverableSingleScan,
   restartableFailedAutomatic,
+  terminalAutomaticParseFailure,
 } from "./automatic-processing";
 import {
   ARCHIVE_MIN_WORK_WINDOW_MS,
@@ -235,33 +236,41 @@ async function runOneAutomaticUpload(
         repository.db,
         record.autoProcess?.lease,
       );
-      if (
-        (record.status.state === "failed" || job?.state === "failed") &&
-        !resumableTextParse(record)
-      ) {
-        const claimed = automaticClaim(
-          record,
-          new Date(),
-          fenceReady,
-          runner.until,
-          payloadLeaseLive,
-        );
-        if (claimed) {
-          claimed.autoProcess!.lease!.runnerToken = runner.token;
-          if (await repository.compareAutomatic(record, claimed, checks)) {
-            ownedToken = claimed.autoProcess!.lease!.token;
-            await finish(
-              claimed,
-              "failed",
-              record.status.failure?.code ?? "UNAVAILABLE",
-            );
+      if (terminalAutomaticParseFailure(record)) {
+        if (holdsLease(record)) {
+          await finish(
+            record,
+            "failed",
+            record.status.failure?.code ?? "UNAVAILABLE",
+          );
+        } else {
+          const claimed = automaticClaim(
+            record,
+            new Date(),
+            fenceReady,
+            runner.until,
+            payloadLeaseLive,
+          );
+          if (claimed) {
+            claimed.autoProcess!.lease!.runnerToken = runner.token;
+            if (await repository.compareAutomatic(record, claimed, checks)) {
+              ownedToken = claimed.autoProcess!.lease!.token;
+              await finish(
+                claimed,
+                "failed",
+                record.status.failure?.code ?? "UNAVAILABLE",
+              );
+            }
           }
         }
         break;
       }
       const parse =
         ["staged", "validating", "parsing"].includes(record.status.state) ||
-        resumableTextParse(record);
+        (resumableTextParse(record) &&
+          !["awaiting_confirmation", "committed", "cancelled"].includes(
+            record.status.state,
+          ));
       if (
         skipAutomaticModel(record) &&
         (!parse ||
@@ -502,8 +511,9 @@ async function runOneAutomaticUpload(
         break;
       }
       if (
-        (latest.status.state === "failed" || current?.state === "failed") &&
-        !resumableTextParse(latest)
+        latest.status.state === "failed" ||
+        current?.state === "failed" ||
+        terminalAutomaticParseFailure(latest)
       ) {
         await finish(
           latest,
@@ -514,7 +524,9 @@ async function runOneAutomaticUpload(
       }
       if (
         stage === "parse" &&
-        ["staged", "validating", "parsing"].includes(latest.status.state) &&
+        ["staged", "validating", "parsing", "failed"].includes(
+          latest.status.state,
+        ) &&
         latest.pages.length <= pagesBefore &&
         (latest.largePdfPreparation?.images.length ?? 0) <= visualsBefore
       ) {
@@ -580,7 +592,9 @@ async function runOneAutomaticUpload(
       }
       const canContinue =
         ["staged", "validating", "parsing"].includes(latest.status.state) ||
-        resumableTextParse(latest) ||
+        (latest.status.state !== "failed" &&
+          latest.status.state !== "awaiting_confirmation" &&
+          resumableTextParse(latest)) ||
         latest.status.modelJob?.state === "queued" ||
         (latest.status.modelJob?.state === "complete" &&
           latest.autoProcess?.generateExercises);

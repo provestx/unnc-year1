@@ -149,7 +149,11 @@ export function intakeRecordFacts(record: IntakeRecord) {
     record.status.failure &&
     record.failureDiagnostic?.revision === record.status.revision
       ? intakeFailureDiagnosticSchema.safeParse(record.failureDiagnostic.reason)
-      : null;
+      : record.status.state === "failed" &&
+          record.status.failure?.code === "INVALID_INPUT" &&
+          record.largePdfPreparation
+        ? { success: true as const, data: "parser_rejected" as const }
+        : null;
   const pageTextsOmitted =
     (record as IntakeRecord & { pageTextsOmitted?: boolean })
       .pageTextsOmitted === true;
@@ -204,6 +208,16 @@ export function intakeRecordFacts(record: IntakeRecord) {
         : {}),
   };
 }
+export function terminalAutomaticParseFailure(record: IntakeRecord): boolean {
+  if (
+    record.status.state !== "failed" &&
+    record.status.modelJob?.state !== "failed"
+  )
+    return false;
+  if (record.status.failure?.retryable === false) return true;
+  return !resumableTextParse(record);
+}
+
 export function restartableFailedAutomatic(record: IntakeRecord): boolean {
   if (record.autoProcess == null) return false;
   const intent = automaticIntent(record);
@@ -320,8 +334,7 @@ export function automaticQueueItem(
       ["queued", "running", "unknown"].includes(record.status.modelJob.state)
     )
       stage = "recognize";
-    else if (record.status.state === "awaiting_confirmation")
-      stage = "archive";
+    else if (record.status.state === "awaiting_confirmation") stage = "archive";
   }
   const facts = intakeRecordFacts(record);
   return uploadQueueItemSchema.parse({
