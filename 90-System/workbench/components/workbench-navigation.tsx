@@ -6,6 +6,8 @@ import {
   ListTodo,
   History,
   ChartNoAxesCombined,
+  Settings,
+  ShieldCheck,
 } from "lucide-react";
 import {
   SidebarMenuItem,
@@ -214,7 +216,8 @@ export function WorkbenchSettingsLink({
         if (onNavigate()) setOpenMobile(false);
       }}
     >
-      我的状态与设置
+      <Settings className="size-4" aria-hidden="true" />
+      <span>我的状态与设置</span>
     </a>
   );
 }
@@ -245,7 +248,8 @@ export function WorkbenchAdminLink({
         if (onNavigate()) setOpenMobile(false);
       }}
     >
-      网站管理
+      <ShieldCheck className="size-4" aria-hidden="true" />
+      <span>网站管理</span>
     </a>
   );
 }

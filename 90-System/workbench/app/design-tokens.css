@@ -1,30 +1,47 @@
-/* Shared academic palette; these are product design choices, not certified brand values. */
+/* Modern Academic Palette & Design Tokens */
 :root {
   --academic-primary: #1e3a8a;
   --academic-primary-hover: #172554;
-  --academic-interactive: #2851a3;
-  --academic-paper: #fcfbfa;
-  --academic-ink: #17233d;
-  --academic-muted: #5b6975;
-  --academic-ice: #f0f5ff;
+  --academic-interactive: #2563eb;
+  --academic-paper: #f8fafc;
+  --academic-ink: #0f172a;
+  --academic-muted: #64748b;
+  --academic-ice: #eff6ff;
   --academic-border: #e2e8f0;
-  --academic-ring: #4166b0;
-  --status-ddl: #be2444;
+  --academic-border-subtle: #f1f5f9;
+  --academic-ring: #3b82f6;
+
+  /* Modern Semantic Status Colors */
+  --status-ddl: #e11d48;
   --status-ddl-bg: #fff1f2;
-  --status-review: #08734f;
+  --status-review: #059669;
   --status-review-bg: #ecfdf5;
-  --status-practice: #2851a3;
-  --status-practice-bg: #f0f5ff;
+  --status-practice: #2563eb;
+  --status-practice-bg: #eff6ff;
+  --status-amber: #d97706;
+  --status-amber-bg: #fffbeb;
+
   --measure-reading: 68ch;
-  --shadow-paper: 0 1px 3px #17233d0d;
-  --shadow-floating: 0 12px 32px #17233d22;
+
+  /* Multi-tier Ambient Elevation & Soft Shadows */
+  --shadow-paper:
+    0 1px 2px 0 rgba(15, 23, 42, 0.04), 0 1px 3px 0 rgba(15, 23, 42, 0.02);
+  --shadow-card:
+    0 1px 3px 0 rgba(15, 23, 42, 0.05), 0 2px 6px -1px rgba(15, 23, 42, 0.03);
+  --shadow-card-hover:
+    0 4px 12px -2px rgba(15, 23, 42, 0.08),
+    0 2px 4px -2px rgba(15, 23, 42, 0.04);
+  --shadow-floating:
+    0 12px 32px -4px rgba(15, 23, 42, 0.12),
+    0 4px 12px -2px rgba(15, 23, 42, 0.06);
+
   --ui-text-min: 12px;
   --ui-button-size: 13px;
   --ui-card-radius: 12px;
   --ui-control-radius: 8px;
-  --ui-content-max: 1040px;
+  --ui-content-max: 1280px;
   --ui-form-max: 720px;
-  --ui-warning-text: #7a4a00;
-  --ui-danger: #b42318;
-  --ui-placeholder: #6b7280;
+  --ui-warning-text: #b45309;
+  --ui-danger: #dc2626;
+  --ui-placeholder: #94a3b8;
 }

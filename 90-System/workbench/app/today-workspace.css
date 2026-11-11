@@ -2,7 +2,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1.65fr) minmax(260px, 0.85fr);
   align-items: start;
-  gap: 30px 40px;
+  gap: 24px;
   min-width: 0;
   color: var(--foreground);
 }
@@ -15,6 +15,14 @@
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--card);
+  box-shadow: var(--shadow-card);
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+}
+.today-workspace .today-surface:hover {
+  border-color: #cbd5e1;
+  box-shadow: var(--shadow-card-hover);
 }
 .today-workspace .today-current-learning,
 .today-workspace .today-tasks {
@@ -76,11 +84,19 @@
 }
 .today-continuation {
   min-width: 0;
-  padding: clamp(22px, 2.5vw, 34px);
+  padding: clamp(20px, 2vw, 28px);
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--card);
+  box-shadow: var(--shadow-card);
   overflow-wrap: anywhere;
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+}
+.today-continuation:hover {
+  border-color: #cbd5e1;
+  box-shadow: var(--shadow-card-hover);
 }
 .today-continuation-meta {
   display: flex;
