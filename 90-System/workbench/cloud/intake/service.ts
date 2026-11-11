@@ -2218,6 +2218,28 @@ export class IntakeService implements IntakePort {
     )
       throw new IntakeError("UNAVAILABLE", 503);
     if (
+      previous.status.state === "failed" &&
+      (resumableTextParse(previous) ||
+        ["collecting", "ready"].includes(
+          previous.largePdfPreparation?.state ?? "",
+        ))
+    ) {
+      const resumed = this.next(previous, "validating");
+      resumed.workDeadline = null;
+      resumed.status.failure = null;
+      delete resumed.failureDiagnostic;
+      if (
+        !(await this.options.repository.change(
+          previous,
+          resumed,
+          undefined,
+          automaticChecks,
+        ))
+      )
+        return false;
+      previous = resumed;
+    }
+    if (
       previous.largePdfPreparation &&
       previous.status.state === "validating"
     ) {
@@ -2294,22 +2316,6 @@ export class IntakeService implements IntakePort {
           !previous.autoProcess ? requestOperation : undefined,
         );
       }
-    }
-    if (previous.status.state === "failed" && resumableTextParse(previous)) {
-      const resumed = this.next(previous, "validating");
-      resumed.workDeadline = null;
-      resumed.status.failure = null;
-      delete resumed.failureDiagnostic;
-      if (
-        !(await this.options.repository.change(
-          previous,
-          resumed,
-          undefined,
-          automaticChecks,
-        ))
-      )
-        return false;
-      previous = resumed;
     }
     if (
       previous.parseAttempts >= (this.options.maxAttempts || 3) &&
@@ -3118,7 +3124,45 @@ export class IntakeService implements IntakePort {
       return this.finishLargePdfPreparation(complete, checks);
     } catch (error) {
       const current = writer?.record ?? started;
-      return this.fail(current, error, checks);
+      if (
+        current.status.state === "parsing" &&
+        error instanceof IntakeError &&
+        error.retryable &&
+        (error.failureReason === "parser_timeout" ||
+          error.code === "UNAVAILABLE")
+      ) {
+        const pending = this.next(current);
+        pending.workDeadline = null;
+        pending.status.failure = null;
+        pending.failureDiagnostic = {
+          revision: pending.status.revision,
+          reason:
+            error.failureReason === "parser_timeout" ||
+            error.failureReason === "parser_render" ||
+            error.failureReason === "parser_engine" ||
+            error.failureReason === "parser_range"
+              ? error.failureReason
+              : "parser_timeout",
+        };
+        return this.options.repository.change(
+          current,
+          pending,
+          undefined,
+          checks,
+        );
+      }
+      const marked =
+        error instanceof IntakeError &&
+        error.code === "INVALID_INPUT" &&
+        !error.failureReason
+          ? new IntakeError(
+              "INVALID_INPUT",
+              error.status,
+              false,
+              error.status === 413 ? "parser_limit" : "parser_rejected",
+            )
+          : error;
+      return this.fail(current, marked, checks);
     } finally {
       controller.abort();
       if (this.controllers.get(started.status.intakeId) === controller)
