@@ -1,0 +1,479 @@
+@import "../study-atelier.css";
+
+.workspace.monitor-workspace {
+  max-width: 1400px;
+  padding-top: 24px;
+}
+.monitor-workspace .account-learning-banner {
+  display: block;
+  margin-bottom: 18px;
+  padding: 9px 14px;
+}
+.monitor-workspace .account-learning-banner p {
+  display: inline;
+  margin-left: 10px;
+}
+.monitor-workspace .page-heading {
+  margin-bottom: 18px;
+}
+.monitor-workspace .page-heading h1 {
+  font-size: clamp(28px, 4vw, 42px);
+}
+.course-monitor {
+  container-type: inline-size;
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.monitor-toolbar,
+.monitor-scope {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.monitor-toolbar {
+  justify-content: space-between;
+}
+.monitor-scope {
+  min-width: 0;
+  flex: 1;
+}
+.monitor-scope label,
+.monitor-scope span {
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+.monitor-scope select {
+  max-width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 14px;
+}
+.monitor-next {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 20px;
+  border-radius: var(--atelier-radius, 18px);
+  border: 1px solid var(--atelier-rule, var(--academic-border));
+  background: var(--atelier-inset, var(--academic-ice));
+  min-width: 0;
+}
+.course-monitor .review-due {
+  align-items: stretch;
+  flex-direction: column;
+}
+.course-monitor .review-due h2 {
+  margin: 4px 0 8px;
+  font-size: clamp(22px, 3vw, 26px);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  color: var(--academic-ink);
+}
+.course-monitor .review-due-progress {
+  margin: 0 0 12px;
+  color: var(--academic-muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.course-monitor .review-due-empty {
+  padding: 28px 16px;
+  text-align: center;
+  background: var(--atelier-inset, var(--academic-ice));
+  border-radius: var(--atelier-radius, 18px);
+}
+.course-monitor .review-due-empty h2 {
+  margin-bottom: 8px;
+}
+.course-monitor .review-due-next {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+.course-monitor .review-due-next a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--atelier-rule, var(--border));
+  background: var(--academic-primary);
+  color: #fff;
+  text-decoration: none;
+  font-weight: 650;
+}
+.course-monitor .review-due-next a:last-child {
+  background: transparent;
+  color: var(--academic-ink);
+}
+.monitor-next > div {
+  min-width: 0;
+}
+.monitor-next h2 {
+  margin: 4px 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+.monitor-next p {
+  margin: 4px 0;
+  font-size: 13px;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+.monitor-next button {
+  flex-shrink: 0;
+}
+.monitor-empty {
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl, 12px);
+  background: var(--card);
+  min-width: 0;
+}
+.monitor-empty p {
+  color: var(--muted-foreground);
+  font-size: 14px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.monitor-eyebrow {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+.course-monitor button {
+  min-height: 44px;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.course-monitor button:focus-visible,
+.monitor-scope select:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
+.monitor-unavailable {
+  padding: 12px;
+  background: #fff3e4;
+  border-radius: 8px;
+  font-size: 14px;
+}
+.course-monitor > button {
+  justify-self: start;
+}
+@container (max-width: 540px) {
+  .monitor-next {
+    align-items: stretch;
+    flex-direction: column;
+    padding: 14px;
+    gap: 8px;
+  }
+  .monitor-next h2 {
+    font-size: 17px;
+  }
+  .monitor-next button {
+    align-self: start;
+  }
+}
+@container (max-width: 420px) {
+  .monitor-toolbar {
+    gap: 8px;
+  }
+  .monitor-scope {
+    flex-basis: 100%;
+  }
+  .monitor-scope select {
+    flex: 1;
+    width: 180px;
+  }
+  .monitor-toolbar > button {
+    margin-left: auto;
+  }
+  .monitor-empty {
+    padding: 14px;
+  }
+}
+
+.monitor-next p:not(.monitor-eyebrow):not(.review-due-progress) {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.course-monitor .review-due .review-due-empty p,
+.course-monitor .review-due .monitor-review-copy p {
+  display: block;
+  -webkit-line-clamp: unset;
+  overflow: visible;
+}
+
+.monitor-next > div {
+  width: 100%;
+}
+.monitor-next .monitor-review-list {
+  display: grid;
+  gap: 12px;
+  list-style: none;
+  padding: 0;
+  margin: 12px 0;
+}
+.monitor-next .monitor-review-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 18px;
+  padding: 16px 16px 16px 18px;
+  border: 1px solid var(--atelier-rule, var(--academic-border));
+  border-left: var(--atelier-track, 3px solid var(--academic-primary));
+  border-radius: var(--atelier-radius, 16px);
+  background: var(--card, var(--academic-paper));
+  text-align: left;
+}
+.monitor-next .monitor-review-copy {
+  min-width: 0;
+}
+.monitor-next .monitor-review-copy h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+  line-height: 1.65;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.monitor-next .monitor-review-source {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: var(--academic-muted);
+}
+.monitor-next .monitor-review-meta {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--academic-muted);
+}
+.monitor-next .monitor-review-meta > * {
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: var(--academic-ice);
+}
+.monitor-next .monitor-review-start {
+  min-height: 44px;
+  min-width: 104px;
+  padding: 10px 14px;
+  border: 1px solid var(--academic-border);
+  border-radius: 8px;
+  background: var(--academic-primary);
+  color: white;
+}
+@media (max-width: 700px) {
+  .monitor-next .monitor-review-item {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    padding: 14px;
+  }
+  .monitor-next .monitor-review-start {
+    width: 100%;
+  }
+}
+
+.monitor-breadcrumb {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.monitor-breadcrumb button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mastery-overview {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  padding: 12px 4px;
+}
+.mastery-overview > div {
+  display: grid;
+  gap: 2px;
+  text-align: center;
+}
+.mastery-overview > div + div {
+  border-left: 1px solid var(--border);
+}
+.mastery-overview strong {
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+  color: var(--primary);
+}
+.mastery-overview span {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.mastery-table-wrap {
+  overflow-x: auto;
+  max-width: 100%;
+  min-width: 0;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+}
+.mastery-table {
+  width: 100%;
+  min-width: 860px;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.mastery-table th,
+.mastery-table td {
+  border-bottom: 1px solid var(--border);
+  padding: 8px;
+  vertical-align: top;
+  text-align: left;
+}
+.mastery-table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--card);
+  font-weight: 650;
+  color: var(--muted-foreground);
+}
+.mastery-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--primary);
+  font: inherit;
+  font-weight: 650;
+  text-align: left;
+  cursor: pointer;
+}
+.mastery-table small {
+  display: block;
+  color: var(--muted-foreground);
+}
+.mastery-cell {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 4px 6px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.mastery-cell > .control-icon {
+  grid-row: 1 / 3;
+  margin-top: 2px;
+}
+.mastery-cell-status {
+  grid-column: 2;
+  font-weight: 650;
+}
+.mastery-cell-numbers {
+  grid-column: 2;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}
+.mastery-bar {
+  display: block;
+  grid-column: 1 / -1;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--muted);
+  overflow: hidden;
+}
+.mastery-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--primary);
+}
+.mastery-table td[data-status="overdue"] .mastery-cell {
+  background: var(--status-ddl-bg);
+  color: var(--status-ddl);
+}
+.mastery-table td[data-status="today"] .mastery-cell {
+  background: var(--status-practice-bg);
+  color: var(--status-practice);
+}
+.mastery-table td[data-status="future"] .mastery-cell {
+  background: var(--status-review-bg);
+  color: var(--status-review);
+}
+.mastery-table td[data-status="done"] .mastery-cell {
+  background: var(--academic-ice);
+}
+.mastery-table tr[data-current="true"] th {
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+.mastery-retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  text-decoration: underline;
+  cursor: pointer;
+}
+@media (max-width: 720px) {
+  .mastery-dashboard,
+  .mastery-table-wrap {
+    overflow-x: hidden;
+  }
+  .mastery-overview {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .mastery-table {
+    min-width: 0;
+  }
+  .mastery-table thead {
+    display: none;
+  }
+  .mastery-table,
+  .mastery-table tbody,
+  .mastery-table tr,
+  .mastery-table th,
+  .mastery-table td {
+    display: block;
+    width: 100%;
+  }
+  .mastery-table tr {
+    padding: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .mastery-table td {
+    padding: 4px 0;
+  }
+  .mastery-table td::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 2px;
+    color: var(--muted-foreground);
+    font-weight: 650;
+  }
+}
