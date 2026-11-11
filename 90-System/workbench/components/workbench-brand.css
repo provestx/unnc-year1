@@ -1,10 +1,25 @@
 .paper-sidebar-header .workbench-brand {
   min-width: 0;
-  padding: 16px 12px 14px;
-  color: var(--sidebar-foreground);
-  font-family: "Microsoft YaHei", "微软雅黑", Arial, sans-serif;
-  font-size: 19px;
+  padding: 12px 10px;
+  color: var(--foreground);
+  font-family: var(--font-study-sans, system-ui, sans-serif);
+  font-size: 16px;
   font-weight: 700;
-  line-height: 1.4;
+  letter-spacing: -0.02em;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   white-space: nowrap;
+}
+
+.workbench-brand-icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--academic-primary, #1e3a8a);
+  color: #ffffff;
+  box-shadow: 0 2px 4px rgba(15, 23, 42, 0.12);
+  flex-shrink: 0;
 }

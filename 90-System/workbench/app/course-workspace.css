@@ -130,11 +130,22 @@
 .workspace .learning-page .course-card {
   min-width: 0;
   padding: 20px;
-  background: #fcfdfc;
+  background: var(--card, #ffffff);
+  border: 1px solid var(--border);
   border-radius: 12px;
+  box-shadow: var(--shadow-paper);
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease,
+    transform 150ms ease;
+}
+.workspace .learning-page .course-card:hover {
+  border-color: #cbd5e1;
+  box-shadow: var(--shadow-card);
+  transform: translateY(-1px);
 }
 .workspace .learning-page .course-card-head > span {
-  color: #527467;
+  color: var(--muted-foreground);
   font-size: 12px;
   font-weight: 500;
 }
@@ -146,9 +157,9 @@
   overflow-wrap: anywhere;
 }
 .workspace .learning-page .course-card.selected {
-  border-color: #6b9d85;
-  background: #f3f8f4;
-  box-shadow: 0 0 0 2px #dfece3;
+  border-color: var(--primary);
+  background: #eff6ff;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.2);
 }
 .workspace .learning-page .course-library .empty-state {
   padding: 22px 16px;
@@ -162,14 +173,14 @@
   max-width: none;
   margin: 0;
   padding: 28px;
-  box-shadow: 0 3px 16px #183c3004;
+  box-shadow: var(--shadow-card);
 }
 .workspace .learning-page .stage2-preview-notice {
   margin-bottom: 16px;
   padding: 10px 14px;
-  border: 1px solid #d9e5de;
+  border: 1px solid var(--border);
   border-radius: 10px;
-  background: #edf4f0;
+  background: var(--card);
   color: #476a58;
   font-size: 13px;
 }

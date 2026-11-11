@@ -12,23 +12,23 @@
   --card-foreground: var(--academic-ink);
   --primary: var(--academic-primary);
   --primary-foreground: #ffffff;
-  --secondary: #ecebe4;
-  --secondary-foreground: #364752;
-  --muted: #efeee8;
-  --muted-foreground: #5b6975;
+  --secondary: #f1f5f9;
+  --secondary-foreground: #0f172a;
+  --muted: #f8fafc;
+  --muted-foreground: #64748b;
   --accent: var(--academic-ice);
   --accent-foreground: var(--academic-primary);
   --border: var(--academic-border);
-  --input: #d8d8d2;
+  --input: #e2e8f0;
   --ring: var(--academic-ring);
-  --sidebar: var(--academic-paper);
-  --sidebar-foreground: #273138;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #334155;
   --sidebar-primary: var(--academic-primary);
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #e6ecf8;
-  --sidebar-accent-foreground: #2e519d;
-  --sidebar-border: #e1dfd6;
-  --sidebar-ring: #4166b0;
+  --sidebar-accent: #eff6ff;
+  --sidebar-accent-foreground: #1d4ed8;
+  --sidebar-border: #e2e8f0;
+  --sidebar-ring: #3b82f6;
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-study-sans);
@@ -230,10 +230,37 @@
     [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
   )
   .account-logout {
-  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
   margin-inline: 0;
-  padding-inline: 12px;
-  font-size: 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--muted-foreground);
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+
+:is(
+    .paper-workbench,
+    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
+  )
+  .account-logout:hover {
+  background: var(--sidebar-accent);
+  color: var(--sidebar-accent-foreground);
+}
+
+:is(
+    .paper-workbench,
+    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
+  )
+  .account-logout[aria-current="page"] {
+  background: var(--sidebar-accent);
+  color: var(--sidebar-accent-foreground);
+  font-weight: 500;
 }
 
 :is(
@@ -254,8 +281,9 @@
   > div {
   width: 32px;
   height: 32px;
-  background: #eaddc7;
-  color: var(--foreground);
+  background: #f1f5f9;
+  color: var(--primary);
+  border: 1px solid var(--border);
 }
 
 :is(
@@ -270,11 +298,12 @@
 }
 
 .paper-workbench .topbar {
-  min-height: 90px;
-  height: auto;
+  min-height: 60px;
+  height: 60px;
   gap: 16px;
-  padding: 20px clamp(24px, 3.2vw, 52px);
-  background: var(--background);
+  padding: 0 clamp(20px, 2.5vw, 40px);
+  background: #ffffff;
+  border-bottom: 1px solid var(--border);
 }
 
 .paper-workbench .topbar > div:first-child {

@@ -20,12 +20,34 @@
   flex-wrap: wrap;
   align-items: center;
 }
+.task-card-actions button,
+.task-card-actions [data-slot="button"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  height: 32px;
+  padding: 0 10px;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 500;
+  border-radius: 6px;
+  transition: all 0.15s ease-in-out;
+}
+.task-card-actions button svg,
+.task-card-actions [data-slot="button"] svg {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+}
 .task-controls {
-  padding: 14px 16px 12px;
+  padding: 16px 18px 14px;
   margin: 16px 0 20px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--card);
+  box-shadow: var(--shadow-paper);
 }
 .task-toolbar {
   display: flex;
@@ -81,10 +103,20 @@
   justify-content: space-between;
   gap: 16px;
   min-width: 0;
-  padding: 14px 16px;
-  border: 1px solid var(--border, #dbe3df);
+  padding: 14px 18px;
+  border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--card, #fff);
+  box-shadow: var(--shadow-paper);
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease,
+    transform 150ms ease;
+}
+.task-center-card:hover {
+  border-color: #cbd5e1;
+  box-shadow: var(--shadow-card);
+  transform: translateY(-1px);
 }
 .task-card-main {
   min-width: 0;
