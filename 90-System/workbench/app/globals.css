@@ -1680,6 +1680,9 @@ html[data-workbench-session-hidden]
 }
 .workspace .private-learning-panel button:not([data-slot]),
 .workspace .stage2-workspace > section:not(.intake-panel) > ul button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   min-height: 44px;
   max-width: 100%;
   padding: 9px 14px;

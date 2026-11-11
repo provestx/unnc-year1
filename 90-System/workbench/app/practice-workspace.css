@@ -5,21 +5,88 @@
   min-height: 44px;
 }
 .workspace .practice-page #personal-practice {
-  scroll-margin-top: 24px;
+  scroll-margin-top: 16px;
+}
+.workspace .practice-page .private-learning-panel {
+  margin-top: 12px;
+  padding: 16px 20px;
 }
 .workspace .practice-page .private-learning-panel > h3 {
-  margin-bottom: 12px;
-  font-size: 22px;
+  margin-bottom: 8px;
+  font-size: 19px;
+  font-weight: 600;
 }
 .workspace .practice-page .private-learning-panel .learning-quota {
   width: fit-content;
   max-width: 100%;
-  margin: 14px 0;
+  margin: 8px 0 12px;
+  padding: 10px 14px;
+  border-radius: 8px;
   font-variant-numeric: tabular-nums;
 }
+.workspace .practice-page .learning-quota button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  margin-top: 8px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--background, #fff);
+  color: var(--primary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.workspace .practice-page .learning-quota button:hover:not(:disabled) {
+  background: var(--accent);
+}
 .workspace .practice-page .private-learning-panel .learning-question-picker {
-  margin-top: 24px;
+  margin-top: 14px;
+  padding-top: 14px;
   background: #f7faf8;
+}
+.learning-round-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 10px 0 14px;
+}
+.learning-round-options > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 8px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card, #fff);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: all 0.15s ease-in-out;
+  cursor: pointer;
+}
+.learning-round-options > button:hover:not(:disabled) {
+  border-color: var(--primary);
+  background: var(--accent, #f0f4f2);
+  color: var(--primary);
+}
+.learning-round-options > button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.learning-round-options > button .control-icon {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
 }
 .workspace .practice-page .learning-question-picker > button:not(:disabled),
 .workspace .practice-page .learning-start-practice:not(:disabled) {
@@ -31,9 +98,25 @@
   position: sticky;
   bottom: 0;
   z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   width: 100%;
-  margin: 12px 0 8px;
-  padding: 10px 14px;
+  min-height: 44px;
+  margin: 10px 0 8px;
+  padding: 10px 18px;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+.workspace .practice-page .learning-start-practice .control-icon {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
 }
 .workspace .practice-page .learning-question-list {
   margin: 8px 0 0;
@@ -271,35 +354,40 @@
 }
 
 .workspace .practice-page .practice-material-picker {
-  display: grid;
-  gap: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
   max-width: var(--ui-content-max, 1040px);
-  margin-bottom: 20px;
-  padding: 20px;
+  margin-bottom: 12px;
+  padding: 12px 18px;
   border: 1px solid var(--border);
   border-radius: var(--ui-card-radius, 12px);
   background: var(--card);
   box-shadow: var(--shadow-paper);
 }
 .workspace .practice-page .practice-material-picker label {
-  display: grid;
-  gap: 7px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-size: 14px;
   font-weight: 500;
+  flex: 1 1 280px;
 }
 .workspace .practice-page .practice-material-picker select {
   flex: 1 1 200px;
   min-width: 0;
   width: 100%;
-  min-height: 44px;
-  padding: 10px 12px;
+  min-height: 38px;
+  padding: 8px 12px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: #f7faf8;
   font: inherit;
 }
 .workspace .practice-page .practice-material-picker p {
-  margin-top: 10px;
+  margin: 0;
   color: var(--muted-foreground);
   font-size: 13px;
 }
@@ -308,13 +396,23 @@
   margin: 0;
   color: var(--foreground);
   font-size: 14px;
-  line-height: 1.6;
+  line-height: 1.5;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 .workspace .practice-page .practice-current-source button {
-  min-height: 44px;
-  padding: 0 4px;
-  border: 0;
-  background: transparent;
+  min-height: 32px;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--background, #fff);
   color: var(--primary);
   font: inherit;
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
 }

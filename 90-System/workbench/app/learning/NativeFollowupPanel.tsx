@@ -1081,11 +1081,7 @@ function BoundFollowupPanel({
       pending
     )
       return;
-    if (
-      followupBasis &&
-      (!context || context.state === "loading")
-    )
-      return;
+    if (followupBasis && (!context || context.state === "loading")) return;
     requested.current = request;
     void Promise.resolve().then(() => loadSession(practiceSessionId));
   });
@@ -1520,7 +1516,7 @@ function BoundFollowupPanel({
       : "";
   const metadata = (
     <div className="followup-meta">
-      <details className="followup-help" open>
+      <details className="followup-help">
         <DisclosureSummary>检查方式与隐私说明</DisclosureSummary>
         <p>
           追问保留原答与补答。点击检查会将已保存的作答交给

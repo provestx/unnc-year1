@@ -1522,7 +1522,7 @@ function BoundUnderstanding({
             </p>
           )}
           {session && (
-            <details className="understanding-used-source" open>
+            <details className="understanding-used-source">
               <DisclosureSummary>本次使用的资料原文</DisclosureSummary>
               <p>
                 {materialName ?? "当前课程资料"} ·

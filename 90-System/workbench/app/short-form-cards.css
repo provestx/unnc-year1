@@ -30,23 +30,82 @@
 }
 .course-manage-dialog {
   display: grid;
-  gap: 12px;
+  gap: 16px;
 }
 /* Plain dialog buttons pair a ControlIcon with their label. Tailwind's
    preflight makes svg display:block, so without a flex row the icon sits
    above the text instead of beside it. */
-.course-manage-dialog button:not([data-slot]),
+.course-manage-dialog button,
+.course-manage-dialog [data-slot="button"],
 .course-create-dialog .course-creator button:not([data-slot]) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-height: 44px;
+  gap: 8px;
+  min-height: 40px;
+  white-space: nowrap;
 }
 .course-manage-dialog label,
 .course-manage-dialog fieldset {
   display: grid;
   gap: 6px;
+}
+.course-manage-dialog fieldset {
+  margin: 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card, #fff);
+  gap: 12px;
+}
+.course-manage-dialog legend {
+  padding: 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--foreground);
+}
+.course-manage-dialog select,
+.course-manage-dialog input {
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--input, #dbe3df);
+  border-radius: 8px;
+  background: var(--background, #fff);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 14px;
+  box-sizing: border-box;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.course-manage-dialog select:focus-visible,
+.course-manage-dialog input:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.course-manage-dialog .course-manage-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.course-manage-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+}
+.course-manage-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
 }
 .course-create-dialog [data-slot="dialog-title"],
 .course-manage-dialog [data-slot="dialog-title"],

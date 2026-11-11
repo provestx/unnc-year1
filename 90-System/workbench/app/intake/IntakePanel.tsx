@@ -1133,9 +1133,7 @@ function OwnedIntakePanel({
       </p>
       {recognitionNeedsReview && (
         <div className="intake-notice" role="status">
-          <p>
-            解析完成！请核对课件信息后保存入库。
-          </p>
+          <p>解析完成！请核对课件信息后保存入库。</p>
           {(status.draft?.value.recallQuestions?.length ?? 0) > 0 && (
             <p>
               已保留 {status.draft!.value.recallQuestions!.length}{" "}
@@ -1974,7 +1972,9 @@ function OwnedIntakePanel({
           !(
             pendingUpload?.autoProcess?.generateExercises ?? uploadExercises
           ) ? (
-            <>仅保存原件，不调用识别模型。内容仅本人可见，管理员查看会留记录。</>
+            <>
+              仅保存原件，不调用识别模型。内容仅本人可见，管理员查看会留记录。
+            </>
           ) : (
             <>
               交由 <ModelProviderName />{" "}
@@ -1984,7 +1984,7 @@ function OwnedIntakePanel({
         </p>
       )}
       {!status && !intakeId && canUpload && (
-        <details className="intake-help upload-entry-details" open>
+        <details className="intake-help upload-entry-details">
           <DisclosureSummary>文件限制与隐私</DisclosureSummary>
           <p>
             {queueUploads || background.available
@@ -2241,7 +2241,7 @@ function OwnedIntakePanel({
             )}
           </div>
           {session.retainedEdits && (
-            <details className="intake-notice" open>
+            <details className="intake-notice">
               <DisclosureSummary>上一轮编辑副本（只读）</DisclosureSummary>
               <p>
                 已保留旧编辑。新解析或新草稿需要重新核对；旧任务编号和依据不会自动套入。
@@ -2319,7 +2319,10 @@ function OwnedIntakePanel({
                     </select>
                   </label>
                   {compactReview ? (
-                    <details className="intake-review-info intake-wide intake-academic-details" open>
+                    <details
+                      className="intake-review-info intake-wide intake-academic-details"
+                      open
+                    >
                       <DisclosureSummary>学年、学期与教学周</DisclosureSummary>
                       <div className="intake-fields">{academicFields}</div>
                     </details>
@@ -2338,8 +2341,10 @@ function OwnedIntakePanel({
               )}
               {draft.warnings.length > 0 &&
                 (compactReview ? (
-                  <details className="intake-review-info" open>
-                    <DisclosureSummary>识别提示 · {draft.warnings.length} 条</DisclosureSummary>
+                  <details className="intake-review-info">
+                    <DisclosureSummary>
+                      识别提示 · {draft.warnings.length} 条
+                    </DisclosureSummary>
                     <ul className="intake-warnings">
                       {draft.warnings.map((warning, index) => (
                         <li key={index}>{warning}</li>
@@ -2560,7 +2565,7 @@ function OwnedIntakePanel({
 
 function Evidence({ evidence }: { evidence: Classification["evidence"] }) {
   return (
-    <details className="intake-evidence" open>
+    <details className="intake-evidence">
       <DisclosureSummary>查看材料依据</DisclosureSummary>
       {evidence.map((source, index) => (
         <blockquote key={index}>

@@ -79,7 +79,7 @@ export function PdfAnnotations(
   )
     return null;
   return (
-    <details className="intake-notice" open>
+    <details className="intake-notice">
       <DisclosureSummary>PDF 批注与手写标记</DisclosureSummary>
       <p>以下文字来自 PDF 批注，不是讲义正文，也未用于生成题目。</p>
       {annotations.entries.length > 0 && (
