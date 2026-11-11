@@ -547,6 +547,73 @@ test("stall timeout with a checkpoint exposes read pages, not UNAVAILABLE", asyn
   assert.equal(failed.pages.length, 2);
 });
 
+test("resume after PARSER_TIMEOUT without largePdfPreparation is scheduled again", async (t) => {
+  const f = await setup(t, "SQLite", { parseNoop: true });
+  const uploaded = await f.upload(true);
+  const record = await f.repository.load(uploaded.intakeId);
+  record.pages = [
+    { page: 1, text: "p1", unit: "page" },
+    { page: 2, text: "p2", unit: "page" },
+  ];
+  record.textParse = {
+    version: 1,
+    originalSha256: record.original.serverSha256,
+    totalPages: 40,
+  };
+  record.status.document = {
+    mediaType: "application/pdf",
+    sourceUnit: "page",
+    unitCount: 40,
+  };
+  await f.persist(record);
+  await f.run(
+    "INSERT INTO workbench_snapshot(id,payload) VALUES(?,?)",
+    `automatic-upload-backoff:v1:${record.status.intakeId}`,
+    JSON.stringify({
+      schemaVersion: "automatic-upload-backoff-v1",
+      stalls: 5,
+      until: new Date(Date.now() - 1000).toISOString(),
+    }),
+  );
+  await f.runAutomatic();
+  const failed = await f.repository.load(uploaded.intakeId);
+  assert.equal(failed.status.state, "failed");
+  assert.equal(failed.autoProcess.errorCode, "PARSER_TIMEOUT");
+  assert.equal(failed.largePdfPreparation, undefined);
+  assert.equal(
+    (await f.repository.automaticCandidates(new Date())).some(
+      (candidate) => candidate.status.intakeId === uploaded.intakeId,
+    ),
+    false,
+  );
+  const resume = await f.call(ALICE, "/intake/resume", {
+    method: "POST",
+    input: {
+      contractVersion: "unnc-stage2-v1",
+      operationId: crypto.randomUUID(),
+      intakeId: failed.status.intakeId,
+      expectedRevision: failed.status.revision,
+    },
+  });
+  assert.equal(resume.status, 200, await resume.clone().text());
+  const queued = await f.repository.load(uploaded.intakeId);
+  assert.equal(queued.status.state, "validating");
+  assert.equal(queued.autoProcess.state, "queued");
+  assert.equal(queued.autoProcess.errorCode, null);
+  assert.equal(queued.largePdfPreparation, undefined);
+  assert.equal(f.api.terminalAutomaticParseFailure(queued), false);
+  assert.equal(
+    (await f.repository.automaticCandidates(new Date())).some(
+      (candidate) => candidate.status.intakeId === uploaded.intakeId,
+    ),
+    true,
+  );
+  await f.runAutomatic();
+  const after = await f.repository.load(uploaded.intakeId);
+  assert.notEqual(after.autoProcess.errorCode, "PARSER_TIMEOUT");
+  assert.notEqual(after.status.state, "failed");
+});
+
 test("completed parse waiting for recognize is not labeled unread text", async (t) => {
   const f = await setup(t, "SQLite");
   const uploaded = await f.upload(true);

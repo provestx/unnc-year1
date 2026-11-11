@@ -58,7 +58,7 @@ export function createBrowserRunRangeRenderers<Binding>(
       })
       .catch((error: unknown) => {
         if (error instanceof IntakeError) throw error;
-        throw new IntakeError("UNAVAILABLE", 503, true);
+        throw new IntakeError("UNAVAILABLE", 503, true, "parser_engine");
       });
     let browser: Browser;
     try {

@@ -145,6 +145,11 @@ test("failed parse notes name read pages instead of a generic unavailable code",
     /重新处理/,
   );
   assert.doesNotMatch(describeIntakeFailure("parser_timeout"), /UNAVAILABLE/);
+  assert.match(
+    describeIntakeFailure("parser_engine"),
+    /页面渲染服务暂时不可用/,
+  );
+  assert.match(describeIntakeFailure("parser_engine"), /继续读取/);
 });
 
 test("failed queue notes name saved parse pages instead of hiding them", () => {
