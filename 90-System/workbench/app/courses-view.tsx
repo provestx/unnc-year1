@@ -446,7 +446,7 @@ export function CoursesView({
             </div>
           )}
           {onProcessing && (
-            <Button variant="outline" onClick={onProcessing}>
+            <Button type="button" variant="outline" onClick={onProcessing}>
               <ListTodo size={16} aria-hidden="true" />
               处理队列
             </Button>

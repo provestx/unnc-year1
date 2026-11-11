@@ -76,9 +76,12 @@
   color: #77988a;
 }
 .workspace .learning-page .course-create-disclosure {
-  margin-bottom: 20px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
 }
 .workspace .learning-page .course-create-disclosure > summary {
   display: flex;
@@ -414,9 +417,13 @@
   font-size: 20px;
   line-height: 1.3;
 }
+.course-toolbar-row .course-create-disclosure,
 .workspace .learning-page .course-browser-toolbar .course-create-disclosure {
+  display: inline-flex;
+  align-items: center;
   margin: 0;
   border: 0;
+  padding: 0;
 }
 .course-switcher {
   display: flex;
