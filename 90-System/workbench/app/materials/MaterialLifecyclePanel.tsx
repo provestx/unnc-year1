@@ -630,7 +630,7 @@ function BoundMaterialLifecyclePanel({
                   className="material-delete-lock"
                 />
               )}
-              {compact ? "删除资料" : "删除此资料"}
+              删除此资料
             </Button>
           ) : current?.state === "withdrawn" ? (
             <div>

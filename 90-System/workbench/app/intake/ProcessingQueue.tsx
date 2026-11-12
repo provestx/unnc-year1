@@ -714,6 +714,58 @@ export function ProcessingQueue({
       else delete next[intakeId];
       return next;
     });
+  const openOriginal = async (item: UploadQueueItem) => {
+    const target = window.open("", "_blank");
+    try {
+      if (item.materialVersionId) {
+        const response = await fetch(
+          "/api/local/v2/materials/preview?materialVersionId=" +
+            encodeURIComponent(item.materialVersionId),
+          { credentials: "same-origin", cache: "no-store" },
+        );
+        if (response.ok) {
+          const data = (await response.json()) as {
+            personalOriginal?: { originalId?: string };
+          };
+          if (data.personalOriginal?.originalId) {
+            const href =
+              "/api/local/v2/materials/original?originalId=" +
+              encodeURIComponent(data.personalOriginal.originalId);
+            if (target) {
+              target.location.href = href;
+            } else {
+              const link = document.createElement("a");
+              link.href = href;
+              link.target = "_blank";
+              link.rel = "noopener noreferrer";
+              link.click();
+            }
+            return;
+          }
+        }
+      }
+      const status = await client.status(item.intakeId);
+      if (status.receipt?.originalId) {
+        const href =
+          "/api/local/v2/materials/original?originalId=" +
+          encodeURIComponent(status.receipt.originalId);
+        if (target) {
+          target.location.href = href;
+        } else {
+          const link = document.createElement("a");
+          link.href = href;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          link.click();
+        }
+        return;
+      }
+      throw new Error("Original file not available");
+    } catch {
+      target?.close();
+      setError("原件暂时无法打开，请稍后重试。");
+    }
+  };
   const confirmOriginal = async (item: UploadQueueItem) => {
     if (!canConfirm || rowBusy[item.intakeId] || item.generateExercises) return;
     beginPending(() => {
@@ -1367,7 +1419,7 @@ export function ProcessingQueue({
                   key={group.id}
                   className="processing-group"
                   data-group={group.id}
-                  open={group.id === "active" ? activeGroupOpen : undefined}
+                  open={group.id === "active" ? activeGroupOpen : true}
                   onToggle={
                     group.id === "active"
                       ? (event) =>
@@ -1435,45 +1487,17 @@ export function ProcessingQueue({
                               <BookOpen size={12} aria-hidden="true" />
                               <span>课程：{queueCourseCaption(courses, item)}</span>
                             </span>
-                          </p>
-                          {item.state === "archived" &&
-                            !(
-                              item.reviewRequired && item.generateExercises
-                            ) && (
-                              <p className="processing-compact-line">
-                                已归档 ·{" "}
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  disabled={!item.materialVersionId}
-                                  onClick={() =>
-                                    onCourses(
-                                      item.courseId,
-                                      item.materialVersionId ?? undefined,
-                                    )
-                                  }
-                                >
-                                  <ControlIcon icon={BookOpen} />
-                                  查看这份课程资料
-                                </Button>
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={(event) =>
-                                    openReview(
-                                      item.intakeId,
-                                      event.currentTarget,
-                                      true,
-                                      true,
-                                      "committed",
-                                    )
-                                  }
-                                >
-                                  <ControlIcon icon={FileText} />
-                                  查看原件
-                                </Button>
-                              </p>
+                            <span className="processing-meta-sep" aria-hidden="true">·</span>
+                            <time dateTime={item.uploadedAt}>
+                              {date(item.uploadedAt)} 上传
+                            </time>
+                            {item.state === "archived" && queueArchivedQuestionNote(item) && (
+                              <>
+                                <span className="processing-meta-sep" aria-hidden="true">·</span>
+                                <span>{queueArchivedQuestionNote(item)}</span>
+                              </>
                             )}
+                          </p>
                           {!(
                             item.state === "archived" &&
                             !(item.reviewRequired && item.generateExercises)
@@ -1804,9 +1828,7 @@ export function ProcessingQueue({
                               </p>
                             )}
                           <QueueItemDetails
-                            initialOpen={
-                              !detailsClosed.current.has(item.intakeId)
-                            }
+                            initialOpen={detailsOpen.current.has(item.intakeId)}
                             onToggle={(open) => {
                               if (open) {
                                 detailsOpen.current.add(item.intakeId);
@@ -1824,55 +1846,23 @@ export function ProcessingQueue({
                                   ? "资料详情与恢复"
                                   : "处理详情"}
                             </DisclosureSummary>
-                            <div className="processing-meta">
-                              <span>
-                                {item.generateExercises ? (
-                                  <>
-                                    <Sparkles size={14} aria-hidden="true" />
-                                    上传时选择生成练习题
-                                  </>
-                                ) : (
-                                  "上传时未选择生成练习题"
-                                )}
-                              </span>
-                              <time dateTime={item.uploadedAt}>
-                                {date(item.uploadedAt)} 上传
-                              </time>
-                            </div>
-                            {item.state === "archived" &&
-                              !(
-                                item.reviewRequired && item.generateExercises
-                              ) && (
-                                <div className="processing-details-meta-grid">
-                                  <div className="processing-details-meta-item">
-                                    <span className="processing-details-meta-label">
-                                      关联课程：
-                                    </span>
-                                    <span className="processing-details-meta-val">
-                                      {queueCourseCaption(courses, item)}
-                                    </span>
-                                  </div>
-                                  <div className="processing-details-meta-item">
-                                    <span className="processing-details-meta-label">
-                                      归档状态：
-                                    </span>
-                                    <span className="processing-details-meta-val">
-                                      {queueArchivedQuestionNote(item) ??
-                                        "资料已归档。"}
-                                    </span>
-                                  </div>
-                                  {item.reviewRequired && (
-                                    <div className="processing-details-meta-item">
-                                      <span className="processing-details-meta-label">
-                                        原件归档：
-                                      </span>
-                                      <span className="processing-details-meta-val">
-                                        原件已按提交时的课程归档，可查看详情与原件。
-                                      </span>
-                                    </div>
+                            {item.state !== "archived" && (
+                              <div className="processing-meta">
+                                <span>
+                                  {item.generateExercises ? (
+                                    <>
+                                      <Sparkles size={14} aria-hidden="true" />
+                                      上传时选择生成练习题
+                                    </>
+                                  ) : (
+                                    "上传时未选择生成练习题"
                                   )}
-                                </div>
-                              )}
+                                </span>
+                                <time dateTime={item.uploadedAt}>
+                                  {date(item.uploadedAt)} 上传
+                                </time>
+                              </div>
+                            )}
                             {item.state === "needs_review" && (
                               <>
                                 <p>
@@ -1899,6 +1889,26 @@ export function ProcessingQueue({
                                   item.reviewRequired && item.generateExercises
                                 ) && (
                                   <>
+                                    <Button
+                                      variant="outline"
+                                      disabled={!item.materialVersionId}
+                                      onClick={() =>
+                                        onCourses(
+                                          item.courseId,
+                                          item.materialVersionId ?? undefined,
+                                        )
+                                      }
+                                    >
+                                      <ControlIcon icon={BookOpen} />
+                                      查看这份课程资料
+                                    </Button>
+                                    <Button
+                                      variant="outline"
+                                      onClick={() => void openOriginal(item)}
+                                    >
+                                      <ControlIcon icon={FileText} />
+                                      查看原件
+                                    </Button>
                                     <ArchivedPracticeButton
                                       accountId={
                                         principal.kind === "account"
@@ -1915,19 +1925,6 @@ export function ProcessingQueue({
                                       revision={item.updatedAt}
                                       onPractice={onPractice}
                                     />
-                                    <Button
-                                      variant="outline"
-                                      disabled={!item.materialVersionId}
-                                      onClick={() =>
-                                        onCourses(
-                                          item.courseId,
-                                          item.materialVersionId ?? undefined,
-                                        )
-                                      }
-                                    >
-                                      <ControlIcon icon={BookOpen} />
-                                      查看这份课程资料
-                                    </Button>
                                   </>
                                 )}
                               {item.materialVersionId &&
@@ -1947,7 +1944,11 @@ export function ProcessingQueue({
                                           "资料操作尚未核对。切换会离开本次操作，是否继续？",
                                         )
                                       )
-                                        setManaged(item);
+                                        setManaged((current) =>
+                                          current?.intakeId === item.intakeId
+                                            ? null
+                                            : item,
+                                        );
                                     }}
                                   >
                                     <ControlIcon

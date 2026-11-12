@@ -201,11 +201,17 @@
 }
 .processing-course {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  gap: 8px;
   margin: 4px 0 6px;
-  color: var(--primary);
+  color: var(--muted-foreground);
   font-size: 13px;
   overflow-wrap: anywhere;
+}
+.processing-meta-sep {
+  color: var(--muted-foreground);
+  opacity: 0.5;
 }
 .processing-course-badge {
   display: inline-flex;
