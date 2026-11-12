@@ -244,8 +244,10 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   f.source(initial, aliceId);
   await page.getByRole("button", { name: "填满缓存" }).click();
   await page.getByRole("button", { name: "回到资料" }).click();
-  if ((await page.getByLabel("针对当前资料的问题").count()) === 0)
-    await page.getByRole("button", { name: "帮我理解", exact: true }).click();
+  const toggle = page.getByRole("button", { name: "帮我理解", exact: true });
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") {
+    await toggle.click();
+  }
   await page.getByLabel("针对当前资料的问题").waitFor();
   assert.equal(
     await page.getByLabel("针对当前资料的问题").inputValue(),

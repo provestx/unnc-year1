@@ -2,6 +2,8 @@
 
 import { useRetainedOperation } from "./use-retained-state";
 
+const MAX_DRAFT_ENTRIES = 80;
+
 type Entry = { text: string; saved: string; revision: number };
 export class UnderstandingDrafts {
   readonly entries = new Map<string, Entry>();
@@ -12,9 +14,19 @@ export class UnderstandingDrafts {
   notify() {
     if (!this.disposed) this.listeners.forEach((listener) => listener());
   }
+  private pruneIfOversized() {
+    if (this.entries.size <= MAX_DRAFT_ENTRIES) return;
+    for (const [key, entry] of this.entries) {
+      if (this.entries.size <= MAX_DRAFT_ENTRIES) break;
+      if (!entry.text || entry.text === entry.saved) {
+        this.entries.delete(key);
+      }
+    }
+  }
   set(key: string, text: string, saved: string) {
     if (this.disposed) return;
     this.entries.set(key, { text, saved, revision: ++this.revision });
+    this.pruneIfOversized();
     this.notify();
   }
   confirm(key: string, text: string) {
