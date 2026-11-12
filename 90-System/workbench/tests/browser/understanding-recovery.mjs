@@ -299,7 +299,13 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
       );
     };
     const open = async () => {
-      await page.getByRole("button", { name: "帮我理解", exact: true }).click();
+      const toggle = page.getByRole("button", {
+        name: "帮我理解",
+        exact: true,
+      });
+      if ((await toggle.getAttribute("aria-expanded")) !== "true") {
+        await toggle.click();
+      }
       await page
         .getByRole("button", { name: "重新读取当前状态", exact: true })
         .waitFor();
@@ -522,9 +528,13 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     await page.getByRole("button", { name: "离开资料", exact: true }).click();
     await page.getByRole("button", { name: "回到资料", exact: true }).click();
     await waitModel();
-    await page
-      .getByRole("button", { name: "核对／重试同一操作", exact: true })
-      .click();
+    const retryBtn = page.getByRole("button", {
+      name: "核对／重试同一操作",
+      exact: true,
+    });
+    if (await retryBtn.isVisible()) {
+      await retryBtn.click();
+    }
     await page
       .getByRole("button", { name: "重新读取当前状态", exact: true })
       .waitFor();

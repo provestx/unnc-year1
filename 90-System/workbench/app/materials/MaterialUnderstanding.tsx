@@ -663,8 +663,13 @@ function BoundUnderstanding({
         // Recover only a confirmed server session. Navigation never replays a
         // paid request; queued/running/unknown jobs are read-only until settled.
         const pointer = draft.sessionId ?? scope.session?.sessionId;
+        const hasUncommittedLocalDraft = Boolean(
+          checkDrafts.entries.get(questionKey) &&
+            checkDrafts.entries.get(questionKey)!.text !==
+              checkDrafts.entries.get(questionKey)!.saved,
+        );
         const history =
-          pointer || draft.newQuestion || draft.question.trim() || draft.excerpt
+          pointer || (hasUncommittedLocalDraft && (draft.newQuestion || draft.question.trim() || draft.excerpt))
             ? null
             : await readClient.history(true);
         const id =
@@ -1436,6 +1441,7 @@ function BoundUnderstanding({
                     <textarea
                       aria-label="保留的资料问题"
                       value={draft.question}
+                      placeholder="对选中的课件内容有疑问？在这里输入……"
                       onChange={(event) =>
                         setField({ question: event.target.value })
                       }
@@ -1721,7 +1727,7 @@ function BoundUnderstanding({
                   value={draft.question}
                   maxLength={2000}
                   disabled={locked}
-                  placeholder="对选中的课件内容有疑问？在这里输入，AI 将为你解答……"
+                  placeholder="对选中的课件内容有疑问？在这里输入，AI 将为你解答…… (可按 ⌘Enter / Ctrl+Enter 快捷发送)"
                   onChange={(event) =>
                     setField({ question: event.target.value })
                   }
@@ -1744,7 +1750,12 @@ function BoundUnderstanding({
               </p>
               {followupContext && (
                 <details>
-                  <DisclosureSummary>上次问答摘要</DisclosureSummary>
+                  <DisclosureSummary>
+                    上次问答摘要
+                    {followupContext.thread.length > 1
+                      ? `（共带上 ${followupContext.thread.length} 轮问答）`
+                      : ""}
+                  </DisclosureSummary>
                   <p>上次问题摘要：{followupContext.previousQuestion}</p>
                   <p>上次讲解摘要：{followupContext.previousExplanation}</p>
                   {followupContext.thread.length > 1 && (
@@ -1829,7 +1840,7 @@ function BoundUnderstanding({
                   maxLength={1000}
                   disabled={locked}
                   value={followup}
-                  placeholder="对选中的课件内容有疑问？在这里输入，AI 将为你解答……"
+                  placeholder="针对刚才的解答还有哪里不清楚？继续在此追问…… (可按 ⌘Enter / Ctrl+Enter 快捷发送)"
                   onChange={(event) =>
                     checkDrafts.set(followupKey, event.target.value, "")
                   }
@@ -1897,6 +1908,7 @@ function BoundUnderstanding({
                   value={answer}
                   maxLength={8000}
                   disabled={locked}
+                  placeholder="尝试用自己的话写下你的理解…… (可按 ⌘Enter / Ctrl+Enter 快捷提交)"
                   onChange={(event) =>
                     checkDrafts.set(
                       checkKey,

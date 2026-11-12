@@ -20,7 +20,7 @@
   font-size: 14px;
 }
 .understanding-content {
-  max-width: min(760px, 100%);
+  max-width: min(940px, 100%);
   padding-block: 8px 24px;
   line-height: 1.65;
 }
@@ -106,12 +106,22 @@
 .understanding-content select {
   width: 100%;
   min-height: 48px;
-  padding: 12px;
+  padding: 12px 14px;
   border: 1px solid var(--border, #dce6df);
-  border-radius: 8px;
+  border-radius: var(--ui-control-radius, 10px);
   font: inherit;
   background: var(--background, white);
   color: inherit;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.understanding-content textarea:focus-visible,
+.understanding-content select:focus-visible {
+  outline: none;
+  border-color: var(--primary, #1e3a8a);
+  box-shadow: 0 0 0 3px var(--ring, rgba(30, 58, 138, 0.15));
+}
+.understanding-content select {
+  cursor: pointer;
 }
 .understanding-content textarea {
   min-height: 110px;
@@ -119,8 +129,11 @@
 }
 .understanding-source {
   margin-block: 16px;
-  padding-left: 16px;
-  border-left: 3px solid var(--border, #dce6df);
+  padding: 14px 16px;
+  border-radius: var(--ui-card-radius, 10px);
+  background: var(--muted-bg, rgba(0, 0, 0, 0.015));
+  border: 1px solid var(--border, #dce6df);
+  border-left: 3px solid var(--academic-primary, var(--primary));
 }
 .material-understanding [aria-label="资料原文"] {
   max-height: 18rem;
