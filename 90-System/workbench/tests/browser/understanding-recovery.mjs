@@ -388,7 +388,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
       .waitFor();
     await start(false);
     await page
-      .getByText("本次辅助检查通过；这不代表无提示独立检测通过。", {
+      .getByText("辅助检查通过（有讲解辅助，不计入掌握情况的检测）。", {
         exact: true,
       })
       .waitFor();
@@ -405,7 +405,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     await page.getByRole("button", { name: "回到资料", exact: true }).click();
     await waitModel();
     await page
-      .getByText("本次辅助检查通过；这不代表无提示独立检测通过。", {
+      .getByText("辅助检查通过（有讲解辅助，不计入掌握情况的检测）。", {
         exact: true,
       })
       .waitFor();
@@ -413,7 +413,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     await open();
     await waitModel();
     await page
-      .getByText("本次辅助检查通过；这不代表无提示独立检测通过。", {
+      .getByText("辅助检查通过（有讲解辅助，不计入掌握情况的检测）。", {
         exact: true,
       })
       .waitFor();

@@ -864,6 +864,7 @@ test("ten rows per page, boundary controls, retained page and immediate fixed mo
         "练习本资料",
         "去精细追问",
         "查看相关练习记录",
+        "帮我理解",
         "生成练习题",
       ],
     );

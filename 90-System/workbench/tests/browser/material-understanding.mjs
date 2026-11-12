@@ -505,6 +505,12 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     .waitFor();
   assert.match(await page.getByLabel("资料原文").innerText(), /第 3 张幻灯片/);
   assert.equal(await page.getByRole("link", { name: "查看原资料" }).count(), 1);
+  await page
+    .getByText(
+      "本次讲解占 1 次练习额度；随后做理解检查再占 1 次。每次追问另占 1 次。",
+      { exact: true },
+    )
+    .waitFor();
   await page.getByRole("button", { name: "生成合成讲解" }).click();
   await page
     .getByRole("alert")
@@ -524,6 +530,14 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   await page.getByRole("button", { name: "离开资料" }).click();
   await page.getByRole("button", { name: "回到资料" }).click();
   await page.getByLabel("AI解释", { exact: true }).waitFor();
+  await page
+    .getByText("每次追问占 1 次练习额度，将结合当前上下文继续深入解答。", {
+      exact: true,
+    })
+    .waitFor();
+  await page
+    .getByText("提交检查占 1 次练习额度。", { exact: true })
+    .waitFor();
   const usedSource = page.locator(".understanding-used-source");
   assert.match(await usedSource.innerText(), /选中的文字/);
   assert.equal(
@@ -567,7 +581,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   await page.getByLabel("理解检查答案").fill("The constant stays fixed.");
   await page.getByRole("button", { name: "保存并检查我的理解" }).click();
   await page
-    .getByText("本次辅助检查通过；这不代表无提示独立检测通过。", {
+    .getByText("辅助检查通过（有讲解辅助，不计入掌握情况的检测）。", {
       exact: true,
     })
     .waitFor();
