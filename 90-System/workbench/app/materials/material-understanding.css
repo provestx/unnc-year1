@@ -128,8 +128,11 @@
 }
 @media (max-width: 600px) {
   .material-understanding [aria-label="资料原文"] {
-    max-height: none;
-    overflow: visible;
+    /* 手机上也要收住高度、内部滚动：全文展开会把提问输入框顶到很远，
+       这正是之前需要“跳到提问输入框”按钮的原因。22rem 约能放两三段。 */
+    max-height: 22rem;
+    overflow: auto;
+    overscroll-behavior: contain;
   }
   .understanding-content :is(textarea, select) {
     font-size: 16px;

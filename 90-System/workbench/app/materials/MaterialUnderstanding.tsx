@@ -47,7 +47,9 @@ import type {
 import { useUnderstandingDrafts } from "../../hooks/use-understanding-drafts";
 import {
   normalizeUnderstandingWhitespace,
+  buildUnderstandingFollowupQuestion,
   unpackUnderstandingFollowup,
+  type UnderstandingThreadRound,
 } from "../../lib/learning/understanding";
 import { isPrivateMaterialAccessFailure } from "../../lib/learning/access-failure";
 import "./material-understanding.css";
@@ -75,6 +77,12 @@ type Draft = {
   questionId: string;
   sourceSetId?: string;
   sourceSetRevision?: string;
+  // Anchor of the selected fragment, captured when it is chosen: its page or
+  // unit and its full source text. A regenerated set can then be matched
+  // against the same passage instead of discarding the selection.
+  sourcePage?: number;
+  sourceUnit?: string;
+  sourceText?: string;
   sessionId?: string;
   recordSelectionVersion?: number;
   newQuestion?: boolean;
@@ -85,6 +93,166 @@ const freshDraft = (): Draft => ({
   excerpt: "",
   questionId: "",
 });
+
+// 把一段原文按句号/问号/感叹号/分号/换行切成带原文偏移的句子。点按选句时
+// 用点击位置的插入点偏移定位到其中一句；过长单句再按逗号、顿号拆短，
+// 避免一次选中整段长句。blockquote 里保持纯文本节点不变：现有浏览器
+// 测试直接在 blockquote.firstChild 上建 Range 再触发 mouseup，包一层
+// span/button 会让那个 Range 越界，所以点选只能靠插入点定位，不能改 DOM 结构。
+type UnderstandingSentence = { text: string; start: number; end: number };
+const splitUnderstandingSentences = (text: string): UnderstandingSentence[] => {
+  const raw: UnderstandingSentence[] = [];
+  let start = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    if (!/[。！？!?；;…\n]/u.test(text[index])) continue;
+    const end = index + 1;
+    if (text.slice(start, end).trim())
+      raw.push({ text: text.slice(start, end), start, end });
+    start = end;
+  }
+  if (start < text.length && text.slice(start).trim())
+    raw.push({ text: text.slice(start), start, end: text.length });
+  const sentences: UnderstandingSentence[] = [];
+  for (const sentence of raw) {
+    if (sentence.text.length <= 240) {
+      sentences.push(sentence);
+      continue;
+    }
+    let subStart = sentence.start;
+    for (let index = sentence.start; index < sentence.end; index += 1) {
+      const char = text[index];
+      if (
+        (char === "，" || char === "、" || char === ",") &&
+        index - subStart >= 80
+      ) {
+        const end = index + 1;
+        sentences.push({ text: text.slice(subStart, end), start: subStart, end });
+        subStart = end;
+      }
+    }
+    if (subStart < sentence.end)
+      sentences.push({
+        text: text.slice(subStart, sentence.end),
+        start: subStart,
+        end: sentence.end,
+      });
+  }
+  return sentences.filter((sentence) => sentence.text.trim());
+};
+
+// Stages of one explanation chain (open → answer → grade), shown to the user
+// in plain language. Raw job states (queued/running/validated/unknown and
+// delivery flags) are never rendered; see progressTitle/progressPhaseKey.
+type ProgressPhase =
+  | "submitting-question"
+  | "generating"
+  | "grading"
+  | "submitting-check";
+
+type SourceAnchor = {
+  questionId: string;
+  excerpt: string;
+  sourcePage?: number;
+  sourceUnit?: string;
+  sourceText?: string;
+};
+// A question's full source text, normalized and capped, for overlap matching.
+const questionSourceText = (
+  question: InitialQuestionSet["questions"][number],
+) =>
+  normalizeUnderstandingWhitespace(
+    (question.sourceText ?? []).map((entry) => entry.text).join("\n"),
+  ).slice(0, 2000);
+const questionSourceAnchor = (
+  question: InitialQuestionSet["questions"][number],
+) => ({
+  sourcePage: question.sourceText?.[0]?.page,
+  sourceUnit: question.sourceText?.[0]?.unit,
+  sourceText: questionSourceText(question),
+});
+// Dice coefficient over character bigrams; CJK text has no word boundaries,
+// so characters are the reliable unit.
+const diceOverlap = (a: string, b: string) => {
+  const grams = (value: string) => {
+    const set = new Set<string>();
+    for (let i = 0; i + 1 < value.length; i++) set.add(value.slice(i, i + 2));
+    return set;
+  };
+  const left = grams(a);
+  const right = grams(b);
+  if (!left.size || !right.size) return 0;
+  let shared = 0;
+  left.forEach((gram) => {
+    if (right.has(gram)) shared++;
+  });
+  return (2 * shared) / (left.size + right.size);
+};
+// Rebind a draft selection to a regenerated question set. Returns the
+// question to bind to, or null when no candidate is unambiguously the same
+// passage. Never guesses: a different passage is never silently substituted.
+const findReboundQuestion = (
+  next: InitialQuestionSet,
+  anchor: SourceAnchor,
+): InitialQuestionSet["questions"][number] | null => {
+  const candidates = next.questions.filter((q) => q.sourceText?.length);
+  if (!candidates.length) return null;
+  const excerpt = normalizeUnderstandingWhitespace(anchor.excerpt);
+  const oldText = normalizeUnderstandingWhitespace(anchor.sourceText ?? "");
+  const scored = candidates.map((question) => {
+    const text = questionSourceText(question);
+    const first = question.sourceText![0];
+    return {
+      question,
+      text,
+      sameId: question.questionId === anchor.questionId,
+      excerptContained: Boolean(excerpt) && text.includes(excerpt),
+      sameLocation:
+        anchor.sourcePage !== undefined &&
+        first.page === anchor.sourcePage &&
+        (first.unit ?? null) === (anchor.sourceUnit ?? null),
+      overlap: oldText ? diceOverlap(oldText, text) : 0,
+    };
+  });
+  // Same server id with the same (or near-identical) passage: a pure
+  // regeneration. If the passage changed under the same id, fall through to
+  // the text search below instead of trusting the id.
+  const same = scored.find((entry) => entry.sameId);
+  if (same && (!excerpt || same.excerptContained || same.overlap >= 0.8))
+    return same.question;
+  if (excerpt) {
+    // The selected passage survives under another id. Rebind only to a clear
+    // winner: a short excerpt is weak evidence on its own, so it also needs
+    // the same page/unit or a strong text overlap.
+    const containing = scored.filter((entry) => entry.excerptContained);
+    if (containing.length) {
+      const ranked = [...containing].sort(
+        (a, b) =>
+          Number(b.sameLocation) - Number(a.sameLocation) ||
+          b.overlap - a.overlap,
+      );
+      const best = ranked[0];
+      const second = ranked[1];
+      const clearWinner =
+        !second ||
+        best.sameLocation !== second.sameLocation ||
+        best.overlap - second.overlap >= 0.15;
+      const strongEnough =
+        excerpt.length >= 6 || best.sameLocation || best.overlap >= 0.8;
+      if (clearWinner && strongEnough) return best.question;
+    }
+    return null;
+  }
+  // No excerpt to anchor on: only a same-location, near-identical passage
+  // counts, and only when it is unambiguously the best match.
+  const located = scored.filter(
+    (entry) => entry.sameLocation && entry.overlap >= 0.8,
+  );
+  if (!located.length) return null;
+  const ranked = [...located].sort((a, b) => b.overlap - a.overlap);
+  if (ranked.length > 1 && ranked[0].overlap - ranked[1].overlap < 0.1)
+    return null;
+  return ranked[0].question;
+};
 const accessFailure = (error: unknown) => isPrivateMaterialAccessFailure(error);
 class UnderstandingOperation {
   controller = new AbortController();
@@ -204,10 +372,25 @@ function BoundUnderstanding({
   const [session, setSession] = useState<LearningSession | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [reboundNote, setReboundNote] = useState<string | null>(null);
   const questionInput = useRef<HTMLTextAreaElement>(null);
   const [pollState, setPollState] = useState<"active" | "retrying" | "paused">(
     "active",
   );
+  // Stage + elapsed time for the current explanation chain and its polling.
+  // progressStartedAt survives the hand-off from the chain to polling so the
+  // wait keeps counting; it resets only once nothing is progressing anymore.
+  const [progressStage, setProgressStage] = useState<ProgressPhase | null>(
+    null,
+  );
+  const [progressStartedAt, setProgressStartedAt] = useState<number | null>(
+    null,
+  );
+  const [progressNow, setProgressNow] = useState(0);
+  const setProgress = (stage: ProgressPhase | null) => {
+    setProgressStage(stage);
+    if (stage !== null) setProgressStartedAt((prev) => prev ?? Date.now());
+  };
   const scope = useRetainedOperation(
     "understanding:operation:" +
       materialVersionId +
@@ -226,8 +409,25 @@ function BoundUnderstanding({
   useLayoutEffect(() => {
     const retained = checkDrafts.entries.get(questionKey);
     if (!initialSessionId && retained && retained.text !== retained.saved) {
-      const [question, excerpt, questionId, sourceSetId, sourceSetRevision] =
-        JSON.parse(retained.text) as [string, string, string, string, string];
+      const [
+        question,
+        excerpt,
+        questionId,
+        sourceSetId,
+        sourceSetRevision,
+        sourcePage,
+        sourceUnit,
+        sourceText,
+      ] = JSON.parse(retained.text) as [
+        string,
+        string,
+        string,
+        string,
+        string,
+        number | null,
+        string | null,
+        string,
+      ];
       setDraft((value) => ({
         ...value,
         question,
@@ -235,6 +435,9 @@ function BoundUnderstanding({
         questionId,
         sourceSetId,
         sourceSetRevision,
+        sourcePage: sourcePage ?? undefined,
+        sourceUnit: sourceUnit ?? undefined,
+        sourceText: sourceText || undefined,
         newQuestion: true,
       }));
     }
@@ -300,7 +503,26 @@ function BoundUnderstanding({
       const sourceSetRevision = rebinding
         ? (initial?.revision ?? "")
         : (draft.sourceSetRevision ?? "");
-      patch = { ...patch, questionId, sourceSetId, sourceSetRevision };
+      // When a fragment is (re)bound, capture where it comes from so a later
+      // regenerated set can be matched against the same passage. A
+      // question-only or excerpt-only edit keeps the existing anchor.
+      const boundQuestion = rebinding
+        ? initial?.questions.find((q) => q.questionId === questionId)
+        : undefined;
+      const anchor = rebinding
+        ? boundQuestion
+          ? questionSourceAnchor(boundQuestion)
+          : {
+              sourcePage: undefined,
+              sourceUnit: undefined,
+              sourceText: undefined,
+            }
+        : {
+            sourcePage: draft.sourcePage,
+            sourceUnit: draft.sourceUnit,
+            sourceText: draft.sourceText,
+          };
+      patch = { ...patch, questionId, sourceSetId, sourceSetRevision, ...anchor };
       checkDrafts.set(
         questionKey,
         JSON.stringify([
@@ -309,8 +531,20 @@ function BoundUnderstanding({
           questionId,
           sourceSetId,
           sourceSetRevision,
+          anchor.sourcePage ?? null,
+          anchor.sourceUnit ?? null,
+          anchor.sourceText ?? "",
         ]),
-        JSON.stringify(["", "", questionId, sourceSetId, sourceSetRevision]),
+        JSON.stringify([
+          "",
+          "",
+          questionId,
+          sourceSetId,
+          sourceSetRevision,
+          anchor.sourcePage ?? null,
+          anchor.sourceUnit ?? null,
+          anchor.sourceText ?? "",
+        ]),
       );
     }
     setDraft((value) => ({ ...value, ...patch }));
@@ -341,6 +575,9 @@ function BoundUnderstanding({
           draft.questionId,
           draft.sourceSetId ?? "",
           draft.sourceSetRevision ?? "",
+          draft.sourcePage ?? null,
+          draft.sourceUnit ?? null,
+          draft.sourceText ?? "",
         ]),
       );
     scope.remember(value, recordSelectionVersion);
@@ -525,6 +762,55 @@ function BoundUnderstanding({
       : draft.questionId
         ? initial?.questions.find((q) => q.questionId === draft.questionId)
         : initial?.questions.find((q) => q.sourceText?.length));
+  // A regenerated set rebinds the draft to the same passage instead of
+  // discarding it. Only an unambiguous match rebinds; anything else keeps
+  // the existing "please reselect" state. Runs on the freshly loaded set,
+  // using the anchor captured when the fragment was chosen.
+  useEffect(() => {
+    if (session || !initial || !draft.questionId || !sourceChanged) return;
+    const matched = findReboundQuestion(initial, {
+      questionId: draft.questionId,
+      excerpt: draft.excerpt,
+      sourcePage: draft.sourcePage,
+      sourceUnit: draft.sourceUnit,
+      sourceText: draft.sourceText,
+    });
+    if (!matched) {
+      setReboundNote(null);
+      return;
+    }
+    const changedId = matched.questionId !== draft.questionId;
+    setField({ questionId: matched.questionId });
+    if (!changedId) {
+      setReboundNote(null);
+      return;
+    }
+    const first = matched.sourceText?.[0];
+    const location = first
+      ? first.unit === "slide"
+        ? `第 ${first.page} 张幻灯片`
+        : first.unit === "document"
+          ? `文档单位 ${first.page}`
+          : first.unit === "image"
+            ? `第 ${first.page} 张图片`
+            : `第 ${first.page} 页`
+      : "";
+    setReboundNote(
+      `题集已更新，已自动对应到同一段原文${location ? `（${location}）` : ""}，摘录已保留。`,
+    );
+    // setField is recreated each render; the effect is driven by the loaded
+    // set and the draft binding, as the other effects in this file do.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    initial,
+    session,
+    sourceChanged,
+    draft.questionId,
+    draft.excerpt,
+    draft.sourcePage,
+    draft.sourceUnit,
+    draft.sourceText,
+  ]);
   const sourceMissingConfirmed =
     initialReadState === "ready" &&
     !busy &&
@@ -609,12 +895,93 @@ function BoundUnderstanding({
       : resumeReadFailed
         ? "讲解记录还没核对上。先重试读取，避免再发一次请求。"
         : uncertain
-          ? "结果还没确认。请查看进度；查看不会再扣额度。"
+          ? "结果还没确认，正在核对中。点“重新核对当前状态”查看最新结果，查看不会再扣额度。"
           : pendingJob
             ? "正在生成讲解，请稍等。确认前不要另开一条。"
             : session?.readOnly
               ? "当前是只读记录，不能在这里继续提问。"
               : "";
+  // Progress display: one panel for the running chain and for polling.
+  // It stays visible across the hand-off from the chain to polling, and the
+  // elapsed time keeps counting. Titles for the queued/running/validated
+  // and retrying/paused states are kept verbatim: the recovery suites
+  // assert on them. data-understanding-phase carries only these UI phase
+  // keys, never a raw job state.
+  const progressActive =
+    progressStage !== null ||
+    Boolean(pendingJob) ||
+    (scope.working && !readBlocked);
+  useEffect(() => {
+    if (!progressActive) return;
+    setProgressStartedAt((prev) => prev ?? Date.now());
+    setProgressNow(Date.now());
+    const timer = window.setInterval(() => setProgressNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [progressActive]);
+  useEffect(() => {
+    if (!progressActive && progressStartedAt !== null)
+      setProgressStartedAt(null);
+  }, [progressActive, progressStartedAt]);
+  useEffect(() => {
+    if (!progressActive && progressStage !== null) setProgressStage(null);
+  }, [progressActive, progressStage]);
+  const progressElapsedSeconds =
+    progressStartedAt === null
+      ? null
+      : Math.max(0, Math.floor((progressNow - progressStartedAt) / 1000));
+  const progressPhaseKey =
+    pollState === "paused"
+      ? "paused"
+      : pollState === "retrying"
+        ? "rechecking"
+        : progressStage === "submitting-question" ||
+            progressStage === "submitting-check"
+          ? "submitting"
+          : progressStage === "generating"
+            ? "generating"
+            : progressStage === "grading"
+              ? "grading"
+              : session?.job?.state === "queued"
+                ? "waiting"
+                : session?.job?.state === "validated"
+                  ? "saving"
+                  : session?.job?.state === "running"
+                    ? "generating"
+                    : "working";
+  const progressTitle =
+    pollState === "paused"
+      ? "自动核对已暂停"
+      : pollState === "retrying"
+        ? explanation
+          ? "正在重新核对检查状态"
+          : "正在重新核对讲解状态"
+        : progressStage === "submitting-question"
+          ? "正在提交问题"
+          : progressStage === "submitting-check"
+            ? "正在提交检查答案"
+            : progressStage === "generating"
+              ? "正在生成讲解"
+              : progressStage === "grading"
+                ? "正在批改检查"
+                : session?.job?.state === "queued"
+                  ? explanation
+                    ? "等待检查理解"
+                    : "等待生成讲解"
+                  : session?.job?.state === "validated"
+                    ? explanation
+                      ? "正在保存检查结果"
+                      : "正在保存讲解"
+                    : explanation
+                      ? "正在检查理解"
+                      : "正在生成讲解";
+  const progressDetail =
+    pollState === "paused"
+      ? "暂时无法读取结果。点下方按钮重新核对一次就行，不会重复提交，也不会再扣额度。"
+      : pollState === "retrying"
+        ? "状态读取中断，正在重试读取；不会重复调用模型。"
+        : progressStage !== null
+          ? "本次请求已保存，正在处理；请保留本页，确认前不要重复提交。"
+          : "本次请求已保存，正在自动核对结果。可从理解记录回到这次任务。";
   const run = async (work: (current: typeof scope) => Promise<void>) => {
     const current = scope;
     if (!current.begin()) return;
@@ -638,12 +1005,16 @@ function BoundUnderstanding({
               ? failure.code === "MODEL_DISABLED"
                 ? "模型暂未启用，本次请求未发送。输入已保留，请稍后再试。"
                 : "本次请求未发送，输入已保留。请核对问题与资料后再试。"
-              : "操作结果未确认，输入仍保留。先核对当前状态或重试同一操作；不要另开讲解重复提交。",
+              : "操作结果未确认，输入仍保留。点“重新核对当前状态”看一下就行，不用重新提交，也不会重复扣额度。",
         );
       }
     } finally {
       current.finish();
       if (!current.controller.signal.aborted) setBusy(false);
+      // The chain is done; polling (if the job is still pending) takes over
+      // the progress display. progressStartedAt is left alone so the wait
+      // keeps counting across the hand-off.
+      setProgressStage(null);
     }
   };
   const perform = async (
@@ -651,7 +1022,9 @@ function BoundUnderstanding({
     route: LearningRoute,
     input: LearningMutationInput,
     stillCurrent?: () => boolean,
+    stage?: ProgressPhase,
   ) => {
+    if (stage) setProgress(stage);
     const result = await current.queue.perform(
       route,
       input,
@@ -681,7 +1054,7 @@ function BoundUnderstanding({
               ? { excerpt: normalizeUnderstandingWhitespace(draft.excerpt) }
               : {}),
           },
-        });
+        }, undefined, "submitting-question");
         if (!selectionIsCurrent()) return;
       }
       if (!value.answers.length)
@@ -690,13 +1063,13 @@ function BoundUnderstanding({
           expectedRevision: value.revision,
           questionId: value.source.questions[0].questionId,
           answer: value.understanding!.question,
-        });
+        }, undefined, "generating");
       if (!selectionIsCurrent()) return;
       if (value.answers.at(-1)?.grade || value.job?.state === "unknown") return;
       await perform(current, "grade", {
         sessionId: value.sessionId,
         expectedRevision: value.revision,
-      });
+      }, undefined, "grading");
     });
   const submitFollowup = () =>
     run(async (current) => {
@@ -708,13 +1081,24 @@ function BoundUnderstanding({
         checkDrafts.entries.get(followupKey)?.revision ===
           submittedFollowup.revision;
       // A follow-up is a new assisted explanation, never an answer to the check.
-      // Include the previous explanation as untrusted conversational context.
+      // Carry the whole conversation thread: every earlier round (question,
+      // explanation, check answers) plus this round, newest kept whole and
+      // the oldest summarized first when the question budget runs out. The
+      // thread rides inside the question, so no extra read or model call is
+      // needed and the session stays a new one costing one credit.
       const text = followup.trim();
-      const previousRaw = session.understanding?.question ?? "";
-      const priorQuestion = (
-        unpackUnderstandingFollowup(previousRaw)?.question ?? previousRaw
-      ).slice(0, 300);
-      const question = `针对上次讲解继续追问（长度${text.length}）：${text}\n上次问题摘要（长度${priorQuestion.length}）：${priorQuestion}\n上次讲解摘要（仅供上下文）：${explanation.explanation.slice(0, 600)}`;
+      const previous = unpackUnderstandingFollowup(
+        session.understanding?.question ?? "",
+      );
+      const currentRound: UnderstandingThreadRound = {
+        question: previous?.question ?? session.understanding?.question ?? "",
+        explanation: explanation.explanation,
+        checks: checkAnswers.map((answer) => answer.text),
+      };
+      const question = buildUnderstandingFollowupQuestion({
+        question: text,
+        thread: [...(previous?.thread ?? []), currentRound],
+      }).question;
       let value = await perform(
         current,
         "open",
@@ -729,6 +1113,7 @@ function BoundUnderstanding({
           },
         },
         followupIsCurrent,
+        "submitting-question",
       );
       if (!followupIsCurrent()) return;
       if (!checkDrafts.clearIfRevision(followupKey, submittedFollowup.revision))
@@ -738,12 +1123,12 @@ function BoundUnderstanding({
         expectedRevision: value.revision,
         questionId: value.source.questions[0].questionId,
         answer: value.understanding!.question,
-      });
+      }, undefined, "generating");
       if (!selectionIsCurrent()) return;
       await perform(current, "grade", {
         sessionId: value.sessionId,
         expectedRevision: value.revision,
-      });
+      }, undefined, "grading");
     });
   const submitCheck = () =>
     run(async (current) => {
@@ -755,14 +1140,14 @@ function BoundUnderstanding({
           expectedRevision: value.revision,
           questionId: value.source.questions[0].questionId,
           answer,
-        });
+        }, undefined, "submitting-check");
       if (value.answers.at(-1)?.text === answer)
         checkDrafts.confirm(checkKey, answer);
       if (!selectionIsCurrent()) return;
       await perform(current, "grade", {
         sessionId: value.sessionId,
         expectedRevision: value.revision,
-      });
+      }, undefined, "grading");
     });
   const refresh = () =>
     run(async (current) => {
@@ -850,8 +1235,25 @@ function BoundUnderstanding({
       setInitialReadState("ready");
       const retained = checkDrafts.entries.get(questionKey);
       if (retained && retained.text !== retained.saved) {
-        const [question, excerpt, questionId, sourceSetId, sourceSetRevision] =
-          JSON.parse(retained.text) as [string, string, string, string, string];
+        const [
+          question,
+          excerpt,
+          questionId,
+          sourceSetId,
+          sourceSetRevision,
+          sourcePage,
+          sourceUnit,
+          sourceText,
+        ] = JSON.parse(retained.text) as [
+          string,
+          string,
+          string,
+          string,
+          string,
+          number | null,
+          string | null,
+          string,
+        ];
         scope.remember(null, recordSelectionVersion);
         setSession(null);
         setDraft({
@@ -864,6 +1266,9 @@ function BoundUnderstanding({
           questionId,
           sourceSetId,
           sourceSetRevision,
+          sourcePage: sourcePage ?? undefined,
+          sourceUnit: sourceUnit ?? undefined,
+          sourceText: sourceText || undefined,
         });
         setError("已恢复此记录下未提交的问题草稿，请核对资料片段后继续。");
         return;
@@ -893,6 +1298,13 @@ function BoundUnderstanding({
       }
       scope.remember(null, recordSelectionVersion);
       setSession(null);
+      const keepAnchor = keepSource
+        ? questionSourceAnchor(session.source.questions[0])
+        : {
+            sourcePage: undefined,
+            sourceUnit: undefined,
+            sourceText: undefined,
+          };
       setDraft({
         ...freshDraft(),
         open: true,
@@ -902,6 +1314,7 @@ function BoundUnderstanding({
         excerpt,
         sourceSetId: keepSource ? available.setId : "",
         sourceSetRevision: keepSource ? available.revision : "",
+        ...keepAnchor,
       });
       checkDrafts.set(
         questionKey,
@@ -911,6 +1324,9 @@ function BoundUnderstanding({
           questionId,
           keepSource ? available.setId : "",
           keepSource ? available.revision : "",
+          keepAnchor.sourcePage ?? null,
+          keepAnchor.sourceUnit ?? null,
+          keepAnchor.sourceText ?? "",
         ]),
         JSON.stringify([
           "",
@@ -918,11 +1334,19 @@ function BoundUnderstanding({
           questionId,
           keepSource ? available.setId : "",
           keepSource ? available.revision : "",
+          keepAnchor.sourcePage ?? null,
+          keepAnchor.sourceUnit ?? null,
+          keepAnchor.sourceText ?? "",
         ]),
       );
     });
   const rawQuestion = session?.understanding?.question ?? "";
   const followupContext = unpackUnderstandingFollowup(rawQuestion);
+  // Rounds the next follow-up will carry: the thread stored in this session
+  // plus the round that produced the explanation on screen.
+  const followupThreadRounds = session
+    ? (followupContext?.thread.length ?? 0) + 1
+    : 0;
   const actualSources = session?.source.questions[0]?.sourceText ?? [];
   const excerpt = session?.understanding?.excerpt;
   const generateBlockedReason =
@@ -1064,9 +1488,10 @@ function BoundUnderstanding({
                   aria-label="当前资料页或片段"
                   value={sourceQuestion?.questionId ?? ""}
                   disabled={locked}
-                  onChange={(event) =>
-                    setField({ questionId: event.target.value, excerpt: "" })
-                  }
+                  onChange={(event) => {
+                    setReboundNote(null);
+                    setField({ questionId: event.target.value, excerpt: "" });
+                  }}
                 >
                   {sourceChanged && (
                     <option value="" disabled>
@@ -1097,6 +1522,11 @@ function BoundUnderstanding({
               原资料片段或题集已变化，请重新选择片段；问题草稿仍保留。
             </p>
           )}
+          {reboundNote && !sourceChanged && (
+            <p className="understanding-muted" role="status">
+              {reboundNote}
+            </p>
+          )}
           {!session && draft.excerpt && !sourceChanged && (
             <p>切换资料片段会清除当前选中的原文，问题会保留。</p>
           )}
@@ -1113,6 +1543,9 @@ function BoundUnderstanding({
           {!session && !readBlocked && sourceQuestion?.sourceText?.length ? (
             <div aria-label="资料原文">
               <h4>选择要讲解的原文</h4>
+              <p className="understanding-muted">
+                点一下句子即可选中整句，也可直接划选一段文字；已选内容会显示在下方。
+              </p>
               {sourceQuestion.sourceText.map((text, index) => (
                 <div key={index} className="understanding-source">
                   <strong>
@@ -1125,6 +1558,70 @@ function BoundUnderstanding({
                           : `第 ${text.page} 页`}
                   </strong>
                   <blockquote
+                    onClick={(event) => {
+                      // 点按选句：手机上精细划选难，用点击位置的插入点定位
+                      // 到所在句子，整句设为摘录。已有非空划选时交给
+                      // onMouseUp/onTouchEnd 处理，避免拖选后 click 覆盖它。
+                      if (session || locked) return;
+                      const selection = window.getSelection();
+                      if (selection && !selection.isCollapsed) return;
+                      const point =
+                        document.caretRangeFromPoint?.(
+                          event.clientX,
+                          event.clientY,
+                        ) ??
+                        ((
+                          document as unknown as {
+                            caretPositionFromPoint?: (
+                              x: number,
+                              y: number,
+                            ) => { offsetNode: Node; offset: number } | null;
+                          }
+                        ).caretPositionFromPoint?.(
+                          event.clientX,
+                          event.clientY,
+                        ) as unknown as Range | null) ??
+                        null;
+                      const caretNode = point
+                        ? "startContainer" in point
+                          ? point.startContainer
+                          : (point as unknown as { offsetNode: Node })
+                              .offsetNode
+                        : null;
+                      const caretOffset = point
+                        ? "startOffset" in point
+                          ? point.startOffset
+                          : (point as unknown as { offset: number }).offset
+                        : 0;
+                      if (!caretNode) return;
+                      // blockquote 内是纯文本，把插入点换算成在 text.text
+                      // 里的全局偏移，再定位到所在句子。
+                      const walker = document.createTreeWalker(
+                        event.currentTarget,
+                        NodeFilter.SHOW_TEXT,
+                      );
+                      let offset = -1;
+                      let walked = 0;
+                      let node = walker.nextNode();
+                      while (node) {
+                        if (node === caretNode) {
+                          offset = walked + caretOffset;
+                          break;
+                        }
+                        walked += node.textContent?.length ?? 0;
+                        node = walker.nextNode();
+                      }
+                      if (offset < 0) return;
+                      const sentences = splitUnderstandingSentences(text.text);
+                      const sentence =
+                        sentences.find(
+                          (item) => offset >= item.start && offset < item.end,
+                        ) ?? sentences[sentences.length - 1];
+                      if (!sentence) return;
+                      const excerpt =
+                        normalizeUnderstandingWhitespace(sentence.text);
+                      if (excerpt) setField({ excerpt });
+                    }}
                     onTouchEnd={(event) => {
                       const target = event.currentTarget;
                       window.setTimeout(() => {
@@ -1246,10 +1743,20 @@ function BoundUnderstanding({
                 {followupContext?.question ?? rawQuestion}
               </p>
               {followupContext && (
-                <details open>
+                <details>
                   <DisclosureSummary>上次问答摘要</DisclosureSummary>
                   <p>上次问题摘要：{followupContext.previousQuestion}</p>
                   <p>上次讲解摘要：{followupContext.previousExplanation}</p>
+                  {followupContext.thread.length > 1 && (
+                    <p>
+                      共带上 {followupContext.thread.length} 轮问答
+                      {followupContext.summarizedRounds > 0 &&
+                        `，其中最早 ${followupContext.summarizedRounds} 轮已摘要`}
+                      {followupContext.omittedRounds > 0 &&
+                        `，最早 ${followupContext.omittedRounds} 轮已省略`}
+                      。
+                    </p>
+                  )}
                 </details>
               )}
             </div>
@@ -1284,6 +1791,9 @@ function BoundUnderstanding({
                     {generateBlockedReason}
                   </p>
                 )}
+              <p className="understanding-muted">
+                本次讲解占 1 次练习额度；随后做理解检查再占 1 次。每次追问另占 1 次。
+              </p>
             </>
           )}
           {explanation && (
@@ -1295,7 +1805,7 @@ function BoundUnderstanding({
               {explanation.example && (
                 <div className="understanding-example" aria-label="补充例子">
                   <h4>补充例子 · AI 假设情境，非资料原文</h4>
-                  <details open>
+                  <details>
                     <DisclosureSummary>查看例子</DisclosureSummary>
                     <StudyText>{explanation.example}</StudyText>
                   </details>
@@ -1364,8 +1874,14 @@ function BoundUnderstanding({
                 生成追问讲解
               </Button>
               <p className="understanding-muted">
-                将结合当前上下文继续深入解答（消耗 1 次额度）。
+                每次追问占 1 次练习额度，将结合当前上下文继续深入解答。
               </p>
+              {followupThreadRounds > 0 && (
+                <p className="understanding-muted">
+                  本次追问将带上之前 {followupThreadRounds}{" "}
+                  轮问答作为上下文；内容较长时，最早的问答会先摘要。
+                </p>
+              )}
               {mode === "disabled" && (
                 <p className="understanding-disabled-reason">
                   当前模型未启用，输入仍保留。
@@ -1427,6 +1943,9 @@ function BoundUnderstanding({
                 <ControlIcon icon={Save} />
                 保存并检查我的理解
               </Button>
+              <p className="understanding-muted">
+                提交检查占 1 次练习额度。
+              </p>
               {checkAnswers.length > 0 && (
                 <div aria-label="辅助检查记录">
                   <h4>辅助检查记录</h4>
@@ -1438,7 +1957,7 @@ function BoundUnderstanding({
                         <>
                           <p>
                             {checkAnswer.grade.verdict === "correct"
-                              ? "本次辅助检查通过；这不代表无提示独立检测通过。"
+                              ? "辅助检查通过（有讲解辅助，不计入掌握情况的检测）。"
                               : "还可以再想一想，补答会另外保留。"}
                           </p>
                           <StudyText>{checkAnswer.grade.feedback}</StudyText>
@@ -1450,54 +1969,31 @@ function BoundUnderstanding({
               )}
             </>
           )}
-          {pendingJob && !uncertain ? (
+          {(pendingJob && !uncertain) || (scope.working && !readBlocked) ? (
             <div
               role="status"
               aria-live="polite"
               aria-atomic="true"
               className="understanding-progress"
               aria-label={explanation ? "理解检查处理状态" : "讲解处理状态"}
-              data-understanding-phase={
-                pollState === "active" ? session?.job?.state : pollState
-              }
+              data-understanding-phase={progressPhaseKey}
             >
-              <strong>
-                {pollState === "paused"
-                  ? "自动核对已暂停"
-                  : pollState === "retrying"
-                    ? explanation
-                      ? "正在重新核对检查状态"
-                      : "正在重新核对讲解状态"
-                    : session?.job?.state === "queued"
-                      ? explanation
-                        ? "等待检查理解"
-                        : "等待生成讲解"
-                      : session?.job?.state === "validated"
-                        ? explanation
-                          ? "正在保存检查结果"
-                          : "正在保存讲解"
-                        : explanation
-                          ? "正在检查理解"
-                          : "正在生成讲解"}
-              </strong>
-              <p>
-                {pollState === "paused"
-                  ? "暂时无法读取结果。请重新读取当前状态，不会重新生成讲解。"
-                  : pollState === "retrying"
-                    ? "状态读取中断，正在重试读取；不会重复调用模型。"
-                    : "本次请求已保存，正在自动核对结果。可从理解记录回到这次任务。"}
-              </p>
+              <strong>{progressTitle}</strong>
+              <p>{progressDetail}</p>
+              {progressElapsedSeconds !== null && (
+                <p>已等待约 {progressElapsedSeconds} 秒。</p>
+              )}
+              {pollState === "paused" && pendingJob && !uncertain && (
+                <Button disabled={busy} onClick={() => void refresh()}>
+                  <ControlIcon icon={RefreshCw} />
+                  重新核对一次
+                </Button>
+              )}
             </div>
-          ) : scope.working && !readBlocked ? (
-            <p role="status" className="understanding-progress">
-              {explanation
-                ? "正在核对并保存本次操作，请保留本页；确认前不要重复提交。"
-                : "正在生成讲解"}
-            </p>
           ) : null}
           {uncertain && (
             <p role="status">
-              模型投递或结果仍待确认，已保留原任务与输入，不会自动重发。
+              模型投递或结果仍待确认，已保留原任务与输入，不会自动重发。点“重新核对当前状态”查看最新结果，不会重复提交。
             </p>
           )}
           {session?.job?.state === "failed" &&
@@ -1522,7 +2018,7 @@ function BoundUnderstanding({
             </p>
           )}
           {session && (
-            <details className="understanding-used-source">
+            <details className="understanding-used-source" open>
               <DisclosureSummary>本次使用的资料原文</DisclosureSummary>
               <p>
                 {materialName ?? "当前课程资料"} ·

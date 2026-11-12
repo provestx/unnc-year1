@@ -381,19 +381,23 @@ export function MaterialActionsCard({
               {learningEnabled ? "只显示此资料的记录" : "当前记录入口不可用"}
             </small>
           </div>
-          {learningEnabled && (
-            <div>
-              <Button
-                variant="outline"
-                disabled={withdrawn}
-                onClick={() => chooseDetail("understanding")}
-              >
-                <ControlIcon icon={CircleHelp} />
-                帮我理解
-              </Button>
-              <small>选一页或一段原文提问</small>
-            </div>
-          )}
+          <div>
+            <Button
+              variant="outline"
+              disabled={!learningEnabled || withdrawn}
+              title={learningEnabled ? undefined : "当前理解入口不可用"}
+              onClick={() => chooseDetail("understanding")}
+            >
+              {!learningEnabled && <Lock aria-hidden="true" size={14} />}
+              <ControlIcon icon={CircleHelp} />
+              帮我理解
+            </Button>
+            <small>
+              {learningEnabled
+                ? "选一页或一段原文提问"
+                : "当前理解入口不可用"}
+            </small>
+          </div>
           {canRegenerate && (
             <div>
               <Button
