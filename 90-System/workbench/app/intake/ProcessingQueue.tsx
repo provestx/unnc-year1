@@ -1257,12 +1257,18 @@ export function ProcessingQueue({
               ? document.activeElement
               : reviewEntry.current);
           if (!entry) return;
+          if (item?.state === "archived") {
+            if (item.courseId && item.materialVersionId) {
+              onCourses(item.courseId, item.materialVersionId);
+            }
+            return;
+          }
           openReview(
             id,
             entry,
             item?.state !== "needs_review",
-            item?.state === "archived",
-            item?.state === "archived" ? "committed" : null,
+            false,
+            null,
           );
         }}
       />
@@ -1888,23 +1894,6 @@ export function ProcessingQueue({
                               </small>
                             )}
                             <div className="processing-item-actions">
-                              {item.state === "archived" && (
-                                <Button
-                                  variant="outline"
-                                  onClick={(event) =>
-                                    openReview(
-                                      item.intakeId,
-                                      event.currentTarget,
-                                      true,
-                                      true,
-                                      "committed",
-                                    )
-                                  }
-                                >
-                                  <ControlIcon icon={FileText} />
-                                  查看归档资料
-                                </Button>
-                              )}
                               {item.state === "archived" &&
                                 !(
                                   item.reviewRequired && item.generateExercises
@@ -1999,6 +1988,7 @@ export function ProcessingQueue({
                                     </Button>
                                   </div>
                                   <MaterialLifecyclePanel
+                                    compact
                                     principal={principal}
                                     csrfToken={csrfToken}
                                     materialVersionId={

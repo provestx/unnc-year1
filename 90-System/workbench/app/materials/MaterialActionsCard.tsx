@@ -449,61 +449,63 @@ export function MaterialActionsCard({
             </div>
           )}
         </div>
-        <div className="material-danger-zone">
-          {lifecycleEnabled ? (
-            <MaterialLifecyclePanel
-              compact
-              onWithdraw={onWithdraw}
-              externallyLocked={nameLocked}
-              onBusyChange={setLifecycleBusy}
-              materialName={displayName}
-              principal={principal}
-              csrfToken={csrfToken}
-              materialVersionId={material.materialVersionId}
-              onProtectionChange={protect}
-              onReconciled={(view) => setWithdrawn(view.state === "withdrawn")}
-              getWithdrawWarning={() =>
-                [
-                  getWithdrawWarning?.(),
-                  hasProtectedDetail()
-                    ? "当前资料有未保存的内容或待核对学习操作；继续将关闭资料窗口，未保存内容不会自动保存。"
-                    : "",
-                ]
-                  .filter(Boolean)
-                  .join("")
-              }
-              onBeforeWithdraw={async (id) => {
-                const consentRevision = detailRevision.current;
-                const allowed = await onBeforeWithdraw(id);
-                if (allowed) withdrawDetailRevision.current = consentRevision;
-                return allowed;
-              }}
-              onChange={(change) => {
-                setWithdrawn(change.action === "withdraw");
-                onMaterialChange(change);
-                onChanged();
-                if (change.action === "withdraw") {
-                  if (
-                    hasProtectedDetail() &&
-                    withdrawDetailRevision.current !== detailRevision.current
-                  )
-                    setNotice(
-                      "资料已移入回收站。确认后产生的练习操作仍留在当前窗口，请先核对后再关闭。",
-                    );
-                  else onClose();
+        {!detail && (
+          <div className="material-danger-zone">
+            {lifecycleEnabled ? (
+              <MaterialLifecyclePanel
+                compact
+                onWithdraw={onWithdraw}
+                externallyLocked={nameLocked}
+                onBusyChange={setLifecycleBusy}
+                materialName={displayName}
+                principal={principal}
+                csrfToken={csrfToken}
+                materialVersionId={material.materialVersionId}
+                onProtectionChange={protect}
+                onReconciled={(view) => setWithdrawn(view.state === "withdrawn")}
+                getWithdrawWarning={() =>
+                  [
+                    getWithdrawWarning?.(),
+                    hasProtectedDetail()
+                      ? "当前资料有未保存的内容或待核对学习操作；继续将关闭资料窗口，未保存内容不会自动保存。"
+                      : "",
+                  ]
+                    .filter(Boolean)
+                    .join("")
                 }
-              }}
-            />
-          ) : (
-            <>
-              <Button variant="outline" disabled title="当前不可删除">
-                <Lock aria-hidden="true" size={14} />
-                删除资料
-              </Button>
-              <small>当前不可删除</small>
-            </>
-          )}
-        </div>
+                onBeforeWithdraw={async (id) => {
+                  const consentRevision = detailRevision.current;
+                  const allowed = await onBeforeWithdraw(id);
+                  if (allowed) withdrawDetailRevision.current = consentRevision;
+                  return allowed;
+                }}
+                onChange={(change) => {
+                  setWithdrawn(change.action === "withdraw");
+                  onMaterialChange(change);
+                  onChanged();
+                  if (change.action === "withdraw") {
+                    if (
+                      hasProtectedDetail() &&
+                      withdrawDetailRevision.current !== detailRevision.current
+                    )
+                      setNotice(
+                        "资料已移入回收站。确认后产生的练习操作仍留在当前窗口，请先核对后再关闭。",
+                      );
+                    else onClose();
+                  }
+                }}
+              />
+            ) : (
+              <>
+                <Button variant="outline" disabled title="当前不可删除">
+                  <Lock aria-hidden="true" size={14} />
+                  删除资料
+                </Button>
+                <small>当前不可删除</small>
+              </>
+            )}
+          </div>
+        )}
         {error && (
           <p className="material-actions-alert" role="alert">
             {error}

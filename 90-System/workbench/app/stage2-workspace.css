@@ -600,9 +600,28 @@
     .material-name-editor,
     .material-course-name,
     .material-upload-time,
-    .material-fixed-actions
+    .material-fixed-actions,
+    .material-danger-zone
   ) {
   display: none;
+}
+.material-actions-card[data-understanding] {
+  padding-top: 14px;
+}
+.material-actions-card[data-understanding] header {
+  margin-bottom: 4px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border, #d5dbe2);
+}
+.material-actions-card[data-understanding] header p {
+  display: none;
+}
+.material-actions-card[data-understanding] header h3 {
+  font-size: 15px;
+  margin: 2px 0 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .material-actions-card[data-questions]
   > :is(
@@ -641,6 +660,24 @@
 }
 .material-understanding-heading {
   grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 6px 0 10px;
+}
+.material-understanding-heading h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+.material-understanding-conversation .material-understanding {
+  margin-block: 0;
+}
+.material-understanding-conversation .understanding-content {
+  padding-block: 2px 16px;
+}
+.material-understanding-conversation .understanding-content > h3 {
+  display: none;
 }
 .material-understanding-conversation {
   min-width: 0;
