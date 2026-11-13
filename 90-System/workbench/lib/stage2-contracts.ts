@@ -1058,6 +1058,10 @@ export type IntakeStatus = {
     totalPages: number;
     ready: boolean;
   };
+  visualProgress?: {
+    preparedPages: number;
+    totalPages: number;
+  };
   draft: { revision: string; value: AiDraft } | null; // Validated + safety cleared only.
   generatedQuestions?: {
     operationId: string;
