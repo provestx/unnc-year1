@@ -385,7 +385,10 @@ const server = http.createServer(async (request, response) => {
       ],
     });
   }
-  if (url.pathname.endsWith("/history") && url.searchParams.has("followupPage")) {
+  if (
+    url.pathname.endsWith("/history") &&
+    url.searchParams.has("followupPage")
+  ) {
     if (scenario === "in-progress-lists")
       return json({
         history: [
@@ -891,11 +894,22 @@ test("an in-progress followup cannot switch questions from its lists and keeps i
     await page
       .getByRole("button", { name: "继续查看本轮追问", exact: true })
       .waitFor();
-    // While the round is in progress, neither list offers a switch: the
-    // lists are hidden by the panel and their buttons carry the disabled
-    // guard, so no enabled switch button exists and the session is untouched.
-    assert.equal(await listCandidate.count(), 0);
-    assert.equal(await savedEntry.count(), 0);
+    // The round is still open, so both lists stay on the preparation page,
+    // disabled, and carry the reason. Hiding them would not satisfy this.
+    const choiceReason = "当前追问进行中，完成或结束后再选下一题";
+    assert.equal(await listCandidate.count(), 1);
+    assert.equal(await savedEntry.count(), 1);
+    assert.equal(await listCandidate.isVisible(), true);
+    assert.equal(await savedEntry.isVisible(), true);
+    assert.equal(await listCandidate.isDisabled(), true);
+    assert.equal(await savedEntry.isDisabled(), true);
+    assert.equal(await listCandidate.getAttribute("title"), choiceReason);
+    assert.equal(await savedEntry.getAttribute("title"), choiceReason);
+    assert.equal(
+      await page.getByText(choiceReason, { exact: true }).first().isVisible(),
+      true,
+    );
+    await deepShot(page, "followup-in-progress-lists-disabled");
     assert.equal(
       await page
         .getByRole("heading", { name: "当前小问题", exact: true })
@@ -1905,9 +1919,7 @@ test("guided unknown saves an unsaved draft before marking unknown", async () =>
         .isDisabled(),
       false,
     );
-    await f.page
-      .getByRole("button", { name: "暂时不会", exact: true })
-      .click();
+    await f.page.getByRole("button", { name: "暂时不会", exact: true }).click();
     await f.page
       .getByText("已保存当前作答并记为暂时不会，之后可以恢复之前的作答。", {
         exact: true,
@@ -1974,13 +1986,14 @@ test("a stalled followup-context GET times out with a reason and retry, without 
   const scenario = "context-stalled";
   const f = await open(scenario);
   try {
+    await f.page.getByText("正在读取原题…", { exact: true }).waitFor();
     await f.page
-      .getByText("正在读取原题…", { exact: true })
-      .waitFor();
-    await f.page
-      .getByText("原作答读取超时，尚不能确认这道题的追问。这次只读没有调用检查模型，未创建或改开其他题。", {
-        exact: true,
-      })
+      .getByText(
+        "原作答读取超时，尚不能确认这道题的追问。这次只读没有调用检查模型，未创建或改开其他题。",
+        {
+          exact: true,
+        },
+      )
       .waitFor({ timeout: 15000 });
     assert.equal(
       await f.page.getByText("正在读取原题…", { exact: true }).count(),
@@ -2370,9 +2383,20 @@ test("a stalled followup qualification read keeps the report available and expos
 test("ordinary next-question opening also records drill psid and resumes without a second open", async () => {
   const f = await open("ordinary", "/practice/drill");
   try {
-    await f.page
-      .getByRole("button", { name: "开始一个小问题", exact: true })
-      .click();
+    const startNext = f.page.getByRole("button", {
+      name: "开始一个小问题",
+      exact: true,
+    });
+    await startNext.waitFor();
+    const summary = f.page.locator("p.followup-caption", {
+      hasText: "下一问：",
+    });
+    await summary.waitFor();
+    assert.match(
+      (await summary.innerText()).replace(/\s+/g, " ").trim(),
+      /^下一问：\s*Which condition for …$/,
+    );
+    await startNext.click();
     await f.page
       .getByRole("heading", { name: "当前小问题", exact: true })
       .waitFor();

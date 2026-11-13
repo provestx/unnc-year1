@@ -107,6 +107,7 @@ type Scope = {
   mode: Props["mode"];
 };
 const FOLLOWUP_CONTEXT_TIMEOUT_MS = 8000;
+const inProgressChoiceReason = "当前追问进行中，完成或结束后再选下一题";
 const contextReadAborted = (failure: unknown) =>
   (failure instanceof LearningClientError && failure.code === "ABORTED") ||
   (failure instanceof DOMException &&
@@ -1502,9 +1503,9 @@ function BoundFollowupPanel({
     !session ||
     session.state === "archived" ||
     session.guided?.state === "passed";
-  // Mirrors the session-state part of openCandidate's guard: while a
-  // followup is in progress, switching questions is a silent no-op there,
-  // so the list buttons say so instead of looking clickable.
+  // openCandidate still refuses a switch while a round is open. On the
+  // preparation surface those choice buttons stay mounted, disabled, and
+  // name the reason. The focus page does not mount the lists.
   const sessionInProgress =
     !!session &&
     session.state !== "archived" &&
@@ -1894,132 +1895,151 @@ function BoundFollowupPanel({
         </p>
       )}
       {!immersive && source}
-      {!session && !followupBasis && !invalidFollowupTarget && (
-        <section className="followup-preparation" aria-label="追问准备">
-          <h4>
-            {!loaded
-              ? "可继续的追问"
-              : next
-                ? "开始下一问"
-                : "本次未找到可用追问"}
-          </h4>
-          {!loaded ? (
-            <p
-              role={refreshError ? "alert" : "status"}
-              className="followup-caption"
-            >
-              {!refreshError && (
-                <span className="followup-waiting" aria-hidden="true" />
-              )}
-              {refreshError
-                ? "追问尚未读取完整，请重试。"
-                : "正在读取可用追问…"}
-            </p>
-          ) : next ? (
-            <>
-              <p className="followup-caption">
-                本次读取到 {materialCandidates.length} 个可练习的小问题。
+      {!immersive &&
+        !followupBasis &&
+        !invalidFollowupTarget &&
+        (!session || sessionInProgress) && (
+          <section className="followup-preparation" aria-label="追问准备">
+            <h4>
+              {sessionInProgress || !loaded
+                ? "可继续的追问"
+                : next
+                  ? "开始下一问"
+                  : "本次未找到可用追问"}
+            </h4>
+            {!loaded ? (
+              <p
+                role={refreshError ? "alert" : "status"}
+                className="followup-caption"
+              >
+                {!refreshError && (
+                  <span className="followup-waiting" aria-hidden="true" />
+                )}
+                {refreshError
+                  ? "追问尚未读取完整，请重试。"
+                  : "正在读取可用追问…"}
               </p>
+            ) : next || (sessionInProgress && materialCandidates.length > 0) ? (
+              <>
+                <p className="followup-caption">
+                  本次读取到 {materialCandidates.length} 个可练习的小问题。
+                </p>
+                {sessionInProgress && (
+                  <p className="followup-caption" role="status">
+                    {inProgressChoiceReason}
+                  </p>
+                )}
+                {next && (
+                  <button
+                    type="button"
+                    className="followup-primary"
+                    disabled={locked || sessionInProgress}
+                    title={
+                      sessionInProgress ? inProgressChoiceReason : undefined
+                    }
+                    {...actionPendingProps(pendingControl === "open-next")}
+                    onClick={openNext}
+                  >
+                    <ControlIcon icon={Play} />
+                    开始一个小问题
+                  </button>
+                )}
+                {next && next.prompt.trim() ? (
+                  <p className="followup-caption">
+                    下一问：
+                    <StudyText>
+                      {next.prompt.length > 20
+                        ? `${next.prompt.slice(0, 20)}…`
+                        : next.prompt}
+                    </StudyText>
+                  </p>
+                ) : null}
+                <details className="followup-secondary" open>
+                  <DisclosureSummary>选择已读取的小问题</DisclosureSummary>
+                  <ul>
+                    {materialCandidates.map((candidate) => (
+                      <li
+                        key={`${candidate.basis.sessionId}:${candidate.basis.answerId}`}
+                      >
+                        <button
+                          type="button"
+                          disabled={locked || sessionInProgress}
+                          title={
+                            sessionInProgress
+                              ? inProgressChoiceReason
+                              : undefined
+                          }
+                          onClick={() => openCandidate(candidate)}
+                        >
+                          <ControlIcon icon={MessageCircleQuestion} />
+                          <StudyText>{candidate.prompt}</StudyText>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              </>
+            ) : (
+              <>
+                <p className="followup-caption">
+                  可从回忆练习的具体反馈进入追问；本次读取未覆盖的记录可在练习记录中查看。
+                </p>
+                {!practiceSessionId && (
+                  <a
+                    className="followup-primary followup-next-link"
+                    href={
+                      "/practice/recall" +
+                      (materialVersionId
+                        ? "?mid=" + encodeURIComponent(materialVersionId)
+                        : "")
+                    }
+                  >
+                    <ControlIcon icon={BookOpen} />
+                    前往回忆练习
+                  </a>
+                )}
+              </>
+            )}
+            {loaded && followupCursor && (
               <button
                 type="button"
-                className="followup-primary"
-                disabled={locked}
-                {...actionPendingProps(pendingControl === "open-next")}
-                onClick={openNext}
+                disabled={locked || moreFollowupsLoading}
+                onClick={() => void loadMoreFollowups()}
+              >
+                <ControlIcon icon={History} />
+                {moreFollowupsLoading ? "正在读取更多追问…" : "读取更多追问"}
+              </button>
+            )}
+            {loaded && refreshError && (
+              <p role="alert" className="followup-caption">
+                {refreshError}
+              </p>
+            )}
+            {practiceSessionId && (
+              <button
+                type="button"
+                disabled={locked || sessionInProgress}
+                title={sessionInProgress ? inProgressChoiceReason : undefined}
+                onClick={() => void loadSession(practiceSessionId)}
               >
                 <ControlIcon icon={Play} />
-                开始一个小问题
+                继续选中的追问
               </button>
-              {next.prompt.trim() ? (
-                <p className="followup-caption">
-                  下一问：
-                  <StudyText>
-                    {next.prompt.length > 20
-                      ? `${next.prompt.slice(0, 20)}…`
-                      : next.prompt}
-                  </StudyText>
-                </p>
-              ) : null}
-              <details className="followup-secondary" open>
-                <DisclosureSummary>选择已读取的小问题</DisclosureSummary>
-                <ul>
-                  {materialCandidates.map((candidate) => (
-                    <li
-                      key={`${candidate.basis.sessionId}:${candidate.basis.answerId}`}
-                    >
-                      <button
-                        type="button"
-                        disabled={locked || sessionInProgress}
-                        title={
-                          sessionInProgress
-                            ? "当前追问进行中，完成或结束后再选下一题"
-                            : undefined
-                        }
-                        onClick={() => openCandidate(candidate)}
-                      >
-                        <ControlIcon icon={MessageCircleQuestion} />
-                        <StudyText>{candidate.prompt}</StudyText>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            </>
-          ) : (
-            <>
-              <p className="followup-caption">
-                可从回忆练习的具体反馈进入追问；本次读取未覆盖的记录可在练习记录中查看。
-              </p>
-              {!practiceSessionId && (
-                <a
-                  className="followup-primary followup-next-link"
-                  href={
-                    "/practice/recall" +
-                    (materialVersionId
-                      ? "?mid=" + encodeURIComponent(materialVersionId)
-                      : "")
-                  }
-                >
-                  <ControlIcon icon={BookOpen} />
-                  前往回忆练习
-                </a>
-              )}
-            </>
-          )}
-          {loaded && followupCursor && (
-            <button
-              type="button"
-              disabled={locked || moreFollowupsLoading}
-              onClick={() => void loadMoreFollowups()}
-            >
-              <ControlIcon icon={History} />
-              {moreFollowupsLoading ? "正在读取更多追问…" : "读取更多追问"}
-            </button>
-          )}
-          {loaded && refreshError && (
-            <p role="alert" className="followup-caption">
-              {refreshError}
-            </p>
-          )}
-          {practiceSessionId && (
-            <button
-              type="button"
-              disabled={locked}
-              onClick={() => void loadSession(practiceSessionId)}
-            >
-              <ControlIcon icon={Play} />
-              继续选中的追问
-            </button>
-          )}
-        </section>
-      )}
-      {!immersive && canChoose && saved.length > 0 && (
+            )}
+          </section>
+        )}
+      {!immersive && saved.length > 0 && (canChoose || sessionInProgress) && (
         <details
           aria-label="最近保存的追问"
           className="followup-secondary"
           open
         >
           <DisclosureSummary>最近保存的追问</DisclosureSummary>
+          {sessionInProgress && (
+            <p className="followup-caption" role="status">
+              {inProgressChoiceReason}
+            </p>
+          )}
           <p className="followup-caption">
             按最近保存排序；其他设备有更新时可刷新列表。
           </p>
@@ -2029,11 +2049,7 @@ function BoundFollowupPanel({
                 <button
                   type="button"
                   disabled={locked || sessionInProgress}
-                  title={
-                    sessionInProgress
-                      ? "当前追问进行中，完成或结束后再选下一题"
-                      : undefined
-                  }
+                  title={sessionInProgress ? inProgressChoiceReason : undefined}
                   onClick={() => {
                     const basis = entry.summary?.basis;
                     if (basis) {

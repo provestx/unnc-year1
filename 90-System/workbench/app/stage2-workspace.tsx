@@ -321,6 +321,13 @@ function WorkspaceSession({
   );
   const practiceRoot =
     presentation === "practice" && !hasPracticeTarget && !reportOpen;
+  // The drill page still mounts the followup panel when this account cannot
+  // use private learning. The panel renders its lock and does not open a
+  // session. Permitted accounts keep the existing learningEnabled path.
+  const followupEntryLocked =
+    principal.kind === "account" &&
+    Boolean(csrfToken) &&
+    !canUsePrivateLearning(principal);
   const rootPresentation = useRef({
     practiceRoot,
     active,
@@ -1484,7 +1491,22 @@ function WorkspaceSession({
       data-presentation={presentation}
       data-practice-root={practiceRoot ? "true" : undefined}
     >
-      {practiceRoot && (
+      {followupEntryLocked &&
+        presentation === "practice" &&
+        practiceMode === "drill" &&
+        practiceRoot && (
+          <div className="followup-entry-lock">
+            <NativeFollowupPanel
+              onBack={onFollowupBack}
+              backLabel={followupBackLabel}
+              principal={principal}
+              csrfToken={csrfToken}
+              mode={learningMode}
+              active={Boolean(active) && !reportOpen}
+            />
+          </div>
+        )}
+      {practiceRoot && !(followupEntryLocked && practiceMode === "drill") && (
         <section
           className="practice-root-entry"
           aria-label={
@@ -2784,74 +2806,79 @@ function WorkspaceSession({
             />
           </div>
         )}
-        {learningEnabled &&
+        {((learningEnabled &&
           (presentation !== "courses" ||
             selectedMaterial !== null ||
-            Boolean(drillTarget)) && (
-            <div
-              hidden={presentation !== "practice" || practiceMode !== "drill"}
-            >
-              <NativeFollowupPanel
-                onBack={onFollowupBack}
-                backLabel={followupBackLabel}
-                principal={principal}
-                csrfToken={csrfToken}
-                mode={learningMode}
-                active={
-                  active &&
-                  !practiceRoot &&
-                  presentation === "practice" &&
-                  practiceMode === "drill" &&
-                  !reportOpen
-                }
-                materialVersionId={
-                  publicDrillTarget
-                    ? practiceMaterialVersionId
-                    : drillTarget?.materialId
-                }
-                practiceSessionId={drillSession}
-                practiceRequestId={
-                  publicDrillTarget ? practiceRequestId : drillTarget?.requestId
-                }
-                invalidFollowupTarget={
-                  publicDrillTarget
-                    ? invalidFollowupTarget
-                    : drillTarget?.invalid
-                }
-                followupBasis={
-                  !drillSession
-                    ? publicDrillTarget
-                      ? followupBasis
-                      : drillTarget?.basis
-                    : undefined
-                }
-                onSessionOpen={(id) => {
-                  setRetainedPractice((previous) =>
-                    previous.drill?.sessionId === id
-                      ? previous
-                      : {
-                          ...previous,
-                          drill: {
-                            ...(previous.drill ?? {
-                              requestId: practiceRequestId,
-                            }),
-                            sessionId: id,
-                          },
+            Boolean(drillTarget))) ||
+          (followupEntryLocked &&
+            presentation === "practice" &&
+            practiceMode === "drill" &&
+            !practiceRoot)) && (
+          <div hidden={presentation !== "practice" || practiceMode !== "drill"}>
+            <NativeFollowupPanel
+              onBack={onFollowupBack}
+              backLabel={followupBackLabel}
+              principal={principal}
+              csrfToken={csrfToken}
+              mode={learningMode}
+              active={
+                followupEntryLocked
+                  ? Boolean(active) &&
+                    presentation === "practice" &&
+                    practiceMode === "drill" &&
+                    !reportOpen
+                  : active &&
+                    !practiceRoot &&
+                    presentation === "practice" &&
+                    practiceMode === "drill" &&
+                    !reportOpen
+              }
+              materialVersionId={
+                publicDrillTarget
+                  ? practiceMaterialVersionId
+                  : drillTarget?.materialId
+              }
+              practiceSessionId={drillSession}
+              practiceRequestId={
+                publicDrillTarget ? practiceRequestId : drillTarget?.requestId
+              }
+              invalidFollowupTarget={
+                publicDrillTarget ? invalidFollowupTarget : drillTarget?.invalid
+              }
+              followupBasis={
+                !drillSession
+                  ? publicDrillTarget
+                    ? followupBasis
+                    : drillTarget?.basis
+                  : undefined
+              }
+              onSessionOpen={(id) => {
+                setRetainedPractice((previous) =>
+                  previous.drill?.sessionId === id
+                    ? previous
+                    : {
+                        ...previous,
+                        drill: {
+                          ...(previous.drill ?? {
+                            requestId: practiceRequestId,
+                          }),
+                          sessionId: id,
                         },
-                  );
-                  if (
-                    !rootPresentation.current.practiceRoot &&
-                    rootPresentation.current.active &&
-                    rootPresentation.current.presentation === "practice" &&
-                    rootPresentation.current.mode === "drill"
-                  )
-                    onPracticeSessionOpen?.(id, "drill");
-                }}
-                onSessionClose={onPracticeSessionClose}
-                onProtectionChange={protectFollowup}
-              />
-            </div>
-          )}
+                      },
+                );
+                if (
+                  !rootPresentation.current.practiceRoot &&
+                  rootPresentation.current.active &&
+                  rootPresentation.current.presentation === "practice" &&
+                  rootPresentation.current.mode === "drill"
+                )
+                  onPracticeSessionOpen?.(id, "drill");
+              }}
+              onSessionClose={onPracticeSessionClose}
+              onProtectionChange={protectFollowup}
+            />
+          </div>
+        )}
         {materialLifecycleEnabled && presentation !== "courses" && (
           <MaterialLifecyclePanel
             principal={principal}

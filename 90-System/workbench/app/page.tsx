@@ -696,6 +696,13 @@ function WorkbenchContent() {
     !!stage2 &&
     !!accountSession?.csrfToken &&
     canUsePrivateLearning(stage2.principal);
+  // An account session without private learning still reaches the drill
+  // panel, which renders its own lock. Recall and grading stay closed.
+  const followupEntryLocked =
+    !!stage2 &&
+    stage2.principal.kind === "account" &&
+    !!accountSession?.csrfToken &&
+    !canUsePrivateLearning(stage2.principal);
   const protectedInput = useCallback(
     (transition?: NavigationTransition) => {
       if (shortFormNavigation.blocked()) return true;
@@ -3630,7 +3637,12 @@ function WorkbenchContent() {
                   )}
                   {isAccountPreview &&
                     accountFeatures[view] &&
-                    (view !== "practice" || !learningOpen) && (
+                    !learningOpen &&
+                    !(
+                      view === "practice" &&
+                      practiceMode === "drill" &&
+                      followupEntryLocked
+                    ) && (
                       <AccountFeatureUnavailable
                         feature={accountFeatures[view]}
                         onCourses={() => navigate({ view: "courses" })}

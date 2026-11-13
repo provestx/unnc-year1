@@ -3,6 +3,11 @@
 .stage2-workspace[data-practice-root="true"] > :not(.practice-root-entry) {
   display: none !important;
 }
+/* The drill root hides retained editors. A locked account still needs the
+   followup panel's reason on that same entry. */
+.stage2-workspace[data-practice-root="true"] > .followup-entry-lock {
+  display: block !important;
+}
 
 .practice-root-entry {
   max-width: var(--ui-form-max, 720px);
