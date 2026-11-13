@@ -303,17 +303,19 @@
   min-width: 0;
 }
 .material-actions-card h3 {
-  font-size: 20px;
+  font-size: 18px;
+  font-weight: 600;
   line-height: 1.4;
-  margin: 4px 0 12px;
+  margin: 4px 0 8px;
 }
 .material-actions-card p {
-  margin: 8px 0;
+  margin: 6px 0;
 }
 .material-actions-card header p,
 .material-upload-time {
   color: var(--muted-foreground, #586371);
   font-size: 13px;
+  line-height: 1.5;
 }
 .material-fixed-actions {
   display: grid;

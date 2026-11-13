@@ -98,17 +98,28 @@ export function UploadFilePicker({
         </span>
       </label>
       <div className="upload-file-description" id={descriptionId}>
-        <p className="upload-file-name" role="status">
-          {file && <FileText size={16} aria-hidden="true" />}
-          <span>
-            {file
-              ? file.name
-              : "点击或将课件拖拽到这里（支持 PDF、PPT、Word、图片）"}
-          </span>
-        </p>
-        <small>
-          {file ? `${Math.max(1, Math.round(file.size / 1024))} KB` : ""}
-        </small>
+        <div className="upload-file-status-group" role="status">
+          {file ? (
+            <>
+              <p className="upload-file-name">
+                <FileText size={16} aria-hidden="true" />
+                <span>{file.name}</span>
+              </p>
+              <small className="upload-file-meta">
+                {Math.max(1, Math.round(file.size / 1024))} KB
+              </small>
+            </>
+          ) : (
+            <>
+              <p className="upload-file-name upload-file-lead">
+                <span>点击或将课件拖拽到这里</span>
+              </p>
+              <small className="upload-file-hint">
+                支持 PDF、PPT、Word、图片
+              </small>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );

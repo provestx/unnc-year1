@@ -88,31 +88,48 @@
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  margin: 20px 0;
-  padding: 16px;
+  margin: 14px 0;
+  padding: 12px 14px;
   border: 1px solid var(--border, #d7dce2);
   border-radius: 10px;
-  background: #f3f7f4;
+  background: var(--muted, #f3f7f4);
   cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+}
+.intake-generation-option:hover {
+  border-color: color-mix(
+    in srgb,
+    var(--primary, #164e47) 35%,
+    var(--border, #d7dce2)
+  );
+  background: color-mix(
+    in srgb,
+    var(--primary, #164e47) 3%,
+    var(--muted, #f3f7f4)
+  );
 }
 .intake-generation-option input {
   flex-shrink: 0;
-  width: 18px;
-  height: 18px;
+  width: 17px;
+  height: 17px;
   margin-top: 2px;
   accent-color: var(--primary, #164e47);
 }
 .intake-generation-option strong {
   display: block;
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 600;
+  color: var(--foreground);
+  line-height: 1.4;
 }
 .intake-generation-option small {
   display: block;
-  margin-top: 5px;
+  margin-top: 3px;
   color: var(--muted-foreground, #556477);
   font-size: 12px;
-  line-height: 1.7;
+  line-height: 1.5;
 }
 .intake-file {
   display: block;

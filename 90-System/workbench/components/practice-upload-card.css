@@ -46,14 +46,15 @@ html:has(.practice-upload-card:modal) {
   display: none;
 }
 .practice-upload-card-heading h2 {
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 600;
+  line-height: 1.35;
 }
 .practice-upload-card-heading p {
-  margin-top: 8px;
+  margin-top: 6px;
   color: var(--muted-foreground);
   font-size: 13px;
-  line-height: 1.7;
+  line-height: 1.6;
 }
 .practice-upload-card-heading > button {
   flex-shrink: 0;

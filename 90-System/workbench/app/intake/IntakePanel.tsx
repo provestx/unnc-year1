@@ -1951,6 +1951,7 @@ function OwnedIntakePanel({
           <label className="intake-generation-option">
             <input
               type="checkbox"
+              aria-label="同时生成练习题"
               checked={
                 pendingUpload?.autoProcess?.generateExercises ?? uploadExercises
               }
@@ -1959,32 +1960,33 @@ function OwnedIntakePanel({
               }
               onChange={(event) => setGenerateExercises(event.target.checked)}
             />
-            <span>
+            <span className="intake-generation-text">
               <strong>同时生成练习题</strong>
-              {tutorialExercisesRequired && !pendingUpload && (
-                <small>本轮引导需要练习题，已自动勾选。</small>
-              )}
+              <small>
+                {tutorialExercisesRequired && !pendingUpload ? (
+                  "本轮引导需要练习题，已自动勾选。"
+                ) : (pendingUpload?.autoProcess?.generateExercises ??
+                    uploadExercises) ? (
+                  <>
+                    交由 <ModelProviderName />{" "}
+                    识别并生成题目。内容仅本人可见，管理员查看会留记录。
+                  </>
+                ) : (
+                  "仅保存原件，不调用识别模型。内容仅本人可见，管理员查看会留记录。"
+                )}
+              </small>
             </span>
           </label>
         )}
-      {!status && !intakeId && canUpload && (
-        <p className="intake-help upload-privacy-note">
-          {queueUploads &&
-          uploadKind !== "schedule" &&
-          !(
-            pendingUpload?.autoProcess?.generateExercises ?? uploadExercises
-          ) ? (
-            <>
-              仅保存原件，不调用识别模型。内容仅本人可见，管理员查看会留记录。
-            </>
-          ) : (
-            <>
-              交由 <ModelProviderName />{" "}
-              识别并生成题目。内容仅本人可见，管理员查看会留记录。
-            </>
-          )}
-        </p>
-      )}
+      {!status &&
+        !intakeId &&
+        canUpload &&
+        (!queueUploads || uploadKind === "schedule") && (
+          <p className="intake-help upload-privacy-note">
+            交由 <ModelProviderName />{" "}
+            识别并生成题目。内容仅本人可见，管理员查看会留记录。
+          </p>
+        )}
       {!status && !intakeId && canUpload && (
         <details className="intake-help upload-entry-details">
           <DisclosureSummary>文件限制与隐私</DisclosureSummary>
