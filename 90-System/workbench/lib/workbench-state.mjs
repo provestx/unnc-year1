@@ -12,6 +12,7 @@ export function isRetiredPracticeEntry(pathname, search) {
 export const locationDefaults = {
   view: "today",
   mode: "recall",
+  pentry: "",
   psid: "",
   // The last practice material stays paired with psid while another module
   // uses mid. It is retained in history state, never in another page's URL.
@@ -123,6 +124,10 @@ export function readLocation(search, pathname = "") {
     state.view = "practice";
     state.mode = path.endsWith("/drill") ? "drill" : "recall";
   } else if (p.get("mode") === "drill") state.mode = "drill";
+  const pentry = p.get("pentry");
+  if (pentry && ["initial", "review", "recall"].includes(pentry)) {
+    state.pentry = pentry;
+  }
   if (
     /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
       p.get("raid") || "",
@@ -302,7 +307,16 @@ const pageLocationKeys = {
     "q",
   ],
   processing: ["intake"],
-  practice: ["mode", "pcourse", "psid", "mid", "pbsid", "pbaid", "pbinvalid"],
+  practice: [
+    "mode",
+    "pentry",
+    "pcourse",
+    "psid",
+    "mid",
+    "pbsid",
+    "pbaid",
+    "pbinvalid",
+  ],
   report: ["rroute", "rop", "raid"],
   history: [
     "hroute",

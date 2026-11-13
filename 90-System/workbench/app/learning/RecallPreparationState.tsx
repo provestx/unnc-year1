@@ -11,19 +11,21 @@ export function RecallPreparationState({
   state,
   materialCount,
   onCourses,
+  title = "准备回忆练习",
 }: {
   state: "loading" | "ready" | "failed";
   materialCount: number;
   onCourses: () => void;
+  title?: string;
 }) {
   if (materialCount > 0 || state === "failed") return null;
   return (
     <section
       className="recall-preparation-state stage2-empty-action"
-      aria-label="回忆练习准备"
+      aria-label={title}
       aria-busy={state === "loading"}
     >
-      <h3>准备回忆练习</h3>
+      <h3>{title}</h3>
       {state === "loading" ? (
         <p role="status">
           <span className="recall-preparation-waiting" aria-hidden="true" />

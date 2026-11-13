@@ -63,6 +63,8 @@ import {
 import type { FollowupBasis } from "../../lib/learning/followup-context";
 import { gradableAnswers } from "../../lib/learning/completion";
 import { RecallAnswerPage } from "./RecallAnswerPage";
+import { PracticeThemeBanner } from "./PracticeThemeBanner";
+import { resolvePracticeTheme } from "../../lib/learning/practice-theme";
 import { LearningProgressStatus } from "./LearningProgressStatus";
 import type { RecallMode } from "../../lib/workbench-types";
 import { LeavePromptCoordinator } from "../../lib/leave-prompt.mjs";
@@ -109,6 +111,7 @@ type Props = {
   withdrawnMaterialVersionId?: string;
   mode: "disabled" | "synthetic" | "approved_live";
   presentation?: "inline" | "practice" | "history";
+  pentry?: string;
   practiceSessionId?: string;
   practiceRequestId?: number;
   reviewStartBasis?: FollowupBasis;
@@ -163,6 +166,7 @@ function BoundPrivateLearningPanel({
   withdrawnMaterialVersionId,
   mode,
   presentation = "inline",
+  pentry,
   practiceSessionId,
   practiceRequestId = 0,
   reviewStartBasis,
@@ -352,6 +356,11 @@ function BoundPrivateLearningPanel({
   const customQuestions = useRef<HTMLDivElement>(null);
   const questionList = useRef<HTMLDetailsElement>(null);
   const [session, setSession] = useState<LearningSession | null>(null);
+  const theme = resolvePracticeTheme({
+    pentry,
+    reviewStartBasis,
+    session,
+  });
   const [sessionRead, setSessionRead] = useState<{
     sessionId: string;
     state: "loading" | "ready" | "failed" | "unavailable";
@@ -1367,6 +1376,7 @@ function BoundPrivateLearningPanel({
       <RecallAnswerPage
         key={session.sessionId}
         session={session}
+        theme={theme}
         allowInitialFocus={() => !interactedSincePracticeRequest.current}
         initialShowFeedback={historyFeedbackSessionId === session.sessionId}
         onViewReport={
@@ -1523,9 +1533,10 @@ function BoundPrivateLearningPanel({
             ? "相关练习记录"
             : "最近练习记录"
           : preparationManaged
-            ? "选择本轮题目"
-            : "我的练习"}
+            ? `${theme.title} · 选择本轮题目`
+            : theme.title}
       </h3>
+      {!historyOnly && !openingReview && <PracticeThemeBanner theme={theme} />}
       {!historyOnly &&
         !openingReview &&
         initial?.provenance === "private_ocr" && (
@@ -1709,7 +1720,7 @@ function BoundPrivateLearningPanel({
           disabled={locked}
           className="learning-question-picker"
         >
-          <legend>回忆练习 · 选择题目（最多 20 题）</legend>
+          <legend>{theme.pickerLegend}</legend>
           <div className="learning-round-options" aria-label="练习长度">
             {[
               { label: "快速 3 题", count: 3, icon: Zap },
@@ -1768,9 +1779,9 @@ function BoundPrivateLearningPanel({
             <ControlIcon icon={Play} />
             <ActionPendingLabel
               pending={busy && operationRoute === "open"}
-              pendingLabel="正在开始练习…"
+              pendingLabel={`正在${theme.startButton}…`}
             >
-              开始个人练习
+              {theme.startButton}
             </ActionPendingLabel>
           </button>
           <details ref={questionList} className="learning-question-list" open>

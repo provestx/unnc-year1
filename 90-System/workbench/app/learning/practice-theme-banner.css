@@ -1,0 +1,162 @@
+.practice-theme-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--card);
+  margin-bottom: 16px;
+  transition: all 0.2s ease;
+}
+
+.practice-theme-banner.is-compact {
+  padding: 8px 12px;
+  margin-bottom: 12px;
+}
+
+.practice-theme-icon-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.practice-theme-banner.is-compact .practice-theme-icon-box {
+  width: 26px;
+  height: 26px;
+}
+
+.practice-theme-content {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.practice-theme-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.practice-theme-badge {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 2.5px 8px;
+  border-radius: 9999px;
+  letter-spacing: 0.01em;
+}
+
+.practice-theme-kicker {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--foreground);
+}
+
+.practice-theme-description {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+  margin: 0;
+}
+
+/* Theme-specific accent colors with standard color-mix */
+.practice-theme-banner.practice-theme-initial {
+  border-color: color-mix(in srgb, var(--primary) 32%, var(--border));
+  background: color-mix(in srgb, var(--primary) 4%, var(--card));
+}
+.practice-theme-banner.practice-theme-initial .practice-theme-icon-box {
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  color: var(--primary);
+}
+.practice-theme-banner.practice-theme-initial .practice-theme-badge,
+.recall-answer-theme-badge.recall-answer-theme-initial {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-color: transparent;
+}
+
+.practice-theme-banner.practice-theme-review {
+  border-color: color-mix(in srgb, #8b5cf6 38%, var(--border));
+  background: color-mix(in srgb, #8b5cf6 5%, var(--card));
+}
+.practice-theme-banner.practice-theme-review .practice-theme-icon-box {
+  background: color-mix(in srgb, #8b5cf6 15%, transparent);
+  color: #7c3aed;
+}
+:root.dark
+  .practice-theme-banner.practice-theme-review
+  .practice-theme-icon-box {
+  color: #a78bfa;
+}
+/* Ensure high contrast for review badge */
+.practice-theme-banner.practice-theme-review .practice-theme-badge,
+.recall-answer-theme-badge.recall-answer-theme-review {
+  background: #7c3aed;
+  color: #ffffff;
+  border-color: #6d28d9;
+}
+
+.practice-theme-banner.practice-theme-recall {
+  border-color: var(--border);
+  background: color-mix(in srgb, var(--muted) 35%, var(--card));
+}
+.practice-theme-banner.practice-theme-recall .practice-theme-icon-box {
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+.practice-theme-banner.practice-theme-recall .practice-theme-badge,
+.recall-answer-theme-badge.recall-answer-theme-recall {
+  background: color-mix(in srgb, var(--muted) 70%, var(--card));
+  color: var(--foreground);
+  border-color: var(--border);
+}
+
+.practice-theme-banner.practice-theme-drill {
+  border-color: color-mix(in srgb, #0284c7 35%, var(--border));
+  background: color-mix(in srgb, #0284c7 4%, var(--card));
+}
+.practice-theme-banner.practice-theme-drill .practice-theme-icon-box {
+  background: color-mix(in srgb, #0284c7 12%, transparent);
+  color: #0284c7;
+}
+.practice-theme-banner.practice-theme-drill .practice-theme-badge,
+.recall-answer-theme-badge.recall-answer-theme-drill {
+  background: #0284c7;
+  color: #ffffff;
+  border-color: #0369a1;
+}
+
+/* Header pill in RecallAnswerPage */
+.recall-answer-header-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+.recall-answer-theme-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+}
+.recall-answer-header-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.recall-theme-subtitle {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted-foreground);
+  margin-top: 4px;
+}

@@ -25,6 +25,8 @@ import {
 } from "@/hooks/use-workbench-location";
 import { LeavePromptCoordinator } from "@/lib/leave-prompt.mjs";
 import { isRetiredPracticeEntry, taskRouteId } from "@/lib/workbench-state.mjs";
+import { resolvePracticeTheme } from "@/lib/learning/practice-theme";
+import { Badge } from "../components/ui/badge";
 import { ControlIcon } from "../components/control-icon";
 import {
   BookOpen,
@@ -339,6 +341,7 @@ function WorkbenchContent() {
     mode: RecallMode;
     sessionId?: string;
     materialVersionId?: string;
+    pentry?: string;
     reviewBasis?: { sessionId: string; answerId: string };
   } | null>(null);
   const uploadDialogId = useId();
@@ -1182,12 +1185,15 @@ function WorkbenchContent() {
     materialVersionId?: string,
     reviewStart = false,
     courseId?: string,
+    entry?: "initial" | "review" | "recall",
   ) {
+    const pentry = entry || (reviewStart ? "review" : "");
     if (
       !navigate(
         {
           view: "practice",
           mode,
+          pentry,
           ...(courseId
             ? { pcourse: courseId }
             : location.view === "courses" && location.course
@@ -1211,6 +1217,7 @@ function WorkbenchContent() {
       mode,
       sessionId,
       materialVersionId,
+      pentry,
     }));
   }
   function openNativeReview(basis: { sessionId: string; answerId: string }) {
@@ -1218,6 +1225,7 @@ function WorkbenchContent() {
       !navigate({
         view: "practice",
         mode: "recall",
+        pentry: "review",
         psid: "",
         mid: "",
         pbsid: "",
@@ -1230,6 +1238,7 @@ function WorkbenchContent() {
       scope: stage2ScopeKey,
       sequence: (previous?.sequence ?? 0) + 1,
       mode: "recall",
+      pentry: "review",
       reviewBasis: basis,
     }));
   }
@@ -2782,8 +2791,7 @@ function WorkbenchContent() {
                       view === "report" ||
                       (view === "courses" && Boolean(location.course)) ||
                       (view === "monitor" &&
-                        (Boolean(location.course) ||
-                          Boolean(location.mid))) ||
+                        (Boolean(location.course) || Boolean(location.mid))) ||
                       view === "admin"
                     }
                   >
@@ -2814,17 +2822,49 @@ function WorkbenchContent() {
                         <TodayGreetingTitle
                           identity={accountSession?.account ?? account ?? null}
                         />
+                      ) : view === "practice" ? (
+                        <div
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: "8px",
+                          }}
+                        >
+                          {(() => {
+                            const pTheme = resolvePracticeTheme({
+                              mode: practiceMode,
+                              pentry: location.pentry,
+                              reviewStartBasis:
+                                nativeLearningTarget?.scope === stage2ScopeKey
+                                  ? nativeLearningTarget.reviewBasis
+                                  : undefined,
+                            });
+                            return (
+                              <>
+                                <Badge
+                                  variant={pTheme.badgeVariant}
+                                  className="practice-theme-badge"
+                                >
+                                  {pTheme.badge}
+                                </Badge>
+                                <h1>
+                                  {pTheme.key === "recall"
+                                    ? "回忆练习"
+                                    : pTheme.title === "精细追问"
+                                      ? "回忆练习 · 精细追问"
+                                      : `回忆练习 · ${pTheme.title}`}
+                                </h1>
+                              </>
+                            );
+                          })()}
+                        </div>
                       ) : (
                         <h1>
-                          {view === "practice"
-                            ? practiceMode === "drill"
-                              ? "回忆练习 · 精细追问"
-                              : "回忆练习"
-                            : view === "sync" && isAccountPreview
-                              ? "我的状态"
-                              : [...nav, ...secondaryPages, adminPage].find(
-                                  (n) => n.id === view,
-                                )?.label}
+                          {view === "sync" && isAccountPreview
+                            ? "我的状态"
+                            : [...nav, ...secondaryPages, adminPage].find(
+                                (n) => n.id === view,
+                              )?.label}
                         </h1>
                       )}
                     </div>
@@ -2997,11 +3037,14 @@ function WorkbenchContent() {
                             mid: "",
                           })
                         }
-                        onPractice={(materialVersionId) =>
+                        onPractice={(materialVersionId, entry = "recall") =>
                           openNativePractice(
                             undefined,
                             "recall",
                             materialVersionId,
+                            entry === "review",
+                            undefined,
+                            entry,
                           )
                         }
                         onDrill={(materialVersionId) =>
@@ -3021,6 +3064,8 @@ function WorkbenchContent() {
                             "recall",
                             undefined,
                             true,
+                            undefined,
+                            "review",
                           )
                         }
                       />
@@ -3110,6 +3155,8 @@ function WorkbenchContent() {
                                 "recall",
                                 undefined,
                                 true,
+                                undefined,
+                                "review",
                               )
                             }
                             onReviewStart={(sessionId, answerId) =>
@@ -3147,7 +3194,14 @@ function WorkbenchContent() {
                       taskId={location.troute}
                       onBack={backToTaskSource}
                       onOpenReview={(sessionId) =>
-                        openNativePractice(sessionId, "recall", undefined, true)
+                        openNativePractice(
+                          sessionId,
+                          "recall",
+                          undefined,
+                          true,
+                          undefined,
+                          "review",
+                        )
                       }
                       onReviewCalendar={() => navigate({ view: "today" })}
                     />
@@ -3329,6 +3383,7 @@ function WorkbenchContent() {
                         }
                         learningMode={stage2.mode}
                         practiceMode={practiceMode}
+                        pentry={location.pentry}
                         onPracticeHistory={() => openHistory()}
                         practiceRequestId={
                           nativeLearningTarget?.scope === stage2ScopeKey

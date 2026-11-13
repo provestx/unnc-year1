@@ -189,6 +189,7 @@ type WorkspaceProps = {
   materialLifecycleEnabled?: boolean;
   learningMode?: "disabled" | "synthetic" | "approved_live";
   practiceMode?: RecallMode;
+  pentry?: string;
   onPracticeHistory?: () => void;
   practiceSessionId?: string;
   practiceRequestId?: number;
@@ -273,6 +274,7 @@ function WorkspaceSession({
   learningEnabled = false,
   learningMode = "disabled",
   practiceMode = "recall",
+  pentry = "",
   onPracticeHistory,
   practiceSessionId,
   practiceRequestId = 0,
@@ -1513,14 +1515,32 @@ function WorkspaceSession({
             practiceMode === "drill" ? "精细追问首页" : "回忆练习首页"
           }
         >
-          {practiceMode === "drill" && (
-            <p className="atelier-kicker">精细追问</p>
-          )}
-          <h2>{practiceMode === "drill" ? "开始精细追问" : "开始回忆练习"}</h2>
-          {practiceMode === "drill" && (
-            <p>
-              先选课程，再选有题的课件。选好课程后只推荐有题的课件，不会自动勾选。
-            </p>
+          {practiceMode === "drill" ? (
+            <>
+              <p className="atelier-kicker">精细追问</p>
+              <h2>开始精细追问</h2>
+              <p>
+                先选课程，再选有题的课件。选好课程后只推荐有题的课件，不会自动勾选。
+              </p>
+            </>
+          ) : pentry === "review" || Boolean(reviewStartBasis) ? (
+            <>
+              <p className="atelier-kicker">复测模块 · 间隔复习</p>
+              <h2>开始到期复测</h2>
+              <p>
+                针对此前作答与间隔复习安排的复测练习。完成批改后将刷新艾宾浩斯记忆周期与课件掌握度。
+              </p>
+            </>
+          ) : pentry === "initial" ? (
+            <>
+              <p className="atelier-kicker">初次练习 · 课件检测</p>
+              <h2>开始初次练习</h2>
+              <p>
+                本课件的首次学习检测。作答结果将建立初始掌握度基线，并自动加入后续间隔复习计划。
+              </p>
+            </>
+          ) : (
+            <h2>开始回忆练习</h2>
           )}
           {practiceCoursePicker}
           {practiceMode === "drill" &&
@@ -1845,9 +1865,7 @@ function WorkspaceSession({
           </p>
         )}
         {mode === "synthetic" ? (
-          <p className="stage2-preview-notice">
-            当前为演示数据
-          </p>
+          <p className="stage2-preview-notice">当前为演示数据</p>
         ) : mode !== "approved_live" ? (
           <p className="stage2-preview-notice">
             AI 草稿服务尚未启用。上传资料与原件仅供本人使用。
@@ -2749,6 +2767,7 @@ function WorkspaceSession({
                 ownerIdentity={recallTarget?.ownerIdentity}
                 mode={learningMode}
                 presentation={presentation === "inline" ? "inline" : "practice"}
+                pentry={pentry}
                 practiceSessionId={recallSession}
                 reviewStartBasis={reviewStartBasis}
                 practiceRequestId={

@@ -13,8 +13,10 @@ import {
 import { z } from "zod";
 import {
   BookOpen,
+  Calendar,
   CircleHelp,
   ClipboardCheck,
+  Clock,
   FileText,
   FolderOpen,
   History,
@@ -24,6 +26,7 @@ import {
   Pencil,
   RefreshCw,
   RotateCcw,
+  Target,
   type LucideIcon,
 } from "lucide-react";
 import { ControlIcon } from "../../components/control-icon";
@@ -240,7 +243,10 @@ export function CourseMonitor({
   materialVersionId?: string;
   onMaterials: (course: string) => void;
   onMaterial: (material: string, course?: string) => void;
-  onPractice: (material: string) => void;
+  onPractice: (
+    material: string,
+    entry?: "initial" | "review" | "recall",
+  ) => void;
   onReport?: (sessionId: string, answerId: string) => void;
   onHistory: () => void;
   onCourseChange?: (course: string) => void;
@@ -318,14 +324,16 @@ export function CourseMonitor({
     const courseId = course ?? "";
     const go: Record<MasteryTaskKey, () => void> = {
       understand: () => onMaterial(materialVersionId, courseId || undefined),
-      check: () => onPractice(materialVersionId),
+      check: () => onPractice(materialVersionId, "initial"),
       followup: () =>
-        onDrill ? onDrill(materialVersionId) : onPractice(materialVersionId),
+        onDrill
+          ? onDrill(materialVersionId)
+          : onPractice(materialVersionId, "recall"),
       review: () =>
         cell.sessionId
           ? onOpenReview(cell.sessionId)
-          : onPractice(materialVersionId),
-      recall: () => onPractice(materialVersionId),
+          : onPractice(materialVersionId, "review"),
+      recall: () => onPractice(materialVersionId, "recall"),
       questions: () => onMaterial(materialVersionId, courseId || undefined),
     };
     go[cell.key]();
@@ -358,9 +366,7 @@ export function CourseMonitor({
                 <BreadcrumbSeparator />
                 <BreadcrumbItem>
                   <BreadcrumbPage>
-                    {courses.find(
-                      (course) => course.courseId === scopedCourse,
-                    )
+                    {courses.find((course) => course.courseId === scopedCourse)
                       ? courseLabel(
                           courses.find(
                             (course) => course.courseId === scopedCourse,
@@ -435,25 +441,44 @@ export function CourseMonitor({
             </p>
           )}
           <div className="mastery-overview" aria-label="课程总览">
-            <div>
+            <div
+              className={`mastery-stat-item${result.overview.overdueTaskCount > 0 ? " has-alert" : ""}`}
+            >
+              <div className="mastery-stat-header">
+                <span>到期任务</span>
+                <Clock className="mastery-stat-icon" aria-hidden="true" />
+              </div>
               <strong>{result.overview.overdueTaskCount}</strong>
-              <span>到期任务</span>
             </div>
-            <div>
+            <div className="mastery-stat-item is-primary">
+              <div className="mastery-stat-header">
+                <span>作答正确率</span>
+                <Target className="mastery-stat-icon" aria-hidden="true" />
+              </div>
               <strong>{formatAccuracy(result.overview.overallAccuracy)}</strong>
-              <span>作答正确率</span>
             </div>
-            <div>
+            <div className="mastery-stat-item">
+              <div className="mastery-stat-header">
+                <span>未开始课件</span>
+                <CircleHelp className="mastery-stat-icon" aria-hidden="true" />
+              </div>
               <strong>{result.overview.notStartedMaterialCount}</strong>
-              <span>未开始课件</span>
             </div>
-            <div>
+            <div
+              className={`mastery-stat-item${result.overview.dueTodayCount > 0 ? " has-warning" : ""}`}
+            >
+              <div className="mastery-stat-header">
+                <span>今天到期</span>
+                <Calendar className="mastery-stat-icon" aria-hidden="true" />
+              </div>
               <strong>{result.overview.dueTodayCount}</strong>
-              <span>今天到期</span>
             </div>
-            <div>
+            <div className="mastery-stat-item">
+              <div className="mastery-stat-header">
+                <span>课件</span>
+                <BookOpen className="mastery-stat-icon" aria-hidden="true" />
+              </div>
               <strong>{result.overview.materialCount}</strong>
-              <span>课件</span>
             </div>
           </div>
           {result.materials.length === 0 ? (
@@ -486,9 +511,15 @@ export function CourseMonitor({
               <table className="mastery-table">
                 <thead>
                   <tr>
-                    <th scope="col">课件</th>
+                    <th scope="col" className="mastery-col-material">
+                      课件
+                    </th>
                     {result.materials[0]?.cells.map((cell) => (
-                      <th key={cell.key} scope="col">
+                      <th
+                        key={cell.key}
+                        scope="col"
+                        className={`mastery-col-task mastery-col-${cell.key}`}
+                      >
                         {masteryTaskLabels[cell.key]}
                       </th>
                     ))}
@@ -508,7 +539,7 @@ export function CourseMonitor({
                             : undefined
                         }
                       >
-                        <th scope="row">
+                        <th scope="row" className="mastery-material-th">
                           <button
                             type="button"
                             className="mastery-title"
@@ -519,49 +550,92 @@ export function CourseMonitor({
                               )
                             }
                           >
-                            <ControlIcon icon={FileText} />
-                            {row.title}
+                            <span
+                              className="mastery-file-icon-wrap"
+                              aria-hidden="true"
+                            >
+                              <ControlIcon icon={FileText} />
+                            </span>
+                            <span
+                              className="mastery-title-text"
+                              title={row.title}
+                            >
+                              {row.title}
+                            </span>
                           </button>
-                          <small>
+                          <small className="mastery-course-tag">
                             {course ? courseLabel(course) : "课程归属待确认"}
                           </small>
                         </th>
-                        {row.cells.map((cell) => (
-                          <td
-                            key={cell.key}
-                            data-status={cell.status}
-                            data-label={masteryTaskLabels[cell.key]}
-                          >
-                            <button
-                              type="button"
-                              className="mastery-cell"
-                              onClick={() =>
-                                openCell(
-                                  row.materialVersionId,
-                                  row.courseId,
-                                  cell,
-                                )
-                              }
-                              aria-label={`${row.title} · ${masteryTaskLabels[cell.key]} · ${cellStatusLabel(cell)} · ${cellSummary(cell)}`}
+                        {row.cells.map((cell) => {
+                          const statusLabel = cellStatusLabel(cell);
+                          const summary = cellSummary(cell);
+                          const isDuplicateUnstarted =
+                            statusLabel === "未开始" && summary === "未开始";
+                          const progress = cellProgress(cell);
+                          const showBar =
+                            cell.status !== "idle" &&
+                            (progress > 0 || cell.attemptCount > 0);
+                          return (
+                            <td
+                              key={cell.key}
+                              data-status={cell.status}
+                              data-label={masteryTaskLabels[cell.key]}
+                              className="mastery-cell-td"
                             >
-                              <ControlIcon icon={masteryCellIcons[cell.key]} />
-                              <Badge
-                                variant={cellBadgeVariant(cell.status)}
-                                className="mastery-cell-status"
+                              <button
+                                type="button"
+                                className="mastery-cell"
+                                onClick={() =>
+                                  openCell(
+                                    row.materialVersionId,
+                                    row.courseId,
+                                    cell,
+                                  )
+                                }
+                                aria-label={`${row.title} · ${masteryTaskLabels[cell.key]} · ${statusLabel} · ${summary}`}
                               >
-                                {cellStatusLabel(cell)}
-                              </Badge>
-                              <span className="mastery-cell-numbers">
-                                {cellSummary(cell)}
-                              </span>
-                              <span className="mastery-bar" aria-hidden="true">
-                                <span
-                                  style={{ width: `${cellProgress(cell)}%` }}
-                                />
-                              </span>
-                            </button>
-                          </td>
-                        ))}
+                                <div className="mastery-cell-top">
+                                  <ControlIcon
+                                    icon={masteryCellIcons[cell.key]}
+                                    className="mastery-cell-icon"
+                                  />
+                                  <Badge
+                                    variant={cellBadgeVariant(cell.status)}
+                                    className={`mastery-cell-status mastery-status-${cell.status}`}
+                                  >
+                                    {statusLabel}
+                                  </Badge>
+                                </div>
+                                {!isDuplicateUnstarted && summary ? (
+                                  <span className="mastery-cell-numbers">
+                                    {summary}
+                                  </span>
+                                ) : (
+                                  <span
+                                    className="mastery-cell-numbers is-empty"
+                                    aria-hidden="true"
+                                  >
+                                    &nbsp;
+                                  </span>
+                                )}
+                                {showBar ? (
+                                  <span
+                                    className="mastery-bar"
+                                    aria-hidden="true"
+                                  >
+                                    <span style={{ width: `${progress}%` }} />
+                                  </span>
+                                ) : (
+                                  <span
+                                    className="mastery-bar is-placeholder"
+                                    aria-hidden="true"
+                                  />
+                                )}
+                              </button>
+                            </td>
+                          );
+                        })}
                       </tr>
                     );
                   })}

@@ -189,7 +189,11 @@ const browser = await chromium.launch({
   args: ["--no-sandbox"],
   headless: true,
 });
-const artifacts = "/opt/cursor/artifacts";
+const artifacts =
+  process.env.TEST_ARTIFACTS ||
+  (fs.existsSync("/opt/cursor")
+    ? "/opt/cursor/artifacts"
+    : path.join(temp, "artifacts"));
 fs.mkdirSync(artifacts, { recursive: true });
 
 test(
@@ -215,10 +219,7 @@ test(
       true,
     );
     assert.equal((await desktop.getByText("2/2题").count()) > 0, true);
-    assert.equal(
-      (await desktop.getByText("2次 · 作答50%").count()) > 0,
-      true,
-    );
+    assert.equal((await desktop.getByText("2次 · 作答50%").count()) > 0, true);
     assert.equal((await desktop.getByText("作答正确率").count()) > 0, true);
     await desktop
       .getByRole("button", { name: /检测 · 已完成 · 2\/2题/ })

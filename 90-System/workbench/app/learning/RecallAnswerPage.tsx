@@ -54,6 +54,11 @@ import {
 } from "../../lib/learning/question-sources";
 import { LearningProgressStatus } from "./LearningProgressStatus";
 import { PracticeSaveFeedback } from "./PracticeSaveFeedback";
+import { Badge } from "../../components/ui/badge";
+import {
+  resolvePracticeTheme,
+  type PracticeThemeInfo,
+} from "../../lib/learning/practice-theme";
 import "./recall-answer-page.css";
 
 const AnswerPreview = memo(function AnswerPreview({ text }: { text: string }) {
@@ -101,10 +106,12 @@ type Props = {
   onEndChange?: (ended: boolean) => void;
   onDraftChange: (content: string) => void;
   onFollowup?: (basis: FollowupBasis) => void;
+  theme?: PracticeThemeInfo;
 };
 
 export function RecallAnswerPage(props: Props) {
-  const { session, locked, grading, onDraftChange } = props;
+  const { session, locked, grading, onDraftChange, theme } = props;
+  const currentTheme = theme || resolvePracticeTheme({ session });
   const [ended, setEnded] = useRetainedState(
     `ui:recall-ended:${session.sessionId}`,
     false,
@@ -635,7 +642,7 @@ export function RecallAnswerPage(props: Props) {
           {!dirty.length && !locked && (
             <button type="button" onClick={props.onBack}>
               <ControlIcon icon={ArrowLeft} />
-              返回回忆练习
+              {currentTheme.backButton}
             </button>
           )}
         </div>
@@ -644,7 +651,7 @@ export function RecallAnswerPage(props: Props) {
   return (
     <section
       className="recall-answer-page"
-      aria-label="回忆练习作答页"
+      aria-label={`${currentTheme.title}作答页`}
       data-read-only={session.readOnly || undefined}
       data-unconfirmed={
         props.pending ||
@@ -661,7 +668,7 @@ export function RecallAnswerPage(props: Props) {
             onClick={backToPractice}
           >
             <ControlIcon icon={ArrowLeft} />
-            返回回忆练习
+            {currentTheme.backButton}
           </button>
           <button
             type="button"
@@ -672,7 +679,15 @@ export function RecallAnswerPage(props: Props) {
             结束本次练习
           </button>
         </div>
-        <h2 tabIndex={-1}>回忆练习</h2>
+        <div className="recall-answer-header-title-row">
+          <Badge
+            variant={currentTheme.badgeVariant}
+            className={`recall-answer-theme-badge recall-answer-theme-${currentTheme.key}`}
+          >
+            {currentTheme.badge}
+          </Badge>
+          <h2 tabIndex={-1}>{currentTheme.answerTitle}</h2>
+        </div>
         <PracticeSaveFeedback
           progress={
             <>
@@ -707,7 +722,7 @@ export function RecallAnswerPage(props: Props) {
             练习记录已更新。保留的草稿尚未重新保存，请核对后再选择重试保存。
           </p>
         ) : null}
-        <p>可以分批保存。有文字作答的题可主动批改；空题和“不会”会单独保留。</p>
+        <p className="recall-theme-subtitle">{currentTheme.subtitle}</p>
       </header>
       <div
         className="recall-view-switch"
