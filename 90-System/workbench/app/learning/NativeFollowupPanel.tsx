@@ -12,6 +12,7 @@ import {
   Flag,
   FolderOpen,
   History,
+  Lock,
   MessageCircleQuestion,
   Play,
   RefreshCw,
@@ -118,12 +119,35 @@ const stamp = (value: string) =>
   new Date(value).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" });
 
 export function NativeFollowupPanel(props: Props) {
-  if (
-    !canUsePrivateLearning(props.principal) ||
-    props.principal.kind !== "account" ||
-    !props.csrfToken
-  )
-    return null;
+  // The entry stays visible when it cannot be used, the same lock pattern
+  // as the understanding entry on the material card: a disabled control
+  // with a Lock icon and the reason, instead of disappearing silently.
+  const lockReason =
+    props.principal.kind !== "account" || !props.csrfToken
+      ? "请登录后再使用"
+      : !canUsePrivateLearning(props.principal)
+        ? "当前账号未开放精细追问"
+        : "";
+  if (lockReason)
+    return (
+      <section
+        className="native-followup"
+        aria-label="精细追问"
+        hidden={props.active === false}
+      >
+        <header className="followup-header">
+          <p className="atelier-kicker">精细追问</p>
+          <h3>一次弄懂一个小问题</h3>
+        </header>
+        <div className="followup-actions">
+          <button type="button" disabled title={lockReason}>
+            <ControlIcon icon={Lock} />
+            精细追问
+          </button>
+        </div>
+        <p className="followup-caption">{lockReason}</p>
+      </section>
+    );
   return (
     <BoundFollowupPanel
       key={JSON.stringify([
@@ -519,12 +543,12 @@ function BoundFollowupPanel({
       ? `${contextSessionId}:${contextAnswerId}`
       : "";
   const context = parentContext?.key === contextKey ? parentContext : null;
+  // The candidate and history reads do not depend on the original-question
+  // context, so they run as soon as the panel is active instead of waiting
+  // for the context read (which can take up to 8 seconds to time out).
   useEffect(() => {
     const scope = scopeRef.current;
     if (!active || !scope) return;
-    const waitingOnOriginals =
-      Boolean(contextKey) && (!context || context.state === "loading");
-    if (waitingOnOriginals) return;
     let visible = true;
     void Promise.resolve().then(() => {
       if (visible && live(scope)) return refresh(scope);
@@ -532,7 +556,7 @@ function BoundFollowupPanel({
     return () => {
       visible = false;
     };
-  }, [active, live, refresh, contextKey, context?.state]);
+  }, [active, live, refresh]);
   useEffect(() => {
     if (scopeRef.current) scopeRef.current.mode = mode;
   }, [mode]);
@@ -1170,10 +1194,20 @@ function BoundFollowupPanel({
       return;
     void run(
       async (scope) => {
-        const saved =
-          text.trim() || markUnknown
-            ? await saveDraft(scope, session, text, markUnknown)
-            : session;
+        let saved = session;
+        if (markUnknown && text.trim()) {
+          // 先把当前作答存到云端，再记未知作答：未知作答是新一轮，
+          // 不会覆盖刚存的草稿，之后可通过“恢复之前的作答”取回。
+          saved = await saveDraft(scope, session, text);
+          if (!live(scope)) return;
+          saved = await saveDraft(scope, saved, "", true);
+          if (!live(scope)) return;
+          setNotice(
+            "已保存当前作答并记为暂时不会，之后可以恢复之前的作答。",
+          );
+        } else if (text.trim() || markUnknown) {
+          saved = await saveDraft(scope, session, text, markUnknown);
+        }
         if (!live(scope)) return;
         if (
           check &&
@@ -1468,6 +1502,13 @@ function BoundFollowupPanel({
     !session ||
     session.state === "archived" ||
     session.guided?.state === "passed";
+  // Mirrors the session-state part of openCandidate's guard: while a
+  // followup is in progress, switching questions is a silent no-op there,
+  // so the list buttons say so instead of looking clickable.
+  const sessionInProgress =
+    !!session &&
+    session.state !== "archived" &&
+    session.guided?.state !== "passed";
   const saved = history.filter(
     (entry) =>
       entry.mode === "drill" &&
@@ -1578,7 +1619,7 @@ function BoundFollowupPanel({
               <StudyText>{context.value.prompt}</StudyText>
             </p>
           )}
-          <details open>
+          <details>
             <DisclosureSummary>回看原题、我的原答与反馈</DisclosureSummary>
             <h5>回忆练习原题</h5>
             <p>
@@ -1654,6 +1695,7 @@ function BoundFollowupPanel({
         <header className="followup-focus-header">
           <button
             type="button"
+            className="followup-auxiliary-action"
             onClick={exitPractice}
             disabled={busy || Boolean(draft && !localDraftSaved)}
           >
@@ -1703,7 +1745,7 @@ function BoundFollowupPanel({
             </p>
           </header>
           <ol className="followup-steps" aria-label="追问流程">
-            {["看问题", "自己作答", "看反馈", "继续追问"].map(
+            {["看问题", "自己作答", "看反馈", "完成"].map(
               (label, index) => (
                 <li
                   key={label}
@@ -1888,6 +1930,16 @@ function BoundFollowupPanel({
                 <ControlIcon icon={Play} />
                 开始一个小问题
               </button>
+              {next.prompt.trim() ? (
+                <p className="followup-caption">
+                  下一问：
+                  <StudyText>
+                    {next.prompt.length > 20
+                      ? `${next.prompt.slice(0, 20)}…`
+                      : next.prompt}
+                  </StudyText>
+                </p>
+              ) : null}
               <details className="followup-secondary" open>
                 <DisclosureSummary>选择已读取的小问题</DisclosureSummary>
                 <ul>
@@ -1897,7 +1949,12 @@ function BoundFollowupPanel({
                     >
                       <button
                         type="button"
-                        disabled={locked}
+                        disabled={locked || sessionInProgress}
+                        title={
+                          sessionInProgress
+                            ? "当前追问进行中，完成或结束后再选下一题"
+                            : undefined
+                        }
                         onClick={() => openCandidate(candidate)}
                       >
                         <ControlIcon icon={MessageCircleQuestion} />
@@ -1971,7 +2028,12 @@ function BoundFollowupPanel({
               <li key={entry.sessionId}>
                 <button
                   type="button"
-                  disabled={locked}
+                  disabled={locked || sessionInProgress}
+                  title={
+                    sessionInProgress
+                      ? "当前追问进行中，完成或结束后再选下一题"
+                      : undefined
+                  }
                   onClick={() => {
                     const basis = entry.summary?.basis;
                     if (basis) {
@@ -2229,6 +2291,11 @@ function BoundFollowupPanel({
           <p className="followup-caption">
             每次检查会核对当天额度；实际使用情况以系统确认结果为准。
           </p>
+          <p className="followup-caption">
+            {remaining && !temporaryQuota
+              ? `本次检查占 1 次练习额度，剩余 ${remaining.questions}/100 题。`
+              : "本次检查占 1 次练习额度。"}
+          </p>
           {session.guided.state !== "passed" &&
             (mode === "disabled" ||
               principal.kind !== "account" ||
@@ -2327,11 +2394,10 @@ function BoundFollowupPanel({
                   locked ||
                   !writable ||
                   grading(session) ||
-                  uncertain(session) ||
-                  !!draft.trim()
+                  uncertain(session)
                 }
                 {...actionPendingProps(pendingControl === "skip")}
-                onClick={() => submit(false, "", true)}
+                onClick={() => submit(false, draft, true)}
               >
                 <ControlIcon icon={CircleHelp} />
                 暂时不会

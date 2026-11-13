@@ -385,8 +385,34 @@ const server = http.createServer(async (request, response) => {
       ],
     });
   }
-  if (url.pathname.endsWith("/history") && url.searchParams.has("followupPage"))
+  if (url.pathname.endsWith("/history") && url.searchParams.has("followupPage")) {
+    if (scenario === "in-progress-lists")
+      return json({
+        history: [
+          {
+            sessionId: drillId,
+            revision: randomUUID(),
+            state: "active",
+            mode: "drill",
+            createdAt: date,
+            updatedAt: date,
+            summary: {
+              materialVersionId: material,
+              materialTitle: "Synthetic source",
+              answeredQuestions: 0,
+              totalQuestions: 1,
+              hasFeedback: false,
+              sourceAvailable: true,
+              readOnly: false,
+              followupPrompt: parent.answers[1].grade.nextPrompt,
+              basis,
+            },
+          },
+        ],
+        nextCursor: null,
+      });
     return json({ history: [], nextCursor: null });
+  }
   if (url.pathname.endsWith("/history"))
     return json({
       history: [
@@ -459,6 +485,7 @@ const server = http.createServer(async (request, response) => {
       ...(url.searchParams.has("page") ? { nextCursor: null } : {}),
       candidates: [
         scenario === "ordinary" ||
+        scenario === "in-progress-lists" ||
         scenario.startsWith("entry-") ||
         scenario.startsWith("report-")
           ? {
@@ -825,6 +852,75 @@ test("followup preparation can advance past an empty candidate page and page its
       2,
     );
     assert.equal(posts(scenario, "grade").length, 0);
+    assert.deepEqual(f.external, []);
+  } finally {
+    await f.context.close();
+  }
+});
+test("an in-progress followup cannot switch questions from its lists and keeps its session", async () => {
+  const scenario = "in-progress-lists";
+  const f = await open(scenario, `/practice/drill?mid=${material}`);
+  const { page } = f;
+  try {
+    await page
+      .getByText("本次读取到 1 个可练习的小问题。", { exact: true })
+      .waitFor();
+    const listCandidate = page.getByRole("button", {
+      name: parent.answers[1].grade.nextPrompt,
+      exact: true,
+    });
+    const savedEntry = page.getByRole("button", { name: /追问 1 ·/ });
+    await listCandidate.waitFor();
+    await savedEntry.waitFor();
+    assert.equal(await listCandidate.isEnabled(), true);
+    assert.equal(await savedEntry.isEnabled(), true);
+    await listCandidate.click();
+    await page
+      .getByRole("heading", { name: "当前小问题", exact: true })
+      .waitFor();
+    await page
+      .getByRole("textbox", { name: "我的作答", exact: true })
+      .fill("SYNTHETIC_IN_PROGRESS_ANSWER");
+    await page.getByRole("button", { name: "提交并检查", exact: true }).click();
+    await page
+      .getByRole("button", { name: "查看上次批改状态", exact: true })
+      .waitFor();
+    await page
+      .getByRole("button", { name: "返回追问准备", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "继续查看本轮追问", exact: true })
+      .waitFor();
+    // While the round is in progress, neither list offers a switch: the
+    // lists are hidden by the panel and their buttons carry the disabled
+    // guard, so no enabled switch button exists and the session is untouched.
+    assert.equal(await listCandidate.count(), 0);
+    assert.equal(await savedEntry.count(), 0);
+    assert.equal(
+      await page
+        .getByRole("heading", { name: "当前小问题", exact: true })
+        .count(),
+      1,
+    );
+    // The submitted answer now lives in the round history as read-only text;
+    // the prep-page box is for the next round, labelled 我的补答 and empty.
+    await page
+      .getByText("SYNTHETIC_IN_PROGRESS_ANSWER", { exact: true })
+      .waitFor();
+    assert.equal(
+      await page
+        .getByRole("textbox", { name: "我的补答", exact: true })
+        .inputValue(),
+      "",
+    );
+    assert.equal(posts(scenario, "open").length, 1);
+    await page
+      .getByRole("button", { name: "继续查看本轮追问", exact: true })
+      .click();
+    await page.locator('[data-followup-step="2"]').waitFor();
+    assert.equal(posts(scenario, "open").length, 1);
+    assert.equal(posts(scenario, "grade").length, 1);
+    assert.deepEqual(f.errors, []);
     assert.deepEqual(f.external, []);
   } finally {
     await f.context.close();
@@ -1717,6 +1813,9 @@ test("followup help and finish are visible and describe the submitted text", asy
         exact: true,
       })
       .waitFor();
+    await page
+      .getByText("本次检查占 1 次练习额度。", { exact: true })
+      .waitFor();
     assert.equal(posts(scenario, "answer").length, 0);
     assert.equal(posts(scenario, "grade").length, 0);
     await help.click();
@@ -1782,6 +1881,55 @@ test("guided unknown preserves saved draft and checks only the restored text", a
     assert.deepEqual(states.get(scenario).session.job.answerIds, [
       states.get(scenario).session.answers.at(-1).answerId,
     ]);
+  } finally {
+    await f.context.close();
+  }
+});
+test("guided unknown saves an unsaved draft before marking unknown", async () => {
+  const scenario = "automatic-unknown-draft",
+    f = await open(scenario);
+  try {
+    await start(f.page).click();
+    await f.page
+      .getByRole("textbox", { name: "我的作答", exact: true })
+      .fill("UNSAVED_GUIDED_DRAFT");
+    assert.equal(
+      await f.page
+        .getByRole("button", { name: "暂时不会", exact: true })
+        .isDisabled(),
+      false,
+    );
+    await f.page
+      .getByRole("button", { name: "暂时不会", exact: true })
+      .click();
+    await f.page
+      .getByText("已保存当前作答并记为暂时不会，之后可以恢复之前的作答。", {
+        exact: true,
+      })
+      .waitFor();
+    assert.equal(posts(scenario, "answer").length, 2);
+    assert.equal(
+      posts(scenario, "answer")[0].body.answer,
+      "UNSAVED_GUIDED_DRAFT",
+    );
+    assert.equal(posts(scenario, "answer")[0].body.draft, true);
+    assert.equal(posts(scenario, "answer")[1].body.answer, "");
+    assert.equal(posts(scenario, "answer")[1].body.answerKind, "dont_know");
+    assert.equal(posts(scenario, "grade").length, 0);
+    assert.deepEqual(
+      states.get(scenario).session.answers.map((answer) => answer.text),
+      ["UNSAVED_GUIDED_DRAFT", ""],
+    );
+    await f.page
+      .getByRole("button", { name: "恢复之前的作答", exact: true })
+      .click();
+    assert.equal(
+      await f.page
+        .getByRole("textbox", { name: "我的补答", exact: true })
+        .inputValue(),
+      "UNSAVED_GUIDED_DRAFT",
+    );
+    assert.deepEqual(f.errors, []);
   } finally {
     await f.context.close();
   }
@@ -2785,7 +2933,7 @@ test("polished flow retains a tab draft/position, distinguishes queued work from
       await page
         .getByRole("button", { name: "暂时不会", exact: true })
         .isDisabled(),
-      true,
+      false,
     );
     assert.equal(
       await page.locator(".followup-context details").getAttribute("open"),
