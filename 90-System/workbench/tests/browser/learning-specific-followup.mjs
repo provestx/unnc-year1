@@ -1424,6 +1424,10 @@ test("source labels and original content have readable typography at mobile and 
         globals.match(/^body \{[^}]+\}/m)[0],
     });
     const panel = contextPanel(page);
+    // F1 keeps the source disclosure collapsed. Open it before measuring type.
+    const sourceDetails = panel.locator("details");
+    if ((await sourceDetails.getAttribute("open")) === null)
+      await sourceDetails.locator("summary").click();
     await panel.locator("h5").first().waitFor();
     const originalAnswer = await panel.locator("h5 + p").nth(1).textContent();
     const evidence = process.env.FOLLOWUP_TYPOGRAPHY_EVIDENCE_DIR;
@@ -1778,7 +1782,8 @@ test("active followup can return directly to its report while preserving a local
   }
 });
 test("followup help and finish are visible and describe the submitted text", async () => {
-  const scenario = "presentation-success",
+  // Own scenario: the focused-practice test now finishes presentation-success.
+  const scenario = "presentation-help",
     f = await open(scenario);
   const { page } = f;
   try {
@@ -1886,7 +1891,8 @@ test("guided unknown preserves saved draft and checks only the restored text", a
   }
 });
 test("guided unknown saves an unsaved draft before marking unknown", async () => {
-  const scenario = "automatic-unknown-draft",
+  // Own scenario so the previous unknown-draft test cannot leave a resumed round.
+  const scenario = "automatic-unknown-unsaved",
     f = await open(scenario);
   try {
     await start(f.page).click();
