@@ -637,3 +637,45 @@ test("an unconfirmed failed parse with leftover modelJob unknown can be cancelle
     "cancelled",
   );
 });
+
+test("stale cancel does not retract awaiting_confirmation after images finish", async (t) => {
+  const f = await setup(t, { parseTimeoutMs: 2000 });
+  const { uploaded, record, service } = await seedCollectingScan(f, {
+    state: "parsing",
+    savedImages: 2,
+    autoState: "processing",
+    totalPages: 8,
+  });
+  const staleRevision = record.status.revision;
+  const finished = structuredClone(await f.repository.load(uploaded.intakeId));
+  finished.status.state = "awaiting_confirmation";
+  finished.status.revision = crypto.randomUUID();
+  finished.autoProcess.state = "processing";
+  finished.autoProcess.stage = "archive";
+  finished.workDeadline = null;
+  await f.persist(finished);
+  await assert.rejects(
+    () =>
+      service.cancel(actorPrincipal(), {
+        contractVersion: "unnc-stage2-v1",
+        operationId: crypto.randomUUID(),
+        intakeId: uploaded.intakeId,
+        expectedRevision: staleRevision,
+      }),
+    (error) => error.code === "REVISION_CONFLICT" && error.status === 409,
+  );
+  const latest = await f.repository.load(uploaded.intakeId);
+  assert.equal(latest.status.state, "awaiting_confirmation");
+  assert.equal(latest.status.revision, finished.status.revision);
+  const cancelled = await service.cancel(actorPrincipal(), {
+    contractVersion: "unnc-stage2-v1",
+    operationId: crypto.randomUUID(),
+    intakeId: uploaded.intakeId,
+    expectedRevision: finished.status.revision,
+  });
+  assert.equal(cancelled.state, "cancelled");
+  assert.equal(
+    (await f.repository.load(uploaded.intakeId)).status.state,
+    "cancelled",
+  );
+});

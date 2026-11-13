@@ -3155,18 +3155,13 @@ export class IntakeService implements IntakePort {
       return this.finishLargePdfPreparation(complete, checks);
     } catch (error) {
       const current = writer?.record ?? started;
+      const live = await this.options.repository.load(started.status.intakeId);
       if (
-        error instanceof IntakeError &&
-        error.code === "REVISION_CONFLICT"
-      ) {
-        const live = await this.options.repository.load(started.status.intakeId);
-        if (
-          live?.status.state === "cancelled" ||
-          live?.autoProcess?.revokedAt ||
-          live?.autoProcess?.errorCode === "CANCELLED"
-        )
-          return false;
-      }
+        live?.status.state === "cancelled" ||
+        live?.autoProcess?.revokedAt ||
+        live?.autoProcess?.errorCode === "CANCELLED"
+      )
+        return false;
       if (
         current.status.state === "parsing" &&
         error instanceof IntakeError &&
@@ -6516,6 +6511,23 @@ export class IntakeService implements IntakePort {
         return clone(this.statusSnapshot(previous));
       }
       if (!INTAKE_TRANSITIONS[previous.status.state].includes("cancelled"))
+        return this.replayConflict(
+          principal,
+          owner,
+          routes.cancel,
+          input,
+          hash,
+        );
+      // Ignore a stale checkpoint revision only while the row is still
+      // in-flight or already failed. A completed parse
+      // (awaiting_confirmation) must match expectedRevision so a cancel
+      // clicked during collection cannot retract finished work.
+      if (
+        previous.status.revision !== input.expectedRevision &&
+        !["staged", "validating", "parsing", "failed"].includes(
+          previous.status.state,
+        )
+      )
         return this.replayConflict(
           principal,
           owner,
