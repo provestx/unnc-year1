@@ -133,7 +133,7 @@ window.showQueue();`,
       return json({
         contractVersion: version,
         nextCursor: null,
-        items:
+        items: (
           s.items ??
           ids.map((id, index) => ({
             intakeId: id,
@@ -143,16 +143,22 @@ window.showQueue();`,
             uploadedAt: "2026-10-28T00:00:00Z",
             updatedAt: "2026-10-28T00:00:01Z",
             generateExercises: false,
-            state: s.cancelled.has(id)
-              ? "cancelled"
-              : s.processing
-                ? "processing"
-                : "failed",
+            state: s.processing ? "processing" : "failed",
             stage: s.processing ? "parse" : null,
             errorCode: null,
             materialVersionId: null,
             reviewRequired: false,
-          })),
+          }))
+        ).map((item) =>
+          s.cancelled.has(item.intakeId)
+            ? {
+                ...item,
+                state: "cancelled",
+                stage: null,
+                errorCode: "CANCELLED",
+              }
+            : item,
+        ),
       });
     if (u.pathname.endsWith("/pending"))
       return json({ contractVersion: version, nextCursor: null, items: [] });
@@ -317,6 +323,82 @@ async function finish(v) {
       .every((r) => r.path.endsWith("/cancel")),
   );
 }
+
+test("status facts with saved page images still remove an unconfirmed failed upload", async () => {
+  const v = await fixture({
+    statusOverride: {
+      visualProgress: { preparedPages: 18, totalPages: 104 },
+      parseProgress: { parsedPages: 104, totalPages: 104, ready: true },
+      failureDiagnostic: "parser_engine",
+      modelJob: {
+        operationId: ids[1],
+        state: "unknown",
+        revision: "revision-1",
+        attempt: 1,
+      },
+    },
+    items: [
+      {
+        intakeId: ids[0],
+        filename: "山池SAANCI.pdf",
+        courseId: course,
+        courseName: "Synthetic course",
+        uploadedAt: "2026-10-28T00:00:00Z",
+        updatedAt: "2026-10-28T00:00:01Z",
+        generateExercises: true,
+        state: "unknown",
+        stage: "parse",
+        errorCode: "UNAVAILABLE",
+        materialVersionId: null,
+        reviewRequired: true,
+        parseProgress: { parsedPages: 104, totalPages: 104 },
+        visualProgress: { preparedPages: 18, totalPages: 104 },
+      },
+    ],
+  });
+  try {
+    await v
+      .row(0)
+      .getByRole("button", { name: "移除上传记录", exact: true })
+      .click();
+    await v.page.waitForFunction(
+      (id) =>
+        document.querySelector(`[data-guide-intake="${id}"]`)?.dataset
+          .state === "cancelled",
+      ids[0],
+    );
+    assert.equal(v.state.posts.length, 1);
+    await finish(v);
+  } finally {
+    await v.context.close();
+  }
+});
+
+test("status facts with collecting images still cancel in-progress parsing", async () => {
+  const v = await fixture({
+    processing: true,
+    statusOverride: {
+      visualProgress: { preparedPages: 99, totalPages: 108 },
+      parseProgress: { parsedPages: 108, totalPages: 108, ready: false },
+    },
+  });
+  try {
+    await v
+      .row(0)
+      .getByRole("button", { name: "取消处理", exact: true })
+      .click();
+    await v.page.waitForFunction(
+      (id) =>
+        document.querySelector(`[data-guide-intake="${id}"]`)?.dataset
+          .state === "cancelled",
+      ids[0],
+    );
+    assert.equal(v.state.posts.length, 1);
+    await finish(v);
+  } finally {
+    await v.context.close();
+  }
+});
 
 for (const modelRunning of [false, true])
   test(`a ${modelRunning ? "recognizing" : "parsing"} upload can be explicitly cancelled without waiting for processing to finish`, async () => {

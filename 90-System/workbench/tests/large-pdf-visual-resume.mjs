@@ -531,3 +531,109 @@ test("104 parsed pages save visual windows in bounded sessions and stay failed a
     false,
   );
 });
+
+function actorPrincipal() {
+  return {
+    kind: "account",
+    accountId: ALICE,
+    dataOwner: ALICE,
+    username: "Alice",
+    role: "user",
+    capabilities: ["own:uploads:write", "own:intake:confirm"],
+    grantRevision: "one",
+  };
+}
+
+test("facts status with collecting images can cancel even after a checkpoint revision change", async (t) => {
+  const f = await setup(t, { parseTimeoutMs: 2000 });
+  const { uploaded, record, service } = await seedCollectingScan(f, {
+    state: "parsing",
+    savedImages: 2,
+    autoState: "processing",
+    totalPages: 8,
+  });
+  const staleRevision = record.status.revision;
+  const facts = await service.status(actorPrincipal(), uploaded.intakeId, true);
+  assert.equal(facts.state, "parsing");
+  assert.deepEqual(facts.visualProgress, {
+    preparedPages: 2,
+    totalPages: 8,
+  });
+  const moved = structuredClone(await f.repository.load(uploaded.intakeId));
+  moved.status.revision = crypto.randomUUID();
+  moved.touchedAt = new Date().toISOString();
+  await f.persist(moved);
+  const cancelled = await service.cancel(actorPrincipal(), {
+    contractVersion: "unnc-stage2-v1",
+    operationId: crypto.randomUUID(),
+    intakeId: uploaded.intakeId,
+    expectedRevision: staleRevision,
+  });
+  assert.equal(cancelled.state, "cancelled");
+  const latest = await f.repository.load(uploaded.intakeId);
+  assert.equal(latest.status.state, "cancelled");
+  assert.equal(latest.autoProcess.errorCode, "CANCELLED");
+  assert.equal(latest.autoProcess.lease, null);
+  assert.ok(latest.autoProcess.revokedAt);
+  assert.equal(latest.largePdfPreparation.images.length, 2);
+  assert.equal(
+    await service.process({
+      intakeId: uploaded.intakeId,
+      revision: moved.status.revision,
+      attempt: moved.status.attempt,
+    }),
+    false,
+  );
+  assert.equal(
+    (await f.repository.load(uploaded.intakeId)).status.state,
+    "cancelled",
+  );
+  await f.api.runAutomaticUploads(f.repository, service, false);
+  assert.equal(
+    (await f.repository.load(uploaded.intakeId)).status.state,
+    "cancelled",
+  );
+  assert.equal(f.pagesRendered.length, 0);
+});
+
+test("an unconfirmed failed parse with leftover modelJob unknown can be cancelled", async (t) => {
+  const f = await setup(t, { parseTimeoutMs: 2000 });
+  const { uploaded, record, service } = await seedCollectingScan(f, {
+    state: "failed",
+    savedImages: 18,
+    failure: { code: "UNAVAILABLE", retryable: true },
+    autoState: "failed",
+    errorCode: "UNAVAILABLE",
+    totalPages: 104,
+  });
+  record.status.modelJob = {
+    operationId: crypto.randomUUID(),
+    state: "unknown",
+    revision: record.status.revision,
+    attempt: record.status.attempt,
+  };
+  await f.persist(record);
+  const item = f.api.automaticQueueItem(record);
+  assert.equal(item.state, "unknown");
+  const facts = await service.status(actorPrincipal(), uploaded.intakeId, true);
+  assert.equal(facts.state, "failed");
+  assert.deepEqual(facts.visualProgress, {
+    preparedPages: 18,
+    totalPages: 104,
+  });
+  const cancelled = await service.cancel(actorPrincipal(), {
+    contractVersion: "unnc-stage2-v1",
+    operationId: crypto.randomUUID(),
+    intakeId: uploaded.intakeId,
+    expectedRevision: record.status.revision,
+  });
+  assert.equal(cancelled.state, "cancelled");
+  const stopped = await f.repository.load(uploaded.intakeId);
+  assert.equal(stopped.status.state, "cancelled");
+  assert.equal(stopped.largePdfPreparation.images.length, 18);
+  await f.api.runAutomaticUploads(f.repository, service, false);
+  assert.equal(
+    (await f.repository.load(uploaded.intakeId)).status.state,
+    "cancelled",
+  );
+});
