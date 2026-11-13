@@ -91,7 +91,7 @@ export function createBrowserRunRangeRenderers<Binding>(
         withBrowser(signal, (browser) =>
           renderLargePdfPageInBrowser(browser, source, assets, page, signal),
         ),
-      renderPages: (source, pages, signal) =>
+      renderPages: (source, pages, signal, onRendered) =>
         withBrowser(signal, async (browser) => {
           const rendered: Awaited<
             ReturnType<typeof renderLargePdfPageInBrowser>
@@ -99,15 +99,15 @@ export function createBrowserRunRangeRenderers<Binding>(
           for (const page of pages) {
             if (signal.aborted)
               throw new IntakeError("UNAVAILABLE", 503, true);
-            rendered.push(
-              await renderLargePdfPageInBrowser(
-                browser,
-                source,
-                assets,
-                page,
-                signal,
-              ),
+            const visual = await renderLargePdfPageInBrowser(
+              browser,
+              source,
+              assets,
+              page,
+              signal,
             );
+            await onRendered?.(visual);
+            rendered.push(visual);
           }
           return rendered;
         }),

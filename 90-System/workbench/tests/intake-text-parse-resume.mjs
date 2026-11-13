@@ -634,11 +634,18 @@ test("parser_timeout after a checkpoint resumes stored pages instead of restarti
   assert.equal(failed.pages.length, mid.pages.length);
   phase = "resume";
   windows = [];
+  const continued = await service.resume(principal(), {
+    contractVersion: "unnc-stage2-v1",
+    operationId: crypto.randomUUID(),
+    intakeId: failed.status.intakeId,
+    expectedRevision: failed.status.revision,
+  });
+  assert.equal(continued.state, "validating");
   assert.equal(
     await service.process({
-      intakeId: failed.status.intakeId,
-      revision: failed.status.revision,
-      attempt: failed.status.attempt,
+      intakeId: continued.intakeId,
+      revision: continued.revision,
+      attempt: continued.attempt,
     }),
     true,
   );

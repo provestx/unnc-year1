@@ -220,21 +220,39 @@ function persistWriteError(error: unknown): IntakeError {
   return new IntakeError("UNAVAILABLE", 503, true);
 }
 
+function capacityProjectionRecord(record: IntakeRecord) {
+  // Capacity SQL never reads page text or visual manifests. Binding two full
+  // intake payloads is what made 100-page saves fail after text was on disk.
+  // Absent keys must stay absent: JSON null is not json_type IS NULL.
+  const status: Record<string, unknown> = {
+    state: record.status.state,
+    retentionUntil: record.status.retentionUntil,
+  };
+  if (record.status.modelJob != null) status.modelJob = record.status.modelJob;
+  if (record.status.draft != null) status.draft = record.status.draft;
+  const payload: Record<string, unknown> = { status };
+  if ("workDeadline" in record) payload.workDeadline = record.workDeadline;
+  if (record.draft != null) payload.draft = record.draft;
+  if (record.autoProcess != null) payload.autoProcess = record.autoProcess;
+  return payload;
+}
+
 function capacityChangeCheckpoint(
   previous: IntakeRecord | null,
   next: IntakeRecord,
   cas = false,
 ): Statement {
-  // The live row is the before-image. Binding two full intake payloads in one
-  // statement is what made 100-page saves fail after text was already on disk.
+  // This SELECT must run after UPDATE so intake_capacity already includes next.
+  // The live row is then the after-image. The before-image is a slim previous
+  // record, not a second copy of the full pages payload.
   if (previous)
     return checkpoint(
       `${cas ? "changes()=0 OR " : ""}(WITH
     intake_capacity AS (${capacityProjectionSql}),
     mutation_capacity AS (SELECT before,${capacityColumnsSql} FROM (
-      SELECT state,retention_until,payload,1 AS before FROM material_intakes
+      SELECT ? AS state,? AS retention_until,? AS payload,1 AS before
+      UNION ALL SELECT state,retention_until,payload,0 FROM material_intakes
         WHERE intake_id=? AND owner_id=?
-      UNION ALL SELECT ?,?,?,0
     ) CROSS JOIN (SELECT ? AS capacity_now))
     SELECT (count(CASE WHEN pending THEN 1 END)<=${MAX_PENDING_INTAKES}
       OR (SELECT COALESCE(pending,0) FROM mutation_capacity WHERE before=0)
@@ -246,11 +264,11 @@ function capacityChangeCheckpoint(
       [
         next.touchedAt,
         next.ownerId,
+        previous.status.state,
+        previous.status.retentionUntil,
+        json(capacityProjectionRecord(previous)),
         previous.status.intakeId,
         previous.ownerId,
-        next.status.state,
-        next.status.retentionUntil,
-        json(next),
         next.touchedAt,
       ],
     );
@@ -960,6 +978,7 @@ export class IntakeRepository implements MaterialReadRepository {
     ];
     // Fence both queue admission and execution claims, including regeneration
     // of an already committed material. Completion never replays model work.
+    // Capacity runs after CAS so the live row is the after-image.
     const checksCapacity =
       activeStates.includes(next.status.state) ||
       next.status.modelJob?.intent === "recall_questions";

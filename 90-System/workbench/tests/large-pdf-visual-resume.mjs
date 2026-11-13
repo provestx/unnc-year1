@@ -29,6 +29,7 @@ async function setup(t, { parseTimeoutMs = 120000, renderer } = {}) {
   const control = {
     hangMs: 0,
     reject: false,
+    rejectPage: 0,
     renderer: renderer ?? null,
     pageCount: 3,
     browserSessions: 0,
@@ -47,7 +48,7 @@ async function setup(t, { parseTimeoutMs = 120000, renderer } = {}) {
           });
         });
       }
-      if (control.reject)
+      if (control.reject || control.rejectPage === page)
         throw new api.IntakeError(
           "INVALID_INPUT",
           422,
@@ -64,13 +65,21 @@ async function setup(t, { parseTimeoutMs = 120000, renderer } = {}) {
         mediaType: "image/jpeg",
       };
     },
-    async renderPages(reader, pages, signal) {
+    async renderPages(reader, pages, signal, onRendered) {
       control.browserSessions += 1;
       if (control.renderer?.renderPages)
-        return control.renderer.renderPages(reader, pages, signal);
+        return control.renderer.renderPages(
+          reader,
+          pages,
+          signal,
+          onRendered,
+        );
       const collected = [];
-      for (const page of pages)
-        collected.push(await this.render(reader, page, signal));
+      for (const page of pages) {
+        const visual = await this.render(reader, page, signal);
+        await onRendered?.(visual);
+        collected.push(visual);
+      }
       return collected;
     },
   };
@@ -318,6 +327,42 @@ test("failed collecting scan stays failed until the owner continues from the che
   assert.notEqual(latest.status.state, "failed");
   assert.ok(latest.largePdfPreparation.images.length > 1);
   assert.deepEqual(f.pagesRendered[0], 2);
+});
+
+test("process leaves collecting work idle when autoProcess is already failed", async (t) => {
+  const f = await setup(t, { parseTimeoutMs: 2000 });
+  const { record, service } = await seedCollectingScan(f, {
+    state: "parsing",
+    savedImages: 1,
+    autoState: "failed",
+    errorCode: "UNAVAILABLE",
+  });
+  const progressed = await service.process({
+    intakeId: record.status.intakeId,
+    revision: record.status.revision,
+    attempt: record.status.attempt,
+  });
+  const latest = await f.repository.load(record.status.intakeId);
+  assert.equal(progressed, false);
+  assert.equal(latest.status.state, "parsing");
+  assert.equal(latest.autoProcess.state, "failed");
+  assert.equal(latest.largePdfPreparation.images.length, 1);
+  assert.equal(f.pagesRendered.length, 0);
+});
+
+test("the second page of a browser window failing still keeps the first page checkpoint", async (t) => {
+  const f = await setup(t, { parseTimeoutMs: 2000 });
+  const { uploaded, service } = await seedCollectingScan(f, {
+    state: "parsing",
+    savedImages: 0,
+    totalPages: 3,
+  });
+  f.control.rejectPage = 2;
+  await f.api.runAutomaticUploads(f.repository, service, false);
+  const latest = await f.repository.load(uploaded.intakeId);
+  assert.equal(latest.largePdfPreparation.images.length, 1);
+  assert.deepEqual(f.pagesRendered, [1, 2]);
+  assert.equal(latest.status.state, "failed");
 });
 
 test("a single page render timeout keeps saved images and continues from the checkpoint", async (t) => {

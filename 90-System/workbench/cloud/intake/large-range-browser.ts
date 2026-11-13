@@ -29,6 +29,7 @@ export type LargeRangePdfRenderer = {
     source: Source,
     pages: readonly number[],
     signal: AbortSignal,
+    onRendered?: (image: LargeRangePdfPageImage) => Promise<void>,
   ): Promise<readonly LargeRangePdfPageImage[]>;
 };
 const origin = "https://range-render.invalid";

@@ -120,7 +120,10 @@ import {
   unreadPageWarning,
 } from "./text-parse-progress";
 import { closeLargePdfRangeSession } from "./large-range-pdf";
-import type { LargeRangePdfRenderer } from "./large-range-browser";
+import type {
+  LargeRangePdfPageImage,
+  LargeRangePdfRenderer,
+} from "./large-range-browser";
 import {
   rangeReadPoolActive,
   withRangeReadPool,
@@ -2197,6 +2200,7 @@ export class IntakeService implements IntakePort {
     if (
       !previous ||
       previous.status.state === "failed" ||
+      previous.autoProcess?.state === "failed" ||
       previous.status.revision !== job.revision ||
       previous.status.attempt !== job.attempt ||
       !(
@@ -3045,6 +3049,7 @@ export class IntakeService implements IntakePort {
         checks,
         prep.originalVersion,
       );
+      const visualWriter = writer;
       const count = started.pages.length,
         offset = prep.images.length;
       // If every page was committed before a lost completion receipt, replay
@@ -3060,31 +3065,12 @@ export class IntakeService implements IntakePort {
           { length: last - first + 1 },
           (_, index) => first + index,
         );
-        const visuals = rangeRenderer.renderPages
-          ? await this.withTimeout(
-              rangeRenderer.renderPages(reader, pages, controller.signal),
-              controller,
-            )
-          : await this.withTimeout(
-              (async () => {
-                const collected = [];
-                for (const page of pages) {
-                  collected.push(
-                    await rangeRenderer.render(
-                      reader,
-                      page,
-                      controller.signal,
-                    ),
-                  );
-                }
-                return collected;
-              })(),
-              controller,
-            );
-        if (visuals.length !== pages.length)
-          throw new IntakeError("SOURCE_UNAVAILABLE", 403);
-        for (const [index, visual] of visuals.entries()) {
-          const page = pages[index]!;
+        const persisted = new Set<number>();
+        const persistVisual = async (
+          visual: LargeRangePdfPageImage,
+          page = visual.page,
+        ) => {
+          if (persisted.has(page)) return;
           if (
             visual.page !== page ||
             visual.pageCount !== count ||
@@ -3095,7 +3081,7 @@ export class IntakeService implements IntakePort {
             (await bytesHash(visual.bytes)) !== visual.sha256
           )
             throw new IntakeError("SOURCE_UNAVAILABLE", 403);
-          await writer.append(
+          await visualWriter.append(
             {
               page,
               sha256: visual.sha256,
@@ -3104,7 +3090,38 @@ export class IntakeService implements IntakePort {
             },
             visual.bytes,
           );
-        }
+          persisted.add(page);
+        };
+        const visuals = rangeRenderer.renderPages
+          ? await this.withTimeout(
+              rangeRenderer.renderPages(
+                reader,
+                pages,
+                controller.signal,
+                persistVisual,
+              ),
+              controller,
+            )
+          : await this.withTimeout(
+              (async () => {
+                const collected = [];
+                for (const page of pages) {
+                  const visual = await rangeRenderer.render(
+                    reader,
+                    page,
+                    controller.signal,
+                  );
+                  await persistVisual(visual, page);
+                  collected.push(visual);
+                }
+                return collected;
+              })(),
+              controller,
+            );
+        if (visuals.length !== pages.length)
+          throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+        for (const [index, visual] of visuals.entries())
+          await persistVisual(visual, pages[index]!);
       } else {
         const result = await this.withTimeout(
           streamLargePdfVisuals(
