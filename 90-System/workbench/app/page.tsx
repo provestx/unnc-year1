@@ -2499,6 +2499,7 @@ function WorkbenchContent() {
                       practiceMode={practiceMode}
                       accountPreview={isAccountPreview}
                       learningOpen={learningOpen}
+                      followupLocked={followupEntryLocked}
                       onNavigate={(view, mode) => {
                         if (!navigateRoot(view, mode)) return false;
                         onUploadOpenChange(false);

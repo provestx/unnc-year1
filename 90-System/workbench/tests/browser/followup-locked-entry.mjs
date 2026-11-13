@@ -209,7 +209,15 @@ async function shot(page, name) {
 test("a signed-in account without private learning sees the drill lock and cannot start a followup", async () => {
   const { context, page, posts, errors } = await open(false);
   try {
-    await page.goto(origin + "/practice/drill");
+    await page.goto(origin + "/today");
+    const drillLink = page.getByRole("link", { name: "精细追问", exact: true });
+    await drillLink.waitFor();
+    assert.equal(
+      await page.getByText("权限待确认", { exact: true }).count(),
+      1,
+    );
+    await drillLink.click();
+    await page.waitForURL("**/practice/drill");
     const reason = page.getByText(lockReason, { exact: true });
     await reason.waitFor();
     assert.equal(await reason.isVisible(), true);
