@@ -3152,35 +3152,6 @@ export class IntakeService implements IntakePort {
       return this.finishLargePdfPreparation(complete, checks);
     } catch (error) {
       const current = writer?.record ?? started;
-      if (
-        current.status.state === "parsing" &&
-        error instanceof IntakeError &&
-        error.retryable &&
-        (error.failureReason === "parser_timeout" ||
-          error.code === "UNAVAILABLE")
-      ) {
-        const pending = this.next(current);
-        pending.workDeadline = null;
-        pending.status.failure = null;
-        pending.failureDiagnostic = {
-          revision: pending.status.revision,
-          reason:
-            error.failureReason === "parser_timeout" ||
-            error.failureReason === "parser_render" ||
-            error.failureReason === "parser_engine" ||
-            error.failureReason === "parser_range"
-              ? error.failureReason
-              : current.largePdfPreparation?.state === "collecting"
-                ? "parser_engine"
-                : "parser_timeout",
-        };
-        return this.options.repository.change(
-          current,
-          pending,
-          undefined,
-          checks,
-        );
-      }
       const marked =
         error instanceof IntakeError &&
         error.code === "INVALID_INPUT" &&
@@ -3192,6 +3163,8 @@ export class IntakeService implements IntakePort {
               error.status === 413 ? "parser_limit" : "parser_rejected",
             )
           : error;
+      // Visual collection stops on the first render/engine failure. Checkpoints
+      // stay so 继续读取 can resume; the runner must not keep claiming.
       return this.fail(current, marked, checks);
     } finally {
       controller.abort();

@@ -1,5 +1,5 @@
-// Scanned large-PDF visual preparation: resume after a round failure and stop
-// automatic work on non-retryable errors. Synthetic bytes only.
+// Scanned large-PDF visual preparation: fail on the first render/engine error
+// and only resume after 继续读取. Synthetic bytes only.
 import test from "node:test";
 import fs from "node:fs";
 import path from "node:path";
@@ -30,6 +30,7 @@ async function setup(t, { parseTimeoutMs = 120000, renderer } = {}) {
     hangMs: 0,
     reject: false,
     rejectPage: 0,
+    unavailablePage: 0,
     renderer: renderer ?? null,
     pageCount: 3,
     browserSessions: 0,
@@ -54,6 +55,13 @@ async function setup(t, { parseTimeoutMs = 120000, renderer } = {}) {
           422,
           false,
           "parser_rejected",
+        );
+      if (control.unavailablePage === page)
+        throw new api.IntakeError(
+          "UNAVAILABLE",
+          503,
+          true,
+          "parser_engine",
         );
       if (control.renderer)
         return control.renderer.render(reader, page, signal);
@@ -365,7 +373,7 @@ test("the second page of a browser window failing still keeps the first page che
   assert.equal(latest.status.state, "failed");
 });
 
-test("a single page render timeout keeps saved images and continues from the checkpoint", async (t) => {
+test("a visual render timeout fails immediately and only continues after 继续读取", async (t) => {
   const f = await setup(t, { parseTimeoutMs: 250 });
   const { uploaded, service } = await seedCollectingScan(f, {
     state: "parsing",
@@ -374,10 +382,13 @@ test("a single page render timeout keeps saved images and continues from the che
   f.control.hangMs = 2000;
   await f.api.runAutomaticUploads(f.repository, service, false);
   const paused = await f.repository.load(uploaded.intakeId);
-  assert.equal(paused.status.state, "parsing");
+  assert.equal(paused.status.state, "failed");
   assert.equal(paused.largePdfPreparation.images.length, 1);
-  assert.equal(paused.status.failure ?? null, null);
-  assert.equal(paused.failureDiagnostic?.reason, "parser_engine");
+  assert.equal(paused.status.failure?.code, "UNAVAILABLE");
+  assert.ok(
+    paused.failureDiagnostic?.reason === "parser_engine" ||
+      paused.failureDiagnostic?.reason === "parser_timeout",
+  );
   f.control.hangMs = 0;
   f.pagesRendered.length = 0;
   await f.run(
@@ -385,10 +396,60 @@ test("a single page render timeout keeps saved images and continues from the che
     `automatic-upload-backoff:v1:${uploaded.intakeId}`,
   );
   await f.api.runAutomaticUploads(f.repository, service, false);
-  const resumed = await f.repository.load(uploaded.intakeId);
-  assert.ok(resumed.largePdfPreparation.images.length > 1);
+  const stuck = await f.repository.load(uploaded.intakeId);
+  assert.equal(stuck.status.state, "failed");
+  assert.equal(stuck.largePdfPreparation.images.length, 1);
+  assert.equal(f.pagesRendered.length, 0);
+  const resumed = structuredClone(stuck);
+  resumed.status.state = "validating";
+  resumed.status.revision = crypto.randomUUID();
+  resumed.status.failure = null;
+  delete resumed.failureDiagnostic;
+  resumed.workDeadline = null;
+  resumed.autoProcess.state = "queued";
+  resumed.autoProcess.errorCode = null;
+  resumed.autoProcess.lease = null;
+  await f.persist(resumed);
+  await f.api.runAutomaticUploads(f.repository, service, false);
+  const continued = await f.repository.load(uploaded.intakeId);
+  assert.ok(continued.largePdfPreparation.images.length > 1);
   assert.equal(f.pagesRendered[0], 2);
-  assert.notEqual(resumed.status.state, "failed");
+  assert.notEqual(continued.status.state, "failed");
+});
+
+test("retryable visual UNAVAILABLE fails immediately and stays stopped until 继续读取", async (t) => {
+  const f = await setup(t, { parseTimeoutMs: 2000 });
+  const { uploaded, service } = await seedCollectingScan(f, {
+    state: "parsing",
+    savedImages: 1,
+  });
+  f.control.unavailablePage = 2;
+  await f.api.runAutomaticUploads(f.repository, service, false);
+  const paused = await f.repository.load(uploaded.intakeId);
+  assert.equal(paused.status.state, "failed");
+  assert.equal(paused.largePdfPreparation.images.length, 1);
+  assert.equal(paused.failureDiagnostic?.reason, "parser_engine");
+  assert.equal(paused.autoProcess.state, "failed");
+  f.pagesRendered.length = 0;
+  await f.api.runAutomaticUploads(f.repository, service, false);
+  const stuck = await f.repository.load(uploaded.intakeId);
+  assert.equal(stuck.status.state, "failed");
+  assert.equal(f.pagesRendered.length, 0);
+  f.control.unavailablePage = 0;
+  const resumed = structuredClone(stuck);
+  resumed.status.state = "validating";
+  resumed.status.revision = crypto.randomUUID();
+  resumed.status.failure = null;
+  delete resumed.failureDiagnostic;
+  resumed.workDeadline = null;
+  resumed.autoProcess.state = "queued";
+  resumed.autoProcess.errorCode = null;
+  resumed.autoProcess.lease = null;
+  await f.persist(resumed);
+  await f.api.runAutomaticUploads(f.repository, service, false);
+  const continued = await f.repository.load(uploaded.intakeId);
+  assert.ok(continued.largePdfPreparation.images.length > 1);
+  assert.equal(f.pagesRendered[0], 2);
 });
 
 test("INVALID_INPUT during visual preparation stops automatic work and stays retryable from the checkpoint", async (t) => {
