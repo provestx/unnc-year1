@@ -1532,6 +1532,7 @@ export function ProcessingQueue({
                                                       ? describeIntakeFailure(
                                                           item.failureDiagnostic,
                                                           item.parseProgress,
+                                                          item.visualProgress,
                                                         )
                                                       : item.errorCode ===
                                                           "PDF_PASSWORD_REQUIRED"
@@ -1562,6 +1563,7 @@ export function ProcessingQueue({
                                 {describeIntakeFailure(
                                   item.failureDiagnostic,
                                   item.parseProgress,
+                                  item.visualProgress,
                                 )}
                               </p>
                             )}

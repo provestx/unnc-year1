@@ -5,6 +5,7 @@ export const QUEUE_TEXT_PARSE_WINDOW_PAGES = 8;
 export function queueParseProgressNote(
   parsedPages: number,
   totalPages: number,
+  visual?: { preparedPages: number; totalPages: number },
 ): string {
   const first = parsedPages + 1;
   if (
@@ -15,7 +16,9 @@ export function queueParseProgressNote(
   )
     return `正在读取文件，共 ${totalPages} 页`;
   if (parsedPages >= totalPages)
-    return `文字已读完（共 ${totalPages} 页），正在保存`;
+    return visual
+      ? `文字已读完（共 ${totalPages} 页），正在保存页面图像（${visual.preparedPages}/${visual.totalPages}）`
+      : `文字已读完（共 ${totalPages} 页），正在保存`;
   return `正在读取第 ${first} 页，已完成 ${parsedPages}/${totalPages} 页`;
 }
 
@@ -23,8 +26,11 @@ export function queueFailedParseNote(item: {
   state: string;
   failureDiagnostic?: string;
   parseProgress?: { parsedPages: number; totalPages: number };
+  visualProgress?: { preparedPages: number; totalPages: number };
 }): string | null {
   if (item.state !== "failed") return null;
+  if (item.parseProgress && item.visualProgress)
+    return `已读 ${item.parseProgress.parsedPages}/${item.parseProgress.totalPages} 页，页面图像 ${item.visualProgress.preparedPages}/${item.visualProgress.totalPages}`;
   if (item.parseProgress)
     return `已读 ${item.parseProgress.parsedPages}/${item.parseProgress.totalPages} 页`;
   if (item.failureDiagnostic === "parser_timeout") return "已读 0 页";
@@ -35,6 +41,7 @@ export function queueActiveProgressNote(item: {
   state: string;
   stage: "parse" | "recognize" | "archive" | null;
   parseProgress?: { parsedPages: number; totalPages: number };
+  visualProgress?: { preparedPages: number; totalPages: number };
   generateExercises?: boolean;
 }): string | null {
   if (item.state !== "queued" && item.state !== "processing") return null;
@@ -45,6 +52,7 @@ export function queueActiveProgressNote(item: {
     return queueParseProgressNote(
       item.parseProgress.parsedPages,
       item.parseProgress.totalPages,
+      item.visualProgress,
     );
   if (item.state === "queued" && item.stage === "recognize")
     return originalOnly

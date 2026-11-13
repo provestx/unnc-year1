@@ -206,6 +206,26 @@ export function intakeRecordFacts(record: IntakeRecord) {
       : legacyParseProgress
         ? { parseProgress: legacyParseProgress }
         : {}),
+    ...(() => {
+      const total =
+        parseCheckpoint?.totalPages ??
+        (Number.isSafeInteger(record.status.document?.unitCount)
+          ? record.status.document!.unitCount
+          : null);
+      if (
+        !record.largePdfPreparation ||
+        !Number.isSafeInteger(record.largePdfPreparation.images.length) ||
+        total == null ||
+        total < 1
+      )
+        return {};
+      return {
+        visualProgress: {
+          preparedPages: record.largePdfPreparation.images.length,
+          totalPages: total,
+        },
+      };
+    })(),
   };
 }
 export function terminalAutomaticParseFailure(record: IntakeRecord): boolean {
@@ -214,14 +234,9 @@ export function terminalAutomaticParseFailure(record: IntakeRecord): boolean {
     record.status.modelJob?.state !== "failed"
   )
     return false;
-  // Automatic stall PARSER_TIMEOUT is a final stop only while the intake
-  // remains failed. Resume / 重新验证并恢复 may leave the record validating
-  // before errorCode is rewritten; the scheduler must pick that up.
-  if (
-    record.status.state === "failed" &&
-    record.autoProcess?.errorCode === "PARSER_TIMEOUT"
-  )
-    return true;
+  // Failed intakes stay failed until the owner clicks 继续读取 / enqueue.
+  // Resumable checkpoints are for that manual restart, not the scheduler.
+  if (record.status.state === "failed") return true;
   if (record.status.failure?.retryable === false) return true;
   return !resumableTextParse(record);
 }
@@ -449,15 +464,14 @@ export function automaticClaim(
     (!["queued", "processing"].includes(intent.state) &&
       !(resumableBatch && intent.state === "unknown") &&
       !(
-        ["failed", "unknown", "paused"].includes(intent.state) &&
+        ["unknown", "paused"].includes(intent.state) &&
         intent.errorCode !== "CANCELLED" &&
         !intent.revokedAt &&
-        (record.status.state === "failed" ||
-          record.status.state === "parsing" ||
+        (record.status.state === "parsing" ||
           record.status.state === "validating") &&
         resumableTextParse(record)
       )) ||
-    ["committed", "cancelled", "reclaim_pending", "reclaimed"].includes(
+    ["committed", "cancelled", "failed", "reclaim_pending", "reclaimed"].includes(
       record.status.state,
     ) ||
     (["running", "unknown"].includes(record.status.modelJob?.state ?? "") &&

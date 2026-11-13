@@ -105,4 +105,13 @@ test("coverage words reflect only supplied facts, never claim OCR success", () =
   assert.match(describeIntakeFailure("parser_timeout"), /尚未读入任何页/);
   assert.match(describeIntakeFailure("parser_timeout"), /重新处理/);
   assert.doesNotMatch(describeIntakeFailure("parser_timeout"), /UNAVAILABLE/);
+  assert.match(describeIntakeFailure("persist_payload"), /单次写入上限/);
+  assert.match(
+    describeIntakeFailure(
+      "parser_engine",
+      { parsedPages: 108, totalPages: 108 },
+      { preparedPages: 21, totalPages: 108 },
+    ),
+    /已保存 21\/108 页图像/,
+  );
 });

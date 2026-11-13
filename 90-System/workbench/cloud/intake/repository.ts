@@ -208,11 +208,52 @@ const checkpoint = (
 // A new upload acquires a queue slot without acquiring an execution slot.
 // Only a capacity increase must acquire a free slot. Project both versions at
 // the same clock, so expired lease renewal cannot masquerade as an old claim.
+function persistWriteError(error: unknown): IntakeError {
+  if (error instanceof IntakeError) return error;
+  const text = error instanceof Error ? error.message : String(error ?? "");
+  if (
+    /too (?:long|large)|max(?:imum)?(?: sql)?(?: statement| query| row| string)? size|SQLITE_TOOBIG|payload too large|row size/i.test(
+      text,
+    )
+  )
+    return new IntakeError("UNAVAILABLE", 503, false, "persist_payload");
+  return new IntakeError("UNAVAILABLE", 503, true);
+}
+
 function capacityChangeCheckpoint(
   previous: IntakeRecord | null,
   next: IntakeRecord,
   cas = false,
 ): Statement {
+  // The live row is the before-image. Binding two full intake payloads in one
+  // statement is what made 100-page saves fail after text was already on disk.
+  if (previous)
+    return checkpoint(
+      `${cas ? "changes()=0 OR " : ""}(WITH
+    intake_capacity AS (${capacityProjectionSql}),
+    mutation_capacity AS (SELECT before,${capacityColumnsSql} FROM (
+      SELECT state,retention_until,payload,1 AS before FROM material_intakes
+        WHERE intake_id=? AND owner_id=?
+      UNION ALL SELECT ?,?,?,0
+    ) CROSS JOIN (SELECT ? AS capacity_now))
+    SELECT (count(CASE WHEN pending THEN 1 END)<=${MAX_PENDING_INTAKES}
+      OR (SELECT COALESCE(pending,0) FROM mutation_capacity WHERE before=0)
+        <=(SELECT COALESCE(pending,0) FROM mutation_capacity WHERE before=1))
+    AND (count(CASE WHEN executing THEN 1 END)<=${MAX_EXECUTING_INTAKES}
+      OR (SELECT COALESCE(executing,0) FROM mutation_capacity WHERE before=0)
+        <=(SELECT COALESCE(executing,0) FROM mutation_capacity WHERE before=1))
+    FROM intake_capacity)`,
+      [
+        next.touchedAt,
+        next.ownerId,
+        previous.status.intakeId,
+        previous.ownerId,
+        next.status.state,
+        next.status.retentionUntil,
+        json(next),
+        next.touchedAt,
+      ],
+    );
   return checkpoint(
     `${cas ? "changes()=0 OR " : ""}(WITH
     intake_capacity AS (${capacityProjectionSql}),
@@ -230,9 +271,9 @@ function capacityChangeCheckpoint(
     [
       next.touchedAt,
       next.ownerId,
-      previous?.status.state ?? "reclaimed",
-      previous?.status.retentionUntil ?? next.status.retentionUntil,
-      json(previous ?? next),
+      "reclaimed",
+      next.status.retentionUntil,
+      json(next),
       next.status.state,
       next.status.retentionUntil,
       json(next),
@@ -253,11 +294,15 @@ export class IntakeRepository implements MaterialReadRepository {
     return this.db.prepare(s.sql).bind(...s.bindings);
   }
   private async batch(statements: readonly Statement[]) {
-    const result = await this.db.batch(
-      statements.map((s) => this.statement(s)),
-    );
-    if (result.some((r) => !r.success))
-      throw new IntakeError("UNAVAILABLE", 503, true);
+    try {
+      const result = await this.db.batch(
+        statements.map((s) => this.statement(s)),
+      );
+      if (result.some((r) => !r.success))
+        throw new IntakeError("UNAVAILABLE", 503, true);
+    } catch (error) {
+      throw persistWriteError(error);
+    }
   }
   async load(intakeId: string): Promise<IntakeRecord | null> {
     const row = await this.db
@@ -495,19 +540,13 @@ export class IntakeRepository implements MaterialReadRepository {
     const eligible = `
       json_extract(payload,'$.autoProcess.version')=1
       AND json_extract(payload,'$.autoProcess.revokedAt') IS NULL
-      AND (
-        state!='failed'
-        OR COALESCE(json_extract(payload,'$.autoProcess.errorCode'),'')!='PARSER_TIMEOUT'
-      )
-      AND (json_extract(payload,'$.autoProcess.state') IN ('queued','processing','failed') OR
+      AND state!='failed'
+      AND json_extract(payload,'$.autoProcess.state')!='failed'
+      AND (json_extract(payload,'$.autoProcess.state') IN ('queued','processing') OR
         (json_extract(payload,'$.autoProcess.state')='unknown' AND (json_type(payload,'$.textBatches')='object' OR json_type(payload,'$.visualBatches')='object' OR ${paidSingle} OR ${completedSingle} OR ${checkpoint}) AND (json_extract(payload,'$.status.modelJob.state') IN ('unknown','running') OR ${checkpoint})) OR
         (json_extract(payload,'$.autoProcess.state')='paused' AND COALESCE(json_extract(payload,'$.autoProcess.errorCode'),'')!='CANCELLED' AND ${checkpoint}))
       AND (
         state IN ('staged','validating','parsing','awaiting_confirmation')
-        OR (
-          state='failed'
-          AND ${checkpoint}
-        )
       )
       AND retention_until>?
       AND (state!='awaiting_confirmation' OR json_extract(payload,'$.autoProcess.generateExercises')=0 OR json_type(payload,'$.visualPreparation') IS NULL OR json_extract(payload,'$.visualPreparation.state') IN ('unneeded','ready'))
@@ -572,33 +611,37 @@ export class IntakeRepository implements MaterialReadRepository {
       throw new IntakeError("INVALID_INPUT", 422);
     const update = this.db
       .prepare(
-        "UPDATE material_intakes SET payload=? WHERE intake_id=? AND owner_id=? AND revision=? AND payload=?",
+        "UPDATE material_intakes SET payload=? WHERE intake_id=? AND owner_id=? AND revision=? AND COALESCE(json_extract(payload,'$.autoProcess'),'null')=?",
       )
       .bind(
         json(next),
         previous.status.intakeId,
         previous.ownerId,
         previous.status.revision,
-        json(previous),
+        json(previous.autoProcess ?? null),
       );
     const capacity = activeStates.includes(next.status.state)
       ? this.statement(capacityChangeCheckpoint(previous, next, true))
       : null;
-    const result =
-      checks.length || capacity
-        ? (
-            await this.db.batch([
-              ...checks.map((check) =>
-                this.statement(checkpoint(`(${check.sql})=1`, check.bindings)),
-              ),
-              update,
-              ...(capacity ? [capacity] : []),
-            ])
-          )[checks.length]
-        : await update.run();
-    if (!result.success || !Number.isInteger(result.meta.changes))
-      throw new IntakeError("UNAVAILABLE", 503);
-    return result.meta.changes === 1;
+    try {
+      const result =
+        checks.length || capacity
+          ? (
+              await this.db.batch([
+                ...checks.map((check) =>
+                  this.statement(checkpoint(`(${check.sql})=1`, check.bindings)),
+                ),
+                update,
+                ...(capacity ? [capacity] : []),
+              ])
+            )[checks.length]
+          : await update.run();
+      if (!result.success || !Number.isInteger(result.meta.changes))
+        throw new IntakeError("UNAVAILABLE", 503, true);
+      return result.meta.changes === 1;
+    } catch (error) {
+      throw persistWriteError(error);
+    }
   }
   async claimAutomatic(
     previous: IntakeRecord,
@@ -962,7 +1005,7 @@ export class IntakeRepository implements MaterialReadRepository {
     try {
       await this.batch(writes);
       return true;
-    } catch {
+    } catch (error) {
       if (op) {
         const existing = await this.operation(
           op.actorId,
@@ -985,7 +1028,7 @@ export class IntakeRepository implements MaterialReadRepository {
         if (usage.active >= MAX_PENDING_INTAKES)
           throw new IntakeError("INVALID_INPUT", 413);
       }
-      throw new IntakeError("UNAVAILABLE", 503, true);
+      throw persistWriteError(error);
     }
   }
   async confirm(input: {
