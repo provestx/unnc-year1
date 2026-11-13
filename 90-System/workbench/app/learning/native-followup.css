@@ -195,44 +195,6 @@
   margin-block: 0 8px;
   font-size: inherit;
 }
-.native-followup .followup-steps {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
-  list-style: none;
-  padding: 0;
-  margin-block: 18px;
-}
-.native-followup .followup-steps li {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 4px;
-  border-bottom: 3px solid var(--border);
-  color: var(--muted-foreground);
-  font-size: 0.85rem;
-  text-align: center;
-}
-.native-followup .followup-steps span {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  background: var(--secondary);
-}
-.native-followup .followup-steps [aria-current="step"] {
-  color: var(--foreground);
-  font-weight: 700;
-  border-color: var(--primary);
-  background: var(--accent);
-  border-radius: 8px 8px 0 0;
-}
-.native-followup .followup-steps [aria-current="step"] span {
-  background: var(--primary);
-  color: white;
-}
 .native-followup summary {
   min-height: 44px;
   padding-block: 8px;
@@ -372,11 +334,15 @@
   color: #1b5e20;
   border: 1px solid #a5d6a7;
 }
-.native-followup .followup-verdict-partial,
-.native-followup .followup-verdict-incorrect {
+.native-followup .followup-verdict-partial {
   background: #fff8e1;
   color: #b78103;
   border: 1px solid #ffe082;
+}
+.native-followup .followup-verdict-incorrect {
+  background: #fdecea;
+  color: #9c2b2b;
+  border: 1px solid #f5c6c6;
 }
 .native-followup .followup-save-status,
 .native-followup .followup-round .followup-caption {
@@ -489,21 +455,39 @@ body:has(> [data-followup-focus="true"])
   display: flex;
   flex-wrap: wrap;
   gap: 8px 16px;
+  list-style: none;
+  padding: 0;
   margin-block: 12px 20px;
 }
 .native-followup .followup-steps li {
+  display: flex;
   flex-direction: row;
+  align-items: center;
   gap: 6px;
   padding: 0;
   border: 0;
+  color: var(--muted-foreground);
   font-size: 12px;
+  text-align: center;
 }
 .native-followup .followup-steps span {
+  display: grid;
+  place-items: center;
   width: 20px;
   height: 20px;
+  border-radius: 50%;
+  background: var(--secondary);
 }
 .native-followup .followup-steps [aria-current="step"] {
+  color: var(--foreground);
+  font-weight: 700;
+  border-color: var(--primary);
   background: transparent;
+  border-radius: 8px 8px 0 0;
+}
+.native-followup .followup-steps [aria-current="step"] span {
+  background: var(--primary);
+  color: white;
 }
 .native-followup .followup-preparation {
   margin-block: 20px 8px;

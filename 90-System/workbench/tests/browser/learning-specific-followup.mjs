@@ -385,8 +385,37 @@ const server = http.createServer(async (request, response) => {
       ],
     });
   }
-  if (url.pathname.endsWith("/history") && url.searchParams.has("followupPage"))
+  if (
+    url.pathname.endsWith("/history") &&
+    url.searchParams.has("followupPage")
+  ) {
+    if (scenario === "in-progress-lists")
+      return json({
+        history: [
+          {
+            sessionId: drillId,
+            revision: randomUUID(),
+            state: "active",
+            mode: "drill",
+            createdAt: date,
+            updatedAt: date,
+            summary: {
+              materialVersionId: material,
+              materialTitle: "Synthetic source",
+              answeredQuestions: 0,
+              totalQuestions: 1,
+              hasFeedback: false,
+              sourceAvailable: true,
+              readOnly: false,
+              followupPrompt: parent.answers[1].grade.nextPrompt,
+              basis,
+            },
+          },
+        ],
+        nextCursor: null,
+      });
     return json({ history: [], nextCursor: null });
+  }
   if (url.pathname.endsWith("/history"))
     return json({
       history: [
@@ -459,6 +488,7 @@ const server = http.createServer(async (request, response) => {
       ...(url.searchParams.has("page") ? { nextCursor: null } : {}),
       candidates: [
         scenario === "ordinary" ||
+        scenario === "in-progress-lists" ||
         scenario.startsWith("entry-") ||
         scenario.startsWith("report-")
           ? {
@@ -825,6 +855,86 @@ test("followup preparation can advance past an empty candidate page and page its
       2,
     );
     assert.equal(posts(scenario, "grade").length, 0);
+    assert.deepEqual(f.external, []);
+  } finally {
+    await f.context.close();
+  }
+});
+test("an in-progress followup cannot switch questions from its lists and keeps its session", async () => {
+  const scenario = "in-progress-lists";
+  const f = await open(scenario, `/practice/drill?mid=${material}`);
+  const { page } = f;
+  try {
+    await page
+      .getByText("本次读取到 1 个可练习的小问题。", { exact: true })
+      .waitFor();
+    const listCandidate = page.getByRole("button", {
+      name: parent.answers[1].grade.nextPrompt,
+      exact: true,
+    });
+    const savedEntry = page.getByRole("button", { name: /追问 1 ·/ });
+    await listCandidate.waitFor();
+    await savedEntry.waitFor();
+    assert.equal(await listCandidate.isEnabled(), true);
+    assert.equal(await savedEntry.isEnabled(), true);
+    await listCandidate.click();
+    await page
+      .getByRole("heading", { name: "当前小问题", exact: true })
+      .waitFor();
+    await page
+      .getByRole("textbox", { name: "我的作答", exact: true })
+      .fill("SYNTHETIC_IN_PROGRESS_ANSWER");
+    await page.getByRole("button", { name: "提交并检查", exact: true }).click();
+    await page
+      .getByRole("button", { name: "查看上次批改状态", exact: true })
+      .waitFor();
+    await page
+      .getByRole("button", { name: "返回追问准备", exact: true })
+      .click();
+    await page
+      .getByRole("button", { name: "继续查看本轮追问", exact: true })
+      .waitFor();
+    // The round is still open, so both lists stay on the preparation page,
+    // disabled, and carry the reason. Hiding them would not satisfy this.
+    const choiceReason = "当前追问进行中，完成或结束后再选下一题";
+    assert.equal(await listCandidate.count(), 1);
+    assert.equal(await savedEntry.count(), 1);
+    assert.equal(await listCandidate.isVisible(), true);
+    assert.equal(await savedEntry.isVisible(), true);
+    assert.equal(await listCandidate.isDisabled(), true);
+    assert.equal(await savedEntry.isDisabled(), true);
+    assert.equal(await listCandidate.getAttribute("title"), choiceReason);
+    assert.equal(await savedEntry.getAttribute("title"), choiceReason);
+    assert.equal(
+      await page.getByText(choiceReason, { exact: true }).first().isVisible(),
+      true,
+    );
+    await deepShot(page, "followup-in-progress-lists-disabled");
+    assert.equal(
+      await page
+        .getByRole("heading", { name: "当前小问题", exact: true })
+        .count(),
+      1,
+    );
+    // The submitted answer now lives in the round history as read-only text;
+    // the prep-page box is for the next round, labelled 我的补答 and empty.
+    await page
+      .getByText("SYNTHETIC_IN_PROGRESS_ANSWER", { exact: true })
+      .waitFor();
+    assert.equal(
+      await page
+        .getByRole("textbox", { name: "我的补答", exact: true })
+        .inputValue(),
+      "",
+    );
+    assert.equal(posts(scenario, "open").length, 1);
+    await page
+      .getByRole("button", { name: "继续查看本轮追问", exact: true })
+      .click();
+    await page.locator('[data-followup-step="2"]').waitFor();
+    assert.equal(posts(scenario, "open").length, 1);
+    assert.equal(posts(scenario, "grade").length, 1);
+    assert.deepEqual(f.errors, []);
     assert.deepEqual(f.external, []);
   } finally {
     await f.context.close();
@@ -1328,6 +1438,10 @@ test("source labels and original content have readable typography at mobile and 
         globals.match(/^body \{[^}]+\}/m)[0],
     });
     const panel = contextPanel(page);
+    // F1 keeps the source disclosure collapsed. Open it before measuring type.
+    const sourceDetails = panel.locator("details");
+    if ((await sourceDetails.getAttribute("open")) === null)
+      await sourceDetails.locator("summary").click();
     await panel.locator("h5").first().waitFor();
     const originalAnswer = await panel.locator("h5 + p").nth(1).textContent();
     const evidence = process.env.FOLLOWUP_TYPOGRAPHY_EVIDENCE_DIR;
@@ -1682,7 +1796,8 @@ test("active followup can return directly to its report while preserving a local
   }
 });
 test("followup help and finish are visible and describe the submitted text", async () => {
-  const scenario = "presentation-success",
+  // Own scenario: the focused-practice test now finishes presentation-success.
+  const scenario = "presentation-help",
     f = await open(scenario);
   const { page } = f;
   try {
@@ -1716,6 +1831,9 @@ test("followup help and finish are visible and describe the submitted text", asy
       .getByText("尚未取得剩余额度；作答仍可保存，检查时会核对额度。", {
         exact: true,
       })
+      .waitFor();
+    await page
+      .getByText("本次检查占 1 次练习额度。", { exact: true })
       .waitFor();
     assert.equal(posts(scenario, "answer").length, 0);
     assert.equal(posts(scenario, "grade").length, 0);
@@ -1786,6 +1904,54 @@ test("guided unknown preserves saved draft and checks only the restored text", a
     await f.context.close();
   }
 });
+test("guided unknown saves an unsaved draft before marking unknown", async () => {
+  // Own scenario so the previous unknown-draft test cannot leave a resumed round.
+  const scenario = "automatic-unknown-unsaved",
+    f = await open(scenario);
+  try {
+    await start(f.page).click();
+    await f.page
+      .getByRole("textbox", { name: "我的作答", exact: true })
+      .fill("UNSAVED_GUIDED_DRAFT");
+    assert.equal(
+      await f.page
+        .getByRole("button", { name: "暂时不会", exact: true })
+        .isDisabled(),
+      false,
+    );
+    await f.page.getByRole("button", { name: "暂时不会", exact: true }).click();
+    await f.page
+      .getByText("已保存当前作答并记为暂时不会，之后可以恢复之前的作答。", {
+        exact: true,
+      })
+      .waitFor();
+    assert.equal(posts(scenario, "answer").length, 2);
+    assert.equal(
+      posts(scenario, "answer")[0].body.answer,
+      "UNSAVED_GUIDED_DRAFT",
+    );
+    assert.equal(posts(scenario, "answer")[0].body.draft, true);
+    assert.equal(posts(scenario, "answer")[1].body.answer, "");
+    assert.equal(posts(scenario, "answer")[1].body.answerKind, "dont_know");
+    assert.equal(posts(scenario, "grade").length, 0);
+    assert.deepEqual(
+      states.get(scenario).session.answers.map((answer) => answer.text),
+      ["UNSAVED_GUIDED_DRAFT", ""],
+    );
+    await f.page
+      .getByRole("button", { name: "恢复之前的作答", exact: true })
+      .click();
+    assert.equal(
+      await f.page
+        .getByRole("textbox", { name: "我的补答", exact: true })
+        .inputValue(),
+      "UNSAVED_GUIDED_DRAFT",
+    );
+    assert.deepEqual(f.errors, []);
+  } finally {
+    await f.context.close();
+  }
+});
 
 test("visible finish saves the draft and ends without checking", async () => {
   const scenario = "visible-finish",
@@ -1820,13 +1986,14 @@ test("a stalled followup-context GET times out with a reason and retry, without 
   const scenario = "context-stalled";
   const f = await open(scenario);
   try {
+    await f.page.getByText("正在读取原题…", { exact: true }).waitFor();
     await f.page
-      .getByText("正在读取原题…", { exact: true })
-      .waitFor();
-    await f.page
-      .getByText("原作答读取超时，尚不能确认这道题的追问。这次只读没有调用检查模型，未创建或改开其他题。", {
-        exact: true,
-      })
+      .getByText(
+        "原作答读取超时，尚不能确认这道题的追问。这次只读没有调用检查模型，未创建或改开其他题。",
+        {
+          exact: true,
+        },
+      )
       .waitFor({ timeout: 15000 });
     assert.equal(
       await f.page.getByText("正在读取原题…", { exact: true }).count(),
@@ -2216,9 +2383,20 @@ test("a stalled followup qualification read keeps the report available and expos
 test("ordinary next-question opening also records drill psid and resumes without a second open", async () => {
   const f = await open("ordinary", "/practice/drill");
   try {
-    await f.page
-      .getByRole("button", { name: "开始一个小问题", exact: true })
-      .click();
+    const startNext = f.page.getByRole("button", {
+      name: "开始一个小问题",
+      exact: true,
+    });
+    await startNext.waitFor();
+    const summary = f.page.locator("p.followup-caption", {
+      hasText: "下一问：",
+    });
+    await summary.waitFor();
+    assert.match(
+      (await summary.innerText()).replace(/\s+/g, " ").trim(),
+      /^下一问：\s*Which condition for …$/,
+    );
+    await startNext.click();
     await f.page
       .getByRole("heading", { name: "当前小问题", exact: true })
       .waitFor();
@@ -2785,7 +2963,7 @@ test("polished flow retains a tab draft/position, distinguishes queued work from
       await page
         .getByRole("button", { name: "暂时不会", exact: true })
         .isDisabled(),
-      true,
+      false,
     );
     assert.equal(
       await page.locator(".followup-context details").getAttribute("open"),

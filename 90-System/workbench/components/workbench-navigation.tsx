@@ -31,12 +31,14 @@ export function WorkbenchNavigation({
   practiceMode,
   accountPreview = false,
   learningOpen = false,
+  followupLocked = false,
   onNavigate,
 }: {
   view: string;
   practiceMode: RecallMode;
   accountPreview?: boolean;
   learningOpen?: boolean;
+  followupLocked?: boolean;
   onNavigate: (view: string, mode?: RecallMode) => boolean;
 }) {
   const { setOpenMobile } = useSidebar();
@@ -148,42 +150,43 @@ export function WorkbenchNavigation({
                 ))}
               </SidebarMenuSub>
             )}
-            {n.id === "practice" && (!accountPreview || learningOpen) && (
-              <SidebarMenuSub className="practice-sub-menu">
-                {(["drill"] as const).map((m) => (
-                  <SidebarMenuSubItem key={m}>
-                    <SidebarMenuSubButton
-                      asChild
-                      isActive={view === "practice" && practiceMode === m}
-                      className="practice-sub-item"
-                    >
-                      <a
-                        href={"/practice/" + m}
-                        onClick={(e) => {
-                          if (
-                            e.button === 0 &&
-                            !e.metaKey &&
-                            !e.ctrlKey &&
-                            !e.shiftKey &&
-                            !e.altKey
-                          ) {
-                            e.preventDefault();
-                            go("practice", m);
-                          }
-                        }}
-                        aria-current={
-                          view === "practice" && practiceMode === m
-                            ? "page"
-                            : undefined
-                        }
+            {n.id === "practice" &&
+              (!accountPreview || learningOpen || followupLocked) && (
+                <SidebarMenuSub className="practice-sub-menu">
+                  {(["drill"] as const).map((m) => (
+                    <SidebarMenuSubItem key={m}>
+                      <SidebarMenuSubButton
+                        asChild
+                        isActive={view === "practice" && practiceMode === m}
+                        className="practice-sub-item"
                       >
-                        <span>精细追问</span>
-                      </a>
-                    </SidebarMenuSubButton>
-                  </SidebarMenuSubItem>
-                ))}
-              </SidebarMenuSub>
-            )}
+                        <a
+                          href={"/practice/" + m}
+                          onClick={(e) => {
+                            if (
+                              e.button === 0 &&
+                              !e.metaKey &&
+                              !e.ctrlKey &&
+                              !e.shiftKey &&
+                              !e.altKey
+                            ) {
+                              e.preventDefault();
+                              go("practice", m);
+                            }
+                          }}
+                          aria-current={
+                            view === "practice" && practiceMode === m
+                              ? "page"
+                              : undefined
+                          }
+                        >
+                          <span>精细追问</span>
+                        </a>
+                      </SidebarMenuSubButton>
+                    </SidebarMenuSubItem>
+                  ))}
+                </SidebarMenuSub>
+              )}
           </SidebarMenuItem>
         ))}
     </>
