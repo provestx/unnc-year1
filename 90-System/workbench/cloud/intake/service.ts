@@ -2200,7 +2200,10 @@ export class IntakeService implements IntakePort {
     if (
       !previous ||
       previous.status.state === "failed" ||
+      previous.status.state === "cancelled" ||
       previous.autoProcess?.state === "failed" ||
+      previous.autoProcess?.revokedAt ||
+      previous.autoProcess?.errorCode === "CANCELLED" ||
       previous.status.revision !== job.revision ||
       previous.status.attempt !== job.attempt ||
       !(
@@ -3152,6 +3155,13 @@ export class IntakeService implements IntakePort {
       return this.finishLargePdfPreparation(complete, checks);
     } catch (error) {
       const current = writer?.record ?? started;
+      const live = await this.options.repository.load(started.status.intakeId);
+      if (
+        live?.status.state === "cancelled" ||
+        live?.autoProcess?.revokedAt ||
+        live?.autoProcess?.errorCode === "CANCELLED"
+      )
+        return false;
       if (
         current.status.state === "parsing" &&
         error instanceof IntakeError &&
@@ -3302,6 +3312,14 @@ export class IntakeService implements IntakePort {
     error: unknown,
     checks: readonly Statement[] = [],
   ): Promise<boolean> {
+    const live = await this.options.repository.load(previous.status.intakeId);
+    if (
+      live &&
+      (live.status.state === "cancelled" ||
+        live.autoProcess?.revokedAt ||
+        live.autoProcess?.errorCode === "CANCELLED")
+    )
+      return false;
     logIntakeFailure("intake_background", error, previous.status.intakeId);
     const next = this.next(
       previous,
@@ -6236,9 +6254,12 @@ export class IntakeService implements IntakePort {
       previous.status.draft ||
       previous.status.receipt?.materialVersionId ||
       (previous.workDeadline && !resumableFailedParse && !restartFailedParse) ||
-      ["running", "unknown", "complete"].includes(
+      (["running", "unknown", "complete"].includes(
         previous.status.modelJob?.state ?? "",
-      ) ||
+      ) &&
+        previous.status.state !== "failed" &&
+        !resumableFailedParse &&
+        !restartFailedParse) ||
       ![
         "staged",
         "validating",
@@ -6382,6 +6403,8 @@ export class IntakeService implements IntakePort {
     );
     if (replay) return replay;
     const previous = await this.own(principal, input.intakeId);
+    if (target === "cancelled")
+      return this.completeCancel(principal, owner, input, hash, previous);
     if (previous.status.revision !== input.expectedRevision)
       return this.replayConflict(principal, owner, route, input, hash);
     if (target === "validating") {
@@ -6394,30 +6417,10 @@ export class IntakeService implements IntakePort {
         throw new IntakeError("RECLAIMED", 409);
     }
     const next = this.next(previous, target);
-    if (target === "cancelled" && next.autoProcess) {
-      next.autoProcess = {
-        ...next.autoProcess,
-        revokedAt: this.timestamp(),
-        state: "paused",
-        errorCode: "CANCELLED",
-        lease: null,
-      };
-    }
     next.status.attempt += 1;
     next.status.failure = null;
     next.status.draft = null;
     next.draft = null;
-    if (target === "cancelled" && next.status.modelJob)
-      next.status.modelJob = {
-        ...next.status.modelJob,
-        state:
-          next.status.modelJob.state === "unknown" ||
-          (this.options.provider.mode === "approved_live" &&
-            next.status.modelJob.state === "running")
-            ? "unknown"
-            : "cancelled",
-        revision: next.status.revision,
-      };
     next.workDeadline =
       target === "validating" && !this.options.requestDrivenIntake
         ? new Date(this.now().getTime() + this.timeoutMs).toISOString()
@@ -6452,9 +6455,6 @@ export class IntakeService implements IntakePort {
       ))
     )
       return this.replayConflict(principal, owner, route, input, hash);
-    if (target === "cancelled") {
-      this.controllers.get(input.intakeId)?.abort();
-    }
     if (target === "validating") {
       await clearAutomaticTaskStall(
         this.options.repository.db,
@@ -6463,6 +6463,96 @@ export class IntakeService implements IntakePort {
       await this.dispatch(next);
     }
     return clone(next.status);
+  }
+  private cancellationRecord(previous: IntakeRecord): IntakeRecord {
+    const next = this.next(previous, "cancelled");
+    if (next.autoProcess)
+      next.autoProcess = {
+        ...next.autoProcess,
+        revokedAt: this.timestamp(),
+        state: "paused",
+        errorCode: "CANCELLED",
+        lease: null,
+      };
+    next.status.attempt += 1;
+    next.status.failure = null;
+    next.status.draft = null;
+    next.draft = null;
+    if (next.status.modelJob)
+      next.status.modelJob = {
+        ...next.status.modelJob,
+        state:
+          next.status.modelJob.state === "unknown" ||
+          (this.options.provider.mode === "approved_live" &&
+            next.status.modelJob.state === "running")
+            ? "unknown"
+            : "cancelled",
+        revision: next.status.revision,
+      };
+    next.workDeadline = null;
+    return next;
+  }
+  private async settleCancelled(intakeId: string): Promise<void> {
+    this.controllers.get(intakeId)?.abort();
+    await clearAutomaticTaskStall(this.options.repository.db, intakeId);
+  }
+  private async completeCancel(
+    principal: TrustedPrincipal,
+    owner: string,
+    input: Operation & { intakeId: string },
+    hash: string,
+    initial: IntakeRecord,
+  ): Promise<IntakeStatus> {
+    let previous = initial;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      if (attempt > 0) previous = await this.own(principal, input.intakeId);
+      if (previous.status.state === "cancelled") {
+        await this.settleCancelled(input.intakeId);
+        return clone(this.statusSnapshot(previous));
+      }
+      if (!INTAKE_TRANSITIONS[previous.status.state].includes("cancelled"))
+        return this.replayConflict(
+          principal,
+          owner,
+          routes.cancel,
+          input,
+          hash,
+        );
+      // Ignore a stale checkpoint revision only while the row is still
+      // in-flight or already failed. A completed parse
+      // (awaiting_confirmation) must match expectedRevision so a cancel
+      // clicked during collection cannot retract finished work.
+      if (
+        previous.status.revision !== input.expectedRevision &&
+        !["staged", "validating", "parsing", "failed"].includes(
+          previous.status.state,
+        )
+      )
+        return this.replayConflict(
+          principal,
+          owner,
+          routes.cancel,
+          input,
+          hash,
+        );
+      const next = this.cancellationRecord(previous);
+      if (
+        await this.options.repository.change(
+          previous,
+          next,
+          this.op(owner, routes.cancel, input.operationId, hash, next.status),
+        )
+      ) {
+        await this.settleCancelled(input.intakeId);
+        return clone(next.status);
+      }
+    }
+    previous = await this.own(principal, input.intakeId);
+    if (previous.status.state === "cancelled") {
+      await this.settleCancelled(input.intakeId);
+      return clone(this.statusSnapshot(previous));
+    }
+    return this.replayConflict(principal, owner, routes.cancel, input, hash);
   }
   // Maintenance is opt-in and invoked only by the integration's approved runner.
   // dryRun defaults true; it never deletes production/user objects implicitly.

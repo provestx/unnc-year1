@@ -59,6 +59,13 @@ export const intakeStatusSchema = z
       })
       .strict()
       .optional(),
+    visualProgress: z
+      .object({
+        preparedPages: z.number().int().min(0).max(2000),
+        totalPages: z.number().int().min(1).max(2000),
+      })
+      .strict()
+      .optional(),
     draft: z.object({ revision, value: aiDraftSchema }).strict().nullable(),
     generatedQuestions: z
       .object({

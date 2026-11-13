@@ -392,6 +392,46 @@ test("multipart uploads use same-origin credentials, no-store and CSRF without a
   assert.equal(await init.body.get("file").text(), await file.text());
 });
 
+test("facts status with saved page images still lets cancel and continue reads parse", async () => {
+  const payload = status({
+    state: "failed",
+    receipt: null,
+    draft: null,
+    failure: { code: "UNAVAILABLE", retryable: true },
+    failureDiagnostic: "parser_engine",
+    parseProgress: { parsedPages: 104, totalPages: 104, ready: true },
+    visualProgress: { preparedPages: 18, totalPages: 104 },
+    modelJob: {
+      operationId: ID.operation,
+      state: "unknown",
+      revision: "intake-2",
+      attempt: 1,
+    },
+  });
+  const collecting = status({
+    state: "parsing",
+    receipt: null,
+    draft: null,
+    parseProgress: { parsedPages: 108, totalPages: 108, ready: false },
+    visualProgress: { preparedPages: 99, totalPages: 108 },
+  });
+  let body = payload;
+  const client = createIntakeClient({
+    accountId: ID.account,
+    csrfToken: "synthetic-csrf",
+    fetch: async (url, init) => {
+      if (String(url).includes("/status?")) return Response.json(body);
+      assert.equal(init.method, "POST");
+      return Response.json({ ...body, state: "cancelled", draft: null });
+    },
+  });
+  assert.equal((await client.status(ID.intake)).visualProgress?.preparedPages, 18);
+  await client.cancel(operation());
+  body = collecting;
+  assert.equal((await client.status(ID.intake)).visualProgress?.preparedPages, 99);
+  await client.cancel(operation());
+});
+
 test("status and JSON mutations use the fixed routes and private fetch options", async () => {
   const calls = [];
   const api = client(async (url, init) => {

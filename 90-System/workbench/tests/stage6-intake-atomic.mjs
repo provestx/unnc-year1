@@ -534,6 +534,17 @@ for (const action of ["draft", "cancel", "resume"]) {
       service[action](principal(), a),
       service[action](principal(), b),
     ]);
+    if (action === "cancel") {
+      assert.equal(results.filter((r) => r.status === "fulfilled").length, 2);
+      assert.ok(
+        results.every(
+          (result) =>
+            result.status === "fulfilled" && result.value.state === "cancelled",
+        ),
+      );
+      assert.equal(calls, 0);
+      return;
+    }
     assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
     const loser = results.findIndex((r) => r.status === "rejected");
     assert.equal(results[loser].reason.code, "REVISION_CONFLICT");
