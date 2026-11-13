@@ -120,7 +120,14 @@ import {
   unreadPageWarning,
 } from "./text-parse-progress";
 import { closeLargePdfRangeSession } from "./large-range-pdf";
-import type { LargeRangePdfRenderer } from "./large-range-browser";
+import type {
+  LargeRangePdfPageImage,
+  LargeRangePdfRenderer,
+} from "./large-range-browser";
+import {
+  rangeReadPoolActive,
+  withRangeReadPool,
+} from "./range-read-pool";
 import {
   createVisualBatchState,
   resolveVisualBatch,
@@ -2169,6 +2176,10 @@ export class IntakeService implements IntakePort {
     automaticChecks: readonly Statement[] = [],
     automaticSnapshot?: IntakeRecord,
   ): Promise<boolean> {
+    if (!rangeReadPoolActive())
+      return withRangeReadPool(() =>
+        this.process(job, requestOperation, automaticChecks, automaticSnapshot),
+      );
     let previous = await this.options.repository.load(validId(job.intakeId));
     if (
       automaticSnapshot &&
@@ -2188,13 +2199,12 @@ export class IntakeService implements IntakePort {
         resumableTextParse(record));
     if (
       !previous ||
+      previous.status.state === "failed" ||
+      previous.autoProcess?.state === "failed" ||
       previous.status.revision !== job.revision ||
       previous.status.attempt !== job.attempt ||
       !(
         ["staged", "validating"].includes(previous.status.state) ||
-        (previous.status.state === "failed" &&
-          resumableTextParse(previous) &&
-          continueDeadlineReady(previous)) ||
         (resumableTextParse(previous) && continueDeadlineReady(previous)) ||
         (((automaticChecks.length && previous.autoProcess) ||
           (requestOperation && !previous.autoProcess)) &&
@@ -2220,28 +2230,6 @@ export class IntakeService implements IntakePort {
       original.original.serverSha256 !== previous.original.serverSha256
     )
       throw new IntakeError("UNAVAILABLE", 503);
-    if (
-      previous.status.state === "failed" &&
-      (resumableTextParse(previous) ||
-        ["collecting", "ready"].includes(
-          previous.largePdfPreparation?.state ?? "",
-        ))
-    ) {
-      const resumed = this.next(previous, "validating");
-      resumed.workDeadline = null;
-      resumed.status.failure = null;
-      delete resumed.failureDiagnostic;
-      if (
-        !(await this.options.repository.change(
-          previous,
-          resumed,
-          undefined,
-          automaticChecks,
-        ))
-      )
-        return false;
-      previous = resumed;
-    }
     if (
       previous.largePdfPreparation &&
       previous.status.state === "validating"
@@ -3061,6 +3049,7 @@ export class IntakeService implements IntakePort {
         checks,
         prep.originalVersion,
       );
+      const visualWriter = writer;
       const count = started.pages.length,
         offset = prep.images.length;
       // If every page was committed before a lost completion receipt, replay
@@ -3072,11 +3061,16 @@ export class IntakeService implements IntakePort {
           : offset + 1;
       const last = Math.min(count, first + windowSize - 1);
       if (rangeRenderer) {
-        for (let page = first; page <= last; page++) {
-          const visual = await this.withTimeout(
-            rangeRenderer.render(reader, page, controller.signal),
-            controller,
-          );
+        const pages = Array.from(
+          { length: last - first + 1 },
+          (_, index) => first + index,
+        );
+        const persisted = new Set<number>();
+        const persistVisual = async (
+          visual: LargeRangePdfPageImage,
+          page = visual.page,
+        ) => {
+          if (persisted.has(page)) return;
           if (
             visual.page !== page ||
             visual.pageCount !== count ||
@@ -3087,7 +3081,7 @@ export class IntakeService implements IntakePort {
             (await bytesHash(visual.bytes)) !== visual.sha256
           )
             throw new IntakeError("SOURCE_UNAVAILABLE", 403);
-          await writer.append(
+          await visualWriter.append(
             {
               page,
               sha256: visual.sha256,
@@ -3096,7 +3090,38 @@ export class IntakeService implements IntakePort {
             },
             visual.bytes,
           );
-        }
+          persisted.add(page);
+        };
+        const visuals = rangeRenderer.renderPages
+          ? await this.withTimeout(
+              rangeRenderer.renderPages(
+                reader,
+                pages,
+                controller.signal,
+                persistVisual,
+              ),
+              controller,
+            )
+          : await this.withTimeout(
+              (async () => {
+                const collected = [];
+                for (const page of pages) {
+                  const visual = await rangeRenderer.render(
+                    reader,
+                    page,
+                    controller.signal,
+                  );
+                  await persistVisual(visual, page);
+                  collected.push(visual);
+                }
+                return collected;
+              })(),
+              controller,
+            );
+        if (visuals.length !== pages.length)
+          throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+        for (const [index, visual] of visuals.entries())
+          await persistVisual(visual, pages[index]!);
       } else {
         const result = await this.withTimeout(
           streamLargePdfVisuals(
@@ -3145,7 +3170,9 @@ export class IntakeService implements IntakePort {
             error.failureReason === "parser_engine" ||
             error.failureReason === "parser_range"
               ? error.failureReason
-              : "parser_timeout",
+              : current.largePdfPreparation?.state === "collecting"
+                ? "parser_engine"
+                : "parser_timeout",
         };
         return this.options.repository.change(
           current,
@@ -3290,11 +3317,14 @@ export class IntakeService implements IntakePort {
     next.status.failure = { code: safe.code, retryable: safe.retryable };
     const reason =
       safe.failureReason ??
-      (previous.status.state === "parsing" && safe.code === "INVALID_INPUT"
-        ? safe.status === 413
-          ? "parser_limit"
-          : "parser_rejected"
-        : undefined);
+      (previous.largePdfPreparation?.state === "collecting" &&
+      safe.code === "UNAVAILABLE"
+        ? "parser_engine"
+        : previous.status.state === "parsing" && safe.code === "INVALID_INPUT"
+          ? safe.status === 413
+            ? "parser_limit"
+            : "parser_rejected"
+          : undefined);
     if (reason)
       next.failureDiagnostic = { revision: next.status.revision, reason };
     if (

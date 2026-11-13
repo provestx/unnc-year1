@@ -25,7 +25,8 @@ export class IntakeError extends Error {
       | "parser_render"
       | "parser_engine"
       | "model_not_sent"
-      | "source_unavailable",
+      | "source_unavailable"
+      | "persist_payload",
     public readonly reason?: "still-processing" | "state-changed",
   ) {
     super(code);

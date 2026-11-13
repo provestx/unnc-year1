@@ -338,7 +338,7 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(f.jobs.length, 0);
   });
 
-  test(`${runtime}: old checkpoints, dead payload leases and failed parse remain candidates`, async (t) => {
+  test(`${runtime}: failed parse is not a candidate; dead payload leases remain while parsing`, async (t) => {
     const f = await setup(t, runtime);
     const now = new Date();
     const record = await f.optIn();
@@ -372,10 +372,11 @@ for (const runtime of ["SQLite", "D1"]) {
       JSON.stringify(record),
       record.status.intakeId,
     );
-    const claimed = f.api.automaticClaim(record, now, false, undefined, false);
-    assert.ok(claimed);
-    assert.equal(claimed.autoProcess.stage, "parse");
-    assert.equal((await f.repository.automaticCandidates(now)).length, 1);
+    assert.equal(
+      f.api.automaticClaim(record, now, false, undefined, false),
+      null,
+    );
+    assert.equal((await f.repository.automaticCandidates(now)).length, 0);
     const item = f.api.automaticQueueItem(record, now);
     assert.equal(item.state, "failed");
     assert.equal(item.parseProgress.parsedPages, record.pages.length);
@@ -387,6 +388,18 @@ for (const runtime of ["SQLite", "D1"]) {
       (await f.repository.courses(ALICE, [COURSE_ID])).length,
       1,
     );
+    record.status.state = "parsing";
+    record.autoProcess.state = "processing";
+    record.autoProcess.errorCode = null;
+    await f.run(
+      "UPDATE material_intakes SET state='parsing',payload=? WHERE intake_id=?",
+      JSON.stringify(record),
+      record.status.intakeId,
+    );
+    const claimed = f.api.automaticClaim(record, now, false, undefined, false);
+    assert.ok(claimed);
+    assert.equal(claimed.autoProcess.stage, "parse");
+    assert.equal((await f.repository.automaticCandidates(now)).length, 1);
     const runnerToken = crypto.randomUUID();
     record.autoProcess.lease.runnerToken = runnerToken;
     await f.run(

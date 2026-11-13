@@ -81,6 +81,8 @@ export async function runAutomaticUploads(
   const selected: IntakeRecord[] = [];
   const leases: AutomaticRunnerLease[] = [];
   for (const candidate of candidates) {
+    if (candidate.status.state === "failed") continue;
+    if (candidate.autoProcess?.state === "failed") continue;
     if (restartableFailedAutomatic(candidate)) continue;
     if (terminalAutomaticParseFailure(candidate)) continue;
     if (!(await automaticTaskReady(repository.db, candidate.status.intakeId)))
@@ -269,7 +271,7 @@ async function runOneAutomaticUpload(
       const parse =
         ["staged", "validating", "parsing"].includes(record.status.state) ||
         (resumableTextParse(record) &&
-          !["awaiting_confirmation", "committed", "cancelled"].includes(
+          !["awaiting_confirmation", "committed", "cancelled", "failed"].includes(
             record.status.state,
           ));
       if (
@@ -597,8 +599,7 @@ async function runOneAutomaticUpload(
       }
       const canContinue =
         ["staged", "validating", "parsing"].includes(latest.status.state) ||
-        (latest.status.state !== "failed" &&
-          latest.status.state !== "awaiting_confirmation" &&
+        (latest.status.state !== "awaiting_confirmation" &&
           resumableTextParse(latest)) ||
         latest.status.modelJob?.state === "queued" ||
         (latest.status.modelJob?.state === "complete" &&

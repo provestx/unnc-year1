@@ -68,7 +68,9 @@ export function createBrowserRunRangeRenderers<Binding>(
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => {
             abandoned = true;
-            reject(new IntakeError("UNAVAILABLE", 503, true));
+            reject(
+              new IntakeError("UNAVAILABLE", 503, true, "parser_engine"),
+            );
           }, 20_000);
         }),
       ]);
@@ -89,6 +91,26 @@ export function createBrowserRunRangeRenderers<Binding>(
         withBrowser(signal, (browser) =>
           renderLargePdfPageInBrowser(browser, source, assets, page, signal),
         ),
+      renderPages: (source, pages, signal, onRendered) =>
+        withBrowser(signal, async (browser) => {
+          const rendered: Awaited<
+            ReturnType<typeof renderLargePdfPageInBrowser>
+          >[] = [];
+          for (const page of pages) {
+            if (signal.aborted)
+              throw new IntakeError("UNAVAILABLE", 503, true);
+            const visual = await renderLargePdfPageInBrowser(
+              browser,
+              source,
+              assets,
+              page,
+              signal,
+            );
+            await onRendered?.(visual);
+            rendered.push(visual);
+          }
+          return rendered;
+        }),
     },
     image: {
       render: (source, filename, signal) =>

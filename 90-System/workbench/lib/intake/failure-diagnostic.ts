@@ -23,12 +23,24 @@ export const intakeFailureDiagnosticMessages: Record<
   model_not_sent: "已确认本次请求未发送给模型。",
   source_unavailable:
     "暂时无法核对已上传的原件。请保留记录并更新状态，必要时重新选择文件上传。",
+  persist_payload:
+    "保存处理结果时超过单次写入上限。已读页会保留在检查点，请点「继续读取」分段继续保存，不要整份重读。",
 };
 
 export function describeIntakeFailure(
   reason: z.infer<typeof intakeFailureDiagnosticSchema>,
   progress?: { parsedPages: number; totalPages: number } | null,
+  visual?: { preparedPages: number; totalPages: number } | null,
 ): string {
+  if (reason === "parser_engine" && visual) {
+    return `保存页面图像时渲染服务不可用（已保存 ${visual.preparedPages}/${visual.totalPages} 页图像）。可点继续读取从已保存的图像继续，不会从头读文字。`;
+  }
+  if (reason === "parser_render" && visual) {
+    return `保存页面图像时未能生成第 ${visual.preparedPages + 1} 页（已保存 ${visual.preparedPages}/${visual.totalPages} 页）。可点继续读取从检查点继续。`;
+  }
+  if (reason === "persist_payload" && visual) {
+    return `保存页面图像时超过单次写入上限（已保存 ${visual.preparedPages}/${visual.totalPages} 页图像）。可点继续读取分段继续保存。`;
+  }
   if (reason !== "parser_timeout")
     return intakeFailureDiagnosticMessages[reason];
   if (
@@ -39,7 +51,9 @@ export function describeIntakeFailure(
     progress.totalPages >= 1
   ) {
     if (progress.parsedPages >= progress.totalPages)
-      return `读取文件多次超过处理时间，文字已读完（${progress.parsedPages}/${progress.totalPages} 页），页面图像仍未收齐，进度没有前进。可点继续读取继续收集，或拆分文件后重新上传。`;
+      return visual
+        ? `保存页面图像多次超过处理时间，文字已读完（${progress.parsedPages}/${progress.totalPages} 页），图像已保存 ${visual.preparedPages}/${visual.totalPages} 页。可点继续读取继续收集，或拆分文件后重新上传。`
+        : `读取文件多次超过处理时间，文字已读完（${progress.parsedPages}/${progress.totalPages} 页），页面图像仍未收齐，进度没有前进。可点继续读取继续收集，或拆分文件后重新上传。`;
     return `读取文件多次超过处理时间，已读 ${progress.parsedPages}/${progress.totalPages} 页，进度没有前进。可点继续读取从已读页继续，或拆分文件后重新上传。`;
   }
   return intakeFailureDiagnosticMessages.parser_timeout;

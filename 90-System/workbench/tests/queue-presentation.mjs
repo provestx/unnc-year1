@@ -25,6 +25,10 @@ test("queue parse copy names the current window instead of restarting from page 
     "文字已读完（共 36 页），正在保存",
   );
   assert.equal(
+    queueParseProgressNote(108, 108, { preparedPages: 21, totalPages: 108 }),
+    "文字已读完（共 108 页），正在保存页面图像（21/108）",
+  );
+  assert.equal(
     queueParseProgressNote(768, 769),
     "正在读取第 769 页，已完成 768/769 页",
   );
@@ -150,6 +154,15 @@ test("failed parse notes name read pages instead of a generic unavailable code",
     /页面渲染服务暂时不可用/,
   );
   assert.match(describeIntakeFailure("parser_engine"), /继续读取/);
+  assert.match(
+    describeIntakeFailure(
+      "parser_engine",
+      { parsedPages: 108, totalPages: 108 },
+      { preparedPages: 21, totalPages: 108 },
+    ),
+    /已保存 21\/108 页图像/,
+  );
+  assert.match(describeIntakeFailure("persist_payload"), /单次写入上限/);
 });
 
 test("failed queue notes name saved parse pages instead of hiding them", () => {
@@ -177,6 +190,15 @@ test("failed queue notes name saved parse pages instead of hiding them", () => {
     null,
   );
   assert.equal(queueFailedParseNote({ state: "failed" }), null);
+  assert.equal(
+    queueFailedParseNote({
+      state: "failed",
+      failureDiagnostic: "parser_engine",
+      parseProgress: { parsedPages: 108, totalPages: 108 },
+      visualProgress: { preparedPages: 21, totalPages: 108 },
+    }),
+    "已读 108/108 页，页面图像 21/108",
+  );
 });
 
 test("archived in-flight question generation stays in the background group", () => {

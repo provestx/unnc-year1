@@ -15,6 +15,7 @@ type Visual = {
 // its current authority checks. Persisted pages can be replayed only if their
 // bytes and the newly rendered content still match their immutable descriptor.
 export class LargePdfPreparationWriter {
+  private sealedSourceHash: string | undefined;
   constructor(
     private current: IntakeRecord,
     private readonly repository: IntakeRepository,
@@ -33,8 +34,9 @@ export class LargePdfPreparationWriter {
   }
   async append(image: Visual, bytes: Uint8Array): Promise<void> {
     const previous = this.current,
-      sourceHash = await requestHash(previous.pages),
       preparation = previous.largePdfPreparation;
+    this.sealedSourceHash ??= await requestHash(previous.pages);
+    const sourceHash = this.sealedSourceHash;
     if (
       previous.status.state !== "parsing" ||
       !previous.pages.length ||

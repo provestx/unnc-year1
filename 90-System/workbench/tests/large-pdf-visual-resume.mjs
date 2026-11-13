@@ -29,7 +29,10 @@ async function setup(t, { parseTimeoutMs = 120000, renderer } = {}) {
   const control = {
     hangMs: 0,
     reject: false,
+    rejectPage: 0,
     renderer: renderer ?? null,
+    pageCount: 3,
+    browserSessions: 0,
   };
   const defaultRenderer = {
     async render(reader, page, signal) {
@@ -45,7 +48,7 @@ async function setup(t, { parseTimeoutMs = 120000, renderer } = {}) {
           });
         });
       }
-      if (control.reject)
+      if (control.reject || control.rejectPage === page)
         throw new api.IntakeError(
           "INVALID_INPUT",
           422,
@@ -56,11 +59,28 @@ async function setup(t, { parseTimeoutMs = 120000, renderer } = {}) {
         return control.renderer.render(reader, page, signal);
       return {
         page,
-        pageCount: 3,
+        pageCount: control.pageCount,
         bytes: jpeg,
         sha256: imageSha,
         mediaType: "image/jpeg",
       };
+    },
+    async renderPages(reader, pages, signal, onRendered) {
+      control.browserSessions += 1;
+      if (control.renderer?.renderPages)
+        return control.renderer.renderPages(
+          reader,
+          pages,
+          signal,
+          onRendered,
+        );
+      const collected = [];
+      for (const page of pages) {
+        const visual = await this.render(reader, page, signal);
+        await onRendered?.(visual);
+        collected.push(visual);
+      }
+      return collected;
     },
   };
   const f = await runtimeFixture(t, {
@@ -148,6 +168,7 @@ async function seedCollectingScan(
     failure = null,
     autoState = "queued",
     errorCode = null,
+    totalPages = 3,
   } = {},
 ) {
   const uploaded = await f.upload();
@@ -168,18 +189,23 @@ async function seedCollectingScan(
       reason: "parser_rejected",
     };
   else if (!failure) delete record.failureDiagnostic;
+  f.control.pageCount = totalPages;
   record.status.document = {
     mediaType: "application/pdf",
     sourceUnit: "page",
-    unitCount: 3,
+    unitCount: totalPages,
   };
   record.original.privateStorageKey = `original/large/${record.ownerId}/${record.original.originalId}`;
-  record.pages = [1, 2, 3].map((page) => ({ page, text: "", unit: "page" }));
+  record.pages = Array.from({ length: totalPages }, (_, index) => ({
+    page: index + 1,
+    text: "",
+    unit: "page",
+  }));
   record.textParse = {
     version: 1,
     originalSha256: sha,
-    totalPages: 3,
-    emptyPages: 3,
+    totalPages,
+    emptyPages: totalPages,
   };
   record.workDeadline = null;
   record.largePdfPreparation = {
@@ -265,7 +291,7 @@ function queueFailureCopy(item) {
     : item.errorCode;
 }
 
-test("failed collecting scan resumes into parsing and saves the next page image", async (t) => {
+test("failed collecting scan stays failed until the owner continues from the checkpoint", async (t) => {
   const f = await setup(t, { parseTimeoutMs: 2000 });
   const { uploaded, service } = await seedCollectingScan(f, {
     state: "failed",
@@ -275,10 +301,68 @@ test("failed collecting scan resumes into parsing and saves the next page image"
     errorCode: "UNAVAILABLE",
   });
   await f.api.runAutomaticUploads(f.repository, service, false);
+  await f.api.runAutomaticUploads(f.repository, service, false);
+  const stuck = await f.repository.load(uploaded.intakeId);
+  assert.equal(stuck.status.state, "failed");
+  assert.equal(stuck.largePdfPreparation.images.length, 1);
+  assert.equal(f.pagesRendered.length, 0);
+  assert.equal(
+    (await f.repository.automaticCandidates(new Date(), 24)).some(
+      (candidate) => candidate.status.intakeId === uploaded.intakeId,
+    ),
+    false,
+  );
+  const resumed = structuredClone(stuck);
+  resumed.status.state = "validating";
+  resumed.status.revision = crypto.randomUUID();
+  resumed.status.failure = null;
+  delete resumed.failureDiagnostic;
+  resumed.workDeadline = null;
+  resumed.autoProcess.state = "queued";
+  resumed.autoProcess.errorCode = null;
+  resumed.autoProcess.lease = null;
+  await f.persist(resumed);
+  await f.api.runAutomaticUploads(f.repository, service, false);
   const latest = await f.repository.load(uploaded.intakeId);
   assert.notEqual(latest.status.state, "failed");
   assert.ok(latest.largePdfPreparation.images.length > 1);
   assert.deepEqual(f.pagesRendered[0], 2);
+});
+
+test("process leaves collecting work idle when autoProcess is already failed", async (t) => {
+  const f = await setup(t, { parseTimeoutMs: 2000 });
+  const { record, service } = await seedCollectingScan(f, {
+    state: "parsing",
+    savedImages: 1,
+    autoState: "failed",
+    errorCode: "UNAVAILABLE",
+  });
+  const progressed = await service.process({
+    intakeId: record.status.intakeId,
+    revision: record.status.revision,
+    attempt: record.status.attempt,
+  });
+  const latest = await f.repository.load(record.status.intakeId);
+  assert.equal(progressed, false);
+  assert.equal(latest.status.state, "parsing");
+  assert.equal(latest.autoProcess.state, "failed");
+  assert.equal(latest.largePdfPreparation.images.length, 1);
+  assert.equal(f.pagesRendered.length, 0);
+});
+
+test("the second page of a browser window failing still keeps the first page checkpoint", async (t) => {
+  const f = await setup(t, { parseTimeoutMs: 2000 });
+  const { uploaded, service } = await seedCollectingScan(f, {
+    state: "parsing",
+    savedImages: 0,
+    totalPages: 3,
+  });
+  f.control.rejectPage = 2;
+  await f.api.runAutomaticUploads(f.repository, service, false);
+  const latest = await f.repository.load(uploaded.intakeId);
+  assert.equal(latest.largePdfPreparation.images.length, 1);
+  assert.deepEqual(f.pagesRendered, [1, 2]);
+  assert.equal(latest.status.state, "failed");
 });
 
 test("a single page render timeout keeps saved images and continues from the checkpoint", async (t) => {
@@ -293,7 +377,7 @@ test("a single page render timeout keeps saved images and continues from the che
   assert.equal(paused.status.state, "parsing");
   assert.equal(paused.largePdfPreparation.images.length, 1);
   assert.equal(paused.status.failure ?? null, null);
-  assert.equal(paused.failureDiagnostic?.reason, "parser_timeout");
+  assert.equal(paused.failureDiagnostic?.reason, "parser_engine");
   f.control.hangMs = 0;
   f.pagesRendered.length = 0;
   await f.run(
@@ -373,16 +457,13 @@ test("failed collecting stalls still accumulate until automatic work stops", asy
   const item = f.api.automaticQueueItem(latest);
   assert.equal(latest.status.state, "failed");
   assert.equal(item.state, "failed");
-  assert.equal(item.errorCode, "PARSER_TIMEOUT");
-  assert.equal(latest.autoProcess.errorCode, "PARSER_TIMEOUT");
-  assert.equal(latest.failureDiagnostic?.reason, "parser_timeout");
+  assert.equal(latest.autoProcess.errorCode, "UNAVAILABLE");
   assert.equal(f.api.terminalAutomaticParseFailure(latest), true);
-  const renderedAfterStop = f.pagesRendered.length;
   f.pagesRendered.length = 0;
   await f.api.runAutomaticUploads(f.repository, service, false);
   const still = await f.repository.load(uploaded.intakeId);
   assert.equal(still.status.state, "failed");
-  assert.equal(still.autoProcess.errorCode, "PARSER_TIMEOUT");
+  assert.equal(still.autoProcess.errorCode, "UNAVAILABLE");
   assert.equal(still.largePdfPreparation.images.length, 1);
   assert.equal(f.pagesRendered.length, 0);
   assert.equal(
@@ -391,5 +472,62 @@ test("failed collecting stalls still accumulate until automatic work stops", asy
     ),
     false,
   );
-  void renderedAfterStop;
+});
+
+test("104 parsed pages save visual windows in bounded sessions and stay failed after a stop", async (t) => {
+  const f = await setup(t, { parseTimeoutMs: 20000 });
+  const { uploaded, service } = await seedCollectingScan(f, {
+    state: "parsing",
+    savedImages: 0,
+    totalPages: 104,
+  });
+  f.control.browserSessions = 0;
+  for (let round = 0; round < 8; round++) {
+    const current = await f.repository.load(uploaded.intakeId);
+    if (
+      current.status.state === "awaiting_confirmation" ||
+      (current.largePdfPreparation?.images.length ?? 0) >= 8
+    )
+      break;
+    await f.api.runAutomaticUploads(f.repository, service, false);
+  }
+  const progressing = await f.repository.load(uploaded.intakeId);
+  assert.equal(progressing.pages.length, 104);
+  assert.ok(progressing.largePdfPreparation.images.length >= 8);
+  assert.equal(
+    f.pagesRendered.length,
+    progressing.largePdfPreparation.images.length,
+  );
+  assert.equal(
+    f.control.browserSessions,
+    Math.ceil(progressing.largePdfPreparation.images.length / 2),
+  );
+  const prepared = progressing.largePdfPreparation.images.length;
+  const item = f.api.automaticQueueItem(progressing);
+  assert.deepEqual(item.parseProgress, { parsedPages: 104, totalPages: 104 });
+  assert.deepEqual(item.visualProgress, {
+    preparedPages: prepared,
+    totalPages: 104,
+  });
+  progressing.status.state = "failed";
+  progressing.status.failure = { code: "UNAVAILABLE", retryable: true };
+  progressing.status.revision = crypto.randomUUID();
+  progressing.autoProcess.state = "failed";
+  progressing.autoProcess.errorCode = "UNAVAILABLE";
+  progressing.autoProcess.lease = null;
+  progressing.workDeadline = null;
+  await f.persist(progressing);
+  const rendered = f.pagesRendered.length;
+  await f.api.runAutomaticUploads(f.repository, service, false);
+  await f.api.runAutomaticUploads(f.repository, service, false);
+  const stopped = await f.repository.load(uploaded.intakeId);
+  assert.equal(stopped.status.state, "failed");
+  assert.equal(stopped.largePdfPreparation.images.length, prepared);
+  assert.equal(f.pagesRendered.length, rendered);
+  assert.equal(
+    (await f.repository.automaticCandidates(new Date(), 24)).some(
+      (candidate) => candidate.status.intakeId === uploaded.intakeId,
+    ),
+    false,
+  );
 });

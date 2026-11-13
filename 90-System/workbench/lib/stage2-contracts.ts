@@ -86,6 +86,7 @@ export const intakeFailureDiagnosticSchema = z.enum([
   "parser_engine",
   "model_not_sent",
   "source_unavailable",
+  "persist_payload",
 ]);
 export const intakeCoverageSchema = z
   .object({
@@ -127,6 +128,13 @@ export const uploadQueueItemSchema = z
     parseProgress: z
       .object({
         parsedPages: z.number().int().min(0).max(2000),
+        totalPages: z.number().int().min(1).max(2000),
+      })
+      .strict()
+      .optional(),
+    visualProgress: z
+      .object({
+        preparedPages: z.number().int().min(0).max(2000),
         totalPages: z.number().int().min(1).max(2000),
       })
       .strict()

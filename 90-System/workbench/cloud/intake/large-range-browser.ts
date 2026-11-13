@@ -12,18 +12,25 @@ export type LargeRangePdfEngineAssets = {
   pdfModuleSha256: string;
   pdfWorkerSha256: string;
 };
+export type LargeRangePdfPageImage = {
+  page: number;
+  pageCount: number;
+  bytes: Uint8Array;
+  sha256: string;
+  mediaType: "image/jpeg";
+};
 export type LargeRangePdfRenderer = {
   render(
     source: Source,
     page: number,
     signal: AbortSignal,
-  ): Promise<{
-    page: number;
-    pageCount: number;
-    bytes: Uint8Array;
-    sha256: string;
-    mediaType: "image/jpeg";
-  }>;
+  ): Promise<LargeRangePdfPageImage>;
+  renderPages?(
+    source: Source,
+    pages: readonly number[],
+    signal: AbortSignal,
+    onRendered?: (image: LargeRangePdfPageImage) => Promise<void>,
+  ): Promise<readonly LargeRangePdfPageImage[]>;
 };
 const origin = "https://range-render.invalid";
 

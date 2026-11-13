@@ -136,7 +136,7 @@ test("KDF slots: a request that never releases its slot keeps the slot in that i
 test("range read pool: an abort-ignoring read that never settles holds a slot", async (t) => {
   const m = await bundle(
     t,
-    'export {boundedRangeRead} from "./cloud/intake/range-read-pool.ts";',
+    'export {boundedRangeRead, withRangeReadPool} from "./cloud/intake/range-read-pool.ts";',
   );
   const never = () => new Promise(() => {});
   for (let i = 0; i < 4; i++)
@@ -149,4 +149,22 @@ test("range read pool: an abort-ignoring read that never settles holds a slot", 
     .boundedRangeRead(ac.signal, async () => "ok")
     .catch((e) => e);
   assert.notEqual(err, "ok");
+});
+
+test("range read pool: waiters stay inside one request and do not block another", async (t) => {
+  const m = await bundle(
+    t,
+    'export {boundedRangeRead, withRangeReadPool} from "./cloud/intake/range-read-pool.ts";',
+  );
+  const never = () => new Promise(() => {});
+  await m.withRangeReadPool(async () => {
+    for (let i = 0; i < 4; i++)
+      void m
+        .boundedRangeRead(new AbortController().signal, never)
+        .catch(() => {});
+  });
+  const value = await m.withRangeReadPool(() =>
+    m.boundedRangeRead(new AbortController().signal, async () => "other"),
+  );
+  assert.equal(value, "other");
 });
