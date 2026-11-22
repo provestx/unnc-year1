@@ -4,6 +4,9 @@ import { z } from "zod";
 export const CONTRACT_VERSION = "unnc-stage2-v1" as const;
 // Additive revision: existing v1 PDF requests remain valid.
 export const CONTRACT_REVISION = 8 as const;
+// Single parse window the Worker actually supports; client freeze waits use
+// this bound plus any live workDeadline, not GET 200 as progress.
+export const INTAKE_PARSE_TIMEOUT_MS = 120_000;
 export const UPLOAD_MEDIA_TYPES = [
   "application/pdf",
   "application/vnd.openxmlformats-officedocument.presentationml.presentation",
@@ -212,6 +215,7 @@ export const visualProgressSchema = z
     parsedPages: z.number().int().min(0).max(2000).optional(),
     totalPages: z.number().int().min(1).max(2000).nullable(),
     resumable: z.boolean(),
+    workDeadline: z.string().datetime({ offset: true }).optional(),
   })
   .strict();
 export const regenerateQuestionsSchema = z

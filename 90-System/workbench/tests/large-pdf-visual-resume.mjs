@@ -1140,3 +1140,94 @@ test("continueAutomatic text batches capture unknown only and execute pending on
   assert.ok(captured.length > capturedAfter);
 });
 
+test("runner parks largePdf collecting the same as visual and continues after ready", async (t) => {
+  const f = await setup(t, { parseTimeoutMs: 2000 });
+  const { uploaded, record, service } = await seedCollectingScan(f, {
+    state: "awaiting_confirmation",
+    savedImages: 1,
+    autoState: "queued",
+  });
+  assert.equal(f.api.incompleteVisualCollection(record), true);
+  assert.equal(
+    (await f.repository.automaticCandidates(new Date(), 24)).some(
+      (candidate) => candidate.status.intakeId === uploaded.intakeId,
+    ),
+    false,
+  );
+  await assert.rejects(
+    () =>
+      service.draft(actorPrincipal(record), {
+        contractVersion: "unnc-stage2-v1",
+        operationId: crypto.randomUUID(),
+        intakeId: uploaded.intakeId,
+        expectedRevision: record.status.revision,
+      }),
+    (error) => error.code === "UNAVAILABLE" && error.status === 503,
+  );
+  await f.api.runAutomaticUploads(f.repository, service, false);
+  const parked = await f.repository.load(uploaded.intakeId);
+  assert.equal(parked.status.state, "awaiting_confirmation");
+  assert.equal(parked.autoProcess.state, "queued");
+  assert.notEqual(parked.autoProcess.state, "needs_review");
+  assert.notEqual(parked.status.state, "failed");
+  assert.equal(parked.largePdfPreparation.state, "collecting");
+  assert.equal(parked.draft, null);
+
+  for (let page = 2; page <= 3; page++) {
+    const privateRef = `visual/${parked.ownerId}/${parked.status.intakeId}/continuation/${page}-${f.imageSha}`;
+    await f.storage.put(privateRef, f.jpeg);
+    parked.largePdfPreparation.images.push({
+      page,
+      sha256: f.imageSha,
+      byteLength: f.jpeg.length,
+      mediaType: "image/jpeg",
+      privateRef,
+    });
+  }
+  parked.largePdfPreparation.state = "ready";
+  parked.largePdfPreparation.sourceHash = await f.api.requestHash(parked.pages);
+  parked.images = parked.largePdfPreparation.images
+    .slice(0, 3)
+    .map(({ sha256, byteLength, mediaType }) => ({
+      sha256,
+      byteLength,
+      mediaType,
+    }));
+  parked.status.document = {
+    mediaType: "application/pdf",
+    sourceUnit: "page",
+    unitCount: 3,
+    visualPageCount: 3,
+  };
+  parked.status.modelJob = {
+    operationId: crypto.randomUUID(),
+    state: "queued",
+    revision: parked.status.revision,
+    attempt: parked.status.attempt,
+  };
+  parked.autoProcess.state = "queued";
+  parked.autoProcess.lease = null;
+  await f.persist(parked);
+  assert.equal(f.api.incompleteVisualCollection(parked), false);
+  assert.equal(
+    (await f.repository.automaticCandidates(new Date(), 24)).some(
+      (candidate) => candidate.status.intakeId === uploaded.intakeId,
+    ),
+    true,
+  );
+  await f.api.runAutomaticUploads(f.repository, service, false);
+  const continued = await f.repository.load(uploaded.intakeId);
+  assert.equal(continued.largePdfPreparation.state, "ready");
+  assert.ok(
+    continued.draft ||
+      continued.status.modelJob?.state === "complete" ||
+      continued.autoProcess.state === "needs_review" ||
+      continued.status.modelJob?.state === "running" ||
+      continued.autoProcess.state === "failed",
+  );
+  assert.ok(
+    continued.autoProcess.state !== "queued" ||
+      continued.status.modelJob?.state !== "queued",
+  );
+});
+

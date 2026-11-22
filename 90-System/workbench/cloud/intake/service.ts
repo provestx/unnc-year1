@@ -23,6 +23,7 @@ import {
   uploadQueueQuerySchema,
   intakeMetadataSchema,
   visualProgressSchema,
+  INTAKE_PARSE_TIMEOUT_MS,
   pdfAnnotationsSchema,
   type IntakeMetadata,
   type LegacyIntakePage,
@@ -261,7 +262,10 @@ export class IntakeService implements IntakePort {
     this.now = options.now || (() => new Date());
     this.timeoutMs = Math.max(
       10,
-      Math.min(options.parseTimeoutMs || 120000, 120000),
+      Math.min(
+        options.parseTimeoutMs || INTAKE_PARSE_TIMEOUT_MS,
+        INTAKE_PARSE_TIMEOUT_MS,
+      ),
     );
   }
   private timestamp() {
@@ -1104,6 +1108,7 @@ export class IntakeService implements IntakePort {
       parsedPages: continuation.parsedPages,
       totalPages,
       resumable,
+      ...(record.workDeadline ? { workDeadline: record.workDeadline } : {}),
     });
   }
   async resumeVisual(

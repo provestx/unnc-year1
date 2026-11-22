@@ -29,6 +29,7 @@ import {
 import { uploadErrorMessage } from "../lib/intake/upload-error";
 import {
   uuid,
+  INTAKE_PARSE_TIMEOUT_MS,
   type ConfirmationReceipt,
   type IntakeStatus,
 } from "../lib/stage2-contracts";
@@ -315,7 +316,7 @@ class BackgroundIntakeStore {
   private trackedLocalId: string | null = null;
   private scope: AbortController | null = null;
   continuationWaitMs = 1000;
-  collectingStallMs = 60_000;
+  collectingStallMs = INTAKE_PARSE_TIMEOUT_MS;
   now = () => Date.now();
   constructor(
     private accountId: string,
@@ -889,6 +890,17 @@ class BackgroundIntakeStore {
     };
     let lastSignature = "";
     let lastProgressAt = this.now();
+    const stalled = (progress: { workDeadline?: string }) => {
+      const now = this.now();
+      const observedUntil = lastProgressAt + this.collectingStallMs;
+      const deadline = progress.workDeadline
+        ? Date.parse(progress.workDeadline)
+        : Number.NaN;
+      const legalUntil = Number.isFinite(deadline)
+        ? Math.min(deadline, observedUntil)
+        : observedUntil;
+      return now >= legalUntil;
+    };
     const wait = () =>
       new Promise<void>((resolve) =>
         setTimeout(resolve, this.continuationWaitMs),
@@ -921,7 +933,7 @@ class BackgroundIntakeStore {
       if (signature !== lastSignature) {
         lastSignature = signature;
         lastProgressAt = this.now();
-      } else if (this.now() - lastProgressAt >= this.collectingStallMs)
+      } else if (stalled(progress))
         throw new IntakeClientError("UNAVAILABLE", true);
       if (progress.state === "staged" || progress.state === "parsing") {
         if (progress.state === "staged") {
@@ -988,7 +1000,7 @@ class BackgroundIntakeStore {
           if (checkedSignature !== lastSignature) {
             lastSignature = checkedSignature;
             lastProgressAt = this.now();
-          } else if (this.now() - lastProgressAt >= this.collectingStallMs)
+          } else if (stalled(checked))
             throw new IntakeClientError("UNAVAILABLE", true);
           await wait();
           continue;

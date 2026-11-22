@@ -1613,6 +1613,166 @@ test("virtual clock: collecting advances by stagedThrough; frozen collecting sto
   frozen.deactivate();
 });
 
+test("virtual clock: frozen signature inside the 120s parse window is not a stall", async (t) => {
+  environment(t);
+  globalThis.pdfContinuation = true;
+  const source = file("synthetic.pdf");
+  const digest = Array.from(
+    new Uint8Array(
+      await crypto.subtle.digest("SHA-256", await source.arrayBuffer()),
+    ),
+    (value) => value.toString(16).padStart(2, "0"),
+  ).join("");
+  const revision = crypto.randomUUID();
+  let parent,
+    parseReads = 0,
+    clock = 1_000;
+  const workDeadline = new Date(clock + 120_000).toISOString();
+  globalThis.fetch = async (url, init) => {
+    const path = String(url);
+    if (path.endsWith("/intake/upload")) {
+      parent = init.body.get("operationId");
+      return response(intakeA);
+    }
+    if (path.includes("/intake/visual-progress?")) {
+      parseReads++;
+      return Response.json({
+        contractVersion: "unnc-stage2-v1",
+        intakeId: intakeA,
+        revision,
+        uploadOperationId: parent,
+        originalSha256: digest,
+        state: "parsing",
+        stagedThrough: 8,
+        parsedPages: 256,
+        totalPages: 450,
+        resumable: false,
+        workDeadline,
+      });
+    }
+    throw Error(`Unexpected synthetic route ${path}`);
+  };
+  const store = new BackgroundIntakeStore(owner, "synthetic-csrf", () => {});
+  store.continuationWaitMs = 0;
+  store.now = () => clock;
+  store.activate();
+  store.start({
+    file: source,
+    courseId: course,
+    generateExercises: true,
+  });
+  await until(() => parseReads >= 1);
+  assert.equal(store.collectingStallMs, 120_000);
+  const readsAtStart = parseReads;
+  clock += 119_000;
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(store.getSnapshot().entries[0].phase, "uploading");
+  assert.ok(parseReads > readsAtStart);
+  store.deactivate();
+});
+
+test("virtual clock: freeze past the 120s parse window stops and stays manually continuable", async (t) => {
+  const storage = environment(t);
+  globalThis.pdfContinuation = true;
+  const source = file("synthetic.pdf");
+  const digest = Array.from(
+    new Uint8Array(
+      await crypto.subtle.digest("SHA-256", await source.arrayBuffer()),
+    ),
+    (value) => value.toString(16).padStart(2, "0"),
+  ).join("");
+  const revision = crypto.randomUUID();
+  let parent,
+    parseReads = 0,
+    batchPosts = 0,
+    clock = 1_000,
+    failPosts = 0;
+  const workDeadline = new Date(clock + 120_000).toISOString();
+  globalThis.fetch = async (url, init) => {
+    const path = String(url);
+    if (path.endsWith("/intake/upload")) {
+      parent = init.body.get("operationId");
+      return response(intakeA);
+    }
+    if (path.includes("/intake/visual-progress?")) {
+      parseReads++;
+      return Response.json({
+        contractVersion: "unnc-stage2-v1",
+        intakeId: intakeA,
+        revision,
+        uploadOperationId: parent,
+        originalSha256: digest,
+        state: batchPosts ? "ready" : "parsing",
+        stagedThrough: 8,
+        parsedPages: 256,
+        totalPages: batchPosts ? 9 : 450,
+        resumable: false,
+        workDeadline,
+      });
+    }
+    if (path.endsWith("/intake/visual-batch")) {
+      batchPosts++;
+      return Response.json(status(intakeA));
+    }
+    if (path.includes("/intake/fail") || path.endsWith("/intake/cancel")) {
+      failPosts++;
+      throw Error("client interrupted must not write D1 failed");
+    }
+    throw Error(`Unexpected synthetic route ${path}`);
+  };
+  const store = new BackgroundIntakeStore(owner, "synthetic-csrf", () => {});
+  store.continuationWaitMs = 0;
+  store.now = () => clock;
+  store.activate();
+  const localId = store.start({
+    file: source,
+    courseId: course,
+    generateExercises: true,
+  });
+  await until(() => parseReads >= 1);
+  clock += 120_000;
+  await until(() => store.getSnapshot().entries[0].phase === "interrupted");
+  assert.equal(store.getSnapshot().entries[0].continuationPending, true);
+  assert.equal(failPosts, 0);
+  const persisted = JSON.parse(storage.get(`background-intake:${owner}`));
+  assert.equal(persisted.entries[0].phase, "interrupted");
+  globalThis.fetch = async (url, init) => {
+    const path = String(url);
+    if (path.endsWith("/intake/upload")) return response(intakeA);
+    if (path.includes("/intake/visual-progress?")) {
+      parseReads++;
+      return Response.json({
+        contractVersion: "unnc-stage2-v1",
+        intakeId: intakeA,
+        revision,
+        uploadOperationId: parent,
+        originalSha256: digest,
+        state: batchPosts ? "ready" : "collecting",
+        stagedThrough: 8,
+        parsedPages: 9,
+        totalPages: 9,
+        resumable: false,
+      });
+    }
+    if (path.endsWith("/intake/visual-batch")) {
+      batchPosts++;
+      return Response.json(status(intakeA));
+    }
+    throw Error(`Unexpected synthetic route ${path}`);
+  };
+  clock = 1_000;
+  store.retry(localId, source);
+  const end = Date.now() + 8000;
+  while (Date.now() < end) {
+    if (store.getSnapshot().entries[0]?.phase === "accepted") break;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  assert.equal(store.getSnapshot().entries[0].phase, "accepted");
+  assert.equal(batchPosts, 1);
+  assert.equal(failPosts, 0);
+  store.deactivate();
+});
+
 test("network error during parse wait stops requests for this operation", async (t) => {
   environment(t);
   globalThis.pdfContinuation = true;
