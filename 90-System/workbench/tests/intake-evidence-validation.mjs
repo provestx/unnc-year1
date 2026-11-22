@@ -147,17 +147,10 @@ test("no fuzzy matching, general compatibility folding, word joining or cross-pa
   ]) {
     const raw = draft(quote);
     raw.classification.evidence[0].page = page;
-    const result = await api.draftValidator.validate(raw, input(source));
-    assert.deepEqual(result.classification.evidence, []);
-    assert.equal(result.classification.confidence, "low");
-    assert.match(result.warnings.join("\n"), /分类依据未能通过核对/);
-    if (page === 2 && quote === source) {
-      assert.equal(result.tasks.length, 1);
-      assert.equal(result.recallQuestions?.length, 1);
-    } else {
-      assert.equal(result.tasks.length, 0);
-      assert.equal(result.recallQuestions, undefined);
-    }
+    await assert.rejects(
+      api.draftValidator.validate(raw, input(source)),
+      unsafe,
+    );
   }
 });
 test("bad optional questions are isolated while reliable questions and material survive", async () => {
@@ -227,14 +220,18 @@ test("invalid classification evidence is rejected and invalid optional tasks are
     const item = field === "tasks" ? raw.tasks[0] : raw.classification;
     item.evidence[0].excerpt = "PRIVATE_FALSE_QUOTATION";
     raw.recallQuestions.push(question("Bad?", evidence("Invented quotation")));
-    const result = await api.draftValidator.validate(raw, input());
-    assert.deepEqual(result.classification.evidence, []);
-    assert.equal(result.classification.confidence, "low");
-    assert.match(result.warnings.join("\n"), /分类依据未能通过核对/);
-    assert.equal(result.tasks.length, 1);
-    assert.equal(result.recallQuestions?.length, 1);
-    assert.ok(!JSON.stringify(result).includes("PRIVATE_FALSE_QUOTATION"));
-    void expected;
+    await assert.rejects(api.draftValidator.validate(raw, input()), (error) => {
+      assert.ok(unsafe(error));
+      assert.deepEqual(api.modelOutputDiagnostic(error), {
+        reason: "evidence_excerpt",
+        schemaPath: expected,
+        schemaIssue: "other",
+      });
+      assert.ok(
+        !JSON.stringify(api.modelOutputDiagnostic(error)).includes("PRIVATE"),
+      );
+      return true;
+    });
   }
   const taskDraft = draft();
   taskDraft.tasks[0].evidence[0].excerpt = "PRIVATE_FALSE_QUOTATION";
@@ -257,19 +254,15 @@ test("invalid classification evidence is rejected and invalid optional tasks are
   );
 });
 test("exact source restoration cannot bypass output bounds or text guards", async () => {
-  const oversized = await api.draftValidator.validate(
-    draft(),
-    input("Café" + " ".repeat(510) + "evidence supports learning."),
-  );
-  assert.deepEqual(oversized.classification.evidence, []);
-  assert.equal(oversized.classification.confidence, "low");
-  await assert.rejects(
-    api.draftValidator.validate(
-      draft(),
-      input("Café\f evidence supports learning."),
-    ),
-    unsafe,
-  );
+  for (const source of [
+    "Café" + " ".repeat(510) + "evidence supports learning.",
+    "Café\f evidence supports learning.",
+  ]) {
+    await assert.rejects(
+      api.draftValidator.validate(draft(), input(source)),
+      unsafe,
+    );
+  }
   const raw = draft();
   raw.recallQuestions[0].prompt = "<script>unsafe()</script>";
   await assert.rejects(api.draftValidator.validate(raw, input()), unsafe);

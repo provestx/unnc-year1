@@ -714,3 +714,76 @@ test("stale cancel of an UNSAFE_OUTPUT awaiting_confirmation row still removes i
     "cancelled",
   );
 });
+
+test("stale cancel does not retract a post-confirm enqueue that reached validating", async (t) => {
+  const f = await setup(t, { parseTimeoutMs: 2000 });
+  const { uploaded, record, service } = await seedCollectingScan(f, {
+    state: "failed",
+    savedImages: 1,
+    failure: { code: "UNAVAILABLE", retryable: true },
+    autoState: "failed",
+    errorCode: "UNAVAILABLE",
+  });
+  const staleRevision = record.status.revision;
+  const resumed = await service.resume(actorPrincipal(), {
+    contractVersion: "unnc-stage2-v1",
+    operationId: crypto.randomUUID(),
+    intakeId: uploaded.intakeId,
+    expectedRevision: staleRevision,
+  });
+  assert.equal(resumed.state, "validating");
+  await assert.rejects(
+    () =>
+      service.cancel(actorPrincipal(), {
+        contractVersion: "unnc-stage2-v1",
+        operationId: crypto.randomUUID(),
+        intakeId: uploaded.intakeId,
+        expectedRevision: staleRevision,
+      }),
+    (error) => error.code === "REVISION_CONFLICT" && error.status === 409,
+  );
+  const latest = await f.repository.load(uploaded.intakeId);
+  assert.equal(latest.status.state, "validating");
+  assert.equal(latest.status.revision, resumed.revision);
+});
+
+test("enqueue and cancel race keeps the surviving attempt instead of cancelling the new parse", async (t) => {
+  const f = await setup(t, { parseTimeoutMs: 2000 });
+  const { uploaded, record, service } = await seedCollectingScan(f, {
+    state: "failed",
+    savedImages: 1,
+    failure: { code: "UNAVAILABLE", retryable: true },
+    autoState: "failed",
+    errorCode: "UNAVAILABLE",
+  });
+  const staleRevision = record.status.revision;
+  const [resumeResult, cancelResult] = await Promise.allSettled([
+    service.resume(actorPrincipal(), {
+      contractVersion: "unnc-stage2-v1",
+      operationId: crypto.randomUUID(),
+      intakeId: uploaded.intakeId,
+      expectedRevision: staleRevision,
+    }),
+    service.cancel(actorPrincipal(), {
+      contractVersion: "unnc-stage2-v1",
+      operationId: crypto.randomUUID(),
+      intakeId: uploaded.intakeId,
+      expectedRevision: staleRevision,
+    }),
+  ]);
+  const latest = await f.repository.load(uploaded.intakeId);
+  assert.ok(
+    latest.status.state === "cancelled" || latest.status.state === "validating",
+  );
+  if (latest.status.state === "validating") {
+    assert.equal(resumeResult.status, "fulfilled");
+    assert.equal(latest.status.revision, resumeResult.value.revision);
+    if (cancelResult.status === "fulfilled")
+      assert.equal(cancelResult.value.state, "validating");
+    else assert.equal(cancelResult.reason.code, "REVISION_CONFLICT");
+  } else {
+    assert.equal(cancelResult.status, "fulfilled");
+    assert.equal(cancelResult.value.state, "cancelled");
+  }
+});
+

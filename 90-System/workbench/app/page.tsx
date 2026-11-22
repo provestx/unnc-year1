@@ -3390,7 +3390,11 @@ function WorkbenchContent() {
                             ? nativeLearningTarget.sequence
                             : undefined
                         }
-                        practiceSessionId={location.psid || undefined}
+                        practiceSessionId={
+                          view === "processing"
+                            ? undefined
+                            : location.psid || undefined
+                        }
                         reviewStartBasis={
                           nativeLearningTarget?.scope === stage2ScopeKey
                             ? nativeLearningTarget.reviewBasis

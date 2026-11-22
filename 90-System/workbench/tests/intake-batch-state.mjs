@@ -407,6 +407,81 @@ test("capture-only preparation failure cannot replace an uncertain child", async
   assert.equal(current.batches[0].retry, undefined);
 });
 
+test("continue capture stays per-batch so a later unknown does not rewrite an earlier pending child", async () => {
+  const extraPages = [...pages, { page: 3, unit: "page", text: "z" }];
+  const extraBatches = [
+    ...batches,
+    [{ page: 3, unit: "page", start: 0, end: 1, text: "z" }],
+  ];
+  let current = await create({ pages: extraPages, batches: extraBatches });
+  current = (
+    await advanceTextBatch(current, extraPages, 0, {
+      kind: "complete",
+      outputHash: "a".repeat(64),
+    })
+  ).state;
+  current = (
+    await advanceTextBatch(current, extraPages, 1, { kind: "unknown" })
+  ).state;
+  assert.equal(current.batches[2].state, "pending");
+  const calls = [];
+  const checkpoint = async (_previous, next) => {
+    current = next;
+    return true;
+  };
+  const run = async (input) => {
+    calls.push({
+      index: input.index,
+      capturedOnly: input.capturedOnly,
+    });
+    return { value: `result ${input.index}` };
+  };
+  const first = await runTextBatchStep({
+    state: current,
+    pages: extraPages,
+    captureOnly: false,
+    run,
+    checkpoint,
+  });
+  assert.equal(first.complete, false);
+  assert.deepEqual(calls, [{ index: 1, capturedOnly: true }]);
+  const second = await runTextBatchStep({
+    state: current,
+    pages: extraPages,
+    captureOnly: false,
+    run,
+    checkpoint,
+  });
+  assert.equal(second.complete, true);
+  assert.deepEqual(calls, [
+    { index: 1, capturedOnly: true },
+    { index: 2, capturedOnly: false },
+  ]);
+  assert.equal(current.batches[2].state, "complete");
+});
+
+test("continueAutomatic batch entry points keep captureFirst off", () => {
+  const source = fs.readFileSync(
+    path.join(app, "cloud/intake/service.ts"),
+    "utf8",
+  );
+  const visual = source.slice(
+    source.indexOf("async continueAutomaticVisualBatches"),
+    source.indexOf("async continueAutomaticTextBatches"),
+  );
+  const text = source.slice(
+    source.indexOf("async continueAutomaticTextBatches"),
+    source.indexOf("async recoverAutomaticBatches"),
+  );
+  assert.match(visual, /processVisualBatches\([\s\S]*authority,\s*false,/);
+  assert.match(text, /processTextBatches\([\s\S]*false,\s*false,\s*false,/);
+  const recover = source.slice(
+    source.indexOf("async recoverAutomaticBatches"),
+    source.indexOf("async recoverAutomaticSingleFailure"),
+  );
+  assert.match(recover, /processVisualBatches\([\s\S]*authority,\s*true,/);
+});
+
 test("a failed retry checkpoint cannot dispatch a replacement child", async () => {
   const state = await create();
   let calls = 0;

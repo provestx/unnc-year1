@@ -4258,7 +4258,7 @@ export class IntakeService implements IntakePort {
       next,
       op.requestHash,
       authority,
-      state.batches.some((batch) => batch.state === "unknown"),
+      false,
     );
   }
   async continueAutomaticTextBatches(
@@ -4322,7 +4322,7 @@ export class IntakeService implements IntakePort {
       authority,
       false,
       false,
-      state.batches.some((batch) => batch.state === "unknown"),
+      false,
     );
   }
 
@@ -4659,7 +4659,8 @@ export class IntakeService implements IntakePort {
         );
         const previous = current.visualBatches!;
         const capturedOnly =
-          captureFirst || previous.batches[index].state === "unknown";
+          previous.batches[index].state === "unknown" ||
+          (captureFirst && previous.batches[index].state === "pending");
         if (!capturedOnly && !(await this.automaticSendWindow(current))) {
           const next = this.next(current);
           next.status.failure = null;
@@ -5010,10 +5011,15 @@ export class IntakeService implements IntakePort {
       while (
         current.textBatches!.batches.some((batch) => batch.state !== "complete")
       ) {
+        const incomplete = current.textBatches!.batches.find(
+          (batch) => batch.state !== "complete",
+        );
         const step = await runTextBatchStep({
           state: current.textBatches!,
           pages: current.pages,
-          captureOnly: recoveryOnly || captureFirst,
+          captureOnly:
+            recoveryOnly ||
+            (captureFirst && incomplete?.state === "pending"),
           ...(automatic
             ? { beforeSend: () => this.automaticSendWindow(current) }
             : {}),
@@ -6562,11 +6568,11 @@ export class IntakeService implements IntakePort {
           input,
           hash,
         );
-      // Ignore a stale checkpoint revision only while the row is still
-      // in-flight, already failed, or a terminal recognize failure that
-      // cannot be confirmed. A completed parse with a usable draft must
-      // match expectedRevision so a cancel clicked during collection
-      // cannot retract finished work.
+      // Ignore a stale checkpoint revision only while the same parse is
+      // still running, the row already failed, or a terminal recognize
+      // failure that cannot be confirmed. A new enqueue/resume
+      // (validating/staged) and finished work must match expectedRevision
+      // so a cancel confirmed against the old row cannot retract them.
       const terminalFailedRecognize =
         previous.status.state === "awaiting_confirmation" &&
         !previous.status.receipt?.materialVersionId &&
@@ -6575,9 +6581,7 @@ export class IntakeService implements IntakePort {
         previous.status.failure?.code === "UNSAFE_OUTPUT";
       if (
         previous.status.revision !== input.expectedRevision &&
-        !["staged", "validating", "parsing", "failed"].includes(
-          previous.status.state,
-        ) &&
+        !["parsing", "failed"].includes(previous.status.state) &&
         !terminalFailedRecognize
       )
         return this.replayConflict(

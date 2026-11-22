@@ -314,6 +314,8 @@ class BackgroundIntakeStore {
   private releaseTimer: ReturnType<typeof setTimeout> | null = null;
   private trackedLocalId: string | null = null;
   private scope: AbortController | null = null;
+  continuationWaitMs = 1000;
+  collectingStallMs = 60_000;
   constructor(
     private accountId: string,
     private csrfToken: string,
@@ -815,11 +817,19 @@ class BackgroundIntakeStore {
         }),
       );
     } catch (failure) {
-      if (!this.current(epoch)) return;
       const currentEntry = this.get(localId);
       const continuationPending = Boolean(
         currentEntry?.intakeId && currentEntry.continuationPending,
       );
+      if (!this.current(epoch)) {
+        if (continuationPending)
+          this.update(localId, {
+            phase: "interrupted",
+            message:
+              "原件已接收，后续页面尚未全部交接。请重试以继续处理。",
+          });
+        return;
+      }
       const uncertain =
         !continuationPending &&
         (entry.outcomeUnconfirmed === true ||
@@ -876,7 +886,13 @@ class BackgroundIntakeStore {
       ).join("");
       return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-4${digest.slice(13, 16)}-8${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
     };
-    for (let polls = 0; polls < 300; polls++) {
+    let lastSignature = "";
+    let lastProgressAt = Date.now();
+    const wait = () =>
+      new Promise<void>((resolve) =>
+        setTimeout(resolve, this.continuationWaitMs),
+      );
+    while (true) {
       if (signal.aborted || !this.current(epoch))
         throw new IntakeClientError("NETWORK_ERROR", true);
       const progress = await client.visualProgress(intakeId);
@@ -894,7 +910,14 @@ class BackgroundIntakeStore {
           return;
         throw new IntakeClientError("UNAVAILABLE", true);
       }
+      const signature = `${progress.state}:${progress.revision}:${progress.stagedThrough}:${progress.totalPages ?? ""}`;
+      if (signature !== lastSignature) {
+        lastSignature = signature;
+        lastProgressAt = Date.now();
+      }
       if (progress.state === "staged" || progress.state === "parsing") {
+        // Live parse/collecting work can exceed five minutes. Successful
+        // progress reads are the heartbeat; do not treat them as a stall.
         if (progress.state === "staged") {
           try {
             await client.draft({
@@ -913,9 +936,11 @@ class BackgroundIntakeStore {
               throw error;
           }
         }
-        await new Promise<void>((resolve) => setTimeout(resolve, 1000));
+        await wait();
         continue;
       }
+      if (progress.state !== "collecting")
+        throw new IntakeClientError("INVALID_RESPONSE", true);
       if (!progress.totalPages || progress.stagedThrough >= progress.totalPages)
         throw new IntakeClientError("INVALID_RESPONSE", true);
       const firstPage = progress.stagedThrough + 1;
@@ -950,13 +975,14 @@ class BackgroundIntakeStore {
             error.code,
           )
         ) {
-          await new Promise<void>((resolve) => setTimeout(resolve, 1000));
+          if (Date.now() - lastProgressAt >= this.collectingStallMs)
+            throw new IntakeClientError("UNAVAILABLE", true);
+          await wait();
           continue;
         }
         throw error;
       }
     }
-    throw new IntakeClientError("UNAVAILABLE", true);
   }
   retry = (localId: string, file?: File) => {
     const entry = this.get(localId);

@@ -184,7 +184,7 @@ window.showQueue();`,
           409,
         );
       }
-      if (s.failVerification && s.statusReads === 2)
+      if (s.failVerification && s.statusReads === 3)
         return json(
           {
             contractVersion: version,
@@ -249,8 +249,14 @@ window.showQueue();`,
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   origin = `http://127.0.0.1:${server.address().port}`;
+  const executablePath = [
+    process.env.CHROMIUM_PATH,
+    "/usr/local/bin/google-chrome",
+    "/usr/bin/google-chrome",
+    "/usr/bin/chromium",
+  ].find((candidate) => candidate && fs.existsSync(candidate));
   browser = await chromium.launch({
-    executablePath: process.env.CHROMIUM_PATH ?? "/usr/bin/chromium",
+    executablePath,
     headless: true,
     args: ["--no-sandbox"],
   });
@@ -602,7 +608,7 @@ test("leaving and returning while removal is in flight reconciles without a seco
   }
 });
 test("repeated navigation during recovery resumes read-only verification", async () => {
-  const v = await fixture({ dropFirst: true, holdStatusAt: 3 });
+  const v = await fixture({ dropFirst: true, holdStatusAt: 4 });
   try {
     await v
       .row(0)
@@ -1018,6 +1024,7 @@ for (const width of [375, 390, 1280])
       items: [
         {
           ...base(ids[0], "Synthetic archived.pdf", "archived"),
+          generateExercises: true,
           coverage: {
             totalPages: 9,
             textLayerEmptyPages: 3,
@@ -1031,6 +1038,7 @@ for (const width of [375, 390, 1280])
         base(oldId, "Synthetic old.pdf", "failed"),
         {
           ...base(emptyTextId, "Synthetic mixed.pdf", "archived"),
+          generateExercises: true,
           coverage: {
             totalPages: 9,
             textLayerEmptyPages: 2,

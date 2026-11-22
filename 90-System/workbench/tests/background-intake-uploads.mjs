@@ -1164,6 +1164,209 @@ test("a failed original-file retry stays failed with a reason and can be tried a
   restored.deactivate();
 });
 
+test("visual continuation waits through more than 300 parse polls then stages later pages", async (t) => {
+  environment(t);
+  globalThis.pdfContinuation = true;
+  const source = file("synthetic.pdf");
+  const digest = Array.from(
+    new Uint8Array(
+      await crypto.subtle.digest("SHA-256", await source.arrayBuffer()),
+    ),
+    (value) => value.toString(16).padStart(2, "0"),
+  ).join("");
+  const revision = crypto.randomUUID();
+  let parent,
+    parseReads = 0,
+    batchPosts = 0;
+  globalThis.fetch = async (url, init) => {
+    const path = String(url);
+    if (path.endsWith("/intake/upload")) {
+      parent = init.body.get("operationId");
+      return response(intakeA);
+    }
+    if (path.includes("/intake/visual-progress?")) {
+      parseReads++;
+      const collecting = parseReads > 301;
+      return Response.json({
+        contractVersion: "unnc-stage2-v1",
+        intakeId: intakeA,
+        revision,
+        uploadOperationId: parent,
+        originalSha256: digest,
+        state: collecting ? (batchPosts ? "ready" : "collecting") : "parsing",
+        stagedThrough: 8,
+        totalPages: collecting ? 9 : null,
+        resumable: false,
+      });
+    }
+    if (path.endsWith("/intake/draft"))
+      throw Error("must not dispatch parse from visual continuation");
+    if (path.endsWith("/intake/visual-batch")) {
+      batchPosts++;
+      return Response.json(status(intakeA));
+    }
+    throw Error(`Unexpected synthetic route ${path}`);
+  };
+  const store = new BackgroundIntakeStore(owner, "synthetic-csrf", () => {});
+  store.continuationWaitMs = 0;
+  store.activate();
+  const localId = store.start({
+    file: source,
+    courseId: course,
+    generateExercises: true,
+  });
+  const end = Date.now() + 8000;
+  while (Date.now() < end) {
+    if (
+      store.getSnapshot().entries.find((entry) => entry.localId === localId)
+        ?.phase === "accepted"
+    )
+      break;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  assert.equal(
+    store.getSnapshot().entries.find((entry) => entry.localId === localId)
+      ?.phase,
+    "accepted",
+  );
+  assert.ok(parseReads > 301);
+  assert.equal(batchPosts, 1);
+  store.deactivate();
+});
+
+test("disconnect during parse keeps continuation pending and resumes the same operation", async (t) => {
+  const storage = environment(t);
+  globalThis.pdfContinuation = true;
+  const source = file("synthetic.pdf");
+  const digest = Array.from(
+    new Uint8Array(
+      await crypto.subtle.digest("SHA-256", await source.arrayBuffer()),
+    ),
+    (value) => value.toString(16).padStart(2, "0"),
+  ).join("");
+  let parent,
+    parseReads = 0,
+    batchPosts = 0,
+    disconnected = false;
+  const revision = crypto.randomUUID();
+  globalThis.fetch = async (url, init) => {
+    const path = String(url);
+    if (path.endsWith("/intake/upload")) {
+      parent = init.body.get("operationId");
+      return response(intakeA);
+    }
+    if (path.includes("/intake/visual-progress?")) {
+      parseReads++;
+      return Response.json({
+        contractVersion: "unnc-stage2-v1",
+        intakeId: intakeA,
+        revision,
+        uploadOperationId: parent,
+        originalSha256: digest,
+        state: batchPosts
+          ? "ready"
+          : disconnected
+            ? "collecting"
+            : "parsing",
+        stagedThrough: 8,
+        totalPages: disconnected ? 9 : null,
+        resumable: false,
+      });
+    }
+    if (path.endsWith("/intake/visual-batch")) {
+      batchPosts++;
+      return Response.json(status(intakeA));
+    }
+    throw Error(`Unexpected synthetic route ${path}`);
+  };
+  const store = new BackgroundIntakeStore(owner, "synthetic-csrf", () => {});
+  store.continuationWaitMs = 0;
+  store.activate();
+  const localId = store.start({
+    file: source,
+    courseId: course,
+    generateExercises: true,
+  });
+  await until(() => parseReads >= 2);
+  store.deactivate();
+  disconnected = true;
+  const interrupted = JSON.parse(storage.get(`background-intake:${owner}`));
+  assert.equal(interrupted.entries[0].continuationPending, true);
+  assert.equal(batchPosts, 0);
+  const restored = new BackgroundIntakeStore(owner, "synthetic-csrf", () => {});
+  restored.continuationWaitMs = 0;
+  restored.activate();
+  restored.retry(localId, source);
+  await until(() => restored.getSnapshot().entries[0].phase === "accepted");
+  assert.equal(batchPosts, 1);
+  restored.deactivate();
+});
+
+test("collecting without staged progress stops for manual restore instead of looping", async (t) => {
+  environment(t);
+  globalThis.pdfContinuation = true;
+  const source = file("synthetic.pdf");
+  const digest = Array.from(
+    new Uint8Array(
+      await crypto.subtle.digest("SHA-256", await source.arrayBuffer()),
+    ),
+    (value) => value.toString(16).padStart(2, "0"),
+  ).join("");
+  const revision = crypto.randomUUID();
+  let parent;
+  globalThis.fetch = async (url, init) => {
+    const path = String(url);
+    if (path.endsWith("/intake/upload")) {
+      parent = init.body.get("operationId");
+      return response(intakeA);
+    }
+    if (path.includes("/intake/visual-progress?"))
+      return Response.json({
+        contractVersion: "unnc-stage2-v1",
+        intakeId: intakeA,
+        revision,
+        uploadOperationId: parent,
+        originalSha256: digest,
+        state: "collecting",
+        stagedThrough: 8,
+        totalPages: 9,
+        resumable: false,
+      });
+    if (path.endsWith("/intake/visual-batch"))
+      return Response.json(
+        {
+          contractVersion: "unnc-stage2-v1",
+          error: {
+            code: "REVISION_CONFLICT",
+            retryable: false,
+            requestId: "synthetic-stall",
+          },
+        },
+        { status: 409 },
+      );
+    throw Error(`Unexpected synthetic route ${path}`);
+  };
+  const store = new BackgroundIntakeStore(owner, "synthetic-csrf", () => {});
+  store.continuationWaitMs = 0;
+  store.collectingStallMs = 0;
+  store.activate();
+  const localId = store.start({
+    file: source,
+    courseId: course,
+    generateExercises: true,
+  });
+  await until(
+    () =>
+      store.getSnapshot().entries.find((entry) => entry.localId === localId)
+        ?.phase === "interrupted",
+  );
+  const entry = store
+    .getSnapshot()
+    .entries.find((value) => value.localId === localId);
+  assert.equal(entry.continuationPending, true);
+  store.deactivate();
+});
+
 test("retain counts do not leak across accounts and nested holds stay alive until the last release", async (t) => {
   environment(t);
   globalThis.pdfGate = new Promise(() => {});

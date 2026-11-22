@@ -54,6 +54,27 @@ export function boundPracticeMaterialId(
   return requestedMaterialVersionId;
 }
 
+export function resolvePracticeWorkspaceSource(input: {
+  presentation: string;
+  practiceMode: PracticeSelectMode;
+  practiceSessionId?: string;
+  practiceMaterialVersionId?: string;
+  selectedMaterialVersionId?: string | null;
+  receiptMaterialVersionId?: string | null;
+  verifiedSessionMaterialId?: string;
+}) {
+  if (input.presentation !== "practice" || input.practiceMode !== "recall")
+    return undefined;
+  const requested = boundPracticeMaterialId(
+    input.practiceMaterialVersionId,
+    input.selectedMaterialVersionId ?? input.receiptMaterialVersionId,
+  );
+  if (requested) return requested;
+  if (input.practiceMaterialVersionId) return undefined;
+  if (!input.practiceSessionId) return undefined;
+  return input.verifiedSessionMaterialId;
+}
+
 export function preferredPracticeMaterial(
   items: readonly OwnedMaterial[],
   mode: PracticeSelectMode,

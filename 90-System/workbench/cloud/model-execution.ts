@@ -1033,11 +1033,21 @@ function executor(
           parseContent(contentOf(envelope)),
           request,
         );
+        const serialized =
+          output && typeof output === "object" && !Array.isArray(output)
+            ? JSON.stringify(output)
+            : "";
+        const outputBudget =
+          state.purpose === "private_learning_grade"
+            ? GRADE_MODEL_JSON_MAX_BYTES
+            : state.purpose === "intake_draft"
+              ? INTAKE_MODEL_JSON_MAX_BYTES
+              : 64_000;
         if (
           !output ||
           typeof output !== "object" ||
           Array.isArray(output) ||
-          JSON.stringify(output).length > 64000
+          new TextEncoder().encode(serialized).byteLength > outputBudget
         )
           return uncertain();
         const wire = JSON.parse(state.body);
@@ -1427,11 +1437,12 @@ function executor(
           !output ||
           typeof output !== "object" ||
           Array.isArray(output) ||
-          (state.purpose === "intake_draft"
-            ? new TextEncoder().encode(JSON.stringify(output)).byteLength >
-              INTAKE_MODEL_JSON_MAX_BYTES
-            : JSON.stringify(output).length >
-              (state.purpose === "private_learning_grade" ? 192000 : 48000))
+          new TextEncoder().encode(JSON.stringify(output)).byteLength >
+            (state.purpose === "intake_draft"
+              ? INTAKE_MODEL_JSON_MAX_BYTES
+              : state.purpose === "private_learning_grade"
+                ? GRADE_MODEL_JSON_MAX_BYTES
+                : 48000)
         )
           unsafeModelOutput("output_bound");
         receipt = {

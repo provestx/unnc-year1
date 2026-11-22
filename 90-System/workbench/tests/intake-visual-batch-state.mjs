@@ -118,6 +118,28 @@ test("unknown visual batches are fenced and captures advance in page order", asy
   );
 });
 
+test("a pending visual sibling is not capture-only when continue captureFirst is off", async () => {
+  let state = await createVisualBatchState(input());
+  state = await advanceVisualBatch(state, 1000, 0, { kind: "unknown" });
+  assert.equal(state.batches[1].state, "pending");
+  const captureFirst = false;
+  const first = state.batches.find((batch) => batch.state !== "complete");
+  const firstCapture =
+    first.state === "unknown" || (captureFirst && first.state === "pending");
+  const laterCapture =
+    state.batches[1].state === "unknown" ||
+    (captureFirst && state.batches[1].state === "pending");
+  assert.equal(firstCapture, true);
+  assert.equal(laterCapture, false);
+  await assert.rejects(resolveVisualBatch(state, 1000, 1, laterCapture), {
+    code: "INVALID_INPUT",
+  });
+  assert.equal(
+    (await resolveVisualBatch(state, 1000, 0, firstCapture)).operationId,
+    first.operationId,
+  );
+});
+
 test("only a proven unsent visual child can be replaced without changing completed siblings", async () => {
   let state = await createVisualBatchState(input());
   state = await advanceVisualBatch(state, 1000, 0, {

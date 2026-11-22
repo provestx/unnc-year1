@@ -348,7 +348,6 @@ function validateContents(
   code: ErrorCode,
   confirming: boolean,
   onRejectedTask?: () => void,
-  onDroppedClassificationEvidence?: () => void,
 ) {
   const c = selection.classification;
   if (c.academicYear !== null && !academicYear(c.academicYear))
@@ -408,22 +407,7 @@ function validateContents(
       item.excerpt = literal;
     }
   };
-  try {
-    evidence(c.evidence, "classification.evidence");
-  } catch (error) {
-    if (confirming) throw error;
-    const diagnostic = modelOutputDiagnostic(error);
-    if (
-      !diagnostic ||
-      !["evidence_page", "evidence_blank", "evidence_excerpt"].includes(
-        diagnostic.reason,
-      )
-    )
-      throw error;
-    c.evidence = [];
-    c.confidence = "low";
-    onDroppedClassificationEvidence?.();
-  }
+  evidence(c.evidence, "classification.evidence");
   if (!confirming && c.confidence === "high" && !c.evidence.length)
     fail(code, "business_confidence");
   const ids = new Set<string>();
@@ -622,12 +606,6 @@ export class StrictDraftValidator implements DraftValidationPort {
       false,
       () => {
         rejectedTask = true;
-      },
-      () => {
-        parsed.data.warnings = withOptionalRecallWarning(
-          parsed.data.warnings,
-          "分类依据未能通过核对，请人工确认课程和资料类型。",
-        );
       },
     );
     if (rejectedTask)

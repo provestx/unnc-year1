@@ -967,9 +967,11 @@ export function ProcessingQueue({
         }
         if (
           !attempt.input &&
-          latest.state === "awaiting_confirmation" &&
-          latest.draft &&
-          latest.modelJob?.state === "complete"
+          ((["staged", "validating", "parsing"].includes(latest.state) &&
+            ["failed", "awaiting_confirmation"].includes(current.state)) ||
+            (latest.state === "awaiting_confirmation" &&
+              latest.draft &&
+              latest.modelJob?.state === "complete"))
         ) {
           changeAttempt(intakeId, null);
           setCancelErrors((previous) => ({
@@ -1603,10 +1605,6 @@ export function ProcessingQueue({
                           {item.errorCode !== "RECLAIMED" &&
                             ["archived", "needs_review", "failed"].includes(
                               item.state,
-                            ) &&
-                            !(
-                              item.state === "archived" &&
-                              !(item.reviewRequired && item.generateExercises)
                             ) &&
                             intakeCoverageMessage(
                               item.coverage,
