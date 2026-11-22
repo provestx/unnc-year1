@@ -17,6 +17,10 @@ import {
   parseIntakeModelJson,
   parseGradeModelJson,
   modelResponseContent,
+  GRADE_MODEL_JSON_MAX_BYTES,
+  INTAKE_MODEL_JSON_MAX_BYTES,
+  INTAKE_MODEL_RESPONSE_MAX_BYTES,
+  GRADE_MODEL_RESPONSE_MAX_BYTES,
 } from "./model-response";
 import {
   modelOutputDiagnostic,
@@ -488,6 +492,7 @@ async function beforeDeadline<T>(
 async function rawResponse(
   response: Response,
   signal: AbortSignal,
+  maxBytes = GRADE_MODEL_RESPONSE_MAX_BYTES,
 ): Promise<Uint8Array> {
   if (!response.ok || !response.body) return uncertain();
   const reader = response.body.getReader();
@@ -504,7 +509,7 @@ async function rawResponse(
       const chunk = await Promise.race([reader.read(), aborted]);
       if (chunk.done) break;
       size += chunk.value.length;
-      if (size > 256000) throw new IntakeError("UNSAFE_OUTPUT");
+      if (size > maxBytes) throw new IntakeError("UNSAFE_OUTPUT");
       pieces.push(chunk.value);
     }
     const bytes = new Uint8Array(size);
@@ -640,7 +645,7 @@ function executor(
           : modelResponseContent(
               value,
               model,
-              state.purpose === "intake_draft" ? 128_000 : 48_000,
+              state.purpose === "intake_draft" ? 48_000 + 64_000 : 48_000,
               state.purpose === "intake_draft",
             );
       const usageOf = (value: Record<string, unknown>) => {
@@ -733,8 +738,12 @@ function executor(
       };
       const persistExecution = (previous: string, next: string) =>
         observed("capture_persist", async () => {
+          const persistLimit =
+            state.purpose === "intake_draft"
+              ? INTAKE_MODEL_RESPONSE_MAX_BYTES + 200_000
+              : 600000;
           if (
-            next.length > 600000 ||
+            next.length > persistLimit ||
             !(await options.store.compareAndSwap(key, previous, next))
           )
             return uncertain();
@@ -745,7 +754,7 @@ function executor(
         if (state.purpose !== "private_learning_grade")
           return parseStrictModelJson(content);
         try {
-          return parseGradeModelJson(content);
+          return parseGradeModelJson(content, GRADE_MODEL_JSON_MAX_BYTES);
         } catch {
           // No answer mapping or verdict can be inferred from malformed JSON.
           return unparsedGradeOutput(content);
@@ -769,7 +778,12 @@ function executor(
           (await requestHash(receipt.output)) !== receipt.capture.outputSha256
         )
           return uncertain();
-        const raw = parseStrictModelJson(receipt.capture.rawResponse, 256000);
+        const raw = parseStrictModelJson(
+          receipt.capture.rawResponse,
+          state.purpose === "intake_draft"
+            ? INTAKE_MODEL_RESPONSE_MAX_BYTES
+            : GRADE_MODEL_RESPONSE_MAX_BYTES,
+        );
         const output = await options.validateOutput(
           parseContent(contentOf(raw)),
           request,
@@ -827,7 +841,9 @@ function executor(
         const start = entry.start;
         const envelope = parseStrictModelJson(
           receipt.capture.rawResponse,
-          256000,
+          state.purpose === "intake_draft"
+            ? INTAKE_MODEL_RESPONSE_MAX_BYTES
+            : GRADE_MODEL_RESPONSE_MAX_BYTES,
         );
         const usage = usageOf(envelope);
         if (
@@ -1017,11 +1033,21 @@ function executor(
           parseContent(contentOf(envelope)),
           request,
         );
+        const serialized =
+          output && typeof output === "object" && !Array.isArray(output)
+            ? JSON.stringify(output)
+            : "";
+        const outputBudget =
+          state.purpose === "private_learning_grade"
+            ? GRADE_MODEL_JSON_MAX_BYTES
+            : state.purpose === "intake_draft"
+              ? INTAKE_MODEL_JSON_MAX_BYTES
+              : 64_000;
         if (
           !output ||
           typeof output !== "object" ||
           Array.isArray(output) ||
-          JSON.stringify(output).length > 64000
+          new TextEncoder().encode(serialized).byteLength > outputBudget
         )
           return uncertain();
         const wire = JSON.parse(state.body);
@@ -1310,13 +1336,17 @@ function executor(
             : dispatch(),
         );
         preflightPhase = "response_read";
+        const responseMaxBytes =
+          state.purpose === "intake_draft"
+            ? INTAKE_MODEL_RESPONSE_MAX_BYTES
+            : GRADE_MODEL_RESPONSE_MAX_BYTES;
         const bytes = await timeLearning("provider_body", () =>
-          rawResponse(response, signal),
+          rawResponse(response, signal, responseMaxBytes),
         );
         preflightPhase = "response_validation";
         validationStage = "outer_json";
         const rawText = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-        const envelope = parseStrictModelJson(rawText, 256000);
+        const envelope = parseStrictModelJson(rawText, responseMaxBytes);
         validationStage = "usage";
         usage = usageOf(envelope);
         if (
@@ -1407,11 +1437,12 @@ function executor(
           !output ||
           typeof output !== "object" ||
           Array.isArray(output) ||
-          (state.purpose === "intake_draft"
-            ? new TextEncoder().encode(JSON.stringify(output)).byteLength >
-              128_000
-            : JSON.stringify(output).length >
-              (state.purpose === "private_learning_grade" ? 64000 : 48000))
+          new TextEncoder().encode(JSON.stringify(output)).byteLength >
+            (state.purpose === "intake_draft"
+              ? INTAKE_MODEL_JSON_MAX_BYTES
+              : state.purpose === "private_learning_grade"
+                ? GRADE_MODEL_JSON_MAX_BYTES
+                : 48000)
         )
           unsafeModelOutput("output_bound");
         receipt = {
@@ -1514,10 +1545,7 @@ function executor(
           outcome: "failed",
           code:
             blocked?.code ??
-            (state.purpose === "intake_draft" &&
-            usageSettled &&
-            preflightPhase === "response_validation" &&
-            reportedFailure.code === "UNSAFE_OUTPUT"
+            (reportedFailure.code === "UNSAFE_OUTPUT"
               ? "UNSAFE_OUTPUT"
               : "UNAVAILABLE"),
           billing: usageSettled ? "reported" : notSent ? "not_sent" : "unknown",
@@ -1567,11 +1595,11 @@ function executor(
         // This returned validation failure grants no refund or another send.
         if (
           state.purpose === "intake_draft" &&
-          result.billing === "reported" &&
           result.code === "UNSAFE_OUTPUT"
         ) {
           const error = new IntakeError("UNSAFE_OUTPUT", 422);
-          settledIntakeFailures.set(error, { executor: port, request });
+          if (result.billing === "reported")
+            settledIntakeFailures.set(error, { executor: port, request });
           throw error;
         }
         if (

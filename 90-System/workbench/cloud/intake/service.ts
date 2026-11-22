@@ -23,6 +23,7 @@ import {
   uploadQueueQuerySchema,
   intakeMetadataSchema,
   visualProgressSchema,
+  INTAKE_PARSE_TIMEOUT_MS,
   pdfAnnotationsSchema,
   type IntakeMetadata,
   type LegacyIntakePage,
@@ -124,10 +125,7 @@ import type {
   LargeRangePdfPageImage,
   LargeRangePdfRenderer,
 } from "./large-range-browser";
-import {
-  rangeReadPoolActive,
-  withRangeReadPool,
-} from "./range-read-pool";
+import { rangeReadPoolActive, withRangeReadPool } from "./range-read-pool";
 import {
   createVisualBatchState,
   resolveVisualBatch,
@@ -188,8 +186,12 @@ import {
   readAutomaticQueueCursor,
   automaticIntent,
   intakeRecordFacts,
+  incompleteVisualCollection,
+  clientVisualHandoffReady,
+  visualContinuationProgress,
   resetRestartableAutomaticParse,
   restartableFailedAutomatic,
+  resumableFailedRecognize,
 } from "./automatic-processing";
 
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -260,7 +262,10 @@ export class IntakeService implements IntakePort {
     this.now = options.now || (() => new Date());
     this.timeoutMs = Math.max(
       10,
-      Math.min(options.parseTimeoutMs || 120000, 120000),
+      Math.min(
+        options.parseTimeoutMs || INTAKE_PARSE_TIMEOUT_MS,
+        INTAKE_PARSE_TIMEOUT_MS,
+      ),
     );
   }
   private timestamp() {
@@ -1078,6 +1083,7 @@ export class IntakeService implements IntakePort {
       throw new IntakeError("NOT_FOUND", 404);
     this.unexpired(record);
     const totalPages = record.status.document?.unitCount ?? null;
+    const continuation = visualContinuationProgress(record);
     const plan = record.visualBatches;
     const resumable = Boolean(
       plan &&
@@ -1097,22 +1103,12 @@ export class IntakeService implements IntakePort {
       revision: record.status.revision,
       uploadOperationId: intent.uploadOperationId,
       originalSha256: record.original.serverSha256,
-      state:
-        intent.generateExercises === false
-          ? "unneeded"
-          : record.status.state === "failed" ||
-              record.status.modelJob?.state === "failed"
-            ? "failed"
-            : totalPages === null
-              ? record.status.state === "staged"
-                ? "staged"
-                : "parsing"
-              : (largePreparation?.state ?? preparation!.state),
-      stagedThrough: largePreparation
-        ? largePreparation.images.length
-        : 8 + preparation!.images.length,
+      state: continuation.state,
+      stagedThrough: continuation.stagedThrough,
+      parsedPages: continuation.parsedPages,
       totalPages,
       resumable,
+      ...(record.workDeadline ? { workDeadline: record.workDeadline } : {}),
     });
   }
   async resumeVisual(
@@ -1307,13 +1303,10 @@ export class IntakeService implements IntakePort {
       principal.kind !== "account" ||
       principal.grantRevision !== intent.grantRevision ||
       intent.revokedAt ||
-      intent.state !== "queued" ||
-      intent.lease !== null ||
+      !clientVisualHandoffReady(previous) ||
       !preparation ||
       preparation.version !== 1 ||
       preparation.uploadOperationId !== intent.uploadOperationId ||
-      preparation.state !== "collecting" ||
-      previous.status.state !== "awaiting_confirmation" ||
       previous.status.revision !== input.expectedRevision ||
       previous.workDeadline ||
       job?.state !== "queued" ||
@@ -3321,11 +3314,18 @@ export class IntakeService implements IntakePort {
     )
       return false;
     logIntakeFailure("intake_background", error, previous.status.intakeId);
+    const terminalRecognizeFailure =
+      error instanceof IntakeError &&
+      error.code === "UNSAFE_OUTPUT" &&
+      previous.status.state === "awaiting_confirmation";
     const next = this.next(
       previous,
-      ["awaiting_confirmation", "committed"].includes(previous.status.state)
-        ? previous.status.state
-        : "failed",
+      previous.status.state === "committed"
+        ? "committed"
+        : previous.status.state === "awaiting_confirmation" &&
+            !terminalRecognizeFailure
+          ? "awaiting_confirmation"
+          : "failed",
     );
     next.workDeadline = null;
     const safe =
@@ -3391,6 +3391,8 @@ export class IntakeService implements IntakePort {
     if (replay) return replay;
     const previous = await this.own(principal, input.intakeId);
     this.unexpired(previous);
+    if (incompleteVisualCollection(previous))
+      throw new IntakeError("UNAVAILABLE", 503, true);
     if (
       previous.status.state === "staged" ||
       (previous.status.state === "validating" && !previous.workDeadline) ||
@@ -4213,8 +4215,7 @@ export class IntakeService implements IntakePort {
       state.parentOperationId !== job.operationId ||
       state.originalSha256 !== record.original.serverSha256 ||
       state.sourceHash !== (await requestHash(record.pages)) ||
-      !(await verifyVisualBatchState(state, record.byteLength)) ||
-      state.batches.some((batch) => batch.state === "unknown")
+      !(await verifyVisualBatchState(state, record.byteLength))
     )
       throw new IntakeError("REVISION_CONFLICT", 409);
     const op = await this.options.repository.operation(
@@ -4251,6 +4252,7 @@ export class IntakeService implements IntakePort {
       next,
       op.requestHash,
       authority,
+      false,
     );
   }
   async continueAutomaticTextBatches(
@@ -4274,8 +4276,7 @@ export class IntakeService implements IntakePort {
       state.intakeId !== record.status.intakeId ||
       state.parentOperationId !== job.operationId ||
       state.originalSha256 !== record.original.serverSha256 ||
-      !(await verifyTextBatchState(state, record.pages)) ||
-      state.batches.some((batch) => batch.state === "unknown")
+      !(await verifyTextBatchState(state, record.pages))
     )
       throw new IntakeError("REVISION_CONFLICT", 409);
     const op = await this.options.repository.operation(
@@ -4313,6 +4314,9 @@ export class IntakeService implements IntakePort {
       op.requestHash,
       undefined,
       authority,
+      false,
+      false,
+      false,
     );
   }
 
@@ -4649,7 +4653,8 @@ export class IntakeService implements IntakePort {
         );
         const previous = current.visualBatches!;
         const capturedOnly =
-          captureFirst || previous.batches[index].state === "unknown";
+          previous.batches[index].state === "unknown" ||
+          (captureFirst && previous.batches[index].state === "pending");
         if (!capturedOnly && !(await this.automaticSendWindow(current))) {
           const next = this.next(current);
           next.status.failure = null;
@@ -4693,6 +4698,12 @@ export class IntakeService implements IntakePort {
             controller,
           );
         } catch (error) {
+          if (
+            error instanceof IntakeError &&
+            error.code === "UNSAFE_OUTPUT" &&
+            !error.retryable
+          )
+            throw error;
           if (previous.batches[index].state === "pending") {
             const next = this.next(current);
             next.visualBatches = await advanceVisualBatch(
@@ -4994,10 +5005,15 @@ export class IntakeService implements IntakePort {
       while (
         current.textBatches!.batches.some((batch) => batch.state !== "complete")
       ) {
+        const incomplete = current.textBatches!.batches.find(
+          (batch) => batch.state !== "complete",
+        );
         const step = await runTextBatchStep({
           state: current.textBatches!,
           pages: current.pages,
-          captureOnly: recoveryOnly || captureFirst,
+          captureOnly:
+            recoveryOnly ||
+            (captureFirst && incomplete?.state === "pending"),
           ...(automatic
             ? { beforeSend: () => this.automaticSendWindow(current) }
             : {}),
@@ -5283,9 +5299,9 @@ export class IntakeService implements IntakePort {
       validatedStatus(previous.status, owner, input.intakeId);
       this.validateOriginalLink(previous);
     }
-    // A collecting visual upload may be parsed, but neither foreground nor
-    // background may dispatch a partial model request while pages are missing.
-    if (!regenerate && previous.visualPreparation?.state === "collecting")
+    // Neither visual continuation nor large-PDF collection may draft or
+    // archive while screenshots are still missing.
+    if (!regenerate && incompleteVisualCollection(previous))
       throw new IntakeError("UNAVAILABLE", 503, true);
     // A failed visual plan can already contain paid, completed children. A new
     // parent would lose their accounting and repeat work; it needs an explicit
@@ -5822,12 +5838,18 @@ export class IntakeService implements IntakePort {
         ...working.status.modelJob,
         state:
           this.options.provider.mode === "approved_live" &&
+          safe.code !== "UNSAFE_OUTPUT" &&
           (safe.code === "UNAVAILABLE" || heldSingle) &&
           !notSent
             ? "unknown"
             : "failed",
         revision: next.status.revision,
       };
+      if (
+        safe.code === "UNSAFE_OUTPUT" &&
+        next.status.state === "awaiting_confirmation"
+      )
+        next.status.state = "failed";
       if (regenerate && next.status.modelJob.state !== "unknown")
         delete next.questionRecovery;
     } finally {
@@ -6245,21 +6267,27 @@ export class IntakeService implements IntakePort {
       ["failed", "parsing", "validating"].includes(previous.status.state) &&
       resumableTextParse(previous);
     const restartFailedParse = restartableFailedAutomatic(previous);
+    const resumeRecognize = resumableFailedRecognize(previous);
     if (
       (previous.autoProcess != null &&
         automaticIntent(previous) &&
         !resumableFailedParse &&
-        !restartFailedParse) ||
+        !restartFailedParse &&
+        !resumeRecognize) ||
       previous.draft ||
       previous.status.draft ||
       previous.status.receipt?.materialVersionId ||
-      (previous.workDeadline && !resumableFailedParse && !restartFailedParse) ||
+      (previous.workDeadline &&
+        !resumableFailedParse &&
+        !restartFailedParse &&
+        !resumeRecognize) ||
       (["running", "unknown", "complete"].includes(
         previous.status.modelJob?.state ?? "",
       ) &&
         previous.status.state !== "failed" &&
         !resumableFailedParse &&
-        !restartFailedParse) ||
+        !restartFailedParse &&
+        !resumeRecognize) ||
       ![
         "staged",
         "validating",
@@ -6330,17 +6358,33 @@ export class IntakeService implements IntakePort {
     if (["failed", "cancelled"].includes(previous.status.state)) {
       next.status.attempt++;
       if (previous.status.state === "failed") next.parseAttempts = 0;
-      delete next.status.modelJob;
-      if (restartFailedParse) {
-        resetRestartableAutomaticParse(next);
-      } else if (!next.largePdfPreparation && !resumableTextParse(previous)) {
-        next.pages = [];
-        delete next.textParse;
+      if (resumeRecognize) {
+        if (next.status.modelJob)
+          next.status.modelJob = {
+            ...next.status.modelJob,
+            state: "queued",
+            revision: next.status.revision,
+          };
+      } else {
+        delete next.status.modelJob;
+        if (restartFailedParse) {
+          resetRestartableAutomaticParse(next);
+        } else if (!next.largePdfPreparation && !resumableTextParse(previous)) {
+          next.pages = [];
+          delete next.textParse;
+        }
       }
       next.parsedRevision = null;
       next.status.receipt = null;
     } else if (next.status.modelJob)
       next.status.modelJob.revision = next.status.revision;
+    if (resumeRecognize && next.status.modelJob) {
+      next.status.modelJob = {
+        ...next.status.modelJob,
+        state: "queued",
+        revision: next.status.revision,
+      };
+    }
     next.autoProcess = {
       version: 1,
       authorizationRevision: crypto.randomUUID(),
@@ -6518,15 +6562,22 @@ export class IntakeService implements IntakePort {
           input,
           hash,
         );
-      // Ignore a stale checkpoint revision only while the row is still
-      // in-flight or already failed. A completed parse
-      // (awaiting_confirmation) must match expectedRevision so a cancel
-      // clicked during collection cannot retract finished work.
+      // Ignore a stale revision only for an already-failed row or a
+      // terminal recognize failure that cannot be confirmed. A new
+      // enqueue/resume that reached parsing/validating/staged must match
+      // expectedRevision so a cancel confirmed against the old attempt
+      // cannot retract the current process. Cancelling the live parse
+      // uses the latest GET revision.
+      const terminalFailedRecognize =
+        previous.status.state === "awaiting_confirmation" &&
+        !previous.status.receipt?.materialVersionId &&
+        !previous.draft &&
+        !previous.status.draft &&
+        previous.status.failure?.code === "UNSAFE_OUTPUT";
       if (
         previous.status.revision !== input.expectedRevision &&
-        !["staged", "validating", "parsing", "failed"].includes(
-          previous.status.state,
-        )
+        previous.status.state !== "failed" &&
+        !terminalFailedRecognize
       )
         return this.replayConflict(
           principal,

@@ -25,6 +25,8 @@ const {
   practiceSourceScore,
   preferredPracticeMaterial,
   practiceLaunchState,
+  boundPracticeMaterialId,
+  resolvePracticeWorkspaceSource,
 } = await import(pathToFileURL(path.join(temp, "practice-source.mjs")));
 
 test("sourceReady distinguishes finished generation with no usable questions", () => {
@@ -78,6 +80,93 @@ test("sourceReady distinguishes finished generation with no usable questions", (
       "drill",
     ),
     null,
+  );
+});
+
+test("queue practice launch keeps the requested material when another source is retained", () => {
+  const queued = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const retained = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  assert.equal(boundPracticeMaterialId(queued, retained), queued);
+  assert.equal(boundPracticeMaterialId(queued, queued), queued);
+  assert.equal(boundPracticeMaterialId(undefined, retained), undefined);
+  assert.equal(boundPracticeMaterialId("", retained), undefined);
+});
+
+test("processing workspace omits leftover practice ids in the live page wiring", () => {
+  const page = fs.readFileSync(path.join(app, "app/page.tsx"), "utf8");
+  const workspace = fs.readFileSync(
+    path.join(app, "app/stage2-workspace.tsx"),
+    "utf8",
+  );
+  assert.match(
+    page,
+    /practiceSessionId=\{\s*view === "processing"\s*\?\s*undefined/,
+  );
+  assert.match(
+    page,
+    /practiceMaterialVersionId=\{\s*view === "processing"\s*\?\s*undefined/,
+  );
+  assert.match(workspace, /useLayoutEffect\(\(\) => \{/);
+  assert.match(
+    workspace,
+    /selectedMaterial\.materialVersionId !== practiceMaterialVersionId/,
+  );
+  assert.match(workspace, /resolvePracticeWorkspaceSource\(/);
+  assert.match(workspace, /presentation === "practice"/);
+});
+
+test("workspace recall does not keep another material from leftover mid or processing psid", () => {
+  const current = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const leftover = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const session = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  assert.equal(
+    resolvePracticeWorkspaceSource({
+      presentation: "practice",
+      practiceMode: "recall",
+      practiceMaterialVersionId: current,
+      selectedMaterialVersionId: leftover,
+      verifiedSessionMaterialId: leftover,
+      practiceSessionId: session,
+    }),
+    current,
+  );
+  assert.equal(
+    resolvePracticeWorkspaceSource({
+      presentation: "practice",
+      practiceMode: "recall",
+      practiceSessionId: session,
+      verifiedSessionMaterialId: leftover,
+    }),
+    leftover,
+  );
+  assert.equal(
+    resolvePracticeWorkspaceSource({
+      presentation: "processing",
+      practiceMode: "recall",
+      practiceSessionId: session,
+      verifiedSessionMaterialId: leftover,
+    }),
+    undefined,
+  );
+  assert.equal(
+    resolvePracticeWorkspaceSource({
+      presentation: "practice",
+      practiceMode: "recall",
+      practiceMaterialVersionId: "",
+      practiceSessionId: session,
+      verifiedSessionMaterialId: leftover,
+    }),
+    leftover,
+  );
+  assert.equal(
+    resolvePracticeWorkspaceSource({
+      presentation: "courses",
+      practiceMode: "recall",
+      practiceMaterialVersionId: current,
+      practiceSessionId: session,
+      verifiedSessionMaterialId: leftover,
+    }),
+    undefined,
   );
 });
 

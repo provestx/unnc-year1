@@ -9,6 +9,7 @@ import {
   AutomaticReviewRequired,
   automaticClaim,
   automaticIntent,
+  incompleteVisualCollection,
   recoverableSingleScan,
   restartableFailedAutomatic,
   terminalAutomaticParseFailure,
@@ -40,6 +41,13 @@ import type { IntakeRepository } from "./repository";
 import type { IntakeService } from "./service";
 import type { IntakeRecord } from "./ports";
 import { measureIntake, observeIntakeQueue } from "./timing";
+
+function waitingForPageCollection(record: IntakeRecord): boolean {
+  return (
+    incompleteVisualCollection(record) &&
+    record.autoProcess?.generateExercises !== false
+  );
+}
 
 function skipAutomaticModel(record: IntakeRecord): boolean {
   const intent = automaticIntent(record);
@@ -215,6 +223,7 @@ async function runOneAutomaticUpload(
         fenceReady,
       );
       const resumableBatch =
+        !terminalAutomaticParseFailure(record) &&
         !!(record.textBatches || record.visualBatches) &&
         (record.textBatches ?? record.visualBatches)!.parentOperationId ===
           job?.operationId &&
@@ -271,9 +280,12 @@ async function runOneAutomaticUpload(
       const parse =
         ["staged", "validating", "parsing"].includes(record.status.state) ||
         (resumableTextParse(record) &&
-          !["awaiting_confirmation", "committed", "cancelled", "failed"].includes(
-            record.status.state,
-          ));
+          ![
+            "awaiting_confirmation",
+            "committed",
+            "cancelled",
+            "failed",
+          ].includes(record.status.state));
       if (
         skipAutomaticModel(record) &&
         (!parse ||
@@ -359,12 +371,7 @@ async function runOneAutomaticUpload(
             ? PARSE_MIN_WORK_WINDOW_MS
             : SECONDARY_MIN_WORK_WINDOW_MS;
       if (!secondaryHasWorkWindow(runner, Date.now(), minWindow)) break;
-      if (
-        stage !== "parse" &&
-        record.visualPreparation?.state === "collecting" &&
-        record.autoProcess?.generateExercises !== false
-      )
-        break;
+      if (stage !== "parse" && waitingForPageCollection(record)) break;
       let claimed: IntakeRecord | null;
       if (holdsLease(record)) {
         claimed = structuredClone(record);
@@ -505,6 +512,14 @@ async function runOneAutomaticUpload(
       )
         break;
       const current = latest.status.modelJob;
+      if (terminalAutomaticParseFailure(latest)) {
+        await finish(
+          latest,
+          "failed",
+          latest.status.failure?.code ?? "UNAVAILABLE",
+        );
+        break;
+      }
       if (current?.state === "running" || current?.state === "unknown") {
         await finish(
           latest,
@@ -513,11 +528,7 @@ async function runOneAutomaticUpload(
         );
         break;
       }
-      if (
-        latest.status.state === "failed" ||
-        current?.state === "failed" ||
-        terminalAutomaticParseFailure(latest)
-      ) {
+      if (latest.status.state === "failed" || current?.state === "failed") {
         await finish(
           latest,
           "failed",
@@ -568,10 +579,7 @@ async function runOneAutomaticUpload(
         latest.status.state === "awaiting_confirmation" &&
         !latest.status.modelJob
       ) {
-        if (
-          latest.visualPreparation?.state === "collecting" &&
-          latest.autoProcess?.generateExercises !== false
-        ) {
+        if (waitingForPageCollection(latest)) {
           await finish(latest, "queued");
           break;
         }

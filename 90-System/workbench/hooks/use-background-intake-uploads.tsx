@@ -29,6 +29,7 @@ import {
 import { uploadErrorMessage } from "../lib/intake/upload-error";
 import {
   uuid,
+  INTAKE_PARSE_TIMEOUT_MS,
   type ConfirmationReceipt,
   type IntakeStatus,
 } from "../lib/stage2-contracts";
@@ -208,7 +209,7 @@ function stored(accountId: string): Snapshot {
                 e.generateExercises !== false
                   ? "原件已接收，后续页面尚未全部交接；请重新选择同一原件继续。"
                   : e.intakeId
-                    ? e.originalOnly || e.generateExercises === false
+                    ? e.generateExercises === false
                       ? "原件已接收。有文字层的文件会提取文字；扫描件需要之后补识别，本次未调用识别模型。"
                       : "上传已接收，可在处理队列查看当前结果。"
                     : e.phase === "preparing" ||
@@ -314,6 +315,9 @@ class BackgroundIntakeStore {
   private releaseTimer: ReturnType<typeof setTimeout> | null = null;
   private trackedLocalId: string | null = null;
   private scope: AbortController | null = null;
+  continuationWaitMs = 1000;
+  collectingStallMs = INTAKE_PARSE_TIMEOUT_MS;
+  now = () => Date.now();
   constructor(
     private accountId: string,
     private csrfToken: string,
@@ -783,11 +787,14 @@ class BackgroundIntakeStore {
         outcomeUnconfirmed: false,
         intakeId: status.intakeId,
         ...(restartRestored ? { acknowledged: true } : {}),
-        message: originalOnly
-          ? /\.(?:png|jpe?g)$/i.test(file.name)
-            ? "图片原件已接收，服务器将生成识别预览，请对照原件。"
-            : "原件已接收。有文字层的文件会提取文字；扫描件需要之后补识别，本次未调用识别模型。"
-          : "上传已接收，可在处理队列查看当前结果。",
+        message:
+          originalOnly && entry.generateExercises === false
+            ? /\.(?:png|jpe?g)$/i.test(file.name)
+              ? "图片原件已接收，服务器将生成识别预览，请对照原件。"
+              : "原件已接收。有文字层的文件会提取文字；扫描件需要之后补识别，本次未调用识别模型。"
+            : originalOnly && /\.(?:png|jpe?g)$/i.test(file.name)
+              ? "图片原件已接收，服务器将生成识别预览，请对照原件。"
+              : "上传已接收，可在处理队列查看当前结果。",
       });
       if (this.trackedLocalId === localId) {
         this.publish(this.accountId, "upload", {
@@ -812,11 +819,19 @@ class BackgroundIntakeStore {
         }),
       );
     } catch (failure) {
-      if (!this.current(epoch)) return;
       const currentEntry = this.get(localId);
       const continuationPending = Boolean(
         currentEntry?.intakeId && currentEntry.continuationPending,
       );
+      if (!this.current(epoch)) {
+        if (continuationPending)
+          this.update(localId, {
+            phase: "interrupted",
+            message:
+              "原件已接收，后续页面尚未全部交接。请重试以继续处理。",
+          });
+        return;
+      }
       const uncertain =
         !continuationPending &&
         (entry.outcomeUnconfirmed === true ||
@@ -873,7 +888,24 @@ class BackgroundIntakeStore {
       ).join("");
       return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-4${digest.slice(13, 16)}-8${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
     };
-    for (let polls = 0; polls < 300; polls++) {
+    let lastSignature = "";
+    let lastProgressAt = this.now();
+    const stalled = (progress: { workDeadline?: string }) => {
+      const now = this.now();
+      const observedUntil = lastProgressAt + this.collectingStallMs;
+      const deadline = progress.workDeadline
+        ? Date.parse(progress.workDeadline)
+        : Number.NaN;
+      const legalUntil = Number.isFinite(deadline)
+        ? Math.min(deadline, observedUntil)
+        : observedUntil;
+      return now >= legalUntil;
+    };
+    const wait = () =>
+      new Promise<void>((resolve) =>
+        setTimeout(resolve, this.continuationWaitMs),
+      );
+    while (true) {
       if (signal.aborted || !this.current(epoch))
         throw new IntakeClientError("NETWORK_ERROR", true);
       const progress = await client.visualProgress(intakeId);
@@ -891,6 +923,18 @@ class BackgroundIntakeStore {
           return;
         throw new IntakeClientError("UNAVAILABLE", true);
       }
+      const signature = [
+        progress.state,
+        progress.revision,
+        progress.stagedThrough,
+        progress.parsedPages ?? "",
+        progress.totalPages ?? "",
+      ].join(":");
+      if (signature !== lastSignature) {
+        lastSignature = signature;
+        lastProgressAt = this.now();
+      } else if (stalled(progress))
+        throw new IntakeClientError("UNAVAILABLE", true);
       if (progress.state === "staged" || progress.state === "parsing") {
         if (progress.state === "staged") {
           try {
@@ -910,9 +954,11 @@ class BackgroundIntakeStore {
               throw error;
           }
         }
-        await new Promise<void>((resolve) => setTimeout(resolve, 1000));
+        await wait();
         continue;
       }
+      if (progress.state !== "collecting")
+        throw new IntakeClientError("INVALID_RESPONSE", true);
       if (!progress.totalPages || progress.stagedThrough >= progress.totalPages)
         throw new IntakeClientError("INVALID_RESPONSE", true);
       const firstPage = progress.stagedThrough + 1;
@@ -931,18 +977,37 @@ class BackgroundIntakeStore {
           images,
         });
       } catch (error) {
-        // The read is authoritative about staged ranges; never create a new
-        // model operation when a screenshot response is lost.
         const checked = await client.visualProgress(intakeId);
         if (
           checked.uploadOperationId !== uploadOperationId ||
-          checked.originalSha256 !== originalSha256 ||
-          checked.stagedThrough < firstPage + images.length - 1
+          checked.originalSha256 !== originalSha256
         )
           throw error;
+        if (checked.stagedThrough >= firstPage + images.length - 1) continue;
+        if (
+          error instanceof IntakeClientError &&
+          ["REVISION_CONFLICT", "UNAVAILABLE", "NETWORK_ERROR"].includes(
+            error.code,
+          )
+        ) {
+          const checkedSignature = [
+            checked.state,
+            checked.revision,
+            checked.stagedThrough,
+            checked.parsedPages ?? "",
+            checked.totalPages ?? "",
+          ].join(":");
+          if (checkedSignature !== lastSignature) {
+            lastSignature = checkedSignature;
+            lastProgressAt = this.now();
+          } else if (stalled(checked))
+            throw new IntakeClientError("UNAVAILABLE", true);
+          await wait();
+          continue;
+        }
+        throw error;
       }
     }
-    throw new IntakeClientError("UNAVAILABLE", true);
   }
   retry = (localId: string, file?: File) => {
     const entry = this.get(localId);

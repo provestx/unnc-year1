@@ -51,15 +51,23 @@ export const INTAKE_AI_LIMITS = {
   // still bounded by the model bridge's 256k-byte envelope and quoted before
   // dispatch; no pages are silently dropped to fit this limit.
   sourceCharacters: 160_000,
-  screenshotTextCharacters: 60_000,
+  // Two visual OCR pages may each retain 32,000 characters.
+  screenshotTextCharacters: 64_000,
   // The parser already caps the complete retained source at one million;
   // model requests remain individually bounded and long texts use batches.
   parsedCharacters: 1_000_000,
   pages: 2000,
   courses: 200,
   outputCharacters: 48_000,
-  outputBytes: 128_000,
+  // UTF-8 CJK is 3 bytes; keep a 4× budget so a full character allotment
+  // cannot fail the serialized-byte check after it already passed.
+  outputBytes: 192_000,
 } as const;
+export function jsonCharacterByteBudget(maxCharacters: number) {
+  if (!Number.isSafeInteger(maxCharacters) || maxCharacters < 1)
+    return INTAKE_AI_LIMITS.outputBytes;
+  return maxCharacters * 4;
+}
 export function intakeCourseCandidates(
   courses: DraftInput["courses"],
   selectedCourseId?: string,
@@ -241,7 +249,7 @@ function boundedOutput(
   visit(raw, 0, []);
   if (
     new TextEncoder().encode(JSON.stringify(raw)).byteLength >
-    INTAKE_AI_LIMITS.outputBytes
+    jsonCharacterByteBudget(maxCharacters)
   )
     fail(code, "output_bound");
 }
@@ -931,8 +939,8 @@ export async function restoreValidatedRecallReceipt(
 // A single visual call returns its recognized source and draft together. The
 // source remains a draft requiring user review, never fabricated parser text.
 export async function validateVisualDraft(raw: unknown, input: DraftInput) {
-  // OCR text and generated draft are separate bounded products. The exact
-  // serialized response remains subject to the existing 128 kB byte limit.
+  // OCR text and generated draft are separate bounded products. Serialized
+  // JSON uses a UTF-8 byte budget of four times the combined character cap.
   boundedOutput(
     raw,
     "UNSAFE_OUTPUT",

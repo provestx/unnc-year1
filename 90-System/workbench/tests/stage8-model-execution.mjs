@@ -22,7 +22,7 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
 await build({
   stdin: {
     contents:
-      'export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-execution.ts";export * from "./cloud/intake/budget.ts";export * from "./cloud/intake/ledger.ts";export * from "./cloud/intake/automatic-runner-lease.ts";export * from "./cloud/intake/durable-batch-slots.ts";export {ModelNotSentError, IntakeError} from "./lib/intake/errors.ts";export {INTAKE_RECALL_ONLY_TEMPLATE_ID} from "./cloud/intake/deepseek.ts";',
+      'export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-execution.ts";export * from "./cloud/intake/budget.ts";export * from "./cloud/intake/ledger.ts";export * from "./cloud/intake/automatic-runner-lease.ts";export * from "./cloud/intake/durable-batch-slots.ts";export {ModelNotSentError, IntakeError} from "./lib/intake/errors.ts";export {INTAKE_RECALL_ONLY_TEMPLATE_ID} from "./cloud/intake/deepseek.ts";export {bindGradeSources} from "./cloud/learning/source-binding.ts";export {unparsedGradeDiagnostic} from "./lib/learning/raw-model-format.ts";',
     resolveDir: app,
     loader: "ts",
   },
@@ -1866,7 +1866,7 @@ test("unknown response/usage/settlement and unsafe duplicate JSON retain full re
         }),
         r,
       ),
-      rejected("UNAVAILABLE"),
+      rejected(condition === "duplicate_json" ? "UNSAFE_OUTPUT" : "UNAVAILABLE"),
     );
     assert.equal((await f.pool()).reservations[0].state, "unknown");
     f.setClock(Date.parse("2026-10-13T16:00:01Z"));
@@ -2008,4 +2008,121 @@ test("synthetic Luna intake accepts a bounded multibyte output and reuses its ca
     receipt.capture.responseSha256,
   );
   assert.equal(sends, 1);
+});
+
+const gradeAnswerId = "46109010-47d9-4935-a739-1b1c9a1cea26";
+const gradeQuestionId = "57109010-47d9-4935-a739-1b1c9a1cea26";
+const gradeLearningRequest = {
+  answers: [
+    {
+      answerId: gradeAnswerId,
+      questionId: gradeQuestionId,
+      text: "synthetic answer",
+    },
+  ],
+  source: {
+    questions: [
+      {
+        questionId: gradeQuestionId,
+        sources: [{ page: 1, excerpt: "synthetic source", unit: "page" }],
+      },
+    ],
+  },
+};
+const gradeBody = (feedback) => ({
+  schemaVersion: "unnc-private-grade-v1",
+  items: [
+    {
+      answerId: gradeAnswerId,
+      questionId: gradeQuestionId,
+      verdict: "correct",
+      errorKind: "none",
+      feedback,
+      nextPrompt: "Continue.",
+    },
+  ],
+});
+
+test("persisted private grade ledger keeps long CJK and double-encoded JSON", async (t) => {
+  const f = await fixture(t);
+  const r = await f.prepare(
+    input({
+      purpose: "private_learning_grade",
+      templateId: "private_learning_grade",
+      resource: { kind: "learning_session", id: crypto.randomUUID() },
+    }),
+  );
+  const feedback = "界".repeat(43_000);
+  const grade = gradeBody(feedback);
+  const wrapped = JSON.stringify(JSON.stringify(grade));
+  const runner = f.executor({
+    validateOutput: async (output) =>
+      api.bindGradeSources(output, gradeLearningRequest),
+    transport: async () =>
+      new Response(
+        JSON.stringify({
+          model: "deepseek-flash",
+          choices: [
+            {
+              finish_reason: "stop",
+              message: { role: "assistant", content: wrapped },
+            },
+          ],
+          usage: {
+            prompt_tokens: 1000,
+            completion_tokens: 2,
+            total_tokens: 1002,
+          },
+        }),
+      ),
+  });
+  const receipt = await execute(runner, r);
+  assert.equal(receipt.output.items[0].feedback, feedback);
+  assert.equal(receipt.output.formatUnmatched, undefined);
+  const replay = await execute(runner, r);
+  assert.equal(replay.capture.responseSha256, receipt.capture.responseSha256);
+  const ledger = await f.db
+    .prepare("SELECT payload FROM synthetic_learning_calls WHERE attempt_id=?")
+    .bind(r.raw.attemptId)
+    .first();
+  assert.equal(JSON.parse(ledger.payload).outcome, "succeeded");
+});
+
+test("truncated unparsed grade raw stays unmatched and is not a successful mapping", async (t) => {
+  const f = await fixture(t);
+  const r = await f.prepare(
+    input({
+      purpose: "private_learning_grade",
+      templateId: "private_learning_grade",
+      resource: { kind: "learning_session", id: crypto.randomUUID() },
+    }),
+  );
+  const truncated =
+    '{"schemaVersion":"unnc-private-grade-v1","items":[' + "x".repeat(5000);
+  const runner = f.executor({
+    validateOutput: async (output) =>
+      api.bindGradeSources(output, gradeLearningRequest),
+    transport: async () =>
+      new Response(
+        JSON.stringify({
+          model: "deepseek-flash",
+          choices: [
+            {
+              finish_reason: "stop",
+              message: { role: "assistant", content: truncated },
+            },
+          ],
+          usage: {
+            prompt_tokens: 1000,
+            completion_tokens: 2,
+            total_tokens: 1002,
+          },
+        }),
+      ),
+  });
+  const receipt = await execute(runner, r);
+  assert.deepEqual(receipt.output.items, []);
+  assert.equal(receipt.output.formatUnmatched.truncated, true);
+  assert.ok(receipt.output.formatUnmatched.raw.length <= 4000);
+  assert.equal(receipt.output.items.length, 0);
 });

@@ -157,6 +157,10 @@ test("committed and reclaimed states cannot be resumed; failed/cancelled revalid
   assert.equal(c.INTAKE_TRANSITIONS.failed.includes("validating"), true);
   assert.equal(c.INTAKE_TRANSITIONS.cancelled.includes("validating"), true);
   assert.equal(c.INTAKE_TRANSITIONS.cancelled.includes("committed"), false);
+  assert.equal(
+    c.INTAKE_TRANSITIONS.awaiting_confirmation.includes("failed"),
+    true,
+  );
 });
 test("current additive revision keeps v1 PDF payloads and validates the five-format source units", () => {
   assert.equal(c.CONTRACT_VERSION, "unnc-stage2-v1");

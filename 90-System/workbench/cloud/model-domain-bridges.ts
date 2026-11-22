@@ -1213,13 +1213,19 @@ export function planReviewedIntakeTextBatches(
 export function hasReviewedIntakeRecovery(
   provider: DraftProviderPort,
 ): boolean {
-  return reviewedCaptureRecoveries.has(provider);
+  return (
+    reviewedCaptureRecoveries.has(provider) ||
+    (provider.mode === "synthetic" &&
+      typeof provider.recoverCaptured === "function")
+  );
 }
 export function recoverReviewedIntakeCapture(
   provider: DraftProviderPort,
   input: DraftInput,
 ): Promise<unknown> {
-  const recover = reviewedCaptureRecoveries.get(provider);
+  const recover =
+    reviewedCaptureRecoveries.get(provider) ??
+    (provider.mode === "synthetic" ? provider.recoverCaptured : undefined);
   if (!recover) throw new IntakeError("MODEL_DISABLED", 503);
   return recover(input);
 }

@@ -946,14 +946,49 @@ export function ProcessingQueue({
           changeAttempt(intakeId, null);
           return;
         }
+        const latest = attempt.input
+          ? current
+          : await client.status(intakeId);
+        if (!mounted.current || accountRef.current !== journalAccount) return;
+        if (latest.state === "cancelled" && !latest.draft) {
+          changeAttempt(intakeId, null);
+          setNotice("此条待处理记录已移除，原件按原暂存期限保留。");
+          invalidateReads();
+          void refresh();
+          return;
+        }
+        if (latest.state === "committed" || latest.receipt?.materialVersionId) {
+          changeAttempt(intakeId, null);
+          setCancelErrors((previous) => ({
+            ...previous,
+            [intakeId]: "资料已归档，请在资料管理中处理。",
+          }));
+          return;
+        }
+        if (
+          !attempt.input &&
+          ((["staged", "validating", "parsing"].includes(latest.state) &&
+            ["failed", "awaiting_confirmation"].includes(current.state)) ||
+            (latest.state === "awaiting_confirmation" &&
+              latest.draft &&
+              latest.modelJob?.state === "complete"))
+        ) {
+          changeAttempt(intakeId, null);
+          setCancelErrors((previous) => ({
+            ...previous,
+            [intakeId]: "记录已变化，请查看最新状态并重新确认移除。",
+          }));
+          void refresh();
+          return;
+        }
         attempt = {
           intakeId,
           remove: attempt.remove,
           input: attempt.input ?? {
-            contractVersion: current.contractVersion,
+            contractVersion: latest.contractVersion,
             intakeId,
             operationId: crypto.randomUUID(),
-            expectedRevision: current.revision,
+            expectedRevision: latest.revision,
           },
         };
         if (!changeAttempt(intakeId, attempt)) {
@@ -1570,10 +1605,6 @@ export function ProcessingQueue({
                           {item.errorCode !== "RECLAIMED" &&
                             ["archived", "needs_review", "failed"].includes(
                               item.state,
-                            ) &&
-                            !(
-                              item.state === "archived" &&
-                              !(item.reviewRequired && item.generateExercises)
                             ) &&
                             intakeCoverageMessage(
                               item.coverage,
@@ -2242,6 +2273,7 @@ function ArchivedPracticeButton({
       data-question-readiness={state}
       disabled={!materialId}
       title={!materialId ? "这份资料还没有可打开的练习入口" : undefined}
+      data-material-version-id={materialId ?? undefined}
       onClick={() => materialId && onPractice(materialId)}
     >
       <ControlIcon

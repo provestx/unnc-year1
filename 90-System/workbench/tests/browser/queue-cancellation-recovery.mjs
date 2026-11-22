@@ -184,7 +184,7 @@ window.showQueue();`,
           409,
         );
       }
-      if (s.failVerification && s.statusReads === 2)
+      if (s.failVerification && s.statusReads === 3)
         return json(
           {
             contractVersion: version,
@@ -249,8 +249,14 @@ window.showQueue();`,
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   origin = `http://127.0.0.1:${server.address().port}`;
+  const executablePath = [
+    process.env.CHROMIUM_PATH,
+    "/usr/local/bin/google-chrome",
+    "/usr/bin/google-chrome",
+    "/usr/bin/chromium",
+  ].find((candidate) => candidate && fs.existsSync(candidate));
   browser = await chromium.launch({
-    executablePath: process.env.CHROMIUM_PATH ?? "/usr/bin/chromium",
+    executablePath,
     headless: true,
     args: ["--no-sandbox"],
   });
@@ -287,6 +293,8 @@ async function fixture(options = {}) {
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("dialog", async (dialog) => {
     prompts.push(dialog.message());
+    if (options.bumpRevisionOnConfirm)
+      state.revision = "revision-after-confirm";
     if (options.decline) await dialog.dismiss();
     else await dialog.accept();
   });
@@ -600,7 +608,7 @@ test("leaving and returning while removal is in flight reconciles without a seco
   }
 });
 test("repeated navigation during recovery resumes read-only verification", async () => {
-  const v = await fixture({ dropFirst: true, holdStatusAt: 3 });
+  const v = await fixture({ dropFirst: true, holdStatusAt: 4 });
   try {
     await v
       .row(0)
@@ -732,6 +740,31 @@ test("a lost cancellation response already applied on the server is reconciled b
     await v.context.close();
   }
 });
+test("remove after confirm uses the refreshed revision when the record changed during the dialog", async () => {
+  const v = await fixture({ bumpRevisionOnConfirm: true });
+  try {
+    await v
+      .row(0)
+      .getByRole("button", { name: "移除上传记录", exact: true })
+      .click();
+    await v.page.waitForFunction(
+      (id) =>
+        document.querySelector(`[data-guide-intake="${id}"]`)?.dataset.state ===
+        "cancelled",
+      ids[0],
+    );
+    assert.equal(v.state.posts.length, 1);
+    assert.equal(
+      v.state.posts[0].expectedRevision,
+      "revision-after-confirm",
+    );
+    assert.equal(v.prompts.length, 1);
+    await finish(v);
+  } finally {
+    await v.context.close();
+  }
+});
+
 test("declining cancellation sends no write and leaves other records usable", async () => {
   const v = await fixture({ processing: true, decline: true });
   try {
@@ -991,6 +1024,7 @@ for (const width of [375, 390, 1280])
       items: [
         {
           ...base(ids[0], "Synthetic archived.pdf", "archived"),
+          generateExercises: true,
           coverage: {
             totalPages: 9,
             textLayerEmptyPages: 3,
@@ -1004,6 +1038,7 @@ for (const width of [375, 390, 1280])
         base(oldId, "Synthetic old.pdf", "failed"),
         {
           ...base(emptyTextId, "Synthetic mixed.pdf", "archived"),
+          generateExercises: true,
           coverage: {
             totalPages: 9,
             textLayerEmptyPages: 2,

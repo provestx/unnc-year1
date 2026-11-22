@@ -352,6 +352,64 @@ test("practice material is retained separately from material browsing and only a
   assert.equal(readLocation("?pmid=bad", "/courses").pmid, "");
 });
 
+test("processing URL may keep historical psid while the workspace launch uses the queued material", () => {
+  const retained = "11111111-1111-4111-8111-111111111111";
+  const queued = "22222222-2222-4222-8222-222222222222";
+  const sid = "33333333-3333-4333-8333-333333333333";
+  const processing = readLocation(
+    locationSearch({
+      ...locationDefaults,
+      view: "processing",
+      mid: retained,
+      pmid: retained,
+      psid: sid,
+    }),
+    "/processing",
+  );
+  assert.equal(processing.mid, retained);
+  assert.equal(processing.psid, sid);
+  const opened = readLocation(
+    locationSearch({
+      ...processing,
+      view: "practice",
+      mode: "recall",
+      mid: queued,
+      pmid: queued,
+      psid: "",
+    }),
+    "/practice/recall",
+  );
+  assert.equal(opened.mid, queued);
+  assert.equal(opened.pmid, queued);
+  assert.equal(opened.psid, "");
+});
+
+test("opening practice from processing with an explicit material replaces the retained other material", () => {
+  const retained = "11111111-1111-4111-8111-111111111111";
+  const queued = "22222222-2222-4222-8222-222222222222";
+  const processing = readLocation(
+    locationSearch({
+      ...locationDefaults,
+      view: "processing",
+      mid: retained,
+      pmid: retained,
+    }),
+    "/processing",
+  );
+  assert.equal(processing.pmid, retained);
+  const opened = readLocation(
+    locationSearch({
+      ...processing,
+      view: "practice",
+      mode: "recall",
+      mid: queued,
+    }),
+    "/practice/recall",
+  );
+  assert.equal(opened.mid, queued);
+  assert.equal(opened.pmid, queued);
+});
+
 test("an explicit practice URL replaces the retained practice material on document restore", () => {
   const a = "11111111-1111-4111-8111-111111111111";
   const b = "22222222-2222-4222-8222-222222222222";
