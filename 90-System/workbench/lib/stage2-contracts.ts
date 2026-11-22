@@ -981,7 +981,12 @@ export const INTAKE_TRANSITIONS: Record<IntakeState, readonly IntakeState[]> = {
   staged: ["validating", "cancelled", "reclaim_pending"],
   validating: ["parsing", "failed", "cancelled"],
   parsing: ["awaiting_confirmation", "failed", "cancelled"],
-  awaiting_confirmation: ["committed", "cancelled", "reclaim_pending"],
+  awaiting_confirmation: [
+    "committed",
+    "failed",
+    "cancelled",
+    "reclaim_pending",
+  ],
   committed: [],
   failed: ["validating", "cancelled", "reclaim_pending"],
   cancelled: ["validating", "reclaim_pending"],

@@ -25,6 +25,7 @@ const {
   practiceSourceScore,
   preferredPracticeMaterial,
   practiceLaunchState,
+  boundPracticeMaterialId,
 } = await import(pathToFileURL(path.join(temp, "practice-source.mjs")));
 
 test("sourceReady distinguishes finished generation with no usable questions", () => {
@@ -79,6 +80,15 @@ test("sourceReady distinguishes finished generation with no usable questions", (
     ),
     null,
   );
+});
+
+test("queue practice launch keeps the requested material when another source is retained", () => {
+  const queued = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const retained = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  assert.equal(boundPracticeMaterialId(queued, retained), queued);
+  assert.equal(boundPracticeMaterialId(queued, queued), queued);
+  assert.equal(boundPracticeMaterialId(undefined, retained), undefined);
+  assert.equal(boundPracticeMaterialId("", retained), undefined);
 });
 
 test("practice launch stays closed until the material has questions", () => {

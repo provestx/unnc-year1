@@ -287,6 +287,8 @@ async function fixture(options = {}) {
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("dialog", async (dialog) => {
     prompts.push(dialog.message());
+    if (options.bumpRevisionOnConfirm)
+      state.revision = "revision-after-confirm";
     if (options.decline) await dialog.dismiss();
     else await dialog.accept();
   });
@@ -732,6 +734,31 @@ test("a lost cancellation response already applied on the server is reconciled b
     await v.context.close();
   }
 });
+test("remove after confirm uses the refreshed revision when the record changed during the dialog", async () => {
+  const v = await fixture({ bumpRevisionOnConfirm: true });
+  try {
+    await v
+      .row(0)
+      .getByRole("button", { name: "移除上传记录", exact: true })
+      .click();
+    await v.page.waitForFunction(
+      (id) =>
+        document.querySelector(`[data-guide-intake="${id}"]`)?.dataset.state ===
+        "cancelled",
+      ids[0],
+    );
+    assert.equal(v.state.posts.length, 1);
+    assert.equal(
+      v.state.posts[0].expectedRevision,
+      "revision-after-confirm",
+    );
+    assert.equal(v.prompts.length, 1);
+    await finish(v);
+  } finally {
+    await v.context.close();
+  }
+});
+
 test("declining cancellation sends no write and leaves other records usable", async () => {
   const v = await fixture({ processing: true, decline: true });
   try {

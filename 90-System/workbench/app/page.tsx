@@ -1200,7 +1200,7 @@ function WorkbenchContent() {
               ? { pcourse: location.course }
               : {}),
           psid: sessionId || "",
-          mid: materialVersionId || "",
+          mid: materialVersionId ?? "",
           pbsid: "",
           pbaid: "",
           pbinvalid: false,
@@ -3441,7 +3441,11 @@ function WorkbenchContent() {
                           if (moved) setNativeLearningTarget(null);
                           return moved;
                         }}
-                        practiceMaterialVersionId={location.mid || undefined}
+                        practiceMaterialVersionId={
+                          view === "processing"
+                            ? undefined
+                            : location.mid || undefined
+                        }
                         practiceCourseId={location.pcourse}
                         onPracticeCourseChange={(courseId) => {
                           if (protections.current.practice) return false;

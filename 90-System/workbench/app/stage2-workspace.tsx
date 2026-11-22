@@ -70,6 +70,7 @@ import {
   type OwnedMaterial,
 } from "../lib/materials/display";
 import {
+  boundPracticeMaterialId,
   preferredPracticeMaterial,
   practiceLaunchState,
   practiceMaterialLabel,
@@ -630,6 +631,18 @@ function WorkspaceSession({
   const [recycleOpen, setRecycleOpen] = useState(true);
   const [selectedMaterial, setSelectedMaterial] =
     useState<OwnedMaterial | null>(null);
+  if (
+    practiceMaterialVersionId &&
+    selectedMaterial &&
+    selectedMaterial.materialVersionId !== practiceMaterialVersionId
+  )
+    setSelectedMaterial(null);
+  if (
+    practiceMaterialVersionId &&
+    actionMaterial &&
+    actionMaterial.materialVersionId !== practiceMaterialVersionId
+  )
+    setActionMaterial(null);
   const observedSidebarRoot = useRef(sidebarRootRevision);
   useEffect(() => {
     if (observedSidebarRoot.current === sidebarRootRevision) return;
@@ -959,8 +972,9 @@ function WorkspaceSession({
   ]);
   const previewVersion =
     practiceMaterialVersionId ??
-    selectedMaterial?.materialVersionId ??
-    receipt?.materialVersionId;
+    (presentation === "practice"
+      ? undefined
+      : (selectedMaterial?.materialVersionId ?? receipt?.materialVersionId));
   const previewLibraryItem = library.find(
     (item) => item.materialVersionId === previewVersion,
   );
@@ -986,12 +1000,11 @@ function WorkspaceSession({
       ? recallTarget.materialId
       : undefined;
   const recallMaterial = publicRecallTarget
-    ? (practiceMaterialVersionId ??
-      (practiceSessionId
-        ? verifiedRecallMaterial
-        : reviewStartBasis
-          ? undefined
-          : previewVersion))
+    ? (boundPracticeMaterialId(
+        practiceMaterialVersionId,
+        selectedMaterial?.materialVersionId ?? receipt?.materialVersionId,
+      ) ??
+      (practiceSessionId ? verifiedRecallMaterial : undefined))
     : (recallTarget?.materialId ?? previewVersion);
   const requestedRouteMaterial =
     practiceMaterialVersionId ??

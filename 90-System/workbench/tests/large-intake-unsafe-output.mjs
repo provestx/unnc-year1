@@ -17,7 +17,7 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
 await build({
   stdin: {
     contents:
-      'export * from "./cloud/model-response.ts"; export * from "./lib/intake/validation.ts"; export * from "./cloud/intake/automatic-processing.ts"; export { modelOutputDiagnostic } from "./lib/model-output-diagnostics.ts";',
+      'export * from "./cloud/model-response.ts"; export * from "./lib/intake/validation.ts"; export * from "./cloud/intake/automatic-processing.ts"; export { INTAKE_TRANSITIONS } from "./lib/stage2-contracts.ts"; export { modelOutputDiagnostic } from "./lib/model-output-diagnostics.ts";',
     resolveDir: app,
     loader: "ts",
   },
@@ -130,6 +130,69 @@ test("UNSAFE_OUTPUT from an unknown model job stays failed and is not auto-claim
   assert.equal(api.resumableFailedRecognize(record), true);
   assert.equal(api.automaticQueueItem(record).state, "failed");
   assert.equal(api.automaticQueueItem(record).errorCode, "UNSAFE_OUTPUT");
+});
+
+test("UNSAFE_OUTPUT awaiting confirmation is failed for queue and cancel, not a live draft", () => {
+  assert.equal(api.INTAKE_TRANSITIONS.awaiting_confirmation.includes("failed"), true);
+});
+
+test("client visual continuation while text parse is running stays on parse, not recognize", () => {
+  const id = "22222222-2222-4222-8222-222222222222";
+  const hash = "b".repeat(64);
+  const stamp = "2026-11-22T00:36:59.000Z";
+  const record = {
+    ownerId: id,
+    filename: "text-450.pdf",
+    uploadedAt: stamp,
+    touchedAt: stamp,
+    original: { ownerId: id, serverSha256: hash },
+    autoProcess: {
+      version: 1,
+      authorizationRevision: id,
+      grantRevision: "grant",
+      courseId: id,
+      courseName: "Synthetic",
+      generateExercises: true,
+      requestedAt: stamp,
+      uploadOperationId: id,
+      uploadRequestHash: hash,
+      sourceSha256: hash,
+      parseOperationId: id,
+      archiveOperationId: id,
+      revokedAt: null,
+      reviewRequired: true,
+      state: "processing",
+      stage: "recognize",
+      errorCode: null,
+      lease: null,
+    },
+    status: {
+      draft: null,
+      receipt: { materialVersionId: null },
+      state: "awaiting_confirmation",
+      intakeId: "3d2e1e83-8204-4bb2-b10f-769499f6537b",
+      revision: "r2",
+      failure: null,
+      modelJob: {
+        operationId: id,
+        state: "queued",
+        revision: "r2",
+        attempt: 1,
+      },
+      document: { mediaType: "application/pdf", unitCount: 450 },
+    },
+    visualPreparation: { version: 1, state: "collecting", images: [] },
+    pages: Array.from({ length: 256 }, (_, index) => ({
+      page: index + 1,
+      text: "layer",
+    })),
+    textParse: { version: 1, totalPages: 450, emptyPages: 0 },
+  };
+  const item = api.automaticQueueItem(record);
+  assert.equal(item.state, "processing");
+  assert.equal(item.stage, "parse");
+  assert.deepEqual(item.parseProgress, { parsedPages: 256, totalPages: 450 });
+  assert.deepEqual(item.visualProgress, { preparedPages: 8, totalPages: 450 });
 });
 
 test("scan receive copy that claimed no recognition is gated on generateExercises false", () => {

@@ -41,6 +41,19 @@ export function rankPracticeMaterials(
   });
 }
 
+export function boundPracticeMaterialId(
+  requestedMaterialVersionId?: string | null,
+  retainedOtherMaterialVersionId?: string | null,
+) {
+  if (!requestedMaterialVersionId) return undefined;
+  if (
+    retainedOtherMaterialVersionId &&
+    retainedOtherMaterialVersionId !== requestedMaterialVersionId
+  )
+    return requestedMaterialVersionId;
+  return requestedMaterialVersionId;
+}
+
 export function preferredPracticeMaterial(
   items: readonly OwnedMaterial[],
   mode: PracticeSelectMode,

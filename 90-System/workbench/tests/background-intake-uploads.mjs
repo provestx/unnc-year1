@@ -865,6 +865,81 @@ test("after refresh a staged original resumes later pages without uploading it a
   store.deactivate();
 });
 
+test("visual continuation waits while text parse is running instead of interrupting the checkpoint", async (t) => {
+  environment(t);
+  globalThis.pdfContinuation = true;
+  const source = file("synthetic.pdf");
+  const digest = Array.from(
+    new Uint8Array(
+      await crypto.subtle.digest("SHA-256", await source.arrayBuffer()),
+    ),
+    (value) => value.toString(16).padStart(2, "0"),
+  ).join("");
+  const revision = crypto.randomUUID();
+  let parent,
+    state = "parsing",
+    through = 8,
+    batchPosts = 0,
+    parseReads = 0;
+  globalThis.fetch = async (url, init) => {
+    const path = String(url);
+    if (path.endsWith("/intake/upload")) {
+      parent = init.body.get("operationId");
+      return response(intakeA);
+    }
+    if (path.includes("/intake/visual-progress?")) {
+      if (state === "parsing" && ++parseReads === 2) state = "collecting";
+      return Response.json({
+        contractVersion: "unnc-stage2-v1",
+        intakeId: intakeA,
+        revision,
+        uploadOperationId: parent,
+        originalSha256: digest,
+        state,
+        stagedThrough: through,
+        totalPages: 9,
+        resumable: false,
+      });
+    }
+    if (path.endsWith("/intake/draft"))
+      throw Error("must not dispatch parse from visual continuation");
+    if (path.endsWith("/intake/visual-batch")) {
+      if (state !== "collecting")
+        throw Error("must not stage images before parse reaches confirmation");
+      batchPosts++;
+      through = 9;
+      state = "ready";
+      return Response.json(status(intakeA));
+    }
+    throw Error(`Unexpected synthetic route ${path}`);
+  };
+  const store = new BackgroundIntakeStore(owner, "synthetic-csrf", () => {});
+  store.activate();
+  const localId = store.start({
+    file: source,
+    courseId: course,
+    generateExercises: true,
+  });
+  await new Promise((resolve, reject) => {
+    const deadline = Date.now() + 6000;
+    const poll = () =>
+      store.getSnapshot().entries.find((entry) => entry.localId === localId)
+        ?.phase === "accepted"
+        ? resolve()
+        : Date.now() > deadline
+          ? reject(Error("continuation did not wait through parse"))
+          : setTimeout(poll, 20);
+    poll();
+  });
+  assert.equal(batchPosts, 1);
+  assert.equal(
+    store.getSnapshot().entries.find((entry) => entry.localId === localId)
+      .continuationPending,
+    false,
+  );
+  store.deactivate();
+});
+
 test("a lost parse response waits for parsing rather than issuing a conflicting parse operation", async (t) => {
   environment(t);
   globalThis.pdfContinuation = true;

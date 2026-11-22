@@ -935,14 +935,25 @@ class BackgroundIntakeStore {
         });
       } catch (error) {
         // The read is authoritative about staged ranges; never create a new
-        // model operation when a screenshot response is lost.
+        // model operation when a screenshot response is lost. A 409 while
+        // text parse is still running is a wait, not a new attempt.
         const checked = await client.visualProgress(intakeId);
         if (
           checked.uploadOperationId !== uploadOperationId ||
-          checked.originalSha256 !== originalSha256 ||
-          checked.stagedThrough < firstPage + images.length - 1
+          checked.originalSha256 !== originalSha256
         )
           throw error;
+        if (checked.stagedThrough >= firstPage + images.length - 1) continue;
+        if (
+          error instanceof IntakeClientError &&
+          ["REVISION_CONFLICT", "UNAVAILABLE", "NETWORK_ERROR"].includes(
+            error.code,
+          )
+        ) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 1000));
+          continue;
+        }
+        throw error;
       }
     }
     throw new IntakeClientError("UNAVAILABLE", true);

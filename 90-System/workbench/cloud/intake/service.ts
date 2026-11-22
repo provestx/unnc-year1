@@ -1101,7 +1101,10 @@ export class IntakeService implements IntakePort {
           : record.status.state === "failed" ||
               record.status.modelJob?.state === "failed"
             ? "failed"
-            : totalPages === null
+            : totalPages === null ||
+                ["staged", "validating", "parsing"].includes(
+                  record.status.state,
+                )
               ? record.status.state === "staged"
                 ? "staged"
                 : "parsing"
@@ -3319,11 +3322,18 @@ export class IntakeService implements IntakePort {
     )
       return false;
     logIntakeFailure("intake_background", error, previous.status.intakeId);
+    const terminalRecognizeFailure =
+      error instanceof IntakeError &&
+      error.code === "UNSAFE_OUTPUT" &&
+      previous.status.state === "awaiting_confirmation";
     const next = this.next(
       previous,
-      ["awaiting_confirmation", "committed"].includes(previous.status.state)
-        ? previous.status.state
-        : "failed",
+      previous.status.state === "committed"
+        ? "committed"
+        : previous.status.state === "awaiting_confirmation" &&
+            !terminalRecognizeFailure
+          ? "awaiting_confirmation"
+          : "failed",
     );
     next.workDeadline = null;
     const safe =
@@ -5835,6 +5845,11 @@ export class IntakeService implements IntakePort {
             : "failed",
         revision: next.status.revision,
       };
+      if (
+        safe.code === "UNSAFE_OUTPUT" &&
+        next.status.state === "awaiting_confirmation"
+      )
+        next.status.state = "failed";
       if (regenerate && next.status.modelJob.state !== "unknown")
         delete next.questionRecovery;
     } finally {
@@ -6548,14 +6563,22 @@ export class IntakeService implements IntakePort {
           hash,
         );
       // Ignore a stale checkpoint revision only while the row is still
-      // in-flight or already failed. A completed parse
-      // (awaiting_confirmation) must match expectedRevision so a cancel
-      // clicked during collection cannot retract finished work.
+      // in-flight, already failed, or a terminal recognize failure that
+      // cannot be confirmed. A completed parse with a usable draft must
+      // match expectedRevision so a cancel clicked during collection
+      // cannot retract finished work.
+      const terminalFailedRecognize =
+        previous.status.state === "awaiting_confirmation" &&
+        !previous.status.receipt?.materialVersionId &&
+        !previous.draft &&
+        !previous.status.draft &&
+        previous.status.failure?.code === "UNSAFE_OUTPUT";
       if (
         previous.status.revision !== input.expectedRevision &&
         !["staged", "validating", "parsing", "failed"].includes(
           previous.status.state,
-        )
+        ) &&
+        !terminalFailedRecognize
       )
         return this.replayConflict(
           principal,

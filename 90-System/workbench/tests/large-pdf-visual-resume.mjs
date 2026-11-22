@@ -679,3 +679,38 @@ test("stale cancel does not retract awaiting_confirmation after images finish", 
     "cancelled",
   );
 });
+
+test("stale cancel of an UNSAFE_OUTPUT awaiting_confirmation row still removes it", async (t) => {
+  const f = await setup(t, { parseTimeoutMs: 2000 });
+  const { uploaded, record, service } = await seedCollectingScan(f, {
+    state: "awaiting_confirmation",
+    savedImages: 3,
+    autoState: "processing",
+    totalPages: 8,
+  });
+  const staleRevision = record.status.revision;
+  const failed = structuredClone(await f.repository.load(uploaded.intakeId));
+  failed.status.revision = crypto.randomUUID();
+  failed.status.failure = { code: "UNSAFE_OUTPUT", retryable: false };
+  failed.status.modelJob = {
+    operationId: crypto.randomUUID(),
+    state: "failed",
+    revision: failed.status.revision,
+    attempt: 1,
+  };
+  failed.draft = null;
+  failed.status.draft = null;
+  failed.workDeadline = null;
+  await f.persist(failed);
+  const cancelled = await service.cancel(actorPrincipal(), {
+    contractVersion: "unnc-stage2-v1",
+    operationId: crypto.randomUUID(),
+    intakeId: uploaded.intakeId,
+    expectedRevision: staleRevision,
+  });
+  assert.equal(cancelled.state, "cancelled");
+  assert.equal(
+    (await f.repository.load(uploaded.intakeId)).status.state,
+    "cancelled",
+  );
+});

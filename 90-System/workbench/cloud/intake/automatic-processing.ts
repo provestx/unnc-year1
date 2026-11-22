@@ -213,19 +213,28 @@ export function intakeRecordFacts(record: IntakeRecord) {
         (Number.isSafeInteger(record.status.document?.unitCount)
           ? record.status.document!.unitCount
           : null);
+      if (total == null || total < 1) return {};
       if (
-        !record.largePdfPreparation ||
-        !Number.isSafeInteger(record.largePdfPreparation.images.length) ||
-        total == null ||
-        total < 1
+        record.largePdfPreparation &&
+        Number.isSafeInteger(record.largePdfPreparation.images.length)
       )
-        return {};
-      return {
-        visualProgress: {
-          preparedPages: record.largePdfPreparation.images.length,
-          totalPages: total,
-        },
-      };
+        return {
+          visualProgress: {
+            preparedPages: record.largePdfPreparation.images.length,
+            totalPages: total,
+          },
+        };
+      if (
+        record.visualPreparation?.state === "collecting" &&
+        Array.isArray(record.visualPreparation.images)
+      )
+        return {
+          visualProgress: {
+            preparedPages: 8 + record.visualPreparation.images.length,
+            totalPages: total,
+          },
+        };
+      return {};
     })(),
   };
 }
@@ -383,7 +392,9 @@ export function automaticQueueItem(
   if (["queued", "processing"].includes(state)) {
     if (
       ["staged", "validating", "parsing"].includes(record.status.state) ||
-      resumableTextParse(record)
+      resumableTextParse(record) ||
+      (record.visualPreparation?.state === "collecting" &&
+        record.autoProcess?.generateExercises !== false)
     )
       stage = "parse";
     else if (
