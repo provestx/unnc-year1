@@ -62,6 +62,12 @@ export async function runTextBatchStep<T>(input: {
         throw new IntakeError("REVISION_CONFLICT", 409);
       return runTextBatchStep({ ...input, state: next });
     }
+    if (
+      error instanceof IntakeError &&
+      error.code === "UNSAFE_OUTPUT" &&
+      !error.retryable
+    )
+      throw error;
     // Anything uncertain stays fenced and can only use capture recovery.
     if (
       state.batches[index].state === "pending" &&

@@ -208,7 +208,7 @@ function stored(accountId: string): Snapshot {
                 e.generateExercises !== false
                   ? "原件已接收，后续页面尚未全部交接；请重新选择同一原件继续。"
                   : e.intakeId
-                    ? e.originalOnly || e.generateExercises === false
+                    ? e.generateExercises === false
                       ? "原件已接收。有文字层的文件会提取文字；扫描件需要之后补识别，本次未调用识别模型。"
                       : "上传已接收，可在处理队列查看当前结果。"
                     : e.phase === "preparing" ||
@@ -783,11 +783,14 @@ class BackgroundIntakeStore {
         outcomeUnconfirmed: false,
         intakeId: status.intakeId,
         ...(restartRestored ? { acknowledged: true } : {}),
-        message: originalOnly
-          ? /\.(?:png|jpe?g)$/i.test(file.name)
-            ? "图片原件已接收，服务器将生成识别预览，请对照原件。"
-            : "原件已接收。有文字层的文件会提取文字；扫描件需要之后补识别，本次未调用识别模型。"
-          : "上传已接收，可在处理队列查看当前结果。",
+        message:
+          originalOnly && entry.generateExercises === false
+            ? /\.(?:png|jpe?g)$/i.test(file.name)
+              ? "图片原件已接收，服务器将生成识别预览，请对照原件。"
+              : "原件已接收。有文字层的文件会提取文字；扫描件需要之后补识别，本次未调用识别模型。"
+            : originalOnly && /\.(?:png|jpe?g)$/i.test(file.name)
+              ? "图片原件已接收，服务器将生成识别预览，请对照原件。"
+              : "上传已接收，可在处理队列查看当前结果。",
       });
       if (this.trackedLocalId === localId) {
         this.publish(this.accountId, "upload", {

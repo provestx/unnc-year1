@@ -124,10 +124,7 @@ import type {
   LargeRangePdfPageImage,
   LargeRangePdfRenderer,
 } from "./large-range-browser";
-import {
-  rangeReadPoolActive,
-  withRangeReadPool,
-} from "./range-read-pool";
+import { rangeReadPoolActive, withRangeReadPool } from "./range-read-pool";
 import {
   createVisualBatchState,
   resolveVisualBatch,
@@ -190,6 +187,7 @@ import {
   intakeRecordFacts,
   resetRestartableAutomaticParse,
   restartableFailedAutomatic,
+  resumableFailedRecognize,
 } from "./automatic-processing";
 
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -4213,8 +4211,7 @@ export class IntakeService implements IntakePort {
       state.parentOperationId !== job.operationId ||
       state.originalSha256 !== record.original.serverSha256 ||
       state.sourceHash !== (await requestHash(record.pages)) ||
-      !(await verifyVisualBatchState(state, record.byteLength)) ||
-      state.batches.some((batch) => batch.state === "unknown")
+      !(await verifyVisualBatchState(state, record.byteLength))
     )
       throw new IntakeError("REVISION_CONFLICT", 409);
     const op = await this.options.repository.operation(
@@ -4251,6 +4248,7 @@ export class IntakeService implements IntakePort {
       next,
       op.requestHash,
       authority,
+      state.batches.some((batch) => batch.state === "unknown"),
     );
   }
   async continueAutomaticTextBatches(
@@ -4274,8 +4272,7 @@ export class IntakeService implements IntakePort {
       state.intakeId !== record.status.intakeId ||
       state.parentOperationId !== job.operationId ||
       state.originalSha256 !== record.original.serverSha256 ||
-      !(await verifyTextBatchState(state, record.pages)) ||
-      state.batches.some((batch) => batch.state === "unknown")
+      !(await verifyTextBatchState(state, record.pages))
     )
       throw new IntakeError("REVISION_CONFLICT", 409);
     const op = await this.options.repository.operation(
@@ -4313,6 +4310,9 @@ export class IntakeService implements IntakePort {
       op.requestHash,
       undefined,
       authority,
+      false,
+      false,
+      state.batches.some((batch) => batch.state === "unknown"),
     );
   }
 
@@ -4693,6 +4693,12 @@ export class IntakeService implements IntakePort {
             controller,
           );
         } catch (error) {
+          if (
+            error instanceof IntakeError &&
+            error.code === "UNSAFE_OUTPUT" &&
+            !error.retryable
+          )
+            throw error;
           if (previous.batches[index].state === "pending") {
             const next = this.next(current);
             next.visualBatches = await advanceVisualBatch(
@@ -5822,6 +5828,7 @@ export class IntakeService implements IntakePort {
         ...working.status.modelJob,
         state:
           this.options.provider.mode === "approved_live" &&
+          safe.code !== "UNSAFE_OUTPUT" &&
           (safe.code === "UNAVAILABLE" || heldSingle) &&
           !notSent
             ? "unknown"
@@ -6245,21 +6252,27 @@ export class IntakeService implements IntakePort {
       ["failed", "parsing", "validating"].includes(previous.status.state) &&
       resumableTextParse(previous);
     const restartFailedParse = restartableFailedAutomatic(previous);
+    const resumeRecognize = resumableFailedRecognize(previous);
     if (
       (previous.autoProcess != null &&
         automaticIntent(previous) &&
         !resumableFailedParse &&
-        !restartFailedParse) ||
+        !restartFailedParse &&
+        !resumeRecognize) ||
       previous.draft ||
       previous.status.draft ||
       previous.status.receipt?.materialVersionId ||
-      (previous.workDeadline && !resumableFailedParse && !restartFailedParse) ||
+      (previous.workDeadline &&
+        !resumableFailedParse &&
+        !restartFailedParse &&
+        !resumeRecognize) ||
       (["running", "unknown", "complete"].includes(
         previous.status.modelJob?.state ?? "",
       ) &&
         previous.status.state !== "failed" &&
         !resumableFailedParse &&
-        !restartFailedParse) ||
+        !restartFailedParse &&
+        !resumeRecognize) ||
       ![
         "staged",
         "validating",
@@ -6330,17 +6343,33 @@ export class IntakeService implements IntakePort {
     if (["failed", "cancelled"].includes(previous.status.state)) {
       next.status.attempt++;
       if (previous.status.state === "failed") next.parseAttempts = 0;
-      delete next.status.modelJob;
-      if (restartFailedParse) {
-        resetRestartableAutomaticParse(next);
-      } else if (!next.largePdfPreparation && !resumableTextParse(previous)) {
-        next.pages = [];
-        delete next.textParse;
+      if (resumeRecognize) {
+        if (next.status.modelJob)
+          next.status.modelJob = {
+            ...next.status.modelJob,
+            state: "queued",
+            revision: next.status.revision,
+          };
+      } else {
+        delete next.status.modelJob;
+        if (restartFailedParse) {
+          resetRestartableAutomaticParse(next);
+        } else if (!next.largePdfPreparation && !resumableTextParse(previous)) {
+          next.pages = [];
+          delete next.textParse;
+        }
       }
       next.parsedRevision = null;
       next.status.receipt = null;
     } else if (next.status.modelJob)
       next.status.modelJob.revision = next.status.revision;
+    if (resumeRecognize && next.status.modelJob) {
+      next.status.modelJob = {
+        ...next.status.modelJob,
+        state: "queued",
+        revision: next.status.revision,
+      };
+    }
     next.autoProcess = {
       version: 1,
       authorizationRevision: crypto.randomUUID(),

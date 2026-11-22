@@ -86,7 +86,7 @@ export function recoverEncodedGradeDisplay(
   session: LearningSession,
 ): LearningSession {
   const unmatched = session.job?.validatedGrade?.formatUnmatched;
-  if (!unmatched || unmatched.truncated) return session;
+  if (!unmatched?.raw) return session;
   const decoded = decodeWrappedGradeJson(unmatched.raw);
   if (!decoded) return session;
   const bound = {

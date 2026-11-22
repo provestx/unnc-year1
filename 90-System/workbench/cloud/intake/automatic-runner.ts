@@ -215,6 +215,7 @@ async function runOneAutomaticUpload(
         fenceReady,
       );
       const resumableBatch =
+        !terminalAutomaticParseFailure(record) &&
         !!(record.textBatches || record.visualBatches) &&
         (record.textBatches ?? record.visualBatches)!.parentOperationId ===
           job?.operationId &&
@@ -271,9 +272,12 @@ async function runOneAutomaticUpload(
       const parse =
         ["staged", "validating", "parsing"].includes(record.status.state) ||
         (resumableTextParse(record) &&
-          !["awaiting_confirmation", "committed", "cancelled", "failed"].includes(
-            record.status.state,
-          ));
+          ![
+            "awaiting_confirmation",
+            "committed",
+            "cancelled",
+            "failed",
+          ].includes(record.status.state));
       if (
         skipAutomaticModel(record) &&
         (!parse ||
@@ -505,6 +509,14 @@ async function runOneAutomaticUpload(
       )
         break;
       const current = latest.status.modelJob;
+      if (terminalAutomaticParseFailure(latest)) {
+        await finish(
+          latest,
+          "failed",
+          latest.status.failure?.code ?? "UNAVAILABLE",
+        );
+        break;
+      }
       if (current?.state === "running" || current?.state === "unknown") {
         await finish(
           latest,
@@ -513,11 +525,7 @@ async function runOneAutomaticUpload(
         );
         break;
       }
-      if (
-        latest.status.state === "failed" ||
-        current?.state === "failed" ||
-        terminalAutomaticParseFailure(latest)
-      ) {
+      if (latest.status.state === "failed" || current?.state === "failed") {
         await finish(
           latest,
           "failed",

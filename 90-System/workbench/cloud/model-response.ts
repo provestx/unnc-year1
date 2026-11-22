@@ -1,4 +1,5 @@
 import { IntakeError } from "../lib/intake/errors";
+import { jsonCharacterByteBudget } from "../lib/intake/validation";
 import { unwrapJsonStringLayers } from "../lib/learning/decode-grade-json";
 import {
   modelOutputDiagnostic,
@@ -6,6 +7,12 @@ import {
   type ModelOutputReason,
 } from "../lib/model-output-diagnostics";
 
+export const GRADE_MODEL_JSON_MAX_BYTES = jsonCharacterByteBudget(48_000);
+export const INTAKE_MODEL_JSON_MAX_BYTES = jsonCharacterByteBudget(
+  48_000 + 64_000,
+);
+export const INTAKE_MODEL_RESPONSE_MAX_BYTES = 524_288;
+export const GRADE_MODEL_RESPONSE_MAX_BYTES = 256_000;
 const unsafe = (): never => unsafeModelOutput("json_structure");
 const insist: (
   condition: unknown,
@@ -174,10 +181,16 @@ export function sanitizeModelJsonEscapes(raw: string): string {
 // JSON fence. All duplicate-key, depth, size and business checks still apply.
 export function parseIntakeModelJson(raw: string): Record<string, unknown> {
   insist(typeof raw === "string");
-  insist(new TextEncoder().encode(raw).byteLength <= 128_000, "json_size");
+  insist(
+    new TextEncoder().encode(raw).byteLength <= INTAKE_MODEL_JSON_MAX_BYTES,
+    "json_size",
+  );
   const fence =
     /^\s*```(?:json)?[\t ]*\r?\n([\s\S]*?)\r?\n```[\t ]*\s*$/iu.exec(raw);
-  return parseStrictModelJson(sanitizeModelJsonEscapes(fence ? fence[1] : raw));
+  return parseStrictModelJson(
+    sanitizeModelJsonEscapes(fence ? fence[1] : raw),
+    INTAKE_MODEL_JSON_MAX_BYTES,
+  );
 }
 
 // Select only one fully balanced top-level JSON candidate. Strings and escaped
@@ -243,7 +256,7 @@ export function extractModelJson(raw: string): string {
 // grading receives bounded wrapper and unambiguous escape normalization.
 export function parseGradeModelJson(
   raw: string,
-  maxBytes = 128_000,
+  maxBytes = GRADE_MODEL_JSON_MAX_BYTES,
 ): Record<string, unknown> {
   insist(typeof raw === "string");
   insist(new TextEncoder().encode(raw).byteLength <= maxBytes, "json_size");

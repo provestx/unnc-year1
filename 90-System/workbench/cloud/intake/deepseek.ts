@@ -10,6 +10,7 @@ import { IntakeError, ProviderHttpError } from "../../lib/intake/errors";
 import type { ModelDomainPorts } from "../model-domain-bridges";
 import { deepSeekThinkingParameters } from "../model-thinking";
 import {
+  INTAKE_MODEL_JSON_MAX_BYTES,
   modelResponseContent,
   parseStrictModelJson,
   readModelResponse,
@@ -31,7 +32,7 @@ export const DEEPSEEK_MODEL = "deepseek-flash";
 export const DEEPSEEK_IMAGE_STOP_KEY = "deepseek.images-disabled";
 export const DEEPSEEK_REQUEST_LIMITS = {
   inputBytes: 256_000,
-  responseBytes: 256_000,
+  responseBytes: 524_288,
   outputTokens: 8192,
   timeoutMs: 150_000,
   images: 8,
@@ -415,10 +416,11 @@ export function createDeepSeekDraftProvider(
           modelResponseContent(
             responseBody,
             DEEPSEEK_MODEL,
-            INTAKE_AI_LIMITS.outputBytes,
+            INTAKE_AI_LIMITS.outputCharacters +
+              INTAKE_AI_LIMITS.screenshotTextCharacters,
             true,
           ),
-          INTAKE_AI_LIMITS.outputBytes,
+          INTAKE_MODEL_JSON_MAX_BYTES,
         );
         const choice = (
           responseBody.choices as { finish_reason?: unknown }[]

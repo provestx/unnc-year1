@@ -70,10 +70,10 @@ for (const runtime of ["SQLite", "D1"]) {
     await f.instance.automatic(false);
     const record = await repository.load(intakeId);
     assert.equal(record.status.state, "awaiting_confirmation");
-    assert.equal(record.status.modelJob.state, "complete");
+    assert.equal(record.status.modelJob, undefined);
     assert.equal(record.autoProcess.state, "needs_review");
     assert.equal(record.draft.value.recallQuestions?.length ?? 0, 0);
-    assert.equal(calls, 1);
+    assert.equal(calls, 0);
     const now = new Date();
     assert.equal(api.automaticQueueItem(record, now).state, "needs_review");
     const boundary = structuredClone(record);
@@ -95,7 +95,12 @@ for (const runtime of ["SQLite", "D1"]) {
     );
     for (const state of ["running", "unknown"]) {
       const uncertain = structuredClone(boundary);
-      uncertain.status.modelJob.state = state;
+      uncertain.status.modelJob = {
+        operationId: crypto.randomUUID(),
+        state,
+        revision: uncertain.status.revision,
+        attempt: uncertain.status.attempt ?? 1,
+      };
       uncertain.workDeadline = now.toISOString();
       const saved = structuredClone(uncertain);
       assert.equal(
@@ -142,7 +147,7 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.deepEqual(await f.instance.automatic(false), []);
     assert.equal(
       calls,
-      1,
+      0,
       "queue reads and expiry never redispatch classification",
     );
     assert.equal(f.jobs.length, 0);

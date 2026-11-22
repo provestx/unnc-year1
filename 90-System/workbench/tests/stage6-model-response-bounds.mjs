@@ -37,6 +37,7 @@ const {
   modelOutputDiagnostic,
   sanitizeModelJsonEscapes,
   extractModelJson,
+  GRADE_MODEL_JSON_MAX_BYTES,
 } = await import(pathToFileURL(bundle));
 const network = denyNetwork();
 after(() => {
@@ -192,6 +193,28 @@ for (const [name, wrap] of [
       assert.throws(() => parseStrictModelJson(raw), unsafe);
   });
 
+test("CJK private grade JSON over the old 128k-byte scanner still unwraps", () => {
+  const grade = {
+    schemaVersion: "unnc-private-grade-v1",
+    items: [
+      {
+        answerId: "46109010-47d9-4935-a739-1b1c9a1cea26",
+        feedback: "界".repeat(43_000),
+      },
+    ],
+  };
+  const json = JSON.stringify(grade);
+  assert.ok(Buffer.byteLength(json, "utf8") > 128_000);
+  assert.ok(Buffer.byteLength(json, "utf8") <= GRADE_MODEL_JSON_MAX_BYTES);
+  assert.equal(parseGradeModelJson(json).items[0].feedback.length, 43_000);
+  const shownOnPage = JSON.stringify(json);
+  assert.equal(shownOnPage[0], '"');
+  assert.equal(
+    parseGradeModelJson(shownOnPage).items[0].feedback.length,
+    43_000,
+  );
+});
+
 test("DeepSeek string-wrapped private grade JSON unwraps to the business object", () => {
   const option = (afterDays, reason) => ({
     afterDays,
@@ -342,8 +365,8 @@ for (const [name, raw] of [
 
 test("grading parser checks raw size before stripping whitespace or fences", () => {
   for (const raw of [
-    " ".repeat(128_000) + "{}",
-    "```json\n{}\n```" + " ".repeat(128_000),
+    " ".repeat(GRADE_MODEL_JSON_MAX_BYTES) + "{}",
+    "```json\n{}\n```" + " ".repeat(GRADE_MODEL_JSON_MAX_BYTES),
   ])
     assert.throws(() => parseGradeModelJson(raw), unsafe);
   assert.throws(

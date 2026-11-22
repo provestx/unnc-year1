@@ -147,7 +147,8 @@ export function intakeRecordFacts(record: IntakeRecord) {
   const document = record.status.document;
   const failureDiagnostic =
     record.status.failure &&
-    record.failureDiagnostic?.revision === record.status.revision
+    record.failureDiagnostic != null &&
+    record.failureDiagnostic.revision === record.status.revision
       ? intakeFailureDiagnosticSchema.safeParse(record.failureDiagnostic.reason)
       : record.status.state === "failed" &&
           record.status.failure?.code === "INVALID_INPUT" &&
@@ -229,6 +230,7 @@ export function intakeRecordFacts(record: IntakeRecord) {
   };
 }
 export function terminalAutomaticParseFailure(record: IntakeRecord): boolean {
+  if (record.status.failure?.code === "UNSAFE_OUTPUT") return true;
   if (
     record.status.state !== "failed" &&
     record.status.modelJob?.state !== "failed"
@@ -252,10 +254,39 @@ export function restartableFailedAutomatic(record: IntakeRecord): boolean {
     !record.draft &&
     !record.status.draft &&
     !record.status.receipt?.materialVersionId &&
+    !record.largePdfPreparation &&
+    !record.visualBatches &&
+    !record.textBatches &&
     !["running", "unknown", "complete"].includes(
       record.status.modelJob?.state ?? "",
     ) &&
     !resumableTextParse(record)
+  );
+}
+
+export function resumableFailedRecognize(record: IntakeRecord): boolean {
+  if (record.autoProcess == null) return false;
+  const intent = automaticIntent(record);
+  const job = record.status.modelJob;
+  const imagesReady =
+    record.largePdfPreparation?.state === "ready" &&
+    Array.isArray(record.largePdfPreparation.images) &&
+    record.largePdfPreparation.images.length > 0;
+  const checkpoint =
+    imagesReady ||
+    !!record.visualBatches ||
+    !!record.textBatches ||
+    (record.pages.length > 0 && !!record.textParse);
+  return (
+    !!intent &&
+    !intent.revokedAt &&
+    !record.draft &&
+    !record.status.draft &&
+    !record.status.receipt?.materialVersionId &&
+    checkpoint &&
+    (job?.state === "failed" ||
+      (job?.state === "unknown" &&
+        record.status.failure?.code === "UNSAFE_OUTPUT"))
   );
 }
 
@@ -314,6 +345,9 @@ export function automaticQueueItem(
   } else if (intent.revokedAt) {
     state = "paused";
     errorCode = "CANCELLED";
+  } else if (record.status.failure?.code === "UNSAFE_OUTPUT") {
+    state = "failed";
+    errorCode = "UNSAFE_OUTPUT";
   } else if (
     record.status.modelJob?.state === "unknown" ||
     (record.status.modelJob?.state === "running" &&
@@ -422,6 +456,7 @@ export function recoverableSingleScan(
   fenceReady = false,
 ): boolean {
   const job = record.status.modelJob;
+  if (record.status.failure?.code === "UNSAFE_OUTPUT") return false;
   return (
     (fenceReady || parallelIntakeRolloutReady()) &&
     !record.textBatches &&
@@ -449,6 +484,7 @@ export function automaticClaim(
   )
     return null;
   const intent = automaticIntent(record);
+  if (record.status.failure?.code === "UNSAFE_OUTPUT") return null;
   const resumableBatch =
     recoverableSingleScan(record, now, fenceReady) ||
     (!!(record.textBatches || record.visualBatches) &&
@@ -471,9 +507,13 @@ export function automaticClaim(
           record.status.state === "validating") &&
         resumableTextParse(record)
       )) ||
-    ["committed", "cancelled", "failed", "reclaim_pending", "reclaimed"].includes(
-      record.status.state,
-    ) ||
+    [
+      "committed",
+      "cancelled",
+      "failed",
+      "reclaim_pending",
+      "reclaimed",
+    ].includes(record.status.state) ||
     (["running", "unknown"].includes(record.status.modelJob?.state ?? "") &&
       !resumableBatch) ||
     Date.parse(record.status.retentionUntil) <= now.getTime() ||
