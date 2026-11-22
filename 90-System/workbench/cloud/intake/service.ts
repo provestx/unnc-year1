@@ -185,6 +185,9 @@ import {
   readAutomaticQueueCursor,
   automaticIntent,
   intakeRecordFacts,
+  incompleteVisualCollection,
+  clientVisualHandoffReady,
+  visualContinuationProgress,
   resetRestartableAutomaticParse,
   restartableFailedAutomatic,
   resumableFailedRecognize,
@@ -1076,6 +1079,7 @@ export class IntakeService implements IntakePort {
       throw new IntakeError("NOT_FOUND", 404);
     this.unexpired(record);
     const totalPages = record.status.document?.unitCount ?? null;
+    const continuation = visualContinuationProgress(record);
     const plan = record.visualBatches;
     const resumable = Boolean(
       plan &&
@@ -1095,23 +1099,9 @@ export class IntakeService implements IntakePort {
       revision: record.status.revision,
       uploadOperationId: intent.uploadOperationId,
       originalSha256: record.original.serverSha256,
-      state:
-        intent.generateExercises === false
-          ? "unneeded"
-          : record.status.state === "failed" ||
-              record.status.modelJob?.state === "failed"
-            ? "failed"
-            : totalPages === null ||
-                ["staged", "validating", "parsing"].includes(
-                  record.status.state,
-                )
-              ? record.status.state === "staged"
-                ? "staged"
-                : "parsing"
-              : (largePreparation?.state ?? preparation!.state),
-      stagedThrough: largePreparation
-        ? largePreparation.images.length
-        : 8 + preparation!.images.length,
+      state: continuation.state,
+      stagedThrough: continuation.stagedThrough,
+      parsedPages: continuation.parsedPages,
       totalPages,
       resumable,
     });
@@ -1308,13 +1298,10 @@ export class IntakeService implements IntakePort {
       principal.kind !== "account" ||
       principal.grantRevision !== intent.grantRevision ||
       intent.revokedAt ||
-      intent.state !== "queued" ||
-      intent.lease !== null ||
+      !clientVisualHandoffReady(previous) ||
       !preparation ||
       preparation.version !== 1 ||
       preparation.uploadOperationId !== intent.uploadOperationId ||
-      preparation.state !== "collecting" ||
-      previous.status.state !== "awaiting_confirmation" ||
       previous.status.revision !== input.expectedRevision ||
       previous.workDeadline ||
       job?.state !== "queued" ||
@@ -3399,6 +3386,8 @@ export class IntakeService implements IntakePort {
     if (replay) return replay;
     const previous = await this.own(principal, input.intakeId);
     this.unexpired(previous);
+    if (incompleteVisualCollection(previous))
+      throw new IntakeError("UNAVAILABLE", 503, true);
     if (
       previous.status.state === "staged" ||
       (previous.status.state === "validating" && !previous.workDeadline) ||
@@ -5305,9 +5294,9 @@ export class IntakeService implements IntakePort {
       validatedStatus(previous.status, owner, input.intakeId);
       this.validateOriginalLink(previous);
     }
-    // A collecting visual upload may be parsed, but neither foreground nor
-    // background may dispatch a partial model request while pages are missing.
-    if (!regenerate && previous.visualPreparation?.state === "collecting")
+    // Neither visual continuation nor large-PDF collection may draft or
+    // archive while screenshots are still missing.
+    if (!regenerate && incompleteVisualCollection(previous))
       throw new IntakeError("UNAVAILABLE", 503, true);
     // A failed visual plan can already contain paid, completed children. A new
     // parent would lose their accounting and repeat work; it needs an explicit
@@ -6568,11 +6557,12 @@ export class IntakeService implements IntakePort {
           input,
           hash,
         );
-      // Ignore a stale checkpoint revision only while the same parse is
-      // still running, the row already failed, or a terminal recognize
-      // failure that cannot be confirmed. A new enqueue/resume
-      // (validating/staged) and finished work must match expectedRevision
-      // so a cancel confirmed against the old row cannot retract them.
+      // Ignore a stale revision only for an already-failed row or a
+      // terminal recognize failure that cannot be confirmed. A new
+      // enqueue/resume that reached parsing/validating/staged must match
+      // expectedRevision so a cancel confirmed against the old attempt
+      // cannot retract the current process. Cancelling the live parse
+      // uses the latest GET revision.
       const terminalFailedRecognize =
         previous.status.state === "awaiting_confirmation" &&
         !previous.status.receipt?.materialVersionId &&
@@ -6581,7 +6571,7 @@ export class IntakeService implements IntakePort {
         previous.status.failure?.code === "UNSAFE_OUTPUT";
       if (
         previous.status.revision !== input.expectedRevision &&
-        !["parsing", "failed"].includes(previous.status.state) &&
+        previous.status.state !== "failed" &&
         !terminalFailedRecognize
       )
         return this.replayConflict(

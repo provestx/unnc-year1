@@ -316,6 +316,7 @@ class BackgroundIntakeStore {
   private scope: AbortController | null = null;
   continuationWaitMs = 1000;
   collectingStallMs = 60_000;
+  now = () => Date.now();
   constructor(
     private accountId: string,
     private csrfToken: string,
@@ -887,7 +888,7 @@ class BackgroundIntakeStore {
       return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-4${digest.slice(13, 16)}-8${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
     };
     let lastSignature = "";
-    let lastProgressAt = Date.now();
+    let lastProgressAt = this.now();
     const wait = () =>
       new Promise<void>((resolve) =>
         setTimeout(resolve, this.continuationWaitMs),
@@ -910,14 +911,19 @@ class BackgroundIntakeStore {
           return;
         throw new IntakeClientError("UNAVAILABLE", true);
       }
-      const signature = `${progress.state}:${progress.revision}:${progress.stagedThrough}:${progress.totalPages ?? ""}`;
+      const signature = [
+        progress.state,
+        progress.revision,
+        progress.stagedThrough,
+        progress.parsedPages ?? "",
+        progress.totalPages ?? "",
+      ].join(":");
       if (signature !== lastSignature) {
         lastSignature = signature;
-        lastProgressAt = Date.now();
-      }
+        lastProgressAt = this.now();
+      } else if (this.now() - lastProgressAt >= this.collectingStallMs)
+        throw new IntakeClientError("UNAVAILABLE", true);
       if (progress.state === "staged" || progress.state === "parsing") {
-        // Live parse/collecting work can exceed five minutes. Successful
-        // progress reads are the heartbeat; do not treat them as a stall.
         if (progress.state === "staged") {
           try {
             await client.draft({
@@ -959,9 +965,6 @@ class BackgroundIntakeStore {
           images,
         });
       } catch (error) {
-        // The read is authoritative about staged ranges; never create a new
-        // model operation when a screenshot response is lost. A 409 while
-        // text parse is still running is a wait, not a new attempt.
         const checked = await client.visualProgress(intakeId);
         if (
           checked.uploadOperationId !== uploadOperationId ||
@@ -975,7 +978,17 @@ class BackgroundIntakeStore {
             error.code,
           )
         ) {
-          if (Date.now() - lastProgressAt >= this.collectingStallMs)
+          const checkedSignature = [
+            checked.state,
+            checked.revision,
+            checked.stagedThrough,
+            checked.parsedPages ?? "",
+            checked.totalPages ?? "",
+          ].join(":");
+          if (checkedSignature !== lastSignature) {
+            lastSignature = checkedSignature;
+            lastProgressAt = this.now();
+          } else if (this.now() - lastProgressAt >= this.collectingStallMs)
             throw new IntakeClientError("UNAVAILABLE", true);
           await wait();
           continue;

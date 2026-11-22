@@ -209,6 +209,7 @@ export const visualProgressSchema = z
       "failed",
     ]),
     stagedThrough: z.number().int().min(0).max(2000),
+    parsedPages: z.number().int().min(0).max(2000).optional(),
     totalPages: z.number().int().min(1).max(2000).nullable(),
     resumable: z.boolean(),
   })

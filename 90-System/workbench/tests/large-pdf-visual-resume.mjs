@@ -21,7 +21,7 @@ function jpegBytes() {
 async function setup(t, { parseTimeoutMs = 120000, renderer } = {}) {
   const api = await stage2Api(t, {
     additionalExports:
-      'export {R2LargeUploadStorage} from "./cloud/intake/large-upload-storage.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {IntakeService} from "./cloud/intake/service.ts";export {IntakeError} from "./lib/intake/errors.ts";export {draftValidator} from "./lib/intake/validation.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export * from "./cloud/intake/automatic-processing.ts";export * from "./cloud/intake/automatic-runner-lease.ts";export * from "./cloud/access/automatic-intake-authority.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";',
+      'export {R2LargeUploadStorage} from "./cloud/intake/large-upload-storage.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {IntakeService} from "./cloud/intake/service.ts";export {IntakeError} from "./lib/intake/errors.ts";export {draftValidator} from "./lib/intake/validation.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export * from "./cloud/intake/automatic-processing.ts";export * from "./cloud/intake/automatic-runner-lease.ts";export * from "./cloud/access/automatic-intake-authority.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";export {createTextBatchState,advanceTextBatch} from "./cloud/intake/batch-state.ts";',
   });
   const jpeg = jpegBytes();
   const imageSha = createHash("sha256").update(jpeg).digest("hex");
@@ -123,9 +123,10 @@ async function setup(t, { parseTimeoutMs = 120000, renderer } = {}) {
   });
   const persist = (r) =>
     f.run(
-      "UPDATE material_intakes SET state=?,revision=?,payload=? WHERE intake_id=?",
+      "UPDATE material_intakes SET state=?,revision=?,attempt=?,payload=? WHERE intake_id=?",
       r.status.state,
       r.status.revision,
+      r.status.attempt,
       JSON.stringify(r),
       r.status.intakeId,
     );
@@ -532,7 +533,7 @@ test("104 parsed pages save visual windows in bounded sessions and stay failed a
   );
 });
 
-function actorPrincipal() {
+function actorPrincipal(record) {
   return {
     kind: "account",
     accountId: ALICE,
@@ -540,7 +541,7 @@ function actorPrincipal() {
     username: "Alice",
     role: "user",
     capabilities: ["own:uploads:write", "own:intake:confirm"],
-    grantRevision: "one",
+    grantRevision: record.autoProcess.grantRevision,
   };
 }
 
@@ -553,7 +554,7 @@ test("facts status with collecting images can cancel even after a checkpoint rev
     totalPages: 8,
   });
   const staleRevision = record.status.revision;
-  const facts = await service.status(actorPrincipal(), uploaded.intakeId, true);
+  const facts = await service.status(actorPrincipal(record), uploaded.intakeId, true);
   assert.equal(facts.state, "parsing");
   assert.deepEqual(facts.visualProgress, {
     preparedPages: 2,
@@ -563,11 +564,23 @@ test("facts status with collecting images can cancel even after a checkpoint rev
   moved.status.revision = crypto.randomUUID();
   moved.touchedAt = new Date().toISOString();
   await f.persist(moved);
-  const cancelled = await service.cancel(actorPrincipal(), {
+  await assert.rejects(
+    () =>
+      service.cancel(actorPrincipal(record), {
+        contractVersion: "unnc-stage2-v1",
+        operationId: crypto.randomUUID(),
+        intakeId: uploaded.intakeId,
+        expectedRevision: staleRevision,
+      }),
+    (error) => error.code === "REVISION_CONFLICT" && error.status === 409,
+  );
+  const live = await f.repository.load(uploaded.intakeId);
+  assert.equal(live.status.state, "parsing");
+  const cancelled = await service.cancel(actorPrincipal(record), {
     contractVersion: "unnc-stage2-v1",
     operationId: crypto.randomUUID(),
     intakeId: uploaded.intakeId,
-    expectedRevision: staleRevision,
+    expectedRevision: live.status.revision,
   });
   assert.equal(cancelled.state, "cancelled");
   const latest = await f.repository.load(uploaded.intakeId);
@@ -615,13 +628,13 @@ test("an unconfirmed failed parse with leftover modelJob unknown can be cancelle
   await f.persist(record);
   const item = f.api.automaticQueueItem(record);
   assert.equal(item.state, "unknown");
-  const facts = await service.status(actorPrincipal(), uploaded.intakeId, true);
+  const facts = await service.status(actorPrincipal(record), uploaded.intakeId, true);
   assert.equal(facts.state, "failed");
   assert.deepEqual(facts.visualProgress, {
     preparedPages: 18,
     totalPages: 104,
   });
-  const cancelled = await service.cancel(actorPrincipal(), {
+  const cancelled = await service.cancel(actorPrincipal(record), {
     contractVersion: "unnc-stage2-v1",
     operationId: crypto.randomUUID(),
     intakeId: uploaded.intakeId,
@@ -656,7 +669,7 @@ test("stale cancel does not retract awaiting_confirmation after images finish", 
   await f.persist(finished);
   await assert.rejects(
     () =>
-      service.cancel(actorPrincipal(), {
+      service.cancel(actorPrincipal(record), {
         contractVersion: "unnc-stage2-v1",
         operationId: crypto.randomUUID(),
         intakeId: uploaded.intakeId,
@@ -667,7 +680,7 @@ test("stale cancel does not retract awaiting_confirmation after images finish", 
   const latest = await f.repository.load(uploaded.intakeId);
   assert.equal(latest.status.state, "awaiting_confirmation");
   assert.equal(latest.status.revision, finished.status.revision);
-  const cancelled = await service.cancel(actorPrincipal(), {
+  const cancelled = await service.cancel(actorPrincipal(record), {
     contractVersion: "unnc-stage2-v1",
     operationId: crypto.randomUUID(),
     intakeId: uploaded.intakeId,
@@ -702,7 +715,7 @@ test("stale cancel of an UNSAFE_OUTPUT awaiting_confirmation row still removes i
   failed.status.draft = null;
   failed.workDeadline = null;
   await f.persist(failed);
-  const cancelled = await service.cancel(actorPrincipal(), {
+  const cancelled = await service.cancel(actorPrincipal(record), {
     contractVersion: "unnc-stage2-v1",
     operationId: crypto.randomUUID(),
     intakeId: uploaded.intakeId,
@@ -725,7 +738,7 @@ test("stale cancel does not retract a post-confirm enqueue that reached validati
     errorCode: "UNAVAILABLE",
   });
   const staleRevision = record.status.revision;
-  const resumed = await service.resume(actorPrincipal(), {
+  const resumed = await service.resume(actorPrincipal(record), {
     contractVersion: "unnc-stage2-v1",
     operationId: crypto.randomUUID(),
     intakeId: uploaded.intakeId,
@@ -734,7 +747,7 @@ test("stale cancel does not retract a post-confirm enqueue that reached validati
   assert.equal(resumed.state, "validating");
   await assert.rejects(
     () =>
-      service.cancel(actorPrincipal(), {
+      service.cancel(actorPrincipal(record), {
         contractVersion: "unnc-stage2-v1",
         operationId: crypto.randomUUID(),
         intakeId: uploaded.intakeId,
@@ -758,13 +771,13 @@ test("enqueue and cancel race keeps the surviving attempt instead of cancelling 
   });
   const staleRevision = record.status.revision;
   const [resumeResult, cancelResult] = await Promise.allSettled([
-    service.resume(actorPrincipal(), {
+    service.resume(actorPrincipal(record), {
       contractVersion: "unnc-stage2-v1",
       operationId: crypto.randomUUID(),
       intakeId: uploaded.intakeId,
       expectedRevision: staleRevision,
     }),
-    service.cancel(actorPrincipal(), {
+    service.cancel(actorPrincipal(record), {
       contractVersion: "unnc-stage2-v1",
       operationId: crypto.randomUUID(),
       intakeId: uploaded.intakeId,
@@ -785,5 +798,345 @@ test("enqueue and cancel race keeps the surviving attempt instead of cancelling 
     assert.equal(cancelResult.status, "fulfilled");
     assert.equal(cancelResult.value.state, "cancelled");
   }
+});
+
+test("450-page visual and largePdf collection block draft and report executable progress", async (t) => {
+  const f = await setup(t, { parseTimeoutMs: 2000 });
+  const { uploaded, record, service } = await seedCollectingScan(f, {
+    state: "parsing",
+    savedImages: 12,
+    autoState: "processing",
+    totalPages: 450,
+  });
+  record.pages = Array.from({ length: 256 }, (_, index) => ({
+    page: index + 1,
+    text: "layer",
+    unit: "page",
+  }));
+  record.textParse.totalPages = 450;
+  record.textParse.emptyPages = 0;
+  record.largePdfPreparation.sourceHash = await f.api.requestHash(record.pages);
+  record.autoProcess.lease = {
+    token: crypto.randomUUID(),
+    until: "2099-01-01T00:00:00.000Z",
+  };
+  await f.persist(record);
+  const largeProgress = await service.visualProgress(
+    actorPrincipal(record),
+    uploaded.intakeId,
+  );
+  assert.equal(largeProgress.state, "parsing");
+  assert.equal(largeProgress.parsedPages, 256);
+  assert.equal(largeProgress.stagedThrough, 12);
+  assert.equal(largeProgress.totalPages, 450);
+  await assert.rejects(
+    () =>
+      service.draft(actorPrincipal(record), {
+        contractVersion: "unnc-stage2-v1",
+        operationId: crypto.randomUUID(),
+        intakeId: uploaded.intakeId,
+        expectedRevision: record.status.revision,
+      }),
+    (error) => error.code === "UNAVAILABLE" && error.status === 503,
+  );
+
+  const visual = structuredClone(await f.repository.load(uploaded.intakeId));
+  delete visual.largePdfPreparation;
+  visual.visualPreparation = {
+    version: 1,
+    state: "collecting",
+    uploadOperationId: visual.autoProcess.uploadOperationId,
+    images: [],
+  };
+  visual.autoProcess.lease = null;
+  visual.autoProcess.state = "queued";
+  visual.status.state = "awaiting_confirmation";
+  visual.status.modelJob = {
+    operationId: crypto.randomUUID(),
+    state: "queued",
+    revision: visual.status.revision,
+    attempt: visual.status.attempt,
+  };
+  await f.persist(visual);
+  const ready = await service.visualProgress(
+    actorPrincipal(record),
+    uploaded.intakeId,
+  );
+  assert.equal(ready.state, "collecting");
+  assert.equal(ready.parsedPages, 256);
+  assert.equal(ready.stagedThrough, 8);
+  await assert.rejects(
+    () =>
+      service.draft(actorPrincipal(record), {
+        contractVersion: "unnc-stage2-v1",
+        operationId: crypto.randomUUID(),
+        intakeId: uploaded.intakeId,
+        expectedRevision: visual.status.revision,
+      }),
+    (error) => error.code === "UNAVAILABLE" && error.status === 503,
+  );
+
+  const leased = structuredClone(await f.repository.load(uploaded.intakeId));
+  leased.status.state = "parsing";
+  leased.autoProcess.state = "processing";
+  leased.autoProcess.lease = {
+    token: crypto.randomUUID(),
+    until: "2099-01-01T00:00:00.000Z",
+  };
+  await f.persist(leased);
+  const blocked = await service.visualProgress(
+    actorPrincipal(record),
+    uploaded.intakeId,
+  );
+  assert.equal(blocked.state, "parsing");
+  await assert.rejects(
+    () =>
+      service.stageVisualContinuation(actorPrincipal(record), {
+        contractVersion: "unnc-stage2-v1",
+        operationId: crypto.randomUUID(),
+        intakeId: uploaded.intakeId,
+        expectedRevision: leased.status.revision,
+        firstPage: 9,
+        images: [f.jpeg],
+      }),
+    (error) => error.code === "REVISION_CONFLICT" && error.status === 409,
+  );
+});
+
+test("stale cancel cannot retract a new parsing attempt after enqueue", async (t) => {
+  const f = await setup(t, { parseTimeoutMs: 2000 });
+  const { uploaded, record, service } = await seedCollectingScan(f, {
+    state: "failed",
+    savedImages: 1,
+    failure: { code: "UNAVAILABLE", retryable: true },
+    autoState: "failed",
+    errorCode: "UNAVAILABLE",
+  });
+  const staleRevision = record.status.revision;
+  const accepted = await service.enqueue(actorPrincipal(record), {
+    contractVersion: "unnc-stage2-v1",
+    operationId: crypto.randomUUID(),
+    intakeId: uploaded.intakeId,
+    expectedRevision: staleRevision,
+    autoProcess: { courseId: COURSE_ID, generateExercises: true },
+  });
+  assert.ok(["validating", "parsing", "staged"].includes(accepted.state));
+  const live = await f.repository.load(uploaded.intakeId);
+  live.status.state = "parsing";
+  await f.persist(live);
+  assert.equal((await f.repository.load(uploaded.intakeId)).status.state, "parsing");
+  await assert.rejects(
+    () =>
+      service.cancel(actorPrincipal(record), {
+        contractVersion: "unnc-stage2-v1",
+        operationId: crypto.randomUUID(),
+        intakeId: uploaded.intakeId,
+        expectedRevision: staleRevision,
+      }),
+    (error) => error.code === "REVISION_CONFLICT" && error.status === 409,
+  );
+  assert.equal(
+    (await f.repository.load(uploaded.intakeId)).status.state,
+    "parsing",
+  );
+  const cancelled = await service.cancel(actorPrincipal(record), {
+    contractVersion: "unnc-stage2-v1",
+    operationId: crypto.randomUUID(),
+    intakeId: uploaded.intakeId,
+    expectedRevision: live.status.revision,
+  });
+  assert.equal(cancelled.state, "cancelled");
+});
+
+test("continueAutomatic text batches capture unknown only and execute pending once", async (t) => {
+  const f = await setup(t, { parseTimeoutMs: 2000 });
+  const { uploaded, record } = await seedCollectingScan(f, {
+    state: "awaiting_confirmation",
+    savedImages: 0,
+    autoState: "queued",
+    totalPages: 2,
+  });
+  const pages = [
+    { page: 1, unit: "page", text: "ab😀cd" },
+    { page: 2, unit: "page", text: "" },
+  ];
+  const batches = [
+    [{ page: 1, unit: "page", start: 0, end: 4, text: "ab😀" }],
+    [
+      { page: 1, unit: "page", start: 4, end: 6, text: "cd" },
+      { page: 2, unit: "page", start: 0, end: 0, text: "" },
+    ],
+  ];
+  const parentOperationId = crypto.randomUUID();
+  let textBatches = await f.api.createTextBatchState({
+    ownerId: ALICE,
+    intakeId: uploaded.intakeId,
+    parentOperationId,
+    workingRevision: record.status.revision,
+    originalSha256: record.original.serverSha256,
+    pages,
+    batches,
+  });
+  textBatches = (
+    await f.api.advanceTextBatch(textBatches, pages, 0, { kind: "unknown" })
+  ).state;
+  record.pages = pages;
+  record.textBatches = textBatches;
+  delete record.largePdfPreparation;
+  delete record.visualPreparation;
+  record.status.modelJob = {
+    operationId: parentOperationId,
+    state: "queued",
+    revision: record.status.revision,
+    attempt: record.status.attempt,
+  };
+  record.autoProcess.state = "queued";
+  record.autoProcess.stage = "recognize";
+  record.workDeadline = null;
+  await f.persist(record);
+  const requestHash = "a".repeat(64);
+  await f.run(
+    "INSERT INTO material_intake_operations(actor_id,route,operation_id,request_hash,state,receipt,intake_id) VALUES(?,?,?,?,?,?,?)",
+    ALICE,
+    "/intake/draft",
+    parentOperationId,
+    requestHash,
+    "complete",
+    "{}",
+    uploaded.intakeId,
+  );
+  const captured = [];
+  const classified = [];
+  const draftOf = (excerpt) => ({
+    schemaVersion: "unnc-stage2-v1",
+    classification: {
+      courseId: null,
+      academicYear: null,
+      term: null,
+      officialWeek: null,
+      title: "Synthetic reading",
+      materialType: "reading",
+      confidence: "medium",
+      evidence: [{ page: 1, excerpt }],
+    },
+    tasks: [],
+    warnings: [],
+    recallQuestions: [
+      { prompt: "What supports learning?", sources: [{ page: 1, excerpt }] },
+    ],
+  });
+  const outputs = new Map();
+  const provider = {
+    provider: "deepseek",
+    mode: "synthetic",
+    async classify(input) {
+      classified.push(input.textBatch?.index);
+      if (classified.length === 1) throw new Error("pending failed once");
+      const value = draftOf("cd");
+      outputs.set(input.operationId, value);
+      return value;
+    },
+    async recoverCaptured(input) {
+      captured.push(input.textBatch?.index);
+      const previous = outputs.get(input.operationId);
+      if (previous) return previous;
+      const value = draftOf(input.textBatch?.index === 1 ? "cd" : "ab😀");
+      outputs.set(input.operationId, value);
+      return value;
+    },
+  };
+  const service = new f.api.IntakeService({
+    repository: f.repository,
+    storage: f.storage,
+    parser: f.api.createIntakeDocumentParser(),
+    provider,
+    validator: f.api.draftValidator,
+    tasks: {},
+    autoDraft: true,
+    requestDrivenIntake: true,
+    parseTimeoutMs: f.parseTimeoutMs,
+  });
+  const current = await f.repository.load(uploaded.intakeId);
+  const runner = await f.api.acquireAutomaticRunner(f.DB);
+  assert.ok(runner);
+  const claimed = f.api.automaticClaim(
+    current,
+    new Date(),
+    false,
+    runner.until,
+  );
+  claimed.autoProcess.lease.runnerToken = runner.token;
+  await f.persist(claimed);
+  const authority = await f.api.authorizeAutomaticIntake(
+    f.repository,
+    claimed,
+  );
+  try {
+    await service.continueAutomaticTextBatches(authority, claimed);
+  } catch {
+    /* pending classify is expected to fail closed once */
+  }
+  assert.ok(captured.includes(0));
+  const afterFirst = await f.repository.load(uploaded.intakeId);
+  assert.equal(afterFirst.textBatches.batches[0].state, "complete");
+  if (afterFirst.textBatches.batches[1].state === "pending") {
+    afterFirst.autoProcess.lease = null;
+    afterFirst.autoProcess.state = "queued";
+    if (afterFirst.status.modelJob)
+      afterFirst.status.modelJob.state = "queued";
+    const again = f.api.automaticClaim(
+      afterFirst,
+      new Date(),
+      false,
+      runner.until,
+    );
+    again.autoProcess.lease.runnerToken = runner.token;
+    await f.persist(again);
+    try {
+      await service.continueAutomaticTextBatches(
+        await f.api.authorizeAutomaticIntake(f.repository, again),
+        again,
+      );
+    } catch {
+      /* pending still fails closed */
+    }
+  }
+  assert.deepEqual(classified, [1]);
+  const afterFail = await f.repository.load(uploaded.intakeId);
+  assert.equal(afterFail.textBatches.batches[0].state, "complete");
+  assert.equal(afterFail.textBatches.batches[1].state, "unknown");
+  const classifiedAfter = classified.length;
+  const capturedAfter = captured.length;
+  const resumed = await f.repository.load(uploaded.intakeId);
+  if (resumed.status.modelJob?.state !== "queued") {
+    resumed.status.modelJob = {
+      ...resumed.status.modelJob,
+      state: "queued",
+      revision: resumed.status.revision,
+    };
+    resumed.autoProcess.state = "queued";
+    resumed.autoProcess.lease = null;
+    resumed.workDeadline = null;
+    await f.persist(resumed);
+  } else if (resumed.autoProcess.lease) {
+    resumed.autoProcess.lease = null;
+    resumed.autoProcess.state = "queued";
+    await f.persist(resumed);
+  }
+  const claimedAgain = f.api.automaticClaim(
+    await f.repository.load(uploaded.intakeId),
+    new Date(),
+    false,
+    runner.until,
+  );
+  claimedAgain.autoProcess.lease.runnerToken = runner.token;
+  await f.persist(claimedAgain);
+  const authority2 = await f.api.authorizeAutomaticIntake(
+    f.repository,
+    claimedAgain,
+  );
+  await service.continueAutomaticTextBatches(authority2, claimedAgain);
+  assert.equal(classified.length, classifiedAfter);
+  assert.ok(captured.length > capturedAfter);
 });
 

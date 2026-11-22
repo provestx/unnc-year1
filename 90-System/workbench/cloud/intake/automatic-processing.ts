@@ -238,6 +238,63 @@ export function intakeRecordFacts(record: IntakeRecord) {
     })(),
   };
 }
+
+export function incompleteVisualCollection(record: IntakeRecord): boolean {
+  return (
+    record.visualPreparation?.state === "collecting" ||
+    record.largePdfPreparation?.state === "collecting"
+  );
+}
+
+export function clientVisualHandoffReady(record: IntakeRecord): boolean {
+  const intent = automaticIntent(record);
+  const job = record.status.modelJob;
+  return (
+    record.visualPreparation?.state === "collecting" &&
+    ["parsing", "awaiting_confirmation"].includes(record.status.state) &&
+    intent?.lease == null &&
+    ["queued", "processing"].includes(intent?.state ?? "") &&
+    (!job || job.state === "queued")
+  );
+}
+
+export function visualContinuationProgress(record: IntakeRecord): {
+  state: "staged" | "parsing" | "collecting" | "ready" | "unneeded" | "failed";
+  stagedThrough: number;
+  parsedPages: number;
+  totalPages: number | null;
+} {
+  const intent = automaticIntent(record);
+  const totalPages = record.status.document?.unitCount ?? null;
+  const parsedPages = record.pages.length;
+  const stagedThrough = record.largePdfPreparation
+    ? record.largePdfPreparation.images.length
+    : record.visualPreparation
+      ? 8 + record.visualPreparation.images.length
+      : 0;
+  const parseLive = ["staged", "validating", "parsing"].includes(
+    record.status.state,
+  );
+  const collecting = incompleteVisualCollection(record);
+  let state: ReturnType<typeof visualContinuationProgress>["state"];
+  if (intent?.generateExercises === false) state = "unneeded";
+  else if (
+    record.status.state === "failed" ||
+    record.status.modelJob?.state === "failed"
+  )
+    state = "failed";
+  else if (clientVisualHandoffReady(record)) state = "collecting";
+  else if (parseLive || collecting)
+    state = record.status.state === "staged" ? "staged" : "parsing";
+  else if (
+    record.largePdfPreparation?.state === "ready" ||
+    record.visualPreparation?.state === "ready"
+  )
+    state = "ready";
+  else state = "parsing";
+  return { state, stagedThrough, parsedPages, totalPages };
+}
+
 export function terminalAutomaticParseFailure(record: IntakeRecord): boolean {
   if (record.status.failure?.code === "UNSAFE_OUTPUT") return true;
   if (

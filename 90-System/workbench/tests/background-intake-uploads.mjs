@@ -1195,7 +1195,8 @@ test("visual continuation waits through more than 300 parse polls then stages la
         originalSha256: digest,
         state: collecting ? (batchPosts ? "ready" : "collecting") : "parsing",
         stagedThrough: 8,
-        totalPages: collecting ? 9 : null,
+        parsedPages: collecting ? 9 : parseReads,
+        totalPages: collecting ? 9 : 450,
         resumable: false,
       });
     }
@@ -1364,6 +1365,303 @@ test("collecting without staged progress stops for manual restore instead of loo
     .getSnapshot()
     .entries.find((value) => value.localId === localId);
   assert.equal(entry.continuationPending, true);
+  store.deactivate();
+});
+
+test("virtual clock: frozen parsing is not progress and stops further GETs", async (t) => {
+  environment(t);
+  globalThis.pdfContinuation = true;
+  const source = file("synthetic.pdf");
+  const digest = Array.from(
+    new Uint8Array(
+      await crypto.subtle.digest("SHA-256", await source.arrayBuffer()),
+    ),
+    (value) => value.toString(16).padStart(2, "0"),
+  ).join("");
+  const revision = crypto.randomUUID();
+  let parent,
+    parseReads = 0,
+    clock = 1_000;
+  globalThis.fetch = async (url, init) => {
+    const path = String(url);
+    if (path.endsWith("/intake/upload")) {
+      parent = init.body.get("operationId");
+      return response(intakeA);
+    }
+    if (path.includes("/intake/visual-progress?")) {
+      parseReads++;
+      return Response.json({
+        contractVersion: "unnc-stage2-v1",
+        intakeId: intakeA,
+        revision,
+        uploadOperationId: parent,
+        originalSha256: digest,
+        state: "parsing",
+        stagedThrough: 8,
+        parsedPages: 256,
+        totalPages: 450,
+        resumable: false,
+      });
+    }
+    throw Error(`Unexpected synthetic route ${path}`);
+  };
+  const store = new BackgroundIntakeStore(owner, "synthetic-csrf", () => {});
+  store.continuationWaitMs = 0;
+  store.collectingStallMs = 60_000;
+  store.now = () => clock;
+  store.activate();
+  store.start({
+    file: source,
+    courseId: course,
+    generateExercises: true,
+  });
+  await until(() => parseReads >= 1);
+  clock += 60_000;
+  await until(
+    () =>
+      store.getSnapshot().entries[0].phase === "interrupted" || parseReads > 8,
+  );
+  const stopped = parseReads;
+  assert.equal(store.getSnapshot().entries[0].phase, "interrupted");
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(parseReads, stopped);
+  store.deactivate();
+});
+
+test("virtual clock: advancing parsedPages is slow work, not a stall", async (t) => {
+  environment(t);
+  globalThis.pdfContinuation = true;
+  const source = file("synthetic.pdf");
+  const digest = Array.from(
+    new Uint8Array(
+      await crypto.subtle.digest("SHA-256", await source.arrayBuffer()),
+    ),
+    (value) => value.toString(16).padStart(2, "0"),
+  ).join("");
+  const revision = crypto.randomUUID();
+  let parent,
+    parseReads = 0,
+    batchPosts = 0,
+    clock = 1_000;
+  globalThis.fetch = async (url, init) => {
+    const path = String(url);
+    if (path.endsWith("/intake/upload")) {
+      parent = init.body.get("operationId");
+      return response(intakeA);
+    }
+    if (path.includes("/intake/visual-progress?")) {
+      parseReads++;
+      const collecting = parseReads > 4;
+      return Response.json({
+        contractVersion: "unnc-stage2-v1",
+        intakeId: intakeA,
+        revision,
+        uploadOperationId: parent,
+        originalSha256: digest,
+        state: collecting ? (batchPosts ? "ready" : "collecting") : "parsing",
+        stagedThrough: 8,
+        parsedPages: collecting ? 450 : parseReads,
+        totalPages: collecting ? 9 : 450,
+        resumable: false,
+      });
+    }
+    if (path.endsWith("/intake/visual-batch")) {
+      batchPosts++;
+      return Response.json(status(intakeA));
+    }
+    throw Error(`Unexpected synthetic route ${path}`);
+  };
+  const store = new BackgroundIntakeStore(owner, "synthetic-csrf", () => {});
+  store.continuationWaitMs = 0;
+  store.collectingStallMs = 60_000;
+  store.now = () => {
+    clock += 3_600_000;
+    return clock;
+  };
+  store.activate();
+  const localId = store.start({
+    file: source,
+    courseId: course,
+    generateExercises: true,
+  });
+  await until(
+    () =>
+      store.getSnapshot().entries.find((entry) => entry.localId === localId)
+        ?.phase === "accepted",
+  );
+  assert.equal(batchPosts, 1);
+  assert.ok(parseReads > 4);
+  store.deactivate();
+});
+
+test("virtual clock: collecting advances by stagedThrough; frozen collecting stops", async (t) => {
+  environment(t);
+  globalThis.pdfContinuation = true;
+  const source = file("synthetic.pdf");
+  const digest = Array.from(
+    new Uint8Array(
+      await crypto.subtle.digest("SHA-256", await source.arrayBuffer()),
+    ),
+    (value) => value.toString(16).padStart(2, "0"),
+  ).join("");
+  const revision = crypto.randomUUID();
+  let parent,
+    parseReads = 0,
+    clock = 1_000,
+    through = 8;
+  globalThis.fetch = async (url, init) => {
+    const path = String(url);
+    if (path.endsWith("/intake/upload")) {
+      parent = init.body.get("operationId");
+      return response(intakeA);
+    }
+    if (path.includes("/intake/visual-progress?")) {
+      parseReads++;
+      return Response.json({
+        contractVersion: "unnc-stage2-v1",
+        intakeId: intakeA,
+        revision,
+        uploadOperationId: parent,
+        originalSha256: digest,
+        state: through >= 9 ? "ready" : "collecting",
+        stagedThrough: through,
+        parsedPages: 9,
+        totalPages: 9,
+        resumable: false,
+      });
+    }
+    if (path.endsWith("/intake/visual-batch")) {
+      through = 9;
+      return Response.json(status(intakeA));
+    }
+    throw Error(`Unexpected synthetic route ${path}`);
+  };
+  const store = new BackgroundIntakeStore(owner, "synthetic-csrf", () => {});
+  store.continuationWaitMs = 0;
+  store.collectingStallMs = 60_000;
+  store.now = () => clock;
+  store.activate();
+  const localId = store.start({
+    file: source,
+    courseId: course,
+    generateExercises: true,
+  });
+  await until(
+    () =>
+      store.getSnapshot().entries.find((entry) => entry.localId === localId)
+        ?.phase === "accepted",
+  );
+  assert.equal(through, 9);
+  store.deactivate();
+
+  environment(t);
+  globalThis.pdfContinuation = true;
+  parseReads = 0;
+  clock = 1_000;
+  through = 8;
+  globalThis.fetch = async (url, init) => {
+    const path = String(url);
+    if (path.endsWith("/intake/upload")) {
+      parent = init.body.get("operationId");
+      return response(intakeA);
+    }
+    if (path.includes("/intake/visual-progress?")) {
+      parseReads++;
+      return Response.json({
+        contractVersion: "unnc-stage2-v1",
+        intakeId: intakeA,
+        revision,
+        uploadOperationId: parent,
+        originalSha256: digest,
+        state: "collecting",
+        stagedThrough: 8,
+        parsedPages: 9,
+        totalPages: 9,
+        resumable: false,
+      });
+    }
+    if (path.endsWith("/intake/visual-batch"))
+      return Response.json(
+        {
+          contractVersion: "unnc-stage2-v1",
+          error: {
+            code: "REVISION_CONFLICT",
+            retryable: false,
+            requestId: "synthetic-frozen-collecting",
+          },
+        },
+        { status: 409 },
+      );
+    throw Error(`Unexpected synthetic route ${path}`);
+  };
+  const frozen = new BackgroundIntakeStore(owner, "synthetic-csrf", () => {});
+  frozen.continuationWaitMs = 0;
+  frozen.collectingStallMs = 60_000;
+  frozen.now = () => clock;
+  frozen.activate();
+  frozen.start({
+    file: source,
+    courseId: course,
+    generateExercises: true,
+  });
+  await until(() => parseReads >= 1);
+  clock += 60_000;
+  await until(() => frozen.getSnapshot().entries[0].phase === "interrupted");
+  const stopped = parseReads;
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(parseReads, stopped);
+  frozen.deactivate();
+});
+
+test("network error during parse wait stops requests for this operation", async (t) => {
+  environment(t);
+  globalThis.pdfContinuation = true;
+  const source = file("synthetic.pdf");
+  const digest = Array.from(
+    new Uint8Array(
+      await crypto.subtle.digest("SHA-256", await source.arrayBuffer()),
+    ),
+    (value) => value.toString(16).padStart(2, "0"),
+  ).join("");
+  const revision = crypto.randomUUID();
+  let parent,
+    parseReads = 0;
+  globalThis.fetch = async (url, init) => {
+    const path = String(url);
+    if (path.endsWith("/intake/upload")) {
+      parent = init.body.get("operationId");
+      return response(intakeA);
+    }
+    if (path.includes("/intake/visual-progress?")) {
+      parseReads++;
+      if (parseReads > 1) throw new TypeError("synthetic disconnect");
+      return Response.json({
+        contractVersion: "unnc-stage2-v1",
+        intakeId: intakeA,
+        revision,
+        uploadOperationId: parent,
+        originalSha256: digest,
+        state: "parsing",
+        stagedThrough: 8,
+        parsedPages: 1,
+        totalPages: 450,
+        resumable: false,
+      });
+    }
+    throw Error(`Unexpected synthetic route ${path}`);
+  };
+  const store = new BackgroundIntakeStore(owner, "synthetic-csrf", () => {});
+  store.continuationWaitMs = 0;
+  store.activate();
+  store.start({
+    file: source,
+    courseId: course,
+    generateExercises: true,
+  });
+  await until(() => store.getSnapshot().entries[0].phase === "interrupted");
+  const stopped = parseReads;
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(parseReads, stopped);
   store.deactivate();
 });
 

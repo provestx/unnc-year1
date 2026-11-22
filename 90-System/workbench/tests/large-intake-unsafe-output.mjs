@@ -193,6 +193,36 @@ test("client visual continuation while text parse is running stays on parse, not
   assert.equal(item.stage, "parse");
   assert.deepEqual(item.parseProgress, { parsedPages: 256, totalPages: 450 });
   assert.deepEqual(item.visualProgress, { preparedPages: 8, totalPages: 450 });
+  const leased = structuredClone(record);
+  leased.autoProcess.lease = {
+    token: id,
+    until: "2099-01-01T00:00:00.000Z",
+  };
+  const progress = api.visualContinuationProgress(leased);
+  assert.equal(progress.state, "parsing");
+  assert.equal(progress.parsedPages, 256);
+  assert.equal(progress.stagedThrough, 8);
+  assert.equal(progress.totalPages, 450);
+  assert.equal(api.incompleteVisualCollection(leased), true);
+  assert.equal(api.clientVisualHandoffReady(leased), false);
+  const handoff = structuredClone(record);
+  handoff.status.state = "awaiting_confirmation";
+  handoff.autoProcess.state = "queued";
+  handoff.autoProcess.lease = null;
+  assert.equal(api.clientVisualHandoffReady(handoff), true);
+  assert.equal(api.visualContinuationProgress(handoff).state, "collecting");
+  const large = structuredClone(record);
+  delete large.visualPreparation;
+  large.largePdfPreparation = {
+    state: "collecting",
+    images: Array.from({ length: 12 }, (_, index) => ({ page: index + 1 })),
+  };
+  const largeProgress = api.visualContinuationProgress(large);
+  assert.equal(largeProgress.state, "parsing");
+  assert.equal(largeProgress.stagedThrough, 12);
+  assert.equal(largeProgress.parsedPages, 256);
+  assert.equal(api.incompleteVisualCollection(large), true);
+  assert.equal(api.clientVisualHandoffReady(large), false);
 });
 
 test("scan receive copy that claimed no recognition is gated on generateExercises false", () => {
