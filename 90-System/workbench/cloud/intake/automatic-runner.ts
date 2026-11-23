@@ -370,8 +370,19 @@ async function runOneAutomaticUpload(
           : stage === "parse"
             ? PARSE_MIN_WORK_WINDOW_MS
             : SECONDARY_MIN_WORK_WINDOW_MS;
-      if (!secondaryHasWorkWindow(runner, Date.now(), minWindow)) break;
-      if (stage !== "parse" && waitingForPageCollection(record)) break;
+      if (!secondaryHasWorkWindow(runner, Date.now(), minWindow)) {
+        if (
+          holdsLease(record) &&
+          stage !== "parse" &&
+          waitingForPageCollection(record)
+        )
+          await finish(record, "queued");
+        break;
+      }
+      if (stage !== "parse" && waitingForPageCollection(record)) {
+        if (holdsLease(record)) await finish(record, "queued");
+        break;
+      }
       let claimed: IntakeRecord | null;
       if (holdsLease(record)) {
         claimed = structuredClone(record);

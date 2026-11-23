@@ -180,16 +180,28 @@ export function intakeRecordFacts(record: IntakeRecord) {
           // The legacy coverage DTO can represent at most eight. Once all
           // continuation images are durably staged, null avoids falsely
           // claiming that only the first eight were supplied.
-          visualPagesProvided:
-            record.visualPreparation?.state === "ready" ||
-            (record.largePdfPreparation?.state === "ready" &&
+          visualPagesProvided: (() => {
+            if (record.visualPreparation?.state === "ready") return null;
+            if (
+              record.largePdfPreparation?.state === "ready" &&
               Array.isArray(record.largePdfPreparation.images) &&
               record.largePdfPreparation.images.length === document.unitCount &&
               record.largePdfPreparation.images.every(
                 (image, index) => image.page === index + 1,
-              ))
-              ? null
-              : (document.visualPageCount ?? null),
+              )
+            )
+              return null;
+            const prepared = record.largePdfPreparation
+              ? record.largePdfPreparation.images.length
+              : record.visualPreparation?.state === "collecting" &&
+                  Array.isArray(record.visualPreparation.images)
+                ? 8 + record.visualPreparation.images.length
+                : null;
+            if (prepared === null || prepared < 1)
+              return document.visualPageCount ?? null;
+            if (prepared >= document.unitCount || prepared > 8) return null;
+            return prepared;
+          })(),
         }
       : undefined;
   return {
@@ -251,10 +263,13 @@ export function clientVisualHandoffReady(record: IntakeRecord): boolean {
   const job = record.status.modelJob;
   return (
     record.visualPreparation?.state === "collecting" &&
-    ["parsing", "awaiting_confirmation"].includes(record.status.state) &&
+    record.status.state === "awaiting_confirmation" &&
+    !record.workDeadline &&
     intent?.lease == null &&
     ["queued", "processing"].includes(intent?.state ?? "") &&
-    (!job || job.state === "queued")
+    job?.state === "queued" &&
+    job.revision === record.status.revision &&
+    job.attempt === record.status.attempt
   );
 }
 

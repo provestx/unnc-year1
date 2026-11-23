@@ -135,10 +135,22 @@ const schemaIssues = [
 ] as const;
 export type ModelOutputSchemaIssue = (typeof schemaIssues)[number];
 type SchemaIssue = ModelOutputSchemaIssue;
+const visualPagesReceived = [
+  "missing",
+  "null",
+  "string",
+  "object",
+  "number",
+  "boolean",
+  "array",
+  "other",
+] as const;
+export type VisualPagesReceived = (typeof visualPagesReceived)[number];
 export type ModelOutputDiagnostic = Readonly<{
   reason: ModelOutputReason;
   schemaPath?: SchemaPath;
   schemaIssue?: SchemaIssue;
+  received?: VisualPagesReceived;
 }>;
 // Provenance is in memory only. An error's arbitrary keys/getters/messages can
 // never become diagnostics or escape through the public error response.
@@ -146,8 +158,15 @@ const diagnostics = new WeakMap<object, ModelOutputDiagnostic>();
 export function registerModelOutputDiagnostic<T extends object>(
   error: T,
   reason: ModelOutputReason,
-  schema?: { schemaPath: string; schemaIssue: string },
+  schema?: {
+    schemaPath: string;
+    schemaIssue: string;
+    received?: string;
+  },
 ): T {
+  const received = visualPagesReceived.find(
+    (allowed) => allowed === schema?.received,
+  );
   diagnostics.set(
     error,
     Object.freeze({
@@ -161,6 +180,7 @@ export function registerModelOutputDiagnostic<T extends object>(
             schemaIssue:
               schemaIssues.find((allowed) => allowed === schema.schemaIssue) ??
               "other",
+            ...(received ? { received } : {}),
           }
         : {}),
     }),
@@ -186,7 +206,11 @@ export function modelOutputDiagnostic(
 }
 export function unsafeModelSchema(
   reason: "business_schema" | "visual_schema",
-  issues: readonly { code: string; path: (string | number)[] }[],
+  issues: readonly {
+    code: string;
+    path: (string | number)[];
+    received?: unknown;
+  }[],
   error: Error = new IntakeError("UNSAFE_OUTPUT"),
 ): never {
   const issue = issues[0];
@@ -204,10 +228,25 @@ export function unsafeModelSchema(
     too_big: "bounds",
     unrecognized_keys: "extra_fields",
   };
+  const schemaIssue = Object.hasOwn(kinds, issue?.code ?? "")
+    ? kinds[issue.code]
+    : "other";
+  const received =
+    schemaPath === "visualPages" && schemaIssue === "type"
+      ? issue?.received === "undefined"
+        ? "missing"
+        : issue?.received === "null" ||
+            issue?.received === "string" ||
+            issue?.received === "object" ||
+            issue?.received === "number" ||
+            issue?.received === "boolean" ||
+            issue?.received === "array"
+          ? issue.received
+          : "other"
+      : undefined;
   throw registerModelOutputDiagnostic(error, reason, {
     schemaPath,
-    schemaIssue: Object.hasOwn(kinds, issue?.code ?? "")
-      ? kinds[issue.code]
-      : "other",
+    schemaIssue,
+    ...(received ? { received } : {}),
   });
 }

@@ -1231,3 +1231,161 @@ test("runner parks largePdf collecting the same as visual and continues after re
   );
 });
 
+test("mid-parse visual handoff is reachable and does not declare collecting until POST can accept it", async (t) => {
+  const f = await setup(t, { parseTimeoutMs: 120000 });
+  const png = Uint8Array.from(
+    Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC",
+      "base64",
+    ),
+  );
+  const form = new FormData();
+  form.set("contractVersion", "unnc-stage2-v1");
+  form.set("operationId", crypto.randomUUID());
+  form.set("filename", "synthetic.pdf");
+  form.set("file", new Blob([textPdf()]), "synthetic.pdf");
+  form.set("processingMode", "automatic");
+  form.set("courseId", COURSE_ID);
+  form.set("generateExercises", "true");
+  form.set("visualContinuation", "true");
+  for (let page = 1; page <= 8; page++)
+    form.set(`image${page}`, new Blob([png], { type: "image/png" }), `p${page}.png`);
+  const uploadedResponse = await f.call(ALICE, "/intake/upload", {
+    method: "POST",
+    form,
+  });
+  assert.equal(uploadedResponse.status, 200, await uploadedResponse.clone().text());
+  const uploaded = await uploadedResponse.json();
+  let allowRest = false;
+  const service = new f.api.IntakeService({
+    repository: f.repository,
+    storage: f.storage,
+    parser: {
+      async parse(_bytes, _filename, options) {
+        const first = options?.pageRange?.first ?? 1;
+        const last = options?.pageRange?.last ?? first;
+        if (!allowRest && first > 256)
+          throw new f.api.IntakeError("UNAVAILABLE", 503, true, "parser_timeout");
+        const end = allowRest ? last : Math.min(last, 256);
+        return {
+          mediaType: "application/pdf",
+          sourceUnit: "page",
+          pageCount: 450,
+          pages: Array.from({ length: end - first + 1 }, (_, index) => ({
+            page: first + index,
+            text: "layer",
+            unit: "page",
+          })),
+        };
+      },
+    },
+    provider: { mode: "synthetic", provider: "deepseek" },
+    validator: f.api.draftValidator,
+    tasks: {},
+    autoDraft: true,
+    requestDrivenIntake: true,
+    parseTimeoutMs: 120000,
+  });
+  const runner = await f.api.acquireAutomaticRunner(f.DB);
+  assert.ok(runner);
+  const claimed = f.api.automaticClaim(
+    await f.repository.load(uploaded.intakeId),
+    new Date(),
+    false,
+    runner.until,
+  );
+  claimed.autoProcess.lease.runnerToken = runner.token;
+  await f.persist(claimed);
+  await service.parseAutomatic(
+    await f.api.authorizeAutomaticIntake(f.repository, claimed),
+    claimed,
+  );
+  const checkpoint = await f.repository.load(uploaded.intakeId);
+  assert.equal(checkpoint.pages.length, 256);
+  assert.equal(checkpoint.textParse.totalPages, 450);
+  assert.equal(checkpoint.status.state, "parsing");
+  assert.equal(checkpoint.status.modelJob, undefined);
+  assert.equal(checkpoint.visualPreparation.state, "collecting");
+  checkpoint.autoProcess.lease = null;
+  checkpoint.autoProcess.state = "queued";
+  checkpoint.workDeadline = null;
+  await f.persist(checkpoint);
+  const principal = actorPrincipal(checkpoint);
+  const progress = await service.visualProgress(principal, uploaded.intakeId);
+  assert.equal(progress.state, "parsing");
+  assert.equal(progress.parsedPages, 256);
+  assert.equal(progress.totalPages, 450);
+  const beforePages = checkpoint.pages.length;
+  await assert.rejects(
+    () =>
+      service.stageVisualContinuation(principal, {
+        contractVersion: "unnc-stage2-v1",
+        operationId: crypto.randomUUID(),
+        intakeId: uploaded.intakeId,
+        expectedRevision: checkpoint.status.revision,
+        firstPage: 9,
+        images: Array.from({ length: 8 }, () => png),
+      }),
+    (error) => error.status === 409,
+  );
+  const held = await f.repository.load(uploaded.intakeId);
+  assert.equal(held.pages.length, beforePages);
+  assert.equal(held.status.state, "parsing");
+  await assert.rejects(
+    () =>
+      service.draft(principal, {
+        contractVersion: "unnc-stage2-v1",
+        operationId: crypto.randomUUID(),
+        intakeId: uploaded.intakeId,
+        expectedRevision: held.status.revision,
+      }),
+    (error) => error.code === "UNAVAILABLE",
+  );
+  allowRest = true;
+  const again = f.api.automaticClaim(
+    await f.repository.load(uploaded.intakeId),
+    new Date(),
+    false,
+    runner.until,
+  );
+  again.autoProcess.lease.runnerToken = runner.token;
+  await f.persist(again);
+  await service.parseAutomatic(
+    await f.api.authorizeAutomaticIntake(f.repository, again),
+    again,
+  );
+  const parsed = await f.repository.load(uploaded.intakeId);
+  assert.equal(parsed.pages.length, 450);
+  assert.equal(parsed.status.modelJob?.state, "queued");
+  parsed.autoProcess.lease = null;
+  parsed.autoProcess.state = "queued";
+  parsed.workDeadline = null;
+  await f.persist(parsed);
+  const ready = await service.visualProgress(principal, uploaded.intakeId);
+  assert.equal(ready.state, "collecting");
+  assert.equal(ready.parsedPages, 450);
+  const staged = await service.stageVisualContinuation(principal, {
+    contractVersion: "unnc-stage2-v1",
+    operationId: crypto.randomUUID(),
+    intakeId: uploaded.intakeId,
+    expectedRevision: parsed.status.revision,
+    firstPage: 9,
+    images: Array.from({ length: 8 }, () => png),
+  });
+  assert.equal(staged.state, "awaiting_confirmation");
+  const saved = await f.repository.load(uploaded.intakeId);
+  assert.equal(saved.pages.length, 450);
+  assert.equal(saved.visualPreparation.images.length, 8);
+  assert.equal(saved.visualPreparation.state, "collecting");
+  await assert.rejects(
+    () =>
+      service.draft(principal, {
+        contractVersion: "unnc-stage2-v1",
+        operationId: crypto.randomUUID(),
+        intakeId: uploaded.intakeId,
+        expectedRevision: saved.status.revision,
+      }),
+    (error) => error.code === "UNAVAILABLE",
+  );
+});
+

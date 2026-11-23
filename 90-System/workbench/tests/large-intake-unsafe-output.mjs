@@ -172,6 +172,7 @@ test("client visual continuation while text parse is running stays on parse, not
       state: "awaiting_confirmation",
       intakeId: "3d2e1e83-8204-4bb2-b10f-769499f6537b",
       revision: "r2",
+      attempt: 1,
       failure: null,
       modelJob: {
         operationId: id,
@@ -223,6 +224,72 @@ test("client visual continuation while text parse is running stays on parse, not
   assert.equal(largeProgress.parsedPages, 256);
   assert.equal(api.incompleteVisualCollection(large), true);
   assert.equal(api.clientVisualHandoffReady(large), false);
+  const idle = structuredClone(record);
+  idle.status.state = "parsing";
+  delete idle.status.modelJob;
+  idle.autoProcess.state = "processing";
+  idle.autoProcess.lease = null;
+  assert.equal(api.clientVisualHandoffReady(idle), false);
+  assert.equal(api.visualContinuationProgress(idle).state, "parsing");
+  assert.equal(api.visualContinuationProgress(idle).parsedPages, 256);
+});
+
+test("complete text coverage reports staged screenshots instead of the initial eight", () => {
+  const id = "22222222-2222-4222-8222-222222222222";
+  const hash = "c".repeat(64);
+  const stamp = "2026-11-22T00:36:59.000Z";
+  const record = {
+    ownerId: id,
+    filename: "text-450.pdf",
+    uploadedAt: stamp,
+    touchedAt: stamp,
+    original: { ownerId: id, serverSha256: hash },
+    parsedRevision: id,
+    status: {
+      state: "awaiting_confirmation",
+      intakeId: "3d2e1e83-8204-4bb2-b10f-769499f6537b",
+      revision: id,
+      document: {
+        mediaType: "application/pdf",
+        sourceUnit: "page",
+        unitCount: 450,
+        visualPageCount: 8,
+      },
+    },
+    pages: Array.from({ length: 450 }, (_, index) => ({
+      page: index + 1,
+      text: "layer",
+    })),
+    textParse: { version: 1, originalSha256: hash, totalPages: 450, emptyPages: 0 },
+    visualPreparation: {
+      version: 1,
+      state: "collecting",
+      images: [],
+    },
+  };
+  const eight = api.intakeRecordFacts(record);
+  assert.equal(eight.coverage.visualPagesProvided, 8);
+  assert.deepEqual(eight.visualProgress, { preparedPages: 8, totalPages: 450 });
+  const continued = structuredClone(record);
+  continued.visualPreparation.images = Array.from({ length: 40 }, (_, index) => ({
+    page: index + 9,
+  }));
+  const forty = api.intakeRecordFacts(continued);
+  assert.equal(forty.coverage.visualPagesProvided, null);
+  assert.deepEqual(forty.visualProgress, { preparedPages: 48, totalPages: 450 });
+  const ready = structuredClone(record);
+  ready.visualPreparation.state = "ready";
+  ready.status.document.visualPageCount = 8;
+  const finished = api.intakeRecordFacts(ready);
+  assert.equal(finished.coverage.visualPagesProvided, null);
+  assert.equal(finished.visualProgress, undefined);
+  const legacy = structuredClone(record);
+  delete legacy.visualPreparation;
+  delete legacy.status.document.visualPageCount;
+  delete legacy.parsedRevision;
+  legacy.pages = legacy.pages.slice(0, 256);
+  const missing = api.intakeRecordFacts(legacy);
+  assert.equal(missing.coverage, undefined);
 });
 
 test("scan receive copy that claimed no recognition is gated on generateExercises false", () => {

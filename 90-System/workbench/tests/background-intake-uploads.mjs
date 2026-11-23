@@ -172,7 +172,10 @@ function environment(t) {
     getItem: (key) => storage.get(key) ?? null,
     setItem: (key, value) => storage.set(key, value),
   };
-  t.after(() => {
+  t.after(async () => {
+    for (let turn = 0; turn < 20; turn++)
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    storage.clear();
     for (const [key, value] of Object.entries(original)) {
       if (value === undefined) delete globalThis[key];
       else globalThis[key] = value;
@@ -1822,6 +1825,68 @@ test("network error during parse wait stops requests for this operation", async 
   const stopped = parseReads;
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(parseReads, stopped);
+  store.deactivate();
+});
+
+test("reselecting the same intake does not upload again or replace the parse checkpoint", async (t) => {
+  environment(t);
+  globalThis.pdfContinuation = true;
+  const source = file("synthetic.pdf");
+  const digest = Array.from(
+    new Uint8Array(
+      await crypto.subtle.digest("SHA-256", await source.arrayBuffer()),
+    ),
+    (value) => value.toString(16).padStart(2, "0"),
+  ).join("");
+  let parent,
+    uploads = 0,
+    seenParsed = null;
+  const revision = crypto.randomUUID();
+  globalThis.fetch = async (url, init) => {
+    const path = String(url);
+    if (path.endsWith("/intake/upload")) {
+      uploads++;
+      parent = init.body.get("operationId");
+      return response(intakeA);
+    }
+    if (path.includes("/intake/visual-progress?")) {
+      seenParsed = 256;
+      return Response.json({
+        contractVersion: "unnc-stage2-v1",
+        intakeId: intakeA,
+        revision,
+        uploadOperationId: parent,
+        originalSha256: digest,
+        state: "parsing",
+        stagedThrough: 8,
+        parsedPages: 256,
+        totalPages: 450,
+        resumable: false,
+      });
+    }
+    if (path.endsWith("/intake/visual-batch"))
+      throw Error("parsing progress must not post a screenshot batch");
+    throw Error(`Unexpected synthetic route ${path}`);
+  };
+  const store = new BackgroundIntakeStore(owner, "synthetic-csrf", () => {});
+  store.continuationWaitMs = 0;
+  store.collectingStallMs = 120_000;
+  store.activate();
+  const localId = store.start({
+    file: source,
+    courseId: course,
+    generateExercises: true,
+  });
+  await until(() => uploads === 1 && seenParsed === 256);
+  store.deactivate();
+  assert.equal(store.get(localId).continuationPending, true);
+  store.activate();
+  store.retry(localId, source);
+  await until(() => seenParsed === 256 && uploads === 1);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(uploads, 1);
+  assert.equal(seenParsed, 256);
+  assert.equal(store.get(localId).intakeId, intakeA);
   store.deactivate();
 });
 

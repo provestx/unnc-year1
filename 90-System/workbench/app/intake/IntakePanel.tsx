@@ -6,8 +6,8 @@ import { ReviewReasons } from "./ReviewReasons";
 import { useBackgroundIntakeUploads } from "../../hooks/use-background-intake-uploads";
 import { useFirstPracticePublisher } from "../account/first-practice-state";
 import { intakeReviewReasons } from "../../lib/intake/review";
-import { intakeCoverageMessage } from "../../lib/intake/coverage";
-import { queueParseProgressNote } from "../../lib/intake/queue-presentation";
+import { intakeScreenshotNotice } from "../../lib/intake/coverage";
+import { intakeCollectionHeadline } from "../../lib/intake/queue-presentation";
 import { describeIntakeFailure } from "../../lib/intake/failure-diagnostic";
 import { createPortal } from "react-dom";
 import { ArchivedIntakeDetails } from "./ArchivedIntakeDetails";
@@ -384,21 +384,29 @@ function OwnedIntakePanel({
   const [pdfOriginalOnlyNotice, setPdfOriginalOnlyNotice] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const status = session.current;
-  // Older status responses may provide PDF image counts without negotiated
-  // coverage. They establish what was supplied, not what the model understood.
   const statusDocument = status?.document;
-  const fallbackCoverage =
-    statusDocument?.mediaType === "application/pdf" &&
-    statusDocument.unitCount &&
-    statusDocument.visualPageCount
+  const mergedParse =
+    status?.parseProgress || storedSummary?.parseProgress
       ? {
-          totalPages: statusDocument.unitCount,
-          textLayerEmptyPages: null,
-          visualPagesProvided: statusDocument.visualPageCount,
+          parsedPages: Math.max(
+            status?.parseProgress?.parsedPages ?? 0,
+            storedSummary?.parseProgress?.parsedPages ?? 0,
+          ),
+          totalPages:
+            status?.parseProgress?.totalPages ??
+            storedSummary?.parseProgress?.totalPages ??
+            1,
         }
-      : undefined;
-  const coverageMessage = intakeCoverageMessage(
-    status?.coverage ?? fallbackCoverage,
+      : null;
+  const collectionHeadline = intakeCollectionHeadline({
+    parseProgress: mergedParse,
+    visualProgress: status?.visualProgress,
+  });
+  const coverageMessage = intakeScreenshotNotice(
+    {
+      coverage: status?.coverage,
+      visualProgress: status?.visualProgress,
+    },
     storedSummary?.generateExercises,
   );
   const draft = session.editedDraft;
@@ -1653,25 +1661,14 @@ function OwnedIntakePanel({
           <span className="intake-state" role="status">
             {session.receipt
               ? stateLabels.committed
-              : status.modelJob?.state === "queued"
-                ? "草稿等待处理"
-                : status.modelJob?.state === "running"
-                  ? "正在整理草稿"
-                  : status.modelJob?.state === "unknown"
-                    ? "处理异常，结果待确认"
-                    : (status.parseProgress ?? storedSummary?.parseProgress) &&
-                        (status.state === "parsing" ||
-                          storedSummary?.state === "queued" ||
-                          storedSummary?.state === "processing")
-                      ? queueParseProgressNote(
-                          Math.max(
-                            status.parseProgress?.parsedPages ?? 0,
-                            storedSummary?.parseProgress?.parsedPages ?? 0,
-                          ),
-                          status.parseProgress?.totalPages ??
-                            storedSummary?.parseProgress?.totalPages ??
-                            1,
-                        )
+              : collectionHeadline
+                ? collectionHeadline
+                : status.modelJob?.state === "queued"
+                  ? "草稿等待处理"
+                  : status.modelJob?.state === "running"
+                    ? "正在整理草稿"
+                    : status.modelJob?.state === "unknown"
+                      ? "处理异常，结果待确认"
                       : stateLabels[status.state]}
           </span>
         )}
