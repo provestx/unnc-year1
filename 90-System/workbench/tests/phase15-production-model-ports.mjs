@@ -4943,3 +4943,240 @@ test("D1: markup in a 120-page scan OCR page is rejected and stores no draft", a
   assert.equal(diagnostic.failureDiagnostic.validationStage, "business");
   assert.equal(diagnostic.result.code, "UNSAFE_OUTPUT");
 });
+
+async function exhaustSiteCny(f) {
+  await f.DB.prepare(
+    "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,charged_cost_micros,state) VALUES(?,date('now','+8 hours'),?,'upload',?,0,100000000,100000000,'settled')",
+  )
+    .bind(crypto.randomUUID(), `native:${ALICE}`, "c".repeat(64))
+    .run();
+}
+
+async function runtimeUsage(f) {
+  const { results } = await f.DB.prepare(
+    "SELECT state,reserved_cost_micros,charged_cost_micros FROM ai_daily_usage WHERE budget_binding IS NOT NULL AND state!='imported' ORDER BY reserved_at",
+  ).all();
+  return results.map((row) => ({
+    state: row.state,
+    reservedCostMicros: row.reserved_cost_micros,
+    chargedCostMicros: row.charged_cost_micros,
+  }));
+}
+
+function jpegMarker() {
+  return Uint8Array.from([
+    255, 216, 255, 192, 0, 11, 8, 0, 1, 0, 1, 1, 1, 17, 0, 255, 218, 0, 8, 1, 1,
+    0, 0, 63, 0, 1, 255, 217,
+  ]);
+}
+
+test("D1: configured ports send and settle after exhausted CNY and a quote above 1e6", async (t) => {
+  const f = await setup(t);
+  await exhaustSiteCny(f);
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = f.options.fetch;
+  t.after(() => {
+    globalThis.fetch = oldFetch;
+  });
+  const pair = await f.api.createConfiguredProductionModelDomainPorts(f.env, {
+    identity: f.options.identity,
+    materials: f.options.materials,
+  });
+  const text = await f.input();
+  const first = await pair.draftProvider.classify(text);
+  assert.equal(first.tasks[0].title, "Review the synthetic source");
+  assert.equal(f.sends(), 1);
+  const textRow = (await runtimeUsage(f)).at(-1);
+  assert.equal(textRow.state, "settled");
+  assert.equal(textRow.reservedCostMicros, 1_000_000);
+  assert.ok(textRow.chargedCostMicros > 0);
+  assert.ok(textRow.chargedCostMicros < 1_000_000);
+  const input = await f.input();
+  const marker = jpegMarker();
+  const bytes = new Uint8Array(600000);
+  bytes.set(marker.subarray(0, marker.length - 2));
+  bytes.set([255, 217], bytes.length - 2);
+  const hash = Buffer.from(
+    await crypto.subtle.digest("SHA-256", bytes),
+  ).toString("hex");
+  const document = {
+    mediaType: "image/jpeg",
+    sourceUnit: "image",
+    unitCount: 1,
+  };
+  input.document = document;
+  input.extractedPages = [{ page: 1, unit: "image", text: "" }];
+  await f.alter(input, (r) => {
+    r.filename = "synthetic.jpeg";
+    r.byteLength = bytes.length;
+    r.original.serverSha256 = hash;
+    r.pages = input.extractedPages;
+    r.status.document = document;
+    r.status.receipt.serverSha256 = hash;
+    r.status.receipt.byteLength = bytes.length;
+  });
+  const record = JSON.parse(
+    (
+      await f.DB.prepare(
+        "SELECT payload FROM material_intakes WHERE intake_id=?",
+      )
+        .bind(input.intakeId)
+        .first()
+    ).payload,
+  );
+  const original = JSON.parse(
+    (
+      await f.DB.prepare(
+        "SELECT payload FROM material_originals WHERE original_id=?",
+      )
+        .bind(record.original.originalId)
+        .first()
+    ).payload,
+  );
+  original.original = record.original;
+  original.mediaType = "image/jpeg";
+  await f.run(
+    "UPDATE material_originals SET payload=? WHERE original_id=?",
+    JSON.stringify(original),
+    record.original.originalId,
+  );
+  const env = {
+    ...f.env,
+    MATERIAL_ORIGINALS: {
+      async get(key) {
+        assert.equal(key, record.original.privateStorageKey);
+        return {
+          size: bytes.length,
+          async arrayBuffer() {
+            return bytes.slice().buffer;
+          },
+        };
+      },
+    },
+  };
+  const visualPages = [
+    { page: 1, unit: "image", text: "Synthetic recognized text." },
+  ];
+  const value = draft({ ...input, extractedPages: visualPages });
+  value.classification.evidence.forEach((e) => (e.unit = "image"));
+  value.tasks.forEach((task) =>
+    task.evidence.forEach((e) => (e.unit = "image")),
+  );
+  let visualSends = 0;
+  const visualFetch = async (url, init) => {
+    visualSends++;
+    const wire = JSON.parse(init.body);
+    assert.equal(
+      wire.messages[1].content[1].image_url.url.startsWith(
+        "data:image/jpeg;base64,",
+      ),
+      true,
+    );
+    return Response.json({
+      model: "deepseek-flash",
+      choices: [
+        {
+          finish_reason: "stop",
+          message: {
+            role: "assistant",
+            content: JSON.stringify({ visualPages, draft: value }),
+          },
+        },
+      ],
+      usage: {
+        prompt_tokens: 1000,
+        completion_tokens: 10,
+        total_tokens: 1010,
+      },
+    });
+  };
+  globalThis.fetch = visualFetch;
+  const visualPair = await f.api.createConfiguredProductionModelDomainPorts(
+    env,
+    {
+      identity: f.options.identity,
+      materials: f.options.materials,
+    },
+  );
+  assert.deepEqual(await visualPair.draftProvider.classify(input), {
+    visualPages,
+    draft: value,
+  });
+  assert.equal(visualSends, 1);
+  const visualRow = (await runtimeUsage(f)).at(-1);
+  assert.equal(visualRow.state, "settled");
+  assert.equal(visualRow.reservedCostMicros, 1_000_000);
+  assert.ok(visualRow.chargedCostMicros > 0);
+  assert.ok(visualRow.chargedCostMicros <= visualRow.reservedCostMicros);
+});
+
+test("D1: configured ports classify provider 429 as unknown and empty key as not_sent without a resend loop", async (t) => {
+  const f = await setup(t);
+  await exhaustSiteCny(f);
+  let sends = 0;
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    sends++;
+    return new Response(JSON.stringify({ error: { type: "insufficient_quota" } }), {
+      status: 429,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  t.after(() => {
+    globalThis.fetch = oldFetch;
+  });
+  const limited = await f.api.createConfiguredProductionModelDomainPorts(
+    f.env,
+    {
+      identity: f.options.identity,
+      materials: f.options.materials,
+    },
+  );
+  const quotaInput = await f.input();
+  await assert.rejects(
+    limited.draftProvider.classify(quotaInput),
+    (error) => error.code === "UNAVAILABLE",
+  );
+  assert.equal(sends, 1);
+  await assert.rejects(
+    limited.draftProvider.classify(quotaInput),
+    (error) => error.code === "UNAVAILABLE",
+  );
+  assert.equal(sends, 1);
+  const unknown = (await runtimeUsage(f)).find(
+    (row) => row.state === "unknown",
+  );
+  assert.ok(unknown);
+  const emptyEnv = { ...f.env, GRADER_API_KEY: "" };
+  const closed = await f.api.createConfiguredProductionModelDomainPorts(
+    emptyEnv,
+    {
+      identity: f.options.identity,
+      materials: f.options.materials,
+    },
+  );
+  const missing = await f.input();
+  await assert.rejects(
+    closed.draftProvider.classify(missing),
+    (error) => error.name === "ModelNotSentError",
+  );
+  assert.equal(sends, 1);
+  await assert.rejects(
+    closed.draftProvider.classify(missing),
+    (error) => error.name === "ModelNotSentError",
+  );
+  assert.equal(sends, 1);
+  const notSent = (await runtimeUsage(f)).find(
+    (row) => row.state === "not_sent",
+  );
+  assert.ok(notSent);
+  globalThis.fetch = f.options.fetch;
+  const retry = await f.api.createConfiguredProductionModelDomainPorts(f.env, {
+    identity: f.options.identity,
+    materials: f.options.materials,
+  });
+  const next = await f.input();
+  const result = await retry.draftProvider.classify(next);
+  assert.equal(result.tasks[0].title, "Review the synthetic source");
+  assert.equal(f.sends(), 1);
+});

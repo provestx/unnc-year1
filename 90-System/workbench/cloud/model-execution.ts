@@ -199,6 +199,9 @@ export type ModelExecutionOptions = {
   // time then starts immediately before transport, after the D1 checks finish.
   learningPreflightTimeoutMs?: number;
   budgetStage?: "acceptance" | "standard";
+  // Production runtime records per-call reservedCostMicros for the ledger.
+  // It must not refuse send because the token quote exceeds that record.
+  skipQuoteCostCeiling?: boolean;
 };
 export interface ModelExecutor {
   execute(
@@ -1194,7 +1197,8 @@ function executor(
         !approval ||
         approval.currency !== state.authority.evidence.settlement.currency ||
         approval.approvalId !== APPROVED_PLATFORM_AI_LIMITS.approvalId ||
-        approval.reservedCostMicros < quote.costMicros
+        (!options.skipQuoteCostCeiling &&
+          approval.reservedCostMicros < quote.costMicros)
       )
         return disabled();
       const start: Start = {

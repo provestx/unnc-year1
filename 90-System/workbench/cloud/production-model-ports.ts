@@ -1525,6 +1525,9 @@ export async function createProductionModelDomainPorts(
       intakeTimeoutMs: options.intakeTimeoutMs,
       learningPreflightTimeoutMs: options.learningPreflightTimeoutMs,
       budgetStage: options.budgetStage ?? "acceptance",
+      skipQuoteCostCeiling: Boolean(
+        options.configured || options.managedTemplates,
+      ),
     },
     async revalidatePrepared(request, actor, signal) {
       await activeActor(

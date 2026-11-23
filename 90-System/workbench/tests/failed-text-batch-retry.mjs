@@ -14,7 +14,7 @@ const OLD_ATTEMPT = "ae5ab8fd-842d-44ce-806a-8a80924fee54";
 async function setup(t, runtime) {
   const api = await stage2Api(t, {
     additionalExports:
-      'export {IntakeRepository} from "./cloud/intake/repository.ts";export {IntakeService} from "./cloud/intake/service.ts";export {IntakeError,ModelNotSentError} from "./lib/intake/errors.ts";export {draftValidator} from "./lib/intake/validation.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export * from "./cloud/intake/automatic-processing.ts";export * from "./cloud/access/automatic-intake-authority.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";export {createTextBatchState} from "./cloud/intake/batch-state.ts";export {failedTextBatchRetryQuoteSchema,retryFailedTextBatchSchema} from "./lib/stage2-contracts.ts";export {buildFailedTextBatchRetryConfirm,failedTextBatchRetryCopy} from "./lib/intake/failed-text-batch-retry.ts";',
+      'export {IntakeRepository} from "./cloud/intake/repository.ts";export {IntakeService} from "./cloud/intake/service.ts";export {IntakeError,ModelNotSentError} from "./lib/intake/errors.ts";export {draftValidator} from "./lib/intake/validation.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export * from "./cloud/intake/automatic-processing.ts";export * from "./cloud/access/automatic-intake-authority.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";export {createTextBatchState} from "./cloud/intake/batch-state.ts";export {failedTextBatchRetryQuoteSchema,retryFailedTextBatchSchema} from "./lib/stage2-contracts.ts";export {buildFailedTextBatchRetryConfirm,failedTextBatchRetryCopy,failedTextBatchRetryDialogEvent} from "./lib/intake/failed-text-batch-retry.ts";',
   });
   const f = await runtimeFixture(t, {
     api,
@@ -635,6 +635,61 @@ for (const runtime of ["SQLite", "D1"]) {
     const saved = await loadPayload(f, seeded.uploaded.intakeId);
     assert.equal(saved.textBatches.batches[2].operationId, seeded.b2);
     assert.equal(saved.textBatches.batches[2].state, "complete");
+  });
+
+  test(`${runtime} recover throw leaves no retry grant and cancel/double-click keep one operation id`, async (t) => {
+    const f = await setup(t, runtime);
+    const seeded = await seedFourTextBatches(f);
+    await putSettledValidation(f, seeded.b2, {
+      receipt: { attemptId: OLD_ATTEMPT, output: draftOf("page-3-source") },
+    });
+    const service = serviceWith(f, {
+      provider: "deepseek",
+      mode: "synthetic",
+      async classify() {
+        throw new Error("recover throw must not classify");
+      },
+      async recoverCaptured() {
+        throw new f.api.IntakeError("UNAVAILABLE", 503, true);
+      },
+    });
+    const before = await f.repository.load(seeded.uploaded.intakeId);
+    const quote = await service.failedTextBatchRetryQuote(
+      actor(before),
+      seeded.uploaded.intakeId,
+    );
+    assert.equal(quote.captureRecoverable, true);
+    assert.equal(
+      f.api.failedTextBatchRetryDialogEvent("cancel", quote, crypto.randomUUID()),
+      null,
+    );
+    const operationId = crypto.randomUUID();
+    const first = f.api.failedTextBatchRetryDialogEvent(
+      "confirm",
+      quote,
+      operationId,
+    );
+    const second = f.api.failedTextBatchRetryDialogEvent(
+      "confirm",
+      quote,
+      operationId,
+    );
+    assert.deepEqual(first, second);
+    await assert.rejects(
+      () => confirmOnce(f, service, actor(before), quote, operationId),
+      (error) => error.code === "UNAVAILABLE",
+    );
+    const grantId = `stage2-budget:text-batch-retry-dispatch.${ALICE}.${OLD_ATTEMPT}`;
+    assert.equal(
+      await f.DB.prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+        .bind(grantId)
+        .first(),
+      null,
+    );
+    const saved = await loadPayload(f, seeded.uploaded.intakeId);
+    assert.equal(saved.textBatches.batches[2].operationId, seeded.b2);
+    assert.equal(saved.textBatches.batches[2].state, "pending");
+    assert.equal(saved.status.revision, before.status.revision);
   });
 
   test(`${runtime} enqueue still will not resend reported_unknown and a new failure is not auto-retried`, async (t) => {
