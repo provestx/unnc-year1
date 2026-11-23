@@ -65,10 +65,19 @@ const domains = [
     ["stage2-intake-ai", "e2e-70cd-128p-organize-coverage"],
   ],
   [
+    /^(?:lib\/intake\/parsing\.ts|tests\/fixtures\/pdf-page-kinds\.mjs)$/,
+    ["stage2-intake-parsing", "e2e-thinkpython-mixed-vacuum"],
+  ],
+  [
+    /^(?:cloud\/intake\/(?:service|automatic-processing|repository)\.ts|cloud\/stage2-router\.ts)$/,
+    ["visual-reclassify", "e2e-thinkpython-mixed-vacuum"],
+  ],
+  [
     /^(?:cloud\/(?:stage2-runtime|intake\/automatic-wakeup)\.ts|lib\/intake\/client\.ts)$/,
     [
       "automatic-upload-wakeup",
       "e2e-thinkpython-upload-wake",
+      "visual-reclassify",
       "foreground-intake-client",
       "foreground-intake-runtime",
       "release-smoke-maintenance",

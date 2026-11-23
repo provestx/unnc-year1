@@ -65,6 +65,7 @@ import {
   intakeOperationSchema,
   enqueueIntakeSchema,
   retryFailedTextBatchSchema,
+  visualReclassifySchema,
   regenerateQuestionsSchema,
   uuid,
   type AdminAuditPort,
@@ -1486,6 +1487,13 @@ async function dispatch(
           parsed(intakeOperationSchema, await readJson(request)),
         ),
       );
+    if (path.endsWith("/visual-reclassify"))
+      return json(
+        await requireAdapter(intake.reclassifyVisual)(
+          principal,
+          parsed(visualReclassifySchema, await readJson(request)),
+        ),
+      );
     if (path.endsWith("/confirm")) {
       const receipt = await intake.confirm(
         principal,
@@ -1555,9 +1563,7 @@ async function dispatch(
     if (path.endsWith("/lifecycle")) {
       const input = query(
         url,
-        queryVersion
-          .extend({ preview: z.literal("1").optional() })
-          .strict(),
+        queryVersion.extend({ preview: z.literal("1").optional() }).strict(),
       );
       return json({
         contractVersion: CONTRACT_VERSION,

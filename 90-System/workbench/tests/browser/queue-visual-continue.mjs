@@ -30,6 +30,8 @@ const version = "unnc-stage2-v1";
 const stamp = "2026-10-28T01:56:00.000Z";
 const hits = [];
 let stagedThrough = 8;
+let reclassifyBehavior = "ok";
+let progressReads = 0;
 let browser, server, origin;
 const status = () => ({
   contractVersion: version,
@@ -121,8 +123,75 @@ before(async () => {
         ],
         nextCursor: null,
       });
-    if (url.pathname.endsWith("/intake/visual-progress"))
+    if (url.pathname.endsWith("/intake/visual-progress")) {
+      progressReads += 1;
+      if (reclassifyBehavior === "cancelled" && progressReads > 1) {
+        res.writeHead(404, { "Content-Type": "application/json" });
+        return res.end(
+          JSON.stringify({
+            contractVersion: version,
+            error: {
+              code: "NOT_FOUND",
+              retryable: false,
+              requestId: "cancel-progress",
+            },
+          }),
+        );
+      }
       return json(progress());
+    }
+    if (url.pathname.endsWith("/intake/visual-reclassify")) {
+      const payload = JSON.parse(body.toString("utf8") || "{}");
+      hits[hits.length - 1].originalSha256 = payload.originalSha256;
+      if (payload.originalSha256 !== originalSha256) {
+        res.writeHead(403, { "Content-Type": "application/json" });
+        return res.end(
+          JSON.stringify({ error: { code: "SOURCE_UNAVAILABLE" } }),
+        );
+      }
+      if (reclassifyBehavior === "scan") {
+        res.writeHead(409, { "Content-Type": "application/json" });
+        return res.end(
+          JSON.stringify({
+            contractVersion: version,
+            error: {
+              code: "REVISION_CONFLICT",
+              retryable: false,
+              requestId: "scan-409",
+            },
+          }),
+        );
+      }
+      if (reclassifyBehavior === "stale") {
+        res.writeHead(409, { "Content-Type": "application/json" });
+        return res.end(
+          JSON.stringify({
+            contractVersion: version,
+            error: {
+              code: "REVISION_CONFLICT",
+              retryable: false,
+              requestId: "stale-409",
+              reason: "state-changed",
+            },
+          }),
+        );
+      }
+      if (reclassifyBehavior === "cancelled") {
+        res.writeHead(409, { "Content-Type": "application/json" });
+        return res.end(
+          JSON.stringify({
+            contractVersion: version,
+            error: {
+              code: "REVISION_CONFLICT",
+              retryable: false,
+              requestId: "cancel-409",
+            },
+          }),
+        );
+      }
+      stagedThrough = 9;
+      return json(status());
+    }
     if (url.pathname.endsWith("/intake/visual-batch")) {
       const headers = new Headers();
       for (const [key, value] of Object.entries(req.headers))
@@ -157,7 +226,10 @@ before(async () => {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   origin = "http://127.0.0.1:" + server.address().port;
   browser = await chromium.launch({
-    executablePath: process.env.CHROMIUM_PATH ?? "/usr/bin/chromium",
+    executablePath:
+      process.env.CHROMIUM_PATH ??
+      process.env.CHROMIUM_EXECUTABLE ??
+      "/usr/bin/chromium",
     headless: true,
     args: ["--no-sandbox"],
   });
@@ -168,8 +240,10 @@ after(async () => {
   if (server) await new Promise((resolve) => server.close(resolve));
   fs.rmSync(temp, { recursive: true, force: true });
 });
-async function openQueue() {
+async function openQueue(behavior = "ok") {
   stagedThrough = 8;
+  reclassifyBehavior = behavior;
+  progressReads = 0;
   const context = await browser.newContext();
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
@@ -201,7 +275,7 @@ function apiHits(list) {
 test("matching original continues from page 9 with GET progress and zero upload", async () => {
   const v = await openQueue();
   try {
-    const input = v.row.locator('input[type="file"]');
+    const input = v.row.locator('input[type="file"]').first();
     await input.waitFor({ state: "attached" });
     const batch = v.page.waitForResponse((response) =>
       response.url().includes("/intake/visual-batch"),
@@ -239,7 +313,10 @@ test("cancelling the file chooser sends no visual or upload request", async () =
   const v = await openQueue();
   try {
     const chooser = v.page.waitForEvent("filechooser");
-    await v.row.locator("label.background-upload-reselect").click();
+    await v.row
+      .locator("label.background-upload-reselect")
+      .filter({ hasText: "继续交接扫描页" })
+      .click();
     await (await chooser).setFiles([]);
     await v.page.waitForTimeout(400);
     assert.equal(await v.page.getByRole("alert").count(), 0);
@@ -261,6 +338,7 @@ test("mismatched filename shows the visible error, no pageerror, and zero contin
   try {
     await v.row
       .locator('input[type="file"]')
+      .first()
       .setInputFiles(pdfFile("other.pdf"));
     await v.row
       .getByRole("alert")
@@ -279,6 +357,165 @@ test("mismatched filename shows the visible error, no pageerror, and zero contin
       v.errors.some((message) => /INVALID_INPUT|mismatch/i.test(message)),
       false,
     );
+    assert.deepEqual(v.errors, []);
+  } finally {
+    await v.context.close();
+  }
+});
+
+test("matching original reclassify posts no upload and no visual-batch", async () => {
+  const v = await openQueue();
+  try {
+    const input = v.row.locator("input[data-visual-reclassify]");
+    const done = v.page.waitForResponse((response) =>
+      response.url().includes("/intake/visual-reclassify"),
+    );
+    await input.setInputFiles(pdfFile());
+    await done;
+    await v.page
+      .getByRole("status")
+      .filter({ hasText: "已确认无需扫描页，本条记录继续处理文字。" })
+      .waitFor();
+    const api = apiHits(v.since());
+    assert.equal(
+      api.filter((hit) => hit.path.endsWith("/intake/upload")).length,
+      0,
+    );
+    assert.equal(
+      api.filter((hit) => hit.path.endsWith("/intake/visual-batch")).length,
+      0,
+    );
+    const posts = api.filter((hit) =>
+      hit.path.endsWith("/intake/visual-reclassify"),
+    );
+    assert.equal(posts.length, 1);
+    assert.equal(posts[0].method, "POST");
+    assert.equal(posts[0].originalSha256, originalSha256);
+    assert.deepEqual(v.errors, []);
+  } finally {
+    await v.context.close();
+  }
+});
+
+test("reclassify mismatched filename shows the visible error and zero continue requests", async () => {
+  const v = await openQueue();
+  try {
+    await v.row
+      .locator("input[data-visual-reclassify]")
+      .setInputFiles(pdfFile("other.pdf"));
+    await v.row
+      .getByRole("alert")
+      .filter({
+        hasText: "请选择与该条队列记录内容一致的原文件。不会新建上传。",
+      })
+      .waitFor();
+    const api = apiHits(v.since()).filter(
+      (hit) =>
+        hit.path.endsWith("/intake/visual-progress") ||
+        hit.path.endsWith("/intake/visual-batch") ||
+        hit.path.endsWith("/intake/visual-reclassify") ||
+        hit.path.endsWith("/intake/upload"),
+    );
+    assert.deepEqual(api, []);
+    assert.deepEqual(v.errors, []);
+  } finally {
+    await v.context.close();
+  }
+});
+
+test("reclassify scan 409 keeps the still-need-visual copy and zero upload", async () => {
+  const v = await openQueue("scan");
+  try {
+    await v.row
+      .locator("input[data-visual-reclassify]")
+      .setInputFiles(pdfFile());
+    await v.row
+      .getByRole("alert")
+      .filter({ hasText: "这些页面仍需扫描页交接。不会新建上传。" })
+      .waitFor();
+    const api = apiHits(v.since());
+    assert.equal(
+      api.filter((hit) => hit.path.endsWith("/intake/upload")).length,
+      0,
+    );
+    assert.ok(
+      api.some((hit) => hit.path.endsWith("/intake/visual-reclassify")),
+    );
+    assert.deepEqual(v.errors, []);
+  } finally {
+    await v.context.close();
+  }
+});
+
+test("reclassify revision conflict asks to refresh the queue", async () => {
+  const v = await openQueue("stale");
+  try {
+    await v.row
+      .locator("input[data-visual-reclassify]")
+      .setInputFiles(pdfFile());
+    await v.row
+      .getByRole("alert")
+      .filter({
+        hasText: "记录已更新或已取消，请刷新队列。不会新建上传。",
+      })
+      .waitFor();
+    const api = apiHits(v.since());
+    assert.equal(
+      api.filter((hit) => hit.path.endsWith("/intake/upload")).length,
+      0,
+    );
+    assert.deepEqual(v.errors, []);
+  } finally {
+    await v.context.close();
+  }
+});
+
+test("reclassify after cancelled progress has no upload side effect", async () => {
+  const v = await openQueue("cancelled");
+  try {
+    await v.row
+      .locator("input[data-visual-reclassify]")
+      .setInputFiles(pdfFile());
+    await v.row
+      .getByRole("alert")
+      .filter({
+        hasText: "记录已更新或已取消，请刷新队列。不会新建上传。",
+      })
+      .waitFor();
+    const api = apiHits(v.since());
+    assert.equal(
+      api.filter((hit) => hit.path.endsWith("/intake/upload")).length,
+      0,
+    );
+    assert.equal(
+      api.filter((hit) => hit.path.endsWith("/intake/visual-batch")).length,
+      0,
+    );
+    assert.deepEqual(v.errors, []);
+  } finally {
+    await v.context.close();
+  }
+});
+
+test("cancelling the reclassify chooser sends no visual or upload request", async () => {
+  const v = await openQueue();
+  try {
+    const chooser = v.page.waitForEvent("filechooser");
+    await v.row
+      .locator("label.background-upload-reselect")
+      .filter({ hasText: "确认无需扫描页" })
+      .click();
+    await (await chooser).setFiles([]);
+    await v.page.waitForTimeout(400);
+    assert.equal(await v.page.getByRole("alert").count(), 0);
+    const api = apiHits(v.since()).filter(
+      (hit) =>
+        hit.path.endsWith("/intake/visual-progress") ||
+        hit.path.endsWith("/intake/visual-batch") ||
+        hit.path.endsWith("/intake/visual-reclassify") ||
+        hit.path.endsWith("/intake/upload"),
+    );
+    assert.deepEqual(api, []);
     assert.deepEqual(v.errors, []);
   } finally {
     await v.context.close();

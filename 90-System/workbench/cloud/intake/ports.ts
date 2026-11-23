@@ -35,6 +35,7 @@ export type ParsedDocument = {
     mediaType: "image/jpeg";
   }[];
   hasImageObjects?: boolean;
+  visualEmptyPages?: readonly number[];
 };
 export type ParsePageRange = { first: number; last: number };
 export interface DocumentParser {

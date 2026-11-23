@@ -45,6 +45,7 @@ export type ExtractedDocument = {
   fidelity: readonly string[];
   warnings?: readonly string[];
   pdfAnnotations?: PdfAnnotations;
+  visualEmptyPages?: readonly number[];
   // Text extraction, no annotations, and zero detected scripts are NEVER
   // evidence that private handwriting or flattened notes have been removed.
   cleanliness: "unverified";
@@ -53,10 +54,30 @@ export type ExtractedDocument = {
 type PdfPage = {
   rotate?: number;
   getAnnotations?(options: { intent: "display" }): Promise<unknown>;
+  getOperatorList?(): Promise<{ fnArray?: unknown }>;
   streamTextContent(): ReadableStream<{
     items: readonly PdfTextItem[];
   }>;
 };
+// pdf.js OPS that never draw marks, images or glyphs. Any other fn, including
+// constructPath/stroke/fill/showText/paint*, is visual or uncertain.
+const PDF_VACUUM_OPS = new Set([
+  1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 28, 31, 32, 33, 34, 35, 36, 37, 38, 39,
+  40, 41, 42, 43, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 67, 68, 69,
+  70, 71, 72, 73, 92, 93,
+]);
+export async function pdfEmptyPageNeedsVisual(page: PdfPage): Promise<boolean> {
+  if (typeof page.getOperatorList !== "function") return true;
+  try {
+    const list = await page.getOperatorList();
+    if (!list || !Array.isArray(list.fnArray)) return true;
+    return list.fnArray.some(
+      (fn) => typeof fn !== "number" || !PDF_VACUUM_OPS.has(fn),
+    );
+  } catch {
+    return true;
+  }
+}
 type PdfTextItem = {
   str?: string;
   hasEOL?: boolean;
@@ -971,7 +992,8 @@ export class PdfDocumentParser implements DocumentParser {
         // separate channel; they are not page text or model evidence.
         const pages: ParsedPage[] = [],
           failedPages: number[] = [],
-          uncertainOrderPages: number[] = [];
+          uncertainOrderPages: number[] = [],
+          visualEmptyPages: number[] = [];
         const pdfAnnotations: PdfAnnotations | undefined = this.options
           .extractPdfAnnotations
           ? { version: 1, entries: [], handwritingPages: [], partial: false }
@@ -1131,7 +1153,10 @@ export class PdfDocumentParser implements DocumentParser {
               length += ordered.length - text.length;
               if (length > limits.maxTextChars) throw tooLarge();
             }
-            pages.push({ page, text: (ordered ?? text).trim() });
+            const extracted = (ordered ?? text).trim();
+            pages.push({ page, text: extracted });
+            if (!extracted && (await pdfEmptyPageNeedsVisual(p)))
+              visualEmptyPages.push(page);
           } catch (error) {
             if (error instanceof IntakeError || budget.signal.aborted)
               throw error;
@@ -1140,6 +1165,7 @@ export class PdfDocumentParser implements DocumentParser {
             length = previousLength;
             pages.push({ page, text: "" });
             failedPages.push(page);
+            visualEmptyPages.push(page);
             if (pdfAnnotations) pdfAnnotations.partial = true;
           }
         }
@@ -1165,7 +1191,10 @@ export class PdfDocumentParser implements DocumentParser {
               this.options.mixedPdfProbeRange?.start ?? 0,
               this.options.mixedPdfProbeRange?.end ?? 8,
             )
-            .some((page) => !page.text.trim())
+            .some(
+              (page) =>
+                !page.text.trim() && visualEmptyPages.includes(page.page),
+            )
         )
           await this.options.onMixedPdf(doc, budget.signal);
         const notices: string[] = [];
@@ -1183,6 +1212,7 @@ export class PdfDocumentParser implements DocumentParser {
           mediaType: "application/pdf",
           pages,
           pageCount: doc.numPages,
+          ...(visualEmptyPages.length ? { visualEmptyPages } : {}),
           ...(pdfAnnotations ? { pdfAnnotations } : {}),
           ...(notices.length ? { warnings: notices } : {}),
         };
@@ -3580,6 +3610,9 @@ export function createIntakeDocumentParser(
         ...(document.warnings?.length ? { warnings: document.warnings } : {}),
         ...(document.pdfAnnotations
           ? { pdfAnnotations: document.pdfAnnotations }
+          : {}),
+        ...(document.visualEmptyPages?.length
+          ? { visualEmptyPages: document.visualEmptyPages }
           : {}),
       };
     },
