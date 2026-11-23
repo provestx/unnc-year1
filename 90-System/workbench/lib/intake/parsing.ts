@@ -6,7 +6,7 @@ import type {
   PdfAnnotations,
 } from "../../cloud/intake/ports";
 import { IntakeError } from "./errors";
-import { readPackedCMap } from "./pdfjs-cmaps";
+import { adobeCmapLicense, readPackedCMap } from "./pdfjs-cmaps";
 import { readValidatedLargeOfficeParts } from "../../cloud/intake/large-range-office";
 
 // Technical resource limits, not an AI spending allowance. Callers authenticate
@@ -188,7 +188,11 @@ class PackedBinaryDataFactory {
       throw new Error(
         `Ensure that the \`${spec.kind}\` API parameter is provided.`,
       );
-    if (!/^[A-Za-z0-9._-]+\.bcmap$/.test(spec.filename))
+    if (
+      !adobeCmapLicense.includes("Adobe Systems Incorporated") ||
+      !adobeCmapLicense.includes("Redistributions in binary form") ||
+      !/^[A-Za-z0-9._-]+\.bcmap$/.test(spec.filename)
+    )
       throw new IntakeError("UNAVAILABLE", 503, true, "parser_engine");
     return readPackedCMap(spec.filename.replace(/\.bcmap$/, ""));
   }

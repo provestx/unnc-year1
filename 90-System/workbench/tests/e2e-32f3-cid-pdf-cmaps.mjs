@@ -9,6 +9,7 @@ import { stage2Api } from "./fixtures/stage2-api.mjs";
 import { runtimeFixture, ALICE } from "./fixtures/stage2-runtime-fixture.mjs";
 import { COURSE_ID } from "./fixtures/stage2-dataset.mjs";
 import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
+import { pdfjsCmapsPlugin } from "../build/pdfjs-cmaps-plugin.mjs";
 
 const app = path.resolve(import.meta.dirname, "..");
 const fixturePdf = path.join(
@@ -21,6 +22,7 @@ const require = createRequire(path.join(app, "package.json"));
 const { build } = createRequire(require.resolve("wrangler/package.json"))(
   "esbuild",
 );
+const cmapsPlugin = pdfjsCmapsPlugin();
 await build({
   entryPoints: [path.join(app, "lib/intake/parsing.ts")],
   outfile: path.join(temp, "parsing.mjs"),
@@ -28,7 +30,35 @@ await build({
   platform: "node",
   format: "esm",
   external: ["pdfjs-dist/legacy/build/pdf.mjs"],
+  plugins: [
+    {
+      name: "workbench-pdfjs-cmaps",
+      setup(build) {
+        build.onResolve({ filter: /(^|\/)pdfjs-cmaps(\.ts)?$/ }, (args) => {
+          if (!cmapsPlugin.resolveId(args.path)) return;
+          return {
+            path: "workbench-pdfjs-cmaps",
+            namespace: "workbench-pdfjs-cmaps",
+          };
+        });
+        build.onLoad(
+          { filter: /.*/, namespace: "workbench-pdfjs-cmaps" },
+          () => ({
+            contents: cmapsPlugin.load("\0virtual:workbench-pdfjs-cmaps"),
+            loader: "js",
+          }),
+        );
+      },
+    },
+  ],
 });
+const packed = fs.readFileSync(path.join(temp, "parsing.mjs"), "utf8");
+if (!packed.includes("Adobe Systems Incorporated"))
+  throw Error("packed parser dropped Adobe CMap LICENSE");
+if (!packed.includes("Redistributions in binary form"))
+  throw Error("packed parser dropped Adobe CMap BSD notice");
+if (packed.includes("pdfjs-dist/cmaps/LICENSE"))
+  throw Error("packed parser still reads CMap files from disk");
 const p = await import(pathToFileURL(path.join(temp, "parsing.mjs")));
 const pdfjs = await import(
   pathToFileURL(require.resolve("pdfjs-dist/legacy/build/pdf.mjs"))
