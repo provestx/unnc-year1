@@ -414,8 +414,14 @@ test("a non-array visualPages stays a type failure and a real array does not", a
   assert.equal(Array.isArray(accepted.visualPages), true);
   assert.equal(accepted.visualPages.length, 2);
   assert.equal(accepted.draft.classification.title, "Synthetic physics");
-  assert.equal(api.INTAKE_VISUAL_SYSTEM_PROMPT.startsWith(api.INTAKE_SYSTEM_PROMPT), true);
-  assert.match(api.INTAKE_VISUAL_SYSTEM_PROMPT, /visualPages must be a JSON array/);
+  assert.equal(
+    api.INTAKE_VISUAL_SYSTEM_PROMPT.startsWith(api.INTAKE_SYSTEM_PROMPT),
+    true,
+  );
+  assert.match(
+    api.INTAKE_VISUAL_SYSTEM_PROMPT,
+    /visualPages must be a JSON array/,
+  );
   assert.match(api.INTAKE_VISUAL_SYSTEM_PROMPT, /value of "draft"/);
   assert.equal(api.INTAKE_SYSTEM_PROMPT.includes("visualPages"), false);
   assert.equal(
@@ -427,5 +433,36 @@ test("a non-array visualPages stays a type failure and a real array does not", a
   assert.equal(
     api.INTAKE_NO_EXERCISES_SYSTEM_PROMPT.includes("visualPages"),
     false,
+  );
+});
+
+test("live intake prompts require JSON escapes and a raw line break stays rejected", () => {
+  const secret = "SYNTHETIC_SECRET_EXCERPT";
+  const instruction =
+    "Encode a line break inside a JSON string as \\n, and escape quotation marks and backslashes. Return only that one JSON object, with no Markdown fence, prose, comment, or trailing comma.";
+  for (const prompt of [
+    api.INTAKE_SYSTEM_PROMPT,
+    api.INTAKE_NO_EXERCISES_SYSTEM_PROMPT,
+    api.INTAKE_VISUAL_SYSTEM_PROMPT,
+    api.INTAKE_NO_EXERCISES_VISUAL_SYSTEM_PROMPT,
+  ])
+    assert.ok(prompt.includes(instruction));
+  assert.throws(
+    () => api.parseIntakeModelJson(`{"excerpt":"line\n${secret}"}`),
+    (error) => {
+      assert.equal(error.code, "UNSAFE_OUTPUT");
+      assert.deepEqual(api.modelOutputDiagnostic(error), {
+        reason: "json_invalid_string",
+      });
+      assert.equal(
+        JSON.stringify(api.modelOutputDiagnostic(error)).includes(secret),
+        false,
+      );
+      return true;
+    },
+  );
+  assert.equal(
+    api.parseIntakeModelJson(`{"excerpt":"line\\n${secret}"}`).excerpt,
+    `line\n${secret}`,
   );
 });
