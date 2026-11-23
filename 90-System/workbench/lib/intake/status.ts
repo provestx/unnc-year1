@@ -6,6 +6,7 @@ import {
   sha256,
   uuid,
   intakeDocumentSchema,
+  intakeFailureDiagnosticSchema,
   modelJobSchema,
   type IntakeStatus,
 } from "../stage2-contracts";
@@ -84,6 +85,7 @@ export const intakeStatusSchema = z
       .object({ code: codes, retryable: z.boolean() })
       .strict()
       .nullable(),
+    failureDiagnostic: intakeFailureDiagnosticSchema.optional(),
     retentionUntil: timestamp,
   })
   .strict();

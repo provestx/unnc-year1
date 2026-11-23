@@ -256,6 +256,51 @@ test("not-sent source_characters after unneeded is owner-enqueueable and not aut
     ]),
     "request_bytes",
   );
+  const historic = structuredClone(record.status);
+  delete historic.failureDiagnostic;
+  leftover.failureDiagnostic = undefined;
+  leftover.status.failure = null;
+  leftover.status.failureDiagnostic = undefined;
+  assert.equal(Object.hasOwn(historic, "failureDiagnostic"), false);
+  assert.equal(
+    api.rebuildClassifyEnvelopeRefusal(leftover),
+    "source_characters",
+  );
+  assert.equal(
+    api.currentAllowsEnvelopeParentReplacement(leftover, historic),
+    true,
+  );
+  const otherInvalid = structuredClone(leftover);
+  otherInvalid.pages = [{ page: 1, text: "short" }];
+  otherInvalid.status.document = {
+    ...otherInvalid.status.document,
+    unitCount: 1,
+  };
+  assert.equal(api.rebuildClassifyEnvelopeRefusal(otherInvalid), null);
+  assert.equal(
+    api.currentAllowsEnvelopeParentReplacement(otherInvalid, historic),
+    false,
+  );
+  const malformed = structuredClone(leftover);
+  malformed.pages = [
+    { page: 1, text: "x".repeat(80_000) },
+    { page: 1, text: "x".repeat(80_001) },
+  ];
+  malformed.status.document = {
+    ...malformed.status.document,
+    unitCount: 2,
+  };
+  assert.equal(api.rebuildClassifyEnvelopeRefusal(malformed), null);
+  assert.equal(
+    api.currentAllowsEnvelopeParentReplacement(malformed, historic),
+    false,
+  );
+  const disagreed = structuredClone(historic);
+  disagreed.failureDiagnostic = "request_bytes";
+  assert.equal(
+    api.currentAllowsEnvelopeParentReplacement(leftover, disagreed),
+    false,
+  );
 });
 
 test("UNSAFE_OUTPUT awaiting confirmation is failed for queue and cancel, not a live draft", () => {

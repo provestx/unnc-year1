@@ -6401,11 +6401,13 @@ export class IntakeService implements IntakePort {
         }
       }
       next.status.failure = { code: safe.code, retryable: safe.retryable };
-      if (notSent && (regenerate || safe.failureReason))
+      if (notSent && (regenerate || safe.failureReason)) {
         next.failureDiagnostic = {
           revision: next.status.revision,
           reason: regenerate ? "model_not_sent" : safe.failureReason!,
         };
+        next.status.failureDiagnostic = next.failureDiagnostic.reason;
+      }
       next.status.draft =
         regenerate || safe.code === "USAGE_LIMIT" || notSent
           ? clone(working.status.draft)
@@ -6973,6 +6975,7 @@ export class IntakeService implements IntakePort {
         attempt: next.status.attempt,
       };
       delete next.failureDiagnostic;
+      delete next.status.failureDiagnostic;
     } else if (resumeRecognize && next.status.modelJob) {
       next.status.modelJob = {
         ...next.status.modelJob,
@@ -6980,6 +6983,7 @@ export class IntakeService implements IntakePort {
         revision: next.status.revision,
       };
       delete next.failureDiagnostic;
+      delete next.status.failureDiagnostic;
     }
     next.autoProcess = {
       version: 1,

@@ -28,7 +28,7 @@ const MAX_ENCODED_BYTES = 256_000;
 function apiFor(t) {
   return stage2Api(t, {
     additionalExports:
-      'export {IntakeRepository} from "./cloud/intake/repository.ts";export {IntakeService} from "./cloud/intake/service.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-domain-bridges.ts";export {draftValidator,INTAKE_AI_LIMITS} from "./lib/intake/validation.ts";export {intakeRecordFacts,automaticQueueItem,resumableFailedRecognize,restartableFailedAutomatic,terminalAutomaticParseFailure,notSentClassifyEnvelopeFailure,envelopeNotSentDraftStatus,classifyEnvelopeRefusalFromPages,currentAllowsEnvelopeParentReplacement} from "./cloud/intake/automatic-processing.ts";export {intakeCoverageMessage} from "./lib/intake/coverage.ts";export {intakeFailureDiagnosticMessages} from "./lib/intake/failure-diagnostic.ts";export {readAccountAuthority} from "./cloud/access/grants.ts";',
+      'export {IntakeRepository} from "./cloud/intake/repository.ts";export {IntakeService} from "./cloud/intake/service.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-domain-bridges.ts";export {draftValidator,INTAKE_AI_LIMITS} from "./lib/intake/validation.ts";export {intakeRecordFacts,automaticQueueItem,resumableFailedRecognize,restartableFailedAutomatic,terminalAutomaticParseFailure,notSentClassifyEnvelopeFailure,envelopeNotSentDraftStatus,classifyEnvelopeRefusalFromPages,rebuildClassifyEnvelopeRefusal,provenEnvelopeRefusalReason,currentAllowsEnvelopeParentReplacement} from "./cloud/intake/automatic-processing.ts";export {intakeCoverageMessage} from "./lib/intake/coverage.ts";export {intakeFailureDiagnosticMessages} from "./lib/intake/failure-diagnostic.ts";export {readAccountAuthority} from "./cloud/access/grants.ts";',
   });
 }
 
@@ -401,11 +401,16 @@ test(
       assert.equal(failReceipt.modelJob.state, "failed");
       assert.equal(failReceipt.failure.code, "INVALID_INPUT");
       assert.equal(failReceipt.failure.retryable, false);
+      assert.equal(failReceipt.failureDiagnostic, "source_characters");
+      assert.equal(Object.hasOwn(failReceipt, "failureDiagnostic"), true);
       assert.equal(
-        api.classifyEnvelopeRefusalFromPages(failed.pages),
+        api.rebuildClassifyEnvelopeRefusal(failed),
         "source_characters",
       );
       assert.equal(api.envelopeNotSentDraftStatus(failReceipt), true);
+      const historicReceipt = { ...failReceipt };
+      delete historicReceipt.failureDiagnostic;
+      assert.equal(Object.hasOwn(historicReceipt, "failureDiagnostic"), false);
       assert.equal(api.notSentClassifyEnvelopeFailure(failed), true);
       assert.equal(api.resumableFailedRecognize(failed), false);
       assert.equal(api.restartableFailedAutomatic(failed), false);
@@ -424,6 +429,14 @@ test(
       assert.equal(
         api.currentAllowsEnvelopeParentReplacement(after454, failReceipt),
         true,
+      );
+      assert.equal(
+        api.currentAllowsEnvelopeParentReplacement(after454, historicReceipt),
+        true,
+      );
+      assert.equal(
+        api.provenEnvelopeRefusalReason(after454, historicReceipt),
+        "source_characters",
       );
       const stillStored = await draftOp(f, parentOp);
       assert.equal(stillStored.request_hash, storedFail.request_hash);

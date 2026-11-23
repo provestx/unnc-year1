@@ -17,7 +17,10 @@ import {
 } from "../../lib/stage2-contracts";
 import { intakeReviewReasons } from "../../lib/intake/review";
 import { IntakeError } from "../../lib/intake/errors";
-import { INTAKE_AI_LIMITS } from "../../lib/intake/validation";
+import {
+  INTAKE_AI_LIMITS,
+  validateDraftInput,
+} from "../../lib/intake/validation";
 import type { IntakeRecord } from "./ports";
 import { parallelIntakeRolloutReady } from "./automatic-runner-lease";
 import {
@@ -401,6 +404,70 @@ export function classifyEnvelopeRefusalFromPages(
   return encoded > CLASSIFY_ENVELOPE_BYTES ? "request_bytes" : null;
 }
 
+export function rebuildClassifyEnvelopeRefusal(
+  record: IntakeRecord,
+): "source_characters" | "request_bytes" | null {
+  const job = record.status.modelJob;
+  const document = record.status.document;
+  if (!job?.operationId || !document) return null;
+  const input = {
+    intakeId: record.status.intakeId,
+    extractedPages: record.pages.map((page) => ({
+      page: page.page,
+      text: page.text,
+      ...(page.unit ? { unit: page.unit } : {}),
+    })),
+    document,
+    courses: [],
+    generateExercises: record.autoProcess?.generateExercises ?? true,
+    operationId: job.operationId,
+  };
+  try {
+    validateDraftInput(input);
+  } catch (error) {
+    if (
+      error instanceof IntakeError &&
+      error.code === "INVALID_INPUT" &&
+      (error.failureReason === "source_characters" ||
+        error.failureReason === "request_bytes")
+    )
+      return error.failureReason;
+    return null;
+  }
+  const encoded = new TextEncoder().encode(
+    JSON.stringify({
+      domain: "unnc-intake-model-v1",
+      intakeId: input.intakeId,
+      extractedPages: input.extractedPages,
+      document: input.document,
+      courses: input.courses,
+      generateExercises: input.generateExercises,
+      operationId: input.operationId,
+    }),
+  ).byteLength;
+  return encoded > CLASSIFY_ENVELOPE_BYTES ? "request_bytes" : null;
+}
+
+export function persistedEnvelopeRefusalOnReceipt(
+  receipt: IntakeStatus,
+): "source_characters" | "request_bytes" | null {
+  return receipt.failureDiagnostic === "source_characters" ||
+    receipt.failureDiagnostic === "request_bytes"
+    ? receipt.failureDiagnostic
+    : null;
+}
+
+export function provenEnvelopeRefusalReason(
+  record: IntakeRecord,
+  receipt: IntakeStatus,
+): "source_characters" | "request_bytes" | null {
+  const rebuilt = rebuildClassifyEnvelopeRefusal(record);
+  if (!rebuilt) return null;
+  const persisted = persistedEnvelopeRefusalOnReceipt(receipt);
+  if (persisted && persisted !== rebuilt) return null;
+  return rebuilt;
+}
+
 export function envelopeNotSentDraftStatus(status: IntakeStatus): boolean {
   const job = status.modelJob;
   return (
@@ -441,7 +508,9 @@ export function currentAllowsEnvelopeParentReplacement(
     receipt.attempt === record.status.attempt &&
     receipt.modelJob?.operationId === job?.operationId &&
     (job?.state === "failed" || job?.state === "queued") &&
-    classifyEnvelopeRefusalFromPages(record.pages) != null
+    (!receipt.receipt ||
+      receipt.receipt.serverSha256 === record.original.serverSha256) &&
+    provenEnvelopeRefusalReason(record, receipt) != null
   );
 }
 
