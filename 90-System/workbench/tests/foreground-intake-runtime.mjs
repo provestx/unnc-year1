@@ -220,7 +220,18 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(completed.failure, null);
     assert.equal(completed.draft.value.recallQuestions, undefined);
     assert.ok(completed.draft.value.classification);
-    assert.match(completed.draft.value.warnings.at(-1), /练习或引用未通过核对/);
+    assert.equal(
+      completed.draft.value.warnings.some((warning) =>
+        /练习或引用未通过核对/.test(warning),
+      ),
+      true,
+    );
+    assert.equal(
+      completed.draft.value.warnings.includes(
+        "本次生成有 1 道题因核对或数量限制未保留。",
+      ),
+      true,
+    );
     assert.deepEqual(await f.advance(ALICE, input), completed);
     assert.equal(f.counts.model, 1);
   });

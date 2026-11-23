@@ -15,6 +15,7 @@ import {
 import { IntakeError } from "./errors";
 import {
   OPTIONAL_RECALL_EVIDENCE_WARNING,
+  optionalRecallDiscardedCountWarning,
   withoutOutOfBoundsRecall,
   withoutInvalidOptionalItems,
   withOptionalRecallWarning,
@@ -29,6 +30,8 @@ import {
 } from "../model-output-diagnostics";
 
 export type DraftInput = Parameters<DraftProviderPort["classify"]>[0];
+const trustedRecallCounts = new WeakMap<object, number>();
+const limitedRecallOutputs = new WeakSet<object>();
 export function emptyVisualDraft(): AiDraft {
   return {
     schemaVersion: CONTRACT_VERSION,
@@ -615,6 +618,7 @@ export class StrictDraftValidator implements DraftValidationPort {
       );
     const prompts = new Set<string>();
     const retained: NonNullable<AiDraft["recallQuestions"]> = [];
+    const offered = parsed.data.recallQuestions?.length ?? 0;
     let discarded = false;
     for (const question of parsed.data.recallQuestions ?? []) {
       try {
@@ -657,12 +661,20 @@ export class StrictDraftValidator implements DraftValidationPort {
       }
     }
     if (discarded) {
+      const dropped = offered - retained.length;
       if (retained.length) parsed.data.recallQuestions = retained;
       else delete parsed.data.recallQuestions;
       parsed.data.warnings = withOptionalRecallWarning(
         parsed.data.warnings,
         OPTIONAL_RECALL_EVIDENCE_WARNING,
       );
+      const counted = optionalRecallDiscardedCountWarning(dropped);
+      if (counted)
+        parsed.data.warnings = withOptionalRecallWarning(
+          parsed.data.warnings,
+          counted,
+        );
+      if (dropped) trustedRecallCounts.set(parsed.data, dropped);
     }
     // Literal restoration can expand whitespace; enforce all guards again.
     boundedOutput(parsed.data, "UNSAFE_OUTPUT");
@@ -812,8 +824,6 @@ function splitLongRecallEvidence(
     ? { ...parsed.data, sources: result }
     : raw;
 }
-const trustedRecallCounts = new WeakMap<object, number>();
-const limitedRecallOutputs = new WeakSet<object>();
 export const MODEL_LENGTH_WARNING =
   "模型达到输出长度上限，结果可能未完整，请核对已生成内容。";
 export function markLimitedRecallOutput(value: object) {
