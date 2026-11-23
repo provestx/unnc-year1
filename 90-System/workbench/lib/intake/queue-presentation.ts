@@ -72,6 +72,17 @@ export function queueActiveProgressNote(item: {
       item.parseProgress.totalPages,
       item.visualProgress,
     );
+  if (
+    !item.parseProgress &&
+    item.visualProgress &&
+    item.visualProgress.preparedPages < item.visualProgress.totalPages &&
+    (item.stage === "parse" || item.stage == null)
+  )
+    return queueParseProgressNote(
+      item.visualProgress.totalPages,
+      item.visualProgress.totalPages,
+      item.visualProgress,
+    );
   if (item.state === "queued" && item.stage === "recognize")
     return originalOnly
       ? "原件已保存，正在排队等待确认归档。"

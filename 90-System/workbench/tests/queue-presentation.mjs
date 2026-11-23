@@ -61,6 +61,29 @@ test("queue notes keep parse windows and do not restart recognize copy", () => {
   );
   assert.equal(
     queueActiveProgressNote({
+      state: "queued",
+      stage: "parse",
+    }),
+    "文本读取尚未完成，正在排队继续。",
+  );
+  assert.equal(
+    queueActiveProgressNote({
+      state: "queued",
+      stage: "parse",
+      visualProgress: { preparedPages: 48, totalPages: 450 },
+    }),
+    "文字已读完（共 450 页），正在保存页面图像（48/450）",
+  );
+  assert.equal(
+    queueActiveProgressNote({
+      state: "queued",
+      stage: "parse",
+      visualProgress: { preparedPages: 8, totalPages: 450 },
+    }),
+    "文字已读完（共 450 页），正在保存页面图像（8/450）",
+  );
+  assert.equal(
+    queueActiveProgressNote({
       state: "processing",
       stage: "recognize",
     }),
