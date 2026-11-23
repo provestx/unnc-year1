@@ -4,8 +4,10 @@ import {
   uploadQueueItemSchema,
   intakeReviewReasonSchema,
   intakeFailureDiagnosticSchema,
+  intakeDocumentSchema,
   aiDraftSchema,
   type AiDraft,
+  type IntakeDocument,
   type IntakeReviewReason,
   type CourseIdentity,
   uuid,
@@ -162,6 +164,7 @@ export function intakeRecordFacts(record: IntakeRecord) {
     record.textParse?.emptyPages ?? record.emptyPageCount;
   const parseCheckpoint = compatibleTextParse(record);
   const legacyParseProgress = uncheckpointedParseProgress(record);
+  const visualUnneeded = record.visualPreparation?.state === "unneeded";
   const coverage =
     document?.mediaType === "application/pdf" &&
     document.unitCount !== null &&
@@ -170,7 +173,7 @@ export function intakeRecordFacts(record: IntakeRecord) {
       ? {
           totalPages: document.unitCount,
           textLayerEmptyPages:
-            document.visualPageCount === undefined
+            document.visualPageCount === undefined || visualUnneeded
               ? Number.isSafeInteger(storedEmptyPages)
                 ? storedEmptyPages!
                 : pageTextsOmitted
@@ -181,6 +184,7 @@ export function intakeRecordFacts(record: IntakeRecord) {
           // continuation images are durably staged, null avoids falsely
           // claiming that only the first eight were supplied.
           visualPagesProvided: (() => {
+            if (visualUnneeded) return null;
             if (record.visualPreparation?.state === "ready") return null;
             if (
               record.largePdfPreparation?.state === "ready" &&
@@ -256,6 +260,18 @@ export function incompleteVisualCollection(record: IntakeRecord): boolean {
     record.visualPreparation?.state === "collecting" ||
     record.largePdfPreparation?.state === "collecting"
   );
+}
+
+// Visual continuation leftover metadata is not a text-classify envelope.
+// Dropping it restores the existing bounded text-batch planner.
+export function documentWithoutVisualPageCount(
+  document: IntakeDocument,
+): IntakeDocument {
+  return intakeDocumentSchema.parse({
+    mediaType: document.mediaType,
+    sourceUnit: document.sourceUnit,
+    unitCount: document.unitCount,
+  });
 }
 
 export function clientVisualHandoffReady(record: IntakeRecord): boolean {
@@ -349,6 +365,21 @@ export function restartableFailedAutomatic(record: IntakeRecord): boolean {
   );
 }
 
+export function notSentClassifyEnvelopeFailure(record: IntakeRecord): boolean {
+  const job = record.status.modelJob;
+  const diagnostic = record.failureDiagnostic;
+  return (
+    job?.state === "failed" &&
+    record.status.failure?.code === "INVALID_INPUT" &&
+    record.status.failure.retryable === false &&
+    diagnostic != null &&
+    diagnostic.revision === record.status.revision &&
+    (diagnostic.reason === "source_characters" ||
+      diagnostic.reason === "request_bytes" ||
+      diagnostic.reason === "model_not_sent")
+  );
+}
+
 export function resumableFailedRecognize(record: IntakeRecord): boolean {
   if (record.autoProcess == null) return false;
   const intent = automaticIntent(record);
@@ -357,11 +388,19 @@ export function resumableFailedRecognize(record: IntakeRecord): boolean {
     record.largePdfPreparation?.state === "ready" &&
     Array.isArray(record.largePdfPreparation.images) &&
     record.largePdfPreparation.images.length > 0;
+  const completeUnneededText =
+    !!record.parsedRevision &&
+    record.visualPreparation?.state === "unneeded" &&
+    record.pages.length > 0 &&
+    record.pages.length === record.status.document?.unitCount &&
+    !record.textBatches &&
+    !record.visualBatches;
   const checkpoint =
     imagesReady ||
     !!record.visualBatches ||
     !!record.textBatches ||
-    (record.pages.length > 0 && !!record.textParse);
+    (record.pages.length > 0 && !!record.textParse) ||
+    (completeUnneededText && notSentClassifyEnvelopeFailure(record));
   return (
     !!intent &&
     !intent.revokedAt &&

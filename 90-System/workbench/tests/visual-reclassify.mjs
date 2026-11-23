@@ -447,6 +447,7 @@ test(
       const after = await repository.load(staged.intakeId);
       assert.equal(after.status.intakeId, staged.intakeId);
       assert.equal(after.visualPreparation.state, "unneeded");
+      assert.equal(after.status.document.visualPageCount, undefined);
       assert.equal(after.original.serverSha256, expectedSha);
       assert.equal(after.pages.filter((page) => page.text.trim()).length, 243);
       assert.equal(after.visualBatches, undefined);

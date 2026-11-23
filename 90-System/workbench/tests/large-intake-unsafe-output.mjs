@@ -132,6 +132,94 @@ test("UNSAFE_OUTPUT from an unknown model job stays failed and is not auto-claim
   assert.equal(api.automaticQueueItem(record).errorCode, "UNSAFE_OUTPUT");
 });
 
+test("not-sent source_characters after unneeded is owner-enqueueable and not auto-claimed", () => {
+  const id = "22222222-2222-4222-8222-222222222222";
+  const hash = "c".repeat(64);
+  const revision = "c45d6eb7-35c3-4cba-adaf-43926594318c";
+  const record = {
+    ownerId: id,
+    filename: "thinkpython2.pdf",
+    uploadedAt: "2026-11-24T02:10:44.155+08:00",
+    touchedAt: "2026-11-24T02:10:44.155+08:00",
+    original: { ownerId: id, serverSha256: hash },
+    parsedRevision: revision,
+    pages: Array.from({ length: 244 }, (_, index) => ({
+      page: index + 1,
+      text: index === 1 ? "" : "layer",
+    })),
+    images: Array.from({ length: 8 }, () => ({
+      sha256: hash,
+      byteLength: 8,
+      mediaType: "image/png",
+    })),
+    visualPreparation: { version: 1, state: "unneeded", images: [] },
+    autoProcess: {
+      version: 1,
+      authorizationRevision: id,
+      grantRevision: "1",
+      courseId: id,
+      courseName: "Synthetic course",
+      generateExercises: true,
+      requestedAt: "2026-11-24T02:10:44.155+08:00",
+      uploadOperationId: id,
+      uploadRequestHash: hash,
+      sourceSha256: hash,
+      parseOperationId: id,
+      archiveOperationId: id,
+      revokedAt: null,
+      reviewRequired: true,
+      state: "failed",
+      stage: "recognize",
+      errorCode: "INVALID_INPUT",
+      lease: null,
+    },
+    status: {
+      draft: null,
+      receipt: {
+        receiptId: id,
+        intakeId: id,
+        accountId: id,
+        serverSha256: hash,
+        byteLength: 907689,
+        originalId: id,
+        verifiedAt: "2026-11-24T02:10:44.155+08:00",
+        materialVersionId: null,
+        committedAt: null,
+      },
+      state: "awaiting_confirmation",
+      intakeId: id,
+      revision,
+      attempt: 2,
+      failure: { code: "INVALID_INPUT", retryable: false },
+      modelJob: {
+        operationId: "9d36e6b7-0dff-4ce0-bfa0-017c27cc72f4",
+        state: "failed",
+        revision,
+        attempt: 2,
+      },
+      document: {
+        mediaType: "application/pdf",
+        sourceUnit: "page",
+        unitCount: 244,
+        visualPageCount: 8,
+      },
+    },
+    failureDiagnostic: { revision, reason: "source_characters" },
+  };
+  assert.equal(Object.hasOwn(record, "textParse"), false);
+  assert.equal(Object.hasOwn(record, "textBatches"), false);
+  assert.equal(api.INTAKE_AI_LIMITS.sourceCharacters, 160_000);
+  assert.equal(api.notSentClassifyEnvelopeFailure(record), true);
+  assert.equal(api.resumableFailedRecognize(record), true);
+  assert.equal(api.restartableFailedAutomatic(record), false);
+  assert.equal(api.terminalAutomaticParseFailure(record), true);
+  assert.equal(api.automaticClaim(record, new Date()), null);
+  const unknown = structuredClone(record);
+  unknown.status.modelJob.state = "unknown";
+  assert.equal(api.notSentClassifyEnvelopeFailure(unknown), false);
+  assert.equal(api.resumableFailedRecognize(unknown), false);
+});
+
 test("UNSAFE_OUTPUT awaiting confirmation is failed for queue and cancel, not a live draft", () => {
   assert.equal(api.INTAKE_TRANSITIONS.awaiting_confirmation.includes("failed"), true);
 });
@@ -283,6 +371,13 @@ test("complete text coverage reports staged screenshots instead of the initial e
   const finished = api.intakeRecordFacts(ready);
   assert.equal(finished.coverage.visualPagesProvided, null);
   assert.equal(finished.visualProgress, undefined);
+  const unneeded = structuredClone(record);
+  unneeded.visualPreparation.state = "unneeded";
+  unneeded.status.document.visualPageCount = 8;
+  const released = api.intakeRecordFacts(unneeded);
+  assert.equal(released.coverage.visualPagesProvided, null);
+  assert.equal(released.visualProgress, undefined);
+  assert.equal(released.coverage.textLayerEmptyPages, 0);
   const legacy = structuredClone(record);
   delete legacy.visualPreparation;
   delete legacy.status.document.visualPageCount;
