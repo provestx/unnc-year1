@@ -172,7 +172,10 @@ function environment(t) {
     getItem: (key) => storage.get(key) ?? null,
     setItem: (key, value) => storage.set(key, value),
   };
-  t.after(() => {
+  t.after(async () => {
+    for (let turn = 0; turn < 20; turn++)
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    storage.clear();
     for (const [key, value] of Object.entries(original)) {
       if (value === undefined) delete globalThis[key];
       else globalThis[key] = value;
