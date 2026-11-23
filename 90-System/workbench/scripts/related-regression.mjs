@@ -61,6 +61,15 @@ const domains = [
     ],
   ],
   [
+    /^(?:build\/pdfjs-cmaps-plugin\.mjs|lib\/intake\/pdfjs-cmaps\.ts)$/,
+    [
+      "pdfjs-cmaps-plugin",
+      "pdfjs-cmaps-worker-package",
+      "e2e-32f3-cid-pdf-cmaps",
+      "stage2-intake-parsing",
+    ],
+  ],
+  [
     /^cloud\/production-(?:range-infrastructure|large-upload|assembly|model-ports)\.ts$/,
     [
       "production-large-upload",

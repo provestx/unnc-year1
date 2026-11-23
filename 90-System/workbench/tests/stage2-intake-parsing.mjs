@@ -1468,7 +1468,11 @@ test("PDF input remains immutable and execution/network-related options are disa
   assert.notEqual(fake.state.options.data, bytes);
   assert.equal(fake.state.options.isEvalSupported, false);
   assert.equal(fake.state.options.useWorkerFetch, false);
+  assert.equal(fake.state.options.useSystemFonts, false);
+  assert.equal(fake.state.options.disableFontFace, true);
   assert.equal(fake.state.options.stopAtErrors, true);
+  assert.equal(fake.state.options.cMapPacked, true);
+  assert.equal(typeof fake.state.options.BinaryDataFactory, "function");
 });
 test("PDF byte snapshot is taken before an asynchronous adapter load", async () => {
   const fake = fakePdf(),

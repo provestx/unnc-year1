@@ -6,6 +6,7 @@ import type {
   PdfAnnotations,
 } from "../../cloud/intake/ports";
 import { IntakeError } from "./errors";
+import { adobeCmapLicense, readPackedCMap } from "./pdfjs-cmaps";
 import { readValidatedLargeOfficeParts } from "../../cloud/intake/large-range-office";
 
 // Technical resource limits, not an AI spending allowance. Callers authenticate
@@ -173,9 +174,33 @@ export type PdfLoadingTask = {
   destroy(): Promise<void> | void;
   onPassword?: (() => void) | null;
 };
+class PackedBinaryDataFactory {
+  constructor(options: {
+    cMapUrl?: string | null;
+    standardFontDataUrl?: string | null;
+    wasmUrl?: string | null;
+  }) {
+    this.cMapUrl = options.cMapUrl ?? "packed://cmaps/";
+  }
+  readonly cMapUrl: string;
+  async fetch(spec: { kind: string; filename: string }) {
+    if (spec.kind !== "cMapUrl" || !this.cMapUrl)
+      throw new Error(
+        `Ensure that the \`${spec.kind}\` API parameter is provided.`,
+      );
+    if (
+      !adobeCmapLicense.includes("Adobe Systems Incorporated") ||
+      !adobeCmapLicense.includes("Redistributions in binary form") ||
+      !/^[A-Za-z0-9._-]+\.bcmap$/.test(spec.filename)
+    )
+      throw new IntakeError("UNAVAILABLE", 503, true, "parser_engine");
+    return readPackedCMap(spec.filename.replace(/\.bcmap$/, ""));
+  }
+}
+
 export type PdfJsAdapter = {
   getDocument(options: {
-    data: Uint8Array;
+    data?: Uint8Array;
     isEvalSupported: false;
     enableXfa: false;
     useWorkerFetch: false;
@@ -183,10 +208,33 @@ export type PdfJsAdapter = {
     disableFontFace: true;
     stopAtErrors: true;
     disableAutoFetch: true;
+    useWasm: false;
+    cMapPacked: true;
+    cMapUrl: string;
+    BinaryDataFactory: typeof PackedBinaryDataFactory;
     maxImageSize: number;
     verbosity: number;
   }): PdfLoadingTask;
 };
+
+function pdfJsOpenSettings(limits: Limits, data?: Uint8Array) {
+  return {
+    ...(data ? { data } : {}),
+    isEvalSupported: false as const,
+    enableXfa: false as const,
+    useWorkerFetch: false as const,
+    useSystemFonts: false as const,
+    disableFontFace: true as const,
+    stopAtErrors: true as const,
+    disableAutoFetch: true as const,
+    useWasm: false as const,
+    cMapPacked: true as const,
+    cMapUrl: "packed://cmaps/",
+    BinaryDataFactory: PackedBinaryDataFactory,
+    maxImageSize: limits.maxImagePixels,
+    verbosity: 0,
+  };
+}
 export type ScreenshotAdapter = {
   mode: "disabled" | "synthetic" | "approved_live";
   recognize(input: {
@@ -843,18 +891,7 @@ export class PdfDocumentParser implements DocumentParser {
         budget.check();
         if (budget.signal.aborted)
           throw new IntakeError("UNAVAILABLE", 503, true);
-        task = pdf.getDocument({
-          data: source,
-          isEvalSupported: false,
-          enableXfa: false,
-          useWorkerFetch: false,
-          useSystemFonts: false,
-          disableFontFace: true,
-          stopAtErrors: true,
-          disableAutoFetch: true,
-          maxImageSize: limits.maxImagePixels,
-          verbosity: 0,
-        });
+        task = pdf.getDocument(pdfJsOpenSettings(limits, source));
         let doc: PdfDocument;
         try {
           doc = await task.promise;
@@ -904,18 +941,7 @@ export class PdfDocumentParser implements DocumentParser {
         budget.check();
         if (budget.signal.aborted)
           throw new IntakeError("UNAVAILABLE", 503, true);
-        task = pdf.getDocument({
-          data: source,
-          isEvalSupported: false,
-          enableXfa: false,
-          useWorkerFetch: false,
-          useSystemFonts: false,
-          disableFontFace: true,
-          stopAtErrors: true,
-          disableAutoFetch: true,
-          maxImageSize: limits.maxImagePixels,
-          verbosity: 0,
-        });
+        task = pdf.getDocument(pdfJsOpenSettings(limits, source));
         let doc: PdfDocument;
         try {
           doc = await task.promise;
