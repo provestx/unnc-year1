@@ -60,6 +60,7 @@ import {
   type RequestState,
   type VerifiedOcrSource,
 } from "./model-request-proof";
+import { sha256, uuid } from "../lib/stage2-contracts";
 
 export type ModelExecutionStore = BudgetStateStore;
 export type ModelCapture = {
@@ -273,6 +274,52 @@ export async function recoverSettledIntakeAttempt(
     throw new IntakeError("UNAVAILABLE", 503, true);
   await options.guard.wrapLedger(options.intakeLedger).finish(result);
   return result.code === "UNSAFE_OUTPUT" ? "UNSAFE_OUTPUT" : "UNAVAILABLE";
+}
+
+// Capture-only: return a stored complete receipt without preparing today's
+// prompt. A template-body change must not block merge of already-paid children.
+export async function recoverCompletedIntakeCapture(
+  executor: ModelExecutor,
+  actor: RequestState["actor"],
+  identity: {
+    ownerId: string;
+    intakeId: string;
+    operationId: string;
+    originalSha256: string;
+  },
+): Promise<ModelExecutionReceipt> {
+  const options = executorResources.get(executor);
+  if (
+    !options?.store ||
+    actor.kind !== "account" ||
+    actor.accountId !== identity.ownerId ||
+    !uuid.safeParse(identity.intakeId).success ||
+    !uuid.safeParse(identity.operationId).success ||
+    !sha256.safeParse(identity.originalSha256).success
+  )
+    throw new IntakeError("FORBIDDEN", 403);
+  const record = snapshot(
+    await options.store.read(
+      `execution.${identity.ownerId}.${identity.operationId}`,
+    ),
+  );
+  const receipt = record?.receipt as ModelExecutionReceipt | undefined;
+  const result = record?.result as DraftAttemptResult | undefined;
+  if (
+    !record ||
+    record.state !== "complete" ||
+    !receipt ||
+    typeof receipt.output !== "object" ||
+    receipt.output === null ||
+    record.actorHash !== (await modelActorHash(actor)) ||
+    receipt.capture?.originalSha256 !== identity.originalSha256 ||
+    (typeof result?.intakeId === "string" &&
+      result.intakeId !== identity.intakeId) ||
+    (typeof result?.operationId === "string" &&
+      result.operationId !== identity.operationId)
+  )
+    throw new IntakeError("UNAVAILABLE", 503, true);
+  return structuredClone(receipt);
 }
 export async function recoverSettledIntakeScanSlot(
   executor: ModelExecutor,

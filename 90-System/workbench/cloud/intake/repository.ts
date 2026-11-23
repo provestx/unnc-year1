@@ -703,14 +703,30 @@ export class IntakeRepository implements MaterialReadRepository {
         AND (s.id IN ('automatic-upload-runner:v1','automatic-upload-runner:v1:slot:1')
           OR s.id='${AUTOMATIC_TASK_LEASE_PREFIX}'||material_intakes.intake_id)
         AND julianday(json_extract(s.payload,'$.until'))>julianday('now'))`;
+    const assembleCompleted = `(
+      state='awaiting_confirmation'
+      AND json_type(payload,'$.textBatches')='object'
+      AND json_array_length(payload,'$.textBatches.batches')>=1
+      AND json_type(payload,'$.draft') IS NULL
+      AND json_extract(payload,'$.status.draft') IS NULL
+      AND json_extract(payload,'$.status.receipt.materialVersionId') IS NULL
+      AND json_extract(payload,'$.status.modelJob.operationId')=json_extract(payload,'$.textBatches.parentOperationId')
+      AND json_extract(payload,'$.status.modelJob.state') IN ('failed','unknown','queued')
+      AND NOT EXISTS (
+        SELECT 1 FROM json_each(payload,'$.textBatches.batches') AS batch
+        WHERE json_extract(batch.value,'$.state')!='complete'))`;
     const eligible = `
       json_extract(payload,'$.autoProcess.version')=1
       AND json_extract(payload,'$.autoProcess.revokedAt') IS NULL
       AND state!='failed'
-      AND json_extract(payload,'$.autoProcess.state')!='failed'
-      AND (json_extract(payload,'$.autoProcess.state') IN ('queued','processing') OR
-        (json_extract(payload,'$.autoProcess.state')='unknown' AND (json_type(payload,'$.textBatches')='object' OR json_type(payload,'$.visualBatches')='object' OR ${paidSingle} OR ${completedSingle} OR ${checkpoint}) AND (json_extract(payload,'$.status.modelJob.state') IN ('unknown','running') OR ${checkpoint})) OR
-        (json_extract(payload,'$.autoProcess.state')='paused' AND COALESCE(json_extract(payload,'$.autoProcess.errorCode'),'')!='CANCELLED' AND ${checkpoint}))
+      AND (
+        (
+          json_extract(payload,'$.autoProcess.state')!='failed'
+          AND (json_extract(payload,'$.autoProcess.state') IN ('queued','processing') OR
+            (json_extract(payload,'$.autoProcess.state')='unknown' AND (json_type(payload,'$.textBatches')='object' OR json_type(payload,'$.visualBatches')='object' OR ${paidSingle} OR ${completedSingle} OR ${checkpoint}) AND (json_extract(payload,'$.status.modelJob.state') IN ('unknown','running') OR ${checkpoint})) OR
+            (json_extract(payload,'$.autoProcess.state')='paused' AND COALESCE(json_extract(payload,'$.autoProcess.errorCode'),'')!='CANCELLED' AND ${checkpoint}))
+        ) OR ${assembleCompleted}
+      )
       AND (
         state IN ('staged','validating','parsing','awaiting_confirmation')
       )

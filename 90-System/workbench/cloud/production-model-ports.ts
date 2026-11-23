@@ -628,6 +628,7 @@ export async function createProductionModelDomainPorts(
       capturedOnly &&
       !live &&
       (status.modelJob?.state === "unknown" ||
+        status.modelJob?.state === "failed" ||
         (status.modelJob?.state === "running" &&
           !!record.workDeadline &&
           Date.parse(record.workDeadline) <= now())) &&
@@ -696,12 +697,13 @@ export async function createProductionModelDomainPorts(
     let automaticAuthorizationHash: string | undefined;
     let questionRunnerHash: string | undefined;
     if (automatic) {
+      if (automatic.revokedAt !== null) return forbidden();
       if (
-        automatic.state !== "processing" ||
-        automatic.revokedAt !== null ||
-        !automatic.lease ||
-        Date.parse(automatic.lease.until) <= now() ||
-        automatic.grantRevision !== current.principal.grantRevision
+        !capturedOnly &&
+        (automatic.state !== "processing" ||
+          !automatic.lease ||
+          Date.parse(automatic.lease.until) <= now() ||
+          automatic.grantRevision !== current.principal.grantRevision)
       )
         return forbidden();
       const course = await intake.confirmationCourse(

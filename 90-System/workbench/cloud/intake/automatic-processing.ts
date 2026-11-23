@@ -311,6 +311,9 @@ export function visualContinuationProgress(record: IntakeRecord): {
 }
 
 export function terminalAutomaticParseFailure(record: IntakeRecord): boolean {
+  // Four paid children may already be complete while merge/save of the parent
+  // draft failed. That is assemble-only work, not a parse stop.
+  if (completedTextBatchesNeedDraft(record)) return false;
   if (record.status.failure?.code === "UNSAFE_OUTPUT") return true;
   if (
     record.status.state !== "failed" &&
@@ -535,6 +538,28 @@ export function automaticQueueItem(
   });
 }
 
+export function completedTextBatchesNeedDraft(record: IntakeRecord): boolean {
+  const plan = record.textBatches;
+  const job = record.status.modelJob;
+  return (
+    !!plan &&
+    plan.batches.length > 0 &&
+    plan.batches.every(
+      (batch) =>
+        batch.state === "complete" &&
+        typeof batch.outputHash === "string" &&
+        sha256.safeParse(batch.outputHash).success,
+    ) &&
+    !record.draft &&
+    !record.status.draft &&
+    !record.status.receipt?.materialVersionId &&
+    record.status.state === "awaiting_confirmation" &&
+    !!job &&
+    job.operationId === plan.parentOperationId &&
+    ["failed", "unknown", "queued"].includes(job.state)
+  );
+}
+
 export function recoverableSingleScan(
   record: IntakeRecord,
   now: Date,
@@ -569,7 +594,9 @@ export function automaticClaim(
   )
     return null;
   const intent = automaticIntent(record);
-  if (record.status.failure?.code === "UNSAFE_OUTPUT") return null;
+  const assembleDraft = completedTextBatchesNeedDraft(record);
+  if (record.status.failure?.code === "UNSAFE_OUTPUT" && !assembleDraft)
+    return null;
   const resumableBatch =
     recoverableSingleScan(record, now, fenceReady) ||
     (!!(record.textBatches || record.visualBatches) &&
@@ -584,6 +611,7 @@ export function automaticClaim(
     intent.revokedAt ||
     (!["queued", "processing"].includes(intent.state) &&
       !(resumableBatch && intent.state === "unknown") &&
+      !assembleDraft &&
       !(
         ["unknown", "paused"].includes(intent.state) &&
         intent.errorCode !== "CANCELLED" &&
@@ -615,7 +643,9 @@ export function automaticClaim(
     stage:
       record.status.state === "staged" || resumableTextParse(record)
         ? "parse"
-        : record.status.modelJob?.state === "queued" || resumableBatch
+        : record.status.modelJob?.state === "queued" ||
+            resumableBatch ||
+            assembleDraft
           ? "recognize"
           : "archive",
     lease: {

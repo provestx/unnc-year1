@@ -74,6 +74,7 @@ import {
   resolveVerifiedOcrSource,
   consumeReportedModelFailure,
   consumeSettledIntakeFailure,
+  recoverCompletedIntakeCapture,
   recoverSettledIntakeScanSlot,
   type ModelExecutionOptions,
   type ModelExecutor,
@@ -668,15 +669,39 @@ function bridge(
           if (stopRead) readSignal.removeEventListener("abort", stopRead);
         }
         let priorHash: unknown;
+        let completedCapture:
+          { state?: string; requestHash?: unknown } | undefined;
         if (previous !== null) {
           executionEntered = true;
           if (previous.length <= 600000) {
             try {
-              priorHash = JSON.parse(previous).requestHash;
+              completedCapture = JSON.parse(previous) as {
+                state?: string;
+                requestHash?: unknown;
+              };
+              priorHash = completedCapture.requestHash;
             } catch {
               /* fail closed */
             }
           }
+        }
+        if (capturedOnly && completedCapture?.state === "complete") {
+          const recovered = await recoverCompletedIntakeCapture(
+            executor,
+            resolved.actor,
+            {
+              ownerId: account(resolved.actor),
+              intakeId: input.intakeId,
+              operationId: resolved.operationId,
+              originalSha256: resolved.originalSha256,
+            },
+          );
+          executorInvoked = true;
+          if (input.generationIntent === "recall_questions")
+            return restoreValidatedRecallReceipt(recovered.output, input);
+          if (resolved.image || resolved.images)
+            return validateVisualDraft(recovered.output, input);
+          return draftValidator.validate(recovered.output, input);
         }
         const legacyTemplate =
           input.generationIntent === "recall_questions"

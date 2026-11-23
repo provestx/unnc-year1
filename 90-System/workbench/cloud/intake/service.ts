@@ -205,6 +205,7 @@ import {
   resetRestartableAutomaticParse,
   restartableFailedAutomatic,
   resumableFailedRecognize,
+  completedTextBatchesNeedDraft,
 } from "./automatic-processing";
 
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -4663,7 +4664,7 @@ export class IntakeService implements IntakePort {
       state = record.textBatches;
     if (
       !job ||
-      job.state !== "queued" ||
+      (job.state !== "queued" && !completedTextBatchesNeedDraft(record)) ||
       job.revision !== record.status.revision ||
       job.attempt !== record.status.attempt ||
       !state ||

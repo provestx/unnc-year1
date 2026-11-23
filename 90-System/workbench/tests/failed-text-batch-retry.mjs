@@ -18,7 +18,7 @@ const OLD_ATTEMPT = "ae5ab8fd-842d-44ce-806a-8a80924fee54";
 async function setup(t, runtime) {
   const api = await stage2Api(t, {
     additionalExports:
-      'export {IntakeRepository} from "./cloud/intake/repository.ts";export {IntakeService} from "./cloud/intake/service.ts";export {IntakeError,ModelNotSentError} from "./lib/intake/errors.ts";export {draftValidator} from "./lib/intake/validation.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export * from "./cloud/intake/automatic-processing.ts";export * from "./cloud/access/automatic-intake-authority.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";export {createTextBatchState} from "./cloud/intake/batch-state.ts";export {failedTextBatchRetryQuoteSchema,retryFailedTextBatchSchema} from "./lib/stage2-contracts.ts";export {buildFailedTextBatchRetryConfirm,failedTextBatchRetryCopy,failedTextBatchRetryDialogEvent,failedTextBatchRetryQuoteStatus,failedTextBatchRetryVisible,safeQuoteAttemptId,safeQuoteReason,safeQuoteValidationStage} from "./lib/intake/failed-text-batch-retry.ts";',
+      'export {IntakeRepository} from "./cloud/intake/repository.ts";export {IntakeService} from "./cloud/intake/service.ts";export {IntakeError,ModelNotSentError} from "./lib/intake/errors.ts";export {draftValidator} from "./lib/intake/validation.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export * from "./cloud/intake/automatic-processing.ts";export * from "./cloud/access/automatic-intake-authority.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";export {createTextBatchState,resumeSettledValidationTextBatch} from "./cloud/intake/batch-state.ts";export {failedTextBatchRetryQuoteSchema,retryFailedTextBatchSchema} from "./lib/stage2-contracts.ts";export {buildFailedTextBatchRetryConfirm,failedTextBatchRetryCopy,failedTextBatchRetryDialogEvent,failedTextBatchRetryQuoteStatus,failedTextBatchRetryVisible,safeQuoteAttemptId,safeQuoteReason,safeQuoteValidationStage} from "./lib/intake/failed-text-batch-retry.ts";',
   });
   const f = await runtimeFixture(t, {
     api,
@@ -148,7 +148,10 @@ function draftOf(excerpt, page = 1) {
     tasks: [],
     warnings: [],
     recallQuestions: [
-      { prompt: "What is on the page?", sources: [{ page: 1, excerpt }] },
+      {
+        prompt: `What is on page ${page}?`,
+        sources: [{ page, excerpt }],
+      },
     ],
   };
 }
@@ -180,9 +183,13 @@ async function seedFourTextBatches(f) {
     ]),
   });
   textBatches.batches[0].state = "complete";
-  textBatches.batches[0].outputHash = "a".repeat(64);
+  textBatches.batches[0].outputHash = await f.api.requestHash(
+    draftOf("page-1-source", 1),
+  );
   textBatches.batches[1].state = "complete";
-  textBatches.batches[1].outputHash = "b".repeat(64);
+  textBatches.batches[1].outputHash = await f.api.requestHash(
+    draftOf("page-2-source", 2),
+  );
   record.pages = pages;
   record.textBatches = textBatches;
   delete record.visualPreparation;
@@ -226,7 +233,10 @@ async function seedFourTextBatches(f) {
     b2: textBatches.batches[2].operationId,
     b3: textBatches.batches[3].operationId,
     parentOperationId,
-    hashes: { b0: "a".repeat(64), b1: "b".repeat(64) },
+    hashes: {
+      b0: textBatches.batches[0].outputHash,
+      b1: textBatches.batches[1].outputHash,
+    },
   };
 }
 
@@ -246,6 +256,32 @@ async function putSettledCharge(f, attemptId, charged = 99978) {
     "d".repeat(64),
     Math.max(charged, 1_000_000),
     charged,
+  );
+}
+
+async function putCompleteReceipt(f, operationId, output, extra = {}) {
+  await f.run(
+    "INSERT INTO workbench_snapshot(id,payload) VALUES(?,?)",
+    `stage2-budget:execution.${ALICE}.${operationId}`,
+    JSON.stringify({
+      requestHash: await f.api.requestHash(output),
+      actorHash: "e".repeat(64),
+      attemptId: extra.attemptId ?? crypto.randomUUID(),
+      state: "complete",
+      result: {
+        outcome: "succeeded",
+        code: null,
+        billing: "reported",
+        usage: { completionTokens: extra.completionTokens ?? 10 },
+        executionSnapshotComplete: true,
+        intakeId: extra.intakeId,
+        operationId,
+      },
+      receipt: {
+        output,
+        capture: { originalSha256: extra.originalSha256 },
+      },
+    }),
   );
 }
 
@@ -452,13 +488,14 @@ for (const runtime of ["SQLite", "D1"]) {
         assert.notEqual(input.operationId, OLD_ATTEMPT);
         if (input.textBatch.index === 2) {
           assert.notEqual(input.operationId, seeded.b3);
-          return draftOf("page-3-source");
+          return draftOf("page-3-source", 3);
         }
         assert.equal(input.operationId, seeded.b3);
         return draftOf("page-4-source", 4);
       },
-      async recoverCaptured() {
-        throw new Error("no capture for the failed child");
+      async recoverCaptured(input) {
+        const page = input.textBatch.index + 1;
+        return draftOf(`page-${page}-source`, page);
       },
     });
     const before = await f.repository.load(seeded.uploaded.intakeId);
@@ -513,6 +550,10 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(saved.textBatches.batches[3].operationId, seeded.b3);
     assert.equal(saved.textBatches.batches[0].operationId, seeded.b0);
     assert.equal(saved.textBatches.batches[1].operationId, seeded.b1);
+    assert.equal(saved.status.modelJob.state, "complete");
+    assert.equal(saved.status.failure, null);
+    assert.equal(saved.draft.value.recallQuestions.length, 4);
+    assert.equal(saved.status.draft.value.recallQuestions.length, 4);
     const oldSnapshot = JSON.parse(
       (
         await f.DB.prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
@@ -524,6 +565,118 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(oldSnapshot.result.billing, "reported");
     assert.equal(oldSnapshot.attemptId, OLD_ATTEMPT);
     assert.equal(oldSnapshot.receipt, undefined);
+  });
+
+  test(`${runtime} completed chargedRetry batches assemble one draft with zero new sends`, async (t) => {
+    const f = await setup(t, runtime);
+    const seeded = await seedFourTextBatches(f);
+    const record = await f.repository.load(seeded.uploaded.intakeId);
+    record.textBatches = await f.api.resumeSettledValidationTextBatch(
+      record.textBatches,
+      record.pages,
+      2,
+    );
+    const charged = record.textBatches.batches[2].operationId;
+    assert.notEqual(charged, seeded.b2);
+    for (const [index, excerpt] of [
+      "page-1-source",
+      "page-2-source",
+      "page-3-source",
+      "page-4-source",
+    ].entries()) {
+      record.textBatches.batches[index].state = "complete";
+      record.textBatches.batches[index].outputHash = await f.api.requestHash(
+        draftOf(excerpt, index + 1),
+      );
+    }
+    record.status.failure = {
+      code: "IDEMPOTENCY_CONFLICT",
+      retryable: false,
+    };
+    record.autoProcess.state = "failed";
+    record.autoProcess.errorCode = "IDEMPOTENCY_CONFLICT";
+    record.autoProcess.lease = null;
+    record.workDeadline = null;
+    await f.persist(record);
+    assert.equal(f.api.completedTextBatchesNeedDraft(record), true);
+    assert.equal(f.api.terminalAutomaticParseFailure(record), false);
+    const originalSha256 = record.original.serverSha256;
+    for (const [index, operationId] of [
+      seeded.b0,
+      seeded.b1,
+      charged,
+      seeded.b3,
+    ].entries()) {
+      await putCompleteReceipt(
+        f,
+        operationId,
+        draftOf(`page-${index + 1}-source`, index + 1),
+        { intakeId: seeded.uploaded.intakeId, originalSha256 },
+      );
+    }
+    const classified = [];
+    const recovered = [];
+    const service = serviceWith(f, {
+      provider: "deepseek",
+      mode: "synthetic",
+      async classify(input) {
+        classified.push(input.operationId);
+        throw new Error("assemble must not send");
+      },
+      async recoverCaptured(input) {
+        recovered.push(input.operationId);
+        assert.notEqual(input.operationId, OLD_B2);
+        assert.notEqual(input.operationId, OLD_ATTEMPT);
+        const row = await f.DB.prepare(
+          "SELECT payload FROM workbench_snapshot WHERE id=?",
+        )
+          .bind(`stage2-budget:execution.${ALICE}.${input.operationId}`)
+          .first();
+        const snapshot = JSON.parse(row.payload);
+        assert.equal(snapshot.state, "complete");
+        assert.equal(snapshot.result.code, null);
+        assert.equal(snapshot.result.billing, "reported");
+        assert.equal(snapshot.result.executionSnapshotComplete, true);
+        assert.equal(typeof snapshot.receipt.output, "object");
+        return snapshot.receipt.output;
+      },
+    });
+    const [first, second] = await Promise.all([
+      f.api.runAutomaticUploads(f.repository, service, false, false, {
+        ownerId: ALICE,
+        intakeId: seeded.uploaded.intakeId,
+      }),
+      f.api.runAutomaticUploads(f.repository, service, false, false, {
+        ownerId: ALICE,
+        intakeId: seeded.uploaded.intakeId,
+      }),
+    ]);
+    const third = await f.api.runAutomaticUploads(
+      f.repository,
+      service,
+      false,
+      false,
+      { ownerId: ALICE, intakeId: seeded.uploaded.intakeId },
+    );
+    assert.deepEqual(classified, []);
+    assert.equal(recovered.length, 4);
+    assert.equal(new Set(recovered).size, 4);
+    assert.ok(recovered.includes(seeded.b0));
+    assert.ok(recovered.includes(seeded.b1));
+    assert.ok(recovered.includes(charged));
+    assert.ok(recovered.includes(seeded.b3));
+    const saved = await loadPayload(f, seeded.uploaded.intakeId);
+    assert.equal(saved.status.modelJob.state, "complete");
+    assert.equal(saved.status.failure, null);
+    assert.equal(saved.draft.value.recallQuestions.length, 4);
+    assert.equal(saved.status.draft.value.recallQuestions.length, 4);
+    assert.equal(saved.textBatches.batches[0].operationId, seeded.b0);
+    assert.equal(saved.textBatches.batches[1].operationId, seeded.b1);
+    assert.equal(saved.textBatches.batches[2].operationId, charged);
+    assert.equal(saved.textBatches.batches[2].chargedRetry, 1);
+    assert.equal(saved.textBatches.batches[3].operationId, seeded.b3);
+    assert.equal(first.length + second.length > 0, true);
+    assert.equal(third.length, 0);
   });
 
   test(`${runtime} concurrent confirms mint one child and send once`, async (t) => {
