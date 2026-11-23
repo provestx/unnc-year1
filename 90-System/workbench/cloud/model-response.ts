@@ -30,6 +30,10 @@ export function parseStrictModelJson(
   gradingDiagnostics = false,
   maxDepth = 8,
 ): Record<string, unknown> {
+  // The flag keeps the specific syntax class. Intake and grading both need it:
+  // collapsing every class to json_structure hides an unexpected end, trailing
+  // text, a raw newline, or an illegal escape behind one reason. It does not
+  // accept any additional payload, and the diagnostic never contains the text.
   const jsonReason = (reason: ModelOutputReason): ModelOutputReason =>
     gradingDiagnostics ? reason : "json_structure";
   insist(typeof raw === "string");
@@ -190,6 +194,7 @@ export function parseIntakeModelJson(raw: string): Record<string, unknown> {
   return parseStrictModelJson(
     sanitizeModelJsonEscapes(fence ? fence[1] : raw),
     INTAKE_MODEL_JSON_MAX_BYTES,
+    true,
   );
 }
 

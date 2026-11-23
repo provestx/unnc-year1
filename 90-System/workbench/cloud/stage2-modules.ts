@@ -814,6 +814,10 @@ export function createStage2Modules(
       upload: (actor, input) => safe(() => intake.upload(actor, input)),
       visualProgress: (actor, id) =>
         safe(() => intake.visualProgress(actor, id)),
+      failedTextBatchRetryQuote: (actor, id) =>
+        safe(() => intake.failedTextBatchRetryQuote(actor, id)),
+      retryFailedTextBatch: (actor, input) =>
+        safe(() => intake.retryFailedTextBatch(actor, input)),
       resumeVisual: (actor, input) =>
         safe(() => intake.resumeVisual(actor, input)),
       stageVisualContinuation: (actor, input) =>

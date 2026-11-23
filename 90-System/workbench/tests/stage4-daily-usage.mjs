@@ -417,6 +417,42 @@ test("disabled monetary ceilings preserve question limits, recorded costs and un
     { state: row.state, amount: row.reserved_cost_micros },
     { state: "unknown", amount: 1_000_000 },
   );
+  const acceptanceId = crypto.randomUUID();
+  assert.equal(
+    (
+      await f.ledger.reserve(
+        request({
+          attemptId: acceptanceId,
+          purpose: "upload",
+          questions: 0,
+          reservedCostMicros: 1_000_000,
+          budgetBinding: code.encodeBudgetBinding({
+            attemptId: acceptanceId,
+            intakeId: crypto.randomUUID(),
+            budgetStage: "acceptance",
+            model: "deepseek-flash",
+            inputBytes: 1,
+            maxOutputTokens: 1,
+          }),
+        }),
+        {
+          approvalId: "platform-ai-budget",
+          currency: "CNY",
+          model: "deepseek-flash",
+          intakeIds: [crypto.randomUUID()],
+          expiresAt: "2026-11-01T00:00:00Z",
+          maxCalls: 1000,
+          maxDailyCostMicros: 1,
+          maxTotalCostMicros: 1,
+          maxAcceptanceCostMicros: 1,
+          perCallCostMicros: 1_000_000,
+          maxInputBytes: 100,
+          maxOutputTokens: 1,
+        },
+      )
+    ).state,
+    "reserved",
+  );
 });
 
 test("D1 configured no-money-limit mode keeps quota, accounting and unknown replay safeguards", async (t) => {
@@ -529,6 +565,42 @@ test("D1 configured no-money-limit mode keeps quota, accounting and unknown repl
     .first();
   assert.equal(row.state, "unknown");
   assert.equal(row.reserved_cost_micros, 1_000_000);
+  const acceptanceId = crypto.randomUUID();
+  assert.equal(
+    (
+      await ledger.reserve(
+        request({
+          attemptId: acceptanceId,
+          purpose: "upload",
+          questions: 0,
+          reservedCostMicros: 1_000_000,
+          budgetBinding: code.encodeBudgetBinding({
+            attemptId: acceptanceId,
+            intakeId: crypto.randomUUID(),
+            budgetStage: "acceptance",
+            model: "deepseek-flash",
+            inputBytes: 1,
+            maxOutputTokens: 1,
+          }),
+        }),
+        {
+          approvalId: "platform-ai-budget",
+          currency: "CNY",
+          model: "deepseek-flash",
+          intakeIds: [crypto.randomUUID()],
+          expiresAt: "2026-11-01T00:00:00Z",
+          maxCalls: 1000,
+          maxDailyCostMicros: 1,
+          maxTotalCostMicros: 1,
+          maxAcceptanceCostMicros: 1,
+          perCallCostMicros: 1_000_000,
+          maxInputBytes: 100,
+          maxOutputTokens: 1,
+        },
+      )
+    ).state,
+    "reserved",
+  );
 });
 
 test("an upload refused by the quota proves no model dispatch and stays retryable", async (t) => {

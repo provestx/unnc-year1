@@ -140,6 +140,40 @@ test("one missing final item brace is repaired only for the observed report shap
     assert.throws(() => parseGradeModelJson(raw), unsafe);
 });
 
+test("intake inner JSON keeps the structural class and still rejects the same payload", () => {
+  const secret = "SYNTHETIC_SECRET_EXCERPT";
+  for (const [input, reason] of [
+    [`{"excerpt":"${secret}`, "json_unexpected_end"],
+    [`{"excerpt":"${secret}"} trailing`, "json_trailing_text"],
+    [`{"excerpt":"line\n${secret}"}`, "json_invalid_string"],
+    [`{"excerpt":"${secret}" "other":1}`, "json_expected_separator"],
+    [`{"excerpt":"\\q${secret}"}`, "json_invalid_escape"],
+    ["PRIVATE_NON_JSON", "json_invalid_token"],
+  ]) {
+    assert.throws(
+      () => parseIntakeModelJson(input),
+      (error) => {
+        assert.equal(error.code, "UNSAFE_OUTPUT");
+        assert.deepEqual(modelOutputDiagnostic(error), { reason });
+        assert.equal(modelOutputDiagnostic(error).schemaPath, undefined);
+        assert.equal(modelOutputDiagnostic(error).schemaIssue, undefined);
+        assert.equal(
+          JSON.stringify(modelOutputDiagnostic(error)).includes(secret),
+          false,
+        );
+        assert.equal(
+          JSON.stringify(modelOutputDiagnostic(error)).includes("PRIVATE"),
+          false,
+        );
+        return true;
+      },
+    );
+  }
+  assert.deepEqual(parseIntakeModelJson(`{"excerpt":"${secret}"}`), {
+    excerpt: secret,
+  });
+});
+
 test("grading syntax diagnostics classify structure without retaining content", () => {
   for (const [input, reason] of [
     ["{secret:1}", "json_expected_key"],

@@ -64,6 +64,7 @@ import {
   confirmationSchema,
   intakeOperationSchema,
   enqueueIntakeSchema,
+  retryFailedTextBatchSchema,
   regenerateQuestionsSchema,
   uuid,
   type AdminAuditPort,
@@ -1434,6 +1435,20 @@ async function dispatch(
         await requireAdapter(intake.visualProgress)(
           principal,
           query(url, queryIntake).intakeId,
+        ),
+      );
+    if (path.endsWith("/failed-text-batch-retry"))
+      return json(
+        await requireAdapter(intake.failedTextBatchRetryQuote)(
+          principal,
+          query(url, queryIntake).intakeId,
+        ),
+      );
+    if (path.endsWith("/retry-failed-text-batch"))
+      return json(
+        await requireAdapter(intake.retryFailedTextBatch)(
+          principal,
+          parsed(retryFailedTextBatchSchema, await readJson(request)),
         ),
       );
     if (path.endsWith("/pdf-annotations")) {

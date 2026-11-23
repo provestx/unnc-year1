@@ -90,4 +90,6 @@ test("loading, course, and navigation shells use the agreed presentation", () =>
   assert.match(materials, /练习本资料/);
   assert.match(maintenance, /<textarea/);
   assert.doesNotMatch(maintenance, /showControls && view === "sync"/);
+  assert.match(status, /批改前会核对本轮题数，已保存的作答保留/);
+  assert.doesNotMatch(status, /核对本轮题数和费用/);
 });

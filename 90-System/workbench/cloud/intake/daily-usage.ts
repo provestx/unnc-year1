@@ -487,10 +487,11 @@ export class D1DailyUsage {
     // this request's quote. Unsettled attempts remain in the ledger for replay
     // protection, but are not claimed to be settled provider charges.
     const settledUsd = isUsd && this.options.settledUsdLimits;
-    // The production model adapter opts out of site monetary ceilings.
-    // Keep per-account question admission, policy call-count/acceptance guards,
-    // exact attempt records and conservative unknown outcomes unchanged.
-    const noMoneyAdmission = `((?=0 OR (SELECT COALESCE(SUM(${activeQuestions}),0) FROM ai_daily_usage WHERE principal_key=? AND day=?)+?<=100 OR (?=1 AND ${TEMPORARY_QUOTA_SQL})) AND (? IS NULL OR (SELECT COUNT(*) FROM ai_daily_usage WHERE budget_binding IS NOT NULL AND state NOT IN ('prepared','imported'))<?) AND (? IS NULL OR ?<>'acceptance' OR (SELECT COALESCE(SUM(${held}+${spent}),0) FROM ai_daily_usage WHERE ${cnyBucket} AND json_extract(budget_binding,'$.request.budgetStage')='acceptance')+?<=?))`;
+    // The production model adapter opts out of site monetary ceilings,
+    // including acceptance-stage CNY SUM. Keep per-account question
+    // admission, optional call-count, exact attempt records and unknown
+    // outcomes unchanged.
+    const noMoneyAdmission = `((?=0 OR (SELECT COALESCE(SUM(${activeQuestions}),0) FROM ai_daily_usage WHERE principal_key=? AND day=?)+?<=100 OR (?=1 AND ${TEMPORARY_QUOTA_SQL})) AND (? IS NULL OR (SELECT COUNT(*) FROM ai_daily_usage WHERE budget_binding IS NOT NULL AND state NOT IN ('prepared','imported'))<?))`;
     const admission = this.options.disableMonetaryLimits
       ? noMoneyAdmission
       : settledUsd
@@ -507,13 +508,6 @@ export class D1DailyUsage {
           Number(this.temporaryActive()),
           (isUsd ? undefined : policy?.maxCalls) ?? null,
           (isUsd ? undefined : policy?.maxCalls) ?? null,
-          (isUsd ? undefined : policy?.maxAcceptanceCostMicros) ?? null,
-          request.budgetBinding
-            ? parseBudgetRequest(JSON.parse(request.budgetBinding).request)
-                .budgetStage
-            : "standard",
-          request.reservedCostMicros,
-          (isUsd ? undefined : policy?.maxAcceptanceCostMicros) ?? null,
         ]
       : settledUsd
         ? [

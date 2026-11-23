@@ -199,6 +199,9 @@ export type ModelExecutionOptions = {
   // time then starts immediately before transport, after the D1 checks finish.
   learningPreflightTimeoutMs?: number;
   budgetStage?: "acceptance" | "standard";
+  // Production runtime records per-call reservedCostMicros for the ledger.
+  // It must not refuse send because the token quote exceeds that record.
+  skipQuoteCostCeiling?: boolean;
 };
 export interface ModelExecutor {
   execute(
@@ -1194,7 +1197,8 @@ function executor(
         !approval ||
         approval.currency !== state.authority.evidence.settlement.currency ||
         approval.approvalId !== APPROVED_PLATFORM_AI_LIMITS.approvalId ||
-        approval.reservedCostMicros < quote.costMicros
+        (!options.skipQuoteCostCeiling &&
+          approval.reservedCostMicros < quote.costMicros)
       )
         return disabled();
       const start: Start = {
@@ -1263,6 +1267,14 @@ function executor(
       let preflightPhase: RecordState["failurePhase"] = "send_authorization";
       let validationStage: ValidationStage | undefined;
       let failureDiagnostic: FailureDiagnostic | undefined;
+      let observedFinishReason:
+        | "stop"
+        | "length"
+        | "content_filter"
+        | "tool_calls"
+        | "other"
+        | undefined;
+      let observedContentChars: number | undefined;
       const preflightSignal =
         learningPreflightSignal ?? executionSignal(timeout, control?.signal);
       let signal = preflightSignal;
@@ -1427,6 +1439,30 @@ function executor(
           record = returned;
         }
         validationStage = "envelope";
+        const choice = Array.isArray(envelope.choices)
+          ? envelope.choices[0]
+          : undefined;
+        if (choice && typeof choice === "object" && choice !== null) {
+          const finish = (choice as { finish_reason?: unknown }).finish_reason;
+          if (
+            finish === "stop" ||
+            finish === "length" ||
+            finish === "content_filter" ||
+            finish === "tool_calls"
+          )
+            observedFinishReason = finish;
+          else if (typeof finish === "string" && finish.length > 0)
+            observedFinishReason = "other";
+          const message = (choice as { message?: unknown }).message;
+          if (
+            message &&
+            typeof message === "object" &&
+            message !== null &&
+            typeof (message as { content?: unknown }).content === "string"
+          )
+            observedContentChars = (message as { content: string }).content
+              .length;
+        }
         const content = contentOf(envelope);
         validationStage = "inner_json";
         const decoded = parseContent(content);
@@ -1502,6 +1538,12 @@ function executor(
               ...(diagnostic.received === undefined
                 ? {}
                 : { received: diagnostic.received }),
+              ...(observedFinishReason
+                ? { finishReason: observedFinishReason }
+                : {}),
+              ...(Number.isSafeInteger(observedContentChars)
+                ? { contentChars: observedContentChars }
+                : {}),
             };
         }
         if (error instanceof ProviderHttpError && error.providerRequestId)

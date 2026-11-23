@@ -728,12 +728,12 @@ for (const kind of ["intake", "learning_session"]) {
       [
         { finish_reason: "length", message: { content: "PRIVATE_PARTIAL" } },
         kind === "intake" ? "inner_json" : "envelope",
-        kind === "intake" ? "json_structure" : "envelope_finish",
+        kind === "intake" ? "json_invalid_token" : "envelope_finish",
       ],
       [
         { finish_reason: "stop", message: { content: "PRIVATE_NON_JSON" } },
         kind === "intake" ? "inner_json" : "business",
-        kind === "intake" ? "json_structure" : undefined,
+        kind === "intake" ? "json_invalid_token" : undefined,
       ],
       [
         {
@@ -800,6 +800,43 @@ for (const kind of ["intake", "learning_session"]) {
       assert.equal(validation[0].validationStage, validationStage);
       assert.equal(validation[0].reason, reason);
       assert.ok(!JSON.stringify(logs).includes("PRIVATE"));
+      if (kind === "intake" && validationStage === "inner_json") {
+        const execution = JSON.parse(
+          await f.store.read(
+            `execution.${f.raw.actor.accountId}.${f.raw.operationId}`,
+          ),
+        );
+        const stored = JSON.stringify(execution);
+        assert.equal(execution.failurePhase, "response_validation");
+        assert.equal(execution.failureDiagnostic.validationStage, "inner_json");
+        assert.equal(execution.failureDiagnostic.reason, reason);
+        assert.equal(execution.receipt, undefined);
+        assert.equal(execution.returnedLearningCapture, undefined);
+        assert.equal(Object.hasOwn(execution, "rawResponse"), false);
+        assert.equal(stored.includes("finish_reason"), false);
+        assert.equal(
+          execution.failureDiagnostic.finishReason,
+          choice.finish_reason === "length" ? "length" : "stop",
+        );
+        assert.equal(
+          execution.failureDiagnostic.contentChars,
+          choice.message.content.length,
+        );
+        assert.equal(stored.includes("PRIVATE"), false);
+        assert.equal(execution.result.usage.completionTokens, 2);
+        assert.ok(
+          execution.result.usage.completionTokens < f.raw.maxOutputTokens,
+        );
+        const contentHash = Buffer.from(
+          await crypto.subtle.digest(
+            "SHA-256",
+            new TextEncoder().encode(choice.message.content),
+          ),
+        ).toString("hex");
+        const held = (await f.pool()).reservations[0];
+        assert.equal(held.resultHash === contentHash, false);
+        assert.equal(execution.requestHash === contentHash, false);
+      }
     }
   });
 }

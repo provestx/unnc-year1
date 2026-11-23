@@ -219,6 +219,42 @@ export const visualProgressSchema = z
     workDeadline: z.string().datetime({ offset: true }).optional(),
   })
   .strict();
+export const failedTextBatchRetryQuoteSchema = z
+  .object({
+    contractVersion: z.literal(CONTRACT_VERSION),
+    intakeId: uuid,
+    revision: uuid,
+    eligible: z.boolean(),
+    captureRecoverable: z.boolean(),
+    resumeKind: z.enum(["capture", "settled", "not_sent"]).nullable(),
+    batchIndex: z.number().int().min(0).max(4999).nullable(),
+    failedOperationId: uuid.nullable(),
+    failedAttemptId: uuid.nullable(),
+    parentOperationId: uuid.nullable(),
+    fingerprint: sha256.nullable(),
+    failurePhase: z.literal("response_validation").nullable(),
+    validationStage: z
+      .enum([
+        "outer_json",
+        "usage",
+        "settlement",
+        "envelope",
+        "inner_json",
+        "business",
+        "output_bound",
+      ])
+      .nullable(),
+    reason: z.string().regex(/^[a-z][a-z0-9_]{0,79}$/).nullable(),
+    finishReason: z
+      .enum(["stop", "length", "content_filter", "tool_calls", "other"])
+      .nullable(),
+    contentChars: z.number().int().min(0).max(1_000_000).nullable(),
+    completionTokens: z.number().int().min(0).max(1_000_000).nullable(),
+    refusal: z
+      .enum(["not_eligible", "running", "unknown_billing"])
+      .nullable(),
+  })
+  .strict();
 export const regenerateQuestionsSchema = z
   .object({
     contractVersion: z.literal(CONTRACT_VERSION),
@@ -570,6 +606,20 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
   },
   {
     method: "GET",
+    path: "/api/local/v2/intake/failed-text-batch-retry",
+    module: "B",
+    capability: "own:uploads:write",
+    scope: "self",
+  },
+  {
+    method: "POST",
+    path: "/api/local/v2/intake/retry-failed-text-batch",
+    module: "B",
+    capability: "own:uploads:write",
+    scope: "self",
+  },
+  {
+    method: "GET",
     path: "/api/local/v2/intake/pdf-annotations",
     module: "B",
     capability: "own:uploads:write",
@@ -870,6 +920,14 @@ export const intakeOperationSchema = operationSchema
   .strict();
 export const enqueueIntakeSchema = intakeOperationSchema
   .extend({ autoProcess: uploadAutoProcessSchema })
+  .strict();
+export const retryFailedTextBatchSchema = intakeOperationSchema
+  .extend({
+    failedOperationId: uuid,
+    failedAttemptId: uuid.nullable(),
+    batchIndex: z.number().int().min(0).max(4999),
+    fingerprint: sha256,
+  })
   .strict();
 export const adminAssignmentSchema = operationSchema
   .extend({
@@ -1364,6 +1422,14 @@ export interface IntakePort {
     principal: TrustedPrincipal,
     intakeId: string,
   ): Promise<z.infer<typeof visualProgressSchema>>;
+  failedTextBatchRetryQuote?(
+    principal: TrustedPrincipal,
+    intakeId: string,
+  ): Promise<z.infer<typeof failedTextBatchRetryQuoteSchema>>;
+  retryFailedTextBatch?(
+    principal: TrustedPrincipal,
+    input: z.infer<typeof retryFailedTextBatchSchema>,
+  ): Promise<IntakeStatus>;
   resumeVisual?(
     principal: TrustedPrincipal,
     input: Operation & { intakeId: string },

@@ -12,6 +12,8 @@ import { createLearningClient } from "../../lib/learning/client";
 import { useFirstPracticeEvidence } from "../account/first-practice-state";
 import { intakeCoverageMessage } from "../../lib/intake/coverage";
 import { describeIntakeFailure } from "../../lib/intake/failure-diagnostic";
+import { failedTextBatchRetryVisible } from "../../lib/intake/failed-text-batch-retry";
+import { FailedTextBatchRetryButton } from "./FailedTextBatchRetryButton";
 import {
   queueActiveProgressNote,
   queueArchivedQuestionNote,
@@ -1731,6 +1733,14 @@ export function ProcessingQueue({
                                       : "查看处理状态"}
                                   </Button>
                                 )}
+                              {failedTextBatchRetryVisible(item) && (
+                                <FailedTextBatchRetryButton
+                                  client={client}
+                                  intakeId={item.intakeId}
+                                  revision={item.updatedAt}
+                                  onRefresh={() => void refresh()}
+                                />
+                              )}
                               {item.state === "failed" &&
                                 item.failureDiagnostic === "model_not_sent" && (
                                   <VisualResumeButton

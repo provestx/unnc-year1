@@ -178,7 +178,7 @@ export function AccountStatusView({
           <details className="account-status-details">
             <DisclosureSummary>额度详情</DisclosureSummary>
             <p>
-              批改前会核对本轮题数和费用，已保存的作答保留。题额按自然日重置。
+              批改前会核对本轮题数，已保存的作答保留。题额按自然日重置。
             </p>
           </details>
         </>

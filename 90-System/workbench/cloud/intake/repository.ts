@@ -1107,9 +1107,15 @@ export class IntakeRepository implements MaterialReadRepository {
     op?: IntakeOperation,
     checks: readonly Statement[] = [],
     settledSlot?: SettledScanSlotTransition,
+    extraWrites: readonly Statement[] = [],
   ): Promise<boolean> {
+    // extraWrites run in the same D1.batch as CAS. Cross-isolate duplicates
+    // are stopped by INSERT WHERE NOT EXISTS plus the following SELECT guard.
+    // Zero-row INSERT does not abort the batch; the SELECT CASE must fail the
+    // transaction when the dispatch identity differs.
     const writes = [
       ...checks.map((check) => checkpoint(`(${check.sql})=1`, check.bindings)),
+      ...extraWrites,
       ...(settledSlot
         ? [
             {
