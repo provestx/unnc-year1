@@ -61,6 +61,10 @@ const domains = [
     ],
   ],
   [
+    /^(?:lib\/intake\/(?:optional-recall|validation)\.ts)$/,
+    ["stage2-intake-ai", "e2e-70cd-128p-organize-coverage"],
+  ],
+  [
     /^(?:build\/pdfjs-cmaps-plugin\.mjs|lib\/intake\/pdfjs-cmaps\.ts)$/,
     [
       "pdfjs-cmaps-plugin",

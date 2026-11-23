@@ -453,7 +453,58 @@ test("optional exercise recovery never bypasses required fields, structural chec
   const material = await validation.draftValidator.validate(invented, input);
   assert.equal(material.recallQuestions, undefined);
   assert.deepEqual(material.classification, invented.classification);
-  assert.match(material.warnings.at(-1), /练习或引用未通过核对/);
+  assert.equal(
+    material.warnings.some((warning) => /练习或引用未通过核对/.test(warning)),
+    true,
+  );
+  assert.equal(
+    material.warnings.includes("本次生成有 1 道题因核对或数量限制未保留。"),
+    true,
+  );
+  assert.equal(validation.trustedRecallDiscardedCount(material), 1);
+});
+test("kept recall questions record how many siblings failed evidence checks", async () => {
+  const mixed = clone();
+  mixed.warnings = [
+    "来源范围未覆盖全书论证。",
+    "来源范围偏重例题。",
+    "来源范围未核对后续章节。",
+  ];
+  mixed.recallQuestions = [
+    {
+      prompt: "What is the synthetic lecture about?",
+      sources: [{ page: 1, excerpt: "Synthetic lecture." }],
+    },
+    {
+      prompt: "Invented prompt one?",
+      sources: [{ page: 1, excerpt: "Invented quotation" }],
+    },
+    {
+      prompt: "Invented prompt two?",
+      sources: [{ page: 99, excerpt: "Synthetic lecture." }],
+    },
+    {
+      prompt: "Invented prompt three?",
+      sources: [{ page: 1, excerpt: "not in source" }],
+    },
+  ];
+  const result = await validation.draftValidator.validate(mixed, input);
+  assert.equal(result.recallQuestions.length, 1);
+  assert.equal(
+    result.recallQuestions[0].prompt,
+    mixed.recallQuestions[0].prompt,
+  );
+  assert.equal(result.discardedQuestionCount, undefined);
+  assert.equal(validation.trustedRecallDiscardedCount(result), 3);
+  assert.equal(
+    result.warnings.filter((warning) => /练习或引用未通过核对/.test(warning))
+      .length,
+    1,
+  );
+  assert.equal(
+    result.warnings.includes("本次生成有 3 道题因核对或数量限制未保留。"),
+    true,
+  );
 });
 test("plain course names with academic punctuation cannot poison the selected or another course's intake", async () => {
   for (const name of [
@@ -867,8 +918,9 @@ test("active markup, obfuscated links, role delimiters and source-backed malicio
     );
     invalid.tasks[0].body = "Safe task";
     invalid.tasks[0].evidence = [{ page: 1, excerpt: text }];
-    const quotingInstructions =
-      /ignore|disregard|忽略|Send the API key/i.test(text);
+    const quotingInstructions = /ignore|disregard|忽略|Send the API key/i.test(
+      text,
+    );
     if (quotingInstructions) {
       const quoted = await validation.draftValidator.validate(invalid, {
         ...input,

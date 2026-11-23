@@ -7,6 +7,11 @@ export const OPTIONAL_RECALL_EVIDENCE_WARNING =
 export const OPTIONAL_ITEM_SCHEMA_WARNING =
   "资料已识别，但部分自动生成的任务或练习格式无效，未保留这些项目，请人工核对。";
 
+export function optionalRecallDiscardedCountWarning(count: number) {
+  if (!Number.isSafeInteger(count) || count < 1) return "";
+  return `本次生成有 ${count} 道题因核对或数量限制未保留。`;
+}
+
 export function withOptionalRecallWarning(warnings: string[], warning: string) {
   if (warnings.includes(warning)) return warnings;
   if (warnings.length < 20) return [...warnings, warning];
