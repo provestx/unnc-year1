@@ -4,7 +4,11 @@ import fs from "node:fs";
 import path from "node:path";
 import assert from "node:assert/strict";
 import { stage2Api } from "./fixtures/stage2-api.mjs";
-import { runtimeFixture, ALICE, BOB } from "./fixtures/stage2-runtime-fixture.mjs";
+import {
+  runtimeFixture,
+  ALICE,
+  BOB,
+} from "./fixtures/stage2-runtime-fixture.mjs";
 import { COURSE_ID, textPdf } from "./fixtures/stage2-dataset.mjs";
 import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
 
@@ -14,7 +18,7 @@ const OLD_ATTEMPT = "ae5ab8fd-842d-44ce-806a-8a80924fee54";
 async function setup(t, runtime) {
   const api = await stage2Api(t, {
     additionalExports:
-      'export {IntakeRepository} from "./cloud/intake/repository.ts";export {IntakeService} from "./cloud/intake/service.ts";export {IntakeError,ModelNotSentError} from "./lib/intake/errors.ts";export {draftValidator} from "./lib/intake/validation.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export * from "./cloud/intake/automatic-processing.ts";export * from "./cloud/access/automatic-intake-authority.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";export {createTextBatchState} from "./cloud/intake/batch-state.ts";export {failedTextBatchRetryQuoteSchema,retryFailedTextBatchSchema} from "./lib/stage2-contracts.ts";export {buildFailedTextBatchRetryConfirm,failedTextBatchRetryCopy,failedTextBatchRetryDialogEvent} from "./lib/intake/failed-text-batch-retry.ts";',
+      'export {IntakeRepository} from "./cloud/intake/repository.ts";export {IntakeService} from "./cloud/intake/service.ts";export {IntakeError,ModelNotSentError} from "./lib/intake/errors.ts";export {draftValidator} from "./lib/intake/validation.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export * from "./cloud/intake/automatic-processing.ts";export * from "./cloud/access/automatic-intake-authority.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";export {createTextBatchState} from "./cloud/intake/batch-state.ts";export {failedTextBatchRetryQuoteSchema,retryFailedTextBatchSchema} from "./lib/stage2-contracts.ts";export {buildFailedTextBatchRetryConfirm,failedTextBatchRetryCopy,failedTextBatchRetryDialogEvent,failedTextBatchRetryQuoteStatus,failedTextBatchRetryVisible,safeQuoteAttemptId,safeQuoteReason,safeQuoteValidationStage} from "./lib/intake/failed-text-batch-retry.ts";',
   });
   const f = await runtimeFixture(t, {
     api,
@@ -300,10 +304,7 @@ async function loadPayload(f, intakeId) {
 
 async function confirmOnce(f, service, principal, quote, operationId) {
   const input = f.api.buildFailedTextBatchRetryConfirm(quote, operationId);
-  assert.equal(
-    f.api.retryFailedTextBatchSchema.safeParse(input).success,
-    true,
-  );
+  assert.equal(f.api.retryFailedTextBatchSchema.safeParse(input).success, true);
   return service.retryFailedTextBatch(principal, input);
 }
 
@@ -336,9 +337,7 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(quote.reason, "json_structure");
     const snapshot = JSON.parse(
       (
-        await f.DB.prepare(
-          "SELECT payload FROM workbench_snapshot WHERE id=?",
-        )
+        await f.DB.prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
           .bind(`stage2-budget:execution.${ALICE}.${seeded.b2}`)
           .first()
       ).payload,
@@ -361,6 +360,48 @@ for (const runtime of ["SQLite", "D1"]) {
       b2: seeded.b2,
       b3: seeded.b3,
     });
+  });
+
+  test(`${runtime} quote still eligible when stored diagnostic fields are not DTO-shaped`, async (t) => {
+    const f = await setup(t, runtime);
+    const seeded = await seedFourTextBatches(f);
+    await putSettledValidation(f, seeded.b2, {
+      validationStage: "not-a-stage",
+      reason: "Unexpected token",
+    });
+    const service = serviceWith(f, {
+      provider: "deepseek",
+      mode: "synthetic",
+      async classify() {
+        throw new Error("quote must not send");
+      },
+    });
+    const before = await f.repository.load(seeded.uploaded.intakeId);
+    const quote = await service.failedTextBatchRetryQuote(
+      actor(before),
+      seeded.uploaded.intakeId,
+    );
+    assert.equal(quote.eligible, true);
+    assert.equal(quote.reason, null);
+    assert.equal(quote.validationStage, null);
+    assert.equal(
+      f.api.failedTextBatchRetryQuoteSchema.safeParse(quote).success,
+      true,
+    );
+    assert.equal(f.api.safeQuoteReason("Unexpected token"), null);
+    assert.equal(f.api.safeQuoteReason("json_structure"), "json_structure");
+    assert.equal(f.api.safeQuoteValidationStage("not-a-stage"), null);
+    assert.equal(f.api.safeQuoteAttemptId("not-uuid"), null);
+    assert.equal(f.api.failedTextBatchRetryVisible({ state: "failed" }), true);
+    assert.equal(f.api.failedTextBatchRetryVisible({ state: "paused" }), false);
+    assert.equal(
+      f.api.failedTextBatchRetryCopy(null).title,
+      "只重做失败的这一批",
+    );
+    assert.equal(
+      f.api.failedTextBatchRetryQuoteStatus(null, true).includes("无法确认"),
+      true,
+    );
   });
 
   test(`${runtime} cancel/no confirm does not mint a child or send`, async (t) => {
@@ -474,9 +515,7 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(saved.textBatches.batches[1].operationId, seeded.b1);
     const oldSnapshot = JSON.parse(
       (
-        await f.DB.prepare(
-          "SELECT payload FROM workbench_snapshot WHERE id=?",
-        )
+        await f.DB.prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
           .bind(`stage2-budget:execution.${ALICE}.${seeded.b2}`)
           .first()
       ).payload,
@@ -590,7 +629,10 @@ for (const runtime of ["SQLite", "D1"]) {
       "DELETE FROM workbench_snapshot WHERE id=?",
       `stage2-budget:execution.${ALICE}.${seeded.b2}`,
     );
-    await putSettledValidation(f, seeded.b2, { billing: "unknown", code: "UNAVAILABLE" });
+    await putSettledValidation(f, seeded.b2, {
+      billing: "unknown",
+      code: "UNAVAILABLE",
+    });
     const unknownQuote = await service.failedTextBatchRetryQuote(
       actor(idle),
       seeded.uploaded.intakeId,
@@ -660,7 +702,11 @@ for (const runtime of ["SQLite", "D1"]) {
     );
     assert.equal(quote.captureRecoverable, true);
     assert.equal(
-      f.api.failedTextBatchRetryDialogEvent("cancel", quote, crypto.randomUUID()),
+      f.api.failedTextBatchRetryDialogEvent(
+        "cancel",
+        quote,
+        crypto.randomUUID(),
+      ),
       null,
     );
     const operationId = crypto.randomUUID();
@@ -849,14 +895,7 @@ for (const runtime of ["SQLite", "D1"]) {
     const original = f.repository.change.bind(f.repository);
     f.repository.change = async () => false;
     await assert.rejects(
-      () =>
-        confirmOnce(
-          f,
-          service,
-          actor(before),
-          quote,
-          crypto.randomUUID(),
-        ),
+      () => confirmOnce(f, service, actor(before), quote, crypto.randomUUID()),
       (error) => error.code === "REVISION_CONFLICT",
     );
     f.repository.change = original;
@@ -953,10 +992,7 @@ for (const runtime of ["SQLite", "D1"]) {
       ownerId: ALICE,
       intakeId: seeded.uploaded.intakeId,
     });
-    assert.equal(
-      classified.filter((id) => id === paidChild).length,
-      1,
-    );
+    assert.equal(classified.filter((id) => id === paidChild).length, 1);
     assert.equal(
       classified.includes(replaced.textBatches.batches[2].operationId),
       true,

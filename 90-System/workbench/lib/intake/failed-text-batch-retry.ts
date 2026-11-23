@@ -3,6 +3,7 @@ import {
   CONTRACT_VERSION,
   failedTextBatchRetryQuoteSchema,
   retryFailedTextBatchSchema,
+  uuid,
 } from "../stage2-contracts";
 import { requestHash } from "./primitives";
 
@@ -104,27 +105,66 @@ export function safeFinishReason(
   return null;
 }
 
+const quoteReason = /^[a-z][a-z0-9_]{0,79}$/;
+const quoteValidationStages = [
+  "outer_json",
+  "usage",
+  "settlement",
+  "envelope",
+  "inner_json",
+  "business",
+  "output_bound",
+] as const;
+
+export function safeQuoteReason(value: unknown): string | null {
+  return typeof value === "string" && quoteReason.test(value) ? value : null;
+}
+
+export function safeQuoteValidationStage(
+  value: unknown,
+): (typeof quoteValidationStages)[number] | null {
+  return quoteValidationStages.find((stage) => stage === value) ?? null;
+}
+
+export function safeQuoteAttemptId(value: unknown): string | null {
+  return typeof value === "string" && uuid.safeParse(value).success
+    ? value
+    : null;
+}
+
 export function failedTextBatchRetryVisible(item: { state: string }): boolean {
   return item.state === "failed" || item.state === "unknown";
 }
 
+export function failedTextBatchRetryQuoteStatus(
+  quote: z.infer<typeof failedTextBatchRetryQuoteSchema> | null,
+  loadFailed = false,
+): string {
+  if (loadFailed) return "无法确认这一批是否可重做。请稍后再看；不会自动发送。";
+  if (!quote) return "正在确认这一批是否可重做。";
+  if (quote.eligible) return "";
+  if (quote.refusal === "running")
+    return "后台仍在处理这份资料。确认完成前不会开放这一批重做。";
+  if (quote.refusal === "unknown_billing")
+    return "上次计费结果未确认，不能用这一入口重做。";
+  return "当前记录不能只重做失败的这一批。请不要改点重新处理代替。";
+}
+
 export function failedTextBatchRetryCopy(
-  quote: z.infer<typeof failedTextBatchRetryQuoteSchema>,
+  quote: z.infer<typeof failedTextBatchRetryQuoteSchema> | null,
 ) {
   return {
     title: "只重做失败的这一批",
-    newCharge: quote.captureRecoverable
+    newCharge: quote?.captureRecoverable
       ? "将尝试恢复已保存结果，不会新增模型调用。"
-      : quote.resumeKind === "not_sent"
+      : quote?.resumeKind === "not_sent"
         ? "上次没有发出。确认后只换这一批的新发送身份再试。取消则不发送。"
         : "确认后才会为这一批创建新的发送身份并继续整理。取消或关闭则不会新发。",
     syntax:
-      quote.reason === null
+      !quote || quote.reason === null
         ? "无法从已保存记录还原具体语法位置。"
         : `已保存的结构类别是 ${quote.reason}。这不能证明历史响应含有未转义换行。`,
-    confirm: quote.captureRecoverable
-      ? "确认恢复这一批"
-      : "确认只重做这一批",
+    confirm: quote?.captureRecoverable ? "确认恢复这一批" : "确认只重做这一批",
     cancel: "取消",
   };
 }
