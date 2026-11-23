@@ -121,6 +121,8 @@ export type ModelDomainBridgeOptions = {
     intakeNoExercises?: string;
     intakeRecall?: string;
     intakeLegacy?: string;
+    intakeVisual?: string;
+    intakeNoExercisesVisual?: string;
     intakeRecallLegacy?: string;
     learning: string;
     learningLegacy?: string;
@@ -577,12 +579,21 @@ function bridge(
               upstreamOcrCaptureSha256: upstream.captureHash,
             })
           : text;
-        const templateId =
+        const baseTemplateId =
           input.generationIntent === "recall_questions"
             ? options.templates.intakeRecall
             : input.generateExercises === false
               ? options.templates.intakeNoExercises
               : options.templates.intake;
+        const visualTemplateId =
+          resolved.image || resolved.images
+            ? input.generationIntent === "recall_questions"
+              ? undefined
+              : input.generateExercises === false
+                ? options.templates.intakeNoExercisesVisual
+                : options.templates.intakeVisual
+            : undefined;
+        const templateId = visualTemplateId || baseTemplateId;
         if (!templateId) throw new IntakeError("MODEL_DISABLED", 503);
         const evidenceKinds =
           input.generateExercises === false
@@ -613,13 +624,13 @@ function bridge(
                   text:
                     sourceText +
                     (resolved.images && !resolved.derivedStill
-                      ? `\nRead the attached pages in order. Return {"visualPages":[{"page":<original page number>,"unit":"page","text":"recognized text"},...],"draft":<draft JSON>}, one entry for each original page number ${input.extractedPages
+                      ? `\nRead the attached pages in order. Return {"visualPages":[{"page":<original page number>,"unit":"page","text":"recognized text"},...],"draft":<draft JSON>}. visualPages must be a JSON array, one object for each original page number ${input.extractedPages
                           .slice(0, resolved.images.length)
                           .map((page) => page.page)
                           .join(
                             ", ",
-                          )}; blank pages may have empty text. For each page with nonempty extractedPages text, use that supplied text for evidence; use visualPages text only where the supplied page text is empty. Quote the appropriate page text literally. Every ${evidenceKinds} must include unit "page". ${reviewInstruction}`
-                      : `\nRead the attached image. Return {"visualPages":[{"page":1,"unit":"image","text":"recognized text"}],"draft":<draft JSON>}. Draft evidence must quote visualPages text literally. Every ${evidenceKinds} must include unit "image", never omit unit or use "page". ${reviewInstruction}`),
+                          )}; do not omit it or return a string, map, or null. Blank pages may have empty text. For each page with nonempty extractedPages text, use that supplied text for evidence; use visualPages text only where the supplied page text is empty. Quote the appropriate page text literally. Every ${evidenceKinds} must include unit "page". ${reviewInstruction}`
+                      : `\nRead the attached image. Return {"visualPages":[{"page":1,"unit":"image","text":"recognized text"}],"draft":<draft JSON>}. visualPages must be a JSON array with that one object, not a string, map, or null. Draft evidence must quote visualPages text literally. Every ${evidenceKinds} must include unit "image", never omit unit or use "page". ${reviewInstruction}`),
                   originalSha256: resolved.originalSha256,
                 }
               : {
@@ -673,10 +684,13 @@ function bridge(
             : input.generateExercises === false
               ? undefined
               : options.templates.intakeLegacy;
-        const templateIds =
-          previous !== null && legacyTemplate
-            ? [templateId, legacyTemplate]
-            : [templateId];
+        const templateIds = [templateId];
+        if (previous !== null) {
+          if (baseTemplateId && !templateIds.includes(baseTemplateId))
+            templateIds.push(baseTemplateId);
+          if (legacyTemplate && !templateIds.includes(legacyTemplate))
+            templateIds.push(legacyTemplate);
+        }
         let prepared: PreparedModelRequest | undefined;
         for (const candidateTemplate of templateIds) {
           for (const legacyReasoning of alignedRecall

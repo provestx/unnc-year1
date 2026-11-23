@@ -21,7 +21,7 @@ await build({
       'export * from "./cloud/model-response.ts";',
       'export * from "./lib/intake/validation.ts";',
       'export * from "./lib/model-output-diagnostics.ts";',
-      'export {INTAKE_SYSTEM_PROMPT} from "./cloud/intake/deepseek.ts";',
+      'export {INTAKE_SYSTEM_PROMPT,INTAKE_VISUAL_SYSTEM_PROMPT,INTAKE_NO_EXERCISES_SYSTEM_PROMPT,INTAKE_NO_EXERCISES_VISUAL_SYSTEM_PROMPT} from "./cloud/intake/deepseek.ts";',
       'export {errorResponse} from "./lib/intake/errors.ts";',
     ].join("\n"),
     resolveDir: app,
@@ -366,4 +366,66 @@ test("visual image keeps exact source validation and distinguishes malformed wra
   visual.draft.classification.evidence[0].unit = "image";
   visual.draft.recallQuestions[0].sources[0].unit = "image";
   assert.deepEqual(await api.validateVisualDraft(visual, context), visual);
+});
+
+test("a non-array visualPages stays a type failure and a real array does not", async () => {
+  const context = {
+    ...input,
+    document: {
+      mediaType: "application/pdf",
+      sourceUnit: "page",
+      unitCount: 120,
+      visualPageCount: 8,
+    },
+    extractedPages: [
+      { page: 1, unit: "page", text: source },
+      { page: 2, unit: "page", text: source },
+    ],
+    visualBatch: {
+      parentOperationId: "22222222-2222-4222-8222-222222222222",
+      index: 0,
+    },
+  };
+  const legalDraft = draft();
+  legalDraft.classification.evidence[0].unit = "page";
+  legalDraft.recallQuestions[0].sources[0].unit = "page";
+  for (const [value, received] of [
+    [legalDraft, "missing"],
+    [{ ...legalDraft, visualPages: "[]" }, "string"],
+    [{ ...legalDraft, visualPages: { page: 1 } }, "object"],
+    [{ visualPages: null, draft: legalDraft }, "null"],
+  ])
+    await rejected(() => api.validateVisualDraft(value, context), {
+      reason: "visual_schema",
+      schemaPath: "visualPages",
+      schemaIssue: "type",
+      received,
+    });
+  const accepted = await api.validateVisualDraft(
+    {
+      visualPages: [
+        { page: 1, unit: "page", text: "recognized one" },
+        { page: 2, unit: "page", text: "recognized two" },
+      ],
+      draft: legalDraft,
+    },
+    context,
+  );
+  assert.equal(Array.isArray(accepted.visualPages), true);
+  assert.equal(accepted.visualPages.length, 2);
+  assert.equal(accepted.draft.classification.title, "Synthetic physics");
+  assert.equal(api.INTAKE_VISUAL_SYSTEM_PROMPT.startsWith(api.INTAKE_SYSTEM_PROMPT), true);
+  assert.match(api.INTAKE_VISUAL_SYSTEM_PROMPT, /visualPages must be a JSON array/);
+  assert.match(api.INTAKE_VISUAL_SYSTEM_PROMPT, /value of "draft"/);
+  assert.equal(api.INTAKE_SYSTEM_PROMPT.includes("visualPages"), false);
+  assert.equal(
+    api.INTAKE_NO_EXERCISES_VISUAL_SYSTEM_PROMPT.startsWith(
+      api.INTAKE_NO_EXERCISES_SYSTEM_PROMPT,
+    ),
+    true,
+  );
+  assert.equal(
+    api.INTAKE_NO_EXERCISES_SYSTEM_PROMPT.includes("visualPages"),
+    false,
+  );
 });

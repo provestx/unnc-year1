@@ -85,6 +85,10 @@ import {
   INTAKE_RECALL_ONLY_LEGACY_SYSTEM_PROMPT,
   INTAKE_NO_EXERCISES_SYSTEM_PROMPT,
   INTAKE_NO_EXERCISES_TEMPLATE_ID,
+  INTAKE_NO_EXERCISES_VISUAL_SYSTEM_PROMPT,
+  INTAKE_NO_EXERCISES_VISUAL_TEMPLATE_ID,
+  INTAKE_VISUAL_SYSTEM_PROMPT,
+  INTAKE_VISUAL_TEMPLATE_ID,
   INTAKE_RECALL_ONLY_TEMPLATE_ID,
   INTAKE_RECALL_ONLY_SYSTEM_PROMPT,
 } from "./intake/deepseek";
@@ -161,6 +165,16 @@ export function managedProductionModelTemplates(): ModelTemplate[] {
       text: INTAKE_LEGACY_SYSTEM_PROMPT,
     },
     { id: "intake-v2", purpose: "intake_draft", text: INTAKE_SYSTEM_PROMPT },
+    {
+      id: INTAKE_VISUAL_TEMPLATE_ID,
+      purpose: "intake_draft",
+      text: INTAKE_VISUAL_SYSTEM_PROMPT,
+    },
+    {
+      id: INTAKE_NO_EXERCISES_VISUAL_TEMPLATE_ID,
+      purpose: "intake_draft",
+      text: INTAKE_NO_EXERCISES_VISUAL_SYSTEM_PROMPT,
+    },
     {
       id: INTAKE_RECALL_ONLY_LEGACY_TEMPLATE_ID,
       purpose: "intake_draft",
@@ -1418,6 +1432,8 @@ export async function createProductionModelDomainPorts(
           (options.configured || options.managedTemplates) &&
           [
             INTAKE_NO_EXERCISES_TEMPLATE_ID,
+            INTAKE_NO_EXERCISES_VISUAL_TEMPLATE_ID,
+            INTAKE_VISUAL_TEMPLATE_ID,
             INTAKE_RECALL_ONLY_TEMPLATE_ID,
             INTAKE_RECALL_ONLY_LEGACY_TEMPLATE_ID,
           ].includes(t.id)
@@ -1562,6 +1578,19 @@ export async function createProductionModelDomainPorts(
       ...(options.configured || options.managedTemplates
         ? {
             intakeNoExercises: INTAKE_NO_EXERCISES_TEMPLATE_ID,
+            ...(options.templates.some(
+              (t) => t.id === INTAKE_VISUAL_TEMPLATE_ID,
+            )
+              ? { intakeVisual: INTAKE_VISUAL_TEMPLATE_ID }
+              : {}),
+            ...(options.templates.some(
+              (t) => t.id === INTAKE_NO_EXERCISES_VISUAL_TEMPLATE_ID,
+            )
+              ? {
+                  intakeNoExercisesVisual:
+                    INTAKE_NO_EXERCISES_VISUAL_TEMPLATE_ID,
+                }
+              : {}),
             intakeRecall: INTAKE_RECALL_ONLY_TEMPLATE_ID,
             ...(options.templates.some((t) => t.id === "intake-v2")
               ? {

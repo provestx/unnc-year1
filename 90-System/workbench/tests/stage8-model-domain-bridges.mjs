@@ -3280,3 +3280,127 @@ test("old material template recovers after upgrade without another provider send
   );
   assert.equal(f.sends(), 1);
 });
+
+test("image intake uses the visual template and a bare draft remains a visualPages type failure", async (t) => {
+  const f = await fixture(t);
+  const visual = {
+    id: "intake-visual-test",
+    purpose: "intake_draft",
+    text: "SYNTHETIC visual root: visualPages must be a JSON array and the earlier object is draft.",
+  };
+  const authority = api.createSyntheticModelProofAuthority(evidence, [
+    ...templates,
+    visual,
+  ]);
+  const bytes = Uint8Array.from(
+    Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC",
+      "base64",
+    ),
+  );
+  const imageHash = Buffer.from(
+    await crypto.subtle.digest("SHA-256", bytes),
+  ).toString("hex");
+  const page = "Prepare chapter two.";
+  const input = {
+    ...f.intake,
+    document: {
+      mediaType: "application/pdf",
+      sourceUnit: "page",
+      unitCount: 2,
+      visualPageCount: 2,
+    },
+    extractedPages: [
+      { page: 1, unit: "page", text: page },
+      { page: 2, unit: "page", text: page },
+    ],
+    visualBatch: { parentOperationId: id(), index: 0 },
+  };
+  let system = "";
+  const images = [
+    { bytes, mediaType: "image/png" },
+    { bytes, mediaType: "image/png" },
+  ];
+  const pair = f.bridge({
+    authority,
+    templates: { ...f.options().templates, intakeVisual: visual.id },
+    resolveIntake: async (domainInput) => ({
+      ...f.resolved,
+      operationId: domainInput.operationId,
+      attemptId: id(),
+      originalSha256: imageHash,
+      ...(domainInput.document.visualPageCount
+        ? { images, visualBatch: true }
+        : {}),
+    }),
+    execution: {
+      ...f.options().execution,
+      transport: async (body) => {
+        const wire = JSON.parse(body);
+        system = wire.messages[0].content;
+        assert.deepEqual(wire.response_format, { type: "json_object" });
+        const content = wire.messages[1].content;
+        const text = typeof content === "string" ? content : content[0].text;
+        const domain = JSON.parse(JSON.parse(text).source.split("\n")[0]);
+        if (!domain.document?.visualPageCount) return envelope(draft(domain));
+        if (domain.operationId === input.operationId)
+          return envelope(draft(domain));
+        return envelope({
+          visualPages: domain.extractedPages.map((item) => ({
+            page: item.page,
+            unit: "page",
+            text: "recognized " + item.page,
+          })),
+          draft: draft(domain),
+        });
+      },
+    },
+  });
+  await assert.rejects(
+    pair.draftProvider.classify(input),
+    rejects("UNSAFE_OUTPUT"),
+  );
+  assert.equal(system, visual.text);
+  const failed = JSON.parse(
+    await f.store.read(
+      `execution.${f.actor.accountId}.${input.operationId}`,
+    ),
+  );
+  assert.deepEqual(failed.failureDiagnostic, {
+    validationStage: "business",
+    reason: "visual_schema",
+    schemaPath: "visualPages",
+    schemaIssue: "type",
+    received: "missing",
+  });
+  assert.equal(failed.receipt, undefined);
+  assert.equal(Object.hasOwn(failed, "rawResponse"), false);
+  const legalId = id();
+  const retarget = (operationId) =>
+    f.db
+      .prepare("UPDATE material_intakes SET payload=? WHERE intake_id=?")
+      .bind(
+        JSON.stringify({
+          workDeadline: "2030-01-01T00:00:00Z",
+          status: { modelJob: { operationId } },
+        }),
+        f.intake.intakeId,
+      )
+      .run();
+  await retarget(legalId);
+  const legal = await pair.draftProvider.classify({
+    ...input,
+    operationId: legalId,
+  });
+  assert.equal(system, visual.text);
+  assert.equal(Array.isArray(legal.visualPages), true);
+  assert.equal(legal.visualPages.length, 2);
+  const textId = id();
+  await retarget(textId);
+  const text = await pair.draftProvider.classify({
+    ...f.intake,
+    operationId: textId,
+  });
+  assert.equal(system, "SYNTHETIC intake_draft: validate against the complete serialized domain input. Return strict JSON only.");
+  assert.equal(text.classification.title, "Synthetic lecture");
+});

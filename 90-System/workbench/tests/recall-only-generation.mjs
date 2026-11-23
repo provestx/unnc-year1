@@ -361,4 +361,18 @@ test("configured authority accepts both retained and current learning templates"
   assert.equal(api.modelProofProvider(authority), "openai");
   assert.ok(templates.some((entry) => entry.id === "learning-v1"));
   assert.ok(templates.some((entry) => entry.id === "learning-v2"));
+  const visual = templates.find((entry) => entry.id === "intake-visual-v1");
+  const quiet = templates.find(
+    (entry) => entry.id === "intake-no-exercises-visual-v1",
+  );
+  assert.equal(visual?.purpose, "intake_draft");
+  assert.match(visual?.text ?? "", /visualPages must be a JSON array/);
+  assert.equal(quiet?.purpose, "intake_draft");
+  assert.equal(templates.filter((entry) => entry.id === "intake-v2").length, 1);
+  assert.equal(
+    templates.find((entry) => entry.id === "intake-v2")?.text.includes(
+      "visualPages",
+    ),
+    false,
+  );
 });

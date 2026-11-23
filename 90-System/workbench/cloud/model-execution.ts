@@ -1499,6 +1499,9 @@ function executor(
               ...(diagnostic.schemaIssue === undefined
                 ? {}
                 : { schemaIssue: diagnostic.schemaIssue }),
+              ...(diagnostic.received === undefined
+                ? {}
+                : { received: diagnostic.received }),
             };
         }
         if (error instanceof ProviderHttpError && error.providerRequestId)
