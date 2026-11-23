@@ -3851,6 +3851,106 @@ for (const runtime of ["SQLite", "D1"])
   });
 
 for (const runtime of ["SQLite", "D1"])
+  test(`${runtime}: completed text releases the collection lease without a hand-cleared payload`, async (t) => {
+    const f = await setup(t, runtime, {
+      parser: {
+        async parse() {
+          return {
+            mediaType: "application/pdf",
+            sourceUnit: "page",
+            pages: Array.from({ length: 450 }, (_, index) => ({
+              page: index + 1,
+              unit: "page",
+              text: `Synthetic page ${index + 1}`,
+            })),
+          };
+        },
+      },
+    });
+    const png = Uint8Array.from(
+      Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC",
+        "base64",
+      ),
+    );
+    const form = new FormData();
+    form.set("contractVersion", "unnc-stage2-v1");
+    form.set("operationId", crypto.randomUUID());
+    form.set("filename", "synthetic-450.pdf");
+    form.set("file", new Blob([textPdf()]), "synthetic-450.pdf");
+    form.set("processingMode", "automatic");
+    form.set("courseId", COURSE_ID);
+    form.set("generateExercises", "true");
+    form.set("visualContinuation", "true");
+    for (let page = 1; page <= 8; page++)
+      form.set(`image${page}`, new Blob([png]), `page-${page}.png`);
+    const response = await f.call(ALICE, "/intake/upload", {
+      method: "POST",
+      form,
+    });
+    assert.equal(response.status, 200, await response.clone().text());
+    const upload = await response.json();
+    await f.runAutomatic();
+    const record = await f.repository.load(upload.intakeId);
+    assert.equal(record.pages.length, 450);
+    assert.equal(record.status.state, "awaiting_confirmation");
+    assert.equal(record.visualPreparation.state, "collecting");
+    assert.equal(record.status.modelJob.state, "queued");
+    assert.equal(record.autoProcess.lease, null);
+    assert.equal(record.autoProcess.state, "queued");
+    assert.equal(f.calls(), 0);
+    const item = f.api.automaticQueueItem(record);
+    assert.equal(item.stage, "parse");
+    assert.equal(item.parseProgress, undefined);
+    assert.deepEqual(item.visualProgress, {
+      preparedPages: 8,
+      totalPages: 450,
+    });
+    const progress = await f.call(
+      ALICE,
+      `/intake/visual-progress?intakeId=${upload.intakeId}`,
+    );
+    assert.equal(progress.status, 200, await progress.clone().text());
+    const progressBody = await progress.json();
+    assert.equal(progressBody.state, "collecting");
+    assert.equal(progressBody.parsedPages, 450);
+    assert.equal(progressBody.stagedThrough, 8);
+    const batch = new FormData();
+    batch.set("contractVersion", "unnc-stage2-v1");
+    batch.set("operationId", crypto.randomUUID());
+    batch.set("intakeId", upload.intakeId);
+    batch.set("expectedRevision", record.status.revision);
+    batch.set("firstPage", "9");
+    for (let page = 1; page <= 8; page++)
+      batch.set(`image${page}`, new Blob([png]), `page-${page + 8}.png`);
+    const staged = await f.call(ALICE, "/intake/visual-batch", {
+      method: "POST",
+      form: batch,
+    });
+    assert.equal(staged.status, 200, await staged.clone().text());
+    const afterBatch = await f.repository.load(upload.intakeId);
+    assert.equal(afterBatch.pages.length, 450);
+    assert.equal(afterBatch.autoProcess.lease, null);
+    assert.equal(afterBatch.visualPreparation.images.length, 8);
+    const drafted = await f.call(ALICE, "/intake/draft", {
+      method: "POST",
+      input: {
+        contractVersion: "unnc-stage2-v1",
+        operationId: crypto.randomUUID(),
+        intakeId: upload.intakeId,
+        expectedRevision: afterBatch.status.revision,
+      },
+    });
+    assert.equal(drafted.status, 503);
+    assert.deepEqual(await f.runAutomatic(), []);
+    const again = await f.repository.load(upload.intakeId);
+    assert.equal(again.pages.length, 450);
+    assert.equal(again.autoProcess.lease, null);
+    assert.equal(again.status.modelJob.state, "queued");
+    assert.equal(f.calls(), 0);
+  });
+
+for (const runtime of ["SQLite", "D1"])
   test(`${runtime}: explicit review intent prevents automatic archival even for a high-confidence draft`, async (t) => {
     const f = await setup(t, runtime);
     const uploaded = await f.upload(true, true);
