@@ -529,13 +529,13 @@ test("derived page preparation commits atomically and reuses persisted pages aft
       "fixture-version",
     );
     const originalBatch = db.batch;
-    let loseReceipt = true;
+    let batches = 0;
     db.batch = async (statements) => {
       const result = await originalBatch(statements);
-      if (loseReceipt) {
-        loseReceipt = false;
-        throw Error("synthetic committed response loss");
-      }
+      batches += 1;
+      // The first batch only reserves the page. The lost receipt is the
+      // following commit, which has already stored the image.
+      if (batches === 2) throw Error("synthetic committed response loss");
       return result;
     };
     await assert.rejects(

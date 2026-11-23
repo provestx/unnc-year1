@@ -198,19 +198,48 @@ const capacityProjectionSql = `SELECT ${capacityColumnsSql}
 // An assertion error inside D1.batch aborts the whole batch. A zero-row CAS
 // alone does not. This must also be exercised against the target D1 runtime.
 // Append pre-check and commit checkpoint must stay the same predicate.
-// The first placeholder is the artifact owner; the second is the intake owner.
-const derivedImageBudgetSumSql = `SELECT COALESCE(sum(COALESCE((SELECT sum(CASE
-  WHEN json_type(img.value,'$.privateRef') IS NULL OR json_type(img.value,'$.privateRef')!='text'
-    THEN json_extract(img.value,'$.byteLength')
-  WHEN EXISTS (
+// One owner bind. A text ref counts its byteLength unless this owner has at
+// least one artifact row for that ref and every such row is reclaimed. No row
+// is an unregistered object and still counts. Duplicate refs charge MAX once.
+// Reservations are the pre-put bytes; they use the same rule. Non-text refs
+// have no artifact identity and always count.
+const derivedImageBudgetSumSql = `WITH owner(id) AS (SELECT ?)
+SELECT COALESCE((SELECT sum(CASE
+  WHEN NOT EXISTS (
     SELECT 1 FROM material_intake_artifacts a
-    WHERE a.owner_id=?
-      AND a.private_ref=json_extract(img.value,'$.privateRef')
-      AND a.state!='reclaimed')
-  THEN json_extract(img.value,'$.byteLength')
-  ELSE 0 END)
-FROM json_each(payload,'$.largePdfPreparation.images') img),0)),0)
-FROM material_intakes WHERE owner_id=?`;
+    WHERE a.owner_id=owner.id AND a.private_ref=claims.ref)
+    OR EXISTS (
+    SELECT 1 FROM material_intake_artifacts a
+    WHERE a.owner_id=owner.id AND a.private_ref=claims.ref AND a.state!='reclaimed')
+  THEN claims.bytes ELSE 0 END)
+  FROM (
+    SELECT ref, max(bytes) bytes FROM (
+      SELECT json_extract(img.value,'$.privateRef') ref,
+        CASE WHEN json_type(img.value,'$.byteLength')='integer'
+          THEN json_extract(img.value,'$.byteLength') ELSE 250000 END bytes
+      FROM material_intakes i, json_each(i.payload,'$.largePdfPreparation.images') img
+      WHERE i.owner_id=owner.id AND json_type(img.value,'$.privateRef')='text'
+      UNION ALL
+      SELECT json_extract(r.value,'$.privateRef'),
+        CASE WHEN json_type(r.value,'$.byteLength')='integer'
+          THEN json_extract(r.value,'$.byteLength') ELSE 250000 END
+      FROM material_intakes i, json_each(i.payload,'$.largePdfPreparation.reservations') r
+      WHERE i.owner_id=owner.id AND json_type(r.value,'$.privateRef')='text'
+    ) GROUP BY ref
+  ) claims),0)
++ COALESCE((SELECT sum(CASE WHEN json_type(img.value,'$.byteLength')='integer'
+    THEN json_extract(img.value,'$.byteLength') ELSE 250000 END)
+  FROM material_intakes i, json_each(i.payload,'$.largePdfPreparation.images') img
+  WHERE i.owner_id=owner.id
+    AND (json_type(img.value,'$.privateRef') IS NULL
+      OR json_type(img.value,'$.privateRef')!='text')),0)
++ COALESCE((SELECT sum(CASE WHEN json_type(r.value,'$.byteLength')='integer'
+    THEN json_extract(r.value,'$.byteLength') ELSE 250000 END)
+  FROM material_intakes i, json_each(i.payload,'$.largePdfPreparation.reservations') r
+  WHERE i.owner_id=owner.id
+    AND (json_type(r.value,'$.privateRef') IS NULL
+      OR json_type(r.value,'$.privateRef')!='text')),0)
+FROM owner`;
 const checkpoint = (
   condition: string,
   bindings: Statement["bindings"],
@@ -218,6 +247,46 @@ const checkpoint = (
   sql: `SELECT CASE WHEN (${condition}) THEN 1 ELSE json('stage2-transaction-guard-failed') END AS stage2_guard`,
   bindings,
 });
+async function continuationArtifact(
+  record: IntakeRecord,
+  page: number,
+  digest: string,
+  derivedLargePdf: boolean,
+): Promise<VisualUploadArtifact> {
+  if (
+    !Number.isSafeInteger(page) ||
+    page < (derivedLargePdf ? 1 : 9) ||
+    page > 2000 ||
+    !sha256.safeParse(digest).success
+  )
+    throw new IntakeError("INVALID_INPUT");
+  const hash = await requestHash({
+    namespace: "unnc-visual-continuation-artifact-v1",
+    ownerId: record.ownerId,
+    intakeId: record.status.intakeId,
+    page,
+    digest,
+  });
+  return {
+    artifactId: `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`,
+    privateRef: `visual/${record.ownerId}/${record.status.intakeId}/continuation/${page}-${digest}`,
+  };
+}
+function sameReservation(
+  record: IntakeRecord,
+  artifact: VisualUploadArtifact,
+  byteLength: number,
+): boolean {
+  const reservations = record.largePdfPreparation?.reservations ?? [];
+  const hits = reservations.filter(
+    (item) => item.privateRef === artifact.privateRef,
+  );
+  return (
+    hits.length === 1 &&
+    hits[0].byteLength === byteLength &&
+    hits[0].artifactId === artifact.artifactId
+  );
+}
 // Existing work may complete even if legacy rows already exceed a new bound.
 // A new upload acquires a queue slot without acquiring an execution slot.
 // Only a capacity increase must acquire a free slot. Project both versions at
@@ -1534,30 +1603,20 @@ export class IntakeRepository implements MaterialReadRepository {
     digest: string,
     derivedLargePdf = false,
   ): Promise<VisualUploadArtifact> {
-    if (
-      !Number.isSafeInteger(page) ||
-      page < (derivedLargePdf ? 1 : 9) ||
-      page > 2000 ||
-      !sha256.safeParse(digest).success
-    )
-      throw new IntakeError("INVALID_INPUT");
-    const hash = await requestHash({
-      namespace: "unnc-visual-continuation-artifact-v1",
-      ownerId: record.ownerId,
-      intakeId: record.status.intakeId,
+    const artifact = await continuationArtifact(
+      record,
       page,
       digest,
-    });
-    const artifactId = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
-    const privateRef = `visual/${record.ownerId}/${record.status.intakeId}/continuation/${page}-${digest}`;
+      derivedLargePdf,
+    );
     await this.db
       .prepare(
         "INSERT INTO material_intake_artifacts(artifact_id,intake_id,owner_id,private_ref,retention_until,state,formal_ref) VALUES(?,NULL,?,?,?,'pending',NULL) ON CONFLICT(artifact_id) DO NOTHING",
       )
       .bind(
-        artifactId,
+        artifact.artifactId,
         record.ownerId,
-        privateRef,
+        artifact.privateRef,
         record.status.retentionUntil,
       )
       .run();
@@ -1565,7 +1624,7 @@ export class IntakeRepository implements MaterialReadRepository {
       .prepare(
         "SELECT owner_id ownerId,private_ref privateRef,retention_until retentionUntil,state,intake_id intakeId,formal_ref formalRef FROM material_intake_artifacts WHERE artifact_id=?",
       )
-      .bind(artifactId)
+      .bind(artifact.artifactId)
       .first<{
         ownerId: string;
         privateRef: string;
@@ -1577,25 +1636,177 @@ export class IntakeRepository implements MaterialReadRepository {
     if (
       !existing ||
       existing.ownerId !== record.ownerId ||
-      existing.privateRef !== privateRef ||
+      existing.privateRef !== artifact.privateRef ||
       existing.retentionUntil !== record.status.retentionUntil ||
       existing.state !== "pending" ||
       existing.intakeId !== null ||
       existing.formalRef !== null
     )
       throw new IntakeError("REVISION_CONFLICT", 409);
-    return { artifactId, privateRef };
+    return artifact;
+  }
+  async assertPendingContinuation(
+    record: IntakeRecord,
+    artifact: VisualUploadArtifact,
+  ): Promise<void> {
+    const existing = await this.db
+      .prepare(
+        "SELECT owner_id ownerId,private_ref privateRef,retention_until retentionUntil,state,intake_id intakeId,formal_ref formalRef FROM material_intake_artifacts WHERE artifact_id=?",
+      )
+      .bind(artifact.artifactId)
+      .first<{
+        ownerId: string;
+        privateRef: string;
+        retentionUntil: string;
+        state: string;
+        intakeId: string | null;
+        formalRef: string | null;
+      }>();
+    if (!existing) {
+      await this.db
+        .prepare(
+          "INSERT INTO material_intake_artifacts(artifact_id,intake_id,owner_id,private_ref,retention_until,state,formal_ref) VALUES(?,NULL,?,?,?,'pending',NULL)",
+        )
+        .bind(
+          artifact.artifactId,
+          record.ownerId,
+          artifact.privateRef,
+          record.status.retentionUntil,
+        )
+        .run();
+      return;
+    }
+    if (
+      existing.ownerId !== record.ownerId ||
+      existing.privateRef !== artifact.privateRef ||
+      existing.retentionUntil !== record.status.retentionUntil ||
+      existing.state !== "pending" ||
+      existing.intakeId !== null ||
+      existing.formalRef !== null
+    )
+      throw new IntakeError("REVISION_CONFLICT", 409);
+  }
+  // Persist the exact byteLength and the pending artifact before put. The
+  // budget checkpoint sees that reservation. A failed put or a lost commit
+  // leaves it occupied until the existing reclaim path marks the row reclaimed.
+  // The same ref is idempotent. A different ref is a new charge and cannot
+  // pass this batch once the cap is full. Artifact rows have no byte column;
+  // this uses the payload and does not migrate.
+  async reserveLargePdfDerivedPage(
+    previous: IntakeRecord,
+    page: number,
+    digest: string,
+    byteLength: number,
+    sourceHash: string,
+    originalVersion: string,
+    checks: readonly Statement[],
+  ): Promise<{ record: IntakeRecord; artifact: VisualUploadArtifact }> {
+    if (
+      previous.status.state !== "parsing" ||
+      !Number.isSafeInteger(byteLength) ||
+      byteLength < 1 ||
+      byteLength > 250_000 ||
+      !originalVersion ||
+      originalVersion.length > 200 ||
+      !sha256.safeParse(sourceHash).success
+    )
+      throw new IntakeError("INVALID_INPUT");
+    const prep = previous.largePdfPreparation;
+    if (
+      prep &&
+      (prep.version !== 1 ||
+        prep.state !== "collecting" ||
+        prep.originalVersion !== originalVersion ||
+        prep.originalSha256 !== previous.original.serverSha256 ||
+        prep.sourceHash !== sourceHash)
+    )
+      throw new IntakeError("INVALID_INPUT");
+    const artifact = await continuationArtifact(previous, page, digest, true);
+    const ready = async (record: IntakeRecord) => {
+      if (!sameReservation(record, artifact, byteLength)) return false;
+      await this.assertPendingContinuation(record, artifact);
+      return true;
+    };
+    if (await ready(previous)) return { record: previous, artifact };
+    const stored = await this.load(previous.status.intakeId);
+    if (stored && (await ready(stored))) return { record: stored, artifact };
+    if (!(await this.largePdfDerivedCapacity(previous.ownerId, byteLength)))
+      throw new IntakeError(
+        "INVALID_INPUT",
+        413,
+        false,
+        "derived_image_budget",
+      );
+    const next = structuredClone(previous);
+    next.status.revision = crypto.randomUUID();
+    next.touchedAt = new Date().toISOString();
+    const kept = (prep?.reservations ?? []).filter(
+      (item) => item.privateRef !== artifact.privateRef,
+    );
+    next.largePdfPreparation = {
+      version: 1,
+      originalSha256: previous.original.serverSha256,
+      originalVersion,
+      sourceHash,
+      state: "collecting",
+      images: prep?.images ?? [],
+      reservations: [
+        ...kept,
+        {
+          privateRef: artifact.privateRef,
+          byteLength,
+          artifactId: artifact.artifactId,
+        },
+      ],
+    };
+    try {
+      await this.batch([
+        ...checks.map((check) =>
+          checkpoint(`(${check.sql})=1`, check.bindings),
+        ),
+        this.cas(previous, next),
+        this.recordCheckpoint(next),
+        checkpoint(`(${derivedImageBudgetSumSql})<=104857600`, [
+          previous.ownerId,
+        ]),
+        {
+          sql: "INSERT INTO material_intake_artifacts(artifact_id,intake_id,owner_id,private_ref,retention_until,state,formal_ref) VALUES(?,NULL,?,?,?,'pending',NULL) ON CONFLICT(artifact_id) DO NOTHING",
+          bindings: [
+            artifact.artifactId,
+            previous.ownerId,
+            artifact.privateRef,
+            previous.status.retentionUntil,
+          ],
+        },
+        checkpoint(
+          "EXISTS(SELECT 1 FROM material_intake_artifacts WHERE artifact_id=? AND owner_id=? AND private_ref=? AND retention_until=? AND state='pending' AND intake_id IS NULL AND formal_ref IS NULL)",
+          [
+            artifact.artifactId,
+            previous.ownerId,
+            artifact.privateRef,
+            previous.status.retentionUntil,
+          ],
+        ),
+      ]);
+    } catch {
+      if (!(await this.largePdfDerivedCapacity(previous.ownerId, byteLength)))
+        throw new IntakeError(
+          "INVALID_INPUT",
+          413,
+          false,
+          "derived_image_budget",
+        );
+      throw new IntakeError("REVISION_CONFLICT", 409);
+    }
+    return { record: next, artifact };
   }
   // Derived renderings have a separate bounded budget; they are not bytes
-  // uploaded by the account. The object and cursor become visible together.
-  // Count a manifest byte only while its artifact is still retained. Reclaim
-  // removes the object and then marks the row reclaimed, so a reclaimed row is
-  // a ghost and must not keep the account at 100 MiB. pending, temporary,
-  // cleanup_pending and formal still count for every intake state: a resumable
-  // failed checkpoint, a cancelled row whose object is still registered, and a
-  // committed image that still has a formal artifact. An image with no
-  // privateRef stays counted so a missing registration cannot bypass the cap.
-  // The commit checkpoint below binds this same expression.
+  // uploaded by the account. The object and its reservation become visible
+  // together, before put. Count a manifest or reservation byte unless this
+  // owner already has a row for that text ref and every such row is reclaimed.
+  // No row still counts. pending, temporary, cleanup_pending and formal count
+  // for every intake state. Duplicate refs count once. An image with no
+  // privateRef stays counted. The commit checkpoint binds this same expression.
   async largePdfDerivedCapacity(
     ownerId: string,
     added: number,
@@ -1609,7 +1820,7 @@ export class IntakeRepository implements MaterialReadRepository {
       throw new IntakeError("INVALID_INPUT");
     const row = await this.db
       .prepare(`SELECT (${derivedImageBudgetSumSql}) AS bytes`)
-      .bind(ownerId, ownerId)
+      .bind(ownerId)
       .first<{ bytes: number }>();
     return (
       !!row &&
@@ -1663,12 +1874,27 @@ export class IntakeRepository implements MaterialReadRepository {
         `visual/${previous.ownerId}/${previous.status.intakeId}/continuation/${image.page}-${image.sha256}`
     )
       throw new IntakeError("INVALID_INPUT");
+    const beforeReservations = before?.reservations ?? [];
+    const spent = beforeReservations.filter(
+      (item) => item.privateRef === image.privateRef,
+    );
+    if (
+      spent.length > 1 ||
+      (spent.length === 1 &&
+        (spent[0].byteLength !== image.byteLength ||
+          spent[0].artifactId !== image.artifactId)) ||
+      JSON.stringify(
+        beforeReservations.filter(
+          (item) => item.privateRef !== image.privateRef,
+        ),
+      ) !== JSON.stringify(after.reservations ?? [])
+    )
+      throw new IntakeError("INVALID_INPUT");
     const statements: Statement[] = [
       ...checks.map((check) => checkpoint(`(${check.sql})=1`, check.bindings)),
       this.cas(previous, next),
       this.recordCheckpoint(next),
       checkpoint(`(${derivedImageBudgetSumSql})<=104857600`, [
-        previous.ownerId,
         previous.ownerId,
       ]),
       {

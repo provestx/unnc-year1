@@ -80,39 +80,39 @@ export class LargePdfPreparationWriter {
         32 * 1024 * 1024
     )
       throw new IntakeError("INVALID_INPUT", 413);
-    if (
-      !(await this.repository.largePdfDerivedCapacity(
-        previous.ownerId,
-        bytes.length,
-      ))
-    )
-      throw new IntakeError(
-        "INVALID_INPUT",
-        413,
-        false,
-        "derived_image_budget",
-      );
-    const artifact = await this.repository.stageContinuationArtifact(
+    const held = await this.repository.reserveLargePdfDerivedPage(
       previous,
       image.page,
       image.sha256,
-      true,
+      bytes.length,
+      sourceHash,
+      this.originalVersion,
+      this.checks,
     );
-    await this.storage.put(artifact.privateRef, bytes);
+    this.current = held.record;
+    await this.storage.put(held.artifact.privateRef, bytes);
+    const reserved = this.current;
     const next = this.next();
+    const reservations = (
+      reserved.largePdfPreparation?.reservations ?? []
+    ).filter((item) => item.privateRef !== held.artifact.privateRef);
     next.largePdfPreparation = {
       version: 1,
       originalSha256: previous.original.serverSha256,
       originalVersion: this.originalVersion,
       sourceHash,
       state: "collecting",
-      images: [...(preparation?.images ?? []), { ...image, ...artifact }],
+      images: [
+        ...(reserved.largePdfPreparation?.images ?? []),
+        { ...image, ...held.artifact },
+      ],
+      ...(reservations.length ? { reservations } : {}),
     };
     if (
       !(await this.repository.commitLargePdfVisualPage(
-        previous,
+        reserved,
         next,
-        artifact,
+        held.artifact,
         this.checks,
       ))
     )
