@@ -1816,7 +1816,10 @@ export function ProcessingQueue({
                                                 setCancelErrors((previous) => ({
                                                   ...previous,
                                                   [item.intakeId]:
-                                                    "这些页面仍需扫描页交接。不会新建上传。",
+                                                    error.reason ===
+                                                    "state-changed"
+                                                      ? "记录已更新或已取消，请刷新队列。不会新建上传。"
+                                                      : "这些页面仍需扫描页交接。不会新建上传。",
                                                 }));
                                                 return;
                                               }

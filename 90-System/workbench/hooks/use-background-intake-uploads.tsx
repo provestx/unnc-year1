@@ -1194,13 +1194,37 @@ class BackgroundIntakeStore {
       progress.stagedThrough >= progress.totalPages
     )
       throw new IntakeClientError("SOURCE_UNAVAILABLE");
-    await client.reclassifyVisual({
-      contractVersion: "unnc-stage2-v1",
-      operationId: crypto.randomUUID(),
-      intakeId: item.intakeId,
-      expectedRevision: progress.revision,
-      originalSha256: hash,
-    });
+    try {
+      await client.reclassifyVisual({
+        contractVersion: "unnc-stage2-v1",
+        operationId: crypto.randomUUID(),
+        intakeId: item.intakeId,
+        expectedRevision: progress.revision,
+        originalSha256: hash,
+      });
+    } catch (error) {
+      if (
+        !(error instanceof IntakeClientError) ||
+        error.code !== "REVISION_CONFLICT"
+      )
+        throw error;
+      if (error.reason === "state-changed") throw error;
+      try {
+        const latest = await client.visualProgress(item.intakeId);
+        if (latest.state === "collecting") throw error;
+      } catch (inner) {
+        if (inner === error) throw error;
+      }
+      throw new IntakeClientError(
+        "REVISION_CONFLICT",
+        false,
+        409,
+        undefined,
+        error.requestId,
+        undefined,
+        "state-changed",
+      );
+    }
   }
   acknowledge = (intakeIds: readonly string[]) => {
     const received = new Set(intakeIds);

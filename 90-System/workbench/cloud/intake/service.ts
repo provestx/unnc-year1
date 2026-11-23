@@ -1248,9 +1248,8 @@ export class IntakeService implements IntakePort {
       if (stored.text.trim() && stored.text !== fresh.text)
         throw new IntakeError("SOURCE_UNAVAILABLE", 403);
     }
-    const stagedThrough = 8 + preparation.images.length;
     const visualEmpty = new Set(parsed.visualEmptyPages ?? []);
-    for (let page = stagedThrough + 1; page <= unitCount; page++) {
+    for (let page = 1; page <= unitCount; page++) {
       const fresh = parsed.pages[page - 1];
       if (!fresh || fresh.page !== page)
         throw new IntakeError("SOURCE_UNAVAILABLE", 403);
