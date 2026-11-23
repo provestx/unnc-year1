@@ -140,10 +140,15 @@ test("notification awaits persistence, skips rejected/unrelated requests, and le
     );
   assert.equal(calls, 1);
   await api.notifyAutomaticUploadWakeup(
-    new Request("https://synthetic.invalid/api/local/v2/intake/queue?limit=20", {
-      method: "GET",
-    }),
-    new Response(JSON.stringify({ contractVersion: "unnc-stage2-v1", items: [] })),
+    new Request(
+      "https://synthetic.invalid/api/local/v2/intake/queue?limit=20",
+      {
+        method: "GET",
+      },
+    ),
+    new Response(
+      JSON.stringify({ contractVersion: "unnc-stage2-v1", items: [] }),
+    ),
     namespace,
   );
   assert.equal(calls, 2);
@@ -461,18 +466,16 @@ test("a queued text batch receives a durable continuation wake", async (t) => {
   sql.exec(
     "CREATE TABLE events(kind TEXT,value TEXT); CREATE TABLE material_intakes(intake_id TEXT,state TEXT,payload TEXT,retention_until TEXT)",
   );
-  sql
-    .prepare("INSERT INTO material_intakes VALUES(?,?,?,?)")
-    .run(
-      "synthetic-text",
-      "awaiting_confirmation",
-      JSON.stringify({
-        textBatches: { batches: [{ state: "complete" }, { state: "pending" }] },
-        status: { modelJob: { state: "queued" } },
-        autoProcess: { state: "queued", revokedAt: null },
-      }),
-      "2999-01-01T00:00:00.000Z",
-    );
+  sql.prepare("INSERT INTO material_intakes VALUES(?,?,?,?)").run(
+    "synthetic-text",
+    "awaiting_confirmation",
+    JSON.stringify({
+      textBatches: { batches: [{ state: "complete" }, { state: "pending" }] },
+      status: { modelJob: { state: "queued" } },
+      autoProcess: { state: "queued", revokedAt: null },
+    }),
+    "2999-01-01T00:00:00.000Z",
+  );
   let alarm = null;
   const memory = new Map();
   const env = {
@@ -501,6 +504,39 @@ test("a queued text batch receives a durable continuation wake", async (t) => {
   await new api.RoutineFire(ctx, env).alarm();
   assert.ok(alarm, "queued text receives another wake without a new upload");
 });
+
+test(
+  "hung upload scheduler does not withhold a durable intakeId from the HTTP receipt",
+  { timeout: 15_000 },
+  async (t) => {
+    let hang;
+    t.after(() => clearTimeout(hang));
+    const f = await runtimeFixture(t, {
+      runtimeOptions: { requestDrivenIntake: true },
+      beforeRuntime({ env }) {
+        env.ROUTINE_FIRE = {
+          idFromName: (name) => name,
+          get() {
+            return {
+              scheduleAutomaticUploads() {
+                return new Promise((resolve) => {
+                  hang = setTimeout(resolve, 60_000);
+                });
+              },
+            };
+          },
+        };
+      },
+    });
+    const started = Date.now();
+    const saved = await f.stage(ALICE);
+    const elapsed = Date.now() - started;
+    assert.equal(typeof saved.intakeId, "string");
+    assert.equal(saved.state, "staged");
+    assert.equal(saved.receipt, null);
+    assert.ok(elapsed < 8_000, "upload waited " + elapsed + "ms for scheduler");
+  },
+);
 
 test("actual authenticated upload notifies only after durable save; rejected upload and status GET never wake work", async (t) => {
   let wakes = 0;
@@ -901,17 +937,15 @@ test("a per-intake queued parse that cannot start does not spin a 1ms alarm", as
   );
   const ownerId = "11111111-1111-4111-8111-111111111111";
   const intakeId = "22222222-2222-4222-8222-222222222222";
-  sql
-    .prepare("INSERT INTO material_intakes VALUES(?,?,?,?,?)")
-    .run(
-      intakeId,
-      ownerId,
-      "staged",
-      JSON.stringify({
-        autoProcess: { state: "queued", revokedAt: null, stage: "parse" },
-      }),
-      "2999-01-01T00:00:00.000Z",
-    );
+  sql.prepare("INSERT INTO material_intakes VALUES(?,?,?,?,?)").run(
+    intakeId,
+    ownerId,
+    "staged",
+    JSON.stringify({
+      autoProcess: { state: "queued", revokedAt: null, stage: "parse" },
+    }),
+    "2999-01-01T00:00:00.000Z",
+  );
   t.mock.method(Date, "now", () => 100000);
   let alarm = null;
   const env = {
@@ -920,7 +954,8 @@ test("a per-intake queued parse that cannot start does not spin a 1ms alarm", as
   };
   const ctx = {
     id: {
-      equals: (name) => name === `${api.AUTOMATIC_UPLOAD_TASK_PREFIX}${intakeId}`,
+      equals: (name) =>
+        name === `${api.AUTOMATIC_UPLOAD_TASK_PREFIX}${intakeId}`,
     },
     storage: {
       async getAlarm() {

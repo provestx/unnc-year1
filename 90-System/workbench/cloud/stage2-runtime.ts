@@ -44,6 +44,7 @@ import type { Data } from "../lib/workbench-types";
 import { logIntakeFailure } from "../lib/intake/errors";
 import {
   AUTOMATIC_UPLOAD_WAKEUP,
+  AUTOMATIC_UPLOAD_WAKE_HTTP_MS,
   isAutomaticQueueRefresh,
   notifyAutomaticUploadWakeup,
 } from "./intake/automatic-wakeup";
@@ -396,15 +397,40 @@ export function createStage2Runtime(
             .ROUTINE_FIRE,
         );
         // Queue polls must not wait for Durable Object alarm persistence.
-        // Upload POSTs still await so the receipt is not returned before the
-        // shared scheduler has a durable wake.
+        // Upload POSTs await a short bound so a busy shared scheduler cannot
+        // hide the durable intakeId from the client; Cron remains fallback.
         if (isAutomaticQueueRefresh(request) && waitUntil) {
           try {
             waitUntil(wakeup);
           } catch (error) {
             logIntakeFailure("intake_wait_until", error);
           }
-        } else await wakeup;
+        } else {
+          // Bound the HTTP wait with a referenced timer. AbortSignal.timeout is
+          // unref'd in Node, which would let a hung scheduler drain the loop
+          // before the client receives the durable intakeId.
+          void wakeup.catch((error) =>
+            logIntakeFailure("intake_dispatch", error),
+          );
+          let woke = false;
+          try {
+            await Promise.race([
+              wakeup.then(() => {
+                woke = true;
+              }),
+              new Promise<void>((resolve) => {
+                setTimeout(resolve, AUTOMATIC_UPLOAD_WAKE_HTTP_MS);
+              }),
+            ]);
+          } catch (error) {
+            logIntakeFailure("intake_dispatch", error);
+          }
+          if (!woke)
+            logIntakeFailure(
+              "intake_dispatch",
+              new Error("intake_wakeup_timeout"),
+            );
+        }
       }
       if (
         !options.requestDrivenIntake &&

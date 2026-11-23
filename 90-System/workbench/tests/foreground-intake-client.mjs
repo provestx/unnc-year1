@@ -361,7 +361,7 @@ test("only draft has a 150-second transport deadline, with existing private fetc
     await api.cancel(input);
     await api.resume(input);
     await api.draft(input);
-    assert.deepEqual(deadlines, [30000, 30000, 30000, 30000, 150000]);
+    assert.deepEqual(deadlines, [120000, 30000, 30000, 30000, 150000]);
     for (const { init } of calls) {
       assert.equal(init.credentials, "same-origin");
       assert.equal(init.cache, "no-store");

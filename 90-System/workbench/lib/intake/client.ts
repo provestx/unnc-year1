@@ -11,6 +11,7 @@ import {
 } from "./upload-resource-error";
 import {
   CONTRACT_VERSION,
+  INTAKE_PARSE_TIMEOUT_MS,
   aiDraftSchema,
   classificationSchema,
   confirmationSchema,
@@ -391,6 +392,15 @@ export function createIntakeClient(
       headers.set("X-Workbench-CSRF", options.csrfToken);
     if (body && !(body instanceof FormData))
       headers.set("Content-Type", "application/json");
+    const bound =
+      path === "draft"
+        ? 150_000
+        : path === "upload" ||
+            path === "large-publish" ||
+            path === "visual-batch" ||
+            path === "visual-resume"
+          ? INTAKE_PARSE_TIMEOUT_MS
+          : 30_000;
     let response: Response;
     try {
       response = await fetcher("/api/local/v2/intake/" + path, {
@@ -406,8 +416,8 @@ export function createIntakeClient(
               ? JSON.stringify(body)
               : undefined,
         signal: outerSignal
-          ? AbortSignal.any([outerSignal, AbortSignal.timeout(30000)])
-          : AbortSignal.timeout(path === "draft" ? 150000 : 30000),
+          ? AbortSignal.any([outerSignal, AbortSignal.timeout(bound)])
+          : AbortSignal.timeout(bound),
       });
     } catch {
       throw new IntakeClientError("NETWORK_ERROR", true);
