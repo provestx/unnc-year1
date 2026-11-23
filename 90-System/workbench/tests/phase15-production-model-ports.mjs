@@ -4410,3 +4410,385 @@ test("D1: 90 MB mixed PDF container goes from multipart upload through reviewed 
   run100MbMixedPdf(t, false));
 test("D1: 90 MB mixed PDF range goes from multipart upload through reviewed recognition and archive", (t) =>
   run100MbMixedPdf(t, true));
+
+// Collected 120-page scan, then the same reviewed visual-batch path production
+// uses after the last page image is stored. Legal output must persist a draft
+// and questions. Illegal output must stay failed and must not become a draft.
+async function runCollectedScan120(t, defect = null) {
+  const f = await setup(t);
+  const course = JSON.parse(
+    (await f.DB.prepare("SELECT payload FROM course_catalog").first()).payload,
+  );
+  const png = screenshotPng();
+  const digest = Buffer.from(await crypto.subtle.digest("SHA-256", png)).toString(
+    "hex",
+  );
+  const form = new FormData();
+  for (const [key, value] of Object.entries({
+    contractVersion: "unnc-stage2-v1",
+    operationId: crypto.randomUUID(),
+    filename: "synthetic.pdf",
+    processingMode: "automatic",
+    courseId: course.courseId,
+    generateExercises: "true",
+    reviewBeforeArchive: "true",
+    visualContinuation: "true",
+  }))
+    form.set(key, value);
+  form.set(
+    "file",
+    new Blob([textPdf("Synthetic scan seed.")]),
+    "synthetic.pdf",
+  );
+  for (let page = 1; page <= 8; page++)
+    form.set(
+      `image${page}`,
+      new Blob([png], { type: "image/png" }),
+      `p${page}.png`,
+    );
+  const uploadedResponse = await f.call(ALICE, "/intake/upload", {
+    method: "POST",
+    form,
+  });
+  assert.equal(
+    uploadedResponse.status,
+    200,
+    await uploadedResponse.clone().text(),
+  );
+  const uploaded = await uploadedResponse.json();
+  const row = await f.DB.prepare(
+    "SELECT owner_id,state,revision,attempt,payload FROM material_intakes WHERE intake_id=?",
+  )
+    .bind(uploaded.intakeId)
+    .first();
+  const record = JSON.parse(row.payload);
+  const pageCount = 120;
+  const pageText = (page) =>
+    `Synthetic scan page ${page} keeps a unique sentence.`;
+  record.pages = Array.from({ length: pageCount }, (_, index) => ({
+    page: index + 1,
+    unit: "page",
+    text: pageText(index + 1),
+  }));
+  record.status.state = "awaiting_confirmation";
+  record.status.document = {
+    mediaType: "application/pdf",
+    sourceUnit: "page",
+    unitCount: pageCount,
+    visualPageCount: 8,
+  };
+  record.visualPreparation = {
+    ...record.visualPreparation,
+    state: "ready",
+    images: Array.from({ length: pageCount - 8 }, (_, index) => {
+      const page = index + 9;
+      return {
+        page,
+        sha256: digest,
+        byteLength: png.length,
+        mediaType: "image/png",
+        privateRef: `visual/${record.ownerId}/${record.status.intakeId}/continuation/${page}-${digest}`,
+        artifactId: crypto.randomUUID(),
+        stagedAt: record.uploadedAt,
+      };
+    }),
+  };
+  delete record.draft;
+  delete record.textParse;
+  delete record.visualBatches;
+  delete record.largePdfPreparation;
+  record.status.draft = null;
+  record.status.failure = null;
+  delete record.failureDiagnostic;
+  record.workDeadline = null;
+  record.parsedRevision = record.status.revision;
+  record.status.receipt = {
+    receiptId: crypto.randomUUID(),
+    intakeId: record.status.intakeId,
+    accountId: record.ownerId,
+    serverSha256: record.original.serverSha256,
+    byteLength: record.byteLength,
+    originalId: record.original.originalId,
+    verifiedAt: record.uploadedAt,
+    materialVersionId: null,
+    committedAt: null,
+  };
+  record.status.modelJob = {
+    operationId: crypto.randomUUID(),
+    state: "queued",
+    revision: record.status.revision,
+    attempt: record.status.attempt,
+  };
+  record.autoProcess = {
+    ...record.autoProcess,
+    state: "queued",
+    stage: "recognize",
+    errorCode: null,
+    lease: null,
+  };
+  await f.run(
+    "UPDATE material_intakes SET state=?,revision=?,attempt=?,payload=? WHERE intake_id=?",
+    record.status.state,
+    record.status.revision,
+    record.status.attempt,
+    JSON.stringify(record),
+    record.status.intakeId,
+  );
+  const objects = new Map();
+  const original = await f.storage.get(record.original.privateStorageKey);
+  assert.ok(original);
+  objects.set(record.original.privateStorageKey, original);
+  for (let page = 1; page <= 8; page++)
+    objects.set(
+      `visual/${record.ownerId}/${record.status.intakeId}/${page}`,
+      png,
+    );
+  for (const image of record.visualPreparation.images)
+    objects.set(image.privateRef, png);
+  const bucket = {
+    async get(key) {
+      const bytes = objects.get(key);
+      if (!bytes) return null;
+      return {
+        size: bytes.length,
+        async arrayBuffer() {
+          const copy = Uint8Array.from(bytes);
+          return copy.buffer;
+        },
+      };
+    },
+    async put(key, bytes) {
+      objects.set(key, Uint8Array.from(bytes));
+      return { key };
+    },
+    async head(key) {
+      const bytes = objects.get(key);
+      return bytes ? { size: bytes.length, version: "fixture-v1" } : null;
+    },
+    async delete(key) {
+      objects.delete(key);
+    },
+  };
+  const policy = {
+    ...f.options.policy,
+    intakeIds: [record.status.intakeId],
+    maxCalls: 80,
+  };
+  await seedReviewedPool(f, { policy });
+  let sends = 0;
+  const pair = await f.api.createProductionModelDomainPorts(
+    { ...f.env, MATERIAL_ORIGINALS: bucket },
+    {
+      ...f.options,
+      policy,
+      async fetch(_url, init) {
+        sends++;
+        const wire = JSON.parse(init.body);
+        const message = wire.messages[1].content;
+        const source = JSON.parse(
+          JSON.parse(
+            (Array.isArray(message) ? message[0].text : message).split("\n")[0],
+          ).source.split("\n")[0],
+        );
+        const pages = source.extractedPages;
+        assert.equal(pages.length <= 2 && pages.length >= 1, true);
+        const visualPages = pages.map((page) => ({
+          page: page.page,
+          unit: "page",
+          text:
+            defect === "markup" && page.page === pages[0].page
+              ? "<script>alert(1)</script>"
+              : page.text,
+        }));
+        const quoted =
+          defect === "evidence"
+            ? "this excerpt is not on the page"
+            : pages[0].text;
+        const value = {
+          schemaVersion: "unnc-stage2-v1",
+          classification: {
+            courseId: course.courseId,
+            academicYear: course.academicYear,
+            term: course.term,
+            officialWeek: null,
+            materialType: "lecture",
+            title: "Synthetic 120 page scan",
+            confidence: "high",
+            evidence: [
+              { page: pages[0].page, unit: "page", excerpt: quoted },
+            ],
+          },
+          tasks: [],
+          warnings: [],
+          recallQuestions: [
+            {
+              prompt: `What sentence is kept on page ${pages[0].page}?`,
+              sources: [
+                { page: pages[0].page, unit: "page", excerpt: quoted },
+              ],
+            },
+          ],
+        };
+        return Response.json({
+          model: "deepseek-flash",
+          choices: [
+            {
+              finish_reason: "stop",
+              message: {
+                role: "assistant",
+                content: JSON.stringify(
+                  Array.isArray(message)
+                    ? { visualPages, draft: value }
+                    : value,
+                ),
+              },
+            },
+          ],
+          usage: {
+            prompt_tokens: 1000,
+            completion_tokens: 10,
+            total_tokens: 1010,
+          },
+        });
+      },
+    },
+  );
+  const provider = {
+    provider: pair.draftProvider.provider,
+    mode: "approved_live",
+    classify: (input) => pair.draftProvider.classify(input),
+    recoverCaptured: (input) => pair.draftProvider.recoverCaptured(input),
+  };
+  f.api.bindReviewedIntakeRecovery(provider, pair, async () => {});
+  const repository = new f.api.IntakeRepository(f.DB);
+  const service = new f.api.IntakeService({
+    repository,
+    storage: f.storage,
+    provider,
+    validator: f.api.draftValidator,
+    tasks: {},
+    autoDraft: true,
+    requestDrivenIntake: true,
+  });
+  const old = globalThis.FixedLengthStream;
+  globalThis.FixedLengthStream = class extends TransformStream {
+    constructor() {
+      super();
+    }
+  };
+  try {
+    let current;
+    for (let round = 0; round < 80; round++) {
+      await f.api.runAutomaticUploads(repository, service, false);
+      current = await repository.load(record.status.intakeId);
+      if (
+        current?.status.modelJob?.state === "complete" ||
+        current?.status.modelJob?.state === "failed" ||
+        current?.autoProcess?.state === "failed" ||
+        current?.autoProcess?.state === "needs_review"
+      )
+        break;
+    }
+    return { current, sends, intakeId: record.status.intakeId, f };
+  } finally {
+    globalThis.FixedLengthStream = old;
+  }
+}
+
+test("D1: legal 120-page scan persists a draft and questions after every visual batch", async (t) => {
+  const { current, sends } = await runCollectedScan120(t, null);
+  assert.equal(
+    current?.status.failure?.code ?? null,
+    null,
+    JSON.stringify({
+      state: current?.status.state,
+      failure: current?.status.failure,
+      job: current?.status.modelJob,
+      auto: current?.autoProcess?.state,
+      batches: current?.visualBatches?.batches.map((batch) => batch.state),
+      sends,
+    }),
+  );
+  assert.equal(current.status.state, "awaiting_confirmation");
+  assert.equal(current.status.modelJob.state, "complete");
+  assert.equal(current.pages.length, 120);
+  assert.equal(current.draft.value.classification.title, "Synthetic 120 page scan");
+  assert.ok(current.draft.value.recallQuestions.length >= 1);
+  assert.ok(current.draft.value.recallQuestions.length <= 8);
+  assert.notEqual(current.draft.value.classification.title, "未识别到文字");
+  for (const question of current.draft.value.recallQuestions) {
+    assert.ok(
+      current.pages.some((page) => page.text.includes(question.sources[0].excerpt)),
+    );
+  }
+  assert.equal(sends, 60);
+});
+
+test("D1: a 120-page scan quote that is not on the page stays failed and stores no draft", async (t) => {
+  const { current, sends, f, intakeId } = await runCollectedScan120(
+    t,
+    "evidence",
+  );
+  assert.equal(
+    current?.status.failure?.code,
+    "UNSAFE_OUTPUT",
+    JSON.stringify({
+      state: current?.status.state,
+      failure: current?.status.failure,
+      job: current?.status.modelJob,
+      auto: current?.autoProcess,
+      pages: current?.pages?.length,
+      visuals: current?.visualPreparation?.state,
+      images: current?.images?.length,
+      batches: current?.visualBatches?.batches?.map((batch) => batch.state),
+      sends,
+      diagnostic: current?.failureDiagnostic ?? null,
+    }),
+  );
+  assert.equal(current.status.modelJob.state, "failed");
+  assert.equal(current.draft ?? null, null);
+  assert.equal(current.pages.length, 120);
+  assert.equal(current.failureDiagnostic ?? null, null);
+  assert.equal(sends, 1);
+  const saved = await f.DB.prepare(
+    "SELECT id,payload FROM workbench_snapshot WHERE id LIKE '%execution%'",
+  ).all();
+  const diagnostic = saved.results
+    .map((row) => {
+      try {
+        return JSON.parse(row.payload);
+      } catch {
+        return null;
+      }
+    })
+    .find((entry) => entry?.failureDiagnostic);
+  assert.equal(diagnostic.failureDiagnostic.reason, "evidence_excerpt");
+  assert.equal(diagnostic.failureDiagnostic.validationStage, "business");
+  assert.equal(diagnostic.result.code, "UNSAFE_OUTPUT");
+  assert.equal(intakeId, current.status.intakeId);
+});
+
+test("D1: markup in a 120-page scan OCR page is rejected and stores no draft", async (t) => {
+  const { current, sends, f } = await runCollectedScan120(t, "markup");
+  assert.equal(current.status.failure.code, "UNSAFE_OUTPUT");
+  assert.equal(current.status.modelJob.state, "failed");
+  assert.equal(current.draft ?? null, null);
+  assert.equal(current.pages.length, 120);
+  assert.equal(current.failureDiagnostic ?? null, null);
+  assert.equal(sends, 1);
+  const saved = await f.DB.prepare(
+    "SELECT id,payload FROM workbench_snapshot WHERE id LIKE '%execution%'",
+  ).all();
+  const diagnostic = saved.results
+    .map((row) => {
+      try {
+        return JSON.parse(row.payload);
+      } catch {
+        return null;
+      }
+    })
+    .find((entry) => entry?.failureDiagnostic);
+  assert.equal(diagnostic.failureDiagnostic.reason, "forbidden_text");
+  assert.equal(diagnostic.failureDiagnostic.validationStage, "business");
+  assert.equal(diagnostic.result.code, "UNSAFE_OUTPUT");
+});
