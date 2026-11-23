@@ -728,12 +728,12 @@ for (const kind of ["intake", "learning_session"]) {
       [
         { finish_reason: "length", message: { content: "PRIVATE_PARTIAL" } },
         kind === "intake" ? "inner_json" : "envelope",
-        kind === "intake" ? "json_structure" : "envelope_finish",
+        kind === "intake" ? "json_invalid_token" : "envelope_finish",
       ],
       [
         { finish_reason: "stop", message: { content: "PRIVATE_NON_JSON" } },
         kind === "intake" ? "inner_json" : "business",
-        kind === "intake" ? "json_structure" : undefined,
+        kind === "intake" ? "json_invalid_token" : undefined,
       ],
       [
         {
