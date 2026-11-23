@@ -17,8 +17,8 @@ export type TextBatchState = {
   planHash: string;
   batches: Array<{
     operationId: string;
-    // A single replacement is allowed only after the previous child is proved not sent.
-    retry?: 1;
+    // 1 is the legacy zero-send replacement. Later values are explicit resumes only.
+    retry?: number;
     slices: Array<Omit<SourceBatchSlice, "text">>;
     state: "pending" | "complete" | "unknown";
     outputHash?: string;
@@ -143,14 +143,23 @@ export async function verifyTextBatchState(
     let unfinished = false;
     for (let i = 0; i < state.batches.length; i++) {
       const batch = state.batches[i];
-      if (batch.retry !== undefined && batch.retry !== 1) return false;
+      const retry = batch.retry ?? 0;
+      if (!Number.isSafeInteger(retry) || retry < 0 || retry > 100)
+        return false;
+      const base = rebuilt.batches[i].operationId;
       const expected =
-        batch.retry === 1
-          ? await childId({
-              namespace: "unnc-text-batch-not-sent-retry-v1",
-              previous: rebuilt.batches[i].operationId,
-            })
-          : rebuilt.batches[i].operationId;
+        retry === 0
+          ? base
+          : retry === 1
+            ? await childId({
+                namespace: "unnc-text-batch-not-sent-retry-v1",
+                previous: base,
+              })
+            : await childId({
+                namespace: "unnc-text-batch-explicit-resume-v1",
+                base,
+                retry,
+              });
       if (batch.operationId !== expected) return false;
       if (batch.state === "complete") {
         if (unfinished || !sha256.safeParse(batch.outputHash).success)
@@ -233,9 +242,73 @@ export async function advanceTextBatch(
   return { state: next, operationId: selected.operationId };
 }
 
+const TEXT_NOT_SENT_RETRY_CAP = 100;
+
+async function replacementOperationId(
+  base: string,
+  retry: number,
+): Promise<string> {
+  if (retry === 1)
+    return childId({
+      namespace: "unnc-text-batch-not-sent-retry-v1",
+      previous: base,
+    });
+  return childId({
+    namespace: "unnc-text-batch-explicit-resume-v1",
+    base,
+    retry,
+  });
+}
+
+// Explicit resume only. The same-turn runner must not call this after a
+// refusal: that minted a second operation and sent it into the same closed
+// window. Each call consumes one generation, and 100 is the hard stop.
+export async function resumeNotSentTextBatch(
+  state: TextBatchState,
+  pages: readonly ParsedPage[],
+  index: number,
+): Promise<TextBatchState> {
+  await resolveTextBatch(state, pages, index, false);
+  const batch = state.batches[index];
+  const retry = batch.retry ?? 0;
+  if (
+    batch.state !== "pending" ||
+    !Number.isSafeInteger(retry) ||
+    retry < 0 ||
+    retry >= TEXT_NOT_SENT_RETRY_CAP
+  )
+    reject();
+  const rebuilt = await createTextBatchState({
+    ...state,
+    pages,
+    batches: state.batches.map((item) =>
+      item.slices.map((position) => ({
+        ...position,
+        text:
+          pages.find((page) => page.page === position.page)?.text.slice(
+            position.start,
+            position.end,
+          ) ?? "",
+      })),
+    ),
+  });
+  const nextRetry = retry + 1;
+  const next = structuredClone(state);
+  next.batches[index] = {
+    ...batch,
+    retry: nextRetry,
+    operationId: await replacementOperationId(
+      rebuilt.batches[index].operationId,
+      nextRetry,
+    ),
+  };
+  if (!(await verifyTextBatchState(next, pages))) reject();
+  return next;
+}
+
 // Called only after the executor proves that this exact child did not enter
-// transport and has finished its reservation. The CAS must persist this before
-// the replacement child can be dispatched. A second failure stops the batch.
+// transport and has finished its reservation. Kept for the single legacy
+// generation; new resumes go through resumeNotSentTextBatch.
 export async function retryNotSentTextBatch(
   state: TextBatchState,
   pages: readonly ParsedPage[],

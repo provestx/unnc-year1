@@ -26,9 +26,8 @@ import {
   automaticConsent,
 } from "./intake/automatic-processing";
 import {
+  automaticDispatchWindowOpen,
   automaticRunnerChecks,
-  automaticRunnerHasWorkWindow,
-  SECONDARY_MIN_WORK_WINDOW_MS,
 } from "./intake/automatic-runner-lease";
 import {
   D1DraftAttemptLedger,
@@ -1476,10 +1475,7 @@ export async function createProductionModelDomainPorts(
         }
         const lease = automaticIntent(record)?.lease;
         if (!lease?.runnerToken) return forbidden();
-        if (
-          Date.parse(lease.until) - now() < SECONDARY_MIN_WORK_WINDOW_MS ||
-          !(await automaticRunnerHasWorkWindow(db, lease.runnerToken, now()))
-        )
+        if (!(await automaticDispatchWindowOpen(db, lease, now())))
           throw new ModelNotSentError("UNAVAILABLE", 503, true);
       },
       intakeLedger: new ProductionIntakeLedger(db),

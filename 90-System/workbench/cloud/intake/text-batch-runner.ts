@@ -3,7 +3,6 @@ import { requestHash } from "../../lib/intake/primitives";
 import {
   advanceTextBatch,
   resolveTextBatch,
-  retryNotSentTextBatch,
   verifyTextBatchState,
   type TextBatchState,
 } from "./batch-state";
@@ -49,19 +48,9 @@ export async function runTextBatchStep<T>(input: {
   try {
     output = await input.run({ ...batch, index, capturedOnly });
   } catch (error) {
-    // A verified zero-send child can be replaced once after a durable CAS.
-    // The original operation remains in the executor and ledger for audit.
-    if (
-      !capturedOnly &&
-      error instanceof ModelNotSentError &&
-      error.code !== "USAGE_LIMIT" &&
-      state.batches[index].retry === undefined
-    ) {
-      const next = await retryNotSentTextBatch(state, pages, index);
-      if (!(await input.checkpoint(state, next)))
-        throw new IntakeError("REVISION_CONFLICT", 409);
-      return runTextBatchStep({ ...input, state: next });
-    }
+    // Do not mint a replacement in this turn. A closed window already refused
+    // the child; an immediate new operation is another empty send. Explicit
+    // resume replaces a proved not_sent child before the next dispatch.
     if (
       error instanceof IntakeError &&
       error.code === "UNSAFE_OUTPUT" &&
