@@ -585,14 +585,14 @@ function bridge(
             : input.generateExercises === false
               ? options.templates.intakeNoExercises
               : options.templates.intake;
-        const visualTemplateId =
-          resolved.image || resolved.images
-            ? input.generationIntent === "recall_questions"
-              ? undefined
-              : input.generateExercises === false
-                ? options.templates.intakeNoExercisesVisual
-                : options.templates.intakeVisual
-            : undefined;
+        const imageRequest = Boolean(resolved.image || resolved.images);
+        const visualTemplateId = imageRequest
+          ? input.generationIntent === "recall_questions"
+            ? undefined
+            : input.generateExercises === false
+              ? options.templates.intakeNoExercisesVisual
+              : options.templates.intakeVisual
+          : undefined;
         const templateId = visualTemplateId || baseTemplateId;
         if (!templateId) throw new IntakeError("MODEL_DISABLED", 503);
         const evidenceKinds =
@@ -684,9 +684,18 @@ function bridge(
             : input.generateExercises === false
               ? undefined
               : options.templates.intakeLegacy;
+        // A new image request without its visual template must not send the
+        // bare-draft system prompt beside the visual user wrapper. A stored
+        // operation may still match the template hash it already sent.
+        if (imageRequest && !visualTemplateId && previous === null)
+          throw new IntakeError("MODEL_DISABLED", 503);
         const templateIds = [templateId];
         if (previous !== null) {
-          if (baseTemplateId && !templateIds.includes(baseTemplateId))
+          if (
+            baseTemplateId &&
+            baseTemplateId !== templateId &&
+            !templateIds.includes(baseTemplateId)
+          )
             templateIds.push(baseTemplateId);
           if (legacyTemplate && !templateIds.includes(legacyTemplate))
             templateIds.push(legacyTemplate);
