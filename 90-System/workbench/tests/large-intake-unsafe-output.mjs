@@ -283,6 +283,13 @@ test("complete text coverage reports staged screenshots instead of the initial e
   const finished = api.intakeRecordFacts(ready);
   assert.equal(finished.coverage.visualPagesProvided, null);
   assert.equal(finished.visualProgress, undefined);
+  const unneeded = structuredClone(record);
+  unneeded.visualPreparation.state = "unneeded";
+  unneeded.status.document.visualPageCount = 8;
+  const released = api.intakeRecordFacts(unneeded);
+  assert.equal(released.coverage.visualPagesProvided, null);
+  assert.equal(released.visualProgress, undefined);
+  assert.equal(released.coverage.textLayerEmptyPages, 0);
   const legacy = structuredClone(record);
   delete legacy.visualPreparation;
   delete legacy.status.document.visualPageCount;

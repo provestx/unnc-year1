@@ -201,6 +201,7 @@ import {
   automaticIntent,
   intakeRecordFacts,
   incompleteVisualCollection,
+  documentWithoutVisualPageCount,
   clientVisualHandoffReady,
   visualContinuationProgress,
   resetRestartableAutomaticParse,
@@ -1259,6 +1260,10 @@ export class IntakeService implements IntakePort {
     }
     const next = this.next(previous);
     next.visualPreparation = { ...preparation, state: "unneeded" };
+    if (next.status.document?.visualPageCount !== undefined)
+      next.status.document = documentWithoutVisualPageCount(
+        next.status.document,
+      );
     next.status.modelJob = { ...job, revision: next.status.revision };
     const checks = [
       ...((await this.options.confirmationIdentityChecks?.(principal)) ?? []),
@@ -5972,6 +5977,14 @@ export class IntakeService implements IntakePort {
       return this.replayConflict(principal, owner, route, input, hash, true);
     const working = this.next(previous);
     delete working.textBatches;
+    if (
+      !regenerate &&
+      working.visualPreparation?.state === "unneeded" &&
+      working.status.document?.visualPageCount !== undefined
+    )
+      working.status.document = documentWithoutVisualPageCount(
+        working.status.document,
+      );
     const queueQuestion = Boolean(
       regenerate &&
       this.options.requestDrivenIntake &&

@@ -4,8 +4,10 @@ import {
   uploadQueueItemSchema,
   intakeReviewReasonSchema,
   intakeFailureDiagnosticSchema,
+  intakeDocumentSchema,
   aiDraftSchema,
   type AiDraft,
+  type IntakeDocument,
   type IntakeReviewReason,
   type CourseIdentity,
   uuid,
@@ -162,6 +164,7 @@ export function intakeRecordFacts(record: IntakeRecord) {
     record.textParse?.emptyPages ?? record.emptyPageCount;
   const parseCheckpoint = compatibleTextParse(record);
   const legacyParseProgress = uncheckpointedParseProgress(record);
+  const visualUnneeded = record.visualPreparation?.state === "unneeded";
   const coverage =
     document?.mediaType === "application/pdf" &&
     document.unitCount !== null &&
@@ -170,7 +173,7 @@ export function intakeRecordFacts(record: IntakeRecord) {
       ? {
           totalPages: document.unitCount,
           textLayerEmptyPages:
-            document.visualPageCount === undefined
+            document.visualPageCount === undefined || visualUnneeded
               ? Number.isSafeInteger(storedEmptyPages)
                 ? storedEmptyPages!
                 : pageTextsOmitted
@@ -181,6 +184,7 @@ export function intakeRecordFacts(record: IntakeRecord) {
           // continuation images are durably staged, null avoids falsely
           // claiming that only the first eight were supplied.
           visualPagesProvided: (() => {
+            if (visualUnneeded) return null;
             if (record.visualPreparation?.state === "ready") return null;
             if (
               record.largePdfPreparation?.state === "ready" &&
@@ -256,6 +260,18 @@ export function incompleteVisualCollection(record: IntakeRecord): boolean {
     record.visualPreparation?.state === "collecting" ||
     record.largePdfPreparation?.state === "collecting"
   );
+}
+
+// Visual continuation leftover metadata is not a text-classify envelope.
+// Dropping it restores the existing bounded text-batch planner.
+export function documentWithoutVisualPageCount(
+  document: IntakeDocument,
+): IntakeDocument {
+  return intakeDocumentSchema.parse({
+    mediaType: document.mediaType,
+    sourceUnit: document.sourceUnit,
+    unitCount: document.unitCount,
+  });
 }
 
 export function clientVisualHandoffReady(record: IntakeRecord): boolean {
