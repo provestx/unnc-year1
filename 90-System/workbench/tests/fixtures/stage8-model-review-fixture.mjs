@@ -1,13 +1,23 @@
 // Explicit synthetic reviewer records; no actual account pricing or transport.
 export async function modelReviewFixture(api, sourceRevision = "b".repeat(40)) {
   let time = 100;
-  const templates = ["intake_draft", "private_learning_grade"].map(
-    (purpose) => ({
+  const templates = [
+    ...["intake_draft", "private_learning_grade"].map((purpose) => ({
       id: "synthetic-reviewed-" + purpose,
       purpose,
       text: "SYNTHETIC complete domain and strict JSON: " + purpose,
-    }),
-  );
+    })),
+    {
+      id: "intake-visual-v1",
+      purpose: "intake_draft",
+      text: "SYNTHETIC visual root: visualPages must be a JSON array and the earlier object is draft.",
+    },
+    {
+      id: "intake-no-exercises-visual-v1",
+      purpose: "intake_draft",
+      text: "SYNTHETIC no-exercises visual root: visualPages must be a JSON array and the earlier object is draft.",
+    },
+  ];
   const evidence = {
     evidenceRef: "synthetic-reviewed-model-facts",
     modelVersion: "SYNTHETIC_ONLY",

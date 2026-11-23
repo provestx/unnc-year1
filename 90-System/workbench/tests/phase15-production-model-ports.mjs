@@ -16,7 +16,7 @@ const apiFor = (t, syntheticParallelEnabled = false) =>
   stage2Api(t, {
     syntheticParallelEnabled,
     additionalExports:
-      'export {configuredLargeUpload} from "./cloud/production-large-upload.ts";export {withLargeRangePdfParser} from "./cloud/intake/large-range-pdf.ts";export {renderLargePdfPageInBrowser} from "./cloud/intake/large-range-browser.ts";export {installDispatchFence,verifiedDispatchFence} from "./cloud/intake/dispatch-cutover.ts";export {stageLargeUpload} from "./lib/intake/large-upload-client.ts";export {IntakeService} from "./cloud/intake/service.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {R2LargeUploadStorage} from "./cloud/intake/large-upload-storage.ts";export {withLargePdfParser} from "./cloud/intake/large-pdf-parser.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export {planPreparedLargePdf} from "./cloud/intake/large-pdf-preparation.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";export {acceptedLearningPrincipal} from "./cloud/learning/background-authority.ts";export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-execution.ts";export {createDeepSeekDraftProvider} from "./cloud/intake/deepseek.ts";export {createD1PrivateLearningSource} from "./cloud/learning/private-source.ts";export {ArchivedOcrPreparation} from "./cloud/learning/ocr-preparation.ts";export {ArchivedOcrRunner} from "./cloud/learning/ocr-runner.ts";export {draftValidator} from "./lib/intake/validation.ts";export {learningModelHash} from "./cloud/learning/model.ts";export {PrivateLearningService} from "./cloud/learning/service.ts";export {D1LearningRepository} from "./cloud/learning/repository.ts";export {createD1LearningCommitGuard} from "./cloud/learning/commit-guard.ts";export * from "./cloud/intake/daily-usage.ts";export {readAccountAuthority} from "./cloud/access/grants.ts";',
+      'export {configuredLargeUpload} from "./cloud/production-large-upload.ts";export {withLargeRangePdfParser} from "./cloud/intake/large-range-pdf.ts";export {renderLargePdfPageInBrowser} from "./cloud/intake/large-range-browser.ts";export {installDispatchFence,verifiedDispatchFence} from "./cloud/intake/dispatch-cutover.ts";export {stageLargeUpload} from "./lib/intake/large-upload-client.ts";export {IntakeService} from "./cloud/intake/service.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {R2LargeUploadStorage} from "./cloud/intake/large-upload-storage.ts";export {withLargePdfParser} from "./cloud/intake/large-pdf-parser.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export {planPreparedLargePdf} from "./cloud/intake/large-pdf-preparation.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";export {acceptedLearningPrincipal} from "./cloud/learning/background-authority.ts";export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-execution.ts";export {createDeepSeekDraftProvider,INTAKE_SYSTEM_PROMPT,INTAKE_VISUAL_SYSTEM_PROMPT,INTAKE_NO_EXERCISES_SYSTEM_PROMPT,INTAKE_NO_EXERCISES_VISUAL_SYSTEM_PROMPT} from "./cloud/intake/deepseek.ts";export {createD1PrivateLearningSource} from "./cloud/learning/private-source.ts";export {ArchivedOcrPreparation} from "./cloud/learning/ocr-preparation.ts";export {ArchivedOcrRunner} from "./cloud/learning/ocr-runner.ts";export {draftValidator} from "./lib/intake/validation.ts";export {learningModelHash} from "./cloud/learning/model.ts";export {PrivateLearningService} from "./cloud/learning/service.ts";export {D1LearningRepository} from "./cloud/learning/repository.ts";export {createD1LearningCommitGuard} from "./cloud/learning/commit-guard.ts";export * from "./cloud/intake/daily-usage.ts";export {readAccountAuthority} from "./cloud/access/grants.ts";',
   });
 const draft = (input) => ({
   schemaVersion: "unnc-stage2-v1",
@@ -1361,6 +1361,157 @@ test("D1: old reviewed wiring fails closed on recognition-only jobs without its 
   assert.equal(f.sends(), 0);
   assert.equal(f.keyReads(), 0);
   assert.equal((await f.pool()).reservations.length, 0);
+});
+
+async function bindScreenshot(f, input, bytes, hash, stored) {
+  input.document = {
+    mediaType: "image/png",
+    sourceUnit: "image",
+    unitCount: 1,
+  };
+  input.extractedPages = [{ page: 1, unit: "image", text: "" }];
+  await f.alter(input, (record) => {
+    record.filename = "synthetic.png";
+    record.byteLength = bytes.length;
+    record.original.serverSha256 = hash;
+    record.pages = input.extractedPages;
+    record.status.document = input.document;
+    record.status.receipt.serverSha256 = hash;
+    record.status.receipt.byteLength = bytes.length;
+  });
+  const record = JSON.parse(
+    (
+      await f.DB.prepare(
+        "SELECT payload FROM material_intakes WHERE intake_id=?",
+      )
+        .bind(input.intakeId)
+        .first()
+    ).payload,
+  );
+  const original = JSON.parse(
+    (
+      await f.DB.prepare(
+        "SELECT payload FROM material_originals WHERE original_id=?",
+      )
+        .bind(record.original.originalId)
+        .first()
+    ).payload,
+  );
+  original.original = record.original;
+  original.mediaType = "image/png";
+  await f.run(
+    "UPDATE material_originals SET payload=? WHERE original_id=?",
+    JSON.stringify(original),
+    record.original.originalId,
+  );
+  stored.set(record.original.privateStorageKey, bytes);
+}
+
+test("D1: configured production prompts match the real visual templates and a sealed catalog sends nothing", async (t) => {
+  const f = await setup(t);
+  const seen = [];
+  const stored = new Map();
+  const bucket = {
+    async get(key) {
+      const bytes = stored.get(key);
+      return bytes
+        ? {
+            size: bytes.length,
+            async arrayBuffer() {
+              return bytes.slice().buffer;
+            },
+          }
+        : null;
+    },
+  };
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async (_url, init) => {
+    seen.push(JSON.parse(init.body).messages[0].content);
+    throw new Error("STOP_AFTER_CAPTURE");
+  };
+  t.after(() => {
+    globalThis.fetch = oldFetch;
+  });
+  const pair = await f.api.createConfiguredProductionModelDomainPorts(
+    { ...f.env, MATERIAL_ORIGINALS: bucket },
+    {
+      identity: f.options.identity,
+      materials: f.options.materials,
+    },
+  );
+  const png = screenshotPng();
+  const digest = Buffer.from(await crypto.subtle.digest("SHA-256", png)).toString(
+    "hex",
+  );
+  const text = await f.input();
+  await assert.rejects(pair.draftProvider.classify(text), (error) =>
+    error instanceof Error,
+  );
+  const exercises = await f.input();
+  await bindScreenshot(f, exercises, png, digest, stored);
+  await assert.rejects(pair.draftProvider.classify(exercises), (error) =>
+    error instanceof Error,
+  );
+  const quiet = await f.input();
+  await bindScreenshot(f, quiet, png, digest, stored);
+  const { principal } = await f.api.readAccountAuthority(f.DB, ALICE);
+  const runner = await activeAutomaticRunner(f);
+  await f.alter(quiet, (record) => {
+    record.autoProcess = automaticIntent(
+      record,
+      false,
+      principal,
+      quiet.courses[0],
+    );
+    record.autoProcess.lease.runnerToken = runner.token;
+    record.autoProcess.lease.until = runner.until;
+  });
+  await assert.rejects(
+    pair.draftProvider.classify({ ...quiet, generateExercises: false }),
+    (error) => error instanceof Error,
+  );
+  assert.deepEqual(seen, [
+    f.api.INTAKE_SYSTEM_PROMPT,
+    f.api.INTAKE_VISUAL_SYSTEM_PROMPT,
+    f.api.INTAKE_NO_EXERCISES_VISUAL_SYSTEM_PROMPT,
+  ]);
+  let sealedSends = 0;
+  const review = structuredClone(
+    await f.options.root.read(f.options.approvalId),
+  );
+  review.templates = review.templates.filter(
+    (template) => !template.id.includes("visual"),
+  );
+  const sealed = await f.api.createProductionModelDomainPorts(
+    { ...f.env, MATERIAL_ORIGINALS: bucket },
+    {
+      ...f.options,
+      root: {
+        read: async () => review,
+        readEvidence: (kind, digest) =>
+          f.options.root.readEvidence(kind, digest),
+      },
+      templates: f.options.templates.filter(
+        (template) => !template.id.includes("visual"),
+      ),
+      fetch: async () => {
+        sealedSends += 1;
+        throw new Error("SEALED_TEXT_MAY_SEND");
+      },
+    },
+  );
+  const sealedText = await f.input();
+  await assert.rejects(sealed.draftProvider.classify(sealedText), (error) =>
+    error instanceof Error,
+  );
+  assert.equal(sealedSends, 1);
+  const blocked = await f.input();
+  await bindScreenshot(f, blocked, png, digest, stored);
+  await assert.rejects(
+    sealed.draftProvider.classify(blocked),
+    (error) => error.code === "MODEL_DISABLED",
+  );
+  assert.equal(sealedSends, 1);
 });
 
 test("D1: automatic recognition rechecks consent, lease, grants and chosen course before send and disclosure", async (t) => {

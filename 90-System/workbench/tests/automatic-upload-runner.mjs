@@ -3951,6 +3951,74 @@ for (const runtime of ["SQLite", "D1"])
   });
 
 for (const runtime of ["SQLite", "D1"])
+  test(`${runtime}: a 256-page checkpoint continues to 450 without clearing the lease by hand`, async (t) => {
+    const box = {};
+    let calls = 0;
+    const f = await setup(t, runtime, {
+      parser: {
+        async parse(_bytes, _filename, options) {
+          const window = options.pageRange;
+          calls += 1;
+          if (calls === 33) {
+            const saved = await box.repository.load(box.id);
+            box.at256 =
+              saved?.pages.length === 256 &&
+              saved.textParse?.totalPages === 450 &&
+              saved.autoProcess?.lease !== null;
+            throw new box.IntakeError("UNAVAILABLE", 503, true, "parser_timeout");
+          }
+          const last = Math.min(window.last, 450);
+          return {
+            mediaType: "application/pdf",
+            sourceUnit: "page",
+            pageCount: 450,
+            pages: Array.from({ length: last - window.first + 1 }, (_, index) => ({
+              page: window.first + index,
+              unit: "page",
+              text: `Synthetic page ${window.first + index}`,
+            })),
+          };
+        },
+      },
+    });
+    box.repository = f.repository;
+    box.IntakeError = f.api.IntakeError;
+    const png = Uint8Array.from(
+      Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC",
+        "base64",
+      ),
+    );
+    const form = new FormData();
+    form.set("contractVersion", "unnc-stage2-v1");
+    form.set("operationId", crypto.randomUUID());
+    form.set("filename", "synthetic-450-checkpoint.pdf");
+    form.set("file", new Blob([textPdf()]), "synthetic-450-checkpoint.pdf");
+    form.set("processingMode", "automatic");
+    form.set("courseId", COURSE_ID);
+    form.set("generateExercises", "true");
+    form.set("visualContinuation", "true");
+    for (let page = 1; page <= 8; page++)
+      form.set(`image${page}`, new Blob([png]), `page-${page}.png`);
+    const response = await f.call(ALICE, "/intake/upload", {
+      method: "POST",
+      form,
+    });
+    assert.equal(response.status, 200, await response.clone().text());
+    const upload = await response.json();
+    box.id = upload.intakeId;
+    await f.runAutomatic();
+    assert.equal(box.at256, true);
+    const record = await f.repository.load(upload.intakeId);
+    assert.equal(record.pages.length, 450);
+    assert.equal(record.status.state, "awaiting_confirmation");
+    assert.equal(record.visualPreparation.state, "collecting");
+    assert.equal(record.autoProcess.lease, null);
+    assert.equal(record.status.modelJob.state, "queued");
+    assert.equal(f.calls(), 0);
+  });
+
+for (const runtime of ["SQLite", "D1"])
   test(`${runtime}: explicit review intent prevents automatic archival even for a high-confidence draft`, async (t) => {
     const f = await setup(t, runtime);
     const uploaded = await f.upload(true, true);

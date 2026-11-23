@@ -63,13 +63,23 @@ const rejects = (code) => (error) => {
   assert.equal(error.code, code);
   return true;
 };
-const templates = ["intake_draft", "private_learning_grade", "ocr"].map(
-  (purpose) => ({
+const templates = [
+  ...["intake_draft", "private_learning_grade", "ocr"].map((purpose) => ({
     id: `domain-${purpose}`,
     purpose,
     text: `SYNTHETIC ${purpose}: validate against the complete serialized domain input. Return strict JSON only.`,
-  }),
-);
+  })),
+  {
+    id: "domain-intake-visual",
+    purpose: "intake_draft",
+    text: "SYNTHETIC visual root: visualPages must be a JSON array and the earlier object is draft.",
+  },
+  {
+    id: "domain-intake-no-exercises-visual",
+    purpose: "intake_draft",
+    text: "SYNTHETIC no-exercises visual root: visualPages must be a JSON array and the earlier object is draft.",
+  },
+];
 const evidence = {
   evidenceRef: "synthetic-domain-only",
   modelVersion: "SYNTHETIC",
@@ -383,6 +393,8 @@ async function fixture(t, runtime = "SQLite") {
     learningValidator: api.strictGradeValidator,
     templates: {
       intake: "domain-intake_draft",
+      intakeVisual: "domain-intake-visual",
+      intakeNoExercisesVisual: "domain-intake-no-exercises-visual",
       learning: "domain-private_learning_grade",
     },
     outputTokens: { intake: 512, learning: 512 },
