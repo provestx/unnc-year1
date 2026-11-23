@@ -65,6 +65,20 @@ const domains = [
     ["stage2-intake-ai", "e2e-70cd-128p-organize-coverage"],
   ],
   [
+    /^(?:cloud\/(?:stage2-runtime|intake\/automatic-wakeup)\.ts|lib\/intake\/client\.ts)$/,
+    [
+      "automatic-upload-wakeup",
+      "e2e-thinkpython-upload-wake",
+      "foreground-intake-client",
+      "foreground-intake-runtime",
+      "release-smoke-maintenance",
+    ],
+  ],
+  [
+    /^(?:hooks\/use-background-intake-uploads\.tsx|app\/intake\/ProcessingQueue\.tsx|lib\/intake\/queue-presentation\.ts)$/,
+    ["background-intake-uploads", "queue-presentation"],
+  ],
+  [
     /^(?:build\/pdfjs-cmaps-plugin\.mjs|lib\/intake\/pdfjs-cmaps\.ts)$/,
     [
       "pdfjs-cmaps-plugin",
@@ -510,6 +524,10 @@ const browserDomains = [
       "admin-target-controls",
       "admin-body-directory",
     ],
+  ],
+  [
+    /^(?:hooks\/use-background-intake-uploads\.tsx|app\/intake\/ProcessingQueue\.tsx)$/,
+    ["queue-visual-continue"],
   ],
   [
     /intake|material|course|upload|pdf/,

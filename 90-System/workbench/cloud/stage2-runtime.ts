@@ -44,6 +44,7 @@ import type { Data } from "../lib/workbench-types";
 import { logIntakeFailure } from "../lib/intake/errors";
 import {
   AUTOMATIC_UPLOAD_WAKEUP,
+  AUTOMATIC_UPLOAD_WAKE_HTTP_MS,
   isAutomaticQueueRefresh,
   notifyAutomaticUploadWakeup,
 } from "./intake/automatic-wakeup";
@@ -389,22 +390,47 @@ export function createStage2Runtime(
         } else await wakeup;
       }
       if (options.requestDrivenIntake) {
+        const namespace = (
+          env as AccountEnv & { ROUTINE_FIRE?: RoutineFireNamespace }
+        ).ROUTINE_FIRE;
         const wakeup = notifyAutomaticUploadWakeup(
           request,
           response,
-          (env as AccountEnv & { ROUTINE_FIRE?: RoutineFireNamespace })
-            .ROUTINE_FIRE,
+          namespace,
         );
-        // Queue polls must not wait for Durable Object alarm persistence.
-        // Upload POSTs still await so the receipt is not returned before the
-        // shared scheduler has a durable wake.
-        if (isAutomaticQueueRefresh(request) && waitUntil) {
+        const queueRefresh = isAutomaticQueueRefresh(request);
+        // Keep scheduleAutomaticUploads (setAlarm) on the Worker lifecycle
+        // after a bounded HTTP receipt. Afternoon crons are not a fallback.
+        if (waitUntil && (queueRefresh || namespace)) {
           try {
             waitUntil(wakeup);
           } catch (error) {
             logIntakeFailure("intake_wait_until", error);
           }
-        } else await wakeup;
+        }
+        if (!(queueRefresh && waitUntil)) {
+          void wakeup.catch((error) =>
+            logIntakeFailure("intake_dispatch", error),
+          );
+          let woke = false;
+          try {
+            await Promise.race([
+              wakeup.then(() => {
+                woke = true;
+              }),
+              new Promise<void>((resolve) => {
+                setTimeout(resolve, AUTOMATIC_UPLOAD_WAKE_HTTP_MS);
+              }),
+            ]);
+          } catch (error) {
+            logIntakeFailure("intake_dispatch", error);
+          }
+          if (!woke)
+            logIntakeFailure(
+              "intake_dispatch",
+              new Error("intake_wakeup_timeout"),
+            );
+        }
       }
       if (
         !options.requestDrivenIntake &&
@@ -594,8 +620,10 @@ export async function reconcileScheduledStage2(
     : hasSiteMaintenance(env.DB)
       ? (await readSiteMaintenance(env.DB)).enabled
       : env.STAGE2_MAINTENANCE_ENABLED !== "true";
-  // Existing afternoon schedules keep their previous behavior. Only the
-  // separately installed minute trigger executes the new opted-in queue.
+  // Production afternoon crons keep their previous catch-up behavior and are
+  // not a per-minute fallback. Only a separately installed `* * * * *`
+  // trigger runs this opted-in queue; request-driven uploads wake RoutineFire
+  // through waitUntil plus Durable Object setAlarm.
   if (scope === "automatic_upload")
     return dryRun ? [] : runtime.automatic(false);
   if (scope === "automatic_upload_staged")

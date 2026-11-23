@@ -75,7 +75,7 @@ async function snapshot(f) {
     ),
   });
 }
-async function fixture(t, runtime, { parse, classify } = {}) {
+async function fixture(t, runtime, { parse, classify, scheduler } = {}) {
   const api = await stage2Api(t, {
     additionalExports:
       'export {bindSiteMaintenance,withSiteMaintenanceRequest} from "./cloud/access/site-maintenance.ts";export {sessionRole} from "./cloud/handler.ts";export {IntakeError} from "./lib/intake/errors.ts";export {draftValidator} from "./lib/intake/validation.ts";export {readPrivateOriginalSnapshot,privateOriginalQuestionSet} from "./cloud/learning/private-source.ts";',
@@ -107,6 +107,15 @@ async function fixture(t, runtime, { parse, classify } = {}) {
         requestDrivenIntake: true,
       });
       return modules;
+    },
+    async beforeRuntime({ env }) {
+      if (!scheduler) return;
+      env.ROUTINE_FIRE = {
+        idFromName: (name) => name,
+        get() {
+          return { async scheduleAutomaticUploads() {} };
+        },
+      };
     },
   });
   const pending = [];
@@ -412,6 +421,7 @@ for (const runtime of ["SQLite", "D1"]) {
   test(`${runtime}: ordinary and owner use separate foreground parse and exact queued draft requests`, async (t) => {
     let barrier;
     const f = await fixture(t, runtime, {
+      scheduler: true,
       async classify(input) {
         barrier.enter();
         await barrier.gate;
@@ -424,7 +434,12 @@ for (const runtime of ["SQLite", "D1"]) {
       assert.equal(staged.state, "staged");
       assert.equal(staged.attempt, 0);
       assert.deepEqual(f.counts, before);
-      assert.equal(f.pending.length, 0, "upload must not register waitUntil");
+      assert.ok(
+        f.pending.length >= 1,
+        "request-driven upload waitUntil scheduler wake requires ROUTINE_FIRE",
+      );
+      const wake = f.pending.splice(0);
+      await Promise.all(wake);
       assert.equal(f.jobs.length, 0, "upload must not enqueue a parse");
 
       const parseInput = operation(staged);
@@ -495,8 +510,8 @@ for (const runtime of ["SQLite", "D1"]) {
       assert.deepEqual(await f.advance(actor, draftInput), completed);
       assert.equal(f.counts.model, before.model + 1);
       assert.equal(f.counts.parse, before.parse + 1);
-      assert.equal(f.pending.length, 0);
-      assert.equal(f.jobs.length, 0);
+      await Promise.all(f.pending.splice(0));
+      assert.equal(f.jobs.length, 0, "waitUntil is scheduler wake, not parse");
     }
     assert.equal(
       (

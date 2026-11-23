@@ -6,6 +6,11 @@ import { QUESTION_RECOVERY_HEADER } from "../../lib/materials/wire-format";
 // instance is never used for upload work, and no owner/job payload crosses RPC.
 export const AUTOMATIC_UPLOAD_WAKEUP = "automatic-upload-wakeup-v1";
 export const AUTOMATIC_UPLOAD_TASK_PREFIX = "automatic-upload-task:";
+// Upload bytes are already durable before this RPC. Holding the HTTP
+// response for the shared scheduler must not exceed the client upload
+// window. Persistence is ctx.waitUntil plus this Durable Object alarm;
+// the two afternoon production crons are not a minute fallback.
+export const AUTOMATIC_UPLOAD_WAKE_HTTP_MS = 5_000;
 
 export function isAutomaticQueueRefresh(request: Request): boolean {
   return (
@@ -56,7 +61,7 @@ export async function notifyAutomaticUploadWakeup(
       )
         return;
     } catch {
-      // The existing minute cron can process the durable record.
+      // Durable Object alarm persistence still covers the durable record.
       return;
     }
   }
@@ -68,6 +73,6 @@ export async function notifyAutomaticUploadWakeup(
       .scheduleAutomaticUploads();
   } catch (error) {
     logIntakeFailure("intake_dispatch", error);
-    // Existing minute Cron scans the same durable D1 intents as a fallback.
+    // Production afternoon crons are not a per-minute fallback.
   }
 }

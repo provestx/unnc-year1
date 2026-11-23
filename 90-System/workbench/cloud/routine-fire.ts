@@ -176,7 +176,8 @@ export class RoutineFire extends DurableObject<CloudEnv> {
       return;
     }
     // Same maintenance, account/course/source checks, global D1 runner lease,
-    // atomic budget and sent/UNKNOWN guards as the unchanged minute fallback.
+    // atomic budget and sent/UNKNOWN guards as the Durable Object alarm path.
+    // Production afternoon crons are not a per-minute substitute.
     let processed = await reconcileScheduledStage2(
       env,
       "* * * * *",
@@ -184,7 +185,7 @@ export class RoutineFire extends DurableObject<CloudEnv> {
     );
     // One additional fresh upload runs strictly after the preceding work. It
     // uses the same global runner lease and never retries an UNKNOWN result.
-    // This avoids leaving the next staged item idle until the minute cron.
+    // This avoids leaving the next staged item idle until the next alarm.
     if (Array.isArray(processed) && processed.length) {
       const next = await reconcileScheduledStage2(
         env,
@@ -194,7 +195,8 @@ export class RoutineFire extends DurableObject<CloudEnv> {
       if (Array.isArray(next)) processed = [...processed, ...next];
     }
     // Deferred visual and text batches resume under a fresh lease. Continue
-    // queued work without relying solely on an optional minute cron. Unknown
+    // queued work without relying solely on an optional separately installed
+    // `* * * * *` trigger. Unknown
     // outcomes are excluded: they must never trigger repeated blind sends.
     if (Array.isArray(processed) && processed.length) {
       const placeholders = processed.map(() => "?").join(",");

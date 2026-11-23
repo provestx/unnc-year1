@@ -11,6 +11,7 @@ import {
 } from "./upload-resource-error";
 import {
   CONTRACT_VERSION,
+  INTAKE_PARSE_TIMEOUT_MS,
   aiDraftSchema,
   classificationSchema,
   confirmationSchema,
@@ -322,7 +323,10 @@ async function boundedJson(response: Response): Promise<unknown> {
 
 type IntakeOperation = z.infer<typeof intakeOperationSchema>;
 export type IntakeClient = {
-  publishLarge(operationId: string): Promise<IntakeStatus>;
+  publishLarge(
+    operationId: string,
+    signal?: AbortSignal,
+  ): Promise<IntakeStatus>;
   upload(input: {
     operationId: string;
     file: File;
@@ -333,6 +337,7 @@ export type IntakeClient = {
       reviewBeforeArchive?: true;
     };
     visualContinuation?: true;
+    signal?: AbortSignal;
   }): Promise<IntakeStatus>;
   visualProgress(
     intakeId: string,
@@ -343,13 +348,17 @@ export type IntakeClient = {
   retryFailedTextBatch(
     input: z.infer<typeof retryFailedTextBatchSchema>,
   ): Promise<IntakeStatus>;
-  resumeVisual(input: IntakeOperation): Promise<IntakeStatus>;
+  resumeVisual(
+    input: IntakeOperation,
+    signal?: AbortSignal,
+  ): Promise<IntakeStatus>;
   stageVisualContinuation(input: {
     operationId: string;
     intakeId: string;
     expectedRevision: string;
     firstPage: number;
     images: File[];
+    signal?: AbortSignal;
   }): Promise<IntakeStatus>;
   queue(cursor?: string): Promise<UploadQueuePage>;
   legacy(cursor?: string): Promise<LegacyIntakePage>;
@@ -391,6 +400,15 @@ export function createIntakeClient(
       headers.set("X-Workbench-CSRF", options.csrfToken);
     if (body && !(body instanceof FormData))
       headers.set("Content-Type", "application/json");
+    const bound =
+      path === "draft"
+        ? 150_000
+        : path === "upload" ||
+            path === "large-publish" ||
+            path === "visual-batch" ||
+            path === "visual-resume"
+          ? INTAKE_PARSE_TIMEOUT_MS
+          : 30_000;
     let response: Response;
     try {
       response = await fetcher("/api/local/v2/intake/" + path, {
@@ -406,8 +424,8 @@ export function createIntakeClient(
               ? JSON.stringify(body)
               : undefined,
         signal: outerSignal
-          ? AbortSignal.any([outerSignal, AbortSignal.timeout(30000)])
-          : AbortSignal.timeout(path === "draft" ? 150000 : 30000),
+          ? AbortSignal.any([outerSignal, AbortSignal.timeout(bound)])
+          : AbortSignal.timeout(bound),
       });
     } catch {
       throw new IntakeClientError("NETWORK_ERROR", true);
@@ -462,13 +480,18 @@ export function createIntakeClient(
     );
   };
   return {
-    async publishLarge(operationId) {
+    async publishLarge(operationId, signal) {
       if (!uuid.safeParse(operationId).success) throw invalidInput();
       return validatedIntakeStatus(
-        await request("large-publish", {
-          contractVersion: CONTRACT_VERSION,
-          operationId,
-        }),
+        await request(
+          "large-publish",
+          {
+            contractVersion: CONTRACT_VERSION,
+            operationId,
+          },
+          [200],
+          signal,
+        ),
         undefined,
         options.accountId,
       );
@@ -479,6 +502,7 @@ export function createIntakeClient(
       images = [],
       autoProcess,
       visualContinuation,
+      signal,
     }) {
       if (!uuid.safeParse(operationId).success) throw invalidInput();
       if (
@@ -535,16 +559,16 @@ export function createIntakeClient(
       }
       images.forEach((image, index) => form.set(`image${index + 1}`, image));
       return validatedIntakeStatus(
-        await request("upload", form, [200, 201, 202]),
+        await request("upload", form, [200, 201, 202], signal),
         undefined,
         options.accountId,
       );
     },
-    async resumeVisual(input) {
+    async resumeVisual(input, signal) {
       const parsed = intakeOperationSchema.safeParse(input);
       if (!parsed.success) throw invalidInput();
       return validatedIntakeStatus(
-        await request("visual-resume", parsed.data),
+        await request("visual-resume", parsed.data, [200], signal),
         input.intakeId,
         options.accountId,
       );
@@ -606,7 +630,7 @@ export function createIntakeClient(
         form.set(`image${index + 1}`, image),
       );
       return validatedIntakeStatus(
-        await request("visual-batch", form),
+        await request("visual-batch", form, [200], input.signal),
         input.intakeId,
         options.accountId,
       );

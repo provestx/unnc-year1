@@ -13,6 +13,7 @@ import {
   sqliteDriver,
   ALICE,
 } from "./fixtures/stage2-runtime-fixture.mjs";
+import { textPdf } from "./fixtures/stage2-dataset.mjs";
 
 const app = path.resolve(import.meta.dirname, "..");
 const require = createRequire(path.join(app, "package.json"));
@@ -140,10 +141,15 @@ test("notification awaits persistence, skips rejected/unrelated requests, and le
     );
   assert.equal(calls, 1);
   await api.notifyAutomaticUploadWakeup(
-    new Request("https://synthetic.invalid/api/local/v2/intake/queue?limit=20", {
-      method: "GET",
-    }),
-    new Response(JSON.stringify({ contractVersion: "unnc-stage2-v1", items: [] })),
+    new Request(
+      "https://synthetic.invalid/api/local/v2/intake/queue?limit=20",
+      {
+        method: "GET",
+      },
+    ),
+    new Response(
+      JSON.stringify({ contractVersion: "unnc-stage2-v1", items: [] }),
+    ),
     namespace,
   );
   assert.equal(calls, 2);
@@ -461,18 +467,16 @@ test("a queued text batch receives a durable continuation wake", async (t) => {
   sql.exec(
     "CREATE TABLE events(kind TEXT,value TEXT); CREATE TABLE material_intakes(intake_id TEXT,state TEXT,payload TEXT,retention_until TEXT)",
   );
-  sql
-    .prepare("INSERT INTO material_intakes VALUES(?,?,?,?)")
-    .run(
-      "synthetic-text",
-      "awaiting_confirmation",
-      JSON.stringify({
-        textBatches: { batches: [{ state: "complete" }, { state: "pending" }] },
-        status: { modelJob: { state: "queued" } },
-        autoProcess: { state: "queued", revokedAt: null },
-      }),
-      "2999-01-01T00:00:00.000Z",
-    );
+  sql.prepare("INSERT INTO material_intakes VALUES(?,?,?,?)").run(
+    "synthetic-text",
+    "awaiting_confirmation",
+    JSON.stringify({
+      textBatches: { batches: [{ state: "complete" }, { state: "pending" }] },
+      status: { modelJob: { state: "queued" } },
+      autoProcess: { state: "queued", revokedAt: null },
+    }),
+    "2999-01-01T00:00:00.000Z",
+  );
   let alarm = null;
   const memory = new Map();
   const env = {
@@ -501,6 +505,236 @@ test("a queued text batch receives a durable continuation wake", async (t) => {
   await new api.RoutineFire(ctx, env).alarm();
   assert.ok(alarm, "queued text receives another wake without a new upload");
 });
+
+async function postUpload(f, waitUntil) {
+  const form = new FormData();
+  form.set("contractVersion", "unnc-stage2-v1");
+  form.set("operationId", crypto.randomUUID());
+  form.set("filename", "synthetic.pdf");
+  form.set("file", new Blob([textPdf()]), "synthetic.pdf");
+  return f.instance.request(
+    await f.request(ALICE, "/intake/upload", { method: "POST", form }),
+    waitUntil,
+  );
+}
+
+function uploadScheduler(api, storage, extraEnv = {}) {
+  return new api.RoutineFire(
+    {
+      id: { equals: (name) => name === api.AUTOMATIC_UPLOAD_WAKEUP },
+      storage,
+    },
+    { ROUTINE_FIRE: { idFromName: (name) => name }, ...extraEnv },
+  );
+}
+
+test(
+  "hung upload scheduler does not withhold a durable intakeId from the HTTP receipt",
+  { timeout: 15_000 },
+  async (t) => {
+    let hang;
+    t.after(() => clearTimeout(hang));
+    const pending = [];
+    const f = await runtimeFixture(t, {
+      runtimeOptions: { requestDrivenIntake: true },
+      beforeRuntime({ env }) {
+        env.ROUTINE_FIRE = {
+          idFromName: (name) => name,
+          get() {
+            return {
+              scheduleAutomaticUploads() {
+                return new Promise((resolve) => {
+                  hang = setTimeout(resolve, 6_000);
+                });
+              },
+            };
+          },
+        };
+      },
+    });
+    const started = Date.now();
+    const response = await postUpload(f, (work) => pending.push(work));
+    const elapsed = Date.now() - started;
+    assert.equal(response.status, 200, await response.clone().text());
+    const saved = await response.json();
+    assert.equal(typeof saved.intakeId, "string");
+    assert.equal(saved.state, "staged");
+    assert.equal(pending.length, 1);
+    assert.ok(elapsed < 8_000, "upload waited " + elapsed + "ms for scheduler");
+    await Promise.all(pending);
+    assert.ok(Date.now() - started >= 6_000);
+  },
+);
+
+test("empty upload alarm is persisted by waitUntil after the bounded receipt", async (t) => {
+  const { api } = await bundle(t);
+  let alarm = null;
+  const fire = uploadScheduler(api, {
+    async getAlarm() {
+      return alarm;
+    },
+    async setAlarm(at) {
+      alarm = at;
+    },
+    async get() {
+      return undefined;
+    },
+    async put() {},
+  });
+  const pending = [];
+  const f = await runtimeFixture(t, {
+    runtimeOptions: { requestDrivenIntake: true },
+    beforeRuntime({ env }) {
+      env.ROUTINE_FIRE = {
+        idFromName: (name) => name,
+        get() {
+          return fire;
+        },
+      };
+    },
+  });
+  const response = await postUpload(f, (work) => pending.push(work));
+  assert.equal(response.status, 200);
+  const saved = await response.json();
+  assert.equal(pending.length, 1);
+  await Promise.all(pending);
+  assert.equal(typeof alarm, "number");
+  assert.equal(
+    (await f.DB.prepare("SELECT count(*) n FROM material_intakes").first()).n,
+    1,
+  );
+  assert.equal(typeof saved.intakeId, "string");
+});
+
+test("an occupied upload alarm is not postponed by a later receipt", async (t) => {
+  const { api } = await bundle(t);
+  const occupied = Date.now() + 10_000;
+  let alarm = occupied;
+  let set = 0;
+  const fire = uploadScheduler(api, {
+    async getAlarm() {
+      return alarm;
+    },
+    async setAlarm() {
+      set++;
+    },
+    async get() {
+      return undefined;
+    },
+    async put() {},
+  });
+  const pending = [];
+  const f = await runtimeFixture(t, {
+    runtimeOptions: { requestDrivenIntake: true },
+    beforeRuntime({ env }) {
+      env.ROUTINE_FIRE = {
+        idFromName: (name) => name,
+        get() {
+          return fire;
+        },
+      };
+    },
+  });
+  const response = await postUpload(f, (work) => pending.push(work));
+  assert.equal(response.status, 200);
+  await Promise.all(pending);
+  assert.equal(set, 0);
+  assert.equal(alarm, occupied);
+});
+
+test("scheduler throw after a durable save does not fake failure or mint a second intake", async (t) => {
+  const pending = [];
+  const logs = [];
+  const oldError = console.error;
+  console.error = (value) => logs.push(value);
+  t.after(() => (console.error = oldError));
+  const f = await runtimeFixture(t, {
+    runtimeOptions: { requestDrivenIntake: true },
+    beforeRuntime({ env }) {
+      env.ROUTINE_FIRE = {
+        idFromName: (name) => name,
+        get() {
+          throw new Error("synthetic occupied RPC");
+        },
+      };
+    },
+  });
+  const response = await postUpload(f, (work) => pending.push(work));
+  assert.equal(response.status, 200);
+  const saved = await response.json();
+  await Promise.all(pending);
+  assert.equal(
+    (await f.DB.prepare("SELECT count(*) n FROM material_intakes").first()).n,
+    1,
+  );
+  assert.match(saved.intakeId, /^[0-9a-f-]{36}$/i);
+  assert.equal(
+    logs.some((row) => JSON.parse(row).step === "intake_dispatch"),
+    true,
+  );
+  const rejected = await f.instance.request(
+    new Request("http://127.0.0.1/api/local/v2/intake/upload", {
+      method: "POST",
+    }),
+    (work) => pending.push(work),
+  );
+  assert.ok(rejected.status >= 400);
+  assert.equal(
+    (await f.DB.prepare("SELECT count(*) n FROM material_intakes").first()).n,
+    1,
+  );
+});
+
+test(
+  "client cancel after the bounded receipt still persists the upload alarm",
+  { timeout: 15_000 },
+  async (t) => {
+    const { api } = await bundle(t);
+    let alarm = null;
+    const fire = uploadScheduler(api, {
+      async getAlarm() {
+        return alarm;
+      },
+      async setAlarm(at) {
+        alarm = at;
+      },
+      async get() {
+        return undefined;
+      },
+      async put() {},
+    });
+    let hang;
+    t.after(() => clearTimeout(hang));
+    const pending = [];
+    const f = await runtimeFixture(t, {
+      runtimeOptions: { requestDrivenIntake: true },
+      beforeRuntime({ env }) {
+        env.ROUTINE_FIRE = {
+          idFromName: (name) => name,
+          get() {
+            return {
+              async scheduleAutomaticUploads() {
+                await new Promise((resolve) => {
+                  hang = setTimeout(resolve, 6_000);
+                });
+                return fire.scheduleAutomaticUploads();
+              },
+            };
+          },
+        };
+      },
+    });
+    const started = Date.now();
+    const response = await postUpload(f, (work) => pending.push(work));
+    assert.equal(response.status, 200);
+    const saved = await response.json();
+    assert.ok(Date.now() - started < 8_000);
+    assert.equal(alarm, null);
+    await Promise.all(pending);
+    assert.equal(typeof alarm, "number");
+    assert.equal(typeof saved.intakeId, "string");
+  },
+);
 
 test("actual authenticated upload notifies only after durable save; rejected upload and status GET never wake work", async (t) => {
   let wakes = 0;
@@ -901,17 +1135,15 @@ test("a per-intake queued parse that cannot start does not spin a 1ms alarm", as
   );
   const ownerId = "11111111-1111-4111-8111-111111111111";
   const intakeId = "22222222-2222-4222-8222-222222222222";
-  sql
-    .prepare("INSERT INTO material_intakes VALUES(?,?,?,?,?)")
-    .run(
-      intakeId,
-      ownerId,
-      "staged",
-      JSON.stringify({
-        autoProcess: { state: "queued", revokedAt: null, stage: "parse" },
-      }),
-      "2999-01-01T00:00:00.000Z",
-    );
+  sql.prepare("INSERT INTO material_intakes VALUES(?,?,?,?,?)").run(
+    intakeId,
+    ownerId,
+    "staged",
+    JSON.stringify({
+      autoProcess: { state: "queued", revokedAt: null, stage: "parse" },
+    }),
+    "2999-01-01T00:00:00.000Z",
+  );
   t.mock.method(Date, "now", () => 100000);
   let alarm = null;
   const env = {
@@ -920,7 +1152,8 @@ test("a per-intake queued parse that cannot start does not spin a 1ms alarm", as
   };
   const ctx = {
     id: {
-      equals: (name) => name === `${api.AUTOMATIC_UPLOAD_TASK_PREFIX}${intakeId}`,
+      equals: (name) =>
+        name === `${api.AUTOMATIC_UPLOAD_TASK_PREFIX}${intakeId}`,
     },
     storage: {
       async getAlarm() {

@@ -1,0 +1,286 @@
+// Real React ProcessingQueue + BackgroundIntakeUploadProvider visual continue.
+// Fixture queue/progress/batch only; never upload, model, or production write.
+import { before, after, test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import http from "node:http";
+import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
+
+const app = path.resolve(import.meta.dirname, "../..");
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), "queue-visual-continue-"));
+const require = createRequire(path.join(app, "package.json"));
+const { build } = createRequire(require.resolve("wrangler/package.json"))(
+  "esbuild",
+);
+const { chromium } = require("playwright");
+const id = {
+  account: "11111111-1111-4111-8111-111111111111",
+  course: "22222222-2222-4222-8222-222222222222",
+  intake: "fad29163-84c4-46aa-aab3-b9a043b08f76",
+  upload: "fb16a02b-1455-4299-b7a2-6676630a3502",
+  revision: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+};
+const filename = "thinkpython2.pdf";
+const pdfBytes = Buffer.from("SYNTHETIC_PRIVATE_BYTES_NOT_PERSISTED");
+const originalSha256 = createHash("sha256").update(pdfBytes).digest("hex");
+const version = "unnc-stage2-v1";
+const stamp = "2026-10-28T01:56:00.000Z";
+const hits = [];
+let stagedThrough = 8;
+let browser, server, origin;
+const status = () => ({
+  contractVersion: version,
+  intakeId: id.intake,
+  revision: id.revision,
+  state: "awaiting_confirmation",
+  attempt: 0,
+  receipt: null,
+  draft: null,
+  failure: null,
+  retentionUntil: "2099-01-01T00:00:00Z",
+});
+const progress = () => ({
+  contractVersion: version,
+  intakeId: id.intake,
+  revision: id.revision,
+  uploadOperationId: id.upload,
+  originalSha256,
+  state: stagedThrough >= 9 ? "ready" : "collecting",
+  stagedThrough,
+  parsedPages: 9,
+  totalPages: 9,
+  resumable: false,
+});
+const pdfFile = (name = filename) => ({
+  name,
+  mimeType: "application/pdf",
+  buffer: pdfBytes,
+});
+before(async () => {
+  fs.writeFileSync(path.join(temp, "harness.css"), "");
+  await build({
+    stdin: {
+      contents: `import{createRoot}from'react-dom/client';import{ProcessingQueue}from'./app/intake/ProcessingQueue';import{BackgroundIntakeUploadProvider}from'./hooks/use-background-intake-uploads';const id=${JSON.stringify(id)};const principal={kind:'account',accountId:id.account,dataOwner:id.account,username:'Synthetic',role:'user',capabilities:['own:uploads:write','own:intake:confirm'],grantRevision:'one'};createRoot(document.getElementById('root')).render(<BackgroundIntakeUploadProvider accountId={id.account} csrfToken="synthetic"><ProcessingQueue principal={principal} csrfToken="synthetic" courses={[{courseId:id.course,name:'课程244',academicYear:'2026-2027',term:'semester_1',code:'SYN',aliases:[]}]} onCourses={()=>{}} onPractice={()=>{}} onArchived={()=>{}} onProtectionChange={()=>{}} onBeforeWithdraw={async()=>true} onMaterialChange={()=>{}} targetIntakeId={id.intake}/></BackgroundIntakeUploadProvider>);`,
+      loader: "tsx",
+      resolveDir: app,
+    },
+    outfile: path.join(temp, "harness.js"),
+    bundle: true,
+    platform: "browser",
+    jsx: "automatic",
+    define: { "process.env.NODE_ENV": '"production"' },
+    plugins: [
+      {
+        name: "synthetic-pdf-upload",
+        setup(builder) {
+          builder.onResolve({ filter: /pdf-upload$/ }, () => ({
+            path: "pdf-upload",
+            namespace: "synthetic-pdf",
+          }));
+          builder.onLoad({ filter: /.*/, namespace: "synthetic-pdf" }, () => ({
+            contents:
+              "export async function preparePdfUploadOrOriginal(){return {images:[],originalOnly:false}}export async function preparePdfUploadBatch(_file,first){return [new File([new Uint8Array([1])],'page-'+first+'.png',{type:'image/png'})]}",
+            loader: "js",
+          }));
+        },
+      },
+    ],
+  });
+  server = http.createServer(async (req, res) => {
+    const url = new URL(req.url, "http://fixture");
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = Buffer.concat(chunks);
+    hits.push({ method: req.method, path: url.pathname });
+    const json = (value, statusCode = 200) => {
+      res.writeHead(statusCode, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(value));
+    };
+    if (url.pathname.endsWith("/intake/queue"))
+      return json({
+        contractVersion: version,
+        items: [
+          {
+            intakeId: id.intake,
+            filename,
+            courseId: id.course,
+            courseName: "课程244",
+            uploadedAt: stamp,
+            updatedAt: stamp,
+            generateExercises: true,
+            state: "processing",
+            errorCode: null,
+            stage: "parse",
+            materialVersionId: null,
+            reviewRequired: true,
+            visualProgress: { preparedPages: 8, totalPages: 9 },
+          },
+        ],
+        nextCursor: null,
+      });
+    if (url.pathname.endsWith("/intake/visual-progress"))
+      return json(progress());
+    if (url.pathname.endsWith("/intake/visual-batch")) {
+      const headers = new Headers();
+      for (const [key, value] of Object.entries(req.headers))
+        if (value)
+          headers.set(key, Array.isArray(value) ? value.join(",") : value);
+      const form = await new Request(origin + url.pathname, {
+        method: "POST",
+        headers,
+        body,
+      }).formData();
+      hits[hits.length - 1].firstPage = String(form.get("firstPage"));
+      stagedThrough = 9;
+      return json(status());
+    }
+    if (url.pathname === "/harness.js" || url.pathname === "/harness.css") {
+      res.writeHead(200, {
+        "Content-Type": url.pathname.endsWith(".js")
+          ? "application/javascript"
+          : "text/css",
+      });
+      return res.end(fs.readFileSync(temp + url.pathname));
+    }
+    if (url.pathname.startsWith("/api/")) {
+      res.writeHead(404);
+      return res.end("{}");
+    }
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end(
+      '<link rel="stylesheet" href="/harness.css"><div id="root"></div><script src="/harness.js"></script>',
+    );
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  origin = "http://127.0.0.1:" + server.address().port;
+  browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH ?? "/usr/bin/chromium",
+    headless: true,
+    args: ["--no-sandbox"],
+  });
+});
+after(async () => {
+  await browser?.close();
+  server?.closeAllConnections();
+  if (server) await new Promise((resolve) => server.close(resolve));
+  fs.rmSync(temp, { recursive: true, force: true });
+});
+async function openQueue() {
+  stagedThrough = 8;
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.route("**/*", (route) =>
+    new URL(route.request().url()).origin === origin
+      ? route.continue()
+      : route.abort(),
+  );
+  const start = hits.length;
+  await page.goto(origin);
+  const row = page.locator(`[data-guide-intake="${id.intake}"]`);
+  await row.waitFor();
+  return {
+    context,
+    page,
+    errors,
+    row,
+    since() {
+      return hits.slice(start);
+    },
+  };
+}
+function apiHits(list) {
+  return list.filter((hit) => hit.path.startsWith("/api/"));
+}
+
+test("matching original continues from page 9 with GET progress and zero upload", async () => {
+  const v = await openQueue();
+  try {
+    const input = v.row.locator('input[type="file"]');
+    await input.waitFor({ state: "attached" });
+    const batch = v.page.waitForResponse((response) =>
+      response.url().includes("/intake/visual-batch"),
+    );
+    await input.setInputFiles(pdfFile());
+    await batch;
+    await v.page
+      .getByRole("status")
+      .filter({ hasText: "已绑定本条记录，正在从第 9 页继续交接" })
+      .waitFor();
+    const api = apiHits(v.since());
+    assert.equal(
+      api.filter((hit) => hit.path.endsWith("/intake/upload")).length,
+      0,
+    );
+    assert.ok(
+      api.some(
+        (hit) =>
+          hit.method === "GET" && hit.path.endsWith("/intake/visual-progress"),
+      ),
+    );
+    const batches = api.filter((hit) =>
+      hit.path.endsWith("/intake/visual-batch"),
+    );
+    assert.equal(batches.length, 1);
+    assert.equal(batches[0].method, "POST");
+    assert.equal(batches[0].firstPage, "9");
+    assert.deepEqual(v.errors, []);
+  } finally {
+    await v.context.close();
+  }
+});
+
+test("cancelling the file chooser sends no visual or upload request", async () => {
+  const v = await openQueue();
+  try {
+    const chooser = v.page.waitForEvent("filechooser");
+    await v.row.locator("label.background-upload-reselect").click();
+    await (await chooser).setFiles([]);
+    await v.page.waitForTimeout(400);
+    assert.equal(await v.page.getByRole("alert").count(), 0);
+    const api = apiHits(v.since()).filter(
+      (hit) =>
+        hit.path.endsWith("/intake/visual-progress") ||
+        hit.path.endsWith("/intake/visual-batch") ||
+        hit.path.endsWith("/intake/upload"),
+    );
+    assert.deepEqual(api, []);
+    assert.deepEqual(v.errors, []);
+  } finally {
+    await v.context.close();
+  }
+});
+
+test("mismatched filename shows the visible error, no pageerror, and zero continue requests", async () => {
+  const v = await openQueue();
+  try {
+    await v.row
+      .locator('input[type="file"]')
+      .setInputFiles(pdfFile("other.pdf"));
+    await v.row
+      .getByRole("alert")
+      .filter({
+        hasText: "请选择与该条队列记录内容一致的原文件。不会新建上传。",
+      })
+      .waitFor();
+    const api = apiHits(v.since()).filter(
+      (hit) =>
+        hit.path.endsWith("/intake/visual-progress") ||
+        hit.path.endsWith("/intake/visual-batch") ||
+        hit.path.endsWith("/intake/upload"),
+    );
+    assert.deepEqual(api, []);
+    assert.equal(
+      v.errors.some((message) => /INVALID_INPUT|mismatch/i.test(message)),
+      false,
+    );
+    assert.deepEqual(v.errors, []);
+  } finally {
+    await v.context.close();
+  }
+});

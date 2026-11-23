@@ -111,6 +111,20 @@ export function queueItemIsBackgroundWork(item: {
   );
 }
 
+export function queueNeedsClientVisualContinuation(item: {
+  state: string;
+  generateExercises?: boolean;
+  visualProgress?: { preparedPages: number; totalPages: number };
+}): boolean {
+  return (
+    item.generateExercises !== false &&
+    (item.state === "queued" || item.state === "processing") &&
+    !!item.visualProgress &&
+    item.visualProgress.preparedPages >= 8 &&
+    item.visualProgress.preparedPages < item.visualProgress.totalPages
+  );
+}
+
 export function queueItemNeedsAttention(item: { state: string }): boolean {
   return ["needs_review", "failed", "unknown", "paused"].includes(item.state);
 }

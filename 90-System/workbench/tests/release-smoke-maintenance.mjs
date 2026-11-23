@@ -890,14 +890,20 @@ test("smoke upload advances in validated foreground requests while scheduler rem
     form,
   });
   req.headers.set("Cookie", "__Host-workbench=" + f.tokens.get(ALICE));
+  f.env.ROUTINE_FIRE = {
+    idFromName: (name) => name,
+    get() {
+      return { async scheduleAutomaticUploads() {} };
+    },
+  };
   const uploaded = await f.dispatch(req);
   assert.equal(uploaded.status, 200, await uploaded.clone().text());
   const status = await uploaded.json();
-  assert.equal(
-    f.background.length,
-    0,
-    "request-driven upload must not register waitUntil",
+  assert.ok(
+    f.background.length >= 1,
+    "request-driven upload waitUntil scheduler wake requires ROUTINE_FIRE",
   );
+  await Promise.all(f.background.splice(0));
   assert.equal(sends.length, 0);
   const operation = (current, operationId = crypto.randomUUID()) => ({
     contractVersion: "unnc-stage2-v1",
