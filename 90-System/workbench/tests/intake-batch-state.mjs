@@ -31,6 +31,7 @@ const {
   verifyTextBatchState,
   resolveTextBatch,
   advanceTextBatch,
+  resumeNotSentTextBatch,
   runTextBatchStep,
   mergeValidatedBatchDrafts,
 } = await import(pathToFileURL(path.join(temp, "state.mjs")));
@@ -308,50 +309,47 @@ test("coverage cannot omit, reorder or split source, and unknown blocks later co
   assert.equal(await verifyTextBatchState(state, pages), true);
 });
 
-test("a proved not-sent batch is checkpointed before one replacement", async () => {
+test("a proved not-sent batch is not replaced in the same turn", async () => {
   let current = await create();
   const previous = current.batches[0].operationId;
-  const calls = [];
-  const result = await runTextBatchStep({
-    state: current,
-    pages,
-    checkpoint: async (before, after) => {
-      assert.deepEqual(before, current);
-      current = after;
-      return true;
-    },
-    run: async (batch) => {
-      calls.push(batch.operationId);
-      if (calls.length === 1) throw new ModelNotSentError();
-      assert.equal(current.batches[0].operationId, batch.operationId);
-      assert.equal(current.batches[0].retry, 1);
-      return { text: "captured" };
-    },
-  });
-  assert.equal(calls.length, 2);
-  assert.equal(calls[0], previous);
-  assert.notEqual(calls[1], previous);
-  assert.equal(result.state.batches[0].state, "complete");
-  assert.equal(await verifyTextBatchState(result.state, pages), true);
-  let count = 0;
-  current = await create();
+  let calls = 0;
+  let checkpoints = 0;
   await assert.rejects(
     runTextBatchStep({
       state: current,
       pages,
-      checkpoint: async (before, after) => {
-        current = after;
+      checkpoint: async () => {
+        checkpoints++;
         return true;
       },
-      run: async () => {
-        count++;
+      run: async (batch) => {
+        calls++;
+        assert.equal(batch.operationId, previous);
         throw new ModelNotSentError();
       },
     }),
     ModelNotSentError,
   );
-  assert.equal(count, 2);
+  assert.equal(calls, 1);
+  assert.equal(checkpoints, 0);
+  assert.equal(current.batches[0].operationId, previous);
+  assert.equal(current.batches[0].retry, undefined);
   assert.equal(current.batches[0].state, "pending");
+  const resumed = await resumeNotSentTextBatch(current, pages, 0);
+  assert.equal(resumed.batches[0].retry, 1);
+  assert.notEqual(resumed.batches[0].operationId, previous);
+  assert.equal(resumed.batches[1].operationId, current.batches[1].operationId);
+  assert.equal(await verifyTextBatchState(resumed, pages), true);
+  const again = await resumeNotSentTextBatch(resumed, pages, 0);
+  assert.equal(again.batches[0].retry, 2);
+  assert.notEqual(again.batches[0].operationId, resumed.batches[0].operationId);
+  let capped = again;
+  for (let retry = 2; retry < 100; retry++)
+    capped = await resumeNotSentTextBatch(capped, pages, 0);
+  assert.equal(capped.batches[0].retry, 100);
+  await assert.rejects(resumeNotSentTextBatch(capped, pages, 0), {
+    code: "INVALID_INPUT",
+  });
 });
 
 test("a proved quota refusal never sends or automatically replaces the child", async () => {
@@ -495,7 +493,7 @@ test("a failed retry checkpoint cannot dispatch a replacement child", async () =
         throw new ModelNotSentError();
       },
     }),
-    { code: "REVISION_CONFLICT" },
+    ModelNotSentError,
   );
   assert.equal(calls, 1);
   assert.equal(state.batches[0].retry, undefined);

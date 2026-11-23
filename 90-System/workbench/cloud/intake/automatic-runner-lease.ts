@@ -184,6 +184,24 @@ export async function automaticRunnerHasWorkWindow(
   return secondaryHasWorkWindow(match.lease, now, minMs);
 }
 
+// The same 150s predicate the executor uses before transport. Callers must not
+// pass a shorter window: a 60s preview let a batch reserve and then refuse.
+export async function automaticDispatchWindowOpen(
+  db: D1Database,
+  lease: { until: string; runnerToken?: string } | null | undefined,
+  now = Date.now(),
+): Promise<boolean> {
+  if (!lease?.runnerToken) return false;
+  if (Date.parse(lease.until) - now < SECONDARY_MIN_WORK_WINDOW_MS)
+    return false;
+  return automaticRunnerHasWorkWindow(
+    db,
+    lease.runnerToken,
+    now,
+    SECONDARY_MIN_WORK_WINDOW_MS,
+  );
+}
+
 export async function acquireAutomaticRunner(
   db: D1Database,
   now = new Date(),

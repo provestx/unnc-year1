@@ -77,15 +77,14 @@ import {
   planReviewedIntakeTextBatches,
 } from "../model-domain-bridges";
 import {
+  advanceTextBatch,
   createTextBatchState,
   resolveTextBatch,
+  resumeNotSentTextBatch,
   verifyTextBatchState,
 } from "./batch-state";
 import { runTextBatchStep } from "./text-batch-runner";
-import {
-  automaticRunnerHasWorkWindow,
-  SECONDARY_MIN_WORK_WINDOW_MS,
-} from "./automatic-runner-lease";
+import { automaticDispatchWindowOpen } from "./automatic-runner-lease";
 import {
   validateLargeUploadState,
   type LargeUploadState,
@@ -272,18 +271,46 @@ export class IntakeService implements IntakePort {
     return this.now().toISOString();
   }
   private async automaticSendWindow(record: IntakeRecord): Promise<boolean> {
-    const lease = automaticIntent(record)?.lease;
-    if (!lease?.runnerToken) return false;
-    const now = this.now().getTime();
-    return (
-      Date.parse(lease.until) - now >= 60_000 &&
-      (await automaticRunnerHasWorkWindow(
-        this.options.repository.db,
-        lease.runnerToken,
-        now,
-        60_000,
-      ))
+    return automaticDispatchWindowOpen(
+      this.options.repository.db,
+      automaticIntent(record)?.lease,
+      this.now().getTime(),
     );
+  }
+  private parkAutomaticLease(record: IntakeRecord) {
+    if (!record.autoProcess) return;
+    record.autoProcess = {
+      ...record.autoProcess,
+      state: "queued",
+      errorCode: null,
+      lease: null,
+    };
+  }
+  private async textChildProof(
+    owner: string,
+    operationId: string,
+  ): Promise<"not_sent" | "reported_unknown" | "other"> {
+    const row = await this.options.repository.db
+      .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+      .bind(`stage2-budget:execution.${owner}.${operationId}`)
+      .first<{ payload: string }>();
+    if (!row?.payload) return "other";
+    let parsed: {
+      state?: string;
+      receipt?: unknown;
+      result?: { billing?: string };
+    };
+    try {
+      parsed = JSON.parse(row.payload) as typeof parsed;
+    } catch {
+      return "other";
+    }
+    if (parsed.receipt !== undefined) return "other";
+    if (parsed.state === "not_sent" && parsed.result?.billing === "not_sent")
+      return "not_sent";
+    if (parsed.state === "unknown" && parsed.result?.billing === "reported")
+      return "reported_unknown";
+    return "other";
   }
   private async originalVerified(
     original: IntakeRecord["original"],
@@ -4664,6 +4691,7 @@ export class IntakeService implements IntakePort {
             revision: next.status.revision,
           };
           next.workDeadline = null;
+          this.parkAutomaticLease(next);
           const op = this.op(
             owner,
             routes.draft,
@@ -5019,12 +5047,23 @@ export class IntakeService implements IntakePort {
             : {}),
           run: ({ index, operationId: child, pages, capturedOnly }) => {
             const context = inputFor(index, child, pages);
-            return this.withTimeout(
-              capturedOnly || recoveryOnly
+            const send = async () => {
+              if (!capturedOnly && !recoveryOnly) {
+                const proof = await this.textChildProof(owner, child);
+                // A proved zero-send stays fenced. Reported-unknown money is
+                // capture-only. Neither path may open a new provider send.
+                if (proof === "not_sent") throw new ModelNotSentError();
+                if (proof === "reported_unknown")
+                  return recoverReviewedIntakeCapture(
+                    this.options.provider,
+                    context,
+                  );
+              }
+              return capturedOnly || recoveryOnly
                 ? recoverReviewedIntakeCapture(this.options.provider, context)
-                : this.options.provider.classify(context),
-              controller,
-            );
+                : this.options.provider.classify(context);
+            };
+            return this.withTimeout(send(), controller);
           },
           checkpoint: async (previous, state) => {
             if (
@@ -5074,6 +5113,7 @@ export class IntakeService implements IntakePort {
           revision: next.status.revision,
         };
         next.workDeadline = null;
+        if (deferredForLease) this.parkAutomaticLease(next);
         if (next.questionRecovery) delete next.questionRecovery.runnerToken;
         const op = this.op(
           owner,
@@ -6408,6 +6448,27 @@ export class IntakeService implements IntakePort {
       errorCode: null,
       lease: null,
     };
+    if (resumeRecognize && next.textBatches && next.pages) {
+      const index = next.textBatches.batches.findIndex(
+        (batch) => batch.state !== "complete",
+      );
+      const batch = index < 0 ? undefined : next.textBatches.batches[index];
+      if (batch?.state === "pending") {
+        const proof = await this.textChildProof(owner, batch.operationId);
+        if (proof === "not_sent")
+          next.textBatches = await resumeNotSentTextBatch(
+            next.textBatches,
+            next.pages,
+            index,
+          );
+        else if (proof === "reported_unknown")
+          next.textBatches = (
+            await advanceTextBatch(next.textBatches, next.pages, index, {
+              kind: "unknown",
+            })
+          ).state;
+      }
+    }
     if (
       !(await this.options.repository.change(
         previous,

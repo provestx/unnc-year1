@@ -21,6 +21,7 @@ import {
   PARSE_MIN_WORK_WINDOW_MS,
   SECONDARY_MIN_WORK_WINDOW_MS,
   acquireAutomaticTask,
+  automaticDispatchWindowOpen,
   automaticPayloadLeaseHeld,
   automaticRunnerChecks,
   automaticTaskReady,
@@ -623,6 +624,25 @@ async function runOneAutomaticUpload(
         latest.status.modelJob?.state === "queued" ||
         (latest.status.modelJob?.state === "complete" &&
           latest.autoProcess?.generateExercises);
+      const batchQueued =
+        !!(latest.textBatches || latest.visualBatches) &&
+        latest.status.modelJob?.state === "queued";
+      // A short dispatch window parks the payload lease. Do not claim again
+      // in this turn, and do not poll the same closed window.
+      if (batchQueued && !holdsLease(latest)) break;
+      if (
+        canContinue &&
+        holdsLease(latest) &&
+        batchQueued &&
+        !(await automaticDispatchWindowOpen(
+          repository.db,
+          latest.autoProcess?.lease,
+          Date.now(),
+        ))
+      ) {
+        await finish(latest, "queued");
+        break;
+      }
       if (canContinue && holdsLease(latest)) continue;
       await finish(latest, "queued");
       if (!canContinue) break;
