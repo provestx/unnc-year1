@@ -1756,20 +1756,24 @@ export function ProcessingQueue({
                                         const file = event.target.files?.[0];
                                         event.target.value = "";
                                         if (!file) return;
-                                        void background
-                                          .continueQueuedVisual(item, file)
-                                          .then(() =>
-                                            setNotice(
-                                              `已绑定本条记录，正在从第 ${item.visualProgress!.preparedPages + 1} 页继续交接。`,
-                                            ),
-                                          )
-                                          .catch(() =>
-                                            setCancelErrors((previous) => ({
-                                              ...previous,
-                                              [item.intakeId]:
-                                                "请选择与该条队列记录内容一致的原文件。不会新建上传。",
-                                            })),
-                                          );
+                                        const showMismatch = () =>
+                                          setCancelErrors((previous) => ({
+                                            ...previous,
+                                            [item.intakeId]:
+                                              "请选择与该条队列记录内容一致的原文件。不会新建上传。",
+                                          }));
+                                        try {
+                                          void background
+                                            .continueQueuedVisual(item, file)
+                                            .then(() =>
+                                              setNotice(
+                                                `已绑定本条记录，正在从第 ${item.visualProgress!.preparedPages + 1} 页继续交接。`,
+                                              ),
+                                            )
+                                            .catch(showMismatch);
+                                        } catch {
+                                          showMismatch();
+                                        }
                                       }}
                                     />
                                   </label>

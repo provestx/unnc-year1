@@ -1046,18 +1046,22 @@ class BackgroundIntakeStore {
       generateExercises: boolean;
     },
     file: File,
-  ) => {
-    if (file.name !== item.filename)
-      throw new IntakeClientError("INVALID_INPUT");
-    selectedFile(
-      {
-        file,
-        courseId: item.courseId,
-        generateExercises: item.generateExercises,
-      },
-      true,
-    );
-    return this.bindQueuedVisual(item, file);
+  ): Promise<void> => {
+    try {
+      if (file.name !== item.filename)
+        return Promise.reject(new IntakeClientError("INVALID_INPUT"));
+      selectedFile(
+        {
+          file,
+          courseId: item.courseId,
+          generateExercises: item.generateExercises,
+        },
+        true,
+      );
+      return this.bindQueuedVisual(item, file);
+    } catch (error) {
+      return Promise.reject(error);
+    }
   };
   private async bindQueuedVisual(
     item: {

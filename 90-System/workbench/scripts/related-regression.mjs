@@ -70,6 +70,8 @@ const domains = [
       "automatic-upload-wakeup",
       "e2e-thinkpython-upload-wake",
       "foreground-intake-client",
+      "foreground-intake-runtime",
+      "release-smoke-maintenance",
     ],
   ],
   [
@@ -522,6 +524,10 @@ const browserDomains = [
       "admin-target-controls",
       "admin-body-directory",
     ],
+  ],
+  [
+    /^(?:hooks\/use-background-intake-uploads\.tsx|app\/intake\/ProcessingQueue\.tsx)$/,
+    ["queue-visual-continue"],
   ],
   [
     /intake|material|course|upload|pdf/,

@@ -61,7 +61,7 @@ export async function notifyAutomaticUploadWakeup(
       )
         return;
     } catch {
-      // The existing minute cron can process the durable record.
+      // Durable Object alarm persistence still covers the durable record.
       return;
     }
   }
@@ -73,6 +73,6 @@ export async function notifyAutomaticUploadWakeup(
       .scheduleAutomaticUploads();
   } catch (error) {
     logIntakeFailure("intake_dispatch", error);
-    // Existing minute Cron scans the same durable D1 intents as a fallback.
+    // Production afternoon crons are not a per-minute fallback.
   }
 }

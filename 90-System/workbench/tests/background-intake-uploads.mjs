@@ -1975,6 +1975,34 @@ test("unknown upload keeps the local operation; changed screenshots 409; queue c
   store.deactivate();
 });
 
+test("queued visual filename mismatch rejects without a synchronous throw", async (t) => {
+  environment(t);
+  const store = new BackgroundIntakeStore(owner, "synthetic-csrf", () => {});
+  store.activate();
+  let syncThrow = false;
+  let pending;
+  try {
+    pending = store.continueQueuedVisual(
+      {
+        intakeId: intakeA,
+        filename: "thinkpython2.pdf",
+        courseId: course,
+        generateExercises: true,
+      },
+      file("other.pdf"),
+    );
+  } catch {
+    syncThrow = true;
+  }
+  assert.equal(syncThrow, false);
+  assert.equal(typeof pending.then, "function");
+  await assert.rejects(pending, (error) => {
+    assert.equal(error.code, "INVALID_INPUT");
+    return true;
+  });
+  store.deactivate();
+});
+
 test("retain counts do not leak across accounts and nested holds stay alive until the last release", async (t) => {
   environment(t);
   globalThis.pdfGate = new Promise(() => {});

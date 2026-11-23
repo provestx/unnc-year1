@@ -620,8 +620,10 @@ export async function reconcileScheduledStage2(
     : hasSiteMaintenance(env.DB)
       ? (await readSiteMaintenance(env.DB)).enabled
       : env.STAGE2_MAINTENANCE_ENABLED !== "true";
-  // Existing afternoon schedules keep their previous behavior. Only the
-  // separately installed minute trigger executes the new opted-in queue.
+  // Production afternoon crons keep their previous catch-up behavior and are
+  // not a per-minute fallback. Only a separately installed `* * * * *`
+  // trigger runs this opted-in queue; request-driven uploads wake RoutineFire
+  // through waitUntil plus Durable Object setAlarm.
   if (scope === "automatic_upload")
     return dryRun ? [] : runtime.automatic(false);
   if (scope === "automatic_upload_staged")
