@@ -143,9 +143,9 @@ test("not-sent source_characters after unneeded is owner-enqueueable and not aut
     touchedAt: "2026-11-24T02:10:44.155+08:00",
     original: { ownerId: id, serverSha256: hash },
     parsedRevision: revision,
-    pages: Array.from({ length: 244 }, (_, index) => ({
+    pages: Array.from({ length: 161 }, (_, index) => ({
       page: index + 1,
-      text: index === 1 ? "" : "layer",
+      text: "x".repeat(1000),
     })),
     images: Array.from({ length: 8 }, () => ({
       sha256: hash,
@@ -200,7 +200,7 @@ test("not-sent source_characters after unneeded is owner-enqueueable and not aut
       document: {
         mediaType: "application/pdf",
         sourceUnit: "page",
-        unitCount: 244,
+        unitCount: 161,
         visualPageCount: 8,
       },
     },
@@ -210,18 +210,104 @@ test("not-sent source_characters after unneeded is owner-enqueueable and not aut
   assert.equal(Object.hasOwn(record, "textBatches"), false);
   assert.equal(api.INTAKE_AI_LIMITS.sourceCharacters, 160_000);
   assert.equal(api.notSentClassifyEnvelopeFailure(record), true);
-  assert.equal(api.resumableFailedRecognize(record), true);
+  assert.equal(api.resumableFailedRecognize(record), false);
   assert.equal(api.restartableFailedAutomatic(record), false);
   assert.equal(api.terminalAutomaticParseFailure(record), true);
   assert.equal(api.automaticClaim(record, new Date()), null);
+  assert.equal(
+    api.classifyEnvelopeRefusalFromPages(record.pages),
+    "source_characters",
+  );
+  assert.equal(api.envelopeNotSentDraftStatus(record.status), true);
+  const leftover = structuredClone(record);
+  leftover.status.failure = null;
+  leftover.failureDiagnostic = undefined;
+  leftover.status.modelJob = {
+    ...leftover.status.modelJob,
+    state: "queued",
+  };
+  leftover.autoProcess = {
+    ...leftover.autoProcess,
+    state: "failed",
+    errorCode: "IDEMPOTENCY_CONFLICT",
+  };
+  assert.equal(api.notSentClassifyEnvelopeFailure(leftover), false);
+  assert.equal(api.resumableFailedRecognize(leftover), false);
+  assert.equal(
+    api.currentAllowsEnvelopeParentReplacement(leftover, record.status),
+    true,
+  );
+  const unknownJob = structuredClone(leftover);
+  unknownJob.status.modelJob = {
+    ...unknownJob.status.modelJob,
+    state: "unknown",
+  };
+  assert.equal(
+    api.currentAllowsEnvelopeParentReplacement(unknownJob, record.status),
+    false,
+  );
   const unknown = structuredClone(record);
   unknown.status.modelJob.state = "unknown";
   assert.equal(api.notSentClassifyEnvelopeFailure(unknown), false);
   assert.equal(api.resumableFailedRecognize(unknown), false);
+  assert.equal(
+    api.classifyEnvelopeRefusalFromPages([
+      { page: 1, text: "中".repeat(100000) },
+    ]),
+    "request_bytes",
+  );
+  const historic = structuredClone(record.status);
+  delete historic.failureDiagnostic;
+  leftover.failureDiagnostic = undefined;
+  leftover.status.failure = null;
+  leftover.status.failureDiagnostic = undefined;
+  assert.equal(Object.hasOwn(historic, "failureDiagnostic"), false);
+  assert.equal(
+    api.rebuildClassifyEnvelopeRefusal(leftover),
+    "source_characters",
+  );
+  assert.equal(
+    api.currentAllowsEnvelopeParentReplacement(leftover, historic),
+    true,
+  );
+  const otherInvalid = structuredClone(leftover);
+  otherInvalid.pages = [{ page: 1, text: "short" }];
+  otherInvalid.status.document = {
+    ...otherInvalid.status.document,
+    unitCount: 1,
+  };
+  assert.equal(api.rebuildClassifyEnvelopeRefusal(otherInvalid), null);
+  assert.equal(
+    api.currentAllowsEnvelopeParentReplacement(otherInvalid, historic),
+    false,
+  );
+  const malformed = structuredClone(leftover);
+  malformed.pages = [
+    { page: 1, text: "x".repeat(80_000) },
+    { page: 1, text: "x".repeat(80_001) },
+  ];
+  malformed.status.document = {
+    ...malformed.status.document,
+    unitCount: 2,
+  };
+  assert.equal(api.rebuildClassifyEnvelopeRefusal(malformed), null);
+  assert.equal(
+    api.currentAllowsEnvelopeParentReplacement(malformed, historic),
+    false,
+  );
+  const disagreed = structuredClone(historic);
+  disagreed.failureDiagnostic = "request_bytes";
+  assert.equal(
+    api.currentAllowsEnvelopeParentReplacement(leftover, disagreed),
+    false,
+  );
 });
 
 test("UNSAFE_OUTPUT awaiting confirmation is failed for queue and cancel, not a live draft", () => {
-  assert.equal(api.INTAKE_TRANSITIONS.awaiting_confirmation.includes("failed"), true);
+  assert.equal(
+    api.INTAKE_TRANSITIONS.awaiting_confirmation.includes("failed"),
+    true,
+  );
 });
 
 test("client visual continuation while text parse is running stays on parse, not recognize", () => {
@@ -348,7 +434,12 @@ test("complete text coverage reports staged screenshots instead of the initial e
       page: index + 1,
       text: "layer",
     })),
-    textParse: { version: 1, originalSha256: hash, totalPages: 450, emptyPages: 0 },
+    textParse: {
+      version: 1,
+      originalSha256: hash,
+      totalPages: 450,
+      emptyPages: 0,
+    },
     visualPreparation: {
       version: 1,
       state: "collecting",
@@ -359,12 +450,18 @@ test("complete text coverage reports staged screenshots instead of the initial e
   assert.equal(eight.coverage.visualPagesProvided, 8);
   assert.deepEqual(eight.visualProgress, { preparedPages: 8, totalPages: 450 });
   const continued = structuredClone(record);
-  continued.visualPreparation.images = Array.from({ length: 40 }, (_, index) => ({
-    page: index + 9,
-  }));
+  continued.visualPreparation.images = Array.from(
+    { length: 40 },
+    (_, index) => ({
+      page: index + 9,
+    }),
+  );
   const forty = api.intakeRecordFacts(continued);
   assert.equal(forty.coverage.visualPagesProvided, null);
-  assert.deepEqual(forty.visualProgress, { preparedPages: 48, totalPages: 450 });
+  assert.deepEqual(forty.visualProgress, {
+    preparedPages: 48,
+    totalPages: 450,
+  });
   const ready = structuredClone(record);
   ready.visualPreparation.state = "ready";
   ready.status.document.visualPageCount = 8;

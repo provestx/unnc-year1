@@ -70,7 +70,12 @@ const domains = [
   ],
   [
     /^(?:cloud\/intake\/(?:service|automatic-processing|repository)\.ts|cloud\/stage2-router\.ts)$/,
-    ["visual-reclassify", "e2e-thinkpython-mixed-vacuum"],
+    [
+      "visual-reclassify",
+      "e2e-thinkpython-mixed-vacuum",
+      "thinkpython-unneeded-text-batches",
+      "large-intake-unsafe-output",
+    ],
   ],
   [
     /^(?:cloud\/(?:stage2-runtime|intake\/automatic-wakeup)\.ts|lib\/intake\/client\.ts)$/,
