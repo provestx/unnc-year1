@@ -1,0 +1,839 @@
+// Synthetic owners only. Counts retained derived-image artifacts, not intake state.
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { stage2Api } from "./fixtures/stage2-api.mjs";
+import {
+  runtimeFixture,
+  ALICE,
+  BOB,
+} from "./fixtures/stage2-runtime-fixture.mjs";
+import { COURSE_ID, textPdf } from "./fixtures/stage2-dataset.mjs";
+import { describeIntakeFailure } from "../lib/intake/failure-diagnostic.ts";
+import { stage3SchemaPlan } from "../scripts/stage3-schema-plan.mjs";
+
+const LIMIT = 100 * 1024 * 1024;
+const NOW = "2026-11-23T04:40:28.170Z";
+const EXPIRED = "2026-11-20T06:33:32.239Z";
+const LIVE = "2026-11-30T04:06:13.443Z";
+const api = await stage2Api(
+  { after },
+  {
+    additionalExports:
+      'export {IntakeRepository} from "./cloud/intake/repository.ts";export {IntakeService} from "./cloud/intake/service.ts";export {LargePdfPreparationWriter} from "./cloud/intake/large-pdf-preparation.ts";export {R2LargeUploadStorage} from "./cloud/intake/large-upload-storage.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";export {draftValidator} from "./lib/intake/validation.ts";',
+  },
+);
+
+function image(ownerId, intakeId, page, byteLength, sha = "c".repeat(64)) {
+  const artifactId = crypto.randomUUID();
+  return {
+    page,
+    sha256: sha,
+    byteLength,
+    mediaType: "image/jpeg",
+    privateRef: `visual/${ownerId}/${intakeId}/continuation/${page}-${sha}`,
+    artifactId,
+  };
+}
+
+function manifest(
+  ownerId,
+  intakeId,
+  state,
+  retentionUntil,
+  images,
+  extra = {},
+) {
+  const revision = crypto.randomUUID();
+  return {
+    ownerId,
+    filename: "synthetic.pdf",
+    byteLength: 1200,
+    uploadedAt: "2026-11-01T00:00:00.000Z",
+    touchedAt: "2026-11-01T00:00:00.000Z",
+    original: {
+      originalId: crypto.randomUUID(),
+      ownerId,
+      privateStorageKey: `original/large/${ownerId}/${crypto.randomUUID()}`,
+      serverSha256: "a".repeat(64),
+    },
+    pages: [{ page: 1, text: "", unit: "page" }],
+    status: {
+      intakeId,
+      state,
+      revision,
+      attempt: 1,
+      retentionUntil,
+      failure: null,
+      receipt: null,
+    },
+    largePdfPreparation: {
+      version: 1,
+      originalSha256: "a".repeat(64),
+      originalVersion: "fixture-v1",
+      sourceHash: "b".repeat(64),
+      state: "collecting",
+      images,
+    },
+    ...extra,
+  };
+}
+
+async function insertIntake(f, record) {
+  await f.run(
+    "INSERT INTO material_intakes(intake_id,owner_id,state,revision,attempt,retention_until,payload,confirm_gate) VALUES(?,?,?,?,?,?,?,NULL)",
+    record.status.intakeId,
+    record.ownerId,
+    record.status.state,
+    record.status.revision,
+    record.status.attempt,
+    record.status.retentionUntil,
+    JSON.stringify(record),
+  );
+}
+
+async function insertArtifact(f, img, record, state, formalRef = null) {
+  await f.run(
+    "INSERT INTO material_intake_artifacts(artifact_id,intake_id,owner_id,private_ref,retention_until,state,formal_ref) VALUES(?,?,?,?,?,?,?)",
+    img.artifactId,
+    record.status.intakeId,
+    record.ownerId,
+    img.privateRef,
+    record.status.retentionUntil,
+    state,
+    formalRef,
+  );
+}
+
+async function reset(f) {
+  await f.run("DELETE FROM material_model_calls");
+  await f.run("DELETE FROM material_intake_artifacts");
+  await f.run("DELETE FROM material_intakes");
+}
+
+async function open(t, runtime) {
+  const f = await runtimeFixture(t, { api, runtime });
+  return { f, repo: new api.IntakeRepository(f.DB) };
+}
+
+for (const runtime of ["SQLite", "D1"]) {
+  test(
+    runtime +
+      ": a resumable failed checkpoint and a formal artifact each keep the cap",
+    async (t) => {
+      const { f, repo } = await open(t, runtime);
+      const failedId = crypto.randomUUID();
+      const formalId = crypto.randomUUID();
+      const failedImage = image(ALICE, failedId, 1, LIMIT, "8".repeat(64));
+      const formalImage = image(BOB, formalId, 1, LIMIT, "9".repeat(64));
+      const failed = manifest(ALICE, failedId, "failed", LIVE, [failedImage]);
+      const formal = manifest(BOB, formalId, "committed", LIVE, [formalImage]);
+      await insertIntake(f, failed);
+      await insertIntake(f, formal);
+      await insertArtifact(f, failedImage, failed, "temporary");
+      await insertArtifact(
+        f,
+        formalImage,
+        formal,
+        "formal",
+        "formal/still-referenced",
+      );
+      assert.equal(await repo.largePdfDerivedCapacity(ALICE, 1), false);
+      assert.equal(await repo.largePdfDerivedCapacity(BOB, 1), false);
+      await repo.markArtifactReclaimed(failedImage.artifactId);
+      const bareId = crypto.randomUUID();
+      const bare = manifest(ALICE, bareId, "cancelled", EXPIRED, [
+        {
+          page: 1,
+          sha256: "d".repeat(64),
+          byteLength: LIMIT,
+          mediaType: "image/jpeg",
+        },
+      ]);
+      await insertIntake(f, bare);
+      assert.equal(await repo.largePdfDerivedCapacity(ALICE, 1), false);
+    },
+  );
+
+  test(
+    runtime + ": reclaimed derived images stop counting and live ones stay",
+    async (t) => {
+      const { f, repo } = await open(t, runtime);
+      const owner = ALICE;
+      const ghostId = crypto.randomUUID();
+      const liveId = crypto.randomUUID();
+      const formalId = crypto.randomUUID();
+      const ghostImage = image(owner, ghostId, 1, LIMIT);
+      const liveImage = image(owner, liveId, 1, 1000);
+      const unregistered = {
+        page: 2,
+        sha256: "d".repeat(64),
+        byteLength: 5000,
+        mediaType: "image/jpeg",
+      };
+      const formalImage = image(owner, formalId, 1, 3000, "e".repeat(64));
+      const ghost = manifest(owner, ghostId, "cancelled", EXPIRED, [
+        ghostImage,
+      ]);
+      const live = manifest(owner, liveId, "failed", LIVE, [
+        liveImage,
+        unregistered,
+      ]);
+      const formal = manifest(owner, formalId, "committed", EXPIRED, [
+        formalImage,
+      ]);
+      await insertIntake(f, ghost);
+      await insertIntake(f, live);
+      await insertIntake(f, formal);
+      await insertArtifact(f, ghostImage, ghost, "reclaimed");
+      await insertArtifact(f, liveImage, live, "temporary");
+      await insertArtifact(f, formalImage, formal, "formal", "formal/kept");
+      assert.equal(await repo.largePdfDerivedCapacity(owner, 1), true);
+      assert.equal(await repo.largePdfDerivedCapacity(owner, 85300), true);
+      const held = manifest(owner, crypto.randomUUID(), "cancelled", EXPIRED, [
+        image(owner, "pending", 1, LIMIT - 1000, "f".repeat(64)),
+      ]);
+      held.largePdfPreparation.images[0].privateRef = `visual/${owner}/${held.status.intakeId}/continuation/1-${"f".repeat(64)}`;
+      await insertIntake(f, held);
+      await insertArtifact(
+        f,
+        held.largePdfPreparation.images[0],
+        held,
+        "temporary",
+      );
+      assert.equal(await repo.largePdfDerivedCapacity(owner, 1), false);
+      await repo.markArtifactReclaimed(
+        held.largePdfPreparation.images[0].artifactId,
+      );
+      assert.equal(await repo.largePdfDerivedCapacity(owner, 1), true);
+    },
+  );
+
+  test(
+    runtime + ": cleanup_pending still counts until the artifact is reclaimed",
+    async (t) => {
+      const { f, repo } = await open(t, runtime);
+      const owner = ALICE;
+      const intakeId = crypto.randomUUID();
+      const img = image(owner, intakeId, 1, LIMIT, "1".repeat(64));
+      const record = manifest(owner, intakeId, "cancelled", EXPIRED, [img]);
+      await insertIntake(f, record);
+      await insertArtifact(f, img, record, "temporary");
+      await f.storage.put(img.privateRef, Uint8Array.of(1, 2, 3, 4));
+      assert.equal(await repo.largePdfDerivedCapacity(owner, 1), false);
+      assert.equal(
+        await repo.claimOrphanArtifact(img.artifactId, img.privateRef, NOW),
+        true,
+      );
+      assert.equal(
+        (await f.storage.get(img.privateRef)) instanceof Uint8Array,
+        true,
+      );
+      assert.equal(await repo.largePdfDerivedCapacity(owner, 1), false);
+      await f.storage.remove(img.privateRef);
+      await repo.markArtifactReclaimed(img.artifactId);
+      assert.equal(await f.storage.get(img.privateRef), null);
+      assert.equal(await repo.largePdfDerivedCapacity(owner, 1), true);
+    },
+  );
+
+  test(
+    runtime +
+      ": expired cancelled cleanup releases quota and keeps live receipts",
+    async (t) => {
+      const { f, repo } = await open(t, runtime);
+      const owner = ALICE;
+      const calls = { model: 0, parse: 0, dispatch: 0 };
+      const service = new api.IntakeService({
+        repository: repo,
+        storage: f.storage,
+        now: () => new Date(NOW),
+        requestDrivenIntake: true,
+        parser: {
+          async parse() {
+            calls.parse++;
+            throw new Error("PARSER_NOT_AUTHORIZED");
+          },
+        },
+        provider: {
+          provider: "deepseek",
+          mode: "synthetic",
+          async classify() {
+            calls.model++;
+            throw new Error("MODEL_NOT_AUTHORIZED");
+          },
+        },
+        validator: {
+          async validate() {
+            throw new Error("VALIDATOR");
+          },
+        },
+        tasks: {
+          async prepare() {
+            throw new Error("TASKS");
+          },
+          async verify() {},
+        },
+        dispatcher: {
+          async enqueue() {
+            calls.dispatch++;
+          },
+        },
+      });
+      const ghostId = crypto.randomUUID();
+      const failedId = crypto.randomUUID();
+      const quotedId = crypto.randomUUID();
+      const ghostImage = image(owner, ghostId, 1, LIMIT, "2".repeat(64));
+      const failedImage = image(owner, failedId, 1, 1000, "3".repeat(64));
+      const quotedImage = image(owner, quotedId, 1, 2000, "4".repeat(64));
+      const ghost = manifest(owner, ghostId, "cancelled", EXPIRED, [
+        ghostImage,
+      ]);
+      const failed = manifest(owner, failedId, "failed", LIVE, [failedImage]);
+      const quoted = manifest(owner, quotedId, "awaiting_confirmation", LIVE, [
+        quotedImage,
+      ]);
+      const quotedOperation = crypto.randomUUID();
+      quoted.visualBatches = {
+        version: 1,
+        parentOperationId: quotedOperation,
+        batches: [
+          { index: 0, state: "unknown", operationId: crypto.randomUUID() },
+        ],
+      };
+      quoted.status.modelJob = {
+        operationId: quotedOperation,
+        state: "unknown",
+        revision: quoted.status.revision,
+        attempt: 1,
+        intent: "recall_questions",
+      };
+      const receipt = JSON.stringify({
+        state: "unknown",
+        result: { billing: "reported" },
+        outputHash: "9".repeat(64),
+      });
+      const attemptId = crypto.randomUUID();
+      await insertIntake(f, ghost);
+      await insertIntake(f, failed);
+      await insertIntake(f, quoted);
+      await insertArtifact(f, ghostImage, ghost, "temporary");
+      await insertArtifact(f, failedImage, failed, "temporary");
+      await insertArtifact(f, quotedImage, quoted, "temporary");
+      await f.storage.put(ghostImage.privateRef, Uint8Array.of(9));
+      await f.storage.put(failedImage.privateRef, Uint8Array.of(8));
+      await f.storage.put(quotedImage.privateRef, Uint8Array.of(7));
+      const originalKey = `original/large/${owner}/${crypto.randomUUID()}`;
+      const originalId = crypto.randomUUID();
+      await f.run(
+        "INSERT INTO material_intake_artifacts(artifact_id,intake_id,owner_id,private_ref,retention_until,state,formal_ref) VALUES(?,NULL,?,?,?,'pending',NULL)",
+        originalId,
+        owner,
+        originalKey,
+        EXPIRED,
+      );
+      await f.storage.put(originalKey, Uint8Array.of(6));
+      await f.run(
+        "INSERT INTO material_model_calls(attempt_id,intake_id,state,payload) VALUES(?,?, 'unknown', ?)",
+        attemptId,
+        quotedId,
+        receipt,
+      );
+      assert.equal(await repo.largePdfDerivedCapacity(owner, 1), false);
+      const affected = await service.reclaim(false);
+      assert.ok(affected.includes(ghostId));
+      assert.equal(affected.includes(failedId), false);
+      assert.equal(affected.includes(quotedId), false);
+      assert.equal(await f.storage.get(ghostImage.privateRef), null);
+      assert.ok(await f.storage.get(failedImage.privateRef));
+      assert.ok(await f.storage.get(quotedImage.privateRef));
+      assert.ok(await f.storage.get(originalKey));
+      const ghostRow = await f.DB.prepare(
+        "SELECT state FROM material_intake_artifacts WHERE artifact_id=?",
+      )
+        .bind(ghostImage.artifactId)
+        .first();
+      assert.equal(ghostRow.state, "reclaimed");
+      const failedRow = await f.DB.prepare(
+        "SELECT state FROM material_intake_artifacts WHERE artifact_id=?",
+      )
+        .bind(failedImage.artifactId)
+        .first();
+      assert.equal(failedRow.state, "temporary");
+      const kept = await repo.load(quotedId);
+      assert.equal(
+        JSON.stringify(kept.visualBatches),
+        JSON.stringify(quoted.visualBatches),
+      );
+      assert.equal(kept.status.modelJob.state, "unknown");
+      const call = await f.DB.prepare(
+        "SELECT state,payload FROM material_model_calls WHERE attempt_id=?",
+      )
+        .bind(attemptId)
+        .first();
+      assert.equal(call.state, "unknown");
+      assert.equal(call.payload, receipt);
+      assert.equal(await repo.largePdfDerivedCapacity(owner, 1), true);
+      assert.equal(calls.model, 0);
+      assert.equal(calls.parse, 0);
+      assert.equal(calls.dispatch, 0);
+      await reset(f);
+    },
+  );
+
+  test(
+    runtime +
+      ": append near 85300 uses the same retained sum before put and at commit",
+    async (t) => {
+      const { f, repo } = await open(t, runtime);
+      const owner = ALICE;
+      const currentId = crypto.randomUUID();
+      const otherId = crypto.randomUUID();
+      const currentImage = image(owner, currentId, 1, 1000, "a".repeat(64));
+      const otherImage = image(
+        owner,
+        otherId,
+        1,
+        LIMIT - 85300 - 1000,
+        "b".repeat(64),
+      );
+      const ghostId = crypto.randomUUID();
+      const ghostImage = image(owner, ghostId, 1, 50_000_000, "c".repeat(64));
+      const pages = [
+        { page: 1, text: "", unit: "page" },
+        { page: 2, text: "", unit: "page" },
+      ];
+      const current = manifest(owner, currentId, "parsing", LIVE, [
+        currentImage,
+      ]);
+      current.pages = pages;
+      current.largePdfPreparation.sourceHash = await api.requestHash(pages);
+      current.largePdfPreparation.originalSha256 =
+        current.original.serverSha256;
+      const other = manifest(owner, otherId, "failed", LIVE, [otherImage]);
+      const ghost = manifest(owner, ghostId, "cancelled", EXPIRED, [
+        ghostImage,
+      ]);
+      await insertIntake(f, current);
+      await insertIntake(f, other);
+      await insertIntake(f, ghost);
+      await insertArtifact(f, currentImage, current, "temporary");
+      await insertArtifact(f, otherImage, other, "temporary");
+      await insertArtifact(f, ghostImage, ghost, "reclaimed");
+      const puts = [];
+      const storage = {
+        async put(key, bytes) {
+          puts.push(key);
+          await f.storage.put(key, bytes);
+        },
+        async get(key) {
+          return f.storage.get(key);
+        },
+        async remove(key) {
+          return f.storage.remove(key);
+        },
+      };
+      const over = await (async () => {
+        const bytes = new Uint8Array(85301);
+        const sha256 = await api.bytesHash(bytes);
+        const writer = new api.LargePdfPreparationWriter(
+          structuredClone(current),
+          repo,
+          storage,
+          [],
+          "fixture-v1",
+        );
+        try {
+          await writer.append(
+            { page: 2, sha256, byteLength: 85301, mediaType: "image/jpeg" },
+            bytes,
+          );
+          return { result: "accepted" };
+        } catch (error) {
+          return {
+            result: "rejected",
+            status: error.status,
+            code: error.code,
+            reason: error.failureReason,
+            retryable: error.retryable,
+          };
+        }
+      })();
+      assert.deepEqual(over, {
+        result: "rejected",
+        status: 413,
+        code: "INVALID_INPUT",
+        reason: "derived_image_budget",
+        retryable: false,
+      });
+      assert.deepEqual(puts, []);
+      const bytes = new Uint8Array(85300);
+      const sha256 = await api.bytesHash(bytes);
+      const writer = new api.LargePdfPreparationWriter(
+        structuredClone(current),
+        repo,
+        storage,
+        [],
+        "fixture-v1",
+      );
+      await writer.append(
+        { page: 2, sha256, byteLength: 85300, mediaType: "image/jpeg" },
+        bytes,
+      );
+      assert.equal(puts.length, 1);
+      await writer.append(
+        { page: 2, sha256, byteLength: 85300, mediaType: "image/jpeg" },
+        bytes,
+      );
+      assert.equal(puts.length, 1);
+      assert.equal(writer.record.largePdfPreparation.images.length, 2);
+      const huge = manifest(owner, crypto.randomUUID(), "parsing", LIVE, [
+        image(owner, "doc", 1, 32 * 1024 * 1024 - 10, "d".repeat(64)),
+      ]);
+      huge.pages = pages;
+      huge.largePdfPreparation.sourceHash = await api.requestHash(pages);
+      huge.largePdfPreparation.images[0].privateRef = `visual/${owner}/${huge.status.intakeId}/continuation/1-${"d".repeat(64)}`;
+      let capacityCalls = 0;
+      const documentWriter = new api.LargePdfPreparationWriter(
+        huge,
+        {
+          async largePdfDerivedCapacity() {
+            capacityCalls++;
+            return true;
+          },
+        },
+        storage,
+        [],
+        "fixture-v1",
+      );
+      const tiny = new Uint8Array(11);
+      await assert.rejects(
+        documentWriter.append(
+          {
+            page: 2,
+            sha256: await api.bytesHash(tiny),
+            byteLength: 11,
+            mediaType: "image/jpeg",
+          },
+          tiny,
+        ),
+        (error) => error.status === 413 && error.failureReason === undefined,
+      );
+      assert.equal(capacityCalls, 0);
+    },
+  );
+
+  test(
+    runtime + ": concurrent commits cannot pass the same retained cap",
+    async (t) => {
+      const { f, repo } = await open(t, runtime);
+      const owner = ALICE;
+      const fillerId = crypto.randomUUID();
+      const fillerImage = image(
+        owner,
+        fillerId,
+        1,
+        LIMIT - 100,
+        "e".repeat(64),
+      );
+      const filler = manifest(owner, fillerId, "failed", LIVE, [fillerImage]);
+      await insertIntake(f, filler);
+      await insertArtifact(f, fillerImage, filler, "temporary");
+      async function fresh(byteLength) {
+        const intakeId = crypto.randomUUID();
+        const pages = [{ page: 1, text: "", unit: "page" }];
+        const record = manifest(owner, intakeId, "parsing", LIVE, []);
+        record.pages = pages;
+        record.largePdfPreparation.images = [];
+        record.largePdfPreparation.sourceHash = await api.requestHash(pages);
+        record.largePdfPreparation.originalSha256 =
+          record.original.serverSha256;
+        await insertIntake(f, record);
+        const bytes = new Uint8Array(byteLength);
+        const sha = await api.bytesHash(bytes);
+        const artifact = await repo.stageContinuationArtifact(
+          record,
+          1,
+          sha,
+          true,
+        );
+        const next = structuredClone(record);
+        next.status.revision = crypto.randomUUID();
+        next.touchedAt = NOW;
+        next.largePdfPreparation = {
+          ...record.largePdfPreparation,
+          images: [
+            {
+              page: 1,
+              sha256: sha,
+              byteLength,
+              mediaType: "image/jpeg",
+              ...artifact,
+            },
+          ],
+        };
+        return repo.commitLargePdfVisualPage(record, next, artifact, []);
+      }
+      const results = await Promise.all([fresh(60), fresh(60)]);
+      assert.deepEqual(results.filter(Boolean).length, 1);
+      assert.equal(await repo.largePdfDerivedCapacity(owner, 41), false);
+      assert.equal(await repo.largePdfDerivedCapacity(owner, 40), true);
+    },
+  );
+}
+
+test("account derived-image budget is named without blaming the file", () => {
+  const message = describeIntakeFailure("derived_image_budget", null, {
+    preparedPages: 109,
+    totalPages: 120,
+  });
+  assert.match(message, /账号的页面图像保存空间不足/);
+  assert.match(message, /已保存 109\/120 页图像/);
+  assert.doesNotMatch(message, /读取文件时达到处理限制/);
+  assert.doesNotMatch(message, /E2E|5df399b2|其他资料/);
+  assert.equal(
+    describeIntakeFailure("parser_limit"),
+    "读取文件时达到处理限制。可缩小或拆分文件后重新上传。",
+  );
+});
+
+test("a full account stops the scan once and does not resend a reported batch", async (t) => {
+  const f = await runtimeFixture(t, {
+    api,
+    runtime: "SQLite",
+    runtimeOptions: { requestDrivenIntake: true },
+    async beforeRuntime({ DB, run }) {
+      const sql = fs
+        .readFileSync(
+          path.resolve(
+            import.meta.dirname,
+            "../cloud/migrations/stage3-drafts/private-course-preferences.sql",
+          ),
+          "utf8",
+        )
+        .replace(/^--.*$/gm, "");
+      for (const statement of sql
+        .split(";")
+        .map((part) => part.trim())
+        .filter(Boolean))
+        await run(statement);
+      for (const statement of stage3SchemaPlan(
+        "0010-owner-material-lifecycle.sql",
+      ).statements)
+        await run(statement);
+      api.bindAccountLifecycle(DB, []);
+      api.bindSiteMaintenance(DB);
+    },
+  });
+  const repo = new api.IntakeRepository(f.DB, { largeUploads: true });
+  const form = new FormData();
+  form.set("contractVersion", "unnc-stage2-v1");
+  form.set("operationId", crypto.randomUUID());
+  form.set("filename", "synthetic.pdf");
+  form.set("file", new Blob([textPdf()]), "synthetic.pdf");
+  form.set("processingMode", "automatic");
+  form.set("courseId", COURSE_ID);
+  form.set("generateExercises", "true");
+  const uploaded = await f.call(ALICE, "/intake/upload", {
+    method: "POST",
+    form,
+  });
+  assert.equal(uploaded.status, 200);
+  const status = await uploaded.json();
+  const record = await repo.load(status.intakeId);
+  const body = await f.storage.get(record.original.privateStorageKey);
+  const jpeg = new Uint8Array(200);
+  jpeg[0] = 9;
+  const imageSha = await api.bytesHash(jpeg);
+  const rendered = [];
+  record.status.state = "parsing";
+  record.status.revision = crypto.randomUUID();
+  record.status.receipt = null;
+  record.status.draft = null;
+  delete record.status.modelJob;
+  record.draft = null;
+  record.status.failure = null;
+  delete record.failureDiagnostic;
+  record.status.document = {
+    mediaType: "application/pdf",
+    sourceUnit: "page",
+    unitCount: 2,
+  };
+  record.original.privateStorageKey = `original/large/${record.ownerId}/${record.original.originalId}`;
+  record.pages = [
+    { page: 1, text: "", unit: "page" },
+    { page: 2, text: "", unit: "page" },
+  ];
+  record.textParse = {
+    version: 1,
+    originalSha256: record.original.serverSha256,
+    totalPages: 2,
+    emptyPages: 2,
+  };
+  record.workDeadline = null;
+  record.largePdfPreparation = {
+    version: 1,
+    originalSha256: record.original.serverSha256,
+    originalVersion: "fixture-v1",
+    sourceHash: await api.requestHash(record.pages),
+    state: "collecting",
+    images: [],
+  };
+  record.autoProcess.state = "queued";
+  record.autoProcess.stage = "parse";
+  record.autoProcess.errorCode = null;
+  record.autoProcess.lease = null;
+  await f.run(
+    "UPDATE material_intakes SET state=?,revision=?,attempt=?,payload=? WHERE intake_id=?",
+    record.status.state,
+    record.status.revision,
+    record.status.attempt,
+    JSON.stringify(record),
+    record.status.intakeId,
+  );
+  const originalRow = await f.DB.prepare(
+    "SELECT payload FROM material_originals WHERE original_id=?",
+  )
+    .bind(record.original.originalId)
+    .first();
+  const original = JSON.parse(originalRow.payload);
+  original.original = record.original;
+  await f.run(
+    "UPDATE material_originals SET payload=? WHERE original_id=?",
+    JSON.stringify(original),
+    record.original.originalId,
+  );
+  const fillerId = crypto.randomUUID();
+  const fillerImage = image(
+    ALICE,
+    fillerId,
+    1,
+    LIMIT - jpeg.length + 1,
+    "6".repeat(64),
+  );
+  const filler = manifest(ALICE, fillerId, "cancelled", LIVE, [fillerImage]);
+  await insertIntake(f, filler);
+  await insertArtifact(f, fillerImage, filler, "temporary");
+  const quotedId = crypto.randomUUID();
+  const quotedImage = image(ALICE, quotedId, 1, 2000, "7".repeat(64));
+  const quoted = manifest(ALICE, quotedId, "awaiting_confirmation", LIVE, [
+    quotedImage,
+  ]);
+  const quotedOperation = crypto.randomUUID();
+  quoted.visualBatches = {
+    version: 1,
+    parentOperationId: quotedOperation,
+    batches: [{ index: 0, state: "unknown", operationId: crypto.randomUUID() }],
+  };
+  quoted.status.modelJob = {
+    operationId: quotedOperation,
+    state: "unknown",
+    revision: quoted.status.revision,
+    attempt: 1,
+  };
+  const receipt = JSON.stringify({
+    state: "unknown",
+    result: { billing: "reported" },
+    outputHash: "8".repeat(64),
+  });
+  const attemptId = crypto.randomUUID();
+  await insertIntake(f, quoted);
+  await insertArtifact(f, quotedImage, quoted, "temporary");
+  await f.run(
+    "INSERT INTO material_model_calls(attempt_id,intake_id,state,payload) VALUES(?,?, 'unknown', ?)",
+    attemptId,
+    quotedId,
+    receipt,
+  );
+  const bucket = {
+    async head() {
+      return { size: body.length, version: "fixture-v1" };
+    },
+    async get(_key, options) {
+      const bytes = options?.range
+        ? body.subarray(
+            options.range.offset,
+            options.range.offset + options.range.length,
+          )
+        : body;
+      return {
+        size: body.length,
+        version: "fixture-v1",
+        body: new ReadableStream({
+          start(controller) {
+            controller.enqueue(bytes);
+            controller.close();
+          },
+        }),
+      };
+    },
+  };
+  const service = new api.IntakeService({
+    repository: repo,
+    storage: f.storage,
+    parser: api.createIntakeDocumentParser(),
+    largeOriginalStorage: new api.R2LargeUploadStorage(bucket),
+    largePdfRangeRenderer: {
+      async render(_reader, page) {
+        rendered.push(page);
+        return {
+          page,
+          pageCount: 2,
+          bytes: jpeg,
+          sha256: imageSha,
+          mediaType: "image/jpeg",
+        };
+      },
+      async renderPages(reader, pages, signal, onRendered) {
+        const collected = [];
+        for (const page of pages) {
+          const visual = await this.render(reader, page, signal);
+          await onRendered?.(visual);
+          collected.push(visual);
+        }
+        return collected;
+      },
+    },
+    provider: { mode: "synthetic", provider: "deepseek" },
+    validator: api.draftValidator,
+    tasks: {},
+    autoDraft: true,
+    requestDrivenIntake: true,
+  });
+  await api.runAutomaticUploads(repo, service, false, false, {
+    ownerId: ALICE,
+    intakeId: record.status.intakeId,
+  });
+  const failed = await repo.load(record.status.intakeId);
+  assert.equal(failed.status.state, "failed");
+  assert.equal(failed.failureDiagnostic.reason, "derived_image_budget");
+  assert.equal(failed.status.failure.retryable, false);
+  assert.equal(failed.largePdfPreparation.images.length, 0);
+  assert.deepEqual(rendered, [1]);
+  await api.runAutomaticUploads(repo, service, false, false, {
+    ownerId: ALICE,
+    intakeId: record.status.intakeId,
+  });
+  assert.deepEqual(rendered, [1]);
+  const kept = await repo.load(quotedId);
+  assert.equal(kept.status.modelJob.state, "unknown");
+  assert.equal(kept.visualBatches.batches[0].state, "unknown");
+  const call = await f.DB.prepare(
+    "SELECT state,payload FROM material_model_calls WHERE attempt_id=?",
+  )
+    .bind(attemptId)
+    .first();
+  assert.equal(call.state, "unknown");
+  assert.equal(call.payload, receipt);
+  assert.equal(
+    (
+      await f.DB.prepare(
+        "SELECT count(*) n FROM material_model_calls WHERE intake_id=?",
+      )
+        .bind(record.status.intakeId)
+        .first()
+    ).n,
+    0,
+  );
+});

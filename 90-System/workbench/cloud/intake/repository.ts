@@ -197,6 +197,20 @@ const capacityProjectionSql = `SELECT ${capacityColumnsSql}
   FROM material_intakes CROSS JOIN (SELECT ? AS capacity_now) WHERE owner_id=?`;
 // An assertion error inside D1.batch aborts the whole batch. A zero-row CAS
 // alone does not. This must also be exercised against the target D1 runtime.
+// Append pre-check and commit checkpoint must stay the same predicate.
+// The first placeholder is the artifact owner; the second is the intake owner.
+const derivedImageBudgetSumSql = `SELECT COALESCE(sum(COALESCE((SELECT sum(CASE
+  WHEN json_type(img.value,'$.privateRef') IS NULL OR json_type(img.value,'$.privateRef')!='text'
+    THEN json_extract(img.value,'$.byteLength')
+  WHEN EXISTS (
+    SELECT 1 FROM material_intake_artifacts a
+    WHERE a.owner_id=?
+      AND a.private_ref=json_extract(img.value,'$.privateRef')
+      AND a.state!='reclaimed')
+  THEN json_extract(img.value,'$.byteLength')
+  ELSE 0 END)
+FROM json_each(payload,'$.largePdfPreparation.images') img),0)),0)
+FROM material_intakes WHERE owner_id=?`;
 const checkpoint = (
   condition: string,
   bindings: Statement["bindings"],
@@ -647,7 +661,9 @@ export class IntakeRepository implements MaterialReadRepository {
           ? (
               await this.db.batch([
                 ...checks.map((check) =>
-                  this.statement(checkpoint(`(${check.sql})=1`, check.bindings)),
+                  this.statement(
+                    checkpoint(`(${check.sql})=1`, check.bindings),
+                  ),
                 ),
                 update,
                 ...(capacity ? [capacity] : []),
@@ -1572,6 +1588,14 @@ export class IntakeRepository implements MaterialReadRepository {
   }
   // Derived renderings have a separate bounded budget; they are not bytes
   // uploaded by the account. The object and cursor become visible together.
+  // Count a manifest byte only while its artifact is still retained. Reclaim
+  // removes the object and then marks the row reclaimed, so a reclaimed row is
+  // a ghost and must not keep the account at 100 MiB. pending, temporary,
+  // cleanup_pending and formal still count for every intake state: a resumable
+  // failed checkpoint, a cancelled row whose object is still registered, and a
+  // committed image that still has a formal artifact. An image with no
+  // privateRef stays counted so a missing registration cannot bypass the cap.
+  // The commit checkpoint below binds this same expression.
   async largePdfDerivedCapacity(
     ownerId: string,
     added: number,
@@ -1584,10 +1608,8 @@ export class IntakeRepository implements MaterialReadRepository {
     )
       throw new IntakeError("INVALID_INPUT");
     const row = await this.db
-      .prepare(
-        `SELECT COALESCE(sum(COALESCE((SELECT sum(json_extract(img.value,'$.byteLength')) FROM json_each(payload,'$.largePdfPreparation.images') img),0)),0) AS bytes FROM material_intakes WHERE owner_id=?`,
-      )
-      .bind(ownerId)
+      .prepare(`SELECT (${derivedImageBudgetSumSql}) AS bytes`)
+      .bind(ownerId, ownerId)
       .first<{ bytes: number }>();
     return (
       !!row &&
@@ -1645,10 +1667,10 @@ export class IntakeRepository implements MaterialReadRepository {
       ...checks.map((check) => checkpoint(`(${check.sql})=1`, check.bindings)),
       this.cas(previous, next),
       this.recordCheckpoint(next),
-      checkpoint(
-        `(SELECT COALESCE(sum(COALESCE((SELECT sum(json_extract(img.value,'$.byteLength')) FROM json_each(payload,'$.largePdfPreparation.images') img),0)),0) FROM material_intakes WHERE owner_id=?)<=104857600`,
-        [previous.ownerId],
-      ),
+      checkpoint(`(${derivedImageBudgetSumSql})<=104857600`, [
+        previous.ownerId,
+        previous.ownerId,
+      ]),
       {
         sql: "UPDATE material_intake_artifacts SET intake_id=?,state='temporary' WHERE artifact_id=? AND owner_id=? AND private_ref=? AND retention_until=? AND state='pending' AND intake_id IS NULL AND formal_ref IS NULL",
         bindings: [

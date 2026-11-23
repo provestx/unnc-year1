@@ -18,13 +18,14 @@ export const intakeFailureDiagnosticMessages: Record<
     "读取文件多次超过处理时间，尚未读入任何页，进度没有前进。可点重新处理从头再读，或拆分文件后重新上传。",
   parser_range: "文件分段读取未完成，可稍后继续处理。",
   parser_render: "页面图像未能生成，可稍后继续处理。",
-  parser_engine:
-    "页面渲染服务暂时不可用，可稍后点「继续读取」。",
+  parser_engine: "页面渲染服务暂时不可用，可稍后点「继续读取」。",
   model_not_sent: "已确认本次请求未发送给模型。",
   source_unavailable:
     "暂时无法核对已上传的原件。请保留记录并更新状态，必要时重新选择文件上传。",
   persist_payload:
     "保存处理结果时超过单次写入上限。已读页会保留在检查点，请点「继续读取」分段继续保存，不要整份重读。",
+  derived_image_budget:
+    "账号的页面图像保存空间不足。已保存的页面图像会留在这份资料的检查点，可稍后继续，不必缩小或拆分这份文件后重新上传。",
 };
 
 export function describeIntakeFailure(
@@ -37,6 +38,9 @@ export function describeIntakeFailure(
   }
   if (reason === "parser_render" && visual) {
     return `保存页面图像时未能生成第 ${visual.preparedPages + 1} 页（已保存 ${visual.preparedPages}/${visual.totalPages} 页）。可点继续读取从检查点继续。`;
+  }
+  if (reason === "derived_image_budget" && visual) {
+    return `账号的页面图像保存空间不足（已保存 ${visual.preparedPages}/${visual.totalPages} 页图像）。这些图像会留在检查点，可稍后继续，不必缩小或拆分这份文件后重新上传。`;
   }
   if (reason === "persist_payload" && visual) {
     return `保存页面图像时超过单次写入上限（已保存 ${visual.preparedPages}/${visual.totalPages} 页图像）。可点继续读取分段继续保存。`;

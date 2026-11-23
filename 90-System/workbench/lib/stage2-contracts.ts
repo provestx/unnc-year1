@@ -90,6 +90,7 @@ export const intakeFailureDiagnosticSchema = z.enum([
   "model_not_sent",
   "source_unavailable",
   "persist_payload",
+  "derived_image_budget",
 ]);
 export const intakeCoverageSchema = z
   .object({

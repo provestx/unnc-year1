@@ -86,7 +86,12 @@ export class LargePdfPreparationWriter {
         bytes.length,
       ))
     )
-      throw new IntakeError("INVALID_INPUT", 413);
+      throw new IntakeError(
+        "INVALID_INPUT",
+        413,
+        false,
+        "derived_image_budget",
+      );
     const artifact = await this.repository.stageContinuationArtifact(
       previous,
       image.page,
