@@ -32,6 +32,7 @@ const {
   resolveTextBatch,
   advanceTextBatch,
   resumeNotSentTextBatch,
+  resumeSettledValidationTextBatch,
   runTextBatchStep,
   mergeValidatedBatchDrafts,
 } = await import(pathToFileURL(path.join(temp, "state.mjs")));
@@ -376,6 +377,29 @@ test("a proved quota refusal never sends or automatically replaces the child", a
   assert.equal(checkpoints, 0);
   assert.equal(state.batches[0].state, "pending");
   assert.equal(state.batches[0].retry, undefined);
+});
+
+test("a settled-validation replacement is a new child and keeps later pending batches", async () => {
+  const current = await create();
+  current.batches[0].state = "unknown";
+  const previous = current.batches[0].operationId;
+  const later = current.batches[1].operationId;
+  const next = await resumeSettledValidationTextBatch(current, pages, 0);
+  assert.equal(next.batches[0].state, "pending");
+  assert.equal(next.batches[0].chargedRetry, 1);
+  assert.notEqual(next.batches[0].operationId, previous);
+  assert.equal(next.batches[1].operationId, later);
+  assert.equal(await verifyTextBatchState(next, pages), true);
+  const again = await resumeSettledValidationTextBatch(next, pages, 0);
+  assert.equal(again.batches[0].chargedRetry, 2);
+  assert.notEqual(again.batches[0].operationId, next.batches[0].operationId);
+  let capped = again;
+  for (let retry = 2; retry < 10; retry++)
+    capped = await resumeSettledValidationTextBatch(capped, pages, 0);
+  assert.equal(capped.batches[0].chargedRetry, 10);
+  await assert.rejects(resumeSettledValidationTextBatch(capped, pages, 0), {
+    code: "INVALID_INPUT",
+  });
 });
 
 test("capture-only preparation failure cannot replace an uncertain child", async () => {

@@ -814,7 +814,14 @@ for (const kind of ["intake", "learning_session"]) {
         assert.equal(execution.returnedLearningCapture, undefined);
         assert.equal(Object.hasOwn(execution, "rawResponse"), false);
         assert.equal(stored.includes("finish_reason"), false);
-        assert.equal(stored.includes("finishReason"), false);
+        assert.equal(
+          execution.failureDiagnostic.finishReason,
+          choice.finish_reason === "length" ? "length" : "stop",
+        );
+        assert.equal(
+          execution.failureDiagnostic.contentChars,
+          choice.message.content.length,
+        );
         assert.equal(stored.includes("PRIVATE"), false);
         assert.equal(execution.result.usage.completionTokens, 2);
         assert.ok(

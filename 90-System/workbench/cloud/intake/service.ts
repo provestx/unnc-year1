@@ -23,6 +23,8 @@ import {
   uploadQueueQuerySchema,
   intakeMetadataSchema,
   visualProgressSchema,
+  failedTextBatchRetryQuoteSchema,
+  retryFailedTextBatchSchema,
   INTAKE_PARSE_TIMEOUT_MS,
   pdfAnnotationsSchema,
   type IntakeMetadata,
@@ -81,10 +83,22 @@ import {
   createTextBatchState,
   resolveTextBatch,
   resumeNotSentTextBatch,
+  resumeSettledValidationTextBatch,
   verifyTextBatchState,
 } from "./batch-state";
 import { runTextBatchStep } from "./text-batch-runner";
 import { automaticDispatchWindowOpen } from "./automatic-runner-lease";
+import { D1DailyUsage } from "./daily-usage";
+import { APPROVED_PLATFORM_AI_LIMITS } from "./budget";
+import { DEEPSEEK_REQUEST_LIMITS } from "./deepseek";
+import {
+  failedTextBatchRetryFingerprint,
+  recoverableCaptureExecution,
+  safeFinishReason,
+  settledValidationExecution,
+  unknownBillingExecution,
+  type FailedTextBatchExecution,
+} from "../../lib/intake/failed-text-batch-retry";
 import {
   validateLargeUploadState,
   type LargeUploadState,
@@ -216,6 +230,7 @@ const routes = {
   confirm: "/intake/confirm",
   cancel: "/intake/cancel",
   resume: "/intake/resume",
+  retryFailedTextBatch: "/intake/retry-failed-text-batch",
 } as const;
 type Options = {
   repository: IntakeRepository;
@@ -255,6 +270,7 @@ type Options = {
 const clone = <T>(value: T): T => structuredClone(value);
 export class IntakeService implements IntakePort {
   private readonly controllers = new Map<string, AbortController>();
+  private readonly chargeRetryGates = new Map<string, Promise<unknown>>();
   private readonly now: () => Date;
   private readonly timeoutMs: number;
   constructor(private readonly options: Options) {
@@ -1242,6 +1258,400 @@ export class IntakeService implements IntakePort {
     if (
       !(await this.options.repository.change(
         previous,
+        next,
+        this.op(owner, route, input.operationId, hash, next.status),
+        checks,
+      ))
+    )
+      return this.replayConflict(principal, owner, route, input, hash);
+    return clone(next.status);
+  }
+  private emptyFailedTextBatchQuote(
+    intakeId: string,
+    revision: string,
+    refusal: "not_eligible" | "running" | "unknown_billing" | "capture_missing",
+  ) {
+    return failedTextBatchRetryQuoteSchema.parse({
+      contractVersion: CONTRACT_VERSION,
+      intakeId,
+      revision,
+      eligible: false,
+      requiresNewCharge: false,
+      captureRecoverable: false,
+      batchIndex: null,
+      failedOperationId: null,
+      failedAttemptId: null,
+      parentOperationId: null,
+      fingerprint: null,
+      purpose: "upload",
+      currency: "CNY",
+      maxDailyCostMicros: APPROVED_PLATFORM_AI_LIMITS.maxDailyCostMicros,
+      maxMonthlyCostMicros: APPROVED_PLATFORM_AI_LIMITS.maxTotalCostMicros,
+      maxOutputTokens: DEEPSEEK_REQUEST_LIMITS.outputTokens,
+      previousChargedMicros: null,
+      remaining: null,
+      failurePhase: null,
+      validationStage: null,
+      reason: null,
+      finishReason: null,
+      contentChars: null,
+      completionTokens: null,
+      refusal,
+    });
+  }
+  private async readTextChildExecution(
+    owner: string,
+    operationId: string,
+  ): Promise<FailedTextBatchExecution | null> {
+    const row = await this.options.repository.db
+      .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+      .bind(`stage2-budget:execution.${owner}.${operationId}`)
+      .first<{ payload: string }>();
+    if (!row?.payload) return null;
+    try {
+      return JSON.parse(row.payload) as FailedTextBatchExecution;
+    } catch {
+      return null;
+    }
+  }
+  private async remainingUploadBudget(owner: string) {
+    try {
+      const remaining = await new D1DailyUsage(
+        this.options.repository.db,
+      ).remaining(`native:${owner}`);
+      return {
+        day: remaining.day,
+        dailyCostMicros: remaining.dailyCostMicros,
+        monthlyCostMicros:
+          remaining.monthlyCostMicros ?? remaining.totalCostMicros,
+      };
+    } catch {
+      return null;
+    }
+  }
+  private async inspectFailedTextBatchRetry(
+    principal: TrustedPrincipal,
+    intakeId: string,
+  ) {
+    const owner = account(principal, "own:uploads:write");
+    const record = await this.own(principal, intakeId);
+    this.unexpired(record);
+    const intent = automaticIntent(record);
+    const job = record.status.modelJob;
+    const plan = record.textBatches;
+    const index =
+      plan?.batches.findIndex((batch) => batch.state !== "complete") ?? -1;
+    const batch = index >= 0 ? plan!.batches[index] : undefined;
+    const running =
+      job?.state === "running" ||
+      (record.workDeadline !== null &&
+        Date.parse(record.workDeadline) > this.now().getTime()) ||
+      (await automaticPayloadLeaseHeld(
+        this.options.repository.db,
+        intent?.lease,
+        this.now(),
+      ));
+    if (running)
+      return { owner, record, refusal: "running" as const };
+    if (
+      !intent ||
+      intent.revokedAt ||
+      principal.kind !== "account" ||
+      principal.grantRevision !== intent.grantRevision ||
+      !job ||
+      !plan ||
+      record.draft ||
+      record.status.draft ||
+      record.status.receipt?.materialVersionId ||
+      !["failed", "unknown", "queued"].includes(job.state) ||
+      !(await verifyTextBatchState(plan, record.pages)) ||
+      index < 0 ||
+      !batch ||
+      (batch.state !== "pending" && batch.state !== "unknown")
+    )
+      return {
+        owner,
+        record,
+        refusal: "not_eligible" as const,
+      };
+    const execution = await this.readTextChildExecution(owner, batch.operationId);
+    if (unknownBillingExecution(execution))
+      return { owner, record, refusal: "unknown_billing" as const };
+    if (!settledValidationExecution(execution))
+      return { owner, record, refusal: "not_eligible" as const };
+    const captureRecoverable = recoverableCaptureExecution(execution);
+    const fingerprint = await failedTextBatchRetryFingerprint({
+      ownerId: owner,
+      intakeId,
+      revision: record.status.revision,
+      parentOperationId: job.operationId,
+      batchIndex: index,
+      failedOperationId: batch.operationId,
+      failedAttemptId: execution.attemptId,
+      sourceHash: plan.sourceHash,
+      planHash: plan.planHash,
+      originalSha256: record.original.serverSha256,
+      grantRevision: intent.grantRevision,
+    });
+    return {
+      owner,
+      record,
+      intent,
+      job,
+      plan,
+      index,
+      batch,
+      execution,
+      captureRecoverable,
+      fingerprint,
+      remaining: await this.remainingUploadBudget(owner),
+    };
+  }
+  async failedTextBatchRetryQuote(
+    principal: TrustedPrincipal,
+    intakeId: string,
+  ) {
+    const inspected = await this.inspectFailedTextBatchRetry(
+      principal,
+      intakeId,
+    );
+    if ("refusal" in inspected && inspected.refusal)
+      return this.emptyFailedTextBatchQuote(
+        intakeId,
+        inspected.record.status.revision,
+        inspected.refusal,
+      );
+    const charged = inspected.execution.result?.chargedCostMicros;
+    const completion = inspected.execution.result?.usage?.completionTokens;
+    const diagnostic = inspected.execution.failureDiagnostic;
+    return failedTextBatchRetryQuoteSchema.parse({
+      contractVersion: CONTRACT_VERSION,
+      intakeId,
+      revision: inspected.record.status.revision,
+      eligible: true,
+      requiresNewCharge: !inspected.captureRecoverable,
+      captureRecoverable: inspected.captureRecoverable,
+      batchIndex: inspected.index,
+      failedOperationId: inspected.batch.operationId,
+      failedAttemptId: inspected.execution.attemptId,
+      parentOperationId: inspected.job.operationId,
+      fingerprint: inspected.fingerprint,
+      purpose: "upload",
+      currency: "CNY",
+      maxDailyCostMicros: APPROVED_PLATFORM_AI_LIMITS.maxDailyCostMicros,
+      maxMonthlyCostMicros: APPROVED_PLATFORM_AI_LIMITS.maxTotalCostMicros,
+      maxOutputTokens: DEEPSEEK_REQUEST_LIMITS.outputTokens,
+      previousChargedMicros: Number.isSafeInteger(charged) ? charged : null,
+      remaining: inspected.remaining,
+      failurePhase: "response_validation",
+      validationStage: diagnostic?.validationStage ?? null,
+      reason: diagnostic?.reason ?? null,
+      finishReason: safeFinishReason(diagnostic?.finishReason),
+      contentChars: Number.isSafeInteger(diagnostic?.contentChars)
+        ? diagnostic!.contentChars
+        : null,
+      completionTokens: Number.isSafeInteger(completion) ? completion : null,
+      refusal: inspected.captureRecoverable ? null : "capture_missing",
+    });
+  }
+  async retryFailedTextBatch(
+    principal: TrustedPrincipal,
+    raw: z.infer<typeof retryFailedTextBatchSchema>,
+  ): Promise<IntakeStatus> {
+    const input = retryFailedTextBatchSchema.parse(raw);
+    const owner = account(principal, "own:uploads:write");
+    const gateKey = `${owner}:${input.failedAttemptId}`;
+    const previous = this.chargeRetryGates.get(gateKey) ?? Promise.resolve();
+    const next = previous.then(
+      () => this.commitFailedTextBatchRetry(principal, input),
+      () => this.commitFailedTextBatchRetry(principal, input),
+    );
+    this.chargeRetryGates.set(
+      gateKey,
+      next.then(
+        () => undefined,
+        () => undefined,
+      ),
+    );
+    return next;
+  }
+  private async commitFailedTextBatchRetry(
+    principal: TrustedPrincipal,
+    input: z.infer<typeof retryFailedTextBatchSchema>,
+  ): Promise<IntakeStatus> {
+    const owner = account(principal, "own:uploads:write");
+    const route = routes.retryFailedTextBatch;
+    const hash = await requestHash(input);
+    const replay = await this.replayStatus(
+      principal,
+      owner,
+      route,
+      input,
+      hash,
+    );
+    if (replay) return replay;
+    const inspected = await this.inspectFailedTextBatchRetry(
+      principal,
+      input.intakeId,
+    );
+    if ("refusal" in inspected && inspected.refusal) {
+      if (inspected.refusal === "running")
+        throw new IntakeError(
+          "REVISION_CONFLICT",
+          409,
+          false,
+          undefined,
+          "still-processing",
+        );
+      throw new IntakeError("REVISION_CONFLICT", 409);
+    }
+    if (inspected.record.status.revision !== input.expectedRevision)
+      return this.replayConflict(principal, owner, route, input, hash);
+    if (
+      inspected.batch.operationId !== input.failedOperationId ||
+      inspected.execution.attemptId !== input.failedAttemptId ||
+      inspected.index !== input.batchIndex ||
+      inspected.fingerprint !== input.fingerprint
+    )
+      throw new IntakeError("INVALID_INPUT", 422);
+    if (!inspected.captureRecoverable && input.acceptNewCharge !== true)
+      throw new IntakeError("INVALID_INPUT", 422);
+    const grantId = `stage2-budget:text-batch-charge-grant.${owner}.${input.failedAttemptId}`;
+    const grantPayload = JSON.stringify({
+      confirmOperationId: input.operationId,
+      failedOperationId: input.failedOperationId,
+      failedAttemptId: input.failedAttemptId,
+      intakeId: input.intakeId,
+    });
+    try {
+      await this.options.repository.db
+        .prepare(
+          "INSERT INTO workbench_snapshot(id,payload) SELECT ?,? WHERE NOT EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=?)",
+        )
+        .bind(grantId, grantPayload, grantId)
+        .run();
+    } catch {
+      /* A concurrent first writer keeps the existing grant. */
+    }
+    const grantRow = await this.options.repository.db
+      .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+      .bind(grantId)
+      .first<{ payload: string }>();
+    let grantConfirm: string | undefined;
+    try {
+      grantConfirm = grantRow?.payload
+        ? (JSON.parse(grantRow.payload) as { confirmOperationId?: string })
+            .confirmOperationId
+        : undefined;
+    } catch {
+      grantConfirm = undefined;
+    }
+    if (grantConfirm !== input.operationId)
+      throw new IntakeError("REVISION_CONFLICT", 409);
+    const original = await this.options.repository.original(
+      inspected.record.original.originalId,
+    );
+    const sourceVerified = await this.originalVerified(
+      inspected.record.original,
+      inspected.record.byteLength,
+    );
+    const parent = await this.options.repository.operation(
+      owner,
+      routes.draft,
+      inspected.job.operationId,
+    );
+    if (
+      !original ||
+      original.intakeId !== input.intakeId ||
+      !sourceVerified ||
+      !parent ||
+      parent.state !== "complete" ||
+      parent.intakeId !== input.intakeId
+    )
+      throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+    const next = this.next(inspected.record);
+    if (inspected.captureRecoverable) {
+      const catalog = await this.options.repository.courses(owner);
+      const candidates = intakeCourseCandidates(
+        catalog,
+        inspected.intent.courseId,
+      );
+      const selected = await resolveTextBatch(
+        inspected.plan,
+        inspected.record.pages,
+        inspected.index,
+        true,
+      );
+      const context = {
+        intakeId: input.intakeId,
+        extractedPages: selected.pages,
+        document: inspected.record.status.document,
+        courses: candidates.courses,
+        operationId: inspected.batch.operationId,
+        generateExercises: inspected.intent.generateExercises ?? true,
+        textBatch: {
+          parentOperationId: inspected.job.operationId,
+          index: inspected.index,
+        },
+      };
+      const recovered = await recoverReviewedIntakeCapture(
+        this.options.provider,
+        context,
+      );
+      const draft = await this.options.validator.validate(recovered, context);
+      next.textBatches = (
+        await advanceTextBatch(
+          inspected.plan,
+          inspected.record.pages,
+          inspected.index,
+          { kind: "complete", outputHash: await requestHash(draft) },
+        )
+      ).state;
+    } else {
+      next.textBatches = await resumeSettledValidationTextBatch(
+        inspected.plan,
+        inspected.record.pages,
+        inspected.index,
+      );
+    }
+    next.status.failure = null;
+    delete next.failureDiagnostic;
+    next.status.modelJob = {
+      ...inspected.job,
+      state: "queued",
+      revision: next.status.revision,
+    };
+    next.autoProcess = {
+      ...inspected.intent,
+      state: "queued",
+      stage: "recognize",
+      errorCode: null,
+      lease: null,
+    };
+    next.workDeadline = null;
+    const checks = [
+      ...((await this.options.confirmationIdentityChecks?.(principal)) ?? []),
+      {
+        sql: "SELECT CASE WHEN EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND json_extract(payload,'$.confirmOperationId')=?) THEN 1 ELSE 0 END",
+        bindings: [grantId, input.operationId],
+      },
+      {
+        sql: "SELECT CASE WHEN EXISTS(SELECT 1 FROM material_intake_operations WHERE actor_id=? AND route=? AND operation_id=? AND request_hash=? AND state='complete' AND intake_id=?) AND EXISTS(SELECT 1 FROM material_originals WHERE original_id=? AND owner_id=? AND intake_id=?) THEN 1 ELSE 0 END",
+        bindings: [
+          owner,
+          routes.draft,
+          inspected.job.operationId,
+          parent.requestHash,
+          input.intakeId,
+          inspected.record.original.originalId,
+          owner,
+          input.intakeId,
+        ],
+      },
+    ];
+    if (
+      !(await this.options.repository.change(
+        inspected.record,
         next,
         this.op(owner, route, input.operationId, hash, next.status),
         checks,

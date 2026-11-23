@@ -23,6 +23,8 @@ import {
   intakeDocumentSchema,
   intakeCoverageSchema,
   visualProgressSchema,
+  failedTextBatchRetryQuoteSchema,
+  retryFailedTextBatchSchema,
   intakeFailureDiagnosticSchema,
   taskIdSchema,
   modelJobSchema,
@@ -335,6 +337,12 @@ export type IntakeClient = {
   visualProgress(
     intakeId: string,
   ): Promise<z.infer<typeof visualProgressSchema>>;
+  failedTextBatchRetryQuote(
+    intakeId: string,
+  ): Promise<z.infer<typeof failedTextBatchRetryQuoteSchema>>;
+  retryFailedTextBatch(
+    input: z.infer<typeof retryFailedTextBatchSchema>,
+  ): Promise<IntakeStatus>;
   resumeVisual(input: IntakeOperation): Promise<IntakeStatus>;
   stageVisualContinuation(input: {
     operationId: string;
@@ -549,6 +557,26 @@ export function createIntakeClient(
       if (!value.success || value.data.intakeId !== intakeId)
         throw new IntakeClientError("INVALID_RESPONSE", true);
       return value.data;
+    },
+    async failedTextBatchRetryQuote(intakeId) {
+      if (!uuid.safeParse(intakeId).success) throw invalidInput();
+      const value = failedTextBatchRetryQuoteSchema.safeParse(
+        await request(
+          "failed-text-batch-retry?" + new URLSearchParams({ intakeId }),
+        ),
+      );
+      if (!value.success || value.data.intakeId !== intakeId)
+        throw new IntakeClientError("INVALID_RESPONSE", true);
+      return value.data;
+    },
+    async retryFailedTextBatch(input) {
+      const parsed = retryFailedTextBatchSchema.safeParse(input);
+      if (!parsed.success) throw invalidInput();
+      return validatedIntakeStatus(
+        await request("retry-failed-text-batch", parsed.data),
+        input.intakeId,
+        options.accountId,
+      );
     },
     async stageVisualContinuation(input) {
       if (

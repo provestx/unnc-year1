@@ -1263,6 +1263,14 @@ function executor(
       let preflightPhase: RecordState["failurePhase"] = "send_authorization";
       let validationStage: ValidationStage | undefined;
       let failureDiagnostic: FailureDiagnostic | undefined;
+      let observedFinishReason:
+        | "stop"
+        | "length"
+        | "content_filter"
+        | "tool_calls"
+        | "other"
+        | undefined;
+      let observedContentChars: number | undefined;
       const preflightSignal =
         learningPreflightSignal ?? executionSignal(timeout, control?.signal);
       let signal = preflightSignal;
@@ -1427,6 +1435,30 @@ function executor(
           record = returned;
         }
         validationStage = "envelope";
+        const choice = Array.isArray(envelope.choices)
+          ? envelope.choices[0]
+          : undefined;
+        if (choice && typeof choice === "object" && choice !== null) {
+          const finish = (choice as { finish_reason?: unknown }).finish_reason;
+          if (
+            finish === "stop" ||
+            finish === "length" ||
+            finish === "content_filter" ||
+            finish === "tool_calls"
+          )
+            observedFinishReason = finish;
+          else if (typeof finish === "string" && finish.length > 0)
+            observedFinishReason = "other";
+          const message = (choice as { message?: unknown }).message;
+          if (
+            message &&
+            typeof message === "object" &&
+            message !== null &&
+            typeof (message as { content?: unknown }).content === "string"
+          )
+            observedContentChars = (message as { content: string }).content
+              .length;
+        }
         const content = contentOf(envelope);
         validationStage = "inner_json";
         const decoded = parseContent(content);
@@ -1502,6 +1534,12 @@ function executor(
               ...(diagnostic.received === undefined
                 ? {}
                 : { received: diagnostic.received }),
+              ...(observedFinishReason
+                ? { finishReason: observedFinishReason }
+                : {}),
+              ...(Number.isSafeInteger(observedContentChars)
+                ? { contentChars: observedContentChars }
+                : {}),
             };
         }
         if (error instanceof ProviderHttpError && error.providerRequestId)
