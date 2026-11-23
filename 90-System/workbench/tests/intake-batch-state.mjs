@@ -402,6 +402,19 @@ test("a settled-validation replacement is a new child and keeps later pending ba
   });
 });
 
+test("a chargedRetry child can take a not_sent resume without minting another paid generation", async () => {
+  let current = await create();
+  current.batches[0].state = "unknown";
+  current = await resumeSettledValidationTextBatch(current, pages, 0);
+  const paid = current.batches[0].operationId;
+  const chargedRetry = current.batches[0].chargedRetry;
+  current = await resumeNotSentTextBatch(current, pages, 0);
+  assert.equal(current.batches[0].chargedRetry, chargedRetry);
+  assert.equal(current.batches[0].retry, 1);
+  assert.notEqual(current.batches[0].operationId, paid);
+  assert.equal(await verifyTextBatchState(current, pages), true);
+});
+
 test("capture-only preparation failure cannot replace an uncertain child", async () => {
   let current = await create();
   const previous = current.batches[0].operationId;

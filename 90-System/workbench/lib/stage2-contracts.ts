@@ -225,27 +225,13 @@ export const failedTextBatchRetryQuoteSchema = z
     intakeId: uuid,
     revision: uuid,
     eligible: z.boolean(),
-    requiresNewCharge: z.boolean(),
     captureRecoverable: z.boolean(),
+    resumeKind: z.enum(["capture", "settled", "not_sent"]).nullable(),
     batchIndex: z.number().int().min(0).max(4999).nullable(),
     failedOperationId: uuid.nullable(),
     failedAttemptId: uuid.nullable(),
     parentOperationId: uuid.nullable(),
     fingerprint: sha256.nullable(),
-    purpose: z.literal("upload"),
-    currency: z.literal("CNY"),
-    maxDailyCostMicros: z.literal(10_000_000),
-    maxMonthlyCostMicros: z.literal(100_000_000),
-    maxOutputTokens: z.number().int().min(1).max(8192),
-    previousChargedMicros: z.number().int().min(0).max(100_000_000).nullable(),
-    remaining: z
-      .object({
-        day: z.string().min(1).max(32),
-        dailyCostMicros: z.number().int().min(0).max(10_000_000),
-        monthlyCostMicros: z.number().int().min(0).max(100_000_000),
-      })
-      .strict()
-      .nullable(),
     failurePhase: z.literal("response_validation").nullable(),
     validationStage: z
       .enum([
@@ -265,12 +251,7 @@ export const failedTextBatchRetryQuoteSchema = z
     contentChars: z.number().int().min(0).max(1_000_000).nullable(),
     completionTokens: z.number().int().min(0).max(1_000_000).nullable(),
     refusal: z
-      .enum([
-        "not_eligible",
-        "running",
-        "unknown_billing",
-        "capture_missing",
-      ])
+      .enum(["not_eligible", "running", "unknown_billing"])
       .nullable(),
   })
   .strict();
@@ -943,11 +924,9 @@ export const enqueueIntakeSchema = intakeOperationSchema
 export const retryFailedTextBatchSchema = intakeOperationSchema
   .extend({
     failedOperationId: uuid,
-    failedAttemptId: uuid,
+    failedAttemptId: uuid.nullable(),
     batchIndex: z.number().int().min(0).max(4999),
     fingerprint: sha256,
-    acceptNewCharge: z.literal(true),
-    acknowledgedUnrefunded: z.literal(true),
   })
   .strict();
 export const adminAssignmentSchema = operationSchema

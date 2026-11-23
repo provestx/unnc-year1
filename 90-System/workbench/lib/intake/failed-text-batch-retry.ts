@@ -23,12 +23,11 @@ export type FailedTextBatchFinishReason = (typeof finishReasons)[number];
 export type FailedTextBatchExecution = {
   state?: string;
   receipt?: unknown;
-    result?: {
-      billing?: string;
-      code?: string;
-      chargedCostMicros?: number;
-      usage?: { completionTokens?: number | null };
-    };
+  result?: {
+    billing?: string;
+    code?: string;
+    usage?: { completionTokens?: number | null };
+  };
   failurePhase?: string;
   failureDiagnostic?: {
     validationStage?: string;
@@ -81,14 +80,15 @@ export async function failedTextBatchRetryFingerprint(input: {
   parentOperationId: string;
   batchIndex: number;
   failedOperationId: string;
-  failedAttemptId: string;
+  failedAttemptId: string | null;
   sourceHash: string;
   planHash: string;
   originalSha256: string;
   grantRevision: string;
+  resumeKind: "capture" | "settled" | "not_sent";
 }): Promise<string> {
   return requestHash({
-    namespace: "unnc-text-batch-settled-validation-quote-v1",
+    namespace: "unnc-text-batch-explicit-retry-quote-v1",
     ...input,
   });
 }
@@ -104,40 +104,38 @@ export function safeFinishReason(
   return null;
 }
 
-export function formatMicrosYuan(micros: number): string {
-  if (!Number.isSafeInteger(micros) || micros < 0) return "未知";
-  return `¥${(micros / 1_000_000).toFixed(2)}`;
+export function failedTextBatchRetryVisible(item: { state: string }): boolean {
+  return item.state === "failed" || item.state === "unknown";
 }
 
 export function failedTextBatchRetryCopy(
   quote: z.infer<typeof failedTextBatchRetryQuoteSchema>,
 ) {
-  const daily =
-    quote.remaining?.dailyCostMicros ?? quote.maxDailyCostMicros;
-  const monthly =
-    quote.remaining?.monthlyCostMicros ?? quote.maxMonthlyCostMicros;
   return {
     title: "只重做失败的这一批",
-    unrefunded: "上一笔已结算费用不会退回。",
     newCharge: quote.captureRecoverable
       ? "将尝试恢复已保存结果，不会新增模型调用。"
-      : "确认后才会新增一次模型调用和费用预占。取消或关闭则不会新发。",
-    dailyCap: `当日剩余额度上限 ${daily} micros（${formatMicrosYuan(daily)}）`,
-    monthlyCap: `本月剩余额度上限 ${monthly} micros（${formatMicrosYuan(monthly)}）`,
-    previousCharge:
-      quote.previousChargedMicros === null
-        ? "上次已结算金额未知。"
-        : `上次已结算 ${quote.previousChargedMicros} micros（${formatMicrosYuan(quote.previousChargedMicros)}）。`,
-    outputCap: `文字批输出上限 ${quote.maxOutputTokens} token。低于该上限不能排除 length 截断。`,
+      : quote.resumeKind === "not_sent"
+        ? "上次没有发出。确认后只换这一批的新发送身份再试。取消则不发送。"
+        : "确认后才会为这一批创建新的发送身份并继续整理。取消或关闭则不会新发。",
     syntax:
       quote.reason === null
         ? "无法从已保存记录还原具体语法位置。"
         : `已保存的结构类别是 ${quote.reason}。这不能证明历史响应含有未转义换行。`,
     confirm: quote.captureRecoverable
       ? "确认恢复这一批"
-      : "确认新增费用并重做这一批",
+      : "确认只重做这一批",
     cancel: "取消",
   };
+}
+
+export function failedTextBatchRetryDialogEvent(
+  event: "confirm" | "cancel",
+  quote: z.infer<typeof failedTextBatchRetryQuoteSchema>,
+  operationId: string,
+): z.infer<typeof retryFailedTextBatchSchema> | null {
+  if (event === "cancel") return null;
+  return buildFailedTextBatchRetryConfirm(quote, operationId);
 }
 
 export function buildFailedTextBatchRetryConfirm(
@@ -147,7 +145,6 @@ export function buildFailedTextBatchRetryConfirm(
   if (
     !quote.eligible ||
     quote.failedOperationId === null ||
-    quote.failedAttemptId === null ||
     quote.batchIndex === null ||
     quote.fingerprint === null
   )
@@ -161,7 +158,5 @@ export function buildFailedTextBatchRetryConfirm(
     failedAttemptId: quote.failedAttemptId,
     batchIndex: quote.batchIndex,
     fingerprint: quote.fingerprint,
-    acceptNewCharge: true,
-    acknowledgedUnrefunded: true,
   };
 }

@@ -14,7 +14,7 @@ const OLD_ATTEMPT = "ae5ab8fd-842d-44ce-806a-8a80924fee54";
 async function setup(t, runtime) {
   const api = await stage2Api(t, {
     additionalExports:
-      'export {IntakeRepository} from "./cloud/intake/repository.ts";export {IntakeService} from "./cloud/intake/service.ts";export {IntakeError} from "./lib/intake/errors.ts";export {draftValidator} from "./lib/intake/validation.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export * from "./cloud/intake/automatic-processing.ts";export * from "./cloud/access/automatic-intake-authority.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";export {createTextBatchState} from "./cloud/intake/batch-state.ts";export {failedTextBatchRetryQuoteSchema,retryFailedTextBatchSchema} from "./lib/stage2-contracts.ts";export {buildFailedTextBatchRetryConfirm,failedTextBatchRetryCopy} from "./lib/intake/failed-text-batch-retry.ts";export {D1DailyUsage} from "./cloud/intake/daily-usage.ts";',
+      'export {IntakeRepository} from "./cloud/intake/repository.ts";export {IntakeService} from "./cloud/intake/service.ts";export {IntakeError,ModelNotSentError} from "./lib/intake/errors.ts";export {draftValidator} from "./lib/intake/validation.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export * from "./cloud/intake/automatic-processing.ts";export * from "./cloud/access/automatic-intake-authority.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";export {createTextBatchState} from "./cloud/intake/batch-state.ts";export {failedTextBatchRetryQuoteSchema,retryFailedTextBatchSchema} from "./lib/stage2-contracts.ts";export {buildFailedTextBatchRetryConfirm,failedTextBatchRetryCopy} from "./lib/intake/failed-text-batch-retry.ts";',
   });
   const f = await runtimeFixture(t, {
     api,
@@ -42,6 +42,39 @@ async function setup(t, runtime) {
         await run(statement);
       api.bindAccountLifecycle(DB, []);
       api.bindSiteMaintenance(DB);
+      const usageSql = fs
+        .readFileSync(
+          path.resolve(
+            import.meta.dirname,
+            "../cloud/migrations/0012-ai-daily-usage.sql",
+          ),
+          "utf8",
+        )
+        .replace(/^--.*$/gm, "")
+        .replace(
+          "CREATE TABLE ai_daily_usage",
+          "CREATE TABLE IF NOT EXISTS ai_daily_usage",
+        );
+      for (const statement of usageSql
+        .split(";")
+        .map((part) => part.trim())
+        .filter(Boolean))
+        await run(
+          statement.replace("CREATE INDEX ", "CREATE INDEX IF NOT EXISTS "),
+        );
+      await run(
+        "INSERT OR IGNORE INTO workbench_snapshot(id,payload) VALUES(?,?)",
+        "stage2-budget:platform-ai-budget",
+        JSON.stringify({
+          schemaVersion: "platform-ai-budget-v2",
+          policyHash: "a".repeat(64),
+          revision: 0,
+          reservations: [],
+        }),
+      );
+      await run(
+        "CREATE TABLE IF NOT EXISTS material_model_calls(attempt_id TEXT PRIMARY KEY,intake_id TEXT NOT NULL,state TEXT NOT NULL,payload TEXT NOT NULL)",
+      );
     },
     extendModules(ports, options, { DB }) {
       return api.createStage2Modules(DB, ports, {
@@ -148,7 +181,6 @@ async function seedFourTextBatches(f) {
   textBatches.batches[1].outputHash = "b".repeat(64);
   record.pages = pages;
   record.textBatches = textBatches;
-  delete record.largePdfPreparation;
   delete record.visualPreparation;
   delete record.textParse;
   delete record.draft;
@@ -194,14 +226,34 @@ async function seedFourTextBatches(f) {
   };
 }
 
+function beijingDay() {
+  return new Date()
+    .toLocaleString("sv-SE", { timeZone: "Asia/Shanghai" })
+    .slice(0, 10);
+}
+
+async function putSettledCharge(f, attemptId, charged = 99978) {
+  await f.run(
+    "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,charged_cost_micros,state) VALUES(?,?,?,?,?,0,?,?, 'settled')",
+    attemptId,
+    beijingDay(),
+    `native:${ALICE}`,
+    "upload",
+    "d".repeat(64),
+    Math.max(charged, 1_000_000),
+    charged,
+  );
+}
+
 async function putSettledValidation(f, operationId, extra = {}) {
+  const attemptId = extra.attemptId ?? OLD_ATTEMPT;
   await f.run(
     "INSERT INTO workbench_snapshot(id,payload) VALUES(?,?)",
     `stage2-budget:execution.${ALICE}.${operationId}`,
     JSON.stringify({
       requestHash: "d".repeat(64),
       actorHash: "e".repeat(64),
-      attemptId: extra.attemptId ?? OLD_ATTEMPT,
+      attemptId,
       state: extra.state ?? "unknown",
       failurePhase: extra.failurePhase ?? "response_validation",
       failureDiagnostic: {
@@ -212,12 +264,14 @@ async function putSettledValidation(f, operationId, extra = {}) {
         outcome: "failed",
         code: extra.code ?? "UNSAFE_OUTPUT",
         billing: extra.billing ?? "reported",
-        usage: { completionTokens: 1352 },
-        chargedCostMicros: 99978,
+        usage: extra.billing === "not_sent" ? null : { completionTokens: 1352 },
+        providerRequestId: null,
       },
       ...(extra.receipt ? { receipt: extra.receipt } : {}),
     }),
   );
+  if ((extra.billing ?? "reported") === "reported" && extra.charge !== false)
+    await putSettledCharge(f, attemptId, extra.charged ?? 99978);
 }
 
 function serviceWith(f, provider, now = () => new Date()) {
@@ -274,18 +328,33 @@ for (const runtime of ["SQLite", "D1"]) {
       seeded.uploaded.intakeId,
     );
     assert.equal(quote.eligible, true);
-    assert.equal(quote.requiresNewCharge, true);
     assert.equal(quote.captureRecoverable, false);
+    assert.equal(quote.resumeKind, "settled");
     assert.equal(quote.batchIndex, 2);
     assert.equal(quote.failedOperationId, seeded.b2);
     assert.equal(quote.failedAttemptId, OLD_ATTEMPT);
-    assert.equal(quote.previousChargedMicros, 99978);
     assert.equal(quote.reason, "json_structure");
+    const snapshot = JSON.parse(
+      (
+        await f.DB.prepare(
+          "SELECT payload FROM workbench_snapshot WHERE id=?",
+        )
+          .bind(`stage2-budget:execution.${ALICE}.${seeded.b2}`)
+          .first()
+      ).payload,
+    );
+    assert.equal(snapshot.result.chargedCostMicros, undefined);
     const copy = f.api.failedTextBatchRetryCopy(quote);
-    assert.equal(copy.unrefunded.includes("不会退回"), true);
-    assert.equal(copy.newCharge.includes("确认后才会新增"), true);
+    assert.equal(copy.newCharge.includes("确认后才会为这一批"), true);
     assert.equal(copy.syntax.includes("未转义换行"), true);
-    assert.equal(copy.confirm, "确认新增费用并重做这一批");
+    assert.equal(copy.confirm, "确认只重做这一批");
+    const posted = f.api.buildFailedTextBatchRetryConfirm(
+      quote,
+      "33333333-3333-4333-8333-333333333333",
+    );
+    assert.equal(posted.failedOperationId, seeded.b2);
+    assert.equal(posted.fingerprint, quote.fingerprint);
+    assert.equal("reservedCostMicros" in posted, false);
     assert.deepEqual(classifiedSafe(before), {
       b0: seeded.b0,
       b1: seeded.b1,
@@ -322,37 +391,35 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(saved.textBatches.batches[2].state, "pending");
   });
 
-  test(`${runtime} one confirm replaces only b2, preserves b0/b1, then runner sends the new child once and leaves b3 pending until success`, async (t) => {
+  test(`${runtime} one confirm replaces only b2, preserves b0/b1, then runner completes b2 and b3`, async (t) => {
     const f = await setup(t, runtime);
     const seeded = await seedFourTextBatches(f);
     await putSettledValidation(f, seeded.b2);
-    let offset = 0;
     const classified = [];
-    const service = serviceWith(
-      f,
-      {
-        provider: "deepseek",
-        mode: "synthetic",
-        async classify(input) {
-          classified.push({
-            index: input.textBatch.index,
-            operationId: input.operationId,
-          });
-          assert.notEqual(input.operationId, seeded.b2);
-          assert.notEqual(input.operationId, seeded.b0);
-          assert.notEqual(input.operationId, seeded.b1);
+    const service = serviceWith(f, {
+      provider: "deepseek",
+      mode: "synthetic",
+      async classify(input) {
+        classified.push({
+          index: input.textBatch.index,
+          operationId: input.operationId,
+        });
+        assert.notEqual(input.operationId, seeded.b2);
+        assert.notEqual(input.operationId, seeded.b0);
+        assert.notEqual(input.operationId, seeded.b1);
+        assert.notEqual(input.operationId, OLD_B2);
+        assert.notEqual(input.operationId, OLD_ATTEMPT);
+        if (input.textBatch.index === 2) {
           assert.notEqual(input.operationId, seeded.b3);
-          assert.notEqual(input.operationId, OLD_B2);
-          assert.notEqual(input.operationId, OLD_ATTEMPT);
-          offset = 210_000;
           return draftOf("page-3-source");
-        },
-        async recoverCaptured() {
-          throw new Error("no capture for the failed child");
-        },
+        }
+        assert.equal(input.operationId, seeded.b3);
+        return draftOf("page-4-source", 4);
       },
-      () => new Date(Date.now() + offset),
-    );
+      async recoverCaptured() {
+        throw new Error("no capture for the failed child");
+      },
+    });
     const before = await f.repository.load(seeded.uploaded.intakeId);
     const quote = await service.failedTextBatchRetryQuote(
       actor(before),
@@ -385,18 +452,26 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(queued.textBatches.batches[1].operationId, seeded.b1);
     assert.equal(queued.textBatches.batches[3].operationId, seeded.b3);
     assert.equal(queued.textBatches.batches[3].state, "pending");
+    assert.deepEqual(
+      queued.largePdfPreparation ?? null,
+      before.largePdfPreparation ?? null,
+    );
     await f.api.runAutomaticUploads(f.repository, service, false, false, {
       ownerId: ALICE,
       intakeId: seeded.uploaded.intakeId,
     });
-    assert.equal(classified.length, 1);
+    assert.equal(classified.length, 2);
     assert.equal(classified[0].index, 2);
     assert.equal(classified[0].operationId, replaced);
+    assert.equal(classified[1].index, 3);
+    assert.equal(classified[1].operationId, seeded.b3);
     const saved = await loadPayload(f, seeded.uploaded.intakeId);
     assert.equal(saved.textBatches.batches[2].state, "complete");
     assert.equal(saved.textBatches.batches[2].operationId, replaced);
-    assert.equal(saved.textBatches.batches[3].state, "pending");
+    assert.equal(saved.textBatches.batches[3].state, "complete");
     assert.equal(saved.textBatches.batches[3].operationId, seeded.b3);
+    assert.equal(saved.textBatches.batches[0].operationId, seeded.b0);
+    assert.equal(saved.textBatches.batches[1].operationId, seeded.b1);
     const oldSnapshot = JSON.parse(
       (
         await f.DB.prepare(
@@ -553,7 +628,7 @@ for (const runtime of ["SQLite", "D1"]) {
       seeded.uploaded.intakeId,
     );
     assert.equal(quote.captureRecoverable, true);
-    assert.equal(quote.requiresNewCharge, false);
+    assert.equal(quote.resumeKind, "capture");
     await confirmOnce(f, service, actor(before), quote, crypto.randomUUID());
     assert.deepEqual(classified, []);
     assert.deepEqual(recovered, [seeded.b2]);
@@ -608,6 +683,229 @@ for (const runtime of ["SQLite", "D1"]) {
       intakeId: seeded.uploaded.intakeId,
     });
     assert.equal(classified.length, 1);
+  });
+
+  test(`${runtime} exhausted in-site amount ledger does not block the explicit retry`, async (t) => {
+    const f = await setup(t, runtime);
+    const seeded = await seedFourTextBatches(f);
+    await putSettledValidation(f, seeded.b2);
+    await putSettledCharge(f, crypto.randomUUID(), 10_000_000);
+    const classified = [];
+    const service = serviceWith(f, {
+      provider: "deepseek",
+      mode: "synthetic",
+      async classify(input) {
+        classified.push(input.operationId);
+        return draftOf(
+          `page-${input.textBatch.index + 1}-source`,
+          input.textBatch.index + 1,
+        );
+      },
+    });
+    const before = await f.repository.load(seeded.uploaded.intakeId);
+    const quote = await service.failedTextBatchRetryQuote(
+      actor(before),
+      seeded.uploaded.intakeId,
+    );
+    assert.equal(quote.eligible, true);
+    await confirmOnce(f, service, actor(before), quote, crypto.randomUUID());
+    await f.api.runAutomaticUploads(f.repository, service, false, false, {
+      ownerId: ALICE,
+      intakeId: seeded.uploaded.intakeId,
+    });
+    assert.equal(classified.includes(seeded.b2), false);
+    assert.equal(classified.length >= 1, true);
+  });
+
+  test(`${runtime} CAS conflict rolls back the grant and the same confirm identity can continue`, async (t) => {
+    const f = await setup(t, runtime);
+    const seeded = await seedFourTextBatches(f);
+    await putSettledValidation(f, seeded.b2);
+    const service = serviceWith(f, {
+      provider: "deepseek",
+      mode: "synthetic",
+      async classify() {
+        throw new Error("conflict path must not send");
+      },
+    });
+    const before = await f.repository.load(seeded.uploaded.intakeId);
+    const quote = await service.failedTextBatchRetryQuote(
+      actor(before),
+      seeded.uploaded.intakeId,
+    );
+    const operationId = crypto.randomUUID();
+    const original = f.repository.change.bind(f.repository);
+    let first = true;
+    f.repository.change = async (...args) => {
+      if (first) {
+        first = false;
+        const latest = await f.repository.load(seeded.uploaded.intakeId);
+        latest.status.revision = crypto.randomUUID();
+        await f.persist(latest);
+      }
+      return original(...args);
+    };
+    await assert.rejects(
+      () => confirmOnce(f, service, actor(before), quote, operationId),
+      (error) =>
+        error.code === "REVISION_CONFLICT" || error.code === "UNAVAILABLE",
+    );
+    const grantId = `stage2-budget:text-batch-retry-dispatch.${ALICE}.${OLD_ATTEMPT}`;
+    assert.equal(
+      await f.DB.prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+        .bind(grantId)
+        .first(),
+      null,
+    );
+    f.repository.change = original;
+    const ready = await f.repository.load(seeded.uploaded.intakeId);
+    ready.status.revision = before.status.revision;
+    await f.persist(ready);
+    const again = await service.failedTextBatchRetryQuote(
+      actor(ready),
+      seeded.uploaded.intakeId,
+    );
+    const resumed = await confirmOnce(
+      f,
+      service,
+      actor(ready),
+      again,
+      operationId,
+    );
+    assert.equal(resumed.modelJob.state, "queued");
+  });
+
+  test(`${runtime} put/commit conflict on a competing revision does not dispatch and a later confirm still works`, async (t) => {
+    const f = await setup(t, runtime);
+    const seeded = await seedFourTextBatches(f);
+    await putSettledValidation(f, seeded.b2);
+    const service = serviceWith(f, {
+      provider: "deepseek",
+      mode: "synthetic",
+      async classify() {
+        throw new Error("put conflict must not send");
+      },
+    });
+    const before = await f.repository.load(seeded.uploaded.intakeId);
+    const quote = await service.failedTextBatchRetryQuote(
+      actor(before),
+      seeded.uploaded.intakeId,
+    );
+    const original = f.repository.change.bind(f.repository);
+    f.repository.change = async () => false;
+    await assert.rejects(
+      () =>
+        confirmOnce(
+          f,
+          service,
+          actor(before),
+          quote,
+          crypto.randomUUID(),
+        ),
+      (error) => error.code === "REVISION_CONFLICT",
+    );
+    f.repository.change = original;
+    const grantId = `stage2-budget:text-batch-retry-dispatch.${ALICE}.${OLD_ATTEMPT}`;
+    assert.equal(
+      await f.DB.prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+        .bind(grantId)
+        .first(),
+      null,
+    );
+    const resumed = await confirmOnce(
+      f,
+      service,
+      actor(before),
+      quote,
+      crypto.randomUUID(),
+    );
+    assert.notEqual(resumed.revision, before.status.revision);
+    // Cross-isolate duplicates rely on the same D1 INSERT WHERE NOT EXISTS in
+    // the CAS batch; this isolate gate is covered by the concurrent confirm test.
+  });
+
+  test(`${runtime} provider quota not_sent can be explicitly resumed without resending the same child`, async (t) => {
+    const f = await setup(t, runtime);
+    const seeded = await seedFourTextBatches(f);
+    await putSettledValidation(f, seeded.b2);
+    let offset = 0;
+    const classified = [];
+    const service = serviceWith(
+      f,
+      {
+        provider: "deepseek",
+        mode: "synthetic",
+        async classify(input) {
+          classified.push(input.operationId);
+          throw new f.api.ModelNotSentError("USAGE_LIMIT", 429, true);
+        },
+      },
+      () => new Date(Date.now() + offset),
+    );
+    const before = await f.repository.load(seeded.uploaded.intakeId);
+    const quote = await service.failedTextBatchRetryQuote(
+      actor(before),
+      seeded.uploaded.intakeId,
+    );
+    await confirmOnce(f, service, actor(before), quote, crypto.randomUUID());
+    const minted = await loadPayload(f, seeded.uploaded.intakeId);
+    const paidChild = minted.textBatches.batches[2].operationId;
+    await f.api.runAutomaticUploads(f.repository, service, false, false, {
+      ownerId: ALICE,
+      intakeId: seeded.uploaded.intakeId,
+    });
+    offset = 210_000;
+    const refused = await loadPayload(f, seeded.uploaded.intakeId);
+    refused.status.modelJob.state = "failed";
+    refused.autoProcess.state = "failed";
+    refused.workDeadline = null;
+    await f.persist(refused);
+    await f.run(
+      "INSERT INTO workbench_snapshot(id,payload) VALUES(?,?)",
+      `stage2-budget:execution.${ALICE}.${paidChild}`,
+      JSON.stringify({
+        attemptId: crypto.randomUUID(),
+        state: "not_sent",
+        result: { billing: "not_sent", code: "UNAVAILABLE", usage: null },
+      }),
+    );
+    const zeroQuote = await service.failedTextBatchRetryQuote(
+      actor(await f.repository.load(seeded.uploaded.intakeId)),
+      seeded.uploaded.intakeId,
+    );
+    assert.equal(zeroQuote.eligible, true);
+    assert.equal(zeroQuote.resumeKind, "not_sent");
+    const zeroCopy = f.api.failedTextBatchRetryCopy(zeroQuote);
+    assert.equal(zeroCopy.newCharge.includes("没有发出"), true);
+    const afterZero = await confirmOnce(
+      f,
+      service,
+      actor(await f.repository.load(seeded.uploaded.intakeId)),
+      zeroQuote,
+      crypto.randomUUID(),
+    );
+    const replaced = await loadPayload(f, seeded.uploaded.intakeId);
+    assert.notEqual(replaced.textBatches.batches[2].operationId, paidChild);
+    assert.equal(replaced.textBatches.batches[2].chargedRetry, 1);
+    assert.equal(classified.includes(paidChild), true);
+    assert.equal(
+      classified.includes(replaced.textBatches.batches[2].operationId),
+      false,
+    );
+    assert.equal(afterZero.modelJob.state, "queued");
+    offset = 0;
+    await f.api.runAutomaticUploads(f.repository, service, false, false, {
+      ownerId: ALICE,
+      intakeId: seeded.uploaded.intakeId,
+    });
+    assert.equal(
+      classified.filter((id) => id === paidChild).length,
+      1,
+    );
+    assert.equal(
+      classified.includes(replaced.textBatches.batches[2].operationId),
+      true,
+    );
   });
 }
 

@@ -163,6 +163,7 @@ export async function verifyTextBatchState(
               namespace: "unnc-text-batch-settled-validation-retry-v1",
               base,
               chargedRetry,
+              ...(retry > 0 ? { notSentResume: retry } : {}),
             })
           : retry === 0
             ? base
@@ -288,11 +289,15 @@ export async function resumeNotSentTextBatch(
   await resolveTextBatch(state, pages, index, false);
   const batch = state.batches[index];
   const retry = batch.retry ?? 0;
+  const chargedRetry = batch.chargedRetry ?? 0;
   if (
     batch.state !== "pending" ||
     !Number.isSafeInteger(retry) ||
     retry < 0 ||
-    retry >= TEXT_NOT_SENT_RETRY_CAP
+    retry >= TEXT_NOT_SENT_RETRY_CAP ||
+    !Number.isSafeInteger(chargedRetry) ||
+    chargedRetry < 0 ||
+    chargedRetry > TEXT_SETTLED_VALIDATION_RETRY_CAP
   )
     reject();
   const rebuilt = await createTextBatchState({
@@ -314,10 +319,18 @@ export async function resumeNotSentTextBatch(
   next.batches[index] = {
     ...batch,
     retry: nextRetry,
-    operationId: await replacementOperationId(
-      rebuilt.batches[index].operationId,
-      nextRetry,
-    ),
+    operationId:
+      chargedRetry > 0
+        ? await childId({
+            namespace: "unnc-text-batch-settled-validation-retry-v1",
+            base: rebuilt.batches[index].operationId,
+            chargedRetry,
+            notSentResume: nextRetry,
+          })
+        : await replacementOperationId(
+            rebuilt.batches[index].operationId,
+            nextRetry,
+          ),
   };
   if (!(await verifyTextBatchState(next, pages))) reject();
   return next;
@@ -369,6 +382,7 @@ export async function resumeSettledValidationTextBatch(
       chargedRetry: nextCharged,
     }),
   };
+  delete next.batches[index].retry;
   delete next.batches[index].outputHash;
   if (!(await verifyTextBatchState(next, pages))) reject();
   return next;

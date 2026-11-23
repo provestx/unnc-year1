@@ -88,9 +88,6 @@ import {
 } from "./batch-state";
 import { runTextBatchStep } from "./text-batch-runner";
 import { automaticDispatchWindowOpen } from "./automatic-runner-lease";
-import { D1DailyUsage } from "./daily-usage";
-import { APPROVED_PLATFORM_AI_LIMITS } from "./budget";
-import { DEEPSEEK_REQUEST_LIMITS } from "./deepseek";
 import {
   failedTextBatchRetryFingerprint,
   recoverableCaptureExecution,
@@ -1269,27 +1266,20 @@ export class IntakeService implements IntakePort {
   private emptyFailedTextBatchQuote(
     intakeId: string,
     revision: string,
-    refusal: "not_eligible" | "running" | "unknown_billing" | "capture_missing",
+    refusal: "not_eligible" | "running" | "unknown_billing",
   ) {
     return failedTextBatchRetryQuoteSchema.parse({
       contractVersion: CONTRACT_VERSION,
       intakeId,
       revision,
       eligible: false,
-      requiresNewCharge: false,
       captureRecoverable: false,
+      resumeKind: null,
       batchIndex: null,
       failedOperationId: null,
       failedAttemptId: null,
       parentOperationId: null,
       fingerprint: null,
-      purpose: "upload",
-      currency: "CNY",
-      maxDailyCostMicros: APPROVED_PLATFORM_AI_LIMITS.maxDailyCostMicros,
-      maxMonthlyCostMicros: APPROVED_PLATFORM_AI_LIMITS.maxTotalCostMicros,
-      maxOutputTokens: DEEPSEEK_REQUEST_LIMITS.outputTokens,
-      previousChargedMicros: null,
-      remaining: null,
       failurePhase: null,
       validationStage: null,
       reason: null,
@@ -1310,21 +1300,6 @@ export class IntakeService implements IntakePort {
     if (!row?.payload) return null;
     try {
       return JSON.parse(row.payload) as FailedTextBatchExecution;
-    } catch {
-      return null;
-    }
-  }
-  private async remainingUploadBudget(owner: string) {
-    try {
-      const remaining = await new D1DailyUsage(
-        this.options.repository.db,
-      ).remaining(`native:${owner}`);
-      return {
-        day: remaining.day,
-        dailyCostMicros: remaining.dailyCostMicros,
-        monthlyCostMicros:
-          remaining.monthlyCostMicros ?? remaining.totalCostMicros,
-      };
     } catch {
       return null;
     }
@@ -1377,9 +1352,27 @@ export class IntakeService implements IntakePort {
     const execution = await this.readTextChildExecution(owner, batch.operationId);
     if (unknownBillingExecution(execution))
       return { owner, record, refusal: "unknown_billing" as const };
-    if (!settledValidationExecution(execution))
+    const proof = await this.textChildProof(owner, batch.operationId);
+    const chargedRetry = batch.chargedRetry ?? 0;
+    if (chargedRetry >= 10 && !recoverableCaptureExecution(execution))
       return { owner, record, refusal: "not_eligible" as const };
-    const captureRecoverable = recoverableCaptureExecution(execution);
+    const resumeNotSent =
+      chargedRetry > 0 &&
+      chargedRetry <= 10 &&
+      batch.state === "pending" &&
+      ["failed", "unknown"].includes(job.state) &&
+      (proof === "not_sent" || !execution);
+    const resumeSettled =
+      settledValidationExecution(execution) && chargedRetry < 10;
+    if (!resumeSettled && !resumeNotSent)
+      return { owner, record, refusal: "not_eligible" as const };
+    const captureRecoverable =
+      resumeSettled && recoverableCaptureExecution(execution);
+    const resumeKind = captureRecoverable
+      ? ("capture" as const)
+      : resumeNotSent
+        ? ("not_sent" as const)
+        : ("settled" as const);
     const fingerprint = await failedTextBatchRetryFingerprint({
       ownerId: owner,
       intakeId,
@@ -1387,11 +1380,12 @@ export class IntakeService implements IntakePort {
       parentOperationId: job.operationId,
       batchIndex: index,
       failedOperationId: batch.operationId,
-      failedAttemptId: execution.attemptId,
+      failedAttemptId: execution?.attemptId ?? null,
       sourceHash: plan.sourceHash,
       planHash: plan.planHash,
       originalSha256: record.original.serverSha256,
       grantRevision: intent.grantRevision,
+      resumeKind,
     });
     return {
       owner,
@@ -1403,8 +1397,8 @@ export class IntakeService implements IntakePort {
       batch,
       execution,
       captureRecoverable,
+      resumeKind,
       fingerprint,
-      remaining: await this.remainingUploadBudget(owner),
     };
   }
   async failedTextBatchRetryQuote(
@@ -1421,29 +1415,22 @@ export class IntakeService implements IntakePort {
         inspected.record.status.revision,
         inspected.refusal,
       );
-    const charged = inspected.execution.result?.chargedCostMicros;
-    const completion = inspected.execution.result?.usage?.completionTokens;
-    const diagnostic = inspected.execution.failureDiagnostic;
+    const completion = inspected.execution?.result?.usage?.completionTokens;
+    const diagnostic = inspected.execution?.failureDiagnostic;
     return failedTextBatchRetryQuoteSchema.parse({
       contractVersion: CONTRACT_VERSION,
       intakeId,
       revision: inspected.record.status.revision,
       eligible: true,
-      requiresNewCharge: !inspected.captureRecoverable,
       captureRecoverable: inspected.captureRecoverable,
+      resumeKind: inspected.resumeKind,
       batchIndex: inspected.index,
       failedOperationId: inspected.batch.operationId,
-      failedAttemptId: inspected.execution.attemptId,
+      failedAttemptId: inspected.execution?.attemptId ?? null,
       parentOperationId: inspected.job.operationId,
       fingerprint: inspected.fingerprint,
-      purpose: "upload",
-      currency: "CNY",
-      maxDailyCostMicros: APPROVED_PLATFORM_AI_LIMITS.maxDailyCostMicros,
-      maxMonthlyCostMicros: APPROVED_PLATFORM_AI_LIMITS.maxTotalCostMicros,
-      maxOutputTokens: DEEPSEEK_REQUEST_LIMITS.outputTokens,
-      previousChargedMicros: Number.isSafeInteger(charged) ? charged : null,
-      remaining: inspected.remaining,
-      failurePhase: "response_validation",
+      failurePhase:
+        inspected.resumeKind === "not_sent" ? null : "response_validation",
       validationStage: diagnostic?.validationStage ?? null,
       reason: diagnostic?.reason ?? null,
       finishReason: safeFinishReason(diagnostic?.finishReason),
@@ -1451,7 +1438,7 @@ export class IntakeService implements IntakePort {
         ? diagnostic!.contentChars
         : null,
       completionTokens: Number.isSafeInteger(completion) ? completion : null,
-      refusal: inspected.captureRecoverable ? null : "capture_missing",
+      refusal: null,
     });
   }
   async retryFailedTextBatch(
@@ -1460,7 +1447,7 @@ export class IntakeService implements IntakePort {
   ): Promise<IntakeStatus> {
     const input = retryFailedTextBatchSchema.parse(raw);
     const owner = account(principal, "own:uploads:write");
-    const gateKey = `${owner}:${input.failedAttemptId}`;
+    const gateKey = `${owner}:${input.failedAttemptId ?? input.failedOperationId}`;
     const previous = this.chargeRetryGates.get(gateKey) ?? Promise.resolve();
     const next = previous.then(
       () => this.commitFailedTextBatchRetry(principal, input),
@@ -1509,45 +1496,19 @@ export class IntakeService implements IntakePort {
       return this.replayConflict(principal, owner, route, input, hash);
     if (
       inspected.batch.operationId !== input.failedOperationId ||
-      inspected.execution.attemptId !== input.failedAttemptId ||
+      (inspected.execution?.attemptId ?? null) !== input.failedAttemptId ||
       inspected.index !== input.batchIndex ||
       inspected.fingerprint !== input.fingerprint
     )
       throw new IntakeError("INVALID_INPUT", 422);
-    if (!inspected.captureRecoverable && input.acceptNewCharge !== true)
-      throw new IntakeError("INVALID_INPUT", 422);
-    const grantId = `stage2-budget:text-batch-charge-grant.${owner}.${input.failedAttemptId}`;
+    const grantId = `stage2-budget:text-batch-retry-dispatch.${owner}.${input.failedAttemptId ?? input.failedOperationId}`;
     const grantPayload = JSON.stringify({
       confirmOperationId: input.operationId,
       failedOperationId: input.failedOperationId,
       failedAttemptId: input.failedAttemptId,
       intakeId: input.intakeId,
+      fingerprint: input.fingerprint,
     });
-    try {
-      await this.options.repository.db
-        .prepare(
-          "INSERT INTO workbench_snapshot(id,payload) SELECT ?,? WHERE NOT EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=?)",
-        )
-        .bind(grantId, grantPayload, grantId)
-        .run();
-    } catch {
-      /* A concurrent first writer keeps the existing grant. */
-    }
-    const grantRow = await this.options.repository.db
-      .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
-      .bind(grantId)
-      .first<{ payload: string }>();
-    let grantConfirm: string | undefined;
-    try {
-      grantConfirm = grantRow?.payload
-        ? (JSON.parse(grantRow.payload) as { confirmOperationId?: string })
-            .confirmOperationId
-        : undefined;
-    } catch {
-      grantConfirm = undefined;
-    }
-    if (grantConfirm !== input.operationId)
-      throw new IntakeError("REVISION_CONFLICT", 409);
     const original = await this.options.repository.original(
       inspected.record.original.originalId,
     );
@@ -1607,6 +1568,12 @@ export class IntakeService implements IntakePort {
           { kind: "complete", outputHash: await requestHash(draft) },
         )
       ).state;
+    } else if (inspected.resumeKind === "not_sent") {
+      next.textBatches = await resumeNotSentTextBatch(
+        inspected.plan,
+        inspected.record.pages,
+        inspected.index,
+      );
     } else {
       next.textBatches = await resumeSettledValidationTextBatch(
         inspected.plan,
@@ -1632,10 +1599,6 @@ export class IntakeService implements IntakePort {
     const checks = [
       ...((await this.options.confirmationIdentityChecks?.(principal)) ?? []),
       {
-        sql: "SELECT CASE WHEN EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND json_extract(payload,'$.confirmOperationId')=?) THEN 1 ELSE 0 END",
-        bindings: [grantId, input.operationId],
-      },
-      {
         sql: "SELECT CASE WHEN EXISTS(SELECT 1 FROM material_intake_operations WHERE actor_id=? AND route=? AND operation_id=? AND request_hash=? AND state='complete' AND intake_id=?) AND EXISTS(SELECT 1 FROM material_originals WHERE original_id=? AND owner_id=? AND intake_id=?) THEN 1 ELSE 0 END",
         bindings: [
           owner,
@@ -1655,6 +1618,17 @@ export class IntakeService implements IntakePort {
         next,
         this.op(owner, route, input.operationId, hash, next.status),
         checks,
+        undefined,
+        [
+          {
+            sql: "INSERT INTO workbench_snapshot(id,payload) SELECT ?,? WHERE NOT EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=?)",
+            bindings: [grantId, grantPayload, grantId],
+          },
+          {
+            sql: "SELECT CASE WHEN EXISTS(SELECT 1 FROM workbench_snapshot WHERE id=? AND json_extract(payload,'$.confirmOperationId')=? AND json_extract(payload,'$.fingerprint')=?) THEN 1 ELSE json('stage2-transaction-guard-failed') END AS stage2_guard",
+            bindings: [grantId, input.operationId, input.fingerprint],
+          },
+        ],
       ))
     )
       return this.replayConflict(principal, owner, route, input, hash);
