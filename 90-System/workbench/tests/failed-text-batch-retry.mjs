@@ -597,9 +597,37 @@ for (const runtime of ["SQLite", "D1"]) {
     record.autoProcess.errorCode = "IDEMPOTENCY_CONFLICT";
     record.autoProcess.lease = null;
     record.workDeadline = null;
+    record.draft = null;
+    record.status.draft = null;
+    record.largePdfPreparation = { state: "collecting", images: [] };
     await f.persist(record);
     assert.equal(f.api.completedTextBatchesNeedDraft(record), true);
     assert.equal(f.api.terminalAutomaticParseFailure(record), false);
+    assert.equal(
+      (await f.repository.automaticCandidates(new Date(), 24)).some(
+        (item) => item.status.intakeId === seeded.uploaded.intakeId,
+      ),
+      true,
+    );
+    assert.ok(
+      await f.DB.prepare(
+        `SELECT intake_id FROM material_intakes WHERE intake_id=? AND ${f.api.ASSEMBLE_COMPLETED_TEXT_BATCHES_SQL}`,
+      )
+        .bind(seeded.uploaded.intakeId)
+        .first(),
+    );
+    const dryRun = await f.api.runAutomaticUploads(
+      f.repository,
+      serviceWith(f, {
+        provider: "deepseek",
+        mode: "synthetic",
+        async classify() {
+          throw new Error("dryRun must not send");
+        },
+      }),
+      true,
+    );
+    assert.equal(dryRun.includes(seeded.uploaded.intakeId), true);
     const originalSha256 = record.original.serverSha256;
     for (const [index, operationId] of [
       seeded.b0,
@@ -677,6 +705,68 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(saved.textBatches.batches[3].operationId, seeded.b3);
     assert.equal(first.length + second.length > 0, true);
     assert.equal(third.length, 0);
+  });
+
+  test(`${runtime} enqueue resume-recognize of four complete batches queues without a new send`, async (t) => {
+    const f = await setup(t, runtime);
+    const seeded = await seedFourTextBatches(f);
+    const record = await f.repository.load(seeded.uploaded.intakeId);
+    record.textBatches = await f.api.resumeSettledValidationTextBatch(
+      record.textBatches,
+      record.pages,
+      2,
+    );
+    const charged = record.textBatches.batches[2].operationId;
+    for (const [index, excerpt] of [
+      "page-1-source",
+      "page-2-source",
+      "page-3-source",
+      "page-4-source",
+    ].entries()) {
+      record.textBatches.batches[index].state = "complete";
+      record.textBatches.batches[index].outputHash = await f.api.requestHash(
+        draftOf(excerpt, index + 1),
+      );
+    }
+    record.status.failure = {
+      code: "IDEMPOTENCY_CONFLICT",
+      retryable: false,
+    };
+    record.autoProcess.state = "failed";
+    record.autoProcess.errorCode = "IDEMPOTENCY_CONFLICT";
+    record.autoProcess.lease = null;
+    record.workDeadline = null;
+    record.draft = null;
+    record.largePdfPreparation = { state: "collecting", images: [] };
+    await f.persist(record);
+    const classified = [];
+    const service = serviceWith(f, {
+      provider: "deepseek",
+      mode: "synthetic",
+      async classify(input) {
+        classified.push(input.operationId);
+        throw new Error("enqueue must not send");
+      },
+      async recoverCaptured() {
+        throw new Error("enqueue itself must not recover");
+      },
+    });
+    const queued = await service.enqueue(actor(record), {
+      contractVersion: "unnc-stage2-v1",
+      operationId: crypto.randomUUID(),
+      intakeId: seeded.uploaded.intakeId,
+      expectedRevision: record.status.revision,
+      autoProcess: { courseId: COURSE_ID, generateExercises: true },
+    });
+    assert.equal(queued.modelJob.state, "queued");
+    assert.deepEqual(classified, []);
+    const saved = await loadPayload(f, seeded.uploaded.intakeId);
+    assert.equal(saved.textBatches.batches[0].operationId, seeded.b0);
+    assert.equal(saved.textBatches.batches[1].operationId, seeded.b1);
+    assert.equal(saved.textBatches.batches[2].operationId, charged);
+    assert.equal(saved.textBatches.batches[3].operationId, seeded.b3);
+    assert.equal(saved.autoProcess.state, "queued");
+    assert.equal(saved.draft, null);
   });
 
   test(`${runtime} concurrent confirms mint one child and send once`, async (t) => {
