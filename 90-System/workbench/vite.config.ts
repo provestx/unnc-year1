@@ -9,6 +9,7 @@ import { sites } from "./build/sites-vite-plugin";
 import { connectorPreview } from "./build/connector-preview-plugin.mjs";
 import fs from "node:fs";
 import { rangePdfAssetsPlugin } from "./build/range-pdf-assets-plugin.mjs";
+import { pdfjsCmapsPlugin } from "./build/pdfjs-cmaps-plugin.mjs";
 
 const cloudBuild = process.env.CLOUDFLARE_DEPLOY === "1";
 const cloudSettings =
@@ -82,6 +83,7 @@ export default defineConfig(async ({ command }) => {
         : {}),
     },
     plugins: [
+      pdfjsCmapsPlugin(),
       rangePdfAssetsPlugin(),
       localWorkbench(),
       quotesPlugin(),

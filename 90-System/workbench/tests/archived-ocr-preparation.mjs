@@ -865,3 +865,36 @@ test("multiple OCR batches retain completed captures and merge page-bound questi
   );
   f.db.db.close();
 });
+
+test("a reserved-window abort keeps unknown and does not mint not_sent retry", async () => {
+  const f = await fixture(),
+    actor = principal();
+  const start = await f.service.start(actor, f.versionId, id(10));
+  await f.service.stagePage(actor, start.revisionId, 1, png);
+  await f.service.stagePage(actor, start.revisionId, 2, png);
+  const provider = {
+    provider: "openai",
+    mode: "synthetic",
+    async classify() {
+      await new Promise(() => {});
+    },
+  };
+  const runner = new ArchivedOcrRunner({
+    db: f.db,
+    storage: f.storage,
+    provider,
+    validator: draftValidator,
+    identityChecks: async () => [],
+    now: () => new Date("2026-10-12T12:00:00Z"),
+    timeoutMs: 40,
+  });
+  const unknown = await runner.step(actor, start.revisionId);
+  assert.equal(unknown.state, "unknown");
+  assert.equal(unknown.checkpoint.plan.batches[0].state, "unknown");
+  assert.equal(unknown.checkpoint.plan.batches[0].retry, undefined);
+  await assert.rejects(
+    runner.retryUnsent(actor, start.revisionId),
+    (error) => error.code === "REVISION_CONFLICT",
+  );
+  f.db.db.close();
+});
