@@ -13,6 +13,7 @@ import {
   recoverableSingleScan,
   restartableFailedAutomatic,
   terminalAutomaticParseFailure,
+  completedTextBatchesNeedDraft,
 } from "./automatic-processing";
 import {
   ARCHIVE_MIN_WORK_WINDOW_MS,
@@ -91,7 +92,11 @@ export async function runAutomaticUploads(
   const leases: AutomaticRunnerLease[] = [];
   for (const candidate of candidates) {
     if (candidate.status.state === "failed") continue;
-    if (candidate.autoProcess?.state === "failed") continue;
+    if (
+      candidate.autoProcess?.state === "failed" &&
+      !completedTextBatchesNeedDraft(candidate)
+    )
+      continue;
     if (restartableFailedAutomatic(candidate)) continue;
     if (terminalAutomaticParseFailure(candidate)) continue;
     if (!(await automaticTaskReady(repository.db, candidate.status.intakeId)))
@@ -360,7 +365,10 @@ async function runOneAutomaticUpload(
         break;
       const stage = parse
         ? "parse"
-        : job?.state === "queued" || resumableBatch || resumableSingle
+        : job?.state === "queued" ||
+            resumableBatch ||
+            resumableSingle ||
+            completedTextBatchesNeedDraft(record)
           ? "recognize"
           : job?.state === "complete"
             ? "archive"
@@ -463,7 +471,8 @@ async function runOneAutomaticUpload(
           );
         else if (
           currentRecord.textBatches &&
-          currentRecord.status.modelJob?.state === "queued"
+          (currentRecord.status.modelJob?.state === "queued" ||
+            completedTextBatchesNeedDraft(currentRecord))
         )
           await measureIntake("recognize_total", true, () =>
             service.continueAutomaticTextBatches(authority, currentRecord),

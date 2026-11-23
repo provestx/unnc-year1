@@ -92,6 +92,9 @@ import {
   failedTextBatchRetryFingerprint,
   recoverableCaptureExecution,
   safeFinishReason,
+  safeQuoteAttemptId,
+  safeQuoteReason,
+  safeQuoteValidationStage,
   settledValidationExecution,
   unknownBillingExecution,
   type FailedTextBatchExecution,
@@ -202,6 +205,7 @@ import {
   resetRestartableAutomaticParse,
   restartableFailedAutomatic,
   resumableFailedRecognize,
+  completedTextBatchesNeedDraft,
 } from "./automatic-processing";
 
 const MAX_BYTES = 20 * 1024 * 1024;
@@ -1326,8 +1330,7 @@ export class IntakeService implements IntakePort {
         intent?.lease,
         this.now(),
       ));
-    if (running)
-      return { owner, record, refusal: "running" as const };
+    if (running) return { owner, record, refusal: "running" as const };
     if (
       !intent ||
       intent.revokedAt ||
@@ -1349,7 +1352,10 @@ export class IntakeService implements IntakePort {
         record,
         refusal: "not_eligible" as const,
       };
-    const execution = await this.readTextChildExecution(owner, batch.operationId);
+    const execution = await this.readTextChildExecution(
+      owner,
+      batch.operationId,
+    );
     if (unknownBillingExecution(execution))
       return { owner, record, refusal: "unknown_billing" as const };
     const proof = await this.textChildProof(owner, batch.operationId);
@@ -1380,7 +1386,7 @@ export class IntakeService implements IntakePort {
       parentOperationId: job.operationId,
       batchIndex: index,
       failedOperationId: batch.operationId,
-      failedAttemptId: execution?.attemptId ?? null,
+      failedAttemptId: safeQuoteAttemptId(execution?.attemptId),
       sourceHash: plan.sourceHash,
       planHash: plan.planHash,
       originalSha256: record.original.serverSha256,
@@ -1426,13 +1432,13 @@ export class IntakeService implements IntakePort {
       resumeKind: inspected.resumeKind,
       batchIndex: inspected.index,
       failedOperationId: inspected.batch.operationId,
-      failedAttemptId: inspected.execution?.attemptId ?? null,
+      failedAttemptId: safeQuoteAttemptId(inspected.execution?.attemptId),
       parentOperationId: inspected.job.operationId,
       fingerprint: inspected.fingerprint,
       failurePhase:
         inspected.resumeKind === "not_sent" ? null : "response_validation",
-      validationStage: diagnostic?.validationStage ?? null,
-      reason: diagnostic?.reason ?? null,
+      validationStage: safeQuoteValidationStage(diagnostic?.validationStage),
+      reason: safeQuoteReason(diagnostic?.reason),
       finishReason: safeFinishReason(diagnostic?.finishReason),
       contentChars: Number.isSafeInteger(diagnostic?.contentChars)
         ? diagnostic!.contentChars
@@ -4658,7 +4664,7 @@ export class IntakeService implements IntakePort {
       state = record.textBatches;
     if (
       !job ||
-      job.state !== "queued" ||
+      (job.state !== "queued" && !completedTextBatchesNeedDraft(record)) ||
       job.revision !== record.status.revision ||
       job.attempt !== record.status.attempt ||
       !state ||

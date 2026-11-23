@@ -3264,6 +3264,29 @@ test("recall partial feedback crosses executor validation and durable receipt re
   assert.equal(calls, 1);
 });
 
+test("complete capture recovers after prompt body change without another provider send", async (t) => {
+  const f = await fixture(t);
+  const before = await f.bridge().draftProvider.classify(f.intake);
+  assert.equal(f.sends(), 1);
+  const changed = {
+    id: "domain-intake_draft",
+    purpose: "intake_draft",
+    text: "SYNTHETIC intake: JSON must escape every newline in strings.",
+  };
+  const authority = api.createSyntheticModelProofAuthority(evidence, [
+    ...templates.filter((item) => item.id !== "domain-intake_draft"),
+    changed,
+  ]);
+  const recovered = await f
+    .bridge({
+      authority,
+      templates: { ...f.options().templates, intake: changed.id },
+    })
+    .draftProvider.recoverCaptured(f.intake);
+  assert.deepEqual(recovered, before);
+  assert.equal(f.sends(), 1);
+});
+
 test("old material template recovers after upgrade without another provider send", async (t) => {
   const f = await fixture(t);
   const current = {
@@ -3374,9 +3397,7 @@ test("image intake uses the visual template and a bare draft remains a visualPag
   );
   assert.equal(system, visual.text);
   const failed = JSON.parse(
-    await f.store.read(
-      `execution.${f.actor.accountId}.${input.operationId}`,
-    ),
+    await f.store.read(`execution.${f.actor.accountId}.${input.operationId}`),
   );
   assert.deepEqual(failed.failureDiagnostic, {
     validationStage: "business",
@@ -3413,6 +3434,9 @@ test("image intake uses the visual template and a bare draft remains a visualPag
     ...f.intake,
     operationId: textId,
   });
-  assert.equal(system, "SYNTHETIC intake_draft: validate against the complete serialized domain input. Return strict JSON only.");
+  assert.equal(
+    system,
+    "SYNTHETIC intake_draft: validate against the complete serialized domain input. Return strict JSON only.",
+  );
   assert.equal(text.classification.title, "Synthetic lecture");
 });
