@@ -23,7 +23,7 @@ const MAX_ENCODED_BYTES = 256_000;
 function apiFor(t) {
   return stage2Api(t, {
     additionalExports:
-      'export {IntakeRepository} from "./cloud/intake/repository.ts";export {IntakeService} from "./cloud/intake/service.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-domain-bridges.ts";export {draftValidator,INTAKE_AI_LIMITS} from "./lib/intake/validation.ts";export {intakeRecordFacts,automaticQueueItem} from "./cloud/intake/automatic-processing.ts";export {intakeCoverageMessage} from "./lib/intake/coverage.ts";export {intakeFailureDiagnosticMessages} from "./lib/intake/failure-diagnostic.ts";export {readAccountAuthority} from "./cloud/access/grants.ts";',
+      'export {IntakeRepository} from "./cloud/intake/repository.ts";export {IntakeService} from "./cloud/intake/service.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-domain-bridges.ts";export {draftValidator,INTAKE_AI_LIMITS} from "./lib/intake/validation.ts";export {intakeRecordFacts,automaticQueueItem,resumableFailedRecognize,restartableFailedAutomatic,terminalAutomaticParseFailure,notSentClassifyEnvelopeFailure} from "./cloud/intake/automatic-processing.ts";export {intakeCoverageMessage} from "./lib/intake/coverage.ts";export {intakeFailureDiagnosticMessages} from "./lib/intake/failure-diagnostic.ts";export {readAccountAuthority} from "./cloud/access/grants.ts";',
   });
 }
 
@@ -238,6 +238,54 @@ test(
         api.intakeFailureDiagnosticMessages.source_characters,
         "提取的文字超过自动整理上限。请查看处理状态，或拆分文件后重新上传。",
       );
+      assert.doesNotMatch(
+        api.intakeFailureDiagnosticMessages.source_characters,
+        /160|256|1000000/,
+      );
+      const utf8 = new TextEncoder().encode(
+        afterVisual.pages.map((page) => page.text).join(""),
+      ).byteLength;
+      assert.equal(utf8, 450237);
+      delete afterVisual.textParse;
+      delete afterVisual.textBatches;
+      delete afterVisual.draft;
+      afterVisual.status.draft = null;
+      afterVisual.workDeadline = null;
+      afterVisual.status.state = "awaiting_confirmation";
+      afterVisual.status.attempt = 2;
+      afterVisual.status.failure = {
+        code: "INVALID_INPUT",
+        retryable: false,
+      };
+      afterVisual.failureDiagnostic = {
+        revision: afterVisual.status.revision,
+        reason: "source_characters",
+      };
+      afterVisual.status.modelJob = {
+        ...afterVisual.status.modelJob,
+        state: "failed",
+        attempt: 2,
+      };
+      afterVisual.autoProcess = {
+        ...afterVisual.autoProcess,
+        state: "failed",
+        stage: "recognize",
+        errorCode: "INVALID_INPUT",
+        lease: null,
+      };
+      await f.run(
+        "UPDATE material_intakes SET attempt=?,state=?,payload=? WHERE intake_id=?",
+        afterVisual.status.attempt,
+        afterVisual.status.state,
+        JSON.stringify(afterVisual),
+        staged.intakeId,
+      );
+      assert.equal(Object.hasOwn(afterVisual, "textParse"), false);
+      assert.equal(Object.hasOwn(afterVisual, "textBatches"), false);
+      assert.equal(api.notSentClassifyEnvelopeFailure(afterVisual), true);
+      assert.equal(api.resumableFailedRecognize(afterVisual), true);
+      assert.equal(api.restartableFailedAutomatic(afterVisual), false);
+      assert.equal(api.terminalAutomaticParseFailure(afterVisual), true);
 
       const mr = await modelReviewFixture(api);
       const time = Date.now();
@@ -331,7 +379,41 @@ test(
         autoDraft: true,
         requestDrivenIntake: true,
       });
-      let current = afterVisual;
+      await api.runAutomaticUploads(repository, service, false);
+      assert.equal(sent.length, 0);
+      assert.equal(
+        (await repository.load(staged.intakeId)).status.modelJob.state,
+        "failed",
+      );
+      const unknown = structuredClone(afterVisual);
+      unknown.status.modelJob = {
+        ...unknown.status.modelJob,
+        state: "unknown",
+      };
+      assert.equal(api.resumableFailedRecognize(unknown), false);
+      const enqueued = await f.call(ALICE, "/intake/enqueue", {
+        method: "POST",
+        input: {
+          contractVersion: "unnc-stage2-v1",
+          operationId: crypto.randomUUID(),
+          intakeId: staged.intakeId,
+          expectedRevision: afterVisual.status.revision,
+          autoProcess: {
+            courseId: COURSE_ID,
+            generateExercises: true,
+          },
+        },
+      });
+      assert.equal(enqueued.status, 200, await enqueued.clone().text());
+      const queued = await repository.load(staged.intakeId);
+      assert.equal(queued.pages.length, 244);
+      assert.equal(queued.visualPreparation.state, "unneeded");
+      assert.equal(queued.images?.length, 8);
+      assert.equal(queued.status.modelJob.state, "queued");
+      assert.equal(queued.autoProcess.state, "queued");
+      assert.equal(queued.failureDiagnostic, undefined);
+      assert.equal(Object.hasOwn(queued, "textBatches"), false);
+      let current = queued;
       for (let i = 0; i < 16; i++) {
         await api.runAutomaticUploads(repository, service, false);
         current = await repository.load(staged.intakeId);

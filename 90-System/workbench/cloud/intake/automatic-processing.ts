@@ -365,6 +365,21 @@ export function restartableFailedAutomatic(record: IntakeRecord): boolean {
   );
 }
 
+export function notSentClassifyEnvelopeFailure(record: IntakeRecord): boolean {
+  const job = record.status.modelJob;
+  const diagnostic = record.failureDiagnostic;
+  return (
+    job?.state === "failed" &&
+    record.status.failure?.code === "INVALID_INPUT" &&
+    record.status.failure.retryable === false &&
+    diagnostic != null &&
+    diagnostic.revision === record.status.revision &&
+    (diagnostic.reason === "source_characters" ||
+      diagnostic.reason === "request_bytes" ||
+      diagnostic.reason === "model_not_sent")
+  );
+}
+
 export function resumableFailedRecognize(record: IntakeRecord): boolean {
   if (record.autoProcess == null) return false;
   const intent = automaticIntent(record);
@@ -373,11 +388,19 @@ export function resumableFailedRecognize(record: IntakeRecord): boolean {
     record.largePdfPreparation?.state === "ready" &&
     Array.isArray(record.largePdfPreparation.images) &&
     record.largePdfPreparation.images.length > 0;
+  const completeUnneededText =
+    !!record.parsedRevision &&
+    record.visualPreparation?.state === "unneeded" &&
+    record.pages.length > 0 &&
+    record.pages.length === record.status.document?.unitCount &&
+    !record.textBatches &&
+    !record.visualBatches;
   const checkpoint =
     imagesReady ||
     !!record.visualBatches ||
     !!record.textBatches ||
-    (record.pages.length > 0 && !!record.textParse);
+    (record.pages.length > 0 && !!record.textParse) ||
+    (completeUnneededText && notSentClassifyEnvelopeFailure(record));
   return (
     !!intent &&
     !intent.revokedAt &&

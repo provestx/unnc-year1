@@ -6938,6 +6938,7 @@ export class IntakeService implements IntakePort {
         state: "queued",
         revision: next.status.revision,
       };
+      delete next.failureDiagnostic;
     }
     next.autoProcess = {
       version: 1,
