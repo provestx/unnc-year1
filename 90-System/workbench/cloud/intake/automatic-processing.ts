@@ -372,7 +372,9 @@ export function resumableFailedRecognize(record: IntakeRecord): boolean {
 }
 
 export function resetRestartableAutomaticParse(record: IntakeRecord): void {
-  delete record.largePdfPreparation;
+  // A restartable record already has no derived manifest. Leaving the field
+  // untouched keeps a future caller from dropping objects that are still
+  // charged; cas() rejects that drop until the rows are reclaimed.
   delete record.textBatches;
   delete record.visualBatches;
   delete record.pdfAnnotations;

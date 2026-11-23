@@ -2086,7 +2086,8 @@ export class IntakeService implements IntakePort {
         ? this.next(previous, "awaiting_confirmation")
         : this.next(previous);
     delete ready.textParse;
-    delete ready.largePdfPreparation;
+    // The derived manifest stays with the archived text. Its objects remain
+    // charged until reclaim removes them and marks the rows reclaimed.
     delete ready.textBatches;
     delete ready.visualBatches;
     if (ready.visualPreparation?.state === "collecting")
@@ -2269,67 +2270,45 @@ export class IntakeService implements IntakePort {
         return false;
       previous = resumed;
     }
-    if (previous.largePdfPreparation?.state === "collecting") {
-      if (previous.autoProcess?.generateExercises === false) {
-        const ready = this.next(previous);
-        delete ready.largePdfPreparation;
-        if (
-          !(await this.options.repository.change(
-            previous,
-            ready,
-            undefined,
-            automaticChecks,
-          ))
+    // Text-only continuation keeps an existing derived manifest. Deleting it
+    // would leave the objects stored and drop them from the account quota.
+    if (
+      previous.largePdfPreparation?.state === "collecting" &&
+      previous.autoProcess?.generateExercises !== false
+    ) {
+      if (
+        (!automaticChecks.length || !previous.autoProcess) &&
+        !(
+          requestOperation &&
+          !previous.autoProcess &&
+          this.options.largePdfRangeRenderer
         )
-          return false;
-        previous = ready;
-      } else {
-        if (
-          (!automaticChecks.length || !previous.autoProcess) &&
-          !(
-            requestOperation &&
-            !previous.autoProcess &&
-            this.options.largePdfRangeRenderer
-          )
-        )
-          throw new IntakeError("FORBIDDEN", 403);
-        return this.continueLargePdfPreparation(
-          previous,
-          automaticChecks,
-          !previous.autoProcess ? requestOperation : undefined,
-        );
-      }
+      )
+        throw new IntakeError("FORBIDDEN", 403);
+      return this.continueLargePdfPreparation(
+        previous,
+        automaticChecks,
+        !previous.autoProcess ? requestOperation : undefined,
+      );
     }
-    if (previous.largePdfPreparation?.state === "ready") {
-      if (previous.autoProcess?.generateExercises === false) {
-        const ready = this.next(previous);
-        delete ready.largePdfPreparation;
-        if (
-          !(await this.options.repository.change(
-            previous,
-            ready,
-            undefined,
-            automaticChecks,
-          ))
+    if (
+      previous.largePdfPreparation?.state === "ready" &&
+      previous.autoProcess?.generateExercises !== false
+    ) {
+      if (
+        (!automaticChecks.length || !previous.autoProcess) &&
+        !(
+          requestOperation &&
+          !previous.autoProcess &&
+          this.options.largePdfRangeRenderer
         )
-          return false;
-        previous = ready;
-      } else {
-        if (
-          (!automaticChecks.length || !previous.autoProcess) &&
-          !(
-            requestOperation &&
-            !previous.autoProcess &&
-            this.options.largePdfRangeRenderer
-          )
-        )
-          throw new IntakeError("FORBIDDEN", 403);
-        return this.finishLargePdfPreparation(
-          previous,
-          automaticChecks,
-          !previous.autoProcess ? requestOperation : undefined,
-        );
-      }
+      )
+        throw new IntakeError("FORBIDDEN", 403);
+      return this.finishLargePdfPreparation(
+        previous,
+        automaticChecks,
+        !previous.autoProcess ? requestOperation : undefined,
+      );
     }
     if (
       previous.parseAttempts >= (this.options.maxAttempts || 3) &&
@@ -5040,8 +5019,7 @@ export class IntakeService implements IntakePort {
           state: current.textBatches!,
           pages: current.pages,
           captureOnly:
-            recoveryOnly ||
-            (captureFirst && incomplete?.state === "pending"),
+            recoveryOnly || (captureFirst && incomplete?.state === "pending"),
           ...(automatic
             ? { beforeSend: () => this.automaticSendWindow(current) }
             : {}),

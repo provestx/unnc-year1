@@ -87,6 +87,14 @@ export type IntakeRecord = {
       privateRef: string;
       artifactId: string;
     }[];
+    // Exact bytes reserved before the object is stored. Same privateRef as an
+    // image counts once. No artifact-table column: a new column would be a
+    // migration.
+    reservations?: {
+      privateRef: string;
+      byteLength: number;
+      artifactId: string;
+    }[];
   };
   pdfAnnotations?: PdfAnnotations;
   sourceWarnings?: readonly string[];
