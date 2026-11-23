@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { describeIntakeFailure } from "../lib/intake/failure-diagnostic.ts";
 import {
+  intakeCollectionHeadline,
   queueActiveProgressNote,
   queueArchivedQuestionNote,
   queueCourseCaption,
@@ -316,4 +317,39 @@ test("queue course caption keeps the submitted name when the catalog is empty", 
     ),
     "微积分（提交时：E2E测试-1109）",
   );
+});
+
+test("collection progress names text and screenshots separately and is not hidden by a queued draft", () => {
+  assert.equal(
+    queueParseProgressNote(256, 450, { preparedPages: 8, totalPages: 450 }),
+    "正在读取第 257 页，已完成 256/450 页，页面图像 8/450",
+  );
+  assert.equal(
+    intakeCollectionHeadline({
+      parseProgress: { parsedPages: 256, totalPages: 450 },
+      visualProgress: { preparedPages: 8, totalPages: 450 },
+    }),
+    "正在读取第 257 页，已完成 256/450 页，页面图像 8/450",
+  );
+  assert.equal(
+    intakeCollectionHeadline({
+      parseProgress: { parsedPages: 450, totalPages: 450 },
+      visualProgress: { preparedPages: 8, totalPages: 450 },
+    }),
+    "文字已读完（共 450 页），正在保存页面图像（8/450）",
+  );
+  assert.equal(
+    intakeCollectionHeadline({
+      parseProgress: { parsedPages: 450, totalPages: 450 },
+      visualProgress: { preparedPages: 48, totalPages: 450 },
+    }),
+    "文字已读完（共 450 页），正在保存页面图像（48/450）",
+  );
+  assert.equal(
+    intakeCollectionHeadline({
+      parseProgress: { parsedPages: 450, totalPages: 450 },
+    }),
+    null,
+  );
+  assert.equal(intakeCollectionHeadline({}), null);
 });

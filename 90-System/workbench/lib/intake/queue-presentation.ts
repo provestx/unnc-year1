@@ -19,7 +19,25 @@ export function queueParseProgressNote(
     return visual
       ? `文字已读完（共 ${totalPages} 页），正在保存页面图像（${visual.preparedPages}/${visual.totalPages}）`
       : `文字已读完（共 ${totalPages} 页），正在保存`;
-  return `正在读取第 ${first} 页，已完成 ${parsedPages}/${totalPages} 页`;
+  return visual
+    ? `正在读取第 ${first} 页，已完成 ${parsedPages}/${totalPages} 页，页面图像 ${visual.preparedPages}/${visual.totalPages}`
+    : `正在读取第 ${first} 页，已完成 ${parsedPages}/${totalPages} 页`;
+}
+
+export function intakeCollectionHeadline(status: {
+  parseProgress?: { parsedPages: number; totalPages: number } | null;
+  visualProgress?: { preparedPages: number; totalPages: number } | null;
+}): string | null {
+  const text = status.parseProgress ?? null;
+  const visual = status.visualProgress ?? null;
+  const textOpen = !!text && text.parsedPages < text.totalPages;
+  const shotsOpen = !!visual && visual.preparedPages < visual.totalPages;
+  if (!textOpen && !shotsOpen) return null;
+  return queueParseProgressNote(
+    text?.parsedPages ?? visual!.totalPages,
+    text?.totalPages ?? visual!.totalPages,
+    visual ?? undefined,
+  );
 }
 
 export function queueFailedParseNote(item: {

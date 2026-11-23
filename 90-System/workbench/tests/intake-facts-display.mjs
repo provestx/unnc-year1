@@ -27,6 +27,7 @@ await build({
 });
 const {
   intakeCoverageMessage,
+  intakeScreenshotNotice,
   intakeFailureDiagnosticMessages,
   describeIntakeFailure,
 } = await import(pathToFileURL(path.join(dir, "api.mjs")));
@@ -114,4 +115,56 @@ test("coverage words reflect only supplied facts, never claim OCR success", () =
     ),
     /已保存 21\/108 页图像/,
   );
+});
+
+test("screenshot notice follows coverage, not the initial eight-page image count", () => {
+  assert.equal(
+    intakeScreenshotNotice({
+      visualProgress: { preparedPages: 8, totalPages: 450 },
+    }),
+    null,
+  );
+  assert.equal(intakeScreenshotNotice({}), null);
+  assert.match(
+    intakeScreenshotNotice({
+      coverage: {
+        totalPages: 450,
+        textLayerEmptyPages: null,
+        visualPagesProvided: 8,
+      },
+      visualProgress: { preparedPages: 8, totalPages: 450 },
+    }),
+    /前 8 页截图供识别/,
+  );
+  assert.equal(
+    intakeScreenshotNotice({
+      coverage: {
+        totalPages: 450,
+        textLayerEmptyPages: null,
+        visualPagesProvided: 8,
+      },
+      visualProgress: { preparedPages: 48, totalPages: 450 },
+    }),
+    null,
+  );
+  assert.equal(
+    intakeScreenshotNotice({
+      coverage: {
+        totalPages: 4,
+        textLayerEmptyPages: null,
+        visualPagesProvided: null,
+      },
+    }),
+    null,
+  );
+});
+
+test("intake detail uses the coverage headline and does not invent an eight-page fallback", () => {
+  const panel = fs.readFileSync(
+    path.join(root, "app/intake/IntakePanel.tsx"),
+    "utf8",
+  );
+  assert.match(panel, /intakeCollectionHeadline\(/);
+  assert.match(panel, /intakeScreenshotNotice\(/);
+  assert.doesNotMatch(panel, /fallbackCoverage/);
 });
