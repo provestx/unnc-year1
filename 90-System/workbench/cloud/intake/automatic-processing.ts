@@ -10,12 +10,14 @@ import {
   type IntakeDocument,
   type IntakeReviewReason,
   type CourseIdentity,
+  type IntakeStatus,
   uuid,
   sha256,
   type UploadQueueItem,
 } from "../../lib/stage2-contracts";
 import { intakeReviewReasons } from "../../lib/intake/review";
 import { IntakeError } from "../../lib/intake/errors";
+import { INTAKE_AI_LIMITS } from "../../lib/intake/validation";
 import type { IntakeRecord } from "./ports";
 import { parallelIntakeRolloutReady } from "./automatic-runner-lease";
 import {
@@ -380,6 +382,69 @@ export function notSentClassifyEnvelopeFailure(record: IntakeRecord): boolean {
   );
 }
 
+const CLASSIFY_ENVELOPE_BYTES = 256_000;
+
+export function classifyEnvelopeRefusalFromPages(
+  pages: IntakeRecord["pages"],
+): "source_characters" | "request_bytes" | null {
+  if (!Array.isArray(pages) || pages.length === 0) return null;
+  let characters = 0;
+  for (const page of pages) {
+    if (!page || typeof page.text !== "string") return null;
+    characters += page.text.length;
+    if (characters > INTAKE_AI_LIMITS.sourceCharacters)
+      return "source_characters";
+  }
+  const encoded = new TextEncoder().encode(
+    JSON.stringify({ extractedPages: pages }),
+  ).byteLength;
+  return encoded > CLASSIFY_ENVELOPE_BYTES ? "request_bytes" : null;
+}
+
+export function envelopeNotSentDraftStatus(status: IntakeStatus): boolean {
+  const job = status.modelJob;
+  return (
+    status.state === "awaiting_confirmation" &&
+    status.draft == null &&
+    !status.receipt?.materialVersionId &&
+    status.failure?.code === "INVALID_INPUT" &&
+    status.failure.retryable === false &&
+    job?.state === "failed" &&
+    job.revision === status.revision &&
+    job.attempt === status.attempt
+  );
+}
+
+export function currentAllowsEnvelopeParentReplacement(
+  record: IntakeRecord,
+  receipt: IntakeStatus,
+): boolean {
+  const intent = automaticIntent(record);
+  const job = record.status.modelJob;
+  const document = record.status.document;
+  return (
+    !!intent &&
+    !intent.revokedAt &&
+    !record.draft &&
+    !record.status.draft &&
+    !record.status.receipt?.materialVersionId &&
+    record.status.state === "awaiting_confirmation" &&
+    !!record.parsedRevision &&
+    record.visualPreparation?.state === "unneeded" &&
+    Array.isArray(record.pages) &&
+    record.pages.length > 0 &&
+    record.pages.length === document?.unitCount &&
+    !record.textBatches &&
+    !record.visualBatches &&
+    envelopeNotSentDraftStatus(receipt) &&
+    receipt.intakeId === record.status.intakeId &&
+    receipt.attempt === record.status.attempt &&
+    receipt.modelJob?.operationId === job?.operationId &&
+    (job?.state === "failed" || job?.state === "queued") &&
+    classifyEnvelopeRefusalFromPages(record.pages) != null
+  );
+}
+
 export function resumableFailedRecognize(record: IntakeRecord): boolean {
   if (record.autoProcess == null) return false;
   const intent = automaticIntent(record);
@@ -388,19 +453,11 @@ export function resumableFailedRecognize(record: IntakeRecord): boolean {
     record.largePdfPreparation?.state === "ready" &&
     Array.isArray(record.largePdfPreparation.images) &&
     record.largePdfPreparation.images.length > 0;
-  const completeUnneededText =
-    !!record.parsedRevision &&
-    record.visualPreparation?.state === "unneeded" &&
-    record.pages.length > 0 &&
-    record.pages.length === record.status.document?.unitCount &&
-    !record.textBatches &&
-    !record.visualBatches;
   const checkpoint =
     imagesReady ||
     !!record.visualBatches ||
     !!record.textBatches ||
-    (record.pages.length > 0 && !!record.textParse) ||
-    (completeUnneededText && notSentClassifyEnvelopeFailure(record));
+    (record.pages.length > 0 && !!record.textParse);
   return (
     !!intent &&
     !intent.revokedAt &&

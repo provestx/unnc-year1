@@ -207,6 +207,7 @@ import {
   resetRestartableAutomaticParse,
   restartableFailedAutomatic,
   resumableFailedRecognize,
+  currentAllowsEnvelopeParentReplacement,
   completedTextBatchesNeedDraft,
 } from "./automatic-processing";
 
@@ -304,6 +305,33 @@ export class IntakeService implements IntakePort {
       errorCode: null,
       lease: null,
     };
+  }
+  private async provenEnvelopeNotSentParent(
+    owner: string,
+    record: IntakeRecord,
+  ): Promise<boolean> {
+    const job = record.status.modelJob;
+    if (!job?.operationId) return false;
+    const op = await this.options.repository.operation(
+      owner,
+      routes.draft,
+      job.operationId,
+    );
+    if (!op || op.state !== "complete" || !op.receipt) return false;
+    if (op.intakeId !== record.status.intakeId) return false;
+    let receipt: IntakeStatus;
+    try {
+      receipt = validatedStatus(op.receipt, owner, record.status.intakeId);
+    } catch {
+      return false;
+    }
+    if (!currentAllowsEnvelopeParentReplacement(record, receipt)) return false;
+    if (!sha256.safeParse(op.requestHash).success) return false;
+    return !(await this.options.repository.envelopeParentSendConflict(
+      owner,
+      record.status.intakeId,
+      job.operationId,
+    ));
   }
   private async textChildProof(
     owner: string,
@@ -6821,7 +6849,12 @@ export class IntakeService implements IntakePort {
       ["failed", "parsing", "validating"].includes(previous.status.state) &&
       resumableTextParse(previous);
     const restartFailedParse = restartableFailedAutomatic(previous);
-    const resumeRecognize = resumableFailedRecognize(previous);
+    const replaceEnvelopeParent = await this.provenEnvelopeNotSentParent(
+      owner,
+      previous,
+    );
+    const resumeRecognize =
+      resumableFailedRecognize(previous) || replaceEnvelopeParent;
     if (
       (previous.autoProcess != null &&
         automaticIntent(previous) &&
@@ -6932,7 +6965,15 @@ export class IntakeService implements IntakePort {
       next.status.receipt = null;
     } else if (next.status.modelJob)
       next.status.modelJob.revision = next.status.revision;
-    if (resumeRecognize && next.status.modelJob) {
+    if (replaceEnvelopeParent) {
+      next.status.modelJob = {
+        operationId: crypto.randomUUID(),
+        state: "queued",
+        revision: next.status.revision,
+        attempt: next.status.attempt,
+      };
+      delete next.failureDiagnostic;
+    } else if (resumeRecognize && next.status.modelJob) {
       next.status.modelJob = {
         ...next.status.modelJob,
         state: "queued",

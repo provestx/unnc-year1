@@ -866,6 +866,72 @@ export class IntakeRepository implements MaterialReadRepository {
         }
       : null;
   }
+  async envelopeParentSendConflict(
+    ownerId: string,
+    intakeId: string,
+    operationId: string,
+  ): Promise<boolean> {
+    const op = await this.operation(ownerId, "/intake/draft", operationId);
+    if (op && op.state !== "complete") return true;
+    const execution = await this.db
+      .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+      .bind(`stage2-budget:execution.${ownerId}.${operationId}`)
+      .first<{ payload: string }>();
+    if (execution?.payload) {
+      try {
+        const parsed = JSON.parse(execution.payload) as {
+          state?: string;
+          result?: { billing?: string };
+        };
+        if (
+          parsed.state !== "not_sent" ||
+          parsed.result?.billing !== "not_sent"
+        )
+          return true;
+      } catch {
+        return true;
+      }
+    }
+    const table = await this.db
+      .prepare(
+        "SELECT 1 AS n FROM sqlite_master WHERE type='table' AND name='material_model_calls'",
+      )
+      .first<{ n: number }>();
+    if (table) {
+      const call = await this.db
+        .prepare(
+          "SELECT 1 AS n FROM material_model_calls WHERE intake_id=? AND (json_extract(payload,'$.operationId')=? OR attempt_id=?) LIMIT 1",
+        )
+        .bind(intakeId, operationId, operationId)
+        .first<{ n: number }>();
+      if (call) return true;
+    }
+    const slots = await this.db
+      .prepare("SELECT payload FROM workbench_snapshot WHERE id=?")
+      .bind("stage2-budget:scan-batch-slots-v1")
+      .first<{ payload: string }>();
+    if (!slots?.payload) return false;
+    try {
+      const parsed = JSON.parse(slots.payload) as {
+        slots?: readonly {
+          state?: string;
+          ownerId?: string;
+          intakeId?: string;
+          operationId?: string;
+        }[];
+      };
+      return (parsed.slots ?? []).some(
+        (slot) =>
+          slot &&
+          (slot.state === "held" || slot.state === "unknown") &&
+          slot.ownerId === ownerId &&
+          slot.intakeId === intakeId &&
+          slot.operationId === operationId,
+      );
+    } catch {
+      return true;
+    }
+  }
   private writeOperation(op: IntakeOperation): Statement {
     return {
       sql: "INSERT INTO material_intake_operations(actor_id,route,operation_id,request_hash,state,receipt,intake_id) VALUES(?,?,?,?,?,?,?) ON CONFLICT(actor_id,route,operation_id) DO NOTHING",
