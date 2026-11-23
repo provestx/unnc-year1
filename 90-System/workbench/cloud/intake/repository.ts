@@ -240,6 +240,71 @@ SELECT COALESCE((SELECT sum(CASE
     AND (json_type(r.value,'$.privateRef') IS NULL
       OR json_type(r.value,'$.privateRef')!='text')),0)
 FROM owner`;
+// A stored image is not assumed to live in the payload forever. Every payload
+// rewrite has to keep each still-charged text ref at its charged byteLength,
+// unless this owner has at least one artifact for that ref and every such row
+// is reclaimed. Non-text refs have no artifact identity and cannot shrink.
+// Binds, in order: next JSON, next JSON, owner, owner, next JSON, next JSON.
+const retainedDerivedManifestSql = `NOT EXISTS (
+  SELECT 1 FROM (
+    SELECT ref, max(bytes) AS bytes FROM (
+      SELECT json_extract(value,'$.privateRef') AS ref,
+        CASE WHEN json_type(value,'$.byteLength')='integer'
+          THEN json_extract(value,'$.byteLength') ELSE 250000 END AS bytes
+      FROM json_each(material_intakes.payload,'$.largePdfPreparation.images')
+      WHERE json_type(value,'$.privateRef')='text'
+      UNION ALL
+      SELECT json_extract(value,'$.privateRef'),
+        CASE WHEN json_type(value,'$.byteLength')='integer'
+          THEN json_extract(value,'$.byteLength') ELSE 250000 END
+      FROM json_each(material_intakes.payload,'$.largePdfPreparation.reservations')
+      WHERE json_type(value,'$.privateRef')='text'
+    ) GROUP BY ref
+  ) charged
+  WHERE COALESCE((
+    SELECT max(CASE WHEN json_type(value,'$.byteLength')='integer'
+      THEN json_extract(value,'$.byteLength') ELSE 250000 END)
+    FROM (
+      SELECT value FROM json_each(?,'$.largePdfPreparation.images')
+      WHERE json_extract(value,'$.privateRef')=charged.ref
+      UNION ALL
+      SELECT value FROM json_each(?,'$.largePdfPreparation.reservations')
+      WHERE json_extract(value,'$.privateRef')=charged.ref
+    )
+  ), -1) < charged.bytes
+  AND NOT (
+    EXISTS (
+      SELECT 1 FROM material_intake_artifacts a
+      WHERE a.owner_id=? AND a.private_ref=charged.ref)
+    AND NOT EXISTS (
+      SELECT 1 FROM material_intake_artifacts a
+      WHERE a.owner_id=? AND a.private_ref=charged.ref AND a.state!='reclaimed')
+  )
+) AND COALESCE((
+  SELECT sum(CASE WHEN json_type(value,'$.byteLength')='integer'
+    THEN json_extract(value,'$.byteLength') ELSE 250000 END)
+  FROM (
+    SELECT value FROM json_each(?,'$.largePdfPreparation.images')
+    WHERE json_type(value,'$.privateRef') IS NULL
+      OR json_type(value,'$.privateRef')!='text'
+    UNION ALL
+    SELECT value FROM json_each(?,'$.largePdfPreparation.reservations')
+    WHERE json_type(value,'$.privateRef') IS NULL
+      OR json_type(value,'$.privateRef')!='text'
+  )
+), 0) >= COALESCE((
+  SELECT sum(CASE WHEN json_type(value,'$.byteLength')='integer'
+    THEN json_extract(value,'$.byteLength') ELSE 250000 END)
+  FROM (
+    SELECT value FROM json_each(material_intakes.payload,'$.largePdfPreparation.images')
+    WHERE json_type(value,'$.privateRef') IS NULL
+      OR json_type(value,'$.privateRef')!='text'
+    UNION ALL
+    SELECT value FROM json_each(material_intakes.payload,'$.largePdfPreparation.reservations')
+    WHERE json_type(value,'$.privateRef') IS NULL
+      OR json_type(value,'$.privateRef')!='text'
+  )
+), 0)`;
 const checkpoint = (
   condition: string,
   bindings: Statement["bindings"],
@@ -1001,7 +1066,7 @@ export class IntakeRepository implements MaterialReadRepository {
     return {
       // own() validates legacy status with Zod, which may reorder its keys.
       // Fence the persisted consent/lease without comparing that status JSON.
-      sql: "UPDATE material_intakes SET state=?,revision=?,attempt=?,retention_until=?,payload=? WHERE intake_id=? AND owner_id=? AND revision=? AND attempt=? AND state=? AND COALESCE(json_extract(payload,'$.autoProcess'),'null')=?",
+      sql: `UPDATE material_intakes SET state=?,revision=?,attempt=?,retention_until=?,payload=? WHERE intake_id=? AND owner_id=? AND revision=? AND attempt=? AND state=? AND COALESCE(json_extract(payload,'$.autoProcess'),'null')=? AND ${retainedDerivedManifestSql}`,
       bindings: [
         next.status.state,
         next.status.revision,
@@ -1014,6 +1079,12 @@ export class IntakeRepository implements MaterialReadRepository {
         previous.status.attempt,
         previous.status.state,
         json(previous.autoProcess ?? null),
+        json(next),
+        json(next),
+        previous.ownerId,
+        previous.ownerId,
+        json(next),
+        json(next),
       ],
     };
   }
@@ -1807,6 +1878,10 @@ export class IntakeRepository implements MaterialReadRepository {
   // No row still counts. pending, temporary, cleanup_pending and formal count
   // for every intake state. Duplicate refs count once. An image with no
   // privateRef stays counted. The commit checkpoint binds this same expression.
+  // cas() is the only general payload rewrite. It refuses to drop or shrink a
+  // still-charged ref. compareAutomatic cannot change this object, and the
+  // touchedAt update only json_sets that field. Releasing a text ref is allowed
+  // only after every same-owner artifact row for it is reclaimed.
   async largePdfDerivedCapacity(
     ownerId: string,
     added: number,

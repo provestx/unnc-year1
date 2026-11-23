@@ -757,7 +757,7 @@ for (const runtime of ["SQLite", "D1"]) {
         owner,
         fillerId,
         1,
-        LIMIT - 60000 - 1,
+        LIMIT - 60000 - 1000,
         "c".repeat(64),
       );
       const fillerRecord = manifest(owner, fillerId, "failed", LIVE, [filler]);
@@ -765,7 +765,8 @@ for (const runtime of ["SQLite", "D1"]) {
       await insertIntake(f, fillerRecord);
       await insertArtifact(f, larger, duplicated, "temporary");
       await insertArtifact(f, filler, fillerRecord, "temporary");
-      assert.equal(await repo.largePdfDerivedCapacity(owner, 1), true);
+      assert.equal(await repo.largePdfDerivedCapacity(owner, 1000), true);
+      assert.equal(await repo.largePdfDerivedCapacity(owner, 1001), false);
       await reset(f);
       const mixedId = crypto.randomUUID();
       const mixed = image(owner, mixedId, 1, 60000, "d".repeat(64));
@@ -827,7 +828,7 @@ for (const runtime of ["SQLite", "D1"]) {
       sharedRecord.largePdfPreparation.reservations = [
         {
           privateRef: shared.privateRef,
-          byteLength: shared.byteLength,
+          byteLength: 40000,
           artifactId: shared.artifactId,
         },
       ];
@@ -835,7 +836,7 @@ for (const runtime of ["SQLite", "D1"]) {
         owner,
         crypto.randomUUID(),
         1,
-        LIMIT - 60000 - 1,
+        LIMIT - 60000 - 1000,
         "8".repeat(64),
       );
       const sharedFillerRecord = manifest(
@@ -851,7 +852,29 @@ for (const runtime of ["SQLite", "D1"]) {
       await insertIntake(f, sharedFillerRecord);
       await insertArtifact(f, shared, sharedRecord, "temporary");
       await insertArtifact(f, sharedFiller, sharedFillerRecord, "temporary");
-      assert.equal(await repo.largePdfDerivedCapacity(owner, 1), true);
+      // 60000 and 40000 on one ref, plus a 1000 probe. MAX leaves exactly
+      // 1000. MIN would still accept 1001. SUM would reject 1000.
+      assert.equal(await repo.largePdfDerivedCapacity(owner, 1000), true);
+      assert.equal(await repo.largePdfDerivedCapacity(owner, 1001), false);
+    },
+  );
+
+  test(
+    runtime + ": a non-integer byteLength charges the 250000 image cap",
+    async (t) => {
+      const { f, repo } = await open(t, runtime);
+      const owner = ALICE;
+      const fillerId = crypto.randomUUID();
+      const filler = image(owner, fillerId, 1, LIMIT - 250000, "d".repeat(64));
+      const fillerRecord = manifest(owner, fillerId, "failed", LIVE, [filler]);
+      const weirdId = crypto.randomUUID();
+      const weird = image(owner, weirdId, 1, 1.5, "e".repeat(64));
+      const weirdRecord = manifest(owner, weirdId, "failed", LIVE, [weird]);
+      await insertIntake(f, fillerRecord);
+      await insertIntake(f, weirdRecord);
+      await insertArtifact(f, filler, fillerRecord, "temporary");
+      await insertArtifact(f, weird, weirdRecord, "temporary");
+      assert.equal(await repo.largePdfDerivedCapacity(owner, 1), false);
     },
   );
 
@@ -924,6 +947,13 @@ for (const runtime of ["SQLite", "D1"]) {
         reserved.largePdfPreparation.reservations[0].byteLength,
         85300,
       );
+      const storedPayload = await f.DB.prepare(
+        "SELECT length(payload) AS n FROM material_intakes WHERE intake_id=?",
+      )
+        .bind(current.status.intakeId)
+        .first();
+      const growth = Number(storedPayload.n) - JSON.stringify(current).length;
+      assert.ok(growth > 0 && growth < 1500);
       assert.ok(
         await f.storage.get(
           reserved.largePdfPreparation.reservations[0].privateRef,
@@ -1210,6 +1240,132 @@ for (const runtime of ["SQLite", "D1"]) {
       assert.equal(expiredRow.state, "cleanup_pending");
       assert.equal(liveRow.state, "temporary");
       assert.equal(await repo.largePdfDerivedCapacity(owner, 1), false);
+    },
+  );
+
+  test(
+    runtime +
+      ": a rewrite cannot drop a charged manifest, and reclaim can release it",
+    async (t) => {
+      const { f, repo } = await open(t, runtime);
+      const owner = ALICE;
+      const intakeId = crypto.randomUUID();
+      const kept = image(owner, intakeId, 1, 60000, "a".repeat(64));
+      const reserved = image(owner, intakeId, 2, 40000, "b".repeat(64));
+      const record = manifest(owner, intakeId, "failed", LIVE, [kept]);
+      record.largePdfPreparation.reservations = [
+        {
+          privateRef: reserved.privateRef,
+          byteLength: reserved.byteLength,
+          artifactId: reserved.artifactId,
+        },
+      ];
+      await insertIntake(f, record);
+      await insertArtifact(f, kept, record, "temporary");
+      await insertArtifact(f, reserved, record, "pending", null, null);
+      await f.run(
+        "INSERT INTO material_intake_artifacts(artifact_id,intake_id,owner_id,private_ref,retention_until,state,formal_ref) VALUES(?,NULL,?,?,?,'reclaimed',NULL)",
+        crypto.randomUUID(),
+        BOB,
+        kept.privateRef,
+        LIVE,
+      );
+      const drop = structuredClone(record);
+      delete drop.largePdfPreparation;
+      drop.status.revision = crypto.randomUUID();
+      drop.touchedAt = "2026-11-23T05:00:00.000Z";
+      let dropped = false;
+      try {
+        dropped = await repo.change(record, drop);
+      } catch {
+        dropped = false;
+      }
+      assert.equal(dropped, false);
+      const unchanged = await repo.load(intakeId);
+      assert.equal(unchanged.status.revision, record.status.revision);
+      assert.equal(unchanged.largePdfPreparation.images[0].byteLength, 60000);
+      assert.equal(
+        unchanged.largePdfPreparation.reservations[0].byteLength,
+        40000,
+      );
+      const cancel = structuredClone(unchanged);
+      cancel.status.state = "cancelled";
+      cancel.status.revision = crypto.randomUUID();
+      cancel.touchedAt = "2026-11-23T05:01:00.000Z";
+      const racingDrop = structuredClone(unchanged);
+      delete racingDrop.largePdfPreparation;
+      racingDrop.status.revision = crypto.randomUUID();
+      racingDrop.touchedAt = "2026-11-23T05:01:00.000Z";
+      const raced = await Promise.all([
+        repo.change(unchanged, racingDrop).then(
+          (ok) => ok,
+          () => false,
+        ),
+        repo.change(unchanged, cancel).then(
+          (ok) => ok,
+          () => false,
+        ),
+      ]);
+      assert.equal(raced[0], false);
+      const afterRace = await repo.load(intakeId);
+      assert.equal(afterRace.largePdfPreparation.images[0].byteLength, 60000);
+      assert.equal(
+        afterRace.largePdfPreparation.reservations[0].byteLength,
+        40000,
+      );
+      assert.equal(
+        (
+          await f.DB.prepare(
+            "SELECT state FROM material_intake_artifacts WHERE artifact_id=?",
+          )
+            .bind(kept.artifactId)
+            .first()
+        ).state,
+        "temporary",
+      );
+      assert.equal(
+        (
+          await f.DB.prepare(
+            "SELECT state FROM material_intake_artifacts WHERE artifact_id=?",
+          )
+            .bind(reserved.artifactId)
+            .first()
+        ).state,
+        "pending",
+      );
+      await f.run(
+        "UPDATE material_intake_artifacts SET state='reclaimed' WHERE artifact_id=?",
+        kept.artifactId,
+      );
+      const oneLeft = await repo.load(intakeId);
+      const dropOne = structuredClone(oneLeft);
+      delete dropOne.largePdfPreparation;
+      dropOne.status.revision = crypto.randomUUID();
+      dropOne.touchedAt = "2026-11-23T05:02:00.000Z";
+      let partial = false;
+      try {
+        partial = await repo.change(oneLeft, dropOne);
+      } catch {
+        partial = false;
+      }
+      assert.equal(partial, false);
+      assert.equal(
+        (await repo.load(intakeId)).largePdfPreparation.reservations[0]
+          .byteLength,
+        40000,
+      );
+      await f.run(
+        "UPDATE material_intake_artifacts SET state='reclaimed' WHERE artifact_id=?",
+        reserved.artifactId,
+      );
+      const released = await repo.load(intakeId);
+      const clear = structuredClone(released);
+      delete clear.largePdfPreparation;
+      clear.status.revision = crypto.randomUUID();
+      clear.touchedAt = "2026-11-23T05:03:00.000Z";
+      assert.equal(await repo.change(released, clear), true);
+      assert.equal((await repo.load(intakeId)).largePdfPreparation, undefined);
+      assert.equal(await repo.largePdfDerivedCapacity(owner, 250000), true);
     },
   );
 
@@ -1508,6 +1664,545 @@ test("a full account stops the scan once and does not resend a reported batch", 
     .first();
   assert.equal(call.state, "unknown");
   assert.equal(call.payload, receipt);
+  assert.equal(
+    (
+      await f.DB.prepare(
+        "SELECT count(*) n FROM material_model_calls WHERE intake_id=?",
+      )
+        .bind(record.status.intakeId)
+        .first()
+    ).n,
+    0,
+  );
+});
+
+// Premise: every derived image still in storage is always listed in
+// largePdfPreparation.images or reservations. Counterexamples are an explicit
+// enqueue that sets generateExercises false. Complete text archives through
+// prepareOriginalWithoutModel. Incomplete text falls into parseAutomatic.
+// Both used to delete the manifest while the objects stayed.
+
+async function seedGenerateExercisesSwitch(t, { complete, withImages }) {
+  const f = await runtimeFixture(t, {
+    api,
+    runtime: "SQLite",
+    runtimeOptions: { requestDrivenIntake: true },
+    async beforeRuntime({ DB, run }) {
+      const sql = fs
+        .readFileSync(
+          path.resolve(
+            import.meta.dirname,
+            "../cloud/migrations/stage3-drafts/private-course-preferences.sql",
+          ),
+          "utf8",
+        )
+        .replace(/^--.*$/gm, "");
+      for (const statement of sql
+        .split(";")
+        .map((part) => part.trim())
+        .filter(Boolean))
+        await run(statement);
+      for (const statement of stage3SchemaPlan(
+        "0010-owner-material-lifecycle.sql",
+      ).statements)
+        await run(statement);
+      api.bindAccountLifecycle(DB, []);
+      api.bindSiteMaintenance(DB);
+    },
+  });
+  const repo = new api.IntakeRepository(f.DB, { largeUploads: true });
+  const form = new FormData();
+  form.set("contractVersion", "unnc-stage2-v1");
+  form.set("operationId", crypto.randomUUID());
+  form.set("filename", "synthetic.pdf");
+  form.set("file", new Blob([textPdf()]), "synthetic.pdf");
+  form.set("processingMode", "automatic");
+  form.set("courseId", COURSE_ID);
+  form.set("generateExercises", "true");
+  const uploaded = await f.call(ALICE, "/intake/upload", {
+    method: "POST",
+    form,
+  });
+  assert.equal(uploaded.status, 200, await uploaded.clone().text());
+  const status = await uploaded.json();
+  const record = await repo.load(status.intakeId);
+  const body = await f.storage.get(record.original.privateStorageKey);
+  record.status.state = "parsing";
+  record.status.revision = crypto.randomUUID();
+  record.status.receipt = null;
+  record.status.draft = null;
+  delete record.status.modelJob;
+  record.draft = null;
+  record.status.failure = null;
+  delete record.failureDiagnostic;
+  record.status.document = {
+    mediaType: "application/pdf",
+    sourceUnit: "page",
+    unitCount: 2,
+  };
+  record.pages = complete
+    ? [
+        { page: 1, text: "甲", unit: "page" },
+        { page: 2, text: "乙", unit: "page" },
+      ]
+    : [{ page: 1, text: "甲", unit: "page" }];
+  record.textParse = {
+    version: 1,
+    originalSha256: record.original.serverSha256,
+    totalPages: 2,
+    emptyPages: 0,
+  };
+  record.workDeadline = null;
+  record.autoProcess.state = "queued";
+  record.autoProcess.stage = "parse";
+  record.autoProcess.errorCode = null;
+  record.autoProcess.lease = null;
+  record.autoProcess.generateExercises = true;
+  let kept;
+  let reserved;
+  if (withImages) {
+    kept = image(ALICE, record.status.intakeId, 1, LIMIT / 2, "a".repeat(64));
+    reserved = image(
+      ALICE,
+      record.status.intakeId,
+      2,
+      LIMIT / 2,
+      "b".repeat(64),
+    );
+    record.largePdfPreparation = {
+      version: 1,
+      originalSha256: record.original.serverSha256,
+      originalVersion: "fixture-v1",
+      sourceHash: await api.requestHash(record.pages),
+      state: "collecting",
+      images: [kept],
+      reservations: [
+        {
+          privateRef: reserved.privateRef,
+          byteLength: reserved.byteLength,
+          artifactId: reserved.artifactId,
+        },
+      ],
+    };
+  } else delete record.largePdfPreparation;
+  await f.run(
+    "UPDATE material_intakes SET state=?,revision=?,attempt=?,payload=? WHERE intake_id=?",
+    record.status.state,
+    record.status.revision,
+    record.status.attempt,
+    JSON.stringify(record),
+    record.status.intakeId,
+  );
+  const formalId = crypto.randomUUID();
+  const formalImage = image(ALICE, formalId, 1, 1000, "c".repeat(64));
+  const formal = manifest(ALICE, formalId, "committed", LIVE, [formalImage]);
+  const quotedId = crypto.randomUUID();
+  const quoted = manifest(ALICE, quotedId, "awaiting_confirmation", LIVE, []);
+  delete quoted.largePdfPreparation;
+  const attemptId = crypto.randomUUID();
+  const receipt = JSON.stringify({
+    state: "unknown",
+    result: { billing: "reported" },
+    outputHash: "8".repeat(64),
+  });
+  if (withImages) {
+    await f.storage.put(kept.privateRef, Uint8Array.of(1));
+    await f.storage.put(reserved.privateRef, Uint8Array.of(2));
+    await insertArtifact(f, kept, record, "temporary");
+    await insertArtifact(
+      f,
+      reserved,
+      { ...record, status: { ...record.status, retentionUntil: EXPIRED } },
+      "pending",
+      null,
+      null,
+    );
+    await insertIntake(f, formal);
+    await insertArtifact(
+      f,
+      formalImage,
+      formal,
+      "formal",
+      formalImage.privateRef,
+    );
+    await f.storage.put(formalImage.privateRef, Uint8Array.of(3));
+    await insertIntake(f, quoted);
+    await f.run(
+      "INSERT INTO material_model_calls(attempt_id,intake_id,state,payload) VALUES(?,?, 'unknown', ?)",
+      attemptId,
+      quotedId,
+      receipt,
+    );
+  }
+  const rendered = [];
+  const bucket = {
+    async head() {
+      return { size: body.length, version: "fixture-v1" };
+    },
+    async get(_key, options) {
+      const bytes = options?.range
+        ? body.subarray(
+            options.range.offset,
+            options.range.offset + options.range.length,
+          )
+        : body;
+      return {
+        size: body.length,
+        version: "fixture-v1",
+        body: new ReadableStream({
+          start(controller) {
+            controller.enqueue(bytes);
+            controller.close();
+          },
+        }),
+      };
+    },
+  };
+  const service = new api.IntakeService({
+    repository: repo,
+    storage: f.storage,
+    parser: {
+      async parse(_bytes, _filename, options) {
+        const first = options?.pageRange?.first ?? 1;
+        const last = options?.pageRange?.last ?? 2;
+        const pages = [];
+        for (let page = first; page <= last; page += 1)
+          pages.push({ page, text: page === 1 ? "甲" : "乙", unit: "page" });
+        return {
+          mediaType: "application/pdf",
+          sourceUnit: "page",
+          pages,
+          pageCount: 2,
+          warnings: [],
+        };
+      },
+    },
+    largeOriginalStorage: new api.R2LargeUploadStorage(bucket),
+    largePdfRangeRenderer: {
+      async render(_reader, page) {
+        rendered.push(page);
+        return {
+          page,
+          pageCount: 2,
+          bytes: Uint8Array.of(9),
+          sha256: "d".repeat(64),
+          mediaType: "image/jpeg",
+        };
+      },
+      async renderPages(reader, pages, signal, onRendered) {
+        const collected = [];
+        for (const page of pages) {
+          const visual = await this.render(reader, page, signal);
+          await onRendered?.(visual);
+          collected.push(visual);
+        }
+        return collected;
+      },
+    },
+    provider: { mode: "synthetic", provider: "deepseek" },
+    validator: api.draftValidator,
+    tasks: {},
+    autoDraft: true,
+    requestDrivenIntake: true,
+  });
+  return {
+    f,
+    repo,
+    service,
+    record,
+    kept,
+    reserved,
+    rendered,
+    formalImage,
+    quotedId,
+    attemptId,
+    receipt,
+  };
+}
+
+async function enqueueWithoutExercises(f, record) {
+  const accepted = await f.call(ALICE, "/intake/enqueue", {
+    method: "POST",
+    input: {
+      contractVersion: "unnc-stage2-v1",
+      operationId: crypto.randomUUID(),
+      intakeId: record.status.intakeId,
+      expectedRevision: record.status.revision,
+      autoProcess: { courseId: COURSE_ID, generateExercises: false },
+    },
+  });
+  assert.equal(accepted.status, 200, await accepted.clone().text());
+}
+
+function assertCharged(saved) {
+  assert.equal(saved.largePdfPreparation.images.length, 1);
+  assert.equal(saved.largePdfPreparation.images[0].byteLength, LIMIT / 2);
+  assert.equal(saved.largePdfPreparation.reservations.length, 1);
+  assert.equal(saved.largePdfPreparation.reservations[0].byteLength, LIMIT / 2);
+}
+
+test("archiving complete text keeps the derived-image manifest", async (t) => {
+  const seeded = await seedGenerateExercisesSwitch(t, {
+    complete: true,
+    withImages: true,
+  });
+  const { f, repo, service, record, kept, reserved, rendered } = seeded;
+  const before = await repo.load(record.status.intakeId);
+  const sneaky = structuredClone(before);
+  delete sneaky.largePdfPreparation;
+  sneaky.touchedAt = new Date().toISOString();
+  sneaky.autoProcess.stage = "archive";
+  await assert.rejects(
+    () => repo.compareAutomatic(before, sneaky),
+    (error) => error.status === 422,
+  );
+  assertCharged(await repo.load(record.status.intakeId));
+  await enqueueWithoutExercises(f, record);
+  const queued = await repo.load(record.status.intakeId);
+  assert.equal(queued.autoProcess.generateExercises, false);
+  assertCharged(queued);
+  for (let turn = 0; turn < 3; turn += 1) {
+    await api.runAutomaticUploads(repo, service, false, false, {
+      ownerId: ALICE,
+      intakeId: record.status.intakeId,
+    });
+    const saved = await repo.load(record.status.intakeId);
+    assertCharged(saved);
+    assert.equal(await repo.largePdfDerivedCapacity(ALICE, 1), false);
+    if (saved.autoProcess.state === "needs_review") break;
+  }
+  const archived = await repo.load(record.status.intakeId);
+  assertCharged(archived);
+  assert.equal(archived.status.state, "awaiting_confirmation");
+  assert.equal(archived.autoProcess.state, "needs_review");
+  assert.equal(archived.autoProcess.generateExercises, false);
+  assert.equal(archived.status.modelJob, undefined);
+  assert.ok(archived.draft);
+  assert.deepEqual(rendered, []);
+  assert.ok(await f.storage.get(kept.privateRef));
+  assert.ok(await f.storage.get(reserved.privateRef));
+  assert.ok(await f.storage.get(record.original.privateStorageKey));
+  assert.equal(
+    (
+      await f.DB.prepare(
+        "SELECT count(*) n FROM material_model_calls WHERE intake_id=?",
+      )
+        .bind(record.status.intakeId)
+        .first()
+    ).n,
+    0,
+  );
+  const dropping = structuredClone(archived);
+  delete dropping.largePdfPreparation;
+  dropping.status.revision = crypto.randomUUID();
+  dropping.touchedAt = new Date().toISOString();
+  const [dropped, cancelled] = await Promise.all([
+    repo.change(archived, dropping).then(
+      (ok) => ok,
+      () => false,
+    ),
+    f.call(ALICE, "/intake/cancel", {
+      method: "POST",
+      input: {
+        contractVersion: "unnc-stage2-v1",
+        operationId: crypto.randomUUID(),
+        intakeId: record.status.intakeId,
+        expectedRevision: archived.status.revision,
+      },
+    }),
+  ]);
+  assert.equal(dropped, false);
+  assert.equal(cancelled.status, 200, await cancelled.clone().text());
+  const afterCancel = await repo.load(record.status.intakeId);
+  assert.equal(afterCancel.status.state, "cancelled");
+  assertCharged(afterCancel);
+  assert.equal(
+    (
+      await f.DB.prepare(
+        "SELECT state FROM material_intake_artifacts WHERE artifact_id=?",
+      )
+        .bind(kept.artifactId)
+        .first()
+    ).state,
+    "temporary",
+  );
+  const storage = trackingStorage(f, {
+    async beforeRemove(key) {
+      if (key === reserved.privateRef) throw new Error("remove failed");
+    },
+  });
+  await localService(repo, storage).reclaim(false);
+  assert.ok(await f.storage.get(reserved.privateRef));
+  assert.ok(await f.storage.get(kept.privateRef));
+  assert.ok(await f.storage.get(seeded.formalImage.privateRef));
+  assert.equal(
+    (
+      await f.DB.prepare(
+        "SELECT state FROM material_intake_artifacts WHERE artifact_id=?",
+      )
+        .bind(reserved.artifactId)
+        .first()
+    ).state,
+    "cleanup_pending",
+  );
+  assert.equal(
+    (
+      await f.DB.prepare(
+        "SELECT state FROM material_intake_artifacts WHERE artifact_id=?",
+      )
+        .bind(kept.artifactId)
+        .first()
+    ).state,
+    "temporary",
+  );
+  assert.equal(
+    (
+      await f.DB.prepare(
+        "SELECT state FROM material_intake_artifacts WHERE artifact_id=?",
+      )
+        .bind(seeded.formalImage.artifactId)
+        .first()
+    ).state,
+    "formal",
+  );
+  const call = await f.DB.prepare(
+    "SELECT state,payload FROM material_model_calls WHERE attempt_id=?",
+  )
+    .bind(seeded.attemptId)
+    .first();
+  assert.equal(call.state, "unknown");
+  assert.equal(call.payload, seeded.receipt);
+  assertCharged(await repo.load(record.status.intakeId));
+  assert.equal(await repo.largePdfDerivedCapacity(ALICE, 1), false);
+});
+
+test("continuing incomplete text keeps the derived-image manifest", async (t) => {
+  const seeded = await seedGenerateExercisesSwitch(t, {
+    complete: false,
+    withImages: true,
+  });
+  const { f, repo, service, record, kept, reserved, rendered } = seeded;
+  await enqueueWithoutExercises(f, record);
+  const queued = await repo.load(record.status.intakeId);
+  assert.equal(queued.autoProcess.generateExercises, false);
+  assertCharged(queued);
+  for (let turn = 0; turn < 3; turn += 1) {
+    await api.runAutomaticUploads(repo, service, false, false, {
+      ownerId: ALICE,
+      intakeId: record.status.intakeId,
+    });
+    const saved = await repo.load(record.status.intakeId);
+    assertCharged(saved);
+    assert.equal(await repo.largePdfDerivedCapacity(ALICE, 1), false);
+    assert.equal(saved.status.modelJob, undefined);
+    if (saved.autoProcess.state === "needs_review") break;
+  }
+  const archived = await repo.load(record.status.intakeId);
+  assertCharged(archived);
+  assert.equal(archived.autoProcess.generateExercises, false);
+  assert.equal(archived.autoProcess.state, "needs_review");
+  assert.notEqual(archived.status.state, "failed");
+  assert.deepEqual(rendered, []);
+  assert.ok(await f.storage.get(kept.privateRef));
+  assert.ok(await f.storage.get(reserved.privateRef));
+  assert.equal(
+    (
+      await f.DB.prepare(
+        "SELECT state FROM material_intake_artifacts WHERE artifact_id=?",
+      )
+        .bind(kept.artifactId)
+        .first()
+    ).state,
+    "temporary",
+  );
+  assert.equal(
+    (
+      await f.DB.prepare(
+        "SELECT state FROM material_intake_artifacts WHERE artifact_id=?",
+      )
+        .bind(reserved.artifactId)
+        .first()
+    ).state,
+    "pending",
+  );
+  assert.equal(
+    (
+      await f.DB.prepare(
+        "SELECT count(*) n FROM material_model_calls WHERE intake_id=?",
+      )
+        .bind(record.status.intakeId)
+        .first()
+    ).n,
+    0,
+  );
+  const storage = trackingStorage(f, {
+    async beforeRemove(key) {
+      if (key === reserved.privateRef) throw new Error("remove failed");
+    },
+  });
+  await localService(repo, storage).reclaim(false);
+  assert.equal(
+    (
+      await f.DB.prepare(
+        "SELECT state FROM material_intake_artifacts WHERE artifact_id=?",
+      )
+        .bind(reserved.artifactId)
+        .first()
+    ).state,
+    "cleanup_pending",
+  );
+  assert.ok(await f.storage.get(reserved.privateRef));
+  assert.equal(
+    (
+      await f.DB.prepare(
+        "SELECT state FROM material_intake_artifacts WHERE artifact_id=?",
+      )
+        .bind(kept.artifactId)
+        .first()
+    ).state,
+    "temporary",
+  );
+  assert.equal(
+    (
+      await f.DB.prepare(
+        "SELECT state FROM material_intake_artifacts WHERE artifact_id=?",
+      )
+        .bind(seeded.formalImage.artifactId)
+        .first()
+    ).state,
+    "formal",
+  );
+  assertCharged(await repo.load(record.status.intakeId));
+  assert.equal(await repo.largePdfDerivedCapacity(ALICE, 1), false);
+});
+
+test("plain text without images still archives without a manifest", async (t) => {
+  const { f, repo, service, record, rendered } =
+    await seedGenerateExercisesSwitch(t, {
+      complete: true,
+      withImages: false,
+    });
+  await enqueueWithoutExercises(f, record);
+  assert.equal(
+    (await repo.load(record.status.intakeId)).largePdfPreparation,
+    undefined,
+  );
+  let saved;
+  for (let turn = 0; turn < 3; turn += 1) {
+    await api.runAutomaticUploads(repo, service, false, false, {
+      ownerId: ALICE,
+      intakeId: record.status.intakeId,
+    });
+    saved = await repo.load(record.status.intakeId);
+    assert.equal(saved.largePdfPreparation, undefined);
+    if (saved.autoProcess.state === "needs_review") break;
+  }
+  assert.equal(saved.largePdfPreparation, undefined);
+  assert.equal(saved.autoProcess.generateExercises, false);
+  assert.equal(saved.autoProcess.state, "needs_review");
+  assert.equal(saved.status.state, "awaiting_confirmation");
+  assert.equal(saved.status.modelJob, undefined);
+  assert.deepEqual(rendered, []);
   assert.equal(
     (
       await f.DB.prepare(
