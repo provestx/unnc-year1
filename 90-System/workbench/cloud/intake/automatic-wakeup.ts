@@ -8,7 +8,8 @@ export const AUTOMATIC_UPLOAD_WAKEUP = "automatic-upload-wakeup-v1";
 export const AUTOMATIC_UPLOAD_TASK_PREFIX = "automatic-upload-task:";
 // Upload bytes are already durable before this RPC. Holding the HTTP
 // response for the shared scheduler must not exceed the client upload
-// window; Cron still scans the same D1 intents if the wake is lost.
+// window. Persistence is ctx.waitUntil plus this Durable Object alarm;
+// the two afternoon production crons are not a minute fallback.
 export const AUTOMATIC_UPLOAD_WAKE_HTTP_MS = 5_000;
 
 export function isAutomaticQueueRefresh(request: Request): boolean {

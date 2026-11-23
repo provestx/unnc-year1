@@ -128,9 +128,16 @@ function errorMessage(failure: unknown, resultUnconfirmed: boolean) {
         uploadErrorMessage(failure, true) ??
         "上次上传结果仍未确认，请保留此记录并重试同一次上传。"
       );
+    if (
+      failure instanceof IntakeClientError &&
+      failure.code === "IDEMPOTENCY_CONFLICT"
+    )
+      return "原件已在处理队列。请打开该条记录，重选同一原件继续交接扫描页，不要重新上传。";
     return "上次上传结果仍未确认，请保留此记录并重试同一次上传。";
   }
   if (failure instanceof IntakeClientError) {
+    if (failure.code === "IDEMPOTENCY_CONFLICT")
+      return "原件已在处理队列。请打开该条记录，重选同一原件继续交接扫描页，不要重新上传。";
     if (failure.uploadIssue)
       return (
         uploadErrorMessage(failure, resultUnconfirmed) ??
@@ -771,7 +778,6 @@ class BackgroundIntakeStore {
           client,
           file,
           intakeId,
-          entry.operationId,
           hash,
           localId,
           epoch,
@@ -827,8 +833,7 @@ class BackgroundIntakeStore {
         if (continuationPending)
           this.update(localId, {
             phase: "interrupted",
-            message:
-              "原件已接收，后续页面尚未全部交接。请重试以继续处理。",
+            message: "原件已接收，后续页面尚未全部交接。请重试以继续处理。",
           });
         return;
       }
@@ -868,12 +873,12 @@ class BackgroundIntakeStore {
     client: ReturnType<typeof createIntakeClient>,
     file: File,
     intakeId: string,
-    uploadOperationId: string,
     originalSha256: string,
     localId: string,
     epoch: number,
     signal: AbortSignal,
   ) {
+    let uploadOperationId = "";
     const stableId = async (label: string) => {
       const digest = Array.from(
         new Uint8Array(
@@ -909,11 +914,9 @@ class BackgroundIntakeStore {
       if (signal.aborted || !this.current(epoch))
         throw new IntakeClientError("NETWORK_ERROR", true);
       const progress = await client.visualProgress(intakeId);
-      if (
-        progress.uploadOperationId !== uploadOperationId ||
-        progress.originalSha256 !== originalSha256
-      )
+      if (progress.originalSha256 !== originalSha256)
         throw new IntakeClientError("SOURCE_UNAVAILABLE");
+      uploadOperationId = progress.uploadOperationId;
       if (progress.state === "ready" || progress.state === "unneeded") return;
       if (progress.state === "failed") {
         if (
@@ -978,11 +981,7 @@ class BackgroundIntakeStore {
         });
       } catch (error) {
         const checked = await client.visualProgress(intakeId);
-        if (
-          checked.uploadOperationId !== uploadOperationId ||
-          checked.originalSha256 !== originalSha256
-        )
-          throw error;
+        if (checked.originalSha256 !== originalSha256) throw error;
         if (checked.stagedThrough >= firstPage + images.length - 1) continue;
         if (
           error instanceof IntakeClientError &&
@@ -1039,6 +1038,103 @@ class BackgroundIntakeStore {
     this.trackedLocalId = localId;
     void this.send(localId, true);
   };
+  continueQueuedVisual = (
+    item: {
+      intakeId: string;
+      filename: string;
+      courseId: string;
+      generateExercises: boolean;
+    },
+    file: File,
+  ) => {
+    if (file.name !== item.filename)
+      throw new IntakeClientError("INVALID_INPUT");
+    selectedFile(
+      {
+        file,
+        courseId: item.courseId,
+        generateExercises: item.generateExercises,
+      },
+      true,
+    );
+    return this.bindQueuedVisual(item, file);
+  };
+  private async bindQueuedVisual(
+    item: {
+      intakeId: string;
+      filename: string;
+      courseId: string;
+      generateExercises: boolean;
+    },
+    file: File,
+  ) {
+    if (!this.scope) return;
+    const hash = Array.from(
+      new Uint8Array(
+        await crypto.subtle.digest("SHA-256", await file.arrayBuffer()),
+      ),
+      (byte) => byte.toString(16).padStart(2, "0"),
+    ).join("");
+    const progress = await createIntakeClient({
+      accountId: this.accountId,
+      csrfToken: this.csrfToken,
+    }).visualProgress(item.intakeId);
+    if (
+      progress.intakeId !== item.intakeId ||
+      progress.originalSha256 !== hash ||
+      progress.state !== "collecting" ||
+      !progress.totalPages ||
+      progress.stagedThrough < 8 ||
+      progress.stagedThrough >= progress.totalPages
+    )
+      throw new IntakeClientError("SOURCE_UNAVAILABLE");
+    const existing =
+      this.snapshot.entries.find((entry) => entry.intakeId === item.intakeId) ??
+      this.snapshot.entries.find(
+        (entry) =>
+          !entry.intakeId &&
+          (entry.sourceSha256 === hash ||
+            (entry.filename === item.filename && entry.size === file.size)),
+      );
+    const localId = existing?.localId ?? `local:${crypto.randomUUID()}`;
+    const operationId = existing?.operationId ?? progress.uploadOperationId;
+    this.files.set(localId, file);
+    if (existing)
+      this.update(localId, {
+        intakeId: item.intakeId,
+        sourceSha256: hash,
+        continuationPending: true,
+        hasFile: true,
+        phase: "uploading",
+        outcomeUnconfirmed: false,
+        message: "原件已核对，正在交接后续扫描页…",
+      });
+    else
+      this.put({
+        ...this.snapshot,
+        entries: [
+          ...this.snapshot.entries,
+          {
+            localId,
+            operationId,
+            filename: item.filename,
+            size: file.size,
+            lastModified: file.lastModified,
+            sourceSha256: hash,
+            courseId: item.courseId,
+            generateExercises: item.generateExercises,
+            intakeId: item.intakeId,
+            continuationPending: true,
+            hasFile: true,
+            phase: "uploading",
+            message: "原件已核对，正在交接后续扫描页…",
+            outcomeUnconfirmed: false,
+          },
+        ],
+      });
+    this.trackedLocalId = localId;
+    void this.send(localId, true);
+  }
   acknowledge = (intakeIds: readonly string[]) => {
     const received = new Set(intakeIds);
     const matches = (entry: BackgroundUploadEntry) =>
@@ -1368,6 +1464,15 @@ type BackgroundContext = Snapshot & {
   available: boolean;
   start: (input: UploadInput) => string;
   retry: (localId: string, file?: File) => void;
+  continueQueuedVisual: (
+    item: {
+      intakeId: string;
+      filename: string;
+      courseId: string;
+      generateExercises: boolean;
+    },
+    file: File,
+  ) => Promise<void>;
   remove: (localId: string) => void;
   acknowledge: (intakeIds: readonly string[]) => void;
   get: (id: string) => BackgroundUploadEntry | undefined;
@@ -1383,6 +1488,7 @@ const Context = createContext<BackgroundContext>({
   available: false,
   start: () => "",
   retry: () => {},
+  continueQueuedVisual: async () => {},
   remove: () => {},
   acknowledge: () => {},
   get: () => undefined,
@@ -1432,6 +1538,7 @@ export function BackgroundIntakeUploadProvider({
         available: Boolean(accountId && csrfToken),
         start: store.start,
         retry: store.retry,
+        continueQueuedVisual: store.continueQueuedVisual,
         remove: store.remove,
         acknowledge: store.acknowledge,
         get: store.get,

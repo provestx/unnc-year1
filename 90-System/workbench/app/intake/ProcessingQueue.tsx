@@ -22,6 +22,7 @@ import {
   queueItemIsArchivedReady,
   queueItemIsBackgroundWork,
   queueItemNeedsAttention,
+  queueNeedsClientVisualContinuation,
   queueSummaryCounts,
 } from "../../lib/intake/queue-presentation";
 
@@ -41,6 +42,7 @@ import {
   ClipboardCheck,
   Clock3,
   FileText,
+  FileUp,
   RefreshCw,
   RotateCcw,
   Settings2,
@@ -948,9 +950,7 @@ export function ProcessingQueue({
           changeAttempt(intakeId, null);
           return;
         }
-        const latest = attempt.input
-          ? current
-          : await client.status(intakeId);
+        const latest = attempt.input ? current : await client.status(intakeId);
         if (!mounted.current || accountRef.current !== journalAccount) return;
         if (latest.state === "cancelled" && !latest.draft) {
           changeAttempt(intakeId, null);
@@ -1227,7 +1227,10 @@ export function ProcessingQueue({
   const currentCount = visible.filter(isCurrent).length;
   const activeCount =
     groups.find((group) => group.id === "active")?.items.length ?? 0;
-  const [activeGroupOpen, setActiveGroupOpen] = useAutoExpandOnActive(activeCount, true);
+  const [activeGroupOpen, setActiveGroupOpen] = useAutoExpandOnActive(
+    activeCount,
+    true,
+  );
   return (
     <section className="processing-queue" aria-label="资料处理队列">
       <div className="processing-toolbar">
@@ -1352,13 +1355,7 @@ export function ProcessingQueue({
             }
             return;
           }
-          openReview(
-            id,
-            entry,
-            item?.state !== "needs_review",
-            false,
-            null,
-          );
+          openReview(id, entry, item?.state !== "needs_review", false, null);
         }}
       />
 
@@ -1459,8 +1456,7 @@ export function ProcessingQueue({
                   open={group.id === "active" ? activeGroupOpen : true}
                   onToggle={
                     group.id === "active"
-                      ? (event) =>
-                          setActiveGroupOpen(event.currentTarget.open)
+                      ? (event) => setActiveGroupOpen(event.currentTarget.open)
                       : undefined
                   }
                 >
@@ -1522,18 +1518,31 @@ export function ProcessingQueue({
                               title={`关联课程：${queueCourseCaption(courses, item)}`}
                             >
                               <BookOpen size={12} aria-hidden="true" />
-                              <span>课程：{queueCourseCaption(courses, item)}</span>
+                              <span>
+                                课程：{queueCourseCaption(courses, item)}
+                              </span>
                             </span>
-                            <span className="processing-meta-sep" aria-hidden="true">·</span>
+                            <span
+                              className="processing-meta-sep"
+                              aria-hidden="true"
+                            >
+                              ·
+                            </span>
                             <time dateTime={item.uploadedAt}>
                               {date(item.uploadedAt)} 上传
                             </time>
-                            {item.state === "archived" && queueArchivedQuestionNote(item) && (
-                              <>
-                                <span className="processing-meta-sep" aria-hidden="true">·</span>
-                                <span>{queueArchivedQuestionNote(item)}</span>
-                              </>
-                            )}
+                            {item.state === "archived" &&
+                              queueArchivedQuestionNote(item) && (
+                                <>
+                                  <span
+                                    className="processing-meta-sep"
+                                    aria-hidden="true"
+                                  >
+                                    ·
+                                  </span>
+                                  <span>{queueArchivedQuestionNote(item)}</span>
+                                </>
+                              )}
                           </p>
                           {!(
                             item.state === "archived" &&
@@ -1733,6 +1742,38 @@ export function ProcessingQueue({
                                       : "查看处理状态"}
                                   </Button>
                                 )}
+                              {queueNeedsClientVisualContinuation(item) &&
+                                canCancel && (
+                                  <label className="background-upload-reselect">
+                                    <FileUp size={16} aria-hidden="true" />
+                                    <span>
+                                      {`重选同一原件继续交接扫描页（第 ${item.visualProgress!.preparedPages + 1} 页起）`}
+                                    </span>
+                                    <input
+                                      type="file"
+                                      accept=".pdf"
+                                      onChange={(event) => {
+                                        const file = event.target.files?.[0];
+                                        event.target.value = "";
+                                        if (!file) return;
+                                        void background
+                                          .continueQueuedVisual(item, file)
+                                          .then(() =>
+                                            setNotice(
+                                              `已绑定本条记录，正在从第 ${item.visualProgress!.preparedPages + 1} 页继续交接。`,
+                                            ),
+                                          )
+                                          .catch(() =>
+                                            setCancelErrors((previous) => ({
+                                              ...previous,
+                                              [item.intakeId]:
+                                                "请选择与该条队列记录内容一致的原文件。不会新建上传。",
+                                            })),
+                                          );
+                                      }}
+                                    />
+                                  </label>
+                                )}
                               {failedTextBatchRetryVisible(item) && (
                                 <FailedTextBatchRetryButton
                                   client={client}
@@ -1840,7 +1881,7 @@ export function ProcessingQueue({
                                         ? "正在取消，请稍候"
                                         : undefined
                                     }
-                                      onClick={() => void cancel(item.intakeId)}
+                                    onClick={() => void cancel(item.intakeId)}
                                   >
                                     <ControlIcon
                                       icon={
@@ -2286,9 +2327,7 @@ function ArchivedPracticeButton({
       data-material-version-id={materialId ?? undefined}
       onClick={() => materialId && onPractice(materialId)}
     >
-      <ControlIcon
-        icon={state === "empty" ? Sparkles : ClipboardCheck}
-      />
+      <ControlIcon icon={state === "empty" ? Sparkles : ClipboardCheck} />
       {state === "ready"
         ? "选择题目开始练习"
         : state === "empty"

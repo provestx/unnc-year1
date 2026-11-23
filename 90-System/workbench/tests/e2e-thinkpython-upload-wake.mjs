@@ -122,6 +122,18 @@ test(
     assert.equal(record.status.state, "awaiting_confirmation");
     assert.equal(record.pages.length, 244);
     assert.equal(record.emptyPageCount, 1);
+    const emptyPages = record.pages
+      .filter((page) => !page.text.trim())
+      .map((page) => page.page);
+    assert.equal(emptyPages.length, 1);
+    assert.ok(
+      emptyPages[0] <= 8,
+      "mixed probe empty page is " + emptyPages[0],
+    );
+    assert.equal(
+      record.pages.filter((page) => page.text.trim()).length,
+      243,
+    );
     const chars = record.pages.reduce((n, page) => n + page.text.length, 0);
     assert.equal(chars, 447616);
     assert.equal(record.autoProcess.generateExercises, true);

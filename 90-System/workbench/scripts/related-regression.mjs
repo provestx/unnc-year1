@@ -73,6 +73,10 @@ const domains = [
     ],
   ],
   [
+    /^(?:hooks\/use-background-intake-uploads\.tsx|app\/intake\/ProcessingQueue\.tsx|lib\/intake\/queue-presentation\.ts)$/,
+    ["background-intake-uploads", "queue-presentation"],
+  ],
+  [
     /^(?:build\/pdfjs-cmaps-plugin\.mjs|lib\/intake\/pdfjs-cmaps\.ts)$/,
     [
       "pdfjs-cmaps-plugin",

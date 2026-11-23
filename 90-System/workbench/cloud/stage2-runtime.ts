@@ -390,25 +390,25 @@ export function createStage2Runtime(
         } else await wakeup;
       }
       if (options.requestDrivenIntake) {
+        const namespace = (
+          env as AccountEnv & { ROUTINE_FIRE?: RoutineFireNamespace }
+        ).ROUTINE_FIRE;
         const wakeup = notifyAutomaticUploadWakeup(
           request,
           response,
-          (env as AccountEnv & { ROUTINE_FIRE?: RoutineFireNamespace })
-            .ROUTINE_FIRE,
+          namespace,
         );
-        // Queue polls must not wait for Durable Object alarm persistence.
-        // Upload POSTs await a short bound so a busy shared scheduler cannot
-        // hide the durable intakeId from the client; Cron remains fallback.
-        if (isAutomaticQueueRefresh(request) && waitUntil) {
+        const queueRefresh = isAutomaticQueueRefresh(request);
+        // Keep scheduleAutomaticUploads (setAlarm) on the Worker lifecycle
+        // after a bounded HTTP receipt. Afternoon crons are not a fallback.
+        if (waitUntil && (queueRefresh || namespace)) {
           try {
             waitUntil(wakeup);
           } catch (error) {
             logIntakeFailure("intake_wait_until", error);
           }
-        } else {
-          // Bound the HTTP wait with a referenced timer. AbortSignal.timeout is
-          // unref'd in Node, which would let a hung scheduler drain the loop
-          // before the client receives the durable intakeId.
+        }
+        if (!(queueRefresh && waitUntil)) {
           void wakeup.catch((error) =>
             logIntakeFailure("intake_dispatch", error),
           );

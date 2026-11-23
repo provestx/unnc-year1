@@ -1267,11 +1267,7 @@ test("disconnect during parse keeps continuation pending and resumes the same op
         revision,
         uploadOperationId: parent,
         originalSha256: digest,
-        state: batchPosts
-          ? "ready"
-          : disconnected
-            ? "collecting"
-            : "parsing",
+        state: batchPosts ? "ready" : disconnected ? "collecting" : "parsing",
         stagedThrough: 8,
         totalPages: disconnected ? 9 : null,
         resumable: false,
@@ -1887,6 +1883,95 @@ test("reselecting the same intake does not upload again or replace the parse che
   assert.equal(uploads, 1);
   assert.equal(seenParsed, 256);
   assert.equal(store.get(localId).intakeId, intakeA);
+  store.deactivate();
+});
+
+test("unknown upload keeps the local operation; changed screenshots 409; queue continue binds the existing intake from page 9", async (t) => {
+  environment(t);
+  globalThis.pdfContinuation = true;
+  const source = file("thinkpython2.pdf");
+  const digest = Array.from(
+    new Uint8Array(
+      await crypto.subtle.digest("SHA-256", await source.arrayBuffer()),
+    ),
+    (value) => value.toString(16).padStart(2, "0"),
+  ).join("");
+  const revision = crypto.randomUUID();
+  let parent,
+    uploads = 0,
+    batches = 0,
+    firstPages = [];
+  globalThis.fetch = async (url, init) => {
+    const path = String(url);
+    if (path.endsWith("/intake/upload")) {
+      uploads++;
+      parent = init.body.get("operationId");
+      if (uploads === 1) throw Error("SYNTHETIC_LOST_UPLOAD_RECEIPT");
+      return Response.json(
+        {
+          contractVersion: "unnc-stage2-v1",
+          error: {
+            code: "IDEMPOTENCY_CONFLICT",
+            retryable: false,
+            requestId: "synthetic-hash-conflict",
+          },
+        },
+        { status: 409 },
+      );
+    }
+    if (path.includes("/intake/visual-progress?"))
+      return Response.json({
+        contractVersion: "unnc-stage2-v1",
+        intakeId: intakeA,
+        revision,
+        uploadOperationId: parent,
+        originalSha256: digest,
+        state: batches ? "ready" : "collecting",
+        stagedThrough: batches ? 9 : 8,
+        totalPages: 9,
+        resumable: false,
+      });
+    if (path.endsWith("/intake/visual-batch")) {
+      batches++;
+      firstPages.push(init.body.get("firstPage"));
+      assert.equal(init.body.get("intakeId"), intakeA);
+      return response(intakeA);
+    }
+    throw Error(`Unexpected synthetic route ${path}`);
+  };
+  const store = new BackgroundIntakeStore(owner, "synthetic-csrf", () => {});
+  store.continuationWaitMs = 0;
+  store.activate();
+  const localId = store.start({
+    file: source,
+    courseId: course,
+    generateExercises: true,
+  });
+  await until(() => store.get(localId).phase === "unknown");
+  const frozen = store.get(localId).operationId;
+  assert.equal(store.get(localId).intakeId, undefined);
+  store.retry(localId, source);
+  await until(
+    () =>
+      store.get(localId).message &&
+      store.get(localId).message.includes("处理队列"),
+  );
+  assert.equal(store.get(localId).operationId, frozen);
+  assert.equal(store.get(localId).intakeId, undefined);
+  assert.equal(uploads, 2);
+  await store.continueQueuedVisual(
+    {
+      intakeId: intakeA,
+      filename: source.name,
+      courseId: course,
+      generateExercises: true,
+    },
+    source,
+  );
+  await until(() => store.get(localId).intakeId === intakeA && batches === 1);
+  assert.equal(store.get(localId).operationId, frozen);
+  assert.equal(uploads, 2);
+  assert.deepEqual(firstPages, ["9"]);
   store.deactivate();
 });
 

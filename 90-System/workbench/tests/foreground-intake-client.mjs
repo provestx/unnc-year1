@@ -353,15 +353,47 @@ test("only draft has a 150-second transport deadline, with existing private fetc
       intakeId: intake,
       expectedRevision: "staged-1",
     };
+    const png = new File(["synthetic"], "page.png", { type: "image/png" });
     await api.upload({
       operationId: parseOperation,
       file: new File(["synthetic"], "synthetic.png", { type: "image/png" }),
     });
+    await api.publishLarge(parseOperation);
+    await api.stageVisualContinuation({
+      operationId: parseOperation,
+      intakeId: intake,
+      expectedRevision: parseOperation,
+      firstPage: 9,
+      images: [png],
+    });
+    await api.resumeVisual(input);
     await api.status(intake);
     await api.cancel(input);
     await api.resume(input);
     await api.draft(input);
-    assert.deepEqual(deadlines, [120000, 30000, 30000, 30000, 150000]);
+    assert.deepEqual(
+      deadlines,
+      [120000, 120000, 120000, 120000, 30000, 30000, 30000, 150000],
+    );
+    assert.equal(
+      calls.filter((row) => String(row.url).endsWith("/intake/upload")).length,
+      1,
+    );
+    assert.equal(
+      calls.filter((row) => String(row.url).endsWith("/intake/large-publish"))
+        .length,
+      1,
+    );
+    assert.equal(
+      calls.filter((row) => String(row.url).endsWith("/intake/visual-batch"))
+        .length,
+      1,
+    );
+    assert.equal(
+      calls.filter((row) => String(row.url).endsWith("/intake/visual-resume"))
+        .length,
+      1,
+    );
     for (const { init } of calls) {
       assert.equal(init.credentials, "same-origin");
       assert.equal(init.cache, "no-store");
@@ -372,4 +404,68 @@ test("only draft has a 150-second transport deadline, with existing private fetc
   } finally {
     AbortSignal.timeout = original;
   }
+});
+
+test("external abort, lost reply, same-op retry and cancel concurrency keep one operation", async () => {
+  const png = new File(["synthetic"], "synthetic.png", { type: "image/png" });
+  const seen = [];
+  let gate;
+  const api = createIntakeClient({
+    accountId: account,
+    csrfToken: "synthetic-csrf",
+    fetch: async (url, init) => {
+      const op =
+        typeof init.body?.get === "function"
+          ? init.body.get("operationId")
+          : JSON.parse(init.body).operationId;
+      if (init.signal?.aborted) {
+        seen.push({ url: String(url), op, kind: "aborted" });
+        throw Error("aborted");
+      }
+      seen.push({ url: String(url), op, kind: "live" });
+      if (seen.filter((row) => row.kind === "live").length === 1)
+        throw Error("SYNTHETIC_LOST_RESPONSE");
+      if (seen.filter((row) => row.kind === "live").length === 2) {
+        await new Promise((resolve) => (gate = resolve));
+        if (init.signal?.aborted) throw Error("aborted");
+      }
+      return new Response(JSON.stringify(staged()), {
+        headers: { "Content-Type": "application/json" },
+      });
+    },
+  });
+  const aborted = new AbortController();
+  aborted.abort();
+  await assert.rejects(
+    () =>
+      api.upload({
+        operationId: parseOperation,
+        file: png,
+        signal: aborted.signal,
+      }),
+    (error) => error.code === "NETWORK_ERROR",
+  );
+  await assert.rejects(
+    () => api.upload({ operationId: parseOperation, file: png }),
+    (error) => error.code === "NETWORK_ERROR",
+  );
+  const cancel = new AbortController();
+  const pending = api.upload({
+    operationId: parseOperation,
+    file: png,
+    signal: cancel.signal,
+  });
+  cancel.abort();
+  gate();
+  await assert.rejects(pending, (error) => error.code === "NETWORK_ERROR");
+  await api.upload({ operationId: parseOperation, file: png });
+  await api.publishLarge(parseOperation);
+  assert.deepEqual(
+    seen.map((row) => row.op),
+    Array(seen.length).fill(parseOperation),
+  );
+  assert.equal(
+    seen.filter((row) => row.url.endsWith("/intake/upload")).length >= 3,
+    true,
+  );
 });

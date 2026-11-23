@@ -8,6 +8,7 @@ import {
   queueCourseCaption,
   queueFailedParseNote,
   queueItemIsBackgroundWork,
+  queueNeedsClientVisualContinuation,
   queueParseProgressNote,
   queueSummaryCounts,
 } from "../lib/intake/queue-presentation.ts";
@@ -375,4 +376,31 @@ test("collection progress names text and screenshots separately and is not hidde
     null,
   );
   assert.equal(intakeCollectionHeadline({}), null);
+});
+
+test("queue offers same-original visual continuation after the first eight pages", () => {
+  assert.equal(
+    queueNeedsClientVisualContinuation({
+      state: "queued",
+      generateExercises: true,
+      visualProgress: { preparedPages: 8, totalPages: 244 },
+    }),
+    true,
+  );
+  assert.equal(
+    queueNeedsClientVisualContinuation({
+      state: "processing",
+      generateExercises: true,
+      visualProgress: { preparedPages: 8, totalPages: 8 },
+    }),
+    false,
+  );
+  assert.equal(
+    queueNeedsClientVisualContinuation({
+      state: "queued",
+      generateExercises: false,
+      visualProgress: { preparedPages: 8, totalPages: 244 },
+    }),
+    false,
+  );
 });
