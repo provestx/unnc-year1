@@ -1139,6 +1139,69 @@ class BackgroundIntakeStore {
     this.trackedLocalId = localId;
     void this.send(localId, true);
   }
+  releaseQueuedVisual = (
+    item: {
+      intakeId: string;
+      filename: string;
+      courseId: string;
+      generateExercises: boolean;
+    },
+    file: File,
+  ): Promise<void> => {
+    try {
+      if (file.name !== item.filename)
+        return Promise.reject(new IntakeClientError("INVALID_INPUT"));
+      selectedFile(
+        {
+          file,
+          courseId: item.courseId,
+          generateExercises: item.generateExercises,
+        },
+        true,
+      );
+      return this.confirmQueuedVisualUnneeded(item, file);
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  };
+  private async confirmQueuedVisualUnneeded(
+    item: {
+      intakeId: string;
+      filename: string;
+      courseId: string;
+      generateExercises: boolean;
+    },
+    file: File,
+  ) {
+    if (!this.scope) return;
+    const hash = Array.from(
+      new Uint8Array(
+        await crypto.subtle.digest("SHA-256", await file.arrayBuffer()),
+      ),
+      (byte) => byte.toString(16).padStart(2, "0"),
+    ).join("");
+    const client = createIntakeClient({
+      accountId: this.accountId,
+      csrfToken: this.csrfToken,
+    });
+    const progress = await client.visualProgress(item.intakeId);
+    if (
+      progress.intakeId !== item.intakeId ||
+      progress.originalSha256 !== hash ||
+      progress.state !== "collecting" ||
+      !progress.totalPages ||
+      progress.stagedThrough < 8 ||
+      progress.stagedThrough >= progress.totalPages
+    )
+      throw new IntakeClientError("SOURCE_UNAVAILABLE");
+    await client.reclassifyVisual({
+      contractVersion: "unnc-stage2-v1",
+      operationId: crypto.randomUUID(),
+      intakeId: item.intakeId,
+      expectedRevision: progress.revision,
+      originalSha256: hash,
+    });
+  }
   acknowledge = (intakeIds: readonly string[]) => {
     const received = new Set(intakeIds);
     const matches = (entry: BackgroundUploadEntry) =>
@@ -1477,6 +1540,15 @@ type BackgroundContext = Snapshot & {
     },
     file: File,
   ) => Promise<void>;
+  releaseQueuedVisual: (
+    item: {
+      intakeId: string;
+      filename: string;
+      courseId: string;
+      generateExercises: boolean;
+    },
+    file: File,
+  ) => Promise<void>;
   remove: (localId: string) => void;
   acknowledge: (intakeIds: readonly string[]) => void;
   get: (id: string) => BackgroundUploadEntry | undefined;
@@ -1493,6 +1565,7 @@ const Context = createContext<BackgroundContext>({
   start: () => "",
   retry: () => {},
   continueQueuedVisual: async () => {},
+  releaseQueuedVisual: async () => {},
   remove: () => {},
   acknowledge: () => {},
   get: () => undefined,
@@ -1543,6 +1616,7 @@ export function BackgroundIntakeUploadProvider({
         start: store.start,
         retry: store.retry,
         continueQueuedVisual: store.continueQueuedVisual,
+        releaseQueuedVisual: store.releaseQueuedVisual,
         remove: store.remove,
         acknowledge: store.acknowledge,
         get: store.get,

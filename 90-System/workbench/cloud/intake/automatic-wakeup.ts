@@ -29,7 +29,7 @@ export async function notifyAutomaticUploadWakeup(
   const queueRefresh = isAutomaticQueueRefresh(request);
   if (request.method !== "POST" && !queueRefresh) return;
   const upload =
-    /^\/api\/local\/v2\/intake\/(upload|large-publish|resume|enqueue|visual-batch|visual-resume)$/.test(
+    /^\/api\/local\/v2\/intake\/(upload|large-publish|resume|enqueue|visual-batch|visual-resume|visual-reclassify)$/.test(
       path,
     );
   if (!upload && !queueRefresh) {

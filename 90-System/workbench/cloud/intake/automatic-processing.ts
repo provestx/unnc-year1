@@ -293,6 +293,7 @@ export function visualContinuationProgress(record: IntakeRecord): {
   const collecting = incompleteVisualCollection(record);
   let state: ReturnType<typeof visualContinuationProgress>["state"];
   if (intent?.generateExercises === false) state = "unneeded";
+  else if (record.visualPreparation?.state === "unneeded") state = "unneeded";
   else if (
     record.status.state === "failed" ||
     record.status.modelJob?.state === "failed"

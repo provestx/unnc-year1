@@ -26,6 +26,7 @@ import {
   visualProgressSchema,
   failedTextBatchRetryQuoteSchema,
   retryFailedTextBatchSchema,
+  visualReclassifySchema,
   intakeFailureDiagnosticSchema,
   taskIdSchema,
   modelJobSchema,
@@ -352,6 +353,10 @@ export type IntakeClient = {
     input: IntakeOperation,
     signal?: AbortSignal,
   ): Promise<IntakeStatus>;
+  reclassifyVisual(
+    input: z.infer<typeof visualReclassifySchema>,
+    signal?: AbortSignal,
+  ): Promise<IntakeStatus>;
   stageVisualContinuation(input: {
     operationId: string;
     intakeId: string;
@@ -406,7 +411,8 @@ export function createIntakeClient(
         : path === "upload" ||
             path === "large-publish" ||
             path === "visual-batch" ||
-            path === "visual-resume"
+            path === "visual-resume" ||
+            path === "visual-reclassify"
           ? INTAKE_PARSE_TIMEOUT_MS
           : 30_000;
     let response: Response;
@@ -569,6 +575,15 @@ export function createIntakeClient(
       if (!parsed.success) throw invalidInput();
       return validatedIntakeStatus(
         await request("visual-resume", parsed.data, [200], signal),
+        input.intakeId,
+        options.accountId,
+      );
+    },
+    async reclassifyVisual(input, signal) {
+      const parsed = visualReclassifySchema.safeParse(input);
+      if (!parsed.success) throw invalidInput();
+      return validatedIntakeStatus(
+        await request("visual-reclassify", parsed.data, [200], signal),
         input.intakeId,
         options.accountId,
       );

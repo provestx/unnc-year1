@@ -820,6 +820,8 @@ export function createStage2Modules(
         safe(() => intake.retryFailedTextBatch(actor, input)),
       resumeVisual: (actor, input) =>
         safe(() => intake.resumeVisual(actor, input)),
+      reclassifyVisual: (actor, input) =>
+        safe(() => intake.reclassifyVisual(actor, input)),
       stageVisualContinuation: (actor, input) =>
         safe(() => intake.stageVisualContinuation(actor, input)),
       status: (actor, id, includeFacts) =>

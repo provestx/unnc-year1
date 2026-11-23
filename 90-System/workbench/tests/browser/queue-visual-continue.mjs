@@ -123,6 +123,18 @@ before(async () => {
       });
     if (url.pathname.endsWith("/intake/visual-progress"))
       return json(progress());
+    if (url.pathname.endsWith("/intake/visual-reclassify")) {
+      const payload = JSON.parse(body.toString("utf8") || "{}");
+      hits[hits.length - 1].originalSha256 = payload.originalSha256;
+      if (payload.originalSha256 !== originalSha256) {
+        res.writeHead(403, { "Content-Type": "application/json" });
+        return res.end(
+          JSON.stringify({ error: { code: "SOURCE_UNAVAILABLE" } }),
+        );
+      }
+      stagedThrough = 9;
+      return json(status());
+    }
     if (url.pathname.endsWith("/intake/visual-batch")) {
       const headers = new Headers();
       for (const [key, value] of Object.entries(req.headers))
@@ -157,7 +169,10 @@ before(async () => {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   origin = "http://127.0.0.1:" + server.address().port;
   browser = await chromium.launch({
-    executablePath: process.env.CHROMIUM_PATH ?? "/usr/bin/chromium",
+    executablePath:
+      process.env.CHROMIUM_PATH ??
+      process.env.CHROMIUM_EXECUTABLE ??
+      "/usr/bin/chromium",
     headless: true,
     args: ["--no-sandbox"],
   });
@@ -201,7 +216,7 @@ function apiHits(list) {
 test("matching original continues from page 9 with GET progress and zero upload", async () => {
   const v = await openQueue();
   try {
-    const input = v.row.locator('input[type="file"]');
+    const input = v.row.locator('input[type="file"]').first();
     await input.waitFor({ state: "attached" });
     const batch = v.page.waitForResponse((response) =>
       response.url().includes("/intake/visual-batch"),
@@ -239,7 +254,10 @@ test("cancelling the file chooser sends no visual or upload request", async () =
   const v = await openQueue();
   try {
     const chooser = v.page.waitForEvent("filechooser");
-    await v.row.locator("label.background-upload-reselect").click();
+    await v.row
+      .locator("label.background-upload-reselect")
+      .filter({ hasText: "继续交接扫描页" })
+      .click();
     await (await chooser).setFiles([]);
     await v.page.waitForTimeout(400);
     assert.equal(await v.page.getByRole("alert").count(), 0);
@@ -261,6 +279,7 @@ test("mismatched filename shows the visible error, no pageerror, and zero contin
   try {
     await v.row
       .locator('input[type="file"]')
+      .first()
       .setInputFiles(pdfFile("other.pdf"));
     await v.row
       .getByRole("alert")
@@ -279,6 +298,66 @@ test("mismatched filename shows the visible error, no pageerror, and zero contin
       v.errors.some((message) => /INVALID_INPUT|mismatch/i.test(message)),
       false,
     );
+    assert.deepEqual(v.errors, []);
+  } finally {
+    await v.context.close();
+  }
+});
+
+test("matching original reclassify posts no upload and no visual-batch", async () => {
+  const v = await openQueue();
+  try {
+    const input = v.row.locator("input[data-visual-reclassify]");
+    const done = v.page.waitForResponse((response) =>
+      response.url().includes("/intake/visual-reclassify"),
+    );
+    await input.setInputFiles(pdfFile());
+    await done;
+    await v.page
+      .getByRole("status")
+      .filter({ hasText: "已确认无需扫描页，本条记录继续处理文字。" })
+      .waitFor();
+    const api = apiHits(v.since());
+    assert.equal(
+      api.filter((hit) => hit.path.endsWith("/intake/upload")).length,
+      0,
+    );
+    assert.equal(
+      api.filter((hit) => hit.path.endsWith("/intake/visual-batch")).length,
+      0,
+    );
+    const posts = api.filter((hit) =>
+      hit.path.endsWith("/intake/visual-reclassify"),
+    );
+    assert.equal(posts.length, 1);
+    assert.equal(posts[0].method, "POST");
+    assert.equal(posts[0].originalSha256, originalSha256);
+    assert.deepEqual(v.errors, []);
+  } finally {
+    await v.context.close();
+  }
+});
+
+test("reclassify mismatched filename shows the visible error and zero continue requests", async () => {
+  const v = await openQueue();
+  try {
+    await v.row
+      .locator("input[data-visual-reclassify]")
+      .setInputFiles(pdfFile("other.pdf"));
+    await v.row
+      .getByRole("alert")
+      .filter({
+        hasText: "请选择与该条队列记录内容一致的原文件。不会新建上传。",
+      })
+      .waitFor();
+    const api = apiHits(v.since()).filter(
+      (hit) =>
+        hit.path.endsWith("/intake/visual-progress") ||
+        hit.path.endsWith("/intake/visual-batch") ||
+        hit.path.endsWith("/intake/visual-reclassify") ||
+        hit.path.endsWith("/intake/upload"),
+    );
+    assert.deepEqual(api, []);
     assert.deepEqual(v.errors, []);
   } finally {
     await v.context.close();

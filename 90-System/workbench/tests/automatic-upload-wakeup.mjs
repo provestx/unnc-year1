@@ -893,7 +893,15 @@ test("visual staging wakes the runner and a completed slice schedules the remain
     new Response("ok"),
     namespace,
   );
-  assert.equal(wakes, 1);
+  await api.notifyAutomaticUploadWakeup(
+    new Request(
+      "https://synthetic.invalid/api/local/v2/intake/visual-reclassify",
+      { method: "POST" },
+    ),
+    new Response("ok"),
+    namespace,
+  );
+  assert.equal(wakes, 2);
   const env = {
     ROUTINE_FIRE: namespace,
     syntheticProcessed: ["synthetic-intake"],

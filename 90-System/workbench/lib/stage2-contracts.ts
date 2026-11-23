@@ -244,15 +244,16 @@ export const failedTextBatchRetryQuoteSchema = z
         "output_bound",
       ])
       .nullable(),
-    reason: z.string().regex(/^[a-z][a-z0-9_]{0,79}$/).nullable(),
+    reason: z
+      .string()
+      .regex(/^[a-z][a-z0-9_]{0,79}$/)
+      .nullable(),
     finishReason: z
       .enum(["stop", "length", "content_filter", "tool_calls", "other"])
       .nullable(),
     contentChars: z.number().int().min(0).max(1_000_000).nullable(),
     completionTokens: z.number().int().min(0).max(1_000_000).nullable(),
-    refusal: z
-      .enum(["not_eligible", "running", "unknown_billing"])
-      .nullable(),
+    refusal: z.enum(["not_eligible", "running", "unknown_billing"]).nullable(),
   })
   .strict();
 export const regenerateQuestionsSchema = z
@@ -640,6 +641,13 @@ export const STAGE2_ROUTES: readonly RouteSpec[] = [
     scope: "self",
   },
   {
+    method: "POST",
+    path: "/api/local/v2/intake/visual-reclassify",
+    module: "B",
+    capability: "own:uploads:write",
+    scope: "self",
+  },
+  {
     method: "GET",
     path: "/api/local/v2/intake/status",
     module: "B",
@@ -927,6 +935,11 @@ export const retryFailedTextBatchSchema = intakeOperationSchema
     failedAttemptId: uuid.nullable(),
     batchIndex: z.number().int().min(0).max(4999),
     fingerprint: sha256,
+  })
+  .strict();
+export const visualReclassifySchema = intakeOperationSchema
+  .extend({
+    originalSha256: sha256,
   })
   .strict();
 export const adminAssignmentSchema = operationSchema
@@ -1444,6 +1457,10 @@ export interface IntakePort {
       firstPage: number;
       images: Uint8Array[];
     },
+  ): Promise<IntakeStatus>;
+  reclassifyVisual?(
+    principal: TrustedPrincipal,
+    input: z.infer<typeof visualReclassifySchema>,
   ): Promise<IntakeStatus>;
   status(
     principal: TrustedPrincipal,

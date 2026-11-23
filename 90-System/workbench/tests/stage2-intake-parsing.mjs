@@ -107,6 +107,7 @@ function fakePdf({
   pending = false,
   stream,
   rotation = 0,
+  operators,
 } = {}) {
   const state = {
     loads: 0,
@@ -162,6 +163,13 @@ function fakePdf({
             },
           });
         },
+        ...(operators
+          ? {
+              async getOperatorList() {
+                return operators(number);
+              },
+            }
+          : {}),
       };
     },
   };
@@ -179,6 +187,53 @@ function fakePdf({
   };
   return { state, options: { loadPdfJs: async () => adapter } };
 }
+
+test("empty operator lists are vacuum; paint, stroke, throw, and missing lists stay mixed", async () => {
+  async function mixedCalls(operators) {
+    let calls = 0;
+    const fake = fakePdf({
+      count: 2,
+      text: ["Safe synthetic text", ""],
+      ...(operators ? { operators } : {}),
+    });
+    await p
+      .createPdfDocumentParser({
+        ...fake.options,
+        onMixedPdf: async () => {
+          calls += 1;
+        },
+      })
+      .parse(pdfFixture(), "synthetic.pdf");
+    return calls;
+  }
+  assert.equal(await mixedCalls(() => ({ fnArray: [] })), 0);
+  assert.equal(await mixedCalls(() => ({ fnArray: [1, 2] })), 0);
+  assert.equal(await mixedCalls(() => ({ fnArray: [85] })), 1);
+  assert.equal(await mixedCalls(() => ({ fnArray: [91, 20] })), 1);
+  assert.equal(
+    await mixedCalls(() => {
+      throw new Error("operator list failed");
+    }),
+    1,
+  );
+  assert.equal(await mixedCalls(undefined), 1);
+  let majority = 0;
+  const fake = fakePdf({
+    count: 8,
+    text: ["a", "b", "c", "d", "e", "f", "g", ""],
+    operators: (number) =>
+      number === 8 ? { fnArray: [85] } : { fnArray: [44] },
+  });
+  await p
+    .createPdfDocumentParser({
+      ...fake.options,
+      onMixedPdf: async () => {
+        majority += 1;
+      },
+    })
+    .parse(pdfFixture(), "synthetic.pdf");
+  assert.equal(majority, 1);
+});
 
 test("PDF text streams without Symbol.asyncIterator preserve chunk ordering and release the reader", async () => {
   const stream = new ReadableStream({
@@ -1670,6 +1725,69 @@ test("mixed PDF visual hook runs only when an early page lacks extracted text", 
     })
     .parse(pdfFixture(), "later.pdf");
   assert.equal(calls, 1);
+  const vacuum = fakePdf({
+    count: 3,
+    text: ["First page", "", "Third page"],
+    operators: (page) => ({ fnArray: page === 2 ? [] : [44] }),
+  });
+  let vacuumCalls = 0;
+  await p
+    .createPdfDocumentParser({
+      ...vacuum.options,
+      onMixedPdf: async () => {
+        vacuumCalls++;
+      },
+    })
+    .parse(pdfFixture(), "vacuum.pdf");
+  assert.equal(vacuumCalls, 0);
+  const painted = fakePdf({
+    count: 3,
+    text: ["First page", "", "Third page"],
+    operators: (page) => ({ fnArray: page === 2 ? [85] : [44] }),
+  });
+  let paintCalls = 0;
+  await p
+    .createPdfDocumentParser({
+      ...painted.options,
+      onMixedPdf: async () => {
+        paintCalls++;
+      },
+    })
+    .parse(pdfFixture(), "scan-insert.pdf");
+  assert.equal(paintCalls, 1);
+  const stroke = fakePdf({
+    count: 3,
+    text: ["First page", "", "Third page"],
+    operators: (page) => ({ fnArray: page === 2 ? [91, 20] : [44] }),
+  });
+  let strokeCalls = 0;
+  await p
+    .createPdfDocumentParser({
+      ...stroke.options,
+      onMixedPdf: async () => {
+        strokeCalls++;
+      },
+    })
+    .parse(pdfFixture(), "stroke.pdf");
+  assert.equal(strokeCalls, 1);
+  const unknown = fakePdf({
+    count: 3,
+    text: ["First page", "", "Third page"],
+    operators: (page) => {
+      if (page === 2) throw new Error("operator list unavailable");
+      return { fnArray: [44] };
+    },
+  });
+  let unknownCalls = 0;
+  await p
+    .createPdfDocumentParser({
+      ...unknown.options,
+      onMixedPdf: async () => {
+        unknownCalls++;
+      },
+    })
+    .parse(pdfFixture(), "unknown.pdf");
+  assert.equal(unknownCalls, 1);
 });
 test("scanned PDF hooks remain passive when action/attachment metadata exists", async () => {
   for (const danger of [

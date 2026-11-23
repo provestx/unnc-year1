@@ -25,6 +25,7 @@ import {
   visualProgressSchema,
   failedTextBatchRetryQuoteSchema,
   retryFailedTextBatchSchema,
+  visualReclassifySchema,
   INTAKE_PARSE_TIMEOUT_MS,
   pdfAnnotationsSchema,
   type IntakeMetadata,
@@ -1154,6 +1155,139 @@ export class IntakeService implements IntakePort {
       resumable,
       ...(record.workDeadline ? { workDeadline: record.workDeadline } : {}),
     });
+  }
+  async reclassifyVisual(
+    principal: TrustedPrincipal,
+    raw: unknown,
+  ): Promise<IntakeStatus> {
+    const owner = account(principal, "own:uploads:write");
+    const parsedInput = visualReclassifySchema.safeParse(raw);
+    if (!parsedInput.success) throw new IntakeError("INVALID_INPUT");
+    const input = parsedInput.data;
+    const route = "/intake/visual-reclassify";
+    const hash = await requestHash(input);
+    const replay = await this.replayStatus(
+      principal,
+      owner,
+      route,
+      input,
+      hash,
+      true,
+    );
+    if (replay) return replay;
+    const previous = await this.own(principal, input.intakeId);
+    if (previous.status.revision !== input.expectedRevision)
+      return this.replayConflict(principal, owner, route, input, hash);
+    this.unexpired(previous);
+    const intent = automaticIntent(previous);
+    const preparation = previous.visualPreparation;
+    const unitCount = previous.status.document?.unitCount;
+    const job = previous.status.modelJob;
+    if (
+      input.originalSha256 !== previous.original.serverSha256 ||
+      !intent ||
+      principal.kind !== "account" ||
+      principal.grantRevision !== intent.grantRevision ||
+      intent.revokedAt ||
+      !clientVisualHandoffReady(previous) ||
+      !preparation ||
+      preparation.version !== 1 ||
+      preparation.state !== "collecting" ||
+      preparation.uploadOperationId !== intent.uploadOperationId ||
+      previous.workDeadline ||
+      job?.state !== "queued" ||
+      job.revision !== previous.status.revision ||
+      previous.status.document?.mediaType !== "application/pdf" ||
+      !unitCount ||
+      unitCount <= 8 ||
+      !Array.isArray(preparation.images)
+    )
+      throw new IntakeError("REVISION_CONFLICT", 409);
+    const storedOriginal = await this.options.repository.original(
+      previous.original.originalId,
+    );
+    const upload = await this.options.repository.operation(
+      owner,
+      routes.upload,
+      intent.uploadOperationId,
+    );
+    if (
+      !storedOriginal ||
+      storedOriginal.intakeId !== input.intakeId ||
+      JSON.stringify(storedOriginal.original) !==
+        JSON.stringify(previous.original) ||
+      !upload ||
+      upload.state !== "complete" ||
+      upload.intakeId !== input.intakeId
+    )
+      throw new IntakeError("FORBIDDEN", 403);
+    if (!(await this.originalVerified(previous.original, previous.byteLength)))
+      throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+    const bytes = await this.options.storage.get(
+      previous.original.privateStorageKey,
+    );
+    if (
+      !bytes ||
+      bytes.length !== previous.byteLength ||
+      (await bytesHash(bytes)) !== previous.original.serverSha256
+    )
+      throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+    const parsed = await this.options.parser.parse(bytes, previous.filename, {
+      allowEmptyPdf: true,
+    });
+    if (
+      parsed.mediaType !== "application/pdf" ||
+      parsed.pages.length !== unitCount ||
+      parsed.pages.some((page, index) => page.page !== index + 1)
+    )
+      throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+    for (const stored of previous.pages) {
+      const fresh = parsed.pages[stored.page - 1];
+      if (!fresh || fresh.page !== stored.page)
+        throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+      if (stored.text.trim() && stored.text !== fresh.text)
+        throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+    }
+    const stagedThrough = 8 + preparation.images.length;
+    const visualEmpty = new Set(parsed.visualEmptyPages ?? []);
+    for (let page = stagedThrough + 1; page <= unitCount; page++) {
+      const fresh = parsed.pages[page - 1];
+      if (!fresh || fresh.page !== page)
+        throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+      if (fresh.text.trim()) continue;
+      if (visualEmpty.has(page))
+        throw new IntakeError("REVISION_CONFLICT", 409);
+    }
+    const next = this.next(previous);
+    next.visualPreparation = { ...preparation, state: "unneeded" };
+    next.status.modelJob = { ...job, revision: next.status.revision };
+    const checks = [
+      ...((await this.options.confirmationIdentityChecks?.(principal)) ?? []),
+      {
+        sql: "SELECT CASE WHEN EXISTS(SELECT 1 FROM material_intake_operations WHERE actor_id=? AND route=? AND operation_id=? AND request_hash=? AND state='complete' AND intake_id=?) AND EXISTS(SELECT 1 FROM material_originals WHERE original_id=? AND owner_id=? AND intake_id=? AND payload=?) THEN 1 ELSE 0 END",
+        bindings: [
+          owner,
+          routes.upload,
+          intent.uploadOperationId,
+          intent.uploadRequestHash,
+          input.intakeId,
+          previous.original.originalId,
+          owner,
+          input.intakeId,
+          JSON.stringify(storedOriginal),
+        ],
+      },
+    ];
+    if (
+      !(await this.options.repository.change(
+        previous,
+        next,
+        this.op(owner, route, input.operationId, hash, next.status),
+        checks,
+      ))
+    )
+      return this.replayConflict(principal, owner, route, input, hash);
+    return clone(next.status);
   }
   async resumeVisual(
     principal: TrustedPrincipal,

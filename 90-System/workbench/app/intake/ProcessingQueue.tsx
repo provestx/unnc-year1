@@ -1778,6 +1778,57 @@ export function ProcessingQueue({
                                     />
                                   </label>
                                 )}
+                              {queueNeedsClientVisualContinuation(item) &&
+                                canCancel && (
+                                  <label className="background-upload-reselect">
+                                    <FileUp size={16} aria-hidden="true" />
+                                    <span>重选同一原件，确认无需扫描页</span>
+                                    <input
+                                      type="file"
+                                      accept=".pdf"
+                                      data-visual-reclassify=""
+                                      onChange={(event) => {
+                                        const file = event.target.files?.[0];
+                                        event.target.value = "";
+                                        if (!file) return;
+                                        const showMismatch = () =>
+                                          setCancelErrors((previous) => ({
+                                            ...previous,
+                                            [item.intakeId]:
+                                              "请选择与该条队列记录内容一致的原文件。不会新建上传。",
+                                          }));
+                                        try {
+                                          void background
+                                            .releaseQueuedVisual(item, file)
+                                            .then(() => {
+                                              setNotice(
+                                                "已确认无需扫描页，本条记录继续处理文字。",
+                                              );
+                                              void refresh();
+                                            })
+                                            .catch((error) => {
+                                              if (
+                                                error instanceof
+                                                  IntakeClientError &&
+                                                error.code ===
+                                                  "REVISION_CONFLICT"
+                                              ) {
+                                                setCancelErrors((previous) => ({
+                                                  ...previous,
+                                                  [item.intakeId]:
+                                                    "这些页面仍需扫描页交接。不会新建上传。",
+                                                }));
+                                                return;
+                                              }
+                                              showMismatch();
+                                            });
+                                        } catch {
+                                          showMismatch();
+                                        }
+                                      }}
+                                    />
+                                  </label>
+                                )}
                               {failedTextBatchRetryVisible(item) && (
                                 <FailedTextBatchRetryButton
                                   client={client}
