@@ -7303,7 +7303,6 @@ export class IntakeService implements IntakePort {
           scope.neededBytes,
         ))
       );
-    if (!dryRun) await this.options.repository.ensureArtifactCleanupLeases();
     let satisfied = !dryRun && (await budgetMet());
     if (satisfied) {
       this.lastReclaimStats = { rounds: 1, objects: 0 };
@@ -7404,8 +7403,14 @@ export class IntakeService implements IntakePort {
       note(orphan.artifactId);
       if (dryRun) continue;
       try {
+        const claimed = await this.options.repository.claimOrphanArtifact(
+          orphan.artifactId,
+          orphan.privateRef,
+          now(),
+        );
         if (
-          !(await this.options.repository.claimOrphanArtifact(
+          !claimed &&
+          !(await this.options.repository.retryCleanupPendingArtifact(
             orphan.artifactId,
             orphan.privateRef,
             now(),
@@ -7414,14 +7419,13 @@ export class IntakeService implements IntakePort {
           continue;
         await this.options.storage.remove(orphan.privateRef);
         await this.options.repository.markArtifactReclaimed(orphan.artifactId);
-        await this.options.repository.clearCleanupLease(orphan.artifactId);
         objects += 1;
         satisfied = await budgetMet();
         const intakeId = orphan.privateRef.split("/")[2];
         if (this.derivedVisualRef(orphan.privateRef) && intakeId)
           releasedIntakes.add(intakeId);
       } catch {
-        await this.options.repository.clearCleanupLease(orphan.artifactId);
+        /* indexed intent stays retryable as cleanup_pending */
       }
     }
     if (!dryRun)

@@ -1843,9 +1843,8 @@ for (const runtime of ["SQLite", "D1"]) {
         ),
         false,
       );
-      await repo.clearCleanupLease(raceImage.artifactId);
       assert.equal(
-        await repo.claimOrphanArtifact(
+        await repo.retryCleanupPendingArtifact(
           raceImage.artifactId,
           raceImage.privateRef,
           NOW,
@@ -2013,6 +2012,106 @@ for (const runtime of ["SQLite", "D1"]) {
 
   test(
     runtime +
+      ": production-like 65 MiB live plus 338 expired 120 KiB pages frees a write",
+    async (t) => {
+      const { f } = await open(t, runtime);
+      const counter = { queries: 0 };
+      const repo = new api.IntakeRepository(countingDatabase(f.DB, counter));
+      const storage = countingStorage(f, counter);
+      const service = localService(repo, storage);
+      const owner = ALICE;
+      const liveId = crypto.randomUUID();
+      const liveBytes = 65 * 1024 * 1024;
+      const liveImage = image(owner, liveId, 1, liveBytes, "a".repeat(64));
+      const live = manifest(owner, liveId, "failed", LIVE, [liveImage]);
+      await insertIntake(f, live);
+      await insertArtifact(f, liveImage, live, "temporary");
+      await f.storage.put(liveImage.privateRef, Uint8Array.of(1));
+      const ghostId = crypto.randomUUID();
+      const expiredEach = 120 * 1024;
+      const images = [];
+      for (let page = 1; page <= 338; page += 1) {
+        images.push(
+          image(
+            owner,
+            ghostId,
+            page,
+            expiredEach,
+            page.toString(16).padStart(64, "0"),
+          ),
+        );
+      }
+      const ghost = manifest(owner, ghostId, "cancelled", EXPIRED, images);
+      await insertIntake(f, ghost);
+      for (const img of images) {
+        await insertArtifact(f, img, ghost, "temporary");
+        await f.storage.put(img.privateRef, Uint8Array.of(1));
+      }
+      const pageBytes = 250000;
+      assert.equal(await repo.largePdfDerivedCapacity(owner, pageBytes), false);
+      const current = await parsingRecord(owner, [
+        { page: 1, text: "", unit: "page" },
+      ]);
+      await insertIntake(f, current);
+      const bytes = new Uint8Array(pageBytes);
+      const sha256 = await api.bytesHash(bytes);
+      const writer = new api.LargePdfPreparationWriter(
+        current,
+        repo,
+        storage,
+        [],
+        "fixture-v1",
+        (ownerId, neededBytes) =>
+          service.reclaim(false, {
+            ownerId,
+            neededBytes,
+            objectLimit: api.RECLAIM_ON_DEMAND_OBJECT_LIMIT,
+          }),
+      );
+      counter.queries = 0;
+      await writer.append(
+        {
+          page: 1,
+          sha256,
+          byteLength: pageBytes,
+          mediaType: "image/jpeg",
+        },
+        bytes,
+      );
+      console.log(
+        JSON.stringify({
+          derivedImageBudget: "production-338",
+          runtime,
+          rounds: service.lastReclaimStats.rounds,
+          objects: service.lastReclaimStats.objects,
+          queries: counter.queries,
+          onDemandLimit: api.RECLAIM_ON_DEMAND_OBJECT_LIMIT,
+        }),
+      );
+      assert.equal(api.RECLAIM_ON_DEMAND_OBJECT_LIMIT, 80);
+      assert.equal(service.lastReclaimStats.rounds, 1);
+      assert.ok(
+        service.lastReclaimStats.objects > 32,
+        "32-object cap cannot clear the 65 MiB + 338-page overage",
+      );
+      assert.ok(
+        service.lastReclaimStats.objects <= api.RECLAIM_ON_DEMAND_OBJECT_LIMIT,
+      );
+      assert.ok(
+        counter.queries < 400,
+        "production-like D1 queries " + counter.queries,
+      );
+      assert.ok(await f.storage.get(liveImage.privateRef));
+      assert.ok(
+        await f.storage.get(
+          writer.record.largePdfPreparation.images[0].privateRef,
+        ),
+      );
+    },
+  );
+
+  test(
+    runtime +
       ": cron reclaimStorage batches 350 objects below the D1 query ceiling",
     async (t) => {
       const { f } = await open(t, runtime);
@@ -2160,6 +2259,22 @@ for (const runtime of ["SQLite", "D1"]) {
     },
   );
 }
+
+test("reclaim uses existing artifact CAS and never emits runtime DDL", () => {
+  const repository = fs.readFileSync(
+    path.resolve(import.meta.dirname, "../cloud/intake/repository.ts"),
+    "utf8",
+  );
+  const service = fs.readFileSync(
+    path.resolve(import.meta.dirname, "../cloud/intake/service.ts"),
+    "utf8",
+  );
+  assert.doesNotMatch(repository, /CREATE TABLE/i);
+  assert.doesNotMatch(repository, /material_artifact_cleanup_leases/);
+  assert.doesNotMatch(service, /CREATE TABLE/i);
+  assert.doesNotMatch(service, /material_artifact_cleanup_leases/);
+  assert.match(repository, /state IN \('pending','temporary'\)/);
+});
 
 test("account derived-image budget is named without blaming the file", () => {
   const message = describeIntakeFailure("derived_image_budget", null, {
