@@ -15,7 +15,11 @@ import { MaterialLifecycleService } from "./materials/lifecycle";
 import { createD1PrivateLearningSource } from "./learning/private-source";
 import { ArchivedOcrPreparation } from "./learning/ocr-preparation";
 import { ArchivedOcrRunner } from "./learning/ocr-runner";
-import { IntakeRepository, type Statement } from "./intake/repository";
+import {
+  IntakeRepository,
+  RECLAIM_CRON_OBJECT_LIMIT,
+  type Statement,
+} from "./intake/repository";
 import { D1LargeUploadRepository } from "./intake/large-upload-repository";
 import { R2LargeUploadStorage } from "./intake/large-upload-storage";
 import { LargeUploadService } from "./intake/large-upload-service";
@@ -1199,7 +1203,8 @@ export function createStage2Modules(
         await ledger.recoverPending(dryRun);
         return intake.recoverExpiredWork(dryRun);
       },
-      reclaim: (dryRun) => intake.reclaim(dryRun),
+      reclaim: (dryRun) =>
+        intake.reclaim(dryRun, { objectLimit: RECLAIM_CRON_OBJECT_LIMIT }),
     },
   };
   if (options.modelDomainPorts) {

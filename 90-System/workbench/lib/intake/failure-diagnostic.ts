@@ -25,7 +25,7 @@ export const intakeFailureDiagnosticMessages: Record<
   persist_payload:
     "保存处理结果时超过单次写入上限。已读页会保留在检查点，请点「继续读取」分段继续保存，不要整份重读。",
   derived_image_budget:
-    "账号的页面图像保存空间不足。已保存的页面图像会留在这份资料的检查点，可稍后继续，不必缩小或拆分这份文件后重新上传。",
+    "账号的页面图像保存空间不足。账号内仍在保留期的检查点占用了额度。请取消不再需要的处理记录，或等过期检查点自动释放后再点「继续读取」。不必缩小或拆分这份文件后重新上传。",
 };
 
 export function describeIntakeFailure(
@@ -40,7 +40,7 @@ export function describeIntakeFailure(
     return `保存页面图像时未能生成第 ${visual.preparedPages + 1} 页（已保存 ${visual.preparedPages}/${visual.totalPages} 页）。可点继续读取从检查点继续。`;
   }
   if (reason === "derived_image_budget" && visual) {
-    return `账号的页面图像保存空间不足（已保存 ${visual.preparedPages}/${visual.totalPages} 页图像）。这些图像会留在检查点，可稍后继续，不必缩小或拆分这份文件后重新上传。`;
+    return `账号的页面图像保存空间不足（这份资料已保存 ${visual.preparedPages}/${visual.totalPages} 页图像）。账号内仍在保留期的检查点占用了额度。请取消不再需要的处理记录，或等过期检查点自动释放后再点「继续读取」。不必缩小或拆分这份文件。`;
   }
   if (reason === "persist_payload" && visual) {
     return `保存页面图像时超过单次写入上限（已保存 ${visual.preparedPages}/${visual.totalPages} 页图像）。可点继续读取分段继续保存。`;

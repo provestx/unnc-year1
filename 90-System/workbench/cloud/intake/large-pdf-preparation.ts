@@ -22,6 +22,10 @@ export class LargePdfPreparationWriter {
     private readonly storage: PrivateStorage,
     private readonly checks: readonly Statement[],
     private readonly originalVersion: string,
+    private readonly reclaimOwnerDerived?: (
+      ownerId: string,
+      neededBytes: number,
+    ) => Promise<void>,
   ) {}
   get record(): IntakeRecord {
     return this.current;
@@ -80,6 +84,15 @@ export class LargePdfPreparationWriter {
         32 * 1024 * 1024
     )
       throw new IntakeError("INVALID_INPUT", 413);
+    if (
+      this.reclaimOwnerDerived &&
+      !(await this.repository.largePdfDerivedCapacity(
+        previous.ownerId,
+        bytes.length,
+      ))
+    ) {
+      await this.reclaimOwnerDerived(previous.ownerId, bytes.length);
+    }
     const held = await this.repository.reserveLargePdfDerivedPage(
       previous,
       image.page,
