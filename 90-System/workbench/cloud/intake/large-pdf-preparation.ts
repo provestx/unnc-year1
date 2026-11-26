@@ -22,7 +22,10 @@ export class LargePdfPreparationWriter {
     private readonly storage: PrivateStorage,
     private readonly checks: readonly Statement[],
     private readonly originalVersion: string,
-    private readonly reclaimOwnerDerived?: (ownerId: string) => Promise<void>,
+    private readonly reclaimOwnerDerived?: (
+      ownerId: string,
+      neededBytes: number,
+    ) => Promise<void>,
   ) {}
   get record(): IntakeRecord {
     return this.current;
@@ -88,7 +91,7 @@ export class LargePdfPreparationWriter {
         bytes.length,
       ))
     ) {
-      await this.reclaimOwnerDerived(previous.ownerId);
+      await this.reclaimOwnerDerived(previous.ownerId, bytes.length);
     }
     const held = await this.repository.reserveLargePdfDerivedPage(
       previous,

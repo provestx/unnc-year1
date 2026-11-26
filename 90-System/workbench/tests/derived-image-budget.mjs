@@ -21,7 +21,7 @@ const api = await stage2Api(
   { after },
   {
     additionalExports:
-      'export {IntakeRepository} from "./cloud/intake/repository.ts";export {IntakeService} from "./cloud/intake/service.ts";export {LargePdfPreparationWriter} from "./cloud/intake/large-pdf-preparation.ts";export {R2LargeUploadStorage} from "./cloud/intake/large-upload-storage.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";export {draftValidator} from "./lib/intake/validation.ts";',
+      'export {IntakeRepository,RECLAIM_CRON_OBJECT_LIMIT,RECLAIM_ON_DEMAND_OBJECT_LIMIT} from "./cloud/intake/repository.ts";export {IntakeService} from "./cloud/intake/service.ts";export {LargePdfPreparationWriter} from "./cloud/intake/large-pdf-preparation.ts";export {R2LargeUploadStorage} from "./cloud/intake/large-upload-storage.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";export {draftValidator} from "./lib/intake/validation.ts";',
   },
 );
 
@@ -157,6 +157,138 @@ function localService(repo, storage, now = NOW) {
       async enqueue() {},
     },
   });
+}
+
+function countingDatabase(db, counter) {
+  const wrapStatement = (statement) => ({
+    query: statement.query,
+    values: statement.values,
+    _raw: statement,
+    bind(...values) {
+      return wrapStatement(statement.bind(...values));
+    },
+    first(...args) {
+      counter.queries += 1;
+      return statement.first(...args);
+    },
+    all(...args) {
+      counter.queries += 1;
+      return statement.all(...args);
+    },
+    run(...args) {
+      counter.queries += 1;
+      return statement.run(...args);
+    },
+    raw(...args) {
+      counter.queries += 1;
+      return statement.raw(...args);
+    },
+  });
+  return {
+    prepare(query) {
+      return wrapStatement(db.prepare(query));
+    },
+    batch(statements) {
+      counter.queries += statements.length;
+      return db.batch(
+        statements.map((statement) => statement._raw ?? statement),
+      );
+    },
+    exec(query) {
+      counter.queries += 1;
+      return db.exec(query);
+    },
+  };
+}
+
+function countingStorage(f, counter) {
+  return {
+    async put(key, bytes) {
+      return f.storage.put(key, bytes);
+    },
+    async get(key) {
+      return f.storage.get(key);
+    },
+    async remove(key) {
+      counter.queries += 1;
+      return f.storage.remove(key);
+    },
+  };
+}
+
+async function insertPublishedOriginal(f, record, cleanRef) {
+  const versionId = crypto.randomUUID();
+  const hash = record.original.serverSha256;
+  const materialId = crypto.randomUUID();
+  const storedVersion = {
+    version: {
+      materialVersionId: versionId,
+      materialId,
+      courseId: COURSE_ID,
+      serverSha256: hash,
+      revision: "v1",
+    },
+    title: "Synthetic private material",
+    initial: null,
+    manifest: {
+      materialVersionId: versionId,
+      revision: "v1",
+      sanitizerVersion: "synthetic-independent",
+      state: "ready",
+      pages: [{ page: 1, state: "verified", cleanRef, reason: null }],
+    },
+  };
+  await f.run(
+    "INSERT INTO material_versions VALUES(?,?,?,?,?,?)",
+    versionId,
+    materialId,
+    COURSE_ID,
+    hash,
+    "v1",
+    JSON.stringify(storedVersion),
+  );
+  const original = {
+    original: {
+      originalId: record.original.originalId,
+      ownerId: record.ownerId,
+      serverSha256: hash,
+      privateStorageKey: record.original.privateStorageKey,
+    },
+    intakeId: record.status.intakeId,
+    mediaType: "application/pdf",
+    revision: "o1",
+  };
+  await f.run(
+    "INSERT INTO material_originals VALUES(?,?,?,?,?)",
+    record.original.originalId,
+    record.ownerId,
+    record.status.intakeId,
+    original.revision,
+    JSON.stringify(original),
+  );
+  const receipt = {
+    receiptId: crypto.randomUUID(),
+    intakeId: record.status.intakeId,
+    accountId: record.ownerId,
+    serverSha256: hash,
+    byteLength: record.byteLength,
+    originalId: record.original.originalId,
+    verifiedAt: "2026-11-01T00:00:00.000Z",
+    materialVersionId: versionId,
+    committedAt: "2026-11-01T00:00:01.000Z",
+    revokedAt: null,
+  };
+  await f.run(
+    "INSERT INTO material_upload_receipts VALUES(?,?,?,?,?,?,?,?)",
+    receipt.receiptId,
+    record.ownerId,
+    record.status.intakeId,
+    record.original.originalId,
+    versionId,
+    receipt.committedAt,
+    null,
+    JSON.stringify(receipt),
+  );
 }
 
 function trackingStorage(f, hooks = {}) {
@@ -1502,7 +1634,13 @@ for (const runtime of ["SQLite", "D1"]) {
         outputHash: "9".repeat(64),
       });
       const attemptId = crypto.randomUUID();
-      const quoted = manifest(owner, quotedId, "awaiting_confirmation", LIVE, []);
+      const quoted = manifest(
+        owner,
+        quotedId,
+        "awaiting_confirmation",
+        LIVE,
+        [],
+      );
       delete quoted.largePdfPreparation;
       await insertIntake(f, quoted);
       await f.run(
@@ -1528,7 +1666,10 @@ for (const runtime of ["SQLite", "D1"]) {
         ).state,
         "reclaimed",
       );
-      assert.equal((await repo.load(cancelledId)).largePdfPreparation, undefined);
+      assert.equal(
+        (await repo.load(cancelledId)).largePdfPreparation,
+        undefined,
+      );
       assert.equal((await repo.load(cancelledId)).status.state, "cancelled");
       assert.equal((await repo.load(expiredFailedId)).status.state, "failed");
       assert.equal((await repo.load(parsingId)).status.state, "parsing");
@@ -1629,7 +1770,12 @@ for (const runtime of ["SQLite", "D1"]) {
       );
       await assert.rejects(
         blockedWriter.append(
-          { page: 1, sha256: overSha, byteLength: 100, mediaType: "image/jpeg" },
+          {
+            page: 1,
+            sha256: overSha,
+            byteLength: 100,
+            mediaType: "image/jpeg",
+          },
           over,
         ),
         (error) =>
@@ -1675,7 +1821,7 @@ for (const runtime of ["SQLite", "D1"]) {
         ).state,
         "cleanup_pending",
       );
-      assert.ok(first || second);
+      assert.equal(Number(first) + Number(second), 1);
       assert.ok(await f.storage.get(raceImage.privateRef));
       assert.ok(await f.storage.get(liveImage.privateRef));
       assert.ok(await f.storage.get(heldImage.privateRef));
@@ -1689,6 +1835,250 @@ for (const runtime of ["SQLite", "D1"]) {
         ).state,
         "temporary",
       );
+      assert.equal(
+        await repo.claimOrphanArtifact(
+          raceImage.artifactId,
+          raceImage.privateRef,
+          NOW,
+        ),
+        false,
+      );
+      await repo.clearCleanupLease(raceImage.artifactId);
+      assert.equal(
+        await repo.claimOrphanArtifact(
+          raceImage.artifactId,
+          raceImage.privateRef,
+          NOW,
+        ),
+        true,
+      );
+    },
+  );
+
+  test(
+    runtime +
+      ": formal-reference reclaim_pending does not spin and keeps verified clean",
+    async (t) => {
+      const { f } = await open(t, runtime);
+      const counter = { queries: 0 };
+      const repo = new api.IntakeRepository(countingDatabase(f.DB, counter));
+      const storage = countingStorage(f, counter);
+      const service = localService(repo, storage);
+      const owner = ALICE;
+      const intakeId = crypto.randomUUID();
+      const visual = image(owner, intakeId, 1, 4000, "e".repeat(64));
+      const clean = {
+        ...image(owner, intakeId, 1, 5000, "f".repeat(64)),
+        privateRef: `clean/${owner}/${intakeId}/1-f`,
+      };
+      const record = manifest(owner, intakeId, "reclaim_pending", EXPIRED, [
+        visual,
+      ]);
+      await insertIntake(f, record);
+      await insertArtifact(f, visual, record, "temporary");
+      await insertArtifact(f, clean, record, "temporary");
+      await f.storage.put(visual.privateRef, Uint8Array.of(1));
+      await f.storage.put(clean.privateRef, Uint8Array.of(2));
+      await insertPublishedOriginal(f, record, clean.privateRef);
+      counter.queries = 0;
+      await service.reclaim(false);
+      const firstFormalQueries = counter.queries;
+      console.log(
+        JSON.stringify({
+          derivedImageBudget: "formal-ref-first",
+          runtime,
+          rounds: service.lastReclaimStats.rounds,
+          objects: service.lastReclaimStats.objects,
+          queries: firstFormalQueries,
+        }),
+      );
+      assert.equal(service.lastReclaimStats.rounds, 1);
+      assert.equal(service.lastReclaimStats.objects, 1);
+      assert.ok(firstFormalQueries < 40);
+      assert.equal(await f.storage.get(visual.privateRef), null);
+      assert.ok(await f.storage.get(clean.privateRef));
+      assert.equal(
+        (
+          await f.DB.prepare(
+            "SELECT state FROM material_intakes WHERE intake_id=?",
+          )
+            .bind(intakeId)
+            .first()
+        ).state,
+        "reclaim_pending",
+      );
+      counter.queries = 0;
+      await service.reclaim(false);
+      console.log(
+        JSON.stringify({
+          derivedImageBudget: "formal-ref-spin",
+          runtime,
+          rounds: service.lastReclaimStats.rounds,
+          objects: service.lastReclaimStats.objects,
+          queries: counter.queries,
+        }),
+      );
+      assert.equal(service.lastReclaimStats.rounds, 1);
+      assert.equal(service.lastReclaimStats.objects, 0);
+      assert.ok(counter.queries < 30);
+      assert.ok(await f.storage.get(clean.privateRef));
+    },
+  );
+
+  test(
+    runtime +
+      ": on-demand reclaim early-stops a 350-object backlog under the D1 budget",
+    async (t) => {
+      const { f } = await open(t, runtime);
+      const counter = { queries: 0 };
+      const repo = new api.IntakeRepository(countingDatabase(f.DB, counter));
+      const storage = countingStorage(f, counter);
+      const service = localService(repo, storage);
+      const owner = ALICE;
+      const ghostId = crypto.randomUUID();
+      const pageBytes = 300000;
+      const images = [];
+      for (let page = 1; page <= 350; page += 1) {
+        const img = image(
+          owner,
+          ghostId,
+          page,
+          pageBytes,
+          page.toString(16).padStart(64, "0"),
+        );
+        images.push(img);
+      }
+      const ghost = manifest(owner, ghostId, "cancelled", EXPIRED, images);
+      await insertIntake(f, ghost);
+      for (const img of images) {
+        await insertArtifact(f, img, ghost, "temporary");
+        await f.storage.put(img.privateRef, Uint8Array.of(1));
+      }
+      assert.equal(await repo.largePdfDerivedCapacity(owner, 250000), false);
+      const pages = [{ page: 1, text: "", unit: "page" }];
+      const current = await parsingRecord(owner, pages);
+      await insertIntake(f, current);
+      const bytes = new Uint8Array(250000);
+      const sha256 = await api.bytesHash(bytes);
+      const writer = new api.LargePdfPreparationWriter(
+        current,
+        repo,
+        storage,
+        [],
+        "fixture-v1",
+        (ownerId, neededBytes) =>
+          service.reclaim(false, {
+            ownerId,
+            neededBytes,
+            objectLimit: api.RECLAIM_ON_DEMAND_OBJECT_LIMIT,
+          }),
+      );
+      counter.queries = 0;
+      await writer.append(
+        { page: 1, sha256, byteLength: 250000, mediaType: "image/jpeg" },
+        bytes,
+      );
+      const onDemandQueries = counter.queries;
+      console.log(
+        JSON.stringify({
+          derivedImageBudget: "on-demand-350",
+          runtime,
+          rounds: service.lastReclaimStats.rounds,
+          objects: service.lastReclaimStats.objects,
+          queries: onDemandQueries,
+        }),
+      );
+      assert.equal(service.lastReclaimStats.rounds, 1);
+      assert.ok(
+        service.lastReclaimStats.objects <= api.RECLAIM_ON_DEMAND_OBJECT_LIMIT,
+      );
+      assert.ok(service.lastReclaimStats.objects >= 1);
+      assert.ok(
+        onDemandQueries < 300,
+        "on-demand D1 queries " + onDemandQueries,
+      );
+      const remaining = await f.DB.prepare(
+        "SELECT count(*) n FROM material_intake_artifacts WHERE intake_id=? AND state!='reclaimed'",
+      )
+        .bind(ghostId)
+        .first();
+      assert.ok(remaining.n > 300);
+      assert.ok(
+        await f.storage.get(
+          writer.record.largePdfPreparation.images[0].privateRef,
+        ),
+      );
+    },
+  );
+
+  test(
+    runtime +
+      ": cron reclaimStorage batches 350 objects below the D1 query ceiling",
+    async (t) => {
+      const { f } = await open(t, runtime);
+      const counter = { queries: 0 };
+      const repo = new api.IntakeRepository(countingDatabase(f.DB, counter));
+      const storage = countingStorage(f, counter);
+      const service = localService(repo, storage);
+      const owner = ALICE;
+      const ghostId = crypto.randomUUID();
+      const images = [];
+      for (let page = 1; page <= 350; page += 1) {
+        const img = image(
+          owner,
+          ghostId,
+          page,
+          2000,
+          page.toString(16).padStart(64, "0"),
+        );
+        images.push(img);
+      }
+      const ghost = manifest(owner, ghostId, "cancelled", EXPIRED, images);
+      await insertIntake(f, ghost);
+      for (const img of images) {
+        await insertArtifact(f, img, ghost, "temporary");
+        await f.storage.put(img.privateRef, Uint8Array.of(1));
+      }
+      let remaining = 350;
+      let calls = 0;
+      const perCall = [];
+      while (remaining > 0 && calls < 10) {
+        counter.queries = 0;
+        await service.reclaim(false, {
+          objectLimit: api.RECLAIM_CRON_OBJECT_LIMIT,
+        });
+        calls += 1;
+        perCall.push({
+          objects: service.lastReclaimStats.objects,
+          queries: counter.queries,
+          rounds: service.lastReclaimStats.rounds,
+        });
+        assert.equal(service.lastReclaimStats.rounds, 1);
+        assert.ok(
+          service.lastReclaimStats.objects <= api.RECLAIM_CRON_OBJECT_LIMIT,
+        );
+        assert.ok(counter.queries < 500, "cron D1 queries " + counter.queries);
+        remaining = (
+          await f.DB.prepare(
+            "SELECT count(*) n FROM material_intake_artifacts WHERE intake_id=? AND state!='reclaimed'",
+          )
+            .bind(ghostId)
+            .first()
+        ).n;
+      }
+      console.log(
+        JSON.stringify({
+          derivedImageBudget: "cron-350",
+          runtime,
+          calls,
+          remaining,
+          perCall,
+        }),
+      );
+      assert.equal(remaining, 0);
+      assert.ok(calls >= 5);
+      assert.ok(calls <= 6);
+      assert.ok(perCall.every((item) => item.queries < 500));
     },
   );
 
@@ -1713,7 +2103,9 @@ for (const runtime of ["SQLite", "D1"]) {
       assert.deepEqual(await f.instance.reconcile(false), []);
       assert.ok(await f.storage.get(ghostImage.privateRef));
       const affected = await f.instance.reclaimStorage(false);
-      assert.ok(affected.includes(ghostImage.artifactId) || affected.includes(ghostId));
+      assert.ok(
+        affected.includes(ghostImage.artifactId) || affected.includes(ghostId),
+      );
       assert.equal(await f.storage.get(ghostImage.privateRef), null);
       assert.equal(
         (
@@ -1725,6 +2117,46 @@ for (const runtime of ["SQLite", "D1"]) {
         ).state,
         "reclaimed",
       );
+    },
+  );
+
+  test(
+    runtime +
+      ": request-driven scheduled reconcile calls reclaimStorage without scanning outbox",
+    async (t) => {
+      const f = await runtimeFixture(t, {
+        api,
+        runtime,
+        runtimeOptions: { requestDrivenIntake: true },
+      });
+      const owner = ALICE;
+      const ghostId = crypto.randomUUID();
+      const ghostImage = image(owner, ghostId, 1, 4000, "a".repeat(64));
+      const ghost = manifest(owner, ghostId, "cancelled", EXPIRED, [
+        ghostImage,
+      ]);
+      await insertIntake(f, ghost);
+      await insertArtifact(f, ghostImage, ghost, "temporary");
+      await f.storage.put(ghostImage.privateRef, Uint8Array.of(9));
+      let reclaimCalls = 0;
+      let reconcileCalls = 0;
+      const reclaimStorage = f.instance.reclaimStorage.bind(f.instance);
+      const reconcile = f.instance.reconcile.bind(f.instance);
+      f.instance.reclaimStorage = async (dryRun) => {
+        reclaimCalls += 1;
+        return reclaimStorage(dryRun);
+      };
+      f.instance.reconcile = async (dryRun) => {
+        reconcileCalls += 1;
+        const result = await reconcile(dryRun);
+        assert.deepEqual(result, []);
+        return result;
+      };
+      f.env.STAGE2_MAINTENANCE_ENABLED = "true";
+      await api.reconcileScheduledStage2(f.env, "30 14 * * *");
+      assert.equal(reconcileCalls, 1);
+      assert.equal(reclaimCalls, 1);
+      assert.equal(await f.storage.get(ghostImage.privateRef), null);
     },
   );
 }

@@ -155,6 +155,8 @@ import { validatedStatus } from "../../lib/intake/status";
 import {
   IntakeRepository,
   MAX_PENDING_INTAKES,
+  RECLAIM_CRON_OBJECT_LIMIT,
+  RECLAIM_ON_DEMAND_OBJECT_LIMIT,
   type IntakeOperation,
   type Statement,
   type VisualUploadArtifact,
@@ -277,6 +279,7 @@ export class IntakeService implements IntakePort {
   private readonly chargeRetryGates = new Map<string, Promise<unknown>>();
   private readonly now: () => Date;
   private readonly timeoutMs: number;
+  lastReclaimStats = { rounds: 0, objects: 0 };
   constructor(private readonly options: Options) {
     this.now = options.now || (() => new Date());
     this.timeoutMs = Math.max(
@@ -3606,7 +3609,12 @@ export class IntakeService implements IntakePort {
         this.options.storage,
         checks,
         prep.originalVersion,
-        (ownerId) => this.reclaim(false, { ownerId }),
+        (ownerId, neededBytes) =>
+          this.reclaim(false, {
+            ownerId,
+            neededBytes,
+            objectLimit: RECLAIM_ON_DEMAND_OBJECT_LIMIT,
+          }),
       );
       const visualWriter = writer;
       const count = started.pages.length,
@@ -7167,6 +7175,7 @@ export class IntakeService implements IntakePort {
       await this.reclaim(false, {
         ownerId: record.ownerId,
         intakeId: record.status.intakeId,
+        objectLimit: RECLAIM_ON_DEMAND_OBJECT_LIMIT,
       });
     } catch {
       /* Indexed visual rows stay retryable via scheduled and on-demand reclaim. */
@@ -7263,7 +7272,12 @@ export class IntakeService implements IntakePort {
   // dryRun defaults true; it never deletes production/user objects implicitly.
   async reclaim(
     dryRun = true,
-    scope?: { ownerId?: string; intakeId?: string },
+    scope?: {
+      ownerId?: string;
+      intakeId?: string;
+      neededBytes?: number;
+      objectLimit?: number;
+    },
   ): Promise<readonly string[]> {
     const affected: string[] = [];
     const seen = new Set<string>();
@@ -7273,117 +7287,147 @@ export class IntakeService implements IntakePort {
       affected.push(id);
     };
     const now = () => this.timestamp();
-    const rounds = dryRun ? 1 : 50;
-    for (let round = 0; round < rounds; round++) {
-      let progressed = false;
-      const releasedIntakes = new Set<string>();
-      for (let previous of await this.options.repository.due(now(), scope)) {
-        if (
-          ["validating", "parsing"].includes(previous.status.state) ||
-          previous.workDeadline
-        ) {
-          if (
-            scope ||
-            !previous.workDeadline ||
-            Date.parse(previous.workDeadline) > this.now().getTime()
-          )
-            continue;
-          if (dryRun) {
-            note(previous.status.intakeId);
-            continue;
-          }
-          await this.fail(previous, new IntakeError("UNAVAILABLE", 503, true));
-          const reread = await this.options.repository.load(
-            previous.status.intakeId,
-          );
-          if (!reread) continue;
-          previous = reread;
-        }
-        if (
-          !INTAKE_TRANSITIONS[previous.status.state].includes(
-            "reclaim_pending",
-          ) &&
-          previous.status.state !== "reclaim_pending"
-        )
-          continue;
-        note(previous.status.intakeId);
-        if (dryRun) continue;
-        const pending =
-          previous.status.state === "reclaim_pending"
-            ? clone(previous)
-            : this.next(previous, "reclaim_pending");
-        if (previous.status.state !== "reclaim_pending")
-          pending.status.attempt += 1;
-        pending.status.draft = null;
-        pending.draft = null;
-        pending.pages = [];
-        pending.parsedRevision = null;
-        if (
-          previous.status.state !== "reclaim_pending" &&
-          !(await this.options.repository.change(previous, pending))
-        )
-          continue;
-        progressed = true;
-        try {
-          const formal = await this.options.repository.hasFormalReference(
-            pending.original.originalId,
-          );
-          // Only indexed private temporary keys; no bucket-wide or shared delete.
-          // A formal original must survive, but derived page images still expire.
-          for (const artifact of await this.options.repository.temporaryArtifacts(
-            pending.status.intakeId,
-          )) {
-            if (
-              formal &&
-              !this.derivedVisualRef(artifact.privateRef) &&
-              !artifact.privateRef.startsWith("clean/")
-            )
-              continue;
-            await this.options.storage.remove(artifact.privateRef);
-            await this.options.repository.markArtifactReclaimed(
-              artifact.artifactId,
-            );
-          }
-          releasedIntakes.add(pending.status.intakeId);
-          if (formal) continue;
-          const reclaimed = this.next(pending, "reclaimed");
-          reclaimed.status.receipt = null;
-          reclaimed.workDeadline = null;
-          await this.options.repository.change(pending, reclaimed);
-        } catch {
-          /* keep reclaim_pending and the tombstone for explicit retry */
-        }
-      }
-      for (const orphan of await this.options.repository.orphanArtifacts(
-        now(),
-        scope,
-      )) {
-        note(orphan.artifactId);
-        if (dryRun) continue;
-        try {
-          if (
-            !(await this.options.repository.claimOrphanArtifact(
-              orphan.artifactId,
-              orphan.privateRef,
-              now(),
-            ))
-          )
-            continue;
-          progressed = true;
-          await this.options.storage.remove(orphan.privateRef);
-          await this.options.repository.markArtifactReclaimed(orphan.artifactId);
-          const intakeId = orphan.privateRef.split("/")[2];
-          if (this.derivedVisualRef(orphan.privateRef) && intakeId)
-            releasedIntakes.add(intakeId);
-        } catch {
-          /* indexed intent stays retryable */
-        }
-      }
-      if (!dryRun)
-        for (const intakeId of releasedIntakes)
-          await this.releaseUnchargedDerivedManifest(intakeId);
-      if (dryRun || !progressed) break;
+    const objectLimit =
+      scope?.objectLimit ??
+      (scope?.neededBytes != null
+        ? RECLAIM_ON_DEMAND_OBJECT_LIMIT
+        : RECLAIM_CRON_OBJECT_LIMIT);
+    let objects = 0;
+    const releasedIntakes = new Set<string>();
+    const budgetMet = async () =>
+      !!(
+        scope?.neededBytes != null &&
+        scope.ownerId &&
+        (await this.options.repository.largePdfDerivedCapacity(
+          scope.ownerId,
+          scope.neededBytes,
+        ))
+      );
+    if (!dryRun) await this.options.repository.ensureArtifactCleanupLeases();
+    let satisfied = !dryRun && (await budgetMet());
+    if (satisfied) {
+      this.lastReclaimStats = { rounds: 1, objects: 0 };
+      return affected;
     }
+    for (let previous of await this.options.repository.due(now(), scope)) {
+      if (objects >= objectLimit || satisfied) break;
+      if (
+        ["validating", "parsing"].includes(previous.status.state) ||
+        previous.workDeadline
+      ) {
+        if (
+          scope ||
+          !previous.workDeadline ||
+          Date.parse(previous.workDeadline) > this.now().getTime()
+        )
+          continue;
+        if (dryRun) {
+          note(previous.status.intakeId);
+          continue;
+        }
+        await this.fail(previous, new IntakeError("UNAVAILABLE", 503, true));
+        const reread = await this.options.repository.load(
+          previous.status.intakeId,
+        );
+        if (!reread) continue;
+        previous = reread;
+      }
+      if (
+        !INTAKE_TRANSITIONS[previous.status.state].includes(
+          "reclaim_pending",
+        ) &&
+        previous.status.state !== "reclaim_pending"
+      )
+        continue;
+      note(previous.status.intakeId);
+      if (dryRun) continue;
+      const entering = previous.status.state !== "reclaim_pending";
+      const pending = entering
+        ? this.next(previous, "reclaim_pending")
+        : clone(previous);
+      if (entering) pending.status.attempt += 1;
+      pending.status.draft = null;
+      pending.draft = null;
+      pending.pages = [];
+      pending.parsedRevision = null;
+      if (
+        entering &&
+        !(await this.options.repository.change(previous, pending))
+      )
+        continue;
+      try {
+        const formal = await this.options.repository.hasFormalReference(
+          pending.original.originalId,
+        );
+        // Only indexed private temporary keys; no bucket-wide or shared delete.
+        // Formal originals and verified clean pages stay; budget reclaim
+        // only expires derived visual/ objects.
+        for (const artifact of await this.options.repository.temporaryArtifacts(
+          pending.status.intakeId,
+          {
+            limit: objectLimit - objects,
+            derivedVisualsOnly: formal,
+          },
+        )) {
+          if (objects >= objectLimit || satisfied) break;
+          await this.options.storage.remove(artifact.privateRef);
+          await this.options.repository.markArtifactReclaimed(
+            artifact.artifactId,
+          );
+          objects += 1;
+          releasedIntakes.add(pending.status.intakeId);
+          satisfied = await budgetMet();
+        }
+        if (objects >= objectLimit || satisfied) break;
+        if (formal) continue;
+        const leftover = await this.options.repository.temporaryArtifacts(
+          pending.status.intakeId,
+          { limit: 1 },
+        );
+        if (leftover.length) continue;
+        const reclaimed = this.next(pending, "reclaimed");
+        reclaimed.status.receipt = null;
+        reclaimed.workDeadline = null;
+        await this.options.repository.change(pending, reclaimed);
+      } catch {
+        /* keep reclaim_pending and the tombstone for explicit retry */
+      }
+    }
+    for (const orphan of objects >= objectLimit || satisfied
+      ? []
+      : await this.options.repository.orphanArtifacts(
+          now(),
+          scope,
+          dryRun ? 100 : objectLimit - objects,
+        )) {
+      if (objects >= objectLimit || satisfied) break;
+      note(orphan.artifactId);
+      if (dryRun) continue;
+      try {
+        if (
+          !(await this.options.repository.claimOrphanArtifact(
+            orphan.artifactId,
+            orphan.privateRef,
+            now(),
+          ))
+        )
+          continue;
+        await this.options.storage.remove(orphan.privateRef);
+        await this.options.repository.markArtifactReclaimed(orphan.artifactId);
+        await this.options.repository.clearCleanupLease(orphan.artifactId);
+        objects += 1;
+        satisfied = await budgetMet();
+        const intakeId = orphan.privateRef.split("/")[2];
+        if (this.derivedVisualRef(orphan.privateRef) && intakeId)
+          releasedIntakes.add(intakeId);
+      } catch {
+        await this.options.repository.clearCleanupLease(orphan.artifactId);
+      }
+    }
+    if (!dryRun)
+      for (const intakeId of releasedIntakes)
+        await this.releaseUnchargedDerivedManifest(intakeId);
+    this.lastReclaimStats = { rounds: 1, objects };
     return affected;
   }
   async recoverExpiredWork(dryRun = true): Promise<readonly string[]> {

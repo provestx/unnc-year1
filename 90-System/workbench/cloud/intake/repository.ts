@@ -240,6 +240,12 @@ SELECT COALESCE((SELECT sum(CASE
     AND (json_type(r.value,'$.privateRef') IS NULL
       OR json_type(r.value,'$.privateRef')!='text')),0)
 FROM owner`;
+export const RECLAIM_CRON_OBJECT_LIMIT = 80;
+export const RECLAIM_ON_DEMAND_OBJECT_LIMIT = 32;
+export const ARTIFACT_CLEANUP_LEASE_MS = 120_000;
+const verifiedCleanRefFence = (table: string) =>
+  `NOT EXISTS(SELECT 1 FROM material_versions v,json_each(v.payload,'$.manifest.pages') p WHERE json_extract(p.value,'$.state')='verified' AND json_extract(p.value,'$.cleanRef')=${table}.private_ref)`;
+const cleanupLeaseTables = new WeakSet<object>();
 // Expired unlinked/cleanup rows, expired visual/clean objects, and visual
 // objects belonging to cancelled/reclaim_pending intakes (including unlinked
 // reservations whose key encodes that intake) may be claimed. Formal originals
@@ -260,7 +266,7 @@ function orphanArtifactPredicate(table: string): string {
           )
       ))
     )
-    AND NOT EXISTS(SELECT 1 FROM material_versions v,json_each(v.payload,'$.manifest.pages') p WHERE json_extract(p.value,'$.state')='verified' AND json_extract(p.value,'$.cleanRef')=${table}.private_ref)`;
+    AND ${verifiedCleanRefFence(table)}`;
 }
 function orphanScopePredicate(table: string): string {
   return `(?=1 OR ${table}.owner_id=?) AND (?=1 OR ${table}.intake_id=? OR (${table}.intake_id IS NULL AND ${table}.private_ref LIKE ?))`;
@@ -2396,12 +2402,14 @@ export class IntakeRepository implements MaterialReadRepository {
   async orphanArtifacts(
     now: string,
     scope?: { ownerId?: string; intakeId?: string },
+    limit = 100,
   ): Promise<readonly { artifactId: string; privateRef: string }[]> {
+    if (limit <= 0) return [];
     const r = await this.db
       .prepare(
-        `SELECT artifact_id,private_ref FROM material_intake_artifacts a WHERE ${orphanArtifactPredicate("a")} AND ${orphanScopePredicate("a")} LIMIT 100`,
+        `SELECT artifact_id,private_ref FROM material_intake_artifacts a WHERE ${orphanArtifactPredicate("a")} AND ${orphanScopePredicate("a")} LIMIT ?`,
       )
-      .bind(now, now, ...orphanScopeBindings(scope))
+      .bind(now, now, ...orphanScopeBindings(scope), limit)
       .all<{ artifact_id: string; private_ref: string }>();
     return r.results.map((row) => ({
       artifactId: row.artifact_id,
@@ -2410,43 +2418,83 @@ export class IntakeRepository implements MaterialReadRepository {
   }
   async temporaryArtifacts(
     intakeId: string,
+    options: { limit?: number; derivedVisualsOnly?: boolean } = {},
   ): Promise<readonly { artifactId: string; privateRef: string }[]> {
+    const limit = options.limit ?? 100;
+    if (limit <= 0) return [];
     const r = await this.db
       .prepare(
-        "SELECT artifact_id,private_ref FROM material_intake_artifacts WHERE intake_id=? AND formal_ref IS NULL AND state!='reclaimed'",
+        `SELECT artifact_id,private_ref FROM material_intake_artifacts a WHERE a.intake_id=? AND a.formal_ref IS NULL AND a.state!='reclaimed' AND (?=0 OR a.private_ref LIKE 'visual/%') AND ${verifiedCleanRefFence("a")} LIMIT ?`,
       )
-      .bind(intakeId)
+      .bind(intakeId, options.derivedVisualsOnly ? 1 : 0, limit)
       .all<{ artifact_id: string; private_ref: string }>();
     return r.results.map((row) => ({
       artifactId: row.artifact_id,
       privateRef: row.private_ref,
     }));
   }
+  async ensureArtifactCleanupLeases(): Promise<void> {
+    if (cleanupLeaseTables.has(this.db)) return;
+    await this.db
+      .prepare(
+        "CREATE TABLE IF NOT EXISTS material_artifact_cleanup_leases (artifact_id TEXT PRIMARY KEY, until TEXT NOT NULL, holder TEXT NOT NULL)",
+      )
+      .run();
+    cleanupLeaseTables.add(this.db);
+  }
+  async clearCleanupLease(artifactId: string): Promise<void> {
+    await this.ensureArtifactCleanupLeases();
+    await this.db
+      .prepare(
+        "DELETE FROM material_artifact_cleanup_leases WHERE artifact_id=?",
+      )
+      .bind(artifactId)
+      .run();
+  }
   // A candidate SELECT is not permission to delete. Fence a late original
   // create and recheck clean-page publication/work before touching storage.
+  // Winning the lease is exclusive: a live until blocks other callers, and a
+  // failed remove clears the lease so the next invocation can retry.
   async claimOrphanArtifact(
     artifactId: string,
     privateRef: string,
     now: string,
   ): Promise<boolean> {
+    await this.ensureArtifactCleanupLeases();
     const fence = `artifact_id=? AND private_ref=? AND ${orphanArtifactPredicate("material_intake_artifacts")} AND NOT EXISTS(SELECT 1 FROM material_originals o WHERE o.original_id=material_intake_artifacts.artifact_id) AND NOT EXISTS(SELECT 1 FROM material_upload_receipts r WHERE r.original_id=material_intake_artifacts.artifact_id AND r.committed_at IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM material_intakes i WHERE i.intake_id=material_intake_artifacts.intake_id AND (i.state IN ('validating','parsing') OR json_extract(i.payload,'$.workDeadline')>?))`;
-    const first = await this.db
+    const until = new Date(
+      Date.parse(now) + ARTIFACT_CLEANUP_LEASE_MS,
+    ).toISOString();
+    const holder = crypto.randomUUID();
+    const leased = await this.db
       .prepare(
-        `UPDATE material_intake_artifacts SET state='cleanup_pending' WHERE ${fence} AND state IN ('pending','temporary')`,
+        `INSERT INTO material_artifact_cleanup_leases(artifact_id,until,holder)
+         SELECT artifact_id,?,? FROM material_intake_artifacts
+         WHERE ${fence} AND state IN ('pending','temporary','cleanup_pending')
+         ON CONFLICT(artifact_id) DO UPDATE SET until=excluded.until,holder=excluded.holder
+         WHERE material_artifact_cleanup_leases.until<=?`,
+      )
+      .bind(until, holder, artifactId, privateRef, now, now, now, now)
+      .run();
+    if (!leased.success || ![0, 1].includes(leased.meta.changes))
+      throw new IntakeError("UNAVAILABLE", 503, true);
+    const won = await this.db
+      .prepare(
+        "SELECT holder FROM material_artifact_cleanup_leases WHERE artifact_id=? AND holder=?",
+      )
+      .bind(artifactId, holder)
+      .first();
+    if (!won) return false;
+    const claimed = await this.db
+      .prepare(
+        `UPDATE material_intake_artifacts SET state='cleanup_pending' WHERE ${fence} AND state IN ('pending','temporary','cleanup_pending')`,
       )
       .bind(artifactId, privateRef, now, now, now)
       .run();
-    if (!first.success || ![0, 1].includes(first.meta.changes))
+    if (!claimed.success || ![0, 1].includes(claimed.meta.changes))
       throw new IntakeError("UNAVAILABLE", 503, true);
-    if (first.meta.changes === 1) return true;
-    const retry = await this.db
-      .prepare(
-        `UPDATE material_intake_artifacts SET state='cleanup_pending' WHERE ${fence} AND state='cleanup_pending'`,
-      )
-      .bind(artifactId, privateRef, now, now, now)
-      .run();
-    if (!retry.success || ![0, 1].includes(retry.meta.changes))
-      throw new IntakeError("UNAVAILABLE", 503, true);
-    return retry.meta.changes === 1;
+    if (claimed.meta.changes === 1) return true;
+    await this.clearCleanupLease(artifactId);
+    return false;
   }
 }
