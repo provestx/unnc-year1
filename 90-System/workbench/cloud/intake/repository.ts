@@ -240,6 +240,42 @@ SELECT COALESCE((SELECT sum(CASE
     AND (json_type(r.value,'$.privateRef') IS NULL
       OR json_type(r.value,'$.privateRef')!='text')),0)
 FROM owner`;
+// Expired unlinked/cleanup rows, expired visual/clean objects, and visual
+// objects belonging to cancelled/reclaim_pending intakes (including unlinked
+// reservations whose key encodes that intake) may be claimed. Formal originals
+// and verified clean pages stay outside this predicate.
+function orphanArtifactPredicate(table: string): string {
+  return `${table}.formal_ref IS NULL AND ${table}.state!='reclaimed'
+    AND NOT (${table}.intake_id IS NULL AND ${table}.private_ref LIKE 'original/large/%')
+    AND (
+      (${table}.intake_id IS NULL AND (${table}.retention_until<=? OR ${table}.state='cleanup_pending'))
+      OR ((${table}.private_ref LIKE 'clean/%' OR ${table}.private_ref LIKE 'visual/%') AND ${table}.retention_until<=?)
+      OR (${table}.private_ref LIKE 'visual/%' AND EXISTS (
+        SELECT 1 FROM material_intakes i
+        WHERE i.state IN ('cancelled','reclaim_pending')
+          AND (
+            i.intake_id=${table}.intake_id
+            OR (${table}.intake_id IS NULL AND ${table}.owner_id=i.owner_id
+              AND ${table}.private_ref LIKE 'visual/' || i.owner_id || '/' || i.intake_id || '/%')
+          )
+      ))
+    )
+    AND NOT EXISTS(SELECT 1 FROM material_versions v,json_each(v.payload,'$.manifest.pages') p WHERE json_extract(p.value,'$.state')='verified' AND json_extract(p.value,'$.cleanRef')=${table}.private_ref)`;
+}
+function orphanScopePredicate(table: string): string {
+  return `(?=1 OR ${table}.owner_id=?) AND (?=1 OR ${table}.intake_id=? OR (${table}.intake_id IS NULL AND ${table}.private_ref LIKE ?))`;
+}
+function orphanScopeBindings(scope?: { ownerId?: string; intakeId?: string }) {
+  const ownerId = scope?.ownerId ?? "";
+  const intakeId = scope?.intakeId ?? "";
+  return [
+    scope?.ownerId ? 0 : 1,
+    ownerId,
+    scope?.intakeId ? 0 : 1,
+    intakeId,
+    ownerId && intakeId ? `visual/${ownerId}/${intakeId}/%` : "visual/",
+  ] as const;
+}
 // A stored image is not assumed to live in the payload forever. Every payload
 // rewrite has to keep each still-charged text ref at its charged byteLength,
 // unless this owner has at least one artifact for that ref and every such row
@@ -2198,12 +2234,21 @@ export class IntakeRepository implements MaterialReadRepository {
     return row ? JSON.parse(row.payload) : null;
   }
 
-  async due(now: string): Promise<readonly IntakeRecord[]> {
+  async due(
+    now: string,
+    scope?: { ownerId?: string; intakeId?: string },
+  ): Promise<readonly IntakeRecord[]> {
     const result = await this.db
       .prepare(
-        "SELECT payload FROM material_intakes WHERE state!='committed' AND state!='reclaimed' AND retention_until<=? LIMIT 100",
+        "SELECT payload FROM material_intakes WHERE state!='committed' AND state!='reclaimed' AND retention_until<=? AND (?=1 OR owner_id=?) AND (?=1 OR intake_id=?) LIMIT 100",
       )
-      .bind(now)
+      .bind(
+        now,
+        scope?.ownerId ? 0 : 1,
+        scope?.ownerId ?? "",
+        scope?.intakeId ? 0 : 1,
+        scope?.intakeId ?? "",
+      )
       .all<{ payload: string }>();
     return result.results.map((row) => JSON.parse(row.payload));
   }
@@ -2350,12 +2395,13 @@ export class IntakeRepository implements MaterialReadRepository {
   }
   async orphanArtifacts(
     now: string,
+    scope?: { ownerId?: string; intakeId?: string },
   ): Promise<readonly { artifactId: string; privateRef: string }[]> {
     const r = await this.db
       .prepare(
-        "SELECT artifact_id,private_ref FROM material_intake_artifacts a WHERE formal_ref IS NULL AND state!='reclaimed' AND NOT (intake_id IS NULL AND private_ref LIKE 'original/large/%') AND ((intake_id IS NULL AND (retention_until<=? OR state='cleanup_pending')) OR ((private_ref LIKE 'clean/%' OR private_ref LIKE 'visual/%') AND retention_until<=?)) AND NOT EXISTS(SELECT 1 FROM material_versions v,json_each(v.payload,'$.manifest.pages') p WHERE json_extract(p.value,'$.state')='verified' AND json_extract(p.value,'$.cleanRef')=a.private_ref) LIMIT 100",
+        `SELECT artifact_id,private_ref FROM material_intake_artifacts a WHERE ${orphanArtifactPredicate("a")} AND ${orphanScopePredicate("a")} LIMIT 100`,
       )
-      .bind(now, now)
+      .bind(now, now, ...orphanScopeBindings(scope))
       .all<{ artifact_id: string; private_ref: string }>();
     return r.results.map((row) => ({
       artifactId: row.artifact_id,
@@ -2383,14 +2429,24 @@ export class IntakeRepository implements MaterialReadRepository {
     privateRef: string,
     now: string,
   ): Promise<boolean> {
-    const result = await this.db
+    const fence = `artifact_id=? AND private_ref=? AND ${orphanArtifactPredicate("material_intake_artifacts")} AND NOT EXISTS(SELECT 1 FROM material_originals o WHERE o.original_id=material_intake_artifacts.artifact_id) AND NOT EXISTS(SELECT 1 FROM material_upload_receipts r WHERE r.original_id=material_intake_artifacts.artifact_id AND r.committed_at IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM material_intakes i WHERE i.intake_id=material_intake_artifacts.intake_id AND (i.state IN ('validating','parsing') OR json_extract(i.payload,'$.workDeadline')>?))`;
+    const first = await this.db
       .prepare(
-        "UPDATE material_intake_artifacts SET state='cleanup_pending' WHERE artifact_id=? AND private_ref=? AND formal_ref IS NULL AND state!='reclaimed' AND NOT (intake_id IS NULL AND private_ref LIKE 'original/large/%') AND ((intake_id IS NULL AND (retention_until<=? OR state='cleanup_pending')) OR ((private_ref LIKE 'clean/%' OR private_ref LIKE 'visual/%') AND retention_until<=?)) AND NOT EXISTS(SELECT 1 FROM material_originals o WHERE o.original_id=material_intake_artifacts.artifact_id) AND NOT EXISTS(SELECT 1 FROM material_upload_receipts r WHERE r.original_id=material_intake_artifacts.artifact_id AND r.committed_at IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM material_intakes i WHERE i.intake_id=material_intake_artifacts.intake_id AND (i.state IN ('validating','parsing') OR json_extract(i.payload,'$.workDeadline')>?)) AND NOT EXISTS(SELECT 1 FROM material_versions v,json_each(v.payload,'$.manifest.pages') p WHERE json_extract(p.value,'$.state')='verified' AND json_extract(p.value,'$.cleanRef')=material_intake_artifacts.private_ref)",
+        `UPDATE material_intake_artifacts SET state='cleanup_pending' WHERE ${fence} AND state IN ('pending','temporary')`,
       )
       .bind(artifactId, privateRef, now, now, now)
       .run();
-    if (!result.success || ![0, 1].includes(result.meta.changes))
+    if (!first.success || ![0, 1].includes(first.meta.changes))
       throw new IntakeError("UNAVAILABLE", 503, true);
-    return result.meta.changes === 1;
+    if (first.meta.changes === 1) return true;
+    const retry = await this.db
+      .prepare(
+        `UPDATE material_intake_artifacts SET state='cleanup_pending' WHERE ${fence} AND state='cleanup_pending'`,
+      )
+      .bind(artifactId, privateRef, now, now, now)
+      .run();
+    if (!retry.success || ![0, 1].includes(retry.meta.changes))
+      throw new IntakeError("UNAVAILABLE", 503, true);
+    return retry.meta.changes === 1;
   }
 }

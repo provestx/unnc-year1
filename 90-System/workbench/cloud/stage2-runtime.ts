@@ -347,6 +347,7 @@ export function createStage2Runtime(
     },
   });
   const runtime = {
+    requestDrivenIntake: options.requestDrivenIntake === true,
     access,
     async request(
       request: Request,
@@ -522,6 +523,16 @@ export function createStage2Runtime(
         return modules.background.reclaim(dryRun);
       });
     },
+    async reclaimStorage(dryRun = true) {
+      if (options.productionAuthority)
+        assertProductionBinding(env, options.productionAuthority);
+      return withMaintenanceEpoch(env.DB, async () => {
+        if (env.STAGE2_ACCESS_ENABLED !== "true")
+          throw new AccessError("UNAVAILABLE", 503, true);
+        if (!dryRun) await assertMaintenanceOpen(env.DB);
+        return modules.background.reclaim(dryRun);
+      });
+    },
     async reconcileLearning(dryRun = true) {
       if (options.productionAuthority)
         assertProductionBinding(env, options.productionAuthority);
@@ -645,7 +656,15 @@ export async function reconcileScheduledStage2(
     }
     return [...learning, ...(await runtime.automatic(dryRun))];
   }
-  return runtime.reconcile(dryRun);
+  const reconciled = await runtime.reconcile(dryRun);
+  // Request-driven reconcile must not scan or replay historical outbox work,
+  // but expired/cancelled derived page images still have to be reclaimed.
+  if (!runtime.requestDrivenIntake) return reconciled;
+  const reclaimed = await runtime.reclaimStorage(dryRun);
+  return [
+    ...(Array.isArray(reconciled) ? reconciled : []),
+    ...(Array.isArray(reclaimed) ? reclaimed : []),
+  ];
 }
 export async function reconcileAcceptedLearning(env: AccountEnv) {
   return stage2Runtime(env)?.reconcileLearning(false);

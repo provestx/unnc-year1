@@ -1419,6 +1419,314 @@ for (const runtime of ["SQLite", "D1"]) {
       assert.equal(Number(pending.n), 0);
     },
   );
+
+  test(
+    runtime +
+      ": cancelled visuals release immediately and expired failed ones wait for reclaim",
+    async (t) => {
+      const { f, repo } = await open(t, runtime);
+      const owner = ALICE;
+      const cancelledId = crypto.randomUUID();
+      const expiredFailedId = crypto.randomUUID();
+      const liveFailedId = crypto.randomUUID();
+      const parsingId = crypto.randomUUID();
+      const formalId = crypto.randomUUID();
+      const cancelledImage = image(
+        owner,
+        cancelledId,
+        1,
+        40_000_000,
+        "1".repeat(64),
+      );
+      const expiredFailedImage = image(
+        owner,
+        expiredFailedId,
+        1,
+        20_000_000,
+        "2".repeat(64),
+      );
+      const liveFailedImage = image(
+        owner,
+        liveFailedId,
+        1,
+        10_000,
+        "3".repeat(64),
+      );
+      const parsingImage = image(owner, parsingId, 1, 8000, "4".repeat(64));
+      const formalImage = image(owner, formalId, 1, 7000, "5".repeat(64));
+      const cancelled = manifest(owner, cancelledId, "cancelled", LIVE, [
+        cancelledImage,
+      ]);
+      const expiredFailed = manifest(
+        owner,
+        expiredFailedId,
+        "failed",
+        EXPIRED,
+        [expiredFailedImage],
+      );
+      const liveFailed = manifest(owner, liveFailedId, "failed", LIVE, [
+        liveFailedImage,
+      ]);
+      const parsing = manifest(owner, parsingId, "parsing", LIVE, [
+        parsingImage,
+      ]);
+      parsing.workDeadline = "2026-11-30T05:00:00.000Z";
+      const formal = manifest(owner, formalId, "committed", LIVE, [
+        formalImage,
+      ]);
+      await insertIntake(f, cancelled);
+      await insertIntake(f, expiredFailed);
+      await insertIntake(f, liveFailed);
+      await insertIntake(f, parsing);
+      await insertIntake(f, formal);
+      await insertArtifact(f, cancelledImage, cancelled, "temporary");
+      await insertArtifact(f, expiredFailedImage, expiredFailed, "temporary");
+      await insertArtifact(f, liveFailedImage, liveFailed, "temporary");
+      await insertArtifact(f, parsingImage, parsing, "temporary");
+      await insertArtifact(
+        f,
+        formalImage,
+        formal,
+        "formal",
+        "formal/still-referenced",
+      );
+      await f.storage.put(cancelledImage.privateRef, Uint8Array.of(1));
+      await f.storage.put(expiredFailedImage.privateRef, Uint8Array.of(2));
+      await f.storage.put(liveFailedImage.privateRef, Uint8Array.of(3));
+      await f.storage.put(parsingImage.privateRef, Uint8Array.of(4));
+      await f.storage.put(formalImage.privateRef, Uint8Array.of(5));
+      const quotedId = crypto.randomUUID();
+      const receipt = JSON.stringify({
+        state: "unknown",
+        result: { billing: "reported" },
+        outputHash: "9".repeat(64),
+      });
+      const attemptId = crypto.randomUUID();
+      const quoted = manifest(owner, quotedId, "awaiting_confirmation", LIVE, []);
+      delete quoted.largePdfPreparation;
+      await insertIntake(f, quoted);
+      await f.run(
+        "INSERT INTO material_model_calls(attempt_id,intake_id,state,payload) VALUES(?,?, 'unknown', ?)",
+        attemptId,
+        quotedId,
+        receipt,
+      );
+      const service = localService(repo, f.storage);
+      await service.reclaim(false, { ownerId: owner, intakeId: cancelledId });
+      assert.equal(await f.storage.get(cancelledImage.privateRef), null);
+      assert.ok(await f.storage.get(expiredFailedImage.privateRef));
+      assert.ok(await f.storage.get(liveFailedImage.privateRef));
+      assert.ok(await f.storage.get(parsingImage.privateRef));
+      assert.ok(await f.storage.get(formalImage.privateRef));
+      assert.equal(
+        (
+          await f.DB.prepare(
+            "SELECT state FROM material_intake_artifacts WHERE artifact_id=?",
+          )
+            .bind(cancelledImage.artifactId)
+            .first()
+        ).state,
+        "reclaimed",
+      );
+      assert.equal((await repo.load(cancelledId)).largePdfPreparation, undefined);
+      assert.equal((await repo.load(cancelledId)).status.state, "cancelled");
+      assert.equal((await repo.load(expiredFailedId)).status.state, "failed");
+      assert.equal((await repo.load(parsingId)).status.state, "parsing");
+      await service.reclaim(false, { ownerId: owner });
+      assert.equal(await f.storage.get(expiredFailedImage.privateRef), null);
+      assert.ok(await f.storage.get(liveFailedImage.privateRef));
+      assert.ok(await f.storage.get(parsingImage.privateRef));
+      assert.ok(await f.storage.get(formalImage.privateRef));
+      assert.equal(
+        (
+          await f.DB.prepare(
+            "SELECT state FROM material_intake_artifacts WHERE artifact_id=?",
+          )
+            .bind(expiredFailedImage.artifactId)
+            .first()
+        ).state,
+        "reclaimed",
+      );
+      const call = await f.DB.prepare(
+        "SELECT state,payload FROM material_model_calls WHERE attempt_id=?",
+      )
+        .bind(attemptId)
+        .first();
+      assert.equal(call.state, "unknown");
+      assert.equal(call.payload, receipt);
+    },
+  );
+
+  test(
+    runtime +
+      ": budget reject reclaims expired cancelled quota then writes, and still names a full live cap",
+    async (t) => {
+      const { f, repo } = await open(t, runtime);
+      const owner = ALICE;
+      const ghostId = crypto.randomUUID();
+      const ghostImage = image(owner, ghostId, 1, LIMIT - 80, "a".repeat(64));
+      const ghost = manifest(owner, ghostId, "cancelled", EXPIRED, [
+        ghostImage,
+      ]);
+      const liveId = crypto.randomUUID();
+      const liveImage = image(owner, liveId, 1, 50, "b".repeat(64));
+      const live = manifest(owner, liveId, "failed", LIVE, [liveImage]);
+      const pages = [{ page: 1, text: "", unit: "page" }];
+      const current = await parsingRecord(owner, pages);
+      await insertIntake(f, ghost);
+      await insertIntake(f, live);
+      await insertIntake(f, current);
+      await insertArtifact(f, ghostImage, ghost, "temporary");
+      await insertArtifact(f, liveImage, live, "temporary");
+      await f.storage.put(ghostImage.privateRef, Uint8Array.of(1));
+      await f.storage.put(liveImage.privateRef, Uint8Array.of(2));
+      const storage = trackingStorage(f);
+      const service = localService(repo, storage);
+      const bytes = new Uint8Array(60);
+      const sha256 = await api.bytesHash(bytes);
+      const writer = new api.LargePdfPreparationWriter(
+        current,
+        repo,
+        storage,
+        [],
+        "fixture-v1",
+        (ownerId) => service.reclaim(false, { ownerId }),
+      );
+      await writer.append(
+        { page: 1, sha256, byteLength: 60, mediaType: "image/jpeg" },
+        bytes,
+      );
+      assert.equal(await f.storage.get(ghostImage.privateRef), null);
+      assert.ok(await f.storage.get(liveImage.privateRef));
+      assert.equal(storage.puts.length, 1);
+      assert.equal(
+        (
+          await f.DB.prepare(
+            "SELECT state FROM material_intake_artifacts WHERE artifact_id=?",
+          )
+            .bind(ghostImage.artifactId)
+            .first()
+        ).state,
+        "reclaimed",
+      );
+      const heldId = crypto.randomUUID();
+      const heldImage = image(owner, heldId, 1, LIMIT, "c".repeat(64));
+      const held = manifest(owner, heldId, "failed", LIVE, [heldImage]);
+      await insertIntake(f, held);
+      await insertArtifact(f, heldImage, held, "temporary");
+      await f.storage.put(heldImage.privateRef, Uint8Array.of(7));
+      const blocked = await parsingRecord(owner, pages);
+      await insertIntake(f, blocked);
+      const over = new Uint8Array(100);
+      const overSha = await api.bytesHash(over);
+      const blockedWriter = new api.LargePdfPreparationWriter(
+        blocked,
+        repo,
+        storage,
+        [],
+        "fixture-v1",
+        (ownerId) => service.reclaim(false, { ownerId }),
+      );
+      await assert.rejects(
+        blockedWriter.append(
+          { page: 1, sha256: overSha, byteLength: 100, mediaType: "image/jpeg" },
+          over,
+        ),
+        (error) =>
+          error.failureReason === "derived_image_budget" &&
+          error.status === 413 &&
+          error.code === "INVALID_INPUT",
+      );
+      assert.equal(
+        (
+          await f.DB.prepare(
+            "SELECT state FROM material_intake_artifacts WHERE artifact_id=?",
+          )
+            .bind(heldImage.artifactId)
+            .first()
+        ).state,
+        "temporary",
+      );
+      const raceId = crypto.randomUUID();
+      const raceImage = image(owner, raceId, 1, 3000, "d".repeat(64));
+      const race = manifest(owner, raceId, "cancelled", EXPIRED, [raceImage]);
+      await insertIntake(f, race);
+      await insertArtifact(f, raceImage, race, "temporary");
+      await f.storage.put(raceImage.privateRef, Uint8Array.of(6));
+      const [first, second] = await Promise.all([
+        repo.claimOrphanArtifact(
+          raceImage.artifactId,
+          raceImage.privateRef,
+          NOW,
+        ),
+        repo.claimOrphanArtifact(
+          raceImage.artifactId,
+          raceImage.privateRef,
+          NOW,
+        ),
+      ]);
+      assert.equal(
+        (
+          await f.DB.prepare(
+            "SELECT state FROM material_intake_artifacts WHERE artifact_id=?",
+          )
+            .bind(raceImage.artifactId)
+            .first()
+        ).state,
+        "cleanup_pending",
+      );
+      assert.ok(first || second);
+      assert.ok(await f.storage.get(raceImage.privateRef));
+      assert.ok(await f.storage.get(liveImage.privateRef));
+      assert.ok(await f.storage.get(heldImage.privateRef));
+      assert.equal(
+        (
+          await f.DB.prepare(
+            "SELECT state FROM material_intake_artifacts WHERE artifact_id=?",
+          )
+            .bind(liveImage.artifactId)
+            .first()
+        ).state,
+        "temporary",
+      );
+    },
+  );
+
+  test(
+    runtime +
+      ": request-driven reconcile leaves storage, scheduled reclaimStorage does not",
+    async (t) => {
+      const f = await runtimeFixture(t, {
+        api,
+        runtime,
+        runtimeOptions: { requestDrivenIntake: true },
+      });
+      const owner = ALICE;
+      const ghostId = crypto.randomUUID();
+      const ghostImage = image(owner, ghostId, 1, 4000, "d".repeat(64));
+      const ghost = manifest(owner, ghostId, "cancelled", EXPIRED, [
+        ghostImage,
+      ]);
+      await insertIntake(f, ghost);
+      await insertArtifact(f, ghostImage, ghost, "temporary");
+      await f.storage.put(ghostImage.privateRef, Uint8Array.of(9));
+      assert.deepEqual(await f.instance.reconcile(false), []);
+      assert.ok(await f.storage.get(ghostImage.privateRef));
+      const affected = await f.instance.reclaimStorage(false);
+      assert.ok(affected.includes(ghostImage.artifactId) || affected.includes(ghostId));
+      assert.equal(await f.storage.get(ghostImage.privateRef), null);
+      assert.equal(
+        (
+          await f.DB.prepare(
+            "SELECT state FROM material_intake_artifacts WHERE artifact_id=?",
+          )
+            .bind(ghostImage.artifactId)
+            .first()
+        ).state,
+        "reclaimed",
+      );
+    },
+  );
 }
 
 test("account derived-image budget is named without blaming the file", () => {
@@ -1427,7 +1735,9 @@ test("account derived-image budget is named without blaming the file", () => {
     totalPages: 120,
   });
   assert.match(message, /账号的页面图像保存空间不足/);
-  assert.match(message, /已保存 109\/120 页图像/);
+  assert.match(message, /这份资料已保存 109\/120 页图像/);
+  assert.match(message, /仍在保留期的检查点/);
+  assert.match(message, /继续读取/);
   assert.doesNotMatch(message, /读取文件时达到处理限制/);
   assert.doesNotMatch(message, /E2E|5df399b2|其他资料/);
   assert.equal(
@@ -1550,7 +1860,7 @@ test("a full account stops the scan once and does not resend a reported batch", 
     LIMIT - jpeg.length + 1,
     "6".repeat(64),
   );
-  const filler = manifest(ALICE, fillerId, "cancelled", LIVE, [fillerImage]);
+  const filler = manifest(ALICE, fillerId, "failed", LIVE, [fillerImage]);
   await insertIntake(f, filler);
   await insertArtifact(f, fillerImage, filler, "temporary");
   const quotedId = crypto.randomUUID();
@@ -2015,7 +2325,10 @@ test("archiving complete text keeps the derived-image manifest", async (t) => {
   assert.equal(cancelled.status, 200, await cancelled.clone().text());
   const afterCancel = await repo.load(record.status.intakeId);
   assert.equal(afterCancel.status.state, "cancelled");
-  assertCharged(afterCancel);
+  assert.equal(afterCancel.largePdfPreparation, undefined);
+  assert.equal(await f.storage.get(kept.privateRef), null);
+  assert.equal(await f.storage.get(reserved.privateRef), null);
+  assert.ok(await f.storage.get(seeded.formalImage.privateRef));
   assert.equal(
     (
       await f.DB.prepare(
@@ -2024,17 +2337,8 @@ test("archiving complete text keeps the derived-image manifest", async (t) => {
         .bind(kept.artifactId)
         .first()
     ).state,
-    "temporary",
+    "reclaimed",
   );
-  const storage = trackingStorage(f, {
-    async beforeRemove(key) {
-      if (key === reserved.privateRef) throw new Error("remove failed");
-    },
-  });
-  await localService(repo, storage).reclaim(false);
-  assert.ok(await f.storage.get(reserved.privateRef));
-  assert.ok(await f.storage.get(kept.privateRef));
-  assert.ok(await f.storage.get(seeded.formalImage.privateRef));
   assert.equal(
     (
       await f.DB.prepare(
@@ -2043,17 +2347,7 @@ test("archiving complete text keeps the derived-image manifest", async (t) => {
         .bind(reserved.artifactId)
         .first()
     ).state,
-    "cleanup_pending",
-  );
-  assert.equal(
-    (
-      await f.DB.prepare(
-        "SELECT state FROM material_intake_artifacts WHERE artifact_id=?",
-      )
-        .bind(kept.artifactId)
-        .first()
-    ).state,
-    "temporary",
+    "reclaimed",
   );
   assert.equal(
     (
@@ -2072,8 +2366,7 @@ test("archiving complete text keeps the derived-image manifest", async (t) => {
     .first();
   assert.equal(call.state, "unknown");
   assert.equal(call.payload, seeded.receipt);
-  assertCharged(await repo.load(record.status.intakeId));
-  assert.equal(await repo.largePdfDerivedCapacity(ALICE, 1), false);
+  assert.equal(await repo.largePdfDerivedCapacity(ALICE, 1), true);
 });
 
 test("continuing incomplete text keeps the derived-image manifest", async (t) => {

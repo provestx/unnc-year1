@@ -3606,6 +3606,7 @@ export class IntakeService implements IntakePort {
         this.options.storage,
         checks,
         prep.originalVersion,
+        (ownerId) => this.reclaim(false, { ownerId }),
       );
       const visualWriter = writer;
       const count = started.pages.length,
@@ -7160,6 +7161,16 @@ export class IntakeService implements IntakePort {
   private async settleCancelled(intakeId: string): Promise<void> {
     this.controllers.get(intakeId)?.abort();
     await clearAutomaticTaskStall(this.options.repository.db, intakeId);
+    const record = await this.options.repository.load(intakeId);
+    if (!record) return;
+    try {
+      await this.reclaim(false, {
+        ownerId: record.ownerId,
+        intakeId: record.status.intakeId,
+      });
+    } catch {
+      /* Indexed visual rows stay retryable via scheduled and on-demand reclaim. */
+    }
   }
   private async completeCancel(
     principal: TrustedPrincipal,
@@ -7226,98 +7237,152 @@ export class IntakeService implements IntakePort {
     }
     return this.replayConflict(principal, owner, routes.cancel, input, hash);
   }
+  private derivedVisualRef(ref: string): boolean {
+    return ref.startsWith("visual/");
+  }
+  private async releaseUnchargedDerivedManifest(
+    intakeId: string,
+  ): Promise<void> {
+    const previous = await this.options.repository.load(intakeId);
+    if (
+      !previous?.largePdfPreparation ||
+      !["cancelled", "reclaim_pending", "reclaimed"].includes(
+        previous.status.state,
+      )
+    )
+      return;
+    const next = this.next(previous);
+    delete next.largePdfPreparation;
+    try {
+      await this.options.repository.change(previous, next);
+    } catch {
+      /* still-charged refs keep the manifest until every artifact is reclaimed */
+    }
+  }
   // Maintenance is opt-in and invoked only by the integration's approved runner.
   // dryRun defaults true; it never deletes production/user objects implicitly.
-  async reclaim(dryRun = true): Promise<readonly string[]> {
+  async reclaim(
+    dryRun = true,
+    scope?: { ownerId?: string; intakeId?: string },
+  ): Promise<readonly string[]> {
     const affected: string[] = [];
-    for (let previous of await this.options.repository.due(this.timestamp())) {
-      if (
-        ["validating", "parsing"].includes(previous.status.state) ||
-        previous.workDeadline
-      ) {
+    const seen = new Set<string>();
+    const note = (id: string) => {
+      if (seen.has(id)) return;
+      seen.add(id);
+      affected.push(id);
+    };
+    const now = () => this.timestamp();
+    const rounds = dryRun ? 1 : 50;
+    for (let round = 0; round < rounds; round++) {
+      let progressed = false;
+      const releasedIntakes = new Set<string>();
+      for (let previous of await this.options.repository.due(now(), scope)) {
         if (
-          !previous.workDeadline ||
-          Date.parse(previous.workDeadline) > this.now().getTime()
-        )
-          continue;
-        if (dryRun) {
-          affected.push(previous.status.intakeId);
-          continue;
-        }
-        await this.fail(previous, new IntakeError("UNAVAILABLE", 503, true));
-        const reread = await this.options.repository.load(
-          previous.status.intakeId,
-        );
-        if (!reread) continue;
-        previous = reread;
-      }
-      if (
-        !INTAKE_TRANSITIONS[previous.status.state].includes(
-          "reclaim_pending",
-        ) &&
-        previous.status.state !== "reclaim_pending"
-      )
-        continue;
-      affected.push(previous.status.intakeId);
-      if (dryRun) continue;
-      const pending =
-        previous.status.state === "reclaim_pending"
-          ? clone(previous)
-          : this.next(previous, "reclaim_pending");
-      if (previous.status.state !== "reclaim_pending")
-        pending.status.attempt += 1;
-      pending.status.draft = null;
-      pending.draft = null;
-      pending.pages = [];
-      pending.parsedRevision = null;
-      if (
-        previous.status.state !== "reclaim_pending" &&
-        !(await this.options.repository.change(previous, pending))
-      )
-        continue;
-      try {
-        if (
-          await this.options.repository.hasFormalReference(
-            pending.original.originalId,
+          ["validating", "parsing"].includes(previous.status.state) ||
+          previous.workDeadline
+        ) {
+          if (
+            scope ||
+            !previous.workDeadline ||
+            Date.parse(previous.workDeadline) > this.now().getTime()
           )
-        )
-          continue;
-        // Only indexed private temporary keys; no bucket-wide or shared delete.
-        for (const artifact of await this.options.repository.temporaryArtifacts(
-          pending.status.intakeId,
-        )) {
-          await this.options.storage.remove(artifact.privateRef);
-          await this.options.repository.markArtifactReclaimed(
-            artifact.artifactId,
+            continue;
+          if (dryRun) {
+            note(previous.status.intakeId);
+            continue;
+          }
+          await this.fail(previous, new IntakeError("UNAVAILABLE", 503, true));
+          const reread = await this.options.repository.load(
+            previous.status.intakeId,
           );
+          if (!reread) continue;
+          previous = reread;
         }
-        const reclaimed = this.next(pending, "reclaimed");
-        reclaimed.status.receipt = null;
-        reclaimed.workDeadline = null;
-        await this.options.repository.change(pending, reclaimed);
-      } catch {
-        /* keep reclaim_pending and the tombstone for explicit retry */
-      }
-    }
-    for (const orphan of await this.options.repository.orphanArtifacts(
-      this.timestamp(),
-    )) {
-      affected.push(orphan.artifactId);
-      if (dryRun) continue;
-      try {
         if (
-          !(await this.options.repository.claimOrphanArtifact(
-            orphan.artifactId,
-            orphan.privateRef,
-            this.timestamp(),
-          ))
+          !INTAKE_TRANSITIONS[previous.status.state].includes(
+            "reclaim_pending",
+          ) &&
+          previous.status.state !== "reclaim_pending"
         )
           continue;
-        await this.options.storage.remove(orphan.privateRef);
-        await this.options.repository.markArtifactReclaimed(orphan.artifactId);
-      } catch {
-        /* indexed intent stays retryable */
+        note(previous.status.intakeId);
+        if (dryRun) continue;
+        const pending =
+          previous.status.state === "reclaim_pending"
+            ? clone(previous)
+            : this.next(previous, "reclaim_pending");
+        if (previous.status.state !== "reclaim_pending")
+          pending.status.attempt += 1;
+        pending.status.draft = null;
+        pending.draft = null;
+        pending.pages = [];
+        pending.parsedRevision = null;
+        if (
+          previous.status.state !== "reclaim_pending" &&
+          !(await this.options.repository.change(previous, pending))
+        )
+          continue;
+        progressed = true;
+        try {
+          const formal = await this.options.repository.hasFormalReference(
+            pending.original.originalId,
+          );
+          // Only indexed private temporary keys; no bucket-wide or shared delete.
+          // A formal original must survive, but derived page images still expire.
+          for (const artifact of await this.options.repository.temporaryArtifacts(
+            pending.status.intakeId,
+          )) {
+            if (
+              formal &&
+              !this.derivedVisualRef(artifact.privateRef) &&
+              !artifact.privateRef.startsWith("clean/")
+            )
+              continue;
+            await this.options.storage.remove(artifact.privateRef);
+            await this.options.repository.markArtifactReclaimed(
+              artifact.artifactId,
+            );
+          }
+          releasedIntakes.add(pending.status.intakeId);
+          if (formal) continue;
+          const reclaimed = this.next(pending, "reclaimed");
+          reclaimed.status.receipt = null;
+          reclaimed.workDeadline = null;
+          await this.options.repository.change(pending, reclaimed);
+        } catch {
+          /* keep reclaim_pending and the tombstone for explicit retry */
+        }
       }
+      for (const orphan of await this.options.repository.orphanArtifacts(
+        now(),
+        scope,
+      )) {
+        note(orphan.artifactId);
+        if (dryRun) continue;
+        try {
+          if (
+            !(await this.options.repository.claimOrphanArtifact(
+              orphan.artifactId,
+              orphan.privateRef,
+              now(),
+            ))
+          )
+            continue;
+          progressed = true;
+          await this.options.storage.remove(orphan.privateRef);
+          await this.options.repository.markArtifactReclaimed(orphan.artifactId);
+          const intakeId = orphan.privateRef.split("/")[2];
+          if (this.derivedVisualRef(orphan.privateRef) && intakeId)
+            releasedIntakes.add(intakeId);
+        } catch {
+          /* indexed intent stays retryable */
+        }
+      }
+      if (!dryRun)
+        for (const intakeId of releasedIntakes)
+          await this.releaseUnchargedDerivedManifest(intakeId);
+      if (dryRun || !progressed) break;
     }
     return affected;
   }
