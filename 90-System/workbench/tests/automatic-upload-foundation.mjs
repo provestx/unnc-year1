@@ -384,10 +384,7 @@ for (const runtime of ["SQLite", "D1"]) {
     const page = await f.repository.automaticPage(ALICE, null, 20);
     assert.ok(page[0].pages.every((p) => p.text === ""));
     assert.equal(page[0].pageTextsOmitted, true);
-    assert.equal(
-      (await f.repository.courses(ALICE, [COURSE_ID])).length,
-      1,
-    );
+    assert.equal((await f.repository.courses(ALICE, [COURSE_ID])).length, 1);
     record.status.state = "parsing";
     record.autoProcess.state = "processing";
     record.autoProcess.errorCode = null;
@@ -416,7 +413,10 @@ for (const runtime of ["SQLite", "D1"]) {
         until: new Date(now.getTime() + 120000).toISOString(),
       }),
     );
-    assert.equal(f.api.automaticClaim(record, now, false, undefined, true), null);
+    assert.equal(
+      f.api.automaticClaim(record, now, false, undefined, true),
+      null,
+    );
     assert.equal((await f.repository.automaticCandidates(now)).length, 0);
     await f.run(
       "DELETE FROM workbench_snapshot WHERE id=?",
@@ -606,5 +606,182 @@ for (const runtime of ["SQLite", "D1"]) {
     await f.persist(expired);
     await noPartialWrite();
     await assert.rejects(api.authorizeAutomaticIntake(repository, expired));
+  });
+
+  test(`${runtime}: a reclaimed or retention-stopped queue card can be removed without resuming work`, async (t) => {
+    const f = await setup(t, runtime);
+    const repository = f.repository;
+    const now = new Date();
+    const save = async (record) => {
+      await f.run(
+        "UPDATE material_intakes SET state=?,retention_until=?,payload=? WHERE intake_id=?",
+        record.status.state,
+        record.status.retentionUntil,
+        JSON.stringify(record),
+        record.status.intakeId,
+      );
+    };
+    const queueItem = async (intakeId) => {
+      const response = await f.call(ALICE, "/intake/queue?limit=20");
+      assert.equal(response.status, 200);
+      return (await response.json()).items.find(
+        (item) => item.intakeId === intakeId,
+      );
+    };
+    const cancel = (record, operationId = crypto.randomUUID()) => {
+      const input = {
+        contractVersion: "unnc-stage2-v1",
+        operationId,
+        intakeId: record.status.intakeId,
+        expectedRevision: record.status.revision,
+      };
+      return f
+        .call(ALICE, "/intake/cancel", { method: "POST", input })
+        .then(async (response) => ({
+          response,
+          input,
+          body: await response.json(),
+        }));
+    };
+
+    for (const state of ["reclaim_pending", "reclaimed"]) {
+      const record = await f.optIn(ALICE, `${state}.pdf`);
+      const modelOperationId = crypto.randomUUID();
+      record.status.state = state;
+      record.status.retentionUntil = new Date(
+        now.getTime() - 86_400_000,
+      ).toISOString();
+      record.status.modelJob = {
+        operationId: modelOperationId,
+        state: "unknown",
+        revision: record.status.revision,
+        attempt: record.status.attempt,
+      };
+      record.autoProcess.state = "needs_review";
+      record.autoProcess.stage = "archive";
+      record.autoProcess.lease = {
+        token: crypto.randomUUID(),
+        until: new Date(now.getTime() + 60_000).toISOString(),
+      };
+      await save(record);
+      const beforeObjects = [...f.objects.entries()];
+      const shown = await queueItem(record.status.intakeId);
+      assert.equal(shown.state, "failed");
+      assert.equal(shown.errorCode, "RECLAIMED");
+      const usage = await repository.usage(
+        ALICE,
+        now.toISOString().slice(0, 10),
+        now.toISOString(),
+      );
+      assert.equal(usage.active, 0);
+      assert.equal(usage.executing, 0);
+      assert.equal((await repository.automaticCandidates(now)).length, 0);
+
+      const first = await cancel(record);
+      assert.equal(first.response.status, 200, first.body?.error?.code);
+      assert.equal(first.body.state, state);
+      const cleared = await repository.load(record.status.intakeId);
+      assert.equal(cleared.status.state, state);
+      assert.equal(cleared.status.modelJob.state, "unknown");
+      assert.equal(cleared.status.modelJob.operationId, modelOperationId);
+      assert.ok(cleared.autoProcess.revokedAt);
+      assert.equal(cleared.autoProcess.errorCode, "CANCELLED");
+      assert.equal(cleared.autoProcess.lease, null);
+      assert.equal(cleared.draft, null);
+      assert.equal(f.api.automaticClaim(cleared, now), null);
+      const hidden = await queueItem(record.status.intakeId);
+      assert.equal(hidden.state, "cancelled");
+      assert.equal(hidden.errorCode, "CANCELLED");
+      assert.deepEqual([...f.objects.entries()], beforeObjects);
+      assert.equal(f.jobs.length, 0);
+
+      const replay = await cancel(record, first.input.operationId);
+      assert.equal(replay.response.status, 200);
+      assert.equal(
+        (await repository.load(record.status.intakeId)).status.revision,
+        cleared.status.revision,
+      );
+      assert.equal(
+        (await repository.load(record.status.intakeId)).autoProcess.revokedAt,
+        cleared.autoProcess.revokedAt,
+      );
+      const stale = await f.call(ALICE, "/intake/cancel", {
+        method: "POST",
+        input: {
+          contractVersion: "unnc-stage2-v1",
+          operationId: crypto.randomUUID(),
+          intakeId: record.status.intakeId,
+          expectedRevision: record.status.revision,
+        },
+      });
+      assert.equal(stale.status, 200);
+      const rested = await repository.load(record.status.intakeId);
+      assert.equal(rested.status.revision, cleared.status.revision);
+      assert.equal(rested.autoProcess.revokedAt, cleared.autoProcess.revokedAt);
+      const restart = await f.call(ALICE, "/intake/enqueue", {
+        method: "POST",
+        input: {
+          contractVersion: "unnc-stage2-v1",
+          operationId: crypto.randomUUID(),
+          intakeId: record.status.intakeId,
+          expectedRevision: rested.status.revision,
+          autoProcess: { courseId: COURSE_ID, generateExercises: true },
+        },
+      });
+      assert.equal(restart.status, 409);
+      assert.equal(
+        (await repository.load(record.status.intakeId)).status.modelJob
+          .operationId,
+        modelOperationId,
+      );
+      assert.equal(f.jobs.length, 0);
+    }
+  });
+
+  test(`${runtime}: cancelling an expired intake does not return it to the attention queue after reclaim`, async (t) => {
+    const f = await setup(t, runtime);
+    const record = await f.optIn(ALICE, "expired-review.pdf");
+    const now = new Date();
+    record.status.state = "awaiting_confirmation";
+    record.status.retentionUntil = new Date(now.getTime() - 1000).toISOString();
+    record.autoProcess.state = "needs_review";
+    record.autoProcess.stage = "archive";
+    record.workDeadline = null;
+    await f.run(
+      "UPDATE material_intakes SET state=?,retention_until=?,payload=? WHERE intake_id=?",
+      record.status.state,
+      record.status.retentionUntil,
+      JSON.stringify(record),
+      record.status.intakeId,
+    );
+    const before = await f.call(ALICE, "/intake/queue?limit=20");
+    const shown = (await before.json()).items.find(
+      (item) => item.intakeId === record.status.intakeId,
+    );
+    assert.equal(shown.state, "failed");
+    assert.equal(shown.errorCode, "RECLAIMED");
+    const cancelled = await f.call(ALICE, "/intake/cancel", {
+      method: "POST",
+      input: {
+        contractVersion: "unnc-stage2-v1",
+        operationId: crypto.randomUUID(),
+        intakeId: record.status.intakeId,
+        expectedRevision: record.status.revision,
+      },
+    });
+    assert.equal(cancelled.status, 200);
+    assert.equal((await cancelled.json()).state, "cancelled");
+    await f.instance.reclaimStorage(false);
+    const stored = await f.repository.load(record.status.intakeId);
+    assert.ok(["reclaim_pending", "reclaimed"].includes(stored.status.state));
+    assert.ok(stored.autoProcess.revokedAt);
+    const after = await f.call(ALICE, "/intake/queue?limit=20");
+    const item = (await after.json()).items.find(
+      (row) => row.intakeId === record.status.intakeId,
+    );
+    assert.equal(item.state, "cancelled");
+    assert.equal(item.errorCode, "CANCELLED");
+    assert.equal(f.jobs.length, 0);
+    assert.equal(f.api.automaticClaim(stored, new Date()), null);
   });
 }

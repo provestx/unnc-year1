@@ -7195,6 +7195,17 @@ export class IntakeService implements IntakePort {
         await this.settleCancelled(input.intakeId);
         return clone(this.statusSnapshot(previous));
       }
+      if (["reclaim_pending", "reclaimed"].includes(previous.status.state)) {
+        const dismissed = await this.dismissReclaimedQueueCard(
+          principal,
+          owner,
+          input,
+          hash,
+          previous,
+        );
+        if (dismissed) return dismissed;
+        continue;
+      }
       if (!INTAKE_TRANSITIONS[previous.status.state].includes("cancelled"))
         return this.replayConflict(
           principal,
@@ -7244,7 +7255,48 @@ export class IntakeService implements IntakePort {
       await this.settleCancelled(input.intakeId);
       return clone(this.statusSnapshot(previous));
     }
+    if (
+      ["reclaim_pending", "reclaimed"].includes(previous.status.state) &&
+      previous.autoProcess?.revokedAt
+    )
+      return clone(this.statusSnapshot(previous));
     return this.replayConflict(principal, owner, routes.cancel, input, hash);
+  }
+  // Retention-ended rows stay reclaim_pending or reclaimed so artifact cleanup
+  // can finish. Those states cannot transition to cancelled, which left the
+  // queue card stuck on 需要你处理. Revoke the automatic intent only: no model
+  // send, no fee change, and no new reclaim pass.
+  private async dismissReclaimedQueueCard(
+    principal: TrustedPrincipal,
+    owner: string,
+    input: Operation & { intakeId: string },
+    hash: string,
+    previous: IntakeRecord,
+  ): Promise<IntakeStatus | null> {
+    const intent = automaticIntent(previous);
+    if (!intent) return null;
+    if (intent.revokedAt) return clone(this.statusSnapshot(previous));
+    if (previous.status.revision !== input.expectedRevision)
+      return this.replayConflict(principal, owner, routes.cancel, input, hash);
+    const next = this.next(previous);
+    next.autoProcess = {
+      ...intent,
+      revokedAt: this.timestamp(),
+      state: "paused",
+      errorCode: "CANCELLED",
+      lease: null,
+    };
+    next.status.draft = null;
+    next.draft = null;
+    if (
+      !(await this.options.repository.change(
+        previous,
+        next,
+        this.op(owner, routes.cancel, input.operationId, hash, next.status),
+      ))
+    )
+      return null;
+    return clone(next.status);
   }
   private derivedVisualRef(ref: string): boolean {
     return ref.startsWith("visual/");

@@ -584,6 +584,15 @@ export function automaticQueueItem(
     stage = null;
     errorCode = "CANCELLED";
   } else if (
+    ["reclaim_pending", "reclaimed"].includes(record.status.state) &&
+    intent.revokedAt
+  ) {
+    // Reclaim keeps this terminal row so cleanup can finish. A student who
+    // already removed it must not see it return as work that still needs action.
+    state = "cancelled";
+    stage = null;
+    errorCode = "CANCELLED";
+  } else if (
     ["reclaim_pending", "reclaimed"].includes(record.status.state) ||
     (["queued", "processing", "needs_review"].includes(intent.state) &&
       !["running", "unknown"].includes(record.status.modelJob?.state ?? "") &&

@@ -922,6 +922,9 @@ export function ProcessingQueue({
           [intakeId]: "移除结果尚未确认，可重试同一次操作。",
         }));
       } else {
+        const stoppedRetention = ["reclaim_pending", "reclaimed"].includes(
+          current.state,
+        );
         if (
           !attempt.input &&
           ![
@@ -930,6 +933,8 @@ export function ProcessingQueue({
             "parsing",
             "awaiting_confirmation",
             "failed",
+            "reclaim_pending",
+            "reclaimed",
           ].includes(current.state)
         ) {
           changeAttempt(intakeId, null);
@@ -943,7 +948,9 @@ export function ProcessingQueue({
           !attempt.input &&
           !window.confirm(
             attempt.remove
-              ? "移除将停止这条待处理记录，并清除未归档的草稿和题目。原件按原暂存期限保留，已发生的用量不变。确认移除？"
+              ? stoppedRetention
+                ? "移出这条已停止的记录。不会重新识别或扣额；超过暂存期的文件可能已经回收。确认移除？"
+                : "移除将停止这条待处理记录，并清除未归档的草稿和题目。原件按原暂存期限保留，已发生的用量不变。确认移除？"
               : "取消将清除这份资料未归档的草稿和题目。原件按原暂存期限保留。已发生的用量不变。确认取消处理？",
           )
         ) {
@@ -1001,11 +1008,20 @@ export function ProcessingQueue({
           }));
           return;
         }
+        const clearingStoppedRecord = ["reclaim_pending", "reclaimed"].includes(
+          latest.state,
+        );
         posting = true;
         const result = await client.cancel(attempt.input!);
         posting = false;
         if (!mounted.current || accountRef.current !== journalAccount) return;
-        if (result.state !== "cancelled")
+        const clearedStoppedRecord =
+          clearingStoppedRecord &&
+          ["reclaim_pending", "reclaimed", "cancelled"].includes(
+            result.state,
+          ) &&
+          !result.draft;
+        if (result.state !== "cancelled" && !clearedStoppedRecord)
           throw new IntakeClientError("INVALID_RESPONSE");
         attempt = { ...attempt, confirmed: true };
         changeAttempt(intakeId, attempt);
@@ -1020,8 +1036,10 @@ export function ProcessingQueue({
           setReview(null);
         }
         setNotice(
-          confirmed.state === "cancelled"
-            ? "已移出待处理列表。原件按原暂存期限保留。"
+          confirmed.state === "cancelled" || clearedStoppedRecord
+            ? clearedStoppedRecord
+              ? "已从待处理列表移出。不会重新识别或扣额。"
+              : "已移出待处理列表。原件按原暂存期限保留。"
             : "原移除已确认，但记录随后发生变化，请查看最新状态。",
         );
         invalidateReads();
