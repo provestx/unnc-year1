@@ -514,6 +514,9 @@ function WorkspaceSession({
     matchingPracticeMaterials,
     practiceMode === "drill" ? "drill" : "recall",
   );
+  const exitPracticeMaterial = () => {
+    onPractice?.(undefined, practiceMode);
+  };
   const choosePracticeCourse = (courseId: string) => {
     if (courseId === practiceCourse) return;
     if (onPracticeCourseChange && !onPracticeCourseChange(courseId)) {
@@ -1993,6 +1996,9 @@ function WorkspaceSession({
                     <ControlIcon icon={RefreshCw} />
                     更换
                   </button>
+                  <button type="button" onClick={exitPracticeMaterial}>
+                    退出当前课件
+                  </button>
                 </p>
               </>
             ) : (
@@ -2013,6 +2019,10 @@ function WorkspaceSession({
                         : ""
                     }
                     onChange={(event) => {
+                      if (!event.target.value) {
+                        exitPracticeMaterial();
+                        return;
+                      }
                       const item = library.find(
                         (item) => item.materialVersionId === event.target.value,
                       );
@@ -2027,10 +2037,12 @@ function WorkspaceSession({
                       }
                     }}
                   >
-                    <option value="" disabled>
-                      {preferredMaterial
-                        ? "选择课件，已按最近可用正文排序"
-                        : "选择已上传的课件"}
+                    <option value="" disabled={!previewVersion}>
+                      {previewVersion
+                        ? "不选择课件"
+                        : preferredMaterial
+                          ? "选择课件，已按最近可用正文排序"
+                          : "选择已上传的课件"}
                     </option>
                     <PracticeMaterialOptions
                       items={rankPracticeMaterials(
