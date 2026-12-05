@@ -133,13 +133,13 @@ body {
 }
 
 .paper-workbench .studio-topbar-inner {
-  width: min(1140px, 100%);
+  width: min(1240px, 100%);
   margin-inline: auto;
-  padding: 10px clamp(20px, 3vw, 36px);
+  padding: 8px clamp(18px, 2.4vw, 30px);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
+  gap: 16px;
 }
 
 .paper-workbench .studio-brand-trigger {
@@ -275,10 +275,10 @@ body {
 
 .paper-workbench .workspace,
 .paper-workbench .paper-content {
-  width: min(1140px, 100%);
-  max-width: 1140px;
+  width: min(1240px, 100%);
+  max-width: 1240px;
   margin-inline: auto;
-  padding: clamp(28px, 3.6vw, 44px) clamp(20px, 3vw, 36px) 72px;
+  padding: 16px clamp(18px, 2.4vw, 30px) 44px;
 }
 
 /* Flush Aged Linen Rail */
@@ -589,9 +589,9 @@ body {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 18px;
-  padding-bottom: 18px;
-  margin-bottom: 24px;
+  gap: 14px;
+  padding-bottom: 12px;
+  margin-bottom: 16px;
   border-bottom: 1px solid var(--atelier-rule);
 }
 
@@ -1925,6 +1925,166 @@ body {
 .paper-workbench .stage2-materials h3 {
   font-family: var(--font-editorial-serif);
   color: var(--atelier-ink);
+}
+
+/* ==========================================================================
+   11. Site-Wide Density & Whitespace Elimination Pass (消除全站多余留白)
+   ========================================================================== */
+.paper-workbench .today-workspace {
+  gap: 16px 22px;
+}
+
+.paper-workbench .today-workspace.has-big-calendar {
+  gap: 16px 20px;
+}
+
+.paper-workbench .today-primary-col {
+  gap: 16px;
+}
+
+.paper-workbench .today-desk-summary {
+  padding: 8px 14px;
+}
+
+.paper-workbench .today-surface {
+  padding: 16px 18px;
+}
+
+.paper-workbench .today-calendar .calendar-grid-panel,
+.paper-workbench .today-calendar .calendar-summary {
+  padding: 16px 20px;
+}
+
+.paper-workbench .today-calendar .calendar-heading {
+  padding-bottom: 10px;
+  margin-bottom: 10px;
+}
+
+.paper-workbench .today-calendar .calendar-module-switch {
+  margin: 10px 0 12px;
+}
+
+/* Course Library & Detail Density */
+.paper-workbench .course-grid.course-picker-grid {
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.paper-workbench .course-dossier-hero {
+  margin-bottom: 14px;
+}
+
+.paper-workbench .course-dossier-inner {
+  padding: 16px 20px 14px;
+}
+
+.paper-workbench .course-dossier-hero .selected-course-title {
+  margin: 0 0 12px;
+}
+
+.paper-workbench .course-files-sheet {
+  padding: 16px 18px;
+  margin-bottom: 14px;
+}
+
+.paper-workbench .course-files-sheet .files-toolbar {
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+}
+
+.paper-workbench .course-files-sheet .file-list {
+  gap: 10px;
+}
+
+/* Tasks Center Density */
+.paper-workbench .tasks-view .section-heading {
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+}
+
+.paper-workbench .task-next {
+  padding: 14px 18px !important;
+}
+
+.paper-workbench .tasks-view .task-controls {
+  padding: 0 0 10px;
+}
+
+/* Recall Practice & Setup Page Density (Eliminate Above-the-Fold Void) */
+.paper-workbench .practice-material-picker {
+  padding: 10px 16px !important;
+  margin-bottom: 12px !important;
+  gap: 8px 16px !important;
+  background: var(--atelier-sheet);
+  border: 1px solid var(--atelier-rule);
+  border-radius: var(--atelier-radius-sm);
+}
+
+.paper-workbench .practice-material-picker p {
+  margin: 0;
+  font-size: 13.5px;
+}
+
+.paper-workbench .material-learning-heading {
+  margin: 0 0 10px !important;
+  padding: 0 !important;
+}
+
+.paper-workbench .material-learning-heading h2 {
+  margin: 0;
+  font-family: var(--font-editorial-serif);
+  font-size: 20px;
+}
+
+.paper-workbench .private-learning {
+  padding: 16px 20px !important;
+  gap: 10px !important;
+  background: var(--atelier-sheet);
+  border: 1px solid var(--atelier-rule);
+  border-radius: var(--atelier-radius-md);
+}
+
+.paper-workbench .private-learning > h3 {
+  margin: 0 0 8px !important;
+  font-family: var(--font-editorial-serif);
+  font-size: 17px;
+}
+
+.paper-workbench .practice-theme-banner {
+  padding: 8px 14px !important;
+  margin: 0 0 8px !important;
+  gap: 10px !important;
+}
+
+.paper-workbench .learning-quota {
+  width: 100% !important;
+  max-width: none !important;
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px !important;
+  padding: 10px 14px !important;
+  margin: 0 0 8px !important;
+  background: var(--atelier-paper);
+  border: 1px solid var(--atelier-rule);
+  border-radius: var(--atelier-radius-sm);
+}
+
+.paper-workbench .learning-quota p {
+  margin: 0 !important;
+  font-size: 13px;
+  line-height: 1.5;
+  flex: 1 1 320px;
+}
+
+.paper-workbench .learning-quota button {
+  margin: 0 !important;
+  flex-shrink: 0;
+}
+
+.paper-workbench .learning-secondary-details {
+  margin: 0 0 8px !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
