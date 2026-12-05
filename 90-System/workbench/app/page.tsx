@@ -131,6 +131,7 @@ import "./course-workspace.css";
 import "./practice-workspace.css";
 import "./today-workspace.css";
 import "./paper-workbench.css";
+import "./atmospheric-glass.css";
 function LazyViewFallback() {
   return (
     <div
@@ -2494,7 +2495,7 @@ function WorkbenchContent() {
           }
           style={
             {
-              "--sidebar-width": "216px",
+              "--sidebar-width": "244px",
             } as CSSProperties
           }
         >
@@ -2511,7 +2512,7 @@ function WorkbenchContent() {
           >
             跳到主要内容
           </a>
-          <Sidebar className="study-sidebar">
+          <Sidebar variant="floating" className="study-sidebar">
             <SidebarHeader className="paper-sidebar-header">
               <WorkbenchBrand />
             </SidebarHeader>
@@ -2690,20 +2691,66 @@ function WorkbenchContent() {
             </SidebarFooter>
           </Sidebar>
           <SidebarInset>
-            <header className="workbench-mobile-bar">
-              <SidebarTrigger
-                className="workbench-nav-toggle"
-                aria-label="打开导航"
-              />
-              <span className="workbench-mobile-title">
-                {view === "practice"
-                  ? practiceMode === "drill"
-                    ? "精细追问"
-                    : "回忆练习"
-                  : [...nav, ...secondaryPages, adminPage].find(
-                      (item) => item.id === view,
-                    )?.label || "UNNCStudy"}
-              </span>
+            <header className="workbench-topbar workbench-mobile-bar">
+              <div className="workbench-topbar-left">
+                <SidebarTrigger
+                  className="workbench-nav-toggle"
+                  aria-label="打开导航"
+                />
+                <span className="workbench-topbar-section workbench-mobile-title">
+                  {view === "practice"
+                    ? practiceMode === "drill"
+                      ? "精细追问"
+                      : "回忆练习"
+                    : view === "report"
+                      ? "批改报告"
+                      : [...nav, ...secondaryPages, adminPage].find(
+                          (item) => item.id === view,
+                        )?.label || "UNNCStudy"}
+                </span>
+                {(data?.week && data.week !== "未登记") || data?.today ? (
+                  <span className="workbench-topbar-meta">
+                    {[
+                      data?.week && data.week !== "未登记" ? data.week : "",
+                      data?.today || "",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                ) : null}
+              </div>
+              <div className="workbench-topbar-right">
+                {view !== "courses" && (
+                  <button
+                    type="button"
+                    className="workbench-topbar-pill"
+                    onClick={() => navigateRoot("courses")}
+                  >
+                    <BookOpen size={14} aria-hidden="true" />
+                    <span>课程资料</span>
+                  </button>
+                )}
+                {view !== "tasks" && (
+                  <button
+                    type="button"
+                    className="workbench-topbar-pill"
+                    onClick={() => navigateRoot("tasks")}
+                  >
+                    <CalendarDays size={14} aria-hidden="true" />
+                    <span>任务中心</span>
+                  </button>
+                )}
+                {view !== "practice" && learningOpen && (
+                  <button
+                    type="button"
+                    className="workbench-topbar-pill is-primary"
+                    onClick={() => navigateRoot("practice", "recall")}
+                  >
+                    <Brain size={14} aria-hidden="true" />
+                    <span>回忆练习</span>
+                  </button>
+                )}
+              </div>
             </header>
             <main
               id="workbench-main"

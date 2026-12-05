@@ -123,7 +123,7 @@ components:
 
 ## Overview
 
-UNNCStudy is a focused personal academic workbench for University of Nottingham Ningbo China students. Its visual direction pairs **crisp gallery-grade slate surfaces** with **Nottingham Cobalt (`#1E3A8A`)** authority and **calm luminous AI accents** (`#2563EB` → `#4F46E5` → `#0EA5E9`), eliminating warm beige drift and decorative UI clutter across public entry, authentication, and workspace views.
+UNNCStudy uses an **Atmospheric Light Glass** academic workspace design system inspired by Google's Atmospheric Glass and AI-Era Visual Identity. Every surface—public landing (`/`), server-rendered authentication (`/auth/*`), floating frosted sidebar, sticky frosted top workspace bar, and wide-screen Bento cards—floats over a soft sky-cobalt-indigo ambient mesh canvas (`#F4F7FD`), combining translucent frosted depth (`backdrop-filter: blur(22px) saturate(175%)`), crisp specular top borders, Nottingham Cobalt (`#1E3A8A` → `#2563EB`) primary hierarchy, and calm luminous AI accents.
 
 ## Colors
 

@@ -28,18 +28,27 @@ body {
   margin: 0;
   min-height: 100svh;
   background:
-    radial-gradient(ellipse 80% 40% at 50% -12%, rgba(37, 99, 235, 0.08), transparent 65%),
-    var(--background);
+    radial-gradient(ellipse 75% 48% at 15% -6%, rgba(56, 189, 248, 0.17), transparent 62%),
+    radial-gradient(ellipse 68% 46% at 88% 4%, rgba(99, 102, 241, 0.15), transparent 64%),
+    radial-gradient(ellipse 55% 42% at 75% 96%, rgba(20, 184, 166, 0.1), transparent 66%),
+    linear-gradient(180deg, #f4f7fd 0%, #f7f9fe 50%, #f1f5fb 100%);
   -webkit-font-smoothing: antialiased;
 }
 .site-header {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 15px 24px;
-  border-bottom: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(12px);
+  width: min(1160px, calc(100% - 32px));
+  margin: 14px auto 0;
+  padding: 12px 20px;
+  border-radius: 18px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(255, 255, 255, 0.74);
+  backdrop-filter: blur(22px) saturate(175%);
+  -webkit-backdrop-filter: blur(22px) saturate(175%);
+  box-shadow:
+    0 12px 30px -16px rgba(15, 23, 42, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
   font-size: 17px;
   font-weight: 700;
   letter-spacing: -0.02em;
@@ -55,23 +64,39 @@ body {
   content: "U";
   display: inline-grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: var(--primary);
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%);
   color: var(--primary-foreground);
   font-size: 13px;
   font-weight: 700;
-  box-shadow: 0 2px 6px rgba(30, 58, 138, 0.22);
+  box-shadow:
+    0 6px 16px -4px rgba(30, 58, 138, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
 }
 main {
-  width: min(420px, calc(100% - 32px));
+  position: relative;
+  overflow: hidden;
+  width: min(440px, calc(100% - 32px));
   margin: clamp(32px, 7vh, 68px) auto;
-  padding: 28px;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  box-shadow: 0 12px 32px -8px rgba(15, 23, 42, 0.08), 0 2px 6px rgba(15, 23, 42, 0.03);
+  padding: 32px 28px 26px;
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 22px;
+  box-shadow:
+    0 22px 54px -18px rgba(15, 23, 42, 0.16),
+    0 4px 14px -4px rgba(15, 23, 42, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 0.94);
+}
+main::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: linear-gradient(90deg, #1e3a8a 0%, #3b82f6 55%, #06b6d4 100%);
 }
 h1 { margin: 0 0 18px; font-size: 24px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.3; color: var(--foreground); }
 p { margin: 0 0 16px; color: var(--muted-foreground); font-size: 14px; line-height: 1.65; }
