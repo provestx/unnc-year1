@@ -677,6 +677,7 @@ body {
 }
 
 .paper-workbench .task-next .task-next-actions button[data-variant="default"] {
+  background: var(--cobalt-gradient);
   color: #ffffff;
 }
 
