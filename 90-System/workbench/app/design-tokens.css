@@ -1,60 +1,49 @@
-/* Modern Academic Palette & Design Tokens */
+/* Nottingham Architectural Editorial Palette & Design Tokens */
 :root {
-  --academic-primary: #1e3a8a;
-  --academic-primary-hover: #172554;
-  --academic-interactive: #2563eb;
-  --academic-paper: #f8fafc;
-  --academic-ink: #0f172a;
-  --academic-muted: #64748b;
-  --academic-ice: #eff6ff;
-  --academic-border: #e2e8f0;
-  --academic-border-subtle: #f1f5f9;
-  --academic-ring: #3b82f6;
+  --academic-primary: #111315;
+  --academic-primary-hover: #26292d;
+  --academic-interactive: #0f4c3a;
+  --academic-paper: #ffffff;
+  --academic-ink: #111315;
+  --academic-muted: #525860;
+  --academic-ice: #f4f7f5;
+  --academic-border: #e4e4de;
+  --academic-border-subtle: #ecece7;
+  --academic-ring: #0f4c3a;
 
-  /* Modern Semantic Status Colors */
-  --status-ddl: #e11d48;
-  --status-ddl-bg: #fff1f2;
-  --status-review: #059669;
-  --status-review-bg: #ecfdf5;
-  --status-practice: #2563eb;
-  --status-practice-bg: #eff6ff;
-  --status-amber: #d97706;
-  --status-amber-bg: #fffbeb;
+  /* Restrained Semantic Status Colors */
+  --status-ddl: #b92b27;
+  --status-ddl-bg: #fdf2f2;
+  --status-review: #0f4c3a;
+  --status-review-bg: #f4f7f5;
+  --status-practice: #111315;
+  --status-practice-bg: #f3f3ef;
+  --status-amber: #9a5b13;
+  --status-amber-bg: #fbf6ee;
 
   --measure-reading: 68ch;
 
-  /* Multi-tier Ambient Elevation & Soft Shadows */
-  --shadow-paper:
-    0 1px 2px 0 rgba(15, 23, 42, 0.04), 0 1px 3px 0 rgba(15, 23, 42, 0.02);
-  --shadow-card:
-    0 1px 3px 0 rgba(15, 23, 42, 0.05), 0 2px 6px -1px rgba(15, 23, 42, 0.03);
-  --shadow-card-hover:
-    0 4px 12px -2px rgba(15, 23, 42, 0.08),
-    0 2px 4px -2px rgba(15, 23, 42, 0.04);
-  --shadow-floating:
-    0 12px 32px -4px rgba(15, 23, 42, 0.12),
-    0 4px 12px -2px rgba(15, 23, 42, 0.06);
+  /* Crisp Architectural Hairlines & Minimal Edge Depth (No Plastic Shadows) */
+  --shadow-paper: none;
+  --shadow-card: none;
+  --shadow-card-hover: 0 1px 2px rgba(17, 19, 21, 0.05);
+  --shadow-floating: 0 10px 28px -12px rgba(17, 19, 21, 0.16);
 
-  /* AI-Era Calm Luminous Accent Tokens */
-  --ai-glow-start: #2563eb;
-  --ai-glow-mid: #4f46e5;
-  --ai-glow-end: #0ea5e9;
-  --ai-surface: linear-gradient(
-    135deg,
-    rgba(239, 246, 255, 0.72) 0%,
-    rgba(238, 242, 255, 0.48) 55%,
-    rgba(240, 249, 255, 0.6) 100%
-  );
-  --ai-border: rgba(37, 99, 235, 0.22);
+  /* Editorial AI Feedback Surface (Flat Paper Tint, Zero Gradients) */
+  --ai-glow-start: #0f4c3a;
+  --ai-glow-mid: #0f4c3a;
+  --ai-glow-end: #0f4c3a;
+  --ai-surface: #f4f7f5;
+  --ai-border: #d3e1da;
   --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
 
   --ui-text-min: 12px;
   --ui-button-size: 13px;
-  --ui-card-radius: 12px;
-  --ui-control-radius: 8px;
-  --ui-content-max: 1280px;
+  --ui-card-radius: 8px;
+  --ui-control-radius: 6px;
+  --ui-content-max: 1120px;
   --ui-form-max: 720px;
-  --ui-warning-text: #b45309;
-  --ui-danger: #dc2626;
-  --ui-placeholder: #94a3b8;
+  --ui-warning-text: #9a5b13;
+  --ui-danger: #b92b27;
+  --ui-placeholder: #8a9099;
 }

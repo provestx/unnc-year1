@@ -1,0 +1,785 @@
+/* ==========================================================================
+   UNNCStudy — Nottingham Architectural Editorial Design System
+   Zero gradients · Zero glass blur · Zero card-in-card cages · Zero AI tropes
+   Hairline 1px rules · Archival Stone & Gallery Paper · Deep Ink & Forest
+   ========================================================================== */
+
+:root {
+  --ed-stone: #f3f3ef;
+  --ed-rail: #efefea;
+  --ed-paper: #ffffff;
+  --ed-inset: #f8f8f5;
+  --ed-ink: #111315;
+  --ed-ink-soft: #2e3338;
+  --ed-muted: #596068;
+  --ed-subtle: #78808a;
+  --ed-rule: #e4e4de;
+  --ed-rule-strong: #d2d2ca;
+  --ed-forest: #0f4c3a;
+  --ed-forest-hover: #0a382a;
+  --ed-forest-tint: #eef5f2;
+  --ed-vermilion: #b92b27;
+  --ed-vermilion-tint: #fdf2f2;
+  --ed-amber: #9a5b13;
+  --ed-amber-tint: #fcf6ec;
+  --ed-radius-xs: 4px;
+  --ed-radius-sm: 6px;
+  --ed-radius-md: 8px;
+  --ed-radius-lg: 10px;
+}
+
+/* --------------------------------------------------------------------------
+   1. Architectural Shell: Flush Stone Rail + Pure Gallery Paper Canvas
+   -------------------------------------------------------------------------- */
+body {
+  background: var(--ed-paper);
+  color: var(--ed-ink);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+.paper-workbench,
+[data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header) {
+  --background: var(--ed-paper);
+  --foreground: var(--ed-ink);
+  --card: var(--ed-paper);
+  --card-foreground: var(--ed-ink);
+  --primary: var(--ed-ink);
+  --primary-foreground: #ffffff;
+  --secondary: var(--ed-stone);
+  --secondary-foreground: var(--ed-ink);
+  --muted: var(--ed-inset);
+  --muted-foreground: var(--ed-muted);
+  --accent: var(--ed-forest-tint);
+  --accent-foreground: var(--ed-forest);
+  --destructive: var(--ed-vermilion);
+  --border: var(--ed-rule);
+  --input: var(--ed-rule-strong);
+  --ring: var(--ed-forest);
+  --sidebar: var(--ed-rail);
+  --sidebar-foreground: var(--ed-ink-soft);
+  --sidebar-primary: var(--ed-ink);
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #e5e5df;
+  --sidebar-accent-foreground: var(--ed-ink);
+  --sidebar-border: var(--ed-rule);
+  --sidebar-ring: var(--ed-forest);
+  --academic-primary: var(--ed-forest);
+  --academic-primary-hover: var(--ed-forest-hover);
+  --academic-interactive: var(--ed-forest);
+  --academic-paper: var(--ed-paper);
+  --academic-ink: var(--ed-ink);
+  --academic-muted: var(--ed-muted);
+  --academic-ice: var(--ed-forest-tint);
+  --academic-border: var(--ed-rule);
+  --academic-ring: var(--ed-forest);
+  background: var(--ed-paper);
+  color: var(--ed-ink);
+}
+
+.paper-workbench [data-slot="sidebar-inset"] {
+  background: var(--ed-paper);
+  min-width: 0;
+}
+
+/* Flush Architectural Left Rail (no drop shadow, crisp 1px rule) */
+.paper-workbench [data-slot="sidebar-container"] {
+  padding: 0;
+  border-right: 1px solid var(--ed-rule) !important;
+  background: var(--ed-rail);
+}
+
+.paper-workbench [data-slot="sidebar-inner"] {
+  border-radius: 0 !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  background: var(--ed-rail) !important;
+}
+
+:is(
+    .paper-workbench,
+    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
+  )
+  .paper-sidebar-header {
+  padding: 18px 16px 14px;
+  border-bottom: 1px solid var(--ed-rule);
+}
+
+:is(
+    .paper-workbench,
+    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
+  )
+  .brand {
+  padding: 0;
+  gap: 10px;
+}
+
+:is(
+    .paper-workbench,
+    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
+  )
+  .brand-mark {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--ed-radius-sm);
+  background: var(--ed-ink);
+  color: #ffffff;
+  box-shadow: none;
+}
+
+:is(
+    .paper-workbench,
+    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
+  )
+  .brand
+  strong {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: var(--ed-ink);
+}
+
+:is(
+    .paper-workbench,
+    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
+  )
+  .brand
+  span {
+  display: none;
+}
+
+/* Editorial Rail Navigation */
+:is(
+    .paper-workbench,
+    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
+  )
+  .nav-item {
+  height: 36px;
+  min-height: 36px;
+  padding: 0 10px;
+  margin-bottom: 2px;
+  border-radius: var(--ed-radius-sm);
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--ed-ink-soft);
+  border: 0;
+  box-shadow: none;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+:is(
+    .paper-workbench,
+    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
+  )
+  .nav-item:hover {
+  background: rgba(17, 19, 21, 0.055);
+  color: var(--ed-ink);
+}
+
+:is(
+    .paper-workbench,
+    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
+  )
+  .nav-item[data-active="true"] {
+  background: var(--ed-paper);
+  color: var(--ed-ink);
+  font-weight: 650;
+  box-shadow: 0 0 0 1px var(--ed-rule);
+}
+
+:is(
+    .paper-workbench,
+    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
+  )
+  .nav-item[data-active="true"]
+  svg {
+  color: var(--ed-forest);
+}
+
+:is(
+    .paper-workbench,
+    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
+  )
+  .account-nav-disabled {
+  justify-content: flex-start;
+  height: auto;
+  padding: 6px 10px;
+  gap: 8px;
+}
+
+:is(
+    .paper-workbench,
+    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
+  )
+  .account-nav-disabled
+  small {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--ed-subtle);
+}
+
+:is(
+    .paper-workbench,
+    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
+  )
+  .practice-sub-menu {
+  border-left: 1px solid var(--ed-rule-strong);
+  margin-left: 17px;
+  padding-left: 10px;
+}
+
+:is(
+    .paper-workbench,
+    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
+  )
+  .practice-sub-item {
+  height: 32px;
+  min-height: 32px;
+  border-radius: var(--ed-radius-xs);
+  font-size: 13px;
+  color: var(--ed-muted);
+}
+
+:is(
+    .paper-workbench,
+    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
+  )
+  .practice-sub-item:hover {
+  background: rgba(17, 19, 21, 0.05);
+  color: var(--ed-ink);
+}
+
+:is(
+    .paper-workbench,
+    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
+  )
+  .practice-sub-item[data-active="true"] {
+  background: transparent;
+  color: var(--ed-forest);
+  font-weight: 650;
+}
+
+/* Sidebar Footer */
+.paper-workbench [data-slot="sidebar-footer"] {
+  padding: 10px 12px 14px;
+  border-top: 1px solid var(--ed-rule);
+  background: var(--ed-rail);
+}
+
+:is(
+    .paper-workbench,
+    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
+  )
+  .account-logout {
+  height: 36px;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: var(--ed-radius-sm);
+  color: var(--ed-muted);
+  font-size: 13px;
+}
+
+:is(
+    .paper-workbench,
+    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
+  )
+  .account-logout:hover {
+  background: rgba(17, 19, 21, 0.055);
+  color: var(--ed-ink);
+}
+
+:is(
+    .paper-workbench,
+    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
+  )
+  .account-logout[aria-current="page"] {
+  background: var(--ed-paper);
+  color: var(--ed-ink);
+  box-shadow: 0 0 0 1px var(--ed-rule);
+}
+
+:is(
+    .paper-workbench,
+    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
+  )
+  .profile {
+  margin: 10px 0 0;
+  padding: 10px 8px 0;
+  border-top: 1px solid var(--ed-rule);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+:is(
+    .paper-workbench,
+    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
+  )
+  .profile
+  > div {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--ed-radius-xs);
+  background: var(--ed-ink);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* --------------------------------------------------------------------------
+   2. Open Architectural Workspace & Strict Typographic Hierarchy
+   -------------------------------------------------------------------------- */
+.paper-workbench .workspace {
+  width: 100%;
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: clamp(28px, 3.6vw, 44px) clamp(20px, 4vw, 52px) 64px;
+}
+
+/* Remove decorative pre-heading eyebrow kickers (gemini-frontend-design rule) */
+.paper-workbench .page-heading .eyebrow,
+.paper-workbench .atelier-kicker {
+  display: none !important;
+}
+
+.paper-workbench .page-heading,
+.paper-workbench .tasks-view > .section-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  padding-bottom: 18px;
+  margin-bottom: 28px;
+  border-bottom: 1px solid var(--ed-rule);
+}
+
+.paper-workbench .page-heading h1,
+.paper-workbench .tasks-view > .section-heading h1 {
+  margin: 0;
+  font-family: var(--font-study-sans);
+  font-size: clamp(26px, 2.6vw, 32px);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+  color: var(--ed-ink);
+}
+
+/* --------------------------------------------------------------------------
+   3. Flat Precision Surfaces (Hairline Rules, Zero Shadow Bloat)
+   -------------------------------------------------------------------------- */
+.paper-workbench
+  :is(
+    .today-continuation,
+    .today-tasks,
+    .undated-dock,
+    .task-controls,
+    .task-center-card,
+    .course-library,
+    .course-card,
+    .settings-card,
+    .account-status-view,
+    .account-management,
+    .mastery-overview,
+    .mastery-table-wrap,
+    .report-status,
+    .report-question,
+    .practice-root-entry,
+    .private-learning-panel .learning-history-card,
+    .understanding-records > ul > li,
+    .processing-queue .processing-item,
+    .learning-preparation-state
+  ) {
+  background: var(--ed-paper);
+  border: 1px solid var(--ed-rule);
+  border-radius: var(--ed-radius-md);
+  box-shadow: none;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease;
+}
+
+.paper-workbench
+  :is(
+    .course-card:hover,
+    .task-center-card:hover,
+    .today-continuation:hover,
+    .understanding-records > ul > li:hover,
+    .processing-queue .processing-item:hover
+  ) {
+  border-color: var(--ed-rule-strong);
+  background: var(--ed-inset);
+  box-shadow: none;
+  transform: none;
+}
+
+/* --------------------------------------------------------------------------
+   4. Precision Buttons & Controls (Ink Primary, Crisp Hairline Secondary)
+   -------------------------------------------------------------------------- */
+.paper-workbench button[data-variant="default"],
+.paper-workbench .home-upload-button,
+.paper-workbench .today-workspace .today-resume-action {
+  background: var(--ed-ink);
+  color: #ffffff;
+  border: 1px solid var(--ed-ink);
+  border-radius: var(--ed-radius-sm);
+  box-shadow: none;
+  font-weight: 550;
+  transition:
+    background-color 130ms ease,
+    border-color 130ms ease;
+}
+
+.paper-workbench button[data-variant="default"]:hover:not(:disabled),
+.paper-workbench .home-upload-button:hover:not(:disabled),
+.paper-workbench .today-workspace .today-resume-action:hover:not(:disabled) {
+  background: #272c32;
+  border-color: #272c32;
+  box-shadow: none;
+  transform: none;
+}
+
+.paper-workbench button[data-variant="outline"] {
+  background: var(--ed-paper);
+  color: var(--ed-ink);
+  border: 1px solid var(--ed-rule-strong);
+  border-radius: var(--ed-radius-sm);
+  box-shadow: none;
+}
+
+.paper-workbench button[data-variant="outline"]:hover:not(:disabled) {
+  background: var(--ed-stone);
+  border-color: #b8b8ae;
+}
+
+/* --------------------------------------------------------------------------
+   5. Today — Editorial Two-Column Study Sheet
+   -------------------------------------------------------------------------- */
+.paper-workbench .today-workspace {
+  grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.95fr);
+  gap: 32px;
+  align-items: start;
+}
+
+.paper-workbench .today-current-learning > h2 {
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ed-muted);
+}
+
+.paper-workbench .today-continuation {
+  padding: 24px 26px;
+  border-left: 3px solid var(--ed-forest);
+  background: var(--ed-inset);
+}
+
+.paper-workbench .today-workspace .today-material-title {
+  font-family: var(--font-study-sans);
+  font-size: clamp(22px, 2.2vw, 26px);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.3;
+  margin: 14px 0 12px;
+}
+
+.paper-workbench .today-learning-mode {
+  padding: 3px 8px;
+  border-radius: var(--ed-radius-xs);
+  background: var(--ed-forest-tint);
+  color: var(--ed-forest);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.paper-workbench .today-workspace .today-tasks {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.paper-workbench .today-workspace .today-tasks .today-section-heading {
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--ed-rule);
+}
+
+.paper-workbench .today-calendar-card,
+.paper-workbench .learning-calendar {
+  background: var(--ed-paper);
+  border: 1px solid var(--ed-rule);
+  border-radius: var(--ed-radius-md);
+  box-shadow: none;
+}
+
+.paper-workbench .undated-dock {
+  border-radius: var(--ed-radius-md);
+}
+
+.paper-workbench .undated-dock-header {
+  background: var(--ed-inset);
+}
+
+/* --------------------------------------------------------------------------
+   6. Tasks Center — Linear-Grade Structural Precision
+   -------------------------------------------------------------------------- */
+.paper-workbench .task-next {
+  padding: 18px 22px;
+  margin-bottom: 20px;
+  border: 1px solid var(--ed-rule);
+  border-left: 3px solid var(--ed-forest);
+  border-radius: var(--ed-radius-md);
+  background: var(--ed-inset);
+  color: var(--ed-ink);
+  box-shadow: none;
+}
+
+.paper-workbench .task-next strong {
+  color: var(--ed-ink);
+  font-weight: 650;
+}
+
+.paper-workbench .task-next .task-next-label {
+  color: var(--ed-forest);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.paper-workbench .task-next .task-next-meta {
+  color: var(--ed-muted);
+}
+
+.paper-workbench .task-next .task-next-actions button {
+  color: var(--ed-ink);
+}
+
+.paper-workbench .task-next .task-next-actions button[data-variant="default"] {
+  background: var(--ed-ink);
+  border-color: var(--ed-ink);
+  color: #ffffff;
+}
+
+.paper-workbench .task-controls {
+  padding: 14px 16px;
+  margin: 0 0 20px;
+  background: var(--ed-inset);
+}
+
+.paper-workbench .task-view-switch {
+  padding: 2px;
+  border-radius: var(--ed-radius-sm);
+  background: var(--ed-rail);
+  border: 1px solid var(--ed-rule);
+}
+
+.paper-workbench .task-view-switch > button {
+  border-radius: var(--ed-radius-xs);
+  color: var(--ed-muted);
+}
+
+.paper-workbench .task-view-switch [data-active="true"] {
+  background: var(--ed-paper);
+  color: var(--ed-ink);
+  box-shadow: 0 0 0 1px var(--ed-rule);
+}
+
+.paper-workbench .task-board .task-group {
+  padding: 12px;
+  background: var(--ed-inset);
+  border: 1px solid var(--ed-rule);
+  border-radius: var(--ed-radius-md);
+}
+
+.paper-workbench .task-calendar .calendar-day {
+  background: var(--ed-paper);
+  border-color: var(--ed-rule);
+  border-radius: var(--ed-radius-sm);
+}
+
+.paper-workbench .task-calendar .calendar-day-today {
+  background: var(--ed-forest-tint);
+  border-color: var(--ed-forest);
+  box-shadow: none;
+}
+
+.paper-workbench .task-calendar .calendar-today-pill {
+  background: var(--ed-forest);
+  color: #ffffff;
+  border-radius: var(--ed-radius-xs);
+}
+
+/* --------------------------------------------------------------------------
+   7. Courses & Materials — Archival Catalog Grid
+   -------------------------------------------------------------------------- */
+.paper-workbench .workspace .learning-page .course-library {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.paper-workbench .workspace .learning-page .course-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: 14px;
+}
+
+.paper-workbench .workspace .learning-page .course-card {
+  padding: 20px;
+  border-radius: var(--ed-radius-md);
+  background: var(--ed-paper);
+}
+
+.paper-workbench .workspace .learning-page .course-card:hover {
+  border-color: var(--ed-ink);
+  background: var(--ed-paper);
+}
+
+.paper-workbench .workspace .learning-page .course-card.selected {
+  border-color: var(--ed-forest);
+  background: var(--ed-forest-tint);
+}
+
+.paper-workbench .material-actions-card {
+  background: var(--ed-paper);
+  border: 1px solid var(--ed-rule-strong);
+  border-radius: var(--ed-radius-lg);
+  box-shadow: 0 16px 40px -16px rgba(17, 19, 21, 0.16);
+}
+
+.paper-workbench .material-actions-card[data-understanding] {
+  border-radius: 0;
+  border-left: 1px solid var(--ed-rule-strong);
+}
+
+.paper-workbench .material-actions-card[data-understanding] > header {
+  background: var(--ed-paper);
+  backdrop-filter: none;
+  border-bottom: 1px solid var(--ed-rule);
+}
+
+/* --------------------------------------------------------------------------
+   8. AI Surfaces — Quiet Archival Marginalia (No Glows, No Rainbows)
+   -------------------------------------------------------------------------- */
+.paper-workbench
+  .material-understanding
+  :is(.understanding-read-state, .understanding-result) {
+  background: var(--ed-inset);
+  border: 1px solid var(--ed-rule);
+  border-left: 3px solid var(--ed-forest);
+  border-radius: var(--ed-radius-md);
+  box-shadow: none;
+}
+
+.paper-workbench .material-understanding .understanding-progress {
+  background: var(--ed-forest-tint);
+  border: 1px solid var(--ed-rule);
+  color: var(--ed-forest);
+  border-radius: var(--ed-radius-sm);
+}
+
+.paper-workbench .grading-report-page .report-status {
+  background: var(--ed-inset);
+  border: 1px solid var(--ed-rule);
+  border-left: 3px solid var(--ed-forest);
+  border-radius: var(--ed-radius-md);
+  box-shadow: none;
+}
+
+.paper-workbench .grading-report-page .report-prompt {
+  background: var(--ed-inset);
+  border: 1px solid var(--ed-rule);
+  border-left: 3px solid var(--ed-ink);
+  border-radius: var(--ed-radius-sm);
+}
+
+/* --------------------------------------------------------------------------
+   9. Mastery Dashboard, History & Status
+   -------------------------------------------------------------------------- */
+.paper-workbench .mastery-overview {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  gap: 12px;
+}
+
+.paper-workbench .mastery-overview .mastery-stat-item {
+  background: var(--ed-paper);
+  border: 1px solid var(--ed-rule);
+  border-radius: var(--ed-radius-md);
+  padding: 14px 16px;
+}
+
+.paper-workbench .mastery-overview .mastery-stat-item:hover {
+  border-color: var(--ed-rule-strong);
+  background: var(--ed-inset);
+  transform: none;
+}
+
+.paper-workbench .mastery-table thead th {
+  background: var(--ed-inset);
+}
+
+.paper-workbench .workbench-record-modes {
+  display: inline-flex;
+  gap: 4px;
+  padding: 0 0 12px;
+  border: 0;
+  border-bottom: 1px solid var(--ed-rule);
+  border-radius: 0;
+  background: transparent;
+  width: 100%;
+}
+
+.paper-workbench .workbench-record-modes [aria-pressed="true"] {
+  background: var(--ed-stone);
+  color: var(--ed-ink);
+  box-shadow: inset 0 -2px 0 var(--ed-forest);
+  border-radius: var(--ed-radius-xs) var(--ed-radius-xs) 0 0;
+}
+
+.paper-workbench .account-status-metrics > div {
+  background: var(--ed-inset);
+  border: 1px solid var(--ed-rule);
+  border-radius: var(--ed-radius-md);
+}
+
+.paper-workbench .account-status-metrics strong {
+  color: var(--ed-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.paper-workbench [data-slot="dialog-content"],
+.saved-practice-dialog,
+.saved-practice-delete {
+  background: var(--ed-paper);
+  border: 1px solid var(--ed-rule-strong);
+  border-radius: var(--ed-radius-lg);
+  box-shadow: 0 20px 48px -20px rgba(17, 19, 21, 0.22);
+}
+
+/* Mobile Topbar (Only on < 768px — zero duplicate desktop topbar) */
+@media (max-width: 767px) {
+  .paper-workbench .workbench-mobile-bar {
+    background: var(--ed-rail);
+    backdrop-filter: none;
+    border-bottom: 1px solid var(--ed-rule);
+  }
+}
+
+@media (max-width: 900px) {
+  .paper-workbench .today-workspace {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .paper-workbench *,
+  .paper-workbench *::before,
+  .paper-workbench *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

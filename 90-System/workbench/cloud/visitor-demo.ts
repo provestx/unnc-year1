@@ -1,22 +1,22 @@
 // Preset illustration only. No account, storage, form or network access.
 export const visitorDemoStyles = `
-.visitor-demo h3{margin:0 0 18px;font-size:18px;font-weight:700;letter-spacing:-0.02em;color:#0f172a}
-.visitor-demo h4{font:600 13px/1.45 ui-sans-serif,system-ui,-apple-system,sans-serif;margin:0 0 8px;color:#0f172a}
-.visitor-demo h5{font:500 12px/1.45 ui-sans-serif,system-ui,-apple-system,sans-serif;margin:10px 0 4px;color:#475569}
-.visitor-demo p{margin:0;font-size:14px;line-height:1.7;color:#334155}
-.visitor-demo section+section{margin-top:18px;padding-top:16px;border-top:1px solid #f1f5f9}
-.visitor-demo .demo-answer{border-left:3px solid #1e3a8a;padding:2px 0 2px 14px;border-top:0;padding-top:2px}
-.visitor-demo .demo-points{background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:14px 16px}
-.visitor-demo .demo-points p{color:#0f172a}
+.visitor-demo h3{margin:0 0 16px;font-size:17px;font-weight:700;letter-spacing:-0.02em;color:#111315}
+.visitor-demo h4{font:600 12.5px/1.45 ui-sans-serif,system-ui,-apple-system,sans-serif;margin:0 0 8px;color:#111315;letter-spacing:0.01em}
+.visitor-demo h5{font:500 12px/1.45 ui-sans-serif,system-ui,-apple-system,sans-serif;margin:10px 0 4px;color:#525860}
+.visitor-demo p{margin:0;font-size:14px;line-height:1.7;color:#3d4249}
+.visitor-demo section+section{margin-top:16px;padding-top:14px;border-top:1px solid #ecece7}
+.visitor-demo .demo-answer{border-left:2px solid #0f4c3a;padding:2px 0 2px 14px;border-top:0;padding-top:2px}
+.visitor-demo .demo-points{background:#f7f7f4;border:1px solid #e4e4de;border-radius:6px;padding:12px 14px}
+.visitor-demo .demo-points p{color:#111315}
 .visitor-demo .demo-points p+p,.visitor-demo .demo-feedback p+p{margin-top:8px}
-.visitor-demo .demo-feedback{background:linear-gradient(135deg,rgba(239,246,255,0.85),rgba(238,242,255,0.65));border:1px solid rgba(37,99,235,0.2);border-radius:10px;padding:14px 16px}
-.visitor-demo .demo-source{margin:0 0 10px;font-size:13px;color:#475569;overflow-wrap:anywhere}
-.visitor-demo .demo-source strong{font-size:15px;font-weight:650;color:#1e3a8a}
+.visitor-demo .demo-feedback{background:#f4f7f5;border:1px solid #d3e1da;border-radius:6px;padding:12px 14px}
+.visitor-demo .demo-source{margin:0 0 10px;font-size:13px;color:#525860;overflow-wrap:anywhere}
+.visitor-demo .demo-source strong{font-size:14.5px;font-weight:650;color:#0f4c3a}
 .visitor-demo .demo-reserve{display:grid;position:relative}.visitor-demo .demo-reserve>span{grid-area:1/1;overflow-wrap:anywhere}
-.visitor-demo .demo-copy{color:#64748b}.visitor-demo .demo-ink{color:#0f172a;pointer-events:none}
+.visitor-demo .demo-copy{color:#717780}.visitor-demo .demo-ink{color:#111315;pointer-events:none}
 .visitor-demo[data-animating] .demo-copy{opacity:0}
 @media(prefers-reduced-motion:reduce){.visitor-demo[data-animating] .demo-copy{opacity:1}}
-.visitor-demo [data-typing="true"]:after{content:"";position:absolute;display:inline-block;width:2px;height:1em;margin:5px 0 0 2px;background:#2563eb}
+.visitor-demo [data-typing="true"]:after{content:"";position:absolute;display:inline-block;width:2px;height:1em;margin:5px 0 0 2px;background:#0f4c3a}
 `;
 
 // Complete copy reserves layout and remains available without the animation.
