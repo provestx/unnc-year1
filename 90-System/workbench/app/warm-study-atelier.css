@@ -1317,7 +1317,7 @@ body {
 }
 
 .paper-workbench .calendar-day-today {
-  background: #fdf6f3 !important;
+  background: var(--atelier-terracotta-soft) !important;
   border-color: var(--atelier-terracotta) !important;
 }
 
@@ -1623,6 +1623,62 @@ body {
   .paper-workbench .today-calendar .calendar-grid-panel,
   .paper-workbench .today-calendar .calendar-summary {
     padding: 16px 14px;
+  }
+}
+
+/* ==========================================================================
+   9. Global Typography, Disclosure & Mobile Alignment Fixes
+   ========================================================================== */
+.paper-workbench .disclosure-summary {
+  display: inline-flex !important;
+  align-items: center;
+  gap: 6px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.paper-workbench .disclosure-summary::-webkit-details-marker {
+  display: none;
+}
+
+.paper-workbench .disclosure-summary svg {
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.paper-workbench .material-directory-search input {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.paper-workbench .course-history-actions button {
+  padding-inline: 12px;
+}
+
+@media (max-width: 768px) {
+  .paper-workbench .page-heading {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .paper-workbench .home-upload-actions {
+    width: 100%;
+  }
+
+  .paper-workbench .home-upload-button {
+    width: 100%;
+  }
+}
+
+@media (max-width: 640px) {
+  .paper-workbench .task-center-card .task-card-actions {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .paper-workbench .task-center-card .task-card-actions button {
+    padding-inline: 10px;
   }
 }
 
