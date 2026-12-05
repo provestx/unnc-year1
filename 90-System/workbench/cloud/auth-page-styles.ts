@@ -1,21 +1,21 @@
-// Server-rendered auth pages follow DESIGN.md (Warm Study Atelier).
+// Server-rendered auth pages follow DESIGN.md (Warm Academic Blue).
 // Auth pages do not load the client CSS bundle.
 export const authPageStyles = `
 :root {
-  --background: #f2ebe0;
-  --foreground: #241f1b;
-  --card: #fffdf9;
-  --primary: #b85032;
-  --primary-hover: #9c4026;
-  --primary-foreground: #fffdf9;
-  --accent: #245241;
-  --secondary: #f5efe4;
-  --secondary-foreground: #241f1b;
-  --muted: #f5efe4;
-  --muted-foreground: #6b6258;
-  --border: #e5ddd0;
-  --input: #d4c9b8;
-  --ring: #245241;
+  --background: #edf0f4;
+  --foreground: #1a2230;
+  --card: #fdfdfb;
+  --primary: #254e7e;
+  --primary-hover: #1b3c63;
+  --primary-foreground: #fdfdfb;
+  --accent: #254e7e;
+  --secondary: #eff2f6;
+  --secondary-foreground: #1a2230;
+  --muted: #eff2f6;
+  --muted-foreground: #5b687c;
+  --border: #dde2ea;
+  --input: #c8d1de;
+  --ring: #254e7e;
   --serif: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", "Georgia", serif;
   font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
     "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",

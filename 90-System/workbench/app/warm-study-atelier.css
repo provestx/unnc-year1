@@ -11,32 +11,32 @@
 :root,
 .paper-workbench,
 [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header) {
-  --atelier-paper: #faf6f0;
-  --atelier-rail: #f2ebe0;
-  --atelier-sheet: #fffdf9;
-  --atelier-tint: #f5efe4;
-  --atelier-ink: #241f1b;
-  --atelier-ink-soft: #433c36;
-  --atelier-muted: #6b6258;
-  --atelier-subtle: #91877b;
-  --atelier-rule: #e5ddd0;
-  --atelier-rule-strong: #d4c9b8;
-  --atelier-terracotta: #b85032;
-  --atelier-terracotta-hover: #9c4026;
-  --atelier-terracotta-soft: #f9ede8;
-  --atelier-terracotta-border: #e9c9bd;
-  --atelier-forest: #245241;
-  --atelier-forest-hover: #1b3f32;
-  --atelier-forest-soft: #eef4f0;
-  --atelier-forest-border: #cdded4;
-  --atelier-ochre: #9e6b2b;
-  --atelier-ochre-soft: #fbf4e8;
-  --atelier-danger: #b5342a;
-  --atelier-danger-soft: #fdf1f0;
+  --atelier-paper: #f7f6f2;
+  --atelier-rail: #edf0f4;
+  --atelier-sheet: #fdfdfb;
+  --atelier-tint: #eff2f6;
+  --atelier-ink: #1a2230;
+  --atelier-ink-soft: #384457;
+  --atelier-muted: #5b687c;
+  --atelier-subtle: #828ea0;
+  --atelier-rule: #dde2ea;
+  --atelier-rule-strong: #c8d1de;
+  --atelier-terracotta: #254e7e;
+  --atelier-terracotta-hover: #1b3c63;
+  --atelier-terracotta-soft: #edf3fa;
+  --atelier-terracotta-border: #c8d8ec;
+  --atelier-forest: #2d5c57;
+  --atelier-forest-hover: #214642;
+  --atelier-forest-soft: #edf5f4;
+  --atelier-forest-border: #c9dfdc;
+  --atelier-ochre: #9c6b2f;
+  --atelier-ochre-soft: #fbf4e9;
+  --atelier-danger: #b83b32;
+  --atelier-danger-soft: #fdf2f1;
   --atelier-shadow-paper:
-    0 1px 2px rgba(36, 31, 27, 0.04), 0 4px 12px -4px rgba(36, 31, 27, 0.05);
+    0 1px 2px rgba(26, 34, 48, 0.04), 0 4px 12px -4px rgba(26, 34, 48, 0.05);
   --atelier-shadow-lift:
-    0 2px 4px rgba(36, 31, 27, 0.05), 0 10px 24px -8px rgba(36, 31, 27, 0.1);
+    0 2px 4px rgba(26, 34, 48, 0.06), 0 10px 24px -8px rgba(26, 34, 48, 0.11);
   --atelier-radius-xs: 6px;
   --atelier-radius-sm: 8px;
   --atelier-radius-md: 12px;
@@ -55,33 +55,33 @@
   --card-foreground: var(--atelier-ink);
   --popover: var(--atelier-sheet);
   --popover-foreground: var(--atelier-ink);
-  --primary: var(--atelier-ink);
-  --primary-foreground: #fffdf9;
+  --primary: var(--atelier-terracotta);
+  --primary-foreground: #fdfdfb;
   --secondary: var(--atelier-tint);
   --secondary-foreground: var(--atelier-ink);
   --muted: var(--atelier-tint);
   --muted-foreground: var(--atelier-muted);
-  --accent: var(--atelier-forest-soft);
-  --accent-foreground: var(--atelier-forest);
+  --accent: var(--atelier-terracotta-soft);
+  --accent-foreground: var(--atelier-terracotta);
   --border: var(--atelier-rule);
   --input: var(--atelier-rule-strong);
-  --ring: var(--atelier-forest);
+  --ring: var(--atelier-terracotta);
   --sidebar: var(--atelier-rail);
   --sidebar-foreground: var(--atelier-ink-soft);
-  --sidebar-primary: var(--atelier-ink);
-  --sidebar-primary-foreground: #fffdf9;
+  --sidebar-primary: var(--atelier-terracotta);
+  --sidebar-primary-foreground: #fdfdfb;
   --sidebar-accent: var(--atelier-sheet);
   --sidebar-accent-foreground: var(--atelier-ink);
   --sidebar-border: var(--atelier-rule);
-  --sidebar-ring: var(--atelier-forest);
-  --academic-primary: var(--atelier-forest);
-  --academic-primary-hover: var(--atelier-forest-hover);
-  --academic-interactive: var(--atelier-forest);
+  --sidebar-ring: var(--atelier-terracotta);
+  --academic-primary: var(--atelier-terracotta);
+  --academic-primary-hover: var(--atelier-terracotta-hover);
+  --academic-interactive: var(--atelier-terracotta);
   --academic-paper: var(--atelier-paper);
   --academic-ink: var(--atelier-ink);
   --academic-muted: var(--atelier-muted);
   --academic-border: var(--atelier-rule);
-  --academic-ring: var(--atelier-forest);
+  --academic-ring: var(--atelier-terracotta);
   --shadow-paper: var(--atelier-shadow-paper);
   --shadow-card: var(--atelier-shadow-paper);
   --shadow-card-hover: var(--atelier-shadow-lift);
@@ -126,7 +126,7 @@ body {
   top: 0;
   z-index: 40;
   width: 100%;
-  background: rgba(242, 235, 224, 0.94);
+  background: rgba(237, 240, 244, 0.94);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--atelier-rule);
@@ -307,9 +307,9 @@ body {
   width: 32px;
   height: 32px;
   border-radius: 9px;
-  background: var(--atelier-forest) !important;
-  color: #fffdf9 !important;
-  box-shadow: 0 2px 6px rgba(36, 82, 65, 0.22) !important;
+  background: var(--atelier-terracotta) !important;
+  color: #fdfdfb !important;
+  box-shadow: 0 2px 6px rgba(37, 78, 126, 0.22) !important;
   flex-shrink: 0;
 }
 
@@ -1376,6 +1376,243 @@ body {
   border: 1px solid var(--atelier-forest-border);
   border-left: 3px solid var(--atelier-forest);
   border-radius: var(--atelier-radius-sm);
+}
+
+/* ==========================================================================
+   8. Homepage Big Calendar — Open-Book Academic Planner Spread
+   ========================================================================== */
+.paper-workbench .today-workspace.has-big-calendar {
+  grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.85fr);
+  gap: 24px 28px;
+}
+
+.paper-workbench .today-calendar-stage {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.paper-workbench .today-calendar.today-surface {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(300px, 0.95fr);
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--atelier-sheet);
+  border: 1px solid var(--atelier-rule);
+  border-top: 3px solid var(--atelier-terracotta);
+  border-radius: var(--atelier-radius-md);
+  box-shadow: var(--atelier-shadow-paper);
+}
+
+.paper-workbench .today-calendar .calendar-grid-panel {
+  padding: 22px 24px 20px;
+}
+
+.paper-workbench .today-calendar .calendar-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-bottom: 14px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--atelier-rule);
+}
+
+.paper-workbench .today-calendar .calendar-heading-title {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.paper-workbench .today-calendar .calendar-heading h2 {
+  margin: 0;
+  font-family: var(--font-editorial-serif);
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--atelier-ink);
+}
+
+.paper-workbench .today-calendar .calendar-month-heading {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 3px 6px;
+  background: var(--atelier-tint);
+  border: 1px solid var(--atelier-rule);
+  border-radius: 999px;
+}
+
+.paper-workbench .today-calendar .calendar-month-heading strong {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--atelier-ink);
+  font-variant-numeric: tabular-nums;
+  min-width: 88px;
+  text-align: center;
+}
+
+.paper-workbench .today-calendar .calendar-month-heading button {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  font-size: 18px;
+  line-height: 1;
+  color: var(--atelier-muted);
+}
+
+.paper-workbench .today-calendar .calendar-month-heading button:hover {
+  background: var(--atelier-sheet);
+  color: var(--atelier-terracotta);
+}
+
+.paper-workbench .today-calendar .calendar-heading-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.paper-workbench .today-calendar .calendar-desktop-toggle,
+.paper-workbench .today-calendar .calendar-today-btn {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--atelier-radius-sm);
+  border: 1px solid var(--atelier-rule-strong);
+  background: var(--atelier-sheet);
+  color: var(--atelier-ink-soft);
+  font-size: 12.5px;
+  font-weight: 550;
+  cursor: pointer;
+  margin: 0;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.paper-workbench .today-calendar .calendar-today-btn {
+  background: var(--atelier-terracotta-soft);
+  border-color: var(--atelier-terracotta-border);
+  color: var(--atelier-terracotta);
+  font-weight: 600;
+}
+
+.paper-workbench .today-calendar .calendar-desktop-toggle:hover,
+.paper-workbench .today-calendar .calendar-today-btn:hover {
+  border-color: var(--atelier-terracotta);
+  color: var(--atelier-terracotta);
+}
+
+.paper-workbench .today-calendar .calendar-weekdays {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--atelier-muted);
+  opacity: 1;
+  margin-bottom: 6px;
+}
+
+.paper-workbench .today-calendar .calendar-day {
+  border-radius: var(--atelier-radius-sm);
+  color: var(--atelier-ink);
+  font-variant-numeric: tabular-nums;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+}
+
+.paper-workbench .today-calendar .calendar-day:hover {
+  background: var(--atelier-terracotta-soft);
+  color: var(--atelier-terracotta);
+}
+
+.paper-workbench .today-calendar .calendar-day.is-today:not(.is-selected) {
+  background: var(--atelier-terracotta-soft);
+  box-shadow: inset 0 0 0 1.5px var(--atelier-terracotta);
+  color: var(--atelier-terracotta);
+  font-weight: 700;
+}
+
+.paper-workbench .today-calendar .calendar-day.is-selected {
+  background: var(--atelier-terracotta);
+  color: #fdfdfb;
+  font-weight: 650;
+  box-shadow: 0 2px 6px rgba(37, 78, 126, 0.24);
+}
+
+/* Right Page: Daily Agenda & Review Fold */
+.paper-workbench .today-calendar .calendar-summary {
+  padding: 22px 24px 20px;
+  background: #faf9f6;
+  border-left: 1px solid var(--atelier-rule);
+}
+
+.paper-workbench .today-calendar .calendar-summary-heading p:first-child {
+  margin: 0 0 2px;
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  color: var(--atelier-terracotta);
+}
+
+.paper-workbench .today-calendar .calendar-summary-heading h3 {
+  margin: 0;
+  font-family: var(--font-editorial-serif);
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--atelier-ink);
+}
+
+.paper-workbench .today-calendar .calendar-summary-overview {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: var(--atelier-muted);
+}
+
+.paper-workbench .today-calendar .calendar-module-switch {
+  display: inline-flex;
+  gap: 4px;
+  margin: 14px 0 16px;
+  padding: 3px;
+  background: var(--atelier-tint);
+  border: 1px solid var(--atelier-rule);
+  border-radius: var(--atelier-radius-sm);
+}
+
+.paper-workbench .today-calendar .calendar-module-switch button {
+  height: 30px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--atelier-muted);
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+}
+
+.paper-workbench
+  .today-calendar
+  .calendar-module-switch
+  button[aria-pressed="true"] {
+  background: var(--atelier-sheet);
+  color: var(--atelier-terracotta);
+  font-weight: 650;
+  box-shadow: 0 1px 2px rgba(26, 34, 48, 0.08);
+}
+
+@media (max-width: 960px) {
+  .paper-workbench .today-calendar.today-surface {
+    grid-template-columns: 1fr;
+  }
+
+  .paper-workbench .today-calendar .calendar-summary {
+    border-left: 0;
+    border-top: 1px solid var(--atelier-rule);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

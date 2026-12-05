@@ -710,30 +710,46 @@ export function TodayCalendar({
     <section className="today-calendar today-surface" aria-label="学习日历">
       <div className="calendar-grid-panel">
         <header className="calendar-heading">
-          <h2>学习日历</h2>
-          <button type="button" onClick={() => setSelected(today, true)}>
-            回到今天
-          </button>
+          <div className="calendar-heading-title">
+            <h2>学习日历</h2>
+            <div className="calendar-month-heading">
+              <button
+                type="button"
+                aria-label="上个月"
+                onClick={() => selectMonth(-1)}
+              >
+                ‹
+              </button>
+              <strong>
+                {month.slice(0, 4)} 年 {Number(month.slice(5, 7))} 月
+              </strong>
+              <button
+                type="button"
+                aria-label="下个月"
+                onClick={() => selectMonth(1)}
+              >
+                ›
+              </button>
+            </div>
+          </div>
+          <div className="calendar-heading-actions">
+            <button
+              className="calendar-desktop-toggle"
+              type="button"
+              aria-pressed={desktopWeek}
+              onClick={() => setDesktopWeek(!desktopWeek)}
+            >
+              {desktopWeek ? "显示整月" : "显示本周"}
+            </button>
+            <button
+              className="calendar-today-btn"
+              type="button"
+              onClick={() => setSelected(today, true)}
+            >
+              回到今天
+            </button>
+          </div>
         </header>
-        <div className="calendar-month-heading">
-          <button
-            type="button"
-            aria-label="上个月"
-            onClick={() => selectMonth(-1)}
-          >
-            ‹
-          </button>
-          <strong>
-            {month.slice(0, 4)} 年 {Number(month.slice(5, 7))} 月
-          </strong>
-          <button
-            type="button"
-            aria-label="下个月"
-            onClick={() => selectMonth(1)}
-          >
-            ›
-          </button>
-        </div>
         <div className="calendar-weekdays" aria-hidden="true">
           {["一", "二", "三", "四", "五", "六", "日"].map((d) => (
             <span key={d}>{d}</span>
@@ -749,14 +765,6 @@ export function TodayCalendar({
         >
           {renderDays(week)}
         </div>
-        <button
-          className="calendar-desktop-toggle"
-          type="button"
-          aria-pressed={desktopWeek}
-          onClick={() => setDesktopWeek(!desktopWeek)}
-        >
-          {desktopWeek ? "显示整月" : "显示本周"}
-        </button>
         <button
           className="calendar-expand"
           type="button"
@@ -947,12 +955,12 @@ export function TodayCalendar({
                 {...actionPendingProps(
                   Boolean(
                     startLaunch ||
-                      (firstReview &&
-                        reviewPendingKey ===
-                          reviewActionKey(
-                            firstReview.sessionId,
-                            firstReview.answerId,
-                          )),
+                    (firstReview &&
+                      reviewPendingKey ===
+                        reviewActionKey(
+                          firstReview.sessionId,
+                          firstReview.answerId,
+                        )),
                   ),
                 )}
                 onClick={() => {
@@ -964,12 +972,12 @@ export function TodayCalendar({
                 <ActionPendingLabel
                   pending={Boolean(
                     startLaunch ||
-                      (firstReview &&
-                        reviewPendingKey ===
-                          reviewActionKey(
-                            firstReview.sessionId,
-                            firstReview.answerId,
-                          )),
+                    (firstReview &&
+                      reviewPendingKey ===
+                        reviewActionKey(
+                          firstReview.sessionId,
+                          firstReview.answerId,
+                        )),
                   )}
                   pendingLabel="正在开启复习…"
                 >

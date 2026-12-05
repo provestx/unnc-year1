@@ -1,61 +1,46 @@
 ---
-version: 3.0
-name: UNNCStudy Warm Study Atelier (温润书桌手帐风)
+version: 4.0
+name: UNNCStudy Warm Academic Blue (偏暖蓝学术风)
 description: >-
-  Human-warm, tactile study-desk design contract for UNNCStudy across visitor
-  entry, authentication pages, and the authenticated study workbench. Inspired
-  by Hobonichi Techo, Kinfolk Academic Press, and Things 3: warm cotton paper
-  (#FAF6F0), aged linen rail (#F2EBE0), cream ivory study sheets (#FFFDF9),
-  literary serif display typography, Bookmark Terracotta (#B85032), and Campus
-  Forest (#245241). Zero AI-template gradients, zero clinical white sterility,
-  zero glassmorphism blur.
+  Human-warm academic studio design contract for UNNCStudy across visitor entry,
+  authentication pages, the authenticated study workbench, and the Homepage Big
+  Calendar spread. Pairs Warm Ivory Paper (#F7F6F2) and Porcelain Sheets
+  (#FDFDFB) with Warm Academic Blue (#254E7E), Antique Brass (#9C6B2F), and
+  literary serif display typography. Zero AI-template gradients, zero icy
+  clinical white, zero glassmorphism blur.
 colors:
-  background: "#FAF6F0"
-  rail-linen: "#F2EBE0"
-  surface-sheet: "#FFFDF9"
-  surface-tint: "#F5EFE4"
-  on-background: "#241F1B"
-  on-surface-soft: "#433C36"
-  on-surface-muted: "#6B6258"
-  on-surface-subtle: "#91877B"
-  outline: "#D4C9B8"
-  outline-variant: "#E5DDD0"
+  background: "#F7F6F2"
+  topbar-slate-ivory: "#EDF0F4"
+  surface-sheet: "#FDFDFB"
+  surface-tint: "#EFF2F6"
+  on-background: "#1A2230"
+  on-surface-soft: "#384457"
+  on-surface-muted: "#5B687C"
+  on-surface-subtle: "#828EA0"
+  outline: "#C8D1DE"
+  outline-variant: "#DDE2EA"
 
-  primary-terracotta: "#B85032"
-  primary-terracotta-hover: "#9C4026"
-  primary-terracotta-soft: "#F9EDE8"
-  on-primary: "#FFFDF9"
+  primary-warm-blue: "#254E7E"
+  primary-warm-blue-hover: "#1B3C63"
+  primary-warm-blue-soft: "#EDF3FA"
+  primary-warm-blue-border: "#C8D8EC"
+  on-primary: "#FDFDFB"
 
-  accent-forest: "#245241"
-  accent-forest-hover: "#1B3F32"
-  accent-forest-soft: "#EEF4F0"
-  accent-forest-border: "#CDDED4"
-
-  ochre: "#9E6B2B"
-  ochre-soft: "#FBF4E8"
-  error: "#B5342A"
-  error-soft: "#FDF1F0"
-typography:
-  display-serif:
-    fontFamily: '"Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", "Georgia", "Times New Roman", serif'
-    fontSize: 48px
-    fontWeight: "700"
-    lineHeight: 1.2
-  body-sans:
-    fontFamily: 'ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", sans-serif'
-    fontSize: 15px
-    fontWeight: "400"
-    lineHeight: 1.68
+  companion-brass: "#9C6B2F"
+  companion-brass-soft: "#FBF4E9"
+  accent-teal: "#2D5C57"
+  accent-teal-soft: "#EDF5F4"
+  error: "#B83B32"
+  error-soft: "#FDF2F1"
 ---
 
-# UNNCStudy — Warm Study Atelier（温润书桌手帐风）
+# UNNCStudy — Warm Academic Blue（偏暖蓝学术风）
 
-## 核心设计原则
+## 核心架构与视觉原则
 
-1. **有温度的纸墨材质**：以未漂白棉纸 `#FAF6F0` 与亚麻侧栏 `#F2EBE0` 取代冰冷的纯白与纯黑；卡片采用奶油纸面 `#FFFDF9` 与温润纸纹边线 `#E5DDD0`。
-2. **人文衬线标题**：页面主标题、问候语、课程册封面、访客页宣言全部使用系统级人文衬线体（宋体 / Noto Serif SC / Georgia），正文与控件保持清爽无衬线，形成出版物般的阅读呼吸感。
-3. **书桌实物隐喻（结构级重构）**：
-   - **今天**：顶部日期印章（`12 月 5 日 · 星期六`）+ 人文衬线问候 + 书桌概览条（在修课程数 / 待办数）+ 墨绿/陶土双色书签顶边卡片。
-   - **课程与资料**：实体装帧课程册（左侧 `11px` 布面书脊色条 + 印章式课程代码 + 衬线书名 + 可读学期标签）。
-   - **任务中心**：陶土色左侧书签聚焦卡 + 温润纸面行项 + 陶土色「今天」印章月历。
-   - **导航侧栏**：亚麻底色 + 奶油纸激活项 + 左侧 `3px` 陶土色书签刻度 + 底部圆形个人头像书签。
+1. **偏暖蓝学术纸墨**：以温润象牙纸 `#F7F6F2`、暖灰蓝顶栏 `#EDF0F4`、瓷白纸页 `#FDFDFB` 承载主体，以钢笔墨蓝 `#254E7E` 为主色、古铜赭石 `#9C6B2F` 为暖色平衡，既有学术沉淀又保有书桌温度。
+2. **无侧栏顶部工作室架构**：桌面端拆除常驻 228px 后台左栏，改用顶部居中工作室导航（`今天` → `课程与资料` → `任务中心` → `回忆练习` → `练习记录`）；移动端保持抽屉导航。
+3. **主页大日历翻页书摊（`TodayCalendar.tsx`）**：
+   - 桌面端全宽居中呈现，顶部收拢「学习日历 + 月份切换 + 显示本周/整月 + 回到今天」一体化报头。
+   - 左页为温润暖蓝月历格（暖蓝印章选中态 + 暖蓝细环今日态），右页以竖向书折线分隔，承载衬线日期标题、分段模块切换（`任务 / 复习 / 练习记录`）与随身备忘箱。
+   - 大日历下方双栏并排「本次学习」与「课程书架」。

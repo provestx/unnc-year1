@@ -1,43 +1,43 @@
-/* Warm Study Atelier Palette & Design Tokens */
+/* Warm Academic Blue Palette & Design Tokens */
 :root {
-  --academic-primary: #245241;
-  --academic-primary-hover: #1b3f32;
-  --academic-interactive: #b85032;
-  --academic-paper: #faf6f0;
-  --academic-ink: #241f1b;
-  --academic-muted: #6b6258;
-  --academic-ice: #eef4f0;
-  --academic-border: #e5ddd0;
-  --academic-border-subtle: #ede5d8;
-  --academic-ring: #245241;
+  --academic-primary: #254e7e;
+  --academic-primary-hover: #1b3c63;
+  --academic-interactive: #254e7e;
+  --academic-paper: #f7f6f2;
+  --academic-ink: #1a2230;
+  --academic-muted: #5b687c;
+  --academic-ice: #edf3fa;
+  --academic-border: #dde2ea;
+  --academic-border-subtle: #e8ecf2;
+  --academic-ring: #254e7e;
 
-  /* Warm Semantic Status Colors */
-  --status-ddl: #b85032;
-  --status-ddl-bg: #f9ede8;
-  --status-review: #245241;
-  --status-review-bg: #eef4f0;
-  --status-practice: #241f1b;
-  --status-practice-bg: #f5efe4;
-  --status-amber: #9e6b2b;
-  --status-amber-bg: #fbf4e8;
+  /* Warm Academic Semantic Status Colors */
+  --status-ddl: #b83b32;
+  --status-ddl-bg: #fdf2f1;
+  --status-review: #2d5c57;
+  --status-review-bg: #edf5f4;
+  --status-practice: #254e7e;
+  --status-practice-bg: #edf3fa;
+  --status-amber: #9c6b2f;
+  --status-amber-bg: #fbf4e9;
 
   --measure-reading: 68ch;
 
   /* Tactile Warm Paper Shadows */
   --shadow-paper:
-    0 1px 2px rgba(36, 31, 27, 0.04), 0 4px 12px -4px rgba(36, 31, 27, 0.05);
+    0 1px 2px rgba(26, 34, 48, 0.04), 0 4px 12px -4px rgba(26, 34, 48, 0.05);
   --shadow-card:
-    0 1px 2px rgba(36, 31, 27, 0.04), 0 4px 12px -4px rgba(36, 31, 27, 0.05);
+    0 1px 2px rgba(26, 34, 48, 0.04), 0 4px 12px -4px rgba(26, 34, 48, 0.05);
   --shadow-card-hover:
-    0 2px 4px rgba(36, 31, 27, 0.05), 0 10px 24px -8px rgba(36, 31, 27, 0.1);
-  --shadow-floating: 0 12px 32px -12px rgba(36, 31, 27, 0.16);
+    0 2px 4px rgba(26, 34, 48, 0.06), 0 10px 24px -8px rgba(26, 34, 48, 0.11);
+  --shadow-floating: 0 12px 32px -12px rgba(26, 34, 48, 0.16);
 
-  /* Editorial AI Feedback Surface (Warm Sage Paper Tint) */
-  --ai-glow-start: #245241;
-  --ai-glow-mid: #245241;
-  --ai-glow-end: #245241;
-  --ai-surface: #eef4f0;
-  --ai-border: #cdded4;
+  /* Editorial AI Feedback Surface (Warm Academic Blue Paper Tint) */
+  --ai-glow-start: #254e7e;
+  --ai-glow-mid: #254e7e;
+  --ai-glow-end: #254e7e;
+  --ai-surface: #edf3fa;
+  --ai-border: #c8d8ec;
   --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
 
   --ui-text-min: 12px;

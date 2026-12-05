@@ -105,7 +105,11 @@ export function AccountToday({
   const courseCount = data.courses.length;
 
   return (
-    <section className="today-workspace" aria-label="今日学习" hidden={hidden}>
+    <section
+      className={`today-workspace${hasCalendar ? " has-big-calendar" : ""}`}
+      aria-label="今日学习"
+      hidden={hidden}
+    >
       {!calendar && (
         <div className="today-desk-summary" aria-label="书桌概览">
           <span className="today-desk-stat">
@@ -139,7 +143,7 @@ export function AccountToday({
           )}
         </div>
       )}
-      {calendar}
+      {calendar && <div className="today-calendar-stage">{calendar}</div>}
       <div className="today-primary-col">
         {!calendar && (
           <section
@@ -290,73 +294,68 @@ export function AccountToday({
           )}
         </section>
       </div>
-      {!calendar && (
-        <aside className="today-shelf-col" aria-label="我的课程书架">
-          <section className="today-surface today-bookshelf">
-            <header className="today-section-heading">
-              <div>
-                <h2>课程书架</h2>
-                <p>
-                  {data.courses.length
-                    ? `共 ${data.courses.length} 门在修课程`
-                    : "尚未添加课程"}
-                </p>
-              </div>
-              {onCourses && (
-                <Button
-                  variant="ghost"
-                  className="today-all-tasks"
-                  onClick={onCourses}
-                >
-                  全部课程
-                  <ArrowRight aria-hidden="true" />
-                </Button>
-              )}
-            </header>
-            {data.courses.length ? (
-              <ul className="today-shelf-list">
-                {data.courses.slice(0, 6).map((course) => {
-                  const sem = formatShelfSemester(course.semester);
-                  return (
-                    <li key={course.id}>
-                      <button
-                        type="button"
-                        className="today-shelf-book"
-                        data-spine-tone={shelfToneFor(course.id)}
-                        onClick={() =>
-                          onCourse ? onCourse(course.id) : onCourses?.()
-                        }
-                      >
-                        <span
-                          className="today-shelf-spine"
-                          aria-hidden="true"
-                        />
-                        <span className="today-shelf-copy">
-                          <strong>{course.name}</strong>
-                          <span>
-                            {course.code ? `${course.code}` : ""}
-                            {course.code && sem ? " · " : ""}
-                            {sem}
-                          </span>
-                        </span>
-                        <ArrowRight
-                          className="today-row-arrow"
-                          size={15}
-                          aria-hidden="true"
-                        />
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : (
-              <p className="today-empty-line">
-                前往「课程与资料」新建你的第一门课。
+      <aside className="today-shelf-col" aria-label="我的课程书架">
+        <section className="today-surface today-bookshelf">
+          <header className="today-section-heading">
+            <div>
+              <h2>课程书架</h2>
+              <p>
+                {data.courses.length
+                  ? `共 ${data.courses.length} 门在修课程`
+                  : "尚未添加课程"}
               </p>
+            </div>
+            {onCourses && (
+              <Button
+                variant="ghost"
+                className="today-all-tasks"
+                onClick={onCourses}
+              >
+                全部课程
+                <ArrowRight aria-hidden="true" />
+              </Button>
             )}
-          </section>
-        </aside>
-      )}
+          </header>
+          {data.courses.length ? (
+            <ul className="today-shelf-list">
+              {data.courses.slice(0, 6).map((course) => {
+                const sem = formatShelfSemester(course.semester);
+                return (
+                  <li key={course.id}>
+                    <button
+                      type="button"
+                      className="today-shelf-book"
+                      data-spine-tone={shelfToneFor(course.id)}
+                      onClick={() =>
+                        onCourse ? onCourse(course.id) : onCourses?.()
+                      }
+                    >
+                      <span className="today-shelf-spine" aria-hidden="true" />
+                      <span className="today-shelf-copy">
+                        <strong>{course.name}</strong>
+                        <span>
+                          {course.code ? `${course.code}` : ""}
+                          {course.code && sem ? " · " : ""}
+                          {sem}
+                        </span>
+                      </span>
+                      <ArrowRight
+                        className="today-row-arrow"
+                        size={15}
+                        aria-hidden="true"
+                      />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="today-empty-line">
+              前往「课程与资料」新建你的第一门课。
+            </p>
+          )}
+        </section>
+      </aside>
     </section>
   );
 }

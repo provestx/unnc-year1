@@ -12,14 +12,14 @@ export function visitorPage(
   const nonce = crypto.randomUUID().replaceAll("-", "");
   const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UNNCStudy · 从课件到理解</title><style>
 *{box-sizing:border-box}
-:root{--bg:#faf6f0;--rail:#f2ebe0;--surface:#fffdf9;--tint:#f5efe4;--ink:#241f1b;--muted:#6b6258;--subtle:#91877b;--accent:#b85032;--accent-hover:#9c4026;--forest:#245241;--border:#e5ddd0;--border-strong:#d4c9b8;--ring:#245241;--serif:"Songti SC","STSong","Noto Serif SC","Source Han Serif SC","Georgia","Times New Roman",serif;--sans:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Noto Sans SC",sans-serif}
+:root{--bg:#f7f6f2;--rail:#edf0f4;--surface:#fdfdfb;--tint:#eff2f6;--ink:#1a2230;--muted:#5b687c;--subtle:#828ea0;--accent:#254e7e;--accent-hover:#1b3c63;--forest:#2d5c57;--border:#dde2ea;--border-strong:#c8d1de;--ring:#254e7e;--serif:"Songti SC","STSong","Noto Serif SC","Source Han Serif SC","Georgia","Times New Roman",serif;--sans:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Noto Sans SC",sans-serif}
 body{margin:0;min-height:100svh;background:var(--bg);color:var(--ink);font:16px/1.68 var(--sans);-webkit-font-smoothing:antialiased}
 a{color:var(--forest);text-underline-offset:4px;transition:color 140ms ease,background-color 140ms ease,border-color 140ms ease}
 a:focus-visible,summary:focus-visible{outline:2px solid var(--ring);outline-offset:3px;border-radius:4px}
 header,main,footer{width:min(1140px,calc(100% - 48px));margin:auto}
 header{padding:22px 0;display:flex;justify-content:space-between;gap:20px;align-items:center;border-bottom:1px solid var(--border)}
 header strong{display:inline-flex;align-items:center;gap:10px;font-family:var(--serif);font-size:19px;font-weight:700;letter-spacing:-0.01em;color:var(--ink)}
-header strong::before{content:"U";display:inline-grid;place-items:center;width:28px;height:28px;border-radius:7px;background:var(--forest);color:#fffdf9;font-family:var(--serif);font-size:14px;font-weight:700}
+header strong::before{content:"U";display:inline-grid;place-items:center;width:28px;height:28px;border-radius:7px;background:var(--accent);color:#fdfdfb;font-family:var(--serif);font-size:14px;font-weight:700}
 nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 nav a{font-size:14px;font-weight:500;color:var(--muted);text-decoration:none;padding:7px 12px;border-radius:8px}
 nav a:hover{color:var(--ink);background:rgba(36,31,27,0.05)}

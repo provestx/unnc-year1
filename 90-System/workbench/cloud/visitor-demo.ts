@@ -1,22 +1,22 @@
 // Preset illustration only. No account, storage, form or network access.
 export const visitorDemoStyles = `
-.visitor-demo h3{margin:0 0 16px;font-family:"Songti SC","STSong","Noto Serif SC","Georgia",serif;font-size:19px;font-weight:700;letter-spacing:-0.01em;color:#241f1b}
-.visitor-demo h4{font:600 12.5px/1.45 ui-sans-serif,system-ui,-apple-system,sans-serif;margin:0 0 8px;color:#241f1b;letter-spacing:0.02em}
-.visitor-demo h5{font:500 12px/1.45 ui-sans-serif,system-ui,-apple-system,sans-serif;margin:10px 0 4px;color:#6b6258}
-.visitor-demo p{margin:0;font-size:14px;line-height:1.72;color:#433c36}
-.visitor-demo section+section{margin-top:16px;padding-top:14px;border-top:1px solid #ede5d8}
-.visitor-demo .demo-answer{border-left:2.5px solid #b85032;padding:2px 0 2px 14px;border-top:0;padding-top:2px}
-.visitor-demo .demo-points{background:#f6efe4;border:1px solid #e5ddd0;border-radius:8px;padding:12px 14px}
-.visitor-demo .demo-points p{color:#241f1b}
+.visitor-demo h3{margin:0 0 16px;font-family:"Songti SC","STSong","Noto Serif SC","Georgia",serif;font-size:19px;font-weight:700;letter-spacing:-0.01em;color:#1a2230}
+.visitor-demo h4{font:600 12.5px/1.45 ui-sans-serif,system-ui,-apple-system,sans-serif;margin:0 0 8px;color:#1a2230;letter-spacing:0.02em}
+.visitor-demo h5{font:500 12px/1.45 ui-sans-serif,system-ui,-apple-system,sans-serif;margin:10px 0 4px;color:#5b687c}
+.visitor-demo p{margin:0;font-size:14px;line-height:1.72;color:#384457}
+.visitor-demo section+section{margin-top:16px;padding-top:14px;border-top:1px solid #e6ebf2}
+.visitor-demo .demo-answer{border-left:2.5px solid #254e7e;padding:2px 0 2px 14px;border-top:0;padding-top:2px}
+.visitor-demo .demo-points{background:#f5f3ed;border:1px solid #e3dfd5;border-radius:8px;padding:12px 14px}
+.visitor-demo .demo-points p{color:#1a2230}
 .visitor-demo .demo-points p+p,.visitor-demo .demo-feedback p+p{margin-top:8px}
-.visitor-demo .demo-feedback{background:#eef4f0;border:1px solid #cdded4;border-radius:8px;padding:12px 14px}
-.visitor-demo .demo-source{margin:0 0 10px;font-size:13px;color:#6b6258;overflow-wrap:anywhere}
-.visitor-demo .demo-source strong{font-size:14.5px;font-weight:650;color:#245241}
+.visitor-demo .demo-feedback{background:#edf3fa;border:1px solid #c8d8ec;border-radius:8px;padding:12px 14px}
+.visitor-demo .demo-source{margin:0 0 10px;font-size:13px;color:#5b687c;overflow-wrap:anywhere}
+.visitor-demo .demo-source strong{font-size:14.5px;font-weight:650;color:#254e7e}
 .visitor-demo .demo-reserve{display:grid;position:relative}.visitor-demo .demo-reserve>span{grid-area:1/1;overflow-wrap:anywhere}
-.visitor-demo .demo-copy{color:#91877b}.visitor-demo .demo-ink{color:#241f1b;pointer-events:none}
+.visitor-demo .demo-copy{color:#828ea0}.visitor-demo .demo-ink{color:#1a2230;pointer-events:none}
 .visitor-demo[data-animating] .demo-copy{opacity:0}
 @media(prefers-reduced-motion:reduce){.visitor-demo[data-animating] .demo-copy{opacity:1}}
-.visitor-demo [data-typing="true"]:after{content:"";position:absolute;display:inline-block;width:2px;height:1em;margin:5px 0 0 2px;background:#b85032}
+.visitor-demo [data-typing="true"]:after{content:"";position:absolute;display:inline-block;width:2px;height:1em;margin:5px 0 0 2px;background:#254e7e}
 `;
 
 // Complete copy reserves layout and remains available without the animation.
