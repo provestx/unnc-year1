@@ -930,8 +930,8 @@ export function TodayCalendar({
             </section>
           )}
           {earlierReviews.length > 0 && (
-            <details>
-              <summary>较早的复习任务 · {earlierReviews.length} 项</summary>
+            <details className="calendar-catchup-reviews">
+              <summary>待补复习 · {earlierReviews.length} 项</summary>
               {taskList(earlierReviews)}
             </details>
           )}

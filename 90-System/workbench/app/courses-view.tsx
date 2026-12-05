@@ -8,7 +8,6 @@ import {
   BookOpen,
   ChartColumn,
   FileText,
-  ExternalLink,
   FilterX,
   FolderOpen,
   History,
@@ -509,85 +508,92 @@ export function CoursesView({
       )}
       {selected ? (
         <section className="files-panel">
-          <div className="section-heading">
-            <div>
-              {selected.code?.trim().toLowerCase() !==
-                selected.name.trim().toLowerCase() && (
-                <div className="eyebrow">
-                  {accountPreview ? selected.code || "我的课程" : selected.id}
+          <div className="course-dossier-hero">
+            <span className="course-dossier-spine" aria-hidden="true" />
+            <div className="course-dossier-inner">
+              <div className="course-dossier-top">
+                <div className="course-dossier-badges">
+                  {selected.code?.trim().toLowerCase() !==
+                    selected.name.trim().toLowerCase() && (
+                    <span className="course-dossier-code">
+                      {accountPreview
+                        ? selected.code || "我的课程"
+                        : selected.id}
+                    </span>
+                  )}
+                  {selected.semester && (
+                    <span className="course-dossier-semester">
+                      {/^\d+$/.test(selected.semester.trim())
+                        ? `第 ${selected.semester.trim()} 学期`
+                        : selected.semester}
+                    </span>
+                  )}
                 </div>
-              )}
+                <div className="course-history-actions">
+                  {learningOpen &&
+                    privateCourses.some(
+                      (course) => course.courseId === selected.id,
+                    ) && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          navigate({
+                            view: "monitor",
+                            course: selected.id,
+                            mid: "",
+                          })
+                        }
+                      >
+                        <ControlIcon icon={ChartColumn} />
+                        查看本课程掌握情况
+                      </Button>
+                    )}
+                  {onHistory && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={historyDisabled}
+                      title={
+                        historyDisabled ? "多用户练习记录暂未开放" : undefined
+                      }
+                      onClick={() =>
+                        onHistory(accountPreview ? "" : selected.id)
+                      }
+                    >
+                      {historyDisabled
+                        ? "练习记录 · 未开放"
+                        : accountPreview
+                          ? "全部练习记录"
+                          : "练习记录"}
+                      <ArrowLeft size={14} className="rotate-180" />
+                    </Button>
+                  )}
+                </div>
+              </div>
               <h1 className="selected-course-title">{selected.name}</h1>
-            </div>
-            <div className="course-history-actions">
-              {learningOpen &&
-                privateCourses.some(
-                  (course) => course.courseId === selected.id,
-                ) && (
+              <nav className="course-tabs" aria-label="课程分区">
+                {[
+                  ["materials", "资料"],
+                  ["tasks", "任务"],
+                ].map(([ctab, label]) => (
                   <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() =>
-                      navigate({
-                        view: "monitor",
-                        course: selected.id,
-                        mid: "",
-                      })
-                    }
+                    key={ctab}
+                    disabled={ctab === "practice" && practiceDisabled}
+                    variant={location.ctab === ctab ? "default" : "outline"}
+                    aria-current={location.ctab === ctab ? "page" : undefined}
+                    onClick={() => navigate({ ctab })}
                   >
-                    <ControlIcon icon={ChartColumn} />
-                    查看本课程掌握情况
+                    <ControlIcon
+                      icon={ctab === "materials" ? FolderOpen : ListTodo}
+                    />
+                    {label}
+                    {ctab === "practice" && practiceDisabled ? " · 未开放" : ""}
                   </Button>
-                )}
-              {onHistory && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={historyDisabled}
-                  title={historyDisabled ? "多用户练习记录暂未开放" : undefined}
-                  onClick={() => onHistory(accountPreview ? "" : selected.id)}
-                >
-                  {historyDisabled
-                    ? "练习记录 · 未开放"
-                    : accountPreview
-                      ? "全部练习记录"
-                      : "练习记录"}
-                  <ArrowLeft size={14} className="rotate-180" />
-                </Button>
-              )}
-              {selected.notion && !accountPreview && (
-                <a
-                  className="notion-link"
-                  href={selected.notion}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  课程来源
-                  <ExternalLink size={15} />
-                </a>
-              )}
+                ))}
+              </nav>
             </div>
           </div>
-          <nav className="course-tabs" aria-label="课程分区">
-            {[
-              ["materials", "资料"],
-              ["tasks", "任务"],
-            ].map(([ctab, label]) => (
-              <Button
-                key={ctab}
-                disabled={ctab === "practice" && practiceDisabled}
-                variant={location.ctab === ctab ? "default" : "outline"}
-                aria-current={location.ctab === ctab ? "page" : undefined}
-                onClick={() => navigate({ ctab })}
-              >
-                <ControlIcon
-                  icon={ctab === "materials" ? FolderOpen : ListTodo}
-                />
-                {label}
-                {ctab === "practice" && practiceDisabled ? " · 未开放" : ""}
-              </Button>
-            ))}
-          </nav>
           {!["materials", "tasks"].includes(location.ctab) && (
             <div className="retired-feature-note" role="status">
               <p>
@@ -638,14 +644,16 @@ export function CoursesView({
             <div ref={onMaterialSlot} className="course-materials-slot" />
           )}
           {location.ctab === "materials" && !nativeMaterials && (
-            <>
+            <div className="course-files-sheet">
               {selected.files.length > 0 && (
-                <h3 className="legacy-files-heading">已有课程文件</h3>
+                <div className="course-files-sheet-header">
+                  <h3 className="legacy-files-heading">课程讲义与文件</h3>
+                  <span className="course-files-count">
+                    {filtered.length} / {selected.files.length} 份资料
+                  </span>
+                </div>
               )}
               <div className="files-toolbar" hidden={catalogOnly(selected.id)}>
-                <span>
-                  {filtered.length} / {selected.files.length} 份资料
-                </span>
                 <DebouncedSearchInput
                   aria-label="搜索文件名"
                   placeholder="搜索文件名关键词…"
@@ -688,30 +696,37 @@ export function CoursesView({
               </div>
               {filtered.length ? (
                 <div className="file-list">
-                  {paged.map((f) => (
-                    <button
-                      className="file-row"
-                      data-study-file={f.path}
-                      key={f.path}
-                      onClick={(event) => {
-                        if (!navigate({ file: f.path, page: 1 })) return;
-                        readerTrigger.current = event.currentTarget;
-                        if (f.path !== location.file) setContent({ path: "" });
-                      }}
-                    >
-                      <FileText size={19} />
-                      <div>
-                        <strong>{f.name}</strong>
-                        <span>
-                          {f.week} · {typeNames[studyFileType(f.name)]} ·{" "}
-                          {f.size < 1024
-                            ? `${f.size} B`
-                            : `${Math.round(f.size / 1024)} KB`}
+                  {paged.map((f) => {
+                    const ext = f.name.split(".").pop()?.toUpperCase() || "DOC";
+                    return (
+                      <button
+                        className="file-row"
+                        data-study-file={f.path}
+                        data-file-ext={ext}
+                        key={f.path}
+                        onClick={(event) => {
+                          if (!navigate({ file: f.path, page: 1 })) return;
+                          readerTrigger.current = event.currentTarget;
+                          if (f.path !== location.file)
+                            setContent({ path: "" });
+                        }}
+                      >
+                        <span className="file-ext-badge" aria-hidden="true">
+                          {ext.slice(0, 4)}
                         </span>
-                      </div>
-                      <span className="file-action">阅读</span>
-                    </button>
-                  ))}
+                        <div className="file-row-copy">
+                          <strong>{f.name}</strong>
+                          <span>
+                            {f.week} · {typeNames[studyFileType(f.name)]} ·{" "}
+                            {f.size < 1024
+                              ? `${f.size} B`
+                              : `${Math.round(f.size / 1024)} KB`}
+                          </span>
+                        </div>
+                        <span className="file-action">打开阅读 →</span>
+                      </button>
+                    );
+                  })}
                 </div>
               ) : (
                 <div className="empty-state">
@@ -754,7 +769,7 @@ export function CoursesView({
                 onPage={(fpage) => navigate({ fpage })}
                 label="课程资料分页"
               />
-            </>
+            </div>
           )}
         </section>
       ) : !nativeAccount ? (

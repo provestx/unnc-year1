@@ -3122,11 +3122,6 @@ function WorkbenchContent() {
                         onReport={(sid) => openGradingReport(sid)}
                       />
                     )}
-                  {view === "practice" && retiredPracticeEntry && (
-                    <p className="retired-feature-note" role="status">
-                      这个较早的练习链接已调整到当前回忆练习。请重新选择课程资料；以前的作答可在“练习记录”中只读查看。
-                    </p>
-                  )}
                   {stage2 && accountSession?.csrfToken && (
                     <HistoryWarmup
                       principal={stage2.principal}
@@ -3768,36 +3763,6 @@ function WorkbenchContent() {
                         )}
                       </div>
                     )}
-                  {view === "history" &&
-                    isAccountPreview &&
-                    location.hmode !== "understanding" && (
-                      <details
-                        open={
-                          showLegacyHistory ||
-                          location.hmode === "legacy" ||
-                          Boolean(location.hsid || location.hquestion)
-                        }
-                        onToggle={(event) =>
-                          setShowLegacyHistory(event.currentTarget.open)
-                        }
-                      >
-                        <DisclosureSummary className="legacy-history-fold">
-                          较早的作答记录（只读）
-                        </DisclosureSummary>
-                        {(showLegacyHistory ||
-                          location.hmode === "legacy" ||
-                          Boolean(location.hsid || location.hquestion)) && (
-                          <HistoryView
-                            data={data}
-                            location={location}
-                            navigate={navigate}
-                            onPractice={() => navigate({ view: "practice" })}
-                            learningOpen={learningOpen}
-                            onCourseBack={backToHistory}
-                          />
-                        )}
-                      </details>
-                    )}
                   {view === "history" && !isAccountPreview && (
                     <HistoryView
                       data={data}
@@ -3809,12 +3774,13 @@ function WorkbenchContent() {
                   )}
                   {view === "practice" && !isAccountPreview && (
                     <section className="retired-feature-note" role="status">
-                      <h2>使用账号内练习</h2>
+                      <h2>登录个人账号开启回忆练习</h2>
                       <p>
-                        较早的练习编辑器已停用。请登录个人账号，从课程资料开始练习；以前保存的作答仍可在记录中只读查看。
+                        请登录你的 UNNCStudy
+                        账号，从「课程与资料」中选择课件发起主动回忆与批改。
                       </p>
                       <a href="/auth/login?returnTo=%2Fpractice%2Frecall">
-                        登录并进入当前练习
+                        登录并进入回忆练习
                       </a>
                       <Button
                         variant="outline"
@@ -3831,7 +3797,7 @@ function WorkbenchContent() {
                         }
                       >
                         <ControlIcon icon={History} />
-                        查看已保存的作答
+                        查看练习记录
                       </Button>
                     </section>
                   )}
