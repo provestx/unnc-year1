@@ -131,7 +131,7 @@ import "./course-workspace.css";
 import "./practice-workspace.css";
 import "./today-workspace.css";
 import "./paper-workbench.css";
-import "./architectural-editorial.css";
+import "./warm-study-atelier.css";
 function LazyViewFallback() {
   return (
     <div

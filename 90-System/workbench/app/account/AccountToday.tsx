@@ -81,17 +81,60 @@ export function AccountToday({
     };
   }, [data.tasks, data.today, data.readAt, hasCalendar]);
 
+  const overdueCount = groups[0]?.items.length ?? 0;
+  const todayDueCount = groups[1]?.items.length ?? 0;
+  const courseCount = data.courses.length;
+
   return (
     <section className="today-workspace" aria-label="今日学习" hidden={hidden}>
+      {!calendar && (
+        <div className="today-desk-summary" aria-label="书桌概览">
+          <span className="today-desk-stat">
+            <strong>{courseCount}</strong> 门在修课程
+          </span>
+          <span className="today-desk-divider" aria-hidden="true">
+            ·
+          </span>
+          <span className="today-desk-stat">
+            <strong>{pending.length}</strong> 项待办任务
+          </span>
+          {overdueCount > 0 && (
+            <>
+              <span className="today-desk-divider" aria-hidden="true">
+                ·
+              </span>
+              <span className="today-desk-stat is-urgent">
+                <strong>{overdueCount}</strong> 项需优先处理
+              </span>
+            </>
+          )}
+          {overdueCount === 0 && todayDueCount > 0 && (
+            <>
+              <span className="today-desk-divider" aria-hidden="true">
+                ·
+              </span>
+              <span className="today-desk-stat is-today">
+                <strong>{todayDueCount}</strong> 项今日截止
+              </span>
+            </>
+          )}
+        </div>
+      )}
       {calendar}
       <section
         className="today-surface today-current-learning"
         aria-label="本次学习"
       >
-        <h2>本次学习</h2>
+        <div className="today-card-header">
+          <h2>本次学习</h2>
+          <span className="today-card-note">接着上次的进度继续</span>
+        </div>
         {continuation || (
           <div className="today-continuation">
             <p role="status">正在连接学习服务…</p>
+            <p className="today-continuation-hint">
+              你可以先从右侧查看待办安排，或前往「课程与资料」翻阅讲义。
+            </p>
           </div>
         )}
       </section>

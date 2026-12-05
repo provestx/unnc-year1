@@ -7,7 +7,10 @@ export function WorkbenchBrand() {
       <div className="workbench-brand-icon">
         <GraduationCap className="size-4" aria-hidden="true" />
       </div>
-      <span>UNNCStudy</span>
+      <div className="workbench-brand-copy">
+        <span className="workbench-brand-name">UNNCStudy</span>
+        <span className="workbench-brand-sub">个人学习书桌</span>
+      </div>
     </div>
   );
 }

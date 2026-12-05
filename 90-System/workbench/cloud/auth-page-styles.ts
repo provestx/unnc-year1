@@ -1,28 +1,29 @@
-// Server-rendered auth pages follow DESIGN.md (Nottingham Architectural Editorial).
+// Server-rendered auth pages follow DESIGN.md (Warm Study Atelier).
 // Auth pages do not load the client CSS bundle.
 export const authPageStyles = `
 :root {
-  --background: #f5f5f2;
-  --foreground: #111315;
-  --card: #ffffff;
-  --primary: #111315;
-  --primary-hover: #26292d;
-  --primary-foreground: #ffffff;
-  --accent: #0f4c3a;
-  --secondary: #f3f3ef;
-  --secondary-foreground: #111315;
-  --muted: #f3f3ef;
-  --muted-foreground: #525860;
-  --border: #e4e4de;
-  --input: #d4d4cc;
-  --ring: #0f4c3a;
+  --background: #f2ebe0;
+  --foreground: #241f1b;
+  --card: #fffdf9;
+  --primary: #b85032;
+  --primary-hover: #9c4026;
+  --primary-foreground: #fffdf9;
+  --accent: #245241;
+  --secondary: #f5efe4;
+  --secondary-foreground: #241f1b;
+  --muted: #f5efe4;
+  --muted-foreground: #6b6258;
+  --border: #e5ddd0;
+  --input: #d4c9b8;
+  --ring: #245241;
+  --serif: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", "Georgia", serif;
   font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
     "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
     "Noto Sans CJK SC", "Noto Sans SC", Arial, sans-serif;
   color: var(--foreground);
   background: var(--background);
   font-size: 16px;
-  line-height: 1.6;
+  line-height: 1.65;
 }
 * { box-sizing: border-box; }
 body {
@@ -36,12 +37,13 @@ body {
   align-items: center;
   gap: 10px;
   width: 100%;
-  padding: 14px clamp(20px, 4vw, 40px);
+  padding: 15px clamp(20px, 4vw, 40px);
   border-bottom: 1px solid var(--border);
   background: var(--card);
-  font-size: 16px;
+  font-family: var(--serif);
+  font-size: 18px;
   font-weight: 700;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
 }
 .site-header a {
   display: inline-flex;
@@ -54,12 +56,13 @@ body {
   content: "U";
   display: inline-grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 5px;
-  background: var(--foreground);
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: var(--accent);
   color: var(--primary-foreground);
-  font-size: 13px;
+  font-family: var(--serif);
+  font-size: 14px;
   font-weight: 700;
 }
 main {
@@ -67,27 +70,28 @@ main {
   overflow: hidden;
   width: min(440px, calc(100% - 32px));
   margin: clamp(36px, 8vh, 72px) auto;
-  padding: 32px 28px 26px;
+  padding: 34px 30px 26px;
   background: var(--card);
-  border: 1px solid var(--input);
-  border-radius: 8px;
-  box-shadow: 0 1px 2px rgba(17, 19, 21, 0.04);
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--primary);
+  border-radius: 12px;
+  box-shadow: 0 2px 6px rgba(36, 31, 27, 0.04), 0 14px 32px -16px rgba(36, 31, 27, 0.12);
 }
-h1 { margin: 0 0 18px; font-size: 22px; font-weight: 700; letter-spacing: -0.025em; line-height: 1.3; color: var(--foreground); }
+h1 { margin: 0 0 18px; font-family: var(--serif); font-size: 25px; font-weight: 700; letter-spacing: -0.015em; line-height: 1.3; color: var(--foreground); }
 p { margin: 0 0 16px; color: var(--muted-foreground); font-size: 14px; line-height: 1.65; }
 p[role="status"]:empty { display: none; }
 p[role="alert"] {
   padding: 10px 12px;
-  border: 1px solid #f0c9c8;
-  border-radius: 6px;
-  background: #fdf2f2;
-  color: #b92b27;
+  border: 1px solid #ecc6c2;
+  border-radius: 8px;
+  background: #fdf1f0;
+  color: #b5342a;
 }
-.notice { padding: 10px 12px; background: var(--muted); border: 1px solid var(--border); border-radius: 6px; font-size: 13px; }
+.notice { padding: 10px 12px; background: var(--muted); border: 1px solid var(--border); border-radius: 8px; font-size: 13px; }
 label { display: block; margin: 16px 0 6px; font-size: 13.5px; font-weight: 550; color: var(--foreground); }
 label > input { margin-top: 6px; }
 form > label:first-of-type { margin-top: 0; }
-input, button { width: 100%; min-height: 44px; padding: 10px 12px; border-radius: 6px; font: inherit; }
+input, button { width: 100%; min-height: 44px; padding: 10px 12px; border-radius: 8px; font: inherit; }
 input {
   min-width: 0;
   border: 1px solid var(--input);
@@ -95,11 +99,11 @@ input {
   background: var(--card);
   transition: border-color 140ms ease, box-shadow 140ms ease;
 }
-input:hover { border-color: #9fa3aa; }
+input:hover { border-color: #b5a894; }
 input:focus-visible {
   outline: none;
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px rgba(15, 76, 58, 0.14);
+  box-shadow: 0 0 0 2.5px rgba(36, 82, 65, 0.14);
 }
 button:focus-visible, a:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 4px; }
 button {
@@ -108,9 +112,10 @@ button {
   background: var(--primary);
   color: var(--primary-foreground);
   cursor: pointer;
-  font-size: 14px;
+  font-size: 14.5px;
   font-weight: 600;
   line-height: 1.5;
+  box-shadow: 0 2px 6px rgba(184, 80, 50, 0.2);
   transition: background-color 140ms ease, border-color 140ms ease;
 }
 button:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); }
@@ -119,10 +124,11 @@ button[value="issue"] {
   background: var(--secondary);
   color: var(--foreground);
   border-color: var(--input);
+  box-shadow: none;
 }
 button[value="issue"]:hover:not(:disabled) {
-  background: #eaeae4;
-  border-color: #b8b8ae;
+  background: #ece3d4;
+  border-color: #b5a894;
 }
 button:not(:disabled):active, button[data-action-pressed="true"]:not(:disabled) {
   background-image: linear-gradient(color-mix(in srgb, currentColor 10%, transparent), color-mix(in srgb, currentColor 10%, transparent));

@@ -89,6 +89,22 @@ function readServerClock(): number | null {
   return null;
 }
 
+const WEEKDAYS = [
+  "星期日",
+  "星期一",
+  "星期二",
+  "星期三",
+  "星期四",
+  "星期五",
+  "星期六",
+];
+
+function formatHumanDate(timestamp: number | null): string {
+  if (timestamp == null) return "";
+  const date = new Date(timestamp);
+  return `${date.getMonth() + 1} 月 ${date.getDate()} 日 · ${WEEKDAYS[date.getDay()]}`;
+}
+
 export function TodayGreetingTitle({
   identity,
 }: {
@@ -103,9 +119,17 @@ export function TodayGreetingTitle({
   const userKey = typeof identity?.id === "string" ? identity.id : "";
   const text =
     now == null ? "\u00a0" : greetingForLocalTime(new Date(now), name, userKey);
+  const dateStamp = formatHumanDate(now);
   return (
-    <h1 data-today-greeting="" title={text.trim() || undefined}>
-      {text}
-    </h1>
+    <div className="today-masthead">
+      {dateStamp && (
+        <span className="today-date-stamp" aria-label={`今天是 ${dateStamp}`}>
+          {dateStamp}
+        </span>
+      )}
+      <h1 data-today-greeting="" title={text.trim() || undefined}>
+        {text}
+      </h1>
+    </div>
   );
 }

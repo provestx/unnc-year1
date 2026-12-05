@@ -12,6 +12,21 @@ type CourseOption = {
   semester?: string;
 };
 
+function spineToneFor(id: string): string {
+  let hash = 0;
+  for (let i = 0; i < id.length; i++) {
+    hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
+  }
+  return String(hash % 5);
+}
+
+function formatSemesterLabel(semester?: string): string {
+  const value = semester?.trim();
+  if (!value) return "";
+  if (/^\d+$/.test(value)) return `第 ${value} 学期`;
+  return value;
+}
+
 export function CoursePicker({
   courses,
   selectedId,
@@ -51,11 +66,13 @@ export function CoursePicker({
       {courses.map((course) => {
         const active = course.id === selectedId;
         const code = course.code?.trim();
+        const semesterLabel = formatSemesterLabel(course.semester);
         return (
           <button
             type="button"
             key={course.id}
             data-course-id={course.id}
+            data-spine-tone={spineToneFor(course.id)}
             className="course-card course-picker-card"
             aria-pressed={active}
             onClick={() => {
@@ -63,32 +80,37 @@ export function CoursePicker({
                 disclosure.current.open = false;
             }}
           >
-            <span className="course-picker-card-top">
-              <span className="course-picker-icon" aria-hidden="true">
-                <BookOpen size={21} strokeWidth={1.7} />
-              </span>
-              {active && (
-                <span className="course-picker-selected">
-                  <Check size={14} aria-hidden="true" />
-                  已选择
+            <span className="course-folio-spine" aria-hidden="true" />
+            <span className="course-folio-body">
+              <span className="course-picker-card-top">
+                <span className="course-picker-icon" aria-hidden="true">
+                  <BookOpen size={19} strokeWidth={1.7} />
                 </span>
+                {code &&
+                  code.toLowerCase() !== course.name.trim().toLowerCase() && (
+                    <span className="course-picker-code">{code}</span>
+                  )}
+                {active && (
+                  <span className="course-picker-selected">
+                    <Check size={14} aria-hidden="true" />
+                    当前课程
+                  </span>
+                )}
+              </span>
+              <span
+                className="course-picker-card-title"
+                role="heading"
+                aria-level={2}
+              >
+                {course.name}
+              </span>
+              {semesterLabel && (
+                <span className="course-picker-semester">{semesterLabel}</span>
               )}
-            </span>
-            <span
-              className="course-picker-card-title"
-              role="heading"
-              aria-level={2}
-            >
-              {course.name}
-            </span>
-            {code &&
-              code.toLowerCase() !== course.name.trim().toLowerCase() && (
-                <span className="course-picker-code">课程代码 {code}</span>
-              )}
-            {course.semester && <span>{course.semester}</span>}
-            <span className="course-picker-action">
-              {active ? "当前课程" : "进入课程"}
-              <ArrowUpRight size={17} aria-hidden="true" />
+              <span className="course-picker-action">
+                {active ? "正在浏览" : "翻开课程资料"}
+                <ArrowUpRight size={16} aria-hidden="true" />
+              </span>
             </span>
           </button>
         );
