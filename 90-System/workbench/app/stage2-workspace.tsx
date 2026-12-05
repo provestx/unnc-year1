@@ -505,7 +505,9 @@ function WorkspaceSession({
     return searchTerms.every((term) => names.includes(term));
   });
   const rankedPracticeMaterials = rankPracticeMaterials(
-    matchingPracticeMaterials,
+    practiceMode === "drill"
+      ? matchingPracticeMaterials.filter((item) => item.sourceReady !== "none")
+      : matchingPracticeMaterials,
     practiceMode === "drill" ? "drill" : "recall",
   );
   const preferredMaterial = preferredPracticeMaterial(
@@ -1716,6 +1718,11 @@ function WorkspaceSession({
               )}
             {practiceMode === "recall" && (
               <Button
+                variant={
+                  preferredMaterial && onPractice && !previewVersion
+                    ? "outline"
+                    : "default"
+                }
                 data-first-practice="choose-course-material"
                 onClick={() =>
                   onCourseMaterials?.(resolvedPracticeCourse ?? undefined)
@@ -1723,12 +1730,6 @@ function WorkspaceSession({
               >
                 <ControlIcon icon={FolderOpen} />
                 选择课程资料
-              </Button>
-            )}
-            {practiceMode === "recall" && onPracticeHistory && (
-              <Button variant="outline" onClick={onPracticeHistory}>
-                <ControlIcon icon={History} />
-                练习记录
               </Button>
             )}
             {(practiceMode === "recall" ? recallTarget : drillTarget) && (

@@ -100,15 +100,15 @@
 }
 
 .account-status-metrics > div + div {
-  border: 0;
-  background: transparent;
-  padding-inline: 8px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
 }
 .account-status-metrics > div + div p[role="status"] {
   margin-top: 10px;
   color: var(--foreground);
   font-size: 16px;
-  font-weight: 500;
+  font-weight: 550;
 }
 .account-status-details {
   margin-top: 20px;

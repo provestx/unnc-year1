@@ -7,11 +7,43 @@
   color: var(--foreground, #273138);
   overflow-wrap: anywhere;
 }
-.grading-report-page .report-question .report-section > :not(h4),
-.grading-report-page .report-question .report-prompt,
+.grading-report-page
+  .report-question
+  .report-section
+  > :not(h4):not(.report-tech-details),
 .grading-report-page .report-question p,
 .grading-report-page .report-question li {
   max-width: 68ch;
+}
+.grading-report-page .report-question .report-prompt {
+  width: 100%;
+  max-width: none;
+  border-radius: 10px;
+}
+.grading-report-page .report-tech-details {
+  margin-top: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--muted, #f8fafc);
+}
+.grading-report-page .report-tech-details > summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--muted-foreground);
+}
+.grading-report-page .report-tech-details pre {
+  margin: 12px 0 0;
+  padding: 12px;
+  overflow-x: auto;
+  border-radius: 8px;
+  background: var(--card, #fff);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .grading-report-page .report-status code {
   overflow-wrap: anywhere;
@@ -119,11 +151,12 @@
 .report-read-error {
   position: relative;
   margin: 20px 0;
-  padding: 18px 20px;
-  border: 1px solid var(--border, #e3e1d9);
-  border-left: 3px solid var(--primary, #30529c);
-  border-radius: 4px 10px 10px 4px;
+  padding: 20px 22px;
+  border: 1px solid var(--ai-border, var(--border, #e2e8f0));
+  border-left: 3px solid var(--primary, #1e3a8a);
+  border-radius: 6px 12px 12px 6px;
   background: var(--card, #fff);
+  box-shadow: var(--shadow-card);
 }
 .grading-report-page .report-status {
   display: block;
@@ -195,17 +228,20 @@
   min-width: 0;
   margin: 22px 0;
   padding: 28px;
-  border: 1px solid var(--border, #e3e1d9);
-  border-radius: 12px;
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 14px;
   background: var(--card, #fff);
+  box-shadow: var(--shadow-card);
 }
 .report-question {
   scroll-margin-top: 24px;
 }
 .grading-report-page .report-question-heading {
   margin-bottom: 6px;
-  font-family: var(--font-study-serif, ui-serif, serif);
-  font-size: 1.5rem;
+  font-family: var(--font-study-sans);
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }
 .report-question .report-answer-time {
   margin-bottom: 24px;
@@ -215,13 +251,13 @@
   min-width: 0;
   margin-top: 24px;
   padding-top: 22px;
-  border-top: 1px solid var(--border, #e3e1d9);
+  border-top: 1px solid var(--border, #e2e8f0);
 }
 .report-question .report-prompt {
   padding: 18px 20px;
-  border: 0;
-  border-left: 3px solid var(--primary, #30529c);
-  background: var(--background, #f7f5ef);
+  border: 1px solid var(--border, #e2e8f0);
+  border-left: 3px solid var(--primary, #1e3a8a);
+  background: var(--background, #f8fafc);
 }
 .report-prompt > p {
   font-size: 16px;

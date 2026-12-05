@@ -240,7 +240,7 @@ const nav = [
   { id: "courses", label: "课程与资料", icon: BookOpen },
   { id: "practice", label: "回忆练习", icon: Brain },
   { id: "history", label: "练习记录", icon: History },
-  { id: "sync", label: "我的状态", icon: Link2 },
+  { id: "sync", label: "我的状态与设置", icon: Link2 },
 ];
 const secondaryPages = [
   { id: "monitor", label: "掌握情况" },
@@ -925,6 +925,22 @@ function WorkbenchContent() {
     );
   const view = location.view,
     practiceMode = location.mode as RecallMode;
+  useEffect(() => {
+    const pageTitleMap: Record<string, string> = {
+      today: "今天",
+      tasks: "任务中心",
+      courses: "课程与资料",
+      processing: "处理队列",
+      monitor: "掌握情况",
+      practice: practiceMode === "drill" ? "精细追问" : "回忆练习",
+      report: "批改报告",
+      history: "练习记录",
+      sync: "我的状态与设置",
+      admin: "网站管理",
+    };
+    const label = pageTitleMap[view];
+    document.title = label ? `${label} · UNNCStudy` : "UNNCStudy";
+  }, [view, practiceMode]);
   const visibleLocation = useRef(location);
   useLayoutEffect(() => {
     visibleLocation.current = location;
@@ -2787,7 +2803,7 @@ function WorkbenchContent() {
                   <div
                     className={`page-heading${view === "today" ? " today-heading" : ""}`}
                     hidden={
-                      (view === "tasks" && !!location.troute) ||
+                      view === "tasks" ||
                       view === "report" ||
                       (view === "courses" && Boolean(location.course)) ||
                       (view === "monitor" &&
@@ -2861,7 +2877,7 @@ function WorkbenchContent() {
                       ) : (
                         <h1>
                           {view === "sync" && isAccountPreview
-                            ? "我的状态"
+                            ? "我的状态与设置"
                             : [...nav, ...secondaryPages, adminPage].find(
                                 (n) => n.id === view,
                               )?.label}

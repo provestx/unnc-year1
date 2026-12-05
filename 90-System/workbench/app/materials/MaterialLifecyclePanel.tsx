@@ -7,7 +7,14 @@ import {
   useRef,
   useState,
 } from "react";
-import { ArrowLeft, ArrowRight, FileText, Lock, RefreshCw, RotateCcw } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  FileText,
+  Lock,
+  RefreshCw,
+  RotateCcw,
+} from "lucide-react";
 import { ControlIcon } from "../../components/control-icon";
 import { Button } from "../../components/ui/button";
 import { ActionPendingLabel } from "../../components/action-control";
@@ -572,9 +579,7 @@ function BoundMaterialLifecyclePanel({
       {notice && <p role="status">{notice}</p>}
       {pending && (
         <div>
-          <p>
-            恢复失败，请刷新页面后重试。
-          </p>
+          <p>恢复失败，请刷新页面后重试。</p>
           <button type="button" disabled={busy} onClick={() => void change()}>
             <ControlIcon icon={RefreshCw} />
             继续核对原材料操作
@@ -743,8 +748,16 @@ function BoundMaterialLifecyclePanel({
                   const material = pagedTrash.find(
                     (item) => item.materialVersionId === row.materialVersionId,
                   )!;
+                  const retentionExpired =
+                    !material.canRestore ||
+                    (Boolean(material.retentionUntil) &&
+                      Number.isFinite(Date.parse(material.retentionUntil!)) &&
+                      Date.now() >= Date.parse(material.retentionUntil!));
                   return (
-                    <div className="material-trash-card">
+                    <div
+                      className="material-trash-card"
+                      data-expired={retentionExpired ? "true" : undefined}
+                    >
                       <div className="material-trash-header">
                         <div className="material-trash-info">
                           <h4 className="material-trash-name">
@@ -763,7 +776,10 @@ function BoundMaterialLifecyclePanel({
                             {new Date(material.retentionUntil!).toLocaleString(
                               "zh-CN",
                             )}
-                            。保留期内可恢复到本人资料。
+                            。
+                            {retentionExpired
+                              ? "已超过 30 天保留期，无法恢复。"
+                              : "保留期内可恢复到本人资料。"}
                           </p>
                         </div>
                         <div className="material-trash-actions">
@@ -778,7 +794,8 @@ function BoundMaterialLifecyclePanel({
                             onChanged={(view) =>
                               setTrash((items) =>
                                 items.map((item) =>
-                                  item.materialVersionId === view.materialVersionId
+                                  item.materialVersionId ===
+                                  view.materialVersionId
                                     ? { ...item, displayName: view.displayName }
                                     : item,
                                 ),
@@ -792,18 +809,20 @@ function BoundMaterialLifecyclePanel({
                               locked ||
                               batchBusy ||
                               needsReconciliation(material.materialVersionId) ||
-                              !material.canRestore
+                              retentionExpired
+                            }
+                            title={
+                              retentionExpired
+                                ? "已超过 30 天保留期，无法恢复"
+                                : undefined
                             }
                             onClick={() => void change("restore", material)}
                           >
                             <ControlIcon icon={RotateCcw} />
-                            恢复到本人资料
+                            {retentionExpired ? "保留期已过" : "恢复到本人资料"}
                           </button>
                         </div>
                       </div>
-                      {!material.canRestore && (
-                        <p role="alert">恢复失败，请刷新页面后重试。</p>
-                      )}
                     </div>
                   );
                 }}

@@ -63,5 +63,5 @@ test("understanding keeps one fragment-scope sentence beside the selector", () =
   assert.doesNotMatch(understanding, /本次使用上方当前资料片段/);
   assert.doesNotMatch(understanding, /以下内容可能不覆盖整份资料/);
   assert.match(understanding, /讲解和检查各占用一次练习额度/);
-  assert.match(understanding, /<ModelProviderName \/>/);
+  assert.match(understanding, /内容交给 AI 服务/);
 });

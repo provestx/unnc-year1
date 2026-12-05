@@ -17,7 +17,7 @@ const itemKeys = [
   "understanding",
 ] as const;
 
-export function unwrapJsonStringLayers(raw: string, maxLayers = 2): string {
+export function unwrapJsonStringLayers(raw: string, maxLayers = 4): string {
   let text = raw.replace(/^\uFEFF/u, "").trim();
   for (let i = 0; i < maxLayers; i++) {
     if (text[0] !== '"') return text;

@@ -232,12 +232,15 @@
   .account-logout {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
+  width: 100%;
   gap: 8px;
   min-height: 38px;
   margin-inline: 0;
   padding: 8px 12px;
   border-radius: 8px;
   font-size: 13px;
+  text-align: left;
   color: var(--muted-foreground);
   transition:
     background-color 140ms ease,
@@ -649,7 +652,8 @@
     height: 52px;
     padding: 0 8px;
     border-bottom: 1px solid var(--border);
-    background: var(--background);
+    background: rgba(248, 250, 252, 0.92);
+    backdrop-filter: blur(12px);
   }
   .paper-workbench .workbench-nav-toggle {
     display: inline-flex;
@@ -666,9 +670,10 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-family: var(--font-study-serif);
-    font-size: 18px;
-    font-weight: 600;
+    font-family: var(--font-study-sans);
+    font-size: 17px;
+    font-weight: 650;
+    letter-spacing: -0.015em;
   }
 }
 :is(.paper-workbench, [data-sidebar="sidebar"][data-mobile="true"])
@@ -712,6 +717,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 6px;
   min-height: 44px;
   padding: 8px 14px;
   border: 1px solid var(--academic-primary, #1e3a8a);
@@ -721,6 +727,12 @@
   font-size: var(--ui-button-size, 13px);
   font-weight: 600;
   text-decoration: none;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease;
+}
+.settings-text-button:hover {
+  background: var(--accent, #eff6ff);
 }
 .legacy-history-fold {
   display: inline-block;

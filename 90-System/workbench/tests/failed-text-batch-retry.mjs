@@ -429,6 +429,13 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(f.api.safeQuoteValidationStage("not-a-stage"), null);
     assert.equal(f.api.safeQuoteAttemptId("not-uuid"), null);
     assert.equal(f.api.failedTextBatchRetryVisible({ state: "failed" }), true);
+    assert.equal(
+      f.api.failedTextBatchRetryVisible({
+        state: "failed",
+        errorCode: "RECLAIMED",
+      }),
+      false,
+    );
     assert.equal(f.api.failedTextBatchRetryVisible({ state: "paused" }), false);
     assert.equal(
       f.api.failedTextBatchRetryCopy(null).title,

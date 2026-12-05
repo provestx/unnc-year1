@@ -1,6 +1,5 @@
 "use client";
 import { DisclosureSummary } from "../../components/disclosure-summary";
-import { ModelProviderName } from "../../components/model-provider-name";
 import {
   useEffect,
   useLayoutEffect,
@@ -126,7 +125,11 @@ const splitUnderstandingSentences = (text: string): UnderstandingSentence[] => {
         index - subStart >= 80
       ) {
         const end = index + 1;
-        sentences.push({ text: text.slice(subStart, end), start: subStart, end });
+        sentences.push({
+          text: text.slice(subStart, end),
+          start: subStart,
+          end,
+        });
         subStart = end;
       }
     }
@@ -144,10 +147,7 @@ const splitUnderstandingSentences = (text: string): UnderstandingSentence[] => {
 // in plain language. Raw job states (queued/running/validated/unknown and
 // delivery flags) are never rendered; see progressTitle/progressPhaseKey.
 type ProgressPhase =
-  | "submitting-question"
-  | "generating"
-  | "grading"
-  | "submitting-check";
+  "submitting-question" | "generating" | "grading" | "submitting-check";
 
 type SourceAnchor = {
   questionId: string;
@@ -522,7 +522,13 @@ function BoundUnderstanding({
             sourceUnit: draft.sourceUnit,
             sourceText: draft.sourceText,
           };
-      patch = { ...patch, questionId, sourceSetId, sourceSetRevision, ...anchor };
+      patch = {
+        ...patch,
+        questionId,
+        sourceSetId,
+        sourceSetRevision,
+        ...anchor,
+      };
       checkDrafts.set(
         questionKey,
         JSON.stringify([
@@ -665,11 +671,13 @@ function BoundUnderstanding({
         const pointer = draft.sessionId ?? scope.session?.sessionId;
         const hasUncommittedLocalDraft = Boolean(
           checkDrafts.entries.get(questionKey) &&
-            checkDrafts.entries.get(questionKey)!.text !==
-              checkDrafts.entries.get(questionKey)!.saved,
+          checkDrafts.entries.get(questionKey)!.text !==
+            checkDrafts.entries.get(questionKey)!.saved,
         );
         const history =
-          pointer || (hasUncommittedLocalDraft && (draft.newQuestion || draft.question.trim() || draft.excerpt))
+          pointer ||
+          (hasUncommittedLocalDraft &&
+            (draft.newQuestion || draft.question.trim() || draft.excerpt))
             ? null
             : await readClient.history(true);
         const id =
@@ -1045,36 +1053,54 @@ function BoundUnderstanding({
       let value = session;
       if (!value) {
         const question = draft.question.trim() || "请解释我选中的这段资料。";
-        value = await perform(current, "open", {
-          mode: "understanding",
-          source: {
-            materialVersionId,
-            setId: initial!.setId,
-            setRevision: initial!.revision,
-            questionIds: [sourceQuestion!.questionId],
+        value = await perform(
+          current,
+          "open",
+          {
+            mode: "understanding",
+            source: {
+              materialVersionId,
+              setId: initial!.setId,
+              setRevision: initial!.revision,
+              questionIds: [sourceQuestion!.questionId],
+            },
+            understanding: {
+              question,
+              ...(draft.excerpt
+                ? { excerpt: normalizeUnderstandingWhitespace(draft.excerpt) }
+                : {}),
+            },
           },
-          understanding: {
-            question,
-            ...(draft.excerpt
-              ? { excerpt: normalizeUnderstandingWhitespace(draft.excerpt) }
-              : {}),
-          },
-        }, undefined, "submitting-question");
+          undefined,
+          "submitting-question",
+        );
         if (!selectionIsCurrent()) return;
       }
       if (!value.answers.length)
-        value = await perform(current, "answer", {
-          sessionId: value.sessionId,
-          expectedRevision: value.revision,
-          questionId: value.source.questions[0].questionId,
-          answer: value.understanding!.question,
-        }, undefined, "generating");
+        value = await perform(
+          current,
+          "answer",
+          {
+            sessionId: value.sessionId,
+            expectedRevision: value.revision,
+            questionId: value.source.questions[0].questionId,
+            answer: value.understanding!.question,
+          },
+          undefined,
+          "generating",
+        );
       if (!selectionIsCurrent()) return;
       if (value.answers.at(-1)?.grade || value.job?.state === "unknown") return;
-      await perform(current, "grade", {
-        sessionId: value.sessionId,
-        expectedRevision: value.revision,
-      }, undefined, "grading");
+      await perform(
+        current,
+        "grade",
+        {
+          sessionId: value.sessionId,
+          expectedRevision: value.revision,
+        },
+        undefined,
+        "grading",
+      );
     });
   const submitFollowup = () =>
     run(async (current) => {
@@ -1123,36 +1149,60 @@ function BoundUnderstanding({
       if (!followupIsCurrent()) return;
       if (!checkDrafts.clearIfRevision(followupKey, submittedFollowup.revision))
         return;
-      value = await perform(current, "answer", {
-        sessionId: value.sessionId,
-        expectedRevision: value.revision,
-        questionId: value.source.questions[0].questionId,
-        answer: value.understanding!.question,
-      }, undefined, "generating");
+      value = await perform(
+        current,
+        "answer",
+        {
+          sessionId: value.sessionId,
+          expectedRevision: value.revision,
+          questionId: value.source.questions[0].questionId,
+          answer: value.understanding!.question,
+        },
+        undefined,
+        "generating",
+      );
       if (!selectionIsCurrent()) return;
-      await perform(current, "grade", {
-        sessionId: value.sessionId,
-        expectedRevision: value.revision,
-      }, undefined, "grading");
+      await perform(
+        current,
+        "grade",
+        {
+          sessionId: value.sessionId,
+          expectedRevision: value.revision,
+        },
+        undefined,
+        "grading",
+      );
     });
   const submitCheck = () =>
     run(async (current) => {
       if (!session || !answer.trim()) return;
       let value = session;
       if (value.answers.at(-1)?.text !== answer || value.answers.at(-1)?.grade)
-        value = await perform(current, "answer", {
-          sessionId: value.sessionId,
-          expectedRevision: value.revision,
-          questionId: value.source.questions[0].questionId,
-          answer,
-        }, undefined, "submitting-check");
+        value = await perform(
+          current,
+          "answer",
+          {
+            sessionId: value.sessionId,
+            expectedRevision: value.revision,
+            questionId: value.source.questions[0].questionId,
+            answer,
+          },
+          undefined,
+          "submitting-check",
+        );
       if (value.answers.at(-1)?.text === answer)
         checkDrafts.confirm(checkKey, answer);
       if (!selectionIsCurrent()) return;
-      await perform(current, "grade", {
-        sessionId: value.sessionId,
-        expectedRevision: value.revision,
-      }, undefined, "grading");
+      await perform(
+        current,
+        "grade",
+        {
+          sessionId: value.sessionId,
+          expectedRevision: value.revision,
+        },
+        undefined,
+        "grading",
+      );
     });
   const refresh = () =>
     run(async (current) => {
@@ -1462,9 +1512,7 @@ function BoundUnderstanding({
           )}
           {!readBlocked && (
             <p className="understanding-muted">
-              内容交给
-              <ModelProviderName />
-              ；讲解和检查各占用一次练习额度。
+              内容交给 AI 服务；讲解和检查各占用一次练习额度。
             </p>
           )}
           {lockReason && (
@@ -1624,8 +1672,9 @@ function BoundUnderstanding({
                           (item) => offset >= item.start && offset < item.end,
                         ) ?? sentences[sentences.length - 1];
                       if (!sentence) return;
-                      const excerpt =
-                        normalizeUnderstandingWhitespace(sentence.text);
+                      const excerpt = normalizeUnderstandingWhitespace(
+                        sentence.text,
+                      );
                       if (excerpt) setField({ excerpt });
                     }}
                     onTouchEnd={(event) => {
@@ -1803,7 +1852,8 @@ function BoundUnderstanding({
                   </p>
                 )}
               <p className="understanding-muted">
-                本次讲解占 1 次练习额度；随后做理解检查再占 1 次。每次追问另占 1 次。
+                本次讲解占 1 次练习额度；随后做理解检查再占 1 次。每次追问另占 1
+                次。
               </p>
             </>
           )}
@@ -1955,9 +2005,7 @@ function BoundUnderstanding({
                 <ControlIcon icon={Save} />
                 保存并检查我的理解
               </Button>
-              <p className="understanding-muted">
-                提交检查占 1 次练习额度。
-              </p>
+              <p className="understanding-muted">提交检查占 1 次练习额度。</p>
               {checkAnswers.length > 0 && (
                 <div aria-label="辅助检查记录">
                   <h4>辅助检查记录</h4>

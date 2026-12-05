@@ -16,6 +16,12 @@ import {
 } from "../../lib/learning/client";
 import type { LearningSession } from "../../lib/learning/domain";
 import { learningHistoryStatusLabels } from "../../lib/learning/history-status";
+
+const understandingHistoryStatusLabels: Record<string, string> = {
+  ...learningHistoryStatusLabels,
+  graded: "已生成讲解",
+  failed: "讲解失败",
+};
 import { uuid, type TrustedPrincipal } from "../../lib/stage2-contracts";
 import "./understanding-records.css";
 import { unpackUnderstandingFollowup } from "../../lib/learning/understanding";
@@ -257,7 +263,8 @@ function OwnedRecords({
                 ·{" "}
                 <span className="understanding-record-status">
                   {entry.summary?.status
-                    ? learningHistoryStatusLabels[entry.summary.status]
+                    ? (understandingHistoryStatusLabels[entry.summary.status] ??
+                      learningHistoryStatusLabels[entry.summary.status])
                     : "状态待核对"}
                 </span>
                 {entry.state === "archived" ? " · 已归档" : ""}

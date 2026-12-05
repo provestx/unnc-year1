@@ -132,7 +132,11 @@ export function safeQuoteAttemptId(value: unknown): string | null {
     : null;
 }
 
-export function failedTextBatchRetryVisible(item: { state: string }): boolean {
+export function failedTextBatchRetryVisible(item: {
+  state: string;
+  errorCode?: string | null;
+}): boolean {
+  if (item.state === "failed" && item.errorCode === "RECLAIMED") return false;
   return item.state === "failed" || item.state === "unknown";
 }
 

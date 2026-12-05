@@ -13,16 +13,36 @@
   gap: 8px;
   font-size: 13px;
   color: var(--muted-foreground);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.monitor-scope > span {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .monitor-scope select {
-  height: 32px;
+  height: 36px;
+  min-width: 0;
+  max-width: 100%;
   padding: 0 10px;
-  border-radius: 6px;
+  border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--card);
   color: var(--foreground);
   font-size: 13px;
+}
+
+@media (max-width: 480px) {
+  .monitor-scope {
+    width: 100%;
+    flex-wrap: nowrap;
+  }
+  .monitor-scope select {
+    flex: 1 1 auto;
+    width: 100%;
+  }
 }
 
 .mastery-overview {
@@ -48,7 +68,10 @@
   background: color-mix(in srgb, var(--muted) 45%, var(--card));
   text-align: left;
   border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
-  transition: all 0.16s ease;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    transform 160ms var(--ease-out-expo, cubic-bezier(0.22, 1, 0.36, 1));
 }
 
 .mastery-overview .mastery-stat-item:hover {

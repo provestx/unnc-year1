@@ -1019,7 +1019,7 @@ test(
     assert.equal(latest.revision, epoch.material.revision);
     assert.equal(await restore(view.page).isDisabled(), true);
     await panel(view.page)
-      .getByText("恢复失败，请刷新页面后重试。", { exact: true })
+      .getByText(/已超过 30 天保留期，无法恢复/)
       .waitFor();
     assert.equal(writes(view).length, 2);
     await noRejectedCommit(view, rejected);

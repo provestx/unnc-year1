@@ -52,7 +52,7 @@ export function TaskPracticeSource({
             <span>{material.filename} · 来源不可用</span>
           ) : (
             <>
-              {material.originalId && (
+              {material.originalId ? (
                 <a
                   href={
                     "/api/local/v2/materials/original?originalId=" +
@@ -66,7 +66,7 @@ export function TaskPracticeSource({
                 >
                   打开原资料：{material.filename}
                 </a>
-              )}{" "}
+              ) : null}{" "}
               {material.courseId && (
                 <a
                   href={locationHref({
@@ -95,7 +95,7 @@ export function TaskPracticeSource({
                       : undefined
                   }
                 >
-                  {material.filename}
+                  {material.originalId ? "在课程中查看" : material.filename}
                 </a>
               )}
               {material.pages.length > 0 && (

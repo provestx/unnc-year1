@@ -547,6 +547,7 @@ body:has(> [data-followup-focus="true"])
 .native-followup .followup-next-link {
   display: inline-flex;
   align-items: center;
+  gap: 6px;
   min-height: 44px;
   max-width: 100%;
   padding: 10px 14px;

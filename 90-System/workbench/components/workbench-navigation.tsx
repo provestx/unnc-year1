@@ -68,8 +68,8 @@ export function WorkbenchNavigation({
                 isActive={
                   n.id === "courses"
                     ? ["courses", "monitor", "processing"].includes(view)
-                    : n.id === "practice"
-                      ? ["practice", "report"].includes(view)
+                    : n.id === "history"
+                      ? ["history", "report"].includes(view)
                       : view === n.id
                 }
                 className="nav-item"

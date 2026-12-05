@@ -25,15 +25,18 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
   min-height: 32px;
   height: 32px;
-  padding: 0 10px;
+  padding: 0 9px;
   white-space: nowrap;
   font-size: 13px;
   font-weight: 500;
   border-radius: 6px;
-  transition: all 0.15s ease-in-out;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease;
 }
 .task-card-actions button svg,
 .task-card-actions [data-slot="button"] svg {
@@ -191,7 +194,17 @@
   padding: 12px;
 }
 .task-board .task-card-actions {
+  display: flex;
+  flex-wrap: nowrap;
   gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.task-board .task-card-actions button,
+.task-board .task-card-actions [data-slot="button"] {
+  padding: 0 6px;
+  gap: 3px;
+  font-size: 12px;
 }
 .task-group-heading {
   display: flex;
@@ -344,6 +357,15 @@
   }
   .task-card-actions {
     gap: 4px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .task-card-actions button,
+  .task-card-actions [data-slot="button"] {
+    padding: 0 7px;
+    gap: 4px;
+    font-size: 12px;
   }
   .task-view-switch {
     width: 100%;
@@ -371,10 +393,37 @@
   min-width: 0;
 }
 .task-calendar .calendar-day {
-  border: 1px solid var(--border, #dbe3df);
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 8px;
   padding: 6px;
+  background: var(--card, #fff);
   font-size: 12px;
   line-height: 1.3;
+}
+.task-calendar .calendar-day-today {
+  border-color: var(--academic-interactive, #2563eb);
+  background: color-mix(in srgb, var(--accent, #eff6ff) 70%, var(--card, #fff));
+  box-shadow: inset 0 0 0 1px
+    color-mix(in srgb, var(--academic-interactive, #2563eb) 25%, transparent);
+}
+.task-calendar .calendar-day-number {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.task-calendar .calendar-today-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 9999px;
+  background: var(--primary, #1e3a8a);
+  color: var(--primary-foreground, #fff);
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
 }
 .task-calendar .calendar-day button {
   display: block;
@@ -543,10 +592,22 @@
 }
 
 .tasks-view > .section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
   margin-bottom: 16px;
 }
 .tasks-view > .section-heading > .task-card-actions {
   margin-left: auto;
+}
+.tasks-view > .section-heading h1 {
+  margin: 0;
+  font-size: clamp(24px, 3vw, 30px);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.25;
 }
 .tasks-view > .section-heading h2 {
   margin: 0;

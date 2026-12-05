@@ -60,6 +60,25 @@ import "./grading-report.css";
 import { reportProgress } from "../../lib/learning/report-progress";
 import { confirmPracticeArchive, usePracticeArchive } from "./practice-archive";
 
+import { unwrapJsonStringLayers } from "../../lib/learning/decode-grade-json";
+
+function formatTechnicalDetail(raw: string): string {
+  const unwrapped = unwrapJsonStringLayers(raw, 4);
+  try {
+    const parsed: unknown = JSON.parse(unwrapped);
+    if (typeof parsed === "string") {
+      try {
+        return JSON.stringify(JSON.parse(parsed), null, 2);
+      } catch {
+        return parsed;
+      }
+    }
+    return JSON.stringify(parsed, null, 2);
+  } catch {
+    return unwrapped;
+  }
+}
+
 const verdict = { correct: "正确", partial: "部分正确", incorrect: "需要修正" };
 export function GradingAnswerFeedback({
   answer,
@@ -116,22 +135,28 @@ export function GradingAnswerFeedback({
       </section>
       {failureRaw?.formatRaw || grade?.formatIssues?.length ? (
         <section className="report-section report-raw-format">
-          <h4>格式异常，原始内容</h4>
+          <h4>返回格式异常</h4>
           <div>
-            <p>以下是本次模型返回的内容，并非已确认的成绩或要点。</p>
-            {failureRaw?.formatRaw && (
-              <>
-                <pre>{failureRaw.formatRaw}</pre>
-                {failureRaw.formatTruncated && <p>内容过长，已截断显示。</p>}
-              </>
-            )}
-            {grade?.formatIssues?.map((issue, index) => (
-              <div key={index}>
-                <p>{issue.field}</p>
-                <pre>{issue.raw}</pre>
-                {issue.truncated && <p>内容过长，已截断显示。</p>}
-              </div>
-            ))}
+            <p>
+              本次 AI
+              返回的结构未能自动解析，不作为已确认成绩。你的原回答已完整保留，可稍后重试批改。
+            </p>
+            <details className="report-tech-details">
+              <DisclosureSummary>查看技术详情</DisclosureSummary>
+              {failureRaw?.formatRaw && (
+                <>
+                  <pre>{formatTechnicalDetail(failureRaw.formatRaw)}</pre>
+                  {failureRaw.formatTruncated && <p>内容过长，已截断显示。</p>}
+                </>
+              )}
+              {grade?.formatIssues?.map((issue, index) => (
+                <div key={index}>
+                  <p>{issue.field}</p>
+                  <pre>{formatTechnicalDetail(issue.raw)}</pre>
+                  {issue.truncated && <p>内容过长，已截断显示。</p>}
+                </div>
+              ))}
+            </details>
           </div>
         </section>
       ) : null}
@@ -1043,12 +1068,18 @@ export function GradingReportPage({
           </section>
           {report?.formatUnmatched && (
             <section className="report-question report-raw-format">
-              <h3>格式异常，原始内容</h3>
-              <p>以下内容无法可靠对应到某一道题，不作为成绩。</p>
-              <pre>{report.formatUnmatched.raw}</pre>
-              {report.formatUnmatched.truncated && (
-                <p>内容过长，已截断显示。</p>
-              )}
+              <h3>本次批改返回格式异常</h3>
+              <p>
+                AI
+                返回的结构未能可靠匹配到具体题目，未计入成绩。你的作答已完整保留，可返回作答页重新批改。
+              </p>
+              <details className="report-tech-details">
+                <DisclosureSummary>查看技术详情</DisclosureSummary>
+                <pre>{formatTechnicalDetail(report.formatUnmatched.raw)}</pre>
+                {report.formatUnmatched.truncated && (
+                  <p>内容过长，已截断显示。</p>
+                )}
+              </details>
             </section>
           )}
           {report ? (

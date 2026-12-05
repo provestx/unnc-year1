@@ -410,6 +410,8 @@ export function ReviewSchedule({
         <p>作答已保存，反馈完成后更新复习建议。</p>
       ) : result?.state === "unavailable" ? (
         <p>资料当前不可用，暂无法安排复习。</p>
+      ) : answer.grade?.verdict === "correct" ? (
+        <p>本题已答对，暂无需额外安排复习。</p>
       ) : (
         <p>当前没有可确认的复习日期，记录可能尚不完整。</p>
       )}

@@ -79,8 +79,13 @@ const coursesSchema = z.object({
     .array(z.object({ courseId: uuid, name: z.string(), code: z.string() }))
     .max(1000),
 });
-const courseLabel = (course: { code: string; name: string }) =>
-  [course.code.trim(), course.name].filter(Boolean).join(" · ");
+const courseLabel = (course: { code: string; name: string }) => {
+  const code = course.code.trim();
+  const name = course.name.trim();
+  if (!code) return name;
+  if (!name || code.toLowerCase() === name.toLowerCase()) return code;
+  return `${code} · ${name}`;
+};
 const discardIdentityFailure = (error: unknown) =>
   error instanceof PrivateReadScopeError ||
   (error instanceof Error &&
@@ -381,7 +386,7 @@ export function CourseMonitor({
         </Breadcrumb>
         {courses.length > 1 && (
           <label className="monitor-scope">
-            <span>切换课程</span>
+            <span className="whitespace-nowrap shrink-0">切换课程</span>
             <select
               value={scopedCourse}
               onChange={(event) => onCourseChange?.(event.target.value)}

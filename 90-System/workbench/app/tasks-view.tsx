@@ -922,7 +922,7 @@ export function TasksView({
   return (
     <section className="tasks-view">
       <div className="section-heading">
-        {compact && <h2>课程任务</h2>}
+        {compact ? <h2>课程任务</h2> : <h1>任务中心</h1>}
         <div className="task-card-actions">
           <ActionControl
             variant="outline"
@@ -1192,9 +1192,19 @@ export function TasksView({
             ))}
             {Array.from({ length: days }, (_, i) => {
               const date = month + "-" + String(i + 1).padStart(2, "0");
+              const isToday = date === data.today;
               return (
-                <div className="calendar-day" key={date}>
-                  <strong>{i + 1}</strong>
+                <div
+                  className={
+                    isToday ? "calendar-day calendar-day-today" : "calendar-day"
+                  }
+                  data-today={isToday ? "true" : undefined}
+                  key={date}
+                >
+                  <strong className="calendar-day-number">
+                    <span>{i + 1}</span>
+                    {isToday && <em className="calendar-today-pill">今天</em>}
+                  </strong>
                   {monthTasks
                     .filter((t) => dueViews.get(t)?.date === date)
                     .map((t) => (

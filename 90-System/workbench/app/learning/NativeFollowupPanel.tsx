@@ -1203,9 +1203,7 @@ function BoundFollowupPanel({
           if (!live(scope)) return;
           saved = await saveDraft(scope, saved, "", true);
           if (!live(scope)) return;
-          setNotice(
-            "已保存当前作答并记为暂时不会，之后可以恢复之前的作答。",
-          );
+          setNotice("已保存当前作答并记为暂时不会，之后可以恢复之前的作答。");
         } else if (text.trim() || markUnknown) {
           saved = await saveDraft(scope, session, text, markUnknown);
         }
@@ -1746,17 +1744,15 @@ function BoundFollowupPanel({
             </p>
           </header>
           <ol className="followup-steps" aria-label="追问流程">
-            {["看问题", "自己作答", "看反馈", "完成"].map(
-              (label, index) => (
-                <li
-                  key={label}
-                  aria-current={step === index + 1 ? "step" : undefined}
-                >
-                  <span>{index + 1}</span>
-                  {label}
-                </li>
-              ),
-            )}
+            {["看问题", "自己作答", "看反馈", "完成"].map((label, index) => (
+              <li
+                key={label}
+                aria-current={step === index + 1 ? "step" : undefined}
+              >
+                <span>{index + 1}</span>
+                {label}
+              </li>
+            ))}
           </ol>
         </>
       )}
@@ -2301,16 +2297,8 @@ function BoundFollowupPanel({
           <p className="learning-quota" role="status">
             {remaining
               ? temporaryQuota ||
-                `${remaining.day}（北京时间）上次读取剩余 ${remaining.questions}/100 题。额度可能变化，检查时会再次核对。`
-              : "尚未取得剩余额度；作答仍可保存，检查时会核对额度。"}
-          </p>
-          <p className="followup-caption">
-            每次检查会核对当天额度；实际使用情况以系统确认结果为准。
-          </p>
-          <p className="followup-caption">
-            {remaining && !temporaryQuota
-              ? `本次检查占 1 次练习额度，剩余 ${remaining.questions}/100 题。`
-              : "本次检查占 1 次练习额度。"}
+                `本次检查占 1 次练习额度；${remaining.day}（北京时间）上次读取剩余 ${remaining.questions}/100 题，提交时以系统实时核对为准。`
+              : "本次检查占 1 次练习额度；作答可先保存，检查时会实时核对当天剩余额度。"}
           </p>
           {session.guided.state !== "passed" &&
             (mode === "disabled" ||
@@ -2407,10 +2395,7 @@ function BoundFollowupPanel({
               <button
                 type="button"
                 disabled={
-                  locked ||
-                  !writable ||
-                  grading(session) ||
-                  uncertain(session)
+                  locked || !writable || grading(session) || uncertain(session)
                 }
                 {...actionPendingProps(pendingControl === "skip")}
                 onClick={() => submit(false, draft, true)}

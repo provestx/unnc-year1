@@ -243,9 +243,7 @@ export function MaterialActionsCard({
         className="material-actions-scrim"
         aria-label="关闭资料"
         onClick={close}
-      >
-        <ControlIcon icon={X} />
-      </button>
+      />
       <aside
         ref={dialog}
         className="material-actions-card"
@@ -393,9 +391,7 @@ export function MaterialActionsCard({
               帮我理解
             </Button>
             <small>
-              {learningEnabled
-                ? "选一页或一段原文提问"
-                : "当前理解入口不可用"}
+              {learningEnabled ? "选一页或一段原文提问" : "当前理解入口不可用"}
             </small>
           </div>
           {canRegenerate && (
@@ -462,7 +458,9 @@ export function MaterialActionsCard({
                 csrfToken={csrfToken}
                 materialVersionId={material.materialVersionId}
                 onProtectionChange={protect}
-                onReconciled={(view) => setWithdrawn(view.state === "withdrawn")}
+                onReconciled={(view) =>
+                  setWithdrawn(view.state === "withdrawn")
+                }
                 getWithdrawWarning={() =>
                   [
                     getWithdrawWarning?.(),

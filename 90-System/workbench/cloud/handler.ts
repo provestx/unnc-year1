@@ -198,7 +198,7 @@ export function loginDestination(value: unknown, origin: string) {
     const target = new URL(value, origin);
     if (
       target.origin !== origin ||
-      !/^\/(?:tasks(?:\/[A-Za-z0-9_-]{1,120})?|courses|practice(?:\/(?:recall|mastery|drill))?|history(?:\/course\/[A-Z0-9]{1,16})?|sync)?\/?$/.test(
+      !/^\/(?:tasks(?:\/[A-Za-z0-9_-]{1,120})?|processing|courses(?:\/monitor)?|practice(?:\/(?:recall|mastery|drill|reports\/[A-Za-z0-9_-]{1,120}))?|history(?:\/course\/[A-Z0-9]{1,16})?|sync)?\/?$/.test(
         target.pathname,
       )
     )

@@ -9,6 +9,7 @@ import {
 } from "./domain";
 import { canonical } from "../intake/primitives";
 import { rawModelFormat } from "./raw-model-format";
+import { decodeWrappedGradeJson } from "./decode-grade-json";
 import { understandingHasExcerpt } from "./understanding";
 import {
   registerModelOutputDiagnostic,
@@ -256,6 +257,10 @@ export const strictGradeValidator: LearningGradeValidatorPort = {
   async validate(value, request): Promise<ValidatedGrade> {
     if (request.guided || request.understanding)
       return exactGradeValidator.validate(value, request);
+    if (typeof value === "string") {
+      const decoded = decodeWrappedGradeJson(value);
+      if (decoded) value = decoded;
+    }
     bounded(value);
     if (
       !request.answers.length ||
