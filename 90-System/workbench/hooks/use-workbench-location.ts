@@ -18,10 +18,10 @@ import {
   workbenchAccountId,
 } from "@/lib/foreground-resume";
 import {
+  applyLocationPatch,
   locationDefaults,
-  locationSearch,
   locationHref,
-  readLocation,
+  locationSearch,
   restoreLocation,
   moduleRootLocation,
 } from "@/lib/workbench-state.mjs";
@@ -348,22 +348,7 @@ export function useWorkbenchLocation(
       intent?: "module-root" | "review-start",
     ) => {
       if (restoring.current !== null) return false;
-      const next = readLocation(
-        locationSearch({
-          ...current.current,
-          ...(patch.view === "practice" &&
-          current.current.view !== "practice" &&
-          patch.mid === undefined
-            ? { mid: current.current.pmid }
-            : {}),
-          ...patch,
-          ...(patch.mode !== undefined &&
-          patch.mode !== current.current.mode &&
-          patch.psid === undefined
-            ? { psid: "" }
-            : {}),
-        }),
-      );
+      const next = applyLocationPatch(current.current, patch);
       if (
         locationSearch(next) === locationSearch(current.current) &&
         intent !== "module-root"

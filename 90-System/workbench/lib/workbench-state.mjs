@@ -345,6 +345,33 @@ function activeLocationKeys(state) {
       : []),
   ];
 }
+// Practice keeps its selected material in pmid. Courses uses mid only when a
+// student explicitly opens that material's detail. A module change that does
+// not name a material must not reuse the practice selection as an open detail.
+export function applyLocationPatch(current, patch) {
+  const changingView = patch.view !== undefined && patch.view !== current.view;
+  const practiceMaterial =
+    current.view === "practice" ? current.mid || current.pmid : current.pmid;
+  return readLocation(
+    locationSearch({
+      ...current,
+      ...(changingView && patch.mid === undefined
+        ? { mid: patch.view === "practice" ? current.pmid : "" }
+        : {}),
+      ...(changingView &&
+      current.view === "practice" &&
+      patch.pmid === undefined
+        ? { pmid: practiceMaterial }
+        : {}),
+      ...patch,
+      ...(patch.mode !== undefined &&
+      patch.mode !== current.mode &&
+      patch.psid === undefined
+        ? { psid: "" }
+        : {}),
+    }),
+  );
+}
 // Keep inactive module filters in browser history state, not in another page's
 // shareable link. Course task tabs still include their nested task controls.
 export function locationHref(state) {

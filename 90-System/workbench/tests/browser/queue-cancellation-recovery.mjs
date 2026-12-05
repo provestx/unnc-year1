@@ -76,8 +76,22 @@ window.showQueue();`,
     platform: "browser",
     jsx: "automatic",
     define: { "process.env.NODE_ENV": '"production"' },
-    plugins:
-      process.env.QUEUE_CANCEL_BASELINE === "1"
+    plugins: [
+      {
+        name: "stub-pdfjs-cmaps",
+        setup(b) {
+          b.onResolve({ filter: /(^|\/)pdfjs-cmaps(\.ts)?$/ }, () => ({
+            path: "pdfjs-cmaps-stub",
+            namespace: "pdfjs-cmaps-stub",
+          }));
+          b.onLoad({ filter: /.*/, namespace: "pdfjs-cmaps-stub" }, () => ({
+            contents:
+              'export const adobeCmapLicense="Adobe Systems Incorporated\\nRedistributions in binary form";export async function readPackedCMap(){throw new Error("parser_engine");}',
+            loader: "js",
+          }));
+        },
+      },
+      ...(process.env.QUEUE_CANCEL_BASELINE === "1"
         ? [
             {
               name: "baseline-queue",
@@ -100,7 +114,8 @@ window.showQueue();`,
               },
             },
           ]
-        : [],
+        : []),
+    ],
   });
   server = http.createServer(async (req, res) => {
     const u = new URL(req.url, "http://fixture");
@@ -371,8 +386,8 @@ test("status facts with saved page images still remove an unconfirmed failed upl
       .click();
     await v.page.waitForFunction(
       (id) =>
-        document.querySelector(`[data-guide-intake="${id}"]`)?.dataset
-          .state === "cancelled",
+        document.querySelector(`[data-guide-intake="${id}"]`)?.dataset.state ===
+        "cancelled",
       ids[0],
     );
     assert.equal(v.state.posts.length, 1);
@@ -397,8 +412,8 @@ test("status facts with collecting images still cancel in-progress parsing", asy
       .click();
     await v.page.waitForFunction(
       (id) =>
-        document.querySelector(`[data-guide-intake="${id}"]`)?.dataset
-          .state === "cancelled",
+        document.querySelector(`[data-guide-intake="${id}"]`)?.dataset.state ===
+        "cancelled",
       ids[0],
     );
     assert.equal(v.state.posts.length, 1);
@@ -754,10 +769,7 @@ test("remove after confirm uses the refreshed revision when the record changed d
       ids[0],
     );
     assert.equal(v.state.posts.length, 1);
-    assert.equal(
-      v.state.posts[0].expectedRevision,
-      "revision-after-confirm",
-    );
+    assert.equal(v.state.posts[0].expectedRevision, "revision-after-confirm");
     assert.equal(v.prompts.length, 1);
     await finish(v);
   } finally {
@@ -1185,6 +1197,71 @@ test("failed queue item opens manual recovery when its old course is unavailable
     await dialog.getByLabel("课程名称", { exact: true }).waitFor();
     assert.equal(v.state.posts.length, 0);
     assert.deepEqual(v.errors, []);
+  } finally {
+    await v.context.close();
+  }
+});
+
+test("a retention-ended reclaimed card can be removed from the attention queue", async () => {
+  const expiredId = ids[0];
+  const v = await fixture({
+    items: [
+      {
+        intakeId: expiredId,
+        filename: "3. Hilmers et al_副本.pdf",
+        courseId: course,
+        courseName: "CCRT",
+        uploadedAt: "2026-11-04T13:39:00.000Z",
+        updatedAt: "2026-11-11T13:39:00.000Z",
+        generateExercises: true,
+        state: "failed",
+        stage: null,
+        errorCode: "RECLAIMED",
+        materialVersionId: null,
+        reviewRequired: true,
+      },
+    ],
+    statusOverride: {
+      state: "reclaimed",
+      failure: null,
+      retentionUntil: "2026-11-11T13:39:00.000Z",
+    },
+  });
+  try {
+    const row = v.row(0);
+    await row
+      .getByText(
+        "暂存期已结束，处理已停止，文件可能已回收。不会重新识别或扣额；再次上传需要你主动选择文件。",
+        { exact: true },
+      )
+      .waitFor();
+    await row
+      .getByRole("button", { name: "移除上传记录", exact: true })
+      .click();
+    await v.page.waitForFunction(
+      (id) =>
+        document.querySelector(`[data-guide-intake="${id}"]`)?.dataset.state ===
+        "cancelled",
+      expiredId,
+    );
+    assert.equal(
+      await row.getByText("当前状态不支持移除", { exact: false }).count(),
+      0,
+    );
+    assert.match(v.prompts[0], /不会重新识别或扣额/);
+    assert.equal(/原件按原暂存期限保留/.test(v.prompts[0]), false);
+    assert.equal(v.state.posts.length, 1);
+    assert.equal(v.state.posts[0].expectedRevision, "revision-1");
+    await v.page
+      .getByText("已从待处理列表移出。不会重新识别或扣额。", { exact: true })
+      .waitFor();
+    assert.equal(
+      await v.page
+        .getByRole("button", { name: "移除上传记录", exact: true })
+        .count(),
+      0,
+    );
+    await finish(v);
   } finally {
     await v.context.close();
   }

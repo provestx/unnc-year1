@@ -104,6 +104,13 @@ body {
   background: var(--atelier-paper) !important;
   color: var(--atelier-ink);
   min-height: 100svh;
+  --studio-chrome: 0px;
+}
+@media (min-width: 769px) {
+  .paper-workbench {
+    /* Sticky studio bar height, so fixed material details start below it. */
+    --studio-chrome: 64px;
+  }
 }
 
 .paper-workbench .paper-main {

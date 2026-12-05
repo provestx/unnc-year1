@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  applyLocationPatch,
   isRetiredPracticeEntry,
   readLocation,
   restoreLocation,
@@ -27,10 +28,7 @@ test("a normal recall link with pcourse is not a retired practice entry", () => 
     isRetiredPracticeEntry("/practice/mastery", "?pcourse=CALC"),
     true,
   );
-  assert.equal(
-    isRetiredPracticeEntry("/practice", "?previous=practice"),
-    true,
-  );
+  assert.equal(isRetiredPracticeEntry("/practice", "?previous=practice"), true);
 });
 test("review target survives link and history restoration without answer contents", () => {
   const crsid = "44444444-4444-4444-8444-444444444444";
@@ -408,6 +406,64 @@ test("opening practice from processing with an explicit material replaces the re
   );
   assert.equal(opened.mid, queued);
   assert.equal(opened.pmid, queued);
+});
+
+test("a recall selection does not open a materials detail when the student leaves practice", () => {
+  const selected = "11111111-1111-4111-8111-111111111111";
+  const practice = readLocation(`?mid=${selected}`, "/practice/recall");
+  assert.equal(practice.pmid, selected);
+  const courses = applyLocationPatch(practice, { view: "courses" });
+  assert.equal(courses.view, "courses");
+  assert.equal(courses.mid, "");
+  assert.equal(courses.pmid, selected);
+  assert.equal(locationHref(courses), "/courses");
+  const today = applyLocationPatch(practice, { view: "today" });
+  assert.equal(applyLocationPatch(today, { view: "courses" }).mid, "");
+  const returned = applyLocationPatch(courses, { view: "practice" });
+  assert.equal(returned.view, "practice");
+  assert.equal(returned.mid, selected);
+  assert.equal(returned.pmid, selected);
+});
+
+test("an explicit materials open still addresses that material", () => {
+  const selected = "11111111-1111-4111-8111-111111111111";
+  const opened = "22222222-2222-4222-8222-222222222222";
+  const practice = readLocation(`?mid=${selected}`, "/practice/recall");
+  const courses = applyLocationPatch(practice, {
+    view: "courses",
+    ctab: "materials",
+    mid: opened,
+  });
+  assert.equal(courses.mid, opened);
+  assert.equal(courses.pmid, selected);
+  assert.equal(locationHref(courses), `/courses?mid=${opened}`);
+  const filtered = applyLocationPatch(courses, { course: opened });
+  assert.equal(filtered.mid, opened);
+});
+
+test("leaving practice clears mid on every other view and returning restores it", () => {
+  const selected = "11111111-1111-4111-8111-111111111111";
+  const practice = readLocation(`?mid=${selected}`, "/practice/recall");
+  for (const view of [
+    "today",
+    "courses",
+    "tasks",
+    "history",
+    "monitor",
+    "processing",
+    "report",
+    "sync",
+    "admin",
+  ]) {
+    const next = applyLocationPatch(practice, { view });
+    assert.equal(next.view, view);
+    assert.equal(next.mid, "");
+    assert.equal(next.pmid, selected);
+    assert.equal(locationHref(next).includes("mid="), false);
+    const returned = applyLocationPatch(next, { view: "practice" });
+    assert.equal(returned.mid, selected);
+    assert.equal(returned.pmid, selected);
+  }
 });
 
 test("an explicit practice URL replaces the retained practice material on document restore", () => {

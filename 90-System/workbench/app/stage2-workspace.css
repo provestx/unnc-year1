@@ -776,9 +776,40 @@
   text-transform: uppercase;
   color: var(--academic-muted, var(--muted-foreground));
 }
+.paper-workbench .material-actions-card header p {
+  display: none;
+}
 .material-actions-card h3 {
   font-size: 22px;
   font-weight: 650;
+}
+.paper-workbench .material-actions-card h3 {
+  margin: 0;
+  font-family: var(--font-editorial-serif, ui-serif, Georgia, serif);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.35;
+}
+.paper-workbench .material-actions-card header {
+  align-items: center;
+}
+@media (min-width: 768px) {
+  .material-actions-scrim {
+    top: var(--studio-chrome, 0px);
+  }
+  .material-actions-card {
+    inset: auto 12px auto auto;
+    top: calc(var(--studio-chrome, 0px) + 12px);
+    height: auto;
+    width: min(640px, calc(100vw - 24px));
+    max-height: calc(100dvh - var(--studio-chrome, 0px) - 24px);
+  }
+  .material-actions-card:is([data-understanding], [data-questions]) {
+    top: var(--studio-chrome, 0px);
+    height: calc(100dvh - var(--studio-chrome, 0px));
+    max-height: calc(100dvh - var(--studio-chrome, 0px));
+  }
 }
 .material-actions-card header button {
   flex-shrink: 0;
