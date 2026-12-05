@@ -210,6 +210,28 @@ body {
     .paper-workbench,
     [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
   )
+  .account-nav-disabled {
+  justify-content: flex-start;
+  height: auto;
+  padding: 8px 13px;
+  gap: 8px;
+}
+
+:is(
+    .paper-workbench,
+    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
+  )
+  .account-nav-disabled
+  small {
+  margin-left: auto;
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+:is(
+    .paper-workbench,
+    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
+  )
   .practice-sub-menu {
   border-left: 1.5px solid rgba(148, 163, 184, 0.28);
   margin-left: 20px;
@@ -537,6 +559,16 @@ body {
   box-shadow: var(--glass-shadow);
 }
 
+.paper-workbench .today-workspace .today-tasks {
+  padding: 22px 24px;
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--glass-radius-xl);
+  box-shadow: var(--glass-shadow);
+}
+
 .paper-workbench .today-current-learning > h2 {
   display: inline-flex;
   align-items: center;
@@ -624,6 +656,28 @@ body {
   margin-bottom: 18px;
   background: var(--ai-aura-surface);
   border-color: var(--ai-aura-border);
+  color: #0f172a;
+}
+
+.paper-workbench .task-next strong {
+  color: #0f172a;
+}
+
+.paper-workbench .task-next .task-next-label {
+  color: #1e3a8a;
+  font-weight: 650;
+}
+
+.paper-workbench .task-next .task-next-meta {
+  color: #475569;
+}
+
+.paper-workbench .task-next .task-next-actions button {
+  color: #1e3a8a;
+}
+
+.paper-workbench .task-next .task-next-actions button[data-variant="default"] {
+  color: #ffffff;
 }
 
 .paper-workbench .task-next::before {
