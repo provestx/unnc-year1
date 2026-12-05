@@ -1,0 +1,280 @@
+// Recall practice and the materials page share one browser location.
+// Choosing a practice material must not open that material when the student
+// later arrives on 课程与资料. An explicit open keeps the list and the detail
+// panel both fully on screen, under the studio bar.
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import http from "node:http";
+import { createRequire } from "node:module";
+
+const app = path.resolve(import.meta.dirname, "../..");
+const require = createRequire(path.join(app, "package.json"));
+const { build } = createRequire(require.resolve("wrangler/package.json"))(
+  "esbuild",
+);
+const { chromium } = require("playwright");
+const materialId = "11111111-1111-4111-8111-111111111111";
+const accountId = "22222222-2222-4222-8222-222222222222";
+const courseId = "33333333-3333-4333-8333-333333333333";
+const temp = fs.mkdtempSync(path.join(os.tmpdir(), "unnc-materials-detail-"));
+const harness = `
+import { createRoot } from "react-dom/client";
+import { useWorkbenchLocation } from ${JSON.stringify(path.join(app, "hooks/use-workbench-location.ts"))};
+import { MaterialActionsCard } from ${JSON.stringify(path.join(app, "app/materials/MaterialActionsCard.tsx"))};
+import ${JSON.stringify(path.join(app, "app/paper-workbench.css"))};
+import ${JSON.stringify(path.join(app, "app/warm-study-atelier.css"))};
+import ${JSON.stringify(path.join(app, "app/stage2-workspace.css"))};
+
+const material = {
+  materialVersionId: ${JSON.stringify(materialId)},
+  filename: "04A_政府干预_讲义.pdf",
+  displayName: "04A_政府干预_讲义.pdf",
+  courseId: ${JSON.stringify(courseId)},
+  committedAt: "2026-11-26T08:04:16.000Z",
+  uploadedAt: "2026-11-26T08:04:16.000Z",
+  originalId: "44444444-4444-4444-8444-444444444444",
+  sourceReady: "questions",
+};
+const principal = {
+  kind: "account",
+  accountId: ${JSON.stringify(accountId)},
+  dataOwner: ${JSON.stringify(accountId)},
+  username: "synthetic",
+  role: "user",
+  capabilities: ["own:uploads:write"],
+  grantRevision: "one",
+};
+
+function App() {
+  const { location, navigate } = useWorkbenchLocation(() => false);
+  const open =
+    location.view === "courses" && location.mid === material.materialVersionId;
+  return (
+    <div className="paper-workbench">
+      <nav className="studio-topbar" aria-label="书桌主导航">
+        <div className="studio-topbar-inner">
+          <button
+            type="button"
+            className="studio-nav-tab"
+            onClick={() => navigate({ view: "courses" })}
+          >
+            课程与资料
+          </button>
+          <button
+            type="button"
+            className="studio-nav-tab"
+            onClick={() =>
+              navigate({
+                view: "courses",
+                ctab: "materials",
+                mid: material.materialVersionId,
+              })
+            }
+          >
+            打开这份资料
+          </button>
+        </div>
+      </nav>
+      <main className="workspace course-workspace">
+        <section id="owned-material-library" aria-label="资料目录">
+          <h3>资料目录</h3>
+          <p>{material.filename}</p>
+        </section>
+        {open ? (
+          <MaterialActionsCard
+            material={material}
+            courseName="测试"
+            principal={principal}
+            csrfToken="synthetic"
+            learningEnabled
+            lifecycleEnabled={false}
+            mode="synthetic"
+            onClose={() => navigate({ mid: "" })}
+            onChanged={() => {}}
+            onMaterialChange={() => {}}
+            onProtectionChange={() => {}}
+            onBeforeWithdraw={async () => true}
+          />
+        ) : null}
+      </main>
+    </div>
+  );
+}
+createRoot(document.getElementById("root")).render(<App />);
+`;
+fs.writeFileSync(path.join(temp, "harness.tsx"), harness);
+await build({
+  entryPoints: [path.join(temp, "harness.tsx")],
+  outfile: path.join(temp, "harness.js"),
+  bundle: true,
+  platform: "browser",
+  format: "iife",
+  jsx: "automatic",
+  alias: { "@": app },
+  loader: { ".css": "css" },
+  nodePaths: [path.join(app, "node_modules")],
+  define: { "process.env.NODE_ENV": '"production"' },
+  plugins: [
+    {
+      name: "stub-pdfjs-cmaps",
+      setup(buildApi) {
+        buildApi.onResolve({ filter: /(^|\/)pdfjs-cmaps(\.ts)?$/ }, () => ({
+          path: "pdfjs-cmaps-stub",
+          namespace: "pdfjs-cmaps-stub",
+        }));
+        buildApi.onLoad(
+          { filter: /.*/, namespace: "pdfjs-cmaps-stub" },
+          () => ({
+            contents:
+              'export const adobeCmapLicense="Adobe Systems Incorporated\\nRedistributions in binary form";export async function readPackedCMap(){throw new Error("parser_engine");}',
+            loader: "js",
+          }),
+        );
+      },
+    },
+  ],
+});
+const compiledCss = (
+  await require("postcss")([require("@tailwindcss/postcss")()]).process(
+    fs.readFileSync(path.join(app, "app/globals.css"), "utf8"),
+    { from: path.join(app, "app/globals.css") },
+  )
+).css;
+const server = http.createServer((request, response) => {
+  const url = new URL(request.url, "http://127.0.0.1");
+  if (url.pathname === "/harness.js") {
+    response.setHeader("Content-Type", "text/javascript");
+    response.end(fs.readFileSync(path.join(temp, "harness.js")));
+    return;
+  }
+  if (url.pathname === "/harness.css") {
+    response.setHeader("Content-Type", "text/css");
+    response.end(
+      compiledCss +
+        "\n" +
+        fs.readFileSync(path.join(temp, "harness.css"), "utf8"),
+    );
+    return;
+  }
+  response.setHeader("Content-Type", "text/html; charset=utf-8");
+  response.end(
+    '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/harness.css"><div id="root"></div><script src="/harness.js"></script>',
+  );
+});
+await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+const origin = `http://127.0.0.1:${server.address().port}`;
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_EXECUTABLE ?? "/usr/bin/google-chrome",
+  headless: true,
+  args: ["--no-sandbox"],
+});
+after(async () => {
+  await browser.close();
+  await new Promise((resolve) => server.close(resolve));
+  fs.rmSync(temp, { recursive: true, force: true });
+});
+
+test("recall practice material selection does not auto-open the materials detail", async () => {
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 1100 },
+  });
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto(`${origin}/practice/recall?mid=${materialId}`);
+  await page.waitForFunction(
+    (id) =>
+      location.pathname === "/practice/recall" &&
+      new URLSearchParams(location.search).get("mid") === id,
+    materialId,
+  );
+  await page.getByRole("button", { name: "课程与资料", exact: true }).click();
+  await page.waitForURL((url) => url.pathname === "/courses");
+  assert.equal(new URL(page.url()).searchParams.get("mid"), null);
+  assert.equal(await page.locator(".material-actions-card").count(), 0);
+  await page.getByRole("heading", { name: "资料目录", exact: true }).waitFor();
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("an intentional materials detail sits with the list below the studio bar", async () => {
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 1100 },
+  });
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto(`${origin}/practice/recall?mid=${materialId}`);
+  await page.getByRole("button", { name: "打开这份资料", exact: true }).click();
+  await page.locator("aside.material-actions-card").waitFor();
+  const layout = await page.evaluate(() => {
+    const topbar = document
+      .querySelector(".studio-topbar")
+      .getBoundingClientRect();
+    const card = document
+      .querySelector(".material-actions-card")
+      .getBoundingClientRect();
+    const close = document
+      .querySelector('[aria-label="关闭资料操作"]')
+      .getBoundingClientRect();
+    const list = document
+      .querySelector("#owned-material-library")
+      .getBoundingClientRect();
+    const title = document.querySelector(".material-actions-card h3");
+    const titleBox = title.getBoundingClientRect();
+    const hit = document.elementFromPoint(
+      close.left + close.width / 2,
+      close.top + close.height / 2,
+    );
+    return {
+      topbarBottom: topbar.bottom,
+      cardTop: card.top,
+      cardBottom: card.bottom,
+      cardLeft: card.left,
+      cardRight: card.right,
+      closeTop: close.top,
+      closeBottom: close.bottom,
+      closeHeight: close.height,
+      closeHit:
+        hit === document.querySelector('[aria-label="关闭资料操作"]') ||
+        document.querySelector('[aria-label="关闭资料操作"]').contains(hit),
+      titleTop: titleBox.top,
+      listTop: list.top,
+      listLeft: list.left,
+      listWidth: list.width,
+      innerHeight: innerHeight,
+      innerWidth: innerWidth,
+      font: getComputedStyle(title).fontFamily,
+      kicker: getComputedStyle(
+        document.querySelector(".material-actions-card header p"),
+      ).display,
+    };
+  });
+  assert.equal(new URL(page.url()).searchParams.get("mid"), materialId);
+  assert.ok(layout.cardTop >= layout.topbarBottom - 1, JSON.stringify(layout));
+  assert.ok(layout.closeTop >= layout.topbarBottom - 1, JSON.stringify(layout));
+  assert.ok(layout.titleTop >= layout.topbarBottom - 1, JSON.stringify(layout));
+  assert.ok(
+    layout.closeBottom <= layout.cardBottom + 1,
+    JSON.stringify(layout),
+  );
+  assert.ok(layout.closeHeight >= 32, JSON.stringify(layout));
+  assert.equal(layout.closeHit, true, JSON.stringify(layout));
+  assert.ok(layout.cardRight <= layout.innerWidth, JSON.stringify(layout));
+  assert.ok(
+    layout.innerHeight - layout.cardBottom > 40,
+    JSON.stringify(layout),
+  );
+  assert.ok(layout.listTop >= layout.topbarBottom - 1, JSON.stringify(layout));
+  assert.ok(layout.listLeft + 80 < layout.cardLeft, JSON.stringify(layout));
+  assert.ok(layout.listWidth > 200, JSON.stringify(layout));
+  assert.match(layout.font, /Songti SC|Georgia|serif/i);
+  assert.equal(layout.kicker, "none");
+  await page.screenshot({
+    path: "/opt/cursor/artifacts/materials-detail-layout.png",
+    fullPage: false,
+  });
+  assert.deepEqual(errors, []);
+  await page.close();
+});
