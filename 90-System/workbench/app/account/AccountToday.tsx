@@ -19,9 +19,26 @@ export type AccountTodayProps = {
   onChanged?: () => void;
   onTask: (task: Task) => void;
   onTasks: () => void;
+  onCourse?: (courseId: string) => void;
+  onCourses?: () => void;
   continuation?: ReactNode;
   calendar?: ReactNode;
 };
+
+function shelfToneFor(id: string): string {
+  let hash = 0;
+  for (let i = 0; i < id.length; i++) {
+    hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
+  }
+  return String(hash % 5);
+}
+
+function formatShelfSemester(semester?: string): string {
+  const value = semester?.trim();
+  if (!value) return "";
+  if (/^\d+$/.test(value)) return `第 ${value} 学期`;
+  return value;
+}
 
 export function AccountToday({
   hidden = false,
@@ -31,6 +48,8 @@ export function AccountToday({
   onChanged,
   onTask,
   onTasks,
+  onCourse,
+  onCourses,
   continuation,
   calendar,
 }: AccountTodayProps) {
@@ -121,152 +140,222 @@ export function AccountToday({
         </div>
       )}
       {calendar}
-      <section
-        className="today-surface today-current-learning"
-        aria-label="本次学习"
-      >
-        <div className="today-card-header">
-          <h2>本次学习</h2>
-          <span className="today-card-note">接着上次的进度继续</span>
-        </div>
-        {continuation || (
-          <div className="today-continuation">
-            <p role="status">正在连接学习服务…</p>
-            <p className="today-continuation-hint">
-              你可以先从右侧查看待办安排，或前往「课程与资料」翻阅讲义。
-            </p>
-          </div>
-        )}
-      </section>
-      {!calendar && (
-        <section
-          className="today-tasks today-surface"
-          aria-labelledby={`${id}-tasks`}
-        >
-          <header className="today-section-heading">
-            <div>
-              <h2 id={`${id}-tasks`}>学习任务</h2>
-              <p>{pending.length ? "按截止时间排列。" : ""}</p>
-            </div>
-            <Button
-              variant="ghost"
-              className="today-all-tasks"
-              onClick={onTasks}
-            >
-              全部任务
-              <ArrowRight aria-hidden="true" />
-            </Button>
-          </header>
-          {pending.length ? (
-            <>
-              {groups
-                .filter((group) => group.items.length > 0)
-                .map((group) => {
-                  const renderItems = (items: typeof pending, start = 0) => (
-                    <ul className="today-task-list">
-                      {items.map((item, index) => {
-                        const { task, due } = item;
-                        const course = taskCourseLabel(task, data.courses);
-                        const taskId = taskPublicId(task);
-                        return (
-                          <li key={task.pageId || task.id || index}>
-                            <button
-                              type="button"
-                              className="today-task-open"
-                              data-task-open={taskRouteId(task)}
-                              onClick={() => onTask(task)}
-                              aria-label={`查看任务：${task.title}`}
-                            >
-                              <span
-                                className="today-task-number"
-                                aria-hidden="true"
+      <div className="today-primary-col">
+        {!calendar && (
+          <section
+            className="today-tasks today-surface"
+            aria-labelledby={`${id}-tasks`}
+          >
+            <header className="today-section-heading">
+              <div>
+                <h2 id={`${id}-tasks`}>学习任务</h2>
+                <p>{pending.length ? "按截止时间排列。" : ""}</p>
+              </div>
+              <Button
+                variant="ghost"
+                className="today-all-tasks"
+                onClick={onTasks}
+              >
+                全部任务
+                <ArrowRight aria-hidden="true" />
+              </Button>
+            </header>
+            {pending.length ? (
+              <>
+                {groups
+                  .filter((group) => group.items.length > 0)
+                  .map((group) => {
+                    const renderItems = (items: typeof pending, start = 0) => (
+                      <ul className="today-task-list">
+                        {items.map((item, index) => {
+                          const { task, due } = item;
+                          const course = taskCourseLabel(task, data.courses);
+                          const taskId = taskPublicId(task);
+                          return (
+                            <li key={task.pageId || task.id || index}>
+                              <button
+                                type="button"
+                                className="today-task-open"
+                                data-task-open={taskRouteId(task)}
+                                onClick={() => onTask(task)}
+                                aria-label={`查看任务：${task.title}`}
                               >
-                                {String(start + index + 1).padStart(2, "0")}
-                              </span>
-                              <span className="today-task-copy">
-                                <strong>{task.title}</strong>
-                                <span className="today-task-meta">
-                                  <span
-                                    className={
-                                      item.overdue
-                                        ? "today-overdue"
-                                        : due?.date === data.today
-                                          ? "today-due"
-                                          : undefined
-                                    }
-                                  >
-                                    {item.overdue
-                                      ? "已逾期 · "
-                                      : due?.date === data.today
-                                        ? "今天 · "
-                                        : ""}
-                                    {due
-                                      ? `${due.date.slice(5).replace("-", "/")}${due.time ? ` ${due.time}` : " 全天"}`
-                                      : "未设截止"}
-                                  </span>
-                                  {course && <span>{course}</span>}
-                                  {task.optional && <span>按需</span>}
-                                  {taskId && <span>{taskId}</span>}
+                                <span
+                                  className="today-task-number"
+                                  aria-hidden="true"
+                                >
+                                  {String(start + index + 1).padStart(2, "0")}
                                 </span>
-                              </span>
-                              <ArrowRight
-                                className="today-row-arrow"
-                                size={17}
-                                aria-hidden="true"
+                                <span className="today-task-copy">
+                                  <strong>{task.title}</strong>
+                                  <span className="today-task-meta">
+                                    <span
+                                      className={
+                                        item.overdue
+                                          ? "today-overdue"
+                                          : due?.date === data.today
+                                            ? "today-due"
+                                            : undefined
+                                      }
+                                    >
+                                      {item.overdue
+                                        ? "已逾期 · "
+                                        : due?.date === data.today
+                                          ? "今天 · "
+                                          : ""}
+                                      {due
+                                        ? `${due.date.slice(5).replace("-", "/")}${due.time ? ` ${due.time}` : " 全天"}`
+                                        : "未设截止"}
+                                    </span>
+                                    {course && <span>{course}</span>}
+                                    {task.optional && <span>按需</span>}
+                                    {taskId && <span>{taskId}</span>}
+                                  </span>
+                                </span>
+                                <ArrowRight
+                                  className="today-row-arrow"
+                                  size={17}
+                                  aria-hidden="true"
+                                />
+                              </button>
+                              <TaskCompletion
+                                checkbox
+                                task={task}
+                                principal={principal}
+                                csrfToken={csrfToken}
+                                onSaved={() => onChanged?.()}
                               />
-                            </button>
-                            <TaskCompletion
-                              checkbox
-                              task={task}
-                              principal={principal}
-                              csrfToken={csrfToken}
-                              onSaved={() => onChanged?.()}
-                            />
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  );
-                  return (
-                    <section
-                      key={group.label}
-                      className="today-task-group"
-                      aria-label={`${group.label}任务`}
-                    >
-                      <h3>
-                        {group.label} · {group.items.length} 项
-                      </h3>
-                      {group.items.length ? (
-                        <>
-                          {renderItems(
-                            group.label === "之后"
-                              ? group.items.slice(0, 2)
-                              : group.items,
-                          )}
-                          {group.label === "之后" && group.items.length > 2 && (
-                            <details>
-                              <summary>
-                                展开其余 {group.items.length - 2} 项
-                                {group.label}
-                                任务
-                              </summary>
-                              {renderItems(group.items.slice(2), 2)}
-                            </details>
-                          )}
-                        </>
-                      ) : (
-                        <p>暂无{group.label}任务。</p>
-                      )}
-                    </section>
-                  );
-                })}
-            </>
-          ) : (
-            <p className="today-empty-line">
-              暂无待办任务。可在任务中心安排下一步。
-            </p>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    );
+                    return (
+                      <section
+                        key={group.label}
+                        className="today-task-group"
+                        aria-label={`${group.label}任务`}
+                      >
+                        <h3>
+                          {group.label} · {group.items.length} 项
+                        </h3>
+                        {group.items.length ? (
+                          <>
+                            {renderItems(
+                              group.label === "之后"
+                                ? group.items.slice(0, 2)
+                                : group.items,
+                            )}
+                            {group.label === "之后" &&
+                              group.items.length > 2 && (
+                                <details>
+                                  <summary>
+                                    展开其余 {group.items.length - 2} 项
+                                    {group.label}
+                                    任务
+                                  </summary>
+                                  {renderItems(group.items.slice(2), 2)}
+                                </details>
+                              )}
+                          </>
+                        ) : (
+                          <p>暂无{group.label}任务。</p>
+                        )}
+                      </section>
+                    );
+                  })}
+              </>
+            ) : (
+              <p className="today-empty-line">
+                暂无待办任务。可在任务中心安排下一步。
+              </p>
+            )}
+          </section>
+        )}
+        <section
+          className="today-surface today-current-learning"
+          aria-label="本次学习"
+        >
+          <div className="today-card-header">
+            <h2>本次学习</h2>
+            <span className="today-card-note">接着上次的进度继续</span>
+          </div>
+          {continuation || (
+            <div className="today-continuation">
+              <p role="status">正在连接学习服务…</p>
+              <p className="today-continuation-hint">
+                你可以先从上方查看待办安排，或从右侧书架直接翻开课程讲义。
+              </p>
+            </div>
           )}
         </section>
+      </div>
+      {!calendar && (
+        <aside className="today-shelf-col" aria-label="我的课程书架">
+          <section className="today-surface today-bookshelf">
+            <header className="today-section-heading">
+              <div>
+                <h2>课程书架</h2>
+                <p>
+                  {data.courses.length
+                    ? `共 ${data.courses.length} 门在修课程`
+                    : "尚未添加课程"}
+                </p>
+              </div>
+              {onCourses && (
+                <Button
+                  variant="ghost"
+                  className="today-all-tasks"
+                  onClick={onCourses}
+                >
+                  全部课程
+                  <ArrowRight aria-hidden="true" />
+                </Button>
+              )}
+            </header>
+            {data.courses.length ? (
+              <ul className="today-shelf-list">
+                {data.courses.slice(0, 6).map((course) => {
+                  const sem = formatShelfSemester(course.semester);
+                  return (
+                    <li key={course.id}>
+                      <button
+                        type="button"
+                        className="today-shelf-book"
+                        data-spine-tone={shelfToneFor(course.id)}
+                        onClick={() =>
+                          onCourse ? onCourse(course.id) : onCourses?.()
+                        }
+                      >
+                        <span
+                          className="today-shelf-spine"
+                          aria-hidden="true"
+                        />
+                        <span className="today-shelf-copy">
+                          <strong>{course.name}</strong>
+                          <span>
+                            {course.code ? `${course.code}` : ""}
+                            {course.code && sem ? " · " : ""}
+                            {sem}
+                          </span>
+                        </span>
+                        <ArrowRight
+                          className="today-row-arrow"
+                          size={15}
+                          aria-hidden="true"
+                        />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="today-empty-line">
+                前往「课程与资料」新建你的第一门课。
+              </p>
+            )}
+          </section>
+        </aside>
       )}
     </section>
   );

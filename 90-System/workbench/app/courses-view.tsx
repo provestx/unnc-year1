@@ -89,10 +89,12 @@ export function CoursesView({
   onConfirmLeave,
   onMaterialSlot,
   onProcessing,
+  onMonitor,
 }: {
   data: Data;
   onMaterialSlot?: (element: HTMLDivElement | null) => void;
   onProcessing?: () => void;
+  onMonitor?: () => void;
   privateCourses?: readonly CourseIdentity[];
   onCourseCreated?: () => void;
   onCoursePreferenceSaved?: () => void;
@@ -449,6 +451,12 @@ export function CoursesView({
             <Button type="button" variant="outline" onClick={onProcessing}>
               <ListTodo size={16} aria-hidden="true" />
               处理队列
+            </Button>
+          )}
+          {onMonitor && (
+            <Button type="button" variant="outline" onClick={onMonitor}>
+              <ChartColumn size={16} aria-hidden="true" />
+              掌握情况
             </Button>
           )}
           {canUseIntake(principal ?? null, "own:uploads:write") &&

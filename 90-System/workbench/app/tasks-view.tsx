@@ -922,7 +922,33 @@ export function TasksView({
   return (
     <section className="tasks-view">
       <div className="section-heading">
-        {compact ? <h2>课程任务</h2> : <h1>任务中心</h1>}
+        <div className="tasks-heading-left">
+          {compact ? <h2>课程任务</h2> : <h1>任务中心</h1>}
+          <div
+            className="task-view-switch"
+            role="group"
+            aria-label="任务显示方式"
+          >
+            {(["list", "board", "calendar"] as const).map((m) => (
+              <Button
+                key={m}
+                variant="ghost"
+                aria-pressed={mode === m}
+                data-active={mode === m}
+                onClick={() => change({ tview: m })}
+              >
+                {m === "list" ? (
+                  <List className="size-4" aria-hidden="true" />
+                ) : m === "board" ? (
+                  <Columns3 className="size-4" aria-hidden="true" />
+                ) : (
+                  <CalendarDays className="size-4" aria-hidden="true" />
+                )}
+                {m === "list" ? "列表" : m === "board" ? "看板" : "日历"}
+              </Button>
+            ))}
+          </div>
+        </div>
         <div className="task-card-actions">
           <ActionControl
             variant="outline"
@@ -1013,23 +1039,17 @@ export function TasksView({
         </div>
       )}
       <div className="task-controls">
-        <div className="task-trash-toolbar">
-          <Button
-            variant="ghost"
-            aria-pressed={showArchived}
-            onClick={() => {
-              if (change({})) {
-                setShowArchived(!showArchived);
-                setCompletedPage(1);
-              }
-            }}
-          >
-            <Archive className="size-4" aria-hidden="true" />
-            {showArchived ? "返回任务" : `已归档（${archivedCount}）`}
-          </Button>
-          {showArchived && <span>已归档任务可恢复，课件与练习记录保留。</span>}
-        </div>
         <div className="task-toolbar">
+          <label className="task-filter-search">
+            <span>搜索任务</span>
+            <input
+              type="search"
+              aria-label="任务搜索"
+              placeholder="按任务名称筛选…"
+              maxLength={100}
+              {...taskSearch}
+            />
+          </label>
           {!course && (
             <label className="task-filter-course">
               <span>课程</span>
@@ -1059,39 +1079,23 @@ export function TasksView({
               <option value="all">全部任务</option>
             </select>
           </label>
-          <label className="task-filter-search">
-            <span>搜索任务</span>
-            <input
-              type="search"
-              aria-label="任务搜索"
-              placeholder="任务名称"
-              maxLength={100}
-              {...taskSearch}
-            />
-          </label>
-          <div
-            className="task-view-switch"
-            role="group"
-            aria-label="任务显示方式"
-          >
-            {(["list", "board", "calendar"] as const).map((m) => (
-              <Button
-                key={m}
-                variant="ghost"
-                aria-pressed={mode === m}
-                data-active={mode === m}
-                onClick={() => change({ tview: m })}
-              >
-                {m === "list" ? (
-                  <List className="size-4" aria-hidden="true" />
-                ) : m === "board" ? (
-                  <Columns3 className="size-4" aria-hidden="true" />
-                ) : (
-                  <CalendarDays className="size-4" aria-hidden="true" />
-                )}
-                {m === "list" ? "列表" : m === "board" ? "看板" : "日历"}
-              </Button>
-            ))}
+          <div className="task-trash-toolbar">
+            <Button
+              variant="ghost"
+              aria-pressed={showArchived}
+              onClick={() => {
+                if (change({})) {
+                  setShowArchived(!showArchived);
+                  setCompletedPage(1);
+                }
+              }}
+            >
+              <Archive className="size-4" aria-hidden="true" />
+              {showArchived ? "返回任务" : `已归档（${archivedCount}）`}
+            </Button>
+            {showArchived && (
+              <span>已归档任务可恢复，课件与练习记录保留。</span>
+            )}
           </div>
         </div>
         <p className="task-result-count" role="status">

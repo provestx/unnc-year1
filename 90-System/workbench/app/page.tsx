@@ -2708,6 +2708,113 @@ function WorkbenchContent() {
                       )?.label || "UNNCStudy"}
               </span>
             </header>
+            <nav className="studio-topbar" aria-label="书桌主导航">
+              <div className="studio-topbar-inner">
+                <button
+                  type="button"
+                  className="studio-brand-trigger"
+                  onClick={() => navigate({ view: "today" })}
+                  aria-label="返回今天"
+                >
+                  <WorkbenchBrand />
+                </button>
+                <div className="studio-nav-links" role="list">
+                  {[
+                    { id: "today", label: "今天" },
+                    { id: "courses", label: "课程与资料" },
+                    { id: "tasks", label: "任务中心" },
+                    { id: "practice", label: "回忆练习" },
+                    { id: "history", label: "练习记录" },
+                  ].map((item) => {
+                    const isPracticeLocked =
+                      isAccountPreview &&
+                      item.id === "practice" &&
+                      !learningOpen;
+                    const active =
+                      item.id === "courses"
+                        ? ["courses", "monitor", "processing"].includes(view)
+                        : item.id === "history"
+                          ? ["history", "report"].includes(view)
+                          : view === item.id;
+                    if (isPracticeLocked) {
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          disabled
+                          className="studio-nav-tab is-locked"
+                          title="正在连接学习服务…"
+                        >
+                          {item.label}
+                        </button>
+                      );
+                    }
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className={`studio-nav-tab${active ? " is-active" : ""}`}
+                        aria-current={active ? "page" : undefined}
+                        onClick={() =>
+                          navigate(
+                            item.id === "practice"
+                              ? { view: "practice", pmode: "recall" }
+                              : { view: item.id },
+                          )
+                        }
+                      >
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="studio-topbar-actions">
+                  <button
+                    type="button"
+                    className={`studio-icon-btn${view === "sync" ? " is-active" : ""}`}
+                    onClick={() => navigate({ view: "sync" })}
+                    title="我的状态与设置"
+                  >
+                    设置
+                  </button>
+                  <button
+                    type="button"
+                    className="studio-icon-btn"
+                    disabled={manualRefresh || loggingOut}
+                    onClick={() => void refresh()}
+                    title="刷新资料"
+                  >
+                    <RefreshCw size={14} aria-hidden="true" />
+                  </button>
+                  {requiresLogin && (
+                    <button
+                      type="button"
+                      className="studio-icon-btn"
+                      disabled={loggingOut || manualRefresh}
+                      onClick={() => void logout()}
+                      title="退出登录"
+                    >
+                      <LogOut size={14} aria-hidden="true" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="studio-avatar-chip"
+                    onClick={() => navigate({ view: "sync" })}
+                    title={account?.username || "我的账号"}
+                  >
+                    <span className="studio-avatar-dot" aria-hidden="true">
+                      {identityPending
+                        ? "…"
+                        : account?.username?.slice(0, 1).toUpperCase() || "P"}
+                    </span>
+                    <span className="studio-avatar-name">
+                      {identityPending ? "账号" : account?.username || "个人"}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </nav>
             <main
               id="workbench-main"
               onBlur={(event) => {
@@ -3199,6 +3306,15 @@ function WorkbenchContent() {
                       }
                       onTask={openTask}
                       onTasks={() => navigate({ view: "tasks" })}
+                      onCourse={(course) =>
+                        navigate({
+                          view: "courses",
+                          course,
+                          ctab: "materials",
+                          mid: "",
+                        })
+                      }
+                      onCourses={() => navigate({ view: "courses" })}
                     />
                   )}{" "}
                   {view === "tasks" && location.troute && (
@@ -3280,6 +3396,7 @@ function WorkbenchContent() {
                         key={sidebarRootRevision}
                         onMaterialSlot={setCourseMaterialSlot}
                         onProcessing={() => navigate({ view: "processing" })}
+                        onMonitor={() => navigate({ view: "monitor" })}
                         data={data}
                         principal={stage2?.principal ?? null}
                         csrfToken={accountSession?.csrfToken}
