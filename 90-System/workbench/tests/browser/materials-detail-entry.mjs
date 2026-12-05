@@ -30,8 +30,8 @@ import ${JSON.stringify(path.join(app, "app/stage2-workspace.css"))};
 
 const material = {
   materialVersionId: ${JSON.stringify(materialId)},
-  filename: "04A_政府干预_讲义.pdf",
-  displayName: "04A_政府干预_讲义.pdf",
+  filename: "04A_政府干预_讲义_政府干预_讲义_政府干预_讲义.pdf",
+  displayName: "04A_政府干预_讲义_政府干预_讲义_政府干预_讲义.pdf",
   courseId: ${JSON.stringify(courseId)},
   committedAt: "2026-11-26T08:04:16.000Z",
   uploadedAt: "2026-11-26T08:04:16.000Z",
@@ -56,26 +56,43 @@ function App() {
     <div className="paper-workbench">
       <nav className="studio-topbar" aria-label="书桌主导航">
         <div className="studio-topbar-inner">
-          <button
-            type="button"
-            className="studio-nav-tab"
-            onClick={() => navigate({ view: "courses" })}
-          >
-            课程与资料
+          <button type="button" className="studio-brand-trigger" aria-label="返回今天">
+            <span className="workbench-brand">
+              <span className="workbench-brand-icon">U</span>
+              <span className="workbench-brand-copy">
+                <span className="workbench-brand-name">UNNCStudy</span>
+                <span className="workbench-brand-sub">个人学习书桌</span>
+              </span>
+            </span>
           </button>
-          <button
-            type="button"
-            className="studio-nav-tab"
-            onClick={() =>
-              navigate({
-                view: "courses",
-                ctab: "materials",
-                mid: material.materialVersionId,
-              })
-            }
-          >
-            打开这份资料
-          </button>
+          <div className="studio-nav-links">
+            <button
+              type="button"
+              className="studio-nav-tab"
+              onClick={() => navigate({ view: "courses" })}
+            >
+              课程与资料
+            </button>
+            <button
+              type="button"
+              className="studio-nav-tab"
+              onClick={() =>
+                navigate({
+                  view: "courses",
+                  ctab: "materials",
+                  mid: material.materialVersionId,
+                })
+              }
+            >
+              打开这份资料
+            </button>
+          </div>
+          <div className="studio-topbar-actions">
+            <button type="button" className="studio-avatar-chip">
+              <span className="studio-avatar-dot">P</span>
+              <span className="studio-avatar-name">synthetic</span>
+            </button>
+          </div>
         </div>
       </nav>
       <main className="workspace course-workspace">
@@ -240,6 +257,8 @@ test("an intentional materials detail sits with the list below the studio bar", 
         hit === document.querySelector('[aria-label="关闭资料操作"]') ||
         document.querySelector('[aria-label="关闭资料操作"]').contains(hit),
       titleTop: titleBox.top,
+      titleWidth: titleBox.width,
+      barHeight: topbar.height,
       listTop: list.top,
       listLeft: list.left,
       listWidth: list.width,
@@ -253,6 +272,11 @@ test("an intentional materials detail sits with the list below the studio bar", 
   });
   assert.equal(new URL(page.url()).searchParams.get("mid"), materialId);
   assert.ok(layout.cardTop >= layout.topbarBottom - 1, JSON.stringify(layout));
+  assert.ok(layout.cardTop - layout.topbarBottom <= 28, JSON.stringify(layout));
+  assert.ok(
+    layout.barHeight >= 48 && layout.barHeight <= 72,
+    JSON.stringify(layout),
+  );
   assert.ok(layout.closeTop >= layout.topbarBottom - 1, JSON.stringify(layout));
   assert.ok(layout.titleTop >= layout.topbarBottom - 1, JSON.stringify(layout));
   assert.ok(
@@ -271,9 +295,70 @@ test("an intentional materials detail sits with the list below the studio bar", 
   assert.ok(layout.listWidth > 200, JSON.stringify(layout));
   assert.match(layout.font, /Songti SC|Georgia|serif/i);
   assert.equal(layout.kicker, "none");
+  assert.ok(
+    layout.titleWidth <= layout.cardRight - layout.cardLeft,
+    JSON.stringify(layout),
+  );
   await page.screenshot({
     path: "/opt/cursor/artifacts/materials-detail-layout.png",
     fullPage: false,
+  });
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
+test("a narrow materials detail stays a bottom sheet under the hidden studio bar", async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto(`${origin}/courses?mid=${materialId}`);
+  await page.locator("aside.material-actions-card").waitFor();
+  const layout = await page.evaluate(() => {
+    const topbar = document.querySelector(".studio-topbar");
+    const card = document
+      .querySelector(".material-actions-card")
+      .getBoundingClientRect();
+    const close = document
+      .querySelector('[aria-label="关闭资料操作"]')
+      .getBoundingClientRect();
+    const hit = document.elementFromPoint(
+      close.left + close.width / 2,
+      close.top + Math.min(close.height / 2, 8),
+    );
+    return {
+      topbarDisplay: getComputedStyle(topbar).display,
+      cardTop: card.top,
+      cardBottom: card.bottom,
+      cardLeft: card.left,
+      cardRight: card.right,
+      cardWidth: card.width,
+      closeHeight: close.height,
+      closeHit:
+        hit === document.querySelector('[aria-label="关闭资料操作"]') ||
+        document.querySelector('[aria-label="关闭资料操作"]').contains(hit),
+      innerHeight: innerHeight,
+      innerWidth: innerWidth,
+      clientWidth: document.documentElement.clientWidth,
+      scrollWidth: document.documentElement.scrollWidth,
+    };
+  });
+  assert.equal(layout.topbarDisplay, "none", JSON.stringify(layout));
+  assert.ok(layout.cardTop > 40, JSON.stringify(layout));
+  assert.ok(
+    layout.innerHeight - layout.cardBottom < 24,
+    JSON.stringify(layout),
+  );
+  assert.ok(layout.cardLeft <= 1, JSON.stringify(layout));
+  assert.ok(layout.cardRight <= layout.innerWidth + 1, JSON.stringify(layout));
+  assert.ok(layout.cardWidth > layout.innerWidth * 0.9, JSON.stringify(layout));
+  assert.ok(layout.closeHeight >= 32, JSON.stringify(layout));
+  assert.equal(layout.closeHit, true, JSON.stringify(layout));
+  assert.ok(
+    layout.scrollWidth <= layout.innerWidth + 1,
+    JSON.stringify(layout),
+  );
+  await page.screenshot({
+    path: "/opt/cursor/artifacts/materials-detail-narrow.png",
   });
   assert.deepEqual(errors, []);
   await page.close();

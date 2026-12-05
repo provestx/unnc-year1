@@ -441,6 +441,31 @@ test("an explicit materials open still addresses that material", () => {
   assert.equal(filtered.mid, opened);
 });
 
+test("leaving practice clears mid on every other view and returning restores it", () => {
+  const selected = "11111111-1111-4111-8111-111111111111";
+  const practice = readLocation(`?mid=${selected}`, "/practice/recall");
+  for (const view of [
+    "today",
+    "courses",
+    "tasks",
+    "history",
+    "monitor",
+    "processing",
+    "report",
+    "sync",
+    "admin",
+  ]) {
+    const next = applyLocationPatch(practice, { view });
+    assert.equal(next.view, view);
+    assert.equal(next.mid, "");
+    assert.equal(next.pmid, selected);
+    assert.equal(locationHref(next).includes("mid="), false);
+    const returned = applyLocationPatch(next, { view: "practice" });
+    assert.equal(returned.mid, selected);
+    assert.equal(returned.pmid, selected);
+  }
+});
+
 test("an explicit practice URL replaces the retained practice material on document restore", () => {
   const a = "11111111-1111-4111-8111-111111111111";
   const b = "22222222-2222-4222-8222-222222222222";

@@ -784,4 +784,102 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(f.jobs.length, 0);
     assert.equal(f.api.automaticClaim(stored, new Date()), null);
   });
+
+  test(`${runtime}: many retention-ended cards survive a double remove without a model send`, async (t) => {
+    const f = await setup(t, runtime);
+    const now = new Date();
+    const records = [];
+    for (let index = 0; index < 8; index += 1) {
+      const record = await f.optIn(ALICE, `排队卡片-${index}.pdf`);
+      record.status.state = index % 2 === 0 ? "reclaimed" : "reclaim_pending";
+      record.status.retentionUntil = new Date(
+        now.getTime() - 86_400_000,
+      ).toISOString();
+      record.status.modelJob = {
+        operationId: crypto.randomUUID(),
+        state: "unknown",
+        revision: record.status.revision,
+        attempt: record.status.attempt,
+      };
+      record.autoProcess.state = "needs_review";
+      record.autoProcess.stage = "archive";
+      await f.run(
+        "UPDATE material_intakes SET state=?,retention_until=?,payload=? WHERE intake_id=?",
+        record.status.state,
+        record.status.retentionUntil,
+        JSON.stringify(record),
+        record.status.intakeId,
+      );
+      records.push(record);
+    }
+    const listed = await (await f.call(ALICE, "/intake/queue?limit=20")).json();
+    assert.equal(listed.items.length, 8);
+    for (const item of listed.items) {
+      assert.equal(item.state, "failed");
+      assert.equal(item.errorCode, "RECLAIMED");
+    }
+    const target = records[0];
+    const shared = {
+      contractVersion: "unnc-stage2-v1",
+      intakeId: target.status.intakeId,
+      expectedRevision: target.status.revision,
+    };
+    const [first, second] = await Promise.all([
+      f.call(ALICE, "/intake/cancel", {
+        method: "POST",
+        input: { ...shared, operationId: crypto.randomUUID() },
+      }),
+      f.call(ALICE, "/intake/cancel", {
+        method: "POST",
+        input: { ...shared, operationId: crypto.randomUUID() },
+      }),
+    ]);
+    assert.equal(first.status, 200);
+    assert.equal(second.status, 200);
+    const cleared = await f.repository.load(target.status.intakeId);
+    assert.equal(
+      cleared.status.modelJob.operationId,
+      target.status.modelJob.operationId,
+    );
+    assert.equal(cleared.status.modelJob.state, "unknown");
+    assert.equal(cleared.status.attempt, target.status.attempt);
+    assert.ok(cleared.autoProcess.revokedAt);
+    assert.equal(f.jobs.length, 0);
+    const after = await (await f.call(ALICE, "/intake/queue?limit=20")).json();
+    assert.equal(
+      after.items.find((item) => item.intakeId === target.status.intakeId)
+        .state,
+      "cancelled",
+    );
+    const remaining = after.items.filter(
+      (item) => item.intakeId !== target.status.intakeId,
+    );
+    assert.equal(remaining.length, 7);
+    for (const item of remaining) assert.equal(item.errorCode, "RECLAIMED");
+    for (const record of records.slice(1)) {
+      const stored = await f.repository.load(record.status.intakeId);
+      assert.equal(
+        stored.status.modelJob.operationId,
+        record.status.modelJob.operationId,
+      );
+      assert.equal(Boolean(stored.autoProcess.revokedAt), false);
+    }
+    const restart = await f.call(ALICE, "/intake/enqueue", {
+      method: "POST",
+      input: {
+        contractVersion: "unnc-stage2-v1",
+        operationId: crypto.randomUUID(),
+        intakeId: target.status.intakeId,
+        expectedRevision: cleared.status.revision,
+        autoProcess: { courseId: COURSE_ID, generateExercises: true },
+      },
+    });
+    assert.equal(restart.status, 409);
+    assert.equal(
+      (await f.repository.load(target.status.intakeId)).status.modelJob
+        .operationId,
+      target.status.modelJob.operationId,
+    );
+    assert.equal(f.jobs.length, 0);
+  });
 }
