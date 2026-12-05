@@ -1605,6 +1605,10 @@ body {
 }
 
 @media (max-width: 960px) {
+  .paper-workbench .today-workspace.has-big-calendar {
+    grid-template-columns: 1fr;
+  }
+
   .paper-workbench .today-calendar.today-surface {
     grid-template-columns: 1fr;
   }
@@ -1612,6 +1616,13 @@ body {
   .paper-workbench .today-calendar .calendar-summary {
     border-left: 0;
     border-top: 1px solid var(--atelier-rule);
+  }
+}
+
+@media (max-width: 480px) {
+  .paper-workbench .today-calendar .calendar-grid-panel,
+  .paper-workbench .today-calendar .calendar-summary {
+    padding: 16px 14px;
   }
 }
 

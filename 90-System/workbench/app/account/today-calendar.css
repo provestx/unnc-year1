@@ -25,7 +25,16 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.calendar-heading-title,
+.calendar-heading-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-width: 0;
 }
 .calendar-heading h2 {
   margin: 0;
@@ -38,7 +47,7 @@
   cursor: pointer;
 }
 .calendar-month-heading {
-  margin: 20px 0 12px;
+  margin: 0;
 }
 .calendar-month-heading button {
   border: 0;
