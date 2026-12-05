@@ -712,10 +712,14 @@ body {
 }
 
 .paper-workbench .today-task-number {
-  display: inline-grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0;
+  white-space: nowrap;
   border-radius: 50%;
   background: var(--atelier-tint);
   color: var(--atelier-muted);
@@ -782,8 +786,10 @@ body {
 
 .paper-workbench .course-card.course-picker-card {
   position: relative;
-  display: flex;
-  align-items: stretch;
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: stretch !important;
+  gap: 0 !important;
   padding: 0 !important;
   overflow: hidden;
   text-align: left;
@@ -942,6 +948,19 @@ body {
   font-size: 13px;
   color: var(--atelier-muted) !important;
   font-variant-numeric: tabular-nums;
+}
+
+.paper-workbench .task-next-actions button[data-variant="ghost"] {
+  color: var(--atelier-ink) !important;
+  background: var(--atelier-paper) !important;
+  border: 1px solid var(--atelier-rule) !important;
+}
+
+.paper-workbench
+  .task-next-actions
+  button[data-variant="ghost"]:hover:not(:disabled) {
+  background: var(--atelier-tint) !important;
+  border-color: var(--atelier-rule-strong) !important;
 }
 
 .paper-workbench .task-controls {
