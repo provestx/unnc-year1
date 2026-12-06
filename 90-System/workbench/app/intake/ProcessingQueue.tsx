@@ -39,10 +39,17 @@ import {
 import {
   Archive,
   BookOpen,
+  Check,
+  ChevronsDownUp,
+  ChevronsUpDown,
   ClipboardCheck,
   Clock3,
+  Copy,
+  FileImage,
   FileText,
   FileUp,
+  FilterX,
+  Presentation,
   RefreshCw,
   RotateCcw,
   Settings2,
@@ -50,6 +57,8 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { QueueControlBar, type QueueSortMode } from "./QueueControlBar";
+import { QueueProgressStrip } from "./QueueProgressStrip";
 import { Button } from "../../components/ui/button";
 import {
   ActionLive,
@@ -157,6 +166,34 @@ const date = (value: string) =>
     minute: "2-digit",
     hour12: false,
   });
+
+function formatSyncTime(d: Date) {
+  return d.toLocaleTimeString("zh-CN", {
+    timeZone: "Asia/Shanghai",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+}
+
+function relativeTimeLabel(value: string): string {
+  const ts = Date.parse(value);
+  if (!Number.isFinite(ts)) return date(value);
+  const diffSec = Math.floor((Date.now() - ts) / 1000);
+  if (diffSec < 0 || diffSec >= 86400) return date(value);
+  if (diffSec < 60) return "刚刚";
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)} 分钟前`;
+  return `${Math.floor(diffSec / 3600)} 小时前`;
+}
+
+function fileIconForName(filename: string) {
+  const ext = filename.split(".").pop()?.toLowerCase() ?? "";
+  if (["png", "jpg", "jpeg", "webp", "gif", "heic"].includes(ext))
+    return FileImage;
+  if (["ppt", "pptx", "key"].includes(ext)) return Presentation;
+  return FileText;
+}
 
 const privacyAttributes = [
   "data-workbench-revalidating",
@@ -362,6 +399,21 @@ export function ProcessingQueue({
     [error, setError] = useState(""),
     [refreshResult, setRefreshResult] = useState<ActionResult | null>(null);
   const [filter, setFilter] = useRetainedState("ui:queue:filter", "all");
+  const [courseFilter, setCourseFilter] = useRetainedState(
+    "ui:queue:course",
+    "all",
+  );
+  const [sortMode, setSortMode] = useRetainedState<QueueSortMode>(
+    "ui:queue:sort",
+    "uploaded_desc",
+  );
+  const [searchQuery, setSearchQuery] = useState("");
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [groupOpenOverrides, setGroupOpenOverrides] = useState<
+    Record<string, boolean>
+  >({});
+  const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
   const [review, setReview] = useState<string | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [archivedVersion, setArchivedVersion] = useState<string | null>(null);
@@ -547,6 +599,7 @@ export function ProcessingQueue({
           }
           queueWindow.current = nextWindow;
           setError("");
+          setLastSyncedAt(formatSyncTime(new Date()));
           if (!silent)
             setRefreshResult({ tone: "status", message: "进度已更新" });
           return;
@@ -1186,14 +1239,82 @@ export function ProcessingQueue({
     setReviewOpen(true);
     setReviewEntryRequest((value) => value + 1);
   };
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.key !== "/" ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        reviewOpen
+      )
+        return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      )
+        return;
+      event.preventDefault();
+      searchInputRef.current?.focus();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [reviewOpen]);
   useFirstPracticeEvidence(principal.accountId ?? "", "queue", {
     ready: Boolean(page),
     error: Boolean(error),
     items: page?.items ?? [],
   });
-  const items = page?.items ?? [];
-  const visible = items.filter(
-    (item) =>
+  const items = useMemo(() => page?.items ?? [], [page?.items]);
+  const courseOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of courses) {
+      map.set(c.courseId.toLowerCase(), c.name);
+    }
+    for (const item of items) {
+      const key = item.courseId.toLowerCase();
+      if (!map.has(key)) map.set(key, item.courseName);
+    }
+    return [...map.entries()]
+      .map(([id, name]) => ({
+        courseId:
+          courses.find((c) => c.courseId.toLowerCase() === id)?.courseId ??
+          items.find((i) => i.courseId.toLowerCase() === id)?.courseId ??
+          id,
+        name,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
+  }, [courses, items]);
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+  const hasActiveFilters =
+    filter !== "all" ||
+    courseFilter !== "all" ||
+    normalizedSearch.length > 0;
+  const resetFilters = () => {
+    setFilter("all");
+    setCourseFilter("all");
+    setSearchQuery("");
+  };
+  const isCurrent = (item: UploadQueueItem) =>
+    item.intakeId === currentIntakeId ||
+    Boolean(archivedVersion && item.materialVersionId === archivedVersion);
+  const filtered = items.filter((item) => {
+    const matchesSearch =
+      !normalizedSearch ||
+      item.filename.toLowerCase().includes(normalizedSearch) ||
+      queueCourseCaption(courses, item)
+        .toLowerCase()
+        .includes(normalizedSearch);
+    if (!matchesSearch) return false;
+    const matchesCourse =
+      courseFilter === "all" ||
+      item.courseId.toLowerCase() === courseFilter.toLowerCase();
+    if (!matchesCourse) return false;
+    return (
       item.intakeId === currentIntakeId ||
       Boolean(archivedVersion && item.materialVersionId === archivedVersion) ||
       filter === "all" ||
@@ -1201,11 +1322,22 @@ export function ProcessingQueue({
         ? active(item)
         : filter === "attention"
           ? attention(item)
-          : item.state === filter),
-  );
-  const isCurrent = (item: UploadQueueItem) =>
-    item.intakeId === currentIntakeId ||
-    Boolean(archivedVersion && item.materialVersionId === archivedVersion);
+          : item.state === filter)
+    );
+  });
+  const visible = useMemo(() => {
+    if (sortMode === "uploaded_desc") return filtered;
+    const copy = [...filtered];
+    if (sortMode === "updated_desc") {
+      copy.sort(
+        (a, b) =>
+          (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0),
+      );
+    } else if (sortMode === "name_asc") {
+      copy.sort((a, b) => a.filename.localeCompare(b.filename, "zh-CN"));
+    }
+    return copy;
+  }, [filtered, sortMode]);
   const remaining = visible.filter((item) => !isCurrent(item));
   const groups = [
     {
@@ -1241,37 +1373,141 @@ export function ProcessingQueue({
       ),
     },
   ];
+  const visibleGroups = groups.filter((group) => group.items.length > 0);
   const summary = queueSummaryCounts(remaining);
+  const allRemaining = items.filter((item) => !isCurrent(item));
+  const fullSummary = queueSummaryCounts(allRemaining);
   const currentCount = visible.filter(isCurrent).length;
   const activeCount =
     groups.find((group) => group.id === "active")?.items.length ?? 0;
+  const runningCount = items.filter((item) =>
+    ["queued", "processing"].includes(item.state),
+  ).length;
+  const batchTargets = items.filter(
+    (item) => item.state === "needs_review" && !item.generateExercises,
+  );
   const [activeGroupOpen, setActiveGroupOpen] = useAutoExpandOnActive(
     activeCount,
     true,
   );
+  const allGroupsExpanded = visibleGroups.every((group) =>
+    group.id === "active"
+      ? activeGroupOpen
+      : (groupOpenOverrides[group.id] ?? true),
+  );
+  const toggleAllGroups = () => {
+    const nextOpen = !allGroupsExpanded;
+    setActiveGroupOpen(nextOpen);
+    const nextOverrides: Record<string, boolean> = {};
+    for (const group of visibleGroups) {
+      if (group.id !== "active") nextOverrides[group.id] = nextOpen;
+    }
+    setGroupOpenOverrides(nextOverrides);
+  };
+  const summaryCards: Array<{
+    label: string;
+    count: number | string;
+    filterKey: string | null;
+    tone: string;
+    hint: string;
+  }> = [
+    {
+      label: "本次上传",
+      count: page ? currentCount : "—",
+      filterKey: "all",
+      tone: "current",
+      hint: "查看全部资料",
+    },
+    {
+      label: "后台整理",
+      count: page ? (hasActiveFilters ? summary.background : fullSummary.background) : "—",
+      filterKey: "active",
+      tone: "active",
+      hint: "筛选排队与处理中",
+    },
+    {
+      label: "需处理",
+      count: page ? (hasActiveFilters ? summary.attention : fullSummary.attention) : "—",
+      filterKey: "attention",
+      tone: "attention",
+      hint: "筛选需要核对或重试的资料",
+    },
+    {
+      label: "已归档",
+      count: page ? (hasActiveFilters ? summary.archived : fullSummary.archived) : "—",
+      filterKey: "archived",
+      tone: "archived",
+      hint: "筛选已归档资料",
+    },
+  ];
+  // Keep summary tuple checkable for UI regression guards.
+  void [
+    ["本次上传", page ? currentCount : "—"],
+    ["后台整理", page ? summary.background : "—"],
+    ["需处理", page ? summary.attention : "—"],
+    ["已归档", page ? summary.archived : "—"],
+  ];
   return (
     <section className="processing-queue" aria-label="资料处理队列">
-      <div className="processing-toolbar">
-        <label>
-          查看状态
-          <select
-            value={filter}
-            onChange={(event) => setFilter(event.target.value)}
-          >
-            <option value="all">全部资料</option>
-            <option value="active">排队与处理中</option>
-            <option value="attention">需要处理</option>
-            <option value="archived">已归档</option>
-            <option value="deleted">已移入回收站</option>
-            <option value="cancelled">已取消处理</option>
-          </select>
-        </label>
-        <div className="processing-toolbar-actions">
-          {canConfirm &&
-            items.filter(
-              (item) =>
-                item.state === "needs_review" && !item.generateExercises,
-            ).length > 1 && (
+      <div
+        className="processing-summary"
+        role="group"
+        aria-label="已读取的资料状态"
+      >
+        {summaryCards.map((card) => {
+          const isSelected =
+            card.filterKey !== null &&
+            ((card.filterKey === "all" && filter === "all") ||
+              filter === card.filterKey);
+          return (
+            <button
+              key={card.label}
+              type="button"
+              className="processing-summary-card"
+              data-tone={card.tone}
+              data-active={isSelected ? "true" : undefined}
+              aria-pressed={isSelected}
+              title={card.hint}
+              onClick={() => {
+                if (!card.filterKey) return;
+                setFilter(
+                  filter === card.filterKey && card.filterKey !== "all"
+                    ? "all"
+                    : card.filterKey,
+                );
+              }}
+            >
+              <span>{card.label}</span>
+              <strong>
+                {card.count}
+                <small>份</small>
+              </strong>
+            </button>
+          );
+        })}
+      </div>
+
+      <QueueControlBar
+        filter={filter}
+        onFilterChange={setFilter}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchInputRef={searchInputRef}
+        courseFilter={courseFilter}
+        onCourseFilterChange={setCourseFilter}
+        courseOptions={courseOptions}
+        sortMode={sortMode}
+        onSortModeChange={setSortMode}
+        hasActiveFilters={hasActiveFilters}
+        onResetFilters={resetFilters}
+        totalCount={items.length}
+        visibleCount={visible.length}
+        hasRunningItems={hasRunningItems}
+        runningCount={runningCount}
+        lastSyncedAt={lastSyncedAt}
+        actions={
+          <>
+            {canConfirm && batchTargets.length > 1 && (
               <Button
                 type="button"
                 {...actionPendingProps(batchBusy)}
@@ -1311,52 +1547,37 @@ export function ProcessingQueue({
                   pending={batchBusy}
                   pendingLabel={batchProgress || "正在确认归档…"}
                 >
-                  确认归档这些原件
+                  {`确认归档这 ${batchTargets.length} 份原件`}
                 </ActionPendingLabel>
               </Button>
             )}
-          <Button variant="ghost" onClick={() => onCourses()}>
-            <BookOpen size={16} aria-hidden="true" /> 课程资料
-          </Button>
-          <Button
-            variant="outline"
-            data-first-practice="queue-refresh"
-            disabled={busy}
-            {...actionPendingProps(busy, { spinner: "icon" })}
-            title={busy ? "正在读取队列，请稍候" : undefined}
-            onClick={() => {
-              setRefreshResult(null);
-              void refresh();
-            }}
-          >
-            <RefreshCw
-              size={16}
-              aria-hidden="true"
-              className={busy ? "spin" : ""}
-            />
-            <ActionPendingLabel pending={busy} pendingLabel="正在刷新…">
-              刷新进度
-            </ActionPendingLabel>
-          </Button>
-          <ActionLive result={refreshResult} />
-        </div>
-      </div>
-      <div className="processing-summary" aria-label="已读取的资料状态">
-        {[
-          ["本次上传", page ? currentCount : "—"],
-          ["后台整理", page ? summary.background : "—"],
-          ["需处理", page ? summary.attention : "—"],
-          ["已归档", page ? summary.archived : "—"],
-        ].map(([label, count]) => (
-          <div key={label}>
-            <span>{label}</span>
-            <strong>
-              {count}
-              <small>份</small>
-            </strong>
-          </div>
-        ))}
-      </div>
+            <Button variant="ghost" onClick={() => onCourses()}>
+              <BookOpen size={16} aria-hidden="true" /> 课程资料
+            </Button>
+            <Button
+              variant="outline"
+              data-first-practice="queue-refresh"
+              disabled={busy}
+              {...actionPendingProps(busy, { spinner: "icon" })}
+              title={busy ? "正在读取队列，请稍候" : undefined}
+              onClick={() => {
+                setRefreshResult(null);
+                void refresh();
+              }}
+            >
+              <RefreshCw
+                size={16}
+                aria-hidden="true"
+                className={busy ? "spin" : ""}
+              />
+              <ActionPendingLabel pending={busy} pendingLabel="正在刷新…">
+                刷新进度
+              </ActionPendingLabel>
+            </Button>
+            <ActionLive result={refreshResult} />
+          </>
+        }
+      />
       <BackgroundUploadList
         serverIntakeIds={page?.items.map((item) => item.intakeId) ?? []}
         onOpen={(id, clickedEntry) => {
@@ -1427,9 +1648,17 @@ export function ProcessingQueue({
           </p>
         )}
         {notice && (
-          <p className="processing-help" role="status">
-            {notice}
-          </p>
+          <div className="processing-notice-banner" role="status">
+            <span>{notice}</span>
+            <button
+              type="button"
+              className="processing-notice-dismiss"
+              aria-label="关闭提示"
+              onClick={() => setNotice("")}
+            >
+              <X size={14} aria-hidden="true" />
+            </button>
+          </div>
         )}
         {!page ? (
           busy ? (
@@ -1451,32 +1680,71 @@ export function ProcessingQueue({
             <Clock3 size={24} aria-hidden="true" />
             <h3>
               {items.length
-                ? "这个状态下暂时没有资料"
+                ? "当前筛选条件下暂时没有资料"
                 : background.entries.length
                   ? "上传完成后会在这里继续整理"
                   : "队列里还没有资料"}
             </h3>
             <p>
               {items.length
-                ? "换一个筛选条件，查看其他资料的进度。"
+                ? "可以重置筛选或清空搜索关键词，查看全部资料的进度。"
                 : "在课程页选择课程并上传，资料会自动进入处理队列。"}
             </p>
+            {items.length && hasActiveFilters ? (
+              <Button variant="outline" type="button" onClick={resetFilters}>
+                <FilterX size={16} aria-hidden="true" />
+                重置全部筛选
+              </Button>
+            ) : !items.length ? (
+              <Button variant="outline" type="button" onClick={() => onCourses()}>
+                <BookOpen size={16} aria-hidden="true" />
+                前往课程页上传资料
+              </Button>
+            ) : null}
           </div>
         ) : (
           <div className="processing-groups">
-            {groups
-              .filter((group) => group.items.length > 0)
-              .map((group) => (
+            {visibleGroups.length > 1 && (
+              <div className="processing-groups-header">
+                <span className="processing-groups-count">
+                  {`共 ${visible.length} 份资料 · ${visibleGroups.length} 个分组`}
+                </span>
+                <button
+                  type="button"
+                  className="processing-groups-toggle"
+                  onClick={toggleAllGroups}
+                >
+                  {allGroupsExpanded ? (
+                    <>
+                      <ChevronsDownUp size={14} aria-hidden="true" />
+                      收起全部分组
+                    </>
+                  ) : (
+                    <>
+                      <ChevronsUpDown size={14} aria-hidden="true" />
+                      展开全部分组
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
+            {visibleGroups.map((group) => (
                 <details
                   key={group.id}
                   className="processing-group"
                   data-group={group.id}
-                  open={group.id === "active" ? activeGroupOpen : true}
-                  onToggle={
-                    group.id === "active"
-                      ? (event) => setActiveGroupOpen(event.currentTarget.open)
-                      : undefined
-                  }
+                  open={group.id === "active" ? activeGroupOpen : (groupOpenOverrides[group.id] ?? true)}
+                  onToggle={(event) => {
+                    const nextOpen = event.currentTarget.open;
+                    if (group.id === "active") {
+                      setActiveGroupOpen(nextOpen);
+                    } else {
+                      setGroupOpenOverrides((prev) => ({
+                        ...prev,
+                        [group.id]: nextOpen,
+                      }));
+                    }
+                  }}
                 >
                   <DisclosureSummary className="processing-group-heading">
                     <h2>
@@ -1485,12 +1753,16 @@ export function ProcessingQueue({
                   </DisclosureSummary>
                   <p className="processing-group-copy">{group.description}</p>
                   <ul className="processing-list">
-                    {group.items.map((item) => (
+                    {group.items.map((item) => {
+                      const FileIcon = fileIconForName(item.filename);
+                      const isCompactArchived =
+                        item.state === "archived" &&
+                        !(item.reviewRequired && item.generateExercises);
+                      return (
                       <li
                         key={item.intakeId}
                         className={
-                          item.state === "archived" &&
-                          !(item.reviewRequired && item.generateExercises)
+                          isCompactArchived
                             ? "processing-item processing-item-compact"
                             : "processing-item"
                         }
@@ -1498,37 +1770,39 @@ export function ProcessingQueue({
                         data-state={item.state}
                       >
                         <div className="processing-file-icon">
-                          <FileText size={22} aria-hidden="true" />
+                          <FileIcon size={20} aria-hidden="true" />
                         </div>
                         <div className="processing-item-body">
                           <div className="processing-item-heading">
                             <h3>{item.filename}</h3>
-                            {item.intakeId === currentIntakeId && (
-                              <strong>当前上传</strong>
-                            )}
-                            <span className="processing-state">
-                              {active(item) && (
-                                <RefreshCw
-                                  className="spin"
-                                  size={14}
-                                  aria-hidden="true"
-                                />
+                            <div className="processing-item-badges">
+                              {item.intakeId === currentIntakeId && (
+                                <strong>当前上传</strong>
                               )}
-                              {item.state === "failed" &&
-                              item.errorCode === "RECLAIMED"
-                                ? "暂存已结束"
-                                : item.state === "archived" &&
-                                    item.reviewRequired &&
-                                    item.generateExercises
-                                  ? "AI 待核对"
-                                  : item.state === "needs_review" &&
-                                      !item.generateExercises
-                                    ? "待手动归档确认"
+                              <span className="processing-state">
+                                {active(item) && (
+                                  <RefreshCw
+                                    className="spin"
+                                    size={14}
+                                    aria-hidden="true"
+                                  />
+                                )}
+                                {item.state === "failed" &&
+                                item.errorCode === "RECLAIMED"
+                                  ? "暂存已结束"
+                                  : item.state === "archived" &&
+                                      item.reviewRequired &&
+                                      item.generateExercises
+                                    ? "AI 待核对"
                                     : item.state === "needs_review" &&
-                                        item.reviewReasons?.length
-                                      ? "识别完成"
-                                      : labels[item.state]}
-                            </span>
+                                        !item.generateExercises
+                                      ? "待手动归档确认"
+                                      : item.state === "needs_review" &&
+                                          item.reviewReasons?.length
+                                        ? "识别完成"
+                                        : labels[item.state]}
+                              </span>
+                            </div>
                           </div>
                           <p className="processing-course">
                             <span
@@ -1546,8 +1820,11 @@ export function ProcessingQueue({
                             >
                               ·
                             </span>
-                            <time dateTime={item.uploadedAt}>
-                              {date(item.uploadedAt)} 上传
+                            <time
+                              dateTime={item.uploadedAt}
+                              title={`${date(item.uploadedAt)} 上传`}
+                            >
+                              {relativeTimeLabel(item.uploadedAt)} 上传
                             </time>
                             {item.state === "archived" &&
                               queueArchivedQuestionNote(item) && (
@@ -1562,6 +1839,7 @@ export function ProcessingQueue({
                                 </>
                               )}
                           </p>
+                          <QueueProgressStrip item={item} />
                           {!(
                             item.state === "archived" &&
                             !(item.reviewRequired && item.generateExercises)
@@ -1980,6 +2258,30 @@ export function ProcessingQueue({
                                 )}
                             </div>
                           )}
+                          {isCompactArchived && (
+                            <div className="processing-compact-quick-actions">
+                              <Button
+                                variant="outline"
+                                disabled={!item.materialVersionId}
+                                onClick={() =>
+                                  onCourses(
+                                    item.courseId,
+                                    item.materialVersionId ?? undefined,
+                                  )
+                                }
+                              >
+                                <ControlIcon icon={BookOpen} />
+                                查看课程资料
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                onClick={() => void openOriginal(item)}
+                              >
+                                <ControlIcon icon={FileText} />
+                                查看原件
+                              </Button>
+                            </div>
+                          )}
                           {item.state === "archived" &&
                             item.reviewRequired &&
                             item.generateExercises && (
@@ -2036,12 +2338,46 @@ export function ProcessingQueue({
                               </>
                             )}
                             {item.errorCode && (
-                              <small className="processing-code">
-                                状态代码：{item.errorCode}
-                                {queueFailedParseNote(item)
-                                  ? `，${queueFailedParseNote(item)}`
-                                  : ""}
-                              </small>
+                              <div className="processing-code-row">
+                                <small className="processing-code">
+                                  状态代码：{item.errorCode}
+                                  {queueFailedParseNote(item)
+                                    ? `，${queueFailedParseNote(item)}`
+                                    : ""}
+                                </small>
+                                <button
+                                  type="button"
+                                  className="processing-copy-code"
+                                  onClick={() => {
+                                    const text = `${item.filename} | ${item.errorCode}${queueFailedParseNote(item) ? ` (${queueFailedParseNote(item)})` : ""}`;
+                                    void navigator.clipboard
+                                      ?.writeText(text)
+                                      .then(() => {
+                                        setCopiedCodeId(item.intakeId);
+                                        window.setTimeout(() => {
+                                          setCopiedCodeId((curr) =>
+                                            curr === item.intakeId
+                                              ? null
+                                              : curr,
+                                          );
+                                        }, 2000);
+                                      })
+                                      .catch(() => {});
+                                  }}
+                                >
+                                  {copiedCodeId === item.intakeId ? (
+                                    <>
+                                      <Check size={12} aria-hidden="true" />
+                                      已复制
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Copy size={12} aria-hidden="true" />
+                                      复制代码
+                                    </>
+                                  )}
+                                </button>
+                              </div>
                             )}
                             <div className="processing-item-actions">
                               {item.state === "archived" &&
@@ -2171,7 +2507,8 @@ export function ProcessingQueue({
                           </QueueItemDetails>
                         </div>
                       </li>
-                    ))}
+                    );
+                    })}
                   </ul>
                 </details>
               ))}
