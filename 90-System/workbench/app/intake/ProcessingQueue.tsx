@@ -40,8 +40,6 @@ import {
   Archive,
   BookOpen,
   Check,
-  ChevronsDownUp,
-  ChevronsUpDown,
   ClipboardCheck,
   Clock3,
   Copy,
@@ -166,16 +164,6 @@ const date = (value: string) =>
     minute: "2-digit",
     hour12: false,
   });
-
-function formatSyncTime(d: Date) {
-  return d.toLocaleTimeString("zh-CN", {
-    timeZone: "Asia/Shanghai",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-  });
-}
 
 function relativeTimeLabel(value: string): string {
   const ts = Date.parse(value);
@@ -409,7 +397,6 @@ export function ProcessingQueue({
   );
   const [searchQuery, setSearchQuery] = useState("");
   const searchInputRef = useRef<HTMLInputElement | null>(null);
-  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [groupOpenOverrides, setGroupOpenOverrides] = useState<
     Record<string, boolean>
   >({});
@@ -599,7 +586,6 @@ export function ProcessingQueue({
           }
           queueWindow.current = nextWindow;
           setError("");
-          setLastSyncedAt(formatSyncTime(new Date()));
           if (!silent)
             setRefreshResult({ tone: "status", message: "进度已更新" });
           return;
@@ -1449,42 +1435,111 @@ export function ProcessingQueue({
   ];
   return (
     <section className="processing-queue" aria-label="资料处理队列">
-      <div
-        className="processing-summary"
-        role="group"
-        aria-label="已读取的资料状态"
-      >
-        {summaryCards.map((card) => {
-          const isSelected =
-            card.filterKey !== null &&
-            ((card.filterKey === "all" && filter === "all") ||
-              filter === card.filterKey);
-          return (
-            <button
-              key={card.label}
+      <div className="processing-header-bar">
+        <div
+          className="processing-summary"
+          role="group"
+          aria-label="已读取的资料状态"
+        >
+          {summaryCards.map((card) => {
+            const isSelected =
+              card.filterKey !== null &&
+              ((card.filterKey === "all" && filter === "all") ||
+                filter === card.filterKey);
+            return (
+              <button
+                key={card.label}
+                type="button"
+                className="processing-summary-pill"
+                data-tone={card.tone}
+                data-active={isSelected ? "true" : undefined}
+                aria-pressed={isSelected}
+                title={card.hint}
+                onClick={() => {
+                  if (!card.filterKey) return;
+                  setFilter(
+                    filter === card.filterKey && card.filterKey !== "all"
+                      ? "all"
+                      : card.filterKey,
+                  );
+                }}
+              >
+                <span>{card.label}</span>
+                <strong>{card.count}</strong>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="processing-toolbar-actions">
+          {canConfirm && batchTargets.length > 1 && (
+            <Button
               type="button"
-              className="processing-summary-card"
-              data-tone={card.tone}
-              data-active={isSelected ? "true" : undefined}
-              aria-pressed={isSelected}
-              title={card.hint}
+              {...actionPendingProps(batchBusy)}
+              disabled={
+                batchBusy || items.some((item) => rowBusy[item.intakeId])
+              }
+              title={
+                batchBusy
+                  ? "正在批量确认，请稍候"
+                  : items.some((item) => rowBusy[item.intakeId])
+                    ? "有资料正在处理，请稍后再批量确认"
+                    : undefined
+              }
               onClick={() => {
-                if (!card.filterKey) return;
-                setFilter(
-                  filter === card.filterKey && card.filterKey !== "all"
-                    ? "all"
-                    : card.filterKey,
+                if (batchBusy) return;
+                setBatchBusy(true);
+                const targets = items.filter(
+                  (entry) =>
+                    entry.state === "needs_review" && !entry.generateExercises,
                 );
+                void (async () => {
+                  for (const [index, entry] of targets.entries()) {
+                    setBatchProgress(
+                      `正在确认归档 ${index + 1}/${targets.length}…`,
+                    );
+                    await confirmOriginal(entry);
+                  }
+                })().finally(() => {
+                  setBatchBusy(false);
+                  setBatchProgress("");
+                });
               }}
             >
-              <span>{card.label}</span>
-              <strong>
-                {card.count}
-                <small>份</small>
-              </strong>
-            </button>
-          );
-        })}
+              <Archive size={15} aria-hidden="true" />
+              <ActionPendingLabel
+                pending={batchBusy}
+                pendingLabel={batchProgress || "正在确认归档…"}
+              >
+                {`确认归档 (${batchTargets.length})`}
+              </ActionPendingLabel>
+            </Button>
+          )}
+          <Button variant="ghost" onClick={() => onCourses()}>
+            <BookOpen size={15} aria-hidden="true" /> 课程资料
+          </Button>
+          <Button
+            variant="outline"
+            data-first-practice="queue-refresh"
+            disabled={busy}
+            {...actionPendingProps(busy, { spinner: "icon" })}
+            title={busy ? "正在读取队列，请稍候" : undefined}
+            onClick={() => {
+              setRefreshResult(null);
+              void refresh();
+            }}
+          >
+            <RefreshCw
+              size={15}
+              aria-hidden="true"
+              className={busy ? "spin" : ""}
+            />
+            <ActionPendingLabel pending={busy} pendingLabel="正在刷新…">
+              刷新进度
+            </ActionPendingLabel>
+          </Button>
+          <ActionLive result={refreshResult} />
+        </div>
       </div>
 
       <QueueControlBar
@@ -1504,79 +1559,9 @@ export function ProcessingQueue({
         visibleCount={visible.length}
         hasRunningItems={hasRunningItems}
         runningCount={runningCount}
-        lastSyncedAt={lastSyncedAt}
-        actions={
-          <>
-            {canConfirm && batchTargets.length > 1 && (
-              <Button
-                type="button"
-                {...actionPendingProps(batchBusy)}
-                disabled={
-                  batchBusy || items.some((item) => rowBusy[item.intakeId])
-                }
-                title={
-                  batchBusy
-                    ? "正在批量确认，请稍候"
-                    : items.some((item) => rowBusy[item.intakeId])
-                      ? "有资料正在处理，请稍后再批量确认"
-                      : undefined
-                }
-                onClick={() => {
-                  if (batchBusy) return;
-                  setBatchBusy(true);
-                  const targets = items.filter(
-                    (entry) =>
-                      entry.state === "needs_review" &&
-                      !entry.generateExercises,
-                  );
-                  void (async () => {
-                    for (const [index, entry] of targets.entries()) {
-                      setBatchProgress(
-                        `正在确认归档 ${index + 1}/${targets.length}…`,
-                      );
-                      await confirmOriginal(entry);
-                    }
-                  })().finally(() => {
-                    setBatchBusy(false);
-                    setBatchProgress("");
-                  });
-                }}
-              >
-                <Archive size={16} aria-hidden="true" />
-                <ActionPendingLabel
-                  pending={batchBusy}
-                  pendingLabel={batchProgress || "正在确认归档…"}
-                >
-                  {`确认归档这 ${batchTargets.length} 份原件`}
-                </ActionPendingLabel>
-              </Button>
-            )}
-            <Button variant="ghost" onClick={() => onCourses()}>
-              <BookOpen size={16} aria-hidden="true" /> 课程资料
-            </Button>
-            <Button
-              variant="outline"
-              data-first-practice="queue-refresh"
-              disabled={busy}
-              {...actionPendingProps(busy, { spinner: "icon" })}
-              title={busy ? "正在读取队列，请稍候" : undefined}
-              onClick={() => {
-                setRefreshResult(null);
-                void refresh();
-              }}
-            >
-              <RefreshCw
-                size={16}
-                aria-hidden="true"
-                className={busy ? "spin" : ""}
-              />
-              <ActionPendingLabel pending={busy} pendingLabel="正在刷新…">
-                刷新进度
-              </ActionPendingLabel>
-            </Button>
-            <ActionLive result={refreshResult} />
-          </>
-        }
+        showGroupToggle={visibleGroups.length > 1}
+        allGroupsExpanded={allGroupsExpanded}
+        onToggleAllGroups={toggleAllGroups}
       />
       <BackgroundUploadList
         serverIntakeIds={page?.items.map((item) => item.intakeId) ?? []}
@@ -1704,30 +1689,6 @@ export function ProcessingQueue({
           </div>
         ) : (
           <div className="processing-groups">
-            {visibleGroups.length > 1 && (
-              <div className="processing-groups-header">
-                <span className="processing-groups-count">
-                  {`共 ${visible.length} 份资料 · ${visibleGroups.length} 个分组`}
-                </span>
-                <button
-                  type="button"
-                  className="processing-groups-toggle"
-                  onClick={toggleAllGroups}
-                >
-                  {allGroupsExpanded ? (
-                    <>
-                      <ChevronsDownUp size={14} aria-hidden="true" />
-                      收起全部分组
-                    </>
-                  ) : (
-                    <>
-                      <ChevronsUpDown size={14} aria-hidden="true" />
-                      展开全部分组
-                    </>
-                  )}
-                </button>
-              </div>
-            )}
             {visibleGroups.map((group) => (
                 <details
                   key={group.id}
