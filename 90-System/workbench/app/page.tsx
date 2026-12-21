@@ -2769,6 +2769,35 @@ function WorkbenchContent() {
                   })}
                 </div>
                 <div className="studio-topbar-actions">
+                  <a
+                    className="studio-icon-btn"
+                    href="/hub"
+                    title="UNNC 资料与实用工具箱"
+                  >
+                    工具箱
+                  </a>
+                  {canOpenAdmin && (
+                    <button
+                      type="button"
+                      className={`studio-icon-btn${view === "admin" ? " is-active" : ""}`}
+                      onClick={() => navigate({ view: "admin" })}
+                      title="管理员管理"
+                    >
+                      管理
+                    </button>
+                  )}
+                  {accountSession?.emailInvitesAvailable &&
+                    !sessionValidationPending &&
+                    !sessionUnconfirmed &&
+                    !loggingOut && (
+                      <a
+                        className="studio-icon-btn"
+                        href="/auth/email-invites"
+                        title="指定邮箱邀请"
+                      >
+                        邀请
+                      </a>
+                    )}
                   <button
                     type="button"
                     className={`studio-icon-btn${view === "sync" ? " is-active" : ""}`}
