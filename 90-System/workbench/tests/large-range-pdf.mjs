@@ -3,9 +3,13 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { syntheticPdf } from "./fixtures/synthetic-large-pdf.mjs";
+import {
+  mixedPdfPages,
+  syntheticPdf,
+} from "./fixtures/synthetic-large-pdf.mjs";
 import { largeRangeApi } from "./fixtures/large-range-api.mjs";
-const { extractLargePdfRangeText } = await largeRangeApi();
+const { extractLargePdfRangeText, closeLargePdfRangeSession } =
+  await largeRangeApi();
 
 function syntheticLargeImagePdf(imageSize) {
   // A real scan contains a large image object, unlike a PDF padded by an
@@ -207,4 +211,26 @@ test("range PDF candidate rejects invalid sources and cancellation", async () =>
       new AbortController().signal,
     ),
   );
+});
+
+test("PDF.js transfer preserves the header across consecutive parse windows", async (t) => {
+  const bytes = mixedPdfPages(9, 256 * 1024);
+  let headerReads = 0;
+  const source = {
+    byteLength: bytes.length,
+    serverSha256: "a".repeat(64),
+    async read(offset, length) {
+      if (offset === 0) headerReads++;
+      return new Uint8Array(bytes.subarray(offset, offset + length));
+    },
+  };
+  t.after(() => closeLargePdfRangeSession(source));
+  const signal = new AbortController().signal;
+  const parse = (first, last) =>
+    extractLargePdfRangeText(source, "windows.pdf", signal, { first, last });
+  assert.equal((await parse(1, 8)).document.pages.length, 8);
+  const last = await parse(9, 9);
+  assert.equal(last.document.pages.length, 1);
+  assert.match(last.document.pages[0].text, /Synthetic source text/);
+  assert.equal(headerReads, 1);
 });

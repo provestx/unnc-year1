@@ -68,7 +68,9 @@ async function createRangeSession(
     if (cached) {
       rangeCache.delete(cacheKey);
       rangeCache.set(cacheKey, cached);
-      return cached;
+      // PDF.js transfers the returned buffer to its worker. Never hand it
+      // the cache entry or the header reused by later parse windows.
+      return new Uint8Array(cached);
     }
     if (++reads > 4096 || (transferred += end - begin) > 512 * 1024 * 1024)
       throw new IntakeError("UNAVAILABLE", 503, false);
@@ -93,7 +95,7 @@ async function createRangeSession(
         const oldest = rangeCache.keys().next().value;
         if (oldest !== undefined) rangeCache.delete(oldest);
       }
-      rangeCache.set(cacheKey, bytes);
+      rangeCache.set(cacheKey, new Uint8Array(bytes));
     }
     return bytes;
   };
