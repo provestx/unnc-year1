@@ -1,0 +1,25 @@
+{
+  "name": "unncstudy-inscpvp",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-05-22",
+  "workers_dev": false,
+  "ratelimits": [
+    {
+      "name": "UPLOADS",
+      "namespace_id": "73124",
+      "simple": { "limit": 12, "period": 60 }
+    }
+  ],
+  "preview_urls": false,
+  "routes": [
+    {
+      "pattern": "unncstudy.online/public/inscpvp",
+      "zone_name": "unncstudy.online"
+    },
+    {
+      "pattern": "unncstudy.online/public/inscpvp/*",
+      "zone_name": "unncstudy.online"
+    }
+  ],
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "unncstudy-inscpvp" }]
+}
