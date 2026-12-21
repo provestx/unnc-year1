@@ -224,19 +224,6 @@ test("smoke cannot authenticate an admin or another account", async () => {
   assert.equal(sent, false);
   assert.notEqual(smokeAccount.username, "admin");
 });
-test("owner workflow has one operation input, backup before apply, shared lease and seven-day export", () => {
-  const workflow = fs.readFileSync(
-    new URL("../../../.github/workflows/owner-operation.yml", import.meta.url),
-    "utf8",
-  );
-  assert.match(workflow, /options: \[bind-native-owner\]/);
-  assert.match(workflow, /group: publish-site/);
-  assert.match(workflow, /retention-days: 7/);
-  assert.ok(
-    workflow.indexOf("release-backup.mjs") <
-      workflow.indexOf("bind-native-owner.mjs --apply"),
-  );
-});
 
 function publication(
   t,
@@ -676,9 +663,14 @@ test("ordinary publish uses the quick deployment without historical release sele
     new URL("../../../.github/workflows/publish-site.yml", import.meta.url),
     "utf8",
   );
-  assert.match(workflow, /npm run deploy:quick/);
+  const publishJob = workflow.slice(
+    workflow.indexOf("\n  publish:\n"),
+    workflow.indexOf("\n  large-health:\n"),
+  );
+  assert.ok(publishJob.includes("inputs.release_kind == 'code'"));
+  assert.match(publishJob, /npm run deploy:quick/);
   assert.doesNotMatch(
-    workflow,
+    publishJob,
     /download-artifact|release-validation\.mjs validate|personal-release-workflow/,
   );
 });

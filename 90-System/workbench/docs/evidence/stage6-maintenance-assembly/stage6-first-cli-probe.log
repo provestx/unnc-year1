@@ -1,2 +1,0 @@
-Isolated synthetic preview: http://127.0.0.1:45911 (disposable D1, no paid model calls)
-PREVIEW_PROVENANCE {"version":"1.0","sourceRevision":"6b55bfe7ed7a3a352ebebf31a478291d53f6da45","sourceDirty":true,"previewScriptSha256":"82ed655e8fbad964ffb7448178a5ec82771bde5c7d8d4e3b7d09e500d0597ce6","host":"127.0.0.1","runtime":"D1","mode":"synthetic","learning":true,"lifecycle":true,"maintenance":true,"maintenanceBoundBeforeRuntime":true,"credentialsOrPaidCalls":false}

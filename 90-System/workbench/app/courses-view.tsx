@@ -7,6 +7,7 @@ import { ControlIcon } from "../components/control-icon";
 import {
   BookOpen,
   ChartColumn,
+  ExternalLink,
   FileText,
   FilterX,
   FolderOpen,

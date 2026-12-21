@@ -2758,7 +2758,7 @@ function WorkbenchContent() {
                         onClick={() =>
                           navigate(
                             item.id === "practice"
-                              ? { view: "practice", pmode: "recall" }
+                              ? { view: "practice", mode: "recall" }
                               : { view: item.id },
                           )
                         }

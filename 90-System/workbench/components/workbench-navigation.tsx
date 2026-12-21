@@ -47,9 +47,7 @@ export function WorkbenchNavigation({
   };
   return (
     <>
-      {nav
-        .filter((n) => n.id !== "sync")
-        .map((n) => (
+      {nav.map((n) => (
           <SidebarMenuItem key={n.id}>
             {accountPreview && n.id === "practice" && !learningOpen ? (
               <SidebarMenuButton
@@ -99,9 +97,7 @@ export function WorkbenchNavigation({
                   }
                 >
                   <n.icon aria-hidden="true" />
-                  <span>
-                    {accountPreview && n.id === "sync" ? "我的状态" : n.label}
-                  </span>
+                  <span>{n.label}</span>
                 </a>
               </SidebarMenuButton>
             )}

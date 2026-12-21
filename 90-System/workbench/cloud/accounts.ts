@@ -3,7 +3,11 @@ import { projectSnapshot } from "../lib/learning/retired-projection.mjs";
 import { visitorPage } from "./visitor-page";
 import { modelProviderName } from "../lib/model-provider";
 import { authPageStyles } from "./auth-page-styles";
-import { isAppPage, STATIC_FILES } from "../lib/app-routes.mjs";
+import {
+  isAppPage,
+  isPublicPage,
+  isPublicStaticAsset,
+} from "../lib/app-routes.mjs";
 import { hexToBytes } from "@noble/hashes/utils.js";
 import { timingSafeEqual } from "node:crypto";
 import {
@@ -2193,8 +2197,8 @@ export function safeShell(path: string) {
   return (
     path === "/" ||
     isAppPage(path) ||
-    /^\/_next\/static\/[a-zA-Z0-9_./-]+\.(js|css|woff2?|ttf)$/.test(path) ||
-    STATIC_FILES.includes(path)
+    isPublicPage(path) ||
+    isPublicStaticAsset(path)
   );
 }
 export async function userRequest(

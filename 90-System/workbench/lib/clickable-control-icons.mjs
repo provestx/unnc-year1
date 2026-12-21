@@ -43,10 +43,6 @@ export const CLICKABLE_ICON_EXEMPTIONS = [
     reason: "嵌在今天页日历复习侧栏，本轮不改外观",
   },
   {
-    file: "app/learning/DueReviewSummary.tsx",
-    reason: "嵌在今天页日历复习卡片，本轮不改外观",
-  },
-  {
     file: "components/action-control.tsx",
     reason: "通用按钮包装，图标由调用方 children 提供，定义处没有业务语义",
   },

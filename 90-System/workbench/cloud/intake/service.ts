@@ -3609,12 +3609,13 @@ export class IntakeService implements IntakePort {
         this.options.storage,
         checks,
         prep.originalVersion,
-        (ownerId, neededBytes) =>
-          this.reclaim(false, {
+        async (ownerId, neededBytes) => {
+          await this.reclaim(false, {
             ownerId,
             neededBytes,
             objectLimit: RECLAIM_ON_DEMAND_OBJECT_LIMIT,
-          }),
+          });
+        },
       );
       const visualWriter = writer;
       const count = started.pages.length,

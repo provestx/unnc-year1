@@ -1,4 +1,0 @@
-PASS 375px 初次身份与资料加载共用连续同一界面：任一 GET 先完成都无私有内容闪现或第二加载屏
-PASS BroadcastChannel unavailable: focus 的 auth/me 503 遮盖旧 Alice 私有树，可信切号销毁后重新登录 Bob
-PASS BroadcastChannel unavailable: visibilitychange 的 auth/me 503 遮盖旧 Alice 私有树，可信切号销毁后重新登录 Bob
-FAIL page.waitForFunction: Timeout 20000ms exceeded.

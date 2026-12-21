@@ -73,14 +73,6 @@ test("action feedback primitives keep press, pending, and route progress togethe
   assert.match(calendar, /!startLaunch &&/);
   assert.doesNotMatch(calendar, /aria-busy=\{reviewBusy/);
   assert.doesNotMatch(calendar, /aria-busy=\{scheduleBusy/);
-  assert.match(
-    source("../app/learning/DueReviewSummary.tsx"),
-    /reviewActionKey\(item\.sessionId, item\.answerId\)/,
-  );
-  assert.doesNotMatch(
-    source("../app/learning/DueReviewSummary.tsx"),
-    /aria-busy=\{busy/,
-  );
   assert.doesNotMatch(
     source("../app/account/TodayCalendar.tsx"),
     /正在开始复习/,

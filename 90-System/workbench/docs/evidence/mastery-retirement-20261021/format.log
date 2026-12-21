@@ -1,6 +1,0 @@
-
-> unnc-workbench@1.1.0 format:check
-> prettier --check "{app,build,cloud,components,db,hooks,lib,scripts,tests}/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts,css}" "*.{js,mjs,cjs,ts,json}"
-
-Checking formatting...
-All matched files use Prettier code style!

@@ -1,3 +1,0 @@
-PASS 首页任务卡与标题独立详情入口，正文读取只属于当前账号，owner 参数无法越权
-FAIL page.waitForFunction: Timeout 20000ms exceeded.
-Retained isolated failure state: /tmp/unnc-account-preview-task-details-2MOsWG

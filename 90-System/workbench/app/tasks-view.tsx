@@ -1014,7 +1014,7 @@ export function TasksView({
             <ActionControl
               pending={
                 pendingTask?.id === taskRouteId(nextTask) &&
-                pendingTask.field === "completed"
+                pendingTask?.field === "completed"
               }
               pendingLabel="标记完成中…"
               disabled={!canEdit(nextTask) || busy}

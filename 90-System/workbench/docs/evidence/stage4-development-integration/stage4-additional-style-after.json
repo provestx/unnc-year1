@@ -1,6 +1,0 @@
-{
-  "head": "48a3e074f6e6996a73d4771016e19b24b1cc9be8",
-  "file": "tests/stage4-integration-http.mjs",
-  "sha256": "5eee90a8e52b2e5edc82d35f5f576377cb0c3c2c25ab91a36c0296daf1221302",
-  "scope": "only appended test file; docs/evidence dirty, runtime unchanged"
-}

@@ -86,25 +86,53 @@ function App() {
         <SavedPracticeDialog
           entry={{
             sessionId: "synthetic",
+            revision: "1",
+            createdAt: "2026-10-01T00:00:00.000Z",
+            updatedAt: "2026-10-01T00:00:00.000Z",
             state: "active",
             summary: {
+              readOnly: false,
+              materialVersionId: "synthetic-material-version",
               materialTitle: "Synthetic saved practice title",
               answeredQuestions: 1,
               totalQuestions: 1,
+              hasFeedback: false,
+              sourceAvailable: true,
             },
             mode: "recall",
           }}
           session={{
+            ownerId: "synthetic-owner",
+            sessionId: "synthetic",
+            revision: "1",
+            createdAt: "2026-10-01T00:00:00.000Z",
+            updatedAt: "2026-10-01T00:00:00.000Z",
+            archivedAt: null,
+            retentionUntil: null,
             state: "active",
             mode: "recall",
             source: {
-              questions: [{ questionId: "Q1", prompt: "Synthetic question" }],
+              selection: {
+                materialVersionId: "00000000-0000-4000-8000-000000000001",
+                setId: "00000000-0000-4000-8000-000000000002",
+                setRevision: "1",
+                questionIds: ["Q1"],
+              },
+              fingerprint: "synthetic-fingerprint",
+              questions: [
+                {
+                  questionId: "Q1",
+                  prompt: "Synthetic question",
+                  sources: [],
+                },
+              ],
             },
             answers: [
               {
                 answerId: "A1",
                 questionId: "Q1",
                 text: "Saved answer",
+                savedAt: "2026-10-01T00:00:00.000Z",
                 grade: null,
               },
             ],

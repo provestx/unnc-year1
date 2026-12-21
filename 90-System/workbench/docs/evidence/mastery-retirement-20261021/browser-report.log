@@ -1,4 +1,0 @@
-PASS report viewport 320
-PASS report viewport 390
-PASS report viewport 1280
-{"status":"PASS","widths":[320,390,1280],"reportReads":21,"mutations":0,"screenshots":"/tmp/unnc-report-browser-bXL3dy","checks":"five sections; snapshot binding; legacy/missing/empty; loading/failure; refresh/back; one read per navigation; cached reopen without skeleton; revoked/foreign isolation; escaped HTML; no report navigation bar"}

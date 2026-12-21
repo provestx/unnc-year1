@@ -5,12 +5,14 @@ export const CONTROL_ICON_PX = 16;
 
 export function ControlIcon({
   icon: Icon,
+  className,
 }: {
   icon: LucideIcon;
+  className?: string;
 }) {
   return (
     <Icon
-      className="control-icon"
+      className={className ? `control-icon ${className}` : "control-icon"}
       size={CONTROL_ICON_PX}
       width={CONTROL_ICON_PX}
       height={CONTROL_ICON_PX}

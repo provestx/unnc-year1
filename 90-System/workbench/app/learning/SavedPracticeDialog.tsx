@@ -359,11 +359,7 @@ export function SavedPracticeDialog({
           </>
         )}
       </DialogContent>
-      <AlertDialog
-        open={confirmDelete}
-        onOpenChange={setConfirmDelete}
-        modal={false}
-      >
+      <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
         <AlertDialogContent className="saved-practice-delete">
           <AlertDialogTitle>删除这份练习？</AlertDialogTitle>
           <AlertDialogDescription>

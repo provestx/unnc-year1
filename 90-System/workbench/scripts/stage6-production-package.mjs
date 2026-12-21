@@ -284,7 +284,6 @@ export const PERSONAL_REVIEW_INPUT_PATHS = Object.freeze([
     "tests/fixtures/personal-release.mjs",
     "tests/personal-json-transport.mjs",
     "tests/personal-workflow-wiring.mjs",
-    "tests/stage9-production-backup-projection.mjs",
     "tests/stage6-production-metadata.mjs",
   ]),
 ]);

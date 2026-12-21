@@ -2067,9 +2067,10 @@ function OwnedIntakePanel({
                 <button
                   type="button"
                   className="intake-primary"
-                  onClick={() =>
-                    onQueued(backgroundUpload?.intakeId ?? backgroundUploadId)
-                  }
+                  onClick={() => {
+                    const id = backgroundUpload?.intakeId ?? backgroundUploadId;
+                    if (id) onQueued(id);
+                  }}
                 >
                   <ControlIcon icon={List} />
                   进入处理队列页面
