@@ -14,13 +14,10 @@ import {
 } from "../lib/intake/queue-presentation.ts";
 
 test("queue parse copy names the current window instead of restarting from page 1", () => {
-  assert.equal(
-    queueParseProgressNote(8, 36),
-    "正在读取第 9 页，已完成 8/36 页",
-  );
+  assert.equal(queueParseProgressNote(8, 36), "已完成 8/36 页，进度按批次更新");
   assert.equal(
     queueParseProgressNote(32, 36),
-    "正在读取第 33 页，已完成 32/36 页",
+    "已完成 32/36 页，进度按批次更新",
   );
   assert.equal(
     queueParseProgressNote(36, 36),
@@ -32,7 +29,7 @@ test("queue parse copy names the current window instead of restarting from page 
   );
   assert.equal(
     queueParseProgressNote(768, 769),
-    "正在读取第 769 页，已完成 768/769 页",
+    "已完成 768/769 页，进度按批次更新",
   );
 });
 
@@ -43,7 +40,7 @@ test("queue notes keep parse windows and do not restart recognize copy", () => {
       stage: "parse",
       parseProgress: { parsedPages: 80, totalPages: 120 },
     }),
-    "正在读取第 81 页，已完成 80/120 页",
+    "已完成 80/120 页，进度按批次更新",
   );
   assert.equal(
     queueActiveProgressNote({
@@ -51,7 +48,7 @@ test("queue notes keep parse windows and do not restart recognize copy", () => {
       stage: "parse",
       parseProgress: { parsedPages: 112, totalPages: 120 },
     }),
-    "正在读取第 113 页，已完成 112/120 页",
+    "已完成 112/120 页，进度按批次更新",
   );
   assert.equal(
     queueActiveProgressNote({
@@ -346,14 +343,14 @@ test("queue course caption keeps the submitted name when the catalog is empty", 
 test("collection progress names text and screenshots separately and is not hidden by a queued draft", () => {
   assert.equal(
     queueParseProgressNote(256, 450, { preparedPages: 8, totalPages: 450 }),
-    "正在读取第 257 页，已完成 256/450 页，页面图像 8/450",
+    "已完成 256/450 页，进度按批次更新，页面图像 8/450",
   );
   assert.equal(
     intakeCollectionHeadline({
       parseProgress: { parsedPages: 256, totalPages: 450 },
       visualProgress: { preparedPages: 8, totalPages: 450 },
     }),
-    "正在读取第 257 页，已完成 256/450 页，页面图像 8/450",
+    "已完成 256/450 页，进度按批次更新，页面图像 8/450",
   );
   assert.equal(
     intakeCollectionHeadline({

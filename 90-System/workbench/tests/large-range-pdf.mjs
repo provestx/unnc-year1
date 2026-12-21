@@ -300,3 +300,30 @@ test("text extraction defers image payloads but still requires visual verificati
     }
   }
 });
+
+test("queue text windows flag scans without decoding image payloads", async (t) => {
+  const pdf = syntheticLargeImagePdf(0, {
+    bytes: Buffer.alloc(3 * 1024 * 1024, 90),
+    spec: "/Width 1024 /Height 1024",
+  });
+  let readBytes = 0;
+  const source = {
+    byteLength: pdf.length,
+    serverSha256: "b".repeat(64),
+    async read(offset, length) {
+      readBytes += length;
+      return new Uint8Array(pdf.subarray(offset, offset + length));
+    },
+  };
+  t.after(() => closeLargePdfRangeSession(source));
+  const result = await extractLargePdfRangeText(
+    source,
+    "scan.pdf",
+    new AbortController().signal,
+    { first: 1, last: 8 },
+  );
+  assert.equal(result.visualVerificationRequired, true);
+  assert.deepEqual(result.document.visualEmptyPages, [1]);
+  assert.equal(result.document.pages[0].text, "");
+  assert.ok(readBytes < 256 * 1024, `read ${readBytes} bytes`);
+});
