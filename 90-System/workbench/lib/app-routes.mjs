@@ -14,11 +14,25 @@ export const APP_PAGES = Object.freeze([
   "/sync",
   "/admin",
 ]);
+export const PUBLIC_PAGES = Object.freeze(["/hub"]);
 export const STATIC_FILES = Object.freeze([
   "/favicon.svg",
   "/pdf.worker.min.mjs",
   "/pdfjs-LICENSE.txt",
 ]);
+const PUBLIC_STATIC_ASSET =
+  /^\/_next\/static\/[a-zA-Z0-9_./-]+\.(js|css|woff2?|ttf)$/;
+/** @param {string} path */
+export function isPublicPage(path) {
+  return (
+    PUBLIC_PAGES.includes(path) ||
+    /^\/hub\/[a-z0-9]+(?:-[a-z0-9]+)*$/.test(path)
+  );
+}
+/** @param {string} path */
+export function isPublicStaticAsset(path) {
+  return PUBLIC_STATIC_ASSET.test(path) || STATIC_FILES.includes(path);
+}
 /** @param {string} path */
 export function isAppPage(path) {
   return (

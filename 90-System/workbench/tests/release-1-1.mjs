@@ -663,9 +663,14 @@ test("ordinary publish uses the quick deployment without historical release sele
     new URL("../../../.github/workflows/publish-site.yml", import.meta.url),
     "utf8",
   );
-  assert.match(workflow, /npm run deploy:quick/);
+  const publishJob = workflow.slice(
+    workflow.indexOf("\n  publish:\n"),
+    workflow.indexOf("\n  large-health:\n"),
+  );
+  assert.ok(publishJob.includes("inputs.release_kind == 'code'"));
+  assert.match(publishJob, /npm run deploy:quick/);
   assert.doesNotMatch(
-    workflow,
+    publishJob,
     /download-artifact|release-validation\.mjs validate|personal-release-workflow/,
   );
 });

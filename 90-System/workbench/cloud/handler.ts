@@ -19,6 +19,7 @@ import {
 } from "./site-tasks";
 import { archiveCapability } from "./archives";
 import { historyApi } from "../lib/history.mjs";
+import { isPublicPage, isPublicStaticAsset } from "../lib/app-routes.mjs";
 import { readLocation, locationHref } from "../lib/workbench-state.mjs";
 import { archiveReadWarning } from "../lib/archive-schema.mjs";
 import { reviewMayOverlay, sessionSummary } from "../lib/review-ledger.mjs";
@@ -687,6 +688,11 @@ async function cloudRequestInMaintenanceEpoch(
   waitUntil?: (work: Promise<unknown>) => void,
 ): Promise<Response | null> {
   const url = new URL(request.url);
+  if (
+    ["GET", "HEAD"].includes(request.method) &&
+    (isPublicPage(url.pathname) || isPublicStaticAsset(url.pathname))
+  )
+    return null;
   if (
     url.pathname.startsWith("/api/local/v2/") &&
     (await hasEmailInvitationSchema(env.DB))

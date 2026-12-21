@@ -1,4 +1,4 @@
-import { isAppPage, STATIC_FILES } from "../lib/app-routes.mjs";
+import { isAppPage, isPublicPage, STATIC_FILES } from "../lib/app-routes.mjs";
 import handler from "vinext/server/fetch-handler";
 import appVersion, { appCommit } from "virtual:workbench-version";
 import { cloudRequest, sessionRole, type CloudEnv } from "./handler";
@@ -218,18 +218,35 @@ const implementation = {
               );
               if (response) return respond(response);
               const path = url.pathname;
-              const pageRequest = isAppPage(path)
-                ? new Request(new URL("/" + url.search, url), request)
-                : request;
+              const publicPage = isPublicPage(path);
+              const pageRequest = publicPage
+                ? (() => {
+                    const cleanHeaders = new Headers(request.headers);
+                    cleanHeaders.delete("cookie");
+                    cleanHeaders.delete("authorization");
+                    return new Request(url.toString(), {
+                      method: request.method,
+                      headers: cleanHeaders,
+                    });
+                  })()
+                : isAppPage(path)
+                  ? new Request(new URL("/" + url.search, url), request)
+                  : request;
               const result =
                 path.startsWith("/_next/static/") || STATIC_FILES.includes(path)
                   ? await env.ASSETS.fetch(request)
                   : await handler.fetch(pageRequest, env, ctx);
               const headers = new Headers(result.headers);
               headers.set("X-Robots-Tag", "noindex, nofollow");
-              headers.set("Cache-Control", privateStaticCache(url, result));
-              headers.set("Vary", "Cookie");
+              headers.set(
+                "Cache-Control",
+                publicPage
+                  ? "public, max-age=0, must-revalidate"
+                  : privateStaticCache(url, result),
+              );
+              if (!publicPage) headers.set("Vary", "Cookie");
               headers.set("X-Content-Type-Options", "nosniff");
+              if (publicPage) headers.set("Referrer-Policy", "no-referrer");
               return respond(
                 new Response(result.body, { status: result.status, headers }),
               );
