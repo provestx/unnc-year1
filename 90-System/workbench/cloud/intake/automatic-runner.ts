@@ -86,10 +86,7 @@ export async function runAutomaticUploads(
         candidate.status.modelJob == null),
   );
   if (!candidates.length) return [];
-  if (dryRun) return candidates.map((candidate) => candidate.status.intakeId);
-  await assertMaintenanceOpen(repository.db);
-  const selected: IntakeRecord[] = [];
-  const leases: AutomaticRunnerLease[] = [];
+  const runnable: IntakeRecord[] = [];
   for (const candidate of candidates) {
     if (candidate.status.state === "failed") continue;
     if (
@@ -101,6 +98,14 @@ export async function runAutomaticUploads(
     if (terminalAutomaticParseFailure(candidate)) continue;
     if (!(await automaticTaskReady(repository.db, candidate.status.intakeId)))
       continue;
+    runnable.push(candidate);
+  }
+  if (!runnable.length) return [];
+  if (dryRun) return runnable.map((candidate) => candidate.status.intakeId);
+  await assertMaintenanceOpen(repository.db);
+  const selected: IntakeRecord[] = [];
+  const leases: AutomaticRunnerLease[] = [];
+  for (const candidate of runnable) {
     const lease = await acquireAutomaticTask(
       repository.db,
       candidate.status.intakeId,

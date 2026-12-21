@@ -1179,3 +1179,97 @@ test("a per-intake queued parse that cannot start does not spin a 1ms alarm", as
   await new api.RoutineFire(ctx, env).alarm();
   assert.equal(alarm, 105000);
 });
+
+test("scheduleAutomaticUploadTask avoids redundant task writes and self-heals stale alarms", async (t) => {
+  const { api } = await bundle(t);
+  const ownerId = "11111111-1111-4111-8111-111111111111";
+  const intakeId = "22222222-2222-4222-8222-222222222222";
+  let now = 200_000;
+  t.mock.method(Date, "now", () => now);
+  const stored = new Map();
+  let puts = 0;
+  let alarm = null;
+  const ctx = {
+    id: {
+      equals: (name) =>
+        name === `${api.AUTOMATIC_UPLOAD_TASK_PREFIX}${intakeId}`,
+    },
+    storage: {
+      async get(key) {
+        return stored.get(key);
+      },
+      async put(key, value) {
+        puts++;
+        stored.set(key, value);
+      },
+      async getAlarm() {
+        return alarm;
+      },
+      async setAlarm(value) {
+        alarm = value;
+      },
+    },
+  };
+  const instance = new api.RoutineFire(ctx, {
+    ROUTINE_FIRE: { idFromName: (name) => name },
+  });
+  await instance.scheduleAutomaticUploadTask(ownerId, intakeId);
+  assert.equal(puts, 1);
+  assert.equal(alarm, 200_001);
+  // Repeating with identical task and fresh alarm performs no extra write.
+  await instance.scheduleAutomaticUploadTask(ownerId, intakeId);
+  assert.equal(puts, 1);
+  assert.equal(alarm, 200_001);
+  // A stale alarm older than 60s is re-armed instead of staying stuck.
+  now = 300_000;
+  await instance.scheduleAutomaticUploadTask(ownerId, intakeId);
+  assert.equal(puts, 1);
+  assert.equal(alarm, 300_001);
+});
+
+test("per-intake alarm does not re-arm on unrecoverable unknown recall_questions", async (t) => {
+  const { api } = await bundle(t);
+  const sql = new DatabaseSync(":memory:");
+  t.after(() => sql.close());
+  sql.exec(
+    "CREATE TABLE events(kind TEXT,value TEXT); CREATE TABLE material_intakes(intake_id TEXT,owner_id TEXT,state TEXT,payload TEXT,retention_until TEXT)",
+  );
+  const ownerId = "11111111-1111-4111-8111-111111111111";
+  const intakeId = "22222222-2222-4222-8222-222222222222";
+  sql.prepare("INSERT INTO material_intakes VALUES(?,?,?,?,?)").run(
+    intakeId,
+    ownerId,
+    "committed",
+    JSON.stringify({
+      autoProcess: { state: "needs_review", revokedAt: null },
+      status: {
+        modelJob: { state: "unknown", intent: "recall_questions" },
+      },
+    }),
+    "2999-01-01T00:00:00.000Z",
+  );
+  let alarm = null;
+  const ctx = {
+    id: {
+      equals: (name) =>
+        name === `${api.AUTOMATIC_UPLOAD_TASK_PREFIX}${intakeId}`,
+    },
+    storage: {
+      async getAlarm() {
+        return alarm;
+      },
+      async setAlarm(value) {
+        alarm = value;
+      },
+      async get(key) {
+        return key === "task" ? { ownerId, intakeId } : undefined;
+      },
+      async put() {},
+    },
+  };
+  await new api.RoutineFire(ctx, {
+    DB: sqliteDriver(sql),
+    ROUTINE_FIRE: { idFromName: (name) => name },
+  }).alarm();
+  assert.equal(alarm, null);
+});
