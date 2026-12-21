@@ -751,6 +751,7 @@ test("failed PPTX suggests an editable title without submitting automatically", 
   try {
     const title = page.getByLabel("资料标题", { exact: true });
     assert.equal(await title.inputValue(), "合成课件");
+    await page.getByText("识别失败，原件待确认归档", { exact: true }).waitFor();
     const confirm = page.getByRole("button", { name: "确认归档", exact: true });
     assert.equal(await confirm.isEnabled(), true);
     await title.fill("");

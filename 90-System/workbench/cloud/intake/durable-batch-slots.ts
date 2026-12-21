@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { uuid, sha256 } from "../../lib/stage2-contracts";
 import { IntakeError, ModelNotSentError } from "../../lib/intake/errors";
-import type { BudgetStateStore } from "./budget";
+import { budgetStoreDatabase, type BudgetStateStore } from "./budget";
 import type { ModelExecutionReceipt } from "../model-execution";
 
 export const DURABLE_SCAN_BATCH_SLOTS_KEY = "scan-batch-slots-v1";
@@ -114,6 +114,73 @@ export async function recoverSettledScanSlot(
   } satisfies SettledScanSlotTransition;
 }
 
+// A single draft defers slot release until its job is persisted. Cancellation
+// can then make normal recovery unreachable. Reclaim only after both ledgers
+// and the executor prove the exact validation failure. Never expire by age.
+async function releaseTerminalFailure(
+  store: BudgetStateStore,
+  raw: string,
+  value: Slots,
+) {
+  const db = budgetStoreDatabase(store);
+  if (!db) return false;
+  for (const [index, slot] of value.slots.entries()) {
+    if (slot?.state !== "unknown") continue;
+    const next = structuredClone(value);
+    next.slots[index] = { ...slot, state: "failed" };
+    const result = await db
+      .prepare(
+        `UPDATE workbench_snapshot SET payload=? WHERE id=? AND payload=? AND EXISTS (
+        SELECT 1 FROM material_intakes i
+        JOIN material_model_calls m ON m.intake_id=i.intake_id
+        JOIN ai_daily_usage a ON a.attempt_id=m.attempt_id
+        JOIN workbench_snapshot e ON e.id='stage2-budget:execution.'||i.owner_id||'.'||?
+        WHERE i.owner_id=? AND i.intake_id=? AND m.attempt_id=?
+        AND (i.state IN ('cancelled','reclaimed','committed') OR
+          (i.state IN ('failed','awaiting_confirmation')
+           AND json_extract(i.payload,'$.status.modelJob.state')='failed'
+           AND json_extract(i.payload,'$.status.modelJob.operationId')=?))
+        AND a.purpose='upload' AND a.principal_key='native:'||i.owner_id
+        AND a.state='settled' AND a.charged_cost_micros BETWEEN 0 AND a.reserved_cost_micros
+        AND a.sent_at IS NOT NULL AND a.settled_at IS NOT NULL AND a.result_hash IS NOT NULL
+        AND m.state='complete' AND json_extract(e.payload,'$.state')='unknown'
+        AND json_extract(e.payload,'$.failurePhase')='response_validation'
+        AND json_extract(e.payload,'$.attemptId')=m.attempt_id
+        AND json_extract(e.payload,'$.result.attemptId')=m.attempt_id
+        AND json_extract(e.payload,'$.result.operationId')=?
+        AND json_extract(e.payload,'$.result.intakeId')=i.intake_id
+        AND json_extract(e.payload,'$.result.billing')='reported'
+        AND json_extract(e.payload,'$.result.outcome')='failed'
+        AND json_extract(e.payload,'$.result.code')='UNSAFE_OUTPUT'
+        AND json_extract(m.payload,'$.attemptId')=m.attempt_id
+        AND json_extract(m.payload,'$.operationId')=?
+        AND json_extract(m.payload,'$.intakeId')=i.intake_id
+        AND json_extract(m.payload,'$.billing')='reported'
+        AND json_extract(m.payload,'$.outcome')='failed'
+        AND json_extract(m.payload,'$.code')='UNSAFE_OUTPUT'
+        AND json_type(m.payload,'$.usage')='object'
+        AND json_extract(m.payload,'$.usage')=json_extract(e.payload,'$.result.usage')
+      )`,
+      )
+      .bind(
+        JSON.stringify(next),
+        `stage2-budget:${DURABLE_SCAN_BATCH_SLOTS_KEY}`,
+        raw,
+        slot.operationId,
+        slot.ownerId,
+        slot.intakeId,
+        slot.attemptId,
+        slot.operationId,
+        slot.operationId,
+        slot.operationId,
+      )
+      .run();
+    if (!result.success) throw new IntakeError("UNAVAILABLE", 503, true);
+    if (result.meta.changes === 1) return true;
+  }
+  return false;
+}
+
 // Internal server-only wrapper: work must be the reviewed model executor. A
 // returned receipt is produced only after capture validation and settlement.
 // A process crash leaves `held`; an ambiguous failure leaves `unknown`.
@@ -147,7 +214,10 @@ export async function withDurableScanBatchSlot(
     }
     if (capturedOnly) return work(); // capture-only never dispatches a new request
     const index = value.slots.findIndex((slot) => !active(slot));
-    if (index < 0) throw new ModelNotSentError("UNAVAILABLE", 503, true);
+    if (index < 0) {
+      if (raw && (await releaseTerminalFailure(store, raw, value))) continue;
+      throw new ModelNotSentError("UNAVAILABLE", 503, true, "model_slots_busy");
+    }
     const slot: Slot = { ...id, token: crypto.randomUUID(), state: "held" };
     value.slots[index] = slot;
     if (

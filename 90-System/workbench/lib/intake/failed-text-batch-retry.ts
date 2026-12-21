@@ -135,7 +135,13 @@ export function safeQuoteAttemptId(value: unknown): string | null {
 export function failedTextBatchRetryVisible(item: {
   state: string;
   errorCode?: string | null;
+  failureDiagnostic?: string | null;
 }): boolean {
+  if (
+    item.failureDiagnostic === "model_slots_busy" ||
+    item.failureDiagnostic === "model_window_closed"
+  )
+    return false;
   if (item.state === "failed" && item.errorCode === "RECLAIMED") return false;
   return item.state === "failed" || item.state === "unknown";
 }
@@ -151,7 +157,7 @@ export function failedTextBatchRetryQuoteStatus(
     return "后台仍在处理这份资料。确认完成前不会开放这一批重做。";
   if (quote.refusal === "unknown_billing")
     return "上次计费结果未确认，不能用这一入口重做。";
-  return "当前记录不能只重做失败的这一批。请不要改点重新处理代替。";
+  return "";
 }
 
 export function failedTextBatchRetryCopy(

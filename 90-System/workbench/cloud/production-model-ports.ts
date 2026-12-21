@@ -1476,7 +1476,12 @@ export async function createProductionModelDomainPorts(
         const lease = automaticIntent(record)?.lease;
         if (!lease?.runnerToken) return forbidden();
         if (!(await automaticDispatchWindowOpen(db, lease, now())))
-          throw new ModelNotSentError("UNAVAILABLE", 503, true);
+          throw new ModelNotSentError(
+            "UNAVAILABLE",
+            503,
+            true,
+            "model_window_closed",
+          );
       },
       intakeLedger: new ProductionIntakeLedger(db),
       learningLedger,
