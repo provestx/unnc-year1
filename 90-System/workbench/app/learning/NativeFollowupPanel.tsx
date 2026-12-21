@@ -123,13 +123,15 @@ export function NativeFollowupPanel(props: Props) {
   // The entry stays visible when it cannot be used, the same lock pattern
   // as the understanding entry on the material card: a disabled control
   // with a Lock icon and the reason, instead of disappearing silently.
+  const accountId =
+    props.principal.kind === "account" ? props.principal.accountId : null;
   const lockReason =
-    props.principal.kind !== "account" || !props.csrfToken
+    !accountId || !props.csrfToken
       ? "请登录后再使用"
       : !canUsePrivateLearning(props.principal)
         ? "当前账号未开放精细追问"
         : "";
-  if (lockReason)
+  if (lockReason || !accountId)
     return (
       <section
         className="native-followup"
@@ -157,7 +159,7 @@ export function NativeFollowupPanel(props: Props) {
         props.materialVersionId,
       ])}
       {...props}
-      accountId={props.principal.accountId}
+      accountId={accountId}
     />
   );
 }
@@ -1473,9 +1475,9 @@ function BoundFollowupPanel({
       questionHeading.current?.focus({ preventScroll: true });
   }, [immersive, session?.sessionId]);
   useLayoutEffect(() => {
-    if (session?.guided.state === "passed")
+    if (session?.guided?.state === "passed")
       completeAction.current?.scrollIntoView({ block: "nearest" });
-  }, [session?.guided.state, session?.sessionId]);
+  }, [session?.guided?.state, session?.sessionId]);
   const exitPractice = () => {
     if (!session || busy || (draft && !localDraftSaved)) return;
     if (pending) {
