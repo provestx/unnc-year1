@@ -1170,7 +1170,13 @@ export class PdfDocumentParser implements DocumentParser {
           }
         }
         const scanned = !pages.some((page) => page.text.trim());
-        if (scanned && failedPages.length) throw bad();
+        if (scanned && failedPages.length)
+          // A ranged window of a large PDF may fail on a transient range read
+          // or memory error; the same window can succeed on retry. Only a
+          // whole-document read reports the file itself as unreadable.
+          throw this.options.pageRange
+            ? new IntakeError("UNAVAILABLE", 503, true)
+            : bad();
         checkPages(
           pages,
           budget,

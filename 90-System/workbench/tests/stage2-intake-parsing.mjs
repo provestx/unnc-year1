@@ -340,6 +340,26 @@ test("PDF stream limits cancel and unlock even when cancellation rejects; read f
   assert.equal(broken.locked, false);
 });
 
+test("ranged PDF windows whose pages all fail report a retryable error, whole documents stay invalid", async () => {
+  const fail = () => fakePdf({ count: 4, error: () => true }).options;
+  await assert.rejects(
+    p
+      .createPdfDocumentParser({
+        ...fail(),
+        allowEmptyPdf: true,
+        pageRange: { first: 2, last: 3 },
+      })
+      .parse(pdfFixture(), "synthetic.pdf"),
+    (error) => error.code === "UNAVAILABLE" && error.retryable === true,
+  );
+  await assert.rejects(
+    p
+      .createPdfDocumentParser({ ...fail(), allowEmptyPdf: true })
+      .parse(pdfFixture(), "synthetic.pdf"),
+    code("INVALID_INPUT", 422),
+  );
+});
+
 test("PDF stream abort and timeout cancel pending reads and release the reader", async () => {
   for (const abort of [true, false]) {
     let cancels = 0,
