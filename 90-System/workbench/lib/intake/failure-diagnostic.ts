@@ -19,6 +19,8 @@ export const intakeFailureDiagnosticMessages: Record<
   parser_range: "文件分段读取未完成，可稍后继续处理。",
   parser_render: "页面图像未能生成，可稍后继续处理。",
   parser_engine: "页面渲染服务暂时不可用，可稍后点「继续读取」。",
+  model_slots_busy: "识别任务已满，本次请求未发送给模型。",
+  model_window_closed: "后台任务剩余时间不足，本次请求未发送给模型。",
   model_not_sent: "已确认本次请求未发送给模型。",
   source_unavailable:
     "暂时无法核对已上传的原件。请保留记录并更新状态，必要时重新选择文件上传。",

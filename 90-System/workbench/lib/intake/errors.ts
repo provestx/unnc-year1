@@ -24,6 +24,8 @@ export class IntakeError extends Error {
       | "parser_range"
       | "parser_render"
       | "parser_engine"
+      | "model_slots_busy"
+      | "model_window_closed"
       | "model_not_sent"
       | "source_unavailable"
       | "persist_payload"

@@ -436,6 +436,27 @@ for (const runtime of ["SQLite", "D1"]) {
       }),
       false,
     );
+    assert.equal(
+      f.api.failedTextBatchRetryVisible({
+        state: "failed",
+        failureDiagnostic: "model_slots_busy",
+      }),
+      false,
+    );
+    assert.equal(
+      f.api.failedTextBatchRetryQuoteStatus({
+        eligible: false,
+        refusal: "not_eligible",
+      }),
+      "",
+    );
+    assert.match(
+      f.api.failedTextBatchRetryQuoteStatus({
+        eligible: false,
+        refusal: "unknown_billing",
+      }),
+      /计费结果未确认/,
+    );
     assert.equal(f.api.failedTextBatchRetryVisible({ state: "paused" }), false);
     assert.equal(
       f.api.failedTextBatchRetryCopy(null).title,

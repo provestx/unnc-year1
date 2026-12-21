@@ -43,7 +43,7 @@ async function setup(
   const api = await stage2Api(t, {
     syntheticParallelEnabled,
     additionalExports:
-      'export {R2LargeUploadStorage} from "./cloud/intake/large-upload-storage.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {IntakeService} from "./cloud/intake/service.ts";export {IntakeError} from "./lib/intake/errors.ts";export {draftValidator} from "./lib/intake/validation.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export * from "./cloud/intake/automatic-processing.ts";export * from "./cloud/intake/automatic-runner-lease.ts";export * from "./cloud/access/automatic-intake-authority.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";',
+      'export {R2LargeUploadStorage} from "./cloud/intake/large-upload-storage.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {IntakeService} from "./cloud/intake/service.ts";export {IntakeError,ModelNotSentError} from "./lib/intake/errors.ts";export {draftValidator} from "./lib/intake/validation.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export * from "./cloud/intake/automatic-processing.ts";export * from "./cloud/intake/automatic-runner-lease.ts";export * from "./cloud/access/automatic-intake-authority.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";',
   });
   if (parseNoop) {
     const original = api.IntakeService.prototype.parseAutomatic;
@@ -198,6 +198,30 @@ test("automatic upload remains available before the preferences migration", asyn
   assert.equal(record.status.modelJob, undefined);
   assert.equal(f.calls(), 0);
 });
+
+for (const reason of ["model_slots_busy", "model_window_closed"]) {
+  test(
+    "automatic recognition retains the unsent diagnostic: " + reason,
+    async (t) => {
+      const f = await setup(t, "SQLite", {
+        async classify() {
+          throw new f.api.ModelNotSentError("UNAVAILABLE", 503, true, reason);
+        },
+      });
+      const uploaded = await f.upload(true);
+      await f.runAutomatic();
+      const record = await f.repository.load(uploaded.intakeId);
+      assert.equal(record.status.state, "awaiting_confirmation");
+      assert.equal(record.status.modelJob.state, "failed");
+      assert.equal(record.status.draft, null);
+      assert.equal(record.autoProcess.stage, "recognize");
+      assert.equal(record.autoProcess.state, "failed");
+      assert.equal(f.api.automaticQueueItem(record).failureDiagnostic, reason);
+      await f.runAutomatic();
+      assert.equal(f.calls(), 1);
+    },
+  );
+}
 
 test("automatic parse failure preserves a non-sensitive diagnostic through queue finalization", async (t) => {
   let f;
@@ -3998,18 +4022,26 @@ for (const runtime of ["SQLite", "D1"])
               saved?.pages.length === 256 &&
               saved.textParse?.totalPages === 450 &&
               saved.autoProcess?.lease !== null;
-            throw new box.IntakeError("UNAVAILABLE", 503, true, "parser_timeout");
+            throw new box.IntakeError(
+              "UNAVAILABLE",
+              503,
+              true,
+              "parser_timeout",
+            );
           }
           const last = Math.min(window.last, 450);
           return {
             mediaType: "application/pdf",
             sourceUnit: "page",
             pageCount: 450,
-            pages: Array.from({ length: last - window.first + 1 }, (_, index) => ({
-              page: window.first + index,
-              unit: "page",
-              text: `Synthetic page ${window.first + index}`,
-            })),
+            pages: Array.from(
+              { length: last - window.first + 1 },
+              (_, index) => ({
+                page: window.first + index,
+                unit: "page",
+                text: `Synthetic page ${window.first + index}`,
+              }),
+            ),
           };
         },
       },

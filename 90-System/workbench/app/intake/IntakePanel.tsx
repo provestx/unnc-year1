@@ -1670,7 +1670,11 @@ function OwnedIntakePanel({
                     ? "正在整理草稿"
                     : status.modelJob?.state === "unknown"
                       ? "处理异常，结果待确认"
-                      : stateLabels[status.state]}
+                      : status.modelJob?.state === "failed" &&
+                          status.state === "awaiting_confirmation" &&
+                          !status.draft
+                        ? "识别失败，原件待确认归档"
+                        : stateLabels[status.state]}
           </span>
         )}
       </header>
@@ -1964,7 +1968,7 @@ function OwnedIntakePanel({
                 {tutorialExercisesRequired && !pendingUpload ? (
                   "本轮引导需要练习题，已自动勾选。"
                 ) : (pendingUpload?.autoProcess?.generateExercises ??
-                    uploadExercises) ? (
+                  uploadExercises) ? (
                   <>
                     交由 <ModelProviderName />{" "}
                     识别并生成题目。内容仅本人可见，管理员查看会留记录。

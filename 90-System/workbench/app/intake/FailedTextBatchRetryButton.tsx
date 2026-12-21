@@ -64,6 +64,7 @@ export function FailedTextBatchRetryButton({
   const copy = failedTextBatchRetryCopy(quote);
   const eligible = Boolean(quote?.eligible);
   const status = message || failedTextBatchRetryQuoteStatus(quote, loadFailed);
+  if (!eligible) return status ? <span role="status">{status}</span> : null;
   return (
     <>
       <Button
