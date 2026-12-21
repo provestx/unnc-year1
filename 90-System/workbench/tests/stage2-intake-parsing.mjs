@@ -360,6 +360,38 @@ test("ranged PDF windows whose pages all fail report a retryable error, whole do
   );
 });
 
+test("ranged PDF open errors are retryable unless the document format is invalid", async () => {
+  const opener = (error) => ({
+    loadPdfJs: async () => ({
+      getDocument: () => ({
+        promise: Promise.reject(error),
+        async destroy() {},
+      }),
+    }),
+  });
+  const named = (name) => Object.assign(new Error("x"), { name });
+  const parse = (error, range) =>
+    p
+      .createPdfDocumentParser({
+        ...opener(error),
+        allowEmptyPdf: true,
+        ...(range ? { pageRange: { first: 2, last: 3 } } : {}),
+      })
+      .parse(pdfFixture(), "synthetic.pdf");
+  await assert.rejects(
+    parse(named("UnexpectedResponseException"), true),
+    (error) => error.code === "UNAVAILABLE" && error.retryable === true,
+  );
+  await assert.rejects(
+    parse(named("InvalidPDFException"), true),
+    code("INVALID_INPUT", 422),
+  );
+  await assert.rejects(
+    parse(named("UnexpectedResponseException"), false),
+    code("INVALID_INPUT", 422),
+  );
+});
+
 test("PDF stream abort and timeout cancel pending reads and release the reader", async () => {
   for (const abort of [true, false]) {
     let cancels = 0,
