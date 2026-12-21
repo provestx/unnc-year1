@@ -64,8 +64,14 @@ export class RoutineFire extends DurableObject<CloudEnv> {
       )
     )
       throw new Error("Upload task wakeup unavailable");
-    await this.ctx.storage.put("task", { ownerId, intakeId });
-    if ((await this.ctx.storage.getAlarm()) === null)
+    const existing = await this.ctx.storage.get<{
+      ownerId: string;
+      intakeId: string;
+    }>("task");
+    if (existing?.ownerId !== ownerId || existing?.intakeId !== intakeId)
+      await this.ctx.storage.put("task", { ownerId, intakeId });
+    const existingAlarm = await this.ctx.storage.getAlarm();
+    if (existingAlarm === null || existingAlarm < Date.now() - 60_000)
       await this.ctx.storage.setAlarm(Date.now() + 1);
   }
   async alarm(): Promise<void> {
@@ -132,7 +138,7 @@ export class RoutineFire extends DurableObject<CloudEnv> {
             state='committed'
             AND json_extract(payload,'$.status.modelJob.intent')='recall_questions'
             AND (
-              json_extract(payload,'$.status.modelJob.state') IN ('queued','unknown')
+              json_extract(payload,'$.status.modelJob.state')='queued'
               OR (
                 json_extract(payload,'$.status.modelJob.state')='running'
                 AND json_extract(payload,'$.workDeadline')<=?
@@ -157,7 +163,8 @@ export class RoutineFire extends DurableObject<CloudEnv> {
     await ensureConfiguredProductionRuntime(env, appCommit, range);
     const liveRuntime = stage2Runtime(env);
     if (liveRuntime) {
-      const ids = [...(await liveRuntime.automatic(true))];
+      const ids = [...new Set(await liveRuntime.automatic(true))];
+      let dispatched = 0;
       for (const intakeId of ids) {
         const row = await env.DB.prepare(
           "SELECT owner_id AS ownerId FROM material_intakes WHERE intake_id=?",
@@ -170,9 +177,34 @@ export class RoutineFire extends DurableObject<CloudEnv> {
             `${AUTOMATIC_UPLOAD_TASK_PREFIX}${intakeId}`,
           ),
         ).scheduleAutomaticUploadTask(row.ownerId, intakeId);
+        dispatched++;
       }
-      if (ids.length && (await this.ctx.storage.getAlarm()) === null)
-        await this.ctx.storage.setAlarm(Date.now() + 5000);
+      const backoffKey = "dispatch-backoff:v1";
+      if (!dispatched) {
+        try {
+          await this.ctx.storage.delete(backoffKey);
+        } catch {
+          // Optional backoff state cleanup.
+        }
+        return;
+      }
+      const signature = [...ids].sort().join(",");
+      let streak = 0;
+      try {
+        const prior = await this.ctx.storage.get<{
+          signature: string;
+          streak: number;
+        }>(backoffKey);
+        streak = prior?.signature === signature ? prior.streak + 1 : 0;
+        await this.ctx.storage.put(backoffKey, { signature, streak });
+      } catch {
+        streak = 0;
+      }
+      const delays = [5000, 15000, 30000, 60000, 300000];
+      if (streak < 12 && (await this.ctx.storage.getAlarm()) === null)
+        await this.ctx.storage.setAlarm(
+          Date.now() + delays[Math.min(streak, delays.length - 1)]!,
+        );
       return;
     }
     // Same maintenance, account/course/source checks, global D1 runner lease,

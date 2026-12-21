@@ -4518,26 +4518,46 @@ export class IntakeService implements IntakePort {
     scope?: { ownerId: string; intakeId: string },
   ): Promise<readonly string[]> {
     const scoped = Boolean(scope);
+    const nowIso = this.timestamp();
+    const recoverableUnknown = `(
+      json_extract(payload,'$.status.modelJob.state')='unknown'
+      AND (
+        EXISTS(SELECT 1 FROM json_each(payload,'$.textBatches.batches') b WHERE json_extract(b.value,'$.state')='queued')
+        OR NOT EXISTS(SELECT 1 FROM json_each(payload,'$.textBatches.batches') b WHERE json_extract(b.value,'$.state')!='complete')
+        OR EXISTS(
+          SELECT 1 FROM json_each(payload,'$.textBatches.batches') b
+          JOIN workbench_snapshot e ON e.id='stage2-budget:execution.' || owner_id || '.' || json_extract(b.value,'$.operationId')
+          WHERE json_extract(b.value,'$.state')='unknown'
+            AND json_valid(e.payload)
+            AND (
+              (json_extract(e.payload,'$.state')='complete' AND json_type(e.payload,'$.receipt')='object')
+              OR (json_extract(e.payload,'$.state')='unknown' AND json_extract(e.payload,'$.result.billing')='reported')
+            )
+        )
+      )
+    )`;
     const row = await this.options.repository.db
       .prepare(
         scoped
           ? `SELECT intake_id,owner_id,payload FROM material_intakes
-      WHERE intake_id=? AND owner_id=? AND state='committed' AND json_valid(payload) AND json_type(payload,'$.textBatches')='object'
+      WHERE intake_id=? AND owner_id=? AND state='committed' AND retention_until>? AND json_valid(payload) AND json_type(payload,'$.textBatches')='object'
       AND json_extract(payload,'$.status.modelJob.intent')='recall_questions'
-      AND (json_extract(payload,'$.status.modelJob.state') IN ('queued','unknown') OR
+      AND (json_extract(payload,'$.status.modelJob.state')='queued' OR
+        ${recoverableUnknown} OR
         (json_extract(payload,'$.status.modelJob.state')='running' AND json_extract(payload,'$.workDeadline')<=?))
       LIMIT 1`
           : `SELECT intake_id,owner_id,payload FROM material_intakes
-      WHERE state='committed' AND json_valid(payload) AND json_type(payload,'$.textBatches')='object'
+      WHERE state='committed' AND retention_until>? AND json_valid(payload) AND json_type(payload,'$.textBatches')='object'
       AND json_extract(payload,'$.status.modelJob.intent')='recall_questions'
-      AND (json_extract(payload,'$.status.modelJob.state') IN ('queued','unknown') OR
+      AND (json_extract(payload,'$.status.modelJob.state')='queued' OR
+        ${recoverableUnknown} OR
         (json_extract(payload,'$.status.modelJob.state')='running' AND json_extract(payload,'$.workDeadline')<=?))
-      ORDER BY json_extract(payload,'$.touchedAt'), intake_id LIMIT 1`,
+      ORDER BY CASE WHEN json_extract(payload,'$.status.modelJob.state')='unknown' THEN 1 ELSE 0 END, json_extract(payload,'$.touchedAt'), intake_id LIMIT 1`,
       )
       .bind(
         ...(scoped
-          ? [scope!.intakeId, scope!.ownerId, this.timestamp()]
-          : [this.timestamp()]),
+          ? [scope!.intakeId, scope!.ownerId, nowIso, nowIso]
+          : [nowIso, nowIso]),
       )
       .first<{ intake_id: string; owner_id: string; payload: string }>();
     if (!row) return [];
