@@ -38,19 +38,14 @@ const origin = "https://range-render.invalid";
 // must already hold an owner-bound, immutable R2 source proof. Scripts must be
 // fixed, build-verified assets, never supplied by the document or client.
 // This module creates no binding, credentials, public route, or model request.
-export async function renderLargePdfPageInBrowser(
+export async function renderLargePdfPagesInBrowser(
   browser: Browser,
   source: Source,
   assets: LargeRangePdfEngineAssets,
-  pageNumber: number,
+  pageNumbers: readonly number[],
   signal: AbortSignal,
-): Promise<{
-  page: number;
-  pageCount: number;
-  bytes: Uint8Array;
-  sha256: string;
-  mediaType: "image/jpeg";
-}> {
+  onRendered?: (image: LargeRangePdfPageImage) => Promise<void>,
+): Promise<LargeRangePdfPageImage[]> {
   if (
     !browser ||
     typeof browser.newContext !== "function" ||
@@ -58,9 +53,15 @@ export async function renderLargePdfPageInBrowser(
     !Number.isSafeInteger(source.byteLength) ||
     source.byteLength < 1 ||
     source.byteLength > 100_000_000 ||
-    !Number.isSafeInteger(pageNumber) ||
-    pageNumber < 1 ||
-    pageNumber > 2000 ||
+    !Array.isArray(pageNumbers) ||
+    pageNumbers.length < 1 ||
+    pageNumbers.length > 32 ||
+    !pageNumbers.every(
+      (pageNumber) =>
+        Number.isSafeInteger(pageNumber) &&
+        pageNumber >= 1 &&
+        pageNumber <= 2000,
+    ) ||
     signal.aborted ||
     !(assets?.pdfModule instanceof Uint8Array) ||
     !(assets.pdfWorker instanceof Uint8Array) ||
@@ -85,10 +86,15 @@ export async function renderLargePdfPageInBrowser(
     localAbort.abort();
     void context?.close().catch(() => {});
   };
-  const timer = setTimeout(() => {
-    timedOut = true;
-    abort();
-  }, 30_000);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const resetTimer = () => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timedOut = true;
+      abort();
+    }, 30_000);
+  };
+  resetTimer();
   signal.addEventListener("abort", abort, { once: true });
   try {
     context = await browser.newContext({
@@ -193,13 +199,15 @@ export async function renderLargePdfPageInBrowser(
       timeout: 30_000,
       waitUntil: "domcontentloaded",
     });
-    const result = await page.evaluate(
-      async ({ size, number }) => {
+    const pageCount = await page.evaluate(
+      async ({ size, maxPage }) => {
         const moduleUrl = "/pdf.mjs",
           pdf = await import(/* @vite-ignore */ moduleUrl);
         pdf.GlobalWorkerOptions.workerSrc = "/pdf.worker.mjs";
         const range = new pdf.PDFDataRangeTransport(size, null);
-        let task: ReturnType<typeof pdf.getDocument> | undefined;
+        const holder: {
+          task?: ReturnType<typeof pdf.getDocument>;
+        } = {};
         range.requestDataRange = (start: number, end: number) => {
           void fetch(`/range?start=${start}&end=${end}`)
             .then((response) => {
@@ -208,92 +216,163 @@ export async function renderLargePdfPageInBrowser(
             })
             .then((value) => range.onDataRange(start, new Uint8Array(value)))
             .catch(() => {
-              void task?.destroy();
+              void holder.task?.destroy();
             });
         };
-        try {
-          task = pdf.getDocument({
-            range,
-            rangeChunkSize: 65536,
-            disableAutoFetch: true,
-            disableStream: true,
-            isEvalSupported: false,
-            enableXfa: false,
-            disableFontFace: true,
-            stopAtErrors: true,
-            maxImageSize: 40_000_000,
-            verbosity: 0,
-          });
-          const doc = await task!.promise;
-          if (
-            !Number.isSafeInteger(doc.numPages) ||
-            doc.numPages < number ||
-            doc.numPages > 2000
-          )
-            throw Error();
-          const pdfPage = await doc.getPage(number),
-            base = pdfPage.getViewport({ scale: 1 }),
-            canvas = document.querySelector("canvas")!;
-          for (const dimension of [1440, 1152, 922]) {
-            const viewport = pdfPage.getViewport({
-              scale: Math.min(2, dimension / Math.max(base.width, base.height)),
-            });
-            canvas.width = Math.ceil(viewport.width);
-            canvas.height = Math.ceil(viewport.height);
-            if (
-              !canvas.width ||
-              !canvas.height ||
-              canvas.width * canvas.height > 2_073_600
-            )
-              throw Error();
-            await pdfPage.render({
-              canvas,
-              viewport,
-              background: "#fff",
-              annotationMode: 0,
-            }).promise;
-            const encoded = canvas.toDataURL("image/jpeg", 0.82);
-            if (!encoded.startsWith("data:image/jpeg;base64,")) throw Error();
-            const data = encoded.slice("data:image/jpeg;base64,".length);
-            if (data.length <= Math.ceil(250_000 / 3) * 4)
-              return { pageCount: doc.numPages, data };
-          }
+        const task = pdf.getDocument({
+          range,
+          rangeChunkSize: 65536,
+          disableAutoFetch: true,
+          disableStream: true,
+          isEvalSupported: false,
+          enableXfa: false,
+          disableFontFace: true,
+          stopAtErrors: true,
+          maxImageSize: 40_000_000,
+          verbosity: 0,
+        });
+        holder.task = task;
+        const doc = await task.promise;
+        if (
+          !Number.isSafeInteger(doc.numPages) ||
+          doc.numPages < maxPage ||
+          doc.numPages > 2000
+        ) {
+          await task.destroy();
           throw Error();
-        } finally {
-          await task?.destroy();
         }
+        (
+          globalThis as unknown as {
+            __unncRangePdf?: { task: typeof task; doc: typeof doc };
+          }
+        ).__unncRangePdf = { task, doc };
+        return doc.numPages as number;
       },
-      { size: source.byteLength, number: pageNumber },
+      { size: source.byteLength, maxPage: Math.max(...pageNumbers) },
     );
-    if (
-      signal.aborted ||
-      expired ||
-      !result ||
-      !Number.isSafeInteger(result.pageCount) ||
-      result.pageCount < pageNumber ||
-      result.pageCount > 2000 ||
-      typeof result.data !== "string" ||
-      !/^[A-Za-z0-9+/]+={0,2}$/.test(result.data)
-    )
-      throw new IntakeError("INVALID_INPUT");
-    const bytes = Uint8Array.from(Buffer.from(result.data, "base64"));
-    if (!bytes.length || bytes.length > 250_000)
-      throw new IntakeError("INVALID_INPUT", 413);
-    const image = inspectDocument(bytes, "preview.jpg");
-    if (
-      image.mediaType !== "image/jpeg" ||
-      !image.width ||
-      !image.height ||
-      image.width * image.height > 2_073_600
-    )
-      throw new IntakeError("INVALID_INPUT");
-    return {
-      page: pageNumber,
-      pageCount: result.pageCount,
-      bytes,
-      sha256: await bytesHash(bytes),
-      mediaType: "image/jpeg",
-    };
+    const rendered: LargeRangePdfPageImage[] = [];
+    try {
+      for (const pageNumber of pageNumbers) {
+        if (signal.aborted || expired)
+          throw new IntakeError(
+            "UNAVAILABLE",
+            503,
+            true,
+            !signal.aborted && timedOut ? "parser_timeout" : undefined,
+          );
+        resetTimer();
+        const data = await page.evaluate(async (number: number) => {
+          const holder = (
+            globalThis as unknown as {
+              __unncRangePdf?: {
+                doc: {
+                  getPage(n: number): Promise<{
+                    getViewport(opts: { scale: number }): {
+                      width: number;
+                      height: number;
+                    };
+                    render(opts: {
+                      canvas: HTMLCanvasElement;
+                      viewport: { width: number; height: number };
+                      background: string;
+                      annotationMode: number;
+                    }): { promise: Promise<void> };
+                    cleanup?(): void;
+                  }>;
+                };
+              };
+            }
+          ).__unncRangePdf;
+          if (!holder) throw Error();
+          const pdfPage = await holder.doc.getPage(number);
+          try {
+            const base = pdfPage.getViewport({ scale: 1 }),
+              canvas = document.querySelector("canvas")!;
+            const tiers: readonly [number, number][] = [
+              [1440, 0.82],
+              [1152, 0.8],
+              [922, 0.76],
+              [768, 0.7],
+              [640, 0.62],
+            ];
+            for (const [dimension, quality] of tiers) {
+              const viewport = pdfPage.getViewport({
+                scale: Math.min(
+                  2,
+                  dimension / Math.max(base.width, base.height),
+                ),
+              });
+              canvas.width = Math.ceil(viewport.width);
+              canvas.height = Math.ceil(viewport.height);
+              if (
+                !canvas.width ||
+                !canvas.height ||
+                canvas.width * canvas.height > 2_073_600
+              )
+                throw Error();
+              await pdfPage.render({
+                canvas,
+                viewport,
+                background: "#fff",
+                annotationMode: 0,
+              }).promise;
+              const encoded = canvas.toDataURL("image/jpeg", quality);
+              if (!encoded.startsWith("data:image/jpeg;base64,")) throw Error();
+              const encodedData = encoded.slice(
+                "data:image/jpeg;base64,".length,
+              );
+              if (encodedData.length <= Math.ceil(250_000 / 3) * 4)
+                return encodedData;
+            }
+            throw Error();
+          } finally {
+            pdfPage.cleanup?.();
+          }
+        }, pageNumber);
+        if (
+          signal.aborted ||
+          expired ||
+          !Number.isSafeInteger(pageCount) ||
+          pageCount < pageNumber ||
+          pageCount > 2000 ||
+          typeof data !== "string" ||
+          !/^[A-Za-z0-9+/]+={0,2}$/.test(data)
+        )
+          throw new IntakeError("INVALID_INPUT");
+        const bytes = Uint8Array.from(Buffer.from(data, "base64"));
+        if (!bytes.length || bytes.length > 250_000)
+          throw new IntakeError("INVALID_INPUT", 413);
+        const image = inspectDocument(bytes, "preview.jpg");
+        if (
+          image.mediaType !== "image/jpeg" ||
+          !image.width ||
+          !image.height ||
+          image.width * image.height > 2_073_600
+        )
+          throw new IntakeError("INVALID_INPUT");
+        const visual: LargeRangePdfPageImage = {
+          page: pageNumber,
+          pageCount,
+          bytes,
+          sha256: await bytesHash(bytes),
+          mediaType: "image/jpeg",
+        };
+        await onRendered?.(visual);
+        rendered.push(visual);
+      }
+    } finally {
+      await page
+        .evaluate(async () => {
+          const g = globalThis as unknown as {
+            __unncRangePdf?: { task?: { destroy(): Promise<void> } };
+          };
+          const task = g.__unncRangePdf?.task;
+          delete g.__unncRangePdf;
+          await task?.destroy();
+        })
+        .catch(() => {});
+    }
+    return rendered;
   } catch (error) {
     if (error instanceof IntakeError) throw error;
     throw new IntakeError(
@@ -308,8 +387,26 @@ export async function renderLargePdfPageInBrowser(
     );
   } finally {
     localAbort.abort();
-    clearTimeout(timer);
+    if (timer) clearTimeout(timer);
     signal.removeEventListener("abort", abort);
     await context?.close().catch(() => {});
   }
+}
+
+export async function renderLargePdfPageInBrowser(
+  browser: Browser,
+  source: Source,
+  assets: LargeRangePdfEngineAssets,
+  pageNumber: number,
+  signal: AbortSignal,
+): Promise<LargeRangePdfPageImage> {
+  const [visual] = await renderLargePdfPagesInBrowser(
+    browser,
+    source,
+    assets,
+    [pageNumber],
+    signal,
+  );
+  if (!visual) throw new IntakeError("UNAVAILABLE", 503, true, "parser_render");
+  return visual;
 }
