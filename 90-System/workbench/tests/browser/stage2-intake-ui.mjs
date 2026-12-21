@@ -1,3 +1,4 @@
+import { pdfjsCmapsPlugin } from "../../build/pdfjs-cmaps-plugin.mjs";
 // Isolated React browser harness. No Worker, live account, storage or model calls.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
@@ -180,6 +181,21 @@ render();
 `,
 );
 await build({
+  plugins: [
+    {
+      name: "pdfjs-cmaps",
+      setup(build) {
+        const plugin = pdfjsCmapsPlugin();
+        build.onResolve({ filter: /pdfjs-cmaps$/ }, () => ({
+          path: "pdfjs-cmaps",
+          namespace: "cmaps",
+        }));
+        build.onLoad({ filter: /.*/, namespace: "cmaps" }, () => ({
+          contents: plugin.load(plugin.resolveId("./pdfjs-cmaps")),
+        }));
+      },
+    },
+  ],
   entryPoints: [path.join(temp, "harness.tsx")],
   outfile: path.join(temp, "harness.js"),
   bundle: true,
@@ -275,6 +291,7 @@ const server = http.createServer(async (request, response) => {
       if (
         [
           "manual-failed",
+          "ppt-failed",
           "facts-review",
           "facts-no-course",
           "facts-expired",
@@ -282,6 +299,15 @@ const server = http.createServer(async (request, response) => {
       ) {
         status.draft = null;
         status.failure = { code: "INVALID_INPUT", retryable: false };
+        if (scenario === "ppt-failed") {
+          status.failure.code = "UNAVAILABLE";
+          status.document = {
+            mediaType:
+              "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            sourceUnit: "slide",
+            unitCount: 3,
+          };
+        }
         status.modelJob = {
           operationId: ID.task,
           state: "failed",
@@ -532,6 +558,7 @@ const server = http.createServer(async (request, response) => {
       "poll-unmount",
       "restore",
       "manual-failed",
+      "ppt-failed",
       "facts-review",
       "facts-no-course",
       "facts-expired",
@@ -578,6 +605,18 @@ const server = http.createServer(async (request, response) => {
           }
         : accountPrincipal;
   const fixture = JSON.stringify({
+    storedSummary:
+      url.pathname === "/ppt-failed"
+        ? {
+            accountId: ID.account,
+            intakeId: ID.intake,
+            courseId: ID.course,
+            courseName: "Synthetic Economics",
+            filename: "合成课件.pptx",
+            generateExercises: true,
+            state: "failed",
+          }
+        : undefined,
     principal,
     exactCourses:
       url.pathname === "/facts-no-course"
@@ -602,6 +641,7 @@ const server = http.createServer(async (request, response) => {
     csrfToken: "synthetic-csrf",
     compactReview: [
       "/manual-failed",
+      "/ppt-failed",
       "/facts-review",
       "/facts-no-course",
       "/facts-expired",
@@ -651,6 +691,7 @@ async function open(scenario) {
   else if (
     [
       "manual-failed",
+      "ppt-failed",
       "facts-review",
       "facts-no-course",
       "facts-expired",
@@ -704,6 +745,29 @@ test(
     }
   },
 );
+
+test("failed PPTX suggests an editable title without submitting automatically", async () => {
+  const { context, page, errors } = await open("ppt-failed");
+  try {
+    const title = page.getByLabel("资料标题", { exact: true });
+    assert.equal(await title.inputValue(), "合成课件");
+    const confirm = page.getByRole("button", { name: "确认归档", exact: true });
+    assert.equal(await confirm.isEnabled(), true);
+    await title.fill("");
+    assert.equal(await confirm.isDisabled(), true);
+    await title.fill("核对后课件");
+    await confirm.click();
+    await page.waitForFunction(() => window.__receipts.length === 1);
+    const posts = requests.filter(
+      (r) => r.scenario === "ppt-failed" && r.method === "POST",
+    );
+    assert.equal(posts.length, 1);
+    assert.equal(JSON.parse(posts[0].body).classification.title, "核对后课件");
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+});
 
 test(
   "a failed automatic draft can be manually archived after entering a title",

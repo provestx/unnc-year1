@@ -1033,6 +1033,7 @@ export class IntakeSession {
     private readonly options: {
       courses: readonly CourseIdentity[];
       accountId?: string;
+      fallbackFilename?: string;
       newOperationId?: () => string;
     },
   ) {}
@@ -1068,6 +1069,18 @@ export class IntakeSession {
       this.retained = copy(this.editedDraft);
     }
     this.editedDraft = copy(status.draft?.value ?? blankDraft());
+    const filename = this.options.fallbackFilename;
+    if (
+      !status.draft &&
+      status.document?.sourceUnit === "slide" &&
+      filename &&
+      /\.pptx$/i.test(filename)
+    ) {
+      this.editedDraft.classification.title = filename
+        .replace(/\.pptx$/i, "")
+        .trim()
+        .slice(0, 200);
+    }
     this.evidenceBaseline = copy(this.editedDraft);
     this.draftRevision = status.draft?.revision ?? status.revision;
     this.draftAttempt = status.attempt;

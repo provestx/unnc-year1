@@ -51,6 +51,16 @@ function waitingForPageCollection(record: IntakeRecord): boolean {
   );
 }
 
+function hasNoRecognitionInput(record: IntakeRecord): boolean {
+  const document = record.status.document;
+  return (
+    (document?.mediaType === "application/pdf" ||
+      document?.sourceUnit === "slide") &&
+    !record.pages.some((page) => page.text.trim()) &&
+    !record.images?.length
+  );
+}
+
 function skipAutomaticModel(record: IntakeRecord): boolean {
   const intent = automaticIntent(record);
   const job = record.status.modelJob;
@@ -430,14 +440,10 @@ async function runOneAutomaticUpload(
       )
         observeIntakeQueue(record.touchedAt, "parse_resume_gap");
       if (!stage) {
-        const scanWithoutInput =
-          claimed.status.document?.mediaType === "application/pdf" &&
-          !claimed.pages.some((page) => page.text.trim()) &&
-          !claimed.images?.length;
         await finish(
           claimed,
           "needs_review",
-          scanWithoutInput ? null : "MODEL_DISABLED",
+          hasNoRecognitionInput(claimed) ? null : "MODEL_DISABLED",
         );
         break;
       }
@@ -620,14 +626,12 @@ async function runOneAutomaticUpload(
           holdsLease(latest)
         )
           continue;
-        const scanWithoutInput =
-          latest.status.document?.mediaType === "application/pdf" &&
-          !latest.pages.some((page) => page.text.trim()) &&
-          !latest.images?.length;
         await finish(
           latest,
           "needs_review",
-          latest.draft || scanWithoutInput ? null : "MODEL_DISABLED",
+          latest.draft || hasNoRecognitionInput(latest)
+            ? null
+            : "MODEL_DISABLED",
           latest.draft
             ? intakeReviewReasons(latest.draft.value, {
                 courseId: intent.courseId,
