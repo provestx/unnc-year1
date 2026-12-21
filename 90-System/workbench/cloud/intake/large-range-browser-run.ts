@@ -2,6 +2,7 @@ import type { Browser } from "playwright";
 import { IntakeError } from "../../lib/intake/errors";
 import {
   renderLargePdfPageInBrowser,
+  renderLargePdfPagesInBrowser,
   type LargeRangePdfEngineAssets,
   type LargeRangePdfRenderer,
 } from "./large-range-browser";
@@ -68,9 +69,7 @@ export function createBrowserRunRangeRenderers<Binding>(
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => {
             abandoned = true;
-            reject(
-              new IntakeError("UNAVAILABLE", 503, true, "parser_engine"),
-            );
+            reject(new IntakeError("UNAVAILABLE", 503, true, "parser_engine"));
           }, 20_000);
         }),
       ]);
@@ -92,25 +91,16 @@ export function createBrowserRunRangeRenderers<Binding>(
           renderLargePdfPageInBrowser(browser, source, assets, page, signal),
         ),
       renderPages: (source, pages, signal, onRendered) =>
-        withBrowser(signal, async (browser) => {
-          const rendered: Awaited<
-            ReturnType<typeof renderLargePdfPageInBrowser>
-          >[] = [];
-          for (const page of pages) {
-            if (signal.aborted)
-              throw new IntakeError("UNAVAILABLE", 503, true);
-            const visual = await renderLargePdfPageInBrowser(
-              browser,
-              source,
-              assets,
-              page,
-              signal,
-            );
-            await onRendered?.(visual);
-            rendered.push(visual);
-          }
-          return rendered;
-        }),
+        withBrowser(signal, (browser) =>
+          renderLargePdfPagesInBrowser(
+            browser,
+            source,
+            assets,
+            pages,
+            signal,
+            onRendered,
+          ),
+        ),
     },
     image: {
       render: (source, filename, signal) =>

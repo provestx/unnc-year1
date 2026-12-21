@@ -279,7 +279,39 @@ export async function stageLargeUpload(
       }
     }
   }
+  const isResumableUncertain = (value: LargeUploadProgress) =>
+    value.restartRequired !== true &&
+    (value.state === "unknown" || value.state === "writing");
+  const isRetryableFailure = (failure: unknown) =>
+    !(
+      failure instanceof IntakeClientError &&
+      failure.status !== null &&
+      [400, 401, 403, 404, 409, 413, 415, 422].includes(failure.status)
+    );
+  const waitBackoff = async (ms: number) => {
+    checkAbort();
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        options.signal.removeEventListener("abort", onAbort);
+        resolve();
+      }, ms);
+      const onAbort = () => {
+        clearTimeout(timer);
+        reject(new IntakeClientError("NETWORK_ERROR", true));
+      };
+      options.signal.addEventListener("abort", onAbort, { once: true });
+    });
+  };
   current = continueUncertain(current);
+  if (isResumableUncertain(current)) {
+    current = {
+      ...current,
+      state:
+        current.completedParts < current.totalParts
+          ? ("uploading" as const)
+          : ("verifying" as const),
+    };
+  }
   let partAttempts = 0;
   while (
     current.state === "uploading" &&
@@ -302,33 +334,58 @@ export async function stageLargeUpload(
         throw failure;
       }
       // Only continue when the durable status proves this exact part completed.
-      if (current.completedParts >= number) continue;
-      // A lost response that never claimed the part can be repeated. An
-      // uncertain claim stays unknown until the caller asks to resume it.
-      if (current.state === "uploading" && partAttempts < 2) {
+      if (current.completedParts >= number) {
+        partAttempts = 0;
+        continue;
+      }
+      // A lost response or transient R2/network failure that left the exact
+      // part claim resumable (without restartRequired) can be safely retried
+      // with the same operationId and part hash.
+      if (
+        isRetryableFailure(failure) &&
+        partAttempts < 3 &&
+        (current.state === "uploading" || isResumableUncertain(current))
+      ) {
         partAttempts += 1;
-        await new Promise((resolve) => setTimeout(resolve, 200 * partAttempts));
+        await waitBackoff(400 * 2 ** (partAttempts - 1));
+        if (current.state !== "uploading")
+          current = { ...current, state: "uploading" as const };
         continue;
       }
       return current;
     }
   }
   current = continueUncertain(current);
-  if (
-    (current.state === "uploading" &&
-      current.completedParts === current.totalParts) ||
-    ["completing", "verifying"].includes(current.state)
-  ) {
+  const canFinish = (value: LargeUploadProgress) =>
+    value.completedParts === value.totalParts &&
+    (value.state === "uploading" ||
+      value.state === "completing" ||
+      value.state === "verifying" ||
+      isResumableUncertain(value));
+  for (let finishAttempts = 0; canFinish(current); finishAttempts += 1) {
     try {
-      return await request("large-finish", "POST", operation, {
+      current = await request("large-finish", "POST", operation, {
         "Content-Type": "application/json",
       });
+      if (current.state === "verified" || current.state === "published")
+        return current;
+      if (finishAttempts >= 3 || !canFinish(current)) return current;
+      await waitBackoff(600 * 2 ** finishAttempts);
     } catch (failure) {
       try {
-        return await status();
+        current = await status();
       } catch {
         throw failure;
       }
+      if (current.state === "verified" || current.state === "published")
+        return current;
+      if (
+        !isRetryableFailure(failure) ||
+        finishAttempts >= 3 ||
+        !canFinish(current)
+      )
+        return current;
+      await waitBackoff(600 * 2 ** finishAttempts);
     }
   }
   return current;

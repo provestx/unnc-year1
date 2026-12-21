@@ -784,3 +784,13 @@
 - PR #356 的运行 [42320336486](https://github.com/provestx/unnc-year1/actions/runs/42320336486)，实际 checkout `d0fe55782527d2ca8fa2f964e01bdfc4aeb55646`：格式、TypeScript、lint 和构建通过；Node 步骤失败但日志未输出失败项，浏览器回归未执行，CI 失败根因仍未知。
 - 本地以相同基线、候选和选择器复现，规则选择 400 个 Node 测试文件；前三批 30 个文件通过，第四批发现两项旧测试预期：配置化补题仍期待金额上限拦截，PDF 原件和截图大小提示仍期待旧文案。前者改为验证现行停用金额上限后的成功路径并保留后续身份与防重发检查，后者保留大小边界和未发送断言。不能将本地发现当作已确认的 CI 原因。
 - 修正后，本地重跑原第四批 10 个文件，41 项通过。对应 CI 产物访问返回 Forbidden，未重试；原 CI 的具体失败项仍无法确认，其余未运行批次不能记作通过。
+
+## 2026-12-21 `publish-site.yml` 首页冒烟外部网络/边缘拦截
+
+- **Run**：`50763487728`、`50764421070`（`release_kind=code`，候选 SHA / 实际 checkout：`f648199b7af524019e5e4577c2f879c63387de4c`）
+- **失败类别**：外部域名解析 / 边缘访问拦截（非代码构建或 Worker 上传失败）
+- **已确认根因**：
+  - `50763487728`：5/5 构建、D1 迁移、Worker 上传（`756407a3-255f-4351-a761-74be1ae059cf`）及流量切换均成功，仅在 `deploy-quick.mjs` 最后一步首页冒烟报 `getaddrinfo ENOTFOUND unncstudy.online`。
+  - `50764421070`：DNS 恢复后重试命中 `deploy-quick.mjs` 幂等恢复分支，确认线上已生效版本为 `756407a3-255f-4351-a761-74be1ae059cf` 并收口 checkpoint 为 `selected`，但 GitHub Actions runner 侧 `fetch("https://unncstudy.online/")` 收到 `HTTP 403`；用户 `provest` 本人浏览器实测主页与新入口可正常访问，确认属 Cloudflare 边缘规则拦截无头 runner 请求。
+- **待查事实**：Cloudflare 控制台针对 GitHub Actions 机房 IP 的 WAF / Bot Fight Mode 规则放行策略。
+- **最小验证**：用户本人浏览器实测 `https://unncstudy.online/` 与 `/hub` 可达，并核对 `/api/public/app-version` 对应 `f648199`。
