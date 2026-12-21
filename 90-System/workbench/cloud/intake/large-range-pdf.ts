@@ -47,6 +47,9 @@ async function createRangeSession(
     throw new IntakeError("INVALID_INPUT", 422);
   const localAbort = new AbortController(),
     combined = AbortSignal.any([signal, localAbort.signal]);
+  const RANGE_CHUNK_BYTES = 65_536;
+  const MAX_CACHED_RANGES = 32;
+  const rangeCache = new Map<string, Uint8Array>();
   let reads = 0,
     transferred = 0;
   const read = async (begin: number, end: number) => {
@@ -57,10 +60,17 @@ async function createRangeSession(
       begin < 0 ||
       end <= begin ||
       end > source.byteLength ||
-      end - begin > 1024 * 1024 ||
-      ++reads > 4096 ||
-      (transferred += end - begin) > 512 * 1024 * 1024
+      end - begin > 1024 * 1024
     )
+      throw new IntakeError("UNAVAILABLE", 503, false);
+    const cacheKey = `${begin}:${end}`;
+    const cached = rangeCache.get(cacheKey);
+    if (cached) {
+      rangeCache.delete(cacheKey);
+      rangeCache.set(cacheKey, cached);
+      return cached;
+    }
+    if (++reads > 4096 || (transferred += end - begin) > 512 * 1024 * 1024)
       throw new IntakeError("UNAVAILABLE", 503, false);
     const bytes = await boundedRangeRead(
       combined,
@@ -78,6 +88,13 @@ async function createRangeSession(
       bytes.length !== end - begin
     )
       throw new IntakeError("UNAVAILABLE", 503, true);
+    if (bytes.length <= RANGE_CHUNK_BYTES) {
+      if (rangeCache.size >= MAX_CACHED_RANGES) {
+        const oldest = rangeCache.keys().next().value;
+        if (oldest !== undefined) rangeCache.delete(oldest);
+      }
+      rangeCache.set(cacheKey, bytes);
+    }
     return bytes;
   };
   const prefix = await read(0, Math.min(65536, source.byteLength));
@@ -93,7 +110,8 @@ async function createRangeSession(
   }
   const range = new pdfjs.PDFDataRangeTransport(source.byteLength, null);
   let task: ReturnType<typeof pdfjs.getDocument> | undefined;
-  let opened: Awaited<ReturnType<typeof pdfjs.getDocument>["promise"]> | undefined;
+  let opened:
+    Awaited<ReturnType<typeof pdfjs.getDocument>["promise"]> | undefined;
   let failRange: (error: IntakeError) => void = () => {};
   const rangeFailure = new Promise<never>((_, reject) => {
     failRange = reject;
@@ -105,11 +123,17 @@ async function createRangeSession(
         !Number.isSafeInteger(end) ||
         begin < 0 ||
         end <= begin ||
-        end > source.byteLength ||
-        end - begin > 1024 * 1024
+        end > source.byteLength
       )
         throw new IntakeError("UNAVAILABLE", 503, false);
-      range.onDataRange(begin, await read(begin, end));
+      if (end - begin <= 1024 * 1024) {
+        range.onDataRange(begin, await read(begin, end));
+        return;
+      }
+      for (let at = begin; at < end; at += 1024 * 1024) {
+        const stop = Math.min(end, at + 1024 * 1024);
+        range.onDataRange(at, await read(at, stop));
+      }
     })().catch(() => {
       const cancelled = signal.aborted;
       localAbort.abort();
@@ -140,7 +164,7 @@ async function createRangeSession(
       task = pdfjs.getDocument({
         ...settings,
         range,
-        rangeChunkSize: 65536,
+        rangeChunkSize: RANGE_CHUNK_BYTES,
         disableStream: true,
       });
       const loading = task;
@@ -174,6 +198,7 @@ async function createRangeSession(
     close() {
       if (closed) return;
       closed = true;
+      rangeCache.clear();
       localAbort.abort();
       signal.removeEventListener("abort", cancel);
       void task?.destroy().catch(() => {});

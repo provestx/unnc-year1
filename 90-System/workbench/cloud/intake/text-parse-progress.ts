@@ -11,6 +11,7 @@ export type TextParseCheckpoint = {
   originalSha256: string;
   totalPages: number;
   emptyPages?: number;
+  originalVersion?: string;
 };
 
 function numberedPages(record: IntakeRecord): boolean {
@@ -65,8 +66,7 @@ export function compatibleTextParse(
 
 function textParseFingerprintMismatch(record: IntakeRecord): boolean {
   const checkpoint = record.textParse as
-    | (Partial<TextParseCheckpoint> & { originalSha256?: string })
-    | undefined;
+    (Partial<TextParseCheckpoint> & { originalSha256?: string }) | undefined;
   return (
     typeof checkpoint?.originalSha256 === "string" &&
     checkpoint.originalSha256 !== record.original.serverSha256

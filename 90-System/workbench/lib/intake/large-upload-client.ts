@@ -312,6 +312,16 @@ export async function stageLargeUpload(
           : ("verifying" as const),
     };
   }
+  const hashChunk = async (bytes: Uint8Array): Promise<string> => {
+    if (globalThis.crypto?.subtle) {
+      const digest = await globalThis.crypto.subtle.digest(
+        "SHA-256",
+        Uint8Array.from(bytes).buffer,
+      );
+      return bytesToHex(new Uint8Array(digest));
+    }
+    return bytesToHex(newSha256(bytes));
+  };
   let partAttempts = 0;
   while (
     current.state === "uploading" &&
@@ -320,11 +330,12 @@ export async function stageLargeUpload(
     const number = current.completedParts + 1,
       bytes = await read((number - 1) * PART_BYTES);
     try {
+      const partSha = await hashChunk(bytes);
       current = await request("large-part", "POST", bytes, {
         "Content-Type": "application/octet-stream",
         "X-Upload-Operation": options.operationId,
         "X-Upload-Part-Number": String(number),
-        "X-Upload-Part-Sha256": bytesToHex(newSha256(bytes)),
+        "X-Upload-Part-Sha256": partSha,
       });
       partAttempts = 0;
     } catch (failure) {

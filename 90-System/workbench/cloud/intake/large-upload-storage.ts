@@ -559,6 +559,7 @@ export class R2LargeUploadStorage {
   async verifyOriginal(
     original: LargeOriginal,
     signal?: AbortSignal,
+    trustedVersion?: string,
   ): Promise<VerifiedOriginal | null> {
     if (signal?.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
     const key = largeOriginalKey(original),
@@ -574,10 +575,20 @@ export class R2LargeUploadStorage {
       nativeSha.byteLength === 32 &&
       bytesToHex(new Uint8Array(nativeSha)) === original.serverSha256;
     if (nativeSha && !matchesNativeSha) return null;
+    const matchesTrustedVersion =
+      typeof trustedVersion === "string" &&
+      trustedVersion.length > 0 &&
+      trustedVersion.length <= 200 &&
+      metadata.version === trustedVersion;
     // R2 verifies SHA-256 supplied to put(), and binds that checksum to this
-    // immutable object version. Legacy objects without one still require a
-    // full read and digest before any range can be served.
-    if (metadata.version === cached || matchesNativeSha) {
+    // immutable object version. Legacy or multipart objects without one still
+    // require a full read and digest once, after which the persisted immutable
+    // version allows subsequent wakeup rounds to verify via head() alone.
+    if (
+      metadata.version === cached ||
+      matchesNativeSha ||
+      matchesTrustedVersion
+    ) {
       this.verifiedOriginalVersions.delete(binding);
       this.verifiedOriginalVersions.set(binding, metadata.version);
       if (this.verifiedOriginalVersions.size > 32)
