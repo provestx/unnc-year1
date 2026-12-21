@@ -1,4 +1,5 @@
 const root = "/public/inscpvp";
+const versionFormat = /^[vV]?[0-9][a-zA-Z0-9._+-]{0,31}$/;
 const limit = 25 * 1024 * 1024;
 const headers = {
   "Cache-Control": "private, no-store",
@@ -20,7 +21,7 @@ async function ownerHash(request) {
   );
   return btoa(String.fromCharCode(...new Uint8Array(bytes)));
 }
-async function handle(request, bucket, uploads) {
+async function handle(request, bucket, uploads, password) {
   const url = new URL(request.url),
     path = url.pathname;
   if (request.method === "GET" && [root, root + "/"].includes(path)) {
@@ -65,7 +66,8 @@ async function handle(request, bucket, uploads) {
       },
     });
   }
-  if (path !== root + "/files") return reply("未找到", 404);
+  const verify = path === root + "/verify" && request.method === "POST";
+  if (!verify && path !== root + "/files") return reply("未找到", 404);
   if (request.method === "POST") {
     if (request.headers.get("Origin") !== url.origin)
       return reply("来源不允许", 403);
@@ -77,6 +79,12 @@ async function handle(request, bucket, uploads) {
       ).success
     )
       return reply("上传过于频繁，请稍后重试", 429);
+    if (!password) return reply("上传暂不可用", 503);
+    if (
+      request.headers.get("X-Upload-Password") !== encodeURIComponent(password)
+    )
+      return reply("上传密码错误", 403);
+    if (verify) return reply("通过");
     const size = Number(request.headers.get("Content-Length"));
     if (
       !request.body ||
@@ -111,7 +119,11 @@ async function handle(request, bucket, uploads) {
       return reply("请刷新后重试", 409);
     const owner = await ownerHash(request);
     if (!owner) return reply("请刷新页面后上传", 400);
+    const label = (request.headers.get("X-Version") || "").trim();
+    if (label && !versionFormat.test(label))
+      return reply("版本号格式无效", 400);
     const metadata = {
+      ...(label ? { label: label.replace(/^[vV]/, "") } : {}),
       owner,
       name: encodeURIComponent(name).replace(
         /['()*]/g,
@@ -148,6 +160,7 @@ async function handle(request, bucket, uploads) {
       files.push({
         name,
         version,
+        label: item.customMetadata.label || String(version),
         id: item.key,
         canDelete: !!owner && owner === item.customMetadata.owner,
         time: item.uploaded,
@@ -164,7 +177,7 @@ async function handle(request, bucket, uploads) {
 export default {
   async fetch(request, env) {
     try {
-      return await handle(request, env.FILES, env.UPLOADS);
+      return await handle(request, env.FILES, env.UPLOADS, env.UPLOAD_PASSWORD);
     } catch {
       return reply("存储服务暂不可用，请刷新确认", 503);
     }
@@ -193,6 +206,14 @@ b{overflow-wrap:anywhere;font-size:17px}em{font:600 12px system-ui;color:#f3ce8a
 summary,small,p{color:#b4bbad;font-size:13px}summary{cursor:pointer;padding-bottom:15px}small{display:block;margin-top:7px;font-variant-numeric:tabular-nums}
 p{text-align:center;padding:36px}output:not(:empty){display:block;text-align:center;padding:12px;color:#ecc690}
 @media(max-width:540px){article{align-items:flex-start;flex-direction:column}aside{width:100%;justify-content:flex-end}aside>*{flex:1;text-align:center}nav{padding:14px}#list>div{margin:0 14px}}
+dialog{width:min(390px,92vw);background:#1b201d;color:inherit;border:1px solid #75613e;border-radius:14px;padding:24px}
+dialog::backdrop{background:#050805bb}
+dialog b{display:block;margin-bottom:20px}
+dialog input{display:block;width:100%;padding:11px;background:#101412;color:inherit;border:1px solid #75613e;border-radius:7px;font-size:16px;margin:6px 0 22px}
+dialog input:focus{outline:1px solid #e6bc78}
+dialog aside{justify-content:flex-end}
+dialog button:last-child{background:#e6bc78;color:#251e13}
+article>span{min-width:0;overflow-wrap:anywhere}em{white-space:normal;overflow-wrap:anywhere}
 </style>
 <main><header>
 <svg viewBox="0 0 240 68" fill="none" stroke="currentColor" aria-hidden="true">
@@ -202,6 +223,13 @@ p{text-align:center;padding:36px}output:not(:empty){display:block;text-align:cen
 <circle cx="120" cy="32" r="5" fill="currentColor"/></svg>
 <h1>${title}</h1><i>Contributed by 迟暮</i></header>
 <section><nav><span>文件</span><button disabled>＋ 上传文件</button><input type=file hidden></nav><output role=status></output><div id="list"><p>正在读取…</p></div></section></main>
+<dialog aria-label="上传文件"><form method="dialog">
+<b></b>
+<label>版本号（选填）<input id="version" autocomplete="off" placeholder="留空自动编号" maxlength="33" autofocus></label>
+<label>上传密码<input type="password" id="password" required autocomplete="off" maxlength="128"></label>
+<output role="alert"></output>
+<aside><button type="button" id="cancel">取消</button><button value="upload">确认上传</button></aside>
+</form></dialog>
 <script nonce="NONCE">
 const endpoint='/public/inscpvp/',pick=document.querySelector('input'),button=document.querySelector('button'),list=document.querySelector('#list'),message=document.querySelector('output')
 let device='',snapshot=''
@@ -212,7 +240,7 @@ try{
 }catch{}
 const auth={'X-Device':device}
 async function removeVersion(f){
- if(busy||!confirm('删除 '+f.name+' v'+f.version+'？'))return
+ if(busy||!confirm('删除 '+f.name+' v'+f.label+'？'))return
  busy=button.disabled=true
  try{const r=await fetch(endpoint+f.id,{method:'DELETE',headers:auth})
  message.textContent=r.ok?'':await r.text()}catch{message.textContent='未确认删除结果，请检查列表'}
@@ -231,7 +259,7 @@ function render(files){
  else if(group.children.length===1)add(add(group,'details'),'summary','历史版本')
  const row=add(latest?group:group.lastChild,'article'),info=add(row,'span')
  if(latest)add(info,'b',f.name+'  ')
- add(info,'em',(latest?'最新 ':'')+'v'+f.version)
+ add(info,'em',(latest?'最新 ':'')+'v'+f.label)
  add(info,'small',date.format(new Date(f.time))+' · '+(f.size>=1048576?(f.size/1048576).toFixed(2)+' MB':Math.ceil(f.size/1024)+' KB'))
  const actions=add(row,'aside'),link=add(actions,'a','下载 ↓');link.href=endpoint+f.id;link.download=f.name
  if(f.canDelete)add(actions,'button','删除').onclick=()=>removeVersion(f)
@@ -250,13 +278,50 @@ async function refresh(){
  if(count>=400)message.textContent='共享空间已满'
  button.disabled=busy||count>=400||!device
  }catch{message.textContent='同步失败';button.disabled=true}finally{loading=false;if(pending){pending=false;await refresh()}}}
-button.onclick=()=>{slot=String(count).padStart(4,'0');pick.click()}
+const modal=document.querySelector('dialog'),version=document.querySelector('#version')
+document.querySelector('#cancel').onclick=()=>modal.close('cancel')
+version.oninput=()=>version.setCustomValidity('')
+const password=document.querySelector('#password'),feedback=modal.querySelector('output'),submit=modal.querySelector('[value=upload]')
+let checking=false
+modal.querySelector('form').onsubmit=async e=>{
+ e.preventDefault()
+ if(checking)return
+ const label=version.value.trim()
+ if(label&&!${versionFormat}.test(label)){
+   e.preventDefault()
+   version.setCustomValidity('请输入版本号，例如 1.2.0 或 v2.0-beta')
+   return version.reportValidity()
+ }
+ checking=submit.disabled=true
+ password.readOnly=version.readOnly=true
+ feedback.textContent=''
+ try{
+  const r=await fetch(endpoint+'verify',{method:'POST',headers:{'X-Upload-Password':encodeURIComponent(password.value)},redirect:'error'})
+  if(!modal.open)return
+  if(r.ok)modal.close('upload')
+  else{feedback.textContent=await r.text();password.select()}
+ }catch{feedback.textContent='验证失败，请重试'}
+ finally{checking=submit.disabled=password.readOnly=version.readOnly=false}
+
+}
+button.onclick=()=>{if(checking)return;slot=String(count).padStart(4,'0');pick.click()}
 pick.onchange=async()=>{
  const file=pick.files[0];if(!file)return
  pick.value=''
  if(!file.size||file.size>26214400){message.textContent='请选择非空且不超过 25 MB 的文件';return}
+ feedback.textContent=password.value=version.value=''
+ version.setCustomValidity('')
+ modal.querySelector('b').textContent=file.name
+ modal.returnValue=''
+ await new Promise(resolve=>{
+  modal.addEventListener('close',resolve,{once:true})
+  modal.showModal()
+ })
+ const credential=encodeURIComponent(password.value)
+ password.value=''
+ if(modal.returnValue!=='upload')return
  busy=button.disabled=true;message.textContent='正在上传…'
- const options={method:'POST',body:file,headers:{...auth,'X-Name':encodeURIComponent(file.name),'X-Slot':slot,'X-Operation':crypto.randomUUID()}}
+ const options={method:'POST',body:file,redirect:'error',headers:{...auth,'X-Upload-Password':credential,'X-Version':version.value.trim(),'X-Name':encodeURIComponent(file.name),'X-Slot':slot,'X-Operation':crypto.randomUUID()}}
  try{const send=()=>fetch(endpoint+'files',options);let r=await send().catch(send);if(r.status===503)r=await send()
  message.textContent=r.ok?'':await r.text()}catch{message.textContent='未确认上传结果，请检查列表'}
  finally{busy=false;await refresh()}
