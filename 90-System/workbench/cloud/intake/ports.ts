@@ -133,6 +133,7 @@ export type IntakeRecord = {
     originalSha256: string;
     totalPages: number;
     emptyPages?: number;
+    originalVersion?: string;
   };
   emptyPageCount?: number;
   autoProcess?: AutomaticUploadIntent;

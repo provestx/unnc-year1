@@ -2948,12 +2948,17 @@ export class IntakeService implements IntakePort {
             ? { isolated: true as const }
             : {}),
         };
+        const trustedOriginalVersion = previous.textParse?.originalVersion;
         const proof = await measureIntake(
           "original_read",
           automaticChecks.length > 0,
           () =>
             this.withTimeout(
-              storage.verifyOriginal(source, controller.signal),
+              storage.verifyOriginal(
+                source,
+                controller.signal,
+                trustedOriginalVersion,
+              ),
               controller,
             ),
         );
@@ -3084,6 +3089,7 @@ export class IntakeService implements IntakePort {
           originalSha256: current.original.serverSha256,
           totalPages,
           emptyPages: pages.filter((page) => !page.text.trim()).length,
+          ...(originalVersion ? { originalVersion } : {}),
         };
         pending.emptyPageCount = pending.textParse.emptyPages;
         if (pending.status.document)

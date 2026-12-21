@@ -208,20 +208,24 @@ export async function renderLargePdfPagesInBrowser(
         const holder: {
           task?: ReturnType<typeof pdf.getDocument>;
         } = {};
+        const RANGE_CHUNK_BYTES = 65_536;
+        const MAX_RANGE_FETCH = 1024 * 1024;
         range.requestDataRange = (start: number, end: number) => {
-          void fetch(`/range?start=${start}&end=${end}`)
-            .then((response) => {
+          void (async () => {
+            for (let at = start; at < end; at += MAX_RANGE_FETCH) {
+              const stop = Math.min(end, at + MAX_RANGE_FETCH);
+              const response = await fetch(`/range?start=${at}&end=${stop}`);
               if (!response.ok) throw Error();
-              return response.arrayBuffer();
-            })
-            .then((value) => range.onDataRange(start, new Uint8Array(value)))
-            .catch(() => {
-              void holder.task?.destroy();
-            });
+              const value = await response.arrayBuffer();
+              range.onDataRange(at, new Uint8Array(value));
+            }
+          })().catch(() => {
+            void holder.task?.destroy();
+          });
         };
         const task = pdf.getDocument({
           range,
-          rangeChunkSize: 65536,
+          rangeChunkSize: RANGE_CHUNK_BYTES,
           disableAutoFetch: true,
           disableStream: true,
           isEvalSupported: false,
