@@ -3516,7 +3516,8 @@ export class IntakeService implements IntakePort {
         this.options.autoDraft &&
         previous.autoProcess?.generateExercises !== false &&
         !(
-          document.mediaType === "application/pdf" &&
+          (document.mediaType === "application/pdf" ||
+            document.sourceUnit === "slide") &&
           !document.pages.some((p) => p.text.trim()) &&
           !ready.images?.length &&
           !preparingVisual

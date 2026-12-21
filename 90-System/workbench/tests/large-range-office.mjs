@@ -305,3 +305,28 @@ test("range Office extraction agrees with the existing parser for ordinary valid
     assert.deepEqual(actual, expected);
   }
 });
+
+test("many small PPTX images do not consume the retained XML budget and still require CRC validation", async () => {
+  const parts = unzipSync(officeSample("pptx"));
+  for (let i = 0; i < 22; i++) {
+    parts[`ppt/media/image${i}.png`] = new Uint8Array(1024 * 1024).fill(i);
+  }
+  const bytes = Buffer.from(zipSync(parts, { level: 0 }));
+  let reads = 0;
+  const source = {
+    byteLength: bytes.length,
+    serverSha256: "a".repeat(64),
+    async read(offset, length) {
+      reads++;
+      return bytes.subarray(offset, offset + length);
+    },
+  };
+  const parse = () =>
+    parseLargeOfficeRanges(source, "deck.pptx", new AbortController().signal);
+  assert.match((await parse()).pages[0].text, new RegExp(SOURCE));
+  assert.ok(reads < 40, `expected bounded read-ahead, got ${reads} reads`);
+  const index = bytes.indexOf(Buffer.alloc(128, 21));
+  assert.ok(index > 0);
+  bytes[index] ^= 1;
+  await assert.rejects(parse(), { code: "INVALID_INPUT" });
+});

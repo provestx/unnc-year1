@@ -12,6 +12,7 @@ import {
 import {
   COURSE,
   COURSE_ID,
+  pictureOnlySlides,
   textPdf,
   syntheticProvider,
 } from "./fixtures/stage2-dataset.mjs";
@@ -1300,6 +1301,32 @@ test("PDF failed-page notice survives persistence and requires review", async (t
   assert.equal(record.autoProcess.state, "needs_review");
   assert.ok(record.draft.value.warnings.includes(warning));
   assert.notEqual(record.status.state, "committed");
+});
+
+test("picture-only PPTX with exercises goes directly to manual review", async (t) => {
+  const f = await setup(t, "SQLite");
+  const form = new FormData();
+  form.set("contractVersion", "unnc-stage2-v1");
+  form.set("operationId", crypto.randomUUID());
+  form.set("filename", "课件.pptx");
+  form.set("file", new Blob([pictureOnlySlides()]), "课件.pptx");
+  form.set("processingMode", "automatic");
+  form.set("courseId", COURSE_ID);
+  form.set("generateExercises", "true");
+  const response = await f.call(ALICE, "/intake/upload", {
+    method: "POST",
+    form,
+  });
+  assert.equal(response.status, 200);
+  const { intakeId } = await response.json();
+  await f.runAutomatic();
+  await f.runAutomatic();
+  const record = await f.repository.load(intakeId);
+  assert.equal(record.status.state, "awaiting_confirmation");
+  assert.equal(record.autoProcess.state, "needs_review");
+  assert.equal(record.autoProcess.errorCode ?? null, null);
+  assert.ok(!record.status.failure && !record.status.modelJob);
+  assert.equal(f.calls(), 0);
 });
 
 test("omitted picture-only slides survive parsing and require review", async (t) => {

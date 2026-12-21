@@ -305,6 +305,14 @@ function OwnedIntakePanel({
   );
   if (unacknowledgedCourses.length !== createdCourses.length)
     setCreatedCourses(unacknowledgedCourses);
+  const knownSummary =
+    storedSummary &&
+    accountId &&
+    storedSummary.accountId === accountId &&
+    storedSummary.intakeId === intakeId
+      ? storedSummary
+      : null;
+
   const [session] = useState(() => {
     if (
       retainedSession &&
@@ -316,6 +324,7 @@ function OwnedIntakePanel({
     const next = new IntakeSession(client, {
       courses: exactCourses,
       accountId,
+      fallbackFilename: knownSummary?.filename,
     });
     const stored = initialStatus ?? readStoredStatus?.();
     if (
@@ -469,14 +478,6 @@ function OwnedIntakePanel({
   const selectedCourse = exactCourses.find(
     (course) => course.courseId === activeCourseId,
   );
-  const knownSummary =
-    storedSummary &&
-    accountId &&
-    storedSummary.accountId === accountId &&
-    storedSummary.intakeId === intakeId
-      ? storedSummary
-      : null;
-
   const recognitionNeedsReview = Boolean(
     status?.state === "awaiting_confirmation" &&
     !confirmedExpired &&
@@ -2268,7 +2269,12 @@ function OwnedIntakePanel({
                     : "所选待办会随资料一起保存；可以编辑或取消选择全部待办。"
                   : storedSummary?.generateExercises === false
                     ? "原件已保存。暂存有效时可填写标题后确认归档，本次不会调用识别模型。"
-                    : "自动草稿暂不可用。暂存有效时可填写标题保存原件，本次不会生成练习题或待办。"}
+                    : status.document?.sourceUnit === "slide" &&
+                        !status.modelJob &&
+                        !status.failure &&
+                        knownSummary?.generateExercises
+                      ? "没有可用于生成练习的内容，请核对标题和课程后保存原件。"
+                      : "自动草稿暂不可用。暂存有效时可填写标题保存原件，本次不会生成练习题或待办。"}
                 {!status.draft &&
                   status.document?.sourceUnit === "slide" &&
                   " 课件中的图片可能尚未识别，请对照原件。"}

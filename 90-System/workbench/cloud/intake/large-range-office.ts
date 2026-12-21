@@ -276,6 +276,10 @@ export async function readValidatedLargeOfficeParts(
     prefix[3] !== 4
   )
     throw bad();
+  // One bounded read-ahead window per verified source. Header, name and
+  // inflater reads otherwise make thousands of round trips for a slide deck.
+  let windowStart = 0;
+  let windowBytes: Uint8Array = new Uint8Array();
   const read = async (offset: number, length: number) => {
     if (
       signal.aborted ||
@@ -287,20 +291,32 @@ export async function readValidatedLargeOfficeParts(
       offset + length > centralOffset
     )
       throw bad();
-    const bytes = await source.read(offset, length);
+    if (
+      offset >= windowStart &&
+      offset + length <= windowStart + windowBytes.length
+    )
+      return windowBytes.subarray(
+        offset - windowStart,
+        offset - windowStart + length,
+      );
+    const size = Math.min(1024 * 1024, centralOffset - offset);
+    const bytes = await source.read(offset, size);
     if (
       signal.aborted ||
       !(bytes instanceof Uint8Array) ||
-      bytes.length !== length
+      bytes.length !== size
     )
       throw new IntakeError("UNAVAILABLE", 503, true);
-    return bytes;
+    windowStart = offset;
+    windowBytes = bytes;
+    return bytes.subarray(0, length);
   };
   const decoder = new TextDecoder("utf-8", { fatal: true }),
-    parts = new Map<string, Uint8Array>(),
-    ranges: [number, number][] = [];
+    parts = new Map<string, Uint8Array>();
+  let previousEnd = 0;
   let retained = 0;
-  for (const entry of entries) {
+  for (const entry of [...entries].sort((a, b) => a.offset - b.offset)) {
+    if (entry.offset < previousEnd) throw bad();
     const header = await read(entry.offset, 30),
       view = new DataView(header.buffer, header.byteOffset, header.byteLength);
     if (
@@ -361,10 +377,12 @@ export async function readValidatedLargeOfficeParts(
       )
         throw bad();
     }
-    ranges.push([entry.offset, end]);
-    const discard =
-      /^(?:word|ppt)\/media\/[^/]+\.(?:png|jpe?g)$/i.test(entry.name) &&
-      entry.expanded > 8 * 1024 * 1024;
+    previousEnd = end;
+    // Text extraction needs image relationships, not pixels. Still inflate
+    // every image and verify its size and CRC before keeping the part name.
+    const discard = /^(?:word|ppt)\/media\/[^/]+\.(?:png|jpe?g)$/i.test(
+      entry.name,
+    );
     if (!discard && (retained += entry.expanded) > 16 * 1024 * 1024)
       throw limit();
     let crc = 0xffffffff,
@@ -407,8 +425,5 @@ export async function readValidatedLargeOfficeParts(
     }
     parts.set(entry.name, data);
   }
-  ranges.sort((a, b) => a[0] - b[0]);
-  for (let i = 1; i < ranges.length; i++)
-    if (ranges[i][0] < ranges[i - 1][1]) throw bad();
   return parts;
 }
