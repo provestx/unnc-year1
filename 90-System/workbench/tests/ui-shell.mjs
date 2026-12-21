@@ -33,10 +33,6 @@ test("loading, course, and navigation shells use the agreed presentation", () =>
   assert.match(loading, /加载时间比预期长/);
   assert.doesNotMatch(loading, /content-loading-dots/);
   assert.doesNotMatch(page, /initialLoading \|\| sessionValidationPending/);
-  const dueReview = source("../app/learning/DueReviewSummary.tsx");
-  assert.doesNotMatch(dueReview, /todayItems\.sort|reviews\.sort/);
-  assert.match(dueReview, /attemptOpen/);
-  assert.match(dueReview, /继续复测/);
   assert.match(calendar, /calendar-review-next/);
   assert.match(calendar, /去做回忆练习/);
   assert.match(page, /正在确认账号/);

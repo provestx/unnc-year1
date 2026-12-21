@@ -1,4 +1,0 @@
-cloud/model-request-proof.ts(304,22): error TS18048: 'upstream' is possibly 'undefined'.
-cloud/model-request-proof.ts(348,34): error TS18048: 'template' is possibly 'undefined'.
-cloud/model-request-proof.ts(371,17): error TS18048: 'template' is possibly 'undefined'.
-cloud/model-request-proof.ts(372,52): error TS18048: 'template' is possibly 'undefined'.

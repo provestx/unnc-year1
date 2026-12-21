@@ -1,5 +1,0 @@
-Only isolated synthetic Worker/D1; no Cloudflare Secrets, remote D1 or deployment.
-Preview: http://localhost:42997/auth/login
-Synthetic accounts: alice_demo (数学), bob_demo (经济学). Fresh registrations are empty.
-Local-only credentials: npm run preview:accounts -- --credentials
-ISOLATED_ACCOUNT_PREVIEW_READY

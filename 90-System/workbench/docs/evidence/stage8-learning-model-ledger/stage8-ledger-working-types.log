@@ -1,2 +1,0 @@
-cloud/learning/model-ledger.ts(255,12): error TS7006: Parameter 'v' implicitly has an 'any' type.
-cloud/learning/model-ledger.ts(258,12): error TS7006: Parameter 'v' implicitly has an 'any' type.

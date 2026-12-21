@@ -1,7 +1,0 @@
-- status:
-  - alert:
-    - heading "无法确认当前账号" [level=1]
-    - paragraph: 会话检查暂时不可用，个人资料已暂停显示。未保存的内容保留在当前页面，重新确认同一账号后可继续。
-    - button "重新检查会话"
-    - link "重新登录":
-      - /url: /auth/login?returnTo=%2Fcourses
