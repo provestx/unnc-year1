@@ -119,7 +119,7 @@ function fixture(states = []) {
       },
     },
   };
-  for (const name of ["Page", "Busy", "Error"]) {
+  for (const name of ["Page", "Busy", "Error", "RefreshResult"]) {
     const key = name[0].toLowerCase() + name.slice(1);
     context[`set${name}`] = (value) => {
       context[key] = typeof value === "function" ? value(context[key]) : value;
@@ -201,6 +201,7 @@ test("terminal queues refresh on mount, visibility, and explicit user refresh", 
   assert.equal(f.requests.length, 3);
   f.requests[2].resolve(f.context.page);
   await manual;
+  assert.equal(f.context.refreshResult.tone, "status");
   pollCleanup();
   cleanup();
   assert.equal(f.listeners.size, 0);
@@ -259,10 +260,7 @@ test("failed queue GET retains confirmed data and never dispatches recognition",
   assert.match(source, /queueFailedParseNote/);
   assert.match(source, /describeIntakeFailure/);
   assert.match(
-    fs.readFileSync(
-      path.join(app, "lib/intake/queue-presentation.ts"),
-      "utf8",
-    ),
+    fs.readFileSync(path.join(app, "lib/intake/queue-presentation.ts"), "utf8"),
     /已读 0 页/,
   );
   assert.match(source, /暂时无法核对已上传的原件/);

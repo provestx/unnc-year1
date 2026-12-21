@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
-import { boundedPdfWorker } from "../../build/range-pdf-worker-patch.mjs";
+import { textRangePdfWorker } from "../../build/range-pdf-worker-patch.mjs";
 
 export async function largeRangeApi() {
   const app = path.resolve(import.meta.dirname, "../..");
@@ -19,7 +19,7 @@ export async function largeRangeApi() {
   const worker = path.join(dir, "pdf.worker.mjs");
   fs.writeFileSync(
     worker,
-    boundedPdfWorker(
+    textRangePdfWorker(
       fs.readFileSync(
         require.resolve("pdfjs-dist/legacy/build/pdf.worker.mjs"),
         "utf8",

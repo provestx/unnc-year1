@@ -423,6 +423,12 @@ async function runOneAutomaticUpload(
       }
       if (stage === "parse" && record.status.state === "staged")
         observeIntakeQueue(intent.requestedAt);
+      else if (
+        stage === "parse" &&
+        record.status.state === "parsing" &&
+        !holdsLease(record)
+      )
+        observeIntakeQueue(record.touchedAt, "parse_resume_gap");
       if (!stage) {
         const scanWithoutInput =
           claimed.status.document?.mediaType === "application/pdf" &&

@@ -1156,7 +1156,15 @@ export class PdfDocumentParser implements DocumentParser {
             }
             const extracted = (ordered ?? text).trim();
             pages.push({ page, text: extracted });
-            if (!extracted && (await pdfEmptyPageNeedsVisual(p)))
+            // The large PDF queue already requires independent visual review.
+            // Conservatively flag every textless page in its text windows.
+            // Building an operator list here fetches and decodes the scan again.
+            if (
+              !extracted &&
+              ((this.options.pageRange &&
+                isolatedLargePdfOptions.has(this.options)) ||
+                (await pdfEmptyPageNeedsVisual(p)))
+            )
               visualEmptyPages.push(page);
           } catch (error) {
             if (error instanceof IntakeError || budget.signal.aborted)

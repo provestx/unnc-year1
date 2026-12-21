@@ -1,3 +1,5 @@
+import { deflateSync } from "node:zlib";
+import { createCanvas } from "@napi-rs/canvas";
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -11,31 +13,36 @@ import { largeRangeApi } from "./fixtures/large-range-api.mjs";
 const { extractLargePdfRangeText, closeLargePdfRangeSession } =
   await largeRangeApi();
 
-function syntheticLargeImagePdf(imageSize) {
+function syntheticLargeImagePdf(imageSize, sample) {
   // A real scan contains a large image object, unlike a PDF padded by an
   // unrelated embedded file. PDF.js coalesces its missing chunks when it
   // scans the page content, exceeding the R2 reader's one-read limit.
-  const image = "!".repeat(imageSize) + "~>";
-  const content = "q 100 0 0 100 20 20 cm /Im0 Do Q\n";
+  const image =
+    sample?.bytes.toString("latin1") ?? "!".repeat(imageSize) + "~>";
+  const spec =
+    sample?.spec ?? "/Width 1 /Height 1 /Filter [/ASCII85Decode /DCTDecode]";
+  const content =
+    (sample?.text ? "BT /F1 12 Tf 20 150 Td (Read this caption) Tj ET\n" : "") +
+    "q 100 0 0 100 20 20 cm /Im0 Do Q\n";
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /XObject << /Im0 5 0 R >> >> /Contents 4 0 R >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> /XObject << /Im0 5 0 R >> >> /Contents 4 0 R >>",
     `<< /Length ${content.length} >>\nstream\n${content}endstream`,
-    `<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter [/ASCII85Decode /DCTDecode] /Length ${image.length} >>\nstream\n${image}\nendstream`,
+    `<< /Type /XObject /Subtype /Image ${spec} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Length ${image.length} >>\nstream\n${image}\nendstream`,
   ];
   let body = "%PDF-1.4\n";
   const offsets = [0];
   for (const [i, object] of objects.entries()) {
-    offsets.push(Buffer.byteLength(body));
+    offsets.push(body.length);
     body += `${i + 1} 0 obj\n${object}\nendobj\n`;
   }
-  const xref = Buffer.byteLength(body);
+  const xref = body.length;
   body += `xref\n0 6\n0000000000 65535 f \n${offsets
     .slice(1)
     .map((n) => `${String(n).padStart(10, "0")} 00000 n \n`)
     .join("")}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-  return Buffer.from(body, "ascii");
+  return Buffer.from(body, "latin1");
 }
 
 test("range PDF handles a multi-megabyte scanned page with bounded R2 reads", async () => {
@@ -233,4 +240,90 @@ test("PDF.js transfer preserves the header across consecutive parse windows", as
   assert.equal(last.document.pages.length, 1);
   assert.match(last.document.pages[0].text, /Synthetic source text/);
   assert.equal(headerReads, 1);
+});
+
+test("text extraction defers image payloads but still requires visual verification", async () => {
+  const pixels = Buffer.alloc(1024 * 1024 * 3, 80);
+  const canvas = createCanvas(1024, 1024);
+  const context = canvas.getContext("2d");
+  const data = context.createImageData(1024, 1024);
+  for (let i = 0; i < data.data.length; i += 4) {
+    data.data[i] =
+      data.data[i + 1] =
+      data.data[i + 2] =
+        (i * 13 + (i >> 12) * 17) % 256;
+    data.data[i + 3] = 255;
+  }
+  context.putImageData(data, 0, 0);
+  for (const [filter, bytes, text] of [
+    ["", pixels, false],
+    ["", pixels, true],
+    ["/Filter /FlateDecode", deflateSync(pixels, { level: 0 }), true],
+    ["/Filter /DCTDecode", canvas.toBuffer("image/jpeg", 95), true],
+  ]) {
+    const pdf = syntheticLargeImagePdf(0, {
+      bytes,
+      text,
+      spec: `/Width 1024 /Height 1024 ${filter}`,
+    });
+    let total = 0;
+    const source = {
+      byteLength: pdf.length,
+      serverSha256: "a".repeat(64),
+      async read(offset, length) {
+        total += length;
+        return new Uint8Array(pdf.subarray(offset, offset + length));
+      },
+    };
+    try {
+      const result = await extractLargePdfRangeText(
+        source,
+        "scan.pdf",
+        new AbortController().signal,
+      );
+      assert.equal(
+        result.document.pages[0].text,
+        text ? "Read this caption" : "",
+      );
+      if (!text) {
+        assert.deepEqual(result.document.visualEmptyPages, [1]);
+        assert.ok(total >= bytes.length);
+        continue;
+      }
+      assert.equal(result.visualVerificationRequired, true);
+      assert.ok(
+        total < bytes.length / 2,
+        `${filter}: read ${total} of ${bytes.length}`,
+      );
+    } finally {
+      closeLargePdfRangeSession(source);
+    }
+  }
+});
+
+test("queue text windows flag scans without decoding image payloads", async (t) => {
+  const pdf = syntheticLargeImagePdf(0, {
+    bytes: Buffer.alloc(3 * 1024 * 1024, 90),
+    spec: "/Width 1024 /Height 1024",
+  });
+  let readBytes = 0;
+  const source = {
+    byteLength: pdf.length,
+    serverSha256: "b".repeat(64),
+    async read(offset, length) {
+      readBytes += length;
+      return new Uint8Array(pdf.subarray(offset, offset + length));
+    },
+  };
+  t.after(() => closeLargePdfRangeSession(source));
+  const result = await extractLargePdfRangeText(
+    source,
+    "scan.pdf",
+    new AbortController().signal,
+    { first: 1, last: 8 },
+  );
+  assert.equal(result.visualVerificationRequired, true);
+  assert.deepEqual(result.document.visualEmptyPages, [1]);
+  assert.equal(result.document.pages[0].text, "");
+  assert.ok(readBytes < 256 * 1024, `read ${readBytes} bytes`);
 });

@@ -3099,11 +3099,16 @@ export class IntakeService implements IntakePort {
           });
         pending.workDeadline = release ? null : current.workDeadline;
         if (
-          !(await this.options.repository.change(
-            current,
-            pending,
-            undefined,
-            automaticChecks,
+          !(await measureIntake(
+            "parse_checkpoint",
+            automaticChecks.length > 0,
+            () =>
+              this.options.repository.change(
+                current,
+                pending,
+                undefined,
+                automaticChecks,
+              ),
           ))
         )
           return false;
@@ -3135,7 +3140,7 @@ export class IntakeService implements IntakePort {
         let chunk: ParsedDocument;
         try {
           chunk = await measureIntake(
-            "parser",
+            windowPages === 1 ? "parser_retry" : "parser",
             automaticChecks.length > 0,
             () => this.withTimeout(parse(window), controller),
           );
@@ -3593,13 +3598,25 @@ export class IntakeService implements IntakePort {
           ? { isolated: true as const }
           : {}),
       };
-      const proof = await this.withTimeout(
-        large.verifyOriginal(original, controller.signal),
-        controller,
+      if (prep.originalSha256 !== started.original.serverSha256)
+        throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+      // This version was persisted after verification. Recheck metadata and
+      // bind each range to it, even when the next window runs on a cold worker.
+      const proof = await measureIntake(
+        "original_read",
+        checks.length > 0,
+        () =>
+          this.withTimeout(
+            large.verifyOriginal(
+              original,
+              controller.signal,
+              prep.originalVersion,
+            ),
+            controller,
+          ),
       );
       if (
         !proof ||
-        prep.originalSha256 !== started.original.serverSha256 ||
         large.verifiedVersion(original, proof) !== prep.originalVersion
       )
         throw new IntakeError("SOURCE_UNAVAILABLE", 403);
@@ -3628,7 +3645,13 @@ export class IntakeService implements IntakePort {
         offset = prep.images.length;
       // If every page was committed before a lost completion receipt, replay
       // the last window and require the renderer's final receipt again.
-      const windowSize = rangeRenderer ? 2 : 32;
+      // Only the automatic batch renderer checkpoints each page as it arrives.
+      // Keep the smaller manual and fallback windows and the existing timeout.
+      const windowSize = !rangeRenderer
+        ? 32
+        : checks.length && rangeRenderer.renderPages
+          ? 8
+          : 2;
       const first =
         offset === count
           ? Math.floor((count - 1) / windowSize) * windowSize + 1
@@ -3667,14 +3690,16 @@ export class IntakeService implements IntakePort {
           persisted.add(page);
         };
         const visuals = rangeRenderer.renderPages
-          ? await this.withTimeout(
-              rangeRenderer.renderPages(
-                reader,
-                pages,
-                controller.signal,
-                persistVisual,
+          ? await measureIntake("visual_window", checks.length > 0, () =>
+              this.withTimeout(
+                rangeRenderer.renderPages!(
+                  reader,
+                  pages,
+                  controller.signal,
+                  persistVisual,
+                ),
+                controller,
               ),
-              controller,
             )
           : await this.withTimeout(
               (async () => {

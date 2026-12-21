@@ -7,7 +7,7 @@ export function queueParseProgressNote(
   totalPages: number,
   visual?: { preparedPages: number; totalPages: number },
 ): string {
-  const first = parsedPages + 1;
+  // The server reports committed checkpoints, not a live page cursor.
   if (
     !Number.isSafeInteger(parsedPages) ||
     !Number.isSafeInteger(totalPages) ||
@@ -20,8 +20,8 @@ export function queueParseProgressNote(
       ? `文字已读完（共 ${totalPages} 页），正在保存页面图像（${visual.preparedPages}/${visual.totalPages}）`
       : `文字已读完（共 ${totalPages} 页），正在保存`;
   return visual
-    ? `正在读取第 ${first} 页，已完成 ${parsedPages}/${totalPages} 页，页面图像 ${visual.preparedPages}/${visual.totalPages}`
-    : `正在读取第 ${first} 页，已完成 ${parsedPages}/${totalPages} 页`;
+    ? `已完成 ${parsedPages}/${totalPages} 页，进度按批次更新，页面图像 ${visual.preparedPages}/${visual.totalPages}`
+    : `已完成 ${parsedPages}/${totalPages} 页，进度按批次更新`;
 }
 
 export function intakeCollectionHeadline(status: {

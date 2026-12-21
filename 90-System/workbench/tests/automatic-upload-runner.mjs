@@ -1618,12 +1618,18 @@ for (const runtime of ["SQLite", "D1"]) {
       });
       const uploadedFirst = await f.upload(true, COURSE_ID, ALICE);
       const running = f.runAutomatic();
+      let secondRun;
       try {
         await first;
         const uploadedSecond = await f.upload(true, COURSE_ID, secondActor);
-        await f.runAutomatic();
+        // Both calls wait on gate. Observe the second start before waiting
+        // for completion, otherwise the test cannot reach release().
+        secondRun = f.runAutomatic();
         await Promise.race([
           second,
+          secondRun.then(() => {
+            throw Error("second scan did not start");
+          }),
           new Promise((_, reject) =>
             setTimeout(
               () => reject(Error("second scan remained queued")),
@@ -1642,7 +1648,7 @@ for (const runtime of ["SQLite", "D1"]) {
         );
       } finally {
         release();
-        await running;
+        await Promise.all([running, secondRun]);
       }
     });
   test(`${runtime}: a live task lease keeps a second worker from claiming the same upload`, async (t) => {

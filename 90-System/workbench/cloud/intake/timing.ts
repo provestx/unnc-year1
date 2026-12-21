@@ -5,6 +5,10 @@ type Stage =
   | "queue_page"
   | "queue_catalog"
   | "queue_lifecycle"
+  | "parse_resume_gap"
+  | "parse_checkpoint"
+  | "parser_retry"
+  | "visual_window"
   | "parse_total"
   | "original_read"
   | "original_hash"
@@ -38,10 +42,15 @@ function emit(stage: Stage, durationMs: number, outcome: Timing["outcome"]) {
   }
 }
 
-export function observeIntakeQueue(requestedAt: string) {
+// A resume gap includes scheduling, backoff and any time since the last
+// durable update. It is not the duration of a single storage request.
+export function observeIntakeQueue(
+  requestedAt: string,
+  stage: "queue_wait" | "parse_resume_gap" = "queue_wait",
+) {
   const requested = Date.parse(requestedAt);
   if (Number.isFinite(requested))
-    emit("queue_wait", Date.now() - requested, "returned");
+    emit(stage, Date.now() - requested, "returned");
 }
 
 export async function measureIntake<T>(

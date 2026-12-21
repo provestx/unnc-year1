@@ -1,7 +1,10 @@
 import fs from "node:fs";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
-import { boundedPdfWorker } from "./range-pdf-worker-patch.mjs";
+import {
+  boundedPdfWorker,
+  textRangePdfWorker,
+} from "./range-pdf-worker-patch.mjs";
 
 // Fixed package files are embedded in the server build. No path, byte content,
 // or digest can be supplied by a request or fetched from an external origin.
@@ -18,7 +21,7 @@ export function rangePdfAssetsPlugin() {
           id,
         )
       )
-        return { code: boundedPdfWorker(code), map: null };
+        return { code: textRangePdfWorker(code), map: null };
     },
     resolveId(id) {
       if (id === moduleId) return resolvedId;

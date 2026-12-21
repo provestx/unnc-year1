@@ -33,6 +33,7 @@ async function setup(t, { parseTimeoutMs = 120000, renderer } = {}) {
     renderer: renderer ?? null,
     pageCount: 3,
     browserSessions: 0,
+    fullReads: 0,
   };
   const defaultRenderer = {
     async render(reader, page, signal) {
@@ -252,6 +253,7 @@ async function seedCollectingScan(
       return { size: body.length, version: "fixture-v1" };
     },
     async get(_key, options) {
+      if (!options?.range) f.control.fullReads++;
       const bytes = options?.range
         ? body.subarray(
             options.range.offset,
@@ -501,8 +503,9 @@ test("104 parsed pages save visual windows in bounded sessions and stay failed a
   );
   assert.equal(
     f.control.browserSessions,
-    Math.ceil(progressing.largePdfPreparation.images.length / 2),
+    Math.ceil(progressing.largePdfPreparation.images.length / 8),
   );
+  assert.equal(f.control.fullReads, 0);
   const prepared = progressing.largePdfPreparation.images.length;
   const item = f.api.automaticQueueItem(progressing);
   assert.deepEqual(item.parseProgress, { parsedPages: 104, totalPages: 104 });
