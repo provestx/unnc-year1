@@ -814,6 +814,7 @@ async function timed<T>(
   work: (budget: Budget) => Promise<T>,
   cancel?: () => void,
   signal?: AbortSignal,
+  mapUnknown?: (error: unknown) => IntakeError,
 ): Promise<T> {
   const budget = inspectionBudget(limits),
     controller = new AbortController();
@@ -845,7 +846,7 @@ async function timed<T>(
   } catch (error) {
     if (error instanceof IntakeError) throw error;
     // Parser/provider errors can contain source bytes, filenames or passwords.
-    throw bad();
+    throw mapUnknown?.(error) ?? bad();
   } finally {
     clearTimeout(timer);
     controller.abort();
@@ -1225,6 +1226,21 @@ export class PdfDocumentParser implements DocumentParser {
       },
       this.options.retainPdfDocument ? undefined : destroy,
       this.options.signal,
+      // Ranged windows of a large PDF read through a range transport. Only an
+      // explicit document-format error makes the file invalid; other engine or
+      // transport errors are transient and retryable for the same window.
+      this.options.pageRange
+        ? (error) =>
+            error instanceof Error &&
+            [
+              "InvalidPDFException",
+              "FormatError",
+              "XRefParseException",
+              "MissingPDFException",
+            ].includes(error.name)
+              ? bad()
+              : new IntakeError("UNAVAILABLE", 503, true)
+        : undefined,
     ).finally(() => {
       if (!this.options.retainPdfDocument) destroy();
     });
