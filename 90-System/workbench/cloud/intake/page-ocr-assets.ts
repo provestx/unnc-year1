@@ -1,4 +1,4 @@
-import { IntakeError } from "../../lib/intake/errors";
+import { OcrStepError } from "./ocr-diagnostics";
 import { bytesHash } from "../../lib/intake/primitives";
 import type { PageOcrAssets } from "./page-ocr";
 
@@ -58,8 +58,8 @@ export function loadPageOcr(
           throw Error("OCR engine integrity failure");
         return [route, data] as const;
       }),
-    ).catch(() => {
-      throw new IntakeError("UNAVAILABLE", 503, true, "parser_engine");
+    ).catch((error) => {
+      throw new OcrStepError("assets", error);
     });
     verified = new Map(files);
     return verified;

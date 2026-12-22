@@ -1,3 +1,4 @@
+import { OcrStepError, type OcrStep } from "./ocr-diagnostics";
 import type { Browser, BrowserContext, Route } from "playwright";
 import { IntakeError } from "../../lib/intake/errors";
 import { boundedRangeRead } from "./range-read-pool";
@@ -91,6 +92,7 @@ export async function renderLargePdfPagesInBrowser(
     transferred = 0,
     expired = false,
     timedOut = false;
+  let step: OcrStep = "assets";
   const localAbort = new AbortController();
   const combined = AbortSignal.any([signal, localAbort.signal]);
   const abort = () => {
@@ -111,6 +113,7 @@ export async function renderLargePdfPagesInBrowser(
   try {
     const engine = readText && assets.pageOcr ? await assets.pageOcr() : undefined;
     if (readText && !engine) throw new IntakeError("UNAVAILABLE", 503);
+    step = "context";
     context = await browser.newContext({
       serviceWorkers: "block",
       acceptDownloads: false,
@@ -234,6 +237,7 @@ export async function renderLargePdfPagesInBrowser(
       timeout: 30_000,
       waitUntil: "domcontentloaded",
     });
+    step = "document";
     const pageCount = await page.evaluate(
       async ({ size, maxPage }) => {
         const moduleUrl = "/pdf.mjs",
@@ -293,12 +297,13 @@ export async function renderLargePdfPagesInBrowser(
     try {
       if (readText) {
         resetTimer();
+        step = "init";
         try {
           await page.evaluate(initPageOcr, Object.fromEntries(
             [...engine!].map(([path, data]) => [path, data.length]),
           ));
-        } catch {
-          throw new IntakeError("UNAVAILABLE", 503, true, "parser_engine");
+        } catch (error) {
+          throw new OcrStepError("init", error);
         }
       }
       const renderPage = async (pageNumber: number) => {
@@ -423,8 +428,10 @@ export async function renderLargePdfPagesInBrowser(
       };
       if (readText) {
         for (const number of pageNumbers) {
+          step = "page";
           const item = await renderPage(number);
           if (!("text" in item)) throw new IntakeError("INVALID_INPUT");
+          step = "save";
           await readText(item);
         }
         return [];
@@ -478,6 +485,7 @@ export async function renderLargePdfPagesInBrowser(
     return rendered;
   } catch (error) {
     if (error instanceof IntakeError) throw error;
+    if (readText && !signal.aborted && !timedOut) throw new OcrStepError(step, error);
     throw new IntakeError(
       "UNAVAILABLE",
       503,
