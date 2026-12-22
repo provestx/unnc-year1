@@ -37,9 +37,9 @@ export function loadPageOcr(
         const path = packages.get(route);
         if (!path) throw Error("Invalid OCR resource");
         const response = await get(new Request("https://cdn.jsdelivr.net/npm/" + path, {
-          redirect: "error", credentials: "omit", signal: AbortSignal.timeout(15000),
+          redirect: "manual", signal: AbortSignal.timeout(15000),
         }));
-        if (!response.ok || !response.body) throw Error("OCR engine unavailable");
+        if (response.status !== 200 || !response.body) throw Error("OCR engine unavailable");
         const reader = response.body.getReader();
         const data = new Uint8Array(size);
         let offset = 0;

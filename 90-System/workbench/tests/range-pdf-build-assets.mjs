@@ -80,7 +80,7 @@ test("OCR assets are immutable and matched by digest before they enter the rende
   }});
   let corrupt = true;
   const read = loadPageOcr(async request => {
-    assert.equal(request.redirect,"error");
+    assert.equal(request.redirect,"manual");
     assert.equal(request.headers.has("authorization"), false);
     assert.equal(new URL(request.url).origin, "https://cdn.jsdelivr.net");
     const suffix = request.url.split("/").at(-1);
@@ -93,4 +93,29 @@ test("OCR assets are immutable and matched by digest before they enter the rende
   const data = await read();
   assert.deepEqual([...data.keys()].sort(), ["/chi.bin","/core.bin","/core.js","/eng.bin"]);
   assert.equal(await read(), data);
+});
+
+test("OCR requests run on workerd and never follow a redirect", async (t) => {
+  const { Miniflare } = await import("miniflare");
+  const { build } = await import("esbuild");
+  const { outputFiles } = await build({
+    stdin: {resolveDir:process.cwd(), contents:`
+      import {loadPageOcr} from "./cloud/intake/page-ocr-assets";
+      export default {async fetch(){
+        let requests = 0;
+        const digest = "a".repeat(64);
+        try {
+          await loadPageOcr(async r => {
+            if (r.redirect !== "manual" || r.headers.has("cookie")) throw Error();
+            requests++;
+            return Response.redirect("https://example.invalid/");
+          }, [{route:"/core.js",digest,size:1,fileName:"ocr/"+digest+".bin"}])();
+        } catch(e) { return new Response(requests + ":" + e.detail); }
+        return new Response("unexpected success");
+      }}`},
+    bundle:true, format:"esm", write:false,
+  });
+  const mf = new Miniflare({modules:true,compatibilityDate:"2025-09-01",script:outputFiles[0].text});
+  t.after(()=>mf.dispose());
+  assert.equal(await (await mf.dispatchFetch("http://localhost")).text(),"1:assets.http");
 });
