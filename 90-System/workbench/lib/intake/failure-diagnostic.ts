@@ -15,7 +15,7 @@ export const intakeFailureDiagnosticMessages: Record<
   parser_limit: "读取文件时达到处理限制。可缩小或拆分文件后重新上传。",
   parser_rejected: "无法读取该文件的内容。可检查文件格式或另存后重新上传。",
   parser_timeout:
-    "读取文件多次超过处理时间，尚未读入任何页，进度没有前进。可点重新处理从头再读，或拆分文件后重新上传。",
+    "读取超时，尚未读入任何页。可点「重新处理」再次读取已上传的原件，无需重新上传。",
   parser_range: "文件分段读取未完成，可稍后继续处理。",
   parser_render: "页面图像未能生成，可稍后继续处理。",
   parser_engine: "页面渲染服务暂时不可用，可稍后点「继续读取」。",
