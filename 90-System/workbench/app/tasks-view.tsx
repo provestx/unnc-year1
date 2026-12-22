@@ -1278,6 +1278,10 @@ export function TasksView({
         </>
       )}
       {!tasks.length &&
+        !(data.taskSync?.authority === "website" && data.taskSync.lastError) &&
+        !error &&
+        !busy &&
+        !showingDeviceCache &&
         (mode === "list" ||
           mode === "board" ||
           showArchived ||
@@ -1287,11 +1291,7 @@ export function TasksView({
               ["missing", "unmapped"].includes(t.courseMapping || ""),
             ))) && (
           <p className="empty-line">
-            {canWrite &&
-            !data.tasks.length &&
-            !showArchived &&
-            !error &&
-            !busy ? (
+            {canWrite && !data.tasks.length && !showArchived ? (
               <>
                 <CalendarDays aria-hidden="true" size={28} />
                 <strong>还没有任务</strong>

@@ -85,3 +85,41 @@
 .workspace .practice-page .practice-material-picker input::placeholder {
   color: var(--ui-placeholder, #6b7280);
 }
+
+.practice-selection {
+  min-width: 0;
+}
+.practice-root-entry .practice-preferred-source {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  border-radius: 12px;
+  background: #e7efed;
+  color: #254e62;
+  padding: 24px;
+  margin: 20px 0 0;
+  overflow-wrap: anywhere;
+}
+.practice-root-entry .practice-preferred-source h3 {
+  margin: 0;
+  font: 700 21px/1.4 var(--font-editorial-serif);
+}
+.practice-root-entry .practice-preferred-source p {
+  color: var(--atelier-ink-soft);
+  margin: 0 0 8px;
+  max-width: 100%;
+}
+@media (min-width: 900px) {
+  .stage2-workspace[data-practice-root="true"]
+    .practice-root-entry:has(.practice-preferred-source) {
+    max-width: 1080px;
+    display: grid;
+    grid-template-columns: minmax(0, 1.5fr) minmax(260px, 1fr);
+    gap: 32px;
+  }
+  .practice-root-entry .practice-preferred-source {
+    margin: 0;
+    justify-content: center;
+  }
+}

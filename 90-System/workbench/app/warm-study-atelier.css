@@ -205,37 +205,6 @@ body {
   outline: 2px solid #efbb77;
   outline-offset: 2px;
 }
-@media (max-width: 1120px) {
-  .paper-workbench .studio-nav-tab svg,
-  .studio-topbar .studio-avatar-name {
-    display: none;
-  }
-  .paper-workbench .studio-nav-tab {
-    padding-inline: 9px;
-  }
-  .paper-workbench .studio-avatar-chip {
-    padding: 4px;
-  }
-}
-@media (max-width: 940px) {
-  .studio-topbar .workbench-brand-copy {
-    display: none;
-  }
-  .paper-workbench .studio-topbar-inner {
-    gap: 5px;
-    padding: 8px;
-  }
-  .paper-workbench .studio-topbar-actions {
-    gap: 0;
-  }
-  .paper-workbench .studio-topbar .studio-icon-btn {
-    padding-inline: 6px;
-  }
-  .paper-workbench .studio-nav-tab {
-    padding-inline: 6px;
-    font-size: 13px;
-  }
-}
 .paper-workbench .studio-nav-tab.is-locked {
   opacity: 0.45;
   cursor: default;
@@ -311,6 +280,37 @@ body {
   white-space: nowrap;
 }
 
+@media (max-width: 1150px) {
+  .paper-workbench .studio-nav-tab svg,
+  .studio-topbar .studio-avatar-name {
+    display: none;
+  }
+  .paper-workbench .studio-nav-tab {
+    padding-inline: 9px;
+  }
+  .paper-workbench .studio-avatar-chip {
+    padding: 4px;
+  }
+}
+@media (max-width: 1000px) {
+  .studio-topbar .workbench-brand-copy {
+    display: none;
+  }
+  .paper-workbench .studio-topbar-inner {
+    gap: 5px;
+    padding: 8px;
+  }
+  .paper-workbench .studio-topbar-actions {
+    gap: 0;
+  }
+  .paper-workbench .studio-topbar .studio-icon-btn {
+    padding-inline: 6px;
+  }
+  .paper-workbench .studio-nav-tab {
+    padding-inline: 6px;
+    font-size: 13px;
+  }
+}
 @media (max-width: 768px) {
   .paper-workbench .studio-topbar {
     display: none !important;
@@ -2234,12 +2234,6 @@ body {
   color: var(--atelier-muted);
   font: 500 14px var(--font-atelier-sans);
 }
-.paper-workbench
-  .course-selection-browser:not(.has-selection)
-  .course-picker-grid {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
-  gap: 20px;
-}
 .paper-workbench .course-picker-card {
   --cover: #e3ecf5;
 }
@@ -2259,10 +2253,7 @@ body {
   background: var(--cover);
   border-left: 4px double #ffffffb0;
 }
-.paper-workbench .course-folio-body .course-picker-card-title {
-  font-size: 21px;
-  line-height: 1.4;
-}
+
 .paper-workbench .course-picker-card .course-picker-action {
   border-top: 1px solid #18354f30;
 }
