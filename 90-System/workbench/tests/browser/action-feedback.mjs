@@ -96,7 +96,7 @@ await build({
             initialView={{selected:"2026-11-10", module:"review"}}
             calendar={{activity:{}, coverage:"complete", reviews, reviewCoverage:"complete", reviewVerified:true}}
             onTask={() => {}}
-            onReview={(item) => run(() => new Promise((resolve) => setTimeout(resolve, 4000)), "review:"+item.sessionId+":"+item.answerId)}
+            onReview={(item) => { window.lastReview=item.id; return run(() => new Promise((resolve) => setTimeout(resolve, 4000)), "review:"+item.sessionId+":"+item.answerId); }}
             onSchedule={(item) => run(() => new Promise((resolve) => setTimeout(resolve, 4000)), "schedule:"+item.id)}
             reviewBusy={pending}
             reviewPendingKey={pendingKey?.startsWith("review:") ? pendingKey.slice(7) : null}
@@ -350,6 +350,12 @@ assert.equal(list.bBusy, "true");
 assert.equal(list.bPending, "true");
 assert.equal(list.bText, "正在安排…");
 assert.notEqual(list.bAfter, "none");
+const reviewDeck = page.locator("#calendar-harness .review-deck");
+assert.match(await reviewDeck.innerText(), /Question A/);
+assert.match(await reviewDeck.innerText(), /按建议安排/);
+await reviewDeck.getByRole("button", { name: "下一张" }).click();
+assert.match(await reviewDeck.innerText(), /Question B/);
+assert.doesNotMatch(await reviewDeck.innerText(), /Question A/);
 const calendarClick = await page.evaluate(async () => {
   const after = (node) =>
     node ? getComputedStyle(node, "::after").content : null;
@@ -369,11 +375,11 @@ const calendarClick = await page.evaluate(async () => {
       "#calendar-harness .calendar-review-cards strong",
     ),
   ];
-  const idleW = buttons[1]?.getBoundingClientRect().width;
-  buttons[1]?.click();
+  const idleW = buttons[0]?.getBoundingClientRect().width;
+  buttons[0]?.click();
   const deadline = Date.now() + 2000;
   while (
-    buttons[1]?.getAttribute("aria-busy") !== "true" &&
+    buttons[0]?.getAttribute("aria-busy") !== "true" &&
     Date.now() < deadline
   )
     await new Promise((resolve) => requestAnimationFrame(resolve));
@@ -395,22 +401,22 @@ const calendarClick = await page.evaluate(async () => {
     pending: buttons.map((node) => node.getAttribute("data-action-pending")),
     idleW,
     idleH: buttons[0]?.getBoundingClientRect().height,
-    busyW: buttons[1]?.getBoundingClientRect().width,
-    after: after(buttons[1]),
+    busyW: buttons[0]?.getBoundingClientRect().width,
+    after: after(buttons[0]),
   };
 });
-assert.equal(calendarClick.count, 2, JSON.stringify(calendarClick));
+assert.equal(calendarClick.count, 1, JSON.stringify(calendarClick));
 assert.equal(calendarClick.startBusy, null);
 assert.equal(calendarClick.startPending, null);
 assert.equal(calendarClick.startDisabled, true);
-assert.deepEqual(calendarClick.cardBusy, [null, null]);
+assert.deepEqual(calendarClick.cardBusy, [null]);
 for (const content of calendarClick.cardAfter) assert.match(content, /none|^$/);
 for (const content of calendarClick.titleAfter)
   assert.match(content, /none|^$/);
-assert.match(calendarClick.labels[0], /按建议安排/);
-assert.equal(calendarClick.labels[1], "正在安排…");
-assert.deepEqual(calendarClick.busy, [null, "true"]);
-assert.deepEqual(calendarClick.pending, [null, "true"]);
+
+assert.equal(calendarClick.labels[0], "正在安排…");
+assert.deepEqual(calendarClick.busy, ["true"]);
+assert.deepEqual(calendarClick.pending, ["true"]);
 assert.notEqual(calendarClick.after, "none");
 assert.equal(calendarClick.idleW, calendarClick.busyW);
 assert.ok(
@@ -460,13 +466,14 @@ const calendarStart = await page.evaluate(async () => {
     spinnerWidth: style?.width,
   };
 });
+assert.equal(await page.evaluate(() => window.lastReview), "item-b");
 assert.equal(calendarStart.startBusy, "true");
 assert.equal(calendarStart.startPending, "true");
 assert.notEqual(calendarStart.startAfter, "none");
-assert.deepEqual(calendarStart.cardBusy, [null, null]);
-for (const content of calendarStart.cardAfter) assert.match(content, /none|^$/);
-assert.deepEqual(calendarStart.cardDisabled, [true, true]);
-assert.deepEqual(calendarStart.scheduleBusy, [null, null]);
+assert.deepEqual(calendarStart.cardBusy, ["true"]);
+assert.deepEqual(calendarStart.cardAfter, [calendarStart.startAfter]);
+assert.deepEqual(calendarStart.cardDisabled, [true]);
+assert.deepEqual(calendarStart.scheduleBusy, [null]);
 assert.equal(calendarStart.idleW, calendarStart.busyW);
 assert.equal(calendarStart.idleH, calendarStart.busyH);
 await page.emulateMedia({ colorScheme: "dark" });

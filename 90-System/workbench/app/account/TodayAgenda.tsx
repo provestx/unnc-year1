@@ -76,18 +76,7 @@ export function TodayAgenda({
   }
   const pendingCount = groups.slice(0, 4).reduce((n, g) => n + g.length, 0);
   const selected =
-    period ??
-    (groups[1].length
-      ? 1
-      : groups[0].length
-        ? 0
-        : groups[2].length
-          ? 2
-          : groups[3].length
-            ? 3
-            : groups[4].length
-              ? 4
-              : 1);
+    period ?? [1, 0, 2, 3, 4].find((index) => groups[index].length) ?? 1;
   const list = groups[selected];
   const reviewFirst = Boolean(
     (groups[1].length && next?.due?.date !== today) ||
@@ -134,7 +123,7 @@ export function TodayAgenda({
         </strong>
         {planned > 0 && (
           <span>
-            今日完成 {done} / {planned}
+            今日到期 · 已完成 {done} / {planned}
           </span>
         )}
         {focus && next?.due && (
@@ -156,7 +145,7 @@ export function TodayAgenda({
           <strong>{focusText}</strong>
           {action && (
             <span>
-              {focus ? "查看" : showSuggestions ? "去复习" : "新增待办"}
+              {focus ? "打开" : showSuggestions ? "去复习" : "新增待办"}
               <ArrowRight size={17} />
             </span>
           )}

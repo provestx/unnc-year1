@@ -1394,3 +1394,56 @@
     }
   }
 }
+
+#workbench-main .review-deck .calendar-review-cards > li {
+  border: 0;
+  padding: 0;
+  background: none;
+}
+#workbench-main .review-deck .calendar-review-cards .calendar-start {
+  height: auto;
+  min-height: 44px;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  color: #183951;
+  white-space: normal;
+}
+.review-deck .calendar-start > span[id] {
+  display: grid;
+  gap: 4px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.review-deck .calendar-start strong {
+  color: #183951;
+}
+#workbench-main .review-deck .calendar-review-label {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  color: #9c4022;
+}
+#workbench-main .day-agenda .day-lead strong {
+  text-wrap: balance;
+}
+@media (max-width: 360px) {
+  #workbench-main .day-agenda .day-lead strong {
+    font-size: 22px;
+  }
+  #workbench-main .day-agenda .day-lead span {
+    padding: 0 8px;
+  }
+  #workbench-main .review-deck {
+    padding: 0 11px;
+  }
+}
+@media (max-width: 700px) {
+  #workbench-main[data-section="today"] .folio-mast .home-upload-button {
+    box-shadow: none;
+    background: transparent;
+    color: #193d5b;
+    border: 1px solid #b6bdbb;
+  }
+}
