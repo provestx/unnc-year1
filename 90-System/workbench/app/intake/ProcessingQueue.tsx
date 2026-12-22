@@ -2004,7 +2004,7 @@ export function ProcessingQueue({
                                   <label className="background-upload-reselect">
                                     <FileUp size={16} aria-hidden="true" />
                                     <span>
-                                      {`重选同一原件继续交接扫描页（第 ${item.visualProgress!.preparedPages + 1} 页起）`}
+                                      {`进度停滞时，可重选同一原件继续交接扫描页（第 ${item.visualProgress!.preparedPages + 1} 页起）`}
                                     </span>
                                     <input
                                       type="file"
@@ -2039,7 +2039,7 @@ export function ProcessingQueue({
                                 canCancel && (
                                   <label className="background-upload-reselect">
                                     <FileUp size={16} aria-hidden="true" />
-                                    <span>重选同一原件，确认无需扫描页</span>
+                                    <span>仅当所有页面都有文字时，重选同一原件确认无需扫描页</span>
                                     <input
                                       type="file"
                                       accept=".pdf"

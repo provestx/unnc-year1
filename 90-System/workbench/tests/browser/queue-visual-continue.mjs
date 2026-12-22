@@ -118,7 +118,12 @@ before(async () => {
             stage: "parse",
             materialVersionId: null,
             reviewRequired: true,
-            visualProgress: { preparedPages: 8, totalPages: 9 },
+            ...(reclassifyBehavior === "rendering"
+              ? {
+                  parseProgress: { parsedPages: 104, totalPages: 104 },
+                  visualProgress: { preparedPages: 38, totalPages: 104 },
+                }
+              : { visualProgress: { preparedPages: 8, totalPages: 9 } }),
           },
         ],
         nextCursor: null,
@@ -271,6 +276,20 @@ async function openQueue(behavior = "ok") {
 function apiHits(list) {
   return list.filter((hit) => hit.path.startsWith("/api/"));
 }
+
+test("finished text does not mask ongoing scan preparation", async () => {
+  const v = await openQueue("rendering");
+  try {
+    const bar = v.row.getByRole("progressbar");
+    assert.equal(await bar.getAttribute("value"), "37");
+    assert.match(await bar.getAttribute("aria-label"), /扫描页.*37%/);
+    assert.match(await v.row.innerText(), /扫描页 38\/104/);
+    assert.match(await v.row.innerText(), /进度停滞时/);
+    assert.equal(await v.row.locator('input[type="file"]').count(), 2);
+  } finally {
+    await v.context.close();
+  }
+});
 
 test("matching original continues from page 9 with GET progress and zero upload", async () => {
   const v = await openQueue();
