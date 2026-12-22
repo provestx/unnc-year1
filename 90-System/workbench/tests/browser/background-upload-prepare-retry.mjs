@@ -137,6 +137,20 @@ try {
     await dialog.locator(".intake-upload-status").innerText(),
     /正在准备|正在上传/,
   );
+  const nextUpload = async () => {
+    const before = posts;
+    await dialog
+      .getByRole("button", { name: "继续上传资料", exact: true })
+      .click();
+    await submit.waitFor();
+    assert.equal(await submit.isDisabled(), true);
+    assert.equal(await dialog.locator("input[type=file]").inputValue(), "");
+    assert.doesNotMatch(await dialog.innerText(), /notes\.docx/);
+    assert.match(await dialog.innerText(), /Synthetic/);
+    assert.equal(posts, before);
+  };
+  await nextUpload();
+  assert.equal(await page.evaluate(() => window.background.entries.length), 1);
   await page.evaluate(() => window.remountBackground());
   await page.getByText(/尚未发送|重新选择原文件继续/).waitFor();
   assert.equal(await page.getByText(/上次上传结果仍未确认/).count(), 0);
@@ -152,6 +166,12 @@ try {
   await page.getByText(/格式未被接收|格式未被接受/).waitFor();
   assert.equal(await page.getByText(/上次上传结果仍未确认/).count(), 0);
   assert.ok(posts >= 1);
+  // The completed handoff view must also start with an empty selection.
+  await page.getByRole("button", { name: "上传资料", exact: true }).click();
+  await dialog.locator("input[type=file]").setInputFiles(sample);
+  await submit.click();
+  await dialog.getByRole("heading", { name: "上传需要处理" }).waitFor();
+  await nextUpload();
   assert.deepEqual(errors, []);
   console.log(
     "PASS prepare-leave keeps unsent records retryable; submit shows pending; retry names the 415",

@@ -1544,6 +1544,18 @@ function OwnedIntakePanel({
         )}
       </>
     );
+  // Only detach this picker. The provider owns the file and any recovery
+  // metadata for the previous upload after background.start succeeds.
+  function selectNextUpload() {
+    setBackgroundUploadId(null);
+    inProgress.current = false;
+    setBusy(false);
+    setFile(null);
+    setPdfOriginalOnlyNotice(false);
+    if (fileInput.current) fileInput.current.value = "";
+    requestAnimationFrame(() => fileInput.current?.focus());
+  }
+
   if (backgroundUploadId && !backgroundInFlight && !actionBusy) {
     const upload = background.get(backgroundUploadId);
     return (
@@ -1568,13 +1580,7 @@ function OwnedIntakePanel({
             "本地记录已移除；已被服务器接收的资料不受影响。可以继续上传资料。"}
         </p>
         <div className="intake-actions">
-          <button
-            type="button"
-            onClick={() => {
-              setBackgroundUploadId(null);
-              requestAnimationFrame(() => fileInput.current?.focus());
-            }}
-          >
+          <button type="button" onClick={selectNextUpload}>
             <ControlIcon icon={Upload} />
             继续上传资料
           </button>
@@ -2056,15 +2062,7 @@ function OwnedIntakePanel({
               <p className="intake-help">
                 进入处理队列页或关闭弹窗后，本次上传会在后台继续。刷新或关闭标签会中断准备，需要重新选择原文件。
               </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setBackgroundUploadId(null);
-                  inProgress.current = false;
-                  setBusy(false);
-                  requestAnimationFrame(() => fileInput.current?.focus());
-                }}
-              >
+              <button type="button" onClick={selectNextUpload}>
                 <ControlIcon icon={Upload} />
                 继续上传资料
               </button>

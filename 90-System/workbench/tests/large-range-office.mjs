@@ -183,17 +183,22 @@ for (const kind of ["docx", "pptx"]) {
       fs.closeSync(fd);
       const handle = await fs.promises.open(file, "r");
       try {
-        let readBytes = 0;
+        let readBytes = 0,
+          active = 0,
+          peak = 0;
         const source = {
           byteLength: fs.statSync(file).size,
           serverSha256: "a".repeat(64),
           async read(offset, length) {
+            assert.ok(length <= 1024 * 1024);
+            peak = Math.max(peak, ++active);
             readBytes += length;
             const bytes = new Uint8Array(length);
             assert.equal(
               (await handle.read(bytes, 0, length, offset)).bytesRead,
               length,
             );
+            active--;
             return bytes;
           },
         };
@@ -219,6 +224,24 @@ for (const kind of ["docx", "pptx"]) {
         assert.match(parsed.pages[0].text, new RegExp(SOURCE));
         assert.equal(parsed.cleanliness, "unverified");
         assert.ok(readBytes > 99_000_000);
+        assert.ok(readBytes < 104_000_000);
+        assert.equal(peak, 3);
+        assert.equal(active, 0);
+        const shortRead = {
+          ...source,
+          async read(offset, length) {
+            const bytes = await source.read(offset, length);
+            return offset === 1024 * 1024 ? bytes.subarray(1) : bytes;
+          },
+        };
+        await assert.rejects(
+          parseLargeOfficeRanges(
+            shortRead,
+            `source.${kind}`,
+            new AbortController().signal,
+          ),
+          { code: "UNAVAILABLE" },
+        );
         const image = result.entries.find((entry) =>
           entry.name.endsWith("synthetic.jpg"),
         );

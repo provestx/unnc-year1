@@ -278,6 +278,10 @@ export async function readValidatedLargeOfficeParts(
     throw bad();
   // One bounded read-ahead window per verified source. Header, name and
   // inflater reads otherwise make thousands of round trips for a slide deck.
+  // Keep individual proof-bound reads at 1 MiB. Three adjacent ranges
+  // overlap their network waits, while ZIP validation stays in byte order.
+  const rangeSize = 1024 * 1024;
+  const rangeCount = 3;
   let windowStart = 0;
   let windowBytes: Uint8Array = new Uint8Array();
   const read = async (offset: number, length: number) => {
@@ -299,14 +303,23 @@ export async function readValidatedLargeOfficeParts(
         offset - windowStart,
         offset - windowStart + length,
       );
-    const size = Math.min(1024 * 1024, centralOffset - offset);
-    const bytes = await source.read(offset, size);
-    if (
-      signal.aborted ||
-      !(bytes instanceof Uint8Array) ||
-      bytes.length !== size
-    )
-      throw new IntakeError("UNAVAILABLE", 503, true);
+    const size = Math.min(rangeCount * rangeSize, centralOffset - offset);
+    const bytes = new Uint8Array(size);
+    await Promise.all(
+      Array.from({ length: Math.ceil(size / rangeSize) }, async (_, index) => {
+        const at = index * rangeSize;
+        const count = Math.min(rangeSize, size - at);
+        const part = await source.read(offset + at, count);
+        if (
+          signal.aborted ||
+          !(part instanceof Uint8Array) ||
+          part.length !== count
+        )
+          throw new IntakeError("UNAVAILABLE", 503, true);
+        bytes.set(part, at);
+      }),
+    );
+    if (signal.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
     windowStart = offset;
     windowBytes = bytes;
     return bytes.subarray(0, length);
