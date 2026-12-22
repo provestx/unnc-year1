@@ -181,6 +181,154 @@ async function releaseTerminalFailure(
   return false;
 }
 
+// A completed HTTP rejection is not a live request. Billing can still be
+// unknown: keep both ledgers and the original execution permanently fenced.
+// Two indexed tombstones make both attempt and operation non-dispatchable.
+const holdKeys = (id: DurableScanBatchIdentity) =>
+  [
+    "stage2-budget:scan-reconcile-attempt." + id.attemptId,
+    "stage2-budget:scan-reconcile-operation." +
+      id.ownerId +
+      "." +
+      id.operationId,
+  ] as const;
+const slotKey = "stage2-budget:" + DURABLE_SCAN_BATCH_SLOTS_KEY;
+
+async function isolateRejected(
+  store: BudgetStateStore,
+  raw: string,
+  value: Slots,
+) {
+  const db = budgetStoreDatabase(store);
+  if (!db) return false;
+  let changed = false;
+  for (const [index, slot] of value.slots.entries()) {
+    if (slot?.state !== "unknown") continue;
+    const [attempt, operation] = holdKeys(slot);
+    const next = structuredClone(value);
+    next.slots[index] = null;
+    const after = JSON.stringify(next);
+    // One transaction, including the exact token-bearing snapshot CAS.
+    // Missing evidence, changed slots, and transport timeouts never qualify.
+    const result = await db.batch([
+      db
+        .prepare(
+          `INSERT INTO workbench_snapshot(id,payload)
+        SELECT ?,json_object('state','pending_reconciliation','slot',json(?),
+          'httpStatus',json_extract(m.payload,'$.providerHttpStatus'),
+          'finishedAt',json_extract(m.payload,'$.finishedAt'),
+          'reservedCostMicros',a.reserved_cost_micros,'resultHash',a.result_hash)
+        FROM material_model_calls m
+        JOIN material_intakes i ON i.intake_id=m.intake_id
+        JOIN ai_daily_usage a ON a.attempt_id=m.attempt_id
+        JOIN workbench_snapshot e ON e.id='stage2-budget:execution.'||i.owner_id||'.'||?
+        WHERE m.attempt_id=? AND m.intake_id=? AND i.owner_id=?
+        AND EXISTS (SELECT 1 FROM workbench_snapshot WHERE id=? AND payload=?)
+        AND NOT EXISTS (SELECT 1 FROM workbench_snapshot WHERE id IN (?,?))
+        AND a.principal_key='native:'||i.owner_id AND a.purpose='upload'
+        AND a.state='unknown' AND a.charged_cost_micros IS NULL
+        AND a.reserved_cost_micros>0 AND length(a.result_hash)=64
+        AND m.state='complete' AND json_extract(e.payload,'$.state')='unknown'
+        AND json_extract(e.payload,'$.failurePhase')='transport'
+        AND json_extract(e.payload,'$.attemptId')=m.attempt_id
+        AND json_extract(e.payload,'$.result.attemptId')=m.attempt_id
+        AND json_extract(m.payload,'$.attemptId')=m.attempt_id
+        AND json_extract(e.payload,'$.result.intakeId')=m.intake_id
+        AND json_extract(m.payload,'$.intakeId')=m.intake_id
+        AND json_extract(m.payload,'$.operationId')=?
+        AND json_extract(e.payload,'$.result.operationId')=json_extract(m.payload,'$.operationId')
+        AND json_extract(e.payload,'$.result.reservedCostMicros')=a.reserved_cost_micros
+        AND json_extract(m.payload,'$.reservedCostMicros')=a.reserved_cost_micros
+        AND json_extract(e.payload,'$.result.finishedAt')=json_extract(m.payload,'$.finishedAt')
+        AND julianday(a.sent_at)<=julianday(json_extract(m.payload,'$.finishedAt'))
+        AND julianday(json_extract(m.payload,'$.finishedAt'))<=julianday(a.settled_at)
+        AND json_extract(m.payload,'$.billing')='unknown'
+        AND json_extract(e.payload,'$.result.billing')='unknown'
+        AND json_extract(m.payload,'$.outcome')='failed'
+        AND json_extract(e.payload,'$.result.outcome')='failed'
+        AND json_extract(m.payload,'$.code')='UNAVAILABLE'
+        AND json_extract(e.payload,'$.result.code')='UNAVAILABLE'
+        AND json_extract(m.payload,'$.usage') IS NULL
+        AND json_extract(e.payload,'$.result.usage') IS NULL
+        AND json_extract(m.payload,'$.providerHttpStatus') IN (400,401,403,404,405,413,415,422,429)
+        AND json_extract(e.payload,'$.result.providerHttpStatus')=json_extract(m.payload,'$.providerHttpStatus')`,
+        )
+        .bind(
+          attempt,
+          JSON.stringify(slot),
+          slot.operationId,
+          slot.attemptId,
+          slot.intakeId,
+          slot.ownerId,
+          slotKey,
+          raw,
+          attempt,
+          operation,
+          slot.operationId,
+        ),
+      db
+        .prepare(
+          "INSERT INTO workbench_snapshot(id,payload) SELECT ?,payload FROM workbench_snapshot WHERE id=? AND changes()=1",
+        )
+        .bind(operation, attempt),
+      db
+        .prepare(
+          "UPDATE workbench_snapshot SET payload=? WHERE id=? AND payload=? AND changes()=1",
+        )
+        .bind(after, slotKey, raw),
+    ]);
+    if (
+      !result.every(
+        (r) => r.success && r.meta.changes === result[2].meta.changes,
+      )
+    )
+      throw new IntakeError("UNAVAILABLE", 503, true);
+    if (result[2].meta.changes === 1) {
+      changed = true;
+      value = next;
+      raw = after;
+    }
+  }
+  return changed;
+}
+
+async function claimSlot(
+  store: BudgetStateStore,
+  id: DurableScanBatchIdentity,
+  raw: string | null,
+  after: string,
+) {
+  const db = budgetStoreDatabase(store);
+  if (!db)
+    return store.compareAndSwap(DURABLE_SCAN_BATCH_SLOTS_KEY, raw, after);
+  const keys = holdKeys(id);
+  const guard =
+    "NOT EXISTS (SELECT 1 FROM workbench_snapshot WHERE id IN (?,?))";
+  const result = await (
+    raw === null
+      ? db
+          .prepare(
+            `INSERT INTO workbench_snapshot(id,payload) SELECT ?,? WHERE ${guard} ON CONFLICT(id) DO NOTHING`,
+          )
+          .bind(slotKey, after, ...keys)
+      : db
+          .prepare(
+            `UPDATE workbench_snapshot SET payload=? WHERE id=? AND payload=? AND ${guard}`,
+          )
+          .bind(after, slotKey, raw, ...keys)
+  ).run();
+  if (!result.success) throw new IntakeError("UNAVAILABLE", 503, true);
+  if (result.meta.changes === 1) return true;
+  if (
+    await db
+      .prepare("SELECT 1 FROM workbench_snapshot WHERE id IN (?,?) LIMIT 1")
+      .bind(...keys)
+      .first()
+  )
+    throw new IntakeError("IDEMPOTENCY_CONFLICT", 409);
+  return false;
+}
+
 // Internal server-only wrapper: work must be the reviewed model executor. A
 // returned receipt is produced only after capture validation and settlement.
 // A process crash leaves `held`; an ambiguous failure leaves `unknown`.
@@ -216,13 +364,15 @@ export async function withDurableScanBatchSlot(
     const index = value.slots.findIndex((slot) => !active(slot));
     if (index < 0) {
       if (raw && (await releaseTerminalFailure(store, raw, value))) continue;
+      if (raw && (await isolateRejected(store, raw, value))) continue;
       throw new ModelNotSentError("UNAVAILABLE", 503, true, "model_slots_busy");
     }
     const slot: Slot = { ...id, token: crypto.randomUUID(), state: "held" };
     value.slots[index] = slot;
     if (
-      await store.compareAndSwap(
-        DURABLE_SCAN_BATCH_SLOTS_KEY,
+      await claimSlot(
+        store,
+        id,
         raw,
         JSON.stringify(durableScanBatchSlotsSchema.parse(value)),
       )
