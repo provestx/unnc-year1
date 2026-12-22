@@ -3062,3 +3062,88 @@ test("plain text without images still archives without a manifest", async (t) =>
     0,
   );
 });
+
+test("derived image budget SQL avoids correlated artifact scans and uses 0023 covering index when applied", async (t) => {
+  const f = await runtimeFixture(t, { api, runtime: "SQLite" });
+  const repo = new api.IntakeRepository(f.DB, { largeUploads: true });
+  const activeIntakeId = crypto.randomUUID();
+  const reclaimedIntakeId = crypto.randomUUID();
+  const activeImages = [];
+  const reclaimedImages = [];
+  for (let i = 1; i <= 40; i += 1) {
+    const sha = i.toString(16).padStart(64, "0");
+    activeImages.push(image(ALICE, activeIntakeId, i, 1000, sha));
+    reclaimedImages.push(image(ALICE, reclaimedIntakeId, i, 5000, sha));
+  }
+  const activeRecord = manifest(
+    ALICE,
+    activeIntakeId,
+    "parsing",
+    LIVE,
+    activeImages,
+  );
+  const reclaimedRecord = manifest(
+    ALICE,
+    reclaimedIntakeId,
+    "cancelled",
+    EXPIRED,
+    reclaimedImages,
+  );
+  await insertIntake(f, activeRecord);
+  await insertIntake(f, reclaimedRecord);
+  for (const img of activeImages) {
+    await insertArtifact(f, img, activeRecord, "temporary");
+  }
+  for (const img of reclaimedImages) {
+    await insertArtifact(f, img, reclaimedRecord, "reclaimed");
+  }
+  // Exact boundary check: 40 active * 1000 = 40,000 bytes; 40 reclaimed = 0.
+  assert.equal(await repo.largePdfDerivedCapacity(ALICE, 250_000), true);
+  const repoSrc = fs.readFileSync(
+    path.resolve(import.meta.dirname, "../cloud/intake/repository.ts"),
+    "utf8",
+  );
+  const budgetMatch = repoSrc.match(
+    /const derivedImageBudgetSumSql = `([\s\S]*?)`;/,
+  );
+  assert.ok(budgetMatch);
+  const budgetSql = `SELECT (${budgetMatch[1]}) AS bytes`;
+  const beforeSum = await f.DB.prepare(budgetSql).bind(ALICE).first();
+  assert.equal(beforeSum.bytes, 40_000);
+  const planWithoutIndex = (
+    await f.DB.prepare(`EXPLAIN QUERY PLAN ${budgetSql}`).bind(ALICE).all()
+  ).results.map((r) => r.detail);
+  assert.ok(
+    planWithoutIndex.some((line) =>
+      line.includes("MATERIALIZE reclaimed_refs"),
+    ),
+    `expected reclaimed_refs to be materialized once, got: ${planWithoutIndex.join(" | ")}`,
+  );
+  assert.ok(
+    planWithoutIndex.some((line) => line.includes("MATERIALIZE owner_prep")),
+    `expected owner_prep to be materialized once, got: ${planWithoutIndex.join(" | ")}`,
+  );
+  // Apply additive 0023 index migration and verify covering index usage + identical sum.
+  const migrationSql = fs
+    .readFileSync(
+      path.resolve(
+        import.meta.dirname,
+        "../cloud/migrations/0023-material-artifacts-owner-ref-index.sql",
+      ),
+      "utf8",
+    )
+    .replace(/^--.*$/gm, "")
+    .trim();
+  await f.run(migrationSql);
+  const afterSum = await f.DB.prepare(budgetSql).bind(ALICE).first();
+  assert.equal(afterSum.bytes, 40_000);
+  const planWithIndex = (
+    await f.DB.prepare(`EXPLAIN QUERY PLAN ${budgetSql}`).bind(ALICE).all()
+  ).results.map((r) => r.detail);
+  assert.ok(
+    planWithIndex.some((line) =>
+      line.includes("COVERING INDEX material_artifacts_owner_ref_state"),
+    ),
+    `expected covering index material_artifacts_owner_ref_state, got: ${planWithIndex.join(" | ")}`,
+  );
+});

@@ -203,42 +203,51 @@ const capacityProjectionSql = `SELECT ${capacityColumnsSql}
 // is an unregistered object and still counts. Duplicate refs charge MAX once.
 // Reservations are the pre-put bytes; they use the same rule. Non-text refs
 // have no artifact identity and always count.
-const derivedImageBudgetSumSql = `WITH owner(id) AS (SELECT ?)
-SELECT COALESCE((SELECT sum(CASE
-  WHEN NOT EXISTS (
-    SELECT 1 FROM material_intake_artifacts a
-    WHERE a.owner_id=owner.id AND a.private_ref=claims.ref)
-    OR EXISTS (
-    SELECT 1 FROM material_intake_artifacts a
-    WHERE a.owner_id=owner.id AND a.private_ref=claims.ref AND a.state!='reclaimed')
-  THEN claims.bytes ELSE 0 END)
-  FROM (
-    SELECT ref, max(bytes) bytes FROM (
-      SELECT json_extract(img.value,'$.privateRef') ref,
-        CASE WHEN json_type(img.value,'$.byteLength')='integer'
-          THEN json_extract(img.value,'$.byteLength') ELSE 250000 END bytes
-      FROM material_intakes i, json_each(i.payload,'$.largePdfPreparation.images') img
-      WHERE i.owner_id=owner.id AND json_type(img.value,'$.privateRef')='text'
-      UNION ALL
-      SELECT json_extract(r.value,'$.privateRef'),
-        CASE WHEN json_type(r.value,'$.byteLength')='integer'
-          THEN json_extract(r.value,'$.byteLength') ELSE 250000 END
-      FROM material_intakes i, json_each(i.payload,'$.largePdfPreparation.reservations') r
-      WHERE i.owner_id=owner.id AND json_type(r.value,'$.privateRef')='text'
-    ) GROUP BY ref
-  ) claims),0)
+const derivedImageBudgetSumSql = `WITH owner(id) AS (SELECT ?),
+owner_prep AS MATERIALIZED (
+  SELECT json_extract(i.payload,'$.largePdfPreparation') AS prep
+  FROM material_intakes i, owner
+  WHERE i.owner_id=owner.id
+    AND json_type(i.payload,'$.largePdfPreparation')='object'
+),
+claims AS (
+  SELECT ref, max(bytes) AS bytes FROM (
+    SELECT json_extract(img.value,'$.privateRef') AS ref,
+      CASE WHEN json_type(img.value,'$.byteLength')='integer'
+        THEN json_extract(img.value,'$.byteLength') ELSE 250000 END AS bytes
+    FROM owner_prep p, json_each(p.prep,'$.images') img
+    WHERE json_type(img.value,'$.privateRef')='text'
+    UNION ALL
+    SELECT json_extract(r.value,'$.privateRef'),
+      CASE WHEN json_type(r.value,'$.byteLength')='integer'
+        THEN json_extract(r.value,'$.byteLength') ELSE 250000 END
+    FROM owner_prep p, json_each(p.prep,'$.reservations') r
+    WHERE json_type(r.value,'$.privateRef')='text'
+  ) GROUP BY ref
+),
+reclaimed_refs AS (
+  SELECT a.private_ref AS ref
+  FROM material_intake_artifacts a, owner
+  WHERE a.owner_id=owner.id
+    AND a.private_ref IS NOT NULL
+    AND EXISTS (SELECT 1 FROM claims)
+  GROUP BY a.private_ref
+  HAVING max(CASE WHEN a.state!='reclaimed' THEN 1 ELSE 0 END)=0
+)
+SELECT COALESCE((SELECT sum(claims.bytes)
+  FROM claims
+  LEFT JOIN reclaimed_refs rr ON rr.ref=claims.ref
+  WHERE rr.ref IS NULL),0)
 + COALESCE((SELECT sum(CASE WHEN json_type(img.value,'$.byteLength')='integer'
     THEN json_extract(img.value,'$.byteLength') ELSE 250000 END)
-  FROM material_intakes i, json_each(i.payload,'$.largePdfPreparation.images') img
-  WHERE i.owner_id=owner.id
-    AND (json_type(img.value,'$.privateRef') IS NULL
-      OR json_type(img.value,'$.privateRef')!='text')),0)
+  FROM owner_prep p, json_each(p.prep,'$.images') img
+  WHERE json_type(img.value,'$.privateRef') IS NULL
+    OR json_type(img.value,'$.privateRef')!='text'),0)
 + COALESCE((SELECT sum(CASE WHEN json_type(r.value,'$.byteLength')='integer'
     THEN json_extract(r.value,'$.byteLength') ELSE 250000 END)
-  FROM material_intakes i, json_each(i.payload,'$.largePdfPreparation.reservations') r
-  WHERE i.owner_id=owner.id
-    AND (json_type(r.value,'$.privateRef') IS NULL
-      OR json_type(r.value,'$.privateRef')!='text')),0)
+  FROM owner_prep p, json_each(p.prep,'$.reservations') r
+  WHERE json_type(r.value,'$.privateRef') IS NULL
+    OR json_type(r.value,'$.privateRef')!='text'),0)
 FROM owner`;
 export const RECLAIM_CRON_OBJECT_LIMIT = 80;
 export const RECLAIM_ON_DEMAND_OBJECT_LIMIT = 80;
@@ -304,17 +313,22 @@ const retainedDerivedManifestSql = `NOT EXISTS (
       WHERE json_type(value,'$.privateRef')='text'
     ) GROUP BY ref
   ) charged
-  WHERE COALESCE((
-    SELECT max(CASE WHEN json_type(value,'$.byteLength')='integer'
-      THEN json_extract(value,'$.byteLength') ELSE 250000 END)
-    FROM (
-      SELECT value FROM json_each(?,'$.largePdfPreparation.images')
-      WHERE json_extract(value,'$.privateRef')=charged.ref
+  LEFT JOIN (
+    SELECT ref, max(bytes) AS bytes FROM (
+      SELECT json_extract(value,'$.privateRef') AS ref,
+        CASE WHEN json_type(value,'$.byteLength')='integer'
+          THEN json_extract(value,'$.byteLength') ELSE 250000 END AS bytes
+      FROM json_each(?,'$.largePdfPreparation.images')
+      WHERE json_type(value,'$.privateRef')='text'
       UNION ALL
-      SELECT value FROM json_each(?,'$.largePdfPreparation.reservations')
-      WHERE json_extract(value,'$.privateRef')=charged.ref
-    )
-  ), -1) < charged.bytes
+      SELECT json_extract(value,'$.privateRef'),
+        CASE WHEN json_type(value,'$.byteLength')='integer'
+          THEN json_extract(value,'$.byteLength') ELSE 250000 END
+      FROM json_each(?,'$.largePdfPreparation.reservations')
+      WHERE json_type(value,'$.privateRef')='text'
+    ) GROUP BY ref
+  ) next_charged ON next_charged.ref=charged.ref
+  WHERE COALESCE(next_charged.bytes, -1) < charged.bytes
   AND NOT (
     EXISTS (
       SELECT 1 FROM material_intake_artifacts a
