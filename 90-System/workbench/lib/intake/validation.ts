@@ -301,9 +301,12 @@ export function validateDraftInput(
       unit !== "page" ||
       !metadata?.success ||
       metadata.data.mediaType !== "application/pdf" ||
-      input.extractedPages.length > 2 ||
+      (input.visualBatch.ocrPagesPerBatch !== undefined &&
+        (input.visualBatch.ocrPagesPerBatch !== 4 || !!input.archivedOcrRevisionId)) ||
+      !input.extractedPages.length ||
+      input.extractedPages.length > (input.visualBatch.ocrPagesPerBatch ?? 2) ||
       input.extractedPages.some(
-        (page, index) => page.page !== input.visualBatch!.index * 2 + index + 1,
+        (page, index) => page.page !== input.visualBatch!.index * (input.visualBatch!.ocrPagesPerBatch ?? 2) + index + 1,
       ) ||
       input.extractedPages.at(-1)!.page > (metadata.data.unitCount ?? 0))
   )

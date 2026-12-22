@@ -187,3 +187,11 @@ test("104-page assembly requires a complete, bound snapshot and isolates later e
   assert.equal(snapshot[24].images[0].page, 49);
   await assert.rejects(completedVisualBatches(plan, 1000));
 });
+
+test("compact OCR binds four pages to the plan and preserves a short final batch", async () => {
+  const plan = await createVisualBatchState({ ...input(), ocrPagesPerBatch: 4 });
+  assert.deepEqual(plan.batches.map(b => b.images.map(i => i.page)), [[1,2,3,4],[5,6,7,8],[9,10]]);
+  assert.equal(await verifyVisualBatchState(plan, 1000), true);
+  assert.equal(await verifyVisualBatchState({ ...plan, ocrPagesPerBatch: undefined }, 1000), false);
+  await assert.rejects(createVisualBatchState({ ...input(), ocrPagesPerBatch: 8 }));
+});

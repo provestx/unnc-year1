@@ -12,6 +12,7 @@ export type VisualBatchImage = {
 };
 export type VisualBatchState = {
   version: 1;
+  ocrPagesPerBatch?: 4;
   ownerId: string;
   intakeId: string;
   parentOperationId: string;
@@ -36,6 +37,7 @@ const childId = async (value: unknown) => {
   return `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
 };
 export async function createVisualBatchState(input: {
+  ocrPagesPerBatch?: 4;
   ownerId: string;
   intakeId: string;
   parentOperationId: string;
@@ -57,6 +59,7 @@ export async function createVisualBatchState(input: {
     !Number.isSafeInteger(input.originalByteLength) ||
     input.originalByteLength < 1 ||
     input.originalByteLength > 100_000_000 ||
+    (input.ocrPagesPerBatch !== undefined && input.ocrPagesPerBatch !== 4) ||
     input.images.length < 1 ||
     input.images.length > 2000 ||
     input.images.some(
@@ -70,11 +73,13 @@ export async function createVisualBatchState(input: {
   )
     reject();
   const groups: VisualBatchImage[][] = [];
-  // Two pages keep OCR output bounded independently of the eight-image
-  // transport maximum and let dense pages finish without one giant response.
-  for (let index = 0; index < input.images.length; index += 2) {
+  // Existing plans keep their exact identities. Only compact transcription
+  // jobs use four pages, never the eight-image transport maximum.
+  const width = input.ocrPagesPerBatch ?? 2;
+  const profile = input.ocrPagesPerBatch ? { ocrPagesPerBatch: 4 as const } : {};
+  for (let index = 0; index < input.images.length; index += width) {
     const group = input.images
-      .slice(index, index + 2)
+      .slice(index, index + width)
       .map((image) => ({ ...image }));
     const bytes = group.reduce((sum, image) => sum + image.byteLength, 0);
     if (
@@ -89,6 +94,7 @@ export async function createVisualBatchState(input: {
   }
   const manifestHash = await requestHash(groups);
   const binding = {
+    ...profile,
     namespace: "unnc-intake-visual-batch-v1",
     ownerId: input.ownerId,
     intakeId: input.intakeId,
@@ -101,6 +107,7 @@ export async function createVisualBatchState(input: {
   };
   return {
     version: 1,
+    ...profile,
     ownerId: input.ownerId,
     intakeId: input.intakeId,
     parentOperationId: input.parentOperationId,

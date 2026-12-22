@@ -5270,7 +5270,13 @@ export class IntakeService implements IntakePort {
         signal: controller.signal,
         operationId: child,
         generateExercises: current.autoProcess?.generateExercises ?? true,
-        visualBatch: { parentOperationId: operationId, index },
+        visualBatch: {
+          parentOperationId: operationId,
+          index,
+          ...(current.visualBatches!.ocrPagesPerBatch
+            ? { ocrPagesPerBatch: 4 as const }
+            : {}),
+        },
       };
     };
     try {
