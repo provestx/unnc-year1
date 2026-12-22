@@ -3,6 +3,7 @@ import {
   CalendarDays,
   BookOpen,
   CircleCheck,
+  PenLine,
   ListTodo,
   History,
   ChartNoAxesCombined,
@@ -24,6 +25,7 @@ const nav = [
   { id: "tasks", label: "任务中心", icon: ListTodo },
   { id: "courses", label: "课程与资料", icon: BookOpen },
   { id: "practice", label: "回忆练习", icon: CircleCheck },
+  { id: "study", label: "自习", icon: PenLine },
   { id: "history", label: "练习记录", icon: History },
 ];
 export function WorkbenchNavigation({
@@ -48,81 +50,116 @@ export function WorkbenchNavigation({
   return (
     <>
       {nav.map((n) => (
-          <SidebarMenuItem key={n.id}>
-            {accountPreview && n.id === "practice" && !learningOpen ? (
-              <SidebarMenuButton
-                disabled
-                aria-disabled="true"
-                className="nav-item account-nav-disabled"
-                title="正在连接学习服务…"
+        <SidebarMenuItem key={n.id}>
+          {accountPreview && n.id === "practice" && !learningOpen ? (
+            <SidebarMenuButton
+              disabled
+              aria-disabled="true"
+              className="nav-item account-nav-disabled"
+              title="正在连接学习服务…"
+            >
+              <n.icon aria-hidden="true" />
+              <span>{n.label}</span>
+              <small>权限待确认</small>
+            </SidebarMenuButton>
+          ) : (
+            <SidebarMenuButton
+              asChild
+              isActive={
+                n.id === "courses"
+                  ? ["courses", "monitor", "processing"].includes(view)
+                  : n.id === "history"
+                    ? ["history", "report"].includes(view)
+                    : view === n.id
+              }
+              className="nav-item"
+            >
+              <a
+                href={locationHref({
+                  ...locationDefaults,
+                  view: n.id,
+                })}
+                onClick={(e) => {
+                  if (
+                    e.button === 0 &&
+                    !e.metaKey &&
+                    !e.ctrlKey &&
+                    !e.shiftKey &&
+                    !e.altKey
+                  ) {
+                    e.preventDefault();
+                    go(n.id, n.id === "practice" ? "recall" : undefined);
+                  }
+                }}
+                aria-current={
+                  view === n.id &&
+                  (n.id !== "practice" || practiceMode === "recall")
+                    ? "page"
+                    : undefined
+                }
               >
                 <n.icon aria-hidden="true" />
                 <span>{n.label}</span>
-                <small>权限待确认</small>
-              </SidebarMenuButton>
-            ) : (
-              <SidebarMenuButton
-                asChild
-                isActive={
-                  n.id === "courses"
-                    ? ["courses", "monitor", "processing"].includes(view)
-                    : n.id === "history"
-                      ? ["history", "report"].includes(view)
-                      : view === n.id
-                }
-                className="nav-item"
-              >
-                <a
-                  href={locationHref({
-                    ...locationDefaults,
-                    view: n.id,
-                  })}
-                  onClick={(e) => {
-                    if (
-                      e.button === 0 &&
-                      !e.metaKey &&
-                      !e.ctrlKey &&
-                      !e.shiftKey &&
-                      !e.altKey
-                    ) {
-                      e.preventDefault();
-                      go(n.id, n.id === "practice" ? "recall" : undefined);
-                    }
-                  }}
-                  aria-current={
-                    view === n.id &&
-                    (n.id !== "practice" || practiceMode === "recall")
-                      ? "page"
-                      : undefined
-                  }
-                >
-                  <n.icon aria-hidden="true" />
-                  <span>{n.label}</span>
-                </a>
-              </SidebarMenuButton>
-            )}
-            {n.id === "courses" && (
+              </a>
+            </SidebarMenuButton>
+          )}
+          {n.id === "courses" && (
+            <SidebarMenuSub className="practice-sub-menu">
+              {[
+                { id: "processing", label: "处理队列" },
+                {
+                  id: "monitor",
+                  label: "掌握情况",
+                  icon: ChartNoAxesCombined,
+                },
+              ].map((item) => (
+                <SidebarMenuSubItem key={item.id}>
+                  <SidebarMenuSubButton
+                    asChild
+                    isActive={view === item.id}
+                    className="practice-sub-item"
+                  >
+                    <a
+                      href={locationHref({
+                        ...locationDefaults,
+                        view: item.id,
+                      })}
+                      aria-current={view === item.id ? "page" : undefined}
+                      onClick={(e) => {
+                        if (
+                          e.button === 0 &&
+                          !e.metaKey &&
+                          !e.ctrlKey &&
+                          !e.shiftKey &&
+                          !e.altKey
+                        ) {
+                          e.preventDefault();
+                          go(item.id);
+                        }
+                      }}
+                    >
+                      {"icon" in item && item.icon ? (
+                        <item.icon aria-hidden="true" />
+                      ) : null}
+                      {item.label}
+                    </a>
+                  </SidebarMenuSubButton>
+                </SidebarMenuSubItem>
+              ))}
+            </SidebarMenuSub>
+          )}
+          {n.id === "practice" &&
+            (!accountPreview || learningOpen || followupLocked) && (
               <SidebarMenuSub className="practice-sub-menu">
-                {[
-                  { id: "processing", label: "处理队列" },
-                  {
-                    id: "monitor",
-                    label: "掌握情况",
-                    icon: ChartNoAxesCombined,
-                  },
-                ].map((item) => (
-                  <SidebarMenuSubItem key={item.id}>
+                {(["drill"] as const).map((m) => (
+                  <SidebarMenuSubItem key={m}>
                     <SidebarMenuSubButton
                       asChild
-                      isActive={view === item.id}
+                      isActive={view === "practice" && practiceMode === m}
                       className="practice-sub-item"
                     >
                       <a
-                        href={locationHref({
-                          ...locationDefaults,
-                          view: item.id,
-                        })}
-                        aria-current={view === item.id ? "page" : undefined}
+                        href={"/practice/" + m}
                         onClick={(e) => {
                           if (
                             e.button === 0 &&
@@ -132,59 +169,24 @@ export function WorkbenchNavigation({
                             !e.altKey
                           ) {
                             e.preventDefault();
-                            go(item.id);
+                            go("practice", m);
                           }
                         }}
+                        aria-current={
+                          view === "practice" && practiceMode === m
+                            ? "page"
+                            : undefined
+                        }
                       >
-                        {"icon" in item && item.icon ? (
-                          <item.icon aria-hidden="true" />
-                        ) : null}
-                        {item.label}
+                        <span>精细追问</span>
                       </a>
                     </SidebarMenuSubButton>
                   </SidebarMenuSubItem>
                 ))}
               </SidebarMenuSub>
             )}
-            {n.id === "practice" &&
-              (!accountPreview || learningOpen || followupLocked) && (
-                <SidebarMenuSub className="practice-sub-menu">
-                  {(["drill"] as const).map((m) => (
-                    <SidebarMenuSubItem key={m}>
-                      <SidebarMenuSubButton
-                        asChild
-                        isActive={view === "practice" && practiceMode === m}
-                        className="practice-sub-item"
-                      >
-                        <a
-                          href={"/practice/" + m}
-                          onClick={(e) => {
-                            if (
-                              e.button === 0 &&
-                              !e.metaKey &&
-                              !e.ctrlKey &&
-                              !e.shiftKey &&
-                              !e.altKey
-                            ) {
-                              e.preventDefault();
-                              go("practice", m);
-                            }
-                          }}
-                          aria-current={
-                            view === "practice" && practiceMode === m
-                              ? "page"
-                              : undefined
-                          }
-                        >
-                          <span>精细追问</span>
-                        </a>
-                      </SidebarMenuSubButton>
-                    </SidebarMenuSubItem>
-                  ))}
-                </SidebarMenuSub>
-              )}
-          </SidebarMenuItem>
-        ))}
+        </SidebarMenuItem>
+      ))}
     </>
   );
 }

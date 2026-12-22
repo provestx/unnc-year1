@@ -1,0 +1,1334 @@
+/* Ink, paper and marginalia. Scope to the authenticated shell, not portalled editors. */
+.paper-workbench.academic-folio {
+  --atelier-paper: #faf8f1;
+  --atelier-ink: #152f47;
+  --atelier-rail: #faf8f1;
+  --atelier-sheet: #fffef9;
+  --atelier-rule: #d4d3c9;
+  --atelier-tint: #f1eee4;
+  --atelier-terracotta: #193d5b;
+  --atelier-terracotta-soft: #eeeadd;
+  --rubric: #9b4426;
+  --font-editorial-serif:
+    Georgia, "Songti SC", STSong, "Noto Serif CJK SC", serif;
+  --academic-paper: var(--atelier-paper);
+  --academic-primary: var(--atelier-ink);
+  --atelier-shadow-paper: none;
+  --atelier-shadow-lift: none;
+  color: var(--atelier-ink);
+  background: var(--atelier-paper);
+}
+.academic-folio [data-slot="sidebar-inset"],
+.academic-folio .studio-topbar,
+.academic-folio .workbench-mobile-bar {
+  background: var(--atelier-paper) !important;
+  color: var(--atelier-ink) !important;
+  backdrop-filter: none;
+}
+.academic-folio .studio-topbar-inner,
+.academic-folio #workbench-main {
+  width: min(1180px, 100%);
+  margin: 0 auto;
+  padding-inline: clamp(18px, 3vw, 32px);
+}
+.academic-folio .studio-topbar-inner {
+  min-height: 56px;
+  gap: 8px;
+}
+.academic-folio .workbench-brand-name {
+  font:
+    700 24px Georgia,
+    "Liberation Serif",
+    serif;
+  color: var(--atelier-ink);
+  letter-spacing: -0.04em;
+}
+.academic-folio .workbench-brand-sub {
+  display: none;
+}
+.academic-folio .studio-nav-links .studio-nav-tab {
+  background: none;
+  color: var(--atelier-ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 15px;
+  padding: 10px 12px;
+  box-shadow: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+}
+.academic-folio .studio-nav-links .studio-nav-tab.is-active {
+  border-color: var(--rubric);
+  color: var(--rubric);
+}
+.academic-folio .studio-nav-tab:hover,
+.academic-folio .studio-icon-btn:hover {
+  color: var(--rubric);
+}
+.academic-folio
+  .studio-topbar-actions
+  :is(.studio-icon-btn, .studio-avatar-chip) {
+  color: var(--atelier-ink);
+  background: transparent;
+}
+.academic-folio .studio-avatar-dot {
+  background: var(--atelier-ink);
+  color: white;
+}
+.academic-folio .studio-topbar {
+  border-bottom: 1px solid var(--atelier-rule);
+}
+#workbench-main {
+  padding-top: 0;
+  padding-bottom: 60px;
+}
+#workbench-main .folio-mast {
+  margin-bottom: 6px;
+  background: url("./ningbo-tower.svg?inline") right bottom / auto 62px
+    no-repeat;
+  border-bottom: 3px double #768393;
+  min-height: 68px;
+  display: flex;
+  align-items: center;
+}
+#workbench-main .folio-mast:has(.page-heading[hidden]) {
+  display: none;
+}
+#workbench-main .folio-mast .page-heading:not([hidden]) {
+  background: none;
+  padding: 6px 0;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  border: 0;
+  width: fit-content;
+}
+#workbench-main .folio-mast h1 {
+  font: 700 26px/1.4 var(--font-editorial-serif);
+  letter-spacing: 0.04em;
+  color: var(--atelier-ink);
+  text-wrap: balance;
+}
+#workbench-main .today-masthead {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 5px;
+}
+#workbench-main .today-date-stamp {
+  color: var(--atelier-muted);
+  font: 400 14px/1.6 system-ui;
+}
+#workbench-main :is(h2, h3) {
+  font-family: var(--font-editorial-serif);
+  color: var(--atelier-ink);
+}
+#workbench-main
+  :is(
+    .today-surface,
+    .today-continuation,
+    .today-shelf-book,
+    .calendar-summary,
+    .calendar-grid-panel,
+    .task-controls,
+    .task-next,
+    .task-group,
+    .task-center-card,
+    .course-layout,
+    .course-browser-toolbar,
+    .course-dossier-hero,
+    .course-picker-card,
+    .files-panel,
+    .practice-root-entry,
+    .practice-material-picker,
+    .practice-preferred-source,
+    .private-learning-panel,
+    .learning-history,
+    .learning-history-card,
+    .understanding-records,
+    .history-panel,
+    .recall-question,
+    .recall-answer-page,
+    .material-library-list > li,
+    .stage2-workspace
+  ) {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+#workbench-main
+  :is(
+    .today-surface,
+    .today-continuation,
+    .today-shelf-book,
+    .task-controls,
+    .task-group,
+    .course-layout,
+    .course-browser-toolbar,
+    .practice-root-entry,
+    .practice-material-picker,
+    .learning-history,
+    .private-learning-panel,
+    .understanding-records,
+    .history-panel
+  ) {
+  padding-inline: 0;
+}
+#workbench-main
+  :is(
+    .today-shelf-book,
+    .task-center-card,
+    .course-picker-card,
+    .material-library-list > li,
+    .learning-history-card,
+    .history-record
+  ) {
+  border-bottom: 1px solid var(--atelier-rule);
+  padding: 16px 0;
+}
+#workbench-main
+  :is(.today-shelf-book, .course-picker-card, .history-record):hover {
+  background: #f1eee4;
+  color: var(--rubric);
+}
+#workbench-main
+  :is(
+    .today-start-action,
+    .home-upload-button,
+    .today-resume-action,
+    .learning-start-practice,
+    .recall-grade-button,
+    .focus-clock button:first-of-type
+  ) {
+  background: var(--atelier-ink);
+  color: white;
+  border-radius: 32px;
+  padding-inline: 19px;
+  box-shadow: none;
+}
+#workbench-main
+  :is(
+    .calendar-day,
+    .task-view-switch,
+    .task-view-switch button,
+    .calendar-heading-actions button,
+    .calendar-module-switch button,
+    .practice-root-picker select,
+    .course-toolbar-row button,
+    .task-toolbar select,
+    .task-toolbar input,
+    .course-picker-card,
+    .learning-history-controls button
+  ) {
+  background: transparent;
+  color: var(--atelier-ink);
+  border-radius: 0;
+  box-shadow: none;
+}
+#workbench-main
+  :is(
+    .calendar-module-switch,
+    .task-view-switch,
+    .course-tabs,
+    .recall-view-switch,
+    .history-tabs
+  ) {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--atelier-rule);
+  padding: 0;
+  box-shadow: none;
+}
+#workbench-main
+  :is(
+    .calendar-module-switch,
+    .task-view-switch,
+    .course-tabs,
+    .recall-view-switch,
+    .history-tabs
+  )
+  :is([aria-selected="true"], [aria-pressed="true"], .active, .is-active) {
+  background: none;
+  color: var(--rubric);
+  border-radius: 0;
+  box-shadow: inset 0 -2px var(--rubric);
+}
+#workbench-main .calendar-day {
+  border: 0;
+  align-items: center;
+  justify-items: center;
+}
+#workbench-main .calendar-day > span:first-child {
+  font:
+    19px Georgia,
+    serif;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  margin: auto;
+}
+#workbench-main .calendar-day.is-selected > span:first-child {
+  background: var(--atelier-ink);
+  color: white;
+  border-radius: 50%;
+}
+#workbench-main .calendar-day:hover > span:first-child {
+  outline: 1px solid var(--rubric);
+  border-radius: 50%;
+}
+#workbench-main .calendar-summary {
+  border-top: 1px solid var(--atelier-rule);
+  padding-inline: 0;
+}
+#workbench-main .today-current-learning {
+  position: relative;
+}
+#workbench-main .today-current-learning::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 17px;
+  height: 30px;
+  background: var(--rubric);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 75%, 0 100%);
+}
+#workbench-main .today-card-header {
+  padding-right: 24px;
+}
+#workbench-main .today-current-learning h2,
+.study-room h2 {
+  color: var(--rubric);
+  font-size: 17px;
+  letter-spacing: 0.08em;
+}
+#workbench-main .today-material-title {
+  font-size: 24px;
+  line-height: 1.5;
+}
+#workbench-main .today-saved-progress,
+.learning-saved-answer,
+.history-original {
+  border-left: 2px solid #b47b48;
+  padding-left: 16px;
+  overflow-wrap: anywhere;
+}
+#workbench-main .course-picker-grid {
+  grid-template-columns: 1fr;
+  gap: 0;
+  counter-reset: folio;
+}
+#workbench-main .course-picker-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 0;
+  counter-increment: folio;
+}
+#workbench-main .course-picker-card::before {
+  content: counter(folio, decimal-leading-zero);
+  font:
+    italic 23px Georgia,
+    serif;
+  color: var(--rubric);
+  position: static;
+}
+#workbench-main .course-folio-body {
+  flex: 1;
+  padding: 0;
+  min-width: 0;
+}
+#workbench-main
+  :is(
+    .course-folio-spine,
+    .course-picker-icon,
+    .today-shelf-spine,
+    .course-dossier-spine
+  ) {
+  display: none;
+}
+#workbench-main
+  :is(
+    .selected-course-title,
+    .course-picker-card-title,
+    .task-center-title,
+    .learning-question,
+    .recall-question h2
+  ) {
+  font-family: var(--font-editorial-serif);
+  color: var(--atelier-ink);
+  overflow-wrap: anywhere;
+}
+#workbench-main .course-picker-card-title {
+  font-size: 20px;
+}
+#workbench-main .task-next,
+#workbench-main .practice-preferred-source {
+  border-left: 2px solid var(--rubric);
+  padding: 8px 16px;
+}
+#workbench-main .tasks-view > .section-heading {
+  margin: 0;
+  gap: 4px;
+  padding: 3px 0;
+  flex-direction: row;
+  align-items: center;
+}
+#workbench-main .tasks-view :is(.task-controls, .task-toolbar) {
+  margin: 0;
+  padding: 4px 0;
+  border: 0;
+}
+#workbench-main .task-result-count {
+  margin: 4px 0;
+}
+@media (min-width: 769px) {
+  #workbench-main .task-toolbar label > span {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+}
+#workbench-main .learning-history-toolbar {
+  border-bottom: 1px solid var(--atelier-rule);
+  padding-block: 12px;
+}
+#workbench-main
+  :is(.task-toolbar input, .task-toolbar select, .practice-root-picker select) {
+  border: 0;
+  border-bottom: 1px solid #929f9f;
+}
+#workbench-main .practice-root-entry {
+  max-width: 850px;
+  margin-inline: auto;
+}
+#workbench-main :is(.recall-question, .learning-current) textarea {
+  background: repeating-linear-gradient(transparent 0 35px, #b8c2c6 35px 36px);
+  line-height: 36px;
+  font-size: 16px;
+  border: 0;
+  border-radius: 0;
+  padding: 0 8px;
+}
+#workbench-main .learning-history-card {
+  border-left: 2px solid var(--atelier-rule);
+  padding-left: 20px;
+}
+#workbench-main .learning-history-card:focus-within {
+  border-left-color: var(--rubric);
+}
+.study-room,
+.focus-clock {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+.study-room {
+  align-items: flex-start;
+  gap: 6%;
+  margin: 36px auto;
+}
+.study-room > div {
+  flex: 1;
+  min-width: 0;
+}
+.study-room aside {
+  width: 37%;
+  border-left: 1px solid var(--atelier-rule);
+  padding-left: 5%;
+}
+.study-room aside button {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid var(--atelier-rule);
+  padding: 18px 0;
+}
+.focus-clock {
+  border-bottom: 1px solid var(--atelier-rule);
+  padding: 16px 0 28px;
+  flex-wrap: wrap;
+}
+.focus-clock time {
+  font:
+    48px Georgia,
+    serif;
+  font-variant-numeric: tabular-nums;
+}
+.focus-clock button,
+.focus-return {
+  min-height: 44px;
+  color: var(--rubric);
+  cursor: pointer;
+}
+@media (max-width: 1120px) {
+  .academic-folio .studio-nav-links .studio-nav-tab {
+    padding-inline: 7px;
+  }
+  .academic-folio .studio-avatar-name {
+    display: none;
+  }
+}
+@media (max-width: 980px) {
+  .academic-folio .studio-nav-tab svg {
+    display: none;
+  }
+  .academic-folio .studio-topbar-inner {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+}
+@media (max-width: 768px) {
+  .paper-workbench.academic-folio .studio-topbar {
+    display: block !important;
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 35;
+    padding-bottom: env(safe-area-inset-bottom);
+    border-top: 1px solid var(--atelier-rule);
+  }
+  .academic-folio .studio-topbar-inner {
+    padding: 0;
+    min-height: 58px;
+  }
+  .academic-folio
+    .studio-topbar
+    :is(.studio-brand-trigger, .studio-topbar-actions) {
+    display: none;
+  }
+  .academic-folio .studio-nav-links {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    width: 100%;
+    padding: 0;
+    gap: 0;
+  }
+  .academic-folio .studio-nav-links .studio-nav-tab {
+    padding: 6px 0;
+    gap: 3px;
+    font-size: 12px;
+    flex-direction: column;
+    min-height: 56px;
+  }
+  .academic-folio .studio-nav-tab svg {
+    display: block;
+  }
+  .academic-folio .workbench-mobile-bar .workbench-mobile-title {
+    font:
+      700 20px Georgia,
+      serif;
+  }
+  #workbench-main {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom));
+  }
+  #workbench-main .folio-mast {
+    min-height: 52px;
+    background-size: min(48%, 220px) auto;
+  }
+  #workbench-main .folio-mast .page-heading:not([hidden]) {
+    flex-direction: row;
+    gap: 6px;
+  }
+  #workbench-main .folio-mast h1 {
+    font-size: 21px;
+  }
+  #workbench-main[data-section="practice"] .folio-mast {
+    background-image: none;
+  }
+  #workbench-main[data-section="practice"]
+    .folio-mast
+    .page-heading:not([hidden]) {
+    width: 100%;
+    justify-content: space-between;
+  }
+  #workbench-main[data-section="today"] .folio-mast {
+    background-size: clamp(0px, calc(100% - 240px), 210px) auto;
+  }
+  #workbench-main .today-heading .calendar-check-indicator:not([aria-label]) {
+    display: none;
+  }
+  #workbench-main .today-date-stamp {
+    font-size: 12px;
+  }
+  #workbench-main .calendar-day > span:first-child {
+    width: 29px;
+    height: 29px;
+    font-size: 16px;
+  }
+  #workbench-main .recall-floating-actions {
+    bottom: calc(64px + env(safe-area-inset-bottom));
+  }
+  .study-room {
+    flex-direction: column;
+    gap: 25px;
+    margin-top: 22px;
+  }
+  .study-room > div,
+  .study-room aside {
+    width: 100%;
+    border: 0;
+    padding: 0;
+  }
+  .focus-clock {
+    gap: 14px;
+    padding: 12px 0;
+  }
+  .focus-clock time {
+    font-size: 33px;
+  }
+  .focus-clock span {
+    width: 100%;
+  }
+  html:has(.academic-folio) {
+    scroll-padding-bottom: 100px;
+  }
+}
+.academic-folio .studio-nav-links {
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+#workbench-main .first-use-guide:not(.first-practice-focus) {
+  background: none;
+  box-shadow: none;
+  border: 0;
+  border-left: 2px solid #ba864d;
+  border-radius: 0;
+  padding: 0 16px;
+  margin: 12px 0 24px;
+}
+#workbench-main .first-practice-guide-idle:not(.first-practice-focus) {
+  border: 0;
+  justify-content: flex-end;
+  padding: 0;
+  margin: 0;
+  gap: 5px;
+}
+#workbench-main .first-practice-guide-idle button {
+  border: 0;
+  padding: 0 6px;
+}
+#workbench-main
+  .first-use-guide:not(.first-practice-focus)
+  .first-practice-instruction {
+  display: none;
+}
+#workbench-main .first-practice-progress {
+  margin: 3px 0 7px;
+}
+#workbench-main
+  :is(
+    .account-status-view,
+    .account-status-metrics,
+    .settings-card,
+    .processing-summary-pill,
+    .processing-next-card,
+    .processing-header-bar,
+    .processing-empty,
+    .course-monitor,
+    .learning-history-controls
+  ) {
+  border-radius: 0;
+  box-shadow: none;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--atelier-rule);
+}
+#workbench-main .folio-search {
+  border: 0;
+  border-bottom: 1px solid #a3b0b3;
+  border-radius: 0;
+  background: transparent;
+  padding: 10px 0;
+  min-width: 0;
+  width: 100%;
+  font-size: 16px;
+}
+#workbench-main .older-answers blockquote {
+  padding-left: 15px;
+  border-left: 2px solid #bd864a;
+  margin: 10px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#workbench-main .older-answers small {
+  display: block;
+  color: var(--rubric);
+}
+#workbench-main .task-view-switch button[data-active="true"] {
+  color: var(--rubric);
+  box-shadow: inset 0 -2px var(--rubric);
+}
+#workbench-main .today-calendar .calendar-grid-panel {
+  padding-inline: 0;
+  border: 0;
+}
+#workbench-main .today-calendar .calendar-month-heading {
+  background: none;
+  border: 0;
+}
+#workbench-main .today-calendar .calendar-summary {
+  margin: 0;
+}
+#workbench-main .today-calendar.today-surface {
+  grid-template-columns: minmax(0, 1fr);
+  overflow: visible;
+}
+@media (min-width: 981px) {
+  .academic-folio.paper-workbench {
+    --studio-chrome: 69px;
+  }
+  #workbench-main .today-workspace.has-big-calendar {
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+    column-gap: 5%;
+    align-items: start;
+  }
+  #workbench-main .has-big-calendar .today-calendar-stage {
+    grid-area: 1/1/3/2;
+  }
+  #workbench-main .has-big-calendar :is(.today-primary-col, .today-shelf-col) {
+    grid-column: 2;
+    padding-left: 9%;
+    border-left: 1px solid var(--atelier-rule);
+  }
+  #workbench-main .first-practice-guide:not(.first-practice-focus) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 24px;
+  }
+  #workbench-main .first-practice-guide:not(.first-practice-focus) > * {
+    grid-column: 1;
+  }
+  #workbench-main
+    .first-practice-guide:not(.first-practice-focus)
+    > .first-practice-actions {
+    grid-area: 1/2/5/3;
+  }
+  #workbench-main .course-browser:not(.has-selection) {
+    display: grid;
+    grid-template-columns: minmax(260px, 1fr) minmax(0, 1.9fr);
+    gap: 5%;
+    align-items: start;
+  }
+  #workbench-main .course-browser:not(.has-selection) .course-browser-toolbar {
+    display: block;
+  }
+  #workbench-main .course-browser:not(.has-selection) .course-toolbar-row {
+    margin-top: 24px;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+  #workbench-main .course-layout {
+    border-left: 1px solid var(--atelier-rule);
+    padding-left: 6%;
+  }
+}
+@media (max-width: 980px) {
+  #workbench-main .today-workspace.has-big-calendar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .academic-folio .studio-topbar-inner {
+    gap: 2px;
+  }
+}
+@media (min-width: 769px) and (max-width: 980px) {
+  .academic-folio .studio-topbar {
+    position: static;
+  }
+  .academic-folio.paper-workbench {
+    --studio-chrome: 0px;
+  }
+}
+@media (max-width: 768px) {
+  #workbench-main
+    :is(
+      .learning-start-practice,
+      .practice-upload-card .intake-upload-ready > .intake-actions
+    ) {
+    bottom: calc(64px + env(safe-area-inset-bottom));
+  }
+  #workbench-main .today-calendar .calendar-heading {
+    gap: 6px;
+  }
+  #workbench-main .calendar-heading-title {
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  #workbench-main .calendar-month-heading {
+    padding: 0;
+  }
+  #workbench-main .folio-mast .page-heading .home-upload-actions {
+    justify-content: flex-start;
+  }
+  .academic-folio .workbench-mobile-bar .workbench-mobile-title {
+    font-family: Georgia, "Liberation Serif", serif;
+  }
+}
+.paper-workbench:is(.course-create-dialog, .course-manage-dialog) {
+  min-height: 0;
+  background: #faf8f1 !important;
+}
+:is(
+  .task-editor,
+  .task-quick-detail,
+  .saved-practice-dialog,
+  .home-upload-chooser
+) {
+  background: #faf8f1;
+  color: #152f47;
+}
+.saved-practice-dialog .older-answers blockquote {
+  border-left: 2px solid #ad6239;
+  margin-block: 12px;
+  padding-left: 16px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.saved-practice-dialog .older-answers small {
+  display: block;
+  color: #9b4426;
+}
+#workbench-main .course-folio-body .course-picker-action {
+  padding-top: 6px;
+  border: 0;
+}
+#workbench-main .course-browser:not(.has-selection):has(.course-layout:empty) {
+  grid-template-columns: 1fr;
+}
+#workbench-main .course-browser:not(.has-selection) .course-toolbar-row {
+  display: flex;
+  flex-wrap: wrap;
+}
+#workbench-main
+  :is(
+    .mastery-overview,
+    .mastery-stat-item,
+    .account-status-metrics > div,
+    .stage2-empty-action,
+    .practice-picker-empty,
+    .material-directory-empty
+  ) {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  border-radius: 0;
+}
+#workbench-main .mastery-stat-item {
+  border-bottom: 1px solid var(--atelier-rule);
+}
+#workbench-main .workbench-record-modes button[aria-pressed="true"] {
+  background: none;
+  color: var(--rubric);
+  border: 0;
+  border-radius: 0;
+  box-shadow: inset 0 -2px var(--rubric);
+}
+#workbench-main .course-browser .course-dossier-inner {
+  padding-inline: 0;
+}
+#workbench-main .calendar-month-heading {
+  padding: 0;
+}
+#workbench-main .account-status-view {
+  padding: 12px 0;
+}
+#workbench-main .today-primary-col .today-current-learning {
+  padding-top: 10px;
+}
+#workbench-main .task-board .task-group {
+  border-top: 1px solid var(--atelier-ink);
+}
+#workbench-main .task-group-empty {
+  background: none;
+  border: 0;
+}
+#workbench-main .first-use-guide.first-practice-guide-idle {
+  justify-content: flex-start;
+}
+@media (max-width: 768px) {
+  #workbench-main .folio-mast .page-heading.today-heading .home-upload-actions {
+    display: flex;
+    width: fit-content;
+    padding: 0;
+  }
+  #workbench-main .home-upload-button {
+    min-height: 35px;
+    padding: 4px 14px;
+  }
+  #workbench-main .today-calendar .calendar-summary {
+    padding-block: 10px;
+  }
+  #workbench-main .course-browser:not(.has-selection) .course-toolbar-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #workbench-main .course-toolbar-row button {
+    white-space: normal;
+  }
+  #workbench-main .course-browser-toolbar > h2 {
+    line-height: 1.45;
+  }
+  #workbench-main .tasks-view > .section-heading .tasks-heading-left {
+    width: auto;
+    flex: 0 1 auto;
+  }
+  #workbench-main .task-view-switch button {
+    padding-inline: 5px;
+    gap: 3px;
+  }
+  #workbench-main .tasks-view > .section-heading > .task-card-actions {
+    width: auto;
+    flex: 0 0 auto;
+  }
+  #workbench-main .tasks-view > .section-heading > .task-card-actions button {
+    padding-inline: 8px;
+  }
+  #workbench-main .task-refresh:not([aria-busy="true"]) .task-refresh-text {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  #workbench-main .task-refresh:not([aria-busy="true"]) .action-control-sizer {
+    display: none;
+  }
+  #workbench-main .task-refresh {
+    min-width: 44px;
+  }
+  #workbench-main .task-controls .task-toolbar {
+    flex-wrap: wrap;
+  }
+}
+/* Task ledger and its portalled writing surface */
+#workbench-main .folio-add-task,
+.task-receipt button,
+.task-periods button,
+.deadline-shortcuts button,
+.task-date-create {
+  cursor: pointer;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  min-height: 40px;
+  padding: 0;
+  color: #28435a;
+}
+#workbench-main .folio-add-task,
+.task-receipt button {
+  color: #934020;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.task-receipt,
+.deadline-shortcuts,
+.task-periods,
+.task-editor-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+}
+.task-receipt {
+  padding-block: 3px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.task-periods {
+  margin: 2px 0;
+  border-bottom: 1px solid var(--atelier-rule);
+}
+.task-periods button,
+.deadline-shortcuts button {
+  font-size: 14px;
+  border-bottom: 2px solid transparent;
+}
+.task-periods button span {
+  font: italic 17px Georgia;
+  margin-left: 5px;
+}
+:is(.deadline-shortcuts, .task-periods)
+  button:is(:hover, [aria-pressed="true"]) {
+  color: #923d1e;
+  border-color: currentColor;
+}
+.task-date-create {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  align-items: center;
+}
+.task-date-create span {
+  color: #965031;
+}
+.task-editor.folio-editor {
+  width: min(540px, calc(100% - 24px));
+  max-height: 92dvh;
+  overflow: auto;
+  min-height: 0;
+  padding: clamp(16px, 4vw, 30px);
+  border-radius: 5px;
+  background: #faf8f1;
+  color: #152f47;
+  gap: 14px;
+}
+.task-editor.folio-editor fieldset {
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  gap: 12px 20px;
+  border: 0;
+  padding: 0;
+}
+.folio-editor .task-title-field,
+.folio-editor .task-editor-date,
+.folio-editor .deadline-shortcuts,
+.folio-editor .task-editor-optional {
+  grid-column: 1/-1;
+}
+.folio-editor fieldset > label:nth-last-child(2) {
+  grid-area: 2/2;
+}
+.task-editor.folio-editor label {
+  color: #535f63;
+  font-size: 13px;
+  gap: 3px;
+}
+.task-editor.folio-editor :is(input:not([type="checkbox"]), select) {
+  border: 0;
+  border-bottom: 1px solid #b6bab4;
+  border-radius: 0;
+  background: transparent;
+  color: #152f47;
+  padding: 4px 0;
+  min-height: 40px;
+  font-size: 16px;
+  box-shadow: none;
+}
+.task-editor.folio-editor .task-title-field input {
+  font:
+    21px/1.6 Georgia,
+    "Songti SC",
+    "Noto Serif CJK SC",
+    serif;
+  border-color: #152f47;
+}
+.folio-editor .task-editor-date {
+  grid-template-columns: minmax(94px, 1fr) minmax(0, 2fr);
+  align-items: end;
+  gap: 12px;
+}
+.folio-editor .task-editor-date p {
+  grid-column: 1/-1;
+}
+.folio-editor .task-editor-optional {
+  min-height: 38px;
+  accent-color: #193d5b;
+}
+.folio-editor .task-editor-footer {
+  justify-content: flex-end;
+  position: sticky;
+  bottom: 0;
+  background: #faf8f1;
+  padding-block: 6px;
+  gap: 10px;
+}
+.folio-editor .task-editor-footer button:last-child {
+  background: #193d5b;
+  color: white;
+  padding-inline: 24px;
+}
+@media (max-width: 600px) {
+  .task-periods,
+  .deadline-shortcuts {
+    column-gap: 14px;
+    justify-content: space-between;
+  }
+  .task-periods button {
+    display: grid;
+    justify-items: center;
+    font-size: 12px;
+    gap: 3px;
+    padding-bottom: 6px;
+  }
+  .task-periods button span {
+    margin: 0;
+  }
+  .task-editor.folio-editor fieldset {
+    gap: 8px 12px;
+  }
+  .folio-editor .task-editor-date input[type="datetime-local"] {
+    font-size: 14px;
+  }
+}
+@media (max-width: 360px) {
+  .task-periods,
+  .deadline-shortcuts {
+    column-gap: 5px;
+  }
+  .folio-editor .task-editor-date {
+    grid-template-columns: 1fr;
+  }
+}
+#workbench-main .calendar-summary-heading {
+  position: relative;
+  padding-right: 96px;
+}
+#workbench-main .calendar-summary-heading .folio-add-task {
+  position: absolute;
+  right: 0;
+  top: 0;
+}
+.task-editor.folio-editor .task-title-field input:focus-visible {
+  outline: 0;
+  border-bottom: 2px solid #9b4426;
+}
+#workbench-main .task-calendar .calendar-day .task-date-create {
+  display: flex;
+  background: none;
+  font: 17px Georgia;
+}
+.task-filter-disclosure {
+  display: none;
+}
+@media (max-width: 768px) {
+  #workbench-main .task-filter-disclosure {
+    display: flex;
+    justify-content: space-between;
+    padding: 10px 0;
+    width: 100%;
+    background: transparent;
+    border-bottom: 1px solid var(--atelier-rule);
+    min-height: 44px;
+    font-size: 14px;
+  }
+  #workbench-main .task-controls[data-expanded="false"] {
+    display: none !important;
+  }
+  #workbench-main .task-periods {
+    margin-bottom: 0;
+  }
+  #workbench-main .task-agenda .agenda-dates {
+    display: flex;
+    overflow: auto;
+    min-width: 0;
+    max-width: 100%;
+    gap: 6px;
+    border-block: 1px solid var(--atelier-rule);
+  }
+  #workbench-main .task-agenda {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .agenda-dates button {
+    flex: 0 0 44px;
+    font: 17px Georgia;
+  }
+  .agenda-dates button[aria-current="date"] {
+    color: #9b4426;
+    border-bottom: 2px solid;
+  }
+  .agenda-dates button span {
+    font-size: 11px;
+  }
+}
+
+@media (max-width: 374px) {
+  #workbench-main .task-view-switch button svg {
+    display: none;
+  }
+  #workbench-main .task-view-switch button {
+    min-width: 40px;
+    padding-inline: 3px;
+  }
+  #workbench-main .tasks-view > .section-heading > .task-card-actions button {
+    padding-inline: 6px;
+  }
+  #workbench-main[data-section="today"] .folio-mast {
+    background-image: none;
+  }
+  #workbench-main .folio-mast .page-heading.today-heading:not([hidden]) {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+
+/* Board tools share a single line when the view switch and filters fit. */
+#workbench-main .tasks-view[data-view="board"] > .section-heading {
+  border-bottom: 0;
+  gap: 0 8px;
+}
+#workbench-main .tasks-view[data-view="board"] .task-controls {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+#workbench-main .tasks-view[data-view="board"] .task-toolbar {
+  gap: 8px;
+  padding: 0;
+  align-items: center;
+}
+#workbench-main .tasks-view[data-view="board"] .task-toolbar label {
+  min-width: 0;
+}
+#workbench-main .tasks-view[data-view="board"] .task-trash-toolbar {
+  margin-left: 0;
+}
+#workbench-main .tasks-view[data-view="board"] .task-trash-toolbar button {
+  padding-inline: 6px;
+}
+#workbench-main .task-receipt {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 10px;
+  font-size: 13px;
+  color: #435e65;
+  line-height: 1.45;
+}
+#workbench-main .task-receipt .dismiss-receipt {
+  display: grid;
+  place-items: center;
+  flex: 0 0 32px;
+  min-height: 32px;
+  color: inherit;
+}
+#workbench-main .task-receipt .dismiss-receipt:hover {
+  color: var(--rubric);
+}
+#workbench-main .task-board {
+  gap: clamp(16px, 2.2vw, 32px);
+  margin-top: 10px;
+}
+#workbench-main .task-board .task-group {
+  padding: 12px 0 0;
+  border-top: 1px solid #939f9e;
+}
+#workbench-main .task-board .task-group:has(.board-next) {
+  border-top-color: var(--rubric);
+}
+#workbench-main .task-board .task-group-heading {
+  margin: 0 0 6px;
+  gap: 2px 10px;
+}
+#workbench-main .task-board .task-group-heading h3 {
+  font-size: 18px;
+}
+#workbench-main .task-board .task-group-heading h3 span {
+  background: none;
+  padding: 0;
+  min-width: 0;
+  font: italic 18px Georgia;
+  color: var(--rubric);
+}
+#workbench-main .task-board .task-group-heading small {
+  font-size: 12px;
+  color: #627079;
+}
+#workbench-main .task-board .task-center-card {
+  padding: 14px 0;
+  gap: 8px;
+  align-items: stretch;
+}
+#workbench-main .task-board .task-card-main {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#workbench-main .task-board .board-next {
+  float: right;
+  font-size: 12px;
+  color: var(--rubric);
+  margin: 3px 0 0 8px;
+}
+#workbench-main .task-board .task-card-actions {
+  flex-wrap: wrap;
+  gap: 4px;
+  overflow: visible;
+}
+#workbench-main .task-board .task-card-actions button {
+  min-width: 0;
+  padding-inline: 6px;
+  flex: 0 0 auto;
+  font-size: 13px;
+  min-height: 38px;
+}
+#workbench-main .task-board .task-group-empty {
+  margin: 0;
+  padding: 12px 0 4px;
+}
+@media (min-width: 1100px) {
+  #workbench-main
+    .tasks-view[data-view="board"]
+    > .section-heading:not(:has(h2)) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: clamp(12px, 2vw, 28px);
+  }
+  #workbench-main
+    .tasks-view[data-view="board"]
+    .section-heading:not(:has(h2))
+    > .task-controls {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  #workbench-main
+    .tasks-view[data-view="board"]
+    .section-heading:not(:has(h2))
+    > .task-card-actions {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  #workbench-main .tasks-view[data-view="board"] .task-filter-search {
+    flex: 1.5 1 140px;
+  }
+  #workbench-main .tasks-view[data-view="board"] .task-filter-course {
+    flex: 1 1 115px;
+  }
+  #workbench-main .tasks-view[data-view="board"] .task-filter-status {
+    flex: 0 0 106px;
+  }
+}
+@media (max-width: 768px) {
+  #workbench-main .task-board .task-card-actions button {
+    min-height: 44px;
+  }
+  #workbench-main .task-receipt .dismiss-receipt {
+    min-height: 40px;
+    flex-basis: 40px;
+  }
+  #workbench-main .tasks-view[data-view="board"] > .section-heading {
+    column-gap: 4px;
+  }
+  #workbench-main .tasks-view[data-view="board"] .task-filter-disclosure {
+    border-bottom: 0;
+    padding-block: 6px;
+  }
+  #workbench-main .task-board {
+    margin-top: 0;
+  }
+}
+
+#workbench-main .tasks-view .task-archive-note {
+  margin: 4px 0 8px;
+  color: #526571;
+  font-size: 13px;
+}
+@media (max-width: 360px) {
+  #workbench-main .task-board .task-card-actions button {
+    padding-inline: 4px;
+    font-size: 12px;
+  }
+  #workbench-main
+    .task-board
+    .task-card-actions
+    button:not(.action-control)
+    svg {
+    display: none;
+  }
+}

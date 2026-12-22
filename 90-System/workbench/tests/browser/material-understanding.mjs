@@ -364,7 +364,9 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   assert.equal(f.counters.sends, 0);
   failHistory = 0;
   await page.getByRole("button", { name: "重试读取讲解记录" }).click();
-  await page.getByRole("button", { name: "使用这一段" }).waitFor();
+  await page
+    .getByRole("button", { name: "使用这一段", disabled: false })
+    .waitFor();
   assert.equal(
     await page.getByRole("button", { name: "使用这一段" }).isEnabled(),
     true,
@@ -470,6 +472,31 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   await page
     .getByLabel("针对当前资料的问题")
     .fill("Why must the constant stay fixed?");
+  const locator = page.getByLabel("输入页码或搜索原文");
+  for (const width of [1366, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await locator.fill("21");
+    await page.getByText(/未找到匹配文字/).waitFor();
+    assert.equal(
+      await page.getByRole("button", { name: "生成合成讲解" }).isDisabled(),
+      true,
+    );
+    await locator.fill("DOUBLES");
+    assert.equal(
+      await page.getByLabel("当前资料页或片段").inputValue(),
+      initial.questions[0].questionId,
+    );
+    await locator.fill("3");
+    assert.equal(
+      await page.getByLabel("当前资料页或片段").inputValue(),
+      initial.questions[0].questionId,
+    );
+    await locator.clear();
+    assert.equal(
+      await page.getByLabel("针对当前资料的问题").inputValue(),
+      "Why must the constant stay fixed?",
+    );
+  }
   await page.waitForFunction(() => window.understandingProtected === true);
   await page.waitForFunction(() => window.memoryContents?.length > 0);
   await page.getByRole("button", { name: "离开资料" }).click();
@@ -535,9 +562,7 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
       exact: true,
     })
     .waitFor();
-  await page
-    .getByText("提交检查占 1 次练习额度。", { exact: true })
-    .waitFor();
+  await page.getByText("提交检查占 1 次练习额度。", { exact: true }).waitFor();
   const usedSource = page.locator(".understanding-used-source");
   assert.match(await usedSource.innerText(), /选中的文字/);
   assert.equal(
@@ -556,11 +581,10 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   await page
     .getByRole("button", { name: "重新读取当前状态", exact: true })
     .waitFor();
-  assert.equal(gradeOperations.length, 2);
   assert.equal(
-    gradeOperations[0],
-    gradeOperations[1],
-    "response-loss retry uses original operation ID",
+    gradeOperations.length,
+    1,
+    "lost response is reconciled with GET only",
   );
   assert.equal(f.counters.sends, 1);
   assert.match(

@@ -1,6 +1,7 @@
 "use client";
 import { coursePeriod } from "../lib/materials/course-display";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { CourseSprig, courseTone } from "../components/course-sprig";
 import { CoursePicker } from "../components/course-picker";
 import { StudyMarkdown } from "../components/StudyMarkdown";
 import { ControlIcon } from "../components/control-icon";
@@ -76,6 +77,7 @@ const fileUrl = (path: string) =>
   "/api/local/file?path=" + encodeURIComponent(path);
 export function CoursesView({
   data: snapshot,
+  onCreateTask,
   privateCourses = [],
   onCourseCreated,
   onCoursePreferenceSaved,
@@ -92,6 +94,7 @@ export function CoursesView({
   onMonitor,
 }: {
   data: Data;
+  onCreateTask?: (course: string) => void;
   onMaterialSlot?: (element: HTMLDivElement | null) => void;
   onProcessing?: () => void;
   onMonitor?: () => void;
@@ -388,6 +391,16 @@ export function CoursesView({
           <h2>{data.courses.length ? "选择课程" : "建一门课，开始整理资料"}</h2>
         )}
         <div className="course-toolbar-row">
+          {selected && onCreateTask && (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => onCreateTask(selected.id)}
+            >
+              <Plus size={16} aria-hidden="true" />
+              新增待办
+            </Button>
+          )}
           {canUseIntake(principal ?? null, "own:uploads:write") && (
             <div className="course-create-disclosure">
               <Dialog
@@ -509,8 +522,10 @@ export function CoursesView({
       )}
       {selected ? (
         <section className="files-panel">
-          <div className="course-dossier-hero">
-            <span className="course-dossier-spine" aria-hidden="true" />
+          <div
+            className="course-dossier-hero"
+            data-spine-tone={courseTone(selected.id)}
+          >
             <div className="course-dossier-inner">
               <div className="course-dossier-top">
                 <div className="course-dossier-badges">
@@ -572,7 +587,10 @@ export function CoursesView({
                   )}
                 </div>
               </div>
-              <h1 className="selected-course-title">{selected.name}</h1>
+              <h1 className="selected-course-title">
+                <CourseSprig tone={courseTone(selected.id)} />
+                <span>{selected.name}</span>
+              </h1>
               <nav className="course-tabs" aria-label="课程分区">
                 {[
                   ["materials", "资料"],

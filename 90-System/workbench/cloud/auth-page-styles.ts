@@ -2,20 +2,20 @@
 // Auth pages do not load the client CSS bundle.
 export const authPageStyles = `
 :root {
-  --background: #edf0f4;
-  --foreground: #1a2230;
+  --background: #faf8f1;
+  --foreground: #152f47;
   --card: #fdfdfb;
-  --primary: #254e7e;
+  --primary: #183d5b;
   --primary-hover: #1b3c63;
   --primary-foreground: #fdfdfb;
-  --accent: #254e7e;
-  --secondary: #eff2f6;
-  --secondary-foreground: #1a2230;
-  --muted: #eff2f6;
+  --accent: #183d5b;
+  --secondary: #f3eee2;
+  --secondary-foreground: #152f47;
+  --muted: #f3eee2;
   --muted-foreground: #5b687c;
-  --border: #dde2ea;
+  --border: #d4d3c9;
   --input: #c8d1de;
-  --ring: #254e7e;
+  --ring: #183d5b;
   --serif: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", "Georgia", serif;
   font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
     "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
@@ -73,9 +73,8 @@ main {
   padding: 34px 30px 26px;
   background: var(--card);
   border: 1px solid var(--border);
-  border-top: 3px solid var(--primary);
-  border-radius: 12px;
-  box-shadow: 0 2px 6px rgba(36, 31, 27, 0.04), 0 14px 32px -16px rgba(36, 31, 27, 0.12);
+  border-top: 3px double var(--primary);
+  border-radius: 3px;
 }
 h1 { margin: 0 0 18px; font-family: var(--serif); font-size: 25px; font-weight: 700; letter-spacing: -0.015em; line-height: 1.3; color: var(--foreground); }
 p { margin: 0 0 16px; color: var(--muted-foreground); font-size: 14px; line-height: 1.65; }
@@ -91,7 +90,7 @@ p[role="alert"] {
 label { display: block; margin: 16px 0 6px; font-size: 13.5px; font-weight: 550; color: var(--foreground); }
 label > input { margin-top: 6px; }
 form > label:first-of-type { margin-top: 0; }
-input, button { width: 100%; min-height: 44px; padding: 10px 12px; border-radius: 8px; font: inherit; }
+input, button { width: 100%; min-height: 44px; padding: 10px 12px; border-radius: 4px; font: inherit; }
 input {
   min-width: 0;
   border: 1px solid var(--input);

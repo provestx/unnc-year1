@@ -474,3 +474,16 @@ test("an explicit practice URL replaces the retained practice material on docume
   assert.equal(restored.mid, b);
   assert.equal(restored.pmid, b);
 });
+
+test("study keeps its own address and never shares inactive practice data", () => {
+  const source = {
+    ...locationDefaults,
+    view: "practice",
+    mid: "44444444-4444-4444-8444-444444444444",
+  };
+  const study = applyLocationPatch(source, { view: "study" });
+  assert.equal(locationHref(study), "/?view=study");
+  assert.equal(restoreLocation("?view=study", "/", source).view, "study");
+  assert.equal(locationHref(moduleRootLocation("today")), "/");
+  assert.equal(applyLocationPatch(study, { view: "practice" }).mid, source.mid);
+});

@@ -47,7 +47,37 @@ export const privatePracticeBlocked = () =>
     "data-workbench-maintenance",
   ].some((name) => document.documentElement.hasAttribute(name));
 
+export function PreviousAnswers({
+  answers,
+  index,
+}: {
+  answers: LearningSession["answers"];
+  index: number;
+}) {
+  const earlier = answers
+    .slice(0, index)
+    .map((answer, i) => ({ answer, i }))
+    .filter(({ answer }) => answer.questionId === answers[index].questionId);
+  if (!earlier.length) return null;
+  return (
+    <details className="older-answers">
+      <summary>对照同题的旧回答</summary>
+      {earlier.map(({ answer, i }) => (
+        <blockquote key={answer.answerId}>
+          <small>第 {i + 1} 次保存</small>
+          <StudyText>
+            {answer.kind === "dont_know"
+              ? "不会（已保存选择）"
+              : answer.text || "未作答"}
+          </StudyText>
+        </blockquote>
+      ))}
+    </details>
+  );
+}
+
 export function SavedPracticeDialog({
+  onPrepareReview,
   entry,
   session,
   busy,
@@ -72,6 +102,7 @@ export function SavedPracticeDialog({
   error: string;
   recovery: React.ReactNode;
   onClose: () => void;
+  onPrepareReview?: () => boolean;
   onContinue: () => void;
   onDelete: () => void;
   onRestore: () => void;
@@ -187,6 +218,18 @@ export function SavedPracticeDialog({
               <p role="status">对应课件已移除，练习转为只读浏览。</p>
             )}
             <div className="saved-practice-actions">
+              {onPrepareReview && !archived && !session.readOnly && (
+                <button
+                  type="button"
+                  disabled={locked}
+                  onClick={() => {
+                    if (!privatePracticeBlocked() && onPrepareReview())
+                      onClose();
+                  }}
+                >
+                  给明天留一道题
+                </button>
+              )}
               {onViewReport && (
                 <button
                   type="button"
@@ -266,6 +309,7 @@ export function SavedPracticeDialog({
                 {!session.answers.length && <p>这轮尚未保存作答。</p>}
                 {session.answers.map((saved, index) => (
                   <article key={saved.answerId}>
+                    <PreviousAnswers answers={session.answers} index={index} />
                     <h4>
                       第 {index + 1} 次保存 · 第{" "}
                       {session.source.questions.findIndex(

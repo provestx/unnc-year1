@@ -128,7 +128,7 @@ export function TodayGreetingTitle({
         </span>
       )}
       <h1 data-today-greeting="" title={text.trim() || undefined}>
-        {text}
+        今天
       </h1>
     </div>
   );

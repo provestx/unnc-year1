@@ -1,0 +1,111 @@
+"use client";
+import { useEffect, useState } from "react";
+
+const sessionLength = 25 * 60;
+export function FocusClock({
+  active,
+  onOpen,
+}: {
+  active: boolean;
+  onOpen: () => void;
+}) {
+  const [remaining, setRemaining] = useState(sessionLength);
+  const [end, setEnd] = useState<number | null>(null);
+  useEffect(() => {
+    if (end === null) return;
+    const tick = () => {
+      const seconds = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+      setRemaining(seconds);
+      if (!seconds) setEnd(null);
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [end]);
+  const time = [Math.floor(remaining / 60), remaining % 60]
+    .map((n) => String(n).padStart(2, "0"))
+    .join(":");
+  if (!active)
+    return remaining === sessionLength && !end ? null : (
+      <button className="focus-return" type="button" onClick={onOpen}>
+        自习 · {remaining ? time : "计时结束"}
+      </button>
+    );
+  return (
+    <div className="focus-clock">
+      <svg
+        aria-hidden="true"
+        className="focus-dial"
+        viewBox="0 0 88 88"
+        width="80"
+        height="80"
+        fill="none"
+        stroke="currentColor"
+      >
+        <circle cx="44" cy="44" r="40" strokeOpacity=".22" strokeWidth="2" />
+        <circle
+          className="dial-progress"
+          cx="44"
+          cy="44"
+          r="40"
+          strokeWidth="2.5"
+          pathLength="1"
+          strokeDasharray="1"
+          strokeDashoffset={1 - remaining / sessionLength}
+          transform="rotate(-90 44 44)"
+        />
+        {Array.from({ length: 60 }, (_, i) => (
+          <path
+            key={i}
+            d={i % 5 === 0 ? "M44 9v7" : "M44 9v3"}
+            transform={`rotate(${i * 6} 44 44)`}
+            strokeOpacity={i % 5 === 0 ? 1 : 0.45}
+          />
+        ))}
+        <path
+          d="M44 44L44 22"
+          strokeWidth="2.2"
+          transform={`rotate(${((sessionLength - remaining) * 360) / sessionLength} 44 44)`}
+        />
+        <path
+          d="M44 50V14"
+          stroke="#9b4426"
+          transform={`rotate(${(sessionLength - remaining) * 6} 44 44)`}
+        />
+        <circle cx="44" cy="44" r="3" fill="currentColor" />
+      </svg>
+      <div className="focus-reading">
+        <span>专注计时</span>
+        <time role="timer">{time}</time>
+      </div>
+      <button
+        type="button"
+        onClick={() => {
+          if (end) setEnd(null);
+          else {
+            const duration = remaining || sessionLength;
+            setRemaining(duration);
+            setEnd(Date.now() + duration * 1000);
+          }
+        }}
+      >
+        {end
+          ? "暂停"
+          : remaining === sessionLength
+            ? "开始计时"
+            : remaining
+              ? "继续"
+              : "再来一轮"}
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          setEnd(null);
+          setRemaining(sessionLength);
+        }}
+      >
+        重置
+      </button>
+    </div>
+  );
+}

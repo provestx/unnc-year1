@@ -195,10 +195,26 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   await page.getByText(/THREAD-SEED-ALPHA/).waitFor();
   assert.equal(f.counters.sends, 1, "initial explanation is one model call");
 
+  await page.evaluate(() => {
+    window.phases = [];
+    new MutationObserver(() => {
+      const phase = document.querySelector(
+        "[data-understanding-phase]",
+      )?.textContent;
+      if (phase) window.phases.push(phase);
+    }).observe(document.body, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+  });
   await page.getByLabel("继续追问").fill("Why does this condition matter?");
   await page.getByRole("button", { name: "生成追问讲解" }).click();
   await page.getByText(/你的追问：Why does this condition matter/).waitFor();
   await page.getByText(/THREAD-SEED-BETA/).waitFor();
+  const phases = await page.evaluate(() => window.phases.join(" "));
+  assert.match(phases, /正在生成讲解/);
+  assert.doesNotMatch(phases, /正在批改检查/);
   assert.equal(f.counters.sends, 2, "first follow-up is one more model call");
   assert.match(
     modelRequests[1].understanding.question,

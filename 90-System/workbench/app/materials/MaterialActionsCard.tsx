@@ -2,7 +2,14 @@
 import { PdfReader } from "../pdf-reader";
 import { MaterialNameEditor } from "./MaterialNameEditor";
 
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { createLearningClient } from "../../lib/learning/client";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { beginPending } from "../../hooks/use-action-pending";
 import { actionPendingProps } from "../../lib/action-feedback";
 import { z } from "zod";
@@ -49,6 +56,8 @@ export function MaterialActionsCard({
   onMastery,
   onUnderstandingRecord,
   onChanged,
+  onQuestionsReady,
+  questionCount,
   onMaterialChange,
   onProtectionChange,
   onBeforeWithdraw,
@@ -74,6 +83,8 @@ export function MaterialActionsCard({
   onMastery?: (materialVersionId: string, courseId?: string) => void;
   onUnderstandingRecord?: (sessionId?: string) => void;
   onChanged: () => void;
+  questionCount?: number;
+  onQuestionsReady?: (materialVersionId: string, count: number) => void;
   onMaterialChange: (change: {
     materialVersionId: string;
     action: "withdraw" | "restore";
@@ -228,7 +239,61 @@ export function MaterialActionsCard({
       setOpening(false);
     }
   };
-  const launch = practiceLaunchState(material, learningEnabled && !!onPractice);
+  const [generated, setGenerated] = useState<{
+    count: number;
+    notices: string[];
+  } | null>(null);
+  const availableCount = generated?.count ?? questionCount;
+  const owner = principal.kind === "account" ? principal.accountId : null;
+  useEffect(() => {
+    if (
+      !owner ||
+      !learningEnabled ||
+      withdrawn ||
+      availableCount ||
+      !onQuestionsReady ||
+      material.sourceReady !== "questions"
+    )
+      return;
+    const id = material.materialVersionId;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    void createLearningClient({
+      accountId: owner,
+      csrfToken,
+      signal: controller.signal,
+    })
+      .initial(id)
+      .then((set) => {
+        if (
+          !controller.signal.aborted &&
+          set?.materialVersionId === id &&
+          set.questions.length
+        )
+          onQuestionsReady(id, set.questions.length);
+      })
+      .catch(() => {
+        // Count is supplementary. A failed read must not block an existing practice.
+      })
+      .finally(() => clearTimeout(timeout));
+    return () => {
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [
+    owner,
+    learningEnabled,
+    withdrawn,
+    availableCount,
+    onQuestionsReady,
+    material.sourceReady,
+    material.materialVersionId,
+    csrfToken,
+  ]);
+  const launch = practiceLaunchState(
+    availableCount ? { ...material, sourceReady: "questions" } : material,
+    learningEnabled && !!onPractice,
+  );
   const practiceReady = launch.ready;
   const practiceReason = launch.reason;
   const drillReady = practiceReady;
@@ -236,6 +301,42 @@ export function MaterialActionsCard({
     !withdrawn &&
     principal.kind === "account" &&
     principal.capabilities.includes("own:uploads:write");
+  const inlineQuestions =
+    canRegenerate &&
+    !availableCount &&
+    (material.sourceReady === "page_text" ||
+      material.sourceReady === "empty_questions");
+  const preparation =
+    canRegenerate && principal.kind === "account" ? (
+      <QuestionRegeneration
+        alwaysVisible
+        onQuestionsRead={(count) =>
+          onQuestionsReady?.(material.materialVersionId, count)
+        }
+        accountId={principal.accountId}
+        csrfToken={csrfToken}
+        materialVersionId={material.materialVersionId}
+        initialRevision={questionRevision}
+        pageText={
+          material.sourceReady === "none"
+            ? "empty"
+            : material.sourceReady === "page_text" ||
+                material.sourceReady === "questions" ||
+                material.sourceReady === "empty_questions"
+              ? "present"
+              : undefined
+        }
+        onReady={(count, notices = []) => {
+          if (count) {
+            setGenerated({ count, notices });
+            onQuestionsReady?.(material.materialVersionId, count);
+            setDetail(null);
+          }
+          setQuestionRevision((value) => value + 1);
+          onChanged();
+        }}
+      />
+    ) : null;
   return (
     <>
       <button
@@ -312,6 +413,14 @@ export function MaterialActionsCard({
             "暂未提供"
           )}
         </p>
+        {generated && (
+          <div role="status" className="material-generation-result">
+            <strong>已生成 {generated.count} 题</strong>
+            {generated.notices.map((notice, i) => (
+              <p key={i}>{notice}</p>
+            ))}
+          </div>
+        )}
         <div className="material-fixed-actions" aria-label="此资料的操作">
           <div>
             {material.originalId ? (
@@ -339,19 +448,31 @@ export function MaterialActionsCard({
             )}
             <small>{opening ? "正在打开原件…" : "查看本人上传的原件"}</small>
           </div>
-          <div>
-            <Button
-              className={practiceReady ? "material-action-primary" : undefined}
-              variant={practiceReady ? "default" : "outline"}
-              disabled={!practiceReady}
-              title={practiceReady ? undefined : practiceReason}
-              onClick={() => practice("recall")}
-            >
-              {!practiceReady && <Lock aria-hidden="true" size={14} />}
-              练习本资料
-            </Button>
-            <small>{practiceReason}</small>
-          </div>
+          {inlineQuestions ? (
+            !detail && (
+              <div className="material-inline-generation">{preparation}</div>
+            )
+          ) : (
+            <div>
+              <Button
+                className={
+                  practiceReady ? "material-action-primary" : undefined
+                }
+                variant={practiceReady ? "default" : "outline"}
+                disabled={!practiceReady}
+                title={practiceReady ? undefined : practiceReason}
+                onClick={() => practice("recall")}
+              >
+                {!practiceReady && <Lock aria-hidden="true" size={14} />}
+                开始练习
+              </Button>
+              <small>
+                {availableCount && practiceReady
+                  ? `共 ${availableCount} 题`
+                  : practiceReason}
+              </small>
+            </div>
+          )}
           <div>
             <Button
               variant="outline"
@@ -394,7 +515,7 @@ export function MaterialActionsCard({
               {learningEnabled ? "选一页或一段原文提问" : "当前理解入口不可用"}
             </small>
           </div>
-          {canRegenerate && (
+          {canRegenerate && !inlineQuestions && !practiceReady && (
             <div>
               <Button
                 className={
@@ -557,6 +678,11 @@ export function MaterialActionsCard({
                 materialName={displayName}
                 originalId={material.originalId ?? undefined}
                 mode={mode}
+                onLocatePage={
+                  material.originalId && /\.pdf$/i.test(material.filename)
+                    ? setReadingPage
+                    : undefined
+                }
                 onViewRecord={onUnderstandingRecord}
                 onPrepareQuestions={
                   canRegenerate ? () => chooseDetail("questions") : undefined
@@ -585,26 +711,7 @@ export function MaterialActionsCard({
                 </Button>
                 <h3>生成练习题</h3>
               </div>
-              <QuestionRegeneration
-                alwaysVisible
-                accountId={principal.accountId}
-                csrfToken={csrfToken}
-                materialVersionId={material.materialVersionId}
-                initialRevision={questionRevision}
-                pageText={
-                  material.sourceReady === "none"
-                    ? "empty"
-                    : material.sourceReady === "page_text" ||
-                        material.sourceReady === "questions" ||
-                        material.sourceReady === "empty_questions"
-                      ? "present"
-                      : undefined
-                }
-                onReady={() => {
-                  setQuestionRevision((value) => value + 1);
-                  onChanged();
-                }}
-              />
+              {preparation}
             </div>
           )}
         {detail === "history" && (

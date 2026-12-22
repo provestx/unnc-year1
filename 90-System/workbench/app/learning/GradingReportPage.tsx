@@ -40,7 +40,11 @@ import {
   removeResourceResults,
 } from "../../lib/device-result-cache";
 import { useRetainedState } from "../../hooks/use-retained-state";
-import { formatQuestionSourceList } from "../../lib/learning/question-sources";
+import { QuestionSourceViewer } from "./QuestionSourceViewer";
+import {
+  formatQuestionSourceList,
+  uniqueQuestionSources,
+} from "../../lib/learning/question-sources";
 import {
   GRADING_REPORT_CACHE_KEY,
   gradingReport,
@@ -98,6 +102,17 @@ export function GradingAnswerFeedback({
     <>
       <section className="report-section report-answer">
         <h4>本人的回答</h4>
+        {answer && (
+          <p className="report-meta">
+            {guided || answer.condition === "hinted"
+              ? grade?.verdict === "correct"
+                ? "在讲解帮助下答对 · 辅助练习"
+                : "辅助练习"
+              : answer.condition === "independent"
+                ? "独立练习"
+                : "作答方式未记录"}
+          </p>
+        )}
         <p>
           <StudyText>
             {dontKnow
@@ -160,32 +175,35 @@ export function GradingAnswerFeedback({
           </div>
         </section>
       ) : null}
-      {grade && !guided && (
-        <section className="report-section report-missing">
-          <h4>遗漏要点</h4>
-          {grade.report?.missingPoints == null ? (
-            <p className="report-unavailable">
-              {grade.report?.missingPointsIncomplete
-                ? "部分遗漏要点格式无法读取。"
-                : "本次反馈未提供可用的遗漏要点。"}
-            </p>
-          ) : grade.report.missingPoints.length ? (
-            <ul>
-              {grade.report.missingPoints.map((point, i) => (
-                <li key={i}>
-                  <StudyText>{point}</StudyText>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p>本次批改明确记录：未发现遗漏要点。</p>
-          )}
-          {grade.report?.missingPointsIncomplete &&
-          grade.report.missingPoints?.length ? (
-            <p>部分遗漏要点格式无法读取，以上内容不一定完整。</p>
-          ) : null}
-        </section>
-      )}
+      {grade &&
+        !guided &&
+        (grade.report?.missingPoints ||
+          grade.report?.missingPointsIncomplete) && (
+          <section className="report-section report-missing">
+            <h4>遗漏要点</h4>
+            {grade.report?.missingPoints == null ? (
+              <p className="report-unavailable">
+                {grade.report?.missingPointsIncomplete
+                  ? "部分遗漏要点格式无法读取。"
+                  : "本次反馈未提供可用的遗漏要点。"}
+              </p>
+            ) : grade.report.missingPoints.length ? (
+              <ul>
+                {grade.report.missingPoints.map((point, i) => (
+                  <li key={i}>
+                    <StudyText>{point}</StudyText>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p>本次批改明确记录：未发现遗漏要点。</p>
+            )}
+            {grade.report?.missingPointsIncomplete &&
+            grade.report.missingPoints?.length ? (
+              <p>部分遗漏要点格式无法读取，以上内容不一定完整。</p>
+            ) : null}
+          </section>
+        )}
       {grade && (
         <section className="report-section report-points">
           <h4>
@@ -280,6 +298,10 @@ export function GradingReportPage({
     answerId: string;
   }) => void;
 }) {
+  const [sourcePage, setSourcePage] = useState<{
+    sessionId: string;
+    page: number;
+  } | null>(null);
   const [reports, setReports] = useRetainedState<GradingReportCache>(
     GRADING_REPORT_CACHE_KEY,
     {},
@@ -1140,9 +1162,17 @@ export function GradingReportPage({
                   answer.answerId !== answerId
                 )
                   return null;
-                const earlier = question.answers.filter(
-                  (item) => item !== answer && item.grade,
-                );
+                // A newer draft has not been submitted for this report.
+                const attempts = question.answers
+                  .filter(
+                    (item, position) =>
+                      item.grade ||
+                      item === answer ||
+                      (answer && position < question.answers.indexOf(answer)),
+                  )
+                  .sort(
+                    (a, b) => Date.parse(a.savedAt) - Date.parse(b.savedAt),
+                  );
                 const newer =
                   answer &&
                   question.answers.at(-1)?.answerId !== answer.answerId;
@@ -1171,6 +1201,37 @@ export function GradingReportPage({
                     <h3 className="report-question-heading">
                       第 {index + 1} 题{selectedAnswer ? " · 所选作答" : ""}
                     </h3>
+                    {attempts.length > 1 && (
+                      <details className="report-history" open>
+                        <DisclosureSummary>
+                          作答与批改记录（{attempts.length}）
+                        </DisclosureSummary>
+                        {attempts.map((item, i) => (
+                          <div className="report-earlier" key={item.answerId}>
+                            <h4>
+                              {i === 0
+                                ? "首次作答"
+                                : item.grade
+                                  ? "再次作答与复批"
+                                  : "再次作答"}{" "}
+                              ·{" "}
+                              {new Date(item.savedAt).toLocaleString("zh-CN", {
+                                timeZone: "Asia/Shanghai",
+                                hour12: false,
+                              })}
+                            </h4>
+                            {item === answer ? (
+                              <p>下方展示本次详情</p>
+                            ) : (
+                              <GradingAnswerFeedback
+                                answer={item}
+                                guided={report.mode === "drill"}
+                              />
+                            )}
+                          </div>
+                        ))}
+                      </details>
+                    )}
                     {answer && (
                       <p className="report-meta report-answer-time">
                         作答时间：
@@ -1190,6 +1251,23 @@ export function GradingReportPage({
                           ? `题目来源：${formatQuestionSourceList(question.sources)}`
                           : "题目来源位置未记录。"}
                       </p>
+                      {report.materialVersionId &&
+                        uniqueQuestionSources(question.sources ?? [])
+                          .filter(
+                            (source) => !source.unit || source.unit === "page",
+                          )
+                          .map((source) => (
+                            <button
+                              key={source.page}
+                              type="button"
+                              className="report-source-link"
+                              onClick={() =>
+                                setSourcePage({ sessionId, page: source.page })
+                              }
+                            >
+                              查看原资料第 {source.page} 页
+                            </button>
+                          ))}
                       {answer?.kind === "dont_know" && (
                         <p>
                           可以先查看原资料，再返回练习继续作答；本题尚未批改。
@@ -1278,25 +1356,18 @@ export function GradingReportPage({
                           onToday={onToday}
                         />
                       )}
-                    {earlier.length > 0 && (
-                      <details className="report-history" open>
-                        <DisclosureSummary>
-                          查看本题更早的批改记录（{earlier.length}）
-                        </DisclosureSummary>
-                        {earlier.map((item, i) => (
-                          <div className="report-earlier" key={item.answerId}>
-                            <h4>第 {i + 1} 次批改记录</h4>
-                            <GradingAnswerFeedback
-                              answer={item}
-                              guided={report.mode === "drill"}
-                            />
-                          </div>
-                        ))}
-                      </details>
-                    )}
                   </article>
                 );
               })}
+              {sourcePage?.sessionId === sessionId &&
+                report.materialVersionId && (
+                  <QuestionSourceViewer
+                    page={sourcePage.page}
+                    materialVersionId={report.materialVersionId}
+                    ownerId={accountId}
+                    onClose={() => setSourcePage(null)}
+                  />
+                )}
               <footer className="report-reference">
                 {overview &&
                   (overview.missingUnknown > 0 ||

@@ -131,6 +131,7 @@ function OwnedLearningCalendar({
   onViewChange,
   onPractice,
   onTasks,
+  onCreateTask,
   taskActions,
   reviewTarget,
   onCheckingChange,
@@ -148,6 +149,7 @@ function OwnedLearningCalendar({
   onViewChange?: (view: CalendarView) => void;
   onPractice?: () => void;
   onTasks?: () => void;
+  onCreateTask?: (date: string) => void;
   taskActions?: (task: Task) => ReactNode;
   reviewTarget?: { date: string; sessionId: string; answerId: string };
   onCheckingChange?: (checking: boolean) => void;
@@ -832,6 +834,7 @@ function OwnedLearningCalendar({
         onViewChange={onViewChange}
         onPractice={onPractice}
         onTasks={onTasks}
+        onCreateTask={onCreateTask}
         onSourceRetry={() => setRevision((value) => value + 1)}
         tasks={tasks}
         calendar={current}

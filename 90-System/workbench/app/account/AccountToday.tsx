@@ -1,4 +1,5 @@
 "use client";
+import { courseTone, CourseSprig } from "@/components/course-sprig";
 
 import { TaskCompletion } from "./TaskCompletion";
 import type { TrustedPrincipal } from "@/lib/stage2-contracts";
@@ -24,14 +25,6 @@ export type AccountTodayProps = {
   continuation?: ReactNode;
   calendar?: ReactNode;
 };
-
-function shelfToneFor(id: string): string {
-  let hash = 0;
-  for (let i = 0; i < id.length; i++) {
-    hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
-  }
-  return String(hash % 5);
-}
 
 function formatShelfSemester(semester?: string): string {
   const value = semester?.trim();
@@ -281,7 +274,7 @@ export function AccountToday({
           aria-label="本次学习"
         >
           <div className="today-card-header">
-            <h2>本次学习</h2>
+            <h2>自习书签</h2>
             <span className="today-card-note">接着上次的进度继续</span>
           </div>
           {continuation || (
@@ -319,18 +312,19 @@ export function AccountToday({
           {data.courses.length ? (
             <ul className="today-shelf-list">
               {data.courses.slice(0, 6).map((course) => {
+                const tone = courseTone(course.id);
                 const sem = formatShelfSemester(course.semester);
                 return (
                   <li key={course.id}>
                     <button
                       type="button"
                       className="today-shelf-book"
-                      data-spine-tone={shelfToneFor(course.id)}
+                      data-spine-tone={tone}
                       onClick={() =>
                         onCourse ? onCourse(course.id) : onCourses?.()
                       }
                     >
-                      <span className="today-shelf-spine" aria-hidden="true" />
+                      <CourseSprig tone={tone} />
                       <span className="today-shelf-copy">
                         <strong>{course.name}</strong>
                         <span>

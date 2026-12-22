@@ -6,10 +6,10 @@ export const visitorDemoStyles = `
 .visitor-demo p{margin:0;font-size:14px;line-height:1.72;color:#384457}
 .visitor-demo section+section{margin-top:16px;padding-top:14px;border-top:1px solid #e6ebf2}
 .visitor-demo .demo-answer{border-left:2.5px solid #254e7e;padding:2px 0 2px 14px;border-top:0;padding-top:2px}
-.visitor-demo .demo-points{background:#f5f3ed;border:1px solid #e3dfd5;border-radius:8px;padding:12px 14px}
+.visitor-demo .demo-points{background:#f5f3ed;border:0;border-left:2px solid #a8763f;padding:10px 14px}
 .visitor-demo .demo-points p{color:#1a2230}
 .visitor-demo .demo-points p+p,.visitor-demo .demo-feedback p+p{margin-top:8px}
-.visitor-demo .demo-feedback{background:#edf3fa;border:1px solid #c8d8ec;border-radius:8px;padding:12px 14px}
+.visitor-demo .demo-feedback{background:#eff3ef;border:0;border-left:2px solid #386554;padding:10px 14px}
 .visitor-demo .demo-source{margin:0 0 10px;font-size:13px;color:#5b687c;overflow-wrap:anywhere}
 .visitor-demo .demo-source strong{font-size:14.5px;font-weight:650;color:#254e7e}
 .visitor-demo .demo-reserve{display:grid;position:relative}.visitor-demo .demo-reserve>span{grid-area:1/1;overflow-wrap:anywhere}

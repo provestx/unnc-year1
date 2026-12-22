@@ -84,6 +84,7 @@ import {
 import { useRetainedState } from "../../hooks/use-retained-state";
 import {
   SavedPracticeDialog,
+  PreviousAnswers,
   privatePracticeBlocked,
 } from "./SavedPracticeDialog";
 import {
@@ -116,6 +117,7 @@ type Props = {
   practiceRequestId?: number;
   reviewStartBasis?: FollowupBasis;
   suspended?: boolean;
+  onPrepareReview?: () => boolean;
   onContinue?: (sessionId: string, mode?: RecallMode) => void;
   onViewReport?: (sessionId: string, operationId?: string) => void;
   onFollowup?: (basis: FollowupBasis) => void;
@@ -171,6 +173,7 @@ function BoundPrivateLearningPanel({
   practiceRequestId = 0,
   reviewStartBasis,
   suspended = false,
+  onPrepareReview,
   onContinue,
   onViewReport,
   onFollowup,
@@ -1329,6 +1332,7 @@ function BoundPrivateLearningPanel({
       .slice(0, 3)
       .map((entry) => entry.sessionId),
   );
+  const [journalSearch, setJournalSearch] = useState("");
   const visibleHistory =
     presentation === "practice"
       ? scopedHistory.filter(
@@ -1506,6 +1510,16 @@ function BoundPrivateLearningPanel({
       />
     );
   }
+  const foundHistory =
+    historyOnly && journalSearch.trim()
+      ? visibleHistory.filter(
+          (entry) =>
+            (entry.summary?.materialTitle ?? "已保存的练习")
+              .toLocaleLowerCase()
+              .includes(journalSearch.trim().toLocaleLowerCase()) ||
+            needsArchiveRecovery(entry),
+        )
+      : visibleHistory;
   const HistoryContainer = historyOnly ? "section" : "details";
   // The parent preparation card owns source loading/empty/failure states.
   // Keep this component mounted so pending work and remembered answers survive.
@@ -1864,6 +1878,7 @@ function BoundPrivateLearningPanel({
         ))}
       {historyCard && (
         <SavedPracticeDialog
+          onPrepareReview={onPrepareReview}
           key={historyCard.sessionId}
           entry={historyCard}
           entryButton={cardEntry}
@@ -2022,13 +2037,26 @@ function BoundPrivateLearningPanel({
         {historyState === "idle" && visibleHistory.length === 0 && (
           <p>练习列表尚未读取完整，可刷新查看已保存记录。</p>
         )}
+        {historyOnly && visibleHistory.length > 0 && (
+          <input
+            type="search"
+            className="folio-search"
+            placeholder="在已加载的记录中查找课件"
+            aria-label="在已加载的记录中查找课件"
+            value={journalSearch}
+            onChange={(e) => setJournalSearch(e.target.value)}
+          />
+        )}
+        {visibleHistory.length > 0 && !foundHistory.length && (
+          <p role="status">已加载的记录中没有匹配项。</p>
+        )}
         {visibleHistory.length === 0 ? (
           historyState === "ready" ? (
             <p className="learning-history-empty">暂无练习记录。</p>
           ) : null
         ) : (
           <ul>
-            {visibleHistory.map((entry) => (
+            {foundHistory.map((entry) => (
               <li key={entry.sessionId} className="learning-history-card">
                 <div className="learning-history-card-heading">
                   <h5
@@ -2252,6 +2280,7 @@ function BoundPrivateLearningPanel({
               ) : (
                 session.answers.map((saved, index) => (
                   <article key={saved.answerId}>
+                    <PreviousAnswers answers={session.answers} index={index} />
                     <h4>
                       第 {index + 1} 次保存 ·{" "}
                       {session.source.questions.findIndex(

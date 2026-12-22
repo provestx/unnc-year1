@@ -1,6 +1,6 @@
 "use client";
 import { DisclosureSummary } from "../components/disclosure-summary";
-import { useRef, useState, useEffect, useLayoutEffect } from "react";
+import { useRef, useState, useEffect, useLayoutEffect, useId } from "react";
 import { useDebouncedSearch } from "@/hooks/use-debounced-search";
 import { ControlIcon } from "../components/control-icon";
 import {
@@ -95,7 +95,15 @@ const blank: Form = {
   type: "事务",
   optional: false,
 };
+function shiftDay(day: string, offset: number) {
+  const date = new Date(day + "T00:00:00Z");
+  date.setUTCDate(date.getUTCDate() + offset);
+  return date.toISOString().slice(0, 10);
+}
 export function TasksView({
+  taskCatalog = [],
+  initialTask,
+  onTaskConsumed,
   data,
   onChanged,
   course = "",
@@ -106,6 +114,9 @@ export function TasksView({
   navigate,
   stage2Access,
 }: {
+  taskCatalog?: readonly import("@/lib/stage2-contracts").CourseIdentity[];
+  initialTask?: { id: string; review: boolean; due: string; courseId: string };
+  onTaskConsumed?: () => void;
   data: Data;
   onChanged: () => void;
   course?: string;
@@ -179,9 +190,41 @@ export function TasksView({
     message: string;
   } | null>(null);
   const [completedPage, setCompletedPage] = useState(1);
-  const [show, setShow] = useState(false),
+  // Private courses can arrive before the workspace snapshot after creation.
+  const taskCourses = [
+    ...data.courses,
+    ...taskCatalog
+      .filter(
+        (c) =>
+          !data.courses.some(
+            (d) =>
+              d.id === c.courseId ||
+              c.aliases.some((a) => a.source === "legacy" && a.value === d.id),
+          ),
+      )
+      .map((c) => ({ id: c.courseId, name: c.name, code: c.code })),
+  ];
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [launch] = useState(() => (canWrite ? initialTask : undefined));
+  const [reviewId, setReviewId] = useState(
+    launch?.review ? launch.id : undefined,
+  );
+  useEffect(() => {
+    if (initialTask) onTaskConsumed?.();
+  }, [initialTask, onTaskConsumed]);
+  const [range, setRange] = useState("all");
+  const [undo, setUndo] = useState<Task | null>(null);
+  const [show, setShow] = useState(!!launch),
     [editing, setEditing] = useState<Task | null>(null),
-    [form, setForm] = useState<Form>(blank),
+    [form, setForm] = useState<Form>(() =>
+      launch
+        ? {
+            ...blank,
+            courseId: launch.courseId,
+            due: launch.review ? shiftDay(data.today, 1) : launch.due,
+          }
+        : blank,
+    ),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [success, setSuccess] = useState(""),
@@ -192,8 +235,8 @@ export function TasksView({
     requestsRef = useRef(new Set<AbortController>()),
     attempts = useRef(new Map<string, string>()),
     editorAttempt = useRef<{ fingerprint: string; opId: string } | null>(null),
-    editorId = useRef(""),
-    [initialForm, setInitialForm] = useState<Form>(blank);
+    editorId = useRef(launch ? "task-editor:global:new:" + launch.id : ""),
+    [initialForm, setInitialForm] = useState<Form>(form);
   useLayoutEffect(() => {
     liveRef.current = true;
     const requests = requestsRef.current;
@@ -341,17 +384,33 @@ export function TasksView({
     { key: "later", title: "之后安排", hint: "7 天以后截止" },
     { key: "undated", title: "无截止日期", hint: "未设置或日期待核对" },
   ];
-  const sorted = [...matchingTasks].sort((a, b) => {
-    const aDue = dueViews.get(a),
-      bDue = dueViews.get(b);
-    return aDue && bDue
-      ? aDue.sortKey.localeCompare(bDue.sortKey)
-      : aDue
-        ? -1
-        : bDue
-          ? 1
-          : 0;
-  });
+  const tomorrow = shiftDay(data.today, 1);
+  const inRange = (task: Task, key: string) => {
+    const day = dueViews.get(task)?.date;
+    if (key === "all") return true;
+    if (key === "undated") return !day;
+    if (!day) return false;
+    if (key === "late") return day < data.today;
+    if (key === "today") return day === data.today;
+    return day > data.today && day <= weekEndDate;
+  };
+  const activeRange =
+    mode === "list" && !showArchived && location.tshow === "open"
+      ? range
+      : "all";
+  const sorted = matchingTasks
+    .filter((t) => inRange(t, activeRange))
+    .sort((a, b) => {
+      const aDue = dueViews.get(a),
+        bDue = dueViews.get(b);
+      return aDue && bDue
+        ? aDue.sortKey.localeCompare(bDue.sortKey)
+        : aDue
+          ? -1
+          : bDue
+            ? 1
+            : 0;
+    });
   const openTasks = sorted.filter((t) => !t.completed),
     doneTasks = sorted.filter((t) => t.completed),
     tasks =
@@ -390,9 +449,11 @@ export function TasksView({
   useEffect(() => {
     if (location.tpage !== page) navigate({ tpage: page }, true, false);
   }, [location.tpage, page, navigate]);
-  function open(t: Task | null, discardChecked = false) {
+  function open(t: Task | null, discardChecked = false, due = data.today) {
     if (!canWrite || (!discardChecked && !mayDiscardEditor())) return;
     editorId.current = `task-editor:${course || "global"}:${t?.pageId || t?.id || "new"}:${crypto.randomUUID()}`;
+    setReviewId(undefined);
+    setUndo(null);
     setEditing(t);
     editorAttempt.current = null;
     const next = t
@@ -406,7 +467,7 @@ export function TasksView({
           type: t.type,
           optional: t.optional,
         }
-      : { ...blank, courseId: course || "" };
+      : { ...blank, due, courseId: course || filter || "" };
     setInitialForm(next);
     setForm(next);
     setAttempted(false);
@@ -520,7 +581,7 @@ export function TasksView({
       }
       const patch = sitePatchValues(
         rawPatch,
-        data.courses,
+        taskCourses,
         !editing,
         editing,
       ) as Record<string, unknown>;
@@ -544,6 +605,7 @@ export function TasksView({
         opId: editorAttempt.current!.opId,
       });
       setShow(false);
+      if (!editing) setRange("all");
       setAttempted(false);
       setUncertain(false);
       const changedLater = Object.entries(patch).some(
@@ -602,6 +664,7 @@ export function TasksView({
         ...request,
         opId: editorAttempt.current.opId,
       });
+      setUndo(null);
       setConfirmedTasks((previous) => {
         const id = taskRouteId(saved),
           prior = previous[id];
@@ -721,6 +784,13 @@ export function TasksView({
         ...request,
         opId: attempts.current.get(fingerprint)!,
       });
+      setUndo(
+        field === "completed" &&
+          saved.completed &&
+          saved.completed === request.patch[field]
+          ? saved
+          : null,
+      );
       setConfirmedTasks((previous) => {
         const id = taskRouteId(saved),
           prior = previous[id];
@@ -802,16 +872,62 @@ export function TasksView({
       </ActionControl>
     );
   }
+  const taskTitlePrefix = useId();
   function card(t: Task) {
+    const titleId = taskTitlePrefix + "-" + encodeURIComponent(taskRouteId(t));
     const pending = pendingTask?.id === taskRouteId(t);
     return (
       <article
         className="task-center-card"
+        data-archived={t.archived || undefined}
         key={taskRouteId(t)}
         data-completed={t.completed}
         aria-busy={pending}
       >
+        {!t.archived && (
+          <ActionControl
+            variant="ghost"
+            className="task-tick"
+            aria-describedby={titleId}
+            size="sm"
+            pending={pending && pendingTask?.field === "completed"}
+            pendingLabel={pendingTask?.value ? "标记完成中…" : "正在重新打开…"}
+            disabled={!canEdit(t) || busy}
+            title={
+              !canEdit(t) || busy
+                ? blockedReason(t, "edit")
+                : t.completed
+                  ? "重新打开"
+                  : "完成"
+            }
+            onClick={() => mutateTask(t, "completed")}
+          >
+            <svg
+              viewBox="0 0 28 28"
+              width="26"
+              height="26"
+              aria-hidden="true"
+              stroke="currentColor"
+              fill="none"
+            >
+              <circle cx="14" cy="14" r="10.8" strokeWidth="1.4" />
+              <path
+                d="m8 14 4 4 8-9"
+                pathLength="1"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <span className="sr-only">{t.completed ? "重新打开" : "完成"}</span>
+          </ActionControl>
+        )}
         <div className="task-card-main">
+          {mode === "board" && t === nextTask && (
+            <span className="board-next">
+              {dueViews.get(t) ? "最近截止" : "下一项"}
+            </span>
+          )}
           {canReadDetails && taskRouteId(t) ? (
             <a
               className="task-center-title"
@@ -834,10 +950,10 @@ export function TasksView({
                 }
               }}
             >
-              <strong>{t.title}</strong>
+              <strong id={titleId}>{t.title}</strong>
             </a>
           ) : (
-            <strong>{t.title}</strong>
+            <strong id={titleId}>{t.title}</strong>
           )}
           <div className="task-card-meta">
             <span
@@ -849,7 +965,7 @@ export function TasksView({
             >
               {dueLabel(t)}
             </span>
-            <span>{taskCourseLabel(t, data.courses)}</span>
+            <span>{taskCourseLabel(t, taskCourses)}</span>
             {t.archived && <span>已归档 · 可恢复</span>}
             {t.legacyPending && <span>历史请求未确认</span>}
             {t.syncStatus === "legacy-draft" && <span>草稿待保存</span>}
@@ -867,36 +983,16 @@ export function TasksView({
         </div>
         <div className="task-card-actions">
           {!t.archived && (
-            <>
-              <ActionControl
-                variant={t.completed ? "outline" : "default"}
-                size="sm"
-                pending={pending && pendingTask?.field === "completed"}
-                pendingLabel={
-                  pendingTask?.value ? "标记完成中…" : "正在重新打开…"
-                }
-                disabled={!canEdit(t) || busy}
-                title={
-                  !canEdit(t) || busy ? blockedReason(t, "edit") : undefined
-                }
-                onClick={() => mutateTask(t, "completed")}
-              >
-                <CheckCircle2 className="size-4" aria-hidden="true" />
-                {t.completed ? "重新打开" : "完成"}
-              </ActionControl>
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={!canEdit(t) || busy}
-                title={
-                  !canEdit(t) || busy ? blockedReason(t, "edit") : undefined
-                }
-                onClick={() => open(t)}
-              >
-                <Pencil className="size-4" aria-hidden="true" />
-                编辑
-              </Button>
-            </>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={!canEdit(t) || busy}
+              title={!canEdit(t) || busy ? blockedReason(t, "edit") : undefined}
+              onClick={() => open(t)}
+            >
+              <Pencil className="size-4" aria-hidden="true" />
+              编辑
+            </Button>
           )}
           {canReadDetails && taskRouteId(t) && (
             <Button
@@ -919,11 +1015,95 @@ export function TasksView({
   last.setUTCMonth(last.getUTCMonth() + 1, 0);
   const days = last.getUTCDate(),
     offset = (first.getUTCDay() + 6) % 7;
+  const filterTools = (
+    <>
+      <button
+        className="task-filter-disclosure"
+        type="button"
+        aria-expanded={filtersOpen}
+        onClick={() => setFiltersOpen(!filtersOpen)}
+      >
+        {filtersOpen ? "收起筛选" : "搜索与筛选"}
+        {showArchived
+          ? " · 已归档"
+          : q || filter || location.tshow !== "open"
+            ? " · 已筛选"
+            : ""}
+        <span aria-hidden="true">{filtersOpen ? "−" : "＋"}</span>
+      </button>
+      <div className="task-controls" data-expanded={filtersOpen}>
+        <div className="task-toolbar">
+          <label className="task-filter-search">
+            <span>搜索任务</span>
+            <input
+              type="search"
+              aria-label="任务搜索"
+              placeholder="按任务名称筛选…"
+              maxLength={100}
+              {...taskSearch}
+            />
+          </label>
+          {!course && (
+            <label className="task-filter-course">
+              <span>课程</span>
+              <select
+                aria-label="任务课程筛选"
+                value={filter}
+                onChange={(e) => change({ tcourse: e.target.value })}
+              >
+                <option value="">全部课程</option>
+                {taskCourses.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {taskCourseLabel({ course: c.id }, taskCourses)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <label className="task-filter-status">
+            <span>完成状态</span>
+            <select
+              aria-label="任务完成状态"
+              value={location.tshow}
+              onChange={(e) => change({ tshow: e.target.value })}
+            >
+              <option value="open">未完成</option>
+              <option value="done">已完成</option>
+              <option value="all">全部任务</option>
+            </select>
+          </label>
+          <div className="task-trash-toolbar">
+            <Button
+              variant="ghost"
+              aria-pressed={showArchived}
+              onClick={() => {
+                if (change({})) {
+                  setShowArchived(!showArchived);
+                  setCompletedPage(1);
+                }
+              }}
+            >
+              <Archive className="size-4" aria-hidden="true" />
+              {showArchived ? "返回任务" : `已归档（${archivedCount}）`}
+            </Button>
+          </div>
+        </div>
+        <p
+          className={mode === "board" ? "sr-only" : "task-result-count"}
+          role="status"
+        >
+          {tasks.length} 项匹配 ·{" "}
+          {matchingTasks.filter((t) => !t.completed).length} 项未完成 ·{" "}
+          {matchingTasks.filter((t) => t.completed).length} 项已完成
+        </p>
+      </div>
+    </>
+  );
   return (
-    <section className="tasks-view">
+    <section className="tasks-view" data-view={mode}>
       <div className="section-heading">
         <div className="tasks-heading-left">
-          {compact ? <h2>课程任务</h2> : <h1>任务中心</h1>}
+          {compact && <h2>课程任务</h2>}
           <div
             className="task-view-switch"
             role="group"
@@ -951,15 +1131,16 @@ export function TasksView({
         </div>
         <div className="task-card-actions">
           <ActionControl
-            variant="outline"
+            variant={mode === "board" ? "ghost" : "outline"}
             disabled={busy}
             pending={busy}
+            className="task-refresh"
             pendingLabel="正在刷新…"
             title={busy ? "正在保存或刷新，请稍候" : undefined}
             onClick={onChanged}
           >
             <RefreshCw className="size-4" aria-hidden="true" />
-            刷新任务
+            <span className="task-refresh-text">刷新任务</span>
           </ActionControl>
           <Button
             disabled={!canWrite || busy}
@@ -972,6 +1153,7 @@ export function TasksView({
             新增任务
           </Button>
         </div>
+        {mode === "board" && filterTools}
       </div>
       {!preview && !storageReady && (
         <p className="sync-warning">任务服务维护中，当前仅供浏览。</p>
@@ -998,8 +1180,89 @@ export function TasksView({
           {error}
         </p>
       )}
-      {success && <p role="status">{success}</p>}
-      {nextTask && (
+      {(success || (undo && taskError?.id === taskRouteId(undo))) && (
+        <div className="task-receipt" role="status">
+          {success && (
+            <>
+              <svg
+                className="receipt-mark"
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                width="19"
+                height="19"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path pathLength="1" d="m3 12 6 6L21 5" />
+              </svg>
+              <span>{success}</span>
+            </>
+          )}
+          {undo &&
+            canEdit(undo) &&
+            allMatchingTasks.some(
+              (t) =>
+                taskRouteId(t) === taskRouteId(undo) &&
+                t.version === undo.version,
+            ) && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => mutateTask(undo, "completed")}
+              >
+                撤销完成
+              </button>
+            )}
+          {success && (
+            <button
+              type="button"
+              aria-label="关闭保存提示"
+              className="dismiss-receipt"
+              onClick={() => {
+                setSuccess("");
+                setUndo(null);
+              }}
+            >
+              <X size={15} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      )}
+      {mode === "list" && !showArchived && location.tshow === "open" && (
+        <div className="task-periods" role="group" aria-label="按截止日期筛选">
+          {Object.entries({
+            all: "全部待办",
+            late: "往日逾期",
+            today: "今天",
+            week: "未来七天",
+            undated: "未定日期",
+          }).map(([key, text]) => (
+            <button
+              type="button"
+              aria-pressed={range === key}
+              key={key}
+              onClick={() => {
+                if (location.tpage === 1 || change({})) {
+                  setRange(key);
+                  setCompletedPage(1);
+                }
+              }}
+            >
+              {text}
+              <span>
+                {
+                  matchingTasks.filter((t) => !t.completed && inRange(t, key))
+                    .length
+                }
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+      {nextTask && mode === "calendar" && (
         <div className="task-next" aria-label="下一项任务">
           <div>
             <span className="task-next-label">
@@ -1038,71 +1301,12 @@ export function TasksView({
           </div>
         </div>
       )}
-      <div className="task-controls">
-        <div className="task-toolbar">
-          <label className="task-filter-search">
-            <span>搜索任务</span>
-            <input
-              type="search"
-              aria-label="任务搜索"
-              placeholder="按任务名称筛选…"
-              maxLength={100}
-              {...taskSearch}
-            />
-          </label>
-          {!course && (
-            <label className="task-filter-course">
-              <span>课程</span>
-              <select
-                aria-label="任务课程筛选"
-                value={filter}
-                onChange={(e) => change({ tcourse: e.target.value })}
-              >
-                <option value="">全部课程</option>
-                {data.courses.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {taskCourseLabel({ course: c.id }, data.courses)}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <label className="task-filter-status">
-            <span>完成状态</span>
-            <select
-              aria-label="任务完成状态"
-              value={location.tshow}
-              onChange={(e) => change({ tshow: e.target.value })}
-            >
-              <option value="open">未完成</option>
-              <option value="done">已完成</option>
-              <option value="all">全部任务</option>
-            </select>
-          </label>
-          <div className="task-trash-toolbar">
-            <Button
-              variant="ghost"
-              aria-pressed={showArchived}
-              onClick={() => {
-                if (change({})) {
-                  setShowArchived(!showArchived);
-                  setCompletedPage(1);
-                }
-              }}
-            >
-              <Archive className="size-4" aria-hidden="true" />
-              {showArchived ? "返回任务" : `已归档（${archivedCount}）`}
-            </Button>
-            {showArchived && (
-              <span>已归档任务可恢复，课件与练习记录保留。</span>
-            )}
-          </div>
-        </div>
-        <p className="task-result-count" role="status">
-          {tasks.length} 项匹配 · {openTasks.length} 项未完成 ·{" "}
-          {doneTasks.length} 项已完成
+      {mode !== "board" && filterTools}
+      {showArchived && (
+        <p className="task-archive-note">
+          已归档任务可恢复，课件与练习记录保留。
         </p>
-      </div>
+      )}
       {mode === "list" || mode === "board" ? (
         <>
           {location.tshow === "done" && mode === "list" ? (
@@ -1130,7 +1334,7 @@ export function TasksView({
                       <small>{group.hint}</small>
                     </div>
                     <div className="task-center-list">{items.map(card)}</div>
-                    {!items.length && (
+                    {mainTasks.length > 0 && !items.length && (
                       <p className="task-group-empty">
                         {total ? "任务在其他页" : "暂无任务"}
                       </p>
@@ -1206,7 +1410,20 @@ export function TasksView({
                   key={date}
                 >
                   <strong className="calendar-day-number">
-                    <span>{i + 1}</span>
+                    {canWrite ? (
+                      <button
+                        type="button"
+                        className="task-date-create"
+                        disabled={busy}
+                        aria-label={date + " 新增任务"}
+                        onClick={() => open(null, false, date)}
+                      >
+                        {i + 1}
+                        <span aria-hidden="true">＋</span>
+                      </button>
+                    ) : (
+                      <span>{i + 1}</span>
+                    )}
                     {isToday && <em className="calendar-today-pill">今天</em>}
                   </strong>
                   {monthTasks
@@ -1240,6 +1457,31 @@ export function TasksView({
             })}
           </div>
           <div className="task-agenda" aria-label="本月任务议程">
+            {canWrite && (
+              <div
+                className="agenda-dates"
+                aria-label="按日期新建任务"
+                role="group"
+              >
+                {Array.from({ length: days }, (_, i) => {
+                  const date = month + "-" + String(i + 1).padStart(2, "0");
+                  return (
+                    <button
+                      className="task-date-create"
+                      key={date}
+                      disabled={busy}
+                      type="button"
+                      aria-label={date + " 新增任务"}
+                      aria-current={date === data.today ? "date" : undefined}
+                      onClick={() => open(null, false, date)}
+                    >
+                      {i + 1}
+                      <span aria-hidden="true">＋</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             {[...new Set(paged.map((t) => dueViews.get(t)!.date))].map(
               (date) => (
                 <div className="task-agenda-day" key={date}>
@@ -1341,7 +1583,7 @@ export function TasksView({
                 : quickTask?.completed
                   ? "已完成"
                   : "未完成"}{" "}
-              · {quickTask ? taskCourseLabel(quickTask, data.courses) : ""}
+              · {quickTask ? taskCourseLabel(quickTask, taskCourses) : ""}
             </DialogDescription>
           </DialogHeader>
           {quickTask && (
@@ -1572,15 +1814,37 @@ export function TasksView({
           if (!v) closeEditor();
         }}
       >
-        <DialogContent className="task-editor">
+        <DialogContent
+          className="task-editor folio-editor"
+          onKeyDown={(event) => {
+            if (
+              event.key === "Enter" &&
+              (event.metaKey || event.ctrlKey) &&
+              !event.nativeEvent.isComposing &&
+              !busy
+            ) {
+              event.preventDefault();
+              void submit();
+            }
+          }}
+        >
           <DialogHeader>
-            <DialogTitle>{editing ? "编辑任务" : "新增任务"}</DialogTitle>
-            <DialogDescription>保存成功后在网站生效。</DialogDescription>
+            <DialogTitle>
+              {editing ? "编辑任务" : reviewId ? "给明天留一道题" : "新增任务"}
+            </DialogTitle>
+            <DialogDescription>
+              {reviewId
+                ? "写下想再回答的问题，保存为一项独立的复习待办。"
+                : "按北京时间安排。保存后可在任务列表中查看。"}
+            </DialogDescription>
           </DialogHeader>
           <fieldset disabled={busy || uncertain}>
-            <label>
-              名称
+            <label className="task-title-field">
+              要做什么
               <input
+                placeholder={
+                  reviewId ? "明天合上讲义，我想再试试……" : "写下具体的一件事"
+                }
                 aria-label="任务名称"
                 value={form.title}
                 maxLength={200}
@@ -1596,18 +1860,56 @@ export function TasksView({
               >
                 <option value="">无课程关联</option>
                 {form.courseId &&
-                  !data.courses.some((c) => c.id === form.courseId) && (
+                  !taskCourses.some((c) => c.id === form.courseId) && (
                     <option value={form.courseId}>
                       历史课程关联 · 原样保留
                     </option>
                   )}
-                {data.courses.map((c) => (
+                {taskCourses.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {taskCourseLabel({ course: c.id }, data.courses)}
+                    {taskCourseLabel({ course: c.id }, taskCourses)}
                   </option>
                 ))}
               </select>
             </label>
+            <div
+              className="deadline-shortcuts"
+              role="group"
+              aria-label="快速选择截止日期"
+            >
+              {[
+                [data.today, "今天"],
+                [tomorrow, "明天"],
+                [shiftDay(data.today, 7), "一周后"],
+                ["", "暂不安排"],
+              ].map(([day, label]) => (
+                <button
+                  type="button"
+                  key={label}
+                  aria-pressed={
+                    day
+                      ? form.dueKind !== "none" && form.due.slice(0, 10) === day
+                      : form.dueKind === "none"
+                  }
+                  onClick={() =>
+                    setForm({
+                      ...form,
+                      dueKind: !day
+                        ? "none"
+                        : form.dueKind === "time"
+                          ? "time"
+                          : "date",
+                      due:
+                        day && form.dueKind === "time"
+                          ? day + (form.due.slice(10) || "T18:00")
+                          : day,
+                    })
+                  }
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             {(["due", "start"] as const).map((k) => {
               const kind = k === "due" ? "dueKind" : "startKind";
               return (
@@ -1618,7 +1920,15 @@ export function TasksView({
                       aria-label={k === "due" ? "截止类型" : "开始类型"}
                       value={form[kind]}
                       onChange={(e) =>
-                        setForm({ ...form, [kind]: e.target.value })
+                        setForm({
+                          ...form,
+                          [kind]: e.target.value,
+                          [k]:
+                            e.target.value === "time" && !form[k].includes("T")
+                              ? (form[k] || data.today) +
+                                (k === "start" ? "T09:00" : "T18:00")
+                              : form[k],
+                        })
                       }
                     >
                       <option value="date">全天日期</option>
@@ -1672,10 +1982,20 @@ export function TasksView({
             </label>
           </fieldset>
           {error && <p role="alert">{error}</p>}
-          <Button disabled={busy} onClick={submit}>
-            <ControlIcon icon={attempted ? RefreshCw : Save} />
-            {busy ? "正在保存…" : attempted ? "重试保存" : "保存任务"}
-          </Button>
+          <div className="task-editor-footer">
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={busy}
+              onClick={closeEditor}
+            >
+              取消
+            </Button>
+            <Button disabled={busy} onClick={submit}>
+              <ControlIcon icon={attempted ? RefreshCw : Save} />
+              {busy ? "正在保存…" : attempted ? "重试保存" : "保存任务"}
+            </Button>
+          </div>
           {uncertain && <p>保存未成功，当前内容已保留，请点击重试。</p>}
         </DialogContent>
       </Dialog>
