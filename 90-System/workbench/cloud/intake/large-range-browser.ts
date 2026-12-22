@@ -256,7 +256,7 @@ export async function renderLargePdfPagesInBrowser(
     );
     const rendered: LargeRangePdfPageImage[] = [];
     try {
-      for (const pageNumber of pageNumbers) {
+      const renderPage = async (pageNumber: number) => {
         if (signal.aborted || expired)
           throw new IntakeError(
             "UNAVAILABLE",
@@ -361,8 +361,36 @@ export async function renderLargePdfPagesInBrowser(
           sha256: await bytesHash(bytes),
           mediaType: "image/jpeg",
         };
-        await onRendered?.(visual);
+        return visual;
+      };
+      let visual = await renderPage(pageNumbers[0]);
+      for (let index = 0; index < pageNumbers.length; index++) {
+        if (signal.aborted || expired)
+          throw new IntakeError(
+            "UNAVAILABLE",
+            503,
+            true,
+            timedOut ? "parser_timeout" : undefined,
+          );
+        // Keep at most one speculative render. Only the current page may
+        // write, and a later render failure must not race its checkpoint.
+        const [saved, following] = await Promise.allSettled([
+          onRendered?.(visual),
+          index + 1 < pageNumbers.length
+            ? renderPage(pageNumbers[index + 1])
+            : undefined,
+        ]);
+        if (saved.status === "rejected") throw saved.reason;
+        if (following.status === "rejected") throw following.reason;
+        if (signal.aborted || expired)
+          throw new IntakeError(
+            "UNAVAILABLE",
+            503,
+            true,
+            timedOut ? "parser_timeout" : undefined,
+          );
         rendered.push(visual);
+        if (following.value) visual = following.value;
       }
     } finally {
       await page

@@ -142,6 +142,7 @@ import type {
 import { rangeReadPoolActive, withRangeReadPool } from "./range-read-pool";
 import {
   createVisualBatchState,
+  completedVisualBatches,
   resolveVisualBatch,
   advanceVisualBatch,
   verifyVisualBatchState,
@@ -5403,17 +5404,17 @@ export class IntakeService implements IntakePort {
       }
       const pages = current.pages.map((page) => ({ ...page }));
       const drafts = [];
-      for (
-        let index = 0;
-        index < current.visualBatches!.batches.length;
-        index++
-      ) {
-        const batch = await resolveVisualBatch(
-          current.visualBatches!,
-          current.byteLength,
-          index,
-          true,
-        );
+      const completed = await completedVisualBatches(
+        current.visualBatches!,
+        current.byteLength,
+      );
+      // This path can only read already completed captures. Keep the
+      // provider send loop above serial. Drain each bounded group, then
+      // consume in document order even when reads finish out of order.
+      const restore = async (
+        batch: (typeof completed)[number],
+        index: number,
+      ) => {
         const context = inputFor(index, batch.operationId);
         const captured = await this.withTimeout(
           recoverReviewedIntakeCapture(this.options.provider, context),
@@ -5422,16 +5423,29 @@ export class IntakeService implements IntakePort {
         if ((await requestHash(captured)) !== batch.outputHash)
           throw new IntakeError("UNAVAILABLE", 503);
         const checked = await validateVisualDraft(captured, context);
-        if (
-          context.extractedPages.some((page) => page.text.trim()) ||
-          checked.visualPages.some((page) => page.text.trim())
-        )
-          drafts.push(checked.draft);
-        for (const recognized of checked.visualPages) {
-          const position = recognized.page - 1;
-          if (!pages[position] || pages[position].page !== recognized.page)
-            throw new IntakeError("UNAVAILABLE", 503);
-          if (!pages[position].text.trim()) pages[position] = recognized;
+        return { context, checked };
+      };
+      const groupSize = 3;
+      for (let start = 0; start < completed.length; start += groupSize) {
+        const restored = await Promise.allSettled(
+          completed
+            .slice(start, start + groupSize)
+            .map((batch, offset) => restore(batch, start + offset)),
+        );
+        for (const result of restored) {
+          if (result.status === "rejected") throw result.reason;
+          const { context, checked } = result.value;
+          if (
+            context.extractedPages.some((page) => page.text.trim()) ||
+            checked.visualPages.some((page) => page.text.trim())
+          )
+            drafts.push(checked.draft);
+          for (const recognized of checked.visualPages) {
+            const position = recognized.page - 1;
+            if (!pages[position] || pages[position].page !== recognized.page)
+              throw new IntakeError("UNAVAILABLE", 503);
+            if (!pages[position].text.trim()) pages[position] = recognized;
+          }
         }
       }
       if (

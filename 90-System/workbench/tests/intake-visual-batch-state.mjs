@@ -21,6 +21,7 @@ await build({
 });
 const {
   createVisualBatchState,
+  completedVisualBatches,
   verifyVisualBatchState,
   resolveVisualBatch,
   advanceVisualBatch,
@@ -158,4 +159,31 @@ test("only a proven unsent visual child can be replaced without changing complet
   assert.notEqual(retried.batches[1].operationId, previous);
   assert.equal(retried.batches[1].state, "pending");
   assert.equal(await verifyVisualBatchState(retried, 1000), true);
+});
+
+test("104-page assembly requires a complete, bound snapshot and isolates later edits", async () => {
+  const plan = await createVisualBatchState({
+    ...input(),
+    images: Array.from({ length: 104 }, (_, i) => ({
+      ...images[0],
+      page: i + 1,
+    })),
+  });
+  for (const batch of plan.batches) {
+    batch.state = "complete";
+    batch.outputHash = "a".repeat(64);
+  }
+  for (const state of ["pending", "not_sent", "unknown"]) {
+    const partial = structuredClone(plan);
+    partial.batches.at(-1).state = state;
+    delete partial.batches.at(-1).outputHash;
+    await assert.rejects(completedVisualBatches(partial, 1000));
+  }
+  await assert.rejects(completedVisualBatches(plan, 999));
+  const reading = completedVisualBatches(plan, 1000);
+  plan.batches[24].images[0].page = 999;
+  const snapshot = await reading;
+  assert.equal(snapshot.length, 52);
+  assert.equal(snapshot[24].images[0].page, 49);
+  await assert.rejects(completedVisualBatches(plan, 1000));
 });

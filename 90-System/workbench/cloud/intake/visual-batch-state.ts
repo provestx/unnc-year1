@@ -207,6 +207,22 @@ export async function resolveVisualBatch(
   return structuredClone(state.batches[index]);
 }
 
+// Final assembly is read-only. Validate a private snapshot once instead of
+// rebuilding the entire manifest for every completed pair of pages. Capture
+// recovery and output-hash validation still run separately for every child.
+export async function completedVisualBatches(
+  state: VisualBatchState,
+  originalByteLength: number,
+) {
+  const snapshot = structuredClone(state);
+  if (
+    !(await verifyVisualBatchState(snapshot, originalByteLength)) ||
+    snapshot.batches.some((batch) => batch.state !== "complete")
+  )
+    reject();
+  return snapshot.batches;
+}
+
 // Only a validated, bound capture may be marked complete. An uncertain send
 // stays unknown and may only be revisited through capture-only recovery.
 export async function advanceVisualBatch(

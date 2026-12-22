@@ -260,3 +260,76 @@ test(
     }
   },
 );
+
+test("scan renders one page ahead, but never commits beyond a failed checkpoint", async () => {
+  const { renderLargePdfPagesInBrowser } = await largeRangeApi();
+  const jpeg = createCanvas(16, 16).toBuffer("image/jpeg");
+  const hash = createHash("sha256").update(jpeg).digest("hex");
+  for (const failure of ["none", "save", "render", "cancel"]) {
+    const events = [];
+    const controller = new AbortController();
+    const page = {
+      async goto() {},
+      async evaluate(_fn, n) {
+        if (typeof n !== "number") return 3;
+        events.push("render" + n);
+        if (n === 2 && failure === "render") throw Error("render");
+        if (n === 2 && failure === "cancel") controller.abort();
+        return jpeg.toString("base64");
+      },
+    };
+    const work = renderLargePdfPagesInBrowser(
+      {
+        async newContext() {
+          return {
+            async route() {},
+            async newPage() {
+              return page;
+            },
+            async close() {},
+          };
+        },
+      },
+      { byteLength: 1000, serverSha256: hash },
+      {
+        pdfModule: jpeg,
+        pdfWorker: jpeg,
+        pdfModuleSha256: hash,
+        pdfWorkerSha256: hash,
+      },
+      [1, 2, 3],
+      controller.signal,
+      async ({ page: n }) => {
+        events.push("save" + n);
+        await new Promise((resolve) => setImmediate(resolve));
+        if (failure === "save") throw Error("write");
+        events.push("done" + n);
+      },
+    );
+    if (failure === "none") {
+      assert.deepEqual(
+        (await work).map((x) => x.page),
+        [1, 2, 3],
+      );
+      assert.deepEqual(events, [
+        "render1",
+        "save1",
+        "render2",
+        "done1",
+        "save2",
+        "render3",
+        "done2",
+        "save3",
+        "done3",
+      ]);
+    } else {
+      await assert.rejects(work);
+      assert.deepEqual(events, [
+        "render1",
+        "save1",
+        "render2",
+        ...(failure === "save" ? [] : ["done1"]),
+      ]);
+    }
+  }
+});
