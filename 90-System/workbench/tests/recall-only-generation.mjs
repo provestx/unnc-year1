@@ -67,7 +67,7 @@ test("recall-only uses its trusted prompt and strict minimal output with bounded
       respond: async (body) => {
         calls++;
         const wire = JSON.parse(body);
-        assert.equal(wire.max_tokens, 4096);
+        assert.equal(wire.max_tokens, 7000);
         assert.deepEqual(wire.thinking, { type: "enabled" });
         assert.equal(wire.reasoning_effort, "low");
         assert.match(
