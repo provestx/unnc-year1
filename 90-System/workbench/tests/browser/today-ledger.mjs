@@ -55,7 +55,11 @@ try {
     assert.equal(res.status(), 200, await res.text());
   }
   await page.reload();
-  await ledger.waitFor();
+  // The device snapshot can render before the newly saved tasks arrive.
+  await ledger
+    .locator("summary")
+    .filter({ hasText: /今天 2 · 待补 1/ })
+    .waitFor();
   assert.match(await ledger.locator("summary").innerText(), /今天 2 · 待补 1/);
   for (const width of [390, 320, 1366]) {
     await page.setViewportSize({ width, height: width === 1366 ? 900 : 844 });
