@@ -2,7 +2,7 @@ export type PageOcrAssets = ReadonlyMap<string, Uint8Array>;
 
 // Executed in the isolated PDF browser. Keep this function self-contained.
 // Engine and language data are supplied only by the verified route handler.
-export async function initPageOcr() {
+export async function initPageOcr(sizes: Record<string, number>) {
   type Api = {
     Init(path: string, languages: string, mode: number): number;
     SetPageSegMode(mode: number): void;
@@ -28,11 +28,20 @@ export async function initPageOcr() {
     readScan(canvas: HTMLCanvasElement): string;
   };
   const load = async (path: string) => {
-    const res = await fetch(path);
-    if (!res.ok || !res.body) throw Error();
-    if (path === "/core.bin") return res.arrayBuffer();
+    const size = sizes[path];
+    if (!Number.isSafeInteger(size) || size < 1 || size > 4 * 1024 * 1024) throw Error();
+    const data = new Uint8Array(size);
+    const length = 512 * 1024;
+    for (let start = 0; start < size; start += length) {
+      const res = await fetch(path + "?part=" + start / length);
+      if (!res.ok) throw Error();
+      const part = new Uint8Array(await res.arrayBuffer());
+      if (part.length !== Math.min(length, size - start)) throw Error();
+      data.set(part, start);
+    }
+    if (path === "/core.bin") return data.buffer;
     return new Response(
-      res.body.pipeThrough(new DecompressionStream("gzip")),
+      new Blob([data]).stream().pipeThrough(new DecompressionStream("gzip")),
     ).arrayBuffer();
   };
   const [wasmBinary, chi, eng] = await Promise.all([
