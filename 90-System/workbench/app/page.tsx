@@ -941,6 +941,7 @@ function WorkbenchContent() {
   useEffect(() => {
     const pageTitleMap: Record<string, string> = {
       today: "今天",
+      study: "自习",
       tasks: "任务中心",
       courses: "课程与资料",
       processing: "处理队列",
@@ -2708,17 +2709,7 @@ function WorkbenchContent() {
                 className="workbench-nav-toggle"
                 aria-label="打开导航"
               />
-              <span className="workbench-mobile-title">
-                {view === "practice"
-                  ? practiceMode === "drill"
-                    ? "精细追问"
-                    : "回忆练习"
-                  : view === "report"
-                    ? "批改报告"
-                    : [...nav, ...secondaryPages, adminPage].find(
-                        (item) => item.id === view,
-                      )?.label || "UNNCStudy"}
-              </span>
+              <span className="workbench-mobile-title">UNNCStudy</span>
             </header>
             <nav className="studio-topbar" aria-label="书桌主导航">
               <div className="studio-topbar-inner">
@@ -2954,7 +2945,7 @@ function WorkbenchContent() {
                     <div
                       className={`page-heading${view === "today" ? " today-heading" : ""}`}
                       hidden={
-                        view === "tasks" ||
+                        (view === "tasks" && Boolean(location.troute)) ||
                         view === "report" ||
                         (view === "courses" && Boolean(location.course)) ||
                         (view === "monitor" &&
@@ -3127,10 +3118,10 @@ function WorkbenchContent() {
                             onResume={openNativePractice}
                             onReport={openGradingReport}
                             onHistory={openHistory}
-                            onCourses={() => navigate({ view: "courses" })}
+                            onCourses={() => navigateRoot("courses")}
                           />
                         ) : (
-                          <Button onClick={() => navigate({ view: "courses" })}>
+                          <Button onClick={() => navigateRoot("courses")}>
                             查看课程资料
                           </Button>
                         )}
@@ -3139,15 +3130,14 @@ function WorkbenchContent() {
                         <h2>翻开讲义</h2>
                         <button
                           type="button"
-                          onClick={() => navigate({ view: "courses" })}
+                          onClick={() => navigateRoot("courses")}
                         >
                           课程与资料 <BookOpen size={17} />
                         </button>
                         <button
                           type="button"
-                          onClick={() =>
-                            navigate({ view: "practice", mode: "recall" })
-                          }
+                          disabled={isAccountPreview && !learningOpen}
+                          onClick={() => navigateRoot("practice", "recall")}
                         >
                           选择练习课件 <Lightbulb size={17} />
                         </button>

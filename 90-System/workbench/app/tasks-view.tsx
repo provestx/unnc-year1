@@ -923,7 +923,7 @@ export function TasksView({
     <section className="tasks-view">
       <div className="section-heading">
         <div className="tasks-heading-left">
-          {compact ? <h2>课程任务</h2> : <h1>任务中心</h1>}
+          {compact && <h2>课程任务</h2>}
           <div
             className="task-view-switch"
             role="group"

@@ -510,6 +510,9 @@ function WorkspaceSession({
       : matchingPracticeMaterials,
     practiceMode === "drill" ? "drill" : "recall",
   );
+  const practiceDraw = rankedPracticeMaterials.filter(
+    (item) => item.sourceReady !== "none",
+  );
   const preferredMaterial = preferredPracticeMaterial(
     matchingPracticeMaterials,
     practiceMode === "drill" ? "drill" : "recall",
@@ -1607,6 +1610,25 @@ function WorkspaceSession({
                 </select>
               </label>
               {practiceSearchPicker}
+              {practiceDraw.length > 1 && onPractice && !previewVersion && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={() => {
+                    const selected =
+                      practiceDraw[
+                        Math.floor(Math.random() * practiceDraw.length)
+                      ];
+                    onPractice(
+                      undefined,
+                      practiceMode,
+                      selected.materialVersionId,
+                    );
+                  }}
+                >
+                  从当前结果随机选一份课件
+                </Button>
+              )}
               {searchTerms.length > 0 &&
                 matchingPracticeMaterials.length === 0 && (
                   <p className="practice-picker-empty" role="status">

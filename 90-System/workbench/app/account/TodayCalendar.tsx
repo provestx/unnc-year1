@@ -264,7 +264,7 @@ export function TodayCalendar({
     initialView?.followToday ?? !initialView?.selected,
   );
   const [mobileMonth, setMobileMonth] = useState(false);
-  const [desktopWeek, setDesktopWeek] = useState(false);
+  const [desktopWeek, setDesktopWeek] = useState(true);
   const setSelected = (day: string, follow = false) => {
     setSelectedState(day);
     setFollowToday(follow);

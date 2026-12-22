@@ -1329,6 +1329,7 @@ function BoundPrivateLearningPanel({
       .slice(0, 3)
       .map((entry) => entry.sessionId),
   );
+  const [journalSearch, setJournalSearch] = useState("");
   const visibleHistory =
     presentation === "practice"
       ? scopedHistory.filter(
@@ -1506,6 +1507,16 @@ function BoundPrivateLearningPanel({
       />
     );
   }
+  const foundHistory =
+    historyOnly && journalSearch.trim()
+      ? visibleHistory.filter(
+          (entry) =>
+            (entry.summary?.materialTitle ?? "已保存的练习")
+              .toLocaleLowerCase()
+              .includes(journalSearch.trim().toLocaleLowerCase()) ||
+            needsArchiveRecovery(entry),
+        )
+      : visibleHistory;
   const HistoryContainer = historyOnly ? "section" : "details";
   // The parent preparation card owns source loading/empty/failure states.
   // Keep this component mounted so pending work and remembered answers survive.
@@ -2022,13 +2033,26 @@ function BoundPrivateLearningPanel({
         {historyState === "idle" && visibleHistory.length === 0 && (
           <p>练习列表尚未读取完整，可刷新查看已保存记录。</p>
         )}
+        {historyOnly && visibleHistory.length > 0 && (
+          <input
+            type="search"
+            className="folio-search"
+            placeholder="在已加载的记录中查找课件"
+            aria-label="在已加载的记录中查找课件"
+            value={journalSearch}
+            onChange={(e) => setJournalSearch(e.target.value)}
+          />
+        )}
+        {visibleHistory.length > 0 && !foundHistory.length && (
+          <p role="status">已加载的记录中没有匹配项。</p>
+        )}
         {visibleHistory.length === 0 ? (
           historyState === "ready" ? (
             <p className="learning-history-empty">暂无练习记录。</p>
           ) : null
         ) : (
           <ul>
-            {visibleHistory.map((entry) => (
+            {foundHistory.map((entry) => (
               <li key={entry.sessionId} className="learning-history-card">
                 <div className="learning-history-card-heading">
                   <h5
@@ -2252,6 +2276,23 @@ function BoundPrivateLearningPanel({
               ) : (
                 session.answers.map((saved, index) => (
                   <article key={saved.answerId}>
+                    {session.answers
+                      .slice(0, index)
+                      .some(
+                        (previous) => previous.questionId === saved.questionId,
+                      ) && (
+                      <details className="older-answers">
+                        <summary>对照同题的旧回答</summary>
+                        {session.answers.slice(0, index).map((previous, j) =>
+                          previous.questionId === saved.questionId ? (
+                            <blockquote key={previous.answerId}>
+                              <small>第 {j + 1} 次保存</small>
+                              <StudyText>{previous.text}</StudyText>
+                            </blockquote>
+                          ) : null,
+                        )}
+                      </details>
+                    )}
                     <h4>
                       第 {index + 1} 次保存 ·{" "}
                       {session.source.questions.findIndex(
