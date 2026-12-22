@@ -3146,4 +3146,47 @@ test("derived image budget SQL avoids correlated artifact scans and uses 0023 co
     ),
     `expected covering index material_artifacts_owner_ref_state, got: ${planWithIndex.join(" | ")}`,
   );
+  // Verify CAS guard does not push artifact EXISTS before LEFT JOIN next_charged.
+  const casMatch = repoSrc.match(
+    /const retainedDerivedManifestSql = `([\s\S]*?)`;/,
+  );
+  assert.ok(casMatch);
+  const casSql = `UPDATE material_intakes SET state=?,revision=?,attempt=?,retention_until=?,payload=? WHERE intake_id=? AND owner_id=? AND revision=? AND attempt=? AND state=? AND COALESCE(json_extract(payload,'$.autoProcess'),'null')=? AND ${casMatch[1]}`;
+  const casPlan = (
+    await f.DB.prepare(`EXPLAIN QUERY PLAN ${casSql}`)
+      .bind(
+        "parsing",
+        "r2",
+        1,
+        LIVE,
+        "{}",
+        activeIntakeId,
+        ALICE,
+        "r1",
+        1,
+        "parsing",
+        "null",
+        "{}",
+        "{}",
+        ALICE,
+        ALICE,
+        "{}",
+        "{}",
+      )
+      .all()
+  ).results.map((r) => r.detail);
+  const joinIdx = casPlan.findIndex(
+    (line) => line.includes("next_charged") && line.includes("LEFT-JOIN"),
+  );
+  const artifactIdx = casPlan.findIndex((line) =>
+    line.includes("material_artifacts_owner_ref_state"),
+  );
+  assert.ok(
+    joinIdx >= 0,
+    `expected LEFT-JOIN on next_charged: ${casPlan.join(" | ")}`,
+  );
+  assert.ok(
+    artifactIdx > joinIdx,
+    `expected artifact lookup after LEFT-JOIN next_charged, got: ${casPlan.join(" | ")}`,
+  );
 });
