@@ -243,6 +243,25 @@ export function parseIntakeModelJson(raw: string): Record<string, unknown> {
   );
 }
 
+// Only for signed v3 OCR requests. Preserve literal quotes, newlines and
+// backslashes. validateVisualDraft checks exact page count, numbers and safety.
+export function parsePlainScan(raw: string) {
+  insist(new TextEncoder().encode(raw).byteLength <= INTAKE_MODEL_JSON_MAX_BYTES, "json_size");
+  const pages: { page: number; unit: "page"; text: string }[] = [];
+  let start = 0;
+  for (const match of raw.matchAll(/^[ \t]*\[PAGE[ \t]+([1-9]\d*)\][ \t]*$/gim)) {
+    const text = raw.slice(start, match.index).trim();
+    if (pages.length) pages[pages.length - 1].text = text;
+    else insist(!text, "visual_pages");
+    insist(pages.length < 8, "visual_pages");
+    pages.push({ page: Number(match[1]), unit: "page", text: "" });
+    start = match.index + match[0].length;
+  }
+  insist(pages.length > 0, "visual_pages");
+  pages[pages.length - 1].text = raw.slice(start).trim();
+  return { visualPages: pages };
+}
+
 export function parseScanBatchJson(raw: string): Record<string, unknown> {
   const conflicts = new Set<string>();
   const output = scanJson(

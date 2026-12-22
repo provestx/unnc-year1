@@ -16,6 +16,7 @@ import {
   parseStrictModelJson,
   parseIntakeModelJson,
   parseScanBatchJson,
+  parsePlainScan,
   parseGradeModelJson,
   modelResponseContent,
   GRADE_MODEL_JSON_MAX_BYTES,
@@ -698,7 +699,7 @@ function executor(
               value,
               model,
               state.purpose === "intake_draft" ? 48_000 + 64_000 : 48_000,
-              state.purpose === "intake_draft",
+              state.purpose === "intake_draft" && !state.plainScan,
             );
       const usageOf = (value: Record<string, unknown>) => {
         if (!isOpenAI) return reportedModelUsage(value);
@@ -801,6 +802,8 @@ function executor(
             return uncertain();
         });
       const parseContent = (content: string) => {
+        if (state.purpose === "intake_draft" && state.plainScan)
+          return parsePlainScan(content);
         if (state.purpose === "intake_draft")
           return options.isScanBatch?.(request)
             ? parseScanBatchJson(content)

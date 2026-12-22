@@ -16,6 +16,8 @@ import {
   INTAKE_NO_EXERCISES_SYSTEM_PROMPT,
   INTAKE_NO_EXERCISES_VISUAL_TEMPLATE_ID,
   INTAKE_NO_EXERCISES_VISUAL_SYSTEM_PROMPT,
+  SCAN_PLAIN_ID,
+  SCAN_PLAIN_PROMPT,
   SCAN_TEXT_TEMPLATE_ID,
   SCAN_TEXT_PROMPT,
   SCAN_TEXT_LEGACY_ID,
@@ -133,6 +135,7 @@ export type RequestState = {
   attemptId: string;
   resource: { kind: "intake" | "learning_session"; id: string };
   purpose: ModelPurpose;
+  plainScan?: true;
   body: string;
   prepared: PreparedModelRequest;
 };
@@ -434,7 +437,10 @@ export async function createConfiguredModelEvidenceRoot(
         map.size === 4 ||
         ((map.size === 5 || map.size === 7 || map.size === 9 ||
           ((map.size === 10 ||
-            (map.size === 11 &&
+            ((map.size === 11 ||
+              (map.size === 12 &&
+                map.get(SCAN_PLAIN_ID)?.purpose === "intake_draft" &&
+                map.get(SCAN_PLAIN_ID)?.text === SCAN_PLAIN_PROMPT)) &&
               map.get(SCAN_TEXT_LEGACY_ID)?.purpose === "intake_draft" &&
               map.get(SCAN_TEXT_LEGACY_ID)?.text === SCAN_TEXT_LEGACY_PROMPT)) &&
             map.get(SCAN_TEXT_TEMPLATE_ID)?.purpose === "intake_draft" &&
@@ -775,7 +781,7 @@ function modelBody(
               : "intake_recognition"
             : purpose,
         )),
-    response_format: structuredRecallPairs
+    response_format: template.id === SCAN_PLAIN_ID ? undefined : structuredRecallPairs
       ? structuredRecallFormat(structuredRecallPairs)
       : { type: "json_object" },
     ...(isOpenAI
@@ -811,6 +817,7 @@ export function previewTextModelBody(
   if (
     !template ||
     template.purpose !== input.purpose ||
+    template.id === SCAN_PLAIN_ID ||
     !state.evidence.purposes.includes(input.purpose) ||
     !Number.isSafeInteger(input.maxOutputTokens) ||
     input.maxOutputTokens < 1 ||
@@ -903,6 +910,9 @@ export async function prepareModelRequest(
   if (
     !template ||
     template.purpose !== input.purpose ||
+    (template.id === SCAN_PLAIN_ID &&
+      (input.source.kind !== "images" || input.purpose !== "intake_draft" ||
+        template.text !== SCAN_PLAIN_PROMPT)) ||
     !state.evidence.purposes.includes(input.purpose) ||
     !Number.isSafeInteger(input.maxOutputTokens) ||
     input.maxOutputTokens < 1 ||
@@ -1102,6 +1112,7 @@ export async function prepareModelRequest(
       attemptId: input.attemptId,
       resource: Object.freeze({ ...input.resource }),
       purpose: input.purpose,
+      ...(template!.id === SCAN_PLAIN_ID ? { plainScan: true as const } : {}),
       body,
       prepared,
     }),

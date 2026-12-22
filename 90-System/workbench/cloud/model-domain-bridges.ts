@@ -126,6 +126,7 @@ export type ModelDomainBridgeOptions = {
     intakeRecall?: string;
     intakeLegacy?: string;
     intakeVisual?: string;
+    scanPlain?: string;
     scanText?: string;
     scanTextLegacy?: string;
     intakeNoExercisesVisual?: string;
@@ -758,9 +759,21 @@ function bridge(
                 }),
               }
             : undefined;
-        const templateIds = [scanTemplate ?? templateId];
+        const plainTemplate = scanSource && options.templates.scanPlain;
+        const plainSource = plainTemplate && scanSource
+          ? {
+              ...scanSource,
+              text: bounded({
+                domain: "unnc-scan-transcription-v3",
+                inputHash: await requestHash(sourceText),
+                markers: input.extractedPages.map(({ page }) => `[PAGE ${page}]`),
+              }),
+            }
+          : undefined;
+        const templateIds = [plainTemplate ?? scanTemplate ?? templateId];
         if (previous !== null) {
           if (scanTemplate) {
+            if (plainTemplate) templateIds.push(scanTemplate);
             if (options.templates.scanTextLegacy)
               templateIds.push(options.templates.scanTextLegacy);
             templateIds.push(templateId);
@@ -778,6 +791,7 @@ function bridge(
         let transcription = false;
         for (const candidateTemplate of templateIds) {
           transcription = !!scanSource && (
+            candidateTemplate === plainTemplate ||
             candidateTemplate === scanTemplate ||
             candidateTemplate === options.templates.scanTextLegacy
           );
@@ -790,7 +804,9 @@ function bridge(
                 options.authority,
                 {
                   ...requestInput,
-                  source: transcription ? scanSource! : requestInput.source,
+                  source: candidateTemplate === plainTemplate && plainSource
+                    ? plainSource
+                    : transcription ? scanSource! : requestInput.source,
                   templateId: candidateTemplate,
                   ...(legacyReasoning
                     ? { legacyRecallReasoning: true as const }
