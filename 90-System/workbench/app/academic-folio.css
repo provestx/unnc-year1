@@ -535,6 +535,7 @@
     background-size: min(48%, 220px) auto;
   }
   #workbench-main .folio-mast .page-heading:not([hidden]) {
+    flex-direction: row;
     gap: 6px;
   }
   #workbench-main .folio-mast h1 {
@@ -550,7 +551,7 @@
     justify-content: space-between;
   }
   #workbench-main[data-section="today"] .folio-mast {
-    background-size: min(33%, 210px) auto;
+    background-size: clamp(0px, calc(100% - 240px), 210px) auto;
   }
   #workbench-main .today-heading .calendar-check-indicator:not([aria-label]) {
     display: none;
@@ -1136,5 +1137,25 @@
   }
   .agenda-dates button span {
     font-size: 11px;
+  }
+}
+
+@media (max-width: 374px) {
+  #workbench-main .task-view-switch button svg {
+    display: none;
+  }
+  #workbench-main .task-view-switch button {
+    min-width: 40px;
+    padding-inline: 3px;
+  }
+  #workbench-main .tasks-view > .section-heading > .task-card-actions button {
+    padding-inline: 6px;
+  }
+  #workbench-main[data-section="today"] .folio-mast {
+    background-image: none;
+  }
+  #workbench-main .folio-mast .page-heading.today-heading:not([hidden]) {
+    width: 100%;
+    justify-content: space-between;
   }
 }
