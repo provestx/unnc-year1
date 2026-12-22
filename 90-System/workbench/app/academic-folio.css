@@ -28,11 +28,11 @@
 .academic-folio .studio-topbar-inner,
 .academic-folio #workbench-main {
   width: min(1180px, 100%);
-  margin: auto;
+  margin: 0 auto;
   padding-inline: clamp(18px, 3vw, 32px);
 }
 .academic-folio .studio-topbar-inner {
-  min-height: 68px;
+  min-height: 56px;
   gap: 8px;
 }
 .academic-folio .workbench-brand-name {
@@ -85,11 +85,11 @@
   padding-bottom: 60px;
 }
 #workbench-main .folio-mast {
-  margin-bottom: 22px;
-  background: url("./ningbo-tower.svg?inline") right bottom / min(66%, 720px)
-    auto no-repeat;
+  margin-bottom: 6px;
+  background: url("./ningbo-tower.svg?inline") right bottom / auto 62px
+    no-repeat;
   border-bottom: 3px double #768393;
-  min-height: clamp(110px, 12vw, 158px);
+  min-height: 68px;
   display: flex;
   align-items: center;
 }
@@ -98,17 +98,17 @@
 }
 #workbench-main .folio-mast .page-heading:not([hidden]) {
   background: none;
-  padding: 12px 0;
+  padding: 6px 0;
   margin: 0;
   display: flex;
   align-items: center;
-  gap: 24px;
+  gap: 12px;
   flex-wrap: wrap;
   border: 0;
   width: fit-content;
 }
 #workbench-main .folio-mast h1 {
-  font: 700 clamp(29px, 3vw, 40px)/1.4 var(--font-editorial-serif);
+  font: 700 26px/1.4 var(--font-editorial-serif);
   letter-spacing: 0.04em;
   color: var(--atelier-ink);
   text-wrap: balance;
@@ -373,7 +373,31 @@
   border-left: 2px solid var(--rubric);
   padding: 8px 16px;
 }
-#workbench-main :is(.task-toolbar, .task-controls, .learning-history-toolbar) {
+#workbench-main .tasks-view > .section-heading {
+  margin: 0;
+  gap: 4px;
+  padding: 3px 0;
+  flex-direction: row;
+  align-items: center;
+}
+#workbench-main .tasks-view :is(.task-controls, .task-toolbar) {
+  margin: 0;
+  padding: 4px 0;
+  border: 0;
+}
+#workbench-main .task-result-count {
+  margin: 4px 0;
+}
+@media (min-width: 769px) {
+  #workbench-main .task-toolbar label > span {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+}
+#workbench-main .learning-history-toolbar {
   border-bottom: 1px solid var(--atelier-rule);
   padding-block: 12px;
 }
@@ -507,18 +531,29 @@
     padding-bottom: calc(96px + env(safe-area-inset-bottom));
   }
   #workbench-main .folio-mast {
-    min-height: 92px;
-    margin-bottom: 12px;
-    background-size: 76% auto;
-    background-position: 145% bottom;
+    min-height: 52px;
+    background-size: min(48%, 220px) auto;
   }
   #workbench-main .folio-mast .page-heading:not([hidden]) {
-    gap: 8px;
-    flex-direction: column;
-    align-items: flex-start;
+    gap: 6px;
   }
   #workbench-main .folio-mast h1 {
-    font-size: 24px;
+    font-size: 21px;
+  }
+  #workbench-main[data-section="practice"] .folio-mast {
+    background-image: none;
+  }
+  #workbench-main[data-section="practice"]
+    .folio-mast
+    .page-heading:not([hidden]) {
+    width: 100%;
+    justify-content: space-between;
+  }
+  #workbench-main[data-section="today"] .folio-mast {
+    background-size: min(33%, 210px) auto;
+  }
+  #workbench-main .today-heading .calendar-check-indicator:not([aria-label]) {
+    display: none;
   }
   #workbench-main .today-date-stamp {
     font-size: 12px;
@@ -574,7 +609,7 @@
   border: 0;
   justify-content: flex-end;
   padding: 0;
-  margin: 0 0 14px;
+  margin: 0;
   gap: 5px;
 }
 #workbench-main .first-practice-guide-idle button {
@@ -731,12 +766,6 @@
   #workbench-main .calendar-month-heading {
     padding: 0;
   }
-  #workbench-main .folio-mast {
-    background-position: 132% bottom;
-  }
-  #workbench-main .folio-mast .page-heading:not([hidden]) {
-    padding-block: 8px;
-  }
   #workbench-main .folio-mast .page-heading .home-upload-actions {
     justify-content: flex-start;
   }
@@ -826,10 +855,6 @@
   justify-content: flex-start;
 }
 @media (max-width: 768px) {
-  #workbench-main .folio-mast {
-    background-size: 70% auto;
-    background-position: 130% bottom;
-  }
   #workbench-main .folio-mast .page-heading.today-heading .home-upload-actions {
     display: flex;
     width: fit-content;
@@ -851,6 +876,34 @@
   }
   #workbench-main .course-browser-toolbar > h2 {
     line-height: 1.45;
+  }
+  #workbench-main .tasks-view > .section-heading .tasks-heading-left {
+    width: auto;
+    flex: 0 1 auto;
+  }
+  #workbench-main .task-view-switch button {
+    padding-inline: 5px;
+    gap: 3px;
+  }
+  #workbench-main .tasks-view > .section-heading > .task-card-actions {
+    width: auto;
+    flex: 0 0 auto;
+  }
+  #workbench-main .tasks-view > .section-heading > .task-card-actions button {
+    padding-inline: 8px;
+  }
+  #workbench-main .task-refresh:not([aria-busy="true"]) .task-refresh-text {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  #workbench-main .task-refresh:not([aria-busy="true"]) .action-control-sizer {
+    display: none;
+  }
+  #workbench-main .task-refresh {
+    min-width: 44px;
   }
   #workbench-main .task-controls .task-toolbar {
     flex-wrap: wrap;
@@ -886,11 +939,12 @@
   gap: 4px 20px;
 }
 .task-receipt {
-  padding-block: 9px;
+  padding-block: 3px;
+  font-size: 14px;
   overflow-wrap: anywhere;
 }
 .task-periods {
-  margin: 10px 0 18px;
+  margin: 2px 0;
   border-bottom: 1px solid var(--atelier-rule);
 }
 .task-periods button,

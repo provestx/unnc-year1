@@ -1024,12 +1024,13 @@ export function TasksView({
             variant="outline"
             disabled={busy}
             pending={busy}
+            className="task-refresh"
             pendingLabel="正在刷新…"
             title={busy ? "正在保存或刷新，请稍候" : undefined}
             onClick={onChanged}
           >
             <RefreshCw className="size-4" aria-hidden="true" />
-            刷新任务
+            <span className="task-refresh-text">刷新任务</span>
           </ActionControl>
           <Button
             disabled={!canWrite || busy}
