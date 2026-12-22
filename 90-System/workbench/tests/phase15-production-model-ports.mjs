@@ -16,7 +16,7 @@ const apiFor = (t, syntheticParallelEnabled = false) =>
   stage2Api(t, {
     syntheticParallelEnabled,
     additionalExports:
-      'export {configuredLargeUpload} from "./cloud/production-large-upload.ts";export {withLargeRangePdfParser} from "./cloud/intake/large-range-pdf.ts";export {renderLargePdfPageInBrowser} from "./cloud/intake/large-range-browser.ts";export {installDispatchFence,verifiedDispatchFence} from "./cloud/intake/dispatch-cutover.ts";export {stageLargeUpload} from "./lib/intake/large-upload-client.ts";export {IntakeService} from "./cloud/intake/service.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {R2LargeUploadStorage} from "./cloud/intake/large-upload-storage.ts";export {withLargePdfParser} from "./cloud/intake/large-pdf-parser.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export {planPreparedLargePdf} from "./cloud/intake/large-pdf-preparation.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";export {acceptedLearningPrincipal} from "./cloud/learning/background-authority.ts";export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-execution.ts";export {SCAN_TEXT_TEMPLATE_ID,SCAN_TEXT_PROMPT,createDeepSeekDraftProvider,INTAKE_SYSTEM_PROMPT,INTAKE_VISUAL_SYSTEM_PROMPT,INTAKE_NO_EXERCISES_SYSTEM_PROMPT,INTAKE_NO_EXERCISES_VISUAL_SYSTEM_PROMPT} from "./cloud/intake/deepseek.ts";export {createD1PrivateLearningSource} from "./cloud/learning/private-source.ts";export {ArchivedOcrPreparation} from "./cloud/learning/ocr-preparation.ts";export {ArchivedOcrRunner} from "./cloud/learning/ocr-runner.ts";export {draftValidator} from "./lib/intake/validation.ts";export {learningModelHash} from "./cloud/learning/model.ts";export {PrivateLearningService} from "./cloud/learning/service.ts";export {D1LearningRepository} from "./cloud/learning/repository.ts";export {createD1LearningCommitGuard} from "./cloud/learning/commit-guard.ts";export * from "./cloud/intake/daily-usage.ts";export {readAccountAuthority} from "./cloud/access/grants.ts";',
+      'export {configuredLargeUpload} from "./cloud/production-large-upload.ts";export {withLargeRangePdfParser} from "./cloud/intake/large-range-pdf.ts";export {renderLargePdfPageInBrowser} from "./cloud/intake/large-range-browser.ts";export {installDispatchFence,verifiedDispatchFence} from "./cloud/intake/dispatch-cutover.ts";export {stageLargeUpload} from "./lib/intake/large-upload-client.ts";export {IntakeService} from "./cloud/intake/service.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {R2LargeUploadStorage} from "./cloud/intake/large-upload-storage.ts";export {withLargePdfParser} from "./cloud/intake/large-pdf-parser.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export {planPreparedLargePdf} from "./cloud/intake/large-pdf-preparation.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";export {acceptedLearningPrincipal} from "./cloud/learning/background-authority.ts";export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-execution.ts";export {SCAN_PLAIN_ID,SCAN_PLAIN_PROMPT,SCAN_TEXT_LEGACY_ID,SCAN_TEXT_LEGACY_PROMPT,SCAN_TEXT_TEMPLATE_ID,SCAN_TEXT_PROMPT,createDeepSeekDraftProvider,INTAKE_SYSTEM_PROMPT,INTAKE_VISUAL_SYSTEM_PROMPT,INTAKE_NO_EXERCISES_SYSTEM_PROMPT,INTAKE_NO_EXERCISES_VISUAL_SYSTEM_PROMPT} from "./cloud/intake/deepseek.ts";export {createD1PrivateLearningSource} from "./cloud/learning/private-source.ts";export {ArchivedOcrPreparation} from "./cloud/learning/ocr-preparation.ts";export {ArchivedOcrRunner} from "./cloud/learning/ocr-runner.ts";export {draftValidator} from "./lib/intake/validation.ts";export {learningModelHash} from "./cloud/learning/model.ts";export {PrivateLearningService} from "./cloud/learning/service.ts";export {D1LearningRepository} from "./cloud/learning/repository.ts";export {createD1LearningCommitGuard} from "./cloud/learning/commit-guard.ts";export * from "./cloud/intake/daily-usage.ts";export {readAccountAuthority} from "./cloud/access/grants.ts";',
   });
 const draft = (input) => ({
   schemaVersion: "unnc-stage2-v1",
@@ -4814,7 +4814,10 @@ async function runCollectedScan120(t, defect = null) {
       ...f.options,
       ...(ocr ? {
         configured: true,
-        templates: [...f.api.managedProductionModelTemplates(), {
+        templates: [...f.api.managedProductionModelTemplates(), ...(compact ? [
+          { id: f.api.SCAN_PLAIN_ID, purpose: "intake_draft", text: f.api.SCAN_PLAIN_PROMPT },
+          { id: f.api.SCAN_TEXT_LEGACY_ID, purpose: "intake_draft", text: f.api.SCAN_TEXT_LEGACY_PROMPT },
+        ] : []), {
           id: f.api.SCAN_TEXT_TEMPLATE_ID, purpose: "intake_draft", text: f.api.SCAN_TEXT_PROMPT,
         }],
       } : {}),
@@ -4829,9 +4832,14 @@ async function runCollectedScan120(t, defect = null) {
           ).source.split("\n")[0],
         );
         if (ocr) {
-          assert.equal(wire.response_format.type, "json_object");
-          assert.match(wire.messages[0].content, /\bjson\b/i);
-          assert.equal(wire.messages[0].content, f.api.SCAN_TEXT_PROMPT);
+          if (compact) {
+            assert.equal(wire.response_format, undefined);
+            assert.equal(wire.messages[0].content, f.api.SCAN_PLAIN_PROMPT);
+            source.pages = source.markers.map(marker => Number(/^\[PAGE (\d+)\]$/.exec(marker)[1]));
+          } else {
+            assert.equal(wire.response_format.type, "json_object");
+            assert.equal(wire.messages[0].content, f.api.SCAN_TEXT_PROMPT);
+          }
           const width = compact ? 4 : 2;
           assert.deepEqual(source.pages, record.pages.slice((sends - 1) * width, sends * width).map(p => p.page));
           assert.equal(message.length, source.pages.length + 1);
@@ -4839,7 +4847,9 @@ async function runCollectedScan120(t, defect = null) {
           return Response.json({
             model: "deepseek-flash",
             choices: [{ finish_reason: "stop", message: { role: "assistant",
-              content: JSON.stringify({ visualPages: source.pages.map(page => ({
+              content: compact
+                ? source.markers.map((marker,i) => marker + "\n" + pageText(source.pages[i])).join("\n")
+                : JSON.stringify({ visualPages: source.pages.map(page => ({
                 page, unit: "page", text: pageText(page),
               })) }),
             } }],

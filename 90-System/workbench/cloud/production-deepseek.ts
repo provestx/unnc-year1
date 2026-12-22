@@ -6,7 +6,7 @@ import {
 } from "../lib/intake/errors";
 import type { ModelExecutionOptions } from "./model-execution";
 import { parseStrictModelJson } from "./model-response";
-import { DEEPSEEK_REQUEST_LIMITS, screenshotContent } from "./intake/deepseek";
+import { SCAN_PLAIN_PROMPT, DEEPSEEK_REQUEST_LIMITS, screenshotContent } from "./intake/deepseek";
 
 const endpoint = "https://api.deepseek.com/chat/completions";
 const maxBytes = 256000;
@@ -42,7 +42,7 @@ const bodySchema = z
     ]),
     thinking: z.object({ type: z.enum(["enabled", "disabled"]) }).strict(),
     reasoning_effort: z.literal("low").optional(),
-    response_format: z.object({ type: z.literal("json_object") }).strict(),
+    response_format: z.object({ type: z.literal("json_object") }).strict().optional(),
     max_tokens: z.number().int().min(1).max(8192),
     stream: z.literal(false),
   })
@@ -62,9 +62,14 @@ const textSourceSchema = z
 const unavailable = () => new IntakeError("UNAVAILABLE", 503, true);
 // Legacy grading shares protocol checks, but retains its smaller text-only limit.
 export function validateTextModelRequest(body: unknown): void {
+  validateEnvelope(body, false);
+}
+
+function validateEnvelope(body: unknown, plainScan: boolean) {
   const parsed = bodySchema.safeParse(body);
   if (
     !parsed.success ||
+    (parsed.data.response_format === undefined) !== plainScan ||
     typeof parsed.data.messages[1].content !== "string" ||
     encoder.encode(JSON.stringify(body)).byteLength > maxBytes
   )
@@ -96,6 +101,7 @@ export function createProductionDeepSeekTransport(
         parseStrictModelJson(body, DEEPSEEK_REQUEST_LIMITS.requestBytes),
       );
       const content = parsed.messages[1].content;
+      const plain = Array.isArray(content) && parsed.messages[0].content === SCAN_PLAIN_PROMPT;
       let text: string;
       if (typeof content === "string") text = content;
       else {
@@ -121,13 +127,15 @@ export function createProductionDeepSeekTransport(
           }),
         );
       }
-      validateTextModelRequest({
+      // The reduced text envelope is for the shared size and schema check
+      // only. The transport sends the original authenticated image body.
+      validateEnvelope({
         ...parsed,
         messages: [
           parsed.messages[0],
           { ...parsed.messages[1], content: text },
         ],
-      });
+      }, plain);
       textSourceSchema.parse(parseStrictModelJson(text, maxBytes));
     } catch {
       throw new ModelNotSentError("INVALID_INPUT", 400);

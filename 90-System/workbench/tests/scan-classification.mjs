@@ -134,3 +134,28 @@ test("scan classification restores only same-page OCR typography, and removes un
   raw.draft.recallQuestions[0].sources[0].excerpt = "invented";
   assert.equal((await validate(raw, input)).draft.recallQuestions, undefined);
 });
+
+test("plain OCR keeps literal punctuation and empty pages but rejects ambiguous page mapping", async (t) => {
+  const { parsePlainScan, validateTranscription } = await stage2Api(t, {
+    additionalExports:
+      'export {parsePlainScan} from "./cloud/model-response.ts";export {validateTranscription} from "./cloud/intake/scan-draft.ts";',
+  });
+  const input = {
+    intakeId: crypto.randomUUID(),
+    courses: [],
+    document: {
+      mediaType: "application/pdf", sourceUnit: "page", unitCount: 104, visualPageCount: 8,
+    },
+    extractedPages: [9, 10].map((page) => ({ page, unit: "page", text: "" })),
+    visualBatch: { parentOperationId: crypto.randomUUID(), index: 4 },
+  };
+  const decode = async (raw) => validateTranscription(parsePlainScan(raw), input);
+  const text = '原文 "quoted" \\unescaped\n{"x": "a"b"}';
+  const result = await decode(`[PAGE 9]\r\n${text}\r\n[PAGE 10]`);
+  assert.deepEqual(result.visualPages.map(p => p.text), [text, ""]);
+  for (const raw of [
+    "unmarked", "preamble\n[PAGE 9]\n[PAGE 10]", "[PAGE 9]",
+    "[PAGE 9]\n[PAGE 9]", "[PAGE 10]\n[PAGE 9]",
+    "[PAGE 9]\n[PAGE 10]\n[PAGE 11]", "[PAGE 9]\n<script>x</script>\n[PAGE 10]",
+  ]) await assert.rejects(decode(raw), (e) => e.code === "UNSAFE_OUTPUT");
+});
