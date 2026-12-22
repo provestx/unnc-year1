@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { ReviewDeck } from "./ReviewDeck";
+import { useState, type ReactNode } from "react";
 import { ArrowRight, ChevronDown } from "lucide-react";
 import type { Task } from "@/lib/workbench-types";
 import { taskRouteId } from "@/lib/workbench-state.mjs";
@@ -6,7 +7,7 @@ import { taskDuePresentation } from "@/lib/task-due-time.mjs";
 
 // Legacy and manually named tasks are grouped for display only. A title
 // never grants access to a review session or changes task behavior.
-function reviewKind(task: Task) {
+export function reviewKind(task: Task) {
   if (task.reviewLink) return "复测";
   if (task.type === "复习" || task.type === "复测") return task.type;
   return task.title.match(/^(复习|复测)(?:[\s·:：—-]|$)/)?.[1];
@@ -23,6 +24,8 @@ export function TodayAgenda({
   suggestions,
   onSuggestions,
   titleFor,
+  taskActions,
+  onEdit,
 }: {
   rows: Entry[];
   today: string;
@@ -31,9 +34,11 @@ export function TodayAgenda({
   suggestions: number;
   onSuggestions: () => void;
   titleFor: (task: Task) => string;
+  taskActions?: (task: Task) => ReactNode;
+  onEdit?: (task: Task) => void;
 }) {
   const [period, setPeriod] = useState<number | null>(null);
-  const [limit, setLimit] = useState(5);
+  const [expanded, setExpanded] = useState(false);
   const groups: Entry[][] = periods.map(() => []);
   let next: Entry | undefined;
   let planned = 0,
@@ -46,9 +51,15 @@ export function TodayAgenda({
     }
     if (
       !task.completed &&
+      !reviewKind(task) &&
       due &&
       due.date <= today &&
-      (!next || (next.due?.date !== today && due.date === today))
+      (!next ||
+        (next.due?.date !== today && due.date === today) ||
+        (next.due?.date === today &&
+          due.date === today &&
+          !next.due.time &&
+          due.time))
     )
       next = row;
     if (!reviewKind(task)) continue;
@@ -63,20 +74,16 @@ export function TodayAgenda({
             : 2;
     groups[index].push(row);
   }
-  const pendingCount = groups
-    .slice(0, 4)
-    .reduce((count, group) => count + group.length, 0);
+  const pendingCount = groups.slice(0, 4).reduce((n, g) => n + g.length, 0);
   const selected =
-    period ??
-    (groups[1].length || !groups.some((group) => group.length)
-      ? 1
-      : Math.max(
-          0,
-          groups.findIndex((group) => group.length),
-        ));
+    period ?? [1, 0, 2, 3, 4].find((index) => groups[index].length) ?? 1;
   const list = groups[selected];
-  const focus = next?.task;
-  const showSuggestions = !focus && suggestions > 0;
+  const reviewFirst = Boolean(
+    (groups[1].length && next?.due?.date !== today) ||
+    (groups[0].length && !next),
+  );
+  const focus = reviewFirst ? undefined : next?.task;
+  const showSuggestions = !focus && !reviewFirst && suggestions > 0;
   const action = focus
     ? () => onTask(focus)
     : showSuggestions
@@ -104,18 +111,22 @@ export function TodayAgenda({
     <div className="day-agenda">
       <div className="day-byline">
         <strong>
-          {focus
-            ? next?.due?.date === today
-              ? "今天先做"
-              : "待补事项"
-            : "今日进度"}
+          {reviewFirst
+            ? groups[1].length
+              ? "今日重点 · 复习"
+              : "待补复习"
+            : focus
+              ? next?.due?.date === today
+                ? "今日重点"
+                : "待补事项"
+              : "今日进度"}
         </strong>
         {planned > 0 && (
           <span>
             今日到期 · 已完成 {done} / {planned}
           </span>
         )}
-        {next?.due && (
+        {focus && next?.due && (
           <time dateTime={next.due.date}>
             {next.due.date === today
               ? next.due.time || "全天"
@@ -123,21 +134,23 @@ export function TodayAgenda({
           </time>
         )}
       </div>
-      <button
-        className="day-lead"
-        data-create={(!focus && !showSuggestions && !!onCreate) || undefined}
-        type="button"
-        disabled={!action}
-        onClick={action}
-      >
-        <strong>{focusText}</strong>
-        {action && (
-          <span>
-            {focus ? "查看" : showSuggestions ? "去复习" : "新增待办"}
-            <ArrowRight size={17} />
-          </span>
-        )}
-      </button>
+      {!reviewFirst && (
+        <button
+          className="day-lead"
+          data-create={(!focus && !showSuggestions && !!onCreate) || undefined}
+          type="button"
+          disabled={!action}
+          onClick={action}
+        >
+          <strong>{focusText}</strong>
+          {action && (
+            <span>
+              {focus ? "打开" : showSuggestions ? "去复习" : "新增待办"}
+              <ArrowRight size={17} />
+            </span>
+          )}
+        </button>
+      )}
       {planned > 0 && (
         <progress
           aria-label="今日到期任务完成进度"
@@ -145,67 +158,81 @@ export function TodayAgenda({
           max={planned}
         />
       )}
-      <details
-        className="revision-ledger"
-        onToggle={(e) => {
-          if (!e.currentTarget.open) {
-            setPeriod(null);
-            setLimit(5);
-          }
-        }}
-      >
-        <summary>
+      <section className="revision-ledger" aria-label="复习与复测">
+        <button
+          className="ledger-toggle"
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => {
+            setExpanded(!expanded);
+            if (expanded) setPeriod(null);
+          }}
+        >
           <strong>复习与复测</strong>
           <span>{summary}</span>
           <ChevronDown size={16} />
-        </summary>
-        <div
-          role="group"
-          aria-label="按安排日期查看"
-          className="revision-periods"
-        >
-          {periods.map((label, index) => (
-            <button
-              type="button"
-              key={label}
-              aria-pressed={selected === index}
-              onClick={() => {
-                setPeriod(index);
-                setLimit(5);
-              }}
-            >
-              {label}
-              <b>{groups[index].length}</b>
-            </button>
-          ))}
-        </div>
-        <ul>
-          {list.slice(0, limit).map(({ task, due }) => (
-            <li key={taskRouteId(task)}>
+        </button>
+        {expanded && (
+          <div
+            role="group"
+            aria-label="按安排日期查看"
+            className="revision-periods"
+          >
+            {periods.map((label, index) => (
               <button
                 type="button"
-                data-task-open={taskRouteId(task)}
-                onClick={() => onTask(task)}
+                key={label}
+                aria-pressed={selected === index}
+                onClick={() => setPeriod(index)}
               >
-                <small>{reviewKind(task)}</small>
-                <span>
-                  {titleFor(task).replace(/^(复测|复习)[\s·:：—-]+/, "") ||
-                    task.title}
-                </span>
-                <time>
-                  {due
-                    ? due.date === today
-                      ? due.time || "今天"
-                      : due.date.slice(0, 4) === today.slice(0, 4)
-                        ? due.date.slice(5)
-                        : due.date
-                    : "未定"}
-                </time>
+                {label}
+                <b>{groups[index].length}</b>
               </button>
-            </li>
-          ))}
-        </ul>
-        {!list.length && (
+            ))}
+          </div>
+        )}
+        {(expanded || selected < 2) && (
+          <ReviewDeck
+            key={selected}
+            items={list}
+            idFor={({ task }) => taskRouteId(task)}
+            label={periods[selected] + " · 复习卡"}
+          >
+            {({ task, due }) => (
+              <article className="review-note">
+                <button
+                  type="button"
+                  className="review-open"
+                  data-task-open={taskRouteId(task)}
+                  onClick={() => onTask(task)}
+                >
+                  <strong>
+                    {titleFor(task).replace(/^(复测|复习)[\s·:：—-]+/, "") ||
+                      task.title}
+                  </strong>
+                  <ArrowRight size={18} />
+                </button>
+                <div className="review-meta">
+                  <span>{reviewKind(task)}</span>
+                  <time>
+                    {!due
+                      ? "日期待定"
+                      : due.date === today
+                        ? due.time || "今天"
+                        : due.display}
+                  </time>
+                  {!task.completed && onEdit && (
+                    <button type="button" onClick={() => onEdit(task)}>
+                      调整日期
+                    </button>
+                  )}
+                  {!task.completed && taskActions?.(task)}
+                </div>
+              </article>
+            )}
+          </ReviewDeck>
+        )}
+        {expanded && !list.length && (
           <p>
             {
               [
@@ -218,22 +245,15 @@ export function TodayAgenda({
             }
           </p>
         )}
-        {limit < list.length && (
-          <button
-            className="revision-more"
-            type="button"
-            onClick={() => setLimit(limit + 5)}
-          >
-            再看 {Math.min(5, list.length - limit)} 项
-          </button>
+        {expanded && (
+          <footer>
+            仅统计已安排的任务
+            <button type="button" onClick={onSuggestions}>
+              复习建议{suggestions ? `（${suggestions}）` : ""} →
+            </button>
+          </footer>
         )}
-        <footer>
-          按计划日期统计 · 不含未安排的建议
-          <button type="button" onClick={onSuggestions}>
-            复习建议{suggestions ? `（${suggestions}）` : ""} →
-          </button>
-        </footer>
-      </details>
+      </section>
     </div>
   );
 }
