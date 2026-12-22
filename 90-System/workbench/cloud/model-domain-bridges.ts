@@ -1,4 +1,4 @@
-import { validateScanDraft } from "./intake/scan-draft";
+import { validateTranscription, validateScanDraft } from "./intake/scan-draft";
 import { z } from "zod";
 import { understandingContextSchema } from "../lib/learning/understanding";
 import {
@@ -126,6 +126,7 @@ export type ModelDomainBridgeOptions = {
     intakeRecall?: string;
     intakeLegacy?: string;
     intakeVisual?: string;
+    scanText?: string;
     intakeNoExercisesVisual?: string;
     intakeRecallLegacy?: string;
     learning: string;
@@ -145,6 +146,7 @@ export type ModelDomainPorts = Readonly<{
 type DomainContext =
   | {
       kind: "intake";
+      transcription?: boolean;
       input: DraftInput;
       resolved: IntakeModelContext;
       actorHash: string;
@@ -407,7 +409,9 @@ function bridge(
     async validateOutput(output, prepared) {
       const context = contextFor(prepared);
       if (context.kind === "intake")
-        return context.input.generationIntent === "recall_questions"
+        return context.transcription
+          ? validateTranscription(output, context.input)
+          : context.input.generationIntent === "recall_questions"
           ? validateRecallQuestionsDraft(output, context.input)
           : context.resolved.image || context.resolved.images
             ? validateScanDraft(output, context.input)
@@ -728,7 +732,25 @@ function bridge(
         // operation may still match the template hash it already sent.
         if (imageRequest && !visualTemplateId && previous === null)
           throw new IntakeError("MODEL_DISABLED", 503);
-        const templateIds = [templateId];
+        // Never change the body of an operation already bound to a receipt.
+        const transcription = Boolean(
+          previous === null &&
+          options.templates.scanText &&
+          resolved.images &&
+          resolved.visualBatch &&
+          input.visualBatch &&
+          !input.archivedOcrRevisionId &&
+          input.document?.mediaType === "application/pdf" &&
+          input.extractedPages.every((page) => !page.text.trim()),
+        );
+        if (transcription && requestInput.source.kind === "images") {
+          requestInput.source.text = bounded({
+            domain: "unnc-scan-transcription-v1",
+            inputHash: await requestHash(sourceText),
+            pages: input.extractedPages.map((page) => page.page),
+          });
+        }
+        const templateIds = [transcription ? options.templates.scanText! : templateId];
         if (previous !== null) {
           if (
             baseTemplateId &&
@@ -780,6 +802,7 @@ function bridge(
           );
         contexts.set(prepared, {
           kind: "intake",
+          transcription,
           input: { ...input, signal },
           resolved,
           actorHash,

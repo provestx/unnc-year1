@@ -16,7 +16,7 @@ const apiFor = (t, syntheticParallelEnabled = false) =>
   stage2Api(t, {
     syntheticParallelEnabled,
     additionalExports:
-      'export {configuredLargeUpload} from "./cloud/production-large-upload.ts";export {withLargeRangePdfParser} from "./cloud/intake/large-range-pdf.ts";export {renderLargePdfPageInBrowser} from "./cloud/intake/large-range-browser.ts";export {installDispatchFence,verifiedDispatchFence} from "./cloud/intake/dispatch-cutover.ts";export {stageLargeUpload} from "./lib/intake/large-upload-client.ts";export {IntakeService} from "./cloud/intake/service.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {R2LargeUploadStorage} from "./cloud/intake/large-upload-storage.ts";export {withLargePdfParser} from "./cloud/intake/large-pdf-parser.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export {planPreparedLargePdf} from "./cloud/intake/large-pdf-preparation.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";export {acceptedLearningPrincipal} from "./cloud/learning/background-authority.ts";export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-execution.ts";export {createDeepSeekDraftProvider,INTAKE_SYSTEM_PROMPT,INTAKE_VISUAL_SYSTEM_PROMPT,INTAKE_NO_EXERCISES_SYSTEM_PROMPT,INTAKE_NO_EXERCISES_VISUAL_SYSTEM_PROMPT} from "./cloud/intake/deepseek.ts";export {createD1PrivateLearningSource} from "./cloud/learning/private-source.ts";export {ArchivedOcrPreparation} from "./cloud/learning/ocr-preparation.ts";export {ArchivedOcrRunner} from "./cloud/learning/ocr-runner.ts";export {draftValidator} from "./lib/intake/validation.ts";export {learningModelHash} from "./cloud/learning/model.ts";export {PrivateLearningService} from "./cloud/learning/service.ts";export {D1LearningRepository} from "./cloud/learning/repository.ts";export {createD1LearningCommitGuard} from "./cloud/learning/commit-guard.ts";export * from "./cloud/intake/daily-usage.ts";export {readAccountAuthority} from "./cloud/access/grants.ts";',
+      'export {configuredLargeUpload} from "./cloud/production-large-upload.ts";export {withLargeRangePdfParser} from "./cloud/intake/large-range-pdf.ts";export {renderLargePdfPageInBrowser} from "./cloud/intake/large-range-browser.ts";export {installDispatchFence,verifiedDispatchFence} from "./cloud/intake/dispatch-cutover.ts";export {stageLargeUpload} from "./lib/intake/large-upload-client.ts";export {IntakeService} from "./cloud/intake/service.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {R2LargeUploadStorage} from "./cloud/intake/large-upload-storage.ts";export {withLargePdfParser} from "./cloud/intake/large-pdf-parser.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export {planPreparedLargePdf} from "./cloud/intake/large-pdf-preparation.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";export {acceptedLearningPrincipal} from "./cloud/learning/background-authority.ts";export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-execution.ts";export {SCAN_TEXT_TEMPLATE_ID,SCAN_TEXT_PROMPT,createDeepSeekDraftProvider,INTAKE_SYSTEM_PROMPT,INTAKE_VISUAL_SYSTEM_PROMPT,INTAKE_NO_EXERCISES_SYSTEM_PROMPT,INTAKE_NO_EXERCISES_VISUAL_SYSTEM_PROMPT} from "./cloud/intake/deepseek.ts";export {createD1PrivateLearningSource} from "./cloud/learning/private-source.ts";export {ArchivedOcrPreparation} from "./cloud/learning/ocr-preparation.ts";export {ArchivedOcrRunner} from "./cloud/learning/ocr-runner.ts";export {draftValidator} from "./lib/intake/validation.ts";export {learningModelHash} from "./cloud/learning/model.ts";export {PrivateLearningService} from "./cloud/learning/service.ts";export {D1LearningRepository} from "./cloud/learning/repository.ts";export {createD1LearningCommitGuard} from "./cloud/learning/commit-guard.ts";export * from "./cloud/intake/daily-usage.ts";export {readAccountAuthority} from "./cloud/access/grants.ts";',
   });
 const draft = (input) => ({
   schemaVersion: "unnc-stage2-v1",
@@ -4642,14 +4642,15 @@ async function runCollectedScan120(t, defect = null) {
     .bind(uploaded.intakeId)
     .first();
   const record = JSON.parse(row.payload);
-  const pageCount = 120;
+  const ocr = defect === "text-only";
+  const pageCount = ocr ? 10 : 120;
   const pageText = (page) =>
     `Synthetic scan page ${page} keeps a unique sentence.`;
   record.pages = Array.from({ length: pageCount }, (_, index) => ({
     page: index + 1,
     unit: "page",
     text:
-      defect === "scan-quote" && [4, 5, 6, 7, 16, 17, 18, 19].includes(index)
+      ocr || defect === "scan-quote" && [4, 5, 6, 7, 16, 17, 18, 19].includes(index)
         ? ""
         : pageText(index + 1),
   }));
@@ -4763,6 +4764,12 @@ async function runCollectedScan120(t, defect = null) {
     { ...f.env, MATERIAL_ORIGINALS: bucket },
     {
       ...f.options,
+      ...(ocr ? {
+        configured: true,
+        templates: [...f.api.managedProductionModelTemplates(), {
+          id: f.api.SCAN_TEXT_TEMPLATE_ID, purpose: "intake_draft", text: f.api.SCAN_TEXT_PROMPT,
+        }],
+      } : {}),
       policy,
       async fetch(_url, init) {
         sends++;
@@ -4773,6 +4780,20 @@ async function runCollectedScan120(t, defect = null) {
             (Array.isArray(message) ? message[0].text : message).split("\n")[0],
           ).source.split("\n")[0],
         );
+        if (ocr) {
+          assert.equal(wire.messages[0].content, f.api.SCAN_TEXT_PROMPT);
+          assert.deepEqual(source.pages, [sends * 2 - 1, sends * 2]);
+          assert.ok(!("courses" in source));
+          return Response.json({
+            model: "deepseek-flash",
+            choices: [{ finish_reason: "stop", message: { role: "assistant",
+              content: JSON.stringify({ visualPages: source.pages.map(page => ({
+                page, unit: "page", text: pageText(page),
+              })) }),
+            } }],
+            usage: { prompt_tokens: 1000, completion_tokens: 10, total_tokens: 1010 },
+          });
+        }
         const pages = source.extractedPages;
         assert.equal(pages.length <= 2 && pages.length >= 1, true);
         const visualPages = pages.map((page) => ({
@@ -5231,4 +5252,14 @@ test("D1: configured ports classify provider 429 as unknown and empty key as not
   const result = await retry.draftProvider.classify(next);
   assert.equal(result.tasks[0].title, "Review the synthetic source");
   assert.equal(f.sends(), 1);
+});
+
+test("D1: text-only OCR merges verified pages without per-batch suggestions", async (t) => {
+  const { current, sends } = await runCollectedScan120(t, "text-only");
+  assert.equal(current.status.modelJob.state, "complete", JSON.stringify(current.status.failure));
+  assert.equal(sends, 5);
+  assert.equal(current.pages[9].text, "Synthetic scan page 10 keeps a unique sentence.");
+  assert.equal(current.draft.value.recallQuestions?.length ?? 0, 0);
+  assert.equal(current.draft.value.tasks.length, 0);
+  assert.equal(current.draft.value.classification.confidence, "low");
 });

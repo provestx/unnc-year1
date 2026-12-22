@@ -164,3 +164,15 @@ export async function validateScanDraft(raw: unknown, input: DraftInput) {
     return validateVisualDraft({ visualPages: original.visualPages, draft }, input);
   }
 }
+
+// Keep the existing receipt shape so the merge and archive paths can recheck
+// page order and source text without asking the model for a draft per batch.
+export async function validateTranscription(
+  output: Record<string, unknown>,
+  input: DraftInput,
+) {
+  const draft = emptyVisualDraft();
+  draft.classification.title = "扫描资料";
+  draft.warnings = ["仅提取了页面文字，请核对资料标题和分类。"];
+  return validateVisualDraft({ ...output, draft }, input);
+}
