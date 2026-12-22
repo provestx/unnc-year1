@@ -79,11 +79,16 @@ test("OCR assets are immutable and matched by digest before they enter the rende
     emitted.set("/"+fileName, source);
   }});
   let corrupt = true;
-  const read = loadPageOcr({fetch(request) {
-    const data = emitted.get(new URL(request.url).pathname);
+  const read = loadPageOcr(async request => {
+    assert.equal(request.redirect,"error");
+    assert.equal(request.headers.has("authorization"), false);
+    assert.equal(new URL(request.url).origin, "https://cdn.jsdelivr.net");
+    const suffix = request.url.split("/").at(-1);
+    const route = suffix.endsWith(".wasm") ? "/core.bin" : suffix.endsWith(".js") ? "/core.js" : suffix.startsWith("chi_sim") ? "/chi.bin" : "/eng.bin";
+    const data = emitted.get("/" + pageOcrManifest.find(x=>x.route===route).fileName);
     return new Response(corrupt ? new Uint8Array(data.length) : data);
-  }},pageOcrManifest);
-  await assert.rejects(read(), /integrity/);
+  },pageOcrManifest);
+  await assert.rejects(read(), e=>e.failureReason==="parser_engine");
   corrupt = false;
   const data = await read();
   assert.deepEqual([...data.keys()].sort(), ["/chi.bin","/core.bin","/core.js","/eng.bin"]);

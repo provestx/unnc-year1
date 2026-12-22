@@ -1,6 +1,5 @@
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
-import { gzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
 
 const require = createRequire(import.meta.url);
@@ -11,7 +10,7 @@ export function pageOcrAssets() {
     read(`@tesseract.js-data/${lang}/4.0.0_best_int/${lang}.traineddata.gz`);
   return Object.entries({
     "/core.js": read(core + ".js"),
-    "/core.bin": gzipSync(read(core + ".wasm")),
+    "/core.bin": read(core + ".wasm"),
     "/chi.bin": language("chi_sim"),
     "/eng.bin": language("eng"),
   }).map(([route, source]) => {

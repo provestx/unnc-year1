@@ -30,6 +30,7 @@ export async function initPageOcr() {
   const load = async (path: string) => {
     const res = await fetch(path);
     if (!res.ok || !res.body) throw Error();
+    if (path === "/core.bin") return res.arrayBuffer();
     return new Response(
       res.body.pipeThrough(new DecompressionStream("gzip")),
     ).arrayBuffer();
