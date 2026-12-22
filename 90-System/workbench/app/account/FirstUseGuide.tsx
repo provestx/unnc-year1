@@ -2052,7 +2052,7 @@ export function FirstUseGuide({
         className="first-use-guide first-practice-guide-idle"
         aria-label="新手练习引导"
       >
-        <span>
+        <span className="idle-guide-title">
           {choice?.status === "paused" ? "练习引导已暂停" : "新手练习引导"}
         </span>
         <button

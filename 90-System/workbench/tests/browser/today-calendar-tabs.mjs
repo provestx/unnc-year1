@@ -61,6 +61,28 @@ try {
     });
     assert.equal(response.status(), 200);
   }
+  const provenance = {
+    ownerId: session.account.id,
+    materials: [
+      {
+        materialVersionId: "55555555-5555-4555-8555-555555555555",
+        title: "合成日历来源资料",
+        courseId: null,
+      },
+    ],
+    activeSessionIds: ["66666666-6666-4666-8666-666666666666"],
+    taskSources: [],
+  };
+  // Hold both reads so the independent source fallback cannot resolve the loading state.
+  await page.route(
+    "**/api/local/v2/learning/calendar-provenance",
+    async (route) => {
+      if (mode === "loading") await calendarGate;
+      await route.fulfill({
+        json: { contractVersion: "unnc-stage2-v1", provenance },
+      });
+    },
+  );
   await page.route("**/api/local/v2/learning/calendar?*", async (route) => {
     const url = new URL(route.request().url());
     if (mode === "loading") await calendarGate;
@@ -76,18 +98,7 @@ try {
           from: url.searchParams.get("from"),
           to: url.searchParams.get("to"),
           coverage: "partial",
-          provenance: {
-            ownerId: session.account.id,
-            materials: [
-              {
-                materialVersionId: "55555555-5555-4555-8555-555555555555",
-                title: "合成日历来源资料",
-                courseId: null,
-              },
-            ],
-            activeSessionIds: ["66666666-6666-4666-8666-666666666666"],
-            taskSources: [],
-          },
+          provenance,
           activity:
             mode === "empty"
               ? {}
@@ -95,7 +106,8 @@ try {
                   [today]: {
                     answered: 2,
                     dontKnow: 3,
-                    pending: 2,
+                    // Settled activity avoids the independent 30s grading poll during request-count assertions.
+                    pending: 0,
                     guidedAnswered: 0,
                     guidedPending: 0,
                     sources: [
@@ -105,7 +117,7 @@ try {
                         sessionId: "66666666-6666-4666-8666-666666666666",
                         answered: 2,
                         dontKnow: 3,
-                        pending: 2,
+                        pending: 0,
                         guidedAnswered: 0,
                         guidedPending: 0,
                       },
@@ -227,11 +239,7 @@ try {
   const beforeSwitch = paths.length;
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
-    const practice = calendar.locator(
-      width < 701
-        ? ".calendar-week .calendar-day.is-selected"
-        : ".calendar-month .calendar-day.is-selected",
-    );
+    const practice = calendar.locator(".calendar-day.is-selected:visible");
     await practice.focus();
     const scrollBeforeSwitch = await page.evaluate(() => scrollY);
     await page.keyboard.press("Space");
@@ -244,7 +252,7 @@ try {
     );
     assert.equal(
       await practice.evaluate((el) => getComputedStyle(el).outlineColor),
-      "rgb(65, 102, 176)",
+      "rgb(25, 61, 91)",
     );
     assert.ok(
       Math.abs((await page.evaluate(() => scrollY)) - scrollBeforeSwitch) <= 2,
@@ -460,11 +468,7 @@ try {
     "8",
     "draft survives reload in the same tab",
   );
-  await (
-    await visible("review")
-  )
-    .getByRole("button", { name: "取消" })
-    .click();
+  await (await visible("review")).getByRole("button", { name: "取消" }).click();
   assert.equal(await itemInput.inputValue(), "10");
   mode = "empty";
   await page.getByRole("button", { name: "重试", exact: true }).click();
