@@ -103,6 +103,7 @@ export function AccountStatusView({
     };
   }, [enabled, owner, csrfToken, retry, refreshRevision, readKey]);
   const remaining = result?.remaining;
+  const dailyLimit = 100;
   const platform = !remaining
     ? reading
       ? "正在获取额度…"
@@ -119,9 +120,7 @@ export function AccountStatusView({
       aria-busy={reading}
     >
       <header className="account-status-heading">
-        <div>
-          <h2>今日练习额度</h2>
-        </div>
+        <h2>今日练习额度</h2>
         <Button
           variant="ghost"
           disabled={reading}
@@ -153,19 +152,28 @@ export function AccountStatusView({
               <span>今日剩余批改题额</span>
               <strong>
                 {remaining
-                  ? `${remaining.questions} / 100`
+                  ? `${remaining.questions} / ${dailyLimit}`
                   : reading
                     ? "—"
                     : "待确认"}
               </strong>
+              {remaining && (
+                <meter
+                  aria-label="今日剩余批改题额"
+                  min={0}
+                  max={dailyLimit}
+                  value={remaining.questions}
+                />
+              )}
             </div>
             <div>
               <span>批改状态</span>
               <p role="status">{platform}</p>
+              <p>题额按自然日重置</p>
               {access?.mode === "synthetic" && <p>当前为模拟评分环境。</p>}
             </div>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="account-status-actions">
             <Button onClick={onPractice}>
               <ControlIcon icon={BookOpen} />
               进入回忆练习
@@ -177,9 +185,7 @@ export function AccountStatusView({
           </div>
           <details className="account-status-details">
             <DisclosureSummary>额度详情</DisclosureSummary>
-            <p>
-              批改前会核对本轮题数，已保存的作答保留。题额按自然日重置。
-            </p>
+            <p>批改前会核对本轮题数，已保存的作答保留。</p>
           </details>
         </>
       )}

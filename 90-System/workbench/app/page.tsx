@@ -3844,9 +3844,17 @@ function WorkbenchContent() {
                       />
                     )}{" "}
                   {view === "sync" && accountSession?.verifiedEmail && (
-                    <section className="settings-card" aria-label="已验证邮箱">
-                      <h2>登录邮箱</h2>
-                      <p>已验证邮箱：{accountSession.verifiedEmail}</p>
+                    <section
+                      className="settings-card account-email"
+                      aria-label="已验证邮箱"
+                    >
+                      <Mail aria-hidden="true" size={21} />
+                      <div>
+                        <h2>
+                          登录邮箱 <span>已验证</span>
+                        </h2>
+                        <p>{accountSession.verifiedEmail}</p>
+                      </div>
                       {accountSession.emailMockAvailable && (
                         <a
                           className="settings-text-button"
@@ -3857,7 +3865,6 @@ function WorkbenchContent() {
                             emailReturnPending.current = true;
                           }}
                         >
-                          <ControlIcon icon={Mail} />
                           更改邮箱
                         </a>
                       )}
