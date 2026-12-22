@@ -8,7 +8,7 @@ import type { ModelUsage } from "../../lib/workbench-types";
 import { DEEPSEEK_CNY_CATALOGUE } from "../pricing-offline/catalogue.mjs";
 import { IntakeError, ProviderHttpError } from "../../lib/intake/errors";
 import type { ModelDomainPorts } from "../model-domain-bridges";
-import { deepSeekThinkingParameters } from "../model-thinking";
+import { deepSeekThinkingParameters, RECALL_OUTPUT_LIMIT } from "../model-thinking";
 import {
   INTAKE_MODEL_JSON_MAX_BYTES,
   modelResponseContent,
@@ -302,7 +302,7 @@ export function createDeepSeekDraftProvider(
         input.generationIntent === "recall_questions"
           ? Math.min(
               live.maxOutputTokens ?? DEEPSEEK_REQUEST_LIMITS.outputTokens,
-              4096,
+              RECALL_OUTPUT_LIMIT,
             )
           : (live.maxOutputTokens ?? DEEPSEEK_REQUEST_LIMITS.outputTokens);
       const timeoutMs = live.timeoutMs ?? DEEPSEEK_REQUEST_LIMITS.timeoutMs;

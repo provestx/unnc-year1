@@ -147,7 +147,7 @@ test("configured production regenerates missing questions from confirmed origina
         body.messages[0].content,
         /intake-recall-only-v1|Generate active recall questions/,
       );
-      assert.equal(body.max_tokens, 4096);
+      assert.equal(body.max_tokens, 7000);
       output = {
         schemaVersion: output.schemaVersion,
         recallQuestions: includeInvalidQuestion

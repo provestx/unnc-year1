@@ -1,3 +1,4 @@
+import { RECALL_OUTPUT_LIMIT } from "./model-thinking";
 import { validateTranscription, validateScanDraft } from "./intake/scan-draft";
 import { z } from "zod";
 import { understandingContextSchema } from "../lib/learning/understanding";
@@ -638,7 +639,7 @@ function bridge(
           templateId,
           maxOutputTokens:
             input.generationIntent === "recall_questions"
-              ? Math.min(options.outputTokens.intake, 4096)
+              ? Math.min(options.outputTokens.intake, RECALL_OUTPUT_LIMIT)
               : options.outputTokens.intake,
           source:
             resolved.image || resolved.images
@@ -789,21 +790,28 @@ function bridge(
         }
         let prepared: PreparedModelRequest | undefined;
         let transcription = false;
+        // Only a pre-existing operation can match its old 4096-token request.
+        // No fallback send: requestHash must match the durable attempt exactly.
+        const limits = [requestInput.maxOutputTokens];
+        if (previous !== null && input.generationIntent === "recall_questions" &&
+            requestInput.maxOutputTokens > 4096) limits.push(4096);
         for (const candidateTemplate of templateIds) {
           transcription = !!scanSource && (
             candidateTemplate === plainTemplate ||
             candidateTemplate === scanTemplate ||
             candidateTemplate === options.templates.scanTextLegacy
           );
-          for (const legacyReasoning of alignedRecall
-            ? [false, true]
-            : [false]) {
+          const candidates = limits.flatMap(maxOutputTokens =>
+            (alignedRecall ? [false, true] : [false]).map(legacyReasoning =>
+              ({ maxOutputTokens, legacyReasoning })));
+          for (const { maxOutputTokens, legacyReasoning } of candidates) {
             let candidate: PreparedModelRequest;
             try {
               candidate = await prepareModelRequest(
                 options.authority,
                 {
                   ...requestInput,
+                  maxOutputTokens,
                   source: candidateTemplate === plainTemplate && plainSource
                     ? plainSource
                     : transcription ? scanSource! : requestInput.source,
@@ -1279,7 +1287,7 @@ export async function planIntakeTextBatches(
   if (!templateId) throw new IntakeError("MODEL_DISABLED", 503);
   const maxOutputTokens =
     input.generationIntent === "recall_questions"
-      ? Math.min(registered.config.outputTokens.intake, 4096)
+      ? Math.min(registered.config.outputTokens.intake, RECALL_OUTPUT_LIMIT)
       : registered.config.outputTokens.intake;
   const parentOperationId = input.operationId;
   const { signal: _signal, ...wire } = input;
