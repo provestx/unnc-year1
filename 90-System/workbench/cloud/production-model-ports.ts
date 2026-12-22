@@ -87,6 +87,12 @@ import {
   INTAKE_NO_EXERCISES_VISUAL_SYSTEM_PROMPT,
   INTAKE_NO_EXERCISES_VISUAL_TEMPLATE_ID,
   INTAKE_VISUAL_SYSTEM_PROMPT,
+  SCAN_PLAIN_ID,
+  SCAN_PLAIN_PROMPT,
+  SCAN_TEXT_TEMPLATE_ID,
+  SCAN_TEXT_PROMPT,
+  SCAN_TEXT_LEGACY_ID,
+  SCAN_TEXT_LEGACY_PROMPT,
   INTAKE_VISUAL_TEMPLATE_ID,
   INTAKE_RECALL_ONLY_TEMPLATE_ID,
   INTAKE_RECALL_ONLY_SYSTEM_PROMPT,
@@ -234,7 +240,14 @@ export function createConfiguredProductionModelDomainPorts(
     intakeTimeoutMs: 90000,
     learningPreflightTimeoutMs: 75000,
     outputTokens: { intake: 8192, learning: 8192 },
-    templates: managedProductionModelTemplates(),
+    templates: review
+      ? managedProductionModelTemplates()
+      : [
+          ...managedProductionModelTemplates(),
+          { id: SCAN_PLAIN_ID, purpose: "intake_draft", text: SCAN_PLAIN_PROMPT },
+          { id: SCAN_TEXT_LEGACY_ID, purpose: "intake_draft", text: SCAN_TEXT_LEGACY_PROMPT },
+          { id: SCAN_TEXT_TEMPLATE_ID, purpose: "intake_draft", text: SCAN_TEXT_PROMPT },
+        ],
   });
 }
 const count = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
@@ -580,6 +593,11 @@ export async function createProductionModelDomainPorts(
         ) ||
         plan.ownerId !== row.owner_id ||
         plan.intakeId !== input.intakeId ||
+        plan.ocrPagesPerBatch !== visualBatch.ocrPagesPerBatch ||
+        (plan.ocrPagesPerBatch !== undefined &&
+          (!largePreparation?.compactOcr ||
+            record.pages.some((page) => page.text.trim()) ||
+            largePreparation.images.some((image) => image.byteLength > 150_000))) ||
         plan.parentOperationId !== visualBatch.parentOperationId ||
         plan.parentOperationId !== status.modelJob?.operationId ||
         plan.originalSha256 !== record.original.serverSha256 ||
@@ -680,16 +698,26 @@ export async function createProductionModelDomainPorts(
       (await requestHash(batchPages ?? record.pages)) !==
         (await requestHash(input.extractedPages)) ||
       (await requestHash(status.document ?? null)) !==
-        (await requestHash(input.document ?? null)) ||
-      (await requestHash(
-        committedQuestions
-          ? []
-          : intakeCourseCandidates(
-              await intake.courses(record.ownerId),
-              automatic?.courseId,
-            ).courses,
-      )) !== (await requestHash(input.courses))
+        (await requestHash(input.document ?? null))
     )
+      return forbidden();
+    // The owner, upload and page plan are bound above. These independent,
+    // read-only checks repeat on every prepare, dispatch and capture lookup.
+    // Do not cache authority or read image bytes until all checks pass.
+    const visualChecks = visualBatch && automatic
+      ? await Promise.all([
+          intake.courses(record.ownerId),
+          readAccountAuthority(db, record.ownerId),
+          intake.confirmationCourse(record.ownerId, automatic.courseId),
+        ] as const)
+      : null;
+    const courses = committedQuestions
+      ? []
+      : intakeCourseCandidates(
+          visualChecks ? visualChecks[0] : await intake.courses(record.ownerId),
+          automatic?.courseId,
+        ).courses;
+    if ((await requestHash(courses)) !== (await requestHash(input.courses)))
       return forbidden();
     const original: StoredOriginal | null = visualBatch
       ? row.originalPayload
@@ -703,7 +731,9 @@ export async function createProductionModelDomainPorts(
         (await requestHash(record.original))
     )
       return forbidden();
-    const current = await readAccountAuthority(db, record.ownerId);
+    const current = visualChecks
+      ? visualChecks[1]
+      : await readAccountAuthority(db, record.ownerId);
     if (!current) return forbidden();
     account(current.principal, "own:uploads:write");
     let automaticAuthorizationHash: string | undefined;
@@ -717,10 +747,9 @@ export async function createProductionModelDomainPorts(
         automatic.grantRevision !== current.principal.grantRevision
       )
         return forbidden();
-      const course = await intake.confirmationCourse(
-        record.ownerId,
-        automatic.courseId,
-      );
+      const course = visualChecks
+        ? visualChecks[2]
+        : await intake.confirmationCourse(record.ownerId, automatic.courseId);
       automaticAuthorizationHash = await requestHash({
         consent: automaticConsent(automatic),
         leaseToken: automatic.lease.token,
@@ -1443,6 +1472,9 @@ export async function createProductionModelDomainPorts(
         ![
           INTAKE_NO_EXERCISES_TEMPLATE_ID,
           INTAKE_NO_EXERCISES_VISUAL_TEMPLATE_ID,
+          SCAN_PLAIN_ID,
+          SCAN_TEXT_TEMPLATE_ID,
+          SCAN_TEXT_LEGACY_ID,
           INTAKE_VISUAL_TEMPLATE_ID,
           INTAKE_RECALL_ONLY_TEMPLATE_ID,
           INTAKE_RECALL_ONLY_LEGACY_TEMPLATE_ID,
@@ -1589,6 +1621,15 @@ export async function createProductionModelDomainPorts(
     learningValidator: strictGradeValidator,
     templates: {
       intake: template("intake_draft"),
+      ...(options.templates.some((t) => t.id === SCAN_TEXT_LEGACY_ID)
+        ? { scanTextLegacy: SCAN_TEXT_LEGACY_ID }
+        : {}),
+      ...(options.templates.some((t) => t.id === SCAN_PLAIN_ID)
+        ? { scanPlain: SCAN_PLAIN_ID }
+        : {}),
+      ...(options.templates.some((t) => t.id === SCAN_TEXT_TEMPLATE_ID)
+        ? { scanText: SCAN_TEXT_TEMPLATE_ID }
+        : {}),
       ...(options.templates.some((t) => t.id === INTAKE_VISUAL_TEMPLATE_ID)
         ? { intakeVisual: INTAKE_VISUAL_TEMPLATE_ID }
         : {}),

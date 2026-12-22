@@ -1,3 +1,5 @@
+export const RECALL_OUTPUT_LIMIT = 7_000;
+
 export type ModelThinkingOperation =
   "intake_recognition" | "recall_questions" | "private_learning_grade" | "ocr";
 

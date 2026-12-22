@@ -9,7 +9,7 @@ import {
 } from "../lib/intake/errors";
 import { parseStrictModelJson } from "./model-response";
 import type { ModelExecutionOptions } from "./model-execution";
-import { DEEPSEEK_REQUEST_LIMITS } from "./intake/deepseek";
+import { SCAN_PLAIN_PROMPT, DEEPSEEK_REQUEST_LIMITS } from "./intake/deepseek";
 import {
   recallPairsFromDomain,
   structuredRecallFormat,
@@ -119,7 +119,7 @@ const request = z
       z
         .object({ type: z.literal("json_schema"), json_schema: z.unknown() })
         .strict(),
-    ]),
+    ]).optional(),
     max_completion_tokens: z.number().int().min(1).max(8192),
     prompt_cache_options: z
       .object({ mode: z.literal("explicit") })
@@ -166,6 +166,7 @@ export function createProductionOpenAITransport(
         const checked = source.parse(
           parseStrictModelJson(content, DEEPSEEK_REQUEST_LIMITS.inputBytes),
         );
+        if (!parsed.response_format) throw new Error();
         if (parsed.response_format.type === "json_schema") {
           const domain = parseStrictModelJson(
             checked.source,
@@ -180,8 +181,10 @@ export function createProductionOpenAITransport(
             throw new Error();
         }
       } else {
-        if (parsed.response_format.type !== "json_object") throw new Error();
         const first = content[0];
+        if (parsed.messages[0].content === SCAN_PLAIN_PROMPT) {
+          if (first.type !== "text" || parsed.response_format) throw new Error();
+        } else if (parsed.response_format?.type !== "json_object") throw new Error();
         const images = first.type === "text" ? content.slice(1) : content;
         if (first.type === "text")
           source.parse(

@@ -270,8 +270,10 @@ test("scan renders one page ahead, but never commits beyond a failed checkpoint"
     const controller = new AbortController();
     const page = {
       async goto() {},
-      async evaluate(_fn, n) {
-        if (typeof n !== "number") return 3;
+      async evaluate(_fn, args) {
+        if (!args?.number) return 3;
+        const n = args.number;
+        assert.equal(args.compact, failure === "none");
         events.push("render" + n);
         if (n === 2 && failure === "render") throw Error("render");
         if (n === 2 && failure === "cancel") controller.abort();
@@ -305,6 +307,7 @@ test("scan renders one page ahead, but never commits beyond a failed checkpoint"
         if (failure === "save") throw Error("write");
         events.push("done" + n);
       },
+      failure === "none",
     );
     if (failure === "none") {
       assert.deepEqual(

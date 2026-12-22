@@ -16,7 +16,7 @@ const apiFor = (t, syntheticParallelEnabled = false) =>
   stage2Api(t, {
     syntheticParallelEnabled,
     additionalExports:
-      'export {configuredLargeUpload} from "./cloud/production-large-upload.ts";export {withLargeRangePdfParser} from "./cloud/intake/large-range-pdf.ts";export {renderLargePdfPageInBrowser} from "./cloud/intake/large-range-browser.ts";export {installDispatchFence,verifiedDispatchFence} from "./cloud/intake/dispatch-cutover.ts";export {stageLargeUpload} from "./lib/intake/large-upload-client.ts";export {IntakeService} from "./cloud/intake/service.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {R2LargeUploadStorage} from "./cloud/intake/large-upload-storage.ts";export {withLargePdfParser} from "./cloud/intake/large-pdf-parser.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export {planPreparedLargePdf} from "./cloud/intake/large-pdf-preparation.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";export {acceptedLearningPrincipal} from "./cloud/learning/background-authority.ts";export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-execution.ts";export {createDeepSeekDraftProvider,INTAKE_SYSTEM_PROMPT,INTAKE_VISUAL_SYSTEM_PROMPT,INTAKE_NO_EXERCISES_SYSTEM_PROMPT,INTAKE_NO_EXERCISES_VISUAL_SYSTEM_PROMPT} from "./cloud/intake/deepseek.ts";export {createD1PrivateLearningSource} from "./cloud/learning/private-source.ts";export {ArchivedOcrPreparation} from "./cloud/learning/ocr-preparation.ts";export {ArchivedOcrRunner} from "./cloud/learning/ocr-runner.ts";export {draftValidator} from "./lib/intake/validation.ts";export {learningModelHash} from "./cloud/learning/model.ts";export {PrivateLearningService} from "./cloud/learning/service.ts";export {D1LearningRepository} from "./cloud/learning/repository.ts";export {createD1LearningCommitGuard} from "./cloud/learning/commit-guard.ts";export * from "./cloud/intake/daily-usage.ts";export {readAccountAuthority} from "./cloud/access/grants.ts";',
+      'export {configuredLargeUpload} from "./cloud/production-large-upload.ts";export {withLargeRangePdfParser} from "./cloud/intake/large-range-pdf.ts";export {renderLargePdfPageInBrowser} from "./cloud/intake/large-range-browser.ts";export {installDispatchFence,verifiedDispatchFence} from "./cloud/intake/dispatch-cutover.ts";export {stageLargeUpload} from "./lib/intake/large-upload-client.ts";export {IntakeService} from "./cloud/intake/service.ts";export {IntakeRepository} from "./cloud/intake/repository.ts";export {R2LargeUploadStorage} from "./cloud/intake/large-upload-storage.ts";export {withLargePdfParser} from "./cloud/intake/large-pdf-parser.ts";export {runAutomaticUploads} from "./cloud/intake/automatic-runner.ts";export {planPreparedLargePdf} from "./cloud/intake/large-pdf-preparation.ts";export {bindSiteMaintenance} from "./cloud/access/site-maintenance.ts";export {acceptedLearningPrincipal} from "./cloud/learning/background-authority.ts";export * from "./cloud/production-model-ports.ts";export * from "./cloud/model-request-proof.ts";export * from "./cloud/model-domain-bridges.ts";export * from "./cloud/model-execution.ts";export {SCAN_PLAIN_ID,SCAN_PLAIN_PROMPT,SCAN_TEXT_LEGACY_ID,SCAN_TEXT_LEGACY_PROMPT,SCAN_TEXT_TEMPLATE_ID,SCAN_TEXT_PROMPT,createDeepSeekDraftProvider,INTAKE_SYSTEM_PROMPT,INTAKE_VISUAL_SYSTEM_PROMPT,INTAKE_NO_EXERCISES_SYSTEM_PROMPT,INTAKE_NO_EXERCISES_VISUAL_SYSTEM_PROMPT} from "./cloud/intake/deepseek.ts";export {createD1PrivateLearningSource} from "./cloud/learning/private-source.ts";export {ArchivedOcrPreparation} from "./cloud/learning/ocr-preparation.ts";export {ArchivedOcrRunner} from "./cloud/learning/ocr-runner.ts";export {draftValidator} from "./lib/intake/validation.ts";export {learningModelHash} from "./cloud/learning/model.ts";export {PrivateLearningService} from "./cloud/learning/service.ts";export {D1LearningRepository} from "./cloud/learning/repository.ts";export {createD1LearningCommitGuard} from "./cloud/learning/commit-guard.ts";export * from "./cloud/intake/daily-usage.ts";export {readAccountAuthority} from "./cloud/access/grants.ts";',
   });
 const draft = (input) => ({
   schemaVersion: "unnc-stage2-v1",
@@ -4537,6 +4537,14 @@ async function run100MbMixedPdf(t, useRange) {
     assert.equal(confirmation.status, 200, await confirmation.clone().text());
     const savedReceipt = await confirmation.json();
     assert.equal(savedReceipt.saved, true);
+    const temporary = await f.DB.prepare(
+      "SELECT state, retention_until FROM material_intake_artifacts WHERE intake_id=? AND private_ref LIKE 'visual/%/continuation/%'",
+    ).bind(intakeId).all();
+    assert.equal(temporary.results.length, current.largePdfPreparation.images.length);
+    for (const item of temporary.results) {
+      assert.equal(item.state, "temporary");
+      assert.equal(item.retention_until, savedReceipt.savedAt);
+    }
     const archivedStatus = await call(
       `/intake/status?intakeId=${intakeId}`,
       {},
@@ -4596,6 +4604,8 @@ test("D1: 90 MB mixed PDF range goes from multipart upload through reviewed reco
 // and questions. Illegal output must stay failed and must not become a draft.
 async function runCollectedScan120(t, defect = null) {
   const f = await setup(t);
+  const compact = ["compact", "compact-full", "compact-invalid"].includes(defect);
+  const checkpoints = [];
   const course = JSON.parse(
     (await f.DB.prepare("SELECT payload FROM course_catalog").first()).payload,
   );
@@ -4612,7 +4622,7 @@ async function runCollectedScan120(t, defect = null) {
     courseId: course.courseId,
     generateExercises: "true",
     reviewBeforeArchive: "true",
-    visualContinuation: "true",
+    ...(compact ? {} : {visualContinuation: "true"}),
   }))
     form.set(key, value);
   form.set(
@@ -4620,7 +4630,7 @@ async function runCollectedScan120(t, defect = null) {
     new Blob([textPdf("Synthetic scan seed.")]),
     "synthetic.pdf",
   );
-  for (let page = 1; page <= 8; page++)
+  for (let page = 1; !compact && page <= 8; page++)
     form.set(
       `image${page}`,
       new Blob([png], { type: "image/png" }),
@@ -4642,14 +4652,34 @@ async function runCollectedScan120(t, defect = null) {
     .bind(uploaded.intakeId)
     .first();
   const record = JSON.parse(row.payload);
-  const pageCount = 120;
+
+  const ocr = compact || defect === "text-only";
+  let overlap = 0;
+  if (ocr) {
+    const proto = f.api.IntakeRepository.prototype;
+    const { courses, confirmationCourse } = proto;
+    let listing = 0;
+    t.mock.method(proto, "courses", async function (...args) {
+      listing++;
+      try {
+        return await courses.apply(this, args);
+      } finally {
+        listing--;
+      }
+    });
+    t.mock.method(proto, "confirmationCourse", function (...args) {
+      if (listing) overlap++;
+      return confirmationCourse.apply(this, args);
+    });
+  }
+  const pageCount = defect === "compact-full" ? 104 : ocr ? 10 : 120;
   const pageText = (page) =>
     `Synthetic scan page ${page} keeps a unique sentence.`;
   record.pages = Array.from({ length: pageCount }, (_, index) => ({
     page: index + 1,
     unit: "page",
     text:
-      defect === "scan-quote" && [4, 5, 6, 7].includes(index)
+      ocr || defect === "scan-quote" && [4, 5, 6, 7, 16, 17, 18, 19].includes(index)
         ? ""
         : pageText(index + 1),
   }));
@@ -4680,6 +4710,26 @@ async function runCollectedScan120(t, defect = null) {
   delete record.textParse;
   delete record.visualBatches;
   delete record.largePdfPreparation;
+  let jpeg;
+  if (compact) {
+    const { default: sharp } = await import("sharp");
+    jpeg = await sharp({ create: { width: 8, height: 8, channels: 3, background: "white" } }).jpeg().toBuffer();
+    const sha256 = Buffer.from(await crypto.subtle.digest("SHA-256", jpeg)).toString("hex");
+    delete record.visualPreparation;
+    record.largePdfPreparation = {
+      version: 1, compactOcr: true, state: "ready",
+      originalSha256: record.original.serverSha256, originalVersion: "fixture-v1",
+      sourceHash: await f.api.requestHash(record.pages),
+      images: record.pages.map(({ page }) => ({
+        page, sha256, byteLength: jpeg.length, mediaType: "image/jpeg",
+        artifactId: crypto.randomUUID(),
+        privateRef: `visual/${record.ownerId}/${record.status.intakeId}/continuation/${page}-${sha256}`,
+      })),
+    };
+    record.images = record.largePdfPreparation.images.slice(0,8).map(
+      ({ sha256, byteLength, mediaType }) => ({ sha256, byteLength, mediaType }),
+    );
+  }
   record.status.draft = null;
   record.status.failure = null;
   delete record.failureDiagnostic;
@@ -4726,8 +4776,8 @@ async function runCollectedScan120(t, defect = null) {
       `visual/${record.ownerId}/${record.status.intakeId}/${page}`,
       png,
     );
-  for (const image of record.visualPreparation.images)
-    objects.set(image.privateRef, png);
+  for (const image of (record.largePdfPreparation ?? record.visualPreparation).images)
+    objects.set(image.privateRef, jpeg ?? png);
   const bucket = {
     async get(key) {
       const bytes = objects.get(key);
@@ -4760,9 +4810,18 @@ async function runCollectedScan120(t, defect = null) {
   await seedReviewedPool(f, { policy });
   let sends = 0;
   const pair = await f.api.createProductionModelDomainPorts(
-    { ...f.env, MATERIAL_ORIGINALS: bucket },
+    { ...f.env, MATERIAL_ORIGINALS: bucket, LARGE_UPLOADS_ENABLED: "true" },
     {
       ...f.options,
+      ...(ocr ? {
+        configured: true,
+        templates: [...f.api.managedProductionModelTemplates(), ...(compact ? [
+          { id: f.api.SCAN_PLAIN_ID, purpose: "intake_draft", text: f.api.SCAN_PLAIN_PROMPT },
+          { id: f.api.SCAN_TEXT_LEGACY_ID, purpose: "intake_draft", text: f.api.SCAN_TEXT_LEGACY_PROMPT },
+        ] : []), {
+          id: f.api.SCAN_TEXT_TEMPLATE_ID, purpose: "intake_draft", text: f.api.SCAN_TEXT_PROMPT,
+        }],
+      } : {}),
       policy,
       async fetch(_url, init) {
         sends++;
@@ -4773,6 +4832,33 @@ async function runCollectedScan120(t, defect = null) {
             (Array.isArray(message) ? message[0].text : message).split("\n")[0],
           ).source.split("\n")[0],
         );
+        if (ocr) {
+          if (compact) {
+            assert.equal(wire.response_format, undefined);
+            assert.equal(wire.messages[0].content, f.api.SCAN_PLAIN_PROMPT);
+            source.pages = source.markers.map(marker => Number(/^\[PAGE (\d+)\]$/.exec(marker)[1]));
+          } else {
+            assert.equal(wire.response_format.type, "json_object");
+            assert.equal(wire.messages[0].content, f.api.SCAN_TEXT_PROMPT);
+          }
+          const width = compact ? 4 : 2;
+          assert.deepEqual(source.pages, record.pages.slice((sends - 1) * width, sends * width).map(p => p.page));
+          assert.equal(message.length, source.pages.length + 1);
+          assert.ok(!("courses" in source));
+          return Response.json({
+            model: "deepseek-flash",
+            choices: [{ finish_reason: "stop", message: { role: "assistant",
+              content: defect === "compact-invalid" && sends === 2
+                ? "[PAGE 5]\npartial"
+                : compact
+                ? source.markers.map((marker,i) => marker + "\n" + pageText(source.pages[i])).join("\n")
+                : JSON.stringify({ visualPages: source.pages.map(page => ({
+                page, unit: "page", text: pageText(page),
+              })) }),
+            } }],
+            usage: { prompt_tokens: 1000, completion_tokens: 10, total_tokens: 1010 },
+          });
+        }
         const pages = source.extractedPages;
         assert.equal(pages.length <= 2 && pages.length >= 1, true);
         const visualPages = pages.map((page) => ({
@@ -4818,6 +4904,13 @@ async function runCollectedScan120(t, defect = null) {
           value.classification.evidence[0].excerpt = "unsupported classification";
         if (defect === "scan-quote" && pages[0].page === 7)
           value.classification.courseSuggestion = null;
+        if (defect === "scan-quote" && pages[0].page === 19)
+          Object.assign(value, { classification: null, tasks: null, warnings: null });
+        let content = JSON.stringify(
+          Array.isArray(message) ? { visualPages, draft: value } : value,
+        );
+        if (defect === "scan-quote" && pages[0].page === 17)
+          content = content.replace('"title":', '"title":"conflicting title","title":');
         return Response.json({
           model: "deepseek-flash",
           choices: [
@@ -4825,11 +4918,7 @@ async function runCollectedScan120(t, defect = null) {
               finish_reason: "stop",
               message: {
                 role: "assistant",
-                content: JSON.stringify(
-                  Array.isArray(message)
-                    ? { visualPages, draft: value }
-                    : value,
-                ),
+                content,
               },
             },
           ],
@@ -4853,12 +4942,22 @@ async function runCollectedScan120(t, defect = null) {
   const service = new f.api.IntakeService({
     repository,
     storage: f.storage,
+    ...(compact ? {largeOriginalStorage:new f.api.R2LargeUploadStorage(bucket)} : {}),
     provider,
     validator: f.api.draftValidator,
     tasks: {},
     autoDraft: true,
     requestDrivenIntake: true,
   });
+  const change = repository.change.bind(repository);
+  repository.change = async (...args) => {
+    const saved = await change(...args);
+    const [prior, next] = args;
+    if (saved && next.visualBatches?.batches.some((batch, i) =>
+      batch.state === "complete" && prior.visualBatches?.batches[i]?.state !== "complete"))
+      checkpoints.push(next.status.modelJob.state);
+    return saved;
+  };
   const old = globalThis.FixedLengthStream;
   globalThis.FixedLengthStream = class extends TransformStream {
     constructor() {
@@ -4878,7 +4977,7 @@ async function runCollectedScan120(t, defect = null) {
       )
         break;
     }
-    return { current, sends, intakeId: record.status.intakeId, f };
+    return { current, sends, overlap, checkpoints, intakeId: record.status.intakeId, f };
   } finally {
     globalThis.FixedLengthStream = old;
   }
@@ -4918,7 +5017,7 @@ test("D1: a 120-page scan keeps OCR through unsupported classification and malfo
   assert.equal(current.status.modelJob.state, "complete");
   assert.equal(sends, 60);
   assert.equal(current.pages[4].text, "Synthetic scan page 5 keeps a unique sentence.");
-  for (const hint of ["分类依据", "分类信息"])
+  for (const hint of ["分类依据", "分类信息", "前后不一致", "整理建议无法核实"])
     assert.ok(current.draft.value.warnings.some((item) => item.includes(hint)));
   assert.ok(current.draft.value.recallQuestions.length > 0);
   assert.ok(!JSON.stringify(current.draft).includes("unsupported classification"));
@@ -5228,4 +5327,46 @@ test("D1: configured ports classify provider 429 as unknown and empty key as not
   const result = await retry.draftProvider.classify(next);
   assert.equal(result.tasks[0].title, "Review the synthetic source");
   assert.equal(f.sends(), 1);
+});
+
+test("D1: text-only OCR merges verified pages without per-batch suggestions", async (t) => {
+  const { current, sends, overlap } = await runCollectedScan120(t, "text-only");
+  assert.ok(overlap >= sends);
+  t.diagnostic(`Concurrent course rechecks: ${overlap} for ${sends} OCR sends`);
+  assert.equal(current.status.modelJob.state, "complete", JSON.stringify(current.status.failure));
+  assert.equal(sends, 5);
+  assert.equal(current.pages[9].text, "Synthetic scan page 10 keeps a unique sentence.");
+  assert.equal(current.draft.value.recallQuestions?.length ?? 0, 0);
+  assert.equal(current.draft.value.tasks.length, 0);
+  assert.equal(current.draft.value.classification.confidence, "low");
+});
+
+test("D1: compact OCR verifies four-page batches and merges a two-page tail", async (t) => {
+  const { current, sends } = await runCollectedScan120(t, "compact");
+  assert.equal(current.status.modelJob.state, "complete", JSON.stringify(current.status.failure));
+  assert.equal(sends, 3);
+  assert.equal(current.draft.value.recallQuestions?.length ?? 0, 0);
+  assert.deepEqual(current.pages.map(p => p.text), Array.from({length:10}, (_,i) =>
+    `Synthetic scan page ${i+1} keeps a unique sentence.`));
+});
+
+test("D1: 104 compact OCR pages retain all 26 checkpoints across paired dispatch", async (t) => {
+  const { current, sends, checkpoints } = await runCollectedScan120(t, "compact-full");
+  assert.equal(current.status.modelJob.state, "complete", JSON.stringify(current.status.failure));
+  assert.equal(sends, 26);
+  assert.deepEqual(checkpoints, Array.from({ length: 26 }, (_, i) =>
+    i % 2 === 0 || i === 25 ? "running" : "queued"));
+  assert.deepEqual(current.pages.map(p => p.text), Array.from({length:104}, (_,i) =>
+    `Synthetic scan page ${i+1} keeps a unique sentence.`));
+  assert.equal(current.draft.value.recallQuestions?.length ?? 0, 0);
+});
+
+test("D1: a malformed second OCR response leaves the first checkpoint intact and stops sending", async (t) => {
+  const { current, sends, checkpoints } = await runCollectedScan120(t, "compact-invalid");
+  assert.equal(current.status.modelJob.state, "failed");
+  assert.equal(current.status.failure.code, "UNSAFE_OUTPUT");
+  assert.equal(sends, 2);
+  assert.deepEqual(checkpoints, ["running"]);
+  assert.equal(current.visualBatches.batches[0].state, "complete");
+  assert.equal(current.visualBatches.batches[2].state, "pending");
 });

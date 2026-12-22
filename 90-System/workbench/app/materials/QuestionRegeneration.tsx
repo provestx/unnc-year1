@@ -90,6 +90,14 @@ function BoundQuestionRegeneration(props: Props) {
   const [generationNotices, setGenerationNotices] = useState<string[]>([]);
   const [canRecoverCaptured, setCanRecoverCaptured] = useState(false);
   const [canRetryRejected, setCanRetryRejected] = useState(false);
+  const [emptySettled, setEmptySettled] = useState(false);
+  const showEmptySettled = useCallback(() => {
+    setCanRecoverCaptured(false);
+    setCanRetryRejected(false);
+    setEmptySettled(true);
+    setPending(true);
+    setMessage("上次出题已计费，但没有生成题目。原件已保存，无需重新上传。再次生成会产生新费用。");
+  }, []);
   const [needsOcr, setNeedsOcr] = useState(false);
   const [questions, setQuestions] = useState<
     "loading" | "empty" | "present" | "unavailable"
@@ -359,6 +367,7 @@ function BoundQuestionRegeneration(props: Props) {
               throw failure;
             }
           });
+      if (status.failureDiagnostic === "recall_empty_settled") return showEmptySettled();
       if (status.providerRejection === "access_denied_partial") {
         setCanRecoverCaptured(false);
         setCanRetryRejected(false);
@@ -529,7 +538,7 @@ function BoundQuestionRegeneration(props: Props) {
     }
   };
   useEffect(() => {
-    if (!pending || busy || complete || !operation.current) return;
+    if (!pending || busy || complete || emptySettled || !operation.current) return;
     const controller = new AbortController();
     let timer = 0;
     let alive = true;
@@ -554,6 +563,7 @@ function BoundQuestionRegeneration(props: Props) {
         });
         if (!alive || controller.signal.aborted) return;
         pollErrors = 0;
+        if (status.failureDiagnostic === "recall_empty_settled") return showEmptySettled();
         if (status.providerRejection === "access_denied_partial") {
           setCanRecoverCaptured(false);
           setCanRetryRejected(false);
@@ -648,6 +658,8 @@ function BoundQuestionRegeneration(props: Props) {
   }, [
     pending,
     busy,
+    emptySettled,
+    showEmptySettled,
     complete,
     accountId,
     csrfToken,
@@ -756,14 +768,21 @@ function BoundQuestionRegeneration(props: Props) {
                 ? "需要先补识别，才能生成练习题"
                 : undefined
           }
-          onClick={() => void generate()}
+          onClick={() => {
+            if (emptySettled) {
+              if (running.current) return;
+              rememberOperation(null);
+              setEmptySettled(false);
+            }
+            void generate();
+          }}
         >
           <ControlIcon icon={pending || complete ? RefreshCw : Sparkles} />
           <ActionPendingLabel
             pending={busy}
             pendingLabel={checkingResult ? "正在核对…" : "正在生成…"}
           >
-            {pending
+            {emptySettled ? "生成练习题" : pending
               ? "查看生成进度"
               : complete
                 ? "重新读取练习题"

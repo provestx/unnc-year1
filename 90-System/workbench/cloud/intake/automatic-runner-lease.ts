@@ -23,6 +23,9 @@ export const AUTOMATIC_TASK_BACKOFF_PREFIX = "automatic-upload-backoff:v1:";
 // headroom for Browser Rendering, D1 write rate and the ¥10/day model cap
 // while letting several accounts keep multiple files moving.
 export const AUTOMATIC_TASK_CONCURRENCY = 24;
+// Reserve room for other owners even when many scoped Durable Objects wake
+// together, outside the round-robin candidate query. Excess work stays queued.
+const PER_OWNER_TASKS = 6;
 export const AUTOMATIC_TASK_LEASE_MS = 300000;
 // A parse round that saves no new pages or visuals counts as a stall.
 // Six empty rounds with backoff still finish within about half an hour.
@@ -300,7 +303,15 @@ export async function acquireAutomaticTask(
     token: crypto.randomUUID(),
     until: new Date(now.getTime() + AUTOMATIC_TASK_LEASE_MS).toISOString(),
   };
-  const capCheck = `(SELECT COUNT(*) FROM workbench_snapshot WHERE id GLOB ? AND json_valid(payload) AND julianday(json_extract(payload,'$.until'))>julianday('now'))<?`;
+  const capCheck = `(SELECT count(*) < ? AND
+      count(CASE WHEN i.owner_id=(SELECT owner_id FROM material_intakes WHERE intake_id=?) THEN 1 END) < ?
+    FROM workbench_snapshot s LEFT JOIN material_intakes i
+      ON i.intake_id=substr(s.id, length('${AUTOMATIC_TASK_LEASE_PREFIX}') + 1)
+    WHERE s.id GLOB ? AND json_valid(s.payload)
+      AND julianday(json_extract(s.payload,'$.until'))>julianday('now'))`;
+  const limits = [
+    AUTOMATIC_TASK_CONCURRENCY, intakeId, PER_OWNER_TASKS, `${AUTOMATIC_TASK_LEASE_PREFIX}*`,
+  ];
   const result = row
     ? await db
         .prepare(
@@ -310,8 +321,7 @@ export async function acquireAutomaticTask(
           JSON.stringify(lease),
           key,
           row.payload,
-          `${AUTOMATIC_TASK_LEASE_PREFIX}*`,
-          AUTOMATIC_TASK_CONCURRENCY,
+          ...limits,
         )
         .run()
     : await db
@@ -321,8 +331,7 @@ export async function acquireAutomaticTask(
         .bind(
           key,
           JSON.stringify(lease),
-          `${AUTOMATIC_TASK_LEASE_PREFIX}*`,
-          AUTOMATIC_TASK_CONCURRENCY,
+          ...limits,
         )
         .run();
   if (!result.success || !Number.isInteger(result.meta.changes))

@@ -328,15 +328,17 @@ const retainedDerivedManifestSql = `NOT EXISTS (
       WHERE json_type(value,'$.privateRef')='text'
     ) GROUP BY ref
   ) next_charged ON next_charged.ref=charged.ref
-  WHERE COALESCE(next_charged.bytes, -1) < charged.bytes
-  AND NOT (
-    EXISTS (
-      SELECT 1 FROM material_intake_artifacts a
-      WHERE a.owner_id=? AND a.private_ref=charged.ref)
-    AND NOT EXISTS (
-      SELECT 1 FROM material_intake_artifacts a
-      WHERE a.owner_id=? AND a.private_ref=charged.ref AND a.state!='reclaimed')
-  )
+  WHERE CASE
+    WHEN COALESCE(next_charged.bytes, -1) < charged.bytes
+    THEN NOT (
+      EXISTS (
+        SELECT 1 FROM material_intake_artifacts a
+        WHERE a.owner_id=? AND a.private_ref=charged.ref)
+      AND NOT EXISTS (
+        SELECT 1 FROM material_intake_artifacts a
+        WHERE a.owner_id=? AND a.private_ref=charged.ref AND a.state!='reclaimed')
+    )
+    ELSE 0 END
 ) AND COALESCE((
   SELECT sum(CASE WHEN json_type(value,'$.byteLength')='integer'
     THEN json_extract(value,'$.byteLength') ELSE 250000 END)
@@ -1567,6 +1569,24 @@ export class IntakeRepository implements MaterialReadRepository {
         "EXISTS(SELECT 1 FROM material_intake_artifacts WHERE artifact_id=? AND intake_id=? AND owner_id=? AND formal_ref=? AND state='formal')",
         [r.originalId, s.intakeId, next.ownerId, v.version.materialVersionId],
       ),
+      // Expire only this archived intake's temporary page copies in the
+      // confirmation transaction. The regular reclaimer rechecks references,
+      // and bytes remain charged until object deletion actually succeeds.
+      ...(next.largePdfPreparation?.state === "ready" &&
+      next.status.modelJob?.state === "complete" &&
+      next.pages.some((page) => page.text.trim())
+        ? [{
+            sql: `UPDATE material_intake_artifacts SET retention_until=?
+              WHERE intake_id=? AND owner_id=? AND state='temporary'
+                AND formal_ref IS NULL AND retention_until>?
+                AND substr(private_ref,1,length(?))=?`,
+            bindings: [
+              r.committedAt, s.intakeId, next.ownerId, r.committedAt,
+              `visual/${next.ownerId}/${s.intakeId}/continuation/`,
+              `visual/${next.ownerId}/${s.intakeId}/continuation/`,
+            ],
+          }]
+        : []),
       ...(input.taskGate
         ? []
         : plan.taskIds.map((taskId) => ({
@@ -1983,6 +2003,7 @@ export class IntakeRepository implements MaterialReadRepository {
       (item) => item.privateRef !== artifact.privateRef,
     );
     next.largePdfPreparation = {
+      ...(prep?.compactOcr ? { compactOcr: true as const } : {}),
       version: 1,
       originalSha256: previous.original.serverSha256,
       originalVersion,

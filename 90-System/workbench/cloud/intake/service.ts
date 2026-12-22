@@ -1,3 +1,4 @@
+import { OcrStepError } from "./ocr-diagnostics";
 import { intakeReviewReasons } from "../../lib/intake/review";
 import { measureIntake, queueResponseTiming } from "./timing";
 import {
@@ -64,6 +65,7 @@ import {
 import {
   INTAKE_AI_LIMITS,
   emptyVisualDraft,
+  checkedOcrSource,
   validateSelection,
   validateVisualDraft,
   validateRecallQuestionsDraft,
@@ -3444,6 +3446,17 @@ export class IntakeService implements IntakePort {
         ).length;
         preparing.sourceWarnings = sourceWarnings;
         preparing.largePdfPreparation = {
+          // Bind only new automatic, fully scanned PDFs. In-flight and paid
+          // legacy tasks must continue with their original immutable plan.
+          ...(preparing.emptyPageCount === preparing.pages.length &&
+            automaticChecks.length && previous.autoProcess &&
+            this.options.largePdfRangeRenderer?.readText
+            ? { pageOcr: { engine: "tesseract-v1" as const, through: 0 } }
+            : {}),
+          // Persist the encoding choice across retries and deployment changes.
+          ...(preparing.emptyPageCount === preparing.pages.length
+            ? { compactOcr: true as const }
+            : {}),
           version: 1,
           originalSha256: previous.original.serverSha256,
           originalVersion,
@@ -3587,6 +3600,7 @@ export class IntakeService implements IntakePort {
     const controller = new AbortController();
     this.controllers.set(started.status.intakeId, controller);
     let writer: LargePdfPreparationWriter | undefined;
+    let savedText = started;
     try {
       const original = {
         ownerId: started.ownerId,
@@ -3629,6 +3643,85 @@ export class IntakeService implements IntakePort {
         proof,
         controller.signal,
       );
+      if (prep.pageOcr) {
+        const read = rangeRenderer?.readText;
+        const count = started.pages.length;
+        const first = prep.pageOcr.through + 1;
+        if (!read || !checks.length || !started.autoProcess || requestOperation ||
+            prep.pageOcr.engine !== "tesseract-v1" || !prep.compactOcr ||
+            prep.images.length || prep.reservations?.length || started.images?.length ||
+            started.visualBatches || started.status.modelJob ||
+            !Number.isSafeInteger(first) || first < 1 || first > count ||
+            count !== started.status.document?.unitCount ||
+            started.pages.some((p, i) => p.page !== i + 1 || (p.page >= first && p.text.trim())))
+          throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+        const window = Array.from({ length: Math.min(16, count - first + 1) },
+          (_, i) => first + i);
+        const pages = clone(started.pages);
+        let nextPage = first;
+        let characters = pages.reduce((n, page) => n + page.text.length, 0);
+        const checkpoint = async (end: boolean) => {
+          if (controller.signal.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
+          const next = this.next(savedText);
+          next.pages = clone(pages);
+          next.largePdfPreparation = {
+            ...prep,
+            sourceHash: await requestHash(next.pages),
+            pageOcr: { engine: "tesseract-v1", through: nextPage - 1 },
+          };
+          if (end) next.workDeadline = null;
+          if (!(await this.options.repository.change(savedText, next, undefined, checks)))
+            throw new IntakeError("REVISION_CONFLICT", 409);
+          savedText = next;
+        };
+        await this.withTimeout(read(reader, window, controller.signal, async (result) => {
+          if (controller.signal.aborted || result.page !== nextPage ||
+              result.pageCount !== count || result.page > window[window.length - 1])
+            throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+          const text = checkedOcrSource(result.text);
+          characters += text.length;
+          if (characters > INTAKE_AI_LIMITS.parsedCharacters)
+            throw new IntakeError("INVALID_INPUT", 413, false, "parsed_characters");
+          pages[nextPage - 1].text = text;
+          nextPage++;
+          // Never checkpoint the final page before the renderer resolves.
+          if ((nextPage - first) % 4 === 0 && nextPage <= window[window.length - 1])
+            await checkpoint(false);
+        }), controller);
+        if (nextPage !== first + window.length)
+          throw new IntakeError("UNAVAILABLE", 503, true, "parser_render");
+        if (nextPage <= count) {
+          await checkpoint(true);
+          return true;
+        }
+        if (!(await large.matchesVerifiedVersion(original, prep.originalVersion)))
+          throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+        const course = await this.options.repository.confirmationCourse(
+          started.ownerId, started.autoProcess.courseId,
+        );
+        const ready = this.next(savedText, "awaiting_confirmation");
+        delete ready.textParse;
+        delete ready.largePdfPreparation;
+        delete ready.failureDiagnostic;
+        ready.pages = pages;
+        ready.emptyPageCount = pages.filter(p => !p.text.trim()).length;
+        ready.parsedRevision = ready.status.revision;
+        ready.workDeadline = null;
+        ready.status.failure = null;
+        ready.status.receipt = {
+          receiptId: crypto.randomUUID(), intakeId: ready.status.intakeId,
+          accountId: ready.ownerId, serverSha256: ready.original.serverSha256,
+          byteLength: ready.byteLength, originalId: ready.original.originalId,
+          verifiedAt: this.timestamp(), materialVersionId: null, committedAt: null,
+        };
+        const value = originalOnlyDraft(course.course, ready.filename);
+        value.warnings = [ready.emptyPageCount
+          ? `已逐页识别文字，${ready.emptyPageCount} 页未读到文字，请核对原件。`
+          : "已逐页识别文字，请核对原件和分类。", ...(ready.sourceWarnings ?? [])].slice(0, 20);
+        ready.draft = { revision: crypto.randomUUID(), value };
+        ready.status.draft = clone(ready.draft);
+        return this.options.repository.change(savedText, ready, undefined, checks);
+      }
       writer = new LargePdfPreparationWriter(
         started,
         this.options.repository,
@@ -3649,11 +3742,19 @@ export class IntakeService implements IntakePort {
       // If every page was committed before a lost completion receipt, replay
       // the last window and require the renderer's final receipt again.
       // Only the automatic batch renderer checkpoints each page as it arrives.
-      // Keep the smaller manual and fallback windows and the existing timeout.
+      // Amortize browser startup and repeated PDF range reads only when the
+      // automatic lease has room for a full render timeout plus final writes.
+      // A lost final receipt always rechecks at most the old eight-page tail.
+      const leaseUntil = Date.parse(started.autoProcess?.lease?.until ?? "");
+      const widerWindow =
+        prep.compactOcr &&
+        offset < count &&
+        this.timeoutMs === INTAKE_PARSE_TIMEOUT_MS &&
+        leaseUntil - this.now().getTime() >= this.timeoutMs + 30_000;
       const windowSize = !rangeRenderer
         ? 32
         : checks.length && rangeRenderer.renderPages
-          ? 8
+          ? widerWindow ? 16 : 8
           : 2;
       const first =
         offset === count
@@ -3700,6 +3801,7 @@ export class IntakeService implements IntakePort {
                   pages,
                   controller.signal,
                   persistVisual,
+                  prep.compactOcr,
                 ),
                 controller,
               ),
@@ -3753,7 +3855,7 @@ export class IntakeService implements IntakePort {
       const complete = await writer.complete();
       return this.finishLargePdfPreparation(complete, checks);
     } catch (error) {
-      const current = writer?.record ?? started;
+      const current = writer?.record ?? savedText;
       const live = await this.options.repository.load(started.status.intakeId);
       if (
         live?.status.state === "cancelled" ||
@@ -3771,6 +3873,9 @@ export class IntakeService implements IntakePort {
         const pending = this.next(current);
         pending.workDeadline = null;
         pending.status.failure = null;
+        if (pending.largePdfPreparation?.pageOcr)
+          pending.largePdfPreparation.pageOcr.failure =
+            error instanceof OcrStepError ? error.detail : (error.failureReason ?? "unavailable");
         pending.failureDiagnostic = {
           revision: pending.status.revision,
           reason:
@@ -4194,6 +4299,45 @@ export class IntakeService implements IntakePort {
       } catch {
         // An unavailable diagnostic never changes the underlying job state.
       }
+    }
+    // A settled, empty single response is terminal. Only disclose a new
+    // user-initiated action. Never replay or edit the original attempt here.
+    const plan = current.textBatches;
+    const child = plan?.batches[0];
+    if (
+      operation.state === "complete" && job.state === "failed" &&
+      status.failure?.code === "UNSAFE_OUTPUT" &&
+      live?.operationId === input.operationId && !current.workDeadline &&
+      current.status.revision === status.revision && !current.visualBatches &&
+      !status.generatedQuestions?.questions.length && !status.draft?.value.recallQuestions?.length &&
+      plan?.batches.length === 1 && child?.state === "pending" &&
+      plan.parentOperationId === input.operationId && plan.ownerId === owner &&
+      plan.intakeId === operation.intakeId && plan.originalSha256 === current.original.serverSha256 &&
+      current.questionRecovery?.operationId === input.operationId &&
+      current.questionRecovery.attempt === job.attempt &&
+      plan.workingRevision === current.questionRecovery.workingRevision &&
+      await verifyTextBatchState(plan, current.pages)
+    ) {
+      const proof = await this.options.repository.db.prepare(
+        `SELECT 1 AS confirmed FROM material_model_calls m
+         JOIN ai_daily_usage a ON a.attempt_id=m.attempt_id
+         JOIN workbench_snapshot w ON w.id='stage2-budget:execution.'||?||'.'||?
+         WHERE m.intake_id=? AND json_extract(m.payload,'$.operationId')=?
+           AND json_extract(m.payload,'$.code')='UNSAFE_OUTPUT'
+           AND json_extract(m.payload,'$.billing')='reported'
+           AND a.state='settled' AND a.charged_cost_micros IS NOT NULL
+           AND a.sent_at IS NOT NULL AND a.settled_at IS NOT NULL
+           AND json_extract(w.payload,'$.attemptId')=m.attempt_id
+           AND json_extract(w.payload,'$.result.intakeId')=m.intake_id
+           AND json_extract(w.payload,'$.result.operationId')=?
+           AND json_extract(w.payload,'$.failurePhase')='response_validation'
+           AND json_extract(w.payload,'$.failureDiagnostic.finishReason')='length'
+           AND json_extract(w.payload,'$.failureDiagnostic.contentChars')=0
+           AND json_type(w.payload,'$.receipt') IS NULL`
+      ).bind(owner, child.operationId, operation.intakeId, child.operationId, child.operationId)
+        .first<{confirmed:number}>();
+      if (proof?.confirmed === 1)
+        return { ...clone(status), failureDiagnostic: "recall_empty_settled" };
     }
     // Reading an expired running job never claims cancellation or not-sent.
     // Only the original POST may finish it; this path cannot resume model work.
@@ -5265,9 +5409,19 @@ export class IntakeService implements IntakePort {
         signal: controller.signal,
         operationId: child,
         generateExercises: current.autoProcess?.generateExercises ?? true,
-        visualBatch: { parentOperationId: operationId, index },
+        visualBatch: {
+          parentOperationId: operationId,
+          index,
+          ...(current.visualBatches!.ocrPagesPerBatch
+            ? { ocrPagesPerBatch: 4 as const }
+            : {}),
+        },
       };
     };
+    // A compact scan can take a second serial step without re-entering
+    // the dispatcher. Never chain recovery, and never hold the scan slot
+    // across steps. Each child checks the live lease and claims its own slot.
+    let canContinue = !captureFirst && initial.visualBatches?.ocrPagesPerBatch === 4;
     try {
       while (
         current.visualBatches!.batches.some(
@@ -5372,15 +5526,19 @@ export class IntakeService implements IntakePort {
         const more = next.visualBatches.batches.some(
           (item) => item.state !== "complete",
         );
+        const continueHere =
+          more && canContinue && !capturedOnly &&
+          next.visualBatches.batches[index + 1]?.state === "pending";
+        const queue = more && !continueHere;
         next.status.modelJob = {
           ...current.status.modelJob!,
-          state: more ? "queued" : "running",
+          state: queue ? "queued" : "running",
           revision: next.status.revision,
         };
-        next.workDeadline = more
+        next.workDeadline = queue
           ? null
           : new Date(this.now().getTime() + this.timeoutMs).toISOString();
-        const checkpointOp = more
+        const checkpointOp = queue
           ? this.op(
               owner,
               routes.draft,
@@ -5399,7 +5557,8 @@ export class IntakeService implements IntakePort {
         )
           throw new IntakeError("REVISION_CONFLICT", 409);
         current = next;
-        if (more) return clone(next.status);
+        if (queue) return clone(next.status);
+        canContinue = false;
         captureFirst = false;
       }
       const pages = current.pages.map((page) => ({ ...page }));

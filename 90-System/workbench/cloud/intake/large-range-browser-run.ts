@@ -86,11 +86,19 @@ export function createBrowserRunRangeRenderers<Binding>(
   }
   return {
     pdf: {
+      ...(assets.pageOcr ? {
+        readText: (source, pages, signal, save) =>
+          withBrowser(signal, async (browser) => {
+            await renderLargePdfPagesInBrowser(
+              browser, source, assets, pages, signal, undefined, true, save,
+            );
+          }),
+      } : {}),
       render: (source, page, signal) =>
         withBrowser(signal, (browser) =>
           renderLargePdfPageInBrowser(browser, source, assets, page, signal),
         ),
-      renderPages: (source, pages, signal, onRendered) =>
+      renderPages: (source, pages, signal, onRendered, compactOcr) =>
         withBrowser(signal, (browser) =>
           renderLargePdfPagesInBrowser(
             browser,
@@ -99,6 +107,7 @@ export function createBrowserRunRangeRenderers<Binding>(
             pages,
             signal,
             onRendered,
+            compactOcr,
           ),
         ),
     },

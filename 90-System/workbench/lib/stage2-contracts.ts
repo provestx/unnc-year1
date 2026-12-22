@@ -90,6 +90,7 @@ export const intakeFailureDiagnosticSchema = z.enum([
   "model_slots_busy",
   "model_window_closed",
   "model_not_sent",
+  "recall_empty_settled",
   "source_unavailable",
   "persist_payload",
   "derived_image_budget",
@@ -1343,7 +1344,7 @@ export interface DraftProviderPort {
     generateExercises?: boolean; // Server-persisted intent; absent preserves legacy generation.
     generationIntent?: "recall_questions"; // Verified against the persisted regeneration job.
     textBatch?: { parentOperationId: string; index: number }; // Server-owned plan; resolved before dispatch.
-    visualBatch?: { parentOperationId: string; index: number }; // Server-owned visual plan, never client authority.
+    visualBatch?: { parentOperationId: string; index: number; ocrPagesPerBatch?: 4 }; // Server-owned visual plan, never client authority.
     archivedOcrRevisionId?: string; // Server-resolved archived OCR revision, never client authority.
   }): Promise<unknown>;
   // Server-owned recovery may return only an already captured, settled result.

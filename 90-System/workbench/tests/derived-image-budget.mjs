@@ -2415,12 +2415,15 @@ test("a full account stops the scan once and does not resend a reported batch", 
     LIMIT - jpeg.length + 1,
     "6".repeat(64),
   );
-  const filler = manifest(ALICE, fillerId, "failed", LIVE, [fillerImage]);
+  // This runner uses the current clock. Keep both fixtures live for the
+  // same retention window as the upload instead of a fixed historical date.
+  const liveUntil = record.status.retentionUntil;
+  const filler = manifest(ALICE, fillerId, "failed", liveUntil, [fillerImage]);
   await insertIntake(f, filler);
   await insertArtifact(f, fillerImage, filler, "temporary");
   const quotedId = crypto.randomUUID();
   const quotedImage = image(ALICE, quotedId, 1, 2000, "7".repeat(64));
-  const quoted = manifest(ALICE, quotedId, "awaiting_confirmation", LIVE, [
+  const quoted = manifest(ALICE, quotedId, "awaiting_confirmation", liveUntil, [
     quotedImage,
   ]);
   const quotedOperation = crypto.randomUUID();
@@ -3145,5 +3148,48 @@ test("derived image budget SQL avoids correlated artifact scans and uses 0023 co
       line.includes("COVERING INDEX material_artifacts_owner_ref_state"),
     ),
     `expected covering index material_artifacts_owner_ref_state, got: ${planWithIndex.join(" | ")}`,
+  );
+  // Verify CAS guard does not push artifact EXISTS before LEFT JOIN next_charged.
+  const casMatch = repoSrc.match(
+    /const retainedDerivedManifestSql = `([\s\S]*?)`;/,
+  );
+  assert.ok(casMatch);
+  const casSql = `UPDATE material_intakes SET state=?,revision=?,attempt=?,retention_until=?,payload=? WHERE intake_id=? AND owner_id=? AND revision=? AND attempt=? AND state=? AND COALESCE(json_extract(payload,'$.autoProcess'),'null')=? AND ${casMatch[1]}`;
+  const casPlan = (
+    await f.DB.prepare(`EXPLAIN QUERY PLAN ${casSql}`)
+      .bind(
+        "parsing",
+        "r2",
+        1,
+        LIVE,
+        "{}",
+        activeIntakeId,
+        ALICE,
+        "r1",
+        1,
+        "parsing",
+        "null",
+        "{}",
+        "{}",
+        ALICE,
+        ALICE,
+        "{}",
+        "{}",
+      )
+      .all()
+  ).results.map((r) => r.detail);
+  const joinIdx = casPlan.findIndex(
+    (line) => line.includes("next_charged") && line.includes("LEFT-JOIN"),
+  );
+  const artifactIdx = casPlan.findIndex((line) =>
+    line.includes("material_artifacts_owner_ref_state"),
+  );
+  assert.ok(
+    joinIdx >= 0,
+    `expected LEFT-JOIN on next_charged: ${casPlan.join(" | ")}`,
+  );
+  assert.ok(
+    artifactIdx > joinIdx,
+    `expected artifact lookup after LEFT-JOIN next_charged, got: ${casPlan.join(" | ")}`,
   );
 });

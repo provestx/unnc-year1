@@ -4,6 +4,7 @@ import { modelOutputDiagnostic } from "../../lib/model-output-diagnostics";
 import { literalEvidenceMatcher } from "../../lib/intake/evidence";
 import { withOptionalRecallWarning } from "../../lib/intake/optional-recall";
 import {
+  emptyVisualDraft,
   validateVisualDraft,
   type DraftInput,
 } from "../../lib/intake/validation";
@@ -59,18 +60,12 @@ const recoverableDraft = z
   })
   .passthrough();
 
-export async function validateScanDraft(raw: unknown, input: DraftInput) {
+async function validateWithClassification(raw: unknown, input: DraftInput) {
   try {
     return await validateVisualDraft(raw, input);
   } catch (error) {
     const diagnostic = modelOutputDiagnostic(error);
-    if (
-      !input.visualBatch ||
-      input.archivedOcrRevisionId ||
-      input.document?.mediaType !== "application/pdf" ||
-      input.extractedPages.some((p) => p.text.trim()) ||
-      !diagnostic
-    )
+    if (!diagnostic)
       throw error;
     const { reason, schemaPath } = diagnostic;
     const mismatch =
@@ -128,4 +123,56 @@ export async function validateScanDraft(raw: unknown, input: DraftInput) {
     );
     return validateVisualDraft({ ...output, draft }, input);
   }
+}
+
+// Optional suggestions can fail together. Once the original visual and safety
+// checks have passed, keep only the original pages and validate them again.
+export async function validateScanDraft(raw: unknown, input: DraftInput) {
+  if (
+    !input.visualBatch ||
+    input.archivedOcrRevisionId ||
+    input.document?.mediaType !== "application/pdf" ||
+    input.extractedPages.some((p) => p.text.trim())
+  )
+    return validateVisualDraft(raw, input);
+  try {
+    return await validateWithClassification(raw, input);
+  } catch (error) {
+    const diagnostic = modelOutputDiagnostic(error);
+    if (
+      !diagnostic ||
+      ![
+        "business_schema",
+        "business_confidence",
+        "business_course",
+        "business_title",
+        "business_task",
+        "business_deadline",
+        "business_question",
+        "evidence_blank",
+        "evidence_page",
+        "evidence_unit",
+        "evidence_excerpt",
+      ].includes(diagnostic.reason)
+    )
+      throw error;
+    const draft = emptyVisualDraft();
+    const original = raw as { visualPages: unknown; draft?: { schemaVersion?: unknown } };
+    if (original.draft?.schemaVersion !== draft.schemaVersion) throw error;
+    draft.classification.title = "扫描资料";
+    draft.warnings = ["部分页面的整理建议无法核实，已保留页面文字，请核对分类。"];
+    return validateVisualDraft({ visualPages: original.visualPages, draft }, input);
+  }
+}
+
+// Keep the existing receipt shape so the merge and archive paths can recheck
+// page order and source text without asking the model for a draft per batch.
+export async function validateTranscription(
+  output: Record<string, unknown>,
+  input: DraftInput,
+) {
+  const draft = emptyVisualDraft();
+  draft.classification.title = "扫描资料";
+  draft.warnings = ["仅提取了页面文字，请核对资料标题和分类。"];
+  return validateVisualDraft({ ...output, draft }, input);
 }

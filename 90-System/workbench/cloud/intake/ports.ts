@@ -75,6 +75,9 @@ export interface ParseDispatcher {
 }
 export type IntakeRecord = {
   largePdfPreparation?: {
+    // A text-only checkpoint has no R2 page images or model operations.
+    pageOcr?: { engine: "tesseract-v1"; through: number; failure?: string };
+    compactOcr?: true;
     version: 1;
     originalSha256: string;
     originalVersion: string;

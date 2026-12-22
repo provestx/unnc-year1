@@ -1,6 +1,10 @@
 import { launch, type BrowserWorker } from "@cloudflare/playwright";
 import type { Browser } from "playwright";
-import { builtRangePdfAssets } from "virtual:workbench-range-pdf-assets";
+import { loadPageOcr } from "./intake/page-ocr-assets";
+import {
+  builtRangePdfAssets,
+  pageOcrManifest,
+} from "virtual:workbench-range-pdf-assets";
 import { createProductionRangeInfrastructure } from "./production-range-infrastructure";
 import type { ConfiguredRangeInfrastructure } from "./production-large-upload";
 
@@ -41,7 +45,11 @@ export async function installedProductionRangeInfrastructure(
     browserBinding: env.RANGE_BROWSER,
     launch: async (binding, options) =>
       (await launch(binding, options)) as unknown as Browser,
-    pdfAssets: builtRangePdfAssets(),
+    pdfAssets: {
+      ...builtRangePdfAssets(),
+      // Missing assets may stall OCR but must never select a paid fallback.
+      pageOcr: loadPageOcr(request => globalThis.fetch(request), pageOcrManifest),
+    },
   });
   const state = {
     bucket: env.MATERIAL_ORIGINALS,

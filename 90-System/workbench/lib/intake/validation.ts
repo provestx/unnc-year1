@@ -193,6 +193,14 @@ function safeText(
   )
     fail(code, "forbidden_text", schemaPath);
 }
+// Dedicated OCR returns untrusted source text, never executable draft fields.
+export function checkedOcrSource(text: string): string {
+  if (typeof text !== "string" || text.length > 32000)
+    throw new IntakeError("INVALID_INPUT", 422);
+  safeText(text, "UNSAFE_OUTPUT", evidenceForbidden);
+  return text.trim().replace(/(\p{Script=Han})[ \t]+(?=\p{Script=Han})/gu, "$1");
+}
+
 function boundedOutput(
   raw: unknown,
   code: ErrorCode,
@@ -301,9 +309,12 @@ export function validateDraftInput(
       unit !== "page" ||
       !metadata?.success ||
       metadata.data.mediaType !== "application/pdf" ||
-      input.extractedPages.length > 2 ||
+      (input.visualBatch.ocrPagesPerBatch !== undefined &&
+        (input.visualBatch.ocrPagesPerBatch !== 4 || !!input.archivedOcrRevisionId)) ||
+      !input.extractedPages.length ||
+      input.extractedPages.length > (input.visualBatch.ocrPagesPerBatch ?? 2) ||
       input.extractedPages.some(
-        (page, index) => page.page !== input.visualBatch!.index * 2 + index + 1,
+        (page, index) => page.page !== input.visualBatch!.index * (input.visualBatch!.ocrPagesPerBatch ?? 2) + index + 1,
       ) ||
       input.extractedPages.at(-1)!.page > (metadata.data.unitCount ?? 0))
   )

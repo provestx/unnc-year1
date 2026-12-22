@@ -1,4 +1,5 @@
-import { validateScanDraft } from "./intake/scan-draft";
+import { RECALL_OUTPUT_LIMIT } from "./model-thinking";
+import { validateTranscription, validateScanDraft } from "./intake/scan-draft";
 import { z } from "zod";
 import { understandingContextSchema } from "../lib/learning/understanding";
 import {
@@ -103,7 +104,10 @@ export type IntakeModelContext = {
 };
 export type ModelDomainBridgeOptions = {
   authority: ModelProofAuthority;
-  execution: Omit<ModelExecutionOptions, "validateOutput" | "revalidate">;
+  execution: Omit<
+    ModelExecutionOptions,
+    "validateOutput" | "revalidate" | "isScanBatch"
+  >;
   revalidatePrepared: ModelExecutionOptions["revalidate"];
   // Must resolve an authentic persisted server job/owner, not input.username.
   resolveIntake(
@@ -123,6 +127,9 @@ export type ModelDomainBridgeOptions = {
     intakeRecall?: string;
     intakeLegacy?: string;
     intakeVisual?: string;
+    scanPlain?: string;
+    scanText?: string;
+    scanTextLegacy?: string;
     intakeNoExercisesVisual?: string;
     intakeRecallLegacy?: string;
     learning: string;
@@ -142,6 +149,7 @@ export type ModelDomainPorts = Readonly<{
 type DomainContext =
   | {
       kind: "intake";
+      transcription?: boolean;
       input: DraftInput;
       resolved: IntakeModelContext;
       actorHash: string;
@@ -241,6 +249,7 @@ const intakeSchema = z
       .object({
         parentOperationId: uuid,
         index: z.number().int().min(0).max(999),
+        ocrPagesPerBatch: z.literal(4).optional(),
       })
       .strict()
       .optional(),
@@ -390,10 +399,23 @@ function bridge(
         active();
       }
     },
+    isScanBatch(prepared) {
+      const context = contextFor(prepared);
+      return (
+        context.kind === "intake" &&
+        context.resolved.visualBatch === true &&
+        !!context.input.visualBatch &&
+        !context.input.archivedOcrRevisionId &&
+        context.input.document?.mediaType === "application/pdf" &&
+        context.input.extractedPages.every((page) => !page.text.trim())
+      );
+    },
     async validateOutput(output, prepared) {
       const context = contextFor(prepared);
       if (context.kind === "intake")
-        return context.input.generationIntent === "recall_questions"
+        return context.transcription
+          ? validateTranscription(output, context.input)
+          : context.input.generationIntent === "recall_questions"
           ? validateRecallQuestionsDraft(output, context.input)
           : context.resolved.image || context.resolved.images
             ? validateScanDraft(output, context.input)
@@ -557,7 +579,10 @@ function bridge(
                 (input.visualBatch
                   ? resolved.images.length !== input.extractedPages.length ||
                     resolved.images.length < 1 ||
-                    resolved.images.length > 2
+                    resolved.images.length > (input.visualBatch.ocrPagesPerBatch ?? 2) ||
+                    (!!input.visualBatch.ocrPagesPerBatch &&
+                      (!options.templates.scanText ||
+                        input.extractedPages.some((page) => page.text.trim())))
                   : input.document.visualPageCount !== resolved.images.length ||
                     input.document.visualPageCount !==
                       Math.min(input.document.unitCount ?? 0, 8))))
@@ -614,7 +639,7 @@ function bridge(
           templateId,
           maxOutputTokens:
             input.generationIntent === "recall_questions"
-              ? Math.min(options.outputTokens.intake, 4096)
+              ? Math.min(options.outputTokens.intake, RECALL_OUTPUT_LIMIT)
               : options.outputTokens.intake,
           source:
             resolved.image || resolved.images
@@ -714,8 +739,46 @@ function bridge(
         // operation may still match the template hash it already sent.
         if (imageRequest && !visualTemplateId && previous === null)
           throw new IntakeError("MODEL_DISABLED", 503);
-        const templateIds = [templateId];
+        // New scans use only the current transcription contract. For an
+        // existing operation the stored request hash alone selects its body.
+        const scanTemplate =
+          resolved.images &&
+          !input.archivedOcrRevisionId &&
+          input.document?.mediaType === "application/pdf" &&
+          (resolved.visualBatch || resolved.images.length === input.extractedPages.length) &&
+          input.extractedPages.every((page) => !page.text.trim())
+            ? options.templates.scanText
+            : undefined;
+        const scanSource =
+          scanTemplate && requestInput.source.kind === "images"
+            ? {
+                ...requestInput.source,
+                text: bounded({
+                  domain: "unnc-scan-transcription-v1",
+                  inputHash: await requestHash(sourceText),
+                  pages: input.extractedPages.map((page) => page.page),
+                }),
+              }
+            : undefined;
+        const plainTemplate = scanSource && options.templates.scanPlain;
+        const plainSource = plainTemplate && scanSource
+          ? {
+              ...scanSource,
+              text: bounded({
+                domain: "unnc-scan-transcription-v3",
+                inputHash: await requestHash(sourceText),
+                markers: input.extractedPages.map(({ page }) => `[PAGE ${page}]`),
+              }),
+            }
+          : undefined;
+        const templateIds = [plainTemplate ?? scanTemplate ?? templateId];
         if (previous !== null) {
+          if (scanTemplate) {
+            if (plainTemplate) templateIds.push(scanTemplate);
+            if (options.templates.scanTextLegacy)
+              templateIds.push(options.templates.scanTextLegacy);
+            templateIds.push(templateId);
+          }
           if (
             baseTemplateId &&
             baseTemplateId !== templateId &&
@@ -726,16 +789,32 @@ function bridge(
             templateIds.push(legacyTemplate);
         }
         let prepared: PreparedModelRequest | undefined;
+        let transcription = false;
+        // Only a pre-existing operation can match its old 4096-token request.
+        // No fallback send: requestHash must match the durable attempt exactly.
+        const limits = [requestInput.maxOutputTokens];
+        if (previous !== null && input.generationIntent === "recall_questions" &&
+            requestInput.maxOutputTokens > 4096) limits.push(4096);
         for (const candidateTemplate of templateIds) {
-          for (const legacyReasoning of alignedRecall
-            ? [false, true]
-            : [false]) {
+          transcription = !!scanSource && (
+            candidateTemplate === plainTemplate ||
+            candidateTemplate === scanTemplate ||
+            candidateTemplate === options.templates.scanTextLegacy
+          );
+          const candidates = limits.flatMap(maxOutputTokens =>
+            (alignedRecall ? [false, true] : [false]).map(legacyReasoning =>
+              ({ maxOutputTokens, legacyReasoning })));
+          for (const { maxOutputTokens, legacyReasoning } of candidates) {
             let candidate: PreparedModelRequest;
             try {
               candidate = await prepareModelRequest(
                 options.authority,
                 {
                   ...requestInput,
+                  maxOutputTokens,
+                  source: candidateTemplate === plainTemplate && plainSource
+                    ? plainSource
+                    : transcription ? scanSource! : requestInput.source,
                   templateId: candidateTemplate,
                   ...(legacyReasoning
                     ? { legacyRecallReasoning: true as const }
@@ -766,6 +845,7 @@ function bridge(
           );
         contexts.set(prepared, {
           kind: "intake",
+          transcription,
           input: { ...input, signal },
           resolved,
           actorHash,
@@ -1207,7 +1287,7 @@ export async function planIntakeTextBatches(
   if (!templateId) throw new IntakeError("MODEL_DISABLED", 503);
   const maxOutputTokens =
     input.generationIntent === "recall_questions"
-      ? Math.min(registered.config.outputTokens.intake, 4096)
+      ? Math.min(registered.config.outputTokens.intake, RECALL_OUTPUT_LIMIT)
       : registered.config.outputTokens.intake;
   const parentOperationId = input.operationId;
   const { signal: _signal, ...wire } = input;

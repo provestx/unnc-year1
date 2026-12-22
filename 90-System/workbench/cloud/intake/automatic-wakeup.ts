@@ -70,7 +70,7 @@ export async function notifyAutomaticUploadWakeup(
     // or lost notification does not invalidate the committed upload receipt.
     await namespace
       .get(namespace.idFromName(AUTOMATIC_UPLOAD_WAKEUP))
-      .scheduleAutomaticUploads();
+      .scheduleAutomaticUploads(!queueRefresh);
   } catch (error) {
     logIntakeFailure("intake_dispatch", error);
     // Production afternoon crons are not a per-minute fallback.

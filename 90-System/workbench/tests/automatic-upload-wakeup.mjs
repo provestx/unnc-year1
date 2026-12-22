@@ -308,6 +308,24 @@ test("dedicated instance coalesces durable alarms and reconstruction invokes onl
   await instance.scheduleAutomaticUploads();
   assert.equal(alarm, first);
   assert.equal(sets, 1);
+  const future = Date.now() + 300000;
+  alarm = future;
+  const ns = { idFromName: name => name, get: () => instance };
+  const notify = (route, method) => api.notifyAutomaticUploadWakeup(
+    new Request("https://synthetic.invalid/api/local/v2/intake/" + route, {method}),
+    new Response("ok"), ns,
+  );
+  await notify("queue", "GET");
+  assert.equal(alarm, future);
+  for (const route of ["enqueue", "large-publish", "upload"]) {
+    alarm = future;
+    await notify(route, "POST");
+    assert.ok(alarm <= Date.now() + 1000);
+    const immediate = alarm;
+    await notify(route, "POST");
+    assert.equal(alarm, immediate);
+  }
+  assert.equal(sets, 4);
   assert.deepEqual(events, []);
   const restarted = new api.RoutineFire(
     context(api.AUTOMATIC_UPLOAD_WAKEUP),
@@ -606,7 +624,7 @@ test("empty upload alarm is persisted by waitUntil after the bounded receipt", a
   assert.equal(typeof saved.intakeId, "string");
 });
 
-test("an occupied upload alarm is not postponed by a later receipt", async (t) => {
+test("a delayed upload alarm is advanced by a later receipt", async (t) => {
   const { api } = await bundle(t);
   const occupied = Date.now() + 10_000;
   let alarm = occupied;
@@ -615,7 +633,8 @@ test("an occupied upload alarm is not postponed by a later receipt", async (t) =
     async getAlarm() {
       return alarm;
     },
-    async setAlarm() {
+    async setAlarm(value) {
+      alarm = value;
       set++;
     },
     async get() {
@@ -638,8 +657,8 @@ test("an occupied upload alarm is not postponed by a later receipt", async (t) =
   const response = await postUpload(f, (work) => pending.push(work));
   assert.equal(response.status, 200);
   await Promise.all(pending);
-  assert.equal(set, 0);
-  assert.equal(alarm, occupied);
+  assert.equal(set, 1);
+  assert.ok(alarm < occupied);
 });
 
 test("scheduler throw after a durable save does not fake failure or mint a second intake", async (t) => {

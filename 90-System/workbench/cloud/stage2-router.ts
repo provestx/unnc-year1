@@ -84,6 +84,7 @@ import {
   QUESTION_STATUS_FORMAT_V2,
   QUESTION_STATUS_FORMAT_V3,
   QUESTION_STATUS_FORMAT_V4,
+  QUESTION_STATUS_FORMAT_V5,
   QUESTION_STATUS_FORMAT_HEADER,
   QUESTION_RECOVERY_HEADER,
   QUESTION_RECOVERY_FORMAT,
@@ -1292,7 +1293,7 @@ async function dispatch(
     return json({ contractVersion: CONTRACT_VERSION, progress });
   }
   if (path === "/api/local/v2/materials/regenerate-questions") {
-    const status =
+    const result =
       request.method === "GET"
         ? await requireAdapter(adapters.intake?.regenerateQuestionsStatus)(
             principal,
@@ -1312,6 +1313,12 @@ async function dispatch(
       request.headers.get(QUESTION_STATUS_FORMAT_HEADER) ===
       QUESTION_STATUS_FORMAT
     )
+      return json(result);
+    // Older clients cannot parse the settled-empty diagnostic.
+    const status = { ...result };
+    if (status.failureDiagnostic === "recall_empty_settled")
+      delete status.failureDiagnostic;
+    if (request.headers.get(QUESTION_STATUS_FORMAT_HEADER) === QUESTION_STATUS_FORMAT_V5)
       return json(status);
     if (
       request.headers.get(QUESTION_STATUS_FORMAT_HEADER) ===
