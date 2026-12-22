@@ -30,6 +30,7 @@ export type LargeRangePdfRenderer = {
     pages: readonly number[],
     signal: AbortSignal,
     onRendered?: (image: LargeRangePdfPageImage) => Promise<void>,
+    compactOcr?: boolean,
   ): Promise<readonly LargeRangePdfPageImage[]>;
 };
 const origin = "https://range-render.invalid";
@@ -45,6 +46,7 @@ export async function renderLargePdfPagesInBrowser(
   pageNumbers: readonly number[],
   signal: AbortSignal,
   onRendered?: (image: LargeRangePdfPageImage) => Promise<void>,
+  compactOcr = false,
 ): Promise<LargeRangePdfPageImage[]> {
   if (
     !browser ||
@@ -265,7 +267,7 @@ export async function renderLargePdfPagesInBrowser(
             !signal.aborted && timedOut ? "parser_timeout" : undefined,
           );
         resetTimer();
-        const data = await page.evaluate(async (number: number) => {
+        const data = await page.evaluate(async ({ number, compact }) => {
           const holder = (
             globalThis as unknown as {
               __unncRangePdf?: {
@@ -293,9 +295,9 @@ export async function renderLargePdfPagesInBrowser(
             const base = pdfPage.getViewport({ scale: 1 }),
               canvas = document.querySelector("canvas")!;
             const tiers: readonly [number, number][] = [
-              [1440, 0.82],
-              [1152, 0.8],
-              [922, 0.76],
+              ...(compact
+                ? ([[1152, 0.72], [922, 0.68]] as [number, number][])
+                : ([[1440, 0.82], [1152, 0.8], [922, 0.76]] as [number, number][])),
               [768, 0.7],
               [640, 0.62],
             ];
@@ -332,7 +334,7 @@ export async function renderLargePdfPagesInBrowser(
           } finally {
             pdfPage.cleanup?.();
           }
-        }, pageNumber);
+        }, { number: pageNumber, compact: compactOcr });
         if (
           signal.aborted ||
           expired ||

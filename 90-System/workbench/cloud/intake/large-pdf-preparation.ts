@@ -102,6 +102,7 @@ export class LargePdfPreparationWriter {
       reserved.largePdfPreparation?.reservations ?? []
     ).filter((item) => item.privateRef !== held.artifact.privateRef);
     next.largePdfPreparation = {
+      ...(preparation?.compactOcr ? { compactOcr: true as const } : {}),
       version: 1,
       originalSha256: previous.original.serverSha256,
       originalVersion: this.originalVersion,

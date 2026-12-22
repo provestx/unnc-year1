@@ -4537,6 +4537,14 @@ async function run100MbMixedPdf(t, useRange) {
     assert.equal(confirmation.status, 200, await confirmation.clone().text());
     const savedReceipt = await confirmation.json();
     assert.equal(savedReceipt.saved, true);
+    const temporary = await f.DB.prepare(
+      "SELECT state, retention_until FROM material_intake_artifacts WHERE intake_id=? AND private_ref LIKE 'visual/%/continuation/%'",
+    ).bind(intakeId).all();
+    assert.equal(temporary.results.length, current.largePdfPreparation.images.length);
+    for (const item of temporary.results) {
+      assert.equal(item.state, "temporary");
+      assert.equal(item.retention_until, savedReceipt.savedAt);
+    }
     const archivedStatus = await call(
       `/intake/status?intakeId=${intakeId}`,
       {},
