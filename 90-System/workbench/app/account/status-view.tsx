@@ -158,6 +158,32 @@ export function AccountStatusView({
                     ? "—"
                     : "待确认"}
               </strong>
+              {remaining && (
+                <svg
+                  className="question-balance"
+                  viewBox="0 0 200 6"
+                  width="200"
+                  height="6"
+                  aria-hidden="true"
+                >
+                  <path d="M0 3H200" stroke="#d4d3c9" strokeWidth="5" />
+                  <path
+                    className="balance-fill"
+                    d={`M0 3H${Math.max(0, Math.min(100, remaining.questions)) * 2}`}
+                    pathLength="1"
+                    stroke="currentColor"
+                    strokeWidth="5"
+                  />
+                  {Array.from({ length: 9 }, (_, i) => (
+                    <path
+                      key={i}
+                      d={`M${20 * (i + 1)} 0v6`}
+                      stroke="#faf8f1"
+                      strokeWidth="2"
+                    />
+                  ))}
+                </svg>
+              )}
             </div>
             <div>
               <span>批改状态</span>
@@ -177,9 +203,7 @@ export function AccountStatusView({
           </div>
           <details className="account-status-details">
             <DisclosureSummary>额度详情</DisclosureSummary>
-            <p>
-              批改前会核对本轮题数，已保存的作答保留。题额按自然日重置。
-            </p>
+            <p>批改前会核对本轮题数，已保存的作答保留。题额按自然日重置。</p>
           </details>
         </>
       )}

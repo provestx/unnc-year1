@@ -1,6 +1,6 @@
 "use client";
 import { DisclosureSummary } from "../components/disclosure-summary";
-import { useRef, useState, useEffect, useLayoutEffect } from "react";
+import { useRef, useState, useEffect, useLayoutEffect, useId } from "react";
 import { useDebouncedSearch } from "@/hooks/use-debounced-search";
 import { ControlIcon } from "../components/control-icon";
 import {
@@ -872,7 +872,9 @@ export function TasksView({
       </ActionControl>
     );
   }
+  const taskTitlePrefix = useId();
   function card(t: Task) {
+    const titleId = taskTitlePrefix + "-" + encodeURIComponent(taskRouteId(t));
     const pending = pendingTask?.id === taskRouteId(t);
     return (
       <article
@@ -886,6 +888,7 @@ export function TasksView({
           <ActionControl
             variant="ghost"
             className="task-tick"
+            aria-describedby={titleId}
             size="sm"
             pending={pending && pendingTask?.field === "completed"}
             pendingLabel={pendingTask?.value ? "标记完成中…" : "正在重新打开…"}
@@ -947,10 +950,10 @@ export function TasksView({
                 }
               }}
             >
-              <strong>{t.title}</strong>
+              <strong id={titleId}>{t.title}</strong>
             </a>
           ) : (
-            <strong>{t.title}</strong>
+            <strong id={titleId}>{t.title}</strong>
           )}
           <div className="task-card-meta">
             <span
@@ -980,20 +983,16 @@ export function TasksView({
         </div>
         <div className="task-card-actions">
           {!t.archived && (
-            <>
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={!canEdit(t) || busy}
-                title={
-                  !canEdit(t) || busy ? blockedReason(t, "edit") : undefined
-                }
-                onClick={() => open(t)}
-              >
-                <Pencil className="size-4" aria-hidden="true" />
-                编辑
-              </Button>
-            </>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={!canEdit(t) || busy}
+              title={!canEdit(t) || busy ? blockedReason(t, "edit") : undefined}
+              onClick={() => open(t)}
+            >
+              <Pencil className="size-4" aria-hidden="true" />
+              编辑
+            </Button>
           )}
           {canReadDetails && taskRouteId(t) && (
             <Button

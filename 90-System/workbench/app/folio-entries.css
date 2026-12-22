@@ -58,6 +58,9 @@
   display: none;
 }
 #workbench-main .course-picker-code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
   color: var(--specimen);
   letter-spacing: 0.055em;
   font:
@@ -107,6 +110,7 @@
   height: 42px;
 }
 #workbench-main .today-shelf-copy strong {
+  white-space: normal;
   font: 600 17px/1.45 var(--font-editorial-serif);
   overflow-wrap: anywhere;
 }
@@ -435,8 +439,7 @@
     .material-batch-row,
     .processing-item,
     .settings-card,
-    .processing-next-card,
-    .material-actions-card
+    .processing-next-card
   ),
 .task-quick-detail .task-source-item,
 .course-manage-dialog .course-manage-row {
@@ -766,5 +769,134 @@
 @keyframes folio-turn {
   50% {
     transform: translateY(-2px) rotate(-7deg);
+  }
+}
+
+/* Keep the drawer opaque and preserve its viewport and safe-area sizing. */
+#workbench-main .material-actions-card {
+  background: var(--atelier-sheet);
+  color: var(--atelier-ink);
+  border-top: 2px solid var(--atelier-ink);
+}
+#workbench-main .material-fixed-actions {
+  gap: 12px 16px;
+  margin-block: 16px;
+}
+#workbench-main .material-fixed-actions button {
+  border-radius: 4px;
+  min-height: 44px;
+}
+#workbench-main .task-tick[aria-busy="true"]::after {
+  content: "";
+  width: 20px;
+  height: 20px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #workbench-main .task-tick[aria-busy="true"]::after {
+    animation: action-pending-turn 0.8s linear infinite;
+  }
+}
+#workbench-main .course-dossier-hero .selected-course-title {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin: 0 0 10px;
+  font-size: clamp(21px, 2.4vw, 30px);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+#workbench-main .course-dossier-hero .selected-course-title span {
+  min-width: 0;
+}
+#workbench-main .course-dossier-hero .course-dossier-inner {
+  padding-block: 0;
+}
+#workbench-main .course-dossier-top {
+  margin: 0;
+  gap: 6px 12px;
+}
+#workbench-main .course-dossier-badges {
+  flex-wrap: wrap;
+}
+#workbench-main .course-history-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+#workbench-main .course-history-actions button {
+  padding: 4px;
+  min-height: 42px;
+  background: none;
+  border: none;
+  box-shadow: none;
+  font-size: 13px;
+  color: #28506a;
+  white-space: normal;
+}
+#workbench-main .course-dossier-hero .course-tabs button,
+#workbench-main .workbench-record-modes button {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  border-radius: 0 !important;
+  color: var(--atelier-ink);
+  min-height: 44px;
+  min-width: 0;
+  width: auto;
+  padding: 0 10px;
+}
+#workbench-main .course-dossier-hero .course-tabs button[aria-current="page"],
+#workbench-main .workbench-record-modes button[aria-pressed="true"] {
+  box-shadow: inset 0 -2px var(--rubric);
+  color: var(--rubric);
+}
+#workbench-main .workbench-record-modes {
+  display: flex;
+  flex-flow: row wrap;
+  gap: 6px;
+  border-bottom: 1px solid var(--atelier-rule);
+  padding: 0;
+  margin-bottom: 14px;
+}
+#workbench-main .question-balance {
+  display: block;
+  max-width: 100%;
+  margin-top: 10px;
+  color: #356153;
+}
+#workbench-main .today-continuation .today-continuation-actions {
+  justify-content: flex-start;
+}
+#workbench-main .today-continuation .today-material-title {
+  margin-bottom: 8px;
+}
+#workbench-main .learning-history-controls {
+  padding: 10px 0;
+  border-bottom: 0;
+}
+#workbench-main .calendar-task-row .task-completion-check input {
+  border-radius: 50%;
+}
+@media (max-width: 400px) {
+  #workbench-main .workbench-record-modes button {
+    font-size: 13px;
+    padding-inline: 6px;
+  }
+  #workbench-main .course-history-actions button {
+    font-size: 12px;
+  }
+  #workbench-main .selected-course-title .course-sprig {
+    width: 36px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .question-balance .balance-fill {
+    stroke-dasharray: 1;
+    animation: folio-ink 0.55s ease-out;
   }
 }
