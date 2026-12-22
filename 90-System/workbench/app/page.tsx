@@ -995,11 +995,14 @@ function WorkbenchContent() {
   ]);
   // Keep a one-shot editor intent in memory. No question, answer or task text
   // is copied into the URL or between account scopes.
-  const [reviewIntent, setReviewIntent] = useState<{
+  const [taskIntent, setTaskIntent] = useState<{
+    review: boolean;
+    due: string;
+    courseId: string;
     scope: string;
     id: string;
   } | null>(null);
-  const prepareReview =
+  const beginTask =
     stage2?.principal.kind === "account" &&
     stage2.principal.dataOwner === stage2.principal.accountId &&
     stage2.principal.capabilities.includes("own:tasks:write") &&
@@ -1010,17 +1013,24 @@ function WorkbenchContent() {
     data.taskSync?.authority === "website" &&
     data.taskSync.schemaReady &&
     !data.readWarnings?.some((w) => w.area === "device-cache")
-      ? () => {
+      ? (due: string, courseId = "", review = false) => {
           flushSync(() =>
-            setReviewIntent({ scope: uploadScopeKey, id: crypto.randomUUID() }),
+            setTaskIntent({
+              scope: uploadScopeKey,
+              id: crypto.randomUUID(),
+              review,
+              due,
+              courseId,
+            }),
           );
           if (!navigateRoot("tasks")) {
-            setReviewIntent(null);
+            setTaskIntent(null);
             return false;
           }
           return true;
         }
       : undefined;
+  const prepareReview = beginTask ? () => beginTask("", "", true) : undefined;
   // Retain an already visited Today view within this verified account scope.
   const [todayMemory, setTodayMemory] = useState({
     scope: uploadScopeKey,
@@ -3319,6 +3329,9 @@ function WorkbenchContent() {
                         accountSession?.csrfToken &&
                         learningOpen ? (
                           <LearningCalendar
+                            onCreateTask={
+                              beginTask ? (date) => beginTask(date) : undefined
+                            }
                             onCheckingChange={setCalendarChecking}
                             active={view === "today"}
                             taskActions={(task) => (
@@ -3484,12 +3497,12 @@ function WorkbenchContent() {
                     )}
                   {view === "tasks" && !location.troute && (
                     <AccountTasksView
-                      initialReviewId={
-                        reviewIntent?.scope === uploadScopeKey
-                          ? reviewIntent.id
+                      initialTask={
+                        taskIntent?.scope === uploadScopeKey
+                          ? taskIntent
                           : undefined
                       }
-                      onReviewConsumed={() => setReviewIntent(null)}
+                      onTaskConsumed={() => setTaskIntent(null)}
                       key={stage2ScopeKey}
                       principal={stage2?.principal ?? null}
                       csrfToken={
@@ -3510,6 +3523,11 @@ function WorkbenchContent() {
                       aria-label="课程与资料目录"
                     >
                       <CoursesView
+                        onCreateTask={
+                          beginTask
+                            ? (course) => beginTask(data.today, course)
+                            : undefined
+                        }
                         key={sidebarRootRevision}
                         onMaterialSlot={setCourseMaterialSlot}
                         onProcessing={() => navigate({ view: "processing" })}

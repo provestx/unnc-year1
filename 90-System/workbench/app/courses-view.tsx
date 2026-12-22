@@ -76,6 +76,7 @@ const fileUrl = (path: string) =>
   "/api/local/file?path=" + encodeURIComponent(path);
 export function CoursesView({
   data: snapshot,
+  onCreateTask,
   privateCourses = [],
   onCourseCreated,
   onCoursePreferenceSaved,
@@ -92,6 +93,7 @@ export function CoursesView({
   onMonitor,
 }: {
   data: Data;
+  onCreateTask?: (course: string) => void;
   onMaterialSlot?: (element: HTMLDivElement | null) => void;
   onProcessing?: () => void;
   onMonitor?: () => void;
@@ -388,6 +390,16 @@ export function CoursesView({
           <h2>{data.courses.length ? "选择课程" : "建一门课，开始整理资料"}</h2>
         )}
         <div className="course-toolbar-row">
+          {selected && onCreateTask && (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => onCreateTask(selected.id)}
+            >
+              <Plus size={16} aria-hidden="true" />
+              新增待办
+            </Button>
+          )}
           {canUseIntake(principal ?? null, "own:uploads:write") && (
             <div className="course-create-disclosure">
               <Dialog

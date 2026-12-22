@@ -856,3 +856,170 @@
     flex-wrap: wrap;
   }
 }
+/* Task ledger and its portalled writing surface */
+#workbench-main .folio-add-task,
+.task-receipt button,
+.task-periods button,
+.deadline-shortcuts button,
+.task-date-create {
+  cursor: pointer;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  min-height: 40px;
+  padding: 0;
+  color: #28435a;
+}
+#workbench-main .folio-add-task,
+.task-receipt button {
+  color: #934020;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.task-receipt,
+.deadline-shortcuts,
+.task-periods,
+.task-editor-footer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+}
+.task-receipt {
+  padding-block: 9px;
+  overflow-wrap: anywhere;
+}
+.task-periods {
+  margin: 10px 0 18px;
+  border-bottom: 1px solid var(--atelier-rule);
+}
+.task-periods button,
+.deadline-shortcuts button {
+  font-size: 14px;
+  border-bottom: 2px solid transparent;
+}
+.task-periods button span {
+  font: italic 17px Georgia;
+  margin-left: 5px;
+}
+:is(.deadline-shortcuts, .task-periods)
+  button:is(:hover, [aria-pressed="true"]) {
+  color: #923d1e;
+  border-color: currentColor;
+}
+.task-date-create {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  align-items: center;
+}
+.task-date-create span {
+  color: #965031;
+}
+.task-editor.folio-editor {
+  width: min(540px, calc(100% - 24px));
+  max-height: 92dvh;
+  overflow: auto;
+  min-height: 0;
+  padding: clamp(16px, 4vw, 30px);
+  border-radius: 5px;
+  background: #faf8f1;
+  color: #152f47;
+  gap: 14px;
+}
+.task-editor.folio-editor fieldset {
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  gap: 12px 20px;
+  border: 0;
+  padding: 0;
+}
+.folio-editor .task-title-field,
+.folio-editor .task-editor-date,
+.folio-editor .deadline-shortcuts,
+.folio-editor .task-editor-optional {
+  grid-column: 1/-1;
+}
+.folio-editor fieldset > label:nth-last-child(2) {
+  grid-area: 2/2;
+}
+.task-editor.folio-editor label {
+  color: #535f63;
+  font-size: 13px;
+  gap: 3px;
+}
+.task-editor.folio-editor :is(input:not([type="checkbox"]), select) {
+  border: 0;
+  border-bottom: 1px solid #b6bab4;
+  border-radius: 0;
+  background: transparent;
+  color: #152f47;
+  padding: 4px 0;
+  min-height: 40px;
+  font-size: 16px;
+  box-shadow: none;
+}
+.task-editor.folio-editor .task-title-field input {
+  font:
+    21px/1.6 Georgia,
+    "Songti SC",
+    "Noto Serif CJK SC",
+    serif;
+  border-color: #152f47;
+}
+.folio-editor .task-editor-date {
+  grid-template-columns: minmax(94px, 1fr) minmax(0, 2fr);
+  align-items: end;
+  gap: 12px;
+}
+.folio-editor .task-editor-date p {
+  grid-column: 1/-1;
+}
+.folio-editor .task-editor-optional {
+  min-height: 38px;
+  accent-color: #193d5b;
+}
+.folio-editor .task-editor-footer {
+  justify-content: flex-end;
+  position: sticky;
+  bottom: 0;
+  background: #faf8f1;
+  padding-block: 6px;
+  gap: 10px;
+}
+.folio-editor .task-editor-footer button:last-child {
+  background: #193d5b;
+  color: white;
+  padding-inline: 24px;
+}
+@media (max-width: 600px) {
+  .task-periods,
+  .deadline-shortcuts {
+    column-gap: 14px;
+    justify-content: space-between;
+  }
+  .task-periods button {
+    display: grid;
+    justify-items: center;
+    font-size: 12px;
+    gap: 3px;
+    padding-bottom: 6px;
+  }
+  .task-periods button span {
+    margin: 0;
+  }
+  .task-editor.folio-editor fieldset {
+    gap: 8px 12px;
+  }
+  .folio-editor .task-editor-date input[type="datetime-local"] {
+    font-size: 14px;
+  }
+}
+@media (max-width: 360px) {
+  .task-periods,
+  .deadline-shortcuts {
+    column-gap: 5px;
+  }
+  .folio-editor .task-editor-date {
+    grid-template-columns: 1fr;
+  }
+}

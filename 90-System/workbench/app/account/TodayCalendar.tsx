@@ -216,6 +216,7 @@ export function TodayCalendar({
   onViewChange,
   onPractice,
   onTasks,
+  onCreateTask,
   onSourceRetry,
   taskActions,
   onScheduleTask,
@@ -246,6 +247,7 @@ export function TodayCalendar({
   onViewChange?: (view: CalendarView) => void;
   onPractice?: () => void;
   onTasks?: () => void;
+  onCreateTask?: (date: string) => void;
   onSourceRetry?: () => void;
   taskActions?: (task: Task) => ReactNode;
   onScheduleTask?: UndatedTasksDockProps["onScheduleTask"];
@@ -776,6 +778,15 @@ export function TodayCalendar({
       </div>
       <div className="calendar-summary">
         <div className="calendar-summary-heading">
+          {onCreateTask && (
+            <button
+              type="button"
+              className="folio-add-task"
+              onClick={() => onCreateTask(selected)}
+            >
+              ＋ 新增待办
+            </button>
+          )}
           <p>日期安排</p>
           <h3>{selected === today ? "今天" : selected}</h3>
           {(dated.length > 0 || carried.length > 0) && (

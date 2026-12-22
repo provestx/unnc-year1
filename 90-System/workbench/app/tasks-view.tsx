@@ -95,9 +95,14 @@ const blank: Form = {
   type: "事务",
   optional: false,
 };
+function shiftDay(day: string, offset: number) {
+  const date = new Date(day + "T00:00:00Z");
+  date.setUTCDate(date.getUTCDate() + offset);
+  return date.toISOString().slice(0, 10);
+}
 export function TasksView({
-  initialReviewId,
-  onReviewConsumed,
+  initialTask,
+  onTaskConsumed,
   data,
   onChanged,
   course = "",
@@ -108,8 +113,8 @@ export function TasksView({
   navigate,
   stage2Access,
 }: {
-  initialReviewId?: string;
-  onReviewConsumed?: () => void;
+  initialTask?: { id: string; review: boolean; due: string; courseId: string };
+  onTaskConsumed?: () => void;
   data: Data;
   onChanged: () => void;
   course?: string;
@@ -183,21 +188,23 @@ export function TasksView({
     message: string;
   } | null>(null);
   const [completedPage, setCompletedPage] = useState(1);
-  const [reviewId, setReviewId] = useState(() =>
-    canWrite ? initialReviewId : undefined,
+  const [launch] = useState(() => (canWrite ? initialTask : undefined));
+  const [reviewId, setReviewId] = useState(
+    launch?.review ? launch.id : undefined,
   );
   useEffect(() => {
-    if (initialReviewId) onReviewConsumed?.();
-  }, [initialReviewId, onReviewConsumed]);
-  const [show, setShow] = useState(!!reviewId),
+    if (initialTask) onTaskConsumed?.();
+  }, [initialTask, onTaskConsumed]);
+  const [range, setRange] = useState("all");
+  const [undo, setUndo] = useState<Task | null>(null);
+  const [show, setShow] = useState(!!launch),
     [editing, setEditing] = useState<Task | null>(null),
     [form, setForm] = useState<Form>(() =>
-      reviewId
+      launch
         ? {
             ...blank,
-            due: new Date(Date.parse(data.today + "T00:00:00Z") + 86400000)
-              .toISOString()
-              .slice(0, 10),
+            courseId: launch.courseId,
+            due: launch.review ? shiftDay(data.today, 1) : launch.due,
           }
         : blank,
     ),
@@ -211,7 +218,7 @@ export function TasksView({
     requestsRef = useRef(new Set<AbortController>()),
     attempts = useRef(new Map<string, string>()),
     editorAttempt = useRef<{ fingerprint: string; opId: string } | null>(null),
-    editorId = useRef(reviewId ? "task-editor:global:new:" + reviewId : ""),
+    editorId = useRef(launch ? "task-editor:global:new:" + launch.id : ""),
     [initialForm, setInitialForm] = useState<Form>(form);
   useLayoutEffect(() => {
     liveRef.current = true;
@@ -360,17 +367,32 @@ export function TasksView({
     { key: "later", title: "之后安排", hint: "7 天以后截止" },
     { key: "undated", title: "无截止日期", hint: "未设置或日期待核对" },
   ];
-  const sorted = [...matchingTasks].sort((a, b) => {
-    const aDue = dueViews.get(a),
-      bDue = dueViews.get(b);
-    return aDue && bDue
-      ? aDue.sortKey.localeCompare(bDue.sortKey)
-      : aDue
-        ? -1
-        : bDue
-          ? 1
-          : 0;
-  });
+  const tomorrow = shiftDay(data.today, 1);
+  const inRange = (task: Task, key: string) => {
+    const day = dueViews.get(task)?.date;
+    if (key === "all") return true;
+    if (!day) return key === "undated";
+    if (key === "late") return day < data.today;
+    if (key === "today") return day === data.today;
+    return day > data.today && day <= weekEndDate;
+  };
+  const activeRange =
+    mode === "list" && !showArchived && location.tshow === "open"
+      ? range
+      : "all";
+  const sorted = matchingTasks
+    .filter((t) => inRange(t, activeRange))
+    .sort((a, b) => {
+      const aDue = dueViews.get(a),
+        bDue = dueViews.get(b);
+      return aDue && bDue
+        ? aDue.sortKey.localeCompare(bDue.sortKey)
+        : aDue
+          ? -1
+          : bDue
+            ? 1
+            : 0;
+    });
   const openTasks = sorted.filter((t) => !t.completed),
     doneTasks = sorted.filter((t) => t.completed),
     tasks =
@@ -409,10 +431,11 @@ export function TasksView({
   useEffect(() => {
     if (location.tpage !== page) navigate({ tpage: page }, true, false);
   }, [location.tpage, page, navigate]);
-  function open(t: Task | null, discardChecked = false) {
+  function open(t: Task | null, discardChecked = false, due = data.today) {
     if (!canWrite || (!discardChecked && !mayDiscardEditor())) return;
     editorId.current = `task-editor:${course || "global"}:${t?.pageId || t?.id || "new"}:${crypto.randomUUID()}`;
     setReviewId(undefined);
+    setUndo(null);
     setEditing(t);
     editorAttempt.current = null;
     const next = t
@@ -426,7 +449,7 @@ export function TasksView({
           type: t.type,
           optional: t.optional,
         }
-      : { ...blank, courseId: course || "" };
+      : { ...blank, due, courseId: course || filter || "" };
     setInitialForm(next);
     setForm(next);
     setAttempted(false);
@@ -564,6 +587,7 @@ export function TasksView({
         opId: editorAttempt.current!.opId,
       });
       setShow(false);
+      if (!editing) setRange("all");
       setAttempted(false);
       setUncertain(false);
       const changedLater = Object.entries(patch).some(
@@ -622,6 +646,7 @@ export function TasksView({
         ...request,
         opId: editorAttempt.current.opId,
       });
+      setUndo(null);
       setConfirmedTasks((previous) => {
         const id = taskRouteId(saved),
           prior = previous[id];
@@ -741,6 +766,13 @@ export function TasksView({
         ...request,
         opId: attempts.current.get(fingerprint)!,
       });
+      setUndo(
+        field === "completed" &&
+          saved.completed &&
+          saved.completed === request.patch[field]
+          ? saved
+          : null,
+      );
       setConfirmedTasks((previous) => {
         const id = taskRouteId(saved),
           prior = previous[id];
@@ -1018,8 +1050,58 @@ export function TasksView({
           {error}
         </p>
       )}
-      {success && <p role="status">{success}</p>}
-      {nextTask && (
+      {success && (
+        <div className="task-receipt" role="status">
+          {success}
+          {undo &&
+            canEdit(undo) &&
+            allMatchingTasks.some(
+              (t) =>
+                taskRouteId(t) === taskRouteId(undo) &&
+                t.version === undo.version,
+            ) && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => mutateTask(undo, "completed")}
+              >
+                撤销完成
+              </button>
+            )}
+        </div>
+      )}
+      {mode === "list" && !showArchived && location.tshow === "open" && (
+        <div className="task-periods" role="group" aria-label="按截止日期筛选">
+          {Object.entries({
+            all: "全部待办",
+            late: "往日逾期",
+            today: "今天",
+            week: "未来七天",
+            undated: "未定日期",
+          }).map(([key, text]) => (
+            <button
+              type="button"
+              aria-pressed={range === key}
+              key={key}
+              onClick={() => {
+                if (location.tpage === 1 || change({})) {
+                  setRange(key);
+                  setCompletedPage(1);
+                }
+              }}
+            >
+              {text}
+              <span>
+                {
+                  matchingTasks.filter((t) => !t.completed && inRange(t, key))
+                    .length
+                }
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+      {nextTask && mode !== "list" && (
         <div className="task-next" aria-label="下一项任务">
           <div>
             <span className="task-next-label">
@@ -1119,8 +1201,9 @@ export function TasksView({
           </div>
         </div>
         <p className="task-result-count" role="status">
-          {tasks.length} 项匹配 · {openTasks.length} 项未完成 ·{" "}
-          {doneTasks.length} 项已完成
+          {tasks.length} 项匹配 ·{" "}
+          {matchingTasks.filter((t) => !t.completed).length} 项未完成 ·{" "}
+          {matchingTasks.filter((t) => t.completed).length} 项已完成
         </p>
       </div>
       {mode === "list" || mode === "board" ? (
@@ -1226,7 +1309,20 @@ export function TasksView({
                   key={date}
                 >
                   <strong className="calendar-day-number">
-                    <span>{i + 1}</span>
+                    {canWrite ? (
+                      <button
+                        type="button"
+                        className="task-date-create"
+                        disabled={busy}
+                        aria-label={date + " 新增任务"}
+                        onClick={() => open(null, false, date)}
+                      >
+                        {i + 1}
+                        <span aria-hidden="true">＋</span>
+                      </button>
+                    ) : (
+                      <span>{i + 1}</span>
+                    )}
                     {isToday && <em className="calendar-today-pill">今天</em>}
                   </strong>
                   {monthTasks
@@ -1592,7 +1688,20 @@ export function TasksView({
           if (!v) closeEditor();
         }}
       >
-        <DialogContent className="task-editor">
+        <DialogContent
+          className="task-editor folio-editor"
+          onKeyDown={(event) => {
+            if (
+              event.key === "Enter" &&
+              (event.metaKey || event.ctrlKey) &&
+              !event.nativeEvent.isComposing &&
+              !busy
+            ) {
+              event.preventDefault();
+              void submit();
+            }
+          }}
+        >
           <DialogHeader>
             <DialogTitle>
               {editing ? "编辑任务" : reviewId ? "给明天留一道题" : "新增任务"}
@@ -1600,15 +1709,15 @@ export function TasksView({
             <DialogDescription>
               {reviewId
                 ? "写下想再回答的问题，保存为一项独立的复习待办。"
-                : "保存成功后在网站生效。"}
+                : "按北京时间安排。保存后可在任务列表中查看。"}
             </DialogDescription>
           </DialogHeader>
           <fieldset disabled={busy || uncertain}>
-            <label>
-              名称
+            <label className="task-title-field">
+              要做什么
               <input
                 placeholder={
-                  reviewId ? "明天合上讲义，我想再试试……" : undefined
+                  reviewId ? "明天合上讲义，我想再试试……" : "写下具体的一件事"
                 }
                 aria-label="任务名称"
                 value={form.title}
@@ -1637,6 +1746,44 @@ export function TasksView({
                 ))}
               </select>
             </label>
+            <div
+              className="deadline-shortcuts"
+              role="group"
+              aria-label="快速选择截止日期"
+            >
+              {[
+                [data.today, "今天"],
+                [tomorrow, "明天"],
+                [shiftDay(data.today, 7), "一周后"],
+                ["", "暂不安排"],
+              ].map(([day, label]) => (
+                <button
+                  type="button"
+                  key={label}
+                  aria-pressed={
+                    day
+                      ? form.dueKind !== "none" && form.due.slice(0, 10) === day
+                      : form.dueKind === "none"
+                  }
+                  onClick={() =>
+                    setForm({
+                      ...form,
+                      dueKind: !day
+                        ? "none"
+                        : form.dueKind === "time"
+                          ? "time"
+                          : "date",
+                      due:
+                        day && form.dueKind === "time"
+                          ? day + (form.due.slice(10) || "T18:00")
+                          : day,
+                    })
+                  }
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             {(["due", "start"] as const).map((k) => {
               const kind = k === "due" ? "dueKind" : "startKind";
               return (
@@ -1647,7 +1794,15 @@ export function TasksView({
                       aria-label={k === "due" ? "截止类型" : "开始类型"}
                       value={form[kind]}
                       onChange={(e) =>
-                        setForm({ ...form, [kind]: e.target.value })
+                        setForm({
+                          ...form,
+                          [kind]: e.target.value,
+                          [k]:
+                            e.target.value === "time" && !form[k].includes("T")
+                              ? (form[k] || data.today) +
+                                (k === "start" ? "T09:00" : "T18:00")
+                              : form[k],
+                        })
                       }
                     >
                       <option value="date">全天日期</option>
@@ -1701,10 +1856,20 @@ export function TasksView({
             </label>
           </fieldset>
           {error && <p role="alert">{error}</p>}
-          <Button disabled={busy} onClick={submit}>
-            <ControlIcon icon={attempted ? RefreshCw : Save} />
-            {busy ? "正在保存…" : attempted ? "重试保存" : "保存任务"}
-          </Button>
+          <div className="task-editor-footer">
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={busy}
+              onClick={closeEditor}
+            >
+              取消
+            </Button>
+            <Button disabled={busy} onClick={submit}>
+              <ControlIcon icon={attempted ? RefreshCw : Save} />
+              {busy ? "正在保存…" : attempted ? "重试保存" : "保存任务"}
+            </Button>
+          </div>
           {uncertain && <p>保存未成功，当前内容已保留，请点击重试。</p>}
         </DialogContent>
       </Dialog>
