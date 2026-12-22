@@ -3590,6 +3590,16 @@ test("D1: prepared mixed PDF batch uses stored visuals and immutable version wit
   const value = draft({ ...input, extractedPages: recognized });
   const policy = { ...f.options.policy, maxInputBytes: 11444908 };
   await seedReviewedPool(f, { policy });
+  let separateOriginalReads = 0,
+    joinedReads = 0;
+  const prepare = f.DB.prepare.bind(f.DB);
+  f.DB.prepare = (sql) => {
+    if (/SELECT payload FROM material_originals WHERE original_id=/i.test(sql))
+      separateOriginalReads++;
+    if (/material_intakes/i.test(sql) && /material_originals/i.test(sql))
+      joinedReads++;
+    return prepare(sql);
+  };
   const pair = await f.api.createProductionModelDomainPorts(
     { ...f.env, MATERIAL_ORIGINALS: bucket, LARGE_UPLOADS_ENABLED: "true" },
     {
@@ -3643,6 +3653,25 @@ test("D1: prepared mixed PDF batch uses stored visuals and immutable version wit
   );
   assert.equal(sends, 1);
   assert.equal(originalReads, 0);
+  t.diagnostic(
+    `original metadata: ${separateOriginalReads} separate, ${joinedReads} joined`,
+  );
+  assert.equal(separateOriginalReads, 0);
+  assert.ok(joinedReads >= 3);
+  version = "verified-v1";
+  await f.run(
+    "UPDATE material_originals SET payload=? WHERE original_id=?",
+    JSON.stringify({
+      ...original,
+      original: { ...original.original, serverSha256: "d".repeat(64) },
+    }),
+    record.original.originalId,
+  );
+  await assert.rejects(
+    pair.draftProvider.classify(input),
+    (error) => error.code === "FORBIDDEN",
+  );
+  assert.equal(sends, 1);
 });
 
 test("D1: parallel users retain billing and isolation through large PDF rebind and recovery", async (t) => {
