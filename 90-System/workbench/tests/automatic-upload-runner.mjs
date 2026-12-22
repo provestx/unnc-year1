@@ -2768,6 +2768,24 @@ for (const runtime of ["SQLite", "D1"]) {
     assert.equal(ids.includes(alice[1].intakeId), false);
   });
 
+  test(`${runtime}: concurrent scoped uploads reserve capacity for another owner`, async (t) => {
+    const f = await setup(t, runtime);
+    const alice = [];
+    for (let i = 0; i < 7; i++)
+      alice.push(await f.upload(false, COURSE_ID, ALICE));
+    const bob = await f.upload(false, COURSE_ID, BOB);
+    const claims = await Promise.all(alice.map(upload =>
+      f.api.acquireAutomaticTask(f.DB, upload.intakeId)));
+    assert.equal(claims.filter(Boolean).length, 6);
+    assert.ok(await f.api.acquireAutomaticTask(f.DB, bob.intakeId));
+    const blocked = alice[claims.indexOf(null)];
+    assert.equal((await f.repository.load(blocked.intakeId)).ownerId, ALICE);
+    await f.DB.prepare("UPDATE workbench_snapshot SET payload=json_set(payload,'$.until',?) WHERE id=?")
+      .bind(new Date(Date.now() - 5000).toISOString(),
+        "automatic-upload-task:v1:" + alice[claims.findIndex(Boolean)].intakeId).run();
+    assert.ok(await f.api.acquireAutomaticTask(f.DB, blocked.intakeId));
+  });
+
   test(`${runtime}: the 25th live task lease is refused`, async (t) => {
     const f = await setup(t, runtime);
     const until = new Date(Date.now() + 300000).toISOString();
