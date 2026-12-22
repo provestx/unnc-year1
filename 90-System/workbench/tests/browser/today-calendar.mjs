@@ -634,7 +634,10 @@ try {
     await page.goBack();
     await page.waitForURL(/\/practice\/reports\//);
     const schedule = page.getByRole("region", { name: "复习安排" }).first();
-    await schedule.getByText("选择其他日期", { exact: true }).click();
+    const dateToggle = schedule.getByText("选择其他日期", { exact: true });
+    await dateToggle.waitFor();
+    if (!(await schedule.getByLabel("复习日期").isVisible()))
+      await dateToggle.click();
     await schedule.getByLabel("复习日期").fill(movedDay);
     const fromReport = page.waitForResponse(
       (response) =>
