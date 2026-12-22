@@ -270,7 +270,11 @@ try {
   await page.getByRole("button", { name: "开始复习", exact: true }).click();
   await page.getByRole("region", { name: "到期复测作答页" }).waitFor();
   await page.setViewportSize({ width: 1280, height: 900 });
-  await page.getByRole("link", { name: "今天", exact: true }).first().click();
+  await page
+    .locator(".studio-nav-tab:visible")
+    .filter({ hasText: "今天" })
+    .first()
+    .click();
   await calendar.waitFor();
   await showUndated();
   await undatedReview
@@ -562,7 +566,11 @@ try {
       true,
     );
     await page.setViewportSize({ width: 1280, height: 900 });
-    await page.getByRole("link", { name: "今天", exact: true }).first().click();
+    await page
+      .locator(".studio-nav-tab:visible")
+      .filter({ hasText: "今天" })
+      .first()
+      .click();
     await calendar.waitFor();
     assert.equal(
       await calendar.locator(".calendar-summary h3").innerText(),
