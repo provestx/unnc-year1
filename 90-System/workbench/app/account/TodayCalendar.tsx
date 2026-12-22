@@ -28,7 +28,8 @@ import { ContentLoading } from "../../components/content-loading";
 import { ActionPendingLabel } from "@/components/action-control";
 import { actionPendingProps, reviewActionKey } from "@/lib/action-feedback";
 import "./today-calendar.css";
-import { TodayAgenda } from "./TodayAgenda";
+import { ReviewDeck } from "./ReviewDeck";
+import { TodayAgenda, reviewKind } from "./TodayAgenda";
 
 type DayActivity = CalendarActivityDay;
 export type ReviewItem = {
@@ -472,9 +473,7 @@ export function TodayCalendar({
   const {
     days: dayBuckets,
     carriedTasks,
-    earlierReviewTasks,
     allUndated,
-    undatedReviewTasks,
   } = useMemo(() => {
     type Bucket = {
       tasks: Task[];
@@ -501,23 +500,20 @@ export function TodayCalendar({
       return value;
     };
     const carriedTasks: Task[] = [],
-      earlierReviewTasks: Task[] = [],
-      allUndated: Task[] = [],
-      undatedReviewTasks: Task[] = [];
+      allUndated: Task[] = [];
     for (const { task, due } of pendingItems) {
       if (!due) {
-        (task.reviewLink ? undatedReviewTasks : allUndated).push(task);
+        if (!reviewKind(task)) allUndated.push(task);
         continue;
       }
       const day = bucket(due.date);
       day.tasks.push(task);
-      if (task.reviewLink) day.reviewTasks.push(task);
+      if (reviewKind(task)) day.reviewTasks.push(task);
       else {
         day.deadlines.push(task);
         if (!day.nextTime && due.time) day.nextTime = due.time;
       }
-      if (due.date < today)
-        (task.reviewLink ? earlierReviewTasks : carriedTasks).push(task);
+      if (due.date < today && !reviewKind(task)) carriedTasks.push(task);
     }
     const pendingTaskIds = new Set(
       pendingItems.map(({ task }) => taskRouteId(task)),
@@ -536,9 +532,7 @@ export function TodayCalendar({
       days,
       pending: pendingItems.map((item) => item.task),
       carriedTasks,
-      earlierReviewTasks,
       allUndated,
-      undatedReviewTasks,
     };
   }, [pendingItems, eligibleReviews, today]);
   const dated = dayBuckets.get(selected)?.deadlines ?? [];
@@ -547,13 +541,13 @@ export function TodayCalendar({
     ? tasks.find(
         (task) =>
           taskRouteId(task) === editingReviewTaskId &&
-          task.reviewLink &&
+          reviewKind(task) &&
           !task.completed &&
           !task.archived,
       )
     : undefined;
   const carried = selected === today ? carriedTasks : [];
-  const earlierReviews = selected === today ? earlierReviewTasks : [];
+
   const undated = selected === today ? allUndated : [];
   const dueByTask = useMemo(
     () =>
@@ -579,10 +573,16 @@ export function TodayCalendar({
       ] as const)
     : [];
   const reviews = dayBuckets.get(selected)?.reviews ?? [];
-  const firstReview = reviews.find(
-    (item) =>
-      item.legacyStatus !== "previous" && item.legacyStatus !== "uncertain",
-  );
+  const preferredReview =
+    reviews.find(
+      (item) =>
+        item.sessionId === reviewTarget?.sessionId &&
+        item.answerId === reviewTarget?.answerId,
+    ) ??
+    reviews.find(
+      (item) =>
+        item.legacyStatus !== "previous" && item.legacyStatus !== "uncertain",
+    );
   const recallHref = locationHref({
     ...locationDefaults,
     view: "practice",
@@ -699,7 +699,7 @@ export function TodayCalendar({
                   ` · ${deadlineBasis[taskRouteId(task)] === "source" ? "资料截止" : deadlineBasis[taskRouteId(task)] === "proposed" ? "建议日期" : "截止依据未知"}`}
               </span>
             </button>
-            {task.reviewLink && onScheduleTask && (
+            {reviewKind(task) && onScheduleTask && (
               <button
                 type="button"
                 onClick={() => setEditingReviewTaskId(taskRouteId(task))}
@@ -717,6 +717,19 @@ export function TodayCalendar({
       {selected === today && calendar?.provenance && (
         <TodayAgenda
           rows={visibleItems}
+          taskActions={taskActions}
+          onEdit={
+            onScheduleTask
+              ? (task) => {
+                  setEditingReviewTaskId(taskRouteId(task));
+                  setModuleState("review");
+                  onViewChange?.({ selected, module: "review", followToday });
+                  requestAnimationFrame(() =>
+                    document.getElementById(moduleId + "-edit")?.focus(),
+                  );
+                }
+              : undefined
+          }
           today={today}
           onTask={onTask}
           onCreate={onCreateTask}
@@ -878,7 +891,7 @@ export function TodayCalendar({
           ) : calendar?.provenance ? (
             <p>
               {reviewTasks.length
-                ? `另有 ${reviewTasks.length} 项复测，见「复习」。`
+                ? `${reviewTasks.length} 项复习安排，见${selected === today ? "上方卡片" : "「复习」"}。`
                 : "当天没有待办截止任务。"}
             </p>
           ) : calendar?.sourceUnavailable ? (
@@ -943,7 +956,11 @@ export function TodayCalendar({
             </section>
           )}
           {editingReviewTask && onScheduleTask && (
-            <section aria-label="调整复习日期">
+            <section
+              id={moduleId + "-edit"}
+              tabIndex={-1}
+              aria-label="调整复习日期"
+            >
               <h5>调整复习日期：{editingReviewTask.title}</h5>
               <ReviewTaskReschedule
                 key={editingReviewTaskId}
@@ -977,18 +994,15 @@ export function TodayCalendar({
                 这条复习建议已变化或暂不可用，请核对最新安排。
               </p>
             )}
-          {reviewTasks.length > 0 && taskList(reviewTasks)}
-          {selected === today && undatedReviewTasks.length > 0 && (
-            <section aria-label="无截止复习任务">
-              <h5>无截止日期的复习任务</h5>
-              {taskList(undatedReviewTasks)}
-            </section>
-          )}
-          {earlierReviews.length > 0 && (
-            <details className="calendar-catchup-reviews">
-              <summary>待补复习 · {earlierReviews.length} 项</summary>
-              {taskList(earlierReviews)}
-            </details>
+          {selected !== today && (
+            <ReviewDeck
+              key={selected}
+              label="已安排"
+              items={reviewTasks}
+              idFor={taskRouteId}
+            >
+              {(task) => taskList([task])}
+            </ReviewDeck>
           )}
           {selected < today && (
             <p>
@@ -1003,240 +1017,274 @@ export function TodayCalendar({
             <p className="calendar-status">复习建议暂不可用。</p>
           ) : reviews.length ? (
             <>
-              <button
-                className="calendar-start"
-                type="button"
-                disabled={reviewBusy || !firstReview}
-                {...actionPendingProps(
-                  Boolean(
-                    startLaunch ||
-                    (firstReview &&
-                      reviewPendingKey ===
-                        reviewActionKey(
-                          firstReview.sessionId,
-                          firstReview.answerId,
-                        )),
-                  ),
-                )}
-                onClick={() => {
-                  if (!firstReview) return;
-                  flushSync(() => setStartLaunch(true));
-                  onReview(firstReview);
-                }}
+              <ReviewDeck
+                key={selected}
+                label="复习建议"
+                items={reviews}
+                idFor={(item) => item.id}
+                preferred={preferredReview?.id}
               >
-                <ActionPendingLabel
-                  pending={Boolean(
-                    startLaunch ||
-                    (firstReview &&
-                      reviewPendingKey ===
-                        reviewActionKey(
-                          firstReview.sessionId,
-                          firstReview.answerId,
-                        )),
-                  )}
-                  pendingLabel="正在开启复习…"
-                >
-                  {firstReview?.scheduled
-                    ? "继续复测"
-                    : firstReview?.attemptOpen
-                      ? "继续"
-                      : "开始复习"}
-                </ActionPendingLabel>
-              </button>
-              <ul className="calendar-items calendar-review-cards">
-                {reviews.map((item) => (
-                  <li
-                    key={item.id}
-                    data-review-target={
-                      reviewTarget?.sessionId === item.sessionId &&
-                      reviewTarget?.answerId === item.answerId
-                        ? "true"
-                        : undefined
-                    }
-                  >
-                    <button
-                      type="button"
-                      disabled={
-                        reviewBusy ||
-                        item.legacyStatus === "previous" ||
-                        item.legacyStatus === "uncertain"
-                      }
-                      {...actionPendingProps(
-                        !startLaunch &&
-                          reviewPendingKey ===
-                            reviewActionKey(item.sessionId, item.answerId),
-                      )}
-                      onClick={() => onReview(item)}
-                    >
-                      {reviewTarget?.sessionId === item.sessionId &&
-                        reviewTarget?.answerId === item.answerId && (
-                          <span>目标复习</span>
+                {(item) => {
+                  const firstReview =
+                    item.legacyStatus === "previous" ||
+                    item.legacyStatus === "uncertain"
+                      ? undefined
+                      : item;
+                  return (
+                    <>
+                      <button
+                        className="calendar-start"
+                        type="button"
+                        disabled={reviewBusy || !firstReview}
+                        {...actionPendingProps(
+                          Boolean(
+                            startLaunch ||
+                            (firstReview &&
+                              reviewPendingKey ===
+                                reviewActionKey(
+                                  firstReview.sessionId,
+                                  firstReview.answerId,
+                                )),
+                          ),
                         )}
-                      <span className="calendar-review-label">
+                        onClick={() => {
+                          if (!firstReview) return;
+                          flushSync(() => setStartLaunch(true));
+                          onReview(firstReview);
+                        }}
+                      >
                         <ActionPendingLabel
-                          pending={
-                            !startLaunch &&
-                            reviewPendingKey ===
-                              reviewActionKey(item.sessionId, item.answerId)
-                          }
-                          pendingLabel="正在开启…"
+                          pending={Boolean(
+                            startLaunch ||
+                            (firstReview &&
+                              reviewPendingKey ===
+                                reviewActionKey(
+                                  firstReview.sessionId,
+                                  firstReview.answerId,
+                                )),
+                          )}
+                          pendingLabel="正在开启复习…"
                         >
-                          {item.scheduled
+                          {firstReview?.scheduled
                             ? "继续复测"
-                            : item.attemptOpen
+                            : firstReview?.attemptOpen
                               ? "继续"
-                              : "复习建议"}
+                              : "开始复习"}
                         </ActionPendingLabel>
-                      </span>
-                      <strong>{item.title}</strong>
-                      <span>
-                        来源：
-                        {calendar?.provenance?.materials.find(
-                          (m) => m.materialVersionId === item.materialVersionId,
-                        )?.title ?? "来源待确认"}
-                      </span>
-                      <span>
-                        {item.reason}
-                        {item.deferred
-                          ? ` · ${item.scheduledDate ? "原安排" : "原建议"} ${item.scheduledDate ?? item.originalDate}，${item.deferReason === "capacity" ? "因每日安排较多顺延" : "已结转"}`
-                          : ""}
-                      </span>
-                    </button>
-                    {item.legacyStatus === "previous" ||
-                    item.legacyStatus === "uncertain" ? (
-                      <div>
-                        <p>
-                          {item.legacyStatus === "previous"
-                            ? "有一项早期复习安排，请查看旧任务并决定是否完成或归档；处理后刷新复习建议。"
-                            : "可能存在旧复习安排，请查看旧任务核对来源；无法确认时可到任务中心检查记录。"}
-                        </p>
-                        {tasks.find(
-                          (task) => taskRouteId(task) === item.legacyTaskId,
-                        ) && (
+                      </button>
+                      <ul className="calendar-items calendar-review-cards">
+                        <li
+                          key={item.id}
+                          data-review-target={
+                            reviewTarget?.sessionId === item.sessionId &&
+                            reviewTarget?.answerId === item.answerId
+                              ? "true"
+                              : undefined
+                          }
+                        >
                           <button
                             type="button"
-                            data-task-open={item.legacyTaskId}
-                            onClick={() =>
-                              onTask(
-                                tasks.find(
-                                  (task) =>
-                                    taskRouteId(task) === item.legacyTaskId,
-                                )!,
-                              )
-                            }
-                          >
-                            查看旧任务
-                          </button>
-                        )}
-                        {onTasks && (
-                          <button type="button" onClick={onTasks}>
-                            查看任务中心
-                          </button>
-                        )}
-                      </div>
-                    ) : item.scheduled ? (
-                      <p>已加入任务中心</p>
-                    ) : (
-                      onSchedule && (
-                        <div className="calendar-scheduling">
-                          <button
-                            type="button"
-                            className="calendar-schedule-primary"
                             disabled={
-                              scheduleBusy ||
-                              arrangePending ||
-                              scheduleDates[item.id]?.status === "unknown"
+                              reviewBusy ||
+                              item.legacyStatus === "previous" ||
+                              item.legacyStatus === "uncertain"
                             }
                             {...actionPendingProps(
-                              schedulePendingId === item.id &&
-                                (scheduleDates[item.id]?.date ?? item.date) ===
-                                  item.date,
+                              !startLaunch &&
+                                reviewPendingKey ===
+                                  reviewActionKey(
+                                    item.sessionId,
+                                    item.answerId,
+                                  ),
                             )}
-                            onClick={() => void schedule(item, item.date)}
+                            onClick={() => onReview(item)}
                           >
-                            <ActionPendingLabel
-                              pending={
-                                schedulePendingId === item.id &&
-                                (scheduleDates[item.id]?.date ?? item.date) ===
-                                  item.date
-                              }
-                              pendingLabel="正在安排…"
-                            >
-                              {`按建议安排 · ${item.date}`}
-                            </ActionPendingLabel>
-                          </button>
-                          <details
-                            onToggle={(event) => {
-                              if (event.currentTarget.open) return;
-                              setScheduleDates((current) => {
-                                if (current[item.id]?.status !== "editing")
-                                  return current;
-                                const next = { ...current };
-                                delete next[item.id];
-                                return next;
-                              });
-                            }}
-                          >
-                            <summary>调整日期</summary>
-                            <label>
-                              安排日期{" "}
-                              <input
-                                type="date"
-                                value={
-                                  scheduleDates[item.id]?.date ?? item.date
-                                }
-                                disabled={
-                                  scheduleBusy ||
-                                  arrangePending ||
-                                  scheduleDates[item.id]?.status === "unknown"
-                                }
-                                onChange={(event) =>
-                                  setScheduleDates((current) => ({
-                                    ...current,
-                                    [item.id]: {
-                                      date: event.target.value,
-                                      originalDate: item.date,
-                                      status: "editing",
-                                    },
-                                  }))
-                                }
-                              />
-                            </label>{" "}
-                            <button
-                              type="button"
-                              disabled={scheduleBusy || arrangePending}
-                              {...actionPendingProps(
-                                schedulePendingId === item.id &&
-                                  scheduleDates[item.id]?.status ===
-                                    "pending" &&
-                                  scheduleDates[item.id]?.date !== item.date,
+                            {reviewTarget?.sessionId === item.sessionId &&
+                              reviewTarget?.answerId === item.answerId && (
+                                <span>目标复习</span>
                               )}
-                              onClick={() =>
-                                void schedule(
-                                  item,
-                                  scheduleDates[item.id]?.date ?? item.date,
-                                )
-                              }
-                            >
+                            <span className="calendar-review-label">
                               <ActionPendingLabel
                                 pending={
-                                  schedulePendingId === item.id &&
-                                  scheduleDates[item.id]?.status ===
-                                    "pending" &&
-                                  scheduleDates[item.id]?.date !== item.date
+                                  !startLaunch &&
+                                  reviewPendingKey ===
+                                    reviewActionKey(
+                                      item.sessionId,
+                                      item.answerId,
+                                    )
                                 }
-                                pendingLabel="正在保存…"
+                                pendingLabel="正在开启…"
                               >
-                                保存安排
+                                {item.scheduled
+                                  ? "继续复测"
+                                  : item.attemptOpen
+                                    ? "继续"
+                                    : "复习建议"}
                               </ActionPendingLabel>
-                            </button>
-                          </details>
-                        </div>
-                      )
-                    )}
-                  </li>
-                ))}
-              </ul>
+                            </span>
+                            <strong>{item.title}</strong>
+                            <span>
+                              来源：
+                              {calendar?.provenance?.materials.find(
+                                (m) =>
+                                  m.materialVersionId ===
+                                  item.materialVersionId,
+                              )?.title ?? "来源待确认"}
+                            </span>
+                            <span>
+                              {item.reason}
+                              {item.deferred
+                                ? ` · ${item.scheduledDate ? "原安排" : "原建议"} ${item.scheduledDate ?? item.originalDate}，${item.deferReason === "capacity" ? "因每日安排较多顺延" : "已结转"}`
+                                : ""}
+                            </span>
+                          </button>
+                          {item.legacyStatus === "previous" ||
+                          item.legacyStatus === "uncertain" ? (
+                            <div>
+                              <p>
+                                {item.legacyStatus === "previous"
+                                  ? "有一项早期复习安排，请查看旧任务并决定是否完成或归档；处理后刷新复习建议。"
+                                  : "可能存在旧复习安排，请查看旧任务核对来源；无法确认时可到任务中心检查记录。"}
+                              </p>
+                              {tasks.find(
+                                (task) =>
+                                  taskRouteId(task) === item.legacyTaskId,
+                              ) && (
+                                <button
+                                  type="button"
+                                  data-task-open={item.legacyTaskId}
+                                  onClick={() =>
+                                    onTask(
+                                      tasks.find(
+                                        (task) =>
+                                          taskRouteId(task) ===
+                                          item.legacyTaskId,
+                                      )!,
+                                    )
+                                  }
+                                >
+                                  查看旧任务
+                                </button>
+                              )}
+                              {onTasks && (
+                                <button type="button" onClick={onTasks}>
+                                  查看任务中心
+                                </button>
+                              )}
+                            </div>
+                          ) : item.scheduled ? (
+                            <p>已加入任务中心</p>
+                          ) : (
+                            onSchedule && (
+                              <div className="calendar-scheduling">
+                                <button
+                                  type="button"
+                                  className="calendar-schedule-primary"
+                                  disabled={
+                                    scheduleBusy ||
+                                    arrangePending ||
+                                    scheduleDates[item.id]?.status === "unknown"
+                                  }
+                                  {...actionPendingProps(
+                                    schedulePendingId === item.id &&
+                                      (scheduleDates[item.id]?.date ??
+                                        item.date) === item.date,
+                                  )}
+                                  onClick={() => void schedule(item, item.date)}
+                                >
+                                  <ActionPendingLabel
+                                    pending={
+                                      schedulePendingId === item.id &&
+                                      (scheduleDates[item.id]?.date ??
+                                        item.date) === item.date
+                                    }
+                                    pendingLabel="正在安排…"
+                                  >
+                                    {`按建议安排 · ${item.date}`}
+                                  </ActionPendingLabel>
+                                </button>
+                                <details
+                                  onToggle={(event) => {
+                                    if (event.currentTarget.open) return;
+                                    setScheduleDates((current) => {
+                                      if (
+                                        current[item.id]?.status !== "editing"
+                                      )
+                                        return current;
+                                      const next = { ...current };
+                                      delete next[item.id];
+                                      return next;
+                                    });
+                                  }}
+                                >
+                                  <summary>调整日期</summary>
+                                  <label>
+                                    安排日期{" "}
+                                    <input
+                                      type="date"
+                                      value={
+                                        scheduleDates[item.id]?.date ??
+                                        item.date
+                                      }
+                                      disabled={
+                                        scheduleBusy ||
+                                        arrangePending ||
+                                        scheduleDates[item.id]?.status ===
+                                          "unknown"
+                                      }
+                                      onChange={(event) =>
+                                        setScheduleDates((current) => ({
+                                          ...current,
+                                          [item.id]: {
+                                            date: event.target.value,
+                                            originalDate: item.date,
+                                            status: "editing",
+                                          },
+                                        }))
+                                      }
+                                    />
+                                  </label>{" "}
+                                  <button
+                                    type="button"
+                                    disabled={scheduleBusy || arrangePending}
+                                    {...actionPendingProps(
+                                      schedulePendingId === item.id &&
+                                        scheduleDates[item.id]?.status ===
+                                          "pending" &&
+                                        scheduleDates[item.id]?.date !==
+                                          item.date,
+                                    )}
+                                    onClick={() =>
+                                      void schedule(
+                                        item,
+                                        scheduleDates[item.id]?.date ??
+                                          item.date,
+                                      )
+                                    }
+                                  >
+                                    <ActionPendingLabel
+                                      pending={
+                                        schedulePendingId === item.id &&
+                                        scheduleDates[item.id]?.status ===
+                                          "pending" &&
+                                        scheduleDates[item.id]?.date !==
+                                          item.date
+                                      }
+                                      pendingLabel="正在保存…"
+                                    >
+                                      保存安排
+                                    </ActionPendingLabel>
+                                  </button>
+                                </details>
+                              </div>
+                            )
+                          )}
+                        </li>
+                      </ul>
+                    </>
+                  );
+                }}
+              </ReviewDeck>
               {calendar.reviewCoverage === "partial" && (
                 <p>记录覆盖不完整，仅显示可核实的复习建议。</p>
               )}
