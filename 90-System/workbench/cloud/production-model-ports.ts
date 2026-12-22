@@ -18,7 +18,7 @@ import type { AccessIdentityPort } from "./access/identity";
 import { assertMaintenanceOpen } from "./access/release-maintenance";
 import { IntakeRepository } from "./intake/repository";
 import { resolveArchivedOcrModelSource } from "./learning/ocr-model-source";
-import type { IntakeRecord } from "./intake/ports";
+import type { IntakeRecord, StoredOriginal } from "./intake/ports";
 import { resolveTextBatch } from "./intake/batch-state";
 import { resolveVisualBatch } from "./intake/visual-batch-state";
 import {
@@ -502,9 +502,18 @@ export async function createProductionModelDomainPorts(
       generationChecks.set(resolved.context.attemptId, resolved.checks);
       return resolved.context;
     }
+    // Every visual send and capture revalidation needs both records. Read
+    // the bound original metadata in the same snapshot, never across calls.
+    const visualBatch = input.visualBatch;
     const row = await db
       .prepare(
-        "SELECT owner_id,state,revision,attempt,payload FROM material_intakes WHERE intake_id=?",
+        visualBatch
+          ? `SELECT i.owner_id,i.state,i.revision,i.attempt,i.payload,o.payload AS originalPayload
+             FROM material_intakes i LEFT JOIN material_originals o
+             ON o.original_id=json_extract(i.payload,'$.original.originalId')
+             AND o.intake_id=i.intake_id AND o.owner_id=i.owner_id
+             WHERE i.intake_id=?`
+          : "SELECT owner_id,state,revision,attempt,payload FROM material_intakes WHERE intake_id=?",
       )
       .bind(input.intakeId)
       .first<{
@@ -513,6 +522,7 @@ export async function createProductionModelDomainPorts(
         revision: string;
         attempt: number;
         payload: string;
+        originalPayload?: string | null;
       }>();
     if (!row || !uuid.safeParse(row.owner_id).success) return forbidden();
     // Keep the indexed columns and payload on one D1 read snapshot. Loading the
@@ -531,7 +541,6 @@ export async function createProductionModelDomainPorts(
       Date.parse(record.workDeadline) > now();
     const marker = record.questionRecovery;
     const batch = input.textBatch;
-    const visualBatch = input.visualBatch;
     if (batch && visualBatch) return forbidden();
     let selectedVisual:
       Awaited<ReturnType<typeof resolveVisualBatch>> | undefined;
@@ -682,7 +691,11 @@ export async function createProductionModelDomainPorts(
       )) !== (await requestHash(input.courses))
     )
       return forbidden();
-    const original = await intake.original(record.original.originalId);
+    const original: StoredOriginal | null = visualBatch
+      ? row.originalPayload
+        ? JSON.parse(row.originalPayload)
+        : null
+      : await intake.original(record.original.originalId);
     if (
       !original ||
       original.intakeId !== input.intakeId ||
