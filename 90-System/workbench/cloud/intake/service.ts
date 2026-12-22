@@ -4300,6 +4300,45 @@ export class IntakeService implements IntakePort {
         // An unavailable diagnostic never changes the underlying job state.
       }
     }
+    // A settled, empty single response is terminal. Only disclose a new
+    // user-initiated action. Never replay or edit the original attempt here.
+    const plan = current.textBatches;
+    const child = plan?.batches[0];
+    if (
+      operation.state === "complete" && job.state === "failed" &&
+      status.failure?.code === "UNSAFE_OUTPUT" &&
+      live?.operationId === input.operationId && !current.workDeadline &&
+      current.status.revision === status.revision && !current.visualBatches &&
+      !status.generatedQuestions?.questions.length && !status.draft?.value.recallQuestions?.length &&
+      plan?.batches.length === 1 && child?.state === "pending" &&
+      plan.parentOperationId === input.operationId && plan.ownerId === owner &&
+      plan.intakeId === operation.intakeId && plan.originalSha256 === current.original.serverSha256 &&
+      current.questionRecovery?.operationId === input.operationId &&
+      current.questionRecovery.attempt === job.attempt &&
+      plan.workingRevision === current.questionRecovery.workingRevision &&
+      await verifyTextBatchState(plan, current.pages)
+    ) {
+      const proof = await this.options.repository.db.prepare(
+        `SELECT 1 AS confirmed FROM material_model_calls m
+         JOIN ai_daily_usage a ON a.attempt_id=m.attempt_id
+         JOIN workbench_snapshot w ON w.id='stage2-budget:execution.'||?||'.'||?
+         WHERE m.intake_id=? AND json_extract(m.payload,'$.operationId')=?
+           AND json_extract(m.payload,'$.code')='UNSAFE_OUTPUT'
+           AND json_extract(m.payload,'$.billing')='reported'
+           AND a.state='settled' AND a.charged_cost_micros IS NOT NULL
+           AND a.sent_at IS NOT NULL AND a.settled_at IS NOT NULL
+           AND json_extract(w.payload,'$.attemptId')=m.attempt_id
+           AND json_extract(w.payload,'$.result.intakeId')=m.intake_id
+           AND json_extract(w.payload,'$.result.operationId')=?
+           AND json_extract(w.payload,'$.failurePhase')='response_validation'
+           AND json_extract(w.payload,'$.failureDiagnostic.finishReason')='length'
+           AND json_extract(w.payload,'$.failureDiagnostic.contentChars')=0
+           AND json_type(w.payload,'$.receipt') IS NULL`
+      ).bind(owner, child.operationId, operation.intakeId, child.operationId, child.operationId)
+        .first<{confirmed:number}>();
+      if (proof?.confirmed === 1)
+        return { ...clone(status), failureDiagnostic: "recall_empty_settled" };
+    }
     // Reading an expired running job never claims cancellation or not-sent.
     // Only the original POST may finish it; this path cannot resume model work.
     return {

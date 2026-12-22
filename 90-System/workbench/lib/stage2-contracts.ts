@@ -90,6 +90,7 @@ export const intakeFailureDiagnosticSchema = z.enum([
   "model_slots_busy",
   "model_window_closed",
   "model_not_sent",
+  "recall_empty_settled",
   "source_unavailable",
   "persist_payload",
   "derived_image_budget",
