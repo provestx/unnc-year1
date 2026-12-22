@@ -268,7 +268,11 @@ async function loadPayload(f, intakeId) {
 }
 
 for (const runtime of ["SQLite", "D1"]) {
-  test(`${runtime} 90s payload lease does not reserve or send the next text or visual batch`, async (t) => {
+  for (const seconds of [90, 170])
+    test(`${runtime} ${seconds}s payload lease does not reserve or send the next text or visual batch`, (t) =>
+      checkShortLease(t, seconds));
+
+  async function checkShortLease(t, seconds) {
     const f = await setup(t, runtime);
     const seeded = await seedFourTextBatches(f, {
       jobState: "queued",
@@ -298,7 +302,18 @@ for (const runtime of ["SQLite", "D1"]) {
       runner.until,
     );
     claimed.autoProcess.lease.runnerToken = runner.token;
-    claimed.autoProcess.lease.until = new Date(Date.now() + 90_000).toISOString();
+    claimed.autoProcess.lease.until = new Date(
+      Date.now() + seconds * 1000,
+    ).toISOString();
+    const now = Date.now();
+    assert.equal(
+      await f.api.automaticDispatchWindowOpen(f.DB, claimed.autoProcess.lease, now),
+      seconds === 170,
+    );
+    assert.equal(
+      await f.api.automaticDispatchWindowOpen(f.DB, claimed.autoProcess.lease, now, "prepare"),
+      false,
+    );
     await f.persist(claimed);
     const held = await f.repository.load(seeded.uploaded.intakeId);
     const authority = await f.api.authorizeAutomaticIntake(f.repository, held);
@@ -345,7 +360,7 @@ for (const runtime of ["SQLite", "D1"]) {
     visualRecord.autoProcess.lease = {
       token: crypto.randomUUID(),
       runnerToken: runner.token,
-      until: new Date(Date.now() + 90_000).toISOString(),
+      until: new Date(Date.now() + seconds * 1000).toISOString(),
     };
     visualRecord.workDeadline = null;
     await f.persist(visualRecord);
@@ -367,7 +382,7 @@ for (const runtime of ["SQLite", "D1"]) {
       .bind(seeded.uploaded.intakeId)
       .first();
     assert.equal(afterVisual.n, 0);
-  });
+  }
 
   test(`${runtime} runner stops at the 150s boundary and does not start the later batch`, async (t) => {
     const f = await setup(t, runtime);

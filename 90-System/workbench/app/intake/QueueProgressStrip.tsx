@@ -13,44 +13,39 @@ function stageIndex(
   return 0;
 }
 
-function computeProgress(item: UploadQueueItem): {
-  percent: number | null;
-  detail: string | null;
-} {
+function computeProgress(item: UploadQueueItem) {
+  if (item.stage != null && item.stage !== "parse") return null;
   const parse = item.parseProgress;
   const visual = item.visualProgress;
-  if (
+  const text =
     parse &&
     Number.isSafeInteger(parse.parsedPages) &&
     Number.isSafeInteger(parse.totalPages) &&
-    parse.totalPages > 0 &&
-    (item.stage === "parse" || item.stage == null)
-  ) {
-    const clamped = Math.min(parse.parsedPages, parse.totalPages);
-    const percent = Math.round((clamped / parse.totalPages) * 100);
-    const visualSuffix =
-      visual && visual.totalPages > 0
-        ? ` · 扫描页 ${Math.min(visual.preparedPages, visual.totalPages)}/${visual.totalPages}`
-        : "";
-    return {
-      percent,
-      detail: `已读取 ${clamped}/${parse.totalPages} 页${visualSuffix}`,
-    };
-  }
-  if (
+    parse.totalPages > 0
+      ? parse
+      : null;
+  const scan =
     visual &&
     Number.isSafeInteger(visual.preparedPages) &&
     Number.isSafeInteger(visual.totalPages) &&
-    visual.totalPages > 0 &&
-    (item.stage === "parse" || item.stage == null)
-  ) {
-    const clamped = Math.min(visual.preparedPages, visual.totalPages);
-    return {
-      percent: Math.round((clamped / visual.totalPages) * 100),
-      detail: `扫描页 ${clamped}/${visual.totalPages}`,
-    };
-  }
-  return { percent: null, detail: null };
+    visual.totalPages > 0
+      ? visual
+      : null;
+  if (!text && !scan) return null;
+  const reading = text && (!scan || text.parsedPages < text.totalPages);
+  const current = reading ? text.parsedPages : scan!.preparedPages;
+  const total = reading ? text.totalPages : scan!.totalPages;
+  const percent =
+    current >= total ? 100 : Math.min(99, Math.round((current / total) * 100));
+  const detail = [
+    text &&
+      `已读取 ${Math.min(text.parsedPages, text.totalPages)}/${text.totalPages} 页`,
+    scan &&
+      `扫描页 ${Math.min(scan.preparedPages, scan.totalPages)}/${scan.totalPages}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return { percent, detail, label: reading ? "文字读取" : "扫描页准备" };
 }
 
 export function QueueProgressStrip({ item }: { item: UploadQueueItem }) {
@@ -69,7 +64,7 @@ export function QueueProgressStrip({ item }: { item: UploadQueueItem }) {
       ];
 
   const currentIdx = stageIndex(item.stage, originalOnly);
-  const { percent, detail } = computeProgress(item);
+  const progress = computeProgress(item);
 
   return (
     <div className="processing-progress-strip" aria-label="当前处理阶段">
@@ -102,12 +97,12 @@ export function QueueProgressStrip({ item }: { item: UploadQueueItem }) {
         })}
       </ol>
       <div className="processing-progress-bar-row">
-        {percent !== null ? (
+        {progress ? (
           <progress
             className="processing-progress-bar"
-            value={percent}
+            value={progress.percent}
             max={100}
-            aria-label={`${item.filename} 处理进度 ${percent}%`}
+            aria-label={`${item.filename} ${progress.label}进度 ${progress.percent}%`}
           />
         ) : (
           <progress
@@ -116,8 +111,8 @@ export function QueueProgressStrip({ item }: { item: UploadQueueItem }) {
           />
         )}
         <span className="processing-progress-caption">
-          {detail
-            ? `${detail}${percent !== null ? ` (${percent}%)` : ""}`
+          {progress
+            ? `${progress.detail}（${progress.label} ${progress.percent}%）`
             : item.state === "queued"
               ? "排队等待中"
               : "后台处理中"}

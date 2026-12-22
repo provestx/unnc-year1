@@ -662,6 +662,7 @@ async function runOneAutomaticUpload(
           repository.db,
           latest.autoProcess?.lease,
           Date.now(),
+          "prepare",
         ))
       ) {
         await finish(latest, "queued");

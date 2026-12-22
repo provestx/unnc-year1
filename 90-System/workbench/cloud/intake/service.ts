@@ -298,6 +298,7 @@ export class IntakeService implements IntakePort {
       this.options.repository.db,
       automaticIntent(record)?.lease,
       this.now().getTime(),
+      "prepare",
     );
   }
   private parkAutomaticLease(record: IntakeRecord) {
