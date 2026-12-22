@@ -328,15 +328,17 @@ const retainedDerivedManifestSql = `NOT EXISTS (
       WHERE json_type(value,'$.privateRef')='text'
     ) GROUP BY ref
   ) next_charged ON next_charged.ref=charged.ref
-  WHERE COALESCE(next_charged.bytes, -1) < charged.bytes
-  AND NOT (
-    EXISTS (
-      SELECT 1 FROM material_intake_artifacts a
-      WHERE a.owner_id=? AND a.private_ref=charged.ref)
-    AND NOT EXISTS (
-      SELECT 1 FROM material_intake_artifacts a
-      WHERE a.owner_id=? AND a.private_ref=charged.ref AND a.state!='reclaimed')
-  )
+  WHERE CASE
+    WHEN COALESCE(next_charged.bytes, -1) < charged.bytes
+    THEN NOT (
+      EXISTS (
+        SELECT 1 FROM material_intake_artifacts a
+        WHERE a.owner_id=? AND a.private_ref=charged.ref)
+      AND NOT EXISTS (
+        SELECT 1 FROM material_intake_artifacts a
+        WHERE a.owner_id=? AND a.private_ref=charged.ref AND a.state!='reclaimed')
+    )
+    ELSE 0 END
 ) AND COALESCE((
   SELECT sum(CASE WHEN json_type(value,'$.byteLength')='integer'
     THEN json_extract(value,'$.byteLength') ELSE 250000 END)
