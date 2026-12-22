@@ -5287,6 +5287,10 @@ export class IntakeService implements IntakePort {
         },
       };
     };
+    // A compact scan can take a second serial step without re-entering
+    // the dispatcher. Never chain recovery, and never hold the scan slot
+    // across steps. Each child checks the live lease and claims its own slot.
+    let canContinue = !captureFirst && initial.visualBatches?.ocrPagesPerBatch === 4;
     try {
       while (
         current.visualBatches!.batches.some(
@@ -5391,15 +5395,19 @@ export class IntakeService implements IntakePort {
         const more = next.visualBatches.batches.some(
           (item) => item.state !== "complete",
         );
+        const continueHere =
+          more && canContinue && !capturedOnly &&
+          next.visualBatches.batches[index + 1]?.state === "pending";
+        const queue = more && !continueHere;
         next.status.modelJob = {
           ...current.status.modelJob!,
-          state: more ? "queued" : "running",
+          state: queue ? "queued" : "running",
           revision: next.status.revision,
         };
-        next.workDeadline = more
+        next.workDeadline = queue
           ? null
           : new Date(this.now().getTime() + this.timeoutMs).toISOString();
-        const checkpointOp = more
+        const checkpointOp = queue
           ? this.op(
               owner,
               routes.draft,
@@ -5418,7 +5426,8 @@ export class IntakeService implements IntakePort {
         )
           throw new IntakeError("REVISION_CONFLICT", 409);
         current = next;
-        if (more) return clone(next.status);
+        if (queue) return clone(next.status);
+        canContinue = false;
         captureFirst = false;
       }
       const pages = current.pages.map((page) => ({ ...page }));
