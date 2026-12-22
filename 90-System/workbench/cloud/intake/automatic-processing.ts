@@ -241,7 +241,7 @@ export function intakeRecordFacts(record: IntakeRecord) {
       )
         return {
           visualProgress: {
-            preparedPages: record.largePdfPreparation.images.length,
+            preparedPages: record.largePdfPreparation.pageOcr?.through ?? record.largePdfPreparation.images.length,
             totalPages: total,
           },
         };

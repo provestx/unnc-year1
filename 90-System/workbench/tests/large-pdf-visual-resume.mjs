@@ -479,6 +479,62 @@ test("failed collecting stalls still accumulate until automatic work stops", asy
   );
 });
 
+test("dedicated OCR persists ordered text and review draft without model jobs or page objects", async (t) => {
+  const f = await setup(t);
+  const { uploaded, service, record } = await seedCollectingScan(f, {
+    totalPages: 104, compactOcr: true,
+  });
+  record.largePdfPreparation.pageOcr = { engine: "tesseract-v1", through: 0 };
+  await f.persist(record);
+  const pages = [];
+  f.defaultRenderer.readText = async (_source, numbers, _signal, save) => {
+    for (const page of numbers) {
+      pages.push(page);
+      await save({page, pageCount:104, text:page === 7 ? "" : "中 文 " + page});
+    }
+  };
+  for (let round = 0; round < 8 && pages.length < 104; round++)
+    await f.api.runAutomaticUploads(f.repository, service, false);
+  const ready = await f.repository.load(uploaded.intakeId);
+  assert.equal(ready.status.state, "awaiting_confirmation", JSON.stringify(ready.status.failure));
+  assert.equal(ready.autoProcess.state, "needs_review");
+  assert.equal(ready.status.modelJob, undefined);
+  assert.equal(ready.largePdfPreparation, undefined);
+  assert.equal(ready.emptyPageCount, 1);
+  assert.equal(ready.draft.value.recallQuestions, undefined);
+  assert.equal(ready.pages[103].text, "中文 104");
+  assert.deepEqual(pages, Array.from({length:104}, (_,i)=>i+1));
+  assert.equal(f.pagesRendered.length, 0);
+  assert.equal((await f.DB.prepare("SELECT count(*) n FROM material_model_calls").first()).n, 0);
+});
+
+test("dedicated OCR resumes after a browser error and rejects an out-of-order page", async (t) => {
+  const f = await setup(t);
+  const { uploaded, service, record } = await seedCollectingScan(f, {
+    totalPages: 18, compactOcr: true,
+  });
+  record.largePdfPreparation.pageOcr = { engine: "tesseract-v1", through: 0 };
+  await f.persist(record);
+  const starts = [];
+  f.defaultRenderer.readText = async (_source, numbers, _signal, save) => {
+    starts.push(numbers[0]);
+    for (const page of numbers) {
+      if (page === 6 && starts.length === 1)
+        throw new f.api.IntakeError("UNAVAILABLE", 503, true, "parser_timeout");
+      await save({page: starts.length === 1 ? page : page + 1, pageCount:18, text:"text"});
+    }
+  };
+  for (let i = 0; i < 3 && starts.length < 2; i++)
+    await f.api.runAutomaticUploads(f.repository, service, false);
+  const stopped = await f.repository.load(uploaded.intakeId);
+  assert.deepEqual(starts,[1,5]);
+  assert.equal(stopped.largePdfPreparation.pageOcr.through, 4);
+  assert.equal(stopped.pages[4].text, "");
+  assert.equal(stopped.status.state, "failed");
+  assert.equal(stopped.status.modelJob, undefined);
+  assert.equal(stopped.draft, null);
+});
+
 test("104 compact pages complete in seven sessions with no repeats", async (t) => {
   const f = await setup(t);
   const { uploaded, service } = await seedCollectingScan(f, {

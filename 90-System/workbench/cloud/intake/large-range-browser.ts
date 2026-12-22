@@ -3,10 +3,12 @@ import { IntakeError } from "../../lib/intake/errors";
 import { boundedRangeRead } from "./range-read-pool";
 import { bytesHash } from "../../lib/intake/primitives";
 import { inspectDocument } from "../../lib/intake/parsing";
+import { initPageOcr, type PageOcrAssets } from "./page-ocr";
 import type { DocumentParser } from "./ports";
 
 type Source = Parameters<NonNullable<DocumentParser["parseRange"]>>[0];
 export type LargeRangePdfEngineAssets = {
+  pageOcr?: () => Promise<PageOcrAssets>;
   pdfModule: Uint8Array;
   pdfWorker: Uint8Array;
   pdfModuleSha256: string;
@@ -19,7 +21,14 @@ export type LargeRangePdfPageImage = {
   sha256: string;
   mediaType: "image/jpeg";
 };
+export type PageText = { page: number; pageCount: number; text: string };
 export type LargeRangePdfRenderer = {
+  readText?(
+    source: Source,
+    pages: readonly number[],
+    signal: AbortSignal,
+    save: (page: PageText) => Promise<void>,
+  ): Promise<void>;
   render(
     source: Source,
     page: number,
@@ -47,6 +56,7 @@ export async function renderLargePdfPagesInBrowser(
   signal: AbortSignal,
   onRendered?: (image: LargeRangePdfPageImage) => Promise<void>,
   compactOcr = false,
+  readText?: (page: PageText) => Promise<void>,
 ): Promise<LargeRangePdfPageImage[]> {
   if (
     !browser ||
@@ -99,6 +109,8 @@ export async function renderLargePdfPagesInBrowser(
   resetTimer();
   signal.addEventListener("abort", abort, { once: true });
   try {
+    const engine = readText && assets.pageOcr ? await assets.pageOcr() : undefined;
+    if (readText && !engine) throw new IntakeError("UNAVAILABLE", 503);
     context = await browser.newContext({
       serviceWorkers: "block",
       acceptDownloads: false,
@@ -128,7 +140,9 @@ export async function renderLargePdfPagesInBrowser(
             contentType: "text/html",
             headers: {
               "Content-Security-Policy":
-                "default-src 'none'; script-src 'self'; connect-src 'self'; worker-src 'self' blob:; img-src data: blob:",
+                "default-src 'none'; script-src 'self'" +
+                (engine ? " 'wasm-unsafe-eval'" : "") +
+                "; connect-src 'self'; worker-src 'self' blob:; img-src data: blob:",
             },
             body: "<!doctype html><meta charset=utf-8><canvas></canvas>",
           });
@@ -143,6 +157,13 @@ export async function renderLargePdfPagesInBrowser(
               url.pathname === "/pdf.mjs" ? assets.pdfModule : assets.pdfWorker,
             ),
           });
+        if (engine && !url.search && engine.has(url.pathname)) {
+          return await route.fulfill({
+            status: 200,
+            contentType: url.pathname === "/core.js" ? "text/javascript" : "application/octet-stream",
+            body: Buffer.from(engine.get(url.pathname)!),
+          });
+        }
         if (
           url.pathname !== "/range" ||
           [...url.searchParams.keys()].sort().join(",") !== "end,start"
@@ -258,6 +279,11 @@ export async function renderLargePdfPagesInBrowser(
     );
     const rendered: LargeRangePdfPageImage[] = [];
     try {
+      if (readText) {
+        resetTimer();
+        await page.addScriptTag({ url: "/core.js" });
+        await page.evaluate(initPageOcr);
+      }
       const renderPage = async (pageNumber: number) => {
         if (signal.aborted || expired)
           throw new IntakeError(
@@ -267,7 +293,7 @@ export async function renderLargePdfPagesInBrowser(
             !signal.aborted && timedOut ? "parser_timeout" : undefined,
           );
         resetTimer();
-        const data = await page.evaluate(async ({ number, compact }) => {
+        const data = await page.evaluate(async ({ number, compact, ocr }) => {
           const holder = (
             globalThis as unknown as {
               __unncRangePdf?: {
@@ -295,7 +321,7 @@ export async function renderLargePdfPagesInBrowser(
             const base = pdfPage.getViewport({ scale: 1 }),
               canvas = document.querySelector("canvas")!;
             const tiers: readonly [number, number][] = [
-              ...(compact
+              ...(ocr ? ([[1440, 1]] as [number, number][]) : compact
                 ? ([[1152, 0.72], [922, 0.68]] as [number, number][])
                 : ([[1440, 0.82], [1152, 0.8], [922, 0.76]] as [number, number][])),
               [768, 0.7],
@@ -322,6 +348,12 @@ export async function renderLargePdfPagesInBrowser(
                 background: "#fff",
                 annotationMode: 0,
               }).promise;
+              if (ocr) {
+                const read = (globalThis as unknown as {
+                  readScan: (canvas: HTMLCanvasElement) => string;
+                }).readScan;
+                return { text: read(canvas) };
+              }
               const encoded = canvas.toDataURL("image/jpeg", quality);
               if (!encoded.startsWith("data:image/jpeg;base64,")) throw Error();
               const encodedData = encoded.slice(
@@ -334,7 +366,14 @@ export async function renderLargePdfPagesInBrowser(
           } finally {
             pdfPage.cleanup?.();
           }
-        }, { number: pageNumber, compact: compactOcr });
+        }, { number: pageNumber, compact: compactOcr, ocr: !!readText });
+        if (readText) {
+          if (signal.aborted || expired || !Number.isSafeInteger(pageCount) ||
+              pageCount < pageNumber || !data || typeof data !== "object" ||
+              typeof data.text !== "string" || data.text.length > 32000)
+            throw new IntakeError("INVALID_INPUT");
+          return { page: pageNumber, pageCount, text: data.text };
+        }
         if (
           signal.aborted ||
           expired ||
@@ -365,7 +404,20 @@ export async function renderLargePdfPagesInBrowser(
         };
         return visual;
       };
-      let visual = await renderPage(pageNumbers[0]);
+      if (readText) {
+        for (const number of pageNumbers) {
+          const item = await renderPage(number);
+          if (!("text" in item)) throw new IntakeError("INVALID_INPUT");
+          await readText(item);
+        }
+        return [];
+      }
+      const renderImage = async (number: number) => {
+        const item = await renderPage(number);
+        if ("text" in item) throw new IntakeError("INVALID_INPUT");
+        return item;
+      };
+      let visual = await renderImage(pageNumbers[0]);
       for (let index = 0; index < pageNumbers.length; index++) {
         if (signal.aborted || expired)
           throw new IntakeError(
@@ -379,7 +431,7 @@ export async function renderLargePdfPagesInBrowser(
         const [saved, following] = await Promise.allSettled([
           onRendered?.(visual),
           index + 1 < pageNumbers.length
-            ? renderPage(pageNumbers[index + 1])
+            ? renderImage(pageNumbers[index + 1])
             : undefined,
         ]);
         if (saved.status === "rejected") throw saved.reason;

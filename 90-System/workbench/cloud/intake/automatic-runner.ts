@@ -465,6 +465,7 @@ async function runOneAutomaticUpload(
       }
       const pagesBefore = currentRecord.pages.length;
       const visualsBefore =
+        currentRecord.largePdfPreparation?.pageOcr?.through ??
         currentRecord.largePdfPreparation?.images.length ?? 0;
       if (stage === "parse")
         await measureIntake("parse_total", true, () =>
@@ -580,7 +581,7 @@ async function runOneAutomaticUpload(
           latest.status.state,
         ) &&
         latest.pages.length <= pagesBefore &&
-        (latest.largePdfPreparation?.images.length ?? 0) <= visualsBefore
+        (latest.largePdfPreparation?.pageOcr?.through ?? latest.largePdfPreparation?.images.length ?? 0) <= visualsBefore
       ) {
         if (
           pendingTextParsePublish(latest) &&
