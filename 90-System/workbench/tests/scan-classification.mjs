@@ -87,11 +87,7 @@ test("scan classification restores only same-page OCR typography, and removes un
     assert.deepEqual(checked.visualPages, raw.visualPages);
     assert.equal(checked.draft.recallQuestions.length, 1);
   }
-  const rejected = (e) => e.code === "UNSAFE_OUTPUT";
   for (const change of [
-    (r) => (r.visualPages[0].text = "<script>test</script>"),
-    (r) =>
-      (r.draft.classification.evidence[0].excerpt = "<script>test</script>"),
     (r) => (r.draft.classification.evidence[0].page = 7),
     (r) =>
       r.draft.classification.evidence.push({
@@ -100,6 +96,28 @@ test("scan classification restores only same-page OCR typography, and removes un
         excerpt: "x",
       }),
     (r) => (r.draft.classification.evidence[0].unit = "slide"),
+    (r) => {
+      r.draft.tasks = null;
+      r.draft.warnings = null;
+      r.draft.classification = null;
+    },
+  ]) {
+    const copy = structuredClone(raw);
+    change(copy);
+    const kept = await validate(copy, input);
+    assert.deepEqual(kept.visualPages, raw.visualPages);
+    assert.deepEqual(kept.draft.classification.evidence, []);
+    assert.equal(kept.draft.classification.confidence, "low");
+    assert.deepEqual(await validate(kept, input), kept);
+  }
+  const rejected = (e) => e.code === "UNSAFE_OUTPUT";
+  for (const change of [
+    (r) => (r.visualPages[0].text = "<script>test</script>"),
+    (r) =>
+      (r.draft.classification.evidence[0].excerpt = "<script>test</script>"),
+    (r) => (r.draft.schemaVersion = "other"),
+    (r) => (r.visualPages[0].page = 7),
+    (r) => (r.visualPages[0].unit = "slide"),
     (r) => r.visualPages.reverse(),
   ]) {
     const copy = structuredClone(raw);

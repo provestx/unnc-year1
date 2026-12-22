@@ -1,4 +1,5 @@
 import { IntakeError } from "../lib/intake/errors";
+import { withOptionalRecallWarning } from "../lib/intake/optional-recall";
 import { jsonCharacterByteBudget } from "../lib/intake/validation";
 import { unwrapJsonStringLayers } from "../lib/learning/decode-grade-json";
 import {
@@ -29,6 +30,18 @@ export function parseStrictModelJson(
   maxBytes = 128_000,
   gradingDiagnostics = false,
   maxDepth = 8,
+): Record<string, unknown> {
+  return scanJson(raw, maxBytes, gradingDiagnostics, maxDepth);
+}
+
+// Only the private OCR decoder may collect conflicts. All envelopes, stored
+// records, other model domains and the public strict parser reject duplicates.
+function scanJson(
+  raw: string,
+  maxBytes: number,
+  gradingDiagnostics: boolean,
+  maxDepth: number,
+  conflicts?: Set<string>,
 ): Record<string, unknown> {
   // The flag keeps the specific syntax class. Intake and grading both need it:
   // collapsing every class to json_structure hides an unexpected end, trailing
@@ -75,7 +88,7 @@ export function parseStrictModelJson(
     }
     return unsafeModelOutput(jsonReason("json_unexpected_end"));
   };
-  const value = (depth: number): void => {
+  const value = (depth: number, root = "", section = ""): void => {
     insist(++nodes <= 6000 && depth <= maxDepth, "json_depth");
     ws();
     insist(i < raw.length, jsonReason("json_unexpected_end"));
@@ -86,7 +99,7 @@ export function parseStrictModelJson(
     if (raw[i] === "{") {
       i++;
       ws();
-      const keys = new Set<string>();
+      const keys = new Map<string, string>();
       if (raw[i] === "}") {
         i++;
         return;
@@ -94,11 +107,39 @@ export function parseStrictModelJson(
       for (;;) {
         ws();
         const key = string();
-        insist(!keys.has(key), "json_duplicate_key");
-        keys.add(key);
+        const duplicate = keys.has(key);
+        if (!conflicts) insist(!duplicate, "json_duplicate_key");
         ws();
         insist(raw[i++] === ":", jsonReason("json_expected_colon"));
-        value(depth + 1);
+        ws();
+        const start = i;
+        const branch = depth === 0 ? key : root;
+        const field = depth === 1 ? key : section;
+        value(depth + 1, branch, field);
+        const encoded = conflicts ? raw.slice(start, i) : "";
+        if (duplicate && conflicts) {
+          insist(
+            branch === "draft" || branch === "visualPages",
+            "json_duplicate_key",
+          );
+          if (keys.get(key) !== encoded) {
+            // A conflicting page, page number, version or root is ambiguous.
+            // Never pick a winner. Quarantine only a derived suggestion.
+            insist(
+              branch === "draft" &&
+                depth >= 1 &&
+                [
+                  "classification",
+                  "tasks",
+                  "recallQuestions",
+                  "warnings",
+                ].includes(field),
+              "json_duplicate_key",
+            );
+            conflicts.add(field);
+          }
+        }
+        keys.set(key, encoded);
         ws();
         const end = raw[i++];
         if (end === "}") return;
@@ -113,7 +154,7 @@ export function parseStrictModelJson(
         return;
       }
       for (;;) {
-        value(depth + 1);
+        value(depth + 1, root, section);
         ws();
         const end = raw[i++];
         if (end === "]") return;
@@ -183,7 +224,7 @@ export function sanitizeModelJsonEscapes(raw: string): string {
 
 // Intake accepts only a complete JSON object, optionally enclosed in a single
 // JSON fence. All duplicate-key, depth, size and business checks still apply.
-export function parseIntakeModelJson(raw: string): Record<string, unknown> {
+function intakeContent(raw: string) {
   insist(typeof raw === "string");
   insist(
     new TextEncoder().encode(raw).byteLength <= INTAKE_MODEL_JSON_MAX_BYTES,
@@ -191,11 +232,63 @@ export function parseIntakeModelJson(raw: string): Record<string, unknown> {
   );
   const fence =
     /^\s*```(?:json)?[\t ]*\r?\n([\s\S]*?)\r?\n```[\t ]*\s*$/iu.exec(raw);
+  return sanitizeModelJsonEscapes(fence ? fence[1] : raw);
+}
+
+export function parseIntakeModelJson(raw: string): Record<string, unknown> {
   return parseStrictModelJson(
-    sanitizeModelJsonEscapes(fence ? fence[1] : raw),
+    intakeContent(raw),
     INTAKE_MODEL_JSON_MAX_BYTES,
     true,
   );
+}
+
+export function parseScanBatchJson(raw: string): Record<string, unknown> {
+  const conflicts = new Set<string>();
+  const output = scanJson(
+    intakeContent(raw),
+    INTAKE_MODEL_JSON_MAX_BYTES,
+    true,
+    8,
+    conflicts,
+  );
+  if (!conflicts.size) return output;
+  insist(
+    Array.isArray(output.visualPages) &&
+      !!output.draft &&
+      typeof output.draft === "object" &&
+      !Array.isArray(output.draft),
+    "json_duplicate_key",
+  );
+  const draft = output.draft as Record<string, unknown>;
+  if (conflicts.has("classification"))
+    draft.classification = {
+      courseId: null,
+      academicYear: null,
+      term: null,
+      officialWeek: null,
+      title: "扫描资料",
+      materialType: "other",
+      confidence: "low",
+      evidence: [],
+    };
+  if (conflicts.has("tasks")) draft.tasks = [];
+  if (conflicts.has("recallQuestions")) delete draft.recallQuestions;
+  if (conflicts.has("warnings")) draft.warnings = [];
+  const warnings = draft.warnings;
+  insist(
+    Array.isArray(warnings) &&
+      warnings.length <= 20 &&
+      warnings.every(
+        (w) => typeof w === "string" && w.length > 0 && w.length <= 500,
+      ),
+    "json_duplicate_key",
+  );
+  draft.warnings = withOptionalRecallWarning(
+    warnings,
+    "部分整理建议前后不一致，已舍弃有冲突的部分，页面文字已保留。",
+  );
+  return output;
 }
 
 // Select only one fully balanced top-level JSON candidate. Strings and escaped

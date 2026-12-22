@@ -4649,7 +4649,7 @@ async function runCollectedScan120(t, defect = null) {
     page: index + 1,
     unit: "page",
     text:
-      defect === "scan-quote" && [4, 5, 6, 7].includes(index)
+      defect === "scan-quote" && [4, 5, 6, 7, 16, 17, 18, 19].includes(index)
         ? ""
         : pageText(index + 1),
   }));
@@ -4818,6 +4818,13 @@ async function runCollectedScan120(t, defect = null) {
           value.classification.evidence[0].excerpt = "unsupported classification";
         if (defect === "scan-quote" && pages[0].page === 7)
           value.classification.courseSuggestion = null;
+        if (defect === "scan-quote" && pages[0].page === 19)
+          Object.assign(value, { classification: null, tasks: null, warnings: null });
+        let content = JSON.stringify(
+          Array.isArray(message) ? { visualPages, draft: value } : value,
+        );
+        if (defect === "scan-quote" && pages[0].page === 17)
+          content = content.replace('"title":', '"title":"conflicting title","title":');
         return Response.json({
           model: "deepseek-flash",
           choices: [
@@ -4825,11 +4832,7 @@ async function runCollectedScan120(t, defect = null) {
               finish_reason: "stop",
               message: {
                 role: "assistant",
-                content: JSON.stringify(
-                  Array.isArray(message)
-                    ? { visualPages, draft: value }
-                    : value,
-                ),
+                content,
               },
             },
           ],
@@ -4918,7 +4921,7 @@ test("D1: a 120-page scan keeps OCR through unsupported classification and malfo
   assert.equal(current.status.modelJob.state, "complete");
   assert.equal(sends, 60);
   assert.equal(current.pages[4].text, "Synthetic scan page 5 keeps a unique sentence.");
-  for (const hint of ["分类依据", "分类信息"])
+  for (const hint of ["分类依据", "分类信息", "前后不一致", "整理建议无法核实"])
     assert.ok(current.draft.value.warnings.some((item) => item.includes(hint)));
   assert.ok(current.draft.value.recallQuestions.length > 0);
   assert.ok(!JSON.stringify(current.draft).includes("unsupported classification"));

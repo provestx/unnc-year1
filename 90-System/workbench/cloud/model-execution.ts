@@ -15,6 +15,7 @@ import { unparsedGradeOutput } from "../lib/learning/raw-model-format";
 import {
   parseStrictModelJson,
   parseIntakeModelJson,
+  parseScanBatchJson,
   parseGradeModelJson,
   modelResponseContent,
   GRADE_MODEL_JSON_MAX_BYTES,
@@ -173,6 +174,7 @@ export type ModelExecutionOptions = {
     actor: RequestState["actor"],
     signal?: AbortSignal,
   ): Promise<void>;
+  isScanBatch?(request: PreparedModelRequest): boolean;
   validateOutput(
     output: Record<string, unknown>,
     request: PreparedModelRequest,
@@ -800,7 +802,9 @@ function executor(
         });
       const parseContent = (content: string) => {
         if (state.purpose === "intake_draft")
-          return parseIntakeModelJson(content);
+          return options.isScanBatch?.(request)
+            ? parseScanBatchJson(content)
+            : parseIntakeModelJson(content);
         if (state.purpose !== "private_learning_grade")
           return parseStrictModelJson(content);
         try {
