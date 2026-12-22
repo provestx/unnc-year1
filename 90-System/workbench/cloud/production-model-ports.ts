@@ -78,6 +78,7 @@ import type { ModelExecutionOptions } from "./model-execution";
 import { createProductionDeepSeekTransport } from "./production-deepseek";
 import {
   deepSeekUsageCostMicros,
+  validDeepSeekUsage,
   INTAKE_SYSTEM_PROMPT,
   INTAKE_LEGACY_SYSTEM_PROMPT,
   INTAKE_RECALL_ONLY_LEGACY_TEMPLATE_ID,
@@ -118,6 +119,7 @@ import { bindLargeRangeImageRenderer } from "./intake/large-range-image-authorit
 import {
   quoteLunaSynthetic,
   reviewedLunaUsageCost,
+  validLunaUsage,
 } from "./openai-luna-offline";
 import { createProductionOpenAITransport } from "./production-openai";
 
@@ -129,6 +131,7 @@ export type ProductionModelSettlementReader = (
 ) => Promise<unknown>;
 export type ProductionModelDomainOptions = {
   configured?: boolean;
+  externalAccounting?: boolean;
   managedTemplates?: boolean;
   approvalId?: string;
   sourceRevision?: string;
@@ -431,6 +434,11 @@ export async function createProductionModelDomainPorts(
     (policy.currency !== "USD" || lunaPricing?.currency !== "USD")
   )
     return disabled();
+  const externalAccounting = Boolean(
+    options.externalAccounting ||
+    options.configured ||
+    options.managedTemplates,
+  );
   const db = env.DB;
   const store = new D1BudgetStateStore(db);
   const intake = new IntakeRepository(db, { materialLifecycle: true });
@@ -668,6 +676,7 @@ export async function createProductionModelDomainPorts(
         marker.attempt === status.attempt) ||
         (!!(batch || visualBatch) && status.state === "awaiting_confirmation"));
     if (
+      automatic?.extractText ||
       !input.operationId ||
       typeof generateExercises !== "boolean" ||
       generateExercises !== (input.generateExercises ?? true) ||
@@ -1272,6 +1281,7 @@ export async function createProductionModelDomainPorts(
   ) => ({
     policy: { ...policy, intakeIds, resourceScopes },
     runtime: Boolean(options.configured || options.managedTemplates),
+    externalAccounting,
     store,
     dailyUsage,
     ...(lunaPricing ? { reviewedLunaPricing: lunaPricing } : {}),
@@ -1535,41 +1545,73 @@ export async function createProductionModelDomainPorts(
         (lunaPricing
           ? createProductionOpenAITransport(env, { fetch: options.fetch })
           : createProductionDeepSeekTransport(env, { fetch: options.fetch })),
-      verifySettlement: options.syntheticLuna
-        ? async ({ usage, upperCostMicros, captureHash }) => {
+      externalAccounting,
+      verifySettlement: externalAccounting
+        ? async (input) => {
+            const { usage, captureHash, priorRef } = input;
             if (
-              usage.provider !== "openai" ||
-              usage.model !== "gpt-6-luna" ||
-              usage.promptTokens === null ||
-              usage.completionTokens === null
+              !sha256.safeParse(input.requestHash).success ||
+              !sha256.safeParse(captureHash).success
             )
               return null;
-            const charge = quoteLunaSynthetic({
-              inputUpperTokens: Math.max(1, usage.promptTokens),
-              outputUpperTokens: Math.max(1, usage.completionTokens),
-              syntheticCnyMicrosPerUsd:
-                options.syntheticLuna!.syntheticCnyMicrosPerUsd,
-            }).costMicros;
-            return charge <= upperCostMicros
-              ? {
-                  currency: "CNY" as const,
-                  chargedCostMicros: charge,
-                  settlementRef: `usage.${captureHash}`,
-                }
-              : null;
+            if (
+              lunaPricing ? !validLunaUsage(usage) : !validDeepSeekUsage(usage)
+            )
+              return null;
+            if (priorRef?.startsWith("usage.")) {
+              // Historical receipt validation only. Never reprice a new call.
+              const cost = lunaPricing
+                ? reviewedLunaUsageCost(usage, lunaPricing)
+                : deepSeekUsageCostMicros(usage);
+              return cost === null
+                ? null
+                : {
+                    currency: lunaPricing?.currency ?? "CNY",
+                    chargedCostMicros: cost,
+                    settlementRef: `usage.${captureHash}`,
+                  };
+            }
+            return {
+              currency: lunaPricing?.currency ?? "CNY",
+              chargedCostMicros: 0,
+              settlementRef: `external.${captureHash}`,
+            };
           }
-        : lunaPricing
+        : options.syntheticLuna
           ? async ({ usage, upperCostMicros, captureHash }) => {
-              const charge = reviewedLunaUsageCost(usage, lunaPricing);
-              return charge !== null && charge <= upperCostMicros
+              if (
+                usage.provider !== "openai" ||
+                usage.model !== "gpt-6-luna" ||
+                usage.promptTokens === null ||
+                usage.completionTokens === null
+              )
+                return null;
+              const charge = quoteLunaSynthetic({
+                inputUpperTokens: Math.max(1, usage.promptTokens),
+                outputUpperTokens: Math.max(1, usage.completionTokens),
+                syntheticCnyMicrosPerUsd:
+                  options.syntheticLuna!.syntheticCnyMicrosPerUsd,
+              }).costMicros;
+              return charge <= upperCostMicros
                 ? {
-                    currency: lunaPricing.currency ?? "CNY",
+                    currency: "CNY" as const,
                     chargedCostMicros: charge,
                     settlementRef: `usage.${captureHash}`,
                   }
                 : null;
             }
-          : createProductionModelSettlementVerifier(),
+          : lunaPricing
+            ? async ({ usage, upperCostMicros, captureHash }) => {
+                const charge = reviewedLunaUsageCost(usage, lunaPricing);
+                return charge !== null && charge <= upperCostMicros
+                  ? {
+                      currency: lunaPricing.currency ?? "CNY",
+                      chargedCostMicros: charge,
+                      settlementRef: `usage.${captureHash}`,
+                    }
+                  : null;
+              }
+            : createProductionModelSettlementVerifier(),
       now,
       timeoutMs: options.timeoutMs,
       intakeTimeoutMs: options.intakeTimeoutMs,
@@ -1676,6 +1718,7 @@ export async function createProductionModelDomainPorts(
         policy.maxOutputTokens,
         now(),
         usage,
+        externalAccounting,
       );
     });
   if (options.largeImageRangeRenderer)

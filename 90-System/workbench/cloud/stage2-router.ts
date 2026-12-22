@@ -238,13 +238,15 @@ const legacyUploadFields = z
       .regex(/^[^\x00-\x1f]+$/),
   })
   .strict();
+const TEXT_PROGRESS_FORMAT = "facts-v3";
 const uploadFields = z.union([
   legacyUploadFields,
   legacyUploadFields
     .extend({
       processingMode: z.literal("automatic"),
       courseId: uuid,
-      generateExercises: z.enum(["true", "false"]),
+      generateExercises: z.enum(["true", "false"]).optional(),
+      extractText: z.literal("true").optional(),
       visualContinuation: z.literal("true").optional(),
       reviewBeforeArchive: z.literal("true").optional(),
     })
@@ -430,6 +432,9 @@ async function readUpload(request: Request) {
           autoProcess: {
             courseId: fields.courseId,
             generateExercises: fields.generateExercises === "true",
+            ...(fields.extractText || fields.generateExercises === undefined
+              ? { extractText: true as const }
+              : {}),
             ...(fields.reviewBeforeArchive === "true"
               ? { reviewBeforeArchive: true as const }
               : {}),
@@ -829,13 +834,21 @@ async function dispatch(
           })
           .strict(),
       );
-      return learningJson({
-        receipt: await learning.readOperationReceipt(
-          principal,
-          input.route,
-          input.operationId,
-        ),
-      });
+      const receipt = await learning.readOperationReceipt(
+        principal,
+        input.route,
+        input.operationId,
+      );
+      if (
+        input.route === "grade" &&
+        receipt &&
+        request.headers.get("X-Workbench-Operation") === "delivery-v1"
+      )
+        return learningJson({
+          receipt,
+          usage: await learning.readGradeDelivery(principal, receipt),
+        });
+      return learningJson({ receipt });
     }
     if (path.endsWith("/review-attempt")) {
       const input = query(
@@ -1239,6 +1252,13 @@ async function dispatch(
     return json({
       contractVersion: CONTRACT_VERSION,
       materialVersionId,
+      ...(request.headers.get(QUEUE_SUMMARY_HEADER) === TEXT_PROGRESS_FORMAT
+        ? {
+            textProgress: await requireAdapter(
+              adapters.intake?.materialTextProgress,
+            )(principal, materialVersionId),
+          }
+        : {}),
       annotations: await requireAdapter(
         adapters.intake?.materialPdfAnnotations,
       )(principal, materialVersionId),
@@ -1396,11 +1416,13 @@ async function dispatch(
       const page = await requireAdapter(intake.queue)(
         principal,
         query(url, queryQueue),
+        request.headers.get(QUEUE_SUMMARY_HEADER) === TEXT_PROGRESS_FORMAT,
       );
       const format = request.headers.get(QUEUE_SUMMARY_HEADER);
       const body =
-        format === QUEUE_FACTS_FORMAT &&
-        request.headers.get(QUEUE_BATCH_HEADER) === "1"
+        format === TEXT_PROGRESS_FORMAT ||
+        (format === QUEUE_FACTS_FORMAT &&
+          request.headers.get(QUEUE_BATCH_HEADER) === "1")
           ? page
           : {
               ...page,
@@ -1484,7 +1506,10 @@ async function dispatch(
         await intake.status(
           principal,
           query(url, queryIntake).intakeId,
-          request.headers.get(QUEUE_SUMMARY_HEADER) === QUEUE_FACTS_FORMAT,
+          [QUEUE_FACTS_FORMAT, TEXT_PROGRESS_FORMAT].includes(
+            request.headers.get(QUEUE_SUMMARY_HEADER) ?? "",
+          ),
+          request.headers.get(QUEUE_SUMMARY_HEADER) === TEXT_PROGRESS_FORMAT,
         ),
       );
     if (path.endsWith("/upload"))

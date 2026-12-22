@@ -825,6 +825,22 @@ export class PrivateLearningService {
   // Receipt metadata is independent of whether the source is currently
   // writable. Ownership and immutable evidence are still checked by the
   // repository; this never returns source text or starts a model request.
+  async readGradeDelivery(
+    principal: TrustedPrincipal,
+    receipt: { sessionId: string; operationId: string },
+  ) {
+    const ownerId = await this.actor(principal);
+    account(principal, "own:learning:read");
+    const result = await this.deps.repository.gradeDelivery?.(
+      ownerId,
+      receipt.sessionId,
+      receipt.operationId,
+    );
+    await this.actor(principal);
+    return (
+      result ?? { delivery: "unknown", accounting: "unknown", questions: null }
+    );
+  }
   async readOperationReceipt(
     principal: TrustedPrincipal,
     route: "open" | "answer" | "grade",

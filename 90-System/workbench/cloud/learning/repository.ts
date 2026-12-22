@@ -1094,7 +1094,10 @@ export class D1LearningRepository implements LearningRepository {
           this.db
             .prepare(sql)
             .bind(...bindings)
-            .all<{ material_version_id: string; question_count: number | null }>(),
+            .all<{
+              material_version_id: string;
+              question_count: number | null;
+            }>(),
         );
         if (!result.success) throw unavailable();
         accept(result.results);
@@ -1154,12 +1157,12 @@ export class D1LearningRepository implements LearningRepository {
       LIMIT 1000`,
       [ownerId, ownerId],
     );
-    return [...counts.entries()].slice(0, 1000).map(
-      ([materialVersionId, questionCount]) => ({
+    return [...counts.entries()]
+      .slice(0, 1000)
+      .map(([materialVersionId, questionCount]) => ({
         materialVersionId,
         questionCount,
-      }),
-    );
+      }));
   }
   async history(
     ownerId: string,
@@ -1461,6 +1464,69 @@ export class D1LearningRepository implements LearningRepository {
     )
       throw unavailable();
     return receipt;
+  }
+  async gradeDelivery(
+    ownerId: string,
+    sessionId: string,
+    operationId: string,
+  ): Promise<import("../../lib/learning/domain").GradeDelivery> {
+    owner(ownerId);
+    if (
+      !uuid.safeParse(sessionId).success ||
+      !uuid.safeParse(operationId).success
+    )
+      throw new LearningError("INVALID_INPUT");
+    const unknown = {
+      delivery: "unknown",
+      accounting: "unknown",
+      questions: null,
+    } as const;
+    const rows = await this.db
+      .prepare(
+        `SELECT a.state,a.questions,a.sent_at,a.settled_at,a.charged_cost_micros,
+        json_extract(a.budget_binding,'$.accounting') AS accounting,
+        json_extract(m.payload,'$.result.billing') AS billing
+       FROM private_learning_model_calls m
+       JOIN ai_daily_usage a ON a.attempt_id=m.attempt_id
+       WHERE m.owner_id=? AND m.session_id=? AND a.principal_key='native:'||m.owner_id
+         AND a.purpose='practice' AND json_extract(m.payload,'$.start.operationId')=?
+         AND json_extract(m.payload,'$.start.attemptId')=a.attempt_id
+         AND json_extract(a.budget_binding,'$.request.attemptId')=a.attempt_id
+         AND json_extract(a.budget_binding,'$.request.operationId')=?
+         AND json_extract(a.budget_binding,'$.request.resource.id')=m.session_id
+         AND json_extract(a.budget_binding,'$.request.ownerId')=m.owner_id
+       LIMIT 2`,
+      )
+      .bind(ownerId, sessionId, operationId, operationId)
+      .all<{
+        state: string;
+        questions: number;
+        sent_at: string | null;
+        settled_at: string | null;
+        charged_cost_micros: number | null;
+        accounting: string | null;
+        billing: string | null;
+      }>();
+    if (!rows.success || rows.results.length !== 1) return unknown;
+    const row = rows.results[0];
+    if (row.state === "not_sent" && !row.sent_at && row.billing === "not_sent")
+      return { delivery: "not_sent", accounting: "none", questions: 0 };
+    if (!row.sent_at || !Number.isInteger(row.questions) || row.questions < 0)
+      return unknown;
+    const accounting =
+      row.accounting === "external"
+        ? "external"
+        : row.accounting === null &&
+            row.state === "settled" &&
+            row.charged_cost_micros !== null
+          ? "historical"
+          : "unknown";
+    // sent_at marks a dispatch claim. Only a response proves delivery.
+    return {
+      delivery: row.billing === "reported" ? "answered" : "unknown",
+      accounting,
+      questions: row.questions,
+    };
   }
   async operation(
     ownerId: string,

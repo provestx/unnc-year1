@@ -66,6 +66,7 @@ function skipAutomaticModel(record: IntakeRecord): boolean {
   const job = record.status.modelJob;
   return (
     !!intent &&
+    !(intent.extractText && record.largePdfPreparation?.pageOcr) &&
     intent.generateExercises === false &&
     job?.state !== "running" &&
     job?.state !== "unknown" &&

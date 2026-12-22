@@ -63,10 +63,9 @@ export type ReviewedLunaPricing = Readonly<{
 // The independent reviewed evidence must cover CNY conversion, cache writes,
 // output reasoning and all supported request charges. No cache discount is
 // assumed, even when the provider reports a hit.
-export function reviewedLunaUsageCost(
+export function validLunaUsage(
   usage: ModelUsage | null,
-  p: ReviewedLunaPricing,
-): number | null {
+): usage is ModelUsage & { promptTokens: number; completionTokens: number } {
   if (
     !usage ||
     usage.provider !== "openai" ||
@@ -96,7 +95,11 @@ export function reviewedLunaUsageCost(
         usage.reasoningTokens < 0 ||
         usage.reasoningTokens > usage.completionTokens))
   )
-    return null;
+    return false;
+  return true;
+}
+export function reviewedLunaUsageCost(usage: ModelUsage | null,p: ReviewedLunaPricing): number | null {
+  if (!validLunaUsage(usage)) return null;
   const values = [
     p.peakUncachedInputMicrosPerMillion,
     p.peakOutputMicrosPerMillion,

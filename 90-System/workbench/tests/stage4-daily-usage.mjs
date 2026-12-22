@@ -1663,3 +1663,73 @@ test("first import preserves a genuine synthetic request hash, prior attempts an
     }
   }
 });
+
+test("external accounting keeps historical rows, enforces 100 questions and fences unknown delivery without any money reservation", async (t) => {
+  const f = fixture(t, { disableMonetaryLimits: true });
+  f.now("2026-12-22T04:00:00Z");
+  const principalKey = "native:" + aliceId;
+  f.db.db
+    .prepare(
+      "INSERT INTO ai_daily_usage(attempt_id,day,principal_key,purpose,request_hash,questions,reserved_cost_micros,charged_cost_micros,state) VALUES('old','2026-12-22',?,'upload',?,0,100000000,100000000,'settled')",
+    )
+    .run(principalKey, "c".repeat(64));
+  const sessionId = crypto.randomUUID();
+  let questions = 100;
+  const guard = new code.RuntimePlatformBudgetGuard({
+    externalAccounting: true,
+    policy: {
+      ...code.RUNTIME_PLATFORM_BUDGET_POLICY,
+      resourceScopes: [{ kind: "learning_session", id: sessionId }],
+    },
+    store: new code.D1BudgetStateStore(f.db),
+    now: () => f.clock(),
+    dailyUsage: {
+      ledger: f.ledger,
+      resolve: async () => ({ principalKey, questions }),
+    },
+  });
+  const input = {
+    attemptId: crypto.randomUUID(),
+    operationId: crypto.randomUUID(),
+    resource: { kind: "learning_session", id: sessionId },
+    ownerId: aliceId,
+    payloadHash: "c".repeat(64),
+    sourceFingerprint: "d".repeat(64),
+    model: "deepseek-flash",
+    inputBytes: 100,
+    maxOutputTokens: 100,
+  };
+  const approval = await guard.approveResourceRequest(input);
+  assert.equal(approval.reservedCostMicros, 0);
+  const row = f.db.db
+    .prepare("SELECT * FROM ai_daily_usage WHERE attempt_id=?")
+    .get(input.attemptId);
+  assert.equal(JSON.parse(row.budget_binding).accounting, "external");
+  const request = await f.ledger.settlementRequest(
+    input.attemptId,
+    await code.requestHash(
+      code.parseBudgetRequest(JSON.parse(row.budget_binding).request),
+    ),
+  );
+  await f.ledger.beforeSend(request);
+  await f.ledger.settle(request, {
+    billing: "unknown",
+    resultHash: "a".repeat(64),
+  });
+  assert.equal(await guard.approveResourceRequest(input), null);
+  await denied(f.ledger.beforeSend(request), "ATTEMPT_REPLAY");
+  questions = 1;
+  await denied(
+    guard.approveResourceRequest({ ...input, attemptId: crypto.randomUUID() }),
+  );
+  assert.equal((await f.ledger.remaining(principalKey)).questions, 0);
+  assert.equal((await f.ledger.remaining("native:" + bobId)).questions, 100);
+  assert.equal(
+    f.db.db
+      .prepare(
+        "SELECT charged_cost_micros n FROM ai_daily_usage WHERE attempt_id='old'",
+      )
+      .get().n,
+    100000000,
+  );
+});

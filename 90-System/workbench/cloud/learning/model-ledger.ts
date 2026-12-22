@@ -45,7 +45,7 @@ const startSchema = z
     fxCnyMicrosPerUsdUpper: positive.optional(),
     startedAt: z.string().datetime({ offset: true }),
     approvalId: z.literal("platform-ai-budget"),
-    reservedCostMicros: positive,
+    reservedCostMicros: count,
     operationId: uuid,
   })
   .strict();

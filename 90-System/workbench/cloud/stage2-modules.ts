@@ -661,7 +661,10 @@ export function createStage2Modules(
             },
             model: learningModel,
             remaining: options.modelDomainPorts
-              ? (ownerId) => new D1DailyUsage(db).remaining(`native:${ownerId}`)
+              ? (ownerId) =>
+                  new D1DailyUsage(db, {
+                    disableMonetaryLimits: true,
+                  }).remaining(`native:${ownerId}`)
               : undefined,
           }),
         }
@@ -752,6 +755,13 @@ export function createStage2Modules(
           await ports.identity.revalidate(actor);
           return value;
         }),
+      materialTextProgress: (actor, id) =>
+        safe(async () => {
+          const fresh = await ports.identity.revalidate(actor);
+          const value = await intake.materialTextProgress(fresh, id);
+          await ports.identity.revalidate(actor);
+          return value;
+        }),
       materialPdfAnnotations: (actor, id) =>
         safe(async () => {
           const fresh = await ports.identity.revalidate(actor);
@@ -803,7 +813,8 @@ export function createStage2Modules(
       legacy: (actor, query) => safe(() => intake.legacy(actor, query)),
       pending: (actor, query) => safe(() => intake.pending(actor, query)),
       metadata: (actor, id) => safe(() => intake.metadata(actor, id)),
-      queue: (actor, query) => safe(() => intake.queue(actor, query)),
+      queue: (actor, query, progress) =>
+        safe(() => intake.queue(actor, query, progress)),
       regenerateQuestions: (actor, input) =>
         safe(() => intake.regenerateQuestions(actor, input)),
       recoverQuestions: (actor, input) =>
@@ -828,8 +839,8 @@ export function createStage2Modules(
         safe(() => intake.reclassifyVisual(actor, input)),
       stageVisualContinuation: (actor, input) =>
         safe(() => intake.stageVisualContinuation(actor, input)),
-      status: (actor, id, includeFacts) =>
-        safe(() => intake.status(actor, id, includeFacts)),
+      status: (actor, id, includeFacts, progress) =>
+        safe(() => intake.status(actor, id, includeFacts, progress)),
       draft: (actor, input) =>
         safe(async () => {
           await ports.identity.revalidate(actor);

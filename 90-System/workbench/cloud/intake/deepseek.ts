@@ -72,9 +72,9 @@ export type DraftAttemptResult = DraftAttemptStart & {
   providerRequestId: string | null;
   providerHttpStatus?: number;
 };
-export function deepSeekUsageCostMicros(
+export function validDeepSeekUsage(
   usage: ModelUsage | null,
-): number | null {
+): usage is ModelUsage {
   if (
     !usage ||
     usage.provider !== "deepseek" ||
@@ -96,7 +96,11 @@ export function deepSeekUsageCostMicros(
         usage.reasoningTokens < 0 ||
         usage.reasoningTokens > usage.completionTokens!))
   )
-    return null;
+    return false;
+  return true;
+}
+export function deepSeekUsageCostMicros(usage: ModelUsage | null): number | null {
+  if (!validDeepSeekUsage(usage)) return null;
   const rates = DEEPSEEK_CNY_CATALOGUE.rates;
   const cost =
     (BigInt(usage.promptTokens!) * BigInt(rates.inputPeakCacheMiss) +

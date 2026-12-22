@@ -40,6 +40,7 @@ export const automaticUploadIntentSchema = z
     coursePreferenceRevision: uuid.nullable().optional(),
     coursePreferencePayload: z.string().max(10000).nullable().optional(),
     generateExercises: z.boolean(),
+    extractText: z.literal(true).optional(),
     reviewBeforeArchive: z.literal(true).optional(),
     requestedAt: timestamp,
     uploadOperationId: uuid,
@@ -61,6 +62,7 @@ export const automaticUploadIntentSchema = z
       .nullable(),
   })
   .strict()
+  .refine((v) => !(v.extractText && v.generateExercises))
   .refine(
     (value) =>
       Boolean(value.authorizationRoute) === Boolean(value.consentBaseRevision),
@@ -148,6 +150,90 @@ export function automaticQueueCursor(record: IntakeRecord): string {
       }),
     ),
   );
+}
+
+// Use only committed checkpoints. Queue rows intentionally omit all page text.
+export function textProgress(record: IntakeRecord) {
+  const state = record.status.state;
+  const intent = automaticIntent(record);
+  const prep = record.largePdfPreparation;
+  const checkpoint = prep?.pageOcr;
+  const total =
+    record.status.document?.unitCount ?? record.textParse?.totalPages ?? null;
+  const final = record.finalTextPages;
+  const complete = !!(
+    final &&
+    ["embedded", "tesseract-v1"].includes(final.engine) &&
+    total &&
+    total === final.total &&
+    record.parsedRevision &&
+    record.status.document?.sourceUnit === "page" &&
+    record.pages.length === total &&
+    !prep &&
+    Array.isArray(final.missing) &&
+    final.missing.length === record.emptyPageCount &&
+    final.missing.every(
+      (p, i) =>
+        Number.isInteger(p) && p > (final.missing[i - 1] ?? 0) && p <= total,
+    )
+  );
+  const local =
+    !checkpoint &&
+    intent?.generateExercises !== false &&
+    clientVisualHandoffReady(record);
+  const removed = ["reclaimed", "reclaim_pending", "cancelled"].includes(state);
+  const phase = removed
+    ? "inactive"
+    : state === "failed"
+      ? "failed"
+      : state === "committed"
+        ? "archived"
+        : checkpoint
+          ? "ocr"
+          : local
+            ? "local_pages"
+            : prep?.state === "collecting"
+              ? "render"
+              : ["queued", "running", "unknown"].includes(
+                    record.status.modelJob?.state ?? "",
+                  )
+                ? "model"
+                : state === "awaiting_confirmation" && record.draft
+                  ? "ready"
+                  : "extract";
+  return {
+    phase,
+    totalPages: total,
+    originalSaved:
+      removed || record.status.failure?.code === "SOURCE_UNAVAILABLE"
+        ? null
+        : !!record.original.serverSha256,
+    needsLocalPages: local,
+    unit: record.status.document?.sourceUnit ?? null,
+    recognizedPages: complete
+      ? total
+      : checkpoint &&
+          total &&
+          Number.isInteger(checkpoint.through) &&
+          checkpoint.through >= 0 &&
+          checkpoint.through <= total
+        ? checkpoint.through
+        : null,
+    complete: complete
+      ? true
+      : checkpoint || (intent?.extractText && phase === "extract")
+        ? false
+        : null,
+    missingPages: complete ? final!.missing : null,
+    classificationRequested:
+      checkpoint || complete || intent?.generateExercises === false
+        ? false
+        : record.draftCompletion?.route === "/intake/draft"
+          ? true
+          : null,
+    extractText: intent?.extractText ?? null,
+    materialVersionId: record.status.receipt?.materialVersionId ?? null,
+  };
 }
 
 export function intakeRecordFacts(record: IntakeRecord) {

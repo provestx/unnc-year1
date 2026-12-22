@@ -30,9 +30,11 @@ const inputSchema = z
     originalSha256: sha256,
     courseId: uuid,
     generateExercises: z.boolean(),
+    extractText: z.literal(true).optional(),
     reviewBeforeArchive: z.boolean(),
   })
-  .strict();
+  .strict()
+  .refine((v) => !(v.extractText && v.generateExercises));
 export type LargeUploadInput = z.infer<typeof inputSchema>;
 
 // Internal staging service. The route supplies authenticated principals.
@@ -130,6 +132,7 @@ export class LargeUploadService {
       originalSha256: state.originalSha256,
       courseId: state.courseId,
       generateExercises: state.generateExercises,
+      ...(state.extractText ? { extractText: true as const } : {}),
       reviewBeforeArchive: state.reviewBeforeArchive,
     };
     return this.current(principal, input, state);
@@ -202,6 +205,7 @@ export class LargeUploadService {
         filename: input.filename,
         courseId: input.courseId,
         generateExercises: input.generateExercises,
+        ...(input.extractText ? { extractText: true as const } : {}),
         reviewBeforeArchive: input.reviewBeforeArchive,
       });
     } catch (error) {

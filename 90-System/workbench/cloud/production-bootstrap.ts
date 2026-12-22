@@ -253,6 +253,7 @@ export async function registerProductionResourceBootstrap(
         ? {
             createModelPorts: () =>
               createProductionModelDomainPorts(env, {
+                externalAccounting: true,
                 approvalId: deployment.model!.approvalId,
                 sourceRevision,
                 root: roots.model,

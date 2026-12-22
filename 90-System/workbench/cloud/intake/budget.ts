@@ -12,6 +12,7 @@ import {
   DEEPSEEK_MODEL,
   DEEPSEEK_REQUEST_LIMITS,
   deepSeekUsageCostMicros,
+  validDeepSeekUsage,
   type ApprovalRequest,
   type DraftAttemptLedger,
   type DraftAttemptResult,
@@ -21,6 +22,7 @@ import {
 import {
   quoteLunaSynthetic,
   reviewedLunaUsageCost,
+  validLunaUsage,
   type ReviewedLunaPricing,
 } from "../openai-luna-offline";
 
@@ -124,7 +126,11 @@ const validResource = (r: z.infer<typeof requestSchema>) => {
     : !!r.intakeId && !r.ownerId && !r.payloadHash && !r.sourceFingerprint;
 };
 const bindingSchema = z
-  .object({ request: requestSchema, policyHash: sha256.optional() })
+  .object({
+    request: requestSchema,
+    policyHash: sha256.optional(),
+    accounting: z.literal("external").optional(),
+  })
   .strict();
 export const parseBudgetRequest = (r: unknown) =>
   requestSchema.strip().parse(r);
@@ -133,7 +139,7 @@ export const encodeBudgetBinding = (r: unknown, policyHash?: string) =>
 const reservationSchema = requestSchema
   .extend({
     requestHash: sha256,
-    reservedCostMicros: positive,
+    reservedCostMicros: positive.or(z.literal(0)),
     reservedAt: z.string().datetime({ offset: true }),
     dispatchedAt: z.string().datetime({ offset: true }).nullable(),
     settledAt: z.string().datetime({ offset: true }).nullable(),
@@ -315,6 +321,7 @@ export class FiniteBudgetGuard {
       // The configured runtime uses the existing daily ledger and code limits.
       // Historical finite-policy fixtures retain their original validation.
       runtime?: boolean;
+      externalAccounting?: boolean;
       dailyUsage?: {
         ledger: D1DailyUsage;
         resolve: (
@@ -350,7 +357,8 @@ export class FiniteBudgetGuard {
     this.options = options;
     this.policy = options.policy ? policySchema.parse(options.policy) : null;
     if (
-      (options.runtime && !options.dailyUsage) ||
+      ((options.runtime || options.externalAccounting) &&
+        !options.dailyUsage) ||
       (options.dailyUsage &&
         (!["CNY", "USD"].includes(this.policy?.currency ?? "") ||
           d1Stores.get(options.store!) !== options.dailyUsage.ledger.database))
@@ -467,6 +475,11 @@ export class FiniteBudgetGuard {
       } catch {
         throw new IntakeError("UNAVAILABLE", 503);
       }
+      if (
+        (binding.accounting === "external") !==
+        (row.reservedCostMicros === 0)
+      )
+        throw new IntakeError("UNAVAILABLE", 503);
       const r = binding.request;
       const digest = await requestHash(r);
       checkActive(signal);
@@ -501,13 +514,15 @@ export class FiniteBudgetGuard {
       !this.options.runtime &&
       (state.policyHash !== hash ||
         state.reservations.length > policy.maxCalls ||
-        state.reservations.reduce(
-          (total, r) => total + budgetCost(r),
-          BigInt(0),
-        ) > BigInt(policy.maxTotalCostMicros) ||
+        (!this.options.externalAccounting &&
+          state.reservations.reduce(
+            (total, r) => total + budgetCost(r),
+            BigInt(0),
+          ) > BigInt(policy.maxTotalCostMicros)) ||
         state.reservations.some(
           (r) =>
-            r.reservedCostMicros !== policy.perCallCostMicros ||
+            (!this.options.externalAccounting &&
+              r.reservedCostMicros !== policy.perCallCostMicros) ||
             r.inputBytes > policy.maxInputBytes ||
             r.maxOutputTokens > policy.maxOutputTokens,
         ))
@@ -546,17 +561,20 @@ export class FiniteBudgetGuard {
       attemptId: input.attemptId,
       requestHash: digest,
       purpose: input.resource ? "practice" : "upload",
-      reservedCostMicros:
-        input.budgetCurrency === "USD"
+      reservedCostMicros: this.options.externalAccounting
+        ? 0
+        : input.budgetCurrency === "USD"
           ? input.quoteCostMicros!
           : this.policy!.perCallCostMicros,
-      budgetBinding: encodeBudgetBinding(
-        input,
-        this.options.runtime ? undefined : (await this.policyHash)!,
-      ),
+      budgetBinding: this.options.externalAccounting
+        ? JSON.stringify({ request: input, accounting: "external" })
+        : encodeBudgetBinding(
+            input,
+            this.options.runtime ? undefined : (await this.policyHash)!,
+          ),
     };
     checkActive(signal);
-    return this.options.runtime
+    return this.options.runtime || this.options.externalAccounting
       ? this.options.dailyUsage!.ledger.preserveBudgetBinding(request, signal)
       : request;
   }
@@ -619,8 +637,10 @@ export class FiniteBudgetGuard {
         (this.policy.currency === "USD"
           ? parsed.data.model !== "gpt-6-luna" ||
             parsed.data.budgetCurrency !== "USD" ||
-            !parsed.data.quoteCostMicros ||
-            (!this.options.runtime && parsed.data.quoteCostMicros > 5_000_000)
+            (this.options.externalAccounting
+              ? parsed.data.quoteCostMicros !== undefined
+              : !parsed.data.quoteCostMicros) ||
+            (!this.options.runtime && parsed.data.quoteCostMicros! > 5_000_000)
           : parsed.data.budgetCurrency !== undefined ||
             parsed.data.quoteCostMicros !== undefined)) ||
       (parsed.success &&
@@ -796,8 +816,11 @@ export class FiniteBudgetGuard {
         ["CNY", "USD"].includes(this.policy!.currency)
       ) {
         const u = input.usage;
-        const cost =
-          this.options.reviewedLunaPricing && input.provider === "openai"
+        // D1 v12 requires numeric columns on completion. The external binding
+        // distinguishes these structural zeros from a provider charge of zero.
+        const cost = reservation.reservedCostMicros === 0
+          ? (input.provider === "openai" ? validLunaUsage(u) : validDeepSeekUsage(u)) ? 0 : null
+          : this.options.reviewedLunaPricing && input.provider === "openai"
             ? reviewedLunaUsageCost(u, this.options.reviewedLunaPricing)
             : input.provider === "openai" &&
                 input.model === "gpt-6-luna" &&

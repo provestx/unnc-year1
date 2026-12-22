@@ -38,7 +38,7 @@ const startSchema = z
     fxCnyMicrosPerUsdUpper: z.number().int().positive().safe().optional(),
     startedAt: z.string().datetime({ offset: true }),
     approvalId: z.string().regex(/^[a-z0-9_.:-]{1,120}$/i),
-    reservedCostMicros: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
+    reservedCostMicros: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
     operationId: uuid.optional(),
   })
   .strict();

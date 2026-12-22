@@ -205,6 +205,7 @@ import {
   readAutomaticQueueCursor,
   automaticIntent,
   intakeRecordFacts,
+  textProgress,
   incompleteVisualCollection,
   documentWithoutVisualPageCount,
   clientVisualHandoffReady,
@@ -753,6 +754,7 @@ export class IntakeService implements IntakePort {
     const autoProcess = {
       courseId: state.courseId,
       generateExercises: state.generateExercises,
+      ...(state.extractText ? { extractText: true as const } : {}),
       ...(state.reviewBeforeArchive
         ? { reviewBeforeArchive: true as const }
         : {}),
@@ -900,6 +902,11 @@ export class IntakeService implements IntakePort {
     const parsed = uploadSchema.safeParse(raw);
     if (!parsed.success) throw new IntakeError("INVALID_INPUT");
     const input = { ...parsed.data, bytes: Uint8Array.from(parsed.data.bytes) };
+    if (
+      input.autoProcess?.extractText &&
+      (input.images || input.visualContinuation)
+    )
+      throw new IntakeError("INVALID_INPUT", 422);
     if (!input.bytes.length || input.bytes.length > MAX_BYTES)
       throw new IntakeError("INVALID_INPUT", 413);
     const uploadByteLength =
@@ -1927,6 +1934,7 @@ export class IntakeService implements IntakePort {
       autoProcess: {
         courseId: intent.courseId,
         generateExercises: intent.generateExercises,
+        ...(intent.extractText ? { extractText: true as const } : {}),
         ...(intent.reviewBeforeArchive ? { reviewBeforeArchive: true } : {}),
       },
       visualContinuation: true,
@@ -2109,6 +2117,7 @@ export class IntakeService implements IntakePort {
     principal: TrustedPrincipal,
     intakeId: string,
     includeFacts = false,
+    includeTextProgress = false,
   ): Promise<IntakeStatus> {
     const record = await this.own(principal, intakeId);
     const snapshot = this.statusSnapshot(record);
@@ -2119,6 +2128,7 @@ export class IntakeService implements IntakePort {
     return {
       ...snapshot,
       ...facts,
+      ...(includeTextProgress ? { textProgress: textProgress(record) } : {}),
       retentionExpired:
         this.now().getTime() >= Date.parse(record.status.retentionUntil),
     };
@@ -2226,6 +2236,16 @@ export class IntakeService implements IntakePort {
     )
       throw new IntakeError("SOURCE_UNAVAILABLE", 403);
     return this.parsedPdfAnnotations(record);
+  }
+  async materialTextProgress(principal: TrustedPrincipal, versionId:string) {
+    const owner = account(principal,"own:uploads:write");
+    const source = await readPrivateOriginalSnapshot(this.options.repository.db,owner,versionId,
+      {...this.options.repository.options,allowQuestionGeneration:true});
+    if (!source) throw new IntakeError("SOURCE_UNAVAILABLE",403);
+    const record = await this.own(principal,source.row.intakeId);
+    if (record.status.receipt?.materialVersionId !== versionId || record.status.state !== "committed")
+      throw new IntakeError("SOURCE_UNAVAILABLE",403);
+    return textProgress(record);
   }
   async materialPdfAnnotations(principal: TrustedPrincipal, versionId: string) {
     const owner = account(principal, "own:uploads:write");
@@ -2399,6 +2419,7 @@ export class IntakeService implements IntakePort {
   async queue(
     principal: TrustedPrincipal,
     query: { cursor?: string; limit?: number } = {},
+    includeTextProgress = false,
   ): Promise<UploadQueuePage> {
     const owner = account(principal);
     const input = uploadQueueQuerySchema.safeParse(query);
@@ -2503,6 +2524,11 @@ export class IntakeService implements IntakePort {
           item.errorCode = null;
         }
     }
+    if (includeTextProgress)
+      items.forEach((item, i) => {
+        if (item.state !== "deleted")
+          Object.assign(item, { textProgress: textProgress(pageRows[i]) });
+      });
     const page = {
       contractVersion: CONTRACT_VERSION,
       items,
@@ -2837,7 +2863,9 @@ export class IntakeService implements IntakePort {
     // would leave the objects stored and drop them from the account quota.
     if (
       previous.largePdfPreparation?.state === "collecting" &&
-      previous.autoProcess?.generateExercises !== false
+      (previous.autoProcess?.generateExercises !== false ||
+        (previous.autoProcess.extractText &&
+          previous.largePdfPreparation.pageOcr))
     ) {
       if (
         (!automaticChecks.length || !previous.autoProcess) &&
@@ -2911,7 +2939,13 @@ export class IntakeService implements IntakePort {
     try {
       let parse: (pageRange?: ParsePageRange) => Promise<ParsedDocument>;
       let originalVersion: string | undefined;
+      const extractText = previous.autoProcess?.extractText === true;
       const largeDocument =
+        (extractText &&
+          /\.pdf$/i.test(previous.filename) &&
+          !!this.options.parser.parseRange &&
+          !!this.options.largeOriginalStorage &&
+          !!this.options.repository.options.largeUploads) ||
         previous.byteLength > MAX_BYTES ||
         isIsolatedLargeOriginal(
           previous.ownerId,
@@ -3304,7 +3338,12 @@ export class IntakeService implements IntakePort {
       // large PDF without the existing short-scan path therefore needs page
       // renderings to preserve visual content, subject to batch/cost limits.
       const originalOnly = previous.autoProcess?.generateExercises === false;
-      const preparingVisual = Boolean(
+      const scanText = extractText && document.mediaType === "application/pdf" &&
+        document.pages.some(page => !page.text.trim());
+      if (scanText && (!largeDocument || !originalVersion || !automaticChecks.length ||
+          !this.options.largePdfRangeRenderer?.readText))
+        throw new IntakeError("UNAVAILABLE",503,true,"parser_engine");
+      const preparingVisual = scanText || Boolean(
         !originalOnly &&
         largeDocument &&
         document.mediaType === "application/pdf" &&
@@ -3328,7 +3367,9 @@ export class IntakeService implements IntakePort {
         !preparingVisual
       )
         throw new IntakeError("UNAVAILABLE", 503, false);
-      const derivedVisuals = document.derivedVisualPages;
+      const derivedVisuals = extractText
+        ? undefined
+        : document.derivedVisualPages;
       if (
         derivedVisuals &&
         (!largeDocument ||
@@ -3448,13 +3489,15 @@ export class IntakeService implements IntakePort {
         preparing.largePdfPreparation = {
           // Bind only new automatic, fully scanned PDFs. In-flight and paid
           // legacy tasks must continue with their original immutable plan.
-          ...(preparing.emptyPageCount === preparing.pages.length &&
-            automaticChecks.length && previous.autoProcess &&
-            this.options.largePdfRangeRenderer?.readText
+          ...((scanText ||
+            preparing.emptyPageCount === preparing.pages.length) &&
+          automaticChecks.length &&
+          previous.autoProcess &&
+          this.options.largePdfRangeRenderer?.readText
             ? { pageOcr: { engine: "tesseract-v1" as const, through: 0 } }
             : {}),
           // Persist the encoding choice across retries and deployment changes.
-          ...(preparing.emptyPageCount === preparing.pages.length
+          ...(scanText || preparing.emptyPageCount === preparing.pages.length
             ? { compactOcr: true as const }
             : {}),
           version: 1,
@@ -3508,6 +3551,12 @@ export class IntakeService implements IntakePort {
       )
         ready.visualPreparation.state = "unneeded";
       ready.pages = clone(document.pages);
+      if (extractText && document.mediaType === "application/pdf")
+        ready.finalTextPages = {
+          total: ready.pages.length,
+          missing: [],
+          engine: "embedded",
+        };
       ready.emptyPageCount = ready.pages.filter(
         (page) => !page.text.trim(),
       ).length;
@@ -3653,12 +3702,18 @@ export class IntakeService implements IntakePort {
             started.visualBatches || started.status.modelJob ||
             !Number.isSafeInteger(first) || first < 1 || first > count ||
             count !== started.status.document?.unitCount ||
-            started.pages.some((p, i) => p.page !== i + 1 || (p.page >= first && p.text.trim())))
+            started.pages.some((p, i) => p.page !== i + 1 || (!started.autoProcess?.extractText && p.page >= first && p.text.trim())))
           throw new IntakeError("SOURCE_UNAVAILABLE", 403);
-        const window = Array.from({ length: Math.min(16, count - first + 1) },
-          (_, i) => first + i);
         const pages = clone(started.pages);
+        // Preserve embedded text. Render only gaps, advancing the persisted
+        // prefix over intact pages even when gaps are far apart.
+        const window = pages.slice(first - 1).filter(p => !p.text.trim()).slice(0, 16).map(p=>p.page);
         let nextPage = first;
+        const advance = () => {
+          while (nextPage <= count && pages[nextPage - 1].text.trim()) nextPage++;
+        };
+        advance();
+        let received = 0;
         let characters = pages.reduce((n, page) => n + page.text.length, 0);
         const checkpoint = async (end: boolean) => {
           if (controller.signal.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
@@ -3674,21 +3729,24 @@ export class IntakeService implements IntakePort {
             throw new IntakeError("REVISION_CONFLICT", 409);
           savedText = next;
         };
-        await this.withTimeout(read(reader, window, controller.signal, async (result) => {
+        if (window.length) await this.withTimeout(read(reader, window, controller.signal, async (result) => {
           if (controller.signal.aborted || result.page !== nextPage ||
-              result.pageCount !== count || result.page > window[window.length - 1])
+              result.pageCount !== count || result.page !== window[received])
             throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+          const existing = pages[nextPage - 1].text;
           const text = checkedOcrSource(result.text);
-          characters += text.length;
+          characters += text.length - existing.length;
           if (characters > INTAKE_AI_LIMITS.parsedCharacters)
             throw new IntakeError("INVALID_INPUT", 413, false, "parsed_characters");
           pages[nextPage - 1].text = text;
           nextPage++;
+          received++;
+          advance();
           // Never checkpoint the final page before the renderer resolves.
-          if ((nextPage - first) % 4 === 0 && nextPage <= window[window.length - 1])
+          if (received % 4 === 0 && received < window.length)
             await checkpoint(false);
         }), controller);
-        if (nextPage !== first + window.length)
+        if (received !== window.length)
           throw new IntakeError("UNAVAILABLE", 503, true, "parser_render");
         if (nextPage <= count) {
           await checkpoint(true);
@@ -3704,6 +3762,11 @@ export class IntakeService implements IntakePort {
         delete ready.largePdfPreparation;
         delete ready.failureDiagnostic;
         ready.pages = pages;
+        ready.finalTextPages = {
+          total: count,
+          missing: pages.filter((p) => !p.text.trim()).map((p) => p.page),
+          engine: "tesseract-v1",
+        };
         ready.emptyPageCount = pages.filter(p => !p.text.trim()).length;
         ready.parsedRevision = ready.status.revision;
         ready.workDeadline = null;
@@ -4102,6 +4165,8 @@ export class IntakeService implements IntakePort {
     if (replay) return replay;
     const previous = await this.own(principal, input.intakeId);
     this.unexpired(previous);
+    if (previous.autoProcess?.extractText)
+      throw new IntakeError("FORBIDDEN", 403);
     if (incompleteVisualCollection(previous))
       throw new IntakeError("UNAVAILABLE", 503, true);
     if (
@@ -6109,6 +6174,8 @@ export class IntakeService implements IntakePort {
       validatedStatus(previous.status, owner, input.intakeId);
       this.validateOriginalLink(previous);
     }
+    if (!regenerate && previous.autoProcess?.extractText)
+      throw new IntakeError("FORBIDDEN", 403);
     // Neither visual continuation nor large-PDF collection may draft or
     // archive while screenshots are still missing.
     if (!regenerate && incompleteVisualCollection(previous))
