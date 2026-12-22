@@ -921,10 +921,30 @@
   text-decoration: underline;
   text-underline-offset: 4px;
 }
-.material-inline-generation .learning-preparation-detail {
-  display: block;
-  margin-block: 0 8px;
+.material-inline-generation .learning-preparation-state {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
-.material-actions-card .material-actions-notice strong {
+.material-inline-generation small.learning-preparation-detail {
+  order: 1;
+  margin: 0;
+}
+.material-generation-result {
+  margin-block: 12px 0;
+  padding-block: 10px;
+  border-block: 1px solid var(--border, #c9c6bc);
+}
+.material-generation-result strong {
   font-size: 1.05rem;
+  color: var(--foreground, #193e56);
+}
+.material-generation-result p {
+  margin: 4px 0 0;
+  font-size: 0.875rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.material-generation-result + .material-fixed-actions {
+  margin-top: 12px;
 }

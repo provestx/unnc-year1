@@ -1977,7 +1977,7 @@ function OwnedIntakePanel({
               <strong>识别扫描页文字与整理资料</strong>
               <small>
                 {tutorialExercisesRequired && !pendingUpload ? (
-                  "本轮引导需要练习题，已自动勾选。"
+                  "本轮引导已开启识别整理，可能产生费用。暂停引导后可自行选择。"
                 ) : (pendingUpload?.autoProcess?.generateExercises ??
                   uploadExercises) ? (
                   <>

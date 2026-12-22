@@ -414,7 +414,7 @@ export function MaterialActionsCard({
           )}
         </p>
         {generated && (
-          <div role="status" className="material-actions-notice">
+          <div role="status" className="material-generation-result">
             <strong>已生成 {generated.count} 题</strong>
             {generated.notices.map((notice, i) => (
               <p key={i}>{notice}</p>

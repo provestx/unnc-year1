@@ -364,7 +364,9 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
   assert.equal(f.counters.sends, 0);
   failHistory = 0;
   await page.getByRole("button", { name: "重试读取讲解记录" }).click();
-  await page.getByRole("button", { name: "使用这一段" }).waitFor();
+  await page
+    .getByRole("button", { name: "使用这一段", disabled: false })
+    .waitFor();
   assert.equal(
     await page.getByRole("button", { name: "使用这一段" }).isEnabled(),
     true,
