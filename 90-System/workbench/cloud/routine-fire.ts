@@ -39,11 +39,14 @@ export class RoutineFire extends DurableObject<CloudEnv> {
       ),
     );
   }
-  async scheduleAutomaticUploads(): Promise<void> {
+  async scheduleAutomaticUploads(newWork = false): Promise<void> {
     if (!this.isUploadScheduler()) throw new Error("Upload wakeup unavailable");
-    // Coalesce notifications without postponing an already persisted alarm.
-    if ((await this.ctx.storage.getAlarm()) === null)
-      await this.ctx.storage.setAlarm(Date.now() + 1);
+    // A previous list of stalled jobs can leave a five-minute sweep timer.
+    // New submissions may advance discovery, never a per-file retry deadline.
+    const due = await this.ctx.storage.getAlarm();
+    const now = Date.now();
+    if (due === null || (newWork && due > now + 1000))
+      await this.ctx.storage.setAlarm(now + 1);
   }
   async scheduleAutomaticUploadTask(
     ownerId: string,
