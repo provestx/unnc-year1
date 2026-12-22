@@ -503,7 +503,11 @@ for (const runtime of ["SQLite", "D1"])
     `${runtime}: actual stale withdrawal rejection refreshes once then explicitly restores with a fresh operation`,
     { timeout: 60000 },
     async (t) => {
-      const f = await stage4Fixture(t, { runtime, modelMode: "disabled" });
+      const f = await stage4Fixture(t, {
+        runtime,
+        modelMode: "disabled",
+        emailLogin: true,
+      });
       const staged = await f.upload(ALICE);
       const saved = await responseJson(
         await f.call(ALICE, "/intake/confirm", {

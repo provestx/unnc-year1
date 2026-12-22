@@ -112,6 +112,8 @@ export class RoutineFire extends DurableObject<CloudEnv> {
       } catch (error) {
         logIntakeFailure("intake_dispatch", error, task.intakeId);
       }
+      // A failed intake is excluded by automaticCandidates. A partial page
+      // count alone cannot requeue it. Explicit recovery wakes it separately.
       const still = await env.DB.prepare(
         `SELECT intake_id AS intakeId FROM material_intakes
         WHERE intake_id=? AND owner_id=?
@@ -121,21 +123,6 @@ export class RoutineFire extends DurableObject<CloudEnv> {
           (
             state IN ('staged','validating','parsing','awaiting_confirmation')
             AND json_extract(payload,'$.autoProcess.state') IN ('queued','processing')
-          )
-          OR (
-            state='failed'
-            AND json_extract(payload,'$.autoProcess.state') IN ('queued','processing')
-            AND (
-              json_extract(payload,'$.textParse.totalPages') IS NOT NULL
-              OR json_extract(payload,'$.status.document.unitCount') IS NOT NULL
-            )
-          )
-          OR (
-            state='failed'
-            AND json_array_length(json_extract(payload,'$.pages')) < COALESCE(
-              json_extract(payload,'$.textParse.totalPages'),
-              json_extract(payload,'$.status.document.unitCount')
-            )
           )
           OR (
             state='committed'
@@ -158,8 +145,20 @@ export class RoutineFire extends DurableObject<CloudEnv> {
           new Date().toISOString(),
         )
         .first<{ intakeId: string }>();
-      if (still && (await this.ctx.storage.getAlarm()) === null)
-        await this.ctx.storage.setAlarm(Date.now() + (started ? 1 : 5000));
+      if (still && (await this.ctx.storage.getAlarm()) === null) {
+        // File-level contention can last a full lease. Avoid polling the
+        // database every five seconds while preserving an independent wake.
+        const key = "task-idle:v1";
+        const idle = (await this.ctx.storage.get<number>(key)) ?? 0;
+        const delays = [5000, 10000, 20000, 30000, 60000];
+        const delay = started ? 1 : delays[Math.min(idle, delays.length - 1)]!;
+        await this.ctx.storage.setAlarm(Date.now() + delay);
+        if (!started || idle)
+          await this.ctx.storage.put(
+            key,
+            started ? 0 : Math.min(idle + 1, delays.length - 1),
+          );
+      }
       return;
     }
     if (!this.isUploadScheduler()) return;
@@ -168,22 +167,29 @@ export class RoutineFire extends DurableObject<CloudEnv> {
     if (liveRuntime) {
       const ids = [...new Set(await liveRuntime.automatic(true))];
       let dispatched = 0;
+      let failed = 0;
       for (const intakeId of ids) {
-        const row = await env.DB.prepare(
-          "SELECT owner_id AS ownerId FROM material_intakes WHERE intake_id=?",
-        )
-          .bind(intakeId)
-          .first<{ ownerId: string }>();
-        if (!row?.ownerId || !env.ROUTINE_FIRE) continue;
-        await env.ROUTINE_FIRE.get(
-          env.ROUTINE_FIRE.idFromName(
-            `${AUTOMATIC_UPLOAD_TASK_PREFIX}${intakeId}`,
-          ),
-        ).scheduleAutomaticUploadTask(row.ownerId, intakeId);
-        dispatched++;
+        try {
+          const row = await env.DB.prepare(
+            "SELECT owner_id AS ownerId FROM material_intakes WHERE intake_id=?",
+          )
+            .bind(intakeId)
+            .first<{ ownerId: string }>();
+          if (!row?.ownerId || !env.ROUTINE_FIRE) continue;
+          await env.ROUTINE_FIRE.get(
+            env.ROUTINE_FIRE.idFromName(
+              `${AUTOMATIC_UPLOAD_TASK_PREFIX}${intakeId}`,
+            ),
+          ).scheduleAutomaticUploadTask(row.ownerId, intakeId);
+          dispatched++;
+        } catch (error) {
+          // A single unavailable task must not block unrelated owners.
+          failed++;
+          logIntakeFailure("intake_dispatch", error, intakeId);
+        }
       }
       const backoffKey = "dispatch-backoff:v1";
-      if (!dispatched) {
+      if (!dispatched && !failed) {
         try {
           await this.ctx.storage.delete(backoffKey);
         } catch {
@@ -204,7 +210,12 @@ export class RoutineFire extends DurableObject<CloudEnv> {
         streak = 0;
       }
       const delays = [5000, 15000, 30000, 60000, 300000];
-      if (streak < 12 && (await this.ctx.storage.getAlarm()) === null)
+      // Successful deliveries have per-file alarms. A failed delivery may
+      // have none, so keep the capped retry even after discovery settles.
+      if (
+        (failed > 0 || streak < 12) &&
+        (await this.ctx.storage.getAlarm()) === null
+      )
         await this.ctx.storage.setAlarm(
           Date.now() + delays[Math.min(streak, delays.length - 1)]!,
         );

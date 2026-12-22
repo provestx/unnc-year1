@@ -4239,3 +4239,97 @@ test("SQLite: course preference changes during automatic archive roll back the j
     0,
   );
 });
+
+for (const runtime of ["SQLite", "D1"]) {
+  test(`${runtime}: a failed second lease claim cannot strand siblings or block a later upload`, async (t) => {
+    const f = await setup(t, runtime);
+    const entries = [
+      await f.upload(false, COURSE_ID, ALICE),
+      await f.upload(false, COURSE_ID, BOB),
+      await f.upload(false, COURSE_ID, ALICE),
+    ];
+    const prepare = f.DB.prepare.bind(f.DB);
+    let inserts = 0;
+    f.DB.prepare = (sql) => {
+      if (
+        sql.startsWith(
+          "INSERT INTO workbench_snapshot(id,payload) SELECT ?,? WHERE",
+        ) &&
+        ++inserts === 2
+      )
+        throw Error("SYNTHETIC_SECOND_CLAIM");
+      return prepare(sql);
+    };
+    await assert.rejects(f.runAutomatic(), /SYNTHETIC_SECOND_CLAIM/);
+    assert.equal(inserts, 3);
+    assert.equal(
+      (
+        await prepare(
+          "SELECT count(*) n FROM workbench_snapshot WHERE id LIKE 'automatic-upload-task:v1:%'",
+        ).first()
+      ).n,
+      0,
+    );
+    const states = await Promise.all(
+      entries.map(
+        async ({ intakeId }) =>
+          (await f.repository.load(intakeId)).autoProcess.state,
+      ),
+    );
+    assert.deepEqual(states.sort(), ["needs_review", "needs_review", "queued"]);
+    assert.equal((await f.runAutomatic(true)).length, 1);
+    assert.equal(f.calls(), 0);
+  });
+}
+
+test("upload watchdog wakes only runnable work and reclaims expired storage even on notification failure", async (t) => {
+  const f = await setup(t, "SQLite");
+  const tick = () => f.api.reconcileScheduledStage2(f.env, "*/5 * * * *");
+  let wakes = 0;
+  const scheduler = {
+    idFromName: (key) => key,
+    get: () => ({
+      async scheduleAutomaticUploads() {
+        if (++wakes === 1) throw Error("SYNTHETIC_NOTIFICATION_FAILURE");
+      },
+    }),
+  };
+  f.env.ROUTINE_FIRE = scheduler;
+  await tick();
+  assert.equal(wakes, 0);
+  delete f.env.ROUTINE_FIRE;
+  const expired = await f.upload(false);
+  const record = await f.repository.load(expired.intakeId);
+  record.status.retentionUntil = new Date(Date.now() - 60000).toISOString();
+  await f.run(
+    "UPDATE material_intakes SET retention_until=?,payload=? WHERE intake_id=?",
+    record.status.retentionUntil,
+    JSON.stringify(record),
+    expired.intakeId,
+  );
+  const active = await f.upload(false, COURSE_ID, BOB);
+  f.env.ROUTINE_FIRE = scheduler;
+  await assert.rejects(tick(), /SYNTHETIC_NOTIFICATION_FAILURE/);
+  assert.equal(
+    (await f.repository.load(expired.intakeId)).status.state,
+    "reclaimed",
+  );
+  await tick();
+  assert.equal(wakes, 2);
+  await f.run(
+    "INSERT INTO task_sync_state(id,payload) VALUES('site:maintenance',?)",
+    JSON.stringify({
+      enabled: true,
+      message: "网站正在升级",
+      estimatedRestoreAt: "稍后",
+      retryAfter: 60,
+    }),
+  );
+  await tick();
+  assert.equal(wakes, 2);
+  assert.equal(
+    (await f.repository.load(active.intakeId)).status.state,
+    "staged",
+  );
+  assert.equal(f.calls(), 0);
+});

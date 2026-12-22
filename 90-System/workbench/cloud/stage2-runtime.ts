@@ -639,6 +639,30 @@ export async function reconcileScheduledStage2(
     return dryRun ? [] : runtime.automatic(false);
   if (scope === "automatic_upload_staged")
     return dryRun ? [] : runtime.automaticStaged(false);
+  // Opt-in upload watchdog. No learning, historic outbox or fixed-erasure
+  // dispatch. Only enqueue a discovery alarm when work is actually runnable.
+  if (cron === "*/5 * * * *" && runtime.requestDrivenIntake) {
+    if (dryRun) return [];
+    const wake = async () => {
+      const ids = await runtime.automatic(true);
+      if (!ids.length) return;
+      const namespace = (
+        env as AccountEnv & { ROUTINE_FIRE?: RoutineFireNamespace }
+      ).ROUTINE_FIRE;
+      if (!namespace) throw new AccessError("UNAVAILABLE", 503, true);
+      await namespace
+        .get(namespace.idFromName(AUTOMATIC_UPLOAD_WAKEUP))
+        .scheduleAutomaticUploads();
+    };
+    // A notification failure cannot prevent bounded storage reclamation.
+    const [notification, cleanup] = await Promise.allSettled([
+      wake(),
+      runtime.reclaimStorage(false),
+    ]);
+    if (notification.status === "rejected") throw notification.reason;
+    if (cleanup.status === "rejected") throw cleanup.reason;
+    return cleanup.value;
+  }
   if (cron === "* * * * *") {
     const learning = await runtime.reconcileLearning(dryRun);
     const namespace = (

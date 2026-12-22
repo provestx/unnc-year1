@@ -114,67 +114,53 @@ export async function runAutomaticUploads(
   if (!runnable.length) return [];
   if (dryRun) return runnable.map((candidate) => candidate.status.intakeId);
   await assertMaintenanceOpen(repository.db);
-  const selected: IntakeRecord[] = [];
-  const leases: AutomaticRunnerLease[] = [];
-  for (const candidate of runnable) {
-    const lease = await acquireAutomaticTask(
-      repository.db,
-      candidate.status.intakeId,
-    );
-    if (!lease) continue;
-    selected.push(candidate);
-    leases.push(lease);
-  }
-  if (!selected.length) return [];
-  try {
-    const results = await Promise.allSettled(
-      selected.map((candidate, index) =>
-        runOneAutomaticUpload(
+  // Own each lease inside its task. A failed claim must not strand an
+  // earlier lease, and slow siblings must not hold completed tasks' slots.
+  const results = await Promise.allSettled(
+    runnable.map(async (candidate) => {
+      const id = candidate.status.intakeId;
+      const lease = await acquireAutomaticTask(repository.db, id);
+      if (!lease) return [];
+      try {
+        const processed = await runOneAutomaticUpload(
           repository,
           service,
           candidate,
-          leases[index]!,
+          lease,
           stagedOnly,
           fenceReady,
-        ),
-      ),
-    );
-    const failure = results.find((result) => result.status === "rejected");
-    if (failure?.status === "rejected") throw failure.reason;
-    for (const [index, candidate] of selected.entries()) {
-      const latest = await repository.load(candidate.status.intakeId);
-      if (
-        latest?.status.state === "awaiting_confirmation" &&
-        latest.status.modelJob?.state === "complete" &&
-        latest.autoProcess?.state === "queued" &&
-        !latest.autoProcess.lease &&
-        latest.autoProcess.generateExercises
-      )
-        await runOneAutomaticUpload(
-          repository,
-          service,
-          latest,
-          leases[index]!,
-          false,
-          fenceReady,
         );
-    }
-    return results.flatMap((result) =>
-      result.status === "fulfilled" ? result.value : [],
-    );
-  } finally {
-    for (const [index, lease] of leases.entries()) {
-      try {
-        await releaseAutomaticTask(
-          repository.db,
-          selected[index]!.status.intakeId,
-          lease,
-        );
-      } catch (error) {
-        logIntakeFailure("intake_dispatch", error);
+        const latest = await repository.load(id);
+        if (
+          latest?.status.state === "awaiting_confirmation" &&
+          latest.status.modelJob?.state === "complete" &&
+          latest.autoProcess?.state === "queued" &&
+          !latest.autoProcess.lease &&
+          latest.autoProcess.generateExercises
+        )
+          await runOneAutomaticUpload(
+            repository,
+            service,
+            latest,
+            lease,
+            false,
+            fenceReady,
+          );
+        return processed;
+      } finally {
+        try {
+          await releaseAutomaticTask(repository.db, id, lease);
+        } catch (error) {
+          logIntakeFailure("intake_dispatch", error, id);
+        }
       }
-    }
-  }
+    }),
+  );
+  const failure = results.find((result) => result.status === "rejected");
+  if (failure?.status === "rejected") throw failure.reason;
+  return results.flatMap((result) =>
+    result.status === "fulfilled" ? result.value : [],
+  );
 }
 
 async function runOneAutomaticUpload(
