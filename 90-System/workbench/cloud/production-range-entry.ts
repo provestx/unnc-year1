@@ -48,7 +48,7 @@ export async function installedProductionRangeInfrastructure(
     pdfAssets: {
       ...builtRangePdfAssets(),
       // Missing assets may stall OCR but must never select a paid fallback.
-      pageOcr: loadPageOcr(request => fetch(request), pageOcrManifest),
+      pageOcr: loadPageOcr(request => globalThis.fetch(request), pageOcrManifest),
     },
   });
   const state = {

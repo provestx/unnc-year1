@@ -82,6 +82,8 @@ test("OCR assets are immutable and matched by digest before they enter the rende
   const read = loadPageOcr(async request => {
     assert.equal(request.redirect,"manual");
     assert.equal(request.headers.has("authorization"), false);
+    if (new URL(request.url).origin === "https://unpkg.com")
+      throw new TypeError("fetch failed");
     assert.equal(new URL(request.url).origin, "https://cdn.jsdelivr.net");
     const suffix = request.url.split("/").at(-1);
     const route = suffix.endsWith(".wasm") ? "/core.bin" : suffix.endsWith(".js") ? "/core.js" : suffix.startsWith("chi_sim") ? "/chi.bin" : "/eng.bin";

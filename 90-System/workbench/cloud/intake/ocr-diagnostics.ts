@@ -14,6 +14,11 @@ function category(error: unknown) {
   if (/WebAssembly|wasm|CompileError/i.test(message)) return "wasm";
   if (/timeout|timed out/i.test(message)) return "timeout";
   if (/closed|disconnected/i.test(message)) return "closed";
+  if (/subrequest|connections/i.test(message)) return "subrequest";
+  if (/illegal invocation/i.test(message)) return "receiver";
+  if (/different request|I\/O context/i.test(message)) return "context";
+  if (/redirect value|RequestInitializer/i.test(message)) return "options";
+  if (/fetch failed/i.test(message)) return "fetch_failed";
   if (/network|fetch|Failed to load/i.test(message)) return "network";
   if (/memory|heap/i.test(message)) return "memory";
   if (/serialization|serialize|structured clone/i.test(message)) return "serialization";

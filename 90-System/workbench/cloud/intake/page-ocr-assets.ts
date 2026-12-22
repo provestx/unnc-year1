@@ -36,9 +36,14 @@ export function loadPageOcr(
           throw Error("Invalid OCR manifest");
         const path = packages.get(route);
         if (!path) throw Error("Invalid OCR resource");
-        const response = await get(new Request("https://cdn.jsdelivr.net/npm/" + path, {
-          redirect: "manual", signal: AbortSignal.timeout(15000),
+        const request = (base: string) => get(new Request(base + path, {
+          redirect: "manual", signal: AbortSignal.timeout(10000),
         }));
+        // Fall back only on a transport failure. Reject redirects, unexpected
+        // status, size and digest without ever using an alternate response.
+        const response = await request("https://unpkg.com/").catch(() =>
+          request("https://cdn.jsdelivr.net/npm/"),
+        );
         if (response.status !== 200 || !response.body) throw Error("OCR engine unavailable");
         const reader = response.body.getReader();
         const data = new Uint8Array(size);
