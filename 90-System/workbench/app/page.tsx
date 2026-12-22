@@ -132,6 +132,9 @@ import "./practice-workspace.css";
 import "./today-workspace.css";
 import "./paper-workbench.css";
 import "./warm-study-atelier.css";
+import "./academic-folio.css";
+import { FocusClock } from "./focus-clock";
+import { PenLine, ListTodo, Home, Lightbulb } from "lucide-react";
 function LazyViewFallback() {
   return (
     <div
@@ -235,7 +238,16 @@ const TaskDetailView = lazyView<
 >(() =>
   import("./task-detail-view").then((m) => ({ default: m.TaskDetailView })),
 );
+const primarySections = [
+  { id: "today", label: "今天", short: "今天", icon: Home },
+  { id: "courses", label: "课程与资料", short: "课程", icon: BookOpen },
+  { id: "tasks", label: "任务中心", short: "任务", icon: ListTodo },
+  { id: "practice", label: "回忆练习", short: "练习", icon: Lightbulb },
+  { id: "study", label: "自习", short: "自习", icon: PenLine },
+  { id: "history", label: "练习记录", short: "记录", icon: History },
+];
 const nav = [
+  { id: "study", label: "自习", icon: PenLine },
   { id: "today", label: "今天", icon: CalendarDays },
   { id: "tasks", label: "任务中心", icon: CalendarDays },
   { id: "courses", label: "课程与资料", icon: BookOpen },
@@ -2485,7 +2497,7 @@ function WorkbenchContent() {
         csrfToken={accountSession?.csrfToken ?? ""}
       >
         <SidebarProvider
-          className="paper-workbench"
+          className="paper-workbench academic-folio"
           data-session-owner={account?.id}
           inert={
             maintenanceBlocked ||
@@ -2719,13 +2731,7 @@ function WorkbenchContent() {
                   <WorkbenchBrand />
                 </button>
                 <div className="studio-nav-links" role="list">
-                  {[
-                    { id: "today", label: "今天" },
-                    { id: "courses", label: "课程与资料" },
-                    { id: "tasks", label: "任务中心" },
-                    { id: "practice", label: "回忆练习" },
-                    { id: "history", label: "练习记录" },
-                  ].map((item) => {
+                  {primarySections.map((item) => {
                     const isPracticeLocked =
                       isAccountPreview &&
                       item.id === "practice" &&
@@ -2742,10 +2748,12 @@ function WorkbenchContent() {
                           key={item.id}
                           type="button"
                           disabled
+                          aria-label={item.label}
                           className="studio-nav-tab is-locked"
                           title="正在连接学习服务…"
                         >
-                          {item.label}
+                          <item.icon size={18} aria-hidden="true" />
+                          <span>{item.short}</span>
                         </button>
                       );
                     }
@@ -2753,6 +2761,7 @@ function WorkbenchContent() {
                       <button
                         key={item.id}
                         type="button"
+                        aria-label={item.label}
                         className={`studio-nav-tab${active ? " is-active" : ""}`}
                         aria-current={active ? "page" : undefined}
                         onClick={() =>
@@ -2763,7 +2772,8 @@ function WorkbenchContent() {
                           )
                         }
                       >
-                        {item.label}
+                        <item.icon size={18} aria-hidden="true" />
+                        <span>{item.short}</span>
                       </button>
                     );
                   })}
@@ -2846,6 +2856,7 @@ function WorkbenchContent() {
             </nav>
             <main
               id="workbench-main"
+              data-section={view}
               onBlur={(event) => {
                 if (event.target === event.currentTarget)
                   event.currentTarget.removeAttribute("tabindex");
@@ -2939,160 +2950,213 @@ function WorkbenchContent() {
                     onUnderstandingMemoryProtection
                   }
                 >
-                  <div
-                    className={`page-heading${view === "today" ? " today-heading" : ""}`}
-                    hidden={
-                      view === "tasks" ||
-                      view === "report" ||
-                      (view === "courses" && Boolean(location.course)) ||
-                      (view === "monitor" &&
-                        (Boolean(location.course) || Boolean(location.mid))) ||
-                      view === "admin"
-                    }
-                  >
-                    <div>
-                      <div
-                        className="eyebrow"
-                        hidden={view === "monitor" || view === "courses"}
-                      >
-                        {headingContext}
-                        {data.importedAt && (
-                          <>
-                            {headingContext && " · "}
-                            <span
-                              className={
-                                Date.parse(data.readAt) -
-                                  Date.parse(data.importedAt) >
-                                STALE_AFTER_MS
-                                  ? "stale-tag"
-                                  : undefined
-                              }
-                            >
-                              资料更新于 {time(data.importedAt)}
-                            </span>
-                          </>
+                  <div className="folio-mast">
+                    <div
+                      className={`page-heading${view === "today" ? " today-heading" : ""}`}
+                      hidden={
+                        view === "tasks" ||
+                        view === "report" ||
+                        (view === "courses" && Boolean(location.course)) ||
+                        (view === "monitor" &&
+                          (Boolean(location.course) ||
+                            Boolean(location.mid))) ||
+                        view === "admin"
+                      }
+                    >
+                      <div>
+                        <div
+                          className="eyebrow"
+                          hidden={view === "monitor" || view === "courses"}
+                        >
+                          {headingContext}
+                          {data.importedAt && (
+                            <>
+                              {headingContext && " · "}
+                              <span
+                                className={
+                                  Date.parse(data.readAt) -
+                                    Date.parse(data.importedAt) >
+                                  STALE_AFTER_MS
+                                    ? "stale-tag"
+                                    : undefined
+                                }
+                              >
+                                资料更新于 {time(data.importedAt)}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                        {view === "today" ? (
+                          <TodayGreetingTitle
+                            identity={
+                              accountSession?.account ?? account ?? null
+                            }
+                          />
+                        ) : view === "practice" ? (
+                          <div
+                            style={{
+                              display: "inline-flex",
+                              alignItems: "center",
+                              gap: "8px",
+                            }}
+                          >
+                            {(() => {
+                              const pTheme = resolvePracticeTheme({
+                                mode: practiceMode,
+                                pentry: location.pentry,
+                                reviewStartBasis:
+                                  nativeLearningTarget?.scope === stage2ScopeKey
+                                    ? nativeLearningTarget.reviewBasis
+                                    : undefined,
+                              });
+                              return (
+                                <>
+                                  <Badge
+                                    variant={pTheme.badgeVariant}
+                                    className="practice-theme-badge"
+                                  >
+                                    {pTheme.badge}
+                                  </Badge>
+                                  <h1>
+                                    {pTheme.key === "recall"
+                                      ? "回忆练习"
+                                      : pTheme.title === "精细追问"
+                                        ? "回忆练习 · 精细追问"
+                                        : `回忆练习 · ${pTheme.title}`}
+                                  </h1>
+                                </>
+                              );
+                            })()}
+                          </div>
+                        ) : (
+                          <h1>
+                            {view === "sync" && isAccountPreview
+                              ? "我的状态与设置"
+                              : [...nav, ...secondaryPages, adminPage].find(
+                                  (n) => n.id === view,
+                                )?.label}
+                          </h1>
                         )}
                       </div>
-                      {view === "today" ? (
-                        <TodayGreetingTitle
-                          identity={accountSession?.account ?? account ?? null}
-                        />
-                      ) : view === "practice" ? (
-                        <div
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: "8px",
-                          }}
-                        >
-                          {(() => {
-                            const pTheme = resolvePracticeTheme({
-                              mode: practiceMode,
-                              pentry: location.pentry,
-                              reviewStartBasis:
-                                nativeLearningTarget?.scope === stage2ScopeKey
-                                  ? nativeLearningTarget.reviewBasis
-                                  : undefined,
-                            });
-                            return (
-                              <>
-                                <Badge
-                                  variant={pTheme.badgeVariant}
-                                  className="practice-theme-badge"
-                                >
-                                  {pTheme.badge}
-                                </Badge>
-                                <h1>
-                                  {pTheme.key === "recall"
-                                    ? "回忆练习"
-                                    : pTheme.title === "精细追问"
-                                      ? "回忆练习 · 精细追问"
-                                      : `回忆练习 · ${pTheme.title}`}
-                                </h1>
-                              </>
-                            );
-                          })()}
+                      {view === "practice" && (
+                        <Button variant="outline" onClick={() => openHistory()}>
+                          <ControlIcon icon={History} />
+                          练习记录
+                        </Button>
+                      )}
+                      {view === "today" && (
+                        <div className="home-upload-actions">
+                          <span
+                            className="calendar-check-indicator"
+                            role="status"
+                            title={
+                              calendarChecking
+                                ? "正在核对上次读取的日历与复习安排"
+                                : undefined
+                            }
+                            aria-label={
+                              calendarChecking
+                                ? "正在核对上次读取的日历与复习安排"
+                                : undefined
+                            }
+                          >
+                            {calendarChecking && (
+                              <svg
+                                viewBox="0 0 32 32"
+                                aria-hidden="true"
+                                focusable="false"
+                              >
+                                <rect
+                                  className="calendar-check-shape"
+                                  x="3"
+                                  y="3"
+                                  width="10"
+                                  height="10"
+                                  rx="2"
+                                />
+                                <circle
+                                  className="calendar-check-shape"
+                                  cx="23"
+                                  cy="8"
+                                  r="5"
+                                />
+                                <path
+                                  className="calendar-check-shape"
+                                  d="M8 18 14 28H2Z"
+                                />
+                                <rect
+                                  className="calendar-check-shape"
+                                  x="18"
+                                  y="18"
+                                  width="10"
+                                  height="10"
+                                  rx="1"
+                                  transform="rotate(45 23 23)"
+                                />
+                              </svg>
+                            )}
+                          </span>
+                          <Button
+                            className="home-upload-button"
+                            aria-haspopup="dialog"
+                            aria-label="上传资料"
+                            title="上传资料"
+                            onClick={() =>
+                              setUploadChooserScope(uploadScopeKey)
+                            }
+                          >
+                            <Upload aria-hidden="true" /> 上传
+                          </Button>
                         </div>
-                      ) : (
-                        <h1>
-                          {view === "sync" && isAccountPreview
-                            ? "我的状态与设置"
-                            : [...nav, ...secondaryPages, adminPage].find(
-                                (n) => n.id === view,
-                              )?.label}
-                        </h1>
                       )}
                     </div>
-                    {view === "practice" && (
-                      <Button variant="outline" onClick={() => openHistory()}>
-                        <ControlIcon icon={History} />
-                        练习记录
-                      </Button>
-                    )}
-                    {view === "today" && (
-                      <div className="home-upload-actions">
-                        <span
-                          className="calendar-check-indicator"
-                          role="status"
-                          title={
-                            calendarChecking
-                              ? "正在核对上次读取的日历与复习安排"
-                              : undefined
-                          }
-                          aria-label={
-                            calendarChecking
-                              ? "正在核对上次读取的日历与复习安排"
-                              : undefined
-                          }
-                        >
-                          {calendarChecking && (
-                            <svg
-                              viewBox="0 0 32 32"
-                              aria-hidden="true"
-                              focusable="false"
-                            >
-                              <rect
-                                className="calendar-check-shape"
-                                x="3"
-                                y="3"
-                                width="10"
-                                height="10"
-                                rx="2"
-                              />
-                              <circle
-                                className="calendar-check-shape"
-                                cx="23"
-                                cy="8"
-                                r="5"
-                              />
-                              <path
-                                className="calendar-check-shape"
-                                d="M8 18 14 28H2Z"
-                              />
-                              <rect
-                                className="calendar-check-shape"
-                                x="18"
-                                y="18"
-                                width="10"
-                                height="10"
-                                rx="1"
-                                transform="rotate(45 23 23)"
-                              />
-                            </svg>
-                          )}
-                        </span>
-                        <Button
-                          className="home-upload-button"
-                          aria-haspopup="dialog"
-                          aria-label="上传资料"
-                          title="上传资料"
-                          onClick={() => setUploadChooserScope(uploadScopeKey)}
-                        >
-                          <Upload aria-hidden="true" /> 上传
-                        </Button>
-                      </div>
-                    )}
                   </div>
+                  <FocusClock
+                    key={uploadScopeKey}
+                    active={view === "study"}
+                    onOpen={() => navigate({ view: "study" })}
+                  />
+                  {view === "study" && (
+                    <section className="study-room" aria-label="自习书签">
+                      <div>
+                        <h2>自习书签</h2>
+                        {stage2 && accountSession?.csrfToken && learningOpen ? (
+                          <ContinueLearning
+                            principal={stage2.principal}
+                            csrfToken={accountSession.csrfToken}
+                            onResume={openNativePractice}
+                            onReport={openGradingReport}
+                            onHistory={openHistory}
+                            onCourses={() => navigate({ view: "courses" })}
+                          />
+                        ) : (
+                          <Button onClick={() => navigate({ view: "courses" })}>
+                            查看课程资料
+                          </Button>
+                        )}
+                      </div>
+                      <aside>
+                        <h2>翻开讲义</h2>
+                        <button
+                          type="button"
+                          onClick={() => navigate({ view: "courses" })}
+                        >
+                          课程与资料 <BookOpen size={17} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            navigate({ view: "practice", mode: "recall" })
+                          }
+                        >
+                          选择练习课件 <Lightbulb size={17} />
+                        </button>
+                        <button type="button" onClick={() => openHistory()}>
+                          回看练习记录 <History size={17} />
+                        </button>
+                      </aside>
+                    </section>
+                  )}
                   {view === "today" && (
                     <HomeUploadChooser
                       key={uploadScopeKey}

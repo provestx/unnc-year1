@@ -12,7 +12,7 @@ export function visitorPage(
   const nonce = crypto.randomUUID().replaceAll("-", "");
   const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UNNCStudy · 从课件到理解</title><style>
 *{box-sizing:border-box}
-:root{--bg:#f7f6f2;--rail:#edf0f4;--surface:#fdfdfb;--tint:#eff2f6;--ink:#1a2230;--muted:#5b687c;--subtle:#828ea0;--accent:#254e7e;--accent-hover:#1b3c63;--forest:#2d5c57;--border:#dde2ea;--border-strong:#c8d1de;--ring:#254e7e;--serif:"Songti SC","STSong","Noto Serif SC","Source Han Serif SC","Georgia","Times New Roman",serif;--sans:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Noto Sans SC",sans-serif}
+:root{--bg:#faf8f1;--rail:#faf8f1;--surface:#fdfdfb;--tint:#f3eee2;--ink:#152f47;--muted:#5b687c;--subtle:#828ea0;--accent:#183d5b;--accent-hover:#1b3c63;--forest:#2d5c57;--border:#d4d3c9;--border-strong:#c8d1de;--ring:#183d5b;--serif:"Songti SC","STSong","Noto Serif SC","Source Han Serif SC","Georgia","Times New Roman",serif;--sans:ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Noto Sans SC",sans-serif}
 body{margin:0;min-height:100svh;background:var(--bg);color:var(--ink);font:16px/1.68 var(--sans);-webkit-font-smoothing:antialiased}
 a{color:var(--forest);text-underline-offset:4px;transition:color 140ms ease,background-color 140ms ease,border-color 140ms ease}
 a:focus-visible,summary:focus-visible{outline:2px solid var(--ring);outline-offset:3px;border-radius:4px}

@@ -62,6 +62,7 @@ export const locationDefaults = {
   htpage: 1,
 };
 const views = [
+  "study",
   "monitor",
   "today",
   "tasks",
@@ -290,6 +291,7 @@ const taskLocationKeys = [
   "tdetail",
 ];
 const pageLocationKeys = {
+  study: ["view"],
   monitor: ["course", "mid"],
   today: ["crdate", "crsid", "craid"],
   sync: [],

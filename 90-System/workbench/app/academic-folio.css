@@ -1,0 +1,558 @@
+/* Ink, paper and marginalia. Scope to the authenticated shell, not portalled editors. */
+.paper-workbench.academic-folio {
+  --atelier-paper: #faf8f1;
+  --atelier-ink: #152f47;
+  --atelier-rail: #faf8f1;
+  --atelier-sheet: #fffef9;
+  --atelier-rule: #d4d3c9;
+  --atelier-tint: #f1eee4;
+  --atelier-terracotta: #193d5b;
+  --atelier-terracotta-soft: #eeeadd;
+  --rubric: #9b4426;
+  --font-editorial-serif:
+    Georgia, "Songti SC", STSong, "Noto Serif CJK SC", serif;
+  --academic-paper: var(--atelier-paper);
+  --academic-primary: var(--atelier-ink);
+  --atelier-shadow-paper: none;
+  --atelier-shadow-lift: none;
+  color: var(--atelier-ink);
+  background: var(--atelier-paper);
+}
+.academic-folio [data-slot="sidebar-inset"],
+.academic-folio .studio-topbar,
+.academic-folio .workbench-mobile-bar {
+  background: var(--atelier-paper) !important;
+  color: var(--atelier-ink) !important;
+  backdrop-filter: none;
+}
+.academic-folio .studio-topbar-inner,
+.academic-folio #workbench-main {
+  width: min(1180px, 100%);
+  margin: auto;
+  padding-inline: clamp(18px, 3vw, 32px);
+}
+.academic-folio .studio-topbar-inner {
+  min-height: 68px;
+  gap: 8px;
+}
+.academic-folio .workbench-brand-name {
+  font:
+    700 24px Georgia,
+    "Liberation Serif",
+    serif;
+  color: var(--atelier-ink);
+  letter-spacing: -0.04em;
+}
+.academic-folio .workbench-brand-sub {
+  display: none;
+}
+.academic-folio .studio-nav-links .studio-nav-tab {
+  background: none;
+  color: var(--atelier-ink);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 15px;
+  padding: 10px 12px;
+  box-shadow: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+}
+.academic-folio .studio-nav-links .studio-nav-tab.is-active {
+  border-color: var(--rubric);
+  color: var(--rubric);
+}
+.academic-folio .studio-nav-tab:hover,
+.academic-folio .studio-icon-btn:hover {
+  color: var(--rubric);
+}
+.academic-folio
+  .studio-topbar-actions
+  :is(.studio-icon-btn, .studio-avatar-chip) {
+  color: var(--atelier-ink);
+  background: transparent;
+}
+.academic-folio .studio-avatar-dot {
+  background: var(--atelier-ink);
+  color: white;
+}
+.academic-folio .studio-topbar {
+  border-bottom: 1px solid var(--atelier-rule);
+}
+#workbench-main {
+  padding-top: 0;
+  padding-bottom: 60px;
+}
+#workbench-main .folio-mast {
+  margin-bottom: 22px;
+  background: url("/ningbo-tower.svg") right bottom / min(66%, 720px) auto
+    no-repeat;
+  border-bottom: 3px double #768393;
+  min-height: clamp(110px, 12vw, 158px);
+  display: flex;
+  align-items: center;
+}
+#workbench-main .folio-mast:has(.page-heading[hidden]) {
+  display: none;
+}
+#workbench-main .folio-mast .page-heading:not([hidden]) {
+  background: none;
+  padding: 12px 0;
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  flex-wrap: wrap;
+  border: 0;
+  width: fit-content;
+}
+#workbench-main .folio-mast h1 {
+  font: 700 clamp(29px, 3vw, 40px)/1.4 var(--font-editorial-serif);
+  letter-spacing: 0.04em;
+  color: var(--atelier-ink);
+  text-wrap: balance;
+}
+#workbench-main .today-masthead {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 5px;
+}
+#workbench-main .today-date-stamp {
+  color: var(--atelier-muted);
+  font: 400 14px/1.6 system-ui;
+}
+#workbench-main :is(h2, h3) {
+  font-family: var(--font-editorial-serif);
+  color: var(--atelier-ink);
+}
+#workbench-main
+  :is(
+    .today-surface,
+    .today-continuation,
+    .today-shelf-book,
+    .calendar-summary,
+    .calendar-grid-panel,
+    .task-controls,
+    .task-next,
+    .task-group,
+    .task-center-card,
+    .course-layout,
+    .course-browser-toolbar,
+    .course-dossier-hero,
+    .course-picker-card,
+    .files-panel,
+    .practice-root-entry,
+    .practice-material-picker,
+    .practice-preferred-source,
+    .private-learning-panel,
+    .learning-history,
+    .learning-history-card,
+    .understanding-records,
+    .history-panel,
+    .recall-question,
+    .recall-answer-page,
+    .material-library-list > li,
+    .stage2-workspace
+  ) {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+#workbench-main
+  :is(
+    .today-surface,
+    .today-continuation,
+    .today-shelf-book,
+    .task-controls,
+    .task-group,
+    .course-layout,
+    .course-browser-toolbar,
+    .practice-root-entry,
+    .practice-material-picker,
+    .learning-history,
+    .private-learning-panel,
+    .understanding-records,
+    .history-panel
+  ) {
+  padding-inline: 0;
+}
+#workbench-main
+  :is(
+    .today-shelf-book,
+    .task-center-card,
+    .course-picker-card,
+    .material-library-list > li,
+    .learning-history-card,
+    .history-record
+  ) {
+  border-bottom: 1px solid var(--atelier-rule);
+  padding: 16px 0;
+}
+#workbench-main
+  :is(.today-shelf-book, .course-picker-card, .history-record):hover {
+  background: #f1eee4;
+  color: var(--rubric);
+}
+#workbench-main
+  :is(
+    .today-start-action,
+    .home-upload-button,
+    .today-resume-action,
+    .learning-start-practice,
+    .recall-grade-button,
+    .focus-clock button:first-of-type
+  ) {
+  background: var(--atelier-ink);
+  color: white;
+  border-radius: 32px;
+  padding-inline: 19px;
+  box-shadow: none;
+}
+#workbench-main
+  :is(
+    .calendar-day,
+    .task-view-switch,
+    .task-view-switch button,
+    .calendar-heading-actions button,
+    .calendar-module-switch button,
+    .practice-root-picker select,
+    .course-toolbar-row button,
+    .task-toolbar select,
+    .task-toolbar input,
+    .course-picker-card,
+    .learning-history-controls button
+  ) {
+  background: transparent;
+  color: var(--atelier-ink);
+  border-radius: 0;
+  box-shadow: none;
+}
+#workbench-main
+  :is(
+    .calendar-module-switch,
+    .task-view-switch,
+    .course-tabs,
+    .recall-view-switch,
+    .history-tabs
+  ) {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--atelier-rule);
+  padding: 0;
+  box-shadow: none;
+}
+#workbench-main
+  :is(
+    .calendar-module-switch,
+    .task-view-switch,
+    .course-tabs,
+    .recall-view-switch,
+    .history-tabs
+  )
+  :is([aria-selected="true"], [aria-pressed="true"], .active, .is-active) {
+  background: none;
+  color: var(--rubric);
+  border-radius: 0;
+  box-shadow: inset 0 -2px var(--rubric);
+}
+#workbench-main .calendar-day {
+  border: 0;
+  align-items: center;
+  justify-items: center;
+}
+#workbench-main .calendar-day > span:first-child {
+  font:
+    19px Georgia,
+    serif;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  margin: auto;
+}
+#workbench-main .calendar-day.is-selected > span:first-child {
+  background: var(--atelier-ink);
+  color: white;
+  border-radius: 50%;
+}
+#workbench-main .calendar-day:hover > span:first-child {
+  outline: 1px solid var(--rubric);
+  border-radius: 50%;
+}
+#workbench-main .calendar-summary {
+  border-top: 1px solid var(--atelier-rule);
+  padding-inline: 0;
+}
+#workbench-main .today-current-learning {
+  position: relative;
+}
+#workbench-main .today-current-learning::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 17px;
+  height: 30px;
+  background: var(--rubric);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 75%, 0 100%);
+}
+#workbench-main .today-card-header {
+  padding-right: 24px;
+}
+#workbench-main .today-current-learning h2,
+.study-room h2 {
+  color: var(--rubric);
+  font-size: 17px;
+  letter-spacing: 0.08em;
+}
+#workbench-main .today-material-title {
+  font-size: 24px;
+  line-height: 1.5;
+}
+#workbench-main .today-saved-progress,
+.learning-saved-answer,
+.history-original {
+  border-left: 2px solid #b47b48;
+  padding-left: 16px;
+  overflow-wrap: anywhere;
+}
+#workbench-main .course-picker-grid {
+  grid-template-columns: 1fr;
+  gap: 0;
+  counter-reset: folio;
+}
+#workbench-main .course-picker-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 0;
+  counter-increment: folio;
+}
+#workbench-main .course-picker-card::before {
+  content: counter(folio, decimal-leading-zero);
+  font:
+    italic 23px Georgia,
+    serif;
+  color: var(--rubric);
+  position: static;
+}
+#workbench-main .course-folio-body {
+  flex: 1;
+  padding: 0;
+  min-width: 0;
+}
+#workbench-main
+  :is(
+    .course-folio-spine,
+    .course-picker-icon,
+    .today-shelf-spine,
+    .course-dossier-spine
+  ) {
+  display: none;
+}
+#workbench-main
+  :is(
+    .selected-course-title,
+    .course-picker-card-title,
+    .task-center-title,
+    .learning-question,
+    .recall-question h2
+  ) {
+  font-family: var(--font-editorial-serif);
+  color: var(--atelier-ink);
+  overflow-wrap: anywhere;
+}
+#workbench-main .course-picker-card-title {
+  font-size: 20px;
+}
+#workbench-main .task-next,
+#workbench-main .practice-preferred-source {
+  border-left: 2px solid var(--rubric);
+  padding: 8px 16px;
+}
+#workbench-main :is(.task-toolbar, .task-controls, .learning-history-toolbar) {
+  border-bottom: 1px solid var(--atelier-rule);
+  padding-block: 12px;
+}
+#workbench-main
+  :is(.task-toolbar input, .task-toolbar select, .practice-root-picker select) {
+  border: 0;
+  border-bottom: 1px solid #929f9f;
+}
+#workbench-main .practice-root-entry {
+  max-width: 850px;
+  margin-inline: auto;
+}
+#workbench-main :is(.recall-question, .learning-current) textarea {
+  background: repeating-linear-gradient(transparent 0 35px, #b8c2c6 35px 36px);
+  line-height: 36px;
+  font-size: 16px;
+  border: 0;
+  border-radius: 0;
+  padding: 0 8px;
+}
+#workbench-main .learning-history-card {
+  border-left: 2px solid var(--atelier-rule);
+  padding-left: 20px;
+}
+#workbench-main .learning-history-card:focus-within {
+  border-left-color: var(--rubric);
+}
+.study-room,
+.focus-clock {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+.study-room {
+  align-items: flex-start;
+  gap: 6%;
+  margin: 36px auto;
+}
+.study-room > div {
+  flex: 1;
+  min-width: 0;
+}
+.study-room aside {
+  width: 37%;
+  border-left: 1px solid var(--atelier-rule);
+  padding-left: 5%;
+}
+.study-room aside button {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px solid var(--atelier-rule);
+  padding: 18px 0;
+}
+.focus-clock {
+  border-bottom: 1px solid var(--atelier-rule);
+  padding: 16px 0 28px;
+  flex-wrap: wrap;
+}
+.focus-clock time {
+  font:
+    48px Georgia,
+    serif;
+  font-variant-numeric: tabular-nums;
+}
+.focus-clock button,
+.focus-return {
+  min-height: 44px;
+  color: var(--rubric);
+  cursor: pointer;
+}
+@media (max-width: 1120px) {
+  .academic-folio .studio-nav-links .studio-nav-tab {
+    padding-inline: 7px;
+  }
+  .academic-folio .studio-avatar-name {
+    display: none;
+  }
+}
+@media (max-width: 980px) {
+  .academic-folio .studio-nav-tab svg {
+    display: none;
+  }
+  .academic-folio .studio-topbar-inner {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+}
+@media (max-width: 768px) {
+  .paper-workbench.academic-folio .studio-topbar {
+    display: block !important;
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 35;
+    padding-bottom: env(safe-area-inset-bottom);
+    border-top: 1px solid var(--atelier-rule);
+  }
+  .academic-folio .studio-topbar-inner {
+    padding: 0;
+    min-height: 58px;
+  }
+  .academic-folio
+    .studio-topbar
+    :is(.studio-brand-trigger, .studio-topbar-actions) {
+    display: none;
+  }
+  .academic-folio .studio-nav-links {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    width: 100%;
+    padding: 0;
+    gap: 0;
+  }
+  .academic-folio .studio-nav-links .studio-nav-tab {
+    padding: 6px 0;
+    gap: 3px;
+    font-size: 12px;
+    flex-direction: column;
+    min-height: 56px;
+  }
+  .academic-folio .studio-nav-tab svg {
+    display: block;
+  }
+  .academic-folio .workbench-mobile-bar .workbench-mobile-title {
+    font:
+      700 20px Georgia,
+      serif;
+  }
+  #workbench-main {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom));
+  }
+  #workbench-main .folio-mast {
+    min-height: 92px;
+    margin-bottom: 12px;
+    background-size: 76% auto;
+    background-position: 145% bottom;
+  }
+  #workbench-main .folio-mast .page-heading:not([hidden]) {
+    gap: 8px;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  #workbench-main .folio-mast h1 {
+    font-size: 24px;
+  }
+  #workbench-main .today-date-stamp {
+    font-size: 12px;
+  }
+  #workbench-main .calendar-day > span:first-child {
+    width: 29px;
+    height: 29px;
+    font-size: 16px;
+  }
+  #workbench-main .recall-floating-actions {
+    bottom: calc(64px + env(safe-area-inset-bottom));
+  }
+  .study-room {
+    flex-direction: column;
+    gap: 25px;
+    margin-top: 22px;
+  }
+  .study-room > div,
+  .study-room aside {
+    width: 100%;
+    border: 0;
+    padding: 0;
+  }
+  .focus-clock {
+    gap: 14px;
+    padding: 12px 0;
+  }
+  .focus-clock time {
+    font-size: 33px;
+  }
+  .focus-clock span {
+    width: 100%;
+  }
+  html:has(.academic-folio) {
+    scroll-padding-bottom: 100px;
+  }
+}

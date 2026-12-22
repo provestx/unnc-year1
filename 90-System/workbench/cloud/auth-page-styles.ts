@@ -2,20 +2,20 @@
 // Auth pages do not load the client CSS bundle.
 export const authPageStyles = `
 :root {
-  --background: #edf0f4;
-  --foreground: #1a2230;
+  --background: #faf8f1;
+  --foreground: #152f47;
   --card: #fdfdfb;
-  --primary: #254e7e;
+  --primary: #183d5b;
   --primary-hover: #1b3c63;
   --primary-foreground: #fdfdfb;
-  --accent: #254e7e;
-  --secondary: #eff2f6;
-  --secondary-foreground: #1a2230;
-  --muted: #eff2f6;
+  --accent: #183d5b;
+  --secondary: #f3eee2;
+  --secondary-foreground: #152f47;
+  --muted: #f3eee2;
   --muted-foreground: #5b687c;
-  --border: #dde2ea;
+  --border: #d4d3c9;
   --input: #c8d1de;
-  --ring: #254e7e;
+  --ring: #183d5b;
   --serif: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", "Georgia", serif;
   font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
     "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
