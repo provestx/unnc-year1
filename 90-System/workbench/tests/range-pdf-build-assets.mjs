@@ -88,7 +88,7 @@ test("OCR assets are immutable and matched by digest before they enter the rende
     const data = emitted.get("/" + pageOcrManifest.find(x=>x.route===route).fileName);
     return new Response(corrupt ? new Uint8Array(data.length) : data);
   },pageOcrManifest);
-  await assert.rejects(read(), e=>e.failureReason==="parser_engine");
+  await assert.rejects(read(), e=>e.failureReason==="parser_engine" && e.detail==="assets.digest");
   corrupt = false;
   const data = await read();
   assert.deepEqual([...data.keys()].sort(), ["/chi.bin","/core.bin","/core.js","/eng.bin"]);

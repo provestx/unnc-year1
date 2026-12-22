@@ -1,3 +1,4 @@
+import { OcrStepError } from "./ocr-diagnostics";
 import { intakeReviewReasons } from "../../lib/intake/review";
 import { measureIntake, queueResponseTiming } from "./timing";
 import {
@@ -3872,6 +3873,9 @@ export class IntakeService implements IntakePort {
         const pending = this.next(current);
         pending.workDeadline = null;
         pending.status.failure = null;
+        if (pending.largePdfPreparation?.pageOcr)
+          pending.largePdfPreparation.pageOcr.failure =
+            error instanceof OcrStepError ? error.detail : (error.failureReason ?? "unavailable");
         pending.failureDiagnostic = {
           revision: pending.status.revision,
           reason:
