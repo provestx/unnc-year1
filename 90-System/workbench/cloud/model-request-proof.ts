@@ -16,6 +16,8 @@ import {
   INTAKE_NO_EXERCISES_SYSTEM_PROMPT,
   INTAKE_NO_EXERCISES_VISUAL_TEMPLATE_ID,
   INTAKE_NO_EXERCISES_VISUAL_SYSTEM_PROMPT,
+  SCAN_TEXT_TEMPLATE_ID,
+  SCAN_TEXT_PROMPT,
   INTAKE_VISUAL_TEMPLATE_ID,
   INTAKE_VISUAL_SYSTEM_PROMPT,
   INTAKE_RECALL_ONLY_TEMPLATE_ID,
@@ -428,7 +430,10 @@ export async function createConfiguredModelEvidenceRoot(
     !(
       (map.size === 3 ||
         map.size === 4 ||
-        ((map.size === 5 || map.size === 7 || map.size === 9) &&
+        ((map.size === 5 || map.size === 7 || map.size === 9 ||
+          (map.size === 10 &&
+            map.get(SCAN_TEXT_TEMPLATE_ID)?.purpose === "intake_draft" &&
+            map.get(SCAN_TEXT_TEMPLATE_ID)?.text === SCAN_TEXT_PROMPT)) &&
           map.get("learning-v1")?.purpose === "private_learning_grade" &&
           map.get("learning-v2")?.purpose === "private_learning_grade" &&
           (map.size === 5 ||
@@ -440,7 +445,7 @@ export async function createConfiguredModelEvidenceRoot(
                 "intake_draft" &&
               map.get(INTAKE_RECALL_ONLY_LEGACY_TEMPLATE_ID)?.text ===
                 INTAKE_RECALL_ONLY_LEGACY_SYSTEM_PROMPT &&
-              (map.size !== 9 ||
+              (map.size < 9 ||
                 (map.get(INTAKE_VISUAL_TEMPLATE_ID)?.purpose ===
                   "intake_draft" &&
                   map.get(INTAKE_VISUAL_TEMPLATE_ID)?.text ===
