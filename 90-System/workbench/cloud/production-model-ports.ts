@@ -590,6 +590,11 @@ export async function createProductionModelDomainPorts(
         ) ||
         plan.ownerId !== row.owner_id ||
         plan.intakeId !== input.intakeId ||
+        plan.ocrPagesPerBatch !== visualBatch.ocrPagesPerBatch ||
+        (plan.ocrPagesPerBatch !== undefined &&
+          (!largePreparation?.compactOcr ||
+            record.pages.some((page) => page.text.trim()) ||
+            largePreparation.images.some((image) => image.byteLength > 150_000))) ||
         plan.parentOperationId !== visualBatch.parentOperationId ||
         plan.parentOperationId !== status.modelJob?.operationId ||
         plan.originalSha256 !== record.original.serverSha256 ||

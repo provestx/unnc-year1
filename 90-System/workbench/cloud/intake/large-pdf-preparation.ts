@@ -178,6 +178,11 @@ export async function planPreparedLargePdf(
   )
     throw new IntakeError("INVALID_INPUT");
   return createVisualBatchState({
+    ...(preparation.compactOcr &&
+    record.pages.every((p) => !p.text.trim()) &&
+    preparation.images.every((img) => img.byteLength <= 150_000)
+      ? { ocrPagesPerBatch: 4 as const }
+      : {}),
     ownerId: record.ownerId,
     intakeId: record.status.intakeId,
     parentOperationId: operationId,

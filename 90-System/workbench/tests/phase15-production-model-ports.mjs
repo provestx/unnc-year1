@@ -4604,6 +4604,7 @@ test("D1: 90 MB mixed PDF range goes from multipart upload through reviewed reco
 // and questions. Illegal output must stay failed and must not become a draft.
 async function runCollectedScan120(t, defect = null) {
   const f = await setup(t);
+  const compact = defect === "compact";
   const course = JSON.parse(
     (await f.DB.prepare("SELECT payload FROM course_catalog").first()).payload,
   );
@@ -4620,7 +4621,7 @@ async function runCollectedScan120(t, defect = null) {
     courseId: course.courseId,
     generateExercises: "true",
     reviewBeforeArchive: "true",
-    visualContinuation: "true",
+    ...(compact ? {} : {visualContinuation: "true"}),
   }))
     form.set(key, value);
   form.set(
@@ -4628,7 +4629,7 @@ async function runCollectedScan120(t, defect = null) {
     new Blob([textPdf("Synthetic scan seed.")]),
     "synthetic.pdf",
   );
-  for (let page = 1; page <= 8; page++)
+  for (let page = 1; !compact && page <= 8; page++)
     form.set(
       `image${page}`,
       new Blob([png], { type: "image/png" }),
@@ -4650,7 +4651,8 @@ async function runCollectedScan120(t, defect = null) {
     .bind(uploaded.intakeId)
     .first();
   const record = JSON.parse(row.payload);
-  const ocr = defect === "text-only";
+
+  const ocr = compact || defect === "text-only";
   let overlap = 0;
   if (ocr) {
     const proto = f.api.IntakeRepository.prototype;
@@ -4707,6 +4709,26 @@ async function runCollectedScan120(t, defect = null) {
   delete record.textParse;
   delete record.visualBatches;
   delete record.largePdfPreparation;
+  let jpeg;
+  if (compact) {
+    const { default: sharp } = await import("sharp");
+    jpeg = await sharp({ create: { width: 8, height: 8, channels: 3, background: "white" } }).jpeg().toBuffer();
+    const sha256 = Buffer.from(await crypto.subtle.digest("SHA-256", jpeg)).toString("hex");
+    delete record.visualPreparation;
+    record.largePdfPreparation = {
+      version: 1, compactOcr: true, state: "ready",
+      originalSha256: record.original.serverSha256, originalVersion: "fixture-v1",
+      sourceHash: await f.api.requestHash(record.pages),
+      images: record.pages.map(({ page }) => ({
+        page, sha256, byteLength: jpeg.length, mediaType: "image/jpeg",
+        artifactId: crypto.randomUUID(),
+        privateRef: `visual/${record.ownerId}/${record.status.intakeId}/continuation/${page}-${sha256}`,
+      })),
+    };
+    record.images = record.largePdfPreparation.images.slice(0,8).map(
+      ({ sha256, byteLength, mediaType }) => ({ sha256, byteLength, mediaType }),
+    );
+  }
   record.status.draft = null;
   record.status.failure = null;
   delete record.failureDiagnostic;
@@ -4753,8 +4775,8 @@ async function runCollectedScan120(t, defect = null) {
       `visual/${record.ownerId}/${record.status.intakeId}/${page}`,
       png,
     );
-  for (const image of record.visualPreparation.images)
-    objects.set(image.privateRef, png);
+  for (const image of (record.largePdfPreparation ?? record.visualPreparation).images)
+    objects.set(image.privateRef, jpeg ?? png);
   const bucket = {
     async get(key) {
       const bytes = objects.get(key);
@@ -4787,7 +4809,7 @@ async function runCollectedScan120(t, defect = null) {
   await seedReviewedPool(f, { policy });
   let sends = 0;
   const pair = await f.api.createProductionModelDomainPorts(
-    { ...f.env, MATERIAL_ORIGINALS: bucket },
+    { ...f.env, MATERIAL_ORIGINALS: bucket, LARGE_UPLOADS_ENABLED: "true" },
     {
       ...f.options,
       ...(ocr ? {
@@ -4810,7 +4832,9 @@ async function runCollectedScan120(t, defect = null) {
           assert.equal(wire.response_format.type, "json_object");
           assert.match(wire.messages[0].content, /\bjson\b/i);
           assert.equal(wire.messages[0].content, f.api.SCAN_TEXT_PROMPT);
-          assert.deepEqual(source.pages, [sends * 2 - 1, sends * 2]);
+          const width = compact ? 4 : 2;
+          assert.deepEqual(source.pages, record.pages.slice((sends - 1) * width, sends * width).map(p => p.page));
+          assert.equal(message.length, source.pages.length + 1);
           assert.ok(!("courses" in source));
           return Response.json({
             model: "deepseek-flash",
@@ -4905,6 +4929,7 @@ async function runCollectedScan120(t, defect = null) {
   const service = new f.api.IntakeService({
     repository,
     storage: f.storage,
+    ...(compact ? {largeOriginalStorage:new f.api.R2LargeUploadStorage(bucket)} : {}),
     provider,
     validator: f.api.draftValidator,
     tasks: {},
@@ -5292,4 +5317,13 @@ test("D1: text-only OCR merges verified pages without per-batch suggestions", as
   assert.equal(current.draft.value.recallQuestions?.length ?? 0, 0);
   assert.equal(current.draft.value.tasks.length, 0);
   assert.equal(current.draft.value.classification.confidence, "low");
+});
+
+test("D1: compact OCR verifies four-page batches and merges a two-page tail", async (t) => {
+  const { current, sends } = await runCollectedScan120(t, "compact");
+  assert.equal(current.status.modelJob.state, "complete", JSON.stringify(current.status.failure));
+  assert.equal(sends, 3);
+  assert.equal(current.draft.value.recallQuestions?.length ?? 0, 0);
+  assert.deepEqual(current.pages.map(p => p.text), Array.from({length:10}, (_,i) =>
+    `Synthetic scan page ${i+1} keeps a unique sentence.`));
 });

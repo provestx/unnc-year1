@@ -247,6 +247,7 @@ const intakeSchema = z
       .object({
         parentOperationId: uuid,
         index: z.number().int().min(0).max(999),
+        ocrPagesPerBatch: z.literal(4).optional(),
       })
       .strict()
       .optional(),
@@ -576,7 +577,10 @@ function bridge(
                 (input.visualBatch
                   ? resolved.images.length !== input.extractedPages.length ||
                     resolved.images.length < 1 ||
-                    resolved.images.length > 2
+                    resolved.images.length > (input.visualBatch.ocrPagesPerBatch ?? 2) ||
+                    (!!input.visualBatch.ocrPagesPerBatch &&
+                      (!options.templates.scanText ||
+                        input.extractedPages.some((page) => page.text.trim())))
                   : input.document.visualPageCount !== resolved.images.length ||
                     input.document.visualPageCount !==
                       Math.min(input.document.unitCount ?? 0, 8))))
