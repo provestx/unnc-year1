@@ -59,8 +59,7 @@ export function publicFingerprintedAsset(request, entries) {
       : entry.contentType.startsWith("text/javascript"))
   )
     return null;
-  // Each response revalidates the digest of this exact build's public bytes.
-  // No filename convention is treated as proof of immutability.
+  // Only public, versioned outputs reported by this build get a fresh lifetime.
   const etag = `"sha256-${entry.sha256}"`;
   const validators = (request.headers.get("If-None-Match") ?? "")
     .split(",")
@@ -68,7 +67,9 @@ export function publicFingerprintedAsset(request, entries) {
   const notModified = validators.includes(etag) || validators.includes("*");
   const headers = {
     "Content-Type": entry.contentType,
-    "Cache-Control": "public, no-cache",
+    "Cache-Control": entry.versioned
+      ? "public, max-age=31536000, immutable"
+      : "public, no-cache",
     ETag: etag,
     "X-Content-Type-Options": "nosniff",
     "X-Robots-Tag": "noindex, nofollow",
@@ -229,6 +230,24 @@ export function prepareRetainedAssets(configPath) {
   )
     throw new Error("公共前端构建目录无效，停止");
   const assets = publicAssets(clientDirectory);
+  // The Vite manifest can narrow caching, never add paths to the public set.
+  const versioned = new Set();
+  const manifestPath = path.join(".vite", "manifest.json");
+  if (fs.existsSync(path.join(clientDirectory, manifestPath))) {
+    checkedFile(clientDirectory, ".vite", "directory");
+    const build = JSON.parse(
+      fs.readFileSync(checkedFile(clientDirectory, manifestPath), "utf8"),
+    );
+    for (const { file } of Object.values(build)) {
+      if (
+        typeof file === "string" &&
+        /^_next\/static\/(?:chunks\/[\w.-]+-[\w-]{8}\.js|css\/[\w.-]+\.[\w-]{8}\.css)$/.test(
+          file,
+        )
+      )
+        versioned.add("/" + file);
+    }
+  }
   const existingBindings = config.unsafe?.bindings || [];
   if (
     existingBindings.some(
@@ -266,7 +285,7 @@ export function prepareRetainedAssets(configPath) {
   const entries = assets
     .map(
       ({ url, contentType, sha256: digest }, index) =>
-        `[${JSON.stringify(url)}, {body: asset${index}, contentType: ${JSON.stringify(contentType)}, sha256: ${JSON.stringify(digest)}}]`,
+        `[${JSON.stringify(url)}, {body: asset${index}, versioned: ${versioned.has(url)}, contentType: ${JSON.stringify(contentType)}, sha256: ${JSON.stringify(digest)}}]`,
     )
     .join(",\n");
   const runtime = `${imports}\nconst publicStaticFiles = ${JSON.stringify(STATIC_FILES)};\n${isPublicAssetPath.toString()}\nexport ${publicFingerprintedAsset.toString()}\nexport const frontendAssets = new Map([${entries}]);\nexport ${createRetainedAssetProxy.toString()}\n`;

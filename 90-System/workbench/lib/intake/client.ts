@@ -369,7 +369,7 @@ export type IntakeClient = {
     images: File[];
     signal?: AbortSignal;
   }): Promise<IntakeStatus>;
-  queue(cursor?: string): Promise<UploadQueuePage>;
+  queue(cursor?: string, limit?: number): Promise<UploadQueuePage>;
   legacy(cursor?: string): Promise<LegacyIntakePage>;
   enqueue(input: z.infer<typeof enqueueIntakeSchema>): Promise<IntakeStatus>;
   pending(cursor?: string): Promise<LegacyIntakePage>;
@@ -655,7 +655,9 @@ export function createIntakeClient(
         options.accountId,
       );
     },
-    async queue(cursor) {
+    async queue(cursor, limit = 20) {
+      if (!Number.isInteger(limit) || limit < 1 || limit > 50)
+        throw invalidInput();
       if (cursor !== undefined && (!cursor || cursor.length > 240))
         throw invalidInput();
       // Bound the whole read, including response-body consumption, even if a
@@ -672,7 +674,8 @@ export function createIntakeClient(
       try {
         raw = await Promise.race([
           request(
-            "queue?limit=20" +
+            "queue?limit=" +
+              limit +
               (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""),
             undefined,
             [200],

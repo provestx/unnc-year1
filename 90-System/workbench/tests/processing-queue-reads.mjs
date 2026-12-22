@@ -108,13 +108,13 @@ function fixture(states = []) {
       },
     },
     client: {
-      queue(cursor) {
+      queue(cursor, limit) {
         let resolve, reject;
         const promise = new Promise((yes, no) => {
           resolve = yes;
           reject = no;
         });
-        requests.push({ cursor, resolve, reject });
+        requests.push({ cursor, limit, resolve, reject });
         return promise;
       },
     },
@@ -405,4 +405,28 @@ test("course materials do not mount a hidden processing queue", () => {
     shell,
     /view === "processing"\s*&&\s*stage2\?\.principal\.kind === "account"\s*&&\s*accountSession\?\.csrfToken\s*&&\s*\(\s*<ProcessingQueue/s,
   );
+});
+
+test("a five-page poll covers the same 100 items in two bounded reads", async () => {
+  const f = fixture();
+  const items = Array.from({ length: 100 }, (_, index) => ({
+    intakeId: String(index),
+    state: index === 99 ? "processing" : "archived",
+  }));
+  f.context.queueWindow.current = { pages: 5, oldestId: "99" };
+  for (let i = 0; i < 2; i++) {
+    const read = f.operations.refresh(undefined, true);
+    assert.equal(f.requests.at(-1).limit, 50);
+    f.requests
+      .at(-1)
+      .resolve({ items: items.slice(0, 50), nextCursor: "tail" });
+    await tick();
+    assert.equal(f.requests.at(-1).cursor, "tail");
+    assert.equal(f.requests.at(-1).limit, 50);
+    f.requests.at(-1).resolve({ items: items.slice(50), nextCursor: "more" });
+    await read;
+    assert.deepEqual(f.context.page.items, items);
+    assert.equal(f.context.queueWindow.current.pages, 5);
+    assert.equal(f.requests.length, (i + 1) * 2);
+  }
 });

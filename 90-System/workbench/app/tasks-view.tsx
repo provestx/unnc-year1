@@ -102,6 +102,7 @@ function shiftDay(day: string, offset: number) {
 }
 export function TasksView({
   taskCatalog = [],
+  catalogPending = false,
   initialTask,
   onTaskConsumed,
   data,
@@ -114,6 +115,7 @@ export function TasksView({
   navigate,
   stage2Access,
 }: {
+  catalogPending?: boolean;
   taskCatalog?: readonly import("@/lib/stage2-contracts").CourseIdentity[];
   initialTask?: { id: string; review: boolean; due: string; courseId: string };
   onTaskConsumed?: () => void;
@@ -159,7 +161,11 @@ export function TasksView({
       (warning) => warning.area === "device-cache",
     ),
     ready = storageReady && !showingDeviceCache,
-    canWrite = !preview && (stage2Write || data.userRole === "admin") && ready;
+    canWrite =
+      !catalogPending &&
+      !preview &&
+      (stage2Write || data.userRole === "admin") &&
+      ready;
   const mode = location.tview,
     filter = location.tcourse,
     q = location.tq;
@@ -832,6 +838,8 @@ export function TasksView({
     kind: "edit" | "remove" | "create",
   ) => {
     if (busy) return "正在保存，请稍候";
+    if (catalogPending)
+      return "课程目录尚未就绪，列表中的新增和编辑功能暂不可用";
     if (kind === "create") {
       if (canWrite) return undefined;
       return showingDeviceCache ? "正在同步任务…" : "当前不能新增任务";
@@ -1155,6 +1163,9 @@ export function TasksView({
         </div>
         {mode === "board" && filterTools}
       </div>
+      {catalogPending && (
+        <p role="status">课程目录尚未就绪，列表中的新增和编辑功能暂不可用。</p>
+      )}
       {!preview && !storageReady && (
         <p className="sync-warning">任务服务维护中，当前仅供浏览。</p>
       )}

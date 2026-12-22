@@ -230,7 +230,7 @@ type WorkspaceProps = {
   onReviewTaskChanged?: () => void;
   currentCourseId?: string;
   courseRevision?: number;
-  onCoursesChanged?: (courses: readonly CourseIdentity[]) => void;
+  onCoursesChanged?: (courses: readonly CourseIdentity[] | null) => void;
   onCourseCreated?: () => void;
   onProtectionChange: (
     value: boolean,
@@ -1390,7 +1390,7 @@ function WorkspaceSession({
         ) {
           setCourses([]);
           setCoursesReady(false);
-          onCoursesChanged?.([]);
+          onCoursesChanged?.(null);
           setCoursesError("课程目录读取未完成，请稍后重试。");
         }
         throw error;
