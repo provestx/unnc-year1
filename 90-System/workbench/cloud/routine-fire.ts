@@ -210,7 +210,12 @@ export class RoutineFire extends DurableObject<CloudEnv> {
         streak = 0;
       }
       const delays = [5000, 15000, 30000, 60000, 300000];
-      if (streak < 12 && (await this.ctx.storage.getAlarm()) === null)
+      // Successful deliveries have per-file alarms. A failed delivery may
+      // have none, so keep the capped retry even after discovery settles.
+      if (
+        (failed > 0 || streak < 12) &&
+        (await this.ctx.storage.getAlarm()) === null
+      )
         await this.ctx.storage.setAlarm(
           Date.now() + delays[Math.min(streak, delays.length - 1)]!,
         );

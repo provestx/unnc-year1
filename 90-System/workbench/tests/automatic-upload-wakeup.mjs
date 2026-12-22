@@ -310,11 +310,15 @@ test("dedicated instance coalesces durable alarms and reconstruction invokes onl
   assert.equal(sets, 1);
   const future = Date.now() + 300000;
   alarm = future;
-  const ns = { idFromName: name => name, get: () => instance };
-  const notify = (route, method) => api.notifyAutomaticUploadWakeup(
-    new Request("https://synthetic.invalid/api/local/v2/intake/" + route, {method}),
-    new Response("ok"), ns,
-  );
+  const ns = { idFromName: (name) => name, get: () => instance };
+  const notify = (route, method) =>
+    api.notifyAutomaticUploadWakeup(
+      new Request("https://synthetic.invalid/api/local/v2/intake/" + route, {
+        method,
+      }),
+      new Response("ok"),
+      ns,
+    );
   await notify("queue", "GET");
   assert.equal(alarm, future);
   for (const route of ["enqueue", "large-publish", "upload"]) {
@@ -1338,11 +1342,16 @@ test("a broken task wake cannot block the next owner or lose the retry alarm", a
   );
   let alarm = null;
   const scheduled = [];
+  const persisted = new Map();
+  let unavailable = true;
   const ctx = {
     id: { equals: (name) => name === api.AUTOMATIC_UPLOAD_WAKEUP },
     storage: {
-      get: async () => undefined,
-      put: async () => {},
+      get: async (key) => persisted.get(key),
+      put: async (key, value) => {
+        persisted.set(key, value);
+      },
+      delete: async (key) => persisted.delete(key),
       getAlarm: async () => alarm,
       setAlarm: async (value) => {
         alarm = value;
@@ -1356,7 +1365,8 @@ test("a broken task wake cannot block the next owner or lose the retry alarm", a
       idFromName: (name) => name,
       get: () => ({
         async scheduleAutomaticUploadTask(owner, id) {
-          if (id === ids[0]) throw Error("SYNTHETIC_WAKE_FAILURE");
+          if (unavailable && id === ids[0])
+            throw Error("SYNTHETIC_WAKE_FAILURE");
           scheduled.push([owner, id]);
         },
       }),
@@ -1367,7 +1377,22 @@ test("a broken task wake cannot block the next owner or lose the retry alarm", a
   assert.deepEqual(scheduled, [[owners[1], ids[1]]]);
   assert.ok(alarm > Date.now());
   ids.pop();
+  // Consume each alarm and preserve the scheduler state between invocations.
+  // No new uploads, queue refreshes or cron ticks may be needed for recovery.
+  for (let attempt = 0; attempt < 15; attempt++) {
+    alarm = null;
+    const before = Date.now();
+    await instance.alarm();
+    assert.ok(alarm >= before + (attempt >= 4 ? 300000 : 5000));
+    assert.ok(alarm <= Date.now() + 300000);
+  }
+  unavailable = false;
   alarm = null;
   await instance.alarm();
-  assert.ok(alarm > Date.now());
+  assert.deepEqual(scheduled.at(-1), [owners[0], ids[0]]);
+  // The per-file wake now owns the work. Unchanged successful sweeps still stop.
+  assert.equal(alarm, null);
+  ids.pop();
+  await instance.alarm();
+  assert.equal(persisted.size, 0);
 });
