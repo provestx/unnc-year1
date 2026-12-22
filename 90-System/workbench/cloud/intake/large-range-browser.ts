@@ -144,7 +144,8 @@ export async function renderLargePdfPagesInBrowser(
                 (engine ? " 'wasm-unsafe-eval'" : "") +
                 "; connect-src 'self'; worker-src 'self' blob:; img-src data: blob:",
             },
-            body: "<!doctype html><meta charset=utf-8><canvas></canvas>",
+            body: "<!doctype html><meta charset=utf-8><canvas></canvas>" +
+              (engine ? '<script src="/core.js"></script>' : ""),
           });
         if (
           !url.search &&
@@ -157,11 +158,22 @@ export async function renderLargePdfPagesInBrowser(
               url.pathname === "/pdf.mjs" ? assets.pdfModule : assets.pdfWorker,
             ),
           });
-        if (engine && !url.search && engine.has(url.pathname)) {
+        // Bound each intercepted browser response, including base64 protocol
+        // overhead. Never expose a file selector or proxy an arbitrary URL.
+        if (engine && engine.has(url.pathname)) {
+          const data = engine.get(url.pathname)!;
+          if (url.pathname === "/core.js" && !url.search)
+            return await route.fulfill({
+              status: 200, contentType: "text/javascript", body: Buffer.from(data),
+            });
+          const part = /^\?part=([0-9])$/.exec(url.search);
+          if (!part || url.pathname === "/core.js") return await route.abort();
+          const length = 512 * 1024;
+          const start = Number(part[1]) * length;
+          if (start >= data.length) return await route.abort();
           return await route.fulfill({
-            status: 200,
-            contentType: url.pathname === "/core.js" ? "text/javascript" : "application/octet-stream",
-            body: Buffer.from(engine.get(url.pathname)!),
+            status: 200, contentType: "application/octet-stream",
+            body: Buffer.from(data.subarray(start, start + length)),
           });
         }
         if (
@@ -281,8 +293,13 @@ export async function renderLargePdfPagesInBrowser(
     try {
       if (readText) {
         resetTimer();
-        await page.addScriptTag({ url: "/core.js" });
-        await page.evaluate(initPageOcr);
+        try {
+          await page.evaluate(initPageOcr, Object.fromEntries(
+            [...engine!].map(([path, data]) => [path, data.length]),
+          ));
+        } catch {
+          throw new IntakeError("UNAVAILABLE", 503, true, "parser_engine");
+        }
       }
       const renderPage = async (pageNumber: number) => {
         if (signal.aborted || expired)
