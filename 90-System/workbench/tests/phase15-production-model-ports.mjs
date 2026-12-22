@@ -2862,7 +2862,7 @@ for (const [assisted, background, luna] of [
 for (const boundary of [
   "2026-10-16T15:59:59.500Z",
   "2026-10-31T15:59:59.500Z",
-  "2026-10-17T23:59:59.500Z",
+  "2026-11-03T15:59:59.500Z",
 ]) {
   for (const phase of [
     "after_ledger",
@@ -2875,7 +2875,7 @@ for (const boundary of [
       // clock as the injected runtime instead of expiring this fixed fixture.
       t.mock.timers.enable({ apis: ["Date"], now: Date.parse(boundary) });
       const f = await setup(t);
-      const quotaExpiry = boundary === "2026-10-17T23:59:59.500Z";
+      const quotaExpiry = boundary === "2026-11-03T15:59:59.500Z";
       if (quotaExpiry) {
         const nativePrepare = f.DB.prepare.bind(f.DB);
         f.DB.prepare = (sql) =>
@@ -3023,7 +3023,8 @@ for (const boundary of [
         now: () => new Date(clock),
       });
       const beforeReplay = await nextLedger.remaining(`native:${ALICE}`);
-      assert.equal(beforeReplay.day === oldDay, quotaExpiry);
+      // The current fixed quota window expires at Beijing midnight.
+      assert.notEqual(beforeReplay.day, oldDay);
       await assert.rejects(pair.draftProvider.classify(input), (error) =>
         uncertain
           ? error.code === "UNAVAILABLE"
