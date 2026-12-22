@@ -63,10 +63,12 @@ export function TodayAgenda({
             : 2;
     groups[index].push(row);
   }
-  const active = groups.slice(0, 4).flat();
+  const pendingCount = groups
+    .slice(0, 4)
+    .reduce((count, group) => count + group.length, 0);
   const selected =
     period ??
-    (groups[1].length
+    (groups[1].length || !groups.some((group) => group.length)
       ? 1
       : Math.max(
           0,
@@ -95,8 +97,8 @@ export function TodayAgenda({
         ]
           .filter(Boolean)
           .join(" · ")
-      : active.length
-        ? `待办 ${active.length}`
+      : pendingCount
+        ? `待办 ${pendingCount}`
         : "暂无待办";
   return (
     <div className="day-agenda">
@@ -110,7 +112,7 @@ export function TodayAgenda({
         </strong>
         {planned > 0 && (
           <span>
-            今日已完成 {done} / {planned}
+            今日到期 · 已完成 {done} / {planned}
           </span>
         )}
         {next?.due && (
@@ -123,6 +125,7 @@ export function TodayAgenda({
       </div>
       <button
         className="day-lead"
+        data-create={(!focus && !showSuggestions && !!onCreate) || undefined}
         type="button"
         disabled={!action}
         onClick={action}
@@ -179,7 +182,11 @@ export function TodayAgenda({
         <ul>
           {list.slice(0, limit).map(({ task, due }) => (
             <li key={taskRouteId(task)}>
-              <button type="button" onClick={() => onTask(task)}>
+              <button
+                type="button"
+                data-task-open={taskRouteId(task)}
+                onClick={() => onTask(task)}
+              >
                 <small>{reviewKind(task)}</small>
                 <span>
                   {titleFor(task).replace(/^(复测|复习)[\s·:：—-]+/, "") ||

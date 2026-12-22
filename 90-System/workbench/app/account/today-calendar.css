@@ -1162,7 +1162,9 @@
   color: #943f21;
 }
 @media (max-width: 700px) {
-  #workbench-main[data-section="today"] .first-practice-guide-idle > span,
+  #workbench-main[data-section="today"]
+    .first-practice-guide-idle
+    > .idle-guide-title,
   #workbench-main .today-calendar .calendar-heading h2 {
     display: none;
   }
@@ -1218,5 +1220,34 @@
   }
   #workbench-main .today-calendar.today-surface {
     gap: 8px;
+  }
+}
+
+#workbench-main
+  .today-calendar:has(.day-lead[data-create])
+  .calendar-summary-heading
+  .folio-add-task {
+  display: none;
+}
+@media (max-width: 700px) {
+  #workbench-main .today-calendar .calendar-week .calendar-pills {
+    display: flex;
+    gap: 3px;
+    justify-content: center;
+    min-height: 6px;
+  }
+  #workbench-main .today-calendar .calendar-week .calendar-pill {
+    width: 5px;
+    height: 5px;
+    padding: 0;
+    background: currentColor;
+    border-radius: 50%;
+  }
+  #workbench-main .today-calendar .calendar-week .calendar-pill span,
+  #workbench-main .today-calendar .calendar-week .calendar-more {
+    display: none;
+  }
+  #workbench-main .today-calendar .calendar-week .calendar-pill-ddl {
+    color: #a84c2a;
   }
 }

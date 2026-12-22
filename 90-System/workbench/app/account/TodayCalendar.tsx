@@ -613,7 +613,7 @@ export function TodayCalendar({
               {
                 kind: "ddl",
                 text: `DDL ${deadlines.length} 项${nextTime ? ` · ${nextTime}` : ""}`,
-                short: `DDL${deadlines.length}`,
+                short: `待办${deadlines.length}`,
               },
             ]
           : []),
@@ -828,8 +828,12 @@ export function TodayCalendar({
           <h3>{selected === today ? "今日明细" : selected}</h3>
           {(dated.length > 0 || carried.length > 0) && (
             <p className="calendar-summary-overview">
-              {carried.length > 0 ? `${carried.length} 项逾期 · ` : ""}
-              {dated.length} 项当前未完成
+              {[
+                carried.length > 0 && `${carried.length} 项逾期`,
+                dated.length > 0 && `${dated.length} 项待办`,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </p>
           )}
         </div>
@@ -872,7 +876,11 @@ export function TodayCalendar({
           {dated.length ? (
             taskList(dated)
           ) : calendar?.provenance ? (
-            <p>当天没有待办截止任务。</p>
+            <p>
+              {reviewTasks.length
+                ? `另有 ${reviewTasks.length} 项复测，见「复习」。`
+                : "当天没有待办截止任务。"}
+            </p>
           ) : calendar?.sourceUnavailable ? (
             <p>任务来源暂时无法核对，请稍后重试。</p>
           ) : (
