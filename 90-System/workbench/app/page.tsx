@@ -2448,6 +2448,14 @@ function WorkbenchContent() {
       sessionValidationPending ||
       !data ||
       data.storageMode === "cloud");
+  function openModule(view: string, mode = "recall") {
+    if (!navigateRoot(view, mode)) return false;
+    onUploadOpenChange(false);
+    setUploadChooserScope(null);
+    setSidebarRootRevision((value) => value + 1);
+    return true;
+  }
+
   return (
     <>
       <style>{sessionValidationCss}</style>
@@ -2526,13 +2534,7 @@ function WorkbenchContent() {
                       accountPreview={isAccountPreview}
                       learningOpen={learningOpen}
                       followupLocked={followupEntryLocked}
-                      onNavigate={(view, mode) => {
-                        if (!navigateRoot(view, mode)) return false;
-                        onUploadOpenChange(false);
-                        setUploadChooserScope(null);
-                        setSidebarRootRevision((value) => value + 1);
-                        return true;
-                      }}
+                      onNavigate={openModule}
                     />
                   </SidebarMenu>
                 </SidebarGroupContent>
@@ -2542,24 +2544,12 @@ function WorkbenchContent() {
               {canOpenAdmin && (
                 <WorkbenchAdminLink
                   active={view === "admin"}
-                  onNavigate={() => {
-                    if (!navigateRoot("admin")) return false;
-                    onUploadOpenChange(false);
-                    setUploadChooserScope(null);
-                    setSidebarRootRevision((value) => value + 1);
-                    return true;
-                  }}
+                  onNavigate={() => openModule("admin")}
                 />
               )}
               <WorkbenchSettingsLink
                 active={view === "sync"}
-                onNavigate={() => {
-                  if (!navigateRoot("sync")) return false;
-                  onUploadOpenChange(false);
-                  setUploadChooserScope(null);
-                  setSidebarRootRevision((value) => value + 1);
-                  return true;
-                }}
+                onNavigate={() => openModule("sync")}
               />
               {canManagePasswords && (
                 <Button
@@ -2752,13 +2742,7 @@ function WorkbenchContent() {
                         type="button"
                         className={`studio-nav-tab${active ? " is-active" : ""}`}
                         aria-current={active ? "page" : undefined}
-                        onClick={() =>
-                          navigate(
-                            item.id === "practice"
-                              ? { view: "practice", mode: "recall" }
-                              : { view: item.id },
-                          )
-                        }
+                        onClick={() => openModule(item.id)}
                       >
                         {caption}
                       </button>
