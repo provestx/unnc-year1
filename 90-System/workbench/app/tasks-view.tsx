@@ -1067,18 +1067,6 @@ export function TasksView({
               </select>
             </label>
           )}
-          <label className="task-filter-status">
-            <span>完成状态</span>
-            <select
-              aria-label="任务完成状态"
-              value={location.tshow}
-              onChange={(e) => change({ tshow: e.target.value })}
-            >
-              <option value="open">未完成</option>
-              <option value="done">已完成</option>
-              <option value="all">全部任务</option>
-            </select>
-          </label>
           <div className="task-trash-toolbar">
             <Button
               variant="ghost"
@@ -1098,10 +1086,32 @@ export function TasksView({
             )}
           </div>
         </div>
-        <p className="task-result-count" role="status">
-          {tasks.length} 项匹配 · {openTasks.length} 项未完成 ·{" "}
-          {doneTasks.length} 项已完成
-        </p>
+        <div
+          className="task-status-tabs"
+          role="group"
+          aria-label="任务完成状态"
+        >
+          {(
+            [
+              ["open", "未完成", openTasks.length],
+              ["done", "已完成", doneTasks.length],
+              ["all", "全部任务", sorted.length],
+            ] as const
+          ).map(([value, label, count]) => (
+            <button
+              type="button"
+              key={value}
+              aria-pressed={location.tshow === value}
+              onClick={() => change({ tshow: value })}
+            >
+              {label}
+              <span>{count}</span>
+            </button>
+          ))}
+          <span className="sr-only" role="status">
+            {tasks.length} 项匹配
+          </span>
+        </div>
       </div>
       {mode === "list" || mode === "board" ? (
         <>

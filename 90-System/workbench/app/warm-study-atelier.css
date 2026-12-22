@@ -11,9 +11,9 @@
 :root,
 .paper-workbench,
 [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header) {
-  --atelier-paper: #f8f7f1;
+  --atelier-paper: #f5f7fa;
   --atelier-rail: #edf0f4;
-  --atelier-sheet: #fdfdfb;
+  --atelier-sheet: #fff;
   --atelier-tint: #eff2f6;
   --atelier-ink: #1a2230;
   --atelier-ink-soft: #384457;
@@ -38,8 +38,8 @@
   --atelier-shadow-lift:
     0 2px 4px rgba(26, 34, 48, 0.06), 0 10px 24px -8px rgba(26, 34, 48, 0.11);
   --atelier-radius-xs: 6px;
-  --atelier-radius-sm: 8px;
-  --atelier-radius-md: 12px;
+  --atelier-radius-sm: 5px;
+  --atelier-radius-md: 6px;
   --atelier-radius-lg: 16px;
   --font-editorial-serif:
     "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", "Georgia",
@@ -167,11 +167,6 @@ body {
 .studio-topbar .workbench-brand-sub {
   color: #c4d7e1;
 }
-.studio-topbar .workbench-brand-icon {
-  color: #18354f !important;
-  background: #f7e6c9 !important;
-  border-radius: 50%;
-}
 .paper-workbench .studio-nav-links {
   display: flex;
   align-items: stretch;
@@ -293,8 +288,8 @@ body {
   }
 }
 @media (max-width: 1000px) {
-  .studio-topbar .workbench-brand-copy {
-    display: none;
+  .studio-topbar .workbench-brand-name {
+    font-size: 15px;
   }
   .paper-workbench .studio-topbar-inner {
     gap: 5px;
@@ -343,18 +338,6 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 11px;
-}
-
-.workbench-brand-icon {
-  display: inline-grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
-  background: var(--atelier-terracotta) !important;
-  color: #fdfdfb !important;
-  box-shadow: 0 2px 6px rgba(37, 78, 126, 0.22) !important;
-  flex-shrink: 0;
 }
 
 .workbench-brand-copy {
@@ -822,30 +805,6 @@ body {
   border-color: var(--atelier-rule-strong);
 }
 
-.paper-workbench .today-shelf-spine {
-  width: 8px;
-  align-self: stretch;
-  min-height: 40px;
-  flex-shrink: 0;
-  background: var(--atelier-forest);
-}
-
-.paper-workbench .today-shelf-book[data-spine-tone="0"] .today-shelf-spine {
-  background: #245241;
-}
-.paper-workbench .today-shelf-book[data-spine-tone="1"] .today-shelf-spine {
-  background: #b85032;
-}
-.paper-workbench .today-shelf-book[data-spine-tone="2"] .today-shelf-spine {
-  background: #3a506b;
-}
-.paper-workbench .today-shelf-book[data-spine-tone="3"] .today-shelf-spine {
-  background: #9e6b2b;
-}
-.paper-workbench .today-shelf-book[data-spine-tone="4"] .today-shelf-spine {
-  background: #6e4459;
-}
-
 .paper-workbench .today-shelf-copy {
   flex: 1;
   min-width: 0;
@@ -1084,130 +1043,6 @@ body {
   font-size: 19px;
   font-weight: 700;
   color: var(--atelier-ink);
-}
-
-.paper-workbench .course-grid.course-picker-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 268px), 1fr));
-  gap: 20px;
-  margin-top: 16px;
-}
-
-.paper-workbench .course-card.course-picker-card {
-  position: relative;
-  display: flex !important;
-  flex-direction: row !important;
-  align-items: stretch !important;
-  gap: 0 !important;
-  padding: 0 !important;
-  overflow: hidden;
-  text-align: left;
-  background: var(--atelier-sheet) !important;
-  border: 1px solid var(--atelier-rule) !important;
-  border-radius: 4px 12px 12px 4px !important;
-  box-shadow: var(--atelier-shadow-paper) !important;
-  transition:
-    transform 160ms ease,
-    border-color 160ms ease,
-    box-shadow 180ms ease;
-}
-
-.paper-workbench .course-card.course-picker-card:hover {
-  transform: translateY(-2px);
-  border-color: var(--atelier-rule-strong) !important;
-  box-shadow: var(--atelier-shadow-lift) !important;
-}
-
-.paper-workbench .course-folio-spine {
-  width: 11px;
-  flex-shrink: 0;
-  background: var(--atelier-forest);
-  box-shadow: inset -2px 0 0 rgba(0, 0, 0, 0.08);
-}
-
-.paper-workbench .course-picker-card[data-spine-tone="0"] .course-folio-spine {
-  background: #245241;
-}
-.paper-workbench .course-picker-card[data-spine-tone="1"] .course-folio-spine {
-  background: #b85032;
-}
-.paper-workbench .course-picker-card[data-spine-tone="2"] .course-folio-spine {
-  background: #3a506b;
-}
-.paper-workbench .course-picker-card[data-spine-tone="3"] .course-folio-spine {
-  background: #9e6b2b;
-}
-.paper-workbench .course-picker-card[data-spine-tone="4"] .course-folio-spine {
-  background: #6e4459;
-}
-
-.paper-workbench .course-folio-body {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 20px 20px 18px 18px;
-}
-
-.paper-workbench .course-picker-card-top {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.paper-workbench .course-picker-icon {
-  display: inline-grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: var(--atelier-radius-sm);
-  background: var(--atelier-tint) !important;
-  color: var(--atelier-forest) !important;
-  flex-shrink: 0;
-}
-
-.paper-workbench .course-picker-code {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px;
-  border-radius: 4px;
-  background: var(--atelier-tint);
-  border: 1px solid var(--atelier-rule);
-  font-size: 11.5px;
-  font-weight: 650;
-  letter-spacing: 0.04em;
-  color: var(--atelier-muted);
-}
-
-.paper-workbench .course-picker-card-title {
-  font-family: var(--font-editorial-serif);
-  font-size: 19px;
-  font-weight: 700;
-  line-height: 1.35;
-  color: var(--atelier-ink);
-  margin-top: 2px;
-}
-
-.paper-workbench .course-picker-semester {
-  font-size: 12.5px;
-  color: var(--atelier-muted);
-}
-
-.paper-workbench .course-picker-action {
-  display: inline-flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: auto;
-  padding-top: 12px;
-  border-top: 1px solid var(--atelier-rule);
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--atelier-forest);
-}
-
-.paper-workbench .course-picker-card:hover .course-picker-action {
-  color: var(--atelier-terracotta);
 }
 
 /* ==========================================================================
@@ -2015,11 +1850,6 @@ body {
 }
 
 /* Course Library & Detail Density */
-.paper-workbench .course-grid.course-picker-grid {
-  gap: 14px;
-  margin-top: 12px;
-}
-
 .paper-workbench .course-dossier-hero {
   margin-bottom: 14px;
 }
@@ -2146,34 +1976,6 @@ body {
   }
 }
 
-/* The daily heading and its print share one baseline with the upload action. */
-.paper-workbench .today-heading {
-  align-items: center;
-  padding: 8px clamp(16px, 2vw, 28px);
-  border: 1px solid #d8e2df;
-  border-radius: 12px;
-  background: #e8efed;
-  margin-bottom: 12px;
-}
-.desk-campus {
-  width: clamp(168px, 19vw, 235px);
-  flex: none;
-}
-.desk-campus svg {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-.paper-workbench .today-masthead {
-  gap: 10px;
-}
-.paper-workbench .today-date-stamp {
-  font-size: 14px;
-  color: #315d60;
-}
-.paper-workbench .today-heading h1 {
-  color: #18354f;
-}
 .paper-workbench .calendar-check-indicator:empty {
   display: none;
 }
@@ -2234,63 +2036,188 @@ body {
   font: 700 21px var(--font-editorial-serif);
   color: var(--atelier-ink);
 }
-.course-total {
-  display: inline-block;
-  margin-left: 6px;
-  color: var(--atelier-muted);
-  font: 500 14px var(--font-atelier-sans);
-}
-.paper-workbench .course-picker-card {
-  --cover: #deebe6;
-}
-.paper-workbench .course-picker-card[data-spine-tone="1"] {
-  --cover: #f5e5dc;
-}
-.paper-workbench .course-picker-card[data-spine-tone="2"] {
-  --cover: #e3ecf5;
-}
-.paper-workbench .course-picker-card[data-spine-tone="3"] {
-  --cover: #f4e9d3;
-}
-.paper-workbench .course-picker-card[data-spine-tone="4"] {
-  --cover: #f1e3df;
-}
-.paper-workbench .course-folio-body {
-  background: var(--cover);
-  border-left: 4px double #ffffffb0;
-}
 
-.paper-workbench .course-picker-card .course-picker-action {
-  border-top: 1px solid #18354f30;
+/* Study plan and course directory share the remaining width below the header. */
+.paper-workbench .today-heading {
+  align-items: center;
+}
+.paper-workbench .today-heading h1 {
+  font-size: clamp(24px, 2.5vw, 32px);
+}
+.paper-workbench .today-workspace.has-big-calendar {
+  grid-template-columns: minmax(0, 1fr) minmax(290px, 32%);
+  grid-template-areas: "agenda resume" "agenda courses";
+  grid-template-rows: auto 1fr;
+  gap: 20px;
+}
+.has-big-calendar .today-primary-col {
+  grid-area: resume;
+}
+.has-big-calendar .today-shelf-col {
+  grid-area: courses;
+}
+.paper-workbench .has-big-calendar .today-calendar-stage {
+  grid-area: agenda;
+}
+.paper-workbench .today-calendar.today-surface {
+  display: block;
+  background: #fff;
+  padding: 0;
+}
+.paper-workbench .today-calendar .calendar-summary {
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: white;
+  padding: 22px;
+}
+.paper-workbench .today-calendar .calendar-grid-panel {
+  padding: 20px;
+}
+.paper-workbench .today-calendar .calendar-summary-heading h3 {
+  font-size: 20px;
+}
+.paper-workbench .today-calendar .calendar-desktop-toggle {
+  display: inline-flex;
+  align-items: center;
+}
+.paper-workbench .today-calendar .calendar-month-heading button {
+  width: 36px;
+  height: 36px;
+}
+.paper-workbench .today-calendar .calendar-weekdays {
+  opacity: 1;
+  color: #536479;
+}
+.paper-workbench .today-calendar .calendar-week .calendar-day {
+  text-align: center;
+  align-items: stretch;
+  padding: 10px 2px;
+  min-height: 54px;
+}
+.paper-workbench
+  .today-calendar
+  .calendar-week
+  .calendar-day
+  > span:first-child {
+  font-size: 18px;
+  align-self: center;
+  font-weight: 600;
+}
+.paper-workbench .today-calendar .calendar-week .calendar-day.is-outside {
+  opacity: 1;
+}
+.paper-workbench .today-calendar .calendar-module-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  padding: 0;
+  background: transparent;
+  width: 100%;
+  border-radius: 0;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+}
+.paper-workbench .today-calendar .calendar-module-switch button {
+  padding: 0 4px;
+  border: 0;
+  border-radius: 0;
+  min-height: 44px;
+  background: none;
+  box-shadow: none;
+}
+.paper-workbench
+  .today-calendar
+  .calendar-module-switch
+  button[aria-pressed="true"] {
+  border-bottom: 2px solid var(--primary);
+  background: none;
+  box-shadow: none;
+  color: var(--primary);
+}
+.paper-workbench .today-workspace .today-surface,
+.paper-workbench .tasks-view .task-controls {
+  border: 1px solid #d9e0e8;
+  border-radius: 6px;
+  box-shadow: none;
+}
+.paper-workbench .today-primary-col .today-current-learning {
+  padding: 20px;
+  background: #edf2f9;
+  border-color: #d2ddeb;
+}
+.paper-workbench .today-current-learning .today-continuation {
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+.paper-workbench .today-shelf-list {
+  gap: 0;
+}
+.paper-workbench .today-shelf-book {
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  padding: 14px 4px;
+}
+.paper-workbench .today-shelf-book:hover {
+  background: var(--accent);
+  transform: none;
+}
+.paper-workbench .today-shelf-copy strong {
+  font: 600 15px/1.5 var(--font-atelier-sans);
+}
+.paper-workbench .tasks-view .task-controls {
+  padding-bottom: 0;
+}
+.paper-workbench .task-status-tabs button {
+  background: transparent;
+  border-radius: 0;
+}
+@media (max-width: 950px) {
+  .paper-workbench .today-workspace.has-big-calendar {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "resume" "agenda" "courses";
+    grid-template-rows: auto;
+  }
 }
 @media (max-width: 768px) {
   .paper-workbench .today-heading {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    padding: 16px;
-    gap: 12px;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 10px;
   }
-  .desk-campus {
-    width: clamp(90px, 25vw, 160px);
-  }
-  .paper-workbench .today-heading h1 {
-    font-size: clamp(20px, 5.5vw, 26px);
+  .paper-workbench .today-heading > div:first-child {
+    flex: 1 1 180px;
   }
   .paper-workbench .home-upload-actions {
-    grid-column: 1/-1;
+    width: auto;
   }
-  .paper-workbench .today-date-stamp {
-    font-size: 12px;
-  }
-  .paper-workbench .first-practice-guide-idle button {
-    min-height: 44px;
-  }
+  .paper-workbench .today-calendar .calendar-grid-panel,
+  .paper-workbench .today-calendar .calendar-summary,
   .paper-workbench .tasks-view .task-controls {
     padding: 12px;
   }
-}
-@media (max-width: 360px) {
-  .desk-campus {
-    display: none;
+  .paper-workbench
+    .today-calendar
+    .calendar-week
+    .calendar-day
+    > span:first-child {
+    font-size: 15px;
+  }
+  .paper-workbench .today-calendar .calendar-heading-title {
+    justify-content: space-between;
+    width: 100%;
+  }
+  .paper-workbench .today-calendar .calendar-heading-actions {
+    width: 100%;
+  }
+  .paper-workbench .today-calendar .calendar-heading-actions button {
+    flex: 1;
+    min-height: 44px;
+    justify-content: center;
+  }
+  .paper-workbench .first-practice-guide-idle button {
+    min-height: 44px;
   }
 }

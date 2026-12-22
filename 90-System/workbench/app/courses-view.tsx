@@ -385,16 +385,7 @@ export function CoursesView({
             />
           </>
         ) : (
-          <h2>
-            {data.courses.length ? (
-              <>
-                选择课程{" "}
-                <span className="course-total">{data.courses.length} 门</span>
-              </>
-            ) : (
-              "建一门课，开始整理资料"
-            )}
-          </h2>
+          <h2>{data.courses.length ? "课程目录" : "建一门课，开始整理资料"}</h2>
         )}
         <div className="course-toolbar-row">
           {canUseIntake(principal ?? null, "own:uploads:write") && (

@@ -263,8 +263,7 @@ export function TodayCalendar({
   const [followToday, setFollowToday] = useState(
     initialView?.followToday ?? !initialView?.selected,
   );
-  const [mobileMonth, setMobileMonth] = useState(false);
-  const [desktopWeek, setDesktopWeek] = useState(false);
+  const [monthView, setMonthView] = useState(false);
   const setSelected = (day: string, follow = false) => {
     setSelectedState(day);
     setFollowToday(follow);
@@ -715,18 +714,24 @@ export function TodayCalendar({
             <div className="calendar-month-heading">
               <button
                 type="button"
-                aria-label="上个月"
-                onClick={() => selectMonth(-1)}
+                aria-label={monthView ? "上个月" : "上一周"}
+                onClick={() =>
+                  monthView ? selectMonth(-1) : setSelected(shift(selected, -7))
+                }
               >
                 ‹
               </button>
-              <strong>
-                {month.slice(0, 4)} 年 {Number(month.slice(5, 7))} 月
+              <strong aria-live="polite">
+                {monthView
+                  ? `${month.slice(0, 4)} 年 ${Number(month.slice(5, 7))} 月`
+                  : `${week[0].slice(5).replace("-", "/")} – ${week[6].slice(5).replace("-", "/")}`}
               </strong>
               <button
                 type="button"
-                aria-label="下个月"
-                onClick={() => selectMonth(1)}
+                aria-label={monthView ? "下个月" : "下一周"}
+                onClick={() =>
+                  monthView ? selectMonth(1) : setSelected(shift(selected, 7))
+                }
               >
                 ›
               </button>
@@ -736,10 +741,10 @@ export function TodayCalendar({
             <button
               className="calendar-desktop-toggle"
               type="button"
-              aria-pressed={desktopWeek}
-              onClick={() => setDesktopWeek(!desktopWeek)}
+              aria-pressed={monthView}
+              onClick={() => setMonthView(!monthView)}
             >
-              {desktopWeek ? "显示整月" : "显示本周"}
+              {monthView ? "按周查看" : "显示整月"}
             </button>
             <button
               className="calendar-today-btn"
@@ -756,28 +761,18 @@ export function TodayCalendar({
           ))}
         </div>
         <div
-          className={`calendar-days calendar-month${mobileMonth ? " is-expanded" : ""}${desktopWeek ? " is-week-mode" : ""}`}
+          className={
+            monthView
+              ? "calendar-days calendar-month is-expanded"
+              : "calendar-days calendar-week is-week-mode"
+          }
         >
-          {renderDays(monthDays)}
+          {renderDays(monthView ? monthDays : week)}
         </div>
-        <div
-          className={`calendar-days calendar-week${mobileMonth ? " is-hidden" : ""}${desktopWeek ? " is-week-mode" : ""}`}
-        >
-          {renderDays(week)}
-        </div>
-        <button
-          className="calendar-expand"
-          type="button"
-          aria-expanded={mobileMonth}
-          onClick={() => setMobileMonth(!mobileMonth)}
-        >
-          {mobileMonth ? "收起月历" : "展开月历"}
-        </button>
       </div>
       <div className="calendar-summary">
         <div className="calendar-summary-heading">
-          <p>日期安排</p>
-          <h3>{selected === today ? "今天" : selected}</h3>
+          <h3>{selected === today ? "今日安排" : selected}</h3>
           {(dated.length > 0 || carried.length > 0) && (
             <p className="calendar-summary-overview">
               {carried.length > 0 ? `${carried.length} 项逾期 · ` : ""}
@@ -816,7 +811,7 @@ export function TodayCalendar({
           aria-label="任务详情"
           hidden={module !== "tasks"}
         >
-          <h4>任务</h4>
+          <h4 className="sr-only">任务</h4>
           {selected < today && (
             <p className="calendar-note">
               历史状态可能不完整；仅显示当前未完成任务。

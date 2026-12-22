@@ -1,8 +1,8 @@
 "use client";
 import { DisclosureSummary } from "./disclosure-summary";
 
-import { useEffect, useRef } from "react";
-import { ArrowUpRight, BookOpen, Check } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowRight, BookOpen, Search } from "lucide-react";
 import "./course-picker.css";
 
 type CourseOption = {
@@ -11,14 +11,6 @@ type CourseOption = {
   code?: string;
   semester?: string;
 };
-
-function spineToneFor(id: string): string {
-  let hash = 0;
-  for (let i = 0; i < id.length; i++) {
-    hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
-  }
-  return String(hash % 5);
-}
 
 function formatSemesterLabel(semester?: string): string {
   const value = semester?.trim();
@@ -57,46 +49,72 @@ export function CoursePicker({
     };
   }, []);
   const selected = courses.find((course) => course.id === selectedId);
+  const [query, setQuery] = useState("");
+  const [term, setTerm] = useState("");
+  const semesters = [
+    ...new Set(
+      courses.map((c) => formatSemesterLabel(c.semester)).filter(Boolean),
+    ),
+  ];
+  const semester = semesters.includes(term) ? term : "";
+  const keyword = query.trim().toLowerCase();
+  const results = courses.filter(
+    (c) =>
+      (!semester || formatSemesterLabel(c.semester) === semester) &&
+      [c.name, c.code].some((value) => value?.toLowerCase().includes(keyword)),
+  );
   const cards = (
-    <div
-      className="course-grid course-picker-grid"
-      role="group"
-      aria-label="选择课程"
-    >
-      {courses.map((course) => {
-        const active = course.id === selectedId;
-        const code = course.code?.trim();
-        const semesterLabel = formatSemesterLabel(course.semester);
-        return (
-          <button
-            type="button"
-            key={course.id}
-            data-course-id={course.id}
-            data-spine-tone={spineToneFor(course.id)}
-            className="course-card course-picker-card"
-            aria-pressed={active}
-            onClick={() => {
-              if ((active || onSelect(course.id)) && disclosure.current)
-                disclosure.current.open = false;
-            }}
-          >
-            <span className="course-folio-spine" aria-hidden="true" />
-            <span className="course-folio-body">
-              <span className="course-picker-card-top">
-                <span className="course-picker-icon" aria-hidden="true">
-                  <BookOpen size={19} strokeWidth={1.7} />
-                </span>
-                {code &&
-                  code.toLowerCase() !== course.name.trim().toLowerCase() && (
-                    <span className="course-picker-code">{code}</span>
-                  )}
-                {active && (
-                  <span className="course-picker-selected">
-                    <Check size={14} aria-hidden="true" />
-                    当前课程
-                  </span>
-                )}
-              </span>
+    <div className="course-directory">
+      {courses.length > 0 && (
+        <div className="directory-search">
+          <label>
+            <Search size={16} aria-hidden="true" />
+            <input
+              type="search"
+              aria-label="搜索课程"
+              placeholder="搜索课程名称或代码"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </label>
+          {semesters.length > 0 && (
+            <select
+              aria-label="学期筛选"
+              value={semester}
+              onChange={(e) => setTerm(e.target.value)}
+            >
+              <option value="">全部学期</option>
+              {semesters.map((value) => (
+                <option key={value}>{value}</option>
+              ))}
+            </select>
+          )}
+          <span role="status">{results.length} 门课程</span>
+        </div>
+      )}
+      {results.length ? (
+        <div className="course-picker-grid" role="group" aria-label="选择课程">
+          <div className="directory-head" aria-hidden="true">
+            <span>课程名称</span>
+            <span>课程代码</span>
+            <span>学期</span>
+            <span>资料</span>
+          </div>
+          {results.map((course) => (
+            <button
+              key={course.id}
+              type="button"
+              data-course-id={course.id}
+              className="course-picker-card"
+              aria-pressed={course.id === selectedId}
+              onClick={() => {
+                if (
+                  (course.id === selectedId || onSelect(course.id)) &&
+                  disclosure.current
+                )
+                  disclosure.current.open = false;
+              }}
+            >
               <span
                 className="course-picker-card-title"
                 role="heading"
@@ -104,17 +122,31 @@ export function CoursePicker({
               >
                 {course.name}
               </span>
-              {semesterLabel && (
-                <span className="course-picker-semester">{semesterLabel}</span>
-              )}
-              <span className="course-picker-action">
-                {active ? "正在浏览" : "翻开课程资料"}
-                <ArrowUpRight size={16} aria-hidden="true" />
+              <span className="course-picker-code">
+                {course.code?.trim() || "—"}
               </span>
-            </span>
+              <span>{formatSemesterLabel(course.semester) || "未设学期"}</span>
+              <span className="course-picker-action">
+                {course.id === selectedId ? "当前课程" : "查看资料"}
+                <ArrowRight size={15} aria-hidden="true" />
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : courses.length > 0 ? (
+        <div className="directory-empty">
+          没有符合条件的课程。
+          <button
+            type="button"
+            onClick={() => {
+              setQuery("");
+              setTerm("");
+            }}
+          >
+            清除筛选
           </button>
-        );
-      })}
+        </div>
+      ) : null}
     </div>
   );
   return selected ? (

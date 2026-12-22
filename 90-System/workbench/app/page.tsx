@@ -31,7 +31,6 @@ import { ControlIcon } from "../components/control-icon";
 import {
   BookOpen,
   CalendarDays,
-  ListChecks,
   Brain,
   KeyRound,
   Link2,
@@ -133,7 +132,6 @@ import "./practice-workspace.css";
 import "./today-workspace.css";
 import "./paper-workbench.css";
 import "./warm-study-atelier.css";
-import { campusPrint } from "../lib/campus";
 function LazyViewFallback() {
   return (
     <div
@@ -2720,13 +2718,13 @@ function WorkbenchContent() {
                 >
                   <WorkbenchBrand />
                 </button>
-                <div className="studio-nav-links" role="list">
+                <div className="studio-nav-links">
                   {[
-                    { id: "today", label: "今天", icon: CalendarDays },
-                    { id: "courses", label: "课程与资料", icon: BookOpen },
-                    { id: "tasks", label: "任务中心", icon: ListChecks },
-                    { id: "practice", label: "回忆练习", icon: Brain },
-                    { id: "history", label: "练习记录", icon: History },
+                    { id: "today", label: "今天" },
+                    { id: "courses", label: "课程与资料" },
+                    { id: "tasks", label: "任务中心" },
+                    { id: "practice", label: "回忆练习" },
+                    { id: "history", label: "练习记录" },
                   ].map((item) => {
                     const isPracticeLocked =
                       isAccountPreview &&
@@ -2747,7 +2745,6 @@ function WorkbenchContent() {
                           className="studio-nav-tab is-locked"
                           title="正在连接学习服务…"
                         >
-                          <item.icon aria-hidden="true" size={16} />{" "}
                           {item.label}
                         </button>
                       );
@@ -2766,7 +2763,7 @@ function WorkbenchContent() {
                           )
                         }
                       >
-                        <item.icon aria-hidden="true" size={16} /> {item.label}
+                        {item.label}
                       </button>
                     );
                   })}
@@ -3033,76 +3030,67 @@ function WorkbenchContent() {
                       </Button>
                     )}
                     {view === "today" && (
-                      <>
-                        <div
-                          className="desk-campus"
-                          aria-hidden="true"
-                          dangerouslySetInnerHTML={{ __html: campusPrint }}
-                        />
-                        <div className="home-upload-actions">
-                          <span
-                            className="calendar-check-indicator"
-                            role="status"
-                            title={
-                              calendarChecking
-                                ? "正在核对上次读取的日历与复习安排"
-                                : undefined
-                            }
-                            aria-label={
-                              calendarChecking
-                                ? "正在核对上次读取的日历与复习安排"
-                                : undefined
-                            }
-                          >
-                            {calendarChecking && (
-                              <svg
-                                viewBox="0 0 32 32"
-                                aria-hidden="true"
-                                focusable="false"
-                              >
-                                <rect
-                                  className="calendar-check-shape"
-                                  x="3"
-                                  y="3"
-                                  width="10"
-                                  height="10"
-                                  rx="2"
-                                />
-                                <circle
-                                  className="calendar-check-shape"
-                                  cx="23"
-                                  cy="8"
-                                  r="5"
-                                />
-                                <path
-                                  className="calendar-check-shape"
-                                  d="M8 18 14 28H2Z"
-                                />
-                                <rect
-                                  className="calendar-check-shape"
-                                  x="18"
-                                  y="18"
-                                  width="10"
-                                  height="10"
-                                  rx="1"
-                                  transform="rotate(45 23 23)"
-                                />
-                              </svg>
-                            )}
-                          </span>
-                          <Button
-                            className="home-upload-button"
-                            aria-haspopup="dialog"
-                            aria-label="上传资料"
-                            title="上传资料"
-                            onClick={() =>
-                              setUploadChooserScope(uploadScopeKey)
-                            }
-                          >
-                            <Upload aria-hidden="true" /> 上传
-                          </Button>
-                        </div>
-                      </>
+                      <div className="home-upload-actions">
+                        <span
+                          className="calendar-check-indicator"
+                          role="status"
+                          title={
+                            calendarChecking
+                              ? "正在核对上次读取的日历与复习安排"
+                              : undefined
+                          }
+                          aria-label={
+                            calendarChecking
+                              ? "正在核对上次读取的日历与复习安排"
+                              : undefined
+                          }
+                        >
+                          {calendarChecking && (
+                            <svg
+                              viewBox="0 0 32 32"
+                              aria-hidden="true"
+                              focusable="false"
+                            >
+                              <rect
+                                className="calendar-check-shape"
+                                x="3"
+                                y="3"
+                                width="10"
+                                height="10"
+                                rx="2"
+                              />
+                              <circle
+                                className="calendar-check-shape"
+                                cx="23"
+                                cy="8"
+                                r="5"
+                              />
+                              <path
+                                className="calendar-check-shape"
+                                d="M8 18 14 28H2Z"
+                              />
+                              <rect
+                                className="calendar-check-shape"
+                                x="18"
+                                y="18"
+                                width="10"
+                                height="10"
+                                rx="1"
+                                transform="rotate(45 23 23)"
+                              />
+                            </svg>
+                          )}
+                        </span>
+                        <Button
+                          className="home-upload-button"
+                          aria-haspopup="dialog"
+                          aria-label="上传资料"
+                          title="上传资料"
+                          onClick={() => setUploadChooserScope(uploadScopeKey)}
+                        >
+                          <Upload aria-hidden="true" /> 上传资料
+                        </Button>
+                      </div>
                     )}
                   </div>
                   {view === "today" && (

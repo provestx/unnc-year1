@@ -25,14 +25,6 @@ export type AccountTodayProps = {
   calendar?: ReactNode;
 };
 
-function shelfToneFor(id: string): string {
-  let hash = 0;
-  for (let i = 0; i < id.length; i++) {
-    hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
-  }
-  return String(hash % 5);
-}
-
 function formatShelfSemester(semester?: string): string {
   const value = semester?.trim();
   if (!value) return "";
@@ -143,7 +135,6 @@ export function AccountToday({
           )}
         </div>
       )}
-      {calendar && <div className="today-calendar-stage">{calendar}</div>}
       <div className="today-primary-col">
         {!calendar && (
           <section
@@ -281,24 +272,24 @@ export function AccountToday({
           aria-label="本次学习"
         >
           <div className="today-card-header">
-            <h2>本次学习</h2>
-            <span className="today-card-note">接着上次的进度继续</span>
+            <h2>继续学习</h2>
           </div>
           {continuation || (
             <div className="today-continuation">
               <p role="status">正在连接学习服务…</p>
               <p className="today-continuation-hint">
-                你可以先从上方查看待办安排，或从右侧书架直接翻开课程讲义。
+                你可以先从上方查看待办安排，或从课程目录打开讲义。
               </p>
             </div>
           )}
         </section>
       </div>
-      <aside className="today-shelf-col" aria-label="我的课程书架">
+      {calendar && <div className="today-calendar-stage">{calendar}</div>}
+      <aside className="today-shelf-col" aria-label="我的课程目录">
         <section className="today-surface today-bookshelf">
           <header className="today-section-heading">
             <div>
-              <h2>课程书架</h2>
+              <h2>课程目录</h2>
               <p>
                 {data.courses.length
                   ? `共 ${data.courses.length} 门在修课程`
@@ -325,12 +316,10 @@ export function AccountToday({
                     <button
                       type="button"
                       className="today-shelf-book"
-                      data-spine-tone={shelfToneFor(course.id)}
                       onClick={() =>
                         onCourse ? onCourse(course.id) : onCourses?.()
                       }
                     >
-                      <span className="today-shelf-spine" aria-hidden="true" />
                       <span className="today-shelf-copy">
                         <strong>{course.name}</strong>
                         <span>
