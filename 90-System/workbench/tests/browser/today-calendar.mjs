@@ -75,8 +75,8 @@ try {
   const tomorrow = date.toISOString().slice(0, 10);
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
-    if (width < 700 && !(await page.locator(".calendar-month").isVisible()))
-      await calendar.getByRole("button", { name: "展开月历" }).click();
+    if (!(await page.locator(".calendar-month").isVisible()))
+      await calendar.getByRole("button", { name: /展开月历|显示整月/ }).click();
     const tomorrowButton = calendar
       .locator(".calendar-month")
       .getByRole("button", { name: new RegExp("^" + tomorrow) });
@@ -254,18 +254,25 @@ try {
   await page.goto(fixture.url + "/");
   await calendar.waitFor();
   await calendar.getByRole("button", { name: "复习", exact: true }).click();
-  const undatedReview = calendar.getByRole("region", {
-    name: "无截止复习任务",
-  });
+  const undatedReview = calendar.getByRole("region", { name: "复习与复测" });
+  async function showUndated() {
+    const toggle = undatedReview.locator(".ledger-toggle");
+    await toggle.waitFor();
+    if ((await toggle.getAttribute("aria-expanded")) === "false")
+      await toggle.click();
+    await undatedReview.getByRole("button", { name: /未定日/ }).click();
+  }
+  await showUndated();
   await undatedReview
     .locator(`[data-task-open="${receipt.task.id}"]`)
     .waitFor();
   await undatedReview.locator(`[data-task-open="${receipt.task.id}"]`).click();
   await page.getByRole("button", { name: "开始复习", exact: true }).click();
-  await page.getByRole("region", { name: "回忆练习作答页" }).waitFor();
+  await page.getByRole("region", { name: "到期复测作答页" }).waitFor();
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.getByRole("link", { name: "今天", exact: true }).first().click();
   await calendar.waitFor();
+  await showUndated();
   await undatedReview
     .locator(`[data-task-open="${receipt.task.id}"]`)
     .waitFor();
@@ -324,8 +331,11 @@ try {
     afterConflict.tasks.find((task) => task.id === receipt.task.id).due,
     today,
   );
-  await calendar
-    .getByRole("region", { name: "复习详情" })
+  await undatedReview
+    .locator(".revision-periods")
+    .getByRole("button", { name: /今天/ })
+    .click();
+  await undatedReview
     .locator(`[data-task-open="${receipt.task.id}"]`)
     .waitFor();
 
@@ -405,8 +415,7 @@ try {
   await trigger.click();
   assert.equal((await triggerSaved).status(), 200);
   await calendar.getByRole("button", { name: "复习", exact: true }).click();
-  await calendar
-    .getByRole("region", { name: "复习详情" })
+  await undatedReview
     .locator(`[data-task-open="${receipt.task.id}"]`)
     .waitFor({ state: "detached" });
   if (terminalState) {
@@ -520,7 +529,7 @@ try {
       .locator(".calendar-month")
       .getByRole("button", { name: new RegExp("^" + movedDay) });
     if (!(await calendar.locator(".calendar-month").isVisible()))
-      await calendar.getByRole("button", { name: "展开月历" }).click();
+      await calendar.getByRole("button", { name: /展开月历|显示整月/ }).click();
     if (!(await movedButton.count()))
       await calendar.getByRole("button", { name: "下个月" }).click();
     await movedButton.click();
@@ -532,7 +541,7 @@ try {
     });
     await taskStart.waitFor();
     await taskStart.click();
-    const retryPractice = page.getByRole("region", { name: "回忆练习作答页" });
+    const retryPractice = page.getByRole("region", { name: "到期复测作答页" });
     await retryPractice.waitFor();
     const autoComplete = page.waitForResponse(
       (response) =>
