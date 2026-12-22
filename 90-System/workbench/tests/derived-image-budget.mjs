@@ -2415,12 +2415,15 @@ test("a full account stops the scan once and does not resend a reported batch", 
     LIMIT - jpeg.length + 1,
     "6".repeat(64),
   );
-  const filler = manifest(ALICE, fillerId, "failed", LIVE, [fillerImage]);
+  // This runner uses the current clock. Keep both fixtures live for the
+  // same retention window as the upload instead of a fixed historical date.
+  const liveUntil = record.status.retentionUntil;
+  const filler = manifest(ALICE, fillerId, "failed", liveUntil, [fillerImage]);
   await insertIntake(f, filler);
   await insertArtifact(f, fillerImage, filler, "temporary");
   const quotedId = crypto.randomUUID();
   const quotedImage = image(ALICE, quotedId, 1, 2000, "7".repeat(64));
-  const quoted = manifest(ALICE, quotedId, "awaiting_confirmation", LIVE, [
+  const quoted = manifest(ALICE, quotedId, "awaiting_confirmation", liveUntil, [
     quotedImage,
   ]);
   const quotedOperation = crypto.randomUUID();

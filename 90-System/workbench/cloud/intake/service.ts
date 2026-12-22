@@ -3653,11 +3653,19 @@ export class IntakeService implements IntakePort {
       // If every page was committed before a lost completion receipt, replay
       // the last window and require the renderer's final receipt again.
       // Only the automatic batch renderer checkpoints each page as it arrives.
-      // Keep the smaller manual and fallback windows and the existing timeout.
+      // Amortize browser startup and repeated PDF range reads only when the
+      // automatic lease has room for a full render timeout plus final writes.
+      // A lost final receipt always rechecks at most the old eight-page tail.
+      const leaseUntil = Date.parse(started.autoProcess?.lease?.until ?? "");
+      const widerWindow =
+        prep.compactOcr &&
+        offset < count &&
+        this.timeoutMs === INTAKE_PARSE_TIMEOUT_MS &&
+        leaseUntil - this.now().getTime() >= this.timeoutMs + 30_000;
       const windowSize = !rangeRenderer
         ? 32
         : checks.length && rangeRenderer.renderPages
-          ? 8
+          ? widerWindow ? 16 : 8
           : 2;
       const first =
         offset === count

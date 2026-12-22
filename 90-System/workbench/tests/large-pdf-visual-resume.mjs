@@ -171,6 +171,7 @@ async function seedCollectingScan(
     autoState = "queued",
     errorCode = null,
     totalPages = 3,
+    compactOcr = false,
   } = {},
 ) {
   const uploaded = await f.upload();
@@ -211,6 +212,7 @@ async function seedCollectingScan(
   };
   record.workDeadline = null;
   record.largePdfPreparation = {
+    ...(compactOcr ? { compactOcr: true } : {}),
     version: 1,
     originalSha256: sha,
     originalVersion: "fixture-v1",
@@ -475,6 +477,45 @@ test("failed collecting stalls still accumulate until automatic work stops", asy
     ),
     false,
   );
+});
+
+test("104 compact pages complete in seven sessions with no repeats", async (t) => {
+  const f = await setup(t);
+  const { uploaded, service } = await seedCollectingScan(f, {
+    totalPages: 104,
+    compactOcr: true,
+  });
+  for (let round = 0; round < 7 && f.pagesRendered.length < 104; round++)
+    await f.api.runAutomaticUploads(f.repository, service, false);
+  const saved = await f.repository.load(uploaded.intakeId);
+  assert.equal(saved.largePdfPreparation.images.length, 104);
+  assert.equal(saved.largePdfPreparation.state, "ready");
+  assert.equal(f.control.browserSessions, 7);
+  assert.deepEqual(f.pagesRendered, Array.from({ length: 104 }, (_, i) => i + 1));
+  assert.equal(f.control.fullReads, 0);
+});
+
+test("compact OCR amortizes browser startup while checkpointing each page across a partial window", async (t) => {
+  const f = await setup(t);
+  const { uploaded, service } = await seedCollectingScan(f, {
+    totalPages: 104,
+    compactOcr: true,
+  });
+  const windows = [];
+  const render = f.defaultRenderer.renderPages.bind(f.defaultRenderer);
+  f.defaultRenderer.renderPages = async (reader, pages, signal, save, compact) => {
+    assert.equal(compact, true);
+    windows.push(pages);
+    return render(reader, pages, signal, save);
+  };
+  f.control.rejectPage = 14;
+  await f.api.runAutomaticUploads(f.repository, service, false);
+  const stopped = await f.repository.load(uploaded.intakeId);
+  assert.deepEqual(windows, [Array.from({ length: 16 }, (_, i) => i + 1)]);
+  assert.equal(stopped.largePdfPreparation.images.length, 13);
+  assert.equal(stopped.largePdfPreparation.compactOcr, true);
+  assert.equal(stopped.status.state, "failed");
+  assert.equal(f.control.fullReads, 0);
 });
 
 test("104 parsed pages save visual windows in bounded sessions and stay failed after a stop", async (t) => {
