@@ -2691,25 +2691,14 @@ function WorkbenchContent() {
             </SidebarFooter>
           </Sidebar>
           <SidebarInset>
-            <header className="workbench-mobile-bar">
-              <SidebarTrigger
-                className="workbench-nav-toggle"
-                aria-label="打开导航"
-              />
-              <span className="workbench-mobile-title">
-                {view === "practice"
-                  ? practiceMode === "drill"
-                    ? "精细追问"
-                    : "回忆练习"
-                  : view === "report"
-                    ? "批改报告"
-                    : [...nav, ...secondaryPages, adminPage].find(
-                        (item) => item.id === view,
-                      )?.label || "UNNCStudy"}
-              </span>
-            </header>
             <nav className="studio-topbar" aria-label="书桌主导航">
               <div className="studio-topbar-inner">
+                <div className="workbench-mobile-bar">
+                  <SidebarTrigger
+                    className="workbench-nav-toggle"
+                    aria-label="打开导航"
+                  />
+                </div>
                 <button
                   type="button"
                   className="studio-brand-trigger"
@@ -2720,11 +2709,11 @@ function WorkbenchContent() {
                 </button>
                 <div className="studio-nav-links">
                   {[
-                    { id: "today", label: "今天" },
-                    { id: "courses", label: "课程与资料" },
-                    { id: "tasks", label: "任务中心" },
-                    { id: "practice", label: "回忆练习" },
-                    { id: "history", label: "练习记录" },
+                    { id: "today", label: "今天", short: "今天" },
+                    { id: "courses", label: "课程与资料", short: "课程" },
+                    { id: "tasks", label: "任务中心", short: "任务" },
+                    { id: "practice", label: "回忆练习", short: "练习" },
+                    { id: "history", label: "练习记录", short: "记录" },
                   ].map((item) => {
                     const isPracticeLocked =
                       isAccountPreview &&
@@ -2736,22 +2725,30 @@ function WorkbenchContent() {
                         : item.id === "history"
                           ? ["history", "report"].includes(view)
                           : view === item.id;
+                    const caption = (
+                      <>
+                        <span className="studio-nav-full">{item.label}</span>
+                        <span className="studio-nav-short">{item.short}</span>
+                      </>
+                    );
                     if (isPracticeLocked) {
                       return (
                         <button
                           key={item.id}
+                          aria-label={item.label}
                           type="button"
                           disabled
                           className="studio-nav-tab is-locked"
                           title="正在连接学习服务…"
                         >
-                          {item.label}
+                          {caption}
                         </button>
                       );
                     }
                     return (
                       <button
                         key={item.id}
+                        aria-label={item.label}
                         type="button"
                         className={`studio-nav-tab${active ? " is-active" : ""}`}
                         aria-current={active ? "page" : undefined}
@@ -2763,7 +2760,7 @@ function WorkbenchContent() {
                           )
                         }
                       >
-                        {item.label}
+                        {caption}
                       </button>
                     );
                   })}

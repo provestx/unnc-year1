@@ -1,12 +1,4 @@
-/* ==========================================================================
-   UNNCStudy — Warm Study Atelier (温润书桌手帐风)
-   Philosophy: Hobonichi Techo × Kinfolk Academic Press × Things 3
-   - Warm cotton paper canvas (#FAF6F0) + Aged linen rail (#F2EBE0)
-   - Cream ivory tactile paper sheets (#FFFDF9) with warm paper hairlines
-   - Literary serif display headings for human warmth & editorial soul
-   - Bookmark Terracotta (#B85032) & Campus Forest (#245241) human accents
-   - Zero AI-template gradients, zero clinical hospital white, zero glass blur
-   ========================================================================== */
+/* UNNCStudy shared workspace and navigation */
 
 :root,
 .paper-workbench,
@@ -18,7 +10,7 @@
   --atelier-ink: #1a2230;
   --atelier-ink-soft: #384457;
   --atelier-muted: #5b687c;
-  --atelier-subtle: #828ea0;
+  --atelier-subtle: #596a80;
   --atelier-rule: #dde2ea;
   --atelier-rule-strong: #c8d1de;
   --atelier-terracotta: #254e7e;
@@ -106,7 +98,7 @@ body {
   min-height: 100svh;
   --studio-chrome: 0px;
 }
-@media (min-width: 769px) {
+@media (min-width: 768px) {
   .paper-workbench {
     /* Sticky studio bar height, so fixed material details start below it. */
     --studio-chrome: 64px;
@@ -118,7 +110,7 @@ body {
 }
 
 /* On desktop, retire the permanent left admin sidebar in favor of the Top Study Studio Bar */
-@media (min-width: 769px) {
+@media (min-width: 768px) {
   .paper-workbench [data-slot="sidebar"],
   .paper-workbench [data-slot="sidebar-gap"],
   .paper-workbench [data-slot="sidebar-container"] {
@@ -306,12 +298,6 @@ body {
     font-size: 13px;
   }
 }
-@media (max-width: 768px) {
-  .paper-workbench .studio-topbar {
-    display: none !important;
-  }
-}
-
 .paper-workbench .workspace,
 .paper-workbench .paper-content {
   width: min(1240px, 100%);
@@ -581,37 +567,50 @@ body {
   color: var(--atelier-muted);
 }
 
-/* Mobile-only Topbar */
-.paper-workbench .workbench-mobile-bar {
+.paper-workbench .workbench-mobile-bar,
+.studio-nav-short {
   display: none;
 }
-
-@media (max-width: 768px) {
+@media (max-width: 767px) {
+  .paper-workbench .studio-brand-trigger,
+  .paper-workbench .studio-topbar-actions,
+  .studio-nav-full {
+    display: none;
+  }
+  .paper-workbench .studio-topbar-inner {
+    padding: 4px max(6px, env(safe-area-inset-right)) 4px
+      max(6px, env(safe-area-inset-left));
+    gap: 4px;
+  }
   .paper-workbench .workbench-mobile-bar {
     display: flex;
-    align-items: center;
-    gap: 12px;
-    position: sticky;
-    top: 0;
-    z-index: 30;
-    height: 54px;
-    padding: 0 16px;
-    background: #18354f;
-    border-bottom: 1px solid var(--atelier-rule);
+    position: static;
+    height: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
     backdrop-filter: none;
   }
-
   .paper-workbench .workbench-mobile-bar .workbench-nav-toggle {
-    color: #fffdf5;
+    color: white;
+    background: transparent;
   }
   .paper-workbench .workbench-mobile-bar .workbench-nav-toggle:hover {
     background: #31536d;
   }
-  .paper-workbench .workbench-mobile-bar .workbench-mobile-title {
-    font-family: var(--font-editorial-serif);
-    font-size: 17px;
-    font-weight: 700;
-    color: #fffdf5;
+  .paper-workbench .studio-nav-links {
+    flex: 1;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 0;
+  }
+  .paper-workbench .studio-nav-tab {
+    justify-content: center;
+    font-size: 15px;
+    padding: 0;
+  }
+  .studio-nav-short {
+    display: inline;
   }
 }
 
@@ -2245,4 +2244,82 @@ body {
 .paper-workbench :is(.today-workspace, .task-status-tabs) button:disabled {
   opacity: 0.6;
   cursor: not-allowed;
+}
+
+@media (max-width: 767px) {
+  .paper-workbench .today-heading > div:first-child {
+    flex: 1 1 120px;
+    min-width: 0;
+  }
+  .paper-workbench .today-heading h1[data-today-greeting] {
+    font-size: 20px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+  .paper-workbench .home-upload-actions .home-upload-button {
+    padding-inline: 12px;
+  }
+  .paper-workbench .today-primary-col .today-current-learning {
+    padding: 14px;
+  }
+  .paper-workbench
+    .today-current-learning:has([data-learning-state="empty"])
+    .today-card-header {
+    display: none;
+  }
+  .paper-workbench
+    .today-current-learning
+    .today-continuation[data-learning-state="empty"] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .paper-workbench
+    .today-continuation[data-learning-state="empty"]
+    :is(.today-material-title, p[role="status"], .today-continuation-actions) {
+    margin: 0;
+    grid-column: 1;
+  }
+  .paper-workbench
+    .today-continuation[data-learning-state="empty"]
+    .today-material-title {
+    font-size: 19px;
+  }
+  .paper-workbench .today-continuation-actions .today-start-action {
+    width: 100%;
+    max-width: none;
+    min-height: 44px;
+    white-space: nowrap;
+  }
+  .paper-workbench
+    .stage2-workspace[data-practice-root="true"]
+    .practice-root-entry:has(.practice-preferred-source) {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    padding: 14px;
+    box-shadow: none;
+    border-radius: 6px;
+  }
+  .paper-workbench .practice-root-entry .practice-preferred-source {
+    order: -1;
+    padding: 14px;
+    gap: 6px;
+    border-radius: 4px;
+    margin: 0;
+    background: var(--atelier-tint);
+    color: var(--atelier-ink);
+  }
+  .paper-workbench .practice-preferred-source > svg {
+    display: none;
+  }
+  .paper-workbench .practice-preferred-source button {
+    width: 100%;
+    min-height: 44px;
+  }
+  .paper-workbench
+    :is(.task-toolbar, .directory-search, .practice-root-entry)
+    :is(input, select) {
+    font-size: 16px;
+  }
 }
