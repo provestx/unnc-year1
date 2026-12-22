@@ -1287,16 +1287,28 @@ export function TasksView({
               ["missing", "unmapped"].includes(t.courseMapping || ""),
             ))) && (
           <p className="empty-line">
-            {showArchived
-              ? "没有匹配的已归档任务。"
-              : (course || filter) &&
-                  data.tasks.some((t) =>
-                    ["missing", "unmapped"].includes(t.courseMapping || ""),
-                  )
-                ? "部分任务尚未关联课程，可在全部任务中查看并编辑课程关联。"
-                : accountPreview && !data.tasks.length
-                  ? "此账号还没有任务。任务新增与修改暂未开放。"
-                  : "没有匹配任务。可调整课程、完成状态或搜索条件。"}
+            {canWrite &&
+            !data.tasks.length &&
+            !showArchived &&
+            !error &&
+            !busy ? (
+              <>
+                <CalendarDays aria-hidden="true" size={28} />
+                <strong>还没有任务</strong>
+                从上方「新增任务」开始，安排一次复习或记录作业截止日期。
+              </>
+            ) : showArchived ? (
+              "没有匹配的已归档任务。"
+            ) : (course || filter) &&
+              data.tasks.some((t) =>
+                ["missing", "unmapped"].includes(t.courseMapping || ""),
+              ) ? (
+              "部分任务尚未关联课程，可在全部任务中查看并编辑课程关联。"
+            ) : accountPreview && !data.tasks.length ? (
+              "此账号还没有任务。任务新增与修改暂未开放。"
+            ) : (
+              "没有匹配任务。可调整课程、完成状态或搜索条件。"
+            )}
           </p>
         )}
       {!compact && !accountPreview && (

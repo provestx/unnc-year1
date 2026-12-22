@@ -186,4 +186,17 @@ footer a:hover { color: var(--foreground); text-decoration: underline; }
   .site-header { padding: 14px 16px; }
   main { margin-top: 24px; padding: 22px 20px; }
 }
+
+.campus-welcome {display:none}
+body:has(.campus-welcome){background:#f8f7f1}
+.site-header a::before{border-radius:50%}
+@media(min-width:900px){
+  body:has(.campus-welcome){display:grid;grid-template-columns:minmax(0,580px) minmax(385px,440px);grid-template-rows:auto 1fr;justify-content:center;column-gap:6vw;padding:0 5vw}
+  .campus-welcome ~ main{width:100%;align-self:center;margin:40px 0;padding:38px}
+  body:has(.campus-welcome) .site-header{grid-column:1/-1;background:transparent;padding:20px 0}
+  .campus-welcome{display:block;align-self:center;text-align:center;color:var(--primary);padding-block:30px}
+  .campus-welcome strong{font:700 clamp(44px,5vw,68px)/1.25 var(--serif);letter-spacing:-.045em}
+  .campus-welcome p{letter-spacing:.15em;margin:12px 0 28px}
+  .campus-welcome svg{display:block;width:100%;height:auto}
+}
 `;
