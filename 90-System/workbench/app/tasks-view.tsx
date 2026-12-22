@@ -1065,9 +1065,6 @@ export function TasksView({
               <Archive className="size-4" aria-hidden="true" />
               {showArchived ? "返回任务" : `已归档（${archivedCount}）`}
             </Button>
-            {showArchived && (
-              <span>已归档任务可恢复，课件与练习记录保留。</span>
-            )}
           </div>
         </div>
         <p
@@ -1266,6 +1263,11 @@ export function TasksView({
         </div>
       )}
       {mode !== "board" && filterTools}
+      {showArchived && (
+        <p className="task-archive-note">
+          已归档任务可恢复，课件与练习记录保留。
+        </p>
+      )}
       {mode === "list" || mode === "board" ? (
         <>
           {location.tshow === "done" && mode === "list" ? (
@@ -1293,7 +1295,7 @@ export function TasksView({
                       <small>{group.hint}</small>
                     </div>
                     <div className="task-center-list">{items.map(card)}</div>
-                    {!items.length && (
+                    {mainTasks.length > 0 && !items.length && (
                       <p className="task-group-empty">
                         {total ? "任务在其他页" : "暂无任务"}
                       </p>

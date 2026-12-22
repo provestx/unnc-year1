@@ -1293,9 +1293,6 @@
   #workbench-main .tasks-view[data-view="board"] .task-filter-status {
     flex: 0 0 106px;
   }
-  #workbench-main .tasks-view[data-view="board"] .task-trash-toolbar {
-    max-width: 128px;
-  }
 }
 @media (max-width: 768px) {
   #workbench-main .task-board .task-card-actions button {
@@ -1314,5 +1311,24 @@
   }
   #workbench-main .task-board {
     margin-top: 0;
+  }
+}
+
+#workbench-main .tasks-view .task-archive-note {
+  margin: 4px 0 8px;
+  color: #526571;
+  font-size: 13px;
+}
+@media (max-width: 360px) {
+  #workbench-main .task-board .task-card-actions button {
+    padding-inline: 4px;
+    font-size: 12px;
+  }
+  #workbench-main
+    .task-board
+    .task-card-actions
+    button:not(.action-control)
+    svg {
+    display: none;
   }
 }
