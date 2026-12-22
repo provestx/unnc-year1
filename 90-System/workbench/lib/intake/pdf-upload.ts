@@ -1,6 +1,6 @@
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { IntakeClientError } from "./client";
-import { PdfDocumentParser, type PdfJsAdapter } from "./parsing";
+import type { PdfJsAdapter } from "./parsing";
 import { IntakeError } from "./errors";
 import { MAX_NEW_UPLOAD_BYTES } from "./upload-limits";
 import {
@@ -41,9 +41,7 @@ export function selectPreparedPdfImages(
         jpeg?.type === "image/jpeg" && jpeg.size > 0 ? png.size - jpeg.size : 0,
     }))
     .filter((item) => item.saving > 0)
-    .sort((a, b) =>
-      archivedPage ? a.index - b.index : b.saving - a.saving,
-    );
+    .sort((a, b) => (archivedPage ? a.index - b.index : b.saving - a.saving));
   for (const item of alternatives) {
     if (!archivedPage && total <= available) break;
     chosen[item.index] = item.jpeg!;
@@ -311,6 +309,7 @@ async function preparePdfUploadDetails(
         await task?.destroy();
       }
     }
+    const { PdfDocumentParser } = await import("./parsing");
     const parser = new PdfDocumentParser({
       signal,
       loadPdfJs: async () => {

@@ -344,14 +344,15 @@ details:not([open]) > :not(summary) {
   pointer-events: none;
 }
 ::view-transition-group(workbench-page) {
+  animation-duration: 120ms;
   background-color: var(--background, #f7f5ef);
 }
 ::view-transition-old(workbench-page) {
-  animation: workbench-page-out 180ms ease-out both;
+  animation: workbench-page-out 120ms ease-out both;
   z-index: 1;
 }
 ::view-transition-new(workbench-page) {
-  animation: workbench-page-in 180ms ease-out both;
+  animation: workbench-page-in 120ms ease-out both;
   z-index: 2;
 }
 @keyframes workbench-page-out {

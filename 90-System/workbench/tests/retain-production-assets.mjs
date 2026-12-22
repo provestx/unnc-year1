@@ -314,6 +314,20 @@ test("generated Worker keeps authentication, response headers and named exports 
 test("only exact public JS and CSS build entries bypass authentication and revalidate bytes", async (t) => {
   const f = fixture(t);
   const content = "public synthetic bundle";
+  const chunk = "_next/static/chunks/home-Bd8x3X7z.js";
+  const css = "_next/static/css/page.Qw7v8zF2.css";
+  fs.mkdirSync(path.join(f.client, ".vite"));
+  fs.mkdirSync(path.join(f.client, "_next/static/css"));
+  fs.writeFileSync(
+    path.join(f.client, ".vite/manifest.json"),
+    JSON.stringify({
+      home: { file: chunk },
+      styles: { file: css },
+      unversioned: { file: "_next/static/chunks/page.js" },
+    }),
+  );
+  for (const file of [chunk, css, "_next/static/chunks/unlisted-Bd8x3X7z.js"])
+    fs.writeFileSync(path.join(f.client, file), content);
   const digest = crypto.createHash("sha256").update(content).digest("hex");
   const asset = `/_next/static/chunks/page-${digest}.js`;
   fs.writeFileSync(
@@ -353,6 +367,19 @@ test("only exact public JS and CSS build entries bypass authentication and reval
   t.after(() => runtime.dispose());
   const get = (p, init) =>
     runtime.dispatchFetch("https://example.invalid" + p, init);
+  for (const file of [chunk, css]) {
+    const value = await get("/" + file);
+    assert.equal(
+      value.headers.get("Cache-Control"),
+      "public, max-age=31536000, immutable",
+    );
+    assert.equal(await value.text(), content);
+  }
+  for (const file of ["page.js", "unlisted-Bd8x3X7z.js"])
+    assert.equal(
+      (await get("/_next/static/chunks/" + file)).headers.get("Cache-Control"),
+      "public, no-cache",
+    );
   const response = await get(asset);
   assert.equal(await response.text(), content);
   assert.equal(response.headers.get("Cache-Control"), "public, no-cache");

@@ -1,3 +1,4 @@
+import { pdfjsCmapsPlugin } from "../../build/pdfjs-cmaps-plugin.mjs";
 // Actual browser PDF.js preparation with synthetic bytes. No upload/model route.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
@@ -26,6 +27,21 @@ const temp = fs.mkdtempSync(
   path.join(os.tmpdir(), "unnc-passive-pdf-browser-"),
 );
 await build({
+  plugins: [
+    {
+      name: "pdfjs-cmaps",
+      setup(build) {
+        const plugin = pdfjsCmapsPlugin();
+        build.onResolve({ filter: /pdfjs-cmaps$/ }, () => ({
+          path: "pdfjs-cmaps",
+          namespace: "cmaps",
+        }));
+        build.onLoad({ filter: /.*/, namespace: "cmaps" }, () => ({
+          contents: plugin.load(plugin.resolveId("./pdfjs-cmaps")),
+        }));
+      },
+    },
+  ],
   absWorkingDir: app,
   stdin: {
     loader: "ts",
@@ -55,8 +71,24 @@ window.runPdfBatch = async (bytes, first) => {
   const images = await preparePdfUploadBatch(new File([new Uint8Array(bytes)], 'mixed.pdf'), first);
   return images.map(file => file.name);
 };
-window.runArchivedPdf = async (bytes, first) => (await prepareArchivedPdfBatch(new File([new Uint8Array(bytes)], 'archived.pdf'),first)).map(file=>file.name);
-window.runArchivedFile = async (file) => (await prepareArchivedPdfBatch(file,1)).map(item=>item.name);
+// Archive preparation chooses the smaller encoding. Check the page number,
+// MIME type, file signature and actual decodability for either encoding.
+async function archivedNames(file,first) {
+  const images = await prepareArchivedPdfBatch(file,first);
+  return Promise.all(images.map(async item=>{
+    const bytes=new Uint8Array(await item.slice(0,4).arrayBuffer());
+    const jpeg=bytes[0]===255 && bytes[1]===216 && bytes[2]===255;
+    const png=bytes[0]===137 && bytes[1]===80 && bytes[2]===78 && bytes[3]===71;
+    if ((!jpeg && !png) || item.type !== (jpeg ? "image/jpeg":"image/png") ||
+      !item.name.endsWith(jpeg ? ".jpg":".png")) throw Error("invalid image encoding");
+    const image=await createImageBitmap(item);
+    if (!image.width || !image.height) throw Error("empty page");
+    image.close();
+    return item.name.slice(0,-4);
+  }));
+}
+window.runArchivedPdf = (bytes, first) => archivedNames(new File([new Uint8Array(bytes)], 'archived.pdf'),first);
+window.runArchivedFile = (file) => archivedNames(file,1);
 window.runOversized = () => window.runPdf(new Uint8Array(20*1024*1024+1), 'oversized.pdf');
 `,
   },
@@ -79,6 +111,9 @@ const server = http.createServer((request, response) => {
 });
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 const origin = `http://127.0.0.1:${server.address().port}`;
+// A genuinely blank page is skipped. A textless drawing must still be rendered.
+const drawing = "20 20 80 50 re f";
+const drawingStream = `<< /Length ${drawing.length} >>\nstream\n${drawing}\nendstream`;
 function mixedPdf() {
   const content = "BT /F1 12 Tf 20 100 Td (Synthetic text page) Tj ET";
   const objects = [
@@ -88,7 +123,7 @@ function mixedPdf() {
     "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Resources << >> /Contents 7 0 R >>",
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     `<< /Length ${content.length} >>\nstream\n${content}\nendstream`,
-    "<< /Length 0 >>\nstream\n\nendstream",
+    drawingStream,
   ];
   let pdf = "%PDF-1.7\n";
   const offsets = [0];
@@ -118,7 +153,7 @@ function lateMixedPdf() {
     ),
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     `<< /Length ${text.length} >>\nstream\n${text}\nendstream`,
-    "<< /Length 0 >>\nstream\n\nendstream",
+    drawingStream,
   ];
   let pdf = "%PDF-1.7\n";
   const offsets = [0];
@@ -187,7 +222,7 @@ test("archived PDF explicitly renders the first page even if the browser sees te
       (bytes) => window.runArchivedPdf(bytes, 1),
       [...textPdf("Synthetic text")],
     );
-    assert.deepEqual(names, ["page-1.png"]);
+    assert.deepEqual(names, ["page-1"]);
   } finally {
     await context.close();
   }
@@ -216,7 +251,7 @@ test("archived PDF above 20 MiB renders the original page through file ranges", 
           document.querySelector("#large-fixture").files[0],
         ),
       ),
-      ["page-1.png"],
+      ["page-1"],
     );
   } finally {
     await context.close();

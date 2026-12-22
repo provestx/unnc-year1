@@ -86,7 +86,7 @@ export function useWorkbenchPageTransition(): LocationPresentation {
         document
           .querySelector(".workbench-page")
           ?.animate([{ opacity: 0.4 }, { opacity: 1 }], {
-            duration: 180,
+            duration: 120,
             easing: "ease-out",
           }) ?? null;
     },

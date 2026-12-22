@@ -1,4 +1,6 @@
 "use client";
+import { SessionModelProvider } from "../components/model-provider-name";
+import { lazyView } from "../components/lazy-view";
 import { DisclosureSummary } from "../components/disclosure-summary";
 import { CourseWorkspaceSurface } from "../components/course-workspace-surface";
 import { WorkbenchBrand } from "../components/workbench-brand";
@@ -7,8 +9,6 @@ import {
   PERSONAL_MATERIAL_FORMAT,
 } from "@/lib/materials/wire-format";
 import {
-  lazy,
-  Suspense,
   useCallback,
   useEffect,
   useId,
@@ -16,7 +16,6 @@ import {
   useRef,
   useState,
   type CSSProperties,
-  type ComponentType,
 } from "react";
 import { flushSync } from "react-dom";
 import {
@@ -136,35 +135,8 @@ import "./academic-folio.css";
 import "./folio-entries.css";
 import { FocusClock } from "./focus-clock";
 import { PenLine, ListTodo, Home, Lightbulb } from "lucide-react";
-function LazyViewFallback() {
-  return (
-    <div
-      role="status"
-      aria-label="正在加载…"
-      className="lazy-view-loading min-h-[420px] p-6 space-y-4 motion-safe:animate-pulse"
-    >
-      <p className="sr-only">正在加载…</p>
-      <div className="h-8 w-48 rounded-md bg-muted/70" />
-      <div className="h-28 w-full rounded-xl bg-muted/40" />
-      <div className="h-44 w-full rounded-xl bg-muted/30" />
-    </div>
-  );
-}
-
 const privateGetLimiter = createPrivateGetLimiter(PRIVATE_TODAY_GET_LIMIT);
 
-function lazyView<P extends object>(
-  load: () => Promise<{ default: ComponentType<P> }>,
-) {
-  const View = lazy(load);
-  return function LazyView(props: P) {
-    return (
-      <Suspense fallback={<LazyViewFallback />}>
-        <View {...props} />
-      </Suspense>
-    );
-  };
-}
 const CoursesView = lazyView<
   Parameters<typeof import("./courses-view").CoursesView>[0]
 >(() => import("./courses-view").then((m) => ({ default: m.CoursesView })));
@@ -274,6 +246,7 @@ type ValidationFocus = {
   direction?: "forward" | "backward" | "none" | null;
 };
 type AccountSession = {
+  modelProvider?: unknown;
   account: {
     id: string;
     username: string;
@@ -386,6 +359,9 @@ function WorkbenchContent() {
   const protection = useRef(false),
     leavePrompts = useRef(new LeavePromptCoordinator()),
     protections = useRef<Record<string, boolean>>({}),
+    // A full read may race the lightweight task read. Only a newer task
+    // request, write or session change invalidates that read before commit.
+    taskReadGeneration = useRef(0),
     readSequence = useRef(0),
     workspaceBusyGeneration = useRef(0),
     manualRefreshGeneration = useRef(0),
@@ -568,6 +544,7 @@ function WorkbenchContent() {
         scopedInit = { ...init, headers };
       }
       if (invalidatesPrivateReads) {
+        taskReadGeneration.current++;
         readSequence.current++;
         if (url.pathname !== "/api/local/v2/tasks/save")
           confirmedWorkspace.current = null;
@@ -1003,7 +980,10 @@ function WorkbenchContent() {
     scope: string;
     id: string;
   } | null>(null);
+  const waitingForCatalog =
+    taskShellOnly && privateCourses?.scope !== stage2ScopeKey;
   const beginTask =
+    !waitingForCatalog &&
     stage2?.principal.kind === "account" &&
     stage2.principal.dataOwner === stage2.principal.accountId &&
     stage2.principal.capabilities.includes("own:tasks:write") &&
@@ -1146,8 +1126,8 @@ function WorkbenchContent() {
     [uploadScopeKey, view],
   );
   const updateCourseCatalog = useCallback(
-    (courses: readonly CourseIdentity[]) =>
-      setPrivateCourses({ scope: stage2ScopeKey, courses }),
+    (courses: readonly CourseIdentity[] | null) =>
+      setPrivateCourses(courses ? { scope: stage2ScopeKey, courses } : null),
     [stage2ScopeKey],
   );
   const courseCreated = useCallback(
@@ -1185,6 +1165,7 @@ function WorkbenchContent() {
     protection.current = false;
     protections.current = {};
     leavePrompts.current = new LeavePromptCoordinator();
+    taskReadGeneration.current++;
     readSequence.current++;
     // Clear the private tree before document navigation can stall rendering.
     flushSync(() => {
@@ -1519,6 +1500,7 @@ function WorkbenchContent() {
       window.removeEventListener("workbench-write-activity", onWrite);
   }, [refresh, workspaceRecoverySignal, accountSession?.account.id]);
   const refreshTasks = useCallback(async () => {
+    taskReadGeneration.current++;
     const sequence = ++readSequence.current,
       controller = new AbortController(),
       timeout = setTimeout(() => controller.abort(), 20000);
@@ -1750,6 +1732,7 @@ function WorkbenchContent() {
     reviewTaskRefreshScope.current = uploadScopeKey;
     reviewTaskGeneration.current++;
     // Prevent a read started before the write from restoring stale tasks.
+    taskReadGeneration.current++;
     readSequence.current++;
     if (
       !writeCoordinator.blocks(
@@ -2098,6 +2081,7 @@ function WorkbenchContent() {
             if (confirmedReadScope.current) {
               confirmedWorkspace.current = null;
               pendingWorkspace.current = null;
+              taskReadGeneration.current++;
               readSequence.current++;
               void refresh(false);
             }
@@ -2127,7 +2111,17 @@ function WorkbenchContent() {
           // still loading. It is never cached as a complete workspace and may
           // not replace a confirmed full or device-cached snapshot.
           if (!cachedWorkspace && !freshWorkspace && access) {
-            const sequence = readSequence.current;
+            const sequence = ++taskReadGeneration.current;
+            const ownsTaskRead = () =>
+              active &&
+              !sessionEnded.current &&
+              sequence === taskReadGeneration.current &&
+              confirmedAccountSession.current?.account.id ===
+                session.account.id &&
+              confirmedAccountSession.current?.csrfToken ===
+                session.csrfToken &&
+              confirmedReadScope.current?.grantRevision ===
+                access.principal.grantRevision;
             void fetch("/api/local/tasks/data", {
               cache: "no-store",
               credentials: "same-origin",
@@ -2135,23 +2129,15 @@ function WorkbenchContent() {
             })
               .then(async (response) => {
                 if (response.status === 401 || response.status === 403) {
-                  if (active && sequence === readSequence.current) login();
+                  if (ownsTaskRead()) login();
                   return;
                 }
                 if (!response.ok) return;
                 const value = (await response.json()) as Partial<Data>;
                 if (
-                  !active ||
-                  sessionEnded.current ||
-                  sequence !== readSequence.current ||
+                  !ownsTaskRead() ||
                   confirmedWorkspace.current ||
                   workspaceHasVisibleData.current ||
-                  confirmedAccountSession.current?.account.id !==
-                    session.account.id ||
-                  confirmedAccountSession.current?.csrfToken !==
-                    session.csrfToken ||
-                  confirmedReadScope.current?.grantRevision !==
-                    access.principal.grantRevision ||
                   value.account?.id !== session.account.id ||
                   !Array.isArray(value.tasks) ||
                   !value.sync ||
@@ -2273,6 +2259,7 @@ function WorkbenchContent() {
     retrySessionValidation.current = retry;
     const stopResume = subscribeForegroundResume((event) => {
       if (event.persisted) {
+        taskReadGeneration.current++;
         readSequence.current++;
         if (confirmedSession.current) void validate(true);
         else
@@ -2501,7 +2488,7 @@ function WorkbenchContent() {
       !data ||
       data.storageMode === "cloud");
   return (
-    <>
+    <SessionModelProvider.Provider value={accountSession?.modelProvider}>
       <style>{sessionValidationCss}</style>
       {(sessionUnconfirmed || sessionValidationPending) && (
         <WorkbenchLoadingScreen failed={sessionUnconfirmed}>
@@ -2962,14 +2949,6 @@ function WorkbenchContent() {
                   rows={4}
                   onRetry={() => void refresh()}
                 />
-              ) : taskShellOnly && !["today", "practice"].includes(view) ? (
-                workspaceReadFailed ? null : (
-                  <ContentLoading
-                    label="正在读取课程与资料…"
-                    rows={3}
-                    onRetry={() => void refresh()}
-                  />
-                )
               ) : !data ? null : (
                 <WorkbenchPageTransition
                   location={location}
@@ -3498,6 +3477,7 @@ function WorkbenchContent() {
                     )}
                   {view === "tasks" && !location.troute && (
                     <AccountTasksView
+                      catalogPending={waitingForCatalog}
                       taskCatalog={
                         privateCourses?.scope === stage2ScopeKey
                           ? privateCourses.courses
@@ -3528,42 +3508,57 @@ function WorkbenchContent() {
                       className="course-library"
                       aria-label="课程与资料目录"
                     >
-                      <CoursesView
-                        onCreateTask={
-                          beginTask
-                            ? (course) => beginTask(data.today, course)
-                            : undefined
-                        }
-                        key={sidebarRootRevision}
-                        onMaterialSlot={setCourseMaterialSlot}
-                        onProcessing={() => navigate({ view: "processing" })}
-                        onMonitor={() => navigate({ view: "monitor" })}
-                        data={data}
-                        principal={stage2?.principal ?? null}
-                        csrfToken={accountSession?.csrfToken}
-                        privateCourses={
-                          privateCourses?.scope === stage2ScopeKey
-                            ? privateCourses.courses
-                            : []
-                        }
-                        onCourseCreated={courseCreated}
-                        onCoursePreferenceSaved={() => {
-                          const accountId =
-                            stage2?.principal.kind === "account"
-                              ? stage2.principal.accountId
-                              : "";
-                          if (accountId)
-                            invalidatePrivateReads(accountId, ["courses:"]);
-                          courseCreated();
-                          void refresh(false);
-                        }}
-                        onChanged={() => void refreshTasks()}
-                        onHistory={openHistory}
-                        location={location}
-                        navigate={navigate}
-                        onProtectionChange={onCourseProtection}
-                        onConfirmLeave={confirmCourseLeave}
-                      />
+                      {waitingForCatalog ||
+                      (taskShellOnly &&
+                        (location.file ||
+                          (location.course &&
+                            !privateCourses?.courses.some(
+                              (c) => c.courseId === location.course,
+                            )))) ? (
+                        workspaceReadFailed ? null : (
+                          <ContentLoading
+                            label="正在读取课程与资料…"
+                            rows={3}
+                          />
+                        )
+                      ) : (
+                        <CoursesView
+                          onCreateTask={
+                            beginTask
+                              ? (course) => beginTask(data.today, course)
+                              : undefined
+                          }
+                          key={sidebarRootRevision}
+                          onMaterialSlot={setCourseMaterialSlot}
+                          onProcessing={() => navigate({ view: "processing" })}
+                          onMonitor={() => navigate({ view: "monitor" })}
+                          data={data}
+                          principal={stage2?.principal ?? null}
+                          csrfToken={accountSession?.csrfToken}
+                          privateCourses={
+                            privateCourses?.scope === stage2ScopeKey
+                              ? privateCourses.courses
+                              : []
+                          }
+                          onCourseCreated={courseCreated}
+                          onCoursePreferenceSaved={() => {
+                            const accountId =
+                              stage2?.principal.kind === "account"
+                                ? stage2.principal.accountId
+                                : "";
+                            if (accountId)
+                              invalidatePrivateReads(accountId, ["courses:"]);
+                            courseCreated();
+                            void refresh(false);
+                          }}
+                          onChanged={() => void refreshTasks()}
+                          onHistory={openHistory}
+                          location={location}
+                          navigate={navigate}
+                          onProtectionChange={onCourseProtection}
+                          onConfirmLeave={confirmCourseLeave}
+                        />
+                      )}
                     </section>
                   )}
                   {view === "processing" &&
@@ -4018,7 +4013,7 @@ function WorkbenchContent() {
           </SidebarInset>
         </SidebarProvider>
       </BackgroundIntakeUploadProvider>
-    </>
+    </SessionModelProvider.Provider>
   );
 }
 function AccountFeatureUnavailable({

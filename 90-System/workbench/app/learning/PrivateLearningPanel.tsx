@@ -278,8 +278,10 @@ function BoundPrivateLearningPanel({
       observer.disconnect();
     };
   }, []);
+  // A confirmed empty array is a valid cached result, distinct from no read.
+  const [unread] = useState<LearningHistory>(() => []);
   const [history, setHistory, beginHistoryRead] =
-    useRetainedState<LearningHistory>("learning:history", []);
+    useRetainedState<LearningHistory>("learning:history", unread);
   const [olderHistory, setOlderHistory] = useState<LearningHistory>([]);
   const [olderCursor, setOlderCursor] = useState<{
     updatedAt: string;
@@ -288,9 +290,14 @@ function BoundPrivateLearningPanel({
   const [olderExhausted, setOlderExhausted] = useState(false);
   const [olderLoading, setOlderLoading] = useState(false);
   const [olderError, setOlderError] = useState("");
+  const olderRequest = useRef<AbortController | null>(null);
   const historyBaseRef = useRef(history);
   useLayoutEffect(() => {
     historyBaseRef.current = history;
+    return () => {
+      olderRequest.current?.abort();
+      olderRequest.current = null;
+    };
   }, [history]);
   const [historyIdentity, setHistoryIdentity] = useState({
     accountId,
@@ -309,18 +316,29 @@ function BoundPrivateLearningPanel({
   }
   const loadOlderHistory = async () => {
     const scope = scopeRef.current;
-    if (!scope || olderLoading || olderExhausted) return;
+    if (!scope || olderRequest.current || olderLoading || olderExhausted)
+      return;
     const last = olderCursor ?? history.at(-1);
     if (!last) return;
     const base = history;
+    const controller = new AbortController();
+    olderRequest.current = controller;
     setOlderLoading(true);
     setOlderError("");
     try {
-      const rows = await scope.client.history(false, {
-        updatedAt: last.updatedAt,
-        sessionId: last.sessionId,
-      });
-      if (scope.controller.signal.aborted || historyBaseRef.current !== base)
+      const rows = await scope.client.history(
+        false,
+        {
+          updatedAt: last.updatedAt,
+          sessionId: last.sessionId,
+        },
+        controller.signal,
+      );
+      if (
+        controller.signal.aborted ||
+        scope.controller.signal.aborted ||
+        historyBaseRef.current !== base
+      )
         return;
       setOlderHistory((previous) => {
         const known = new Set(
@@ -339,10 +357,17 @@ function BoundPrivateLearningPanel({
         });
       setOlderExhausted(rows.length < 50);
     } catch {
-      if (!scope.controller.signal.aborted && historyBaseRef.current === base)
+      if (
+        !controller.signal.aborted &&
+        !scope.controller.signal.aborted &&
+        historyBaseRef.current === base
+      )
         setOlderError("较早记录读取失败，请重试。已显示的记录仍保留。");
     } finally {
-      if (!scope.controller.signal.aborted) setOlderLoading(false);
+      if (olderRequest.current === controller) {
+        olderRequest.current = null;
+        if (!scope.controller.signal.aborted) setOlderLoading(false);
+      }
     }
   };
   const [historyState, setHistoryState] = useState<
@@ -2026,7 +2051,8 @@ function BoundPrivateLearningPanel({
           </div>
         </div>
         {historyState === "loading" &&
-          (visibleHistory.length ? (
+          (visibleHistory.length ||
+          (historyOnly && history !== unread && history.length === 0) ? (
             <p role="status">正在更新练习列表…</p>
           ) : (
             <ContentLoading label="正在读取练习列表" layout="records" />
@@ -2051,7 +2077,11 @@ function BoundPrivateLearningPanel({
           <p role="status">已加载的记录中没有匹配项。</p>
         )}
         {visibleHistory.length === 0 ? (
-          historyState === "ready" ? (
+          historyState === "ready" ||
+          (historyOnly &&
+            historyState === "loading" &&
+            history !== unread &&
+            history.length === 0) ? (
             <p className="learning-history-empty">暂无练习记录。</p>
           ) : null
         ) : (

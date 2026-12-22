@@ -564,7 +564,12 @@ export function ProcessingQueue({
       try {
         for (let attempt = 0; attempt < 3; attempt++) {
           const confirmPage = beginPageRead();
-          let next = await client.queue(cursor);
+          // On refresh combine already expanded pages into larger reads.
+          // A user-requested next page still adds at most twenty items.
+          const windowSize = cursor ? 20 : queueWindow.current.pages * 20;
+          const batchSize = (loaded: number) =>
+            loaded < windowSize ? Math.min(50, windowSize - loaded) : 20;
+          let next = await client.queue(cursor, batchSize(0));
           if (!mounted.current || request !== revision.current) return;
           let pages = 1;
           const seenCursors = new Set<string>();
@@ -584,7 +589,10 @@ export function ProcessingQueue({
             )
               throw new Error("Queue window changed during refresh");
             seenCursors.add(next.nextCursor);
-            const older = await client.queue(next.nextCursor);
+            const older = await client.queue(
+              next.nextCursor,
+              batchSize(next.items.length),
+            );
             if (!mounted.current || request !== revision.current) return;
             next = {
               ...older,
@@ -600,7 +608,9 @@ export function ProcessingQueue({
             pages++;
           }
           const nextWindow = {
-            pages: cursor ? queueWindow.current.pages + 1 : pages,
+            pages: cursor
+              ? queueWindow.current.pages + 1
+              : Math.max(pages, Math.ceil(next.items.length / 20)),
             oldestId:
               next.items.at(-1)?.intakeId ??
               (cursor ? queueWindow.current.oldestId : null),

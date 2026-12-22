@@ -230,7 +230,7 @@ type WorkspaceProps = {
   onReviewTaskChanged?: () => void;
   currentCourseId?: string;
   courseRevision?: number;
-  onCoursesChanged?: (courses: readonly CourseIdentity[]) => void;
+  onCoursesChanged?: (courses: readonly CourseIdentity[] | null) => void;
   onCourseCreated?: () => void;
   onProtectionChange: (
     value: boolean,
@@ -497,7 +497,6 @@ function WorkspaceSession({
   const [localPracticeCourse, setLocalPracticeCourse] = useState("all");
   const [practiceCourseNotice, setPracticeCourseNotice] = useState("");
   const [practiceSearch, setPracticeSearch] = useState("");
-  const [practiceSourceExpanded, setPracticeSourceExpanded] = useState(false);
   const practiceSourceMaterial =
     practiceMaterialVersionId ??
     (practiceSessionId &&
@@ -508,9 +507,14 @@ function WorkspaceSession({
   const currentPracticeMaterial = presentLibrary.find(
     (item) => item.materialVersionId === practiceSourceMaterial,
   );
-  useEffect(() => {
-    setPracticeSourceExpanded(false);
-  }, [practiceSourceMaterial]);
+  // Reset before rendering the next source, without a second effect commit.
+  const [sourcePanel, setSourcePanel] = useState({
+    source: practiceSourceMaterial,
+    expanded: false,
+  });
+  if (sourcePanel.source !== practiceSourceMaterial)
+    setSourcePanel({ source: practiceSourceMaterial, expanded: false });
+  const practiceSourceExpanded = sourcePanel.expanded;
   const requestedPracticeCourse = currentPracticeMaterial
     ? (currentPracticeMaterial.courseId ?? "all")
     : practiceSourceMaterial
@@ -673,20 +677,19 @@ function WorkspaceSession({
   const [recycleOpen, setRecycleOpen] = useState(true);
   const [selectedMaterial, setSelectedMaterial] =
     useState<OwnedMaterial | null>(null);
-  useLayoutEffect(() => {
-    if (
-      practiceMaterialVersionId &&
-      selectedMaterial &&
-      selectedMaterial.materialVersionId !== practiceMaterialVersionId
-    )
-      setSelectedMaterial(null);
-    if (
-      practiceMaterialVersionId &&
-      actionMaterial &&
-      actionMaterial.materialVersionId !== practiceMaterialVersionId
-    )
-      setActionMaterial(null);
-  }, [actionMaterial, practiceMaterialVersionId, selectedMaterial]);
+  // A changed practice target must not paint controls for the old material.
+  if (
+    practiceMaterialVersionId &&
+    selectedMaterial &&
+    selectedMaterial.materialVersionId !== practiceMaterialVersionId
+  )
+    setSelectedMaterial(null);
+  if (
+    practiceMaterialVersionId &&
+    actionMaterial &&
+    actionMaterial.materialVersionId !== practiceMaterialVersionId
+  )
+    setActionMaterial(null);
   const observedSidebarRoot = useRef(sidebarRootRevision);
   useEffect(() => {
     if (observedSidebarRoot.current === sidebarRootRevision) return;
@@ -1390,7 +1393,7 @@ function WorkspaceSession({
         ) {
           setCourses([]);
           setCoursesReady(false);
-          onCoursesChanged?.([]);
+          onCoursesChanged?.(null);
           setCoursesError("课程目录读取未完成，请稍后重试。");
         }
         throw error;
@@ -2044,7 +2047,12 @@ function WorkspaceSession({
                   {" · "}
                   <button
                     type="button"
-                    onClick={() => setPracticeSourceExpanded(true)}
+                    onClick={() =>
+                      setSourcePanel({
+                        source: practiceSourceMaterial,
+                        expanded: true,
+                      })
+                    }
                   >
                     <ControlIcon icon={RefreshCw} />
                     更换

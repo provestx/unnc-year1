@@ -636,6 +636,7 @@ export function createLearningClient(options: {
     async history(
       understanding = false,
       before?: { updatedAt: string; sessionId: string },
+      cancel?: AbortSignal,
     ): Promise<LearningHistory> {
       const parsed = z
         .object({ ...envelope, history: z.array(historyEntry).max(100) })
@@ -654,6 +655,9 @@ export function createLearningClient(options: {
             false,
             false,
             understanding,
+            cancel
+              ? AbortSignal.any([cancel, AbortSignal.timeout(15000)])
+              : AbortSignal.timeout(15000),
           ),
         );
       if (
