@@ -1,3 +1,4 @@
+import { pageOcrAssets } from "./page-ocr-assets.mjs";
 import fs from "node:fs";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
@@ -12,7 +13,18 @@ export function rangePdfAssetsPlugin() {
   const moduleId = "virtual:workbench-range-pdf-assets";
   const resolvedId = "\0" + moduleId;
   const require = createRequire(import.meta.url);
+  const data = pageOcrAssets();
+  const manifest = data.map(({ route, fileName, digest, source }) => ({
+    route, fileName, digest, size: source.length,
+  }));
   return {
+    generateBundle() {
+      if (this.environment?.name !== "client") return;
+      for (const { source, fileName } of data)
+        this.emitFile({ type: "asset", source, fileName });
+      this.emitFile({ type: "asset", fileName: "ocr/LICENSE.txt",
+        source: fs.readFileSync(require.resolve("tesseract.js-core/LICENSE")) });
+    },
     name: "workbench-range-pdf-assets",
     enforce: "pre",
     transform(code, id) {
@@ -47,7 +59,7 @@ export function rangePdfAssetsPlugin() {
       const hashes = files.map((file) =>
         createHash("sha256").update(file).digest("hex"),
       );
-      return `const decode = s => new Uint8Array(Buffer.from(s, "base64"));\nexport function builtRangePdfAssets() { return { pdfModule: decode(${JSON.stringify(encoded[0])}), pdfWorker: decode(${JSON.stringify(encoded[1])}), pdfModuleSha256: ${JSON.stringify(hashes[0])}, pdfWorkerSha256: ${JSON.stringify(hashes[1])} }; }\n`;
+      return `export const pageOcrManifest = ${JSON.stringify(manifest)};\nconst decode = s => new Uint8Array(Buffer.from(s, "base64"));\nexport function builtRangePdfAssets() { return { pdfModule: decode(${JSON.stringify(encoded[0])}), pdfWorker: decode(${JSON.stringify(encoded[1])}), pdfModuleSha256: ${JSON.stringify(hashes[0])}, pdfWorkerSha256: ${JSON.stringify(hashes[1])} }; }\n`;
     },
   };
 }

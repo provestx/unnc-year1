@@ -64,6 +64,7 @@ import {
 import {
   INTAKE_AI_LIMITS,
   emptyVisualDraft,
+  checkedOcrSource,
   validateSelection,
   validateVisualDraft,
   validateRecallQuestionsDraft,
@@ -3444,6 +3445,13 @@ export class IntakeService implements IntakePort {
         ).length;
         preparing.sourceWarnings = sourceWarnings;
         preparing.largePdfPreparation = {
+          // Bind only new automatic, fully scanned PDFs. In-flight and paid
+          // legacy tasks must continue with their original immutable plan.
+          ...(preparing.emptyPageCount === preparing.pages.length &&
+            automaticChecks.length && previous.autoProcess &&
+            this.options.largePdfRangeRenderer?.readText
+            ? { pageOcr: { engine: "tesseract-v1" as const, through: 0 } }
+            : {}),
           // Persist the encoding choice across retries and deployment changes.
           ...(preparing.emptyPageCount === preparing.pages.length
             ? { compactOcr: true as const }
@@ -3591,6 +3599,7 @@ export class IntakeService implements IntakePort {
     const controller = new AbortController();
     this.controllers.set(started.status.intakeId, controller);
     let writer: LargePdfPreparationWriter | undefined;
+    let savedText = started;
     try {
       const original = {
         ownerId: started.ownerId,
@@ -3633,6 +3642,85 @@ export class IntakeService implements IntakePort {
         proof,
         controller.signal,
       );
+      if (prep.pageOcr) {
+        const read = rangeRenderer?.readText;
+        const count = started.pages.length;
+        const first = prep.pageOcr.through + 1;
+        if (!read || !checks.length || !started.autoProcess || requestOperation ||
+            prep.pageOcr.engine !== "tesseract-v1" || !prep.compactOcr ||
+            prep.images.length || prep.reservations?.length || started.images?.length ||
+            started.visualBatches || started.status.modelJob ||
+            !Number.isSafeInteger(first) || first < 1 || first > count ||
+            count !== started.status.document?.unitCount ||
+            started.pages.some((p, i) => p.page !== i + 1 || (p.page >= first && p.text.trim())))
+          throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+        const window = Array.from({ length: Math.min(16, count - first + 1) },
+          (_, i) => first + i);
+        const pages = clone(started.pages);
+        let nextPage = first;
+        let characters = pages.reduce((n, page) => n + page.text.length, 0);
+        const checkpoint = async (end: boolean) => {
+          if (controller.signal.aborted) throw new IntakeError("UNAVAILABLE", 503, true);
+          const next = this.next(savedText);
+          next.pages = clone(pages);
+          next.largePdfPreparation = {
+            ...prep,
+            sourceHash: await requestHash(next.pages),
+            pageOcr: { engine: "tesseract-v1", through: nextPage - 1 },
+          };
+          if (end) next.workDeadline = null;
+          if (!(await this.options.repository.change(savedText, next, undefined, checks)))
+            throw new IntakeError("REVISION_CONFLICT", 409);
+          savedText = next;
+        };
+        await this.withTimeout(read(reader, window, controller.signal, async (result) => {
+          if (controller.signal.aborted || result.page !== nextPage ||
+              result.pageCount !== count || result.page > window[window.length - 1])
+            throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+          const text = checkedOcrSource(result.text);
+          characters += text.length;
+          if (characters > INTAKE_AI_LIMITS.parsedCharacters)
+            throw new IntakeError("INVALID_INPUT", 413, false, "parsed_characters");
+          pages[nextPage - 1].text = text;
+          nextPage++;
+          // Never checkpoint the final page before the renderer resolves.
+          if ((nextPage - first) % 4 === 0 && nextPage <= window[window.length - 1])
+            await checkpoint(false);
+        }), controller);
+        if (nextPage !== first + window.length)
+          throw new IntakeError("UNAVAILABLE", 503, true, "parser_render");
+        if (nextPage <= count) {
+          await checkpoint(true);
+          return true;
+        }
+        if (!(await large.matchesVerifiedVersion(original, prep.originalVersion)))
+          throw new IntakeError("SOURCE_UNAVAILABLE", 403);
+        const course = await this.options.repository.confirmationCourse(
+          started.ownerId, started.autoProcess.courseId,
+        );
+        const ready = this.next(savedText, "awaiting_confirmation");
+        delete ready.textParse;
+        delete ready.largePdfPreparation;
+        delete ready.failureDiagnostic;
+        ready.pages = pages;
+        ready.emptyPageCount = pages.filter(p => !p.text.trim()).length;
+        ready.parsedRevision = ready.status.revision;
+        ready.workDeadline = null;
+        ready.status.failure = null;
+        ready.status.receipt = {
+          receiptId: crypto.randomUUID(), intakeId: ready.status.intakeId,
+          accountId: ready.ownerId, serverSha256: ready.original.serverSha256,
+          byteLength: ready.byteLength, originalId: ready.original.originalId,
+          verifiedAt: this.timestamp(), materialVersionId: null, committedAt: null,
+        };
+        const value = originalOnlyDraft(course.course, ready.filename);
+        value.warnings = [ready.emptyPageCount
+          ? `已逐页识别文字，${ready.emptyPageCount} 页未读到文字，请核对原件。`
+          : "已逐页识别文字，请核对原件和分类。", ...(ready.sourceWarnings ?? [])].slice(0, 20);
+        ready.draft = { revision: crypto.randomUUID(), value };
+        ready.status.draft = clone(ready.draft);
+        return this.options.repository.change(savedText, ready, undefined, checks);
+      }
       writer = new LargePdfPreparationWriter(
         started,
         this.options.repository,
@@ -3766,7 +3854,7 @@ export class IntakeService implements IntakePort {
       const complete = await writer.complete();
       return this.finishLargePdfPreparation(complete, checks);
     } catch (error) {
-      const current = writer?.record ?? started;
+      const current = writer?.record ?? savedText;
       const live = await this.options.repository.load(started.status.intakeId);
       if (
         live?.status.state === "cancelled" ||

@@ -1,12 +1,17 @@
 import { launch, type BrowserWorker } from "@cloudflare/playwright";
 import type { Browser } from "playwright";
-import { builtRangePdfAssets } from "virtual:workbench-range-pdf-assets";
+import { loadPageOcr } from "./intake/page-ocr-assets";
+import {
+  builtRangePdfAssets,
+  pageOcrManifest,
+} from "virtual:workbench-range-pdf-assets";
 import { createProductionRangeInfrastructure } from "./production-range-infrastructure";
 import type { ConfiguredRangeInfrastructure } from "./production-large-upload";
 
 export type RangeEnvironment = {
   LARGE_RANGE_UPLOADS_ENABLED?: string;
   MATERIAL_ORIGINALS?: R2Bucket;
+  ASSETS?: Fetcher;
   RANGE_BROWSER?: BrowserWorker;
 };
 const installed = new WeakMap<
@@ -41,7 +46,15 @@ export async function installedProductionRangeInfrastructure(
     browserBinding: env.RANGE_BROWSER,
     launch: async (binding, options) =>
       (await launch(binding, options)) as unknown as Browser,
-    pdfAssets: builtRangePdfAssets(),
+    pdfAssets: {
+      ...builtRangePdfAssets(),
+      // Missing assets may stall OCR but must never select a paid fallback.
+      pageOcr: env.ASSETS
+        ? loadPageOcr(env.ASSETS, pageOcrManifest)
+        : async () => {
+            throw Error("OCR assets unavailable");
+          },
+    },
   });
   const state = {
     bucket: env.MATERIAL_ORIGINALS,

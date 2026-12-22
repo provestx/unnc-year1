@@ -193,6 +193,14 @@ function safeText(
   )
     fail(code, "forbidden_text", schemaPath);
 }
+// Dedicated OCR returns untrusted source text, never executable draft fields.
+export function checkedOcrSource(text: string): string {
+  if (typeof text !== "string" || text.length > 32000)
+    throw new IntakeError("INVALID_INPUT", 422);
+  safeText(text, "UNSAFE_OUTPUT", evidenceForbidden);
+  return text.trim().replace(/(\p{Script=Han})[ \t]+(?=\p{Script=Han})/gu, "$1");
+}
+
 function boundedOutput(
   raw: unknown,
   code: ErrorCode,

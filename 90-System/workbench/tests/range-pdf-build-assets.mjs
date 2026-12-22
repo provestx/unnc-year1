@@ -62,3 +62,30 @@ test("text worker defers image reads independently of the embedded renderer", ()
   );
   assert.throws(() => boundedPdfWorker("unsupported PDF.js"));
 });
+
+test("OCR assets are immutable and matched by digest before they enter the renderer", async (t) => {
+  const { stage2Api } = await import("./fixtures/stage2-api.mjs");
+  const { loadPageOcr } = await stage2Api(t, {
+    additionalExports: 'export {loadPageOcr} from "./cloud/intake/page-ocr-assets.ts";',
+  });
+  const plugin = rangePdfAssetsPlugin();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "scan-assets-"));
+  t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
+  const file = path.join(dir,"engine.mjs");
+  fs.writeFileSync(file, plugin.load(plugin.resolveId("virtual:workbench-range-pdf-assets")));
+  const {pageOcrManifest} = await import(pathToFileURL(file));
+  const emitted = new Map();
+  plugin.generateBundle.call({ environment: {name:"client"}, emitFile({source,fileName}) {
+    emitted.set("/"+fileName, source);
+  }});
+  let corrupt = true;
+  const read = loadPageOcr({fetch(request) {
+    const data = emitted.get(new URL(request.url).pathname);
+    return new Response(corrupt ? new Uint8Array(data.length) : data);
+  }},pageOcrManifest);
+  await assert.rejects(read(), /integrity/);
+  corrupt = false;
+  const data = await read();
+  assert.deepEqual([...data.keys()].sort(), ["/chi.bin","/core.bin","/core.js","/eng.bin"]);
+  assert.equal(await read(), data);
+});
