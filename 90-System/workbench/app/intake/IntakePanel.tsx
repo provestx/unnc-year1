@@ -407,10 +407,15 @@ function OwnedIntakePanel({
             1,
         }
       : null;
-  const collectionHeadline = intakeCollectionHeadline({
-    parseProgress: mergedParse,
-    visualProgress: status?.visualProgress,
-  });
+  const visual = status?.visualProgress;
+  const collectionHeadline =
+    visual &&
+    visual.preparedPages < visual.totalPages &&
+    (!mergedParse || mergedParse.parsedPages >= mergedParse.totalPages)
+      ? `原件已保存 · 正在处理扫描页 ${visual.preparedPages}/${visual.totalPages} 页`
+      : intakeCollectionHeadline({
+          parseProgress: mergedParse,
+        });
   const coverageMessage = intakeScreenshotNotice(
     {
       coverage: status?.coverage,
@@ -1959,7 +1964,7 @@ function OwnedIntakePanel({
           <label className="intake-generation-option">
             <input
               type="checkbox"
-              aria-label="同时生成练习题"
+              aria-label="识别扫描页文字与整理资料"
               checked={
                 pendingUpload?.autoProcess?.generateExercises ?? uploadExercises
               }
@@ -1969,7 +1974,7 @@ function OwnedIntakePanel({
               onChange={(event) => setGenerateExercises(event.target.checked)}
             />
             <span className="intake-generation-text">
-              <strong>同时生成练习题</strong>
+              <strong>识别扫描页文字与整理资料</strong>
               <small>
                 {tutorialExercisesRequired && !pendingUpload ? (
                   "本轮引导需要练习题，已自动勾选。"
@@ -1977,10 +1982,11 @@ function OwnedIntakePanel({
                   uploadExercises) ? (
                   <>
                     交由 <ModelProviderName />{" "}
-                    识别并生成题目。内容仅本人可见，管理员查看会留记录。
+                    处理，部分文件会同时出题并产生费用。整本扫描 PDF
+                    可能只提取文字，归档后可按需付费出题。内容仅本人可见，管理员查看会留记录。
                   </>
                 ) : (
-                  "仅保存原件，不调用识别模型。内容仅本人可见，管理员查看会留记录。"
+                  "自动提取已有文字，不调用识别模型。扫描页可在归档后补识别。内容仅本人可见，管理员查看会留记录。"
                 )}
               </small>
             </span>

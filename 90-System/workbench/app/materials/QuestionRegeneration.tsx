@@ -42,7 +42,8 @@ type Props = {
   accountId: string;
   csrfToken: string;
   materialVersionId: string;
-  onReady: () => void;
+  onReady: (count?: number, notices?: string[]) => void;
+  onQuestionsRead?: (count: number) => void;
   onControl?: (button: HTMLButtonElement | null) => void;
   onMaterial?: () => void;
   initialRevision?: number;
@@ -72,10 +73,12 @@ function BoundQuestionRegeneration(props: Props) {
     alwaysVisible,
   } = props;
   const operation = useRef<string | null>(null);
+  const readCallback = useRef(props.onQuestionsRead);
   const readyCallback = useRef(onReady);
   useEffect(() => {
     readyCallback.current = onReady;
-  }, [onReady]);
+    readCallback.current = props.onQuestionsRead;
+  }, [onReady, props.onQuestionsRead]);
   const running = useRef(false);
   const scope = useRef<AbortController | null>(null);
   const [busy, setBusy] = useState(false);
@@ -229,6 +232,7 @@ function BoundQuestionRegeneration(props: Props) {
           }
           setQuestions(present ? "present" : "empty");
           if (present) {
+            readCallback.current?.(initial!.questions.length);
             setPending(false);
             setComplete(false);
             rememberOperation(null);
@@ -272,6 +276,32 @@ function BoundQuestionRegeneration(props: Props) {
       .catch(() => {});
     return () => controller.abort();
   }, [questions, pageText, materialVersionId, csrfToken]);
+  const reportSaved = useCallback(
+    (status: Awaited<ReturnType<typeof regenerateQuestions>>) => {
+      const count =
+        status.generatedQuestions?.questions.length ||
+        status.draft?.value.recallQuestions?.length;
+      if (!count) return;
+      const discarded = status.generatedQuestions?.discardedQuestionCount;
+      const notices = [
+        ...(discarded
+          ? [`本次生成有 ${discarded} 道题未通过核对，未保留。`]
+          : []),
+        ...(status.draft?.value.warnings ?? []),
+        ...(status.generatedQuestions?.batchNotice
+          ? [status.generatedQuestions.batchNotice]
+          : []),
+      ];
+      const uniqueNotices = [...new Set(notices)];
+      setGenerationNotices(uniqueNotices);
+      setCanRecoverCaptured(false);
+      setPending(false);
+      setComplete(true);
+      setMessage(`已生成 ${count} 题，正在读取练习题。`);
+      readyCallback.current(count, uniqueNotices);
+    },
+    [],
+  );
   const generate = async () => {
     const parent = scope.current;
     if (!parent || running.current) return;
@@ -369,21 +399,7 @@ function BoundQuestionRegeneration(props: Props) {
         (!status.modelJob || status.modelJob.state === "complete")
       ) {
         setCanRecoverCaptured(false);
-        const discarded = status.generatedQuestions?.discardedQuestionCount;
-        setGenerationNotices([
-          ...(discarded
-            ? [`本次生成有 ${discarded} 道题未通过核对，未保留。`]
-            : (status.draft?.value.warnings ?? [])),
-          ...(status.generatedQuestions?.batchNotice
-            ? [status.generatedQuestions.batchNotice]
-            : []),
-        ]);
-        setPending(false);
-        setComplete(true);
-        setMessage(
-          "生成结果已保存，正在读取回忆题。已保存资料和待办保持不变。",
-        );
-        onReady();
+        reportSaved(status);
       } else if (status.modelJob?.state === "failed") {
         setCanRecoverCaptured(false);
         if (status.failureDiagnostic === "model_not_sent") {
@@ -501,20 +517,7 @@ function BoundQuestionRegeneration(props: Props) {
         setMessage("暂时无法接回结果，请保留记录并稍后核对。");
         return;
       }
-      const discarded = status.generatedQuestions?.discardedQuestionCount;
-      setGenerationNotices([
-        ...(discarded
-          ? [`本次生成有 ${discarded} 道题未通过核对，未保留。`]
-          : (status.draft?.value.warnings ?? [])),
-        ...(status.generatedQuestions?.batchNotice
-          ? [status.generatedQuestions.batchNotice]
-          : []),
-      ]);
-      setCanRecoverCaptured(false);
-      setPending(false);
-      setComplete(true);
-      setMessage("已接回并保存生成结果，正在读取回忆题。");
-      onReady();
+      reportSaved(status);
     } catch {
       if (!controller.signal.aborted)
         setMessage(
@@ -575,22 +578,7 @@ function BoundQuestionRegeneration(props: Props) {
             status.generatedQuestions?.questions.length) &&
           (!status.modelJob || status.modelJob.state === "complete")
         ) {
-          const discarded = status.generatedQuestions?.discardedQuestionCount;
-          setGenerationNotices([
-            ...(discarded
-              ? [`本次生成有 ${discarded} 道题未通过核对，未保留。`]
-              : (status.draft?.value.warnings ?? [])),
-            ...(status.generatedQuestions?.batchNotice
-              ? [status.generatedQuestions.batchNotice]
-              : []),
-          ]);
-          setCanRecoverCaptured(false);
-          setPending(false);
-          setComplete(true);
-          setMessage(
-            "生成结果已保存，正在读取回忆题。已保存资料和待办保持不变。",
-          );
-          readyCallback.current();
+          reportSaved(status);
           return;
         }
         if (status.modelJob?.state === "failed") {
@@ -667,6 +655,7 @@ function BoundQuestionRegeneration(props: Props) {
     rememberOperation,
     releaseUnstored,
     submittedRecently,
+    reportSaved,
   ]);
   const showProgress = pending || busy || complete;
   if (questions === "present")
@@ -741,6 +730,11 @@ function BoundQuestionRegeneration(props: Props) {
                   : "生成练习题"}
         </h3>
       )}
+      {!showProgress && !needsOcr && (
+        <small className="learning-preparation-detail">
+          生成练习题会调用模型并产生费用，查看进度不重复计费。
+        </small>
+      )}
       {needsOcr && !pending && (
         <p className="learning-preparation-detail">
           当前没有可提取的文字，不能直接生成练习题。补识别会把页面截图交给
@@ -764,9 +758,7 @@ function BoundQuestionRegeneration(props: Props) {
           }
           onClick={() => void generate()}
         >
-          <ControlIcon
-            icon={pending || complete ? RefreshCw : Sparkles}
-          />
+          <ControlIcon icon={pending || complete ? RefreshCw : Sparkles} />
           <ActionPendingLabel
             pending={busy}
             pendingLabel={checkingResult ? "正在核对…" : "正在生成…"}
@@ -777,9 +769,7 @@ function BoundQuestionRegeneration(props: Props) {
                 ? "重新读取练习题"
                 : needsOcr
                   ? "需要先补识别"
-                  : alwaysVisible
-                    ? "开始生成"
-                    : "生成练习题"}
+                  : "生成练习题"}
           </ActionPendingLabel>
         </Button>
         {pending && canRecoverCaptured && (

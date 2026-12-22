@@ -143,6 +143,15 @@ function continueParseError(item: UploadQueueItem, failure: unknown) {
     ? "未能从上次读取进度继续。可打开处理详情核对后重试。"
     : "未能从头重新处理。可打开处理详情核对后重试。";
 }
+function visibleReasons(item: UploadQueueItem) {
+  return (item.reviewReasons ?? []).filter(
+    (reason) =>
+      item.generateExercises ||
+      !["CONFIDENCE_LOW", "CONFIDENCE_MEDIUM", "SOURCE_EVIDENCE"].includes(
+        reason,
+      ),
+  );
+}
 function reviewSummary(item: UploadQueueItem) {
   const descriptions = {
     CONFIDENCE_MEDIUM: "分类把握中等",
@@ -158,7 +167,7 @@ function reviewSummary(item: UploadQueueItem) {
         ? "附识别提示"
         : `${item.reviewWarningCount} 条识别提示`,
   };
-  return (item.reviewReasons ?? [])
+  return visibleReasons(item)
     .map((reason) => descriptions[reason])
     .join("；");
 }
@@ -210,6 +219,61 @@ function focusReviewEntry(element: HTMLButtonElement | null) {
     return;
   element.scrollIntoView({ behavior: "instant", block: "nearest" });
   element.focus({ preventScroll: true });
+}
+
+// Counts alone cannot distinguish server-side processing from a client handoff.
+function ClientHandoff({
+  client,
+  item,
+  children,
+}: {
+  client: ReturnType<typeof createIntakeClient>;
+  item: UploadQueueItem;
+  children: ReactNode;
+}) {
+  const [confirmed, setConfirmed] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const { intakeId, visualProgress } = item;
+  useEffect(() => {
+    let live = true;
+    void client
+      .visualProgress(intakeId)
+      .then((progress) => {
+        if (live)
+          setConfirmed(
+            progress.state === "collecting" &&
+              progress.stagedThrough === visualProgress?.preparedPages &&
+              progress.totalPages === visualProgress?.totalPages &&
+              !progress.workDeadline,
+          );
+      })
+      .catch(() => {
+        if (live) setFailed(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, [
+    client,
+    intakeId,
+    visualProgress?.preparedPages,
+    visualProgress?.totalPages,
+    retry,
+  ]);
+  if (failed)
+    return (
+      <Button
+        variant="ghost"
+        onClick={() => {
+          setFailed(false);
+          setRetry((value) => value + 1);
+        }}
+      >
+        重新核对扫描状态
+      </Button>
+    );
+  return confirmed ? children : null;
 }
 
 function VisualResumeButton({
@@ -1294,9 +1358,7 @@ export function ProcessingQueue({
   }, [courses, items]);
   const normalizedSearch = searchQuery.trim().toLowerCase();
   const hasActiveFilters =
-    filter !== "all" ||
-    courseFilter !== "all" ||
-    normalizedSearch.length > 0;
+    filter !== "all" || courseFilter !== "all" || normalizedSearch.length > 0;
   const resetFilters = () => {
     setFilter("all");
     setCourseFilter("all");
@@ -1423,21 +1485,33 @@ export function ProcessingQueue({
     },
     {
       label: "后台整理",
-      count: page ? (hasActiveFilters ? summary.background : fullSummary.background) : "—",
+      count: page
+        ? hasActiveFilters
+          ? summary.background
+          : fullSummary.background
+        : "—",
       filterKey: "active",
       tone: "active",
       hint: "筛选排队与处理中",
     },
     {
       label: "需处理",
-      count: page ? (hasActiveFilters ? summary.attention : fullSummary.attention) : "—",
+      count: page
+        ? hasActiveFilters
+          ? summary.attention
+          : fullSummary.attention
+        : "—",
       filterKey: "attention",
       tone: "attention",
       hint: "筛选需要核对或重试的资料",
     },
     {
       label: "已归档",
-      count: page ? (hasActiveFilters ? summary.archived : fullSummary.archived) : "—",
+      count: page
+        ? hasActiveFilters
+          ? summary.archived
+          : fullSummary.archived
+        : "—",
       filterKey: "archived",
       tone: "archived",
       hint: "筛选已归档资料",
@@ -1698,7 +1772,11 @@ export function ProcessingQueue({
                 重置全部筛选
               </Button>
             ) : !items.length ? (
-              <Button variant="outline" type="button" onClick={() => onCourses()}>
+              <Button
+                variant="outline"
+                type="button"
+                onClick={() => onCourses()}
+              >
                 <BookOpen size={16} aria-hidden="true" />
                 前往课程页上传资料
               </Button>
@@ -1707,36 +1785,40 @@ export function ProcessingQueue({
         ) : (
           <div className="processing-groups">
             {visibleGroups.map((group) => (
-                <details
-                  key={group.id}
-                  className="processing-group"
-                  data-group={group.id}
-                  open={group.id === "active" ? activeGroupOpen : (groupOpenOverrides[group.id] ?? true)}
-                  onToggle={(event) => {
-                    const nextOpen = event.currentTarget.open;
-                    if (group.id === "active") {
-                      setActiveGroupOpen(nextOpen);
-                    } else {
-                      setGroupOpenOverrides((prev) => ({
-                        ...prev,
-                        [group.id]: nextOpen,
-                      }));
-                    }
-                  }}
-                >
-                  <DisclosureSummary className="processing-group-heading">
-                    <h2>
-                      {group.title} <span>{group.items.length}</span>
-                    </h2>
-                  </DisclosureSummary>
-                  <p className="processing-group-copy">{group.description}</p>
-                  <ul className="processing-list">
-                    {group.items.map((item) => {
-                      const FileIcon = fileIconForName(item.filename);
-                      const isCompactArchived =
-                        item.state === "archived" &&
-                        !(item.reviewRequired && item.generateExercises);
-                      return (
+              <details
+                key={group.id}
+                className="processing-group"
+                data-group={group.id}
+                open={
+                  group.id === "active"
+                    ? activeGroupOpen
+                    : (groupOpenOverrides[group.id] ?? true)
+                }
+                onToggle={(event) => {
+                  const nextOpen = event.currentTarget.open;
+                  if (group.id === "active") {
+                    setActiveGroupOpen(nextOpen);
+                  } else {
+                    setGroupOpenOverrides((prev) => ({
+                      ...prev,
+                      [group.id]: nextOpen,
+                    }));
+                  }
+                }}
+              >
+                <DisclosureSummary className="processing-group-heading">
+                  <h2>
+                    {group.title} <span>{group.items.length}</span>
+                  </h2>
+                </DisclosureSummary>
+                <p className="processing-group-copy">{group.description}</p>
+                <ul className="processing-list">
+                  {group.items.map((item) => {
+                    const FileIcon = fileIconForName(item.filename);
+                    const isCompactArchived =
+                      item.state === "archived" &&
+                      !(item.reviewRequired && item.generateExercises);
+                    return (
                       <li
                         key={item.intakeId}
                         className={
@@ -1768,13 +1850,13 @@ export function ProcessingQueue({
                                 {item.state === "failed" &&
                                 item.errorCode === "RECLAIMED"
                                   ? "暂存已结束"
-                                  : item.state === "archived" &&
-                                      item.reviewRequired &&
-                                      item.generateExercises
-                                    ? "AI 待核对"
+                                  : item.state === "archived"
+                                    ? item.coverage?.textLayerEmptyPages
+                                      ? `已归档 · ${item.coverage.textLayerEmptyPages} 页未提取到文字`
+                                      : "已归档"
                                     : item.state === "needs_review" &&
                                         !item.generateExercises
-                                      ? "待手动归档确认"
+                                      ? "可归档"
                                       : item.state === "needs_review" &&
                                           item.reviewReasons?.length
                                         ? "识别完成"
@@ -1848,7 +1930,11 @@ export function ProcessingQueue({
                                     ? "此资料已移入回收站，关联练习题已隐藏，作答历史保留。可在 30 天内恢复。"
                                     : item.state === "cancelled"
                                       ? "已取消处理，不会自动整理或归档。"
-                                      : (queueActiveProgressNote(item) ??
+                                      : ((active(item) &&
+                                        item.visualProgress &&
+                                        item.stage === "parse"
+                                          ? "原件已保存，可离开本页，返回后会更新进度。"
+                                          : queueActiveProgressNote(item)) ??
                                         (item.state === "processing"
                                           ? `正在${item.stage ? (item.generateExercises === false && item.stage !== "parse" ? "保存原件" : stages[item.stage]) : "处理资料"}，可以离开本页。`
                                           : item.state === "queued"
@@ -1880,7 +1966,7 @@ export function ProcessingQueue({
                           {item.state === "needs_review" &&
                             !item.generateExercises && (
                               <p className="processing-item-note">
-                                原件已保存，未调用识别模型。请核对课程后确认归档。
+                                原件已保存，请核对课程后确认归档。
                               </p>
                             )}
                           {item.state === "needs_review" &&
@@ -2030,95 +2116,108 @@ export function ProcessingQueue({
                                       : "查看处理状态"}
                                   </Button>
                                 )}
-                              {queueNeedsClientVisualContinuation(item) &&
+                              {!background.entries.some(
+                                (entry) =>
+                                  entry.intakeId === item.intakeId &&
+                                  entry.hasFile &&
+                                  entry.continuationPending,
+                              ) &&
+                                queueNeedsClientVisualContinuation(item) &&
                                 canCancel && (
-                                  <label className="background-upload-reselect">
-                                    <FileUp size={16} aria-hidden="true" />
-                                    <span>
-                                      {`进度停滞时，可重选同一原件继续交接扫描页（第 ${item.visualProgress!.preparedPages + 1} 页起）`}
-                                    </span>
-                                    <input
-                                      type="file"
-                                      accept=".pdf"
-                                      onChange={(event) => {
-                                        const file = event.target.files?.[0];
-                                        event.target.value = "";
-                                        if (!file) return;
-                                        const showMismatch = () =>
-                                          setCancelErrors((previous) => ({
-                                            ...previous,
-                                            [item.intakeId]:
-                                              "请选择与该条队列记录内容一致的原文件。不会新建上传。",
-                                          }));
-                                        try {
-                                          void background
-                                            .continueQueuedVisual(item, file)
-                                            .then(() =>
-                                              setNotice(
-                                                `已绑定本条记录，正在从第 ${item.visualProgress!.preparedPages + 1} 页继续交接。`,
-                                              ),
-                                            )
-                                            .catch(showMismatch);
-                                        } catch {
-                                          showMismatch();
-                                        }
-                                      }}
-                                    />
-                                  </label>
-                                )}
-                              {queueNeedsClientVisualContinuation(item) &&
-                                canCancel && (
-                                  <label className="background-upload-reselect">
-                                    <FileUp size={16} aria-hidden="true" />
-                                    <span>仅当所有页面都有文字时，重选同一原件确认无需扫描页</span>
-                                    <input
-                                      type="file"
-                                      accept=".pdf"
-                                      data-visual-reclassify=""
-                                      onChange={(event) => {
-                                        const file = event.target.files?.[0];
-                                        event.target.value = "";
-                                        if (!file) return;
-                                        const showMismatch = () =>
-                                          setCancelErrors((previous) => ({
-                                            ...previous,
-                                            [item.intakeId]:
-                                              "请选择与该条队列记录内容一致的原文件。不会新建上传。",
-                                          }));
-                                        try {
-                                          void background
-                                            .releaseQueuedVisual(item, file)
-                                            .then(() => {
-                                              setNotice(
-                                                "已确认无需扫描页，本条记录继续处理文字。",
-                                              );
-                                              void refresh();
-                                            })
-                                            .catch((error) => {
-                                              if (
-                                                error instanceof
-                                                  IntakeClientError &&
-                                                error.code ===
-                                                  "REVISION_CONFLICT"
-                                              ) {
-                                                setCancelErrors((previous) => ({
-                                                  ...previous,
-                                                  [item.intakeId]:
-                                                    error.reason ===
-                                                    "state-changed"
-                                                      ? "记录已更新或已取消，请刷新队列。不会新建上传。"
-                                                      : "这些页面仍需扫描页交接。不会新建上传。",
-                                                }));
-                                                return;
-                                              }
-                                              showMismatch();
-                                            });
-                                        } catch {
-                                          showMismatch();
-                                        }
-                                      }}
-                                    />
-                                  </label>
+                                  <ClientHandoff
+                                    key={item.updatedAt}
+                                    item={item}
+                                    client={client}
+                                  >
+                                    <label className="background-upload-reselect">
+                                      <FileUp size={16} aria-hidden="true" />
+                                      <span>
+                                        {`请重选同一原件继续交接扫描页（第 ${item.visualProgress!.preparedPages + 1} 页起）`}
+                                      </span>
+                                      <input
+                                        type="file"
+                                        accept=".pdf"
+                                        onChange={(event) => {
+                                          const file = event.target.files?.[0];
+                                          event.target.value = "";
+                                          if (!file) return;
+                                          const showMismatch = () =>
+                                            setCancelErrors((previous) => ({
+                                              ...previous,
+                                              [item.intakeId]:
+                                                "请选择与该条队列记录内容一致的原文件。不会新建上传。",
+                                            }));
+                                          try {
+                                            void background
+                                              .continueQueuedVisual(item, file)
+                                              .then(() =>
+                                                setNotice(
+                                                  `已绑定本条记录，正在从第 ${item.visualProgress!.preparedPages + 1} 页继续交接。`,
+                                                ),
+                                              )
+                                              .catch(showMismatch);
+                                          } catch {
+                                            showMismatch();
+                                          }
+                                        }}
+                                      />
+                                    </label>
+                                    <label className="background-upload-reselect">
+                                      <FileUp size={16} aria-hidden="true" />
+                                      <span>
+                                        仅当所有页面都有文字时，重选同一原件确认无需扫描页
+                                      </span>
+                                      <input
+                                        type="file"
+                                        accept=".pdf"
+                                        data-visual-reclassify=""
+                                        onChange={(event) => {
+                                          const file = event.target.files?.[0];
+                                          event.target.value = "";
+                                          if (!file) return;
+                                          const showMismatch = () =>
+                                            setCancelErrors((previous) => ({
+                                              ...previous,
+                                              [item.intakeId]:
+                                                "请选择与该条队列记录内容一致的原文件。不会新建上传。",
+                                            }));
+                                          try {
+                                            void background
+                                              .releaseQueuedVisual(item, file)
+                                              .then(() => {
+                                                setNotice(
+                                                  "已确认无需扫描页，本条记录继续处理文字。",
+                                                );
+                                                void refresh();
+                                              })
+                                              .catch((error) => {
+                                                if (
+                                                  error instanceof
+                                                    IntakeClientError &&
+                                                  error.code ===
+                                                    "REVISION_CONFLICT"
+                                                ) {
+                                                  setCancelErrors(
+                                                    (previous) => ({
+                                                      ...previous,
+                                                      [item.intakeId]:
+                                                        error.reason ===
+                                                        "state-changed"
+                                                          ? "记录已更新或已取消，请刷新队列。不会新建上传。"
+                                                          : "这些页面仍需扫描页交接。不会新建上传。",
+                                                    }),
+                                                  );
+                                                  return;
+                                                }
+                                                showMismatch();
+                                              });
+                                          } catch {
+                                            showMismatch();
+                                          }
+                                        }}
+                                      />
+                                    </label>
+                                  </ClientHandoff>
                                 )}
                               {item.recognitionProgress?.kind !== "visual" &&
                                 failedTextBatchRetryVisible(item) && (
@@ -2281,7 +2380,7 @@ export function ProcessingQueue({
                             item.reviewRequired &&
                             item.generateExercises && (
                               <p className="processing-review-reminder">
-                                AI 整理内容尚待人工核对，可查看归档详情与原件。
+                                可对照原件核对归档内容，不影响继续学习。
                               </p>
                             )}
                           <QueueItemDetails
@@ -2309,7 +2408,7 @@ export function ProcessingQueue({
                                   {item.generateExercises ? (
                                     <>
                                       <Sparkles size={14} aria-hidden="true" />
-                                      上传时选择生成练习题
+                                      上传时已开启识别整理
                                     </>
                                   ) : (
                                     "上传时未选择生成练习题"
@@ -2324,12 +2423,10 @@ export function ProcessingQueue({
                               <>
                                 <p>
                                   {item.generateExercises
-                                    ? "草稿和已生成题目已保留；确认归档会使用已有结果，无需重新识别。"
-                                    : "未生成练习题，也未做识别整理。确认归档会保存原件，课程使用提交时的选择。"}
+                                    ? "确认归档会使用已有结果，无需重新识别。"
+                                    : "未生成练习题。确认归档会保存原件，课程使用提交时的选择。"}
                                 </p>
-                                <ReviewReasons
-                                  reasons={item.reviewReasons ?? []}
-                                />
+                                <ReviewReasons reasons={visibleReasons(item)} />
                               </>
                             )}
                             {item.errorCode && (
@@ -2503,10 +2600,10 @@ export function ProcessingQueue({
                         </div>
                       </li>
                     );
-                    })}
-                  </ul>
-                </details>
-              ))}
+                  })}
+                </ul>
+              </details>
+            ))}
           </div>
         )}
         {page?.nextCursor && (
@@ -2739,7 +2836,7 @@ function ArchivedPracticeButton({
       {state === "ready"
         ? "选择题目开始练习"
         : state === "empty"
-          ? "去补题或补识别"
+          ? "准备练习"
           : "查看练习准备"}
     </Button>
   );

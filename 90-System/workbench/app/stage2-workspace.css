@@ -872,3 +872,59 @@
 .learning-preparation-ocr {
   padding-top: 18px;
 }
+
+.material-inline-generation .learning-preparation-state {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.understanding-locator {
+  display: grid;
+  grid-template-columns: minmax(10rem, 1fr) minmax(0, 2fr);
+  gap: 8px 16px;
+}
+.understanding-locator :is(input, select, label) {
+  min-width: 0;
+  width: 100%;
+}
+.understanding-locator input {
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 8px;
+  color: inherit;
+  font: inherit;
+  border: 0;
+  border-bottom: 1px solid currentColor;
+  background: transparent;
+}
+.understanding-locator p {
+  grid-column: 1 / -1;
+}
+.understanding-locator a {
+  margin-inline-start: 8px;
+  text-decoration: underline;
+}
+@media (max-width: 640px) {
+  .understanding-locator {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.report-question .report-source-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 42px;
+  padding-inline: 0;
+  margin-inline-end: 16px;
+  color: var(--foreground, #193e56);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.material-inline-generation .learning-preparation-detail {
+  display: block;
+  margin-block: 0 8px;
+}
+.material-actions-card .material-actions-notice strong {
+  font-size: 1.05rem;
+}

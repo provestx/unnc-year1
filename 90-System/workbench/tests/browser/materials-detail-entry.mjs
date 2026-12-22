@@ -300,7 +300,10 @@ test("an intentional materials detail sits with the list below the studio bar", 
     JSON.stringify(layout),
   );
   await page.screenshot({
-    path: "/opt/cursor/artifacts/materials-detail-layout.png",
+    path: path.join(
+      process.env.BROWSER_EVIDENCE_DIR || temp,
+      "materials-detail-layout.png",
+    ),
     fullPage: false,
   });
   assert.deepEqual(errors, []);
@@ -358,7 +361,10 @@ test("a narrow materials detail stays a bottom sheet under the hidden studio bar
     JSON.stringify(layout),
   );
   await page.screenshot({
-    path: "/opt/cursor/artifacts/materials-detail-narrow.png",
+    path: path.join(
+      process.env.BROWSER_EVIDENCE_DIR || temp,
+      "materials-detail-narrow.png",
+    ),
   });
   assert.deepEqual(errors, []);
   await page.close();

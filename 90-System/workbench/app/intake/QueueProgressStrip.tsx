@@ -51,15 +51,10 @@ function computeProgress(item: UploadQueueItem) {
   const total = reading ? text.totalPages : scan!.totalPages;
   const percent =
     current >= total ? 100 : Math.min(99, Math.round((current / total) * 100));
-  const detail = [
-    text &&
-      `已读取 ${Math.min(text.parsedPages, text.totalPages)}/${text.totalPages} 页`,
-    scan &&
-      `扫描页 ${Math.min(scan.preparedPages, scan.totalPages)}/${scan.totalPages}`,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-  return { percent, detail, label: reading ? "文字读取" : "扫描页准备" };
+  const detail = reading
+    ? `已读取 ${Math.min(current, total)}/${total} 页`
+    : `正在处理扫描页 ${Math.min(current, total)}/${total} 页`;
+  return { percent, detail, label: reading ? "文件读取" : "扫描页处理" };
 }
 
 export function QueueProgressStrip({ item }: { item: UploadQueueItem }) {
@@ -77,7 +72,13 @@ export function QueueProgressStrip({ item }: { item: UploadQueueItem }) {
         { key: "archive", label: "归档资料" },
       ];
 
-  const currentIdx = stageIndex(item.stage, originalOnly);
+  const scanning =
+    !originalOnly &&
+    !!item.visualProgress &&
+    (!item.parseProgress ||
+      item.parseProgress.parsedPages >= item.parseProgress.totalPages) &&
+    item.stage === "parse";
+  const currentIdx = scanning ? 1 : stageIndex(item.stage, originalOnly);
   const progress = computeProgress(item);
 
   return (
@@ -105,7 +106,7 @@ export function QueueProgressStrip({ item }: { item: UploadQueueItem }) {
               ) : (
                 <Circle size={12} aria-hidden="true" />
               )}
-              <span>{step.label}</span>
+              <span>{scanning && index === 0 ? "原件已保存" : step.label}</span>
             </li>
           );
         })}
@@ -126,7 +127,7 @@ export function QueueProgressStrip({ item }: { item: UploadQueueItem }) {
         )}
         <span className="processing-progress-caption">
           {progress
-            ? `${progress.detail}（${progress.label} ${progress.percent}%）`
+            ? progress.detail
             : item.state === "queued"
               ? "排队等待中"
               : "后台处理中"}

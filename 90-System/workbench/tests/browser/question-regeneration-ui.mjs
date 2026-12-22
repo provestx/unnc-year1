@@ -141,6 +141,7 @@ fs.writeFileSync(
   `
 import {useMemo,useState} from "react";
 import {createRoot} from "react-dom/client";
+import {MaterialActionsCard} from ${JSON.stringify(path.join(app, "app/materials/MaterialActionsCard.tsx"))};
 import {QuestionRegeneration} from ${JSON.stringify(path.join(app, "app/materials/QuestionRegeneration.tsx"))};
 import {PrivateLearningPanel} from ${JSON.stringify(path.join(app, "app/learning/PrivateLearningPanel.tsx"))};
 import {MaterialPreview} from ${JSON.stringify(path.join(app, "app/materials/material-preview.tsx"))};
@@ -150,6 +151,12 @@ function Harness() {
  const [original,setOriginal]=useState(null),[previewScope,setPreviewScope]=useState(0);
  window.__setOriginal=setOriginal; window.__setPreviewScope=setPreviewScope;
  const initialRead=useMemo(()=>({revision,read:createInitialQuestionReader({accountId:${JSON.stringify(account)},csrfToken:"synthetic-csrf",materialVersionId:${JSON.stringify(material)}})}),[revision]);
+ if (location.search === "?detail") return <MaterialActionsCard
+   material={{materialVersionId:${JSON.stringify(material)}, courseId:${JSON.stringify(setId)}, originalId:${JSON.stringify(originalId)}, filename:"Lecture.pdf", committedAt:${JSON.stringify(date)},sourceReady:"page_text"}}
+   principal={${JSON.stringify(principal)}} csrfToken="synthetic-csrf" learningEnabled lifecycleEnabled={false} mode="synthetic"
+   onClose={()=>{}} onPractice={(_,mode,id)=>window.practice=[mode,id]}
+   onQuestionsReady={(id,count)=>window.readyFor=[id,count]}
+   onChanged={()=>{}} onMaterialChange={()=>{}} onProtectionChange={()=>{}} onBeforeWithdraw={async()=>true}/>;
  return <><QuestionRegeneration accountId=${JSON.stringify(account)} csrfToken="synthetic-csrf" materialVersionId=${JSON.stringify(material)} initialRevision={revision} initialQuestionReader={initialRead.read} onReady={()=>{window.__ready=(window.__ready||0)+1;setRevision(v=>v+1)}}/>
  <PrivateLearningPanel principal={${JSON.stringify(principal)}} csrfToken="synthetic-csrf" materialVersionId=${JSON.stringify(material)} mode="synthetic" initialRevision={revision} initialQuestionReader={initialRead.read}/>
  <MaterialPreview materialVersionId=${JSON.stringify(material)} csrfToken="synthetic-csrf" personalOriginal={original} scopeKey={"synthetic-identity:"+previewScope}/></>;
@@ -161,6 +168,25 @@ await build({
   entryPoints: [path.join(temp, "harness.tsx")],
   outfile: path.join(temp, "harness.js"),
   bundle: true,
+  plugins: [
+    {
+      name: "stub-pdfjs-cmaps",
+      setup(buildApi) {
+        buildApi.onResolve({ filter: /(^|\/)pdfjs-cmaps(\.ts)?$/ }, () => ({
+          path: "pdfjs-cmaps-stub",
+          namespace: "pdfjs-cmaps-stub",
+        }));
+        buildApi.onLoad(
+          { filter: /.*/, namespace: "pdfjs-cmaps-stub" },
+          () => ({
+            contents:
+              'export const adobeCmapLicense="Adobe Systems Incorporated\\nRedistributions in binary form";export async function readPackedCMap(){throw new Error("parser_engine");}',
+            loader: "js",
+          }),
+        );
+      },
+    },
+  ],
   platform: "browser",
   format: "iife",
   jsx: "automatic",
@@ -316,7 +342,7 @@ async function open(t, respond, options = {}) {
       },
     });
   });
-  await page.goto(origin);
+  await page.goto(options.detail ? origin + "/?detail" : origin);
   await page
     .getByRole("button", {
       name: options.initialReady
@@ -344,6 +370,48 @@ const start = (page) =>
   page.getByRole("button", { name: "生成练习题", exact: true }).click();
 const check = (page) =>
   page.getByRole("button", { name: "查看生成进度", exact: true }).click();
+
+for (const width of [390, 1366]) {
+  test(`material unlocks both study modes without reload at ${width}px`, async (t) => {
+    const { page, requests } = await open(
+      t,
+      (body) => {
+        const result = status(body.operationId);
+        result.draft.value.warnings = ["3 页未读到文字"];
+        result.draft.value.recallQuestions = Array.from(
+          { length: 7 },
+          (_, i) => ({
+            ...result.draft.value.recallQuestions[0],
+            prompt: "Question " + i,
+          }),
+        );
+        return result;
+      },
+      { detail: true },
+    );
+    await page.setViewportSize({ width, height: 844 });
+    const drill = page.getByRole("button", { name: "去精细追问" });
+    assert.equal(await drill.isDisabled(), true);
+    assert.equal(requests.length, 0);
+    await page.getByText(/产生费用/).waitFor();
+    await page.getByRole("button", { name: "生成练习题", exact: true }).click();
+    await page.getByText("已生成 7 题").waitFor();
+    await page.getByText("3 页未读到文字").waitFor();
+    assert.deepEqual(await page.evaluate(() => window.readyFor), [material, 7]);
+    assert.equal(await drill.isEnabled(), true);
+    const start = page.getByRole("button", { name: "开始练习", exact: true });
+    assert.equal(await start.isEnabled(), true);
+    await (width === 390 ? start : drill).click();
+    assert.deepEqual(await page.evaluate(() => window.practice), [
+      width === 390 ? "recall" : "drill",
+      material,
+    ]);
+    assert.deepEqual(
+      requests.map((r) => r.method),
+      ["POST"],
+    );
+  });
+}
 
 test("only a bound not-sent proof enables a new explicit question operation", async (t) => {
   const { page, requests } = await open(
@@ -520,7 +588,9 @@ test("lost response reuses the exact operation and refreshes questions without l
     count === 1 ? "lost" : status(body.operationId),
   );
   const { page, requests } = view;
-  await page.getByText("最近保存的作答", { exact: true }).click();
+  const history = page.locator("details.learning-history");
+  if (!(await history.evaluate((element) => element.open)))
+    await history.locator("summary").click();
   await page
     .locator(".learning-history-card")
     .filter({
@@ -576,7 +646,10 @@ test("running can be checked manually with the same operation", async (t) => {
     status(body.operationId, count === 1 ? "running" : "complete"),
   );
   await start(page);
-  await page.getByRole("status").filter({ hasText: "已提交，正在后台生成" }).waitFor();
+  await page
+    .getByRole("status")
+    .filter({ hasText: "已提交，正在后台生成" })
+    .waitFor();
   assert.equal(requests.length, 1);
   await check(page);
   await page
@@ -592,9 +665,7 @@ test("unknown never offers a new operation or automatically resends", async (t) 
   await page.getByText(/暂时无法确认是否已生成/).waitFor();
   assert.equal(requests.length, 1);
   assert.equal(
-    await page
-      .getByRole("button", { name: "生成练习题", exact: true })
-      .count(),
+    await page.getByRole("button", { name: "生成练习题", exact: true }).count(),
     0,
   );
   await check(page);
@@ -724,9 +795,13 @@ for (const [code, message] of [
 }
 
 test("eligible OCR appears before generating so empty scans are not posted twice", async (t) => {
-  const { page, requests } = await open(t, () => {
-    throw new Error("regenerate must not run when OCR is already eligible");
-  }, { ocrEligible: true });
+  const { page, requests } = await open(
+    t,
+    () => {
+      throw new Error("regenerate must not run when OCR is already eligible");
+    },
+    { ocrEligible: true },
+  );
   await page.getByText(/这份资料需要先补识别/).waitFor();
   await page
     .getByRole("button", { name: "补识别并生成练习", exact: true })
@@ -829,7 +904,10 @@ test("reload adopts the persisted unknown operation without opening a new attemp
   await page.getByText(/暂时无法确认是否已生成/).waitFor();
   assert.equal(requests.at(-1)?.body.operationId, persistedOperation);
   assert.equal(
-    await page.getByRole("status").filter({ hasText: "已提交，正在后台生成" }).count(),
+    await page
+      .getByRole("status")
+      .filter({ hasText: "已提交，正在后台生成" })
+      .count(),
     0,
   );
 });

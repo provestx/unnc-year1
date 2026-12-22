@@ -538,14 +538,18 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
     await page
       .getByRole("button", { name: "重新读取当前状态", exact: true })
       .waitFor();
-    assert.deepEqual(gradeOperations.slice(-2), [lostOperation, lostOperation]);
+    assert.deepEqual(
+      gradeOperations.filter((id) => id === lostOperation),
+      [lostOperation],
+    );
+    assert.equal(gradeOperations.length, 5);
     assert.equal(f.counters.sends, 5);
     await shot("09-lost-receipt-same-operation-recovered");
     evidence.scenarios.push({
       id: "lost-receipt",
       result:
-        "lost acceptance response, leave/back and exact operation retry; 2 POSTs share operation ID, only one model send in this scenario",
-      gradeOperationIds: gradeOperations.slice(-2),
+        "lost acceptance response recovered by a matching session GET after leave/back, one POST and one model send",
+      gradeOperationIds: gradeOperations.slice(-1),
       totalModelSends: 5,
     });
     const older = (await f.service.readHistory(f.alice, 50, true, true)).find(

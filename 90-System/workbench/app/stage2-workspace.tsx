@@ -90,7 +90,13 @@ import "./material-directory.css";
 import "./sidebar-root-navigation.css";
 import "./practice-search.css";
 
-function MaterialDirectoryLabel({ item }: { item: OwnedMaterial }) {
+function MaterialDirectoryLabel({
+  item,
+  count,
+}: {
+  item: OwnedMaterial;
+  count?: number;
+}) {
   const extension = item.filename.includes(".")
     ? item.filename.split(".").pop()!.toUpperCase().slice(0, 5)
     : "文件";
@@ -106,7 +112,7 @@ function MaterialDirectoryLabel({ item }: { item: OwnedMaterial }) {
           {item.displayName && item.displayName !== item.filename && (
             <span>{item.filename} · </span>
           )}
-          已归档{" "}
+          {count ? `${count} 题 · ` : ""}已归档{" "}
           <time dateTime={item.committedAt}>
             {new Date(item.committedAt).toLocaleDateString("zh-CN", {
               timeZone: "Asia/Shanghai",
@@ -418,9 +424,33 @@ function WorkspaceSession({
   const [tasks, setTasks] = useState<Data["tasks"]>([]);
   const [personalOriginal, setPersonalOriginal] =
     useState<PersonalOriginal | null>(null);
-  const [library, setLibrary] = useRetainedState<OwnedMaterial[]>(
+  const [storedLibrary, setLibrary] = useRetainedState<OwnedMaterial[]>(
     "materials:library",
     [],
+  );
+  // Keep confirmed question availability separate from strict directory DTOs.
+  // An older list response can arrive after a successful generation.
+  const [questionCounts, setQuestionCounts] = useRetainedState<
+    Record<string, number>
+  >("question-counts:" + queryAccountId + ":" + courseGrantRevision, {});
+  const rememberQuestions = useCallback(
+    (id: string, count: number) => {
+      if (!Number.isSafeInteger(count) || count < 1) return;
+      setQuestionCounts((previous) =>
+        previous[id] === count ? previous : { ...previous, [id]: count },
+      );
+    },
+    [setQuestionCounts],
+  );
+  const library = useMemo(
+    () =>
+      storedLibrary.map((item) =>
+        questionCounts[item.materialVersionId] &&
+        item.sourceReady !== "questions"
+          ? { ...item, sourceReady: "questions" as const }
+          : item,
+      ),
+    [storedLibrary, questionCounts],
   );
   const [libraryLoaded, setLibraryLoaded] = useRetainedState(
     "materials:loaded",
@@ -2435,7 +2465,10 @@ function WorkspaceSession({
                         }
                       >
                         <ControlIcon icon={FileText} />
-                        <MaterialDirectoryLabel item={item} />
+                        <MaterialDirectoryLabel
+                          item={item}
+                          count={questionCounts[item.materialVersionId]}
+                        />
                       </button>
                       {learningEnabled &&
                         onPractice &&
@@ -2488,7 +2521,10 @@ function WorkspaceSession({
                       }
                     >
                       <ControlIcon icon={FileText} />
-                      <MaterialDirectoryLabel item={item} />
+                      <MaterialDirectoryLabel
+                        item={item}
+                        count={questionCounts[item.materialVersionId]}
+                      />
                     </button>
                   </li>
                 ))}
@@ -2625,6 +2661,8 @@ function WorkspaceSession({
           actionMaterial.materialVersionId === practiceMaterialVersionId) && (
           <MaterialActionsCard
             key={actionMaterial.materialVersionId}
+            questionCount={questionCounts[actionMaterial.materialVersionId]}
+            onQuestionsReady={rememberQuestions}
             material={
               library.find(
                 (item) =>
@@ -2797,7 +2835,13 @@ function WorkspaceSession({
                 initialQuestionReader={initialQuestionReader}
                 pageText={currentOriginal?.pageText}
                 onControl={setQuestionPreparationControl}
-                onReady={() => setQuestionRevision((value) => value + 1)}
+                onQuestionsRead={(count) =>
+                  rememberQuestions(previewVersion, count)
+                }
+                onReady={(count) => {
+                  if (count) rememberQuestions(previewVersion, count);
+                  setQuestionRevision((value) => value + 1);
+                }}
                 onMaterial={
                   onMaterial
                     ? () => onMaterial(previewVersion, currentCourseId)

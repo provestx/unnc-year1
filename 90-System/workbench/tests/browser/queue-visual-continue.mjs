@@ -165,7 +165,7 @@ before(async () => {
       });
     if (url.pathname.endsWith("/intake/visual-progress")) {
       progressReads += 1;
-      if (reclassifyBehavior === "cancelled" && progressReads > 1) {
+      if (reclassifyBehavior === "cancelled" && progressReads > 2) {
         res.writeHead(404, { "Content-Type": "application/json" });
         return res.end(
           JSON.stringify({
@@ -294,10 +294,25 @@ async function openQueue(behavior = "ok") {
       ? route.continue()
       : route.abort(),
   );
-  const start = hits.length;
+  let start = hits.length;
   await page.goto(origin);
   const row = page.locator(`[data-guide-intake="${id.intake}"]`);
   await row.waitFor();
+  if (!["invalid", "unsent", "recognizing", "rendering"].includes(behavior)) {
+    await row
+      .locator('input[type="file"]')
+      .first()
+      .waitFor({ state: "attached" });
+    const preflight = apiHits(hits.slice(start)).filter((hit) =>
+      hit.path.endsWith("/intake/visual-progress"),
+    );
+    assert.deepEqual(
+      preflight.map((hit) => hit.method),
+      ["GET"],
+    );
+    assert.ok(apiHits(hits.slice(start)).every((hit) => hit.method === "GET"));
+    start = hits.length;
+  }
   return {
     context,
     page,
@@ -367,8 +382,12 @@ test("finished text does not mask ongoing scan preparation", async () => {
     assert.equal(await bar.getAttribute("value"), "37");
     assert.match(await bar.getAttribute("aria-label"), /扫描页.*37%/);
     assert.match(await v.row.innerText(), /扫描页 38\/104/);
-    assert.match(await v.row.innerText(), /进度停滞时/);
-    assert.equal(await v.row.locator('input[type="file"]').count(), 2);
+    assert.match(await v.row.innerText(), /原件已保存/);
+    assert.doesNotMatch(
+      await v.row.innerText(),
+      /正在保存页面图像|重选同一原件/,
+    );
+    assert.equal(await v.row.locator('input[type="file"]').count(), 0);
   } finally {
     await v.context.close();
   }

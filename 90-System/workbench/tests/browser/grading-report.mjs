@@ -657,7 +657,8 @@ try {
     0,
   );
   const gapIndex = page.locator(".report-gaps");
-  await gapIndex.locator("summary").click();
+  if (!(await gapIndex.evaluate((element) => element.open)))
+    await gapIndex.locator("summary").click();
   await gapIndex
     .getByRole("link", { name: /第 1 题：MISSING_CONDITION/ })
     .click();
