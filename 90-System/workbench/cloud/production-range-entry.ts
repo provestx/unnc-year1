@@ -11,7 +11,6 @@ import type { ConfiguredRangeInfrastructure } from "./production-large-upload";
 export type RangeEnvironment = {
   LARGE_RANGE_UPLOADS_ENABLED?: string;
   MATERIAL_ORIGINALS?: R2Bucket;
-  ASSETS?: Fetcher;
   RANGE_BROWSER?: BrowserWorker;
 };
 const installed = new WeakMap<
@@ -49,11 +48,7 @@ export async function installedProductionRangeInfrastructure(
     pdfAssets: {
       ...builtRangePdfAssets(),
       // Missing assets may stall OCR but must never select a paid fallback.
-      pageOcr: env.ASSETS
-        ? loadPageOcr(env.ASSETS, pageOcrManifest)
-        : async () => {
-            throw Error("OCR assets unavailable");
-          },
+      pageOcr: loadPageOcr(request => fetch(request), pageOcrManifest),
     },
   });
   const state = {
