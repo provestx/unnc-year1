@@ -1600,7 +1600,7 @@ function WorkspaceSession({
                   >
                     <option value="" disabled>
                       {preferredMaterial
-                        ? "选择课件，已按最近可用正文排序"
+                        ? "选择课件，优先显示可练习的资料"
                         : "选择已上传的课件"}
                     </option>
                     <PracticeMaterialOptions
@@ -1772,12 +1772,12 @@ function WorkspaceSession({
           {preferredMaterial && onPractice && !previewVersion && (
             <div className="practice-preferred-source">
               <BookOpen size={28} aria-hidden="true" />
-              <h3>最近的课件</h3>
+              <h3>推荐练习课件</h3>
               <p>
                 {preferredMaterial.displayName ?? preferredMaterial.filename}
               </p>
               <Button
-                aria-label={`用最近可用资料开始：${preferredMaterial.displayName ?? preferredMaterial.filename}`}
+                aria-label={`用这份课件开始：${preferredMaterial.displayName ?? preferredMaterial.filename}`}
                 data-preferred-practice-source={
                   preferredMaterial.materialVersionId
                 }
@@ -1789,7 +1789,7 @@ function WorkspaceSession({
                   )
                 }
               >
-                用最近可用资料开始
+                用这份课件开始
               </Button>
             </div>
           )}
@@ -2052,7 +2052,7 @@ function WorkspaceSession({
                       {previewVersion
                         ? "不选择课件"
                         : preferredMaterial
-                          ? "选择课件，已按最近可用正文排序"
+                          ? "选择课件，优先显示可练习的资料"
                           : "选择已上传的课件"}
                     </option>
                     <PracticeMaterialOptions
@@ -2101,7 +2101,7 @@ function WorkspaceSession({
                       }
                     >
                       <ControlIcon icon={BookOpen} />
-                      用最近可用资料开始：
+                      用这份课件开始：
                       {preferredMaterial.displayName ??
                         preferredMaterial.filename}
                     </Button>

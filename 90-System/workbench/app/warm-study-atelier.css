@@ -613,16 +613,22 @@ body {
     z-index: 30;
     height: 54px;
     padding: 0 16px;
-    background: var(--atelier-rail);
+    background: #18354f;
     border-bottom: 1px solid var(--atelier-rule);
     backdrop-filter: none;
   }
 
-  .paper-workbench .workbench-mobile-bar .mobile-title {
+  .paper-workbench .workbench-mobile-bar .workbench-nav-toggle {
+    color: #fffdf5;
+  }
+  .paper-workbench .workbench-mobile-bar .workbench-nav-toggle:hover {
+    background: #31536d;
+  }
+  .paper-workbench .workbench-mobile-bar .workbench-mobile-title {
     font-family: var(--font-editorial-serif);
     font-size: 17px;
     font-weight: 700;
-    color: var(--atelier-ink);
+    color: #fffdf5;
   }
 }
 
@@ -2235,16 +2241,16 @@ body {
   font: 500 14px var(--font-atelier-sans);
 }
 .paper-workbench .course-picker-card {
-  --cover: #e3ecf5;
-}
-.paper-workbench .course-picker-card[data-spine-tone="1"] {
   --cover: #deebe6;
 }
+.paper-workbench .course-picker-card[data-spine-tone="1"] {
+  --cover: #f5e5dc;
+}
 .paper-workbench .course-picker-card[data-spine-tone="2"] {
-  --cover: #f4e9d3;
+  --cover: #e3ecf5;
 }
 .paper-workbench .course-picker-card[data-spine-tone="3"] {
-  --cover: #e6e6f1;
+  --cover: #f4e9d3;
 }
 .paper-workbench .course-picker-card[data-spine-tone="4"] {
   --cover: #f1e3df;
