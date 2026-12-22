@@ -2081,8 +2081,8 @@ body {
   align-items: center;
 }
 .paper-workbench .today-calendar .calendar-month-heading button {
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
 }
 .paper-workbench .today-calendar .calendar-weekdays {
   opacity: 1;
@@ -2220,4 +2220,29 @@ body {
   .paper-workbench .first-practice-guide-idle button {
     min-height: 44px;
   }
+}
+
+.paper-workbench
+  :is(.today-workspace, .course-directory, .task-status-tabs)
+  :is(button, summary, a):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+.paper-workbench .course-directory .course-picker-card:focus-visible {
+  outline-offset: -3px;
+}
+.paper-workbench
+  :is(
+    .calendar-month-heading,
+    .calendar-module-switch,
+    .course-directory,
+    .task-status-tabs
+  )
+  button:active:not(:disabled) {
+  background: var(--accent);
+  color: var(--primary);
+}
+.paper-workbench :is(.today-workspace, .task-status-tabs) button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }

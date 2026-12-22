@@ -75,8 +75,8 @@ try {
   const tomorrow = date.toISOString().slice(0, 10);
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
-    if (width < 700 && !(await page.locator(".calendar-month").isVisible()))
-      await calendar.getByRole("button", { name: "展开月历" }).click();
+    if (!(await page.locator(".calendar-month").isVisible()))
+      await calendar.getByRole("button", { name: "显示整月" }).click();
     const tomorrowButton = calendar
       .locator(".calendar-month")
       .getByRole("button", { name: new RegExp("^" + tomorrow) });
@@ -520,7 +520,7 @@ try {
       .locator(".calendar-month")
       .getByRole("button", { name: new RegExp("^" + movedDay) });
     if (!(await calendar.locator(".calendar-month").isVisible()))
-      await calendar.getByRole("button", { name: "展开月历" }).click();
+      await calendar.getByRole("button", { name: "显示整月" }).click();
     if (!(await movedButton.count()))
       await calendar.getByRole("button", { name: "下个月" }).click();
     await movedButton.click();

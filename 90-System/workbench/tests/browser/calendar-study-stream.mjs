@@ -165,7 +165,16 @@ try {
           .count(),
         0,
       );
-      const visibleGrid = width < 701 ? ".calendar-week" : ".calendar-month";
+      const visibleGrid = ".calendar-week";
+      await calendar.getByRole("button", { name: "下一周" }).click();
+      assert.equal(
+        await calendar.locator(".calendar-week .calendar-day.is-today").count(),
+        0,
+      );
+      await calendar.getByRole("button", { name: "上一周" }).click();
+      await calendar.getByRole("button", { name: "显示整月" }).click();
+      assert.ok(await calendar.locator(".calendar-month").isVisible());
+      await calendar.getByRole("button", { name: "按周查看" }).click();
       const day = calendar
         .locator(visibleGrid)
         .getByRole("button", { name: new RegExp("^" + today) });

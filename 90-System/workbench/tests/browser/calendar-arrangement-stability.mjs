@@ -184,11 +184,11 @@ test("saving a suggested review keeps the calendar and refreshes its data in the
   await page.goto(`http://127.0.0.1:${server.address().port}`);
   const calendar = page.getByRole("region", { name: "学习日历", exact: true });
   await calendar.getByRole("button", { name: /Synthetic review/ }).waitFor();
-  const toggle = calendar.getByRole("button", { name: "显示本周" });
+  const toggle = calendar.getByRole("button", { name: "显示整月" });
   await toggle.click();
   assert.equal(
     await calendar
-      .getByRole("button", { name: "显示整月" })
+      .getByRole("button", { name: "按周查看" })
       .getAttribute("aria-pressed"),
     "true",
   );
@@ -223,7 +223,7 @@ test("saving a suggested review keeps the calendar and refreshes its data in the
   assert.equal(await page.evaluate(() => scrollY), scrollBefore);
   assert.equal(
     await calendar
-      .getByRole("button", { name: "显示整月" })
+      .getByRole("button", { name: "按周查看" })
       .getAttribute("aria-pressed"),
     "true",
   );

@@ -33,7 +33,7 @@ export function CoursePicker({
     const element = disclosure.current;
     if (!element) return;
     const closeIfOutside = (event: MouseEvent) => {
-      if (element.open && !element.contains(event.target as Node))
+      if (element.open && !event.composedPath().includes(element))
         element.open = false;
     };
     const closeOnEscape = (event: KeyboardEvent) => {
@@ -105,7 +105,7 @@ export function CoursePicker({
               key={course.id}
               type="button"
               data-course-id={course.id}
-              className="course-picker-card"
+              className="course-card course-picker-card"
               aria-pressed={course.id === selectedId}
               onClick={() => {
                 if (

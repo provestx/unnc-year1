@@ -228,9 +228,7 @@ try {
   for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     const practice = calendar.locator(
-      width < 701
-        ? ".calendar-week .calendar-day.is-selected"
-        : ".calendar-month .calendar-day.is-selected",
+      ".calendar-week .calendar-day.is-selected",
     );
     await practice.focus();
     const scrollBeforeSwitch = await page.evaluate(() => scrollY);
@@ -349,7 +347,7 @@ try {
   const otherDay =
     today.slice(0, 8) + (Number(today.slice(8)) <= 2 ? "15" : "01");
   if (!(await page.locator(".calendar-month").isVisible()))
-    await calendar.getByRole("button", { name: "展开月历" }).click();
+    await calendar.getByRole("button", { name: "显示整月" }).click();
   await calendar
     .locator(".calendar-month")
     .getByRole("button", { name: new RegExp("^" + otherDay) })
@@ -460,11 +458,7 @@ try {
     "8",
     "draft survives reload in the same tab",
   );
-  await (
-    await visible("review")
-  )
-    .getByRole("button", { name: "取消" })
-    .click();
+  await (await visible("review")).getByRole("button", { name: "取消" }).click();
   assert.equal(await itemInput.inputValue(), "10");
   mode = "empty";
   await page.getByRole("button", { name: "重试", exact: true }).click();

@@ -126,6 +126,7 @@ try {
   );
   await page.goto(fixture.url + "/");
   await calendar.waitFor();
+  await calendar.getByRole("button", { name: "显示整月" }).click();
   await calendar
     .locator(".calendar-month")
     .getByRole("button", { name: new RegExp("^" + item.date) })

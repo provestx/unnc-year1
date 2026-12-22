@@ -152,7 +152,10 @@ try {
     );
     assert.equal(data.courses, undefined);
     await page.goto(f.url + "/tasks");
-    await page.getByLabel("任务完成状态", { exact: true }).selectOption("done");
+    await page
+      .getByRole("group", { name: "任务完成状态" })
+      .locator('button[value="done"]')
+      .click();
     await page
       .locator(".task-center-card")
       .filter({ hasText: title })

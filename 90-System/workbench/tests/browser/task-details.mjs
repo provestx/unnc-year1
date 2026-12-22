@@ -469,7 +469,13 @@ try {
       await a.waitForURL(source);
       assert.equal(await a.getByLabel("任务课程筛选").inputValue(), "MATH");
       assert.equal(await a.getByLabel("任务搜索").inputValue(), "完整任务");
-      assert.equal(await a.getByLabel("任务完成状态").inputValue(), "all");
+      assert.equal(
+        await a
+          .getByRole("group", { name: "任务完成状态" })
+          .locator('button[aria-pressed="true"]')
+          .getAttribute("value"),
+        "all",
+      );
       await a.locator(".task-center-title").focus();
       await a.keyboard.press("Enter");
       await a.getByRole("dialog").waitFor();

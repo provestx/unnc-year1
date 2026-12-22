@@ -142,7 +142,7 @@
   margin-left: auto;
 }
 .directory-head,
-.course-directory .course-picker-card {
+.paper-workbench .course-directory .course-card.course-picker-card {
   display: grid;
   width: 100%;
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) 96px;
@@ -161,12 +161,19 @@
   background: #f1f4f8;
   padding-block: 10px;
 }
-.course-directory .course-picker-card {
+.paper-workbench .course-directory .course-card.course-picker-card {
   cursor: pointer;
   min-height: 74px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  background: var(--card);
+  box-shadow: none;
+  transform: none;
 }
-.course-picker-card:hover,
-.course-picker-card[aria-pressed="true"] {
+.paper-workbench .course-directory .course-card.course-picker-card:hover,
+.paper-workbench
+  .course-directory
+  .course-card.course-picker-card[aria-pressed="true"] {
   background: var(--accent);
 }
 .course-picker-card-title {
@@ -198,7 +205,7 @@
   .directory-head {
     display: none;
   }
-  .course-directory .course-picker-card {
+  .paper-workbench .course-directory .course-card.course-picker-card {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 6px 12px;
     padding: 16px;

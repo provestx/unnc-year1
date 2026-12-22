@@ -286,7 +286,7 @@ try {
       .getByRole("button", { name: new RegExp(`^SYNTHETIC_TASK_${i}`) })
       .waitFor();
   const expandMonth = page.getByRole("button", {
-    name: "展开月历",
+    name: "显示整月",
     exact: true,
   });
   if (await expandMonth.isVisible()) await expandMonth.click();

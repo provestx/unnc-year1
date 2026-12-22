@@ -105,7 +105,10 @@ test(
     await updatedTaskCard
       .getByRole("button", { name: "完成", exact: true })
       .click();
-    await page.getByLabel("任务完成状态", { exact: true }).selectOption("all");
+    await page
+      .getByRole("group", { name: "任务完成状态" })
+      .locator('button[value="all"]')
+      .click();
     await page.locator("details.task-completed > summary").click();
     await updatedTaskCard
       .getByRole("button", { name: "重新打开", exact: true })

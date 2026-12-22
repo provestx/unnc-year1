@@ -376,11 +376,17 @@ try {
   checks.push("真实截止分组、时区、长标题、轻量详情、列表/看板与组合筛选");
 
   await reset();
-  await page.getByLabel("任务完成状态").selectOption("all");
+  await page
+    .getByRole("group", { name: "任务完成状态" })
+    .locator('button[value="all"]')
+    .click();
   assert.equal(await card("done").isVisible(), false);
   await page.locator(".task-completed summary").click();
   assert.equal(await card("done").isVisible(), true);
-  await page.getByLabel("任务完成状态").selectOption("open");
+  await page
+    .getByRole("group", { name: "任务完成状态" })
+    .locator('button[value="open"]')
+    .click();
   await card("overdue")
     .getByRole("button", { name: "完成", exact: true })
     .click();
@@ -418,7 +424,10 @@ try {
   );
   release();
   await page.getByText(/“合成任务 overdue”已重新打开/).waitFor();
-  await page.getByLabel("任务完成状态").selectOption("open");
+  await page
+    .getByRole("group", { name: "任务完成状态" })
+    .locator('button[value="open"]')
+    .click();
   await card("overdue")
     .getByRole("button", { name: "完成", exact: true })
     .click();
@@ -553,7 +562,7 @@ try {
   );
   assert.deepEqual(calls.at(-1), calls[beforeUncertain]);
   release();
-    await page.getByText(/“合成任务 today”已归档/).waitFor();
+  await page.getByText(/“合成任务 today”已归档/).waitFor();
   checks.push(
     "列表/看板删除即时反馈、防重、失败原项恢复及同 UUID 重试，保留课程/搜索，详情中恢复保持状态；202 不假确认",
   );
@@ -793,7 +802,7 @@ try {
     },
   };
   release();
-    await page.getByText(/“合成任务 page12”已归档/).waitFor();
+  await page.getByText(/“合成任务 page12”已归档/).waitFor();
   assert.equal(await page.evaluate(() => window.controls.location.tpage), 1);
   assert.equal(await page.locator(".task-center-card").count(), 12);
   reply = null;
@@ -801,7 +810,10 @@ try {
   await reset(
     Array.from({ length: 25 }, (_, i) => task("done" + i, null, true)),
   );
-  await page.getByLabel("任务完成状态").selectOption("all");
+  await page
+    .getByRole("group", { name: "任务完成状态" })
+    .locator('button[value="all"]')
+    .click();
   await page.locator(".task-completed summary").click();
   const doneSeen = [];
   for (let i = 0; i < 3; i++) {

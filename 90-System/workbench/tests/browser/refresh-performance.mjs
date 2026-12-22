@@ -173,6 +173,8 @@ try {
       (c) => c.variant === variant && c.path.endsWith("/calendar"),
     ).from;
     await page.waitForLoadState("networkidle");
+    const monthToggle = region.getByRole("button", { name: "显示整月" });
+    if (await monthToggle.isVisible()) await monthToggle.click();
     await region.getByRole("button", { name: "下个月", exact: true }).click();
     await region.getByText("当天没有待办截止任务。", { exact: true }).waitFor();
     await page.waitForLoadState("networkidle");

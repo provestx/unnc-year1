@@ -1101,6 +1101,7 @@ export function TasksView({
             <button
               type="button"
               key={value}
+              value={value}
               aria-pressed={location.tshow === value}
               onClick={() => change({ tshow: value })}
             >

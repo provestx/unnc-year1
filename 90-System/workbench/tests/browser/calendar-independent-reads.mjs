@@ -264,6 +264,7 @@ test("fresh review plan displays while calendar activity is delayed", async (t) 
     page.waitForResponse((response) =>
       new URL(response.url()).pathname.endsWith("/learning/calendar"),
     );
+  await page.getByRole("button", { name: "显示整月" }).click();
   let response = calendarResponse();
   await page.getByRole("button", { name: "上个月", exact: true }).click();
   await response;

@@ -415,11 +415,6 @@
     display: grid;
   }
 }
-@media (max-width: 700px) {
-  .calendar-desktop-toggle {
-    display: none;
-  }
-}
 .calendar-summary details input[type="number"] {
   max-width: 5rem;
 }

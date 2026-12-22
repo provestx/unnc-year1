@@ -91,7 +91,13 @@ try {
       await page.goto(worker.url + "/tasks?tshow=all&tpage=2&tcourse=CALC");
       await page.locator(".task-center-card").first().waitFor();
       assert.equal(await page.locator(".task-center-card").count(), 12);
-      assert.equal(await page.getByLabel("任务完成状态").inputValue(), "all");
+      assert.equal(
+        await page
+          .getByRole("group", { name: "任务完成状态" })
+          .locator('button[aria-pressed="true"]')
+          .getAttribute("value"),
+        "all",
+      );
       assert.match(
         await page.locator(".list-pagination").innerText(),
         /第 2 \/ 3 页/,
@@ -107,7 +113,10 @@ try {
       assert.equal(await page.locator(".task-center-card").count(), 12);
       await page.goForward();
       await page.waitForFunction(() => location.search.includes("tpage=3"));
-      await page.getByLabel("任务完成状态").selectOption("done");
+      await page
+        .getByRole("group", { name: "任务完成状态" })
+        .locator('button[value="done"]')
+        .click();
       assert.equal(await page.locator(".task-center-card").count(), 2);
       assert.ok(!page.url().includes("tpage=3"));
       await page.getByLabel("任务搜索").fill("task 28");
@@ -189,7 +198,13 @@ try {
       await page.locator(".list-pagination").innerText(),
       /第 2 \/ 3 页/,
     );
-    assert.equal(await page.getByLabel("任务完成状态").inputValue(), "all");
+    assert.equal(
+      await page
+        .getByRole("group", { name: "任务完成状态" })
+        .locator('button[aria-pressed="true"]')
+        .getAttribute("value"),
+      "all",
+    );
     assert.ok(!/[?&](course|fpage|mode|trash)=/.test(page.url()));
     await navigateWorkbench(page, "课程与资料");
     await page.locator(".file-row").first().waitFor();
@@ -661,9 +676,7 @@ try {
       assert.equal(fullReads, previous);
       assert.equal(await lp.locator(".task-center-card").count(), 1);
       failTask = false;
-      await lp
-        .getByRole("button", { name: "重新同步", exact: true })
-        .click();
+      await lp.getByRole("button", { name: "重新同步", exact: true }).click();
       await lp.waitForFunction(
         () =>
           ![...document.querySelectorAll("[role=alert]")].some((e) =>
