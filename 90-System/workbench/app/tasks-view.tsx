@@ -882,6 +882,11 @@ export function TasksView({
         aria-busy={pending}
       >
         <div className="task-card-main">
+          {mode === "board" && t === nextTask && (
+            <span className="board-next">
+              {dueViews.get(t) ? "最近截止" : "下一项"}
+            </span>
+          )}
           {canReadDetails && taskRouteId(t) ? (
             <a
               className="task-center-title"
@@ -989,176 +994,8 @@ export function TasksView({
   last.setUTCMonth(last.getUTCMonth() + 1, 0);
   const days = last.getUTCDate(),
     offset = (first.getUTCDay() + 6) % 7;
-  return (
-    <section className="tasks-view">
-      <div className="section-heading">
-        <div className="tasks-heading-left">
-          {compact && <h2>课程任务</h2>}
-          <div
-            className="task-view-switch"
-            role="group"
-            aria-label="任务显示方式"
-          >
-            {(["list", "board", "calendar"] as const).map((m) => (
-              <Button
-                key={m}
-                variant="ghost"
-                aria-pressed={mode === m}
-                data-active={mode === m}
-                onClick={() => change({ tview: m })}
-              >
-                {m === "list" ? (
-                  <List className="size-4" aria-hidden="true" />
-                ) : m === "board" ? (
-                  <Columns3 className="size-4" aria-hidden="true" />
-                ) : (
-                  <CalendarDays className="size-4" aria-hidden="true" />
-                )}
-                {m === "list" ? "列表" : m === "board" ? "看板" : "日历"}
-              </Button>
-            ))}
-          </div>
-        </div>
-        <div className="task-card-actions">
-          <ActionControl
-            variant="outline"
-            disabled={busy}
-            pending={busy}
-            className="task-refresh"
-            pendingLabel="正在刷新…"
-            title={busy ? "正在保存或刷新，请稍候" : undefined}
-            onClick={onChanged}
-          >
-            <RefreshCw className="size-4" aria-hidden="true" />
-            <span className="task-refresh-text">刷新任务</span>
-          </ActionControl>
-          <Button
-            disabled={!canWrite || busy}
-            title={
-              !canWrite || busy ? blockedReason(null, "create") : undefined
-            }
-            onClick={() => open(null)}
-          >
-            <Plus className="size-4" aria-hidden="true" />
-            新增任务
-          </Button>
-        </div>
-      </div>
-      {!preview && !storageReady && (
-        <p className="sync-warning">任务服务维护中，当前仅供浏览。</p>
-      )}
-      {!preview && storageReady && showingDeviceCache && (
-        <p className="sync-warning" role="status">
-          正在同步任务…
-        </p>
-      )}
-      {preview && (
-        <p>
-          {accountPreview
-            ? "此账号的任务与已保存正文仅供查看。新增、编辑与完成暂未开放。"
-            : "预览可查看任务和课程；任务写入与私人详情只对 admin 开放。"}
-        </p>
-      )}
-      {data.taskSync?.authority === "website" && data.taskSync.lastError && (
-        <p className="sync-warning" role="status">
-          网站任务读取失败：{data.taskSync.lastError}
-        </p>
-      )}
-      {error && (
-        <p className="error-box" role="alert">
-          {error}
-        </p>
-      )}
-      {(success || (undo && taskError?.id === taskRouteId(undo))) && (
-        <div className="task-receipt" role="status">
-          {success}
-          {undo &&
-            canEdit(undo) &&
-            allMatchingTasks.some(
-              (t) =>
-                taskRouteId(t) === taskRouteId(undo) &&
-                t.version === undo.version,
-            ) && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => mutateTask(undo, "completed")}
-              >
-                撤销完成
-              </button>
-            )}
-        </div>
-      )}
-      {mode === "list" && !showArchived && location.tshow === "open" && (
-        <div className="task-periods" role="group" aria-label="按截止日期筛选">
-          {Object.entries({
-            all: "全部待办",
-            late: "往日逾期",
-            today: "今天",
-            week: "未来七天",
-            undated: "未定日期",
-          }).map(([key, text]) => (
-            <button
-              type="button"
-              aria-pressed={range === key}
-              key={key}
-              onClick={() => {
-                if (location.tpage === 1 || change({})) {
-                  setRange(key);
-                  setCompletedPage(1);
-                }
-              }}
-            >
-              {text}
-              <span>
-                {
-                  matchingTasks.filter((t) => !t.completed && inRange(t, key))
-                    .length
-                }
-              </span>
-            </button>
-          ))}
-        </div>
-      )}
-      {nextTask && mode !== "list" && (
-        <div className="task-next" aria-label="下一项任务">
-          <div>
-            <span className="task-next-label">
-              {dueViews.get(nextTask)
-                ? "接下来 · 最近截止"
-                : "接下来 · 自主安排"}
-            </span>
-            <strong>{nextTask.title}</strong>
-            <span className="task-next-meta">{dueLabel(nextTask)}</span>
-          </div>
-          <div className="task-next-actions">
-            <ActionControl
-              pending={
-                pendingTask?.id === taskRouteId(nextTask) &&
-                pendingTask?.field === "completed"
-              }
-              pendingLabel="标记完成中…"
-              disabled={!canEdit(nextTask) || busy}
-              title={
-                !canEdit(nextTask) || busy
-                  ? blockedReason(nextTask, "edit")
-                  : undefined
-              }
-              onClick={() => mutateTask(nextTask, "completed")}
-            >
-              <CheckCircle2 className="size-4" aria-hidden="true" />
-              完成
-            </ActionControl>
-            {canReadDetails && taskRouteId(nextTask) && (
-              <Button variant="ghost" onClick={() => openQuick(nextTask)}>
-                <Eye className="size-4" aria-hidden="true" />
-                查看任务
-              </Button>
-            )}
-            {removeButton(nextTask)}
-          </div>
-        </div>
-      )}
+  const filterTools = (
+    <>
       <button
         className="task-filter-disclosure"
         type="button"
@@ -1233,12 +1070,202 @@ export function TasksView({
             )}
           </div>
         </div>
-        <p className="task-result-count" role="status">
+        <p
+          className={mode === "board" ? "sr-only" : "task-result-count"}
+          role="status"
+        >
           {tasks.length} 项匹配 ·{" "}
           {matchingTasks.filter((t) => !t.completed).length} 项未完成 ·{" "}
           {matchingTasks.filter((t) => t.completed).length} 项已完成
         </p>
       </div>
+    </>
+  );
+  return (
+    <section className="tasks-view" data-view={mode}>
+      <div className="section-heading">
+        <div className="tasks-heading-left">
+          {compact && <h2>课程任务</h2>}
+          <div
+            className="task-view-switch"
+            role="group"
+            aria-label="任务显示方式"
+          >
+            {(["list", "board", "calendar"] as const).map((m) => (
+              <Button
+                key={m}
+                variant="ghost"
+                aria-pressed={mode === m}
+                data-active={mode === m}
+                onClick={() => change({ tview: m })}
+              >
+                {m === "list" ? (
+                  <List className="size-4" aria-hidden="true" />
+                ) : m === "board" ? (
+                  <Columns3 className="size-4" aria-hidden="true" />
+                ) : (
+                  <CalendarDays className="size-4" aria-hidden="true" />
+                )}
+                {m === "list" ? "列表" : m === "board" ? "看板" : "日历"}
+              </Button>
+            ))}
+          </div>
+        </div>
+        <div className="task-card-actions">
+          <ActionControl
+            variant={mode === "board" ? "ghost" : "outline"}
+            disabled={busy}
+            pending={busy}
+            className="task-refresh"
+            pendingLabel="正在刷新…"
+            title={busy ? "正在保存或刷新，请稍候" : undefined}
+            onClick={onChanged}
+          >
+            <RefreshCw className="size-4" aria-hidden="true" />
+            <span className="task-refresh-text">刷新任务</span>
+          </ActionControl>
+          <Button
+            disabled={!canWrite || busy}
+            title={
+              !canWrite || busy ? blockedReason(null, "create") : undefined
+            }
+            onClick={() => open(null)}
+          >
+            <Plus className="size-4" aria-hidden="true" />
+            新增任务
+          </Button>
+        </div>
+        {mode === "board" && filterTools}
+      </div>
+      {!preview && !storageReady && (
+        <p className="sync-warning">任务服务维护中，当前仅供浏览。</p>
+      )}
+      {!preview && storageReady && showingDeviceCache && (
+        <p className="sync-warning" role="status">
+          正在同步任务…
+        </p>
+      )}
+      {preview && (
+        <p>
+          {accountPreview
+            ? "此账号的任务与已保存正文仅供查看。新增、编辑与完成暂未开放。"
+            : "预览可查看任务和课程；任务写入与私人详情只对 admin 开放。"}
+        </p>
+      )}
+      {data.taskSync?.authority === "website" && data.taskSync.lastError && (
+        <p className="sync-warning" role="status">
+          网站任务读取失败：{data.taskSync.lastError}
+        </p>
+      )}
+      {error && (
+        <p className="error-box" role="alert">
+          {error}
+        </p>
+      )}
+      {(success || (undo && taskError?.id === taskRouteId(undo))) && (
+        <div className="task-receipt" role="status">
+          {success && <span>{success}</span>}
+          {undo &&
+            canEdit(undo) &&
+            allMatchingTasks.some(
+              (t) =>
+                taskRouteId(t) === taskRouteId(undo) &&
+                t.version === undo.version,
+            ) && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => mutateTask(undo, "completed")}
+              >
+                撤销完成
+              </button>
+            )}
+          {success && (
+            <button
+              type="button"
+              aria-label="关闭保存提示"
+              className="dismiss-receipt"
+              onClick={() => {
+                setSuccess("");
+                setUndo(null);
+              }}
+            >
+              <X size={15} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      )}
+      {mode === "list" && !showArchived && location.tshow === "open" && (
+        <div className="task-periods" role="group" aria-label="按截止日期筛选">
+          {Object.entries({
+            all: "全部待办",
+            late: "往日逾期",
+            today: "今天",
+            week: "未来七天",
+            undated: "未定日期",
+          }).map(([key, text]) => (
+            <button
+              type="button"
+              aria-pressed={range === key}
+              key={key}
+              onClick={() => {
+                if (location.tpage === 1 || change({})) {
+                  setRange(key);
+                  setCompletedPage(1);
+                }
+              }}
+            >
+              {text}
+              <span>
+                {
+                  matchingTasks.filter((t) => !t.completed && inRange(t, key))
+                    .length
+                }
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+      {nextTask && mode === "calendar" && (
+        <div className="task-next" aria-label="下一项任务">
+          <div>
+            <span className="task-next-label">
+              {dueViews.get(nextTask)
+                ? "接下来 · 最近截止"
+                : "接下来 · 自主安排"}
+            </span>
+            <strong>{nextTask.title}</strong>
+            <span className="task-next-meta">{dueLabel(nextTask)}</span>
+          </div>
+          <div className="task-next-actions">
+            <ActionControl
+              pending={
+                pendingTask?.id === taskRouteId(nextTask) &&
+                pendingTask?.field === "completed"
+              }
+              pendingLabel="标记完成中…"
+              disabled={!canEdit(nextTask) || busy}
+              title={
+                !canEdit(nextTask) || busy
+                  ? blockedReason(nextTask, "edit")
+                  : undefined
+              }
+              onClick={() => mutateTask(nextTask, "completed")}
+            >
+              <CheckCircle2 className="size-4" aria-hidden="true" />
+              完成
+            </ActionControl>
+            {canReadDetails && taskRouteId(nextTask) && (
+              <Button variant="ghost" onClick={() => openQuick(nextTask)}>
+                <Eye className="size-4" aria-hidden="true" />
+                查看任务
+              </Button>
+            )}
+            {removeButton(nextTask)}
+          </div>
+        </div>
+      )}
+      {mode !== "board" && filterTools}
       {mode === "list" || mode === "board" ? (
         <>
           {location.tshow === "done" && mode === "list" ? (
