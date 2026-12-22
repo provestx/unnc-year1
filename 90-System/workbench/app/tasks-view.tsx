@@ -101,6 +101,7 @@ function shiftDay(day: string, offset: number) {
   return date.toISOString().slice(0, 10);
 }
 export function TasksView({
+  taskCatalog = [],
   initialTask,
   onTaskConsumed,
   data,
@@ -113,6 +114,7 @@ export function TasksView({
   navigate,
   stage2Access,
 }: {
+  taskCatalog?: readonly import("@/lib/stage2-contracts").CourseIdentity[];
   initialTask?: { id: string; review: boolean; due: string; courseId: string };
   onTaskConsumed?: () => void;
   data: Data;
@@ -188,6 +190,21 @@ export function TasksView({
     message: string;
   } | null>(null);
   const [completedPage, setCompletedPage] = useState(1);
+  // Private courses can arrive before the workspace snapshot after creation.
+  const taskCourses = [
+    ...data.courses,
+    ...taskCatalog
+      .filter(
+        (c) =>
+          !data.courses.some(
+            (d) =>
+              d.id === c.courseId ||
+              c.aliases.some((a) => a.source === "legacy" && a.value === d.id),
+          ),
+      )
+      .map((c) => ({ id: c.courseId, name: c.name, code: c.code })),
+  ];
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [launch] = useState(() => (canWrite ? initialTask : undefined));
   const [reviewId, setReviewId] = useState(
     launch?.review ? launch.id : undefined,
@@ -371,7 +388,8 @@ export function TasksView({
   const inRange = (task: Task, key: string) => {
     const day = dueViews.get(task)?.date;
     if (key === "all") return true;
-    if (!day) return key === "undated";
+    if (key === "undated") return !day;
+    if (!day) return false;
     if (key === "late") return day < data.today;
     if (key === "today") return day === data.today;
     return day > data.today && day <= weekEndDate;
@@ -563,7 +581,7 @@ export function TasksView({
       }
       const patch = sitePatchValues(
         rawPatch,
-        data.courses,
+        taskCourses,
         !editing,
         editing,
       ) as Record<string, unknown>;
@@ -901,7 +919,7 @@ export function TasksView({
             >
               {dueLabel(t)}
             </span>
-            <span>{taskCourseLabel(t, data.courses)}</span>
+            <span>{taskCourseLabel(t, taskCourses)}</span>
             {t.archived && <span>已归档 · 可恢复</span>}
             {t.legacyPending && <span>历史请求未确认</span>}
             {t.syncStatus === "legacy-draft" && <span>草稿待保存</span>}
@@ -1050,7 +1068,7 @@ export function TasksView({
           {error}
         </p>
       )}
-      {success && (
+      {(success || (undo && taskError?.id === taskRouteId(undo))) && (
         <div className="task-receipt" role="status">
           {success}
           {undo &&
@@ -1140,7 +1158,21 @@ export function TasksView({
           </div>
         </div>
       )}
-      <div className="task-controls">
+      <button
+        className="task-filter-disclosure"
+        type="button"
+        aria-expanded={filtersOpen}
+        onClick={() => setFiltersOpen(!filtersOpen)}
+      >
+        {filtersOpen ? "收起筛选" : "搜索与筛选"}
+        {showArchived
+          ? " · 已归档"
+          : q || filter || location.tshow !== "open"
+            ? " · 已筛选"
+            : ""}
+        <span aria-hidden="true">{filtersOpen ? "−" : "＋"}</span>
+      </button>
+      <div className="task-controls" data-expanded={filtersOpen}>
         <div className="task-toolbar">
           <label className="task-filter-search">
             <span>搜索任务</span>
@@ -1161,9 +1193,9 @@ export function TasksView({
                 onChange={(e) => change({ tcourse: e.target.value })}
               >
                 <option value="">全部课程</option>
-                {data.courses.map((c) => (
+                {taskCourses.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {taskCourseLabel({ course: c.id }, data.courses)}
+                    {taskCourseLabel({ course: c.id }, taskCourses)}
                   </option>
                 ))}
               </select>
@@ -1356,6 +1388,31 @@ export function TasksView({
             })}
           </div>
           <div className="task-agenda" aria-label="本月任务议程">
+            {canWrite && (
+              <div
+                className="agenda-dates"
+                aria-label="按日期新建任务"
+                role="group"
+              >
+                {Array.from({ length: days }, (_, i) => {
+                  const date = month + "-" + String(i + 1).padStart(2, "0");
+                  return (
+                    <button
+                      className="task-date-create"
+                      key={date}
+                      disabled={busy}
+                      type="button"
+                      aria-label={date + " 新增任务"}
+                      aria-current={date === data.today ? "date" : undefined}
+                      onClick={() => open(null, false, date)}
+                    >
+                      {i + 1}
+                      <span aria-hidden="true">＋</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             {[...new Set(paged.map((t) => dueViews.get(t)!.date))].map(
               (date) => (
                 <div className="task-agenda-day" key={date}>
@@ -1457,7 +1514,7 @@ export function TasksView({
                 : quickTask?.completed
                   ? "已完成"
                   : "未完成"}{" "}
-              · {quickTask ? taskCourseLabel(quickTask, data.courses) : ""}
+              · {quickTask ? taskCourseLabel(quickTask, taskCourses) : ""}
             </DialogDescription>
           </DialogHeader>
           {quickTask && (
@@ -1734,14 +1791,14 @@ export function TasksView({
               >
                 <option value="">无课程关联</option>
                 {form.courseId &&
-                  !data.courses.some((c) => c.id === form.courseId) && (
+                  !taskCourses.some((c) => c.id === form.courseId) && (
                     <option value={form.courseId}>
                       历史课程关联 · 原样保留
                     </option>
                   )}
-                {data.courses.map((c) => (
+                {taskCourses.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {taskCourseLabel({ course: c.id }, data.courses)}
+                    {taskCourseLabel({ course: c.id }, taskCourses)}
                   </option>
                 ))}
               </select>

@@ -6,7 +6,7 @@ const internalId =
 // Display only: identifiers in saved tasks, routes and mutations stay intact.
 export function taskCourseLabel(
   task: Pick<Task, "courseIds" | "courses" | "course">,
-  courses: readonly Course[],
+  courses: readonly Pick<Course, "id" | "name" | "code">[],
 ): string {
   const values = [
     ...(task.courseIds ?? []),

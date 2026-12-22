@@ -3497,6 +3497,11 @@ function WorkbenchContent() {
                     )}
                   {view === "tasks" && !location.troute && (
                     <AccountTasksView
+                      taskCatalog={
+                        privateCourses?.scope === stage2ScopeKey
+                          ? privateCourses.courses
+                          : []
+                      }
                       initialTask={
                         taskIntent?.scope === uploadScopeKey
                           ? taskIntent
