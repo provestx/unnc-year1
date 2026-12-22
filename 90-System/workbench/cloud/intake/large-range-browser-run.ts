@@ -90,7 +90,7 @@ export function createBrowserRunRangeRenderers<Binding>(
         withBrowser(signal, (browser) =>
           renderLargePdfPageInBrowser(browser, source, assets, page, signal),
         ),
-      renderPages: (source, pages, signal, onRendered) =>
+      renderPages: (source, pages, signal, onRendered, compactOcr) =>
         withBrowser(signal, (browser) =>
           renderLargePdfPagesInBrowser(
             browser,
@@ -99,6 +99,7 @@ export function createBrowserRunRangeRenderers<Binding>(
             pages,
             signal,
             onRendered,
+            compactOcr,
           ),
         ),
     },

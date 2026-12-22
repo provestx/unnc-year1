@@ -75,6 +75,7 @@ export interface ParseDispatcher {
 }
 export type IntakeRecord = {
   largePdfPreparation?: {
+    compactOcr?: true;
     version: 1;
     originalSha256: string;
     originalVersion: string;

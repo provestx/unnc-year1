@@ -3444,6 +3444,10 @@ export class IntakeService implements IntakePort {
         ).length;
         preparing.sourceWarnings = sourceWarnings;
         preparing.largePdfPreparation = {
+          // Persist the encoding choice across retries and deployment changes.
+          ...(preparing.emptyPageCount === preparing.pages.length
+            ? { compactOcr: true as const }
+            : {}),
           version: 1,
           originalSha256: previous.original.serverSha256,
           originalVersion,
@@ -3700,6 +3704,7 @@ export class IntakeService implements IntakePort {
                   pages,
                   controller.signal,
                   persistVisual,
+                  prep.compactOcr,
                 ),
                 controller,
               ),
