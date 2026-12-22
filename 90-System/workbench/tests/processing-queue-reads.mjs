@@ -430,3 +430,21 @@ test("a five-page poll covers the same 100 items in two bounded reads", async ()
     assert.equal(f.requests.length, (i + 1) * 2);
   }
 });
+
+test("a three-page poll requests only the ten remaining records after the first fifty", async () => {
+  const f = fixture();
+  f.context.queueWindow.current = { pages: 3, oldestId: "59" };
+  const items = Array.from({ length: 60 }, (_, i) => ({
+    intakeId: String(i),
+    state: "archived",
+  }));
+  const read = f.operations.refresh(undefined, true);
+  assert.equal(f.requests[0].limit, 50);
+  f.requests[0].resolve({ items: items.slice(0, 50), nextCursor: "tail" });
+  await tick();
+  assert.equal(f.requests[1].limit, 10);
+  f.requests[1].resolve({ items: items.slice(50), nextCursor: "more" });
+  await read;
+  assert.deepEqual(f.context.page.items, items);
+  assert.equal(f.context.queueWindow.current.pages, 3);
+});
