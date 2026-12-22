@@ -690,16 +690,26 @@ export async function createProductionModelDomainPorts(
       (await requestHash(batchPages ?? record.pages)) !==
         (await requestHash(input.extractedPages)) ||
       (await requestHash(status.document ?? null)) !==
-        (await requestHash(input.document ?? null)) ||
-      (await requestHash(
-        committedQuestions
-          ? []
-          : intakeCourseCandidates(
-              await intake.courses(record.ownerId),
-              automatic?.courseId,
-            ).courses,
-      )) !== (await requestHash(input.courses))
+        (await requestHash(input.document ?? null))
     )
+      return forbidden();
+    // The owner, upload and page plan are bound above. These independent,
+    // read-only checks repeat on every prepare, dispatch and capture lookup.
+    // Do not cache authority or read image bytes until all checks pass.
+    const visualChecks = visualBatch && automatic
+      ? await Promise.all([
+          intake.courses(record.ownerId),
+          readAccountAuthority(db, record.ownerId),
+          intake.confirmationCourse(record.ownerId, automatic.courseId),
+        ] as const)
+      : null;
+    const courses = committedQuestions
+      ? []
+      : intakeCourseCandidates(
+          visualChecks ? visualChecks[0] : await intake.courses(record.ownerId),
+          automatic?.courseId,
+        ).courses;
+    if ((await requestHash(courses)) !== (await requestHash(input.courses)))
       return forbidden();
     const original: StoredOriginal | null = visualBatch
       ? row.originalPayload
@@ -713,7 +723,9 @@ export async function createProductionModelDomainPorts(
         (await requestHash(record.original))
     )
       return forbidden();
-    const current = await readAccountAuthority(db, record.ownerId);
+    const current = visualChecks
+      ? visualChecks[1]
+      : await readAccountAuthority(db, record.ownerId);
     if (!current) return forbidden();
     account(current.principal, "own:uploads:write");
     let automaticAuthorizationHash: string | undefined;
@@ -727,10 +739,9 @@ export async function createProductionModelDomainPorts(
         automatic.grantRevision !== current.principal.grantRevision
       )
         return forbidden();
-      const course = await intake.confirmationCourse(
-        record.ownerId,
-        automatic.courseId,
-      );
+      const course = visualChecks
+        ? visualChecks[2]
+        : await intake.confirmationCourse(record.ownerId, automatic.courseId);
       automaticAuthorizationHash = await requestHash({
         consent: automaticConsent(automatic),
         leaseToken: automatic.lease.token,

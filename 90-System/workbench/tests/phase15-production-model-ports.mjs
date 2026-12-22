@@ -4651,6 +4651,24 @@ async function runCollectedScan120(t, defect = null) {
     .first();
   const record = JSON.parse(row.payload);
   const ocr = defect === "text-only";
+  let overlap = 0;
+  if (ocr) {
+    const proto = f.api.IntakeRepository.prototype;
+    const { courses, confirmationCourse } = proto;
+    let listing = 0;
+    t.mock.method(proto, "courses", async function (...args) {
+      listing++;
+      try {
+        return await courses.apply(this, args);
+      } finally {
+        listing--;
+      }
+    });
+    t.mock.method(proto, "confirmationCourse", function (...args) {
+      if (listing) overlap++;
+      return confirmationCourse.apply(this, args);
+    });
+  }
   const pageCount = ocr ? 10 : 120;
   const pageText = (page) =>
     `Synthetic scan page ${page} keeps a unique sentence.`;
@@ -4912,7 +4930,7 @@ async function runCollectedScan120(t, defect = null) {
       )
         break;
     }
-    return { current, sends, intakeId: record.status.intakeId, f };
+    return { current, sends, overlap, intakeId: record.status.intakeId, f };
   } finally {
     globalThis.FixedLengthStream = old;
   }
@@ -5265,7 +5283,9 @@ test("D1: configured ports classify provider 429 as unknown and empty key as not
 });
 
 test("D1: text-only OCR merges verified pages without per-batch suggestions", async (t) => {
-  const { current, sends } = await runCollectedScan120(t, "text-only");
+  const { current, sends, overlap } = await runCollectedScan120(t, "text-only");
+  assert.ok(overlap >= sends);
+  t.diagnostic(`Concurrent course rechecks: ${overlap} for ${sends} OCR sends`);
   assert.equal(current.status.modelJob.state, "complete", JSON.stringify(current.status.failure));
   assert.equal(sends, 5);
   assert.equal(current.pages[9].text, "Synthetic scan page 10 keeps a unique sentence.");
