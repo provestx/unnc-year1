@@ -4604,7 +4604,8 @@ test("D1: 90 MB mixed PDF range goes from multipart upload through reviewed reco
 // and questions. Illegal output must stay failed and must not become a draft.
 async function runCollectedScan120(t, defect = null) {
   const f = await setup(t);
-  const compact = defect === "compact";
+  const compact = ["compact", "compact-full", "compact-invalid"].includes(defect);
+  const checkpoints = [];
   const course = JSON.parse(
     (await f.DB.prepare("SELECT payload FROM course_catalog").first()).payload,
   );
@@ -4671,7 +4672,7 @@ async function runCollectedScan120(t, defect = null) {
       return confirmationCourse.apply(this, args);
     });
   }
-  const pageCount = ocr ? 10 : 120;
+  const pageCount = defect === "compact-full" ? 104 : ocr ? 10 : 120;
   const pageText = (page) =>
     `Synthetic scan page ${page} keeps a unique sentence.`;
   record.pages = Array.from({ length: pageCount }, (_, index) => ({
@@ -4847,7 +4848,9 @@ async function runCollectedScan120(t, defect = null) {
           return Response.json({
             model: "deepseek-flash",
             choices: [{ finish_reason: "stop", message: { role: "assistant",
-              content: compact
+              content: defect === "compact-invalid" && sends === 2
+                ? "[PAGE 5]\npartial"
+                : compact
                 ? source.markers.map((marker,i) => marker + "\n" + pageText(source.pages[i])).join("\n")
                 : JSON.stringify({ visualPages: source.pages.map(page => ({
                 page, unit: "page", text: pageText(page),
@@ -4946,6 +4949,15 @@ async function runCollectedScan120(t, defect = null) {
     autoDraft: true,
     requestDrivenIntake: true,
   });
+  const change = repository.change.bind(repository);
+  repository.change = async (...args) => {
+    const saved = await change(...args);
+    const [prior, next] = args;
+    if (saved && next.visualBatches?.batches.some((batch, i) =>
+      batch.state === "complete" && prior.visualBatches?.batches[i]?.state !== "complete"))
+      checkpoints.push(next.status.modelJob.state);
+    return saved;
+  };
   const old = globalThis.FixedLengthStream;
   globalThis.FixedLengthStream = class extends TransformStream {
     constructor() {
@@ -4965,7 +4977,7 @@ async function runCollectedScan120(t, defect = null) {
       )
         break;
     }
-    return { current, sends, overlap, intakeId: record.status.intakeId, f };
+    return { current, sends, overlap, checkpoints, intakeId: record.status.intakeId, f };
   } finally {
     globalThis.FixedLengthStream = old;
   }
@@ -5336,4 +5348,25 @@ test("D1: compact OCR verifies four-page batches and merges a two-page tail", as
   assert.equal(current.draft.value.recallQuestions?.length ?? 0, 0);
   assert.deepEqual(current.pages.map(p => p.text), Array.from({length:10}, (_,i) =>
     `Synthetic scan page ${i+1} keeps a unique sentence.`));
+});
+
+test("D1: 104 compact OCR pages retain all 26 checkpoints across paired dispatch", async (t) => {
+  const { current, sends, checkpoints } = await runCollectedScan120(t, "compact-full");
+  assert.equal(current.status.modelJob.state, "complete", JSON.stringify(current.status.failure));
+  assert.equal(sends, 26);
+  assert.deepEqual(checkpoints, Array.from({ length: 26 }, (_, i) =>
+    i % 2 === 0 || i === 25 ? "running" : "queued"));
+  assert.deepEqual(current.pages.map(p => p.text), Array.from({length:104}, (_,i) =>
+    `Synthetic scan page ${i+1} keeps a unique sentence.`));
+  assert.equal(current.draft.value.recallQuestions?.length ?? 0, 0);
+});
+
+test("D1: a malformed second OCR response leaves the first checkpoint intact and stops sending", async (t) => {
+  const { current, sends, checkpoints } = await runCollectedScan120(t, "compact-invalid");
+  assert.equal(current.status.modelJob.state, "failed");
+  assert.equal(current.status.failure.code, "UNSAFE_OUTPUT");
+  assert.equal(sends, 2);
+  assert.deepEqual(checkpoints, ["running"]);
+  assert.equal(current.visualBatches.batches[0].state, "complete");
+  assert.equal(current.visualBatches.batches[2].state, "pending");
 });
