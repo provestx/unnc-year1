@@ -121,6 +121,10 @@ function MaterialDirectoryLabel({ item }: { item: OwnedMaterial }) {
   );
 }
 
+function drawMaterial(items: readonly OwnedMaterial[]) {
+  return items[Math.floor(Math.random() * items.length)];
+}
+
 function PracticeMaterialOptions({
   items,
   mode,
@@ -1615,10 +1619,7 @@ function WorkspaceSession({
                   type="button"
                   variant="ghost"
                   onClick={() => {
-                    const selected =
-                      practiceDraw[
-                        Math.floor(Math.random() * practiceDraw.length)
-                      ];
+                    const selected = drawMaterial(practiceDraw);
                     onPractice(
                       undefined,
                       practiceMode,

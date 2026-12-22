@@ -993,6 +993,34 @@ function WorkbenchContent() {
     stage2ScopeKey,
     accountSession?.csrfToken,
   ]);
+  // Keep a one-shot editor intent in memory. No question, answer or task text
+  // is copied into the URL or between account scopes.
+  const [reviewIntent, setReviewIntent] = useState<{
+    scope: string;
+    id: string;
+  } | null>(null);
+  const prepareReview =
+    stage2?.principal.kind === "account" &&
+    stage2.principal.dataOwner === stage2.principal.accountId &&
+    stage2.principal.capabilities.includes("own:tasks:write") &&
+    accountSession?.csrfToken &&
+    data?.account?.id === stage2.principal.accountId &&
+    data.userRole !== "preview" &&
+    data.storageMode === "cloud" &&
+    data.taskSync?.authority === "website" &&
+    data.taskSync.schemaReady &&
+    !data.readWarnings?.some((w) => w.area === "device-cache")
+      ? () => {
+          flushSync(() =>
+            setReviewIntent({ scope: uploadScopeKey, id: crypto.randomUUID() }),
+          );
+          if (!navigateRoot("tasks")) {
+            setReviewIntent(null);
+            return false;
+          }
+          return true;
+        }
+      : undefined;
   // Retain an already visited Today view within this verified account scope.
   const [todayMemory, setTodayMemory] = useState({
     scope: uploadScopeKey,
@@ -3128,6 +3156,11 @@ function WorkbenchContent() {
                       </div>
                       <aside>
                         <h2>翻开讲义</h2>
+                        {prepareReview && (
+                          <button type="button" onClick={prepareReview}>
+                            给明天留一道题 <PenLine size={17} />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => navigateRoot("courses")}
@@ -3451,6 +3484,12 @@ function WorkbenchContent() {
                     )}
                   {view === "tasks" && !location.troute && (
                     <AccountTasksView
+                      initialReviewId={
+                        reviewIntent?.scope === uploadScopeKey
+                          ? reviewIntent.id
+                          : undefined
+                      }
+                      onReviewConsumed={() => setReviewIntent(null)}
                       key={stage2ScopeKey}
                       principal={stage2?.principal ?? null}
                       csrfToken={
@@ -3837,6 +3876,7 @@ function WorkbenchContent() {
                             csrfToken={accountSession.csrfToken}
                             mode={stage2.mode}
                             presentation="history"
+                            onPrepareReview={prepareReview}
                             onUnderstandingRecord={openUnderstandingRecord}
                             onContinue={openNativePractice}
                             onViewReport={openGradingReport}

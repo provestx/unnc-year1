@@ -744,3 +744,115 @@
     font-family: Georgia, "Liberation Serif", serif;
   }
 }
+.paper-workbench:is(.course-create-dialog, .course-manage-dialog) {
+  min-height: 0;
+  background: #faf8f1 !important;
+}
+:is(
+  .task-editor,
+  .task-quick-detail,
+  .saved-practice-dialog,
+  .home-upload-chooser
+) {
+  background: #faf8f1;
+  color: #152f47;
+}
+.saved-practice-dialog .older-answers blockquote {
+  border-left: 2px solid #ad6239;
+  margin-block: 12px;
+  padding-left: 16px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.saved-practice-dialog .older-answers small {
+  display: block;
+  color: #9b4426;
+}
+#workbench-main .course-folio-body .course-picker-action {
+  padding-top: 6px;
+  border: 0;
+}
+#workbench-main .course-browser:not(.has-selection):has(.course-layout:empty) {
+  grid-template-columns: 1fr;
+}
+#workbench-main .course-browser:not(.has-selection) .course-toolbar-row {
+  display: flex;
+  flex-wrap: wrap;
+}
+#workbench-main
+  :is(
+    .mastery-overview,
+    .mastery-stat-item,
+    .account-status-metrics > div,
+    .stage2-empty-action,
+    .practice-picker-empty,
+    .material-directory-empty
+  ) {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  border-radius: 0;
+}
+#workbench-main .mastery-stat-item {
+  border-bottom: 1px solid var(--atelier-rule);
+}
+#workbench-main .workbench-record-modes button[aria-pressed="true"] {
+  background: none;
+  color: var(--rubric);
+  border: 0;
+  border-radius: 0;
+  box-shadow: inset 0 -2px var(--rubric);
+}
+#workbench-main .course-browser .course-dossier-inner {
+  padding-inline: 0;
+}
+#workbench-main .calendar-month-heading {
+  padding: 0;
+}
+#workbench-main .account-status-view {
+  padding: 12px 0;
+}
+#workbench-main .today-primary-col .today-current-learning {
+  padding-top: 10px;
+}
+#workbench-main .task-board .task-group {
+  border-top: 1px solid var(--atelier-ink);
+}
+#workbench-main .task-group-empty {
+  background: none;
+  border: 0;
+}
+#workbench-main .first-use-guide.first-practice-guide-idle {
+  justify-content: flex-start;
+}
+@media (max-width: 768px) {
+  #workbench-main .folio-mast {
+    background-size: 70% auto;
+    background-position: 130% bottom;
+  }
+  #workbench-main .folio-mast .page-heading.today-heading .home-upload-actions {
+    display: flex;
+    width: fit-content;
+    padding: 0;
+  }
+  #workbench-main .home-upload-button {
+    min-height: 35px;
+    padding: 4px 14px;
+  }
+  #workbench-main .today-calendar .calendar-summary {
+    padding-block: 10px;
+  }
+  #workbench-main .course-browser:not(.has-selection) .course-toolbar-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #workbench-main .course-toolbar-row button {
+    white-space: normal;
+  }
+  #workbench-main .course-browser-toolbar > h2 {
+    line-height: 1.45;
+  }
+  #workbench-main .task-controls .task-toolbar {
+    flex-wrap: wrap;
+  }
+}

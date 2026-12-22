@@ -96,6 +96,8 @@ const blank: Form = {
   optional: false,
 };
 export function TasksView({
+  initialReviewId,
+  onReviewConsumed,
   data,
   onChanged,
   course = "",
@@ -106,6 +108,8 @@ export function TasksView({
   navigate,
   stage2Access,
 }: {
+  initialReviewId?: string;
+  onReviewConsumed?: () => void;
   data: Data;
   onChanged: () => void;
   course?: string;
@@ -179,9 +183,24 @@ export function TasksView({
     message: string;
   } | null>(null);
   const [completedPage, setCompletedPage] = useState(1);
-  const [show, setShow] = useState(false),
+  const [reviewId, setReviewId] = useState(() =>
+    canWrite ? initialReviewId : undefined,
+  );
+  useEffect(() => {
+    if (initialReviewId) onReviewConsumed?.();
+  }, [initialReviewId, onReviewConsumed]);
+  const [show, setShow] = useState(!!reviewId),
     [editing, setEditing] = useState<Task | null>(null),
-    [form, setForm] = useState<Form>(blank),
+    [form, setForm] = useState<Form>(() =>
+      reviewId
+        ? {
+            ...blank,
+            due: new Date(Date.parse(data.today + "T00:00:00Z") + 86400000)
+              .toISOString()
+              .slice(0, 10),
+          }
+        : blank,
+    ),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [success, setSuccess] = useState(""),
@@ -192,8 +211,8 @@ export function TasksView({
     requestsRef = useRef(new Set<AbortController>()),
     attempts = useRef(new Map<string, string>()),
     editorAttempt = useRef<{ fingerprint: string; opId: string } | null>(null),
-    editorId = useRef(""),
-    [initialForm, setInitialForm] = useState<Form>(blank);
+    editorId = useRef(reviewId ? "task-editor:global:new:" + reviewId : ""),
+    [initialForm, setInitialForm] = useState<Form>(form);
   useLayoutEffect(() => {
     liveRef.current = true;
     const requests = requestsRef.current;
@@ -393,6 +412,7 @@ export function TasksView({
   function open(t: Task | null, discardChecked = false) {
     if (!canWrite || (!discardChecked && !mayDiscardEditor())) return;
     editorId.current = `task-editor:${course || "global"}:${t?.pageId || t?.id || "new"}:${crypto.randomUUID()}`;
+    setReviewId(undefined);
     setEditing(t);
     editorAttempt.current = null;
     const next = t
@@ -1574,13 +1594,22 @@ export function TasksView({
       >
         <DialogContent className="task-editor">
           <DialogHeader>
-            <DialogTitle>{editing ? "编辑任务" : "新增任务"}</DialogTitle>
-            <DialogDescription>保存成功后在网站生效。</DialogDescription>
+            <DialogTitle>
+              {editing ? "编辑任务" : reviewId ? "给明天留一道题" : "新增任务"}
+            </DialogTitle>
+            <DialogDescription>
+              {reviewId
+                ? "写下想再回答的问题，保存为一项独立的复习待办。"
+                : "保存成功后在网站生效。"}
+            </DialogDescription>
           </DialogHeader>
           <fieldset disabled={busy || uncertain}>
             <label>
               名称
               <input
+                placeholder={
+                  reviewId ? "明天合上讲义，我想再试试……" : undefined
+                }
                 aria-label="任务名称"
                 value={form.title}
                 maxLength={200}

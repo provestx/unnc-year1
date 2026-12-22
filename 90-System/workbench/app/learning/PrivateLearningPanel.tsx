@@ -84,6 +84,7 @@ import {
 import { useRetainedState } from "../../hooks/use-retained-state";
 import {
   SavedPracticeDialog,
+  PreviousAnswers,
   privatePracticeBlocked,
 } from "./SavedPracticeDialog";
 import {
@@ -116,6 +117,7 @@ type Props = {
   practiceRequestId?: number;
   reviewStartBasis?: FollowupBasis;
   suspended?: boolean;
+  onPrepareReview?: () => boolean;
   onContinue?: (sessionId: string, mode?: RecallMode) => void;
   onViewReport?: (sessionId: string, operationId?: string) => void;
   onFollowup?: (basis: FollowupBasis) => void;
@@ -171,6 +173,7 @@ function BoundPrivateLearningPanel({
   practiceRequestId = 0,
   reviewStartBasis,
   suspended = false,
+  onPrepareReview,
   onContinue,
   onViewReport,
   onFollowup,
@@ -1875,6 +1878,7 @@ function BoundPrivateLearningPanel({
         ))}
       {historyCard && (
         <SavedPracticeDialog
+          onPrepareReview={onPrepareReview}
           key={historyCard.sessionId}
           entry={historyCard}
           entryButton={cardEntry}
@@ -2276,23 +2280,7 @@ function BoundPrivateLearningPanel({
               ) : (
                 session.answers.map((saved, index) => (
                   <article key={saved.answerId}>
-                    {session.answers
-                      .slice(0, index)
-                      .some(
-                        (previous) => previous.questionId === saved.questionId,
-                      ) && (
-                      <details className="older-answers">
-                        <summary>对照同题的旧回答</summary>
-                        {session.answers.slice(0, index).map((previous, j) =>
-                          previous.questionId === saved.questionId ? (
-                            <blockquote key={previous.answerId}>
-                              <small>第 {j + 1} 次保存</small>
-                              <StudyText>{previous.text}</StudyText>
-                            </blockquote>
-                          ) : null,
-                        )}
-                      </details>
-                    )}
+                    <PreviousAnswers answers={session.answers} index={index} />
                     <h4>
                       第 {index + 1} 次保存 ·{" "}
                       {session.source.questions.findIndex(
