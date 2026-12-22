@@ -2286,6 +2286,7 @@ body {
     font-size: 19px;
   }
   .paper-workbench .today-continuation-actions .today-start-action {
+    grid-column: 1 / -1;
     width: 100%;
     max-width: none;
     min-height: 44px;
