@@ -50,11 +50,16 @@ const progress = () => ({
   revision: id.revision,
   uploadOperationId: id.upload,
   originalSha256,
-  state: stagedThrough >= 9 ? "ready" : "collecting",
+  state:
+    reclassifyBehavior === "unsent"
+      ? "failed"
+      : stagedThrough >= 9
+        ? "ready"
+        : "collecting",
   stagedThrough,
   parsedPages: 9,
   totalPages: 9,
-  resumable: false,
+  resumable: reclassifyBehavior === "unsent",
 });
 const pdfFile = (name = filename) => ({
   name,
@@ -113,9 +118,35 @@ before(async () => {
             uploadedAt: stamp,
             updatedAt: stamp,
             generateExercises: true,
-            state: "processing",
-            errorCode: null,
-            stage: "parse",
+            state: ["unsent", "invalid"].includes(reclassifyBehavior)
+              ? "failed"
+              : "processing",
+            errorCode:
+              reclassifyBehavior === "unsent"
+                ? "UNAVAILABLE"
+                : reclassifyBehavior === "invalid"
+                  ? "UNSAFE_OUTPUT"
+                  : null,
+            ...(reclassifyBehavior === "unsent"
+              ? { failureDiagnostic: "model_not_sent" }
+              : {}),
+            stage: ["recognizing", "unsent", "invalid"].includes(
+              reclassifyBehavior,
+            )
+              ? "recognize"
+              : "parse",
+            ...(["recognizing", "unsent", "invalid"].includes(
+              reclassifyBehavior,
+            )
+              ? {
+                  recognitionProgress: {
+                    kind: "visual",
+                    completed: 12,
+                    total: 52,
+                  },
+                  parseProgress: { parsedPages: 104, totalPages: 104 },
+                }
+              : {}),
             materialVersionId: null,
             reviewRequired: true,
             ...(reclassifyBehavior === "rendering"
@@ -123,7 +154,11 @@ before(async () => {
                   parseProgress: { parsedPages: 104, totalPages: 104 },
                   visualProgress: { preparedPages: 38, totalPages: 104 },
                 }
-              : { visualProgress: { preparedPages: 8, totalPages: 9 } }),
+              : ["recognizing", "unsent", "invalid"].includes(
+                    reclassifyBehavior,
+                  )
+                ? { visualProgress: { preparedPages: 104, totalPages: 104 } }
+                : { visualProgress: { preparedPages: 8, totalPages: 9 } }),
           },
         ],
         nextCursor: null,
@@ -276,6 +311,54 @@ async function openQueue(behavior = "ok") {
 function apiHits(list) {
   return list.filter((hit) => hit.path.startsWith("/api/"));
 }
+
+test("a rejected visual result does not prompt for another upload or model retry", async () => {
+  const v = await openQueue("invalid");
+  try {
+    assert.match(await v.row.innerText(), /模型返回的内容未通过检查/);
+    assert.doesNotMatch(
+      await v.row.innerText(),
+      /继续读取|重新处理|只重做失败|继续处理剩余扫描页/,
+    );
+  } finally {
+    await v.context.close();
+  }
+});
+
+test("an unsent scan offers only the checked continuation, never a parse restart", async () => {
+  const v = await openQueue("unsent");
+  try {
+    await v.row.getByRole("button", { name: "继续处理剩余扫描页" }).waitFor();
+    assert.match(await v.row.innerText(), /已识别 12\/52 批/);
+    assert.doesNotMatch(
+      await v.row.innerText(),
+      /继续读取|重新处理|只重做失败/,
+    );
+    assert.equal(
+      apiHits(v.since()).some((hit) => hit.path.includes("failed-text-batch")),
+      false,
+    );
+  } finally {
+    await v.context.close();
+  }
+});
+
+test("a ready scan shows committed recognition batches after reopening", async () => {
+  const v = await openQueue("recognizing");
+  try {
+    assert.equal(
+      await v.row.getByRole("progressbar").getAttribute("value"),
+      "23",
+    );
+    assert.match(await v.row.innerText(), /已识别 12\/52 批/);
+    assert.doesNotMatch(
+      await v.row.innerText(),
+      /正在保存页面图像|重选同一原件/,
+    );
+  } finally {
+    await v.context.close();
+  }
+});
 
 test("finished text does not mask ongoing scan preparation", async () => {
   const v = await openQueue("rendering");

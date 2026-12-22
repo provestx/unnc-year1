@@ -455,7 +455,34 @@ test("authorized multipart staging persists claims, rejects cross-owner access, 
       (error) => error.code === "NOT_FOUND",
     );
     await assert.rejects(service.part(who, input, 1, "a".repeat(64), data));
-    const stored = await service.part(who, input, 1, hash, data);
+    await assert.rejects(
+      service.partByOperation(other, input.operationId, 1, hash, data),
+      { code: "NOT_FOUND" },
+    );
+    const originalPrepare = d1.prepare;
+    let reads = 0;
+    d1.prepare = (sql, ...args) => {
+      if (/^SELECT .*FROM material_large_upload_operations WHERE/.test(sql))
+        reads++;
+      return originalPrepare(sql, ...args);
+    };
+    const stored = await service.partByOperation(
+      who,
+      input.operationId,
+      1,
+      hash,
+      data,
+    );
+    d1.prepare = originalPrepare;
+    assert.equal(reads, 1, "one operation snapshot, both writes still guarded");
+    await assert.rejects(
+      repo.claimPart(started, {
+        partNumber: 1,
+        sha256: hash,
+        byteLength: data.length,
+      }),
+      { code: "REVISION_CONFLICT" },
+    );
     assert.equal(stored.parts.length, 1);
     assert.deepEqual(await service.part(who, input, 1, hash, data), stored);
     assert.equal(writes, 1);
@@ -610,21 +637,37 @@ test("authorized multipart staging persists claims, rejects cross-owner access, 
     assert.equal(apiDone.originalSha256, hash);
     const originalFetch = globalThis.fetch;
     try {
-      let losePartResponse = true;
+      let losePartResponse = true,
+        statusReads = 0,
+        offlinePath = "",
+        blockedWrites = 0;
       globalThis.fetch = async (url, options) => {
         const request = new Request(
           new URL(String(url), "https://example.invalid"),
           options,
         );
         try {
+          const path = new URL(request.url).pathname;
+          if (path.endsWith("/large-status") && ++statusReads === 1)
+            return new Response(null, { status: 503 });
+          if (offlinePath && path.endsWith(offlinePath)) {
+            blockedWrites++;
+            return new Response(null, { status: 503 });
+          }
           const result = await dispatchLargeUpload(request, who, service);
           if (losePartResponse && request.url.endsWith("/large-part")) {
             losePartResponse = false;
-            throw Error("synthetic lost response");
+            throw Error("synthetic lost browser response");
           }
           return Response.json(result);
         } catch (error) {
-          if (error.message === "synthetic lost response") throw error;
+          if (error.message === "synthetic lost browser response") throw error;
+          // Keep the simulated outage active through automatic retries.
+          if (
+            request.method === "POST" &&
+            /large-(part|finish)$/.test(request.url)
+          )
+            offlinePath = new URL(request.url).pathname;
           return Response.json(
             { code: error.code ?? "UNAVAILABLE" },
             { status: error.status ?? 503 },
@@ -655,6 +698,7 @@ test("authorized multipart staging persists claims, rejects cross-owner access, 
       const before = writes;
       const uploaded = await stageLargeUpload(file, opts);
       assert.equal(uploaded.state, "verified");
+      assert.equal(statusReads, 2);
       assert.equal(uploaded.originalSha256, preparedHash);
       assert.equal(
         reads,
@@ -690,6 +734,8 @@ test("authorized multipart staging persists claims, rejects cross-owner access, 
       loseNextWrite = true;
       const uncertain = await stageLargeUpload(small, retryOptions);
       assert.equal(uncertain.state, "unknown");
+      assert.equal(blockedWrites, 3);
+      offlinePath = "";
       const restart = await stageLargeUpload(small, {
         ...retryOptions,
         restartUnknown: true,
@@ -718,6 +764,7 @@ test("authorized multipart staging persists claims, rejects cross-owner access, 
         "unknown",
       );
       assert.equal(writes, beforeKept + 2);
+      offlinePath = "";
       const resumed = await stageLargeUpload(twoParts, {
         ...resumeOptions,
         resumeUncertain: true,
@@ -739,6 +786,7 @@ test("authorized multipart staging persists claims, rejects cross-owner access, 
       });
       assert.equal(unfinished.state, "unknown");
       assert.equal(unfinished.completedParts, unfinished.totalParts);
+      offlinePath = "";
       const closed = await stageLargeUpload(finishFile, {
         ...opts,
         operationId: finishId,

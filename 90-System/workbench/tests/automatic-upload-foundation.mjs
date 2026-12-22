@@ -93,6 +93,88 @@ async function setup(t, runtime) {
 }
 
 for (const runtime of ["SQLite", "D1"]) {
+  test(`${runtime}: published scan checkpoints show owner-only recognition progress without leaking batch data`, async (t) => {
+    const f = await setup(t, runtime);
+    const record = await f.optIn();
+    record.autoProcess.generateExercises = true;
+    record.autoProcess.stage = "recognize";
+    record.status.state = "awaiting_confirmation";
+    record.status.document = {
+      mediaType: "application/pdf",
+      sourceUnit: "page",
+      unitCount: 4,
+    };
+    record.pages = Array.from({ length: 4 }, (_, i) => ({
+      page: i + 1,
+      text: "",
+    }));
+    record.textParse = {
+      version: 1,
+      originalSha256: record.original.serverSha256,
+      totalPages: 4,
+    };
+    record.largePdfPreparation = {
+      state: "ready",
+      images: record.pages.map(({ page }) => ({ page })),
+    };
+    record.status.modelJob = {
+      operationId: crypto.randomUUID(),
+      state: "queued",
+    };
+    record.visualBatches = {
+      ownerId: ALICE,
+      intakeId: record.status.intakeId,
+      parentOperationId: record.status.modelJob.operationId,
+      batches: [
+        { state: "complete", outputHash: "a".repeat(64) },
+        { state: "pending" },
+      ],
+    };
+    await f.run(
+      "UPDATE material_intakes SET state=?,payload=? WHERE intake_id=?",
+      record.status.state,
+      JSON.stringify(record),
+      record.status.intakeId,
+    );
+    const get = async (owner, opt = true) =>
+      (
+        await (
+          await f.call(owner, "/intake/queue?limit=20", {
+            headers: {
+              "X-Workbench-Queue-Summary": "facts-v2",
+              ...(opt ? { "X-Workbench-Queue-Batches": "1" } : {}),
+            },
+          })
+        ).json()
+      ).items;
+    assert.deepEqual(await get(BOB), []);
+    const [old] = await get(ALICE, false);
+    assert.equal("recognitionProgress" in old, false);
+    const [item] = await get(ALICE);
+    assert.equal(item.stage, "recognize");
+    assert.deepEqual(item.recognitionProgress, {
+      kind: "visual",
+      completed: 1,
+      total: 2,
+    });
+    assert.deepEqual(item.coverage, old.coverage);
+    assert.ok(
+      !JSON.stringify(item).includes(record.status.modelJob.operationId),
+    );
+    record.status.modelJob.state = "failed";
+    record.visualBatches.batches[1].state = "not_sent";
+    await f.persist(record);
+    const [failed] = await get(ALICE);
+    assert.equal(failed.state, "failed");
+    assert.deepEqual(failed.recognitionProgress, {
+      kind: "visual",
+      completed: 1,
+      total: 2,
+    });
+    record.visualBatches.parentOperationId = crypto.randomUUID();
+    await f.persist(record);
+    assert.equal("recognitionProgress" in (await get(ALICE))[0], false);
+  });
   test(`${runtime}: PDF coverage facts are owner-scoped and negotiated for new queue clients`, async (t) => {
     const f = await setup(t, runtime);
     const record = await f.optIn();

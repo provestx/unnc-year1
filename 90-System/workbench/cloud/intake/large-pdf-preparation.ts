@@ -84,15 +84,6 @@ export class LargePdfPreparationWriter {
         32 * 1024 * 1024
     )
       throw new IntakeError("INVALID_INPUT", 413);
-    if (
-      this.reclaimOwnerDerived &&
-      !(await this.repository.largePdfDerivedCapacity(
-        previous.ownerId,
-        bytes.length,
-      ))
-    ) {
-      await this.reclaimOwnerDerived(previous.ownerId, bytes.length);
-    }
     const held = await this.repository.reserveLargePdfDerivedPage(
       previous,
       image.page,
@@ -101,6 +92,7 @@ export class LargePdfPreparationWriter {
       sourceHash,
       this.originalVersion,
       this.checks,
+      this.reclaimOwnerDerived,
     );
     this.current = held.record;
     await this.storage.put(held.artifact.privateRef, bytes);

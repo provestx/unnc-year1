@@ -83,14 +83,19 @@ export class LargeUploadService {
     });
     return { ownerId, input, hash };
   }
-  private async current(principal: TrustedPrincipal, input: LargeUploadInput) {
+  private async current(
+    principal: TrustedPrincipal,
+    input: LargeUploadInput,
+    snapshot?: LargeUploadState,
+  ) {
     const bound = await this.bound(principal, input);
-    const state = await this.repository.read(
-      bound.ownerId,
-      bound.input.operationId,
-    );
+    const state =
+      snapshot ??
+      (await this.repository.read(bound.ownerId, bound.input.operationId));
     if (!state) throw new IntakeError("NOT_FOUND", 404);
     if (
+      state.ownerId !== bound.ownerId ||
+      state.operationId !== bound.input.operationId ||
       state.requestHash !== bound.hash ||
       state.originalSha256 !== bound.input.originalSha256 ||
       state.byteLength !== bound.input.byteLength
@@ -109,17 +114,17 @@ export class LargeUploadService {
       originalSha256: s.originalSha256,
     };
   }
-  private async inputForOperation(
+  private async stateForOperation(
     principal: TrustedPrincipal,
     operationId: string,
-  ): Promise<LargeUploadInput> {
+  ): Promise<LargeUploadState> {
     const ownerId = account(principal, "own:uploads:write");
     if (!uuid.safeParse(operationId).success)
       throw new IntakeError("INVALID_INPUT");
     const state = await this.repository.read(ownerId, operationId);
     if (!state) throw new IntakeError("NOT_FOUND", 404);
     const input = {
-      operationId: state.operationId,
+      operationId,
       filename: state.filename,
       byteLength: state.byteLength,
       originalSha256: state.originalSha256,
@@ -127,17 +132,13 @@ export class LargeUploadService {
       generateExercises: state.generateExercises,
       reviewBeforeArchive: state.reviewBeforeArchive,
     };
-    await this.current(principal, input);
-    return input;
+    return this.current(principal, input, state);
   }
   async status(principal: TrustedPrincipal, input: LargeUploadInput) {
     return this.current(principal, input);
   }
   async statusByOperation(principal: TrustedPrincipal, operationId: string) {
-    return this.status(
-      principal,
-      await this.inputForOperation(principal, operationId),
-    );
+    return this.stateForOperation(principal, operationId);
   }
   async partByOperation(
     principal: TrustedPrincipal,
@@ -146,24 +147,21 @@ export class LargeUploadService {
     expectedHash: string,
     bytes: Uint8Array,
   ) {
-    return this.part(
-      principal,
-      await this.inputForOperation(principal, operationId),
+    return this.partState(
+      await this.stateForOperation(principal, operationId),
       partNumber,
       expectedHash,
       bytes,
     );
   }
   async finishByOperation(principal: TrustedPrincipal, operationId: string) {
-    return this.finish(
-      principal,
-      await this.inputForOperation(principal, operationId),
+    return this.finishState(
+      await this.stateForOperation(principal, operationId),
     );
   }
   async restartByOperation(principal: TrustedPrincipal, operationId: string) {
-    return this.restart(
-      principal,
-      await this.inputForOperation(principal, operationId),
+    return this.restartState(
+      await this.stateForOperation(principal, operationId),
     );
   }
   async publishByOperation(principal: TrustedPrincipal, operationId: string) {
@@ -253,7 +251,11 @@ export class LargeUploadService {
     principal: TrustedPrincipal,
     input: LargeUploadInput,
   ): Promise<LargeUploadState> {
-    let state = await this.current(principal, input);
+    return this.restartState(await this.current(principal, input));
+  }
+  private async restartState(
+    state: LargeUploadState,
+  ): Promise<LargeUploadState> {
     if (
       ["starting", "writing", "completing", "verifying"].includes(state.state)
     )
@@ -269,7 +271,19 @@ export class LargeUploadService {
     expectedHash: string,
     bytes: Uint8Array,
   ): Promise<LargeUploadState> {
-    const state = await this.current(principal, input);
+    return this.partState(
+      await this.current(principal, input),
+      partNumber,
+      expectedHash,
+      bytes,
+    );
+  }
+  private async partState(
+    state: LargeUploadState,
+    partNumber: number,
+    expectedHash: string,
+    bytes: Uint8Array,
+  ): Promise<LargeUploadState> {
     if (
       !sha256.safeParse(expectedHash).success ||
       !(bytes instanceof Uint8Array) ||
@@ -350,7 +364,11 @@ export class LargeUploadService {
     principal: TrustedPrincipal,
     input: LargeUploadInput,
   ): Promise<LargeUploadState> {
-    let state = await this.current(principal, input);
+    return this.finishState(await this.current(principal, input));
+  }
+  private async finishState(
+    state: LargeUploadState,
+  ): Promise<LargeUploadState> {
     if (state.state === "complete" || state.state === "failed") return state;
     if (state.state === "unknown") {
       const count = Math.ceil(state.byteLength / LARGE_UPLOAD_PART_BYTES);

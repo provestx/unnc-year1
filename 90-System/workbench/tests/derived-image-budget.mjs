@@ -672,18 +672,26 @@ for (const runtime of ["SQLite", "D1"]) {
       assert.deepEqual(puts, []);
       const bytes = new Uint8Array(85300);
       const sha256 = await api.bytesHash(bytes);
+      const observed = Object.create(repo);
+      let preflights = 0;
+      observed.largePdfDerivedCapacity = (...args) => {
+        preflights++;
+        return repo.largePdfDerivedCapacity(...args);
+      };
       const writer = new api.LargePdfPreparationWriter(
         structuredClone(current),
-        repo,
+        observed,
         storage,
         [],
         "fixture-v1",
+        async () => assert.fail("within budget"),
       );
       await writer.append(
         { page: 2, sha256, byteLength: 85300, mediaType: "image/jpeg" },
         bytes,
       );
       assert.equal(puts.length, 1);
+      assert.equal(preflights, 1);
       await writer.append(
         { page: 2, sha256, byteLength: 85300, mediaType: "image/jpeg" },
         bytes,

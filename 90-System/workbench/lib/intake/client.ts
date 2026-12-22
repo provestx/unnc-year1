@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { QUEUE_SUMMARY_HEADER, QUEUE_FACTS_FORMAT } from "./queue-summary";
+import {
+  QUEUE_BATCH_HEADER,
+  QUEUE_SUMMARY_HEADER,
+  QUEUE_FACTS_FORMAT,
+} from "./queue-summary";
 import { ordinaryCombinedLimit } from "./upload-limits";
 import {
   PERSONAL_MATERIAL_FORMAT_HEADER,
@@ -399,6 +403,7 @@ export function createIntakeClient(
     const headers = new Headers({ Accept: "application/json" });
     if (path.startsWith("queue?") || path.startsWith("status?"))
       headers.set(QUEUE_SUMMARY_HEADER, QUEUE_FACTS_FORMAT);
+    if (path.startsWith("queue?")) headers.set(QUEUE_BATCH_HEADER, "1");
     if (path === "confirm")
       headers.set(PERSONAL_MATERIAL_FORMAT_HEADER, PERSONAL_MATERIAL_FORMAT);
     if (body && options.csrfToken)
