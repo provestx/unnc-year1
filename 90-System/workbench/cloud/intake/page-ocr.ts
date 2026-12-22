@@ -6,7 +6,13 @@ export async function initPageOcr() {
   type Api = {
     Init(path: string, languages: string, mode: number): number;
     SetPageSegMode(mode: number): void;
-    SetImage(ptr: number, w: number, h: number, channels: number, stride: number): void;
+    SetImage(
+      ptr: number,
+      w: number,
+      h: number,
+      channels: number,
+      stride: number,
+    ): void;
     Recognize(monitor: number): number;
     GetUTF8Text(): string;
     Clear(): void;
@@ -24,10 +30,14 @@ export async function initPageOcr() {
   const load = async (path: string) => {
     const res = await fetch(path);
     if (!res.ok || !res.body) throw Error();
-    return new Response(res.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+    return new Response(
+      res.body.pipeThrough(new DecompressionStream("gzip")),
+    ).arrayBuffer();
   };
   const [wasmBinary, chi, eng] = await Promise.all([
-    load("/core.bin"), load("/chi.bin"), load("/eng.bin"),
+    load("/core.bin"),
+    load("/chi.bin"),
+    load("/eng.bin"),
   ]);
   const core = await scope.TesseractCore({ wasmBinary });
   core.FS.writeFile("/chi_sim.traineddata", new Uint8Array(chi));
@@ -37,7 +47,9 @@ export async function initPageOcr() {
   api.SetPageSegMode(11);
   scope.readScan = (canvas) => {
     const { width, height } = canvas;
-    const pixels = canvas.getContext("2d")!.getImageData(0, 0, width, height).data;
+    const pixels = canvas
+      .getContext("2d")!
+      .getImageData(0, 0, width, height).data;
     const ptr = core._malloc(width * height);
     if (!ptr) throw Error();
     try {

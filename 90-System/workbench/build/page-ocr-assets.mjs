@@ -4,10 +4,11 @@ import { gzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
 
 const require = createRequire(import.meta.url);
-const read = name => readFileSync(require.resolve(name));
+const read = (name) => readFileSync(require.resolve(name));
 export function pageOcrAssets() {
   const core = "tesseract.js-core/tesseract-core-simd-lstm";
-  const language = lang => read(`@tesseract.js-data/${lang}/4.0.0_best_int/${lang}.traineddata.gz`);
+  const language = (lang) =>
+    read(`@tesseract.js-data/${lang}/4.0.0_best_int/${lang}.traineddata.gz`);
   return Object.entries({
     "/core.js": read(core + ".js"),
     "/core.bin": gzipSync(read(core + ".wasm")),
