@@ -1894,6 +1894,10 @@ export class IntakeRepository implements MaterialReadRepository {
   // The same ref is idempotent. A different ref is a new charge and cannot
   // pass this batch once the cap is full. Artifact rows have no byte column;
   // this uses the payload and does not migrate.
+  // A successful commit supplies the exact next input to the same writer.
+  // Consume this hint only once. A retry or a detached record always probes
+  // for a lost reservation receipt. Live authority, budget and CAS stay in SQL.
+  private readonly committedVisualPages = new WeakSet<IntakeRecord>();
   async reserveLargePdfDerivedPage(
     previous: IntakeRecord,
     page: number,
@@ -1934,8 +1938,10 @@ export class IntakeRepository implements MaterialReadRepository {
       return true;
     };
     if (await ready(previous)) return { record: previous, artifact };
-    const stored = await this.load(previous.status.intakeId);
-    if (stored && (await ready(stored))) return { record: stored, artifact };
+    if (!this.committedVisualPages.delete(previous)) {
+      const stored = await this.load(previous.status.intakeId);
+      if (stored && (await ready(stored))) return { record: stored, artifact };
+    }
     // Share the preflight with reclamation. The transaction below still
     // enforces the live aggregate limit even when another writer races us.
     let available = await this.largePdfDerivedCapacity(
@@ -2134,6 +2140,7 @@ export class IntakeRepository implements MaterialReadRepository {
     ];
     try {
       await this.batch(statements);
+      this.committedVisualPages.add(next);
       return true;
     } catch {
       return false;

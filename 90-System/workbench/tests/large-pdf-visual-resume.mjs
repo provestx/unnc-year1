@@ -485,6 +485,20 @@ test("104 parsed pages save visual windows in bounded sessions and stay failed a
     totalPages: 104,
   });
   f.control.browserSessions = 0;
+  const load = f.repository.load.bind(f.repository);
+  const reserve = f.repository.reserveLargePdfDerivedPage.bind(f.repository);
+  let probes = 0;
+  f.repository.reserveLargePdfDerivedPage = async (...args) => {
+    f.repository.load = (...input) => {
+      probes++;
+      return load(...input);
+    };
+    try {
+      return await reserve(...args);
+    } finally {
+      f.repository.load = load;
+    }
+  };
   for (let round = 0; round < 8; round++) {
     const current = await f.repository.load(uploaded.intakeId);
     if (
@@ -506,6 +520,11 @@ test("104 parsed pages save visual windows in bounded sessions and stay failed a
     Math.ceil(progressing.largePdfPreparation.images.length / 8),
   );
   assert.equal(f.control.fullReads, 0);
+  assert.equal(
+    probes,
+    f.control.browserSessions,
+    "only probe for lost receipts when opening a window",
+  );
   const prepared = progressing.largePdfPreparation.images.length;
   const item = f.api.automaticQueueItem(progressing);
   assert.deepEqual(item.parseProgress, { parsedPages: 104, totalPages: 104 });
