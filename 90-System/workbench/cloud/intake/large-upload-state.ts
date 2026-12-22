@@ -33,6 +33,7 @@ const schema = z
       .regex(/\.(?:pdf|pptx|docx|png|jpe?g)$/i),
     courseId: uuid,
     generateExercises: z.boolean(),
+    extractText: z.literal(true).optional(),
     reviewBeforeArchive: z.boolean(),
     createdAt: z.string().datetime({ offset: true }),
     byteLength: z.number().int().min(1).max(LARGE_UPLOAD_MAX_BYTES),
@@ -81,6 +82,7 @@ export function validateLargeUploadState(value: unknown): LargeUploadState {
   if (s.restartRequired && (s.state !== "unknown" || s.pending !== null))
     invalid();
   if (
+    (s.extractText && s.generateExercises) ||
     s.parts.length > count ||
     s.parts.some(
       (part, index) =>
@@ -131,6 +133,7 @@ export function createLargeUploadState(
     | "byteLength"
     | "filename"
     | "courseId"
+    | "extractText"
     | "generateExercises"
     | "reviewBeforeArchive"
     | "createdAt"

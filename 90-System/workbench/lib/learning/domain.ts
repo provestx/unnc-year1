@@ -469,7 +469,17 @@ export type LearningHistorySnapshot = {
   >;
   jobOperationId?: string | null;
 };
+export type GradeDelivery = {
+  delivery: "not_sent" | "answered" | "unknown";
+  accounting: "external" | "historical" | "none" | "unknown";
+  questions: number | null;
+};
 export interface LearningRepository {
+  gradeDelivery?(
+    ownerId: string,
+    sessionId: string,
+    operationId: string,
+  ): Promise<GradeDelivery>;
   tutorialComplete?(ownerId: string): Promise<boolean>;
   completeTutorial?(
     ownerId: string,

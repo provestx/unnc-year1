@@ -11,7 +11,7 @@ import type { ReviewedLunaPricing } from "./openai-luna-offline";
 import {
   DEEPSEEK_REQUEST_LIMITS,
   deepSeekImageUpperTokens,
-  deepSeekUsageCostMicros,
+  validDeepSeekUsage,
   INTAKE_NO_EXERCISES_TEMPLATE_ID,
   INTAKE_NO_EXERCISES_SYSTEM_PROMPT,
   INTAKE_NO_EXERCISES_VISUAL_TEMPLATE_ID,
@@ -1127,6 +1127,7 @@ export function requirePreparedModelRequest(
 export function quoteModelRequest(
   request: PreparedModelRequest,
   now = Date.now(),
+  externalAccounting = false,
 ): ModelRequestQuote {
   const state = requirePreparedModelRequest(request);
   fresh(state.authority, now);
@@ -1162,7 +1163,7 @@ export function quoteModelRequest(
         : evidence.bound.countUpperTokens(countBody, state.purpose) +
           deepSeekImageUpperTokens(imageCount);
   exact(positive, inputTokens);
-  const costMicros = quoteTokenCost(
+  const costMicros = externalAccounting ? 0 : quoteTokenCost(
     evidence,
     inputTokens,
     request.maxOutputTokens,
@@ -1207,6 +1208,7 @@ export async function quoteReviewedLegacyWire(
   maxOutputTokens: number,
   now = Date.now(),
   usage?: ModelUsage,
+  externalAccounting = false,
 ) {
   const state = reviewedRoots.get(root) ?? fail();
   await state.revalidate?.();
@@ -1231,14 +1233,14 @@ export async function quoteReviewedLegacyWire(
   exact(positive, inputTokens);
   if (
     usage &&
-    (deepSeekUsageCostMicros(usage) === null ||
+    (!validDeepSeekUsage(usage) ||
       usage.promptTokens! > inputTokens ||
       usage.completionTokens! > wire.max_tokens)
   )
     return fail();
   return {
     body,
-    costMicros: quoteTokenCost(
+    costMicros: externalAccounting ? 0 : quoteTokenCost(
       evidence,
       usage?.promptTokens ?? inputTokens,
       usage?.completionTokens ?? wire.max_tokens,

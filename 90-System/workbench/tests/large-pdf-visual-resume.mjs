@@ -131,7 +131,7 @@ async function setup(t, { parseTimeoutMs = 120000, renderer } = {}) {
       JSON.stringify(r),
       r.status.intakeId,
     );
-  async function upload() {
+  async function upload(textOnly = false) {
     const form = new FormData();
     form.set("contractVersion", "unnc-stage2-v1");
     form.set("operationId", crypto.randomUUID());
@@ -139,7 +139,7 @@ async function setup(t, { parseTimeoutMs = 120000, renderer } = {}) {
     form.set("file", new Blob([textPdf()]), "山池.pdf");
     form.set("processingMode", "automatic");
     form.set("courseId", COURSE_ID);
-    form.set("generateExercises", "true");
+    if (!textOnly) form.set("generateExercises", "true");
     const response = await f.call(ALICE, "/intake/upload", {
       method: "POST",
       form,
@@ -172,9 +172,10 @@ async function seedCollectingScan(
     errorCode = null,
     totalPages = 3,
     compactOcr = false,
+    textOnly = false,
   } = {},
 ) {
-  const uploaded = await f.upload();
+  const uploaded = await f.upload(textOnly);
   const record = await f.repository.load(uploaded.intakeId);
   const body = await f.storage.get(record.original.privateStorageKey);
   assert.ok(body);
@@ -198,7 +199,8 @@ async function seedCollectingScan(
     sourceUnit: "page",
     unitCount: totalPages,
   };
-  record.original.privateStorageKey = `original/large/${record.ownerId}/${record.original.originalId}`;
+  if (!textOnly)
+    record.original.privateStorageKey = `original/large/${record.ownerId}/${record.original.originalId}`;
   record.pages = Array.from({ length: totalPages }, (_, index) => ({
     page: index + 1,
     text: "",
@@ -1508,3 +1510,97 @@ test("mid-parse visual handoff is reachable and does not declare collecting unti
   );
 });
 
+
+test("text extraction consent survives 96/112, reopens without local pages and never sends a model request", async (t) => {
+  const f = await setup(t);
+  const { uploaded, record, service } = await seedCollectingScan(f, {
+    totalPages: 112,
+    compactOcr: true,
+    textOnly: true,
+  });
+  assert.equal(record.autoProcess.extractText, true);
+  assert.equal(record.autoProcess.generateExercises, false);
+  const missing = [21, 24, 41];
+  record.largePdfPreparation.pageOcr = { engine: "tesseract-v1", through: 96 };
+  for (const p of record.pages)
+    if (p.page <= 96 && !missing.includes(p.page)) p.text = "retained";
+  record.largePdfPreparation.sourceHash = await f.api.requestHash(record.pages);
+  await f.persist(record);
+  const headers = { "X-Workbench-Queue-Summary": "facts-v3" };
+  const status = "/intake/status?intakeId=" + uploaded.intakeId;
+  const read = async (route, headers) => {
+    const response = await f.call(ALICE, route, { headers });
+    assert.equal(response.status, 200);
+    const json = await response.json();
+    return json.items?.[0] ?? json;
+  };
+  for (const route of [status, "/intake/queue"]) {
+    assert.equal(
+      (await read(route, { "X-Workbench-Queue-Summary": "facts-v2" }))
+        .textProgress,
+      undefined,
+    );
+    const { textProgress: p } = await read(route, headers);
+    assert.equal(p.phase, "ocr");
+    assert.equal(p.totalPages, 112);
+    assert.equal(p.recognizedPages, 96);
+    assert.equal(p.needsLocalPages, false);
+    assert.equal(p.missingPages, null);
+  }
+  const resumed = [];
+  f.defaultRenderer.readText = async (_src, numbers, _signal, save) => {
+    for (const page of numbers) {
+      resumed.push(page);
+      await save({ page, pageCount: 112, text: "ok" });
+    }
+  };
+  await f.api.runAutomaticUploads(f.repository, service, false);
+  assert.deepEqual(
+    resumed,
+    Array.from({ length: 16 }, (_, i) => i + 97),
+  );
+  for (const route of [status, "/intake/queue"]) {
+    const { textProgress: p } = await read(route, headers);
+    assert.equal(p.phase, "ready");
+    assert.equal(p.complete, true);
+    assert.equal(p.recognizedPages, 112);
+    assert.deepEqual(p.missingPages, missing);
+    assert.equal(p.classificationRequested, false);
+  }
+  assert.equal(f.pagesRendered.length, 0);
+  assert.equal(
+    (await f.DB.prepare("SELECT count(*) n FROM material_model_calls").first())
+      .n,
+    0,
+  );
+});
+
+test("mixed PDF sends just the missing pages to OCR and retains native text", async (t) => {
+  const f = await setup(t);
+  const { uploaded, record, service } = await seedCollectingScan(f, {
+    totalPages: 6,
+    compactOcr: true,
+    textOnly: true,
+  });
+  record.largePdfPreparation.pageOcr = { engine: "tesseract-v1", through: 0 };
+  for (const p of record.pages)
+    if (![2, 5].includes(p.page)) p.text = "native " + p.page;
+  record.largePdfPreparation.sourceHash = await f.api.requestHash(record.pages);
+  await f.persist(record);
+  const seen = [];
+  f.defaultRenderer.readText = async (_source, numbers, _signal, save) => {
+    for (const page of numbers) {
+      seen.push(page);
+      await save({ page, pageCount: 6, text: "ocr " + page });
+    }
+  };
+  await f.api.runAutomaticUploads(f.repository, service, false);
+  const ready = await f.repository.load(uploaded.intakeId);
+  assert.deepEqual(seen, [2, 5]);
+  assert.deepEqual(
+    ready.pages.map((p) => p.text),
+    ["native 1", "ocr 2", "native 3", "native 4", "ocr 5", "native 6"],
+  );
+  assert.deepEqual(ready.finalTextPages.missing, []);
+  assert.equal(ready.status.modelJob, undefined);
+});

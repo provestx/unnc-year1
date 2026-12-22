@@ -32,13 +32,19 @@ const fields = z
     requestHash: sha256,
     purpose: z.enum(["practice", "upload"]),
     questions: z.number().int().min(0).max(1000),
-    reservedCostMicros: z.number().int().min(1).max(100_000_000),
+    reservedCostMicros: z.number().int().min(0).max(100_000_000),
     budgetBinding: z.string().min(1).max(4096).optional(),
   })
   .strict();
-const input = fields.refine(
-  (r) => r.purpose === "practice" || r.questions === 0,
-);
+const input = fields.refine((r) => {
+  if (r.purpose !== "practice" && r.questions !== 0) return false;
+  if (r.reservedCostMicros !== 0) return true;
+  try {
+    return JSON.parse(r.budgetBinding ?? "").accounting === "external";
+  } catch {
+    return false;
+  }
+});
 export type DailyUsageRequest = z.infer<typeof input>;
 export type DailyUsageRemaining = PracticeRemaining;
 type State = "reserved" | "sent" | "settled" | "unknown" | "not_sent";
@@ -290,6 +296,28 @@ export class D1DailyUsage {
     checkActive(signal);
     const day = this.day();
     const month = day.slice(0, 7);
+    if (this.options.disableMonetaryLimits) {
+      const result = await this.statement(
+        `SELECT COALESCE(SUM(${activeQuestions}),0) q FROM ai_daily_usage WHERE principal_key=? AND day=?`,
+        principalKey,
+        day,
+      ).first<{ q: number }>();
+      checkActive(signal);
+      if (!result || !Number.isSafeInteger(result.q) || result.q < 0)
+        throw new DailyUsageError("UNAVAILABLE", 503);
+      // Required numeric placeholders for strict pre-existing clients.
+      return {
+        day,
+        month,
+        questions: Math.max(0, 100 - result.q),
+        practiceCostMicros: 0,
+        dailyCostMicros: 0,
+        totalCostMicros: 0,
+        ...(this.temporaryActive()
+          ? { temporaryUnlimitedUntil: TEMPORARY_QUOTA_UNTIL }
+          : {}),
+      };
+    }
     const totals = await this.statement(
       // All four totals concern this Beijing month. Keep the exact CASE
       // predicates, but use the existing day index to exclude older history.
@@ -479,7 +507,7 @@ export class D1DailyUsage {
       if (
         isUsd &&
         (binding.model !== "gpt-6-luna" ||
-          binding.quoteCostMicros !== request.reservedCostMicros)
+          (binding.quoteCostMicros ?? 0) !== request.reservedCostMicros)
       )
         throw new DailyUsageError("INVALID_INPUT", 400);
     }

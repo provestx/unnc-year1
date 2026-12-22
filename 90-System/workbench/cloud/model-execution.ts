@@ -185,7 +185,9 @@ export type ModelExecutionOptions = {
     signal: AbortSignal,
     beforeSend?: () => void,
   ) => Promise<Response>;
+  externalAccounting?: boolean;
   verifySettlement?: (input: {
+    priorRef?: string | null;
     requestHash: string;
     captureHash: string;
     usage: ModelUsage;
@@ -952,6 +954,7 @@ function executor(
           requestHash: request.requestHash,
           captureHash: receipt.capture.responseSha256,
           usage,
+          priorRef: receipt.capture.settlementRef,
           providerRequestId: receipt.capture.providerRequestId,
           upperCostMicros: quote.costMicros,
         });
@@ -962,7 +965,11 @@ function executor(
           settled.settlementRef !== receipt.capture.settlementRef ||
           !Number.isSafeInteger(settled.chargedCostMicros) ||
           settled.chargedCostMicros < 0 ||
-          settled.chargedCostMicros > quote.costMicros
+          (!(
+            options.externalAccounting &&
+            receipt.capture.settlementRef?.startsWith("usage.")
+          ) &&
+            settled.chargedCostMicros > quote.costMicros)
         )
           return uncertain();
         await observed("ledger_finish", () => ledger.finish(result));
@@ -1071,6 +1078,7 @@ function executor(
           requestHash: request.requestHash,
           captureHash: capture.responseSha256,
           usage: observedUsage,
+          priorRef: capture.settlement.settlementRef,
           providerRequestId: capture.providerRequestId,
           upperCostMicros: quote.costMicros,
         });
@@ -1082,7 +1090,11 @@ function executor(
             state.authority.evidence.settlement.currency ||
           !Number.isSafeInteger(settlement.chargedCostMicros) ||
           settlement.chargedCostMicros < 0 ||
-          settlement.chargedCostMicros > quote.costMicros ||
+          (!(
+            options.externalAccounting &&
+            capture.settlement.settlementRef?.startsWith("usage.")
+          ) &&
+            settlement.chargedCostMicros > quote.costMicros) ||
           !/^[a-z0-9_.:-]{1,120}$/i.test(settlement.settlementRef)
         )
           return uncertain();
@@ -1220,7 +1232,9 @@ function executor(
         ...(state.authority.evidence.settlement.currency === "USD"
           ? {
               budgetCurrency: "USD" as const,
-              quoteCostMicros: quote.costMicros,
+              ...(!options.externalAccounting
+                ? { quoteCostMicros: quote.costMicros }
+                : {}),
             }
           : {}),
         inputBytes: request.inputBytes,

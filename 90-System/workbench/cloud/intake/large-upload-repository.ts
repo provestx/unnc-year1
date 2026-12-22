@@ -124,6 +124,7 @@ export class D1LargeUploadRepository {
       | "byteLength"
       | "filename"
       | "courseId"
+      | "extractText"
       | "generateExercises"
       | "reviewBeforeArchive"
     >,
@@ -140,6 +141,7 @@ export class D1LargeUploadRepository {
       | "byteLength"
       | "filename"
       | "courseId"
+      | "extractText"
       | "generateExercises"
       | "reviewBeforeArchive"
     >,
@@ -174,6 +176,7 @@ export class D1LargeUploadRepository {
       current.byteLength !== created.byteLength ||
       current.courseId !== created.courseId ||
       current.filename !== created.filename ||
+      current.extractText !== created.extractText ||
       current.generateExercises !== created.generateExercises ||
       current.reviewBeforeArchive !== created.reviewBeforeArchive
     )
@@ -195,6 +198,7 @@ export class D1LargeUploadRepository {
       old.byteLength !== value.byteLength ||
       old.filename !== value.filename ||
       old.courseId !== value.courseId ||
+      old.extractText !== value.extractText ||
       old.generateExercises !== value.generateExercises ||
       old.reviewBeforeArchive !== value.reviewBeforeArchive ||
       old.createdAt !== value.createdAt ||

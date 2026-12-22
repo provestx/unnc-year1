@@ -22,7 +22,8 @@ const start = operation
     byteLength: z.number().int().positive(),
     originalSha256: sha256,
     courseId: uuid,
-    generateExercises: z.boolean(),
+    generateExercises: z.boolean().optional(),
+    extractText: z.literal(true).optional(),
     reviewBeforeArchive: z.boolean(),
   })
   .strict();
@@ -83,7 +84,7 @@ async function jsonBody(request: Request): Promise<unknown> {
     throw new IntakeError("INVALID_INPUT");
   }
 }
-function progress(state: LargeUploadState) {
+function uploadProgress(state: LargeUploadState, includeIntent: boolean) {
   return {
     contractVersion: CONTRACT_VERSION,
     operationId: state.operationId,
@@ -95,6 +96,7 @@ function progress(state: LargeUploadState) {
     filename: state.filename,
     courseId: state.courseId,
     generateExercises: state.generateExercises,
+    ...(includeIntent ? { extractText: state.extractText ?? null } : {}),
     reviewBeforeArchive: state.reviewBeforeArchive,
     ...(state.restartRequired ? { restartRequired: true } : {}),
     totalParts: Math.ceil(state.byteLength / LARGE_UPLOAD_PART_BYTES),
@@ -109,6 +111,11 @@ export async function dispatchLargeUpload(
   service: LargeUploadService,
 ): Promise<unknown> {
   const url = new URL(request.url);
+  const progress = (state: LargeUploadState) =>
+    uploadProgress(
+      state,
+      request.headers.get("X-Workbench-Queue-Summary") === "facts-v3",
+    );
   if (url.pathname.endsWith("/large-status") && request.method === "GET") {
     const keys = [...url.searchParams.keys()];
     if (keys.length !== 1 || keys[0] !== "operationId")
@@ -127,7 +134,14 @@ export async function dispatchLargeUpload(
       start,
       await jsonBody(request),
     );
-    return progress(await service.start(principal, input as LargeUploadInput));
+    return progress(
+      await service.start(
+        principal,
+        input.generateExercises === undefined
+          ? { ...input, generateExercises: false, extractText: true }
+          : (input as LargeUploadInput),
+      ),
+    );
   }
   if (url.pathname.endsWith("/large-part")) {
     if (

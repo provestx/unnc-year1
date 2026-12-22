@@ -139,6 +139,11 @@ export type IntakeRecord = {
     originalVersion?: string;
   };
   emptyPageCount?: number;
+  finalTextPages?: {
+    total: number;
+    missing: number[];
+    engine: "embedded" | "tesseract-v1";
+  };
   autoProcess?: AutomaticUploadIntent;
   status: IntakeStatus;
   ownerId: string;

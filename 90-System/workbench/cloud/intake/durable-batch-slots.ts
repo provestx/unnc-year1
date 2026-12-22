@@ -227,7 +227,7 @@ async function isolateRejected(
         AND NOT EXISTS (SELECT 1 FROM workbench_snapshot WHERE id IN (?,?))
         AND a.principal_key='native:'||i.owner_id AND a.purpose='upload'
         AND a.state='unknown' AND a.charged_cost_micros IS NULL
-        AND a.reserved_cost_micros>0 AND length(a.result_hash)=64
+        AND (a.reserved_cost_micros>0 OR (a.reserved_cost_micros=0 AND json_extract(a.budget_binding,'$.accounting')='external')) AND length(a.result_hash)=64
         AND m.state='complete' AND json_extract(e.payload,'$.state')='unknown'
         AND json_extract(e.payload,'$.failurePhase')='transport'
         AND json_extract(e.payload,'$.attemptId')=m.attempt_id

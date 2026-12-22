@@ -450,6 +450,29 @@ test("authorized multipart staging persists claims, rejects cross-owner access, 
     const started = await service.start(who, input);
     assert.equal(started.state, "uploading");
     assert.deepEqual(await service.start(who, input), started);
+    await assert.rejects(service.start(who, { ...input, extractText: true }), {
+      code: "INVALID_INPUT",
+    });
+    await assert.rejects(
+      service.start(who, {
+        ...input,
+        generateExercises: false,
+        extractText: true,
+      }),
+      { code: "IDEMPOTENCY_CONFLICT" },
+    );
+    const textOnly = {
+      ...input,
+      operationId: randomUUID(),
+      generateExercises: false,
+      extractText: true,
+    };
+    const textStart = await service.start(who, textOnly);
+    assert.equal(textStart.extractText, true);
+    assert.deepEqual(
+      await service.statusByOperation(who, textOnly.operationId),
+      textStart,
+    );
     await assert.rejects(
       service.status(other, input),
       (error) => error.code === "NOT_FOUND",

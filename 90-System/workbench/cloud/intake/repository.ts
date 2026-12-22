@@ -1073,6 +1073,7 @@ export class IntakeRepository implements MaterialReadRepository {
         previous.filename !== record.filename ||
         !record.autoProcess ||
         previous.courseId !== record.autoProcess.courseId ||
+        previous.extractText !== record.autoProcess.extractText ||
         previous.generateExercises !== record.autoProcess.generateExercises ||
         previous.reviewBeforeArchive !==
           Boolean(record.autoProcess.reviewBeforeArchive) ||

@@ -60,6 +60,7 @@ export async function rebuildRestoredMirroredUpload(input: {
     originalSha256: state.originalSha256,
     courseId: state.courseId,
     generateExercises: state.generateExercises,
+    ...(state.extractText ? { extractText: true as const } : {}),
     reviewBeforeArchive: state.reviewBeforeArchive,
   };
   const starting = await input.repository.restart(quarantined);

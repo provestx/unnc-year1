@@ -2595,6 +2595,7 @@ for (const [assisted, background, luna] of [
       keyReads = 0;
     const options = {
       ...f.options,
+      externalAccounting: !luna,
       identity: () => identity,
       materials: () => materials,
       async fetch(_url, init) {
@@ -2807,6 +2808,25 @@ for (const [assisted, background, luna] of [
       assert.equal(session.answers[0].grade.report, undefined);
     }
     assert.equal(session.job.state, "complete");
+    if (!luna) {
+      const receipt = await service.readOperationReceipt(
+        actor,
+        "grade",
+        gradeInput.operationId,
+      );
+      assert.deepEqual(await service.readGradeDelivery(actor, receipt), {
+        delivery: "answered",
+        accounting: "external",
+        questions: 1,
+      });
+      assert.deepEqual(
+        await service.readGradeDelivery(actor, {
+          ...receipt,
+          operationId: crypto.randomUUID(),
+        }),
+        { delivery: "unknown", accounting: "unknown", questions: null },
+      );
+    }
     assert.deepEqual(await service.requestGrade(actor, gradeInput), queued);
     await service.executeGrade(actor, queued.sessionId, queued.operationId);
     assert.equal(keyReads, luna ? 0 : 1);
@@ -2842,7 +2862,7 @@ for (const [assisted, background, luna] of [
 for (const boundary of [
   "2026-10-16T15:59:59.500Z",
   "2026-10-31T15:59:59.500Z",
-  "2026-10-17T23:59:59.500Z",
+  "2026-11-03T15:59:59.500Z",
 ]) {
   for (const phase of [
     "after_ledger",
@@ -2855,7 +2875,7 @@ for (const boundary of [
       // clock as the injected runtime instead of expiring this fixed fixture.
       t.mock.timers.enable({ apis: ["Date"], now: Date.parse(boundary) });
       const f = await setup(t);
-      const quotaExpiry = boundary === "2026-10-17T23:59:59.500Z";
+      const quotaExpiry = boundary === "2026-11-03T15:59:59.500Z";
       if (quotaExpiry) {
         const nativePrepare = f.DB.prepare.bind(f.DB);
         f.DB.prepare = (sql) =>
@@ -2938,6 +2958,7 @@ for (const boundary of [
         {
           ...f.options,
           configured: true,
+          templates: f.api.managedProductionModelTemplates(),
           policy: f.api.RUNTIME_PLATFORM_BUDGET_POLICY,
           now: () => clock,
           async fetch() {
@@ -2961,7 +2982,7 @@ for (const boundary of [
       assert.equal(usage.state, uncertain ? "unknown" : "not_sent");
       assert.equal(usage.sent_at === null, !uncertain);
       assert.equal(usage.day, oldDay);
-      assert.ok(usage.reserved_cost_micros > 0);
+      assert.equal(usage.reserved_cost_micros, 0);
       assert.equal(usage.charged_cost_micros, uncertain ? null : 0);
       const pool = await f.pool();
       assert.equal(pool.reservations.length, 1);
@@ -3002,7 +3023,8 @@ for (const boundary of [
         now: () => new Date(clock),
       });
       const beforeReplay = await nextLedger.remaining(`native:${ALICE}`);
-      assert.equal(beforeReplay.day === oldDay, quotaExpiry);
+      // The current fixed quota window expires at Beijing midnight.
+      assert.notEqual(beforeReplay.day, oldDay);
       await assert.rejects(pair.draftProvider.classify(input), (error) =>
         uncertain
           ? error.code === "UNAVAILABLE"
@@ -5102,10 +5124,11 @@ async function exhaustSiteCny(f) {
 
 async function runtimeUsage(f) {
   const { results } = await f.DB.prepare(
-    "SELECT state,reserved_cost_micros,charged_cost_micros FROM ai_daily_usage WHERE budget_binding IS NOT NULL AND state!='imported' ORDER BY reserved_at",
+    "SELECT state,json_extract(budget_binding,'$.accounting') AS accounting,reserved_cost_micros,charged_cost_micros FROM ai_daily_usage WHERE budget_binding IS NOT NULL AND state!='imported' ORDER BY reserved_at",
   ).all();
   return results.map((row) => ({
     state: row.state,
+    accounting: row.accounting,
     reservedCostMicros: row.reserved_cost_micros,
     chargedCostMicros: row.charged_cost_micros,
   }));
@@ -5136,8 +5159,9 @@ test("D1: configured ports send and settle after exhausted CNY and a quote above
   assert.equal(f.sends(), 1);
   const textRow = (await runtimeUsage(f)).at(-1);
   assert.equal(textRow.state, "settled");
-  assert.equal(textRow.reservedCostMicros, 1_000_000);
-  assert.ok(textRow.chargedCostMicros > 0);
+  assert.equal(textRow.accounting, "external");
+  assert.equal(textRow.reservedCostMicros, 0);
+  assert.equal(textRow.chargedCostMicros, 0);
   assert.ok(textRow.chargedCostMicros < 1_000_000);
   const input = await f.input();
   const marker = jpegMarker();
@@ -5253,8 +5277,9 @@ test("D1: configured ports send and settle after exhausted CNY and a quote above
   assert.equal(visualSends, 1);
   const visualRow = (await runtimeUsage(f)).at(-1);
   assert.equal(visualRow.state, "settled");
-  assert.equal(visualRow.reservedCostMicros, 1_000_000);
-  assert.ok(visualRow.chargedCostMicros > 0);
+  assert.equal(visualRow.accounting, "external");
+  assert.equal(visualRow.reservedCostMicros, 0);
+  assert.equal(visualRow.chargedCostMicros, 0);
   assert.ok(visualRow.chargedCostMicros <= visualRow.reservedCostMicros);
 });
 

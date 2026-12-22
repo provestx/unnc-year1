@@ -438,7 +438,11 @@ function bridge(
     recoveryOnly = false,
   ) => {
     assertModelExecutor(executor, realm);
-    const quote = quoteModelRequest(prepared, now());
+    const quote = quoteModelRequest(
+      prepared,
+      now(),
+      options.execution.externalAccounting,
+    );
     if (quote.realm !== realm) throw new IntakeError("MODEL_DISABLED", 503);
     const permit = issueModelExecutionPermit(
       quote,

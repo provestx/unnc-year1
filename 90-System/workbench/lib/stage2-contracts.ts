@@ -55,9 +55,11 @@ export const uploadAutoProcessSchema = z
   .object({
     courseId: uuid,
     generateExercises: z.boolean(),
+    extractText: z.literal(true).optional(),
     reviewBeforeArchive: z.literal(true).optional(),
   })
-  .strict();
+  .strict()
+  .refine((v) => !(v.extractText && v.generateExercises));
 export type UploadAutoProcessInput = z.infer<typeof uploadAutoProcessSchema>;
 export const uploadQueueQuerySchema = z
   .object({
@@ -1376,6 +1378,10 @@ export interface IntakePort {
     principal: TrustedPrincipal,
     intakeId: string,
   ): Promise<z.infer<typeof pdfAnnotationsSchema> | null>;
+  materialTextProgress?(
+    principal: TrustedPrincipal,
+    versionId: string,
+  ): Promise<unknown>;
   materialPdfAnnotations?(
     principal: TrustedPrincipal,
     versionId: string,
@@ -1478,10 +1484,12 @@ export interface IntakePort {
     principal: TrustedPrincipal,
     intakeId: string,
     includeFacts?: boolean,
+    includeTextProgress?: boolean,
   ): Promise<IntakeStatus>;
   queue?(
     principal: TrustedPrincipal,
     input: z.infer<typeof uploadQueueQuerySchema>,
+    includeTextProgress?: boolean,
   ): Promise<UploadQueuePage>;
   draft(
     principal: TrustedPrincipal,
