@@ -31,6 +31,8 @@ await build({
 const {
   parseStrictModelJson,
   parseIntakeModelJson,
+  parseScanBatchJson,
+  INTAKE_MODEL_JSON_MAX_BYTES,
   parseGradeModelJson,
   readModelResponse,
   modelResponseContent,
@@ -694,4 +696,31 @@ test("envelope: accepts optional metadata and empty reasoning/tool alternatives"
   assert.equal(modelResponseContent(body, model), content);
   body.choices[0].message.reasoning_content = null;
   assert.equal(modelResponseContent(body, model), content);
+});
+
+test("only scan output tolerates identical escaped duplicate members", () => {
+  const raw = '{"visualPages":[{"p\\u0061ge":17,"page":17,"text":"A","text":"A"}],"draft":{}}';
+  assert.throws(() => parseIntakeModelJson(raw), unsafe);
+  assert.deepEqual(parseScanBatchJson(raw).visualPages, [{ page: 17, text: "A" }]);
+  for (const invalid of [
+    raw.replace('"page":17', '"page":18'),
+    raw.replace('"text":"A"', '"text":"B"'),
+    raw.replace('"draft":{}', '"draft":{"version":1,"version":2}'),
+    raw.replace('"draft":{}', '"draft":{},"draft":{"warnings":[]}'),
+    raw + "{}",
+    raw + " ".repeat(INTAKE_MODEL_JSON_MAX_BYTES),
+  ]) assert.throws(() => parseScanBatchJson(invalid), unsafe);
+});
+
+test("conflicting suggestions leave independent OCR and other fields intact", () => {
+  const raw = '{"visualPages":[{"page":17,"text":"A"}],"draft":{"classification":{"title":"bad1","title":"bad2"},"tasks":[],"recallQuestions":[{"q":"bad3","q":"bad4"}],"warnings":["prior"]}}';
+  const result = parseScanBatchJson(raw);
+  assert.deepEqual(result.visualPages, [{ page: 17, text: "A" }]);
+  assert.equal(result.draft.classification.confidence, "low");
+  assert.deepEqual(result.draft.tasks, []);
+  assert.ok(!("recallQuestions" in result.draft));
+  assert.equal(result.draft.warnings[0], "prior");
+  assert.match(result.draft.warnings[1], /前后不一致/);
+  assert.doesNotMatch(JSON.stringify(result), /bad/);
+  assert.throws(() => parseIntakeModelJson(raw), unsafe);
 });

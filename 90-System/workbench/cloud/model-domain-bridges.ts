@@ -103,7 +103,10 @@ export type IntakeModelContext = {
 };
 export type ModelDomainBridgeOptions = {
   authority: ModelProofAuthority;
-  execution: Omit<ModelExecutionOptions, "validateOutput" | "revalidate">;
+  execution: Omit<
+    ModelExecutionOptions,
+    "validateOutput" | "revalidate" | "isScanBatch"
+  >;
   revalidatePrepared: ModelExecutionOptions["revalidate"];
   // Must resolve an authentic persisted server job/owner, not input.username.
   resolveIntake(
@@ -389,6 +392,17 @@ function bridge(
         );
         active();
       }
+    },
+    isScanBatch(prepared) {
+      const context = contextFor(prepared);
+      return (
+        context.kind === "intake" &&
+        context.resolved.visualBatch === true &&
+        !!context.input.visualBatch &&
+        !context.input.archivedOcrRevisionId &&
+        context.input.document?.mediaType === "application/pdf" &&
+        context.input.extractedPages.every((page) => !page.text.trim())
+      );
     },
     async validateOutput(output, prepared) {
       const context = contextFor(prepared);
