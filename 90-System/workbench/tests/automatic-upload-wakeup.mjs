@@ -81,7 +81,7 @@ async function bundle(t, native = false) {
                         ? "export class DurableObject {constructor(ctx,env){this.ctx=ctx;this.env=env;}}"
                         : name === "assembly"
                           ? 'export async function ensureConfiguredProductionRuntime(env){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind("assembly", "").run();}'
-                          : 'export async function reconcileScheduledStage2(env,cron,scope){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind(scope==="automatic_upload_staged"?"automatic-staged":"automatic",cron).run();return scope==="automatic_upload_staged"?env.syntheticStagedProcessed:env.syntheticProcessed;} export async function reconcileAcceptedLearning(env){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind("learning", "").run();} export function stage2Runtime(){return null}',
+                          : 'export async function reconcileScheduledStage2(env,cron,scope){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind(scope==="automatic_upload_staged"?"automatic-staged":"automatic",cron).run();return scope==="automatic_upload_staged"?env.syntheticStagedProcessed:env.syntheticProcessed;} export async function reconcileAcceptedLearning(env){await env.DB.prepare("INSERT INTO events(kind,value) VALUES(?,?)").bind("learning", "").run();} export function stage2Runtime(env){return env.syntheticRuntime ?? null}',
             }),
           );
         },
@@ -1173,6 +1173,7 @@ test("a per-intake queued parse that cannot start does not spin a 1ms alarm", as
   );
   t.mock.method(Date, "now", () => 100000);
   let alarm = null;
+  const data = new Map();
   const env = {
     DB: sqliteDriver(sql),
     ROUTINE_FIRE: { idFromName: (name) => name },
@@ -1190,13 +1191,43 @@ test("a per-intake queued parse that cannot start does not spin a 1ms alarm", as
         alarm = value;
       },
       async get(key) {
-        return key === "task" ? { ownerId, intakeId } : undefined;
+        return key === "task" ? { ownerId, intakeId } : data.get(key);
       },
-      async put() {},
+      async put(key, value) {
+        data.set(key, value);
+      },
     },
   };
   await new api.RoutineFire(ctx, env).alarm();
   assert.equal(alarm, 105000);
+
+  for (const delay of [10000, 20000, 30000, 60000, 60000]) {
+    alarm = null;
+    await new api.RoutineFire(ctx, env).alarm();
+    assert.equal(alarm, 100000 + delay);
+  }
+  env.syntheticRuntime = { automaticCandidate: async () => [intakeId] };
+  alarm = null;
+  await new api.RoutineFire(ctx, env).alarm();
+  assert.equal(alarm, 100001);
+  delete env.syntheticRuntime;
+  alarm = null;
+  await new api.RoutineFire(ctx, env).alarm();
+  assert.equal(alarm, 105000);
+
+  // A partial checkpoint on a terminal failure is not permission to retry.
+  for (const state of ["failed", "queued"]) {
+    alarm = null;
+    sql.prepare("UPDATE material_intakes SET state='failed',payload=?").run(
+      JSON.stringify({
+        autoProcess: { state, revokedAt: null },
+        pages: [],
+        textParse: { totalPages: 10 },
+      }),
+    );
+    await new api.RoutineFire(ctx, env).alarm();
+    assert.equal(alarm, null);
+  }
 });
 
 test("scheduleAutomaticUploadTask avoids redundant task writes and self-heals stale alarms", async (t) => {
@@ -1291,4 +1322,52 @@ test("per-intake alarm does not re-arm on unrecoverable unknown recall_questions
     ROUTINE_FIRE: { idFromName: (name) => name },
   }).alarm();
   assert.equal(alarm, null);
+});
+
+test("a broken task wake cannot block the next owner or lose the retry alarm", async (t) => {
+  const { api } = await bundle(t);
+  const sql = new DatabaseSync(":memory:");
+  t.after(() => sql.close());
+  sql.exec(
+    "CREATE TABLE events(kind TEXT,value TEXT); CREATE TABLE material_intakes(intake_id TEXT,owner_id TEXT)",
+  );
+  const ids = [crypto.randomUUID(), crypto.randomUUID()];
+  const owners = [crypto.randomUUID(), crypto.randomUUID()];
+  ids.forEach((id, i) =>
+    sql.prepare("INSERT INTO material_intakes VALUES(?,?)").run(id, owners[i]),
+  );
+  let alarm = null;
+  const scheduled = [];
+  const ctx = {
+    id: { equals: (name) => name === api.AUTOMATIC_UPLOAD_WAKEUP },
+    storage: {
+      get: async () => undefined,
+      put: async () => {},
+      getAlarm: async () => alarm,
+      setAlarm: async (value) => {
+        alarm = value;
+      },
+    },
+  };
+  const env = {
+    DB: sqliteDriver(sql),
+    syntheticRuntime: { automatic: async () => ids },
+    ROUTINE_FIRE: {
+      idFromName: (name) => name,
+      get: () => ({
+        async scheduleAutomaticUploadTask(owner, id) {
+          if (id === ids[0]) throw Error("SYNTHETIC_WAKE_FAILURE");
+          scheduled.push([owner, id]);
+        },
+      }),
+    },
+  };
+  const instance = new api.RoutineFire(ctx, env);
+  await instance.alarm();
+  assert.deepEqual(scheduled, [[owners[1], ids[1]]]);
+  assert.ok(alarm > Date.now());
+  ids.pop();
+  alarm = null;
+  await instance.alarm();
+  assert.ok(alarm > Date.now());
 });

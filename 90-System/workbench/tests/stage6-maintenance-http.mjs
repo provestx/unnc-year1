@@ -1,6 +1,7 @@
 // Actual disposable D1/HTTP with maintenance bound before runtime creation.
 // Explicit synthetic identities/source/transport; no external or paid model.
 import { test } from "node:test";
+import { AsyncResource } from "node:async_hooks";
 import assert from "node:assert/strict";
 import {
   stage6Fixture,
@@ -579,16 +580,36 @@ test("started learning answer crosses close/reopen at real final D1 batch and ro
   let armed = false;
   let intercepted = false;
   let sqlFailure;
+  // Model a separate maintenance request, outside the answer's async context.
+  const cycle = AsyncResource.bind(async () => {
+    await f.close();
+    await f.open();
+  });
   f = await fixture(t, {
     beforeMaintenanceBind({ DB }) {
+      // Tag the raw answer receipt. Read-only batches may precede the
+      // final transaction and must not consume the close/reopen injection.
+      const receipts = new WeakSet();
+      const rawPrepare = DB.prepare.bind(DB);
+      DB.prepare = (sql) => {
+        const statement = rawPrepare(sql);
+        if (!sql.startsWith("INSERT INTO private_learning_operations("))
+          return statement;
+        return {
+          bind(...values) {
+            const bound = statement.bind(...values);
+            if (values[1] === "save") receipts.add(bound);
+            return bound;
+          },
+        };
+      };
       const rawBatch = DB.batch;
       DB.batch = async (statements) => {
-        const oldEpoch = armed;
+        const oldEpoch = armed && statements.some((s) => receipts.has(s));
         if (oldEpoch) {
           armed = false;
           intercepted = true;
-          await f.close();
-          await f.open();
+          await cycle();
         }
         try {
           return await rawBatch(statements);
@@ -606,12 +627,7 @@ test("started learning answer crosses close/reopen at real final D1 batch and ro
   const input = answerInput(opened.receipt, selection);
   const before = await digest(f, { business: true });
   const firstEpoch = await f.api.maintenanceSnapshot(f.DB);
-  const preparedBatch = f.DB.batch;
-  f.DB.batch = (statements) => {
-    f.DB.batch = preparedBatch;
-    armed = true;
-    return preparedBatch(statements);
-  };
+  armed = true;
   const failure = await json(
     await f.call(alice, "/learning/answer", { method: "POST", input }),
     503,
