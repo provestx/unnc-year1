@@ -4648,7 +4648,10 @@ async function runCollectedScan120(t, defect = null) {
   record.pages = Array.from({ length: pageCount }, (_, index) => ({
     page: index + 1,
     unit: "page",
-    text: pageText(index + 1),
+    text:
+      defect === "scan-quote" && [4, 5, 6, 7].includes(index)
+        ? ""
+        : pageText(index + 1),
   }));
   record.status.state = "awaiting_confirmation";
   record.status.document = {
@@ -4778,12 +4781,14 @@ async function runCollectedScan120(t, defect = null) {
           text:
             defect === "markup" && page.page === pages[0].page
               ? "<script>alert(1)</script>"
-              : page.text,
+              : defect === "scan-quote"
+                ? pageText(page.page)
+                : page.text,
         }));
         const quoted =
           defect === "evidence"
             ? "this excerpt is not on the page"
-            : pages[0].text;
+            : visualPages[0].text;
         const value = {
           schemaVersion: "unnc-stage2-v1",
           classification: {
@@ -4809,6 +4814,10 @@ async function runCollectedScan120(t, defect = null) {
             },
           ],
         };
+        if (defect === "scan-quote" && pages[0].page === 5)
+          value.classification.evidence[0].excerpt = "unsupported classification";
+        if (defect === "scan-quote" && pages[0].page === 7)
+          value.classification.courseSuggestion = null;
         return Response.json({
           model: "deepseek-flash",
           choices: [
@@ -4902,6 +4911,17 @@ test("D1: legal 120-page scan persists a draft and questions after every visual 
     );
   }
   assert.equal(sends, 60);
+});
+
+test("D1: a 120-page scan keeps OCR through unsupported classification and malformed course suggestions", async (t) => {
+  const { current, sends } = await runCollectedScan120(t, "scan-quote");
+  assert.equal(current.status.modelJob.state, "complete");
+  assert.equal(sends, 60);
+  assert.equal(current.pages[4].text, "Synthetic scan page 5 keeps a unique sentence.");
+  for (const hint of ["分类依据", "分类信息"])
+    assert.ok(current.draft.value.warnings.some((item) => item.includes(hint)));
+  assert.ok(current.draft.value.recallQuestions.length > 0);
+  assert.ok(!JSON.stringify(current.draft).includes("unsupported classification"));
 });
 
 test("D1: a 120-page scan quote that is not on the page stays failed and stores no draft", async (t) => {

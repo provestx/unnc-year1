@@ -1,3 +1,4 @@
+import { validateScanDraft } from "./intake/scan-draft";
 import { z } from "zod";
 import { understandingContextSchema } from "../lib/learning/understanding";
 import {
@@ -22,7 +23,6 @@ import {
 import { planSourceBatches } from "../lib/intake/batch-planning";
 import {
   validateDraftInput,
-  validateVisualDraft,
   draftValidator,
   validateRecallQuestionsDraft,
   restoreValidatedRecallReceipt,
@@ -396,7 +396,7 @@ function bridge(
         return context.input.generationIntent === "recall_questions"
           ? validateRecallQuestionsDraft(output, context.input)
           : context.resolved.image || context.resolved.images
-            ? validateVisualDraft(output, context.input)
+            ? validateScanDraft(output, context.input)
             : draftValidator.validate(output, context.input);
       const strict = await strictGradeValidator.validate(
         bindGradeSources(output, context.input),
@@ -700,7 +700,7 @@ function bridge(
           if (input.generationIntent === "recall_questions")
             return restoreValidatedRecallReceipt(recovered.output, input);
           if (resolved.image || resolved.images)
-            return validateVisualDraft(recovered.output, input);
+            return validateScanDraft(recovered.output, input);
           return draftValidator.validate(recovered.output, input);
         }
         const legacyTemplate =
@@ -807,7 +807,7 @@ function bridge(
           return output;
         }
         if (resolved.image || resolved.images) {
-          const output = await validateVisualDraft(receipt.output, input);
+          const output = await validateScanDraft(receipt.output, input);
           if (limited)
             output.draft.warnings = withOptionalRecallWarning(
               output.draft.warnings,
