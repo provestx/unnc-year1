@@ -28,6 +28,7 @@ import { ContentLoading } from "../../components/content-loading";
 import { ActionPendingLabel } from "@/components/action-control";
 import { actionPendingProps, reviewActionKey } from "@/lib/action-feedback";
 import "./today-calendar.css";
+import { TodayAgenda } from "./TodayAgenda";
 
 type DayActivity = CalendarActivityDay;
 export type ReviewItem = {
@@ -448,13 +449,12 @@ export function TodayCalendar({
       return next;
     });
   };
-  const pendingItems = useMemo(
+  const visibleItems = useMemo(
     () =>
       tasks
         .filter(
           (task) =>
             !task.archived &&
-            !task.completed &&
             calendarTaskSource(task, provenance, sourceIndex).visible,
         )
         .map((task) => ({ task, due: taskDuePresentation(task.due) }))
@@ -464,6 +464,10 @@ export function TodayCalendar({
           ),
         ),
     [tasks, provenance, sourceIndex],
+  );
+  const pendingItems = useMemo(
+    () => visibleItems.filter(({ task }) => !task.completed),
+    [visibleItems],
   );
   const {
     days: dayBuckets,
@@ -710,6 +714,38 @@ export function TodayCalendar({
   );
   return (
     <section className="today-calendar today-surface" aria-label="学习日历">
+      {selected === today && calendar?.provenance && (
+        <TodayAgenda
+          rows={visibleItems}
+          today={today}
+          onTask={onTask}
+          onCreate={onCreateTask}
+          titleFor={(task) =>
+            task.reviewLink
+              ? "复测 · " +
+                calendarTaskSource(task, provenance, sourceIndex).label.replace(
+                  /^来源：/,
+                  "",
+                )
+              : task.title
+          }
+          suggestions={
+            reviews.filter(
+              (item) =>
+                !item.scheduled &&
+                item.legacyStatus !== "previous" &&
+                item.legacyStatus !== "uncertain",
+            ).length
+          }
+          onSuggestions={() => {
+            setModuleState("review");
+            onViewChange?.({ selected, module: "review", followToday });
+            requestAnimationFrame(() =>
+              document.getElementById(moduleId + "-review")?.focus(),
+            );
+          }}
+        />
+      )}
       <div className="calendar-grid-panel">
         <header className="calendar-heading">
           <div className="calendar-heading-title">
@@ -735,6 +771,15 @@ export function TodayCalendar({
             </div>
           </div>
           <div className="calendar-heading-actions">
+            {" "}
+            <button
+              className="calendar-expand"
+              type="button"
+              aria-expanded={mobileMonth}
+              onClick={() => setMobileMonth(!mobileMonth)}
+            >
+              {mobileMonth ? "收起月历" : "展开月历"}
+            </button>
             <button
               className="calendar-desktop-toggle"
               type="button"
@@ -767,14 +812,6 @@ export function TodayCalendar({
         >
           {renderDays(week)}
         </div>
-        <button
-          className="calendar-expand"
-          type="button"
-          aria-expanded={mobileMonth}
-          onClick={() => setMobileMonth(!mobileMonth)}
-        >
-          {mobileMonth ? "收起月历" : "展开月历"}
-        </button>
       </div>
       <div className="calendar-summary">
         <div className="calendar-summary-heading">
@@ -787,8 +824,8 @@ export function TodayCalendar({
               ＋ 新增待办
             </button>
           )}
-          <p>日期安排</p>
-          <h3>{selected === today ? "今天" : selected}</h3>
+
+          <h3>{selected === today ? "今日明细" : selected}</h3>
           {(dated.length > 0 || carried.length > 0) && (
             <p className="calendar-summary-overview">
               {carried.length > 0 ? `${carried.length} 项逾期 · ` : ""}
@@ -827,7 +864,6 @@ export function TodayCalendar({
           aria-label="任务详情"
           hidden={module !== "tasks"}
         >
-          <h4>任务</h4>
           {selected < today && (
             <p className="calendar-note">
               历史状态可能不完整；仅显示当前未完成任务。
@@ -877,11 +913,11 @@ export function TodayCalendar({
           )}
         </section>
         <section
+          tabIndex={-1}
           id={`${moduleId}-review`}
           aria-label="复习详情"
           hidden={module !== "review"}
         >
-          <h4>复习</h4>
           {pendingReviewNotice && <p role="status">{pendingReviewNotice}</p>}
           {pendingReviews.length > 0 && onConfirmPendingReview && (
             <section aria-label="待确认的复习排期">
