@@ -4789,6 +4789,8 @@ async function runCollectedScan120(t, defect = null) {
           ).source.split("\n")[0],
         );
         if (ocr) {
+          assert.equal(wire.response_format.type, "json_object");
+          assert.match(wire.messages[0].content, /\bjson\b/i);
           assert.equal(wire.messages[0].content, f.api.SCAN_TEXT_PROMPT);
           assert.deepEqual(source.pages, [sends * 2 - 1, sends * 2]);
           assert.ok(!("courses" in source));
