@@ -138,6 +138,15 @@ export const uploadQueueItemSchema = z
       })
       .strict()
       .optional(),
+    recognitionProgress: z
+      .object({
+        kind: z.enum(["visual", "text"]),
+        completed: z.number().int().min(0).max(2000),
+        total: z.number().int().min(1).max(2000),
+      })
+      .strict()
+      .refine(({ completed, total }) => completed <= total)
+      .optional(),
     visualProgress: z
       .object({
         preparedPages: z.number().int().min(0).max(2000),

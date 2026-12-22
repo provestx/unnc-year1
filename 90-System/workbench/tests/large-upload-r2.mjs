@@ -14,7 +14,7 @@ const { build } = createRequire(require.resolve("wrangler/package.json"))(
 );
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
-test("synthetic 100 MB staging works with the local R2 multipart runtime", async (t) => {
+test("synthetic maximum-size staging works with the local R2 multipart runtime", async (t) => {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "large-upload-r2-"));
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
   await build({
@@ -40,6 +40,7 @@ test("synthetic 100 MB staging works with the local R2 multipart runtime", async
     outfile: workerFile,
     bundle: true,
     platform: "browser",
+    external: ["node:crypto"],
     format: "esm",
     target: "es2022",
   });
@@ -47,6 +48,7 @@ test("synthetic 100 MB staging works with the local R2 multipart runtime", async
     modules: true,
     script: fs.readFileSync(workerFile, "utf8"),
     compatibilityDate: "2026-05-15",
+    compatibilityFlags: ["nodejs_compat"],
     host: "127.0.0.1",
     port: 0,
     inspectorPort: 0,
@@ -157,6 +159,7 @@ test("private mirrored parts are immutable and verified before recovery", async 
     modules: true,
     script: "export default {fetch(){return new Response('synthetic')}}",
     compatibilityDate: "2026-05-15",
+    compatibilityFlags: ["nodejs_compat"],
     host: "127.0.0.1",
     port: 0,
     inspectorPort: 0,

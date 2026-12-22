@@ -158,7 +158,21 @@ test("queue reads are bounded GETs and reject malformed or duplicate task states
     new Headers(requests[0].init.headers).get("X-Workbench-Queue-Summary"),
     "facts-v2",
   );
+  assert.equal(
+    new Headers(requests[0].init.headers).get("X-Workbench-Queue-Batches"),
+    "1",
+  );
   assert.equal(requests[0].init.body, undefined);
+  value = {
+    ...value,
+    items: [
+      {
+        ...item,
+        recognitionProgress: { kind: "text", completed: 3, total: 2 },
+      },
+    ],
+  };
+  await assert.rejects(client.queue(), { code: "INVALID_RESPONSE" });
   value = { ...value, items: [item, item] };
   await assert.rejects(client.queue(), { code: "INVALID_RESPONSE" });
   value = { ...value, items: [{ ...item, state: "pretend-complete" }] };

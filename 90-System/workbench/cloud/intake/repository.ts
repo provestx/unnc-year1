@@ -1902,6 +1902,10 @@ export class IntakeRepository implements MaterialReadRepository {
     sourceHash: string,
     originalVersion: string,
     checks: readonly Statement[],
+    reclaimOwnerDerived?: (
+      ownerId: string,
+      neededBytes: number,
+    ) => Promise<void>,
   ): Promise<{ record: IntakeRecord; artifact: VisualUploadArtifact }> {
     if (
       previous.status.state !== "parsing" ||
@@ -1932,7 +1936,20 @@ export class IntakeRepository implements MaterialReadRepository {
     if (await ready(previous)) return { record: previous, artifact };
     const stored = await this.load(previous.status.intakeId);
     if (stored && (await ready(stored))) return { record: stored, artifact };
-    if (!(await this.largePdfDerivedCapacity(previous.ownerId, byteLength)))
+    // Share the preflight with reclamation. The transaction below still
+    // enforces the live aggregate limit even when another writer races us.
+    let available = await this.largePdfDerivedCapacity(
+      previous.ownerId,
+      byteLength,
+    );
+    if (!available && reclaimOwnerDerived) {
+      await reclaimOwnerDerived(previous.ownerId, byteLength);
+      available = await this.largePdfDerivedCapacity(
+        previous.ownerId,
+        byteLength,
+      );
+    }
+    if (!available)
       throw new IntakeError(
         "INVALID_INPUT",
         413,

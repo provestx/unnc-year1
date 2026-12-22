@@ -108,6 +108,13 @@ const stages = {
 };
 const active = (item: UploadQueueItem) => queueItemIsBackgroundWork(item);
 const attention = (item: UploadQueueItem) => queueItemNeedsAttention(item);
+// Resume through visual-progress after a confirmed zero-send. A parse
+// checkpoint on the same row does not mean the original needs another read.
+const visualRecognitionStopped = (item: UploadQueueItem) =>
+  item.state === "failed" &&
+  (item.failureDiagnostic === "model_not_sent" ||
+    item.errorCode === "UNSAFE_OUTPUT") &&
+  item.recognitionProgress?.kind === "visual";
 function continueParseError(item: UploadQueueItem, failure: unknown) {
   const code = failure instanceof IntakeClientError ? failure.code : null;
   const resume = Boolean(item.parseProgress);
@@ -229,7 +236,9 @@ function VisualResumeButton({
       .then((value) => {
         if (active) setProgress(value);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active) setMessage("暂时无法确认能否继续扫描，请刷新队列核对。");
+      });
     return () => {
       active = false;
     };
@@ -567,6 +576,14 @@ export function ProcessingQueue({
                         return prior &&
                           prior.state === item.state &&
                           prior.updatedAt === item.updatedAt &&
+                          prior.recognitionProgress?.completed ===
+                            item.recognitionProgress?.completed &&
+                          prior.recognitionProgress?.total ===
+                            item.recognitionProgress?.total &&
+                          prior.visualProgress?.preparedPages ===
+                            item.visualProgress?.preparedPages &&
+                          prior.visualProgress?.totalPages ===
+                            item.visualProgress?.totalPages &&
                           prior.stage === item.stage &&
                           prior.parseProgress?.parsedPages ===
                             item.parseProgress?.parsedPages &&
@@ -1801,6 +1818,19 @@ export function ProcessingQueue({
                               )}
                           </p>
                           <QueueProgressStrip item={item} />
+                          {item.recognitionProgress &&
+                            ["failed", "unknown", "paused"].includes(
+                              item.state,
+                            ) && (
+                              <p className="processing-item-note">
+                                已识别 {item.recognitionProgress.completed}/
+                                {item.recognitionProgress.total}{" "}
+                                批，已完成的结果已保留。
+                                {item.errorCode === "UNSAFE_OUTPUT" &&
+                                  item.recognitionProgress.kind === "visual" &&
+                                  "模型返回的内容未通过检查，重新读取原件无法修复此问题。"}
+                              </p>
+                            )}
                           {!(
                             item.state === "archived" &&
                             !(item.reviewRequired && item.generateExercises)
@@ -1927,6 +1957,7 @@ export function ProcessingQueue({
                                 )}
                               {item.errorCode !== "RECLAIMED" &&
                                 item.errorCode !== "CANCELLED" &&
+                                !visualRecognitionStopped(item) &&
                                 ((item.parseProgress &&
                                   ["failed", "paused", "unknown"].includes(
                                     item.state,
@@ -2089,17 +2120,20 @@ export function ProcessingQueue({
                                     />
                                   </label>
                                 )}
-                              {failedTextBatchRetryVisible(item) && (
-                                <FailedTextBatchRetryButton
-                                  client={client}
-                                  intakeId={item.intakeId}
-                                  revision={item.updatedAt}
-                                  onRefresh={() => void refresh()}
-                                />
-                              )}
+                              {item.recognitionProgress?.kind !== "visual" &&
+                                failedTextBatchRetryVisible(item) && (
+                                  <FailedTextBatchRetryButton
+                                    client={client}
+                                    intakeId={item.intakeId}
+                                    revision={item.updatedAt}
+                                    onRefresh={() => void refresh()}
+                                  />
+                                )}
                               {item.state === "failed" &&
-                                item.failureDiagnostic === "model_not_sent" && (
+                                item.failureDiagnostic === "model_not_sent" &&
+                                item.recognitionProgress?.kind !== "text" && (
                                   <VisualResumeButton
+                                    key={item.updatedAt}
                                     client={client}
                                     intakeId={item.intakeId}
                                     revision={item.updatedAt}

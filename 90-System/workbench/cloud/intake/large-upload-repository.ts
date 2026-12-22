@@ -27,6 +27,9 @@ import type { Statement } from "./repository";
 // This repository persists a server-owned operation; the route must still
 // authenticate the principal and check current authorization on every action.
 export class D1LargeUploadRepository {
+  // Reuse exact bytes only for objects this repository read or wrote.
+  // The guarded UPDATE still compares those bytes against the live row.
+  private readonly snapshots = new WeakMap<LargeUploadState, string>();
   constructor(
     private readonly db: D1Database,
     private readonly authorizationChecks: (
@@ -107,6 +110,7 @@ export class D1LargeUploadRepository {
       value.state !== row.state
     )
       throw new IntakeError("UNAVAILABLE", 503);
+    this.snapshots.set(value, row.payload);
     return value;
   }
 
@@ -199,20 +203,25 @@ export class D1LargeUploadRepository {
       throw new IntakeError("INVALID_INPUT");
     // Backups preserve payload bytes, including valid JSON key ordering from
     // older writers. Compare the parsed state, but CAS the exact stored bytes.
-    const raw = await this.db
-      .prepare(
-        "SELECT payload FROM material_large_upload_operations WHERE owner_id=? AND operation_id=?",
-      )
-      .bind(old.ownerId, old.operationId)
-      .first<{ payload: string }>();
+    const raw =
+      this.snapshots.get(previous) ??
+      (
+        await this.db
+          .prepare(
+            "SELECT payload FROM material_large_upload_operations WHERE owner_id=? AND operation_id=?",
+          )
+          .bind(old.ownerId, old.operationId)
+          .first<{ payload: string }>()
+      )?.payload;
     let stored: LargeUploadState;
     try {
-      stored = validateLargeUploadState(JSON.parse(raw?.payload ?? ""));
+      stored = validateLargeUploadState(JSON.parse(raw ?? ""));
     } catch {
       throw new IntakeError("REVISION_CONFLICT", 409);
     }
     if (JSON.stringify(stored) !== JSON.stringify(old))
       throw new IntakeError("REVISION_CONFLICT", 409);
+    const serialized = JSON.stringify(value);
     const result = await this.guardedWrite(
       old.ownerId,
       old.courseId,
@@ -223,18 +232,19 @@ export class D1LargeUploadRepository {
         .bind(
           value.revision,
           value.state,
-          JSON.stringify(value),
+          serialized,
           old.ownerId,
           old.operationId,
           old.requestHash,
           old.revision,
           old.state,
-          raw!.payload,
+          raw,
         ),
     );
     if (!result.success) throw new IntakeError("UNAVAILABLE", 503, true);
     if (result.meta.changes !== 1)
       throw new IntakeError("REVISION_CONFLICT", 409);
+    this.snapshots.set(value, serialized);
     return value;
   }
 

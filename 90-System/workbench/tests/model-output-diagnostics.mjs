@@ -423,6 +423,16 @@ test("a non-array visualPages stays a type failure and a real array does not", a
     /visualPages must be a JSON array/,
   );
   assert.match(api.INTAKE_VISUAL_SYSTEM_PROMPT, /value of "draft"/);
+  for (const prompt of [
+    api.INTAKE_VISUAL_SYSTEM_PROMPT,
+    api.INTAKE_NO_EXERCISES_VISUAL_SYSTEM_PROMPT,
+  ]) {
+    assert.match(prompt, /Omit draft\.classification\.courseSuggestion/);
+    assert.match(
+      prompt,
+      /Never use null, a string or an array for courseSuggestion/,
+    );
+  }
   assert.equal(api.INTAKE_SYSTEM_PROMPT.includes("visualPages"), false);
   assert.equal(
     api.INTAKE_NO_EXERCISES_VISUAL_SYSTEM_PROMPT.startsWith(

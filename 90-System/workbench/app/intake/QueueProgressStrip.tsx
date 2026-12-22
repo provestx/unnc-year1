@@ -14,6 +14,20 @@ function stageIndex(
 }
 
 function computeProgress(item: UploadQueueItem) {
+  if (item.stage === "recognize" && item.recognitionProgress) {
+    const { completed, total } = item.recognitionProgress;
+    return {
+      label: "批次完成",
+      detail:
+        completed === total
+          ? `已识别 ${total}/${total} 批，正在整理结果`
+          : `已识别 ${completed}/${total} 批`,
+      percent:
+        completed === total
+          ? 100
+          : Math.min(99, Math.round((100 * completed) / total)),
+    };
+  }
   if (item.stage != null && item.stage !== "parse") return null;
   const parse = item.parseProgress;
   const visual = item.visualProgress;

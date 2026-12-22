@@ -217,11 +217,44 @@ export async function stageLargeUpload(
               : ("verifying" as const),
         }
       : value;
-  const status = () =>
+  const waitBackoff = async (ms: number) => {
+    checkAbort();
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        options.signal.removeEventListener("abort", onAbort);
+        resolve();
+      }, ms);
+      const onAbort = () => {
+        clearTimeout(timer);
+        reject(new IntakeClientError("NETWORK_ERROR", true));
+      };
+      options.signal.addEventListener("abort", onAbort, { once: true });
+    });
+  };
+  const readStatus = () =>
     request(
       `large-status?${new URLSearchParams({ operationId: options.operationId })}`,
       "GET",
     );
+  // A lost part response can coincide with a brief outage. Retry only
+  // the read, once, and require the same validated evidence before resuming.
+  const status = async () => {
+    try {
+      return await readStatus();
+    } catch (error) {
+      if (
+        !(error instanceof IntakeClientError) ||
+        !(
+          error.code === "NETWORK_ERROR" ||
+          (error.status !== null &&
+            [408, 500, 502, 503, 504].includes(error.status))
+        )
+      )
+        throw error;
+      await waitBackoff(500);
+      return readStatus();
+    }
+  };
   const operation = {
     contractVersion: CONTRACT_VERSION,
     operationId: options.operationId,
@@ -288,20 +321,6 @@ export async function stageLargeUpload(
       failure.status !== null &&
       [400, 401, 403, 404, 409, 413, 415, 422].includes(failure.status)
     );
-  const waitBackoff = async (ms: number) => {
-    checkAbort();
-    await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        options.signal.removeEventListener("abort", onAbort);
-        resolve();
-      }, ms);
-      const onAbort = () => {
-        clearTimeout(timer);
-        reject(new IntakeClientError("NETWORK_ERROR", true));
-      };
-      options.signal.addEventListener("abort", onAbort, { once: true });
-    });
-  };
   current = continueUncertain(current);
   if (isResumableUncertain(current)) {
     current = {

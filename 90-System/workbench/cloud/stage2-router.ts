@@ -5,6 +5,7 @@ import { revalidatedPrivatePdf } from "./private-file-cache";
 import { projectCalendarActivity } from "../lib/learning/calendar-provenance";
 import { materialNameMutationSchema } from "../lib/materials/names";
 import {
+  QUEUE_BATCH_HEADER,
   QUEUE_SUMMARY_HEADER,
   QUEUE_SUMMARY_FORMAT,
   QUEUE_FACTS_FORMAT,
@@ -1391,19 +1392,27 @@ async function dispatch(
       );
       const format = request.headers.get(QUEUE_SUMMARY_HEADER);
       const body =
-        format === QUEUE_FACTS_FORMAT
+        format === QUEUE_FACTS_FORMAT &&
+        request.headers.get(QUEUE_BATCH_HEADER) === "1"
           ? page
           : {
               ...page,
               items: page.items.map(
                 ({
+                  recognitionProgress: _batches,
                   coverage: _coverage,
                   failureDiagnostic: _failureDiagnostic,
                   reviewWarningCount: _count,
                   ...item
                 }) => {
-                  void _coverage;
-                  void _failureDiagnostic;
+                  void _batches;
+                  if (format === QUEUE_FACTS_FORMAT)
+                    return {
+                      ...item,
+                      coverage: _coverage,
+                      failureDiagnostic: _failureDiagnostic,
+                      reviewWarningCount: _count,
+                    };
                   return format === QUEUE_SUMMARY_FORMAT
                     ? {
                         ...item,

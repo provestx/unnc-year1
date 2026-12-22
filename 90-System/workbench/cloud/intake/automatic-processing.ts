@@ -644,7 +644,14 @@ export function automaticQueueItem(
   if (["queued", "processing"].includes(state)) {
     if (
       ["staged", "validating", "parsing"].includes(record.status.state) ||
-      resumableTextParse(record) ||
+      // A ready scan keeps its text checkpoint during model work. This
+      // projection must not treat that checkpoint as a request to parse again.
+      (resumableTextParse(record) &&
+        !(
+          record.status.state === "awaiting_confirmation" &&
+          record.largePdfPreparation?.state === "ready" &&
+          record.status.modelJob
+        )) ||
       (record.visualPreparation?.state === "collecting" &&
         record.autoProcess?.generateExercises !== false)
     )
@@ -657,6 +664,17 @@ export function automaticQueueItem(
     else if (record.status.state === "awaiting_confirmation") stage = "archive";
   }
   const facts = intakeRecordFacts(record);
+  const plan = record.visualBatches ?? record.textBatches;
+  const batches =
+    plan &&
+    stage === "recognize" &&
+    plan.ownerId === record.ownerId &&
+    plan.intakeId === record.status.intakeId &&
+    plan.parentOperationId === record.status.modelJob?.operationId &&
+    Array.isArray(plan.batches) &&
+    plan.batches.length <= 2000
+      ? plan.batches
+      : null;
   return uploadQueueItemSchema.parse({
     intakeId: record.status.intakeId,
     filename: record.filename,
@@ -677,6 +695,16 @@ export function automaticQueueItem(
     reviewRequired: intent.reviewRequired,
     reviewReasons,
     ...facts,
+    ...(batches?.length
+      ? {
+          recognitionProgress: {
+            kind: record.visualBatches ? "visual" : "text",
+            completed: batches.filter((batch) => batch?.state === "complete")
+              .length,
+            total: batches.length,
+          },
+        }
+      : {}),
     ...(state === "needs_review" && record.draft
       ? { reviewWarningCount: record.draft.value.warnings.length }
       : {}),
