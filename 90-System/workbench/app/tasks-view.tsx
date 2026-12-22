@@ -877,10 +877,48 @@ export function TasksView({
     return (
       <article
         className="task-center-card"
+        data-archived={t.archived || undefined}
         key={taskRouteId(t)}
         data-completed={t.completed}
         aria-busy={pending}
       >
+        {!t.archived && (
+          <ActionControl
+            variant="ghost"
+            className="task-tick"
+            size="sm"
+            pending={pending && pendingTask?.field === "completed"}
+            pendingLabel={pendingTask?.value ? "标记完成中…" : "正在重新打开…"}
+            disabled={!canEdit(t) || busy}
+            title={
+              !canEdit(t) || busy
+                ? blockedReason(t, "edit")
+                : t.completed
+                  ? "重新打开"
+                  : "完成"
+            }
+            onClick={() => mutateTask(t, "completed")}
+          >
+            <svg
+              viewBox="0 0 28 28"
+              width="26"
+              height="26"
+              aria-hidden="true"
+              stroke="currentColor"
+              fill="none"
+            >
+              <circle cx="14" cy="14" r="10.8" strokeWidth="1.4" />
+              <path
+                d="m8 14 4 4 8-9"
+                pathLength="1"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <span className="sr-only">{t.completed ? "重新打开" : "完成"}</span>
+          </ActionControl>
+        )}
         <div className="task-card-main">
           {mode === "board" && t === nextTask && (
             <span className="board-next">
@@ -943,22 +981,6 @@ export function TasksView({
         <div className="task-card-actions">
           {!t.archived && (
             <>
-              <ActionControl
-                variant={t.completed ? "outline" : "default"}
-                size="sm"
-                pending={pending && pendingTask?.field === "completed"}
-                pendingLabel={
-                  pendingTask?.value ? "标记完成中…" : "正在重新打开…"
-                }
-                disabled={!canEdit(t) || busy}
-                title={
-                  !canEdit(t) || busy ? blockedReason(t, "edit") : undefined
-                }
-                onClick={() => mutateTask(t, "completed")}
-              >
-                <CheckCircle2 className="size-4" aria-hidden="true" />
-                {t.completed ? "重新打开" : "完成"}
-              </ActionControl>
               <Button
                 variant="ghost"
                 size="sm"
@@ -1161,7 +1183,25 @@ export function TasksView({
       )}
       {(success || (undo && taskError?.id === taskRouteId(undo))) && (
         <div className="task-receipt" role="status">
-          {success && <span>{success}</span>}
+          {success && (
+            <>
+              <svg
+                className="receipt-mark"
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                width="19"
+                height="19"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path pathLength="1" d="m3 12 6 6L21 5" />
+              </svg>
+              <span>{success}</span>
+            </>
+          )}
           {undo &&
             canEdit(undo) &&
             allMatchingTasks.some(

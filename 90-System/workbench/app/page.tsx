@@ -133,6 +133,7 @@ import "./today-workspace.css";
 import "./paper-workbench.css";
 import "./warm-study-atelier.css";
 import "./academic-folio.css";
+import "./folio-entries.css";
 import { FocusClock } from "./focus-clock";
 import { PenLine, ListTodo, Home, Lightbulb } from "lucide-react";
 function LazyViewFallback() {

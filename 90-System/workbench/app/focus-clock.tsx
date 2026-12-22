@@ -33,8 +33,51 @@ export function FocusClock({
     );
   return (
     <div className="focus-clock">
-      <span>专注计时</span>
-      <time role="timer">{time}</time>
+      <svg
+        aria-hidden="true"
+        className="focus-dial"
+        viewBox="0 0 88 88"
+        width="80"
+        height="80"
+        fill="none"
+        stroke="currentColor"
+      >
+        <circle cx="44" cy="44" r="40" strokeOpacity=".22" strokeWidth="2" />
+        <circle
+          className="dial-progress"
+          cx="44"
+          cy="44"
+          r="40"
+          strokeWidth="2.5"
+          pathLength="1"
+          strokeDasharray="1"
+          strokeDashoffset={1 - remaining / sessionLength}
+          transform="rotate(-90 44 44)"
+        />
+        {Array.from({ length: 60 }, (_, i) => (
+          <path
+            key={i}
+            d={i % 5 === 0 ? "M44 9v7" : "M44 9v3"}
+            transform={`rotate(${i * 6} 44 44)`}
+            strokeOpacity={i % 5 === 0 ? 1 : 0.45}
+          />
+        ))}
+        <path
+          d="M44 44L44 22"
+          strokeWidth="2.2"
+          transform={`rotate(${((sessionLength - remaining) * 360) / sessionLength} 44 44)`}
+        />
+        <path
+          d="M44 50V14"
+          stroke="#9b4426"
+          transform={`rotate(${(sessionLength - remaining) * 6} 44 44)`}
+        />
+        <circle cx="44" cy="44" r="3" fill="currentColor" />
+      </svg>
+      <div className="focus-reading">
+        <span>专注计时</span>
+        <time role="timer">{time}</time>
+      </div>
       <button
         type="button"
         onClick={() => {

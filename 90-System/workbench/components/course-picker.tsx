@@ -1,4 +1,5 @@
 "use client";
+import { courseTone, CourseSprig } from "@/components/course-sprig";
 import { DisclosureSummary } from "./disclosure-summary";
 
 import { useEffect, useRef, useState } from "react";
@@ -11,14 +12,6 @@ type CourseOption = {
   code?: string;
   semester?: string;
 };
-
-function spineToneFor(id: string): string {
-  let hash = 0;
-  for (let i = 0; i < id.length; i++) {
-    hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
-  }
-  return String(hash % 5);
-}
 
 function formatSemesterLabel(semester?: string): string {
   const value = semester?.trim();
@@ -88,12 +81,13 @@ export function CoursePicker({
           const active = course.id === selectedId;
           const code = course.code?.trim();
           const semesterLabel = formatSemesterLabel(course.semester);
+          const tone = courseTone(course.id);
           return (
             <button
               type="button"
               key={course.id}
               data-course-id={course.id}
-              data-spine-tone={spineToneFor(course.id)}
+              data-spine-tone={tone}
               className="course-card course-picker-card"
               aria-pressed={active}
               onClick={() => {
@@ -101,12 +95,9 @@ export function CoursePicker({
                   disclosure.current.open = false;
               }}
             >
-              <span className="course-folio-spine" aria-hidden="true" />
+              <CourseSprig tone={tone} />
               <span className="course-folio-body">
                 <span className="course-picker-card-top">
-                  <span className="course-picker-icon" aria-hidden="true">
-                    <BookOpen size={19} strokeWidth={1.7} />
-                  </span>
                   {code &&
                     code.toLowerCase() !== course.name.trim().toLowerCase() && (
                       <span className="course-picker-code">{code}</span>
