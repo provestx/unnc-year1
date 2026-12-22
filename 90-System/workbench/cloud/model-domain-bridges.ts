@@ -127,6 +127,7 @@ export type ModelDomainBridgeOptions = {
     intakeLegacy?: string;
     intakeVisual?: string;
     scanText?: string;
+    scanTextLegacy?: string;
     intakeNoExercisesVisual?: string;
     intakeRecallLegacy?: string;
     learning: string;
@@ -732,26 +733,34 @@ function bridge(
         // operation may still match the template hash it already sent.
         if (imageRequest && !visualTemplateId && previous === null)
           throw new IntakeError("MODEL_DISABLED", 503);
-        // Never change the body of an operation already bound to a receipt.
-        const transcription = Boolean(
-          previous === null &&
-          options.templates.scanText &&
+        // New scans use only the current transcription contract. For an
+        // existing operation the stored request hash alone selects its body.
+        const scanTemplate =
           resolved.images &&
-          resolved.visualBatch &&
-          input.visualBatch &&
           !input.archivedOcrRevisionId &&
           input.document?.mediaType === "application/pdf" &&
-          input.extractedPages.every((page) => !page.text.trim()),
-        );
-        if (transcription && requestInput.source.kind === "images") {
-          requestInput.source.text = bounded({
-            domain: "unnc-scan-transcription-v1",
-            inputHash: await requestHash(sourceText),
-            pages: input.extractedPages.map((page) => page.page),
-          });
-        }
-        const templateIds = [transcription ? options.templates.scanText! : templateId];
+          (resolved.visualBatch || resolved.images.length === input.extractedPages.length) &&
+          input.extractedPages.every((page) => !page.text.trim())
+            ? options.templates.scanText
+            : undefined;
+        const scanSource =
+          scanTemplate && requestInput.source.kind === "images"
+            ? {
+                ...requestInput.source,
+                text: bounded({
+                  domain: "unnc-scan-transcription-v1",
+                  inputHash: await requestHash(sourceText),
+                  pages: input.extractedPages.map((page) => page.page),
+                }),
+              }
+            : undefined;
+        const templateIds = [scanTemplate ?? templateId];
         if (previous !== null) {
+          if (scanTemplate) {
+            if (options.templates.scanTextLegacy)
+              templateIds.push(options.templates.scanTextLegacy);
+            templateIds.push(templateId);
+          }
           if (
             baseTemplateId &&
             baseTemplateId !== templateId &&
@@ -762,7 +771,12 @@ function bridge(
             templateIds.push(legacyTemplate);
         }
         let prepared: PreparedModelRequest | undefined;
+        let transcription = false;
         for (const candidateTemplate of templateIds) {
+          transcription = !!scanSource && (
+            candidateTemplate === scanTemplate ||
+            candidateTemplate === options.templates.scanTextLegacy
+          );
           for (const legacyReasoning of alignedRecall
             ? [false, true]
             : [false]) {
@@ -772,6 +786,7 @@ function bridge(
                 options.authority,
                 {
                   ...requestInput,
+                  source: transcription ? scanSource! : requestInput.source,
                   templateId: candidateTemplate,
                   ...(legacyReasoning
                     ? { legacyRecallReasoning: true as const }

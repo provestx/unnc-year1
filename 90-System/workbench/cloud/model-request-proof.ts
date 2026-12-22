@@ -18,6 +18,8 @@ import {
   INTAKE_NO_EXERCISES_VISUAL_SYSTEM_PROMPT,
   SCAN_TEXT_TEMPLATE_ID,
   SCAN_TEXT_PROMPT,
+  SCAN_TEXT_LEGACY_ID,
+  SCAN_TEXT_LEGACY_PROMPT,
   INTAKE_VISUAL_TEMPLATE_ID,
   INTAKE_VISUAL_SYSTEM_PROMPT,
   INTAKE_RECALL_ONLY_TEMPLATE_ID,
@@ -431,7 +433,10 @@ export async function createConfiguredModelEvidenceRoot(
       (map.size === 3 ||
         map.size === 4 ||
         ((map.size === 5 || map.size === 7 || map.size === 9 ||
-          (map.size === 10 &&
+          ((map.size === 10 ||
+            (map.size === 11 &&
+              map.get(SCAN_TEXT_LEGACY_ID)?.purpose === "intake_draft" &&
+              map.get(SCAN_TEXT_LEGACY_ID)?.text === SCAN_TEXT_LEGACY_PROMPT)) &&
             map.get(SCAN_TEXT_TEMPLATE_ID)?.purpose === "intake_draft" &&
             map.get(SCAN_TEXT_TEMPLATE_ID)?.text === SCAN_TEXT_PROMPT)) &&
           map.get("learning-v1")?.purpose === "private_learning_grade" &&

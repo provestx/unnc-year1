@@ -89,6 +89,8 @@ import {
   INTAKE_VISUAL_SYSTEM_PROMPT,
   SCAN_TEXT_TEMPLATE_ID,
   SCAN_TEXT_PROMPT,
+  SCAN_TEXT_LEGACY_ID,
+  SCAN_TEXT_LEGACY_PROMPT,
   INTAKE_VISUAL_TEMPLATE_ID,
   INTAKE_RECALL_ONLY_TEMPLATE_ID,
   INTAKE_RECALL_ONLY_SYSTEM_PROMPT,
@@ -240,6 +242,7 @@ export function createConfiguredProductionModelDomainPorts(
       ? managedProductionModelTemplates()
       : [
           ...managedProductionModelTemplates(),
+          { id: SCAN_TEXT_LEGACY_ID, purpose: "intake_draft", text: SCAN_TEXT_LEGACY_PROMPT },
           { id: SCAN_TEXT_TEMPLATE_ID, purpose: "intake_draft", text: SCAN_TEXT_PROMPT },
         ],
   });
@@ -1451,6 +1454,7 @@ export async function createProductionModelDomainPorts(
           INTAKE_NO_EXERCISES_TEMPLATE_ID,
           INTAKE_NO_EXERCISES_VISUAL_TEMPLATE_ID,
           SCAN_TEXT_TEMPLATE_ID,
+          SCAN_TEXT_LEGACY_ID,
           INTAKE_VISUAL_TEMPLATE_ID,
           INTAKE_RECALL_ONLY_TEMPLATE_ID,
           INTAKE_RECALL_ONLY_LEGACY_TEMPLATE_ID,
@@ -1597,6 +1601,9 @@ export async function createProductionModelDomainPorts(
     learningValidator: strictGradeValidator,
     templates: {
       intake: template("intake_draft"),
+      ...(options.templates.some((t) => t.id === SCAN_TEXT_LEGACY_ID)
+        ? { scanTextLegacy: SCAN_TEXT_LEGACY_ID }
+        : {}),
       ...(options.templates.some((t) => t.id === SCAN_TEXT_TEMPLATE_ID)
         ? { scanText: SCAN_TEXT_TEMPLATE_ID }
         : {}),
