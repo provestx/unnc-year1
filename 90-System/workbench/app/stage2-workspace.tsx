@@ -2037,30 +2037,34 @@ function WorkspaceSession({
           >
             {compactRecallSource ? (
               <>
-                <p className="practice-current-course">
-                  当前课程：{previewCourseName ?? "未指定课程"}
-                </p>
-                <p className="practice-current-source">
-                  当前资料：
-                  {previewLibraryItem?.displayName ??
-                    previewLibraryItem?.filename}
-                  {" · "}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setSourcePanel({
-                        source: practiceSourceMaterial,
-                        expanded: true,
-                      })
-                    }
-                  >
-                    <ControlIcon icon={RefreshCw} />
-                    更换
-                  </button>
-                  <button type="button" onClick={exitPracticeMaterial}>
-                    退出当前课件
-                  </button>
-                </p>
+                <details className="practice-source-summary">
+                  <DisclosureSummary>
+                    当前资料：
+                    {previewLibraryItem?.displayName ??
+                      previewLibraryItem?.filename}{" "}
+                    · 更换
+                  </DisclosureSummary>
+                  <p className="practice-current-course">
+                    当前课程：{previewCourseName ?? "未指定课程"}
+                  </p>
+                  <p className="practice-current-source">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSourcePanel({
+                          source: practiceSourceMaterial,
+                          expanded: true,
+                        })
+                      }
+                    >
+                      <ControlIcon icon={RefreshCw} />
+                      更换
+                    </button>
+                    <button type="button" onClick={exitPracticeMaterial}>
+                      退出当前课件
+                    </button>
+                  </p>
+                </details>
               </>
             ) : (
               <>

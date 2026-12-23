@@ -381,11 +381,7 @@ export function RecallAnswerPage(props: Props) {
           )
         : document.getElementById(`recall-next-${session.sessionId}`);
     target?.focus({ preventScroll: true });
-    if (target) {
-      const rect = target.getBoundingClientRect();
-      if (rect.top < 0 || rect.bottom > window.innerHeight)
-        target.scrollIntoView({ block: "start" });
-    }
+    target?.scrollIntoView({ block: "start" });
     // Mount is keyed by session ID. Saving must not move focus while typing.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -732,7 +728,10 @@ export function RecallAnswerPage(props: Props) {
         <button
           type="button"
           aria-pressed={!focusMode}
-          onClick={() => setFocusMode(false)}
+          onClick={() => {
+            setFocusMode(false);
+            jumpToQuestion(focusedQuestion);
+          }}
         >
           <ControlIcon icon={List} />
           全景滚动
@@ -742,6 +741,7 @@ export function RecallAnswerPage(props: Props) {
           aria-pressed={focusMode}
           onClick={() => {
             setFocusMode(true);
+            requestAnimationFrame(() => jumpToQuestion(focusedQuestion));
           }}
         >
           <ControlIcon icon={LayoutGrid} />
@@ -759,7 +759,7 @@ export function RecallAnswerPage(props: Props) {
                   (q) => q.questionId === focusedQuestion,
                 );
                 if (index > 0)
-                  setFocusedQuestion(
+                  jumpToQuestion(
                     session.source.questions[index - 1].questionId,
                   );
               }}
@@ -777,7 +777,7 @@ export function RecallAnswerPage(props: Props) {
                   (q) => q.questionId === focusedQuestion,
                 );
                 if (index < session.source.questions.length - 1)
-                  setFocusedQuestion(
+                  jumpToQuestion(
                     session.source.questions[index + 1].questionId,
                   );
               }}
@@ -898,6 +898,7 @@ export function RecallAnswerPage(props: Props) {
           </div>
           <textarea
             data-guide-question={index}
+            onFocus={() => setFocusedQuestion(question.questionId)}
             id={`recall-${question.questionId}`}
             aria-label={`第 ${index + 1} 题作答`}
             value={
@@ -950,7 +951,7 @@ export function RecallAnswerPage(props: Props) {
             }}
           />
           {kinds[question.questionId] !== "dont_know" && (
-            <details open>
+            <details>
               <DisclosureSummary>预览文字和公式</DisclosureSummary>
               <AnswerPreview text={drafts[question.questionId] ?? ""} />
             </details>

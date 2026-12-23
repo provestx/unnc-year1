@@ -1202,7 +1202,7 @@ export function GradingReportPage({
                   needsReviewOnly &&
                   confirmedCorrect &&
                   (guidedPassed ||
-                    answer.grade.report?.missingPoints?.length === 0) &&
+                    answer.grade?.report?.missingPoints?.length === 0) &&
                   answer.answerId !== answerId
                 )
                   return null;
@@ -1329,12 +1329,12 @@ export function GradingReportPage({
                       className="report-feedback-details"
                       open={
                         !confirmedCorrect ||
-                        answer.grade.report?.missingPoints?.length !== 0
+                        answer.grade?.report?.missingPoints?.length !== 0
                       }
                     >
                       <DisclosureSummary>
                         {confirmedCorrect &&
-                        answer.grade.report?.missingPoints?.length === 0
+                        answer.grade?.report?.missingPoints?.length === 0
                           ? "本次答对 · 展开作答与解析"
                           : "作答与反馈"}
                       </DisclosureSummary>

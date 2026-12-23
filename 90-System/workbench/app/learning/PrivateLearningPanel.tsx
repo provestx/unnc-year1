@@ -383,6 +383,28 @@ function BoundPrivateLearningPanel({
   const quickRound = useRef(0);
   const customQuestions = useRef<HTMLDivElement>(null);
   const questionList = useRef<HTMLDetailsElement>(null);
+  const startControl = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (
+      !initial ||
+      suspended ||
+      presentation !== "practice" ||
+      practiceSessionId
+    )
+      return;
+    const frame = requestAnimationFrame(() => {
+      if (
+        interactedSincePracticeRequest.current ||
+        !window.matchMedia("(max-width: 768px)").matches
+      )
+        return;
+      startControl.current?.scrollIntoView({
+        block: "nearest",
+        behavior: "instant",
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [initial?.setId, suspended, presentation, practiceSessionId]);
   const [session, setSession] = useState<LearningSession | null>(null);
   const theme = resolvePracticeTheme({
     pentry,
@@ -1578,53 +1600,56 @@ function BoundPrivateLearningPanel({
             题目依据 AI 识别的页面文字生成，识别结果未经人工核实，请对照原件。
           </p>
         )}
-      {!historyOnly && !openingReview && initial?.questions.length && (
-        <div className="learning-quota" role="status">
-          {remaining && remainingReadAt ? (
-            <p>
-              截至{" "}
-              {new Date(remainingReadAt).toLocaleString("zh-CN", {
-                timeZone: "Asia/Shanghai",
-              })}
-              ，{remaining.day}（北京时间）剩余 {remaining.questions} 题。
-              {historyState === "failed" ? "最新读取失败，显示上次结果。" : ""}
-            </p>
-          ) : (
-            <p>额度暂未读取，请刷新练习记录后核对。</p>
-          )}
-          {temporaryQuota && <p>{temporaryQuota}</p>}
-          <p>
-            题额按北京时间每日重置。额度可能变化，批改时再次核对；作答仍可保存。
-          </p>
-          <button
-            type="button"
-            title={
-              historyState === "loading"
-                ? "练习记录仍在读取，额度会一并更新"
-                : remaining
-                  ? undefined
-                  : "点此读取今日题额"
-            }
-            {...actionPendingProps(historyState === "loading")}
-            onClick={() => {
-              const scope = scopeRef.current;
-              if (scope) void refreshHistory(scope);
-            }}
-          >
-            <ControlIcon icon={Wallet} />
-            <ActionPendingLabel
-              pending={historyState === "loading"}
-              pendingLabel="正在读取额度…"
-            >
-              刷新额度
-            </ActionPendingLabel>
-          </button>
-        </div>
-      )}
       <details className="learning-secondary-details">
         <DisclosureSummary>
           {historyOnly ? "记录说明" : "保存、批改与额度"}
+          {!historyOnly && remaining && ` · 剩余 ${remaining.questions} 题`}
         </DisclosureSummary>
+        {!historyOnly && !openingReview && initial?.questions.length && (
+          <div className="learning-quota" role="status">
+            {remaining && remainingReadAt ? (
+              <p>
+                截至{" "}
+                {new Date(remainingReadAt).toLocaleString("zh-CN", {
+                  timeZone: "Asia/Shanghai",
+                })}
+                ，{remaining.day}（北京时间）剩余 {remaining.questions} 题。
+                {historyState === "failed"
+                  ? "最新读取失败，显示上次结果。"
+                  : ""}
+              </p>
+            ) : (
+              <p>额度暂未读取，请刷新练习记录后核对。</p>
+            )}
+            {temporaryQuota && <p>{temporaryQuota}</p>}
+            <p>
+              题额按北京时间每日重置。额度可能变化，批改时再次核对；作答仍可保存。
+            </p>
+            <button
+              type="button"
+              title={
+                historyState === "loading"
+                  ? "练习记录仍在读取，额度会一并更新"
+                  : remaining
+                    ? undefined
+                    : "点此读取今日题额"
+              }
+              {...actionPendingProps(historyState === "loading")}
+              onClick={() => {
+                const scope = scopeRef.current;
+                if (scope) void refreshHistory(scope);
+              }}
+            >
+              <ControlIcon icon={Wallet} />
+              <ActionPendingLabel
+                pending={historyState === "loading"}
+                pendingLabel="正在读取额度…"
+              >
+                刷新额度
+              </ActionPendingLabel>
+            </button>
+          </div>
+        )}
         {!historyOnly && <p>{theme.description}</p>}
         <p>
           {historyOnly
@@ -1797,6 +1822,7 @@ function BoundPrivateLearningPanel({
           </p>
           <button
             type="button"
+            ref={startControl}
             className="learning-start-practice"
             data-first-practice="start-practice"
             disabled={locked || selected.length === 0}
@@ -1827,7 +1853,9 @@ function BoundPrivateLearningPanel({
               已选 {selected.length} 题 · 查看题目
             </DisclosureSummary>
             <p>快捷选择均匀覆盖题集；再次点击可选择另一组。也可手动调整。</p>
-            <p>可用 {initial.questions.length} 题</p>
+            <p role="status">
+              本轮 {selected.length} 题 · 可用 {initial.questions.length} 题
+            </p>
             <div ref={customQuestions} tabIndex={-1}>
               {initial.questions.map((q, index) => (
                 <label key={q.questionId} style={{ display: "block" }}>

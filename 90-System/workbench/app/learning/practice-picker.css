@@ -27,3 +27,11 @@
     scroll-margin-bottom: calc(var(--workbench-dock-space, 64px) + 16px);
   }
 }
+#workbench-main .practice-source-summary {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#workbench-main .practice-source-summary summary {
+  min-height: 44px;
+  cursor: pointer;
+}

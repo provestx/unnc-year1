@@ -555,3 +555,30 @@
   background: var(--accent);
   border-color: var(--primary);
 }
+
+.recall-answer-page textarea {
+  field-sizing: content;
+  max-height: 65dvh;
+  scroll-margin-bottom: calc(var(--workbench-dock-space, 0px) + 24px);
+}
+@media (max-width: 768px) {
+  .recall-answer-page .recall-view-switch {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding-inline: 0;
+  }
+  .recall-answer-page .recall-view-switch button {
+    justify-content: center;
+    padding-inline: 4px;
+  }
+  .recall-answer-page .recall-question-number {
+    scroll-margin-top: 16px;
+  }
+  .recall-answer-page:has([data-focus-mode]) .recall-question-number {
+    scroll-margin-top: 132px;
+  }
+  .recall-answer-page .recall-floating-actions,
+  .recall-answer-page:focus-within:has(textarea:focus) .recall-view-switch {
+    position: static;
+  }
+}
