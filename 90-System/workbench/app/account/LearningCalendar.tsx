@@ -163,9 +163,7 @@ function OwnedLearningCalendar({
     error: startError,
   } = useStartReview({ accountId, csrfToken, onOpen });
   const [launchKey, setLaunchKey] = useState<string | null>(null);
-  useEffect(() => {
-    if (!active) setLaunchKey(null);
-  }, [active]);
+  if (!active && launchKey !== null) setLaunchKey(null);
   const {
     arrange,
     retry: retryArrangement,
