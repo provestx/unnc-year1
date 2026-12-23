@@ -285,6 +285,16 @@ function OwnedIntakePanel({
   const [courseChoiceTouched, setCourseChoiceTouched] = useState(false);
   const [newCourse, setNewCourse] = useState(false);
   const [courseChooserOpen, setCourseChooserOpen] = useState(false);
+  // OwnedIntakePanel remounts on account / grant changes. Never persist this list.
+  const [recentCourses, setRecentCourses] = useState<string[]>([]);
+  const [courseQuery, setCourseQuery] = useState("");
+  const courseSearch = useRef<HTMLInputElement>(null);
+  function rememberCourse(id: string) {
+    setRecentCourses((previous) =>
+      [id, ...previous.filter((item) => item !== id)].slice(0, 3),
+    );
+    setCourseQuery("");
+  }
   const [backgroundUploadId, setBackgroundUploadId] = useState<string | null>(
     null,
   );
@@ -483,6 +493,26 @@ function OwnedIntakePanel({
   const selectedCourse = exactCourses.find(
     (course) => course.courseId === activeCourseId,
   );
+  const searchable = exactCourses.length > 6;
+  const query = searchable ? courseQuery.trim().toLowerCase() : "";
+  const matchingCourses = query
+    ? exactCourses.filter((course) =>
+        [course.name, course.code].some((value) =>
+          value?.toLowerCase().includes(query),
+        ),
+      )
+    : exactCourses;
+  // Keep the native select's current value even when the query excludes it.
+  const pinnedCourse =
+    selectedCourse && !newCourse && !matchingCourses.includes(selectedCourse)
+      ? selectedCourse
+      : null;
+  const recent =
+    searchable && !query
+      ? recentCourses.flatMap((id) =>
+          exactCourses.filter((course) => course.courseId === id),
+        )
+      : [];
   const recognitionNeedsReview = Boolean(
     status?.state === "awaiting_confirmation" &&
     !confirmedExpired &&
@@ -1894,34 +1924,89 @@ function OwnedIntakePanel({
                 </button>
               </div>
             ) : (
-              <label>
-                课程
-                <select
-                  aria-label="课程"
-                  value={newCourse ? "__new__" : (activeCourseId ?? "")}
-                  onChange={(event) => {
-                    setCourseChoiceTouched(true);
-                    setCourseChooserOpen(
-                      !event.target.value || event.target.value === "__new__",
-                    );
-                    setNewCourse(event.target.value === "__new__");
-                    setSelectedCourseId(
-                      event.target.value === "__new__"
-                        ? ""
-                        : event.target.value,
-                    );
-                  }}
-                >
-                  <option value="">请选择课程</option>
-                  <option value="__new__">＋ 新建课程</option>
-                  {exactCourses.map((course) => (
-                    <option key={course.courseId} value={course.courseId}>
-                      {course.code ? course.code + " · " : ""}
-                      {course.name} · {course.academicYear} {terms[course.term]}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <>
+                {searchable && (
+                  <div className="intake-course-filter">
+                    <input
+                      type="search"
+                      ref={courseSearch}
+                      aria-label="搜索课程名称或代码"
+                      placeholder="搜索课程名称或代码"
+                      value={courseQuery}
+                      onChange={(event) => setCourseQuery(event.target.value)}
+                    />
+                    {courseQuery && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCourseQuery("");
+                          courseSearch.current?.focus();
+                        }}
+                      >
+                        清空
+                      </button>
+                    )}
+                    {query && (
+                      <p className="intake-help" role="status">
+                        {matchingCourses.length
+                          ? "找到 " + matchingCourses.length + " 门课程"
+                          : "未找到课程，请换个名称或代码。"}
+                        {pinnedCourse && "当前课程仍保留。"}
+                      </p>
+                    )}
+                  </div>
+                )}
+                <label>
+                  课程
+                  <select
+                    aria-label="课程"
+                    value={newCourse ? "__new__" : (activeCourseId ?? "")}
+                    onChange={(event) => {
+                      const id = validCourseId(event.target.value);
+                      if (id) rememberCourse(id);
+                      else setCourseQuery("");
+                      setCourseChoiceTouched(true);
+                      setCourseChooserOpen(
+                        !event.target.value || event.target.value === "__new__",
+                      );
+                      setNewCourse(event.target.value === "__new__");
+                      setSelectedCourseId(
+                        event.target.value === "__new__"
+                          ? ""
+                          : event.target.value,
+                      );
+                    }}
+                  >
+                    <option value="">请选择课程</option>
+                    <option value="__new__">＋ 新建课程</option>
+                    {pinnedCourse && (
+                      <option value={pinnedCourse.courseId}>
+                        当前课程 · {pinnedCourse.code} {pinnedCourse.name}
+                      </option>
+                    )}
+                    {recent.length > 0 && (
+                      <optgroup label="最近选择">
+                        {recent.map((course) => (
+                          <option key={course.courseId} value={course.courseId}>
+                            {course.code ? course.code + " · " : ""}
+                            {course.name} · {course.academicYear}{" "}
+                            {terms[course.term]}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {matchingCourses
+                      .filter((course) => !recent.includes(course))
+                      .map((course) => (
+                        <option key={course.courseId} value={course.courseId}>
+                          {course.code ? course.code + " · " : ""}
+                          {course.name} · {course.academicYear}{" "}
+                          {terms[course.term]}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              </>
             )}
             {(newCourse || !exactCourses.length) && (
               <CourseCreator
@@ -1941,6 +2026,7 @@ function OwnedIntakePanel({
                 onDraftChange={trackCourseDraft}
                 onCreated={(course) => {
                   setCourseChoiceTouched(true);
+                  rememberCourse(course.courseId);
                   setCreatedCourses((next) => [...next, course]);
                   setSelectedCourseId(course.courseId);
                   setNewCourse(false);
@@ -2006,9 +2092,7 @@ function OwnedIntakePanel({
       {!status && !intakeId && canUpload && (
         <details className="intake-help upload-entry-details">
           <DisclosureSummary>文件限制与隐私</DisclosureSummary>
-          <p>
-            不要上传他人的个人信息、成绩或证件；资料与原件仅供本人使用。
-          </p>
+          <p>不要上传他人的个人信息、成绩或证件；资料与原件仅供本人使用。</p>
           <p>
             {queueUploads || background.available
               ? "大文件处理启用后，PDF、PPTX、DOCX、PNG/JPEG 单文件最多 90 MB；未启用时 PDF、PPTX、DOCX 最多 20 MiB，PNG/JPEG 最多 8 MiB。"

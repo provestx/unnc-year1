@@ -18,6 +18,20 @@ try {
   await fixture.login(page, username);
   const source = await fixture.seedLearning(page.context());
   const course = source.confirmationInput.classification.courseId;
+  for (let n = 1; n <= 6; n++) {
+    const response = await fixture.api(
+      page.context(),
+      "/api/local/v2/courses",
+      {
+        operationId: crypto.randomUUID(),
+        name: "Synthetic History " + n,
+        code: "HIST" + n,
+        academicYear: "2026-2027",
+        term: "semester_1",
+      },
+    );
+    assert.equal(response.status(), 200);
+  }
   await page.goto(fixture.url + "/courses?course=" + course);
   await page.locator(".selected-course-title").waitFor();
   await page
@@ -47,6 +61,30 @@ try {
     const file = dialog.locator('input[type="file"]');
     if (width === 320) {
       assert.ok(await submit.isDisabled());
+      const change = dialog.getByRole("button", { name: "更换课程" });
+      await change.click();
+      const search = dialog.getByRole("searchbox", {
+        name: "搜索课程名称或代码",
+      });
+      const select = dialog.getByLabel("课程", { exact: true });
+      await search.fill("no results");
+      await dialog.getByText(/未找到课程/).waitFor();
+      assert.equal(await select.inputValue(), course);
+      await dialog.getByRole("button", { name: "清空", exact: true }).click();
+      await search.fill("hist3");
+      const next = await select
+        .locator("option")
+        .filter({ hasText: "HIST3" })
+        .getAttribute("value");
+      await select.selectOption(next);
+      await change.click();
+      assert.equal(
+        await select
+          .locator('optgroup[label="最近选择"] option')
+          .getAttribute("value"),
+        next,
+      );
+      await select.selectOption(course);
       await file.setInputFiles({
         name: "empty.pdf",
         mimeType: "application/pdf",
