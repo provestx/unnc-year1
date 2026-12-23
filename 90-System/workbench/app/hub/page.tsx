@@ -57,13 +57,18 @@ export default function UnncHubPage() {
                   </span>
                 </div>
                 <p>{mod.summary}</p>
+                {mod.status === "live" && mod.slug === "campus-links" && (
+                  <a className="hub-jump" href="#hub-links-title">
+                    查看常用入口 <span aria-hidden="true">↓</span>
+                  </a>
+                )}
               </article>
             ))}
           </div>
         </section>
 
         <section aria-labelledby="hub-links-title">
-          <h2 id="hub-links-title" className="hub-section-title">
+          <h2 id="hub-links-title" tabIndex={-1} className="hub-section-title">
             UNNC 常用入口导航
           </h2>
           <div className="hub-links-grid">

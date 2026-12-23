@@ -279,12 +279,23 @@ function OwnedIntakePanel({
     [providedCourses, createdCourses],
   );
   const uploadFormId = useId();
+  const submitUpload = useRef<HTMLButtonElement>(null);
   const [selectedCourseId, setSelectedCourseId] = useState<string | undefined>(
     undefined,
   );
   const [courseChoiceTouched, setCourseChoiceTouched] = useState(false);
   const [newCourse, setNewCourse] = useState(false);
   const [courseChooserOpen, setCourseChooserOpen] = useState(false);
+  // OwnedIntakePanel remounts on account / grant changes. Never persist this list.
+  const [recentCourses, setRecentCourses] = useState<string[]>([]);
+  const [courseQuery, setCourseQuery] = useState("");
+  const courseSearch = useRef<HTMLInputElement>(null);
+  function rememberCourse(id: string) {
+    setRecentCourses((previous) =>
+      [id, ...previous.filter((item) => item !== id)].slice(0, 3),
+    );
+    setCourseQuery("");
+  }
   const [backgroundUploadId, setBackgroundUploadId] = useState<string | null>(
     null,
   );
@@ -359,6 +370,7 @@ function OwnedIntakePanel({
     stopped: boolean;
   } | null>(null);
   const [file, setFile] = useState<File | null>(null);
+  const [selectionIssue, setSelectionIssue] = useState("");
   const [generateExercises, setGenerateExercises] = useState(false);
   const tutorialExercisesRequired = tutorialMode && uploadKind !== "schedule";
   const uploadExercises =
@@ -483,6 +495,26 @@ function OwnedIntakePanel({
   const selectedCourse = exactCourses.find(
     (course) => course.courseId === activeCourseId,
   );
+  const searchable = exactCourses.length > 6;
+  const query = searchable ? courseQuery.trim().toLowerCase() : "";
+  const matchingCourses = query
+    ? exactCourses.filter((course) =>
+        [course.name, course.code].some((value) =>
+          value?.toLowerCase().includes(query),
+        ),
+      )
+    : exactCourses;
+  // Keep the native select's current value even when the query excludes it.
+  const pinnedCourse =
+    selectedCourse && !newCourse && !matchingCourses.includes(selectedCourse)
+      ? selectedCourse
+      : null;
+  const recent =
+    searchable && !query
+      ? recentCourses.flatMap((id) =>
+          exactCourses.filter((course) => course.courseId === id),
+        )
+      : [];
   const recognitionNeedsReview = Boolean(
     status?.state === "awaiting_confirmation" &&
     !confirmedExpired &&
@@ -1713,6 +1745,7 @@ function OwnedIntakePanel({
           className="intake-upload-form"
           onSubmit={(event) => {
             event.preventDefault();
+            if (selectionIssue) return;
             if (courseCatalogState !== "ready" && !pendingUpload) {
               setError(new IntakeClientError("UNAVAILABLE"));
               return;
@@ -1841,10 +1874,14 @@ function OwnedIntakePanel({
           <UploadFilePicker
             file={file}
             inputRef={fileInput}
+            selectionIssue={selectionIssue}
+            onSelectionIssue={setSelectionIssue}
+            largeUploads={background.available}
             autoFocus={focusUpload}
             disabled={busy || Boolean(pendingUpload)}
             onChange={(event) => {
               setPdfOriginalOnlyNotice(false);
+              setError(null);
               setFileSelectionVersion((value) => value + 1);
               setFile(event.target.files?.[0] ?? null);
             }}
@@ -1892,34 +1929,89 @@ function OwnedIntakePanel({
                 </button>
               </div>
             ) : (
-              <label>
-                课程
-                <select
-                  aria-label="课程"
-                  value={newCourse ? "__new__" : (activeCourseId ?? "")}
-                  onChange={(event) => {
-                    setCourseChoiceTouched(true);
-                    setCourseChooserOpen(
-                      !event.target.value || event.target.value === "__new__",
-                    );
-                    setNewCourse(event.target.value === "__new__");
-                    setSelectedCourseId(
-                      event.target.value === "__new__"
-                        ? ""
-                        : event.target.value,
-                    );
-                  }}
-                >
-                  <option value="">请选择课程</option>
-                  <option value="__new__">＋ 新建课程</option>
-                  {exactCourses.map((course) => (
-                    <option key={course.courseId} value={course.courseId}>
-                      {course.code ? course.code + " · " : ""}
-                      {course.name} · {course.academicYear} {terms[course.term]}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <>
+                {searchable && (
+                  <div className="intake-course-filter">
+                    <input
+                      type="search"
+                      ref={courseSearch}
+                      aria-label="搜索课程名称或代码"
+                      placeholder="搜索课程名称或代码"
+                      value={courseQuery}
+                      onChange={(event) => setCourseQuery(event.target.value)}
+                    />
+                    {courseQuery && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCourseQuery("");
+                          courseSearch.current?.focus();
+                        }}
+                      >
+                        清空
+                      </button>
+                    )}
+                    {query && (
+                      <p className="intake-help" role="status">
+                        {matchingCourses.length
+                          ? "找到 " + matchingCourses.length + " 门课程"
+                          : "未找到课程，请换个名称或代码。"}
+                        {pinnedCourse && "当前课程仍保留。"}
+                      </p>
+                    )}
+                  </div>
+                )}
+                <label>
+                  课程
+                  <select
+                    aria-label="课程"
+                    value={newCourse ? "__new__" : (activeCourseId ?? "")}
+                    onChange={(event) => {
+                      const id = validCourseId(event.target.value);
+                      if (id) rememberCourse(id);
+                      else setCourseQuery("");
+                      setCourseChoiceTouched(true);
+                      setCourseChooserOpen(
+                        !event.target.value || event.target.value === "__new__",
+                      );
+                      setNewCourse(event.target.value === "__new__");
+                      setSelectedCourseId(
+                        event.target.value === "__new__"
+                          ? ""
+                          : event.target.value,
+                      );
+                    }}
+                  >
+                    <option value="">请选择课程</option>
+                    <option value="__new__">＋ 新建课程</option>
+                    {pinnedCourse && (
+                      <option value={pinnedCourse.courseId}>
+                        当前课程 · {pinnedCourse.code} {pinnedCourse.name}
+                      </option>
+                    )}
+                    {recent.length > 0 && (
+                      <optgroup label="最近选择">
+                        {recent.map((course) => (
+                          <option key={course.courseId} value={course.courseId}>
+                            {course.code ? course.code + " · " : ""}
+                            {course.name} · {course.academicYear}{" "}
+                            {terms[course.term]}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {matchingCourses
+                      .filter((course) => !recent.includes(course))
+                      .map((course) => (
+                        <option key={course.courseId} value={course.courseId}>
+                          {course.code ? course.code + " · " : ""}
+                          {course.name} · {course.academicYear}{" "}
+                          {terms[course.term]}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+              </>
             )}
             {(newCourse || !exactCourses.length) && (
               <CourseCreator
@@ -1939,6 +2031,7 @@ function OwnedIntakePanel({
                 onDraftChange={trackCourseDraft}
                 onCreated={(course) => {
                   setCourseChoiceTouched(true);
+                  rememberCourse(course.courseId);
                   setCreatedCourses((next) => [...next, course]);
                   setSelectedCourseId(course.courseId);
                   setNewCourse(false);
@@ -2003,20 +2096,50 @@ function OwnedIntakePanel({
         )}
       {!status && !intakeId && canUpload && (
         <details className="intake-help upload-entry-details">
-          <DisclosureSummary>文件限制与隐私</DisclosureSummary>
+          <DisclosureSummary
+            onKeyDown={(event) => {
+              if (
+                event.key !== "Tab" ||
+                event.shiftKey ||
+                event.altKey ||
+                event.ctrlKey ||
+                event.metaKey ||
+                event.defaultPrevented
+              )
+                return;
+              // WebKit may leave focus on the summary inside a modal dialog.
+              // Respect native focus movement, including any future links.
+              const summary = event.currentTarget;
+              requestAnimationFrame(() => {
+                const submit = submitUpload.current;
+                if (
+                  document.activeElement === summary &&
+                  submit &&
+                  !submit.disabled
+                )
+                  submit.focus();
+              });
+            }}
+          >
+            文件限制与隐私
+          </DisclosureSummary>
+          <p>不要上传他人的个人信息、成绩或证件；资料与原件仅供本人使用。</p>
           <p>
             {queueUploads || background.available
               ? "大文件处理启用后，PDF、PPTX、DOCX、PNG/JPEG 单文件最多 90 MB；未启用时 PDF、PPTX、DOCX 最多 20 MiB，PNG/JPEG 最多 8 MiB。"
-              : "PDF、PPTX、DOCX 最多 20 MiB；PNG/JPEG 最多 8 MiB，且不超过 4,000 万像素。"}{" "}
+              : "PDF、PPTX、DOCX 最多 20 MiB；PNG/JPEG 最多 8 MiB，且不超过 4,000 万像素。"}
+          </p>
+          <p>
             {queueUploads || background.available
               ? "小型扫描 PDF 会分批识别，每批截图最多 8 页、合计最多 8 MiB；原件与截图合计最多 20 MiB 加 512 KiB。大于 20 MiB 的 PDF 在队列中按页图分批识别，生成的页图单份最多 32 MiB，可能需要更多识别请求；请核对结果。"
               : "扫描 PDF 最多识别前 8 页，截图合计最多 8 MiB；原件与截图合计最多 20 MiB 加 512 KiB。"}
             图片和扫描版 PDF 的识别可能因配置暂不可用，原件仍会保留。 PNG
             动图和部分 JPEG 动态照片只识别静态画面，原件完整保留。
+          </p>
+          <p>
             {queueUploads
               ? "上传后可在处理队列查看整理进度。"
               : "识别后可查看草稿，再确认保存。"}
-            不要上传他人的个人信息、成绩或证件；资料与原件仅供本人使用。
             已交接的原件与上传草稿会保留；关闭或刷新后，如仍有扫描页待上传，可能需要重新选择同一原件继续。
           </p>
         </details>
@@ -2025,10 +2148,12 @@ function OwnedIntakePanel({
         <div className="intake-actions">
           <button
             type="submit"
+            ref={submitUpload}
             form={uploadFormId}
             className="intake-primary"
             data-guide-upload-submit="true"
             disabled={
+              Boolean(selectionIssue) ||
               busy ||
               !file ||
               !selectedCourse ||
@@ -2049,16 +2174,20 @@ function OwnedIntakePanel({
           <p
             className="intake-help"
             hidden={
-              queueUploads && Boolean(file && selectedCourse && !newCourse)
+              queueUploads &&
+              !selectionIssue &&
+              Boolean(file && selectedCourse && !newCourse)
             }
           >
-            {!file
-              ? "先选择文件。"
-              : !selectedCourse || newCourse
-                ? "选择或创建课程后，即可开始识别。"
-                : queueUploads
-                  ? "上传成功后进入处理队列，离开页面也会继续整理。"
-                  : "3 · 识别完成后核对草稿，再确认保存。"}
+            {selectionIssue
+              ? "请先处理文件选择提示。"
+              : !file
+                ? "先选择文件。"
+                : !selectedCourse || newCourse
+                  ? "选择或创建课程后，即可开始识别。"
+                  : queueUploads
+                    ? "上传成功后进入处理队列，离开页面也会继续整理。"
+                    : "3 · 识别完成后核对草稿，再确认保存。"}
           </p>
           {backgroundInFlight && (
             <>

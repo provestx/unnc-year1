@@ -63,7 +63,7 @@ import {
 import type { FollowupBasis } from "../../lib/learning/followup-context";
 import { gradableAnswers } from "../../lib/learning/completion";
 import { RecallAnswerPage } from "./RecallAnswerPage";
-import { PracticeThemeBanner } from "./PracticeThemeBanner";
+import "./practice-picker.css";
 import { resolvePracticeTheme } from "../../lib/learning/practice-theme";
 import { LearningProgressStatus } from "./LearningProgressStatus";
 import type { RecallMode } from "../../lib/workbench-types";
@@ -117,6 +117,7 @@ type Props = {
   practiceRequestId?: number;
   reviewStartBasis?: FollowupBasis;
   suspended?: boolean;
+  onStartPractice?: () => void;
   onPrepareReview?: () => boolean;
   onContinue?: (sessionId: string, mode?: RecallMode) => void;
   onViewReport?: (sessionId: string, operationId?: string) => void;
@@ -173,6 +174,7 @@ function BoundPrivateLearningPanel({
   practiceRequestId = 0,
   reviewStartBasis,
   suspended = false,
+  onStartPractice,
   onPrepareReview,
   onContinue,
   onViewReport,
@@ -383,6 +385,28 @@ function BoundPrivateLearningPanel({
   const quickRound = useRef(0);
   const customQuestions = useRef<HTMLDivElement>(null);
   const questionList = useRef<HTMLDetailsElement>(null);
+  const startControl = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (
+      !initial?.setId ||
+      suspended ||
+      presentation !== "practice" ||
+      practiceSessionId
+    )
+      return;
+    const frame = requestAnimationFrame(() => {
+      if (
+        interactedSincePracticeRequest.current ||
+        !window.matchMedia("(max-width: 768px)").matches
+      )
+        return;
+      startControl.current?.scrollIntoView({
+        block: "nearest",
+        behavior: "instant",
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [initial?.setId, suspended, presentation, practiceSessionId]);
   const [session, setSession] = useState<LearningSession | null>(null);
   const theme = resolvePracticeTheme({
     pentry,
@@ -1566,16 +1590,11 @@ function BoundPrivateLearningPanel({
       aria-label="我的私人练习"
       className={`private-learning-panel${historyOnly ? " learning-records" : ""}`}
     >
-      <h3>
-        {historyOnly
-          ? historyMaterialVersionId
-            ? "相关练习记录"
-            : "最近练习记录"
-          : preparationManaged
-            ? `${theme.title} · 选择本轮题目`
-            : theme.title}
-      </h3>
-      {!historyOnly && !openingReview && <PracticeThemeBanner theme={theme} />}
+      {historyOnly ? (
+        <h3>{historyMaterialVersionId ? "相关练习记录" : "最近练习记录"}</h3>
+      ) : !initial && !openingReview ? (
+        <h3>{theme.title}</h3>
+      ) : null}
       {!historyOnly &&
         !openingReview &&
         initial?.provenance === "private_ocr" && (
@@ -1583,53 +1602,57 @@ function BoundPrivateLearningPanel({
             题目依据 AI 识别的页面文字生成，识别结果未经人工核实，请对照原件。
           </p>
         )}
-      {!historyOnly && !openingReview && initial?.questions.length && (
-        <div className="learning-quota" role="status">
-          {remaining && remainingReadAt ? (
-            <p>
-              截至{" "}
-              {new Date(remainingReadAt).toLocaleString("zh-CN", {
-                timeZone: "Asia/Shanghai",
-              })}
-              ，{remaining.day}（北京时间）剩余 {remaining.questions} 题。
-              {historyState === "failed" ? "最新读取失败，显示上次结果。" : ""}
-            </p>
-          ) : (
-            <p>额度暂未读取，请刷新练习记录后核对。</p>
-          )}
-          {temporaryQuota && <p>{temporaryQuota}</p>}
-          <p>
-            题额按北京时间每日重置。额度可能变化，批改时再次核对；作答仍可保存。
-          </p>
-          <button
-            type="button"
-            title={
-              historyState === "loading"
-                ? "练习记录仍在读取，额度会一并更新"
-                : remaining
-                  ? undefined
-                  : "点此读取今日题额"
-            }
-            {...actionPendingProps(historyState === "loading")}
-            onClick={() => {
-              const scope = scopeRef.current;
-              if (scope) void refreshHistory(scope);
-            }}
-          >
-            <ControlIcon icon={Wallet} />
-            <ActionPendingLabel
-              pending={historyState === "loading"}
-              pendingLabel="正在读取额度…"
-            >
-              刷新额度
-            </ActionPendingLabel>
-          </button>
-        </div>
-      )}
       <details className="learning-secondary-details">
         <DisclosureSummary>
           {historyOnly ? "记录说明" : "保存、批改与额度"}
+          {!historyOnly && remaining && ` · 剩余 ${remaining.questions} 题`}
         </DisclosureSummary>
+        {!historyOnly && !openingReview && initial?.questions.length && (
+          <div className="learning-quota" role="status">
+            {remaining && remainingReadAt ? (
+              <p>
+                截至{" "}
+                {new Date(remainingReadAt).toLocaleString("zh-CN", {
+                  timeZone: "Asia/Shanghai",
+                })}
+                ，{remaining.day}（北京时间）剩余 {remaining.questions} 题。
+                {historyState === "failed"
+                  ? "最新读取失败，显示上次结果。"
+                  : ""}
+              </p>
+            ) : (
+              <p>额度暂未读取，请刷新练习记录后核对。</p>
+            )}
+            {temporaryQuota && <p>{temporaryQuota}</p>}
+            <p>
+              题额按北京时间每日重置。额度可能变化，批改时再次核对；作答仍可保存。
+            </p>
+            <button
+              type="button"
+              title={
+                historyState === "loading"
+                  ? "练习记录仍在读取，额度会一并更新"
+                  : remaining
+                    ? undefined
+                    : "点此读取今日题额"
+              }
+              {...actionPendingProps(historyState === "loading")}
+              onClick={() => {
+                const scope = scopeRef.current;
+                if (scope) void refreshHistory(scope);
+              }}
+            >
+              <ControlIcon icon={Wallet} />
+              <ActionPendingLabel
+                pending={historyState === "loading"}
+                pendingLabel="正在读取额度…"
+              >
+                刷新额度
+              </ActionPendingLabel>
+            </button>
+          </div>
+        )}
+        {!historyOnly && <p>{theme.description}</p>}
         <p>
           {historyOnly
             ? "回看已保存的原答、补答和反馈；继续作答请前往练习页。"
@@ -1759,7 +1782,7 @@ function BoundPrivateLearningPanel({
           disabled={locked}
           className="learning-question-picker"
         >
-          <legend>{theme.pickerLegend}</legend>
+          <legend>选择本轮题目（最多 20 题）</legend>
           <div className="learning-round-options" aria-label="练习长度">
             {[
               { label: "快速 3 题", count: 3, icon: Zap },
@@ -1796,8 +1819,12 @@ function BoundPrivateLearningPanel({
               自选题目
             </button>
           </div>
+          <p role="status" className="learning-picker-status">
+            {selected.length === 0 ? "请至少选择 1 题再开始。" : null}
+          </p>
           <button
             type="button"
+            ref={startControl}
             className="learning-start-practice"
             data-first-practice="start-practice"
             disabled={locked || selected.length === 0}
@@ -1823,12 +1850,12 @@ function BoundPrivateLearningPanel({
               {theme.startButton}
             </ActionPendingLabel>
           </button>
-          <details ref={questionList} className="learning-question-list" open>
+          <details ref={questionList} className="learning-question-list">
             <DisclosureSummary>
               已选 {selected.length} 题 · 查看题目
             </DisclosureSummary>
             <p>快捷选择均匀覆盖题集；再次点击可选择另一组。也可手动调整。</p>
-            <p role="status" className="learning-picker-status">
+            <p role="status">
               本轮 {selected.length} 题 · 可用 {initial.questions.length} 题
             </p>
             <div ref={customQuestions} tabIndex={-1}>
@@ -2011,16 +2038,22 @@ function BoundPrivateLearningPanel({
           </p>
         )}
         {!historyOnly && <DisclosureSummary>最近保存的作答</DisclosureSummary>}
+        {!visibleHistory.length && historyState === "ready" && (
+          <div className="learning-history-empty">
+            <p>{showDeleted ? "暂无练习记录。" : "暂无可见的练习记录。"}</p>
+            {onStartPractice && (
+              <Button type="button" disabled={locked} onClick={onStartPractice}>
+                <ControlIcon icon={Play} />
+                开始练习
+              </Button>
+            )}
+          </div>
+        )}
         <div className="learning-history-toolbar">
           <div>
-            {!historyOnly && (
-              <h4>
-                {presentation === "practice"
-                  ? "最近保存的作答"
-                  : "已保存的作答"}
-              </h4>
+            {visibleHistory.length > 0 && (
+              <p className="learning-history-note">按最近更新排序</p>
             )}
-            <p className="learning-history-note">按最近更新排序</p>
           </div>
           <div className="learning-history-controls">
             {historyOnly && historyError && <p role="alert">{historyError}</p>}
@@ -2076,15 +2109,7 @@ function BoundPrivateLearningPanel({
         {visibleHistory.length > 0 && !foundHistory.length && (
           <p role="status">已加载的记录中没有匹配项。</p>
         )}
-        {visibleHistory.length === 0 ? (
-          historyState === "ready" ||
-          (historyOnly &&
-            historyState === "loading" &&
-            history !== unread &&
-            history.length === 0) ? (
-            <p className="learning-history-empty">暂无练习记录。</p>
-          ) : null
-        ) : (
+        {visibleHistory.length > 0 && (
           <ul>
             {foundHistory.map((entry) => (
               <li key={entry.sessionId} className="learning-history-card">
@@ -2142,96 +2167,110 @@ function BoundPrivateLearningPanel({
                 {entry.summary?.sourceAvailable && entry.summary.readOnly && (
                   <p>资料资格已变化，此练习只读。</p>
                 )}
-                <button
-                  className="learning-history-open"
-                  type="button"
-                  disabled={locked}
-                  onClick={(event) => {
-                    if (
-                      entry.state !== "archived" &&
-                      onViewReport &&
-                      (entry.summary?.hasFeedback ||
-                        [
-                          "queued",
-                          "grading",
-                          "failed",
-                          "unknown",
-                          "cancelled",
-                          "partial",
-                          "not_known",
-                        ].includes(entry.summary?.status ?? ""))
-                    ) {
-                      viewReport(entry.sessionId, session ?? undefined);
-                      return;
-                    }
-                    cardEntry.current = event.currentTarget;
-                    setHistoryCard(entry);
-                    void restoreHistory(entry.sessionId, true, true);
-                  }}
-                >
-                  {["partial", "not_known"].includes(
-                    entry.summary?.status ?? "",
-                  ) ? (
-                    <>
-                      <ControlIcon icon={Eye} />
-                      查看本轮结果
-                    </>
-                  ) : entry.summary?.hasFeedback ? (
-                    <>
-                      <ControlIcon icon={ClipboardCheck} />
-                      查看批改报告
-                    </>
-                  ) : entry.summary?.status === "awaiting_answers" &&
-                    entry.state === "active" &&
-                    entry.summary?.sourceAvailable !== false &&
-                    !entry.summary?.readOnly &&
-                    entry.mode !== "drill" ? (
-                    <>
-                      <ControlIcon icon={Pencil} />
-                      继续作答
-                    </>
-                  ) : [
-                      "queued",
-                      "grading",
-                      "failed",
-                      "unknown",
-                      "cancelled",
-                    ].includes(entry.summary?.status ?? "") ? (
-                    <>
-                      <ControlIcon icon={ScanSearch} />
-                      查看批改状态
-                    </>
-                  ) : (
-                    <>
-                      <ControlIcon icon={FileText} />
-                      查看作答记录
-                    </>
-                  )}
-                </button>
-                {(entry.state === "active" ||
-                  ["failed", "conflict"].includes(
-                    archives.items.get(entry.sessionId)?.phase ?? "",
-                  )) && (
+                <div className="history-row-actions">
                   <button
+                    className="learning-history-open"
                     type="button"
                     disabled={locked}
-                    onClick={() => {
-                      const operation = archives.items.get(entry.sessionId);
+                    onClick={(event) => {
                       if (
-                        operation?.phase === "conflict" ||
-                        operation?.queue.hasPending ||
-                        confirmPracticeArchive(Boolean(entry.summary?.readOnly))
+                        entry.state !== "archived" &&
+                        onViewReport &&
+                        (entry.summary?.hasFeedback ||
+                          [
+                            "queued",
+                            "grading",
+                            "failed",
+                            "unknown",
+                            "cancelled",
+                            "partial",
+                            "not_known",
+                          ].includes(entry.summary?.status ?? ""))
                       ) {
-                        deleteHistoryRecord(entry);
+                        viewReport(entry.sessionId, session ?? undefined);
+                        return;
                       }
+                      cardEntry.current = event.currentTarget;
+                      setHistoryCard(entry);
+                      void restoreHistory(entry.sessionId, true, true);
                     }}
                   >
-                    <ControlIcon icon={Trash2} />
-                    {archives.items.has(entry.sessionId)
-                      ? "重试删除"
-                      : "删除记录"}
+                    {["partial", "not_known"].includes(
+                      entry.summary?.status ?? "",
+                    ) ? (
+                      <>
+                        <ControlIcon icon={Eye} />
+                        查看本轮结果
+                      </>
+                    ) : entry.summary?.hasFeedback ? (
+                      <>
+                        <ControlIcon icon={ClipboardCheck} />
+                        查看批改报告
+                      </>
+                    ) : entry.summary?.status === "awaiting_answers" &&
+                      entry.state === "active" &&
+                      entry.summary?.sourceAvailable !== false &&
+                      !entry.summary?.readOnly &&
+                      entry.mode !== "drill" ? (
+                      <>
+                        <ControlIcon icon={Pencil} />
+                        继续作答
+                      </>
+                    ) : [
+                        "queued",
+                        "grading",
+                        "failed",
+                        "unknown",
+                        "cancelled",
+                      ].includes(entry.summary?.status ?? "") ? (
+                      <>
+                        <ControlIcon icon={ScanSearch} />
+                        查看批改状态
+                      </>
+                    ) : (
+                      <>
+                        <ControlIcon icon={FileText} />
+                        查看作答记录
+                      </>
+                    )}
                   </button>
-                )}
+                  {(entry.state === "active" ||
+                    ["failed", "conflict"].includes(
+                      archives.items.get(entry.sessionId)?.phase ?? "",
+                    )) && (
+                    <details
+                      className="history-more"
+                      open={
+                        ["failed", "conflict"].includes(
+                          archives.items.get(entry.sessionId)?.phase ?? "",
+                        ) || undefined
+                      }
+                    >
+                      <DisclosureSummary>更多操作</DisclosureSummary>
+                      <button
+                        type="button"
+                        disabled={locked}
+                        onClick={() => {
+                          const operation = archives.items.get(entry.sessionId);
+                          if (
+                            operation?.phase === "conflict" ||
+                            operation?.queue.hasPending ||
+                            confirmPracticeArchive(
+                              Boolean(entry.summary?.readOnly),
+                            )
+                          ) {
+                            deleteHistoryRecord(entry);
+                          }
+                        }}
+                      >
+                        <ControlIcon icon={Trash2} />
+                        {archives.items.has(entry.sessionId)
+                          ? "重试删除"
+                          : "删除记录"}
+                      </button>
+                    </details>
+                  )}
+                </div>
                 {archives.items.get(entry.sessionId)?.message && (
                   <p role="alert">
                     {archives.items.get(entry.sessionId)?.message}
@@ -2329,7 +2368,9 @@ function BoundPrivateLearningPanel({
                     <p style={{ whiteSpace: "pre-wrap" }}>
                       <StudyText>{saved.text}</StudyText>
                     </p>
-                    {saved.grade ? (
+                    {saved.grade?.formatIssues?.length ? (
+                      <p>反馈格式异常，成绩待核对。原答已保留。</p>
+                    ) : saved.grade ? (
                       <>
                         <p className="learning-grade">
                           {
@@ -2403,68 +2444,72 @@ function BoundPrivateLearningPanel({
                 <p style={{ whiteSpace: "pre-wrap" }}>
                   <StudyText>{latestAnswer.text}</StudyText>
                 </p>
-                {latestAnswer.grade && (
-                  <div className="learning-grade-advance" ref={gradeAdvance}>
-                    <p className="learning-grade">
-                      评分：
-                      {
+                {latestAnswer.grade?.formatIssues?.length ? (
+                  <p>反馈格式异常，成绩待核对。原答已保留。</p>
+                ) : (
+                  latestAnswer.grade && (
+                    <div className="learning-grade-advance" ref={gradeAdvance}>
+                      <p className="learning-grade">
+                        评分：
                         {
-                          correct: "正确",
-                          partial: "部分正确",
-                          incorrect: "需要修正",
-                        }[latestAnswer.grade.verdict]
-                      }
-                      。<StudyText>{latestAnswer.grade.feedback}</StudyText>
-                    </p>
-                    {(() => {
-                      const index = session.source.questions.findIndex(
-                        (item) => item.questionId === questionId,
-                      );
-                      const following = session.source.questions[index + 1];
-                      if (following)
+                          {
+                            correct: "正确",
+                            partial: "部分正确",
+                            incorrect: "需要修正",
+                          }[latestAnswer.grade.verdict]
+                        }
+                        。<StudyText>{latestAnswer.grade.feedback}</StudyText>
+                      </p>
+                      {(() => {
+                        const index = session.source.questions.findIndex(
+                          (item) => item.questionId === questionId,
+                        );
+                        const following = session.source.questions[index + 1];
+                        if (following)
+                          return (
+                            <button
+                              type="button"
+                              className="practice-advance"
+                              disabled={locked}
+                              onClick={() => {
+                                if (!allowReplacement()) return;
+                                setQuestionId(following.questionId);
+                                setAnswer("");
+                                setNotice("");
+                              }}
+                            >
+                              <ControlIcon icon={ArrowRight} />
+                              下一题
+                            </button>
+                          );
+                        if (onViewReport)
+                          return (
+                            <button
+                              type="button"
+                              className="practice-advance"
+                              disabled={locked}
+                              onClick={() =>
+                                viewReport(session.sessionId, session)
+                              }
+                            >
+                              <ControlIcon icon={ClipboardCheck} />
+                              查看报告
+                            </button>
+                          );
                         return (
                           <button
                             type="button"
                             className="practice-advance"
                             disabled={locked}
-                            onClick={() => {
-                              if (!allowReplacement()) return;
-                              setQuestionId(following.questionId);
-                              setAnswer("");
-                              setNotice("");
-                            }}
+                            onClick={() => onSessionClose?.()}
                           >
-                            <ControlIcon icon={ArrowRight} />
-                            下一题
+                            <ControlIcon icon={SquareStop} />
+                            结束
                           </button>
                         );
-                      if (onViewReport)
-                        return (
-                          <button
-                            type="button"
-                            className="practice-advance"
-                            disabled={locked}
-                            onClick={() =>
-                              viewReport(session.sessionId, session)
-                            }
-                          >
-                            <ControlIcon icon={ClipboardCheck} />
-                            查看报告
-                          </button>
-                        );
-                      return (
-                        <button
-                          type="button"
-                          className="practice-advance"
-                          disabled={locked}
-                          onClick={() => onSessionClose?.()}
-                        >
-                          <ControlIcon icon={SquareStop} />
-                          结束
-                        </button>
-                      );
-                    })()}
-                  </div>
+                      })()}
+                    </div>
+                  )
                 )}
               </div>
             )

@@ -555,3 +555,89 @@
   background: var(--accent);
   border-color: var(--primary);
 }
+
+.recall-answer-page textarea {
+  field-sizing: content;
+  max-height: 65dvh;
+  scroll-margin-bottom: calc(var(--workbench-dock-space, 0px) + 24px);
+}
+@media (max-width: 768px) {
+  .recall-answer-page .recall-view-switch {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding-inline: 0;
+  }
+  .recall-answer-page .recall-view-switch button {
+    justify-content: center;
+    padding-inline: 4px;
+  }
+  .recall-answer-page .recall-question-number {
+    scroll-margin-top: 16px;
+  }
+  .recall-answer-page .recall-floating-actions,
+  .recall-answer-page:focus-within:has(textarea:focus) .recall-view-switch {
+    position: static;
+  }
+}
+
+#workbench-main .recall-answer-page .recall-view-switch[data-focus-mode] {
+  background: var(--atelier-paper, var(--background));
+  top: var(--studio-chrome, 0px);
+}
+.recall-answer-page .recall-focus-controls {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  grid-column: 1/-1;
+  align-items: center;
+  gap: 4px 8px;
+  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+}
+.recall-focus-save {
+  grid-column: 1/-1;
+  text-align: center;
+  font-size: 13px;
+  min-height: 24px;
+}
+.recall-focus-save[data-error] {
+  color: var(--destructive);
+}
+.recall-answer-page .recall-question-nav {
+  padding-block: 4px;
+  margin-bottom: 12px;
+}
+.recall-answer-page .recall-question-nav summary {
+  padding-block: 10px;
+  min-height: 44px;
+}
+@media (max-width: 768px) {
+  .recall-answer-page:has([data-focus-mode]) .recall-question-number {
+    scroll-margin-top: 148px;
+  }
+  .recall-answer-page .recall-view-switch {
+    gap: 4px;
+  }
+  .recall-answer-page .recall-focus-controls button {
+    white-space: nowrap;
+    font-size: 14px;
+  }
+  .recall-answer-page .recall-question-prompt {
+    margin-block: 4px;
+  }
+  .recall-answer-page .recall-question-source {
+    margin-block: 4px;
+  }
+}
+
+@media (max-width: 768px) and (max-height: 650px) {
+  .recall-answer-page .recall-question-prompt {
+    padding: 8px 12px;
+  }
+  .recall-answer-page .recall-question-text {
+    font-size: 16px;
+    line-height: 1.55;
+  }
+  .recall-answer-page textarea {
+    min-height: 108px;
+  }
+}

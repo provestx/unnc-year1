@@ -214,7 +214,17 @@ const measure = (selector, probe) =>
   );
 
 const pressed = await measure("#cancel", "pressed");
+const cancelSize = () =>
+  page
+    .locator("#cancel")
+    .evaluate((button) => [button.offsetWidth, button.offsetHeight]);
+const idleSize = await cancelSize();
 const pending = await measure("#cancel", "busy,text");
+assert.deepEqual(
+  await cancelSize(),
+  idleSize,
+  "pending must preserve button size",
+);
 await page.getByRole("status").filter({ hasText: "已取消处理" }).waitFor();
 const legacy = await measure("#legacy", "busy");
 const nav = await measure("#nav", "nav");

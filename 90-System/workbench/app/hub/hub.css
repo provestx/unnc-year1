@@ -206,7 +206,7 @@
   padding-top: 20px;
   border-top: 1px solid var(--border, #dde2ea);
   font-size: 13px;
-  color: var(--subtle, #828ea0);
+  color: var(--subtle, #536675);
 }
 
 @media (max-width: 640px) {
@@ -301,4 +301,19 @@
   .hub-link-item:is(:hover, :focus-visible)::after {
     transform: translate(3px, -3px);
   }
+}
+.hub-jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  color: inherit;
+  text-underline-offset: 0.25em;
+}
+.hub-jump:is(:hover, :focus-visible) {
+  color: #8a4728;
+  text-decoration: underline;
+}
+#hub-links-title {
+  scroll-margin-top: 2rem;
 }

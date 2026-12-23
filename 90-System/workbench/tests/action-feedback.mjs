@@ -48,7 +48,10 @@ test("action feedback primitives keep press, pending, and route progress togethe
     page,
     /previousSession\.csrfToken !== session\.csrfToken/,
   );
-  assert.match(source("../lib/action-feedback.ts"), /spinner\?: "overlay" \| "icon"/);
+  assert.match(
+    source("../lib/action-feedback.ts"),
+    /spinner\?: "overlay" \| "icon"/,
+  );
   assert.match(queue, /beginPending/);
   assert.match(queue, /actionPendingProps\(busy, \{ spinner: "icon" \}\)/);
   assert.match(queue, /刷新进度/);
@@ -58,7 +61,10 @@ test("action feedback primitives keep press, pending, and route progress togethe
     source("../app/intake/LegacyIntakeList.tsx"),
     /pendingLabel="正在读取…"/,
   );
-  assert.match(followup, /pendingLabel=\{loaded \? "正在更新…" : "正在读取…"\}/);
+  assert.match(
+    followup,
+    /pendingLabel=\{loaded \? "正在更新…" : "正在读取…"\}/,
+  );
   assert.match(review, /beginPending/);
   assert.match(review, /pendingKey/);
   assert.match(followup, /pendingControl/);
@@ -69,8 +75,14 @@ test("action feedback primitives keep press, pending, and route progress togethe
   const calendar = source("../app/account/TodayCalendar.tsx");
   assert.match(calendar, /reviewPendingKey/);
   assert.match(calendar, /schedulePendingId/);
-  assert.match(calendar, /startLaunch/);
-  assert.match(calendar, /!startLaunch &&/);
+  assert.match(
+    calendar,
+    /reviewPendingKey\s*===\s*reviewActionKey\(item.sessionId, item.answerId\)/,
+  );
+  assert.match(
+    calendar,
+    /className="calendar-start"[\s\S]*?actionPendingProps\(pending\)/,
+  );
   assert.doesNotMatch(calendar, /aria-busy=\{reviewBusy/);
   assert.doesNotMatch(calendar, /aria-busy=\{scheduleBusy/);
   assert.doesNotMatch(

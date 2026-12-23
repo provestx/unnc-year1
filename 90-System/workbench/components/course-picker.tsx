@@ -38,7 +38,7 @@ export function CoursePicker({
         element.open = false;
     };
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (!element.open || event.key !== "Escape") return;
+      if (event.isComposing || !element.open || event.key !== "Escape") return;
       element.open = false;
       element.querySelector("summary")?.focus();
     };
@@ -91,8 +91,11 @@ export function CoursePicker({
               className="course-card course-picker-card"
               aria-pressed={active}
               onClick={() => {
-                if ((active || onSelect(course.id)) && disclosure.current)
+                if ((active || onSelect(course.id)) && disclosure.current) {
                   disclosure.current.open = false;
+                  disclosure.current.querySelector("summary")?.focus();
+                  setQuery("");
+                }
               }}
             >
               <CourseSprig tone={tone} />

@@ -1,0 +1,41 @@
+#workbench-main .learning-question-picker {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+#workbench-main .learning-question-picker .learning-picker-status:empty {
+  display: none;
+}
+#workbench-main .learning-question-picker .learning-question-list label {
+  min-height: 44px;
+  padding-block: 10px;
+  cursor: pointer;
+  scroll-margin-block: 16px calc(var(--workbench-dock-space, 0px) + 16px);
+}
+@media (max-width: 768px) {
+  #workbench-main .learning-question-picker .learning-round-options {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #workbench-main .learning-question-picker .learning-round-options button {
+    padding-inline: 4px;
+    white-space: normal;
+    text-wrap: balance;
+    gap: 4px;
+  }
+  #workbench-main .learning-question-picker .learning-start-practice {
+    position: static;
+    scroll-margin-bottom: calc(var(--workbench-dock-space, 64px) + 16px);
+  }
+}
+#workbench-main .practice-source-summary {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#workbench-main .practice-source-summary summary {
+  min-height: 44px;
+  cursor: pointer;
+}
+#workbench-main .practice-preferred-source p {
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+}

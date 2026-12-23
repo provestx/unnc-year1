@@ -1,0 +1,169 @@
+import assert from "node:assert/strict";
+import { launchBrowser, localPage } from "./ui120-engine.mjs";
+import { startNativeFixture } from "./browser/native-fixture.mjs";
+
+const user = "agenda_ui";
+const fixture = await startNativeFixture({
+  usernames: [user, "owner_ui"],
+  ownerUsername: "owner_ui",
+  emptyAccounts: [user, "owner_ui"],
+  questionCount: 2,
+});
+let browser, page;
+try {
+  browser = await launchBrowser();
+  page = await localPage(browser, {
+    viewport: { width: 390, height: 844 },
+    reducedMotion: "reduce",
+  });
+  page.setDefaultTimeout(15000);
+  const button = (name) =>
+    page.getByRole("button", { name, exact: true }).first();
+  await fixture.login(page, user);
+  const errors = [];
+  page.on("pageerror", (err) => errors.push(err.message));
+  const contrast = async (selector) => {
+    const result = await page
+      .locator(selector)
+      .first()
+      .evaluate((el) => {
+        let parent = el;
+        while (
+          parent &&
+          getComputedStyle(parent).backgroundColor === "rgba(0, 0, 0, 0)"
+        )
+          parent = parent.parentElement;
+        const bg = getComputedStyle(parent).backgroundColor,
+          fg = getComputedStyle(el).color;
+        const luminance = (color) =>
+          color
+            .match(/[0-9.]+/g)
+            .slice(0, 3)
+            .reduce((v, x, i) => {
+              const c = Number(x) / 255;
+              return (
+                v +
+                [0.2126, 0.7152, 0.0722][i] *
+                  (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+              );
+            }, 0.05);
+        return [fg, bg, luminance(bg) / luminance(fg)];
+      });
+    console.log(selector, result);
+    assert.ok(result[2] >= 4.5);
+  };
+  await button("暂停引导").click();
+  const trigger = button("打开导航");
+  await trigger.focus();
+  await trigger.press("Enter");
+  const drawer = page.locator('[data-sidebar="sidebar"][data-mobile="true"]');
+  await drawer.waitFor();
+  assert.deepEqual(
+    (await drawer.locator(".nav-item").allTextContents())
+      .slice(0, 6)
+      .map((x) => x.trim()),
+    ["今天", "课程", "任务", "练习", "自习", "记录"],
+  );
+  for (const label of ["处理队列", "掌握情况", "精细追问", "状态与额度"])
+    await drawer.getByText(label, { exact: true }).first().waitFor();
+  await page.keyboard.press("Escape");
+  await drawer.waitFor({ state: "hidden" });
+  await page.waitForFunction(
+    () => document.activeElement?.getAttribute("aria-label") === "打开导航",
+  );
+  console.log("drawer order, secondary links, Escape and focus");
+  await page.locator(".calendar-summary-overview").first().waitFor();
+  assert.match(
+    await page.locator(".calendar-summary-overview").first().innerText(),
+    /截止.*复习/,
+  );
+  await page.goto(fixture.url + "/tasks");
+  await button("新增任务").click();
+  await page.getByLabel("任务名称", { exact: true }).fill("带教材");
+  await page
+    .locator(".deadline-shortcuts")
+    .getByText("今天", { exact: true })
+    .click();
+  await button("保存任务").click();
+  await page.getByText("带教材", { exact: true }).first().waitFor();
+  await button("看板").click();
+  await page.locator(".task-jumps button:enabled").first().click();
+  assert.equal(
+    await page.evaluate(() => document.activeElement.id),
+    "task-board-soon",
+  );
+  await contrast(".task-result-count");
+  const search = page.getByLabel("任务搜索", { exact: true });
+  if (!(await search.isVisible()))
+    await page.locator(".task-filter-disclosure").click();
+  await search.fill("NO_MATCH");
+  await page.waitForFunction(() =>
+    document
+      .querySelector(".task-result-count")
+      ?.textContent.includes("NO_MATCH"),
+  );
+  await page.locator(".task-filter-disclosure").click();
+  await button("清除筛选").click();
+  await page.locator(".task-jumps button:enabled").waitFor();
+  await button("日历").click();
+  const day = page.locator(".task-day-summary select");
+  const today = await day.inputValue();
+  assert.match(
+    await page.locator(".task-day-summary").innerText(),
+    /截止 1 项/,
+  );
+  await day.selectOption({ index: today.endsWith("01") ? 1 : 0 });
+  assert.match(
+    await page.locator(".task-day-summary").innerText(),
+    /截止 0 项/,
+  );
+  await day.selectOption(today);
+  await page
+    .locator(".task-agenda-day[data-selected=true]")
+    .getByText("带教材", { exact: true })
+    .waitFor();
+  console.log("task save, board focus, no match, clear, calendar date count");
+  await page.goto(fixture.url + "/sync");
+  await page.locator(".account-status-view").waitFor();
+  assert.match(await page.title(), /状态与额度/);
+  await page.goto(fixture.url + "/hub");
+  await contrast(".hub-footer");
+  assert.equal(await page.locator(".hub-card a").count(), 1);
+  await page.locator(".hub-jump").press("Enter");
+  await page.waitForFunction(
+    () => document.activeElement?.id === "hub-links-title",
+  );
+  await page.close();
+  page = await localPage(browser, {
+    viewport: { width: 390, height: 844 },
+    reducedMotion: "reduce",
+  });
+  page.on("pageerror", (err) => errors.push(err.message));
+  await fixture.login(page, "owner_ui");
+  await page.goto(fixture.url + "/admin");
+  await page
+    .locator('#admin-maintenance-host [aria-label="维护设置"]')
+    .waitFor();
+  assert.equal(
+    await page
+      .locator(".first-practice-heading,.first-practice-overlay")
+      .count(),
+    0,
+  );
+  assert.equal(
+    await page.getByRole("heading", { name: "网站管理", exact: true }).count(),
+    1,
+  );
+  console.log("owner maintenance first, no student guide");
+  assert.deepEqual(errors, []);
+  console.log("PASS");
+} catch (e) {
+  console.log(
+    page?.url(),
+    (await page?.locator("body").innerText())?.slice(0, 600),
+  );
+  throw e;
+} finally {
+  await browser?.close();
+  await fixture.close();
+}

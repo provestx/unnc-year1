@@ -275,7 +275,6 @@ export function AccountToday({
         >
           <div className="today-card-header">
             <h2>自习书签</h2>
-            <span className="today-card-note">接着上次的进度继续</span>
           </div>
           {continuation || (
             <div className="today-continuation">

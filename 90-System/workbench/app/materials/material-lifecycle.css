@@ -179,6 +179,7 @@
 }
 .material-lifecycle-panel .material-trash-pagination-buttons {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -197,7 +198,19 @@
     flex-direction: column;
     align-items: stretch;
   }
+  .material-trash-info {
+    flex: 0 1 auto;
+  }
   .material-trash-actions {
     justify-content: flex-start;
+  }
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .material-lifecycle-panel button,
+  .material-trash-actions [data-slot="button"] {
+    min-height: 44px;
+    max-width: 100%;
+    white-space: normal;
   }
 }

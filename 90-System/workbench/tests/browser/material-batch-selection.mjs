@@ -234,6 +234,14 @@ after(async () => {
   await new Promise((resolve) => server?.close(resolve));
   fs.rmSync(temp, { recursive: true, force: true });
 });
+async function expandBatch(page) {
+  const panel = page.locator("details.material-batch-management");
+  await panel.waitFor();
+  if (!(await panel.evaluate((element) => element.open))) {
+    await panel.locator("summary").click();
+  }
+  await page.getByLabel("全选当前页", { exact: true }).waitFor();
+}
 async function open(t, options = {}) {
   const rows =
     options.rows ??
@@ -272,6 +280,7 @@ async function open(t, options = {}) {
     fixture.cancelConfirm ? dialog.dismiss() : dialog.accept(),
   );
   await page.goto(`${origin}/?case=${key}`);
+  await expandBatch(page);
   await page.getByLabel("选择资料1", { exact: true }).waitFor();
   t.after(async () => {
     assert.deepEqual(errors, []);
@@ -327,12 +336,14 @@ test("current-page selection, indeterminate, page/filter/history/reload clear se
   );
   await f.selectAll();
   await f.page.reload();
+  await expandBatch(f.page);
   assert.equal(
     await f.page.getByRole("checkbox", { checked: true }).count(),
     0,
   );
   await f.page.goto(`${origin}/?unrelated=1`);
   await f.page.goBack();
+  await expandBatch(f.page);
   await f.page.getByLabel("选择资料1", { exact: true }).waitFor();
   assert.equal(
     await f.page.getByRole("checkbox", { checked: true }).count(),
@@ -367,6 +378,7 @@ test("bulk withdrawal processes only current page, preserves draft, counters and
     0,
   );
   await f.page.reload();
+  await expandBatch(f.page);
   await f.page.getByLabel("选择资料11", { exact: true }).waitFor();
   assert.equal(await f.page.getByRole("checkbox").count(), 3);
 });
@@ -511,7 +523,7 @@ test(
   "D1 browser: real per-item withdrawal/restore preserves original and saved evidence",
   { timeout: 120000 },
   async (t) => {
-    const runtime = await stage4Fixture(t, { origin });
+    const runtime = await stage4Fixture(t, { origin, emailLogin: true });
     const status = await runtime.upload(ALICE);
     const saved = await runtime.call(ALICE, "/intake/confirm", {
       method: "POST",

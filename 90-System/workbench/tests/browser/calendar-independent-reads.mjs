@@ -212,6 +212,7 @@ test("fresh review plan displays while calendar activity is delayed", async (t) 
     .getByRole("button", { name: "任务", exact: true })
     .click();
   await page
+    .getByRole("region", { name: "任务详情", exact: true })
     .getByRole("button", { name: /Independent synthetic task/ })
     .waitFor({ timeout: 10000 });
   releaseCalendar();

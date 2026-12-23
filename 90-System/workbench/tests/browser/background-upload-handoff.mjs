@@ -1,3 +1,4 @@
+import { pdfjsCmapsPlugin } from "../../build/pdfjs-cmaps-plugin.mjs";
 // Synthetic stored metadata and real React owner/list; no HTTP upload or model work.
 // BASELINE=1 reproduces handoff cards returning after server pagination/reload.
 import { before, after, test } from "node:test";
@@ -51,8 +52,22 @@ before(async () => {
     platform: "browser",
     jsx: "automatic",
     define: { "process.env.NODE_ENV": '"production"' },
-    plugins:
-      process.env.BASELINE === "1"
+    plugins: [
+      {
+        name: "pdfjs-cmaps",
+        setup(build) {
+          const plugin = pdfjsCmapsPlugin();
+          build.onResolve({ filter: /pdfjs-cmaps$/ }, () => ({
+            path: "pdfjs-cmaps",
+            namespace: "cmaps",
+          }));
+          build.onLoad({ filter: /.*/, namespace: "cmaps" }, () => ({
+            contents: plugin.load(plugin.resolveId("./pdfjs-cmaps")),
+          }));
+        },
+      },
+
+      ...(process.env.BASELINE === "1"
         ? [
             {
               name: "baseline-handoff",
@@ -79,7 +94,8 @@ before(async () => {
               },
             },
           ]
-        : [],
+        : []),
+    ],
   });
   server = http.createServer((req, res) => {
     const url = new URL(req.url, "http://fixture");
@@ -275,7 +291,7 @@ test("out-of-window local target remains reachable after server detail acknowled
   try {
     await page.goto(origin + "/?queue=1&other=1");
     const target = page.getByRole("button", {
-      name: "查看本次上传",
+      name: "查看处理进度",
       exact: true,
     });
     await target.click();

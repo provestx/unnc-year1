@@ -21,6 +21,13 @@ function collect(dir) {
 collect(root);
 const runtime = new Miniflare({
   host: "127.0.0.1",
+  // Optional local TLS for WebKit's secure session cookies.
+  ...(process.env.TEST_TLS_CERT && process.env.TEST_TLS_KEY
+    ? {
+        httpsCertPath: process.env.TEST_TLS_CERT,
+        httpsKeyPath: process.env.TEST_TLS_KEY,
+      }
+    : {}),
   port: Number(port),
   inspectorPort: 0,
   cf: false,

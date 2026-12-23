@@ -54,7 +54,7 @@ import {
 } from "../../lib/learning/question-sources";
 import { LearningProgressStatus } from "./LearningProgressStatus";
 import { PracticeSaveFeedback } from "./PracticeSaveFeedback";
-import { Badge } from "../../components/ui/badge";
+
 import {
   resolvePracticeTheme,
   type PracticeThemeInfo,
@@ -380,12 +380,22 @@ export function RecallAnswerPage(props: Props) {
             `recall-question-${session.sessionId}-${session.source.questions[next].questionId}`,
           )
         : document.getElementById(`recall-next-${session.sessionId}`);
-    target?.focus({ preventScroll: true });
-    if (target) {
-      const rect = target.getBoundingClientRect();
-      if (rect.top < 0 || rect.bottom > window.innerHeight)
-        target.scrollIntoView({ block: "start" });
-    }
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    // Route restoration schedules its own scroll to zero. Position the first
+    // unanswered question after that frame unless the learner has moved on.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        if (
+          document.activeElement !== target ||
+          propsRef.current.allowInitialFocus?.() === false ||
+          window.history.state?.workbenchScrollY > 0
+        )
+          return;
+        target.scrollIntoView({ block: "start", behavior: "instant" });
+      });
+    });
+    return () => cancelAnimationFrame(frame);
     // Mount is keyed by session ID. Saving must not move focus while typing.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -679,15 +689,6 @@ export function RecallAnswerPage(props: Props) {
             结束本次练习
           </button>
         </div>
-        <div className="recall-answer-header-title-row">
-          <Badge
-            variant={currentTheme.badgeVariant}
-            className={`recall-answer-theme-badge recall-answer-theme-${currentTheme.key}`}
-          >
-            {currentTheme.badge}
-          </Badge>
-          <h2 tabIndex={-1}>{currentTheme.answerTitle}</h2>
-        </div>
         <PracticeSaveFeedback
           progress={
             <>
@@ -732,7 +733,10 @@ export function RecallAnswerPage(props: Props) {
         <button
           type="button"
           aria-pressed={!focusMode}
-          onClick={() => setFocusMode(false)}
+          onClick={() => {
+            setFocusMode(false);
+            jumpToQuestion(focusedQuestion);
+          }}
         >
           <ControlIcon icon={List} />
           全景滚动
@@ -742,13 +746,14 @@ export function RecallAnswerPage(props: Props) {
           aria-pressed={focusMode}
           onClick={() => {
             setFocusMode(true);
+            requestAnimationFrame(() => jumpToQuestion(focusedQuestion));
           }}
         >
           <ControlIcon icon={LayoutGrid} />
           单题聚焦
         </button>
         {focusMode && (
-          <>
+          <div className="recall-focus-controls">
             <button
               type="button"
               disabled={
@@ -759,7 +764,7 @@ export function RecallAnswerPage(props: Props) {
                   (q) => q.questionId === focusedQuestion,
                 );
                 if (index > 0)
-                  setFocusedQuestion(
+                  jumpToQuestion(
                     session.source.questions[index - 1].questionId,
                   );
               }}
@@ -767,6 +772,12 @@ export function RecallAnswerPage(props: Props) {
               <ControlIcon icon={ArrowLeft} />
               上一题
             </button>
+            <span className="recall-focus-index">
+              {session.source.questions.findIndex(
+                (q) => q.questionId === focusedQuestion,
+              ) + 1}{" "}
+              / {session.source.questions.length}
+            </span>
             <button
               type="button"
               disabled={
@@ -777,7 +788,7 @@ export function RecallAnswerPage(props: Props) {
                   (q) => q.questionId === focusedQuestion,
                 );
                 if (index < session.source.questions.length - 1)
-                  setFocusedQuestion(
+                  jumpToQuestion(
                     session.source.questions[index + 1].questionId,
                   );
               }}
@@ -785,44 +796,54 @@ export function RecallAnswerPage(props: Props) {
               <ControlIcon icon={ArrowRight} />
               下一题
             </button>
-          </>
+            <span
+              className="recall-focus-save"
+              data-error={
+                saveFailed || props.conflict || props.pending || undefined
+              }
+            >
+              {props.operationStatus ?? saveStatus}
+            </span>
+          </div>
         )}
       </div>
       {!props.withdrawn && (
         <nav className="recall-question-nav" aria-label="本轮题号导航">
-          <h3>题号导航</h3>
-          <p>✓ 已写答案 · ? 不会 · ○ 未作答；选择后仍需保存确认。</p>
-          <div className="recall-question-links">
-            {session.source.questions.map((question, index) => {
-              const unknown = kinds[question.questionId] === "dont_know";
-              const filled =
-                !unknown && Boolean(drafts[question.questionId]?.trim());
-              return (
-                <button
-                  type="button"
-                  key={question.questionId}
-                  data-filled={filled || undefined}
-                  aria-label={`第 ${index + 1} 题，${unknown ? "不会" : filled ? "已填写" : "未填写"}`}
-                  onClick={() => jumpToQuestion(question.questionId)}
-                >
-                  <ControlIcon
-                    icon={unknown ? CircleHelp : filled ? Check : Circle}
-                  />
-                  <span>{index + 1}</span>
-                </button>
-              );
-            })}
-          </div>
-          <button
-            type="button"
-            disabled={!firstIncomplete}
-            onClick={() =>
-              firstIncomplete && jumpToQuestion(firstIncomplete.questionId)
-            }
-          >
-            <ControlIcon icon={Flag} />
-            跳到首道未完成题
-          </button>
+          <details open={!focusMode}>
+            <DisclosureSummary>题号导航</DisclosureSummary>
+            <p>✓ 已写答案 · ? 不会 · ○ 未作答；选择后仍需保存确认。</p>
+            <div className="recall-question-links">
+              {session.source.questions.map((question, index) => {
+                const unknown = kinds[question.questionId] === "dont_know";
+                const filled =
+                  !unknown && Boolean(drafts[question.questionId]?.trim());
+                return (
+                  <button
+                    type="button"
+                    key={question.questionId}
+                    data-filled={filled || undefined}
+                    aria-label={`第 ${index + 1} 题，${unknown ? "不会" : filled ? "已填写" : "未填写"}`}
+                    onClick={() => jumpToQuestion(question.questionId)}
+                  >
+                    <ControlIcon
+                      icon={unknown ? CircleHelp : filled ? Check : Circle}
+                    />
+                    <span>{index + 1}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              disabled={!firstIncomplete}
+              onClick={() =>
+                firstIncomplete && jumpToQuestion(firstIncomplete.questionId)
+              }
+            >
+              <ControlIcon icon={Flag} />
+              跳到首道未完成题
+            </button>
+          </details>
         </nav>
       )}
       {props.withdrawn && (
@@ -898,6 +919,7 @@ export function RecallAnswerPage(props: Props) {
           </div>
           <textarea
             data-guide-question={index}
+            onFocus={() => setFocusedQuestion(question.questionId)}
             id={`recall-${question.questionId}`}
             aria-label={`第 ${index + 1} 题作答`}
             value={
@@ -950,7 +972,7 @@ export function RecallAnswerPage(props: Props) {
             }}
           />
           {kinds[question.questionId] !== "dont_know" && (
-            <details open>
+            <details>
               <DisclosureSummary>预览文字和公式</DisclosureSummary>
               <AnswerPreview text={drafts[question.questionId] ?? ""} />
             </details>
@@ -1011,7 +1033,7 @@ export function RecallAnswerPage(props: Props) {
                 : "可以写答案，或明确选择不会。"}
             </span>
           </div>
-          <details className="recall-condition" open>
+          <details className="recall-condition">
             <DisclosureSummary>
               {conditions[question.questionId] === "hinted"
                 ? "已标记参考提示或资料"

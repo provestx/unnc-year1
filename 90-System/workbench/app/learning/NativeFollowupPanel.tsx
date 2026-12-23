@@ -139,7 +139,6 @@ export function NativeFollowupPanel(props: Props) {
         hidden={props.active === false}
       >
         <header className="followup-header">
-          <p className="atelier-kicker">精细追问</p>
           <h3>一次弄懂一个小问题</h3>
         </header>
         <div className="followup-actions">
@@ -1730,7 +1729,7 @@ function BoundFollowupPanel({
                 {backLabel}
               </button>
             )}
-            <p className="atelier-kicker">精细追问</p>
+
             <h3 ref={preparationHeading} tabIndex={-1}>
               一次弄懂一个小问题
             </h3>
@@ -2214,7 +2213,9 @@ function BoundFollowupPanel({
                     <StudyText>{answer.text}</StudyText>
                   )}
                 </p>
-                {answer.grade ? (
+                {answer.grade?.formatIssues?.length ? (
+                  <p>反馈格式异常，成绩待核对。原答已保留。</p>
+                ) : answer.grade ? (
                   <div>
                     <strong
                       className={`followup-verdict followup-verdict-${answer.grade.verdict}`}
@@ -2470,7 +2471,11 @@ function BoundFollowupPanel({
               className="followup-complete"
               ref={completeAction}
             >
-              <p>这一小问已通过。</p>
+              <p>
+                {latest?.grade?.formatIssues?.length
+                  ? "反馈格式异常，成绩待核对。"
+                  : "这一小问已通过。"}
+              </p>
               {next && !followupBasis && !invalidFollowupTarget ? (
                 <button
                   type="button"

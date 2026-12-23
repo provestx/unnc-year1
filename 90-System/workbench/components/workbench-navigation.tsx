@@ -1,8 +1,8 @@
 "use client";
 import {
-  CalendarDays,
+  Home,
   BookOpen,
-  CircleCheck,
+  Lightbulb,
   PenLine,
   ListTodo,
   History,
@@ -20,13 +20,13 @@ import {
 } from "./ui/sidebar";
 import { locationHref, locationDefaults } from "../lib/workbench-state.mjs";
 import type { RecallMode } from "../lib/workbench-types";
-const nav = [
-  { id: "today", label: "今天", icon: CalendarDays },
-  { id: "tasks", label: "任务中心", icon: ListTodo },
-  { id: "courses", label: "课程与资料", icon: BookOpen },
-  { id: "practice", label: "回忆练习", icon: CircleCheck },
-  { id: "study", label: "自习", icon: PenLine },
-  { id: "history", label: "练习记录", icon: History },
+export const primarySections = [
+  { id: "today", label: "今天", short: "今天", icon: Home },
+  { id: "courses", label: "课程与资料", short: "课程", icon: BookOpen },
+  { id: "tasks", label: "任务中心", short: "任务", icon: ListTodo },
+  { id: "practice", label: "回忆练习", short: "练习", icon: Lightbulb },
+  { id: "study", label: "自习", short: "自习", icon: PenLine },
+  { id: "history", label: "练习记录", short: "记录", icon: History },
 ];
 export function WorkbenchNavigation({
   view,
@@ -49,7 +49,7 @@ export function WorkbenchNavigation({
   };
   return (
     <>
-      {nav.map((n) => (
+      {primarySections.map((n) => (
         <SidebarMenuItem key={n.id}>
           {accountPreview && n.id === "practice" && !learningOpen ? (
             <SidebarMenuButton
@@ -59,7 +59,7 @@ export function WorkbenchNavigation({
               title="正在连接学习服务…"
             >
               <n.icon aria-hidden="true" />
-              <span>{n.label}</span>
+              <span title={n.label}>{n.short}</span>
               <small>权限待确认</small>
             </SidebarMenuButton>
           ) : (
@@ -99,7 +99,7 @@ export function WorkbenchNavigation({
                 }
               >
                 <n.icon aria-hidden="true" />
-                <span>{n.label}</span>
+                <span title={n.label}>{n.short}</span>
               </a>
             </SidebarMenuButton>
           )}
@@ -192,9 +192,11 @@ export function WorkbenchNavigation({
 }
 
 export function WorkbenchSettingsLink({
+  label = "我的状态与设置",
   active,
   onNavigate,
 }: {
+  label?: string;
   active: boolean;
   onNavigate: () => boolean;
 }) {
@@ -218,7 +220,7 @@ export function WorkbenchSettingsLink({
       }}
     >
       <Settings className="size-4" aria-hidden="true" />
-      <span>我的状态与设置</span>
+      <span>{label}</span>
     </a>
   );
 }

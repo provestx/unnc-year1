@@ -53,6 +53,7 @@ import {
   reportAnswer,
   cachedGradingReport,
   type GradingReportCache,
+  type GradingReport,
 } from "../../lib/learning/report";
 import {
   usableGuidedPrompt,
@@ -84,6 +85,25 @@ function formatTechnicalDetail(raw: string): string {
 }
 
 const verdict = { correct: "正确", partial: "部分正确", incorrect: "需要修正" };
+// Resolve the submitted attempt before withholding malformed results. Stripping
+// a grade earlier could make reportAnswer fall back to a previous success.
+export function displayOverview(report: GradingReport, operationId?: string) {
+  const overview = reportOverview(report, operationId);
+  const invalid = overview.rows.filter(
+    ({ answer }) => answer?.grade?.formatIssues?.length,
+  );
+  if (!invalid.length) return overview;
+  const invalidQuestions = new Set(
+    invalid.map(({ question }) => question.questionId),
+  );
+  return {
+    ...overview,
+    graded: overview.graded - invalid.length,
+    pending: overview.pending + invalid.length,
+    gaps: overview.gaps.filter((gap) => !invalidQuestions.has(gap.questionId)),
+  };
+}
+
 export function GradingAnswerFeedback({
   answer,
   gradingIncomplete = false,
@@ -97,7 +117,12 @@ export function GradingAnswerFeedback({
 }) {
   const dontKnow = answer?.kind === "dont_know";
   const unanswered = !dontKnow && !answer?.text.trim();
-  const grade = dontKnow || unanswered ? null : answer?.grade;
+  const issues = answer?.grade?.formatIssues;
+  const malformed = Boolean(failureRaw?.formatRaw || issues?.length);
+  const grade =
+    dontKnow || unanswered || malformed || gradingIncomplete
+      ? null
+      : answer?.grade;
   return (
     <>
       <section className="report-section report-answer">
@@ -142,19 +167,38 @@ export function GradingAnswerFeedback({
               ? "已记录为暂时不会。可以查看资料后再试。"
               : unanswered
                 ? "未作答，本题没有提交批改。"
-                : gradingIncomplete
-                  ? "该题批改未完成，原答案已保留。"
-                  : "尚无有效批改反馈。"}
+                : malformed
+                  ? "反馈格式异常，成绩待核对。"
+                  : gradingIncomplete
+                    ? "该题批改未完成，原答案已保留。"
+                    : "尚无有效批改反馈。"}
           </p>
         )}
       </section>
-      {failureRaw?.formatRaw || grade?.formatIssues?.length ? (
+      {malformed ? (
         <section className="report-section report-raw-format">
           <h4>返回格式异常</h4>
           <div>
             <p>
-              本次 AI
-              返回的结构未能自动解析，不作为已确认成绩。你的原回答已完整保留，可稍后重试批改。
+              {issues?.length
+                ? "无法核对的反馈字段：" +
+                  Array.from(
+                    new Set(
+                      issues.map(
+                        ({ field }) =>
+                          ({
+                            keyPoints: "答案要点",
+                            missingPoints: "遗漏要点",
+                            allPoints: "完整要点",
+                            report: "批改报告",
+                            other: "其他反馈",
+                          })[field],
+                      ),
+                    ),
+                  ).join("、") +
+                  "。"
+                : "本次返回的内容无法解析。"}
+              结果待确认，原回答已保留。
             </p>
             <details className="report-tech-details">
               <DisclosureSummary>查看技术详情</DisclosureSummary>
@@ -164,7 +208,7 @@ export function GradingAnswerFeedback({
                   {failureRaw.formatTruncated && <p>内容过长，已截断显示。</p>}
                 </>
               )}
-              {grade?.formatIssues?.map((issue, index) => (
+              {issues?.map((issue, index) => (
                 <div key={index}>
                   <p>{issue.field}</p>
                   <pre>{formatTechnicalDetail(issue.raw)}</pre>
@@ -601,7 +645,26 @@ export function GradingReportPage({
     followupAvailable,
     followupRetry,
   ]);
-  const progress = reportProgress(report, operationId, state === "ready");
+  const overview = report && displayOverview(report, operationId);
+  const reported = reportProgress(report, operationId, state === "ready");
+  const progress =
+    (reported.phase === "complete" || reported.phase === "partial") &&
+    overview?.rows.some(({ answer }) => answer?.grade?.formatIssues?.length)
+      ? {
+          ...reported,
+          phase: "partial",
+          title: "部分反馈格式异常",
+          detail: "异常题目保留原答，暂不计入已批改题数。请展开题目核对详情。",
+        }
+      : reported;
+  const currentAnswersGraded = Boolean(
+    report?.questions.length &&
+    report.questions.every(
+      (q) =>
+        q.answers.at(-1)?.grade &&
+        !q.answers.at(-1)?.grade?.formatIssues?.length,
+    ),
+  );
   useFirstPracticeEvidence(accountId, "report", {
     sessionId,
     materialId: report?.materialVersionId ?? "",
@@ -618,23 +681,21 @@ export function GradingReportPage({
         return !latest || latest.kind === "dont_know" || !latest.text.trim();
       }),
     ),
-    latestGraded: Boolean(
-      report?.questions.length &&
-      report.questions.every((q) => q.answers.at(-1)?.grade),
-    ),
+    latestGraded: currentAnswersGraded,
   });
   const processing =
     report?.jobState &&
     ["queued", "running", "validated"].includes(report.jobState);
-  const overview = report && reportOverview(report, operationId);
+
   const failedFor = (answer: Answer | undefined) =>
     Boolean(
-      answer &&
-      report?.failures?.some(
-        (item) =>
-          item.answerId === answer.answerId &&
-          item.questionId === answer.questionId,
-      ),
+      answer?.grade?.formatIssues?.length ||
+      (answer &&
+        report?.failures?.some(
+          (item) =>
+            item.answerId === answer.answerId &&
+            item.questionId === answer.questionId,
+        )),
     );
   const responseCounts = overview && {
     dontKnow: overview.rows.filter(({ answer }) => answer?.kind === "dont_know")
@@ -666,6 +727,7 @@ export function GradingReportPage({
       !processing &&
       (!operationId || report.jobOperationId === operationId) &&
       answer?.grade &&
+      !failedFor(answer) &&
       answer.grade.verdict !== "correct" &&
       usableGuidedPrompt(answer.grade.nextPrompt, question.prompt) &&
       followupRead?.revision === report.revision &&
@@ -679,16 +741,13 @@ export function GradingReportPage({
   const followup = overview?.rows.find(({ question, answer }) =>
     canStartFollowup(question, answer),
   );
-  const currentAnswersGraded = Boolean(
-    report?.questions.length &&
-    report.questions.every((q) => q.answers.at(-1)?.grade),
-  );
   const guidedNeedsCorrection = Boolean(
     report?.mode === "drill" &&
     report.jobState === "complete" &&
     report.jobDelivery === "returned" &&
     (!operationId || report.jobOperationId === operationId) &&
     report.questions.length === 1 &&
+    !failedFor(report.questions[0].answers.at(-1)) &&
     report.questions[0].answers.at(-1)?.grade &&
     report.questions[0].answers.at(-1)?.grade?.verdict !== "correct",
   );
@@ -1148,17 +1207,19 @@ export function GradingReportPage({
                     ? undefined
                     : answerId,
                 );
+                const confirmedCorrect =
+                  !failedFor(answer) && answer?.grade?.verdict === "correct";
                 const guidedPassed =
                   report.mode === "drill" &&
                   report.jobState === "complete" &&
                   report.jobDelivery === "returned" &&
                   question.answers.at(-1)?.answerId === answer?.answerId &&
-                  answer?.grade?.verdict === "correct";
+                  confirmedCorrect;
                 if (
                   needsReviewOnly &&
-                  answer?.grade?.verdict === "correct" &&
+                  confirmedCorrect &&
                   (guidedPassed ||
-                    answer.grade.report?.missingPoints?.length === 0) &&
+                    answer.grade?.report?.missingPoints?.length === 0) &&
                   answer.answerId !== answerId
                 )
                   return null;
@@ -1284,15 +1345,17 @@ export function GradingReportPage({
                     <details
                       className="report-feedback-details"
                       open={
-                        answer?.grade?.verdict !== "correct" ||
-                        answer.grade.report?.missingPoints?.length !== 0
+                        !confirmedCorrect ||
+                        answer.grade?.report?.missingPoints?.length !== 0
                       }
                     >
                       <DisclosureSummary>
-                        {answer?.grade?.verdict === "correct" &&
-                        answer.grade.report?.missingPoints?.length === 0
-                          ? "本次答对 · 展开作答与解析"
-                          : "作答与反馈"}
+                        {failedFor(answer)
+                          ? "结果待确认 · 查看原答与详情"
+                          : confirmedCorrect &&
+                              answer.grade?.report?.missingPoints?.length === 0
+                            ? "本次答对 · 展开作答与解析"
+                            : "作答与反馈"}
                       </DisclosureSummary>
                       <GradingAnswerFeedback
                         answer={answer}
@@ -1322,6 +1385,7 @@ export function GradingReportPage({
                             针对这题精细追问
                           </button>
                         ) : report.mode === "recall" &&
+                          !failedFor(answer) &&
                           answer.grade &&
                           answer.grade.verdict !== "correct" &&
                           !usableGuidedPrompt(
@@ -1347,6 +1411,7 @@ export function GradingReportPage({
                           sessionId={report.sessionId}
                           materialVersionId={report.materialVersionId ?? ""}
                           answer={answer}
+                          unconfirmed={failedFor(answer)}
                           csrfToken={csrfToken}
                           accountId={accountId}
                           tasks={tasks}

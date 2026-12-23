@@ -93,7 +93,10 @@
   justify-items: center;
   align-items: center;
 }
-.action-control[data-action-pending="true"] .action-control-face {
+/* Reserve spinner room before the request. Keep idle text centered. */
+.action-control:not(:has(svg)) .action-control-sizer,
+.action-control[data-action-pending="true"]:not(:has(svg))
+  .action-control-label {
   padding-inline-end: 1.15em;
 }
 .action-control-face > * {

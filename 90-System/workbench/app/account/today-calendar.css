@@ -640,7 +640,7 @@
 }
 .undated-dock-toggle-icon {
   font-size: 11px;
-  color: #64748b;
+  color: #536675;
 }
 .dock-cap-banner {
   padding: 8px 12px;
@@ -709,7 +709,7 @@
   padding: 1px 5px;
   border-radius: 4px;
   background: #f1f5f9;
-  color: #64748b;
+  color: #536675;
   font-size: 11px;
 }
 .dock-stagnant-badge {
@@ -729,7 +729,7 @@
 }
 .dock-schedule-label {
   font-size: 11px;
-  color: #64748b;
+  color: #536675;
 }
 .dock-pill {
   padding: 3px 8px;

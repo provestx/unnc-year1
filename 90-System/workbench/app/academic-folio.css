@@ -1,5 +1,6 @@
 /* Ink, paper and marginalia. Scope to the authenticated shell, not portalled editors. */
 .paper-workbench.academic-folio {
+  --workbench-dock-space: 0px;
   --atelier-paper: #faf8f1;
   --atelier-ink: #152f47;
   --atelier-rail: #faf8f1;
@@ -37,7 +38,7 @@
 }
 .academic-folio .workbench-brand-name {
   font:
-    700 24px Georgia,
+    700 19px Georgia,
     "Liberation Serif",
     serif;
   color: var(--atelier-ink);
@@ -488,6 +489,9 @@
   }
 }
 @media (max-width: 768px) {
+  .paper-workbench.academic-folio {
+    --workbench-dock-space: calc(64px + env(safe-area-inset-bottom));
+  }
   .paper-workbench.academic-folio .studio-topbar {
     display: block !important;
     position: fixed;
@@ -524,11 +528,11 @@
   }
   .academic-folio .workbench-mobile-bar .workbench-mobile-title {
     font:
-      700 20px Georgia,
+      700 19px Georgia,
       serif;
   }
   #workbench-main {
-    padding-bottom: calc(96px + env(safe-area-inset-bottom));
+    padding-bottom: calc(var(--workbench-dock-space) + 32px);
   }
   #workbench-main .folio-mast {
     min-height: 52px;
@@ -565,7 +569,7 @@
     font-size: 16px;
   }
   #workbench-main .recall-floating-actions {
-    bottom: calc(64px + env(safe-area-inset-bottom));
+    bottom: var(--workbench-dock-space);
   }
   .study-room {
     flex-direction: column;
@@ -589,7 +593,7 @@
     width: 100%;
   }
   html:has(.academic-folio) {
-    scroll-padding-bottom: 100px;
+    scroll-padding-bottom: calc(100px + env(safe-area-inset-bottom));
   }
 }
 .academic-folio .studio-nav-links {
@@ -597,7 +601,9 @@
   border-radius: 0;
   background: none;
 }
-#workbench-main .first-use-guide:not(.first-practice-focus) {
+/* The spotlight is positioned from the target rect. Toggling it must not
+   move the target by changing guide padding, grid or instruction height. */
+#workbench-main .first-use-guide {
   background: none;
   box-shadow: none;
   border: 0;
@@ -617,10 +623,14 @@
   border: 0;
   padding: 0 6px;
 }
+#workbench-main .first-use-guide.first-practice-focus {
+  background: var(--atelier-paper);
+  border-left-color: var(--rubric);
+}
 #workbench-main
   .first-use-guide:not(.first-practice-focus)
   .first-practice-instruction {
-  display: none;
+  visibility: hidden;
 }
 #workbench-main .first-practice-progress {
   margin: 3px 0 7px;
@@ -700,18 +710,16 @@
     padding-left: 9%;
     border-left: 1px solid var(--atelier-rule);
   }
-  #workbench-main .first-practice-guide:not(.first-practice-focus) {
+  #workbench-main .first-practice-guide {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     column-gap: 24px;
   }
-  #workbench-main .first-practice-guide:not(.first-practice-focus) > * {
+  #workbench-main .first-practice-guide > * {
     grid-column: 1;
   }
-  #workbench-main
-    .first-practice-guide:not(.first-practice-focus)
-    > .first-practice-actions {
+  #workbench-main .first-practice-guide > .first-practice-actions {
     grid-area: 1/2/5/3;
   }
   #workbench-main .course-browser:not(.has-selection) {
@@ -725,8 +733,14 @@
   }
   #workbench-main .course-browser:not(.has-selection) .course-toolbar-row {
     margin-top: 24px;
-    flex-wrap: wrap;
-    justify-content: flex-start;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  }
+  #workbench-main
+    .course-browser:not(.has-selection)
+    .course-toolbar-row
+    button {
+    width: 100%;
+    white-space: normal;
   }
   #workbench-main .course-layout {
     border-left: 1px solid var(--atelier-rule);
@@ -750,13 +764,6 @@
   }
 }
 @media (max-width: 768px) {
-  #workbench-main
-    :is(
-      .learning-start-practice,
-      .practice-upload-card .intake-upload-ready > .intake-actions
-    ) {
-    bottom: calc(64px + env(safe-area-inset-bottom));
-  }
   #workbench-main .today-calendar .calendar-heading {
     gap: 6px;
   }
@@ -805,9 +812,10 @@
 #workbench-main .course-browser:not(.has-selection):has(.course-layout:empty) {
   grid-template-columns: 1fr;
 }
-#workbench-main .course-browser:not(.has-selection) .course-toolbar-row {
-  display: flex;
-  flex-wrap: wrap;
+@media (min-width: 981px) {
+  #workbench-main .course-browser:not(.has-selection) .course-toolbar-row {
+    display: grid;
+  }
 }
 #workbench-main
   :is(
@@ -870,7 +878,7 @@
   }
   #workbench-main .course-browser:not(.has-selection) .course-toolbar-row {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
   }
   #workbench-main .course-toolbar-row button {
     white-space: normal;
@@ -1330,5 +1338,54 @@
     button:not(.action-control)
     svg {
     display: none;
+  }
+}
+
+/* Shared navigation and keyboard targets stay visible in both shell layouts. */
+.academic-folio .studio-nav-links .studio-nav-tab:focus-visible,
+.academic-folio .studio-icon-btn:focus-visible,
+.academic-folio .focus-clock button:focus-visible {
+  outline: 2px solid var(--atelier-ink);
+  outline-offset: -3px;
+}
+.academic-folio :is(.focus-clock time, .focus-return) {
+  font-variant-numeric: tabular-nums;
+}
+.academic-folio .focus-clock button {
+  min-inline-size: 6em;
+}
+@media (max-width: 768px) {
+  .academic-folio
+    :is(.workbench-nav-toggle, .focus-clock button, .focus-return) {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+  .academic-folio .studio-nav-links .studio-nav-tab {
+    min-inline-size: 0;
+  }
+  .academic-folio
+    :is(
+      input:not([type]),
+      input[type="search"],
+      input[type="text"],
+      textarea,
+      select
+    ) {
+    font-size: 16px;
+    max-inline-size: 100%;
+    scroll-margin-block: 12px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(
+    [data-slot="dialog-content"],
+    [data-slot="dialog-overlay"],
+    [data-slot="alert-dialog-content"],
+    [data-slot="alert-dialog-overlay"],
+    [data-slot="sheet-content"],
+    [data-slot="sheet-overlay"]
+  ) {
+    animation: none !important;
+    transition: none !important;
   }
 }

@@ -68,3 +68,72 @@
   outline: 2px solid var(--primary);
   outline-offset: 4px;
 }
+
+@media (max-width: 768px), (pointer: coarse) {
+  .material-selection-bar button {
+    min-height: 44px;
+    max-width: 100%;
+    white-space: normal;
+  }
+}
+
+#owned-material-library .material-directory-filters > summary {
+  min-height: 44px;
+  padding: 10px 0;
+  cursor: pointer;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+
+@media (max-width: 640px) {
+  #owned-material-library .material-library-heading {
+    margin-bottom: 4px;
+  }
+  #owned-material-library
+    :is(.material-directory-filters, .material-batch-management) {
+    margin: 0;
+  }
+  #owned-material-library
+    :is(.material-directory-filters, .material-batch-management):not([open]) {
+    display: inline-block;
+    margin-inline-end: 12px;
+    vertical-align: top;
+    border: 0;
+  }
+  #workbench-main #owned-material-library .material-library-list {
+    margin-top: 0;
+    border-top: 1px solid var(--border);
+  }
+  #workbench-main #owned-material-library .material-batch-row {
+    padding: 6px 0;
+    border-top: 0;
+  }
+  #workbench-main
+    #owned-material-library
+    .material-directory-row-actions
+    > button:first-child {
+    min-height: 52px;
+    padding: 4px 0;
+    gap: 8px;
+  }
+  #owned-material-library
+    .material-directory-row-actions
+    > button:first-child
+    > svg {
+    display: none;
+  }
+  #owned-material-library .material-file-symbol {
+    flex-basis: 44px;
+    white-space: nowrap;
+  }
+  #workbench-main
+    #owned-material-library
+    .material-directory-row-actions
+    > .material-direct-practice {
+    margin: 0;
+    width: 100%;
+    justify-content: center;
+    white-space: normal;
+    height: auto;
+  }
+}

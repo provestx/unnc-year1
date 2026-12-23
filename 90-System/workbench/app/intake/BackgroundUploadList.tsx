@@ -47,7 +47,9 @@ export function BackgroundUploadList({
               <strong>{entry.filename}</strong>
               <p role="status">
                 {entry.phase === "accepted"
-                  ? "文件已上传，可查看处理进度。"
+                  ? entry.originalOnly && /\.pdf$/i.test(entry.filename)
+                    ? "原件已上传，扫描页可能无法识别。请在处理队列核对。"
+                    : entry.message
                   : entry.message}
               </p>
             </div>
@@ -93,9 +95,7 @@ export function BackgroundUploadList({
                           background.retry(entry.localId, file);
                           setFileError("");
                         } catch {
-                          setFileError(
-                            "请选择与之前内容一致的原文件。",
-                          );
+                          setFileError("请选择与之前内容一致的原文件。");
                         }
                         event.target.value = "";
                       }}

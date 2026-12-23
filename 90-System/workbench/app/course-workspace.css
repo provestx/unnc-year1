@@ -568,3 +568,108 @@
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
+
+/* Course switching remains one step away. Secondary tools expand inline. */
+.course-browser:not(.has-selection) .course-actions {
+  display: contents;
+}
+#workbench-main .course-browser.has-selection .course-browser-toolbar {
+  gap: 6px 12px;
+  margin-bottom: 6px;
+}
+#workbench-main .course-browser-toolbar .selected-course-title {
+  display: flex;
+  flex: 1 1 240px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  font-size: clamp(21px, 2.4vw, 30px);
+  line-height: 1.3;
+}
+#workbench-main .course-browser-toolbar .selected-course-title span {
+  min-width: 0;
+}
+.course-browser.has-selection .course-actions,
+.course-browser.has-selection .course-picker-disclosure {
+  min-width: 0;
+  max-width: 100%;
+}
+.course-browser.has-selection .course-actions > summary {
+  min-height: 44px;
+  cursor: pointer;
+  color: var(--primary);
+  font-size: 14px;
+}
+#workbench-main
+  .course-browser.has-selection
+  :is(.course-actions, .course-picker-disclosure)[open] {
+  flex: 1 1 100%;
+}
+.course-browser.has-selection .course-actions[open] > .course-toolbar-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  margin: 6px 0;
+}
+.course-browser.has-selection .course-toolbar-row button {
+  width: 100%;
+  max-width: 100%;
+}
+#workbench-main .course-browser .course-dossier-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+}
+#workbench-main .course-browser .course-dossier-hero {
+  margin-bottom: 8px;
+}
+#workbench-main
+  .course-browser
+  :is(
+    .course-dossier-top,
+    .course-dossier-badges,
+    .course-dossier-code,
+    .course-picker-code,
+    .course-folio-body
+  ) {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#workbench-main .course-picker-card .course-picker-card-title {
+  display: block;
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* The mobile viewport may stay at 390px while CSS zoom halves the toolbar. */
+.course-browser:not(.has-selection) .course-browser-toolbar {
+  container-type: inline-size;
+}
+#workbench-main .course-toolbar-row > .course-create-disclosure > button {
+  width: 100%;
+}
+@container (width < 16rem) {
+  #workbench-main
+    .course-browser:not(.has-selection)
+    .course-actions
+    .course-toolbar-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+#workbench-main .course-browser.has-selection .course-browser-toolbar {
+  margin-bottom: 0;
+}
+#workbench-main .course-browser .course-dossier-inner {
+  padding: 0;
+}
+#workbench-main .course-browser.has-selection .files-panel {
+  margin-top: 0;
+}
+#workbench-main .course-browser .course-dossier-top {
+  margin-bottom: 8px;
+}
