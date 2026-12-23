@@ -386,7 +386,7 @@ function BoundPrivateLearningPanel({
   const startControl = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     if (
-      !initial ||
+      !initial?.setId ||
       suspended ||
       presentation !== "practice" ||
       practiceSessionId
@@ -2038,13 +2038,6 @@ function BoundPrivateLearningPanel({
         {!historyOnly && <DisclosureSummary>最近保存的作答</DisclosureSummary>}
         <div className="learning-history-toolbar">
           <div>
-            {!historyOnly && (
-              <h4>
-                {presentation === "practice"
-                  ? "最近保存的作答"
-                  : "已保存的作答"}
-              </h4>
-            )}
             <p className="learning-history-note">按最近更新排序</p>
           </div>
           <div className="learning-history-controls">

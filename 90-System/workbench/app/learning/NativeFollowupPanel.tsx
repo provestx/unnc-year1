@@ -2472,7 +2472,11 @@ function BoundFollowupPanel({
               className="followup-complete"
               ref={completeAction}
             >
-              <p>这一小问已通过。</p>
+              <p>
+                {latest?.grade?.formatIssues?.length
+                  ? "反馈格式异常，成绩待核对。"
+                  : "这一小问已通过。"}
+              </p>
               {next && !followupBasis && !invalidFollowupTarget ? (
                 <button
                   type="button"
