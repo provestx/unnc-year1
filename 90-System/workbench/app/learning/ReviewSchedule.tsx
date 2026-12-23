@@ -75,6 +75,7 @@ export function ReviewSchedule({
   sessionId,
   materialVersionId,
   answer,
+  unconfirmed = Boolean(answer.grade?.formatIssues?.length),
   csrfToken,
   tasks = [],
   onTasks,
@@ -86,6 +87,7 @@ export function ReviewSchedule({
   sessionId: string;
   materialVersionId: string;
   answer: Answer;
+  unconfirmed?: boolean;
   csrfToken: string;
   accountId: string;
   tasks?: Task[];
@@ -261,7 +263,11 @@ export function ReviewSchedule({
           </p>
         )}
       {arrangeError && <p role="alert">{arrangeError}</p>}
-      {state === "loading" ? (
+      {unconfirmed ? (
+        <p>
+          结果待确认，暂不根据本次反馈建议复习日期。已有安排可在任务中心核对。
+        </p>
+      ) : state === "loading" ? (
         <p role="status">正在读取复习建议…</p>
       ) : state === "failed" ? (
         <p role="alert">

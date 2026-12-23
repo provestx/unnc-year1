@@ -35,3 +35,7 @@
   min-height: 44px;
   cursor: pointer;
 }
+#workbench-main .practice-preferred-source p {
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+}

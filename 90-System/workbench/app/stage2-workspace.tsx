@@ -674,7 +674,8 @@ function WorkspaceSession({
     )
       setActionMaterial(null);
   }
-  const [recycleOpen, setRecycleOpen] = useState(true);
+  const [trashCount, setTrashCount] = useState("读取中");
+  const recyclePanel = useRef<HTMLDetailsElement>(null);
   const [selectedMaterial, setSelectedMaterial] =
     useState<OwnedMaterial | null>(null);
   // A changed practice target must not paint controls for the old material.
@@ -698,7 +699,7 @@ function WorkspaceSession({
     void Promise.resolve().then(() => {
       if (!current) return;
       setActionMaterial(null);
-      setRecycleOpen(false);
+      if (recyclePanel.current) recyclePanel.current.open = false;
     });
     return () => {
       current = false;
@@ -1585,33 +1586,15 @@ function WorkspaceSession({
             practiceMode === "drill" ? "精细追问首页" : "回忆练习首页"
           }
         >
-          {practiceMode === "drill" ? (
-            <>
-              <p className="atelier-kicker">精细追问</p>
-              <h2>开始精细追问</h2>
-              <p>
-                先选课程，再选有题的课件。选好课程后只推荐有题的课件，不会自动勾选。
-              </p>
-            </>
-          ) : pentry === "review" || Boolean(reviewStartBasis) ? (
-            <>
-              <p className="atelier-kicker">复测模块 · 间隔复习</p>
-              <h2>开始到期复测</h2>
-              <p>
-                针对此前作答与间隔复习安排的复测练习。完成批改后将刷新艾宾浩斯记忆周期与课件掌握度。
-              </p>
-            </>
-          ) : pentry === "initial" ? (
-            <>
-              <p className="atelier-kicker">初次练习 · 课件检测</p>
-              <h2>开始初次练习</h2>
-              <p>
-                本课件的首次学习检测。作答结果将建立初始掌握度基线，并自动加入后续间隔复习计划。
-              </p>
-            </>
-          ) : (
-            <h2>开始回忆练习</h2>
-          )}
+          <p className="practice-mode-guide">
+            {practiceMode === "drill"
+              ? "精细追问一次练一个难点，可根据反馈补答。想一次练多题，可选回忆练习。"
+              : pentry === "review" || reviewStartBasis
+                ? "按复习安排重做先前的题目，批改后更新掌握进度。"
+                : pentry === "initial"
+                  ? "首次检测会建立课件的掌握度基线，供后续复习参考。"
+                  : "回忆练习可一次选多题，精细追问则围绕一个难点逐步补答。"}
+          </p>
           {practiceCoursePicker}
           {practiceMode === "drill" &&
             !libraryReadConfirmed &&
@@ -1820,6 +1803,10 @@ function WorkspaceSession({
           </div>
           {preferredMaterial && onPractice && !previewVersion && (
             <div className="practice-preferred-source">
+              <p>
+                最近可用资料：
+                {preferredMaterial.displayName ?? preferredMaterial.filename}
+              </p>
               <Button
                 data-preferred-practice-source={
                   preferredMaterial.materialVersionId
@@ -1833,8 +1820,7 @@ function WorkspaceSession({
                 }
               >
                 <ControlIcon icon={BookOpen} />
-                用最近可用资料开始：
-                {preferredMaterial.displayName ?? preferredMaterial.filename}
+                开始练习
               </Button>
             </div>
           )}
@@ -2142,6 +2128,11 @@ function WorkspaceSession({
                   )}
                 {preferredMaterial && onPractice && !previewVersion && (
                   <div className="practice-preferred-source">
+                    <p>
+                      最近可用资料：
+                      {preferredMaterial.displayName ??
+                        preferredMaterial.filename}
+                    </p>
                     <Button
                       data-preferred-practice-source={
                         preferredMaterial.materialVersionId
@@ -2155,9 +2146,7 @@ function WorkspaceSession({
                       }
                     >
                       <ControlIcon icon={BookOpen} />
-                      用最近可用资料开始：
-                      {preferredMaterial.displayName ??
-                        preferredMaterial.filename}
+                      开始练习
                     </Button>
                   </div>
                 )}
@@ -2635,31 +2624,26 @@ function WorkspaceSession({
               </div>
             </nav>
             {directoryPresentation && directoryLifecycleMounted && (
-              <details
-                className="material-legacy-entry"
-                open
-                onToggle={(event) => {
-                  if (event.currentTarget.open) setRecycleOpen(true);
-                }}
-              >
-                <DisclosureSummary>资料回收站</DisclosureSummary>
-                {recycleOpen && (
-                  <MaterialLifecyclePanel
-                    principal={principal}
-                    csrfToken={csrfToken}
-                    externallyLocked={batchLocked}
-                    active={presentation === "courses"}
-                    onBusyChange={setTrashLocked}
-                    onProtectionChange={protectMaterials}
-                    onReconciled={reconcileLifecycle}
-                    getWithdrawWarning={getWithdrawWarning}
-                    onBeforeWithdraw={async () => true}
-                    onChange={() => {
-                      setLibraryRevision((value) => value + 1);
-                      onChanged();
-                    }}
-                  />
-                )}
+              <details ref={recyclePanel} className="material-legacy-entry">
+                <DisclosureSummary>
+                  资料回收站（{trashCount}）
+                </DisclosureSummary>
+                <MaterialLifecyclePanel
+                  onTrashCountChange={setTrashCount}
+                  principal={principal}
+                  csrfToken={csrfToken}
+                  externallyLocked={batchLocked}
+                  active={presentation === "courses"}
+                  onBusyChange={setTrashLocked}
+                  onProtectionChange={protectMaterials}
+                  onReconciled={reconcileLifecycle}
+                  getWithdrawWarning={getWithdrawWarning}
+                  onBeforeWithdraw={async () => true}
+                  onChange={() => {
+                    setLibraryRevision((value) => value + 1);
+                    onChanged();
+                  }}
+                />
               </details>
             )}
           </section>

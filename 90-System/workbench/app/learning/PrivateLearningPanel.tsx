@@ -117,6 +117,7 @@ type Props = {
   practiceRequestId?: number;
   reviewStartBasis?: FollowupBasis;
   suspended?: boolean;
+  onStartPractice?: () => void;
   onPrepareReview?: () => boolean;
   onContinue?: (sessionId: string, mode?: RecallMode) => void;
   onViewReport?: (sessionId: string, operationId?: string) => void;
@@ -173,6 +174,7 @@ function BoundPrivateLearningPanel({
   practiceRequestId = 0,
   reviewStartBasis,
   suspended = false,
+  onStartPractice,
   onPrepareReview,
   onContinue,
   onViewReport,
@@ -2036,9 +2038,22 @@ function BoundPrivateLearningPanel({
           </p>
         )}
         {!historyOnly && <DisclosureSummary>最近保存的作答</DisclosureSummary>}
+        {!visibleHistory.length && historyState === "ready" && (
+          <div className="learning-history-empty">
+            <p>{showDeleted ? "暂无练习记录。" : "暂无可见的练习记录。"}</p>
+            {onStartPractice && (
+              <Button type="button" disabled={locked} onClick={onStartPractice}>
+                <ControlIcon icon={Play} />
+                开始练习
+              </Button>
+            )}
+          </div>
+        )}
         <div className="learning-history-toolbar">
           <div>
-            <p className="learning-history-note">按最近更新排序</p>
+            {visibleHistory.length > 0 && (
+              <p className="learning-history-note">按最近更新排序</p>
+            )}
           </div>
           <div className="learning-history-controls">
             {historyOnly && historyError && <p role="alert">{historyError}</p>}
@@ -2094,15 +2109,7 @@ function BoundPrivateLearningPanel({
         {visibleHistory.length > 0 && !foundHistory.length && (
           <p role="status">已加载的记录中没有匹配项。</p>
         )}
-        {visibleHistory.length === 0 ? (
-          historyState === "ready" ||
-          (historyOnly &&
-            historyState === "loading" &&
-            history !== unread &&
-            history.length === 0) ? (
-            <p className="learning-history-empty">暂无练习记录。</p>
-          ) : null
-        ) : (
+        {visibleHistory.length > 0 && (
           <ul>
             {foundHistory.map((entry) => (
               <li key={entry.sessionId} className="learning-history-card">
@@ -2160,96 +2167,103 @@ function BoundPrivateLearningPanel({
                 {entry.summary?.sourceAvailable && entry.summary.readOnly && (
                   <p>资料资格已变化，此练习只读。</p>
                 )}
-                <button
-                  className="learning-history-open"
-                  type="button"
-                  disabled={locked}
-                  onClick={(event) => {
-                    if (
-                      entry.state !== "archived" &&
-                      onViewReport &&
-                      (entry.summary?.hasFeedback ||
-                        [
-                          "queued",
-                          "grading",
-                          "failed",
-                          "unknown",
-                          "cancelled",
-                          "partial",
-                          "not_known",
-                        ].includes(entry.summary?.status ?? ""))
-                    ) {
-                      viewReport(entry.sessionId, session ?? undefined);
-                      return;
-                    }
-                    cardEntry.current = event.currentTarget;
-                    setHistoryCard(entry);
-                    void restoreHistory(entry.sessionId, true, true);
-                  }}
-                >
-                  {["partial", "not_known"].includes(
-                    entry.summary?.status ?? "",
-                  ) ? (
-                    <>
-                      <ControlIcon icon={Eye} />
-                      查看本轮结果
-                    </>
-                  ) : entry.summary?.hasFeedback ? (
-                    <>
-                      <ControlIcon icon={ClipboardCheck} />
-                      查看批改报告
-                    </>
-                  ) : entry.summary?.status === "awaiting_answers" &&
-                    entry.state === "active" &&
-                    entry.summary?.sourceAvailable !== false &&
-                    !entry.summary?.readOnly &&
-                    entry.mode !== "drill" ? (
-                    <>
-                      <ControlIcon icon={Pencil} />
-                      继续作答
-                    </>
-                  ) : [
-                      "queued",
-                      "grading",
-                      "failed",
-                      "unknown",
-                      "cancelled",
-                    ].includes(entry.summary?.status ?? "") ? (
-                    <>
-                      <ControlIcon icon={ScanSearch} />
-                      查看批改状态
-                    </>
-                  ) : (
-                    <>
-                      <ControlIcon icon={FileText} />
-                      查看作答记录
-                    </>
-                  )}
-                </button>
-                {(entry.state === "active" ||
-                  ["failed", "conflict"].includes(
-                    archives.items.get(entry.sessionId)?.phase ?? "",
-                  )) && (
+                <div className="history-row-actions">
                   <button
+                    className="learning-history-open"
                     type="button"
                     disabled={locked}
-                    onClick={() => {
-                      const operation = archives.items.get(entry.sessionId);
+                    onClick={(event) => {
                       if (
-                        operation?.phase === "conflict" ||
-                        operation?.queue.hasPending ||
-                        confirmPracticeArchive(Boolean(entry.summary?.readOnly))
+                        entry.state !== "archived" &&
+                        onViewReport &&
+                        (entry.summary?.hasFeedback ||
+                          [
+                            "queued",
+                            "grading",
+                            "failed",
+                            "unknown",
+                            "cancelled",
+                            "partial",
+                            "not_known",
+                          ].includes(entry.summary?.status ?? ""))
                       ) {
-                        deleteHistoryRecord(entry);
+                        viewReport(entry.sessionId, session ?? undefined);
+                        return;
                       }
+                      cardEntry.current = event.currentTarget;
+                      setHistoryCard(entry);
+                      void restoreHistory(entry.sessionId, true, true);
                     }}
                   >
-                    <ControlIcon icon={Trash2} />
-                    {archives.items.has(entry.sessionId)
-                      ? "重试删除"
-                      : "删除记录"}
+                    {["partial", "not_known"].includes(
+                      entry.summary?.status ?? "",
+                    ) ? (
+                      <>
+                        <ControlIcon icon={Eye} />
+                        查看本轮结果
+                      </>
+                    ) : entry.summary?.hasFeedback ? (
+                      <>
+                        <ControlIcon icon={ClipboardCheck} />
+                        查看批改报告
+                      </>
+                    ) : entry.summary?.status === "awaiting_answers" &&
+                      entry.state === "active" &&
+                      entry.summary?.sourceAvailable !== false &&
+                      !entry.summary?.readOnly &&
+                      entry.mode !== "drill" ? (
+                      <>
+                        <ControlIcon icon={Pencil} />
+                        继续作答
+                      </>
+                    ) : [
+                        "queued",
+                        "grading",
+                        "failed",
+                        "unknown",
+                        "cancelled",
+                      ].includes(entry.summary?.status ?? "") ? (
+                      <>
+                        <ControlIcon icon={ScanSearch} />
+                        查看批改状态
+                      </>
+                    ) : (
+                      <>
+                        <ControlIcon icon={FileText} />
+                        查看作答记录
+                      </>
+                    )}
                   </button>
-                )}
+                  {(entry.state === "active" ||
+                    ["failed", "conflict"].includes(
+                      archives.items.get(entry.sessionId)?.phase ?? "",
+                    )) && (
+                    <details className="history-more">
+                      <DisclosureSummary>更多操作</DisclosureSummary>
+                      <button
+                        type="button"
+                        disabled={locked}
+                        onClick={() => {
+                          const operation = archives.items.get(entry.sessionId);
+                          if (
+                            operation?.phase === "conflict" ||
+                            operation?.queue.hasPending ||
+                            confirmPracticeArchive(
+                              Boolean(entry.summary?.readOnly),
+                            )
+                          ) {
+                            deleteHistoryRecord(entry);
+                          }
+                        }}
+                      >
+                        <ControlIcon icon={Trash2} />
+                        {archives.items.has(entry.sessionId)
+                          ? "重试删除"
+                          : "删除记录"}
+                      </button>
+                    </details>
+                  )}
+                </div>
                 {archives.items.get(entry.sessionId)?.message && (
                   <p role="alert">
                     {archives.items.get(entry.sessionId)?.message}

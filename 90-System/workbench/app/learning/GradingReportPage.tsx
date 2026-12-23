@@ -180,8 +180,25 @@ export function GradingAnswerFeedback({
           <h4>返回格式异常</h4>
           <div>
             <p>
-              本次 AI
-              返回的结构未能自动解析，不作为已确认成绩。你的原回答已完整保留。
+              {issues?.length
+                ? "无法核对的反馈字段：" +
+                  Array.from(
+                    new Set(
+                      issues.map(
+                        ({ field }) =>
+                          ({
+                            keyPoints: "答案要点",
+                            missingPoints: "遗漏要点",
+                            allPoints: "完整要点",
+                            report: "批改报告",
+                            other: "其他反馈",
+                          })[field],
+                      ),
+                    ),
+                  ).join("、") +
+                  "。"
+                : "本次返回的内容无法解析。"}
+              结果待确认，原回答已保留。
             </p>
             <details className="report-tech-details">
               <DisclosureSummary>查看技术详情</DisclosureSummary>
@@ -1333,10 +1350,12 @@ export function GradingReportPage({
                       }
                     >
                       <DisclosureSummary>
-                        {confirmedCorrect &&
-                        answer.grade?.report?.missingPoints?.length === 0
-                          ? "本次答对 · 展开作答与解析"
-                          : "作答与反馈"}
+                        {failedFor(answer)
+                          ? "结果待确认 · 查看原答与详情"
+                          : confirmedCorrect &&
+                              answer.grade?.report?.missingPoints?.length === 0
+                            ? "本次答对 · 展开作答与解析"
+                            : "作答与反馈"}
                       </DisclosureSummary>
                       <GradingAnswerFeedback
                         answer={answer}
@@ -1392,6 +1411,7 @@ export function GradingReportPage({
                           sessionId={report.sessionId}
                           materialVersionId={report.materialVersionId ?? ""}
                           answer={answer}
+                          unconfirmed={failedFor(answer)}
                           csrfToken={csrfToken}
                           accountId={accountId}
                           tasks={tasks}

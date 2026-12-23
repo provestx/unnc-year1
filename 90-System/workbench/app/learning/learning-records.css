@@ -252,3 +252,35 @@
     padding: 20px;
   }
 }
+
+#workbench-main .learning-history-card .history-row-actions,
+.private-learning-panel .history-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: 8px 14px;
+}
+#workbench-main
+  .learning-history-card
+  .history-row-actions
+  .learning-history-open {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-radius: 6px;
+  padding: 8px 14px;
+}
+.history-more summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+.history-more button {
+  min-height: 44px;
+}
+@media (min-width: 641px) {
+  #workbench-main .learning-history-card .history-row-actions {
+    grid-area: 1/2/3/3;
+    justify-content: end;
+  }
+}

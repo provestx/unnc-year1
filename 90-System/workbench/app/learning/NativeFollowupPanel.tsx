@@ -139,7 +139,6 @@ export function NativeFollowupPanel(props: Props) {
         hidden={props.active === false}
       >
         <header className="followup-header">
-          <p className="atelier-kicker">精细追问</p>
           <h3>一次弄懂一个小问题</h3>
         </header>
         <div className="followup-actions">
@@ -1730,7 +1729,7 @@ function BoundFollowupPanel({
                 {backLabel}
               </button>
             )}
-            <p className="atelier-kicker">精细追问</p>
+
             <h3 ref={preparationHeading} tabIndex={-1}>
               一次弄懂一个小问题
             </h3>
