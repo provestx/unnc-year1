@@ -54,7 +54,7 @@ import {
 } from "../../lib/learning/question-sources";
 import { LearningProgressStatus } from "./LearningProgressStatus";
 import { PracticeSaveFeedback } from "./PracticeSaveFeedback";
-import { Badge } from "../../components/ui/badge";
+
 import {
   resolvePracticeTheme,
   type PracticeThemeInfo,
@@ -380,8 +380,22 @@ export function RecallAnswerPage(props: Props) {
             `recall-question-${session.sessionId}-${session.source.questions[next].questionId}`,
           )
         : document.getElementById(`recall-next-${session.sessionId}`);
-    target?.focus({ preventScroll: true });
-    target?.scrollIntoView({ block: "start" });
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    // Route restoration schedules its own scroll to zero. Position the first
+    // unanswered question after that frame unless the learner has moved on.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        if (
+          document.activeElement !== target ||
+          propsRef.current.allowInitialFocus?.() === false ||
+          window.history.state?.workbenchScrollY > 0
+        )
+          return;
+        target.scrollIntoView({ block: "start", behavior: "instant" });
+      });
+    });
+    return () => cancelAnimationFrame(frame);
     // Mount is keyed by session ID. Saving must not move focus while typing.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -674,15 +688,6 @@ export function RecallAnswerPage(props: Props) {
             <ControlIcon icon={SquareStop} />
             结束本次练习
           </button>
-        </div>
-        <div className="recall-answer-header-title-row">
-          <Badge
-            variant={currentTheme.badgeVariant}
-            className={`recall-answer-theme-badge recall-answer-theme-${currentTheme.key}`}
-          >
-            {currentTheme.badge}
-          </Badge>
-          <h2 tabIndex={-1}>{currentTheme.answerTitle}</h2>
         </div>
         <PracticeSaveFeedback
           progress={
