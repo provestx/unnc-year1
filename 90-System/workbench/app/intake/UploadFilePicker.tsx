@@ -115,7 +115,7 @@ export function UploadFilePicker({
                 <span>点击或将课件拖拽到这里</span>
               </p>
               <small className="upload-file-hint">
-                支持 PDF、PPT、Word、图片
+                支持 PDF、PPTX、DOCX、PNG、JPEG
               </small>
             </>
           )}

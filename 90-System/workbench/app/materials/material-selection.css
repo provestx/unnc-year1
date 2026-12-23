@@ -68,3 +68,11 @@
   outline: 2px solid var(--primary);
   outline-offset: 4px;
 }
+
+@media (max-width: 768px), (pointer: coarse) {
+  .material-selection-bar button {
+    min-height: 44px;
+    max-width: 100%;
+    white-space: normal;
+  }
+}

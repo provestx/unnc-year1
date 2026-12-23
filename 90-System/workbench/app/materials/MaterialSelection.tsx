@@ -74,7 +74,7 @@ export function MaterialSelectionBar({
   }, [selected, total]);
   if (total === 0) return null;
   return (
-    <div className="material-selection-bar" aria-label="当前页批量操作">
+    <div className="material-selection-bar" role="group" aria-label="当前页批量操作">
       <label className="material-selection-check">
         <input
           ref={checkbox}

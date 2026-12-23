@@ -2005,18 +2005,24 @@ function OwnedIntakePanel({
         <details className="intake-help upload-entry-details">
           <DisclosureSummary>文件限制与隐私</DisclosureSummary>
           <p>
+            不要上传他人的个人信息、成绩或证件；资料与原件仅供本人使用。
+          </p>
+          <p>
             {queueUploads || background.available
               ? "大文件处理启用后，PDF、PPTX、DOCX、PNG/JPEG 单文件最多 90 MB；未启用时 PDF、PPTX、DOCX 最多 20 MiB，PNG/JPEG 最多 8 MiB。"
-              : "PDF、PPTX、DOCX 最多 20 MiB；PNG/JPEG 最多 8 MiB，且不超过 4,000 万像素。"}{" "}
+              : "PDF、PPTX、DOCX 最多 20 MiB；PNG/JPEG 最多 8 MiB，且不超过 4,000 万像素。"}
+          </p>
+          <p>
             {queueUploads || background.available
               ? "小型扫描 PDF 会分批识别，每批截图最多 8 页、合计最多 8 MiB；原件与截图合计最多 20 MiB 加 512 KiB。大于 20 MiB 的 PDF 在队列中按页图分批识别，生成的页图单份最多 32 MiB，可能需要更多识别请求；请核对结果。"
               : "扫描 PDF 最多识别前 8 页，截图合计最多 8 MiB；原件与截图合计最多 20 MiB 加 512 KiB。"}
             图片和扫描版 PDF 的识别可能因配置暂不可用，原件仍会保留。 PNG
             动图和部分 JPEG 动态照片只识别静态画面，原件完整保留。
+          </p>
+          <p>
             {queueUploads
               ? "上传后可在处理队列查看整理进度。"
               : "识别后可查看草稿，再确认保存。"}
-            不要上传他人的个人信息、成绩或证件；资料与原件仅供本人使用。
             已交接的原件与上传草稿会保留；关闭或刷新后，如仍有扫描页待上传，可能需要重新选择同一原件继续。
           </p>
         </details>
