@@ -233,3 +233,50 @@ test("private mirrored parts are immutable and verified before recovery", async 
   );
   assert.equal(calls, 1, "readback must not repeat an uncertain write");
 });
+
+test("deleteStaging removes the upload-staging object without touching promoted originals", async (t) => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "large-upload-staging-"));
+  t.after(() => fs.rmSync(temp, { recursive: true, force: true }));
+  await build({
+    entryPoints: [path.join(app, "cloud/intake/large-upload-storage.ts")],
+    outfile: path.join(temp, "storage.mjs"),
+    bundle: true,
+    format: "esm",
+    platform: "node",
+  });
+  const { R2LargeUploadStorage } = await import(
+    pathToFileURL(path.join(temp, "storage.mjs")).href
+  );
+  const deleted = [];
+  const objects = new Map();
+  const bucket = {
+    async put(key, value) {
+      objects.set(key, value);
+      return { size: value.byteLength ?? 0 };
+    },
+    async get(key) {
+      return objects.get(key) ?? null;
+    },
+    async delete(key) {
+      deleted.push(key);
+      objects.delete(key);
+    },
+  };
+  const session = {
+    ownerId: randomUUID(),
+    operationId: randomUUID(),
+    attemptId: randomUUID(),
+    uploadId: "upload-1",
+    byteLength: 16,
+    originalSha256: "a".repeat(64),
+  };
+  const stagingKey = `upload-staging/${session.ownerId}/${session.operationId}/${session.attemptId}`;
+  const originalKey = `original/large/${session.ownerId}/${randomUUID()}`;
+  await bucket.put(stagingKey, new Uint8Array(16));
+  await bucket.put(originalKey, new Uint8Array(16));
+  const store = new R2LargeUploadStorage(bucket);
+  await store.deleteStaging(session);
+  assert.deepEqual(deleted, [stagingKey]);
+  assert.equal(objects.has(stagingKey), false);
+  assert.equal(objects.has(originalKey), true);
+});

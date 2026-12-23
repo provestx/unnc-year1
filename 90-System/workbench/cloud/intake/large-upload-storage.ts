@@ -861,4 +861,8 @@ export class R2LargeUploadStorage {
     promotedUploads.set(promoted, verificationBinding(session));
     return promoted;
   }
+  async deleteStaging(session: LargeUploadSession): Promise<void> {
+    const key = checkSession(session);
+    if (typeof this.bucket.delete === "function") await this.bucket.delete(key);
+  }
 }

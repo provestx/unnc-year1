@@ -182,7 +182,10 @@ test("Browser Run adapter closes launched sessions on success, failure and cance
     binding,
     async (arg, options) => {
       assert.equal(arg, binding);
-      assert.deepEqual(options, { guardrails: { allowedDomains: [] } });
+      assert.deepEqual(options, {
+        guardrails: { allowedDomains: [] },
+        keep_alive: 15_000,
+      });
       const browser = await chromium.launch({
         executablePath: "/usr/bin/chromium",
         headless: true,
