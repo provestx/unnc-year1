@@ -100,3 +100,10 @@
 - 按规范色值在纸张色 #FAF8F1 上计算，正文 #152F47 对比度 12.92∶1，主色 #193D5B 为 10.63∶1，赭色 #9B4426 为 6.08∶1，辅助色 #536675 为 5.61∶1，成功与错误分别为 7.11∶1 和 5.33∶1。这仅覆盖指定色对，未推断所有组件实测色。
 - fa566758 修复 WebKit 中展开隐私说明后 Tab 仍停留在摘要上的问题。仅在浏览器未移动焦点时补位，不拦截反向切换。重新构建通过，Chromium 与 WebKit 均从登录进入上传弹窗，七种尺寸完整复跑通过，包含 Tab 到提交、可点击性及 Escape 关闭。WebKit 测试在工作区外层副本中改用本地 HTTPS 和 WebKit 启动，保留相同断言。两个浏览器均为云端 Linux 上的 Playwright 测试，未使用用户的 Mac。
 - 附件 UNNCStudy-1.2.0-visual-review.zip 内有 83 张原始视口截图。解压后打开 index.html 可对比。before 为 #507，final 中六个主入口为 9c6b634c，picker 为 46ba1413，upload 为 fa566758。
+
+## 原审计附件补充开发（总线登记）
+
+已读取 UNNC-507.html，压缩包内报告与单独上传的报告字节一致。使用新的独立工作树接续 #508，限前端、无发布。原子线仅复用已核验的参与者，不恢复旧开发分支。工作路径相对 90-System/workbench。
+- ui/1.2.0-course-audit 独占 app/courses-view.tsx、app/course-workspace.css、app/materials、app/intake/ProcessingQueue.tsx、app/intake/processing-queue.css、app/learning/course-monitor.css、tests/ui120-course*，处理 04、10、14。
+- ui/1.2.0-record-audit 独占 app/learning 下除 course-monitor.css 之外文件、app/stage2-workspace.tsx、tests/ui120-record*，处理 05、06、13 和 03 深度复验。
+- 其他由总线独占，含首屏、任务、自习、工具箱、全局样式、公共组件、测试、文档。
