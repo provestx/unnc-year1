@@ -14,7 +14,16 @@ const viewport = process.env.RECORD_COMPACT
   : { width: 390, height: 844 };
 const page = await localPage(browser, { viewport });
 page.setDefaultTimeout(15000);
-page.on("pageerror", (err) => console.log("Page error", err));
+const pageErrors = [];
+page.on("pageerror", (err) => pageErrors.push(err.message));
+// A full document navigation interrupts reads triggered by record restoration.
+// Finish the real readback before installing the synthetic report routes.
+const reads = new Set();
+page.on("request", (req) => {
+  if (req.url().includes("/api/local/v2/")) reads.add(req);
+});
+page.on("requestfinished", (req) => reads.delete(req));
+page.on("requestfailed", (req) => reads.delete(req));
 const button = (name) => page.getByRole("button", { name, exact: true });
 const go = (path) => page.goto(fixture.url + path);
 const first = page.getByRole("textbox", { name: "第 1 题作答", exact: true });
@@ -62,8 +71,13 @@ async function visibleEditor(mode) {
 }
 try {
   await fixture.login(page, "provest");
+  // Finish the signed-in dashboard reads before seeding a new course externally.
+  await page.waitForLoadState("networkidle");
   const source = await fixture.seedLearning(page.context());
-  await go("/practice/recall");
+  await page
+    .locator(".studio-nav-links")
+    .getByRole("button", { name: "回忆练习", exact: true })
+    .click();
   await page.locator(".practice-mode-guide").waitFor();
   if (await page.locator("[data-preferred-practice-source]").count()) {
     assert.equal(
@@ -96,7 +110,10 @@ try {
   );
   await first.fill("SYNTHETIC_ORIGINAL");
   await saved;
-  await go("/history");
+  await page
+    .locator(".studio-nav-links")
+    .getByRole("button", { name: "练习记录", exact: true })
+    .click();
   const cards = page.locator(".learning-history-card");
   await cards.first().waitFor();
   const card = cards.first();
@@ -114,6 +131,9 @@ try {
   await button("恢复练习").click();
   await card.locator(".history-more").waitFor();
   console.log("History confirmation, archive and restore passed");
+  const deadline = Date.now() + 15000;
+  while (reads.size && Date.now() < deadline) await page.waitForTimeout(50);
+  assert.equal(reads.size, 0, "post-restore requests settled");
   let answerId;
   const operationId = randomUUID(),
     attemptId = randomUUID();
@@ -190,6 +210,7 @@ try {
   console.log(
     "Synthetic malformed report, disclosure and review advice passed",
   );
+  assert.deepEqual(pageErrors, []);
 } catch (error) {
   console.log(
     page.url(),
