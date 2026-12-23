@@ -10,6 +10,7 @@ export function launchBrowser() {
         executablePath: process.env.CHROMIUM_EXECUTABLE || "/usr/bin/chromium",
       });
 }
-export function localPage(browser, options = {}) {
-  return browser.newPage({ ignoreHTTPSErrors: useWebKit, ...options });
+export async function localPage(browser, options = {}) {
+  const context = await browser.newContext({ ignoreHTTPSErrors: useWebKit, ...options });
+  return context.newPage();
 }
