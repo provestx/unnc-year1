@@ -2,17 +2,16 @@
 // malformed grade + no-plan pair at the end is injected for audit 03.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { chromium } from "playwright";
+import { launchBrowser, localPage } from "./ui120-engine.mjs";
 import { startNativeFixture } from "./browser/native-fixture.mjs";
 const fixture = await startNativeFixture({
   usernames: ["provest"],
   questionCount: 3,
 });
-const browser = await chromium.launch({
-  executablePath: process.env.CHROMIUM_EXECUTABLE || "/usr/bin/chromium",
-  args: ["--no-sandbox"],
+const browser = await launchBrowser();
+const page = await localPage(browser, {
+  viewport: { width: 390, height: 844 },
 });
-const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
 page.setDefaultTimeout(15000);
 const button = (name) => page.getByRole("button", { name, exact: true });
 const go = (path) => page.goto(fixture.url + path);

@@ -1,6 +1,6 @@
 // Built course page, local Worker/D1 and synthetic account. No paid upload.
 import assert from "node:assert/strict";
-import { chromium } from "playwright";
+import { launchBrowser, localPage } from "./ui120-engine.mjs";
 import { screenshotPng } from "./fixtures/stage2-dataset.mjs";
 import { startNativeFixture } from "./browser/native-fixture.mjs";
 
@@ -11,10 +11,8 @@ const fixture = await startNativeFixture({
 });
 let browser;
 try {
-  browser = await chromium.launch({
-    executablePath: process.env.CHROMIUM_EXECUTABLE || "/usr/bin/chromium",
-  });
-  const page = await browser.newPage({ reducedMotion: "reduce" });
+  browser = await launchBrowser();
+  const page = await localPage(browser, { reducedMotion: "reduce" });
   await fixture.login(page, username);
   const source = await fixture.seedLearning(page.context());
   const course = source.confirmationInput.classification.courseId;

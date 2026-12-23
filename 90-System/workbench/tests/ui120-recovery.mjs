@@ -1,11 +1,9 @@
 // Local built Worker with isolated D1/R2 and a synthetic model. Only failures
 // are injected. Every successful save, grade and read uses the real endpoint.
 import assert from "node:assert/strict";
-import { chromium, webkit } from "playwright";
+import { launchBrowser, localPage } from "./ui120-engine.mjs";
 import { startNativeFixture } from "./browser/native-fixture.mjs";
 
-const useWebKit = process.env.TEST_BROWSER === "webkit";
-if (useWebKit) assert.ok(process.env.TEST_TLS_CERT && process.env.TEST_TLS_KEY);
 const user = "recovery_ui";
 const fixture = await startNativeFixture({
   usernames: [user],
@@ -14,13 +12,8 @@ const fixture = await startNativeFixture({
 });
 let browser, page;
 try {
-  browser = useWebKit
-    ? await webkit.launch()
-    : await chromium.launch({
-        executablePath: process.env.CHROMIUM_EXECUTABLE || "/usr/bin/chromium",
-      });
-  page = await browser.newPage({
-    ignoreHTTPSErrors: useWebKit,
+  browser = await launchBrowser();
+  page = await localPage(browser, {
     viewport: { width: 390, height: 844 },
     reducedMotion: "reduce",
   });

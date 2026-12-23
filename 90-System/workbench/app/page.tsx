@@ -28,7 +28,6 @@ import { resolvePracticeTheme } from "@/lib/learning/practice-theme";
 import { ControlIcon } from "../components/control-icon";
 import {
   BookOpen,
-  CalendarDays,
   Brain,
   KeyRound,
   Link2,

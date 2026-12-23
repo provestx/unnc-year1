@@ -1,17 +1,14 @@
 // Built application, isolated local Worker and synthetic account. No AI calls.
 import assert from "node:assert/strict";
-import { chromium } from "playwright";
+import { launchBrowser, localPage } from "./ui120-engine.mjs";
 import { startNativeFixture } from "./browser/native-fixture.mjs";
 
 const fixture = await startNativeFixture({
   usernames: ["provest"],
   questionCount: 6,
 });
-const browser = await chromium.launch({
-  executablePath: process.env.CHROMIUM_EXECUTABLE || "/usr/bin/chromium",
-  args: ["--no-sandbox"],
-});
-const page = await browser.newPage();
+const browser = await launchBrowser();
+const page = await localPage(browser);
 page.setDefaultTimeout(15000);
 try {
   await fixture.login(page, "provest");

@@ -131,6 +131,32 @@ function BoundMaterialLifecyclePanel({
   const [deleting, setDeleting] = useState(false);
   const [current, setCurrent] = useState<MaterialLifecycleView | null>(null);
   const [trash, setTrash] = useState<MaterialLifecycleView[]>([]);
+  // Re-evaluate the displayed retention limit even if the open list is idle.
+  const [retentionTime, setRetentionTime] = useState(Date.now);
+  useEffect(() => {
+    if (!trash.length) return;
+    let timer: number | undefined;
+    function refreshTime() {
+      window.clearTimeout(timer);
+      const now = Date.now();
+      setRetentionTime(now);
+      const next = trash.reduce((earliest, item) => {
+        const end = Date.parse(item.retentionUntil ?? "");
+        return end > now ? Math.min(end, earliest) : earliest;
+      }, Infinity);
+      if (Number.isFinite(next))
+        timer = window.setTimeout(
+          refreshTime,
+          Math.min(next - now, 2_147_483_647),
+        );
+    }
+    refreshTime();
+    document.addEventListener("visibilitychange", refreshTime);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", refreshTime);
+    };
+  }, [trash]);
   const [trashCursor, setTrashCursor] = useState<TrashCursor | null>(null);
   const [trashStatus, setTrashStatus] = useState<"loading" | "ready" | "error">(
     "loading",
@@ -771,7 +797,7 @@ function BoundMaterialLifecyclePanel({
                     !material.canRestore ||
                     (Boolean(material.retentionUntil) &&
                       Number.isFinite(Date.parse(material.retentionUntil!)) &&
-                      Date.now() >= Date.parse(material.retentionUntil!));
+                      retentionTime >= Date.parse(material.retentionUntil!));
                   return (
                     <div
                       className="material-trash-card"

@@ -10,7 +10,6 @@ import {
   BookOpen,
   ChartColumn,
   ExternalLink,
-  FileText,
   FilterX,
   FolderOpen,
   History,

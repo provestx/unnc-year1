@@ -1,17 +1,15 @@
 // Local Worker/D1/R2 with a synthetic account. No API interception.
 import { officeSample } from "./fixtures/stage2-dataset.mjs";
 import assert from "node:assert/strict";
-import { chromium } from "playwright";
+import { launchBrowser, localPage } from "./ui120-engine.mjs";
 import { startNativeFixture } from "./browser/native-fixture.mjs";
 const user = "course_audit";
 const fixture = await startNativeFixture({
   usernames: [user],
   emptyAccounts: [user],
 });
-const browser = await chromium.launch({
-  executablePath: process.env.CHROMIUM_EXECUTABLE || "/usr/bin/chromium",
-});
-const page = await browser.newPage({
+const browser = await launchBrowser();
+const page = await localPage(browser, {
   viewport: { width: 390, height: 844 },
   reducedMotion: "reduce",
 });
