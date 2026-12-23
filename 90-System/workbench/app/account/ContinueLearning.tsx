@@ -16,7 +16,8 @@ import {
 import { learningContinuation } from "@/lib/learning/continuation";
 import { readSharedLearningHistory } from "@/lib/learning/shared-history";
 import { hasSavedResponse, latestAnswers } from "@/lib/learning/completion";
-import type { TrustedPrincipal } from "@/lib/stage2-contracts";
+import type { OwnedMaterial } from "@/lib/materials/display";
+import type { CourseIdentity, TrustedPrincipal } from "@/lib/stage2-contracts";
 import type { RecallMode } from "@/lib/workbench-types";
 
 type ContinuationSnapshot = {
@@ -48,6 +49,16 @@ export function ContinueLearning({
   onHistory: () => void;
   onCourses: () => void;
 }) {
+  // Only use an exact version-to-course association in this account's catalog.
+  // A history summary by itself has no course identity.
+  const [catalog] = useRetainedState<readonly CourseIdentity[]>(
+    "courses:catalog",
+    [],
+  );
+  const [materials] = useRetainedState<OwnedMaterial[]>(
+    "materials:library",
+    [],
+  );
   const [chosen, setChosen] = useState("");
   const [, , beginHistoryRead] = useRetainedState<LearningHistory>(
     "learning:history",
@@ -188,6 +199,17 @@ export function ContinueLearning({
   const state =
     read.value?.state ?? (read.error || !read.loading ? "failed" : "loading");
   const continuation = result?.session.continuation;
+  const source =
+    result && Array.isArray(materials)
+      ? materials.find(
+          (item) =>
+            item?.materialVersionId === result.session.materialVersionId,
+        )
+      : undefined;
+  const course =
+    source?.courseId && Array.isArray(catalog)
+      ? catalog.find((item) => item?.courseId === source.courseId)
+      : undefined;
   const effectiveChosen = choices.some((entry) => entry.sessionId === chosen)
     ? chosen
     : "";
@@ -200,6 +222,7 @@ export function ContinueLearning({
     >
       {state === "ready" && result && continuation ? (
         <>
+          {course?.name && <p className="bookmark-course">{course.name}</p>}
           <div className="today-continuation-meta">
             <span className="today-learning-mode">
               <BookOpen size={16} aria-hidden="true" />
@@ -217,7 +240,12 @@ export function ContinueLearning({
           {continuation.position && (
             <p className="today-saved-progress">{continuation.detail}</p>
           )}
-          <p className="bookmark-source">{result.title}</p>
+          <p className="bookmark-source">
+            {result.title}
+            {source?.filename && source.filename !== result.title && (
+              <span> · {source.filename}</span>
+            )}
+          </p>
           <p className="today-saved-date">
             最近保存 ·{" "}
             {new Date(result.session.updatedAt).toLocaleString("zh-CN", {

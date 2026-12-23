@@ -117,14 +117,30 @@ try {
     "Double start sent once. Offline save kept the draft, retry reused the original operation and reload restored it",
   );
   const bookmark = await page.context().newPage();
-  await bookmark.goto(fixture.url + "/study");
+  await bookmark.goto(
+    fixture.url +
+      "/courses?course=" +
+      source.confirmationInput.classification.courseId,
+  );
+  await bookmark.locator(".material-direct-practice").first().waitFor();
+  await bookmark
+    .locator(".studio-nav-links")
+    .getByRole("button", { name: "自习", exact: true })
+    .click();
   const saved = bookmark.locator('.study-room [data-learning-state="ready"]');
   await saved.waitFor();
   assert.match(
     await saved.locator(".today-material-title").innerText(),
     /第 2\/2 题/,
   );
-  assert.ok((await saved.locator(".bookmark-source").innerText()).length > 0);
+  assert.match(
+    await saved.locator(".bookmark-source").innerText(),
+    /native-learning-.+\.docx/,
+  );
+  assert.match(
+    await saved.locator(".bookmark-course").innerText(),
+    /Native synthetic Economics/,
+  );
   await bookmark.close();
   await page.bringToFront();
   console.log("Bookmark shows next saved position and source");

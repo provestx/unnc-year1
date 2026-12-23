@@ -906,3 +906,8 @@
   color: var(--atelier-subtle);
   line-height: 1.6;
 }
+#workbench-main .bookmark-course {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+  margin-bottom: 0.5rem;
+}
