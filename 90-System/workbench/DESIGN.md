@@ -16,7 +16,7 @@ colors:
   on-background: "#152F47"
   on-surface-soft: "#384457"
   on-surface-muted: "#536675"
-  on-surface-subtle: "#828EA0"
+  on-surface-subtle: "#536675"
   outline: "#D9D6CC"
   outline-variant: "#DDE2EA"
 

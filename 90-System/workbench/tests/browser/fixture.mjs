@@ -328,14 +328,14 @@ export async function testWorker(options = {}) {
       try {
         if (!url) {
           const announced = logs().match(
-            /^ISOLATED_FIXED_RUNTIME_READY (http:\/\/\S+)$/m,
+            /^ISOLATED_FIXED_RUNTIME_READY (https?:\/\/\S+)$/m,
           );
           if (!announced)
             throw new Error("Waiting for the runtime's bound port");
           const bound = new URL(announced[1]);
           if (bound.hostname !== "127.0.0.1" || !bound.port)
             throw new Error("Runtime did not announce a local bound port");
-          url = `http://localhost:${bound.port}`;
+          url = `${bound.protocol}//localhost:${bound.port}`;
         }
         const response = await fetch(url + "/auth/login", {
             signal: AbortSignal.timeout(1500),

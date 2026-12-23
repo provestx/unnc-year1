@@ -861,16 +861,11 @@ export function TodayCalendar({
           )}
 
           <h3>{selected === today ? "今日明细" : selected}</h3>
-          {(dated.length > 0 || carried.length > 0) && (
-            <p className="calendar-summary-overview">
-              {[
-                carried.length > 0 && `${carried.length} 项逾期`,
-                dated.length > 0 && `${dated.length} 项待办`,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </p>
-          )}
+          <p className="calendar-summary-overview" role="status">
+            截止 {dated.length} 项 · 复习 {reviewTasks.length} 项
+            {reviews.length > 0 && ` · 建议 ${reviews.length} 项`}
+            {carried.length > 0 && ` · 逾期 ${carried.length} 项`}
+          </p>
         </div>
         <div
           className="calendar-module-switch"

@@ -38,7 +38,7 @@
 }
 .academic-folio .workbench-brand-name {
   font:
-    700 24px Georgia,
+    700 19px Georgia,
     "Liberation Serif",
     serif;
   color: var(--atelier-ink);
@@ -528,7 +528,7 @@
   }
   .academic-folio .workbench-mobile-bar .workbench-mobile-title {
     font:
-      700 20px Georgia,
+      700 19px Georgia,
       serif;
   }
   #workbench-main {
@@ -733,7 +733,7 @@
   }
   #workbench-main .course-browser:not(.has-selection) .course-toolbar-row {
     margin-top: 24px;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
   }
   #workbench-main
     .course-browser:not(.has-selection)
@@ -878,7 +878,7 @@
   }
   #workbench-main .course-browser:not(.has-selection) .course-toolbar-row {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
   }
   #workbench-main .course-toolbar-row button {
     white-space: normal;

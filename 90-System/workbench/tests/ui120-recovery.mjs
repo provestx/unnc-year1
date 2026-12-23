@@ -1,0 +1,148 @@
+// Local built Worker with isolated D1/R2 and a synthetic model. Only failures
+// are injected. Every successful save, grade and read uses the real endpoint.
+import assert from "node:assert/strict";
+import { chromium, webkit } from "playwright";
+import { startNativeFixture } from "./browser/native-fixture.mjs";
+
+const useWebKit = process.env.TEST_BROWSER === "webkit";
+if (useWebKit) assert.ok(process.env.TEST_TLS_CERT && process.env.TEST_TLS_KEY);
+const user = "recovery_ui";
+const fixture = await startNativeFixture({
+  usernames: [user],
+  emptyAccounts: [user],
+  questionCount: 2,
+});
+let browser, page;
+try {
+  browser = useWebKit
+    ? await webkit.launch()
+    : await chromium.launch({
+        executablePath: process.env.CHROMIUM_EXECUTABLE || "/usr/bin/chromium",
+      });
+  page = await browser.newPage({
+    ignoreHTTPSErrors: useWebKit,
+    viewport: { width: 390, height: 844 },
+    reducedMotion: "reduce",
+  });
+  page.setDefaultTimeout(15000);
+  const button = (name) =>
+    page.getByRole("button", { name, exact: true }).first();
+  await fixture.login(page, user);
+  const source = await fixture.seedLearning(page.context());
+  await page.goto(
+    fixture.url +
+      "/courses?course=" +
+      source.confirmationInput.classification.courseId,
+  );
+  await page.locator(".selected-course-title").waitFor();
+  await button("暂停引导").click();
+  const trigger = page
+    .locator('[data-first-practice="upload"]:visible')
+    .first();
+  const dialog = page.locator("dialog.practice-upload-card[open]");
+  for (const width of [853, 640, 320]) {
+    await page.setViewportSize({ width, height: width === 320 ? 568 : 600 });
+    await trigger.focus();
+    await trigger.press("Enter");
+    await dialog.waitFor();
+    assert.ok(await dialog.evaluate((d) => d.contains(document.activeElement)));
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    assert.ok(await trigger.evaluate((t) => document.activeElement === t));
+  }
+  console.log("Dialog focus in/out at 853, 640, 320");
+  await page.goto(
+    fixture.url + "/practice/recall?mid=" + source.materialVersionId,
+  );
+  const posts = { open: [], answer: [], grade: [] };
+  let offline = true;
+  await page.route(
+    /\/api\/local\/v2\/learning\/(open|answer|grade)$/,
+    async (route) => {
+      const request = route.request();
+      if (request.method() !== "POST") return route.continue();
+      const kind = new URL(request.url()).pathname.split("/").at(-1);
+      posts[kind].push(request.postDataJSON().operationId);
+      if (kind === "answer" && offline)
+        return route.abort("internetdisconnected");
+      if (kind === "grade" && posts.grade.length === 1) {
+        const receipt = await route.fetch();
+        assert.ok(
+          receipt.ok(),
+          "Worker accepts grading request before response loss",
+        );
+        return route.abort("failed");
+      }
+      return route.continue();
+    },
+  );
+  const start = button("开始个人练习");
+  await start.waitFor();
+  await start.evaluate((el) => {
+    el.click();
+    el.click();
+  });
+  const field = page.getByRole("textbox", { name: "第 1 题作答", exact: true });
+  await field.waitFor();
+  assert.equal(posts.open.length, 1);
+  const draft = "断网后保留的合成作答。";
+  await field.fill(draft);
+  await button("保存与恢复").click();
+  const retry = button("确认上次保存结果");
+  await retry.waitFor();
+  assert.equal(await field.inputValue(), draft);
+  assert.equal(posts.grade.length, 0);
+  assert.ok(posts.answer[0]);
+  offline = false;
+  await retry.click();
+  const sid = new URL(page.url()).searchParams.get("psid");
+  assert.ok(sid);
+  const read = async () =>
+    (
+      await (
+        await fixture.api(
+          page.context(),
+          "/api/local/v2/learning/session?sessionId=" + sid,
+        )
+      ).json()
+    ).session;
+  const until = async (check) => {
+    const start = Date.now();
+    while (Date.now() - start < 20000) {
+      if (await check()) return;
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    assert.fail("Timed out waiting for confirmed session state");
+  };
+  await until(async () => (await read()).answers.some((a) => a.text === draft));
+  assert.ok(posts.answer.length >= 2);
+  assert.equal(new Set(posts.answer).size, 1);
+  await page.reload();
+  await field.waitFor();
+  assert.equal(await field.inputValue(), draft);
+  console.log(
+    "Double start sent once. Offline save kept the draft, retry reused the original operation and reload restored it",
+  );
+  const grade = button("开始 AI 批改");
+  await grade.click();
+  await until(() => posts.grade.length === 1);
+  await until(async () => (await read()).job?.state === "complete");
+  assert.ok(posts.grade[0]);
+  await page.reload();
+  await page.goto(fixture.url + "/practice/reports/" + sid);
+  await page
+    .locator(".grading-report-page")
+    .getByText(draft, { exact: true })
+    .first()
+    .waitFor();
+  assert.equal(posts.grade.length, 1);
+  console.log(
+    "Partial grading with response loss, original answer recovered and no automatic second grade",
+  );
+} catch (error) {
+  if (page) console.error((await page.locator("body").innerText()).slice(-900));
+  throw error;
+} finally {
+  await browser?.close();
+  await fixture.close();
+}

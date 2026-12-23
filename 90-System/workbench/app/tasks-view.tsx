@@ -218,6 +218,7 @@ export function TasksView({
   useEffect(() => {
     if (initialTask) onTaskConsumed?.();
   }, [initialTask, onTaskConsumed]);
+  const [agendaDate, setAgendaDate] = useState("");
   const [range, setRange] = useState("all");
   const [undo, setUndo] = useState<Task | null>(null);
   const [show, setShow] = useState(!!launch),
@@ -1023,6 +1024,14 @@ export function TasksView({
   last.setUTCMonth(last.getUTCMonth() + 1, 0);
   const days = last.getUTCDate(),
     offset = (first.getUTCDay() + 6) % 7;
+  const selectedDay = agendaDate.startsWith(month + "-")
+    ? agendaDate
+    : data.today.startsWith(month + "-")
+      ? data.today
+      : month + "-01";
+  const selectedTasks = monthTasks.filter(
+    (t) => dueViews.get(t)?.date === selectedDay,
+  );
   const filterTools = (
     <>
       <button
@@ -1096,14 +1105,31 @@ export function TasksView({
             </Button>
           </div>
         </div>
-        <p
-          className={mode === "board" ? "sr-only" : "task-result-count"}
-          role="status"
-        >
-          {tasks.length} 项匹配 ·{" "}
-          {matchingTasks.filter((t) => !t.completed).length} 项未完成 ·{" "}
-          {matchingTasks.filter((t) => t.completed).length} 项已完成
+      </div>
+      <div className="task-filter-summary">
+        <p className="task-result-count" role="status">
+          {mode === "calendar" ? "本月" : ""}
+          {mode === "calendar" ? monthTasks.length : tasks.length} 项匹配
+          {q && ` · “${q}”`}
         </p>
+        {(q ||
+          (!course && filter) ||
+          location.tshow !== "open" ||
+          activeRange !== "all") && (
+          <Button
+            variant="ghost"
+            onClick={() => {
+              if (
+                change({ tq: "", tcourse: course ? filter : "", tshow: "open" })
+              ) {
+                setRange("all");
+                setCompletedPage(1);
+              }
+            }}
+          >
+            清除筛选
+          </Button>
+        )}
       </div>
     </>
   );
@@ -1318,6 +1344,29 @@ export function TasksView({
           已归档任务可恢复，课件与练习记录保留。
         </p>
       )}
+      {mode === "board" && paged.length > 0 && (
+        <nav className="task-jumps" aria-label="本页看板分组">
+          {groups.map((group) => {
+            const count = paged.filter((t) => groupKey(t) === group.key).length;
+            return (
+              <button
+                type="button"
+                key={group.key}
+                disabled={!count}
+                onClick={() => {
+                  const target = document.getElementById(
+                    "task-board-" + group.key,
+                  );
+                  target?.focus({ preventScroll: true });
+                  target?.scrollIntoView({ block: "start" });
+                }}
+              >
+                {group.title} {count}
+              </button>
+            );
+          })}
+        </nav>
+      )}
       {mode === "list" || mode === "board" ? (
         <>
           {location.tshow === "done" && mode === "list" ? (
@@ -1335,6 +1384,10 @@ export function TasksView({
                 return (
                   <section
                     className="task-group"
+                    id={
+                      mode === "board" ? "task-board-" + group.key : undefined
+                    }
+                    tabIndex={mode === "board" ? -1 : undefined}
                     key={group.key}
                     aria-label={group.title}
                   >
@@ -1468,6 +1521,38 @@ export function TasksView({
             })}
           </div>
           <div className="task-agenda" aria-label="本月任务议程">
+            <label className="task-day-summary">
+              查看日期
+              <select
+                value={selectedDay}
+                onChange={(e) => {
+                  const date = e.target.value;
+                  const index = monthTasks.findIndex(
+                    (t) => dueViews.get(t)?.date === date,
+                  );
+                  const targetPage = Math.floor(index / 12) + 1;
+                  if (
+                    index < 0 ||
+                    targetPage === page ||
+                    navigate({ tpage: targetPage }, false, !protectedEditor)
+                  )
+                    setAgendaDate(date);
+                }}
+              >
+                {Array.from({ length: days }, (_, i) => {
+                  const date = month + "-" + String(i + 1).padStart(2, "0");
+                  return (
+                    <option key={date} value={date}>
+                      {date}
+                    </option>
+                  );
+                })}
+              </select>
+              <span role="status">
+                截止 {selectedTasks.length} 项 · 未完成{" "}
+                {selectedTasks.filter((t) => !t.completed).length} 项
+              </span>
+            </label>
             {canWrite && (
               <div
                 className="agenda-dates"
@@ -1495,7 +1580,11 @@ export function TasksView({
             )}
             {[...new Set(paged.map((t) => dueViews.get(t)!.date))].map(
               (date) => (
-                <div className="task-agenda-day" key={date}>
+                <div
+                  className="task-agenda-day"
+                  data-selected={date === selectedDay}
+                  key={date}
+                >
                   <h3>
                     {date.slice(5)} · 本页{" "}
                     {paged.filter((t) => dueViews.get(t)?.date === date).length}{" "}

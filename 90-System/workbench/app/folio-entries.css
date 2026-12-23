@@ -900,3 +900,9 @@
     animation: folio-ink 0.55s ease-out;
   }
 }
+#workbench-main .bookmark-source {
+  overflow-wrap: anywhere;
+  font-size: 0.93rem;
+  color: var(--atelier-subtle);
+  line-height: 1.6;
+}

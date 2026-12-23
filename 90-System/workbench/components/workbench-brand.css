@@ -23,3 +23,19 @@
   box-shadow: 0 2px 4px rgba(15, 23, 42, 0.12);
   flex-shrink: 0;
 }
+
+.workbench-monogram {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: var(--academic-primary, #254e7e);
+  color: #fdfdfb;
+  font: 700 14px Georgia, serif;
+}
+.workbench-mobile-title .workbench-monogram {
+  margin-inline-end: 10px;
+  vertical-align: middle;
+}

@@ -55,6 +55,7 @@ import { Button } from "@/components/ui/button";
 import {
   WorkbenchAdminLink,
   WorkbenchNavigation,
+  primarySections,
   WorkbenchSettingsLink,
 } from "../components/workbench-navigation";
 import { ContentLoading } from "../components/content-loading";
@@ -133,7 +134,7 @@ import "./warm-study-atelier.css";
 import "./academic-folio.css";
 import "./folio-entries.css";
 import { FocusClock } from "./focus-clock";
-import { PenLine, ListTodo, Home, Lightbulb } from "lucide-react";
+import { PenLine, Lightbulb } from "lucide-react";
 const privateGetLimiter = createPrivateGetLimiter(PRIVATE_TODAY_GET_LIMIT);
 
 const CoursesView = lazyView<
@@ -210,21 +211,8 @@ const TaskDetailView = lazyView<
 >(() =>
   import("./task-detail-view").then((m) => ({ default: m.TaskDetailView })),
 );
-const primarySections = [
-  { id: "today", label: "今天", short: "今天", icon: Home },
-  { id: "courses", label: "课程与资料", short: "课程", icon: BookOpen },
-  { id: "tasks", label: "任务中心", short: "任务", icon: ListTodo },
-  { id: "practice", label: "回忆练习", short: "练习", icon: Lightbulb },
-  { id: "study", label: "自习", short: "自习", icon: PenLine },
-  { id: "history", label: "练习记录", short: "记录", icon: History },
-];
 const nav = [
-  { id: "study", label: "自习", icon: PenLine },
-  { id: "today", label: "今天", icon: CalendarDays },
-  { id: "tasks", label: "任务中心", icon: CalendarDays },
-  { id: "courses", label: "课程与资料", icon: BookOpen },
-  { id: "practice", label: "回忆练习", icon: Brain },
-  { id: "history", label: "练习记录", icon: History },
+  ...primarySections,
   { id: "sync", label: "我的状态与设置", icon: Link2 },
 ];
 const secondaryPages = [
@@ -915,6 +903,9 @@ function WorkbenchContent() {
     );
   const view = location.view,
     practiceMode = location.mode as RecallMode;
+  const settingsLabel = canOpenAdminShell(stage2?.principal)
+    ? "我的状态与设置"
+    : "状态与额度";
   useEffect(() => {
     const pageTitleMap: Record<string, string> = {
       today: "今天",
@@ -926,12 +917,12 @@ function WorkbenchContent() {
       practice: practiceMode === "drill" ? "精细追问" : "回忆练习",
       report: "批改报告",
       history: "练习记录",
-      sync: "我的状态与设置",
+      sync: settingsLabel,
       admin: "网站管理",
     };
     const label = pageTitleMap[view];
     document.title = label ? `${label} · UNNCStudy` : "UNNCStudy";
-  }, [view, practiceMode]);
+  }, [view, practiceMode, settingsLabel]);
   const visibleLocation = useRef(location);
   useLayoutEffect(() => {
     visibleLocation.current = location;
@@ -2590,6 +2581,7 @@ function WorkbenchContent() {
                 />
               )}
               <WorkbenchSettingsLink
+                label={settingsLabel}
                 active={view === "sync"}
                 onNavigate={() => {
                   if (!navigateRoot("sync")) return false;
@@ -2734,7 +2726,12 @@ function WorkbenchContent() {
                 className="workbench-nav-toggle"
                 aria-label="打开导航"
               />
-              <span className="workbench-mobile-title">UNNCStudy</span>
+              <span className="workbench-mobile-title">
+                <span className="workbench-monogram" aria-hidden="true">
+                  U
+                </span>
+                UNNCStudy
+              </span>
             </header>
             <nav className="studio-topbar" aria-label="书桌主导航">
               <div className="studio-topbar-inner">
@@ -2828,9 +2825,9 @@ function WorkbenchContent() {
                     type="button"
                     className={`studio-icon-btn${view === "sync" ? " is-active" : ""}`}
                     onClick={() => navigate({ view: "sync" })}
-                    title="我的状态与设置"
+                    title={settingsLabel}
                   >
-                    设置
+                    {settingsLabel === "状态与额度" ? "额度" : "设置"}
                   </button>
                   <button
                     type="button"
@@ -3020,7 +3017,7 @@ function WorkbenchContent() {
                         ) : (
                           <h1>
                             {view === "sync" && isAccountPreview
-                              ? "我的状态与设置"
+                              ? settingsLabel
                               : [...nav, ...secondaryPages, adminPage].find(
                                   (n) => n.id === view,
                                 )?.label}
@@ -3183,7 +3180,7 @@ function WorkbenchContent() {
                   {stage2?.principal.kind === "account" &&
                     accountSession?.csrfToken &&
                     learningOpen &&
-                    view !== "monitor" && (
+                    !["admin", "monitor", "sync"].includes(view) && (
                       <FirstUseGuide
                         key={"first-practice-guide:" + uploadScopeKey}
                         accountId={stage2.principal.accountId}
@@ -3875,6 +3872,9 @@ function WorkbenchContent() {
                             csrfToken={accountSession.csrfToken}
                             mode={stage2.mode}
                             presentation="history"
+                            onStartPractice={() =>
+                              openNativePractice(undefined, "recall")
+                            }
                             onPrepareReview={prepareReview}
                             onUnderstandingRecord={openUnderstandingRecord}
                             onContinue={openNativePractice}

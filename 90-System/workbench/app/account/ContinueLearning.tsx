@@ -207,18 +207,17 @@ export function ContinueLearning({
             </span>
             <span className="today-learning-status">{continuation.label}</span>
           </div>
-          <h3 className="today-material-title">{result.title}</h3>
-          <p className="today-saved-progress">
-            <strong>{continuation.detail}</strong>
-            {continuation.position && (
-              <span>
-                {continuation.action === "resume"
-                  ? "继续位置："
-                  : "首个未作答："}
-                {continuation.position}
-              </span>
-            )}
-          </p>
+          <h3 className="today-material-title">
+            {continuation.position
+              ? (continuation.action === "resume"
+                  ? "继续到"
+                  : "首个未作答 · ") + continuation.position
+              : continuation.detail}
+          </h3>
+          {continuation.position && (
+            <p className="today-saved-progress">{continuation.detail}</p>
+          )}
+          <p className="bookmark-source">{result.title}</p>
           <p className="today-saved-date">
             最近保存 ·{" "}
             {new Date(result.session.updatedAt).toLocaleString("zh-CN", {

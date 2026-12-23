@@ -92,7 +92,7 @@ export function TodayAgenda({
   const focusText = focus
     ? titleFor(focus)
     : showSuggestions
-      ? "看看今天的复习建议"
+      ? `今天有 ${suggestions} 项复习建议`
       : planned
         ? "今天的安排已完成"
         : "今天还没有安排";
@@ -106,7 +106,7 @@ export function TodayAgenda({
           .join(" · ")
       : pendingCount
         ? `待办 ${pendingCount}`
-        : "暂无待办";
+        : "暂无已安排复习";
   return (
     <div className="day-agenda">
       <div className="day-byline">
