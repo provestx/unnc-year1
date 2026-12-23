@@ -336,3 +336,66 @@ test("scan renders one page ahead, but never commits beyond a failed checkpoint"
     }
   }
 });
+
+test("renderLargePdfPagesInBrowser advances startTier after a page downgrades to a smaller JPEG tier", async () => {
+  const { renderLargePdfPagesInBrowser } = await largeRangeApi();
+  const seenStartTiers = [];
+  const tinyJpeg = createCanvas(4, 4).toBuffer("image/jpeg").toString("base64");
+  const payload = Buffer.from("synthetic fixed asset");
+  const digest = createHash("sha256").update(payload).digest("hex");
+  const page = {
+    async goto() {},
+    async exposeFunction() {},
+    async route() {},
+    async setContent() {},
+    async addScriptTag() {},
+    async evaluate(_fn, arg) {
+      if (arg && typeof arg === "object" && "maxPage" in arg) return 3;
+      if (arg && typeof arg === "object" && "number" in arg) {
+        seenStartTiers.push({ page: arg.number, startTier: arg.startTier });
+        return {
+          data: tinyJpeg,
+          tierIndex: arg.number === 1 ? 2 : arg.startTier,
+        };
+      }
+      return undefined;
+    },
+    async close() {},
+  };
+  const browser = {
+    async newContext() {
+      return {
+        async route() {},
+        async newPage() {
+          return page;
+        },
+        async close() {},
+      };
+    },
+  };
+  const source = {
+    byteLength: 1024,
+    serverSha256: digest,
+    async read() {
+      return new Uint8Array(10);
+    },
+  };
+  const out = await renderLargePdfPagesInBrowser(
+    browser,
+    source,
+    {
+      pdfModule: payload,
+      pdfWorker: payload,
+      pdfModuleSha256: digest,
+      pdfWorkerSha256: digest,
+    },
+    [1, 2, 3],
+    new AbortController().signal,
+  );
+  assert.equal(out.length, 3);
+  assert.deepEqual(seenStartTiers, [
+    { page: 1, startTier: 0 },
+    { page: 2, startTier: 2 },
+    { page: 3, startTier: 2 },
+  ]);
+});

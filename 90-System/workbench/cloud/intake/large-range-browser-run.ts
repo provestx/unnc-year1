@@ -19,7 +19,7 @@ export function createBrowserRunRangeRenderers<Binding>(
   binding: Binding,
   launch: (
     binding: Binding,
-    options: { guardrails: { allowedDomains: string[] } },
+    options: { guardrails: { allowedDomains: string[] }; keep_alive?: number },
   ) => Promise<Browser>,
   assets: LargeRangePdfEngineAssets,
 ): { pdf: LargeRangePdfRenderer; image: LargeRangeImageRenderer } {
@@ -48,6 +48,7 @@ export function createBrowserRunRangeRenderers<Binding>(
       .then(() =>
         launch(binding, {
           guardrails: { allowedDomains: [] },
+          keep_alive: 15_000,
         }),
       )
       .then(async (browser) => {
@@ -86,14 +87,23 @@ export function createBrowserRunRangeRenderers<Binding>(
   }
   return {
     pdf: {
-      ...(assets.pageOcr ? {
-        readText: (source, pages, signal, save) =>
-          withBrowser(signal, async (browser) => {
-            await renderLargePdfPagesInBrowser(
-              browser, source, assets, pages, signal, undefined, true, save,
-            );
-          }),
-      } : {}),
+      ...(assets.pageOcr
+        ? {
+            readText: (source, pages, signal, save) =>
+              withBrowser(signal, async (browser) => {
+                await renderLargePdfPagesInBrowser(
+                  browser,
+                  source,
+                  assets,
+                  pages,
+                  signal,
+                  undefined,
+                  true,
+                  save,
+                );
+              }),
+          }
+        : {}),
       render: (source, page, signal) =>
         withBrowser(signal, (browser) =>
           renderLargePdfPageInBrowser(browser, source, assets, page, signal),
