@@ -729,8 +729,14 @@
   }
   #workbench-main .course-browser:not(.has-selection) .course-toolbar-row {
     margin-top: 24px;
-    flex-wrap: wrap;
-    justify-content: flex-start;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #workbench-main
+    .course-browser:not(.has-selection)
+    .course-toolbar-row
+    button {
+    width: 100%;
+    white-space: normal;
   }
   #workbench-main .course-layout {
     border-left: 1px solid var(--atelier-rule);
@@ -802,9 +808,10 @@
 #workbench-main .course-browser:not(.has-selection):has(.course-layout:empty) {
   grid-template-columns: 1fr;
 }
-#workbench-main .course-browser:not(.has-selection) .course-toolbar-row {
-  display: flex;
-  flex-wrap: wrap;
+@media (min-width: 981px) {
+  #workbench-main .course-browser:not(.has-selection) .course-toolbar-row {
+    display: grid;
+  }
 }
 #workbench-main
   :is(
