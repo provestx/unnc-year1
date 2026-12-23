@@ -674,6 +674,12 @@ function WorkspaceSession({
     )
       setActionMaterial(null);
   }
+  const initializeDirectoryFilters = useCallback(
+    (panel: HTMLDetailsElement | null) => {
+      if (panel) panel.open = window.matchMedia("(min-width: 769px)").matches;
+    },
+    [],
+  );
   const [trashCount, setTrashCount] = useState("读取中");
   const recyclePanel = useRef<HTMLDetailsElement>(null);
   const [selectedMaterial, setSelectedMaterial] =
@@ -2275,47 +2281,58 @@ function WorkspaceSession({
               </div>
             )}
             {directoryPresentation && (
-              <div className="material-directory-toolbar">
-                <label className="material-directory-search">
-                  <Search size={17} aria-hidden="true" />
-                  <input
-                    type="search"
-                    aria-label="搜索本人资料"
-                    placeholder="查找文件名或资料名称"
-                    maxLength={100}
-                    value={materialSearch}
-                    disabled={!libraryLoaded || batchLocked || trashLocked}
-                    onChange={(event) => setMaterialSearch(event.target.value)}
-                  />
-                </label>
-                {materialSearch && (
-                  <Button
-                    variant="ghost"
-                    type="button"
-                    disabled={batchLocked || trashLocked}
-                    onClick={() => setMaterialSearch("")}
-                  >
-                    <ControlIcon icon={FilterX} />
-                    清除搜索
-                  </Button>
-                )}
-                <label className="material-library-scope">
-                  资料课程范围
-                  <select
-                    disabled={batchLocked || trashLocked}
-                    value={showAllCourses ? "all" : "current"}
-                    onChange={(event) =>
-                      setLibraryFilter({
-                        course: libraryCourseScope,
-                        all: event.target.value === "all",
-                      })
-                    }
-                  >
-                    <option value="current">当前课程</option>
-                    <option value="all">全部课程</option>
-                  </select>
-                </label>
-              </div>
+              <details
+                className="material-directory-filters"
+                ref={initializeDirectoryFilters}
+              >
+                <DisclosureSummary>
+                  搜索与筛选
+                  {materialSearch || showAllCourses ? " · 已筛选" : ""}
+                </DisclosureSummary>
+                <div className="material-directory-toolbar">
+                  <label className="material-directory-search">
+                    <Search size={17} aria-hidden="true" />
+                    <input
+                      type="search"
+                      aria-label="搜索本人资料"
+                      placeholder="查找文件名或资料名称"
+                      maxLength={100}
+                      value={materialSearch}
+                      disabled={!libraryLoaded || batchLocked || trashLocked}
+                      onChange={(event) =>
+                        setMaterialSearch(event.target.value)
+                      }
+                    />
+                  </label>
+                  {materialSearch && (
+                    <Button
+                      variant="ghost"
+                      type="button"
+                      disabled={batchLocked || trashLocked}
+                      onClick={() => setMaterialSearch("")}
+                    >
+                      <ControlIcon icon={FilterX} />
+                      清除搜索
+                    </Button>
+                  )}
+                  <label className="material-library-scope">
+                    资料课程范围
+                    <select
+                      disabled={batchLocked || trashLocked}
+                      value={showAllCourses ? "all" : "current"}
+                      onChange={(event) =>
+                        setLibraryFilter({
+                          course: libraryCourseScope,
+                          all: event.target.value === "all",
+                        })
+                      }
+                    >
+                      <option value="current">当前课程</option>
+                      <option value="all">全部课程</option>
+                    </select>
+                  </label>
+                </div>
+              </details>
             )}
             {!libraryLoaded && !libraryError && (
               <p role="status">正在读取本人课件…</p>
