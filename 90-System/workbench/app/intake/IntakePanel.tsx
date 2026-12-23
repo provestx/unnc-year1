@@ -369,6 +369,7 @@ function OwnedIntakePanel({
     stopped: boolean;
   } | null>(null);
   const [file, setFile] = useState<File | null>(null);
+  const [selectionIssue, setSelectionIssue] = useState("");
   const [generateExercises, setGenerateExercises] = useState(false);
   const tutorialExercisesRequired = tutorialMode && uploadKind !== "schedule";
   const uploadExercises =
@@ -1743,6 +1744,7 @@ function OwnedIntakePanel({
           className="intake-upload-form"
           onSubmit={(event) => {
             event.preventDefault();
+            if (selectionIssue) return;
             if (courseCatalogState !== "ready" && !pendingUpload) {
               setError(new IntakeClientError("UNAVAILABLE"));
               return;
@@ -1871,6 +1873,8 @@ function OwnedIntakePanel({
           <UploadFilePicker
             file={file}
             inputRef={fileInput}
+            selectionIssue={selectionIssue}
+            onSelectionIssue={setSelectionIssue}
             largeUploads={background.available}
             autoFocus={focusUpload}
             disabled={busy || Boolean(pendingUpload)}
@@ -2121,6 +2125,7 @@ function OwnedIntakePanel({
             className="intake-primary"
             data-guide-upload-submit="true"
             disabled={
+              Boolean(selectionIssue) ||
               busy ||
               !file ||
               !selectedCourse ||
@@ -2141,16 +2146,20 @@ function OwnedIntakePanel({
           <p
             className="intake-help"
             hidden={
-              queueUploads && Boolean(file && selectedCourse && !newCourse)
+              queueUploads &&
+              !selectionIssue &&
+              Boolean(file && selectedCourse && !newCourse)
             }
           >
-            {!file
-              ? "先选择文件。"
-              : !selectedCourse || newCourse
-                ? "选择或创建课程后，即可开始识别。"
-                : queueUploads
-                  ? "上传成功后进入处理队列，离开页面也会继续整理。"
-                  : "3 · 识别完成后核对草稿，再确认保存。"}
+            {selectionIssue
+              ? "请先处理文件选择提示。"
+              : !file
+                ? "先选择文件。"
+                : !selectedCourse || newCourse
+                  ? "选择或创建课程后，即可开始识别。"
+                  : queueUploads
+                    ? "上传成功后进入处理队列，离开页面也会继续整理。"
+                    : "3 · 识别完成后核对草稿，再确认保存。"}
           </p>
           {backgroundInFlight && (
             <>

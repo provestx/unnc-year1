@@ -97,6 +97,18 @@ try {
         mimeType: "image/png",
         buffer: Buffer.from(screenshotPng()),
       });
+      await file.setInputFiles({
+        name: "invalid-replacement.pdf",
+        mimeType: "application/pdf",
+        buffer: Buffer.alloc(0),
+      });
+      assert.equal(
+        await file.evaluate((input) => input.files[0]?.name),
+        "draft.png",
+      );
+      assert.ok(await submit.isDisabled());
+      await dialog.getByRole("button", { name: "继续使用原文件" }).click();
+      assert.ok(await submit.isEnabled());
       await dialog.getByRole("button", { name: "移除文件" }).click();
       assert.ok(
         await file.evaluate(

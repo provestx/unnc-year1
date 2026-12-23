@@ -34,6 +34,8 @@ function replaceFile(input: HTMLInputElement, file: File | null) {
 export function UploadFilePicker({
   file,
   inputRef,
+  selectionIssue,
+  onSelectionIssue,
   largeUploads = false,
   autoFocus,
   disabled,
@@ -41,13 +43,17 @@ export function UploadFilePicker({
 }: {
   file: File | null;
   inputRef: RefObject<HTMLInputElement | null>;
+  selectionIssue?: string;
+  onSelectionIssue?: (issue: string) => void;
   largeUploads?: boolean;
   autoFocus?: boolean;
   disabled: boolean;
   onChange: ChangeEventHandler<HTMLInputElement>;
 }) {
   const descriptionId = useId();
-  const [issue, setIssue] = useState("");
+  const [localIssue, setLocalIssue] = useState("");
+  const issue = selectionIssue ?? localIssue;
+  const setIssue = onSelectionIssue ?? setLocalIssue;
   const [dragging, setDragging] = useState(false);
   const onDragOver = (event: DragEvent<HTMLDivElement>) => {
     if (![...event.dataTransfer.types].includes("Files")) return;
@@ -141,7 +147,21 @@ export function UploadFilePicker({
         {issue && (
           <p className="intake-error" role="alert">
             {issue}
-            {file && "当前仍选中原文件。"}
+            {file && (
+              <>
+                未更换文件。
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => {
+                    setIssue("");
+                    inputRef.current?.focus();
+                  }}
+                >
+                  继续使用原文件
+                </button>
+              </>
+            )}
           </p>
         )}
       </div>
