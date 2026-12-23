@@ -4,7 +4,7 @@
 
 <!-- workbench-status: {"published":"1.0","candidate":"1.1","notion":"disabled","observedAt":"2026-10-16","observationOnly":true} -->
 
-入口为 `https://unncstudy.online`，桌面与手机使用同一网站，package SemVer 为 `1.1.0`。上方状态标记只保留历史观测：2026-10-16 对[公开版本接口](https://unncstudy.online/api/public/app-version)的无认证只读回读为 `{"version":"1.0","commit":"53ae713d14d40202ebfe6c1bc4a970d597020685"}`；当时文档写“候选 1.1 尚未发布”，不据此断言当前仍是该状态。当前部署身份与验收状态分别以对应发布回执、公开版本回读和本人验收结果核对；下面列仓库功能范围，不自动代表已发布或已验收。
+入口为 `https://unncstudy.online`，桌面与手机使用同一网站，package SemVer 为 `1.2.0`。上方状态标记只保留历史观测：2026-10-16 对[公开版本接口](https://unncstudy.online/api/public/app-version)的无认证只读回读为 `{"version":"1.0","commit":"53ae713d14d40202ebfe6c1bc4a970d597020685"}`；当时文档写“候选 1.1 尚未发布”，不据此断言当前仍是该状态。当前部署身份与验收状态分别以对应发布回执、公开版本回读和本人验收结果核对；下面列仓库功能范围，不自动代表已发布或已验收。
 
 | 环境或批次 | 状态与范围 |
 |---|---|
