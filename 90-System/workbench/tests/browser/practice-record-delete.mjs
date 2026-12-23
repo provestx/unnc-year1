@@ -274,6 +274,11 @@ try {
     await page
       .locator(".learning-history-card")
       .nth(2)
+      .locator(".history-more summary")
+      .click();
+    await page
+      .locator(".learning-history-card")
+      .nth(2)
       .getByRole("button", { name: "删除记录" })
       .click();
     await page.getByText("正在删除练习记录…").waitFor();
@@ -339,6 +344,7 @@ try {
         : row,
     );
     await page.getByRole("button", { name: "刷新练习列表" }).click();
+    await deleted.locator(".history-more summary").click();
     await deleted.getByRole("button", { name: "删除记录" }).waitFor();
     await page.close();
 
@@ -353,6 +359,11 @@ try {
     next.setDefaultTimeout(10000);
     await next.goto(`http://127.0.0.1:${server.address().port}/history`);
     await next.locator(".learning-history-card").nth(3).waitFor();
+    await next
+      .locator(".learning-history-card")
+      .nth(3)
+      .locator(".history-more summary")
+      .click();
     await next
       .locator(".learning-history-card")
       .nth(3)
@@ -417,8 +428,18 @@ try {
   });
   practice.on("dialog", (d) => d.accept());
   await practice.goto(`http://127.0.0.1:${server.address().port}/practice`);
-  await practice.locator("details.learning-history > summary").click();
+  if (
+    !(await practice
+      .locator("details.learning-history")
+      .evaluate((el) => el.open))
+  )
+    await practice.locator("details.learning-history > summary").click();
   await practice.locator(".learning-history-card").nth(2).waitFor();
+  await practice
+    .locator(".learning-history-card")
+    .nth(2)
+    .locator(".history-more summary")
+    .click();
   await practice
     .locator(".learning-history-card")
     .nth(2)
@@ -449,7 +470,12 @@ try {
   });
   editing.on("dialog", (d) => d.accept());
   await editing.goto(`http://127.0.0.1:${server.address().port}/inline`);
-  await editing.locator("details.learning-history > summary").click();
+  if (
+    !(await editing
+      .locator("details.learning-history")
+      .evaluate((el) => el.open))
+  )
+    await editing.locator("details.learning-history > summary").click();
   const editingCard = editing.locator(".learning-history-card").first();
   await editingCard.getByRole("button", { name: "继续作答" }).click();
   await editing
@@ -459,6 +485,7 @@ try {
   await editing
     .locator(".learning-current textarea")
     .fill("unsaved synthetic answer");
+  await editingCard.locator(".history-more summary").click();
   await editingCard.getByRole("button", { name: "删除记录" }).click();
   await editing.getByText("请先保存当前作答，再删除这条记录。").waitFor();
   assert.equal(

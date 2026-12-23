@@ -2238,7 +2238,14 @@ function BoundPrivateLearningPanel({
                     ["failed", "conflict"].includes(
                       archives.items.get(entry.sessionId)?.phase ?? "",
                     )) && (
-                    <details className="history-more">
+                    <details
+                      className="history-more"
+                      open={
+                        ["failed", "conflict"].includes(
+                          archives.items.get(entry.sessionId)?.phase ?? "",
+                        ) || undefined
+                      }
+                    >
                       <DisclosureSummary>更多操作</DisclosureSummary>
                       <button
                         type="button"

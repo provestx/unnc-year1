@@ -4,8 +4,9 @@ import { startNativeFixture } from "./browser/native-fixture.mjs";
 
 const user = "agenda_ui";
 const fixture = await startNativeFixture({
-  usernames: [user],
-  emptyAccounts: [user],
+  usernames: [user, "owner_ui"],
+  ownerUsername: "owner_ui",
+  emptyAccounts: [user, "owner_ui"],
   questionCount: 2,
 });
 let browser, page;
@@ -132,6 +133,28 @@ try {
   await page.waitForFunction(
     () => document.activeElement?.id === "hub-links-title",
   );
+  await page.close();
+  page = await localPage(browser, {
+    viewport: { width: 390, height: 844 },
+    reducedMotion: "reduce",
+  });
+  page.on("pageerror", (err) => errors.push(err.message));
+  await fixture.login(page, "owner_ui");
+  await page.goto(fixture.url + "/admin");
+  await page
+    .locator('#admin-maintenance-host [aria-label="维护设置"]')
+    .waitFor();
+  assert.equal(
+    await page
+      .locator(".first-practice-heading,.first-practice-overlay")
+      .count(),
+    0,
+  );
+  assert.equal(
+    await page.getByRole("heading", { name: "网站管理", exact: true }).count(),
+    1,
+  );
+  console.log("owner maintenance first, no student guide");
   assert.deepEqual(errors, []);
   console.log("PASS");
 } catch (e) {

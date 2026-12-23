@@ -133,11 +133,10 @@ try {
     });
     console.log(width, stats);
     check(stats.overflow <= 0, "directory width " + width);
-    if (width !== 320)
-      check(
-        stats.top >= 0 && stats.bottom <= stats.limit && stats.hit,
-        "file and practice visible " + width,
-      );
+    check(
+      stats.top >= 0 && stats.bottom <= stats.limit && stats.hit,
+      "file and practice visible " + width,
+    );
   }
   await page.setViewportSize({ width: 320, height: 568 });
   await page.locator(".course-actions summary").first().click();

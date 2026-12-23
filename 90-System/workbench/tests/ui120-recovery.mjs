@@ -116,6 +116,18 @@ try {
   console.log(
     "Double start sent once. Offline save kept the draft, retry reused the original operation and reload restored it",
   );
+  const bookmark = await page.context().newPage();
+  await bookmark.goto(fixture.url + "/study");
+  const saved = bookmark.locator('.study-room [data-learning-state="ready"]');
+  await saved.waitFor();
+  assert.match(
+    await saved.locator(".today-material-title").innerText(),
+    /第 2\/2 题/,
+  );
+  assert.ok((await saved.locator(".bookmark-source").innerText()).length > 0);
+  await bookmark.close();
+  await page.bringToFront();
+  console.log("Bookmark shows next saved position and source");
   const grade = button("开始 AI 批改");
   await grade.click();
   await until(() => posts.grade.length === 1);
