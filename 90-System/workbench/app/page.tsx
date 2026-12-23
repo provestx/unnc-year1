@@ -2837,6 +2837,8 @@ function WorkbenchContent() {
                     className="studio-icon-btn"
                     disabled={manualRefresh || loggingOut}
                     onClick={() => void refresh()}
+                    aria-label={manualRefresh ? "正在刷新资料" : "刷新资料"}
+                    aria-busy={manualRefresh}
                     title="刷新资料"
                   >
                     <RefreshCw size={14} aria-hidden="true" />
@@ -2847,6 +2849,8 @@ function WorkbenchContent() {
                       className="studio-icon-btn"
                       disabled={loggingOut || manualRefresh}
                       onClick={() => void logout()}
+                      aria-label={loggingOut ? "正在退出登录" : "退出登录"}
+                      aria-busy={loggingOut}
                       title="退出登录"
                     >
                       <LogOut size={14} aria-hidden="true" />
@@ -3002,14 +3006,16 @@ function WorkbenchContent() {
                           />
                         ) : view === "practice" ? (
                           <h1>
-                            {resolvePracticeTheme({
-                              mode: practiceMode,
-                              pentry: location.pentry,
-                              reviewStartBasis:
-                                nativeLearningTarget?.scope === stage2ScopeKey
-                                  ? nativeLearningTarget.reviewBasis
-                                  : undefined,
-                            }).title}
+                            {
+                              resolvePracticeTheme({
+                                mode: practiceMode,
+                                pentry: location.pentry,
+                                reviewStartBasis:
+                                  nativeLearningTarget?.scope === stage2ScopeKey
+                                    ? nativeLearningTarget.reviewBasis
+                                    : undefined,
+                              }).title
+                            }
                           </h1>
                         ) : (
                           <h1>

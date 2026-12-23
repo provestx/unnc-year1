@@ -1549,7 +1549,16 @@ export function TasksView({
                 ? "部分任务尚未关联课程，可在全部任务中查看并编辑课程关联。"
                 : accountPreview && !data.tasks.length
                   ? "此账号还没有任务。任务新增与修改暂未开放。"
-                  : "没有匹配任务。可调整课程、完成状态或搜索条件。"}
+                  : !data.tasks.length && canWrite
+                    ? "还没有任务。选择「新增任务」安排第一项待办。"
+                    : !q &&
+                        !course &&
+                        !filter &&
+                        activeRange === "all" &&
+                        location.tshow === "open" &&
+                        doneTasks.length
+                      ? "待办已全部完成。可选择「查看已完成」回顾记录。"
+                      : "没有匹配任务。可调整课程、完成状态或搜索条件。"}
           </p>
         )}
       {!compact && !accountPreview && (

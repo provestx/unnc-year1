@@ -44,18 +44,29 @@ export function ReviewDeck<T>({
       aria-roledescription="轮播"
       onKeyDown={(e) => {
         if (
+          e.nativeEvent.isComposing ||
           e.altKey ||
           e.metaKey ||
           e.ctrlKey ||
           e.shiftKey ||
-          (e.target as HTMLElement).closest("input,select,textarea")
+          (e.target as HTMLElement).closest(
+            "input,select,textarea,[contenteditable]",
+          )
         )
           return;
-        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) {
           e.preventDefault();
           if ((e.target as HTMLElement).closest(".review-sheet"))
             e.currentTarget.focus({ preventScroll: true });
-          turn(e.key === "ArrowLeft" ? -1 : 1);
+          turn(
+            e.key === "Home"
+              ? -index
+              : e.key === "End"
+                ? items.length - 1 - index
+                : e.key === "ArrowLeft"
+                  ? -1
+                  : 1,
+          );
         }
       }}
       tabIndex={items.length > 1 ? 0 : -1}

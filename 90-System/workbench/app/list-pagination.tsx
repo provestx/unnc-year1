@@ -24,6 +24,7 @@ export function ListPagination({
       </span>
       <div>
         <Button
+          type="button"
           size="sm"
           variant="outline"
           disabled={page <= 1}
@@ -32,10 +33,11 @@ export function ListPagination({
           <ChevronLeft className="size-4" aria-hidden="true" />
           上一页
         </Button>
-        <span>
+        <span aria-live="polite" aria-atomic="true">
           第 {page} / {pages} 页
         </span>
         <Button
+          type="button"
           size="sm"
           variant="outline"
           disabled={page >= pages}

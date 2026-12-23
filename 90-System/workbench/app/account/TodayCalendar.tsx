@@ -639,6 +639,33 @@ export function TodayCalendar({
           className={`calendar-day${day === selected ? " is-selected" : ""}${day === today ? " is-today" : ""}${day.slice(0, 7) !== month.slice(0, 7) ? " is-outside" : ""}`}
           aria-pressed={day === selected}
           aria-label={`${day}${day === today ? " 今天" : ""}${count ? `，${count} 项任务` : ""}${dayReviews.length ? `，${dayReviews.length} 项复习` : ""}${dayActivity ? `，已练 ${dayActivity.answered + dayActivity.guidedAnswered} 题` : ""}`}
+          onKeyDown={(event) => {
+            if (
+              event.altKey ||
+              event.ctrlKey ||
+              event.metaKey ||
+              event.shiftKey
+            )
+              return;
+            const offsets: Record<string, number> = {
+              ArrowLeft: -1,
+              ArrowRight: 1,
+              ArrowUp: -7,
+              ArrowDown: 7,
+            };
+            const offset = offsets[event.key];
+            if (!offset) return;
+            const days = Array.from(
+              event.currentTarget.parentElement!.querySelectorAll<HTMLButtonElement>(
+                ".calendar-day",
+              ),
+            );
+            const target = days[days.indexOf(event.currentTarget) + offset];
+            if (target) {
+              event.preventDefault();
+              target.focus();
+            }
+          }}
           onClick={() => setSelected(day)}
         >
           <span>{Number(day.slice(8))}</span>
