@@ -340,3 +340,10 @@
 .practice-upload-card .intake-upload-started .intake-actions {
   margin-top: 8px;
 }
+
+.upload-file-picker .upload-remove {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--primary);
+}

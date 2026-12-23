@@ -48,11 +48,35 @@ try {
     if (width === 320) {
       assert.ok(await submit.isDisabled());
       await file.setInputFiles({
+        name: "empty.pdf",
+        mimeType: "application/pdf",
+        buffer: Buffer.alloc(0),
+      });
+      await dialog.getByRole("alert").filter({ hasText: "文件为空" }).waitFor();
+      assert.ok(await submit.isDisabled());
+      await file.setInputFiles({
+        name: "draft.png",
+        mimeType: "image/png",
+        buffer: Buffer.from(screenshotPng()),
+      });
+      await dialog.getByRole("button", { name: "移除文件" }).click();
+      assert.ok(
+        await file.evaluate(
+          (input) =>
+            input.files.length === 0 && document.activeElement === input,
+        ),
+      );
+      assert.ok(await submit.isDisabled());
+      await file.setInputFiles({
         name: filename,
         mimeType: "image/png",
         buffer: Buffer.from(screenshotPng()),
       });
     }
+    await dialog
+      .locator(".upload-file-meta")
+      .filter({ hasText: "PNG" })
+      .waitFor();
     assert.equal(
       await file.evaluate((input) => input.files[0]?.name),
       filename,

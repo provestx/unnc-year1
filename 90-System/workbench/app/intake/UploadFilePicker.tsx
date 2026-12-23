@@ -5,52 +5,49 @@ import {
   type DragEvent,
   type RefObject,
 } from "react";
-import { FileText, Upload } from "lucide-react";
+import { FileText, Upload, X } from "lucide-react";
+import {
+  MAX_NEW_UPLOAD_BYTES,
+  requiresLargeUpload,
+} from "../../lib/intake/upload-limits";
 import "./upload-entry.css";
 
-function fileMatchesAccept(file: File, accept: string) {
-  if (!accept.trim()) return true;
-  const name = file.name.toLowerCase();
-  const type = file.type.toLowerCase();
-  return accept.split(",").some((raw) => {
-    const token = raw.trim().toLowerCase();
-    if (!token) return false;
-    if (token.startsWith(".")) return name.endsWith(token);
-    if (token.endsWith("/*")) return type.startsWith(token.slice(0, -1));
-    return type === token;
-  });
+function selectionError(file: File, largeUploads: boolean) {
+  if (!/\.(pdf|pptx|docx|png|jpe?g)$/i.test(file.name))
+    return "格式不支持。请选择 PDF、PPTX、DOCX、PNG 或 JPEG 文件。";
+  if (file.name.length > 200 || /[\x00-\x1f\x7f/\\]/.test(file.name))
+    return "请先缩短文件名至 200 个字符以内，并移除路径和控制字符。";
+  if (!file.size) return "文件为空。请重新选择有内容的文件。";
+  if (file.size > MAX_NEW_UPLOAD_BYTES)
+    return "文件超过 90 MB。请拆分或压缩后重新选择。";
+  if (!largeUploads && requiresLargeUpload(file))
+    return "直接上传的图片最多 8 MiB，其他文件最多 20 MiB。请压缩或拆分后重新选择。";
+  return "";
 }
 
-function assignDroppedFiles(
-  input: HTMLInputElement,
-  files: FileList | undefined,
-) {
-  if (!files?.length) return;
+function replaceFile(input: HTMLInputElement, file: File | null) {
   const transfer = new DataTransfer();
-  const matched = [...files].filter((file) =>
-    fileMatchesAccept(file, input.accept),
-  );
-  const chosen = input.multiple ? matched : matched.slice(0, 1);
-  if (!chosen.length) return;
-  for (const file of chosen) transfer.items.add(file);
+  if (file) transfer.items.add(file);
   input.files = transfer.files;
-  input.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
 export function UploadFilePicker({
   file,
   inputRef,
+  largeUploads = false,
   autoFocus,
   disabled,
   onChange,
 }: {
   file: File | null;
   inputRef: RefObject<HTMLInputElement | null>;
+  largeUploads?: boolean;
   autoFocus?: boolean;
   disabled: boolean;
   onChange: ChangeEventHandler<HTMLInputElement>;
 }) {
   const descriptionId = useId();
+  const [issue, setIssue] = useState("");
   const [dragging, setDragging] = useState(false);
   const onDragOver = (event: DragEvent<HTMLDivElement>) => {
     if (![...event.dataTransfer.types].includes("Files")) return;
@@ -68,7 +65,14 @@ export function UploadFilePicker({
     setDragging(false);
     if (disabled) return;
     const input = inputRef.current;
-    if (input) assignDroppedFiles(input, event.dataTransfer.files);
+    const files = event.dataTransfer.files;
+    if (!input || !files.length) return;
+    if (files.length > 1) {
+      setIssue("每次只能上传一个文件。请单独拖入要上传的文件。");
+      return;
+    }
+    replaceFile(input, files[0]);
+    input.dispatchEvent(new Event("change", { bubbles: true }));
   };
   return (
     <div
@@ -90,7 +94,16 @@ export function UploadFilePicker({
           aria-label={file ? "更换文件" : "选择文件"}
           aria-describedby={descriptionId}
           disabled={disabled}
-          onChange={onChange}
+          onChange={(event) => {
+            const next = event.currentTarget.files?.[0];
+            const error = next ? selectionError(next, largeUploads) : "";
+            setIssue(error);
+            if (error) {
+              replaceFile(event.currentTarget, file);
+              return;
+            }
+            onChange(event);
+          }}
         />
         <span aria-hidden="true">
           <Upload size={18} />
@@ -99,14 +112,19 @@ export function UploadFilePicker({
       </label>
       <div className="upload-file-description" id={descriptionId}>
         <div className="upload-file-status-group" role="status">
-          {file ? (
+          {dragging ? (
+            <p className="upload-file-name">松开即可选择文件</p>
+          ) : file ? (
             <>
               <p className="upload-file-name">
                 <FileText size={16} aria-hidden="true" />
                 <span>{file.name}</span>
               </p>
               <small className="upload-file-meta">
-                {Math.max(1, Math.round(file.size / 1024))} KB
+                {file.name.split(".").pop()?.toUpperCase()} ·{" "}
+                {file.size >= 1_000_000
+                  ? (file.size / 1_000_000).toFixed(2) + " MB"
+                  : Math.max(1, Math.round(file.size / 1000)) + " KB"}
               </small>
             </>
           ) : (
@@ -120,7 +138,29 @@ export function UploadFilePicker({
             </>
           )}
         </div>
+        {issue && (
+          <p className="intake-error" role="alert">
+            {issue}
+            {file && "当前仍选中原文件。"}
+          </p>
+        )}
       </div>
+      {file && !disabled && (
+        <button
+          type="button"
+          className="upload-remove"
+          onClick={() => {
+            const input = inputRef.current;
+            if (!input) return;
+            input.value = "";
+            input.dispatchEvent(new Event("change", { bubbles: true }));
+            input.focus();
+          }}
+        >
+          <X size={16} aria-hidden="true" />
+          移除文件
+        </button>
+      )}
     </div>
   );
 }

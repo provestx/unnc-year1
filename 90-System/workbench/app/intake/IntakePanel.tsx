@@ -1841,10 +1841,12 @@ function OwnedIntakePanel({
           <UploadFilePicker
             file={file}
             inputRef={fileInput}
+            largeUploads={background.available}
             autoFocus={focusUpload}
             disabled={busy || Boolean(pendingUpload)}
             onChange={(event) => {
               setPdfOriginalOnlyNotice(false);
+              setError(null);
               setFileSelectionVersion((value) => value + 1);
               setFile(event.target.files?.[0] ?? null);
             }}
