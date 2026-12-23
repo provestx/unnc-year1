@@ -9,10 +9,12 @@ const fixture = await startNativeFixture({
   questionCount: 3,
 });
 const browser = await launchBrowser();
-const page = await localPage(browser, {
-  viewport: { width: 390, height: 844 },
-});
+const viewport = process.env.RECORD_COMPACT
+  ? { width: 320, height: 568 }
+  : { width: 390, height: 844 };
+const page = await localPage(browser, { viewport });
 page.setDefaultTimeout(15000);
+page.on("pageerror", (err) => console.log("Page error", err));
 const button = (name) => page.getByRole("button", { name, exact: true });
 const go = (path) => page.goto(fixture.url + path);
 const first = page.getByRole("textbox", { name: "第 1 题作答", exact: true });
@@ -34,6 +36,13 @@ async function visibleEditor(mode) {
     null,
     { timeout: 5000 },
   );
+  // Wait through the route restoration frames before checking the final position.
+  await page.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+      ),
+  );
   const box = await first.evaluate((el) => {
     const rect = el.getBoundingClientRect(),
       dock = document.querySelector(".studio-topbar").getBoundingClientRect();
@@ -48,7 +57,7 @@ async function visibleEditor(mode) {
         ) === el,
     };
   });
-  console.log(mode, box);
+  console.log(viewport.width, mode, box);
   assert.ok(box.top >= 0 && box.bottom <= box.dock && box.hit);
 }
 try {
@@ -56,6 +65,17 @@ try {
   const source = await fixture.seedLearning(page.context());
   await go("/practice/recall");
   await page.locator(".practice-mode-guide").waitFor();
+  if (await page.locator("[data-preferred-practice-source]").count()) {
+    assert.equal(
+      (
+        await page
+          .locator("[data-preferred-practice-source]")
+          .first()
+          .innerText()
+      ).trim(),
+      "开始练习",
+    );
+  }
   assert.equal(
     await page.getByRole("heading", { name: /开始回忆练习/ }).count(),
     0,
@@ -63,9 +83,9 @@ try {
   const picker = page.getByRole("combobox", { name: "练习课件", exact: true });
   await picker.selectOption(source.materialVersionId);
   await button("开始个人练习").click();
-  await visibleEditor("390 scroll");
+  await visibleEditor("scroll");
   await button("单题聚焦").click();
-  await visibleEditor("390 focus");
+  await visibleEditor("focus");
   const prev = await button("上一题").boundingBox(),
     next = await button("下一题").boundingBox();
   assert.equal(prev.y, next.y);
@@ -95,6 +115,8 @@ try {
   await card.locator(".history-more").waitFor();
   console.log("History confirmation, archive and restore passed");
   let answerId;
+  const operationId = randomUUID(),
+    attemptId = randomUUID();
   await page.route("**/api/local/v2/learning/session?*", async (route) => {
     const response = await route.fetch(),
       json = await response.json();
@@ -115,8 +137,8 @@ try {
       ],
     };
     session.job = {
-      operationId: randomUUID(),
-      attemptId: randomUUID(),
+      operationId,
+      attemptId,
       requestHash: "c".repeat(64),
       state: "complete",
       delivery: "returned",
@@ -124,8 +146,11 @@ try {
     };
     await route.fulfill({ response, json });
   });
-  await page.route("**/api/local/v2/learning/review-results?*", (route) =>
-    route.fulfill({ json: { results: [{ answerId, state: "no_plan" }] } }),
+  await page.route("**/api/local/v2/learning/review-results?*", async (route) =>
+    route.fulfill({
+      response: await route.fetch(),
+      json: { results: [{ answerId, state: "no_plan" }] },
+    }),
   );
   await go("/practice/reports/" + sessionId);
   const question = page.locator("#report-question-0");
@@ -139,19 +164,41 @@ try {
         .evaluate((e) => e.open)) !== expanded
     )
       await summary.click();
-    assert.match(await summary.innerText(), /结果待确认/);
+    // A session revalidation temporarily hides the whole page. Read the
+    // visible heading and body together, after the disclosure has settled.
+    const snapshot = await page.waitForFunction((expanded) => {
+      if (
+        document.documentElement.hasAttribute("data-workbench-session-hidden")
+      )
+        return false;
+      const question = document.querySelector("#report-question-0");
+      const details = question?.querySelector(".report-feedback-details");
+      const label = details?.querySelector("summary")?.innerText;
+      if (details?.open !== expanded || !label || !question?.innerText)
+        return false;
+      return { label, text: question.innerText };
+    }, expanded);
+    const { label, text } = await snapshot.jsonValue();
+    assert.match(label, /结果待确认/);
+    assert.match(text, /暂不根据本次反馈/);
     assert.doesNotMatch(
-      await question.innerText(),
+      text,
       /正确|已答对|本次答对|无需额外安排|SYNTHETIC_CORRECT/,
     );
-    if (expanded)
-      assert.match(await question.innerText(), /SYNTHETIC_ORIGINAL/);
+    if (expanded) assert.match(text, /SYNTHETIC_ORIGINAL/);
   }
   console.log(
     "Synthetic malformed report, disclosure and review advice passed",
   );
 } catch (error) {
-  console.log(page.url(), await page.locator("body").innerText());
+  console.log(
+    page.url(),
+    await page.locator("body").innerText(),
+    await page.evaluate(() => [
+      document.documentElement.outerHTML.slice(0, 160),
+      document.body.textContent.slice(0, 280),
+    ]),
+  );
   throw error;
 } finally {
   await browser.close();
