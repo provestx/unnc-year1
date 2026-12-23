@@ -279,6 +279,7 @@ function OwnedIntakePanel({
     [providedCourses, createdCourses],
   );
   const uploadFormId = useId();
+  const submitUpload = useRef<HTMLButtonElement>(null);
   const [selectedCourseId, setSelectedCourseId] = useState<string | undefined>(
     undefined,
   );
@@ -2095,7 +2096,33 @@ function OwnedIntakePanel({
         )}
       {!status && !intakeId && canUpload && (
         <details className="intake-help upload-entry-details">
-          <DisclosureSummary>文件限制与隐私</DisclosureSummary>
+          <DisclosureSummary
+            onKeyDown={(event) => {
+              if (
+                event.key !== "Tab" ||
+                event.shiftKey ||
+                event.altKey ||
+                event.ctrlKey ||
+                event.metaKey ||
+                event.defaultPrevented
+              )
+                return;
+              // WebKit may leave focus on the summary inside a modal dialog.
+              // Respect native focus movement, including any future links.
+              const summary = event.currentTarget;
+              requestAnimationFrame(() => {
+                const submit = submitUpload.current;
+                if (
+                  document.activeElement === summary &&
+                  submit &&
+                  !submit.disabled
+                )
+                  submit.focus();
+              });
+            }}
+          >
+            文件限制与隐私
+          </DisclosureSummary>
           <p>不要上传他人的个人信息、成绩或证件；资料与原件仅供本人使用。</p>
           <p>
             {queueUploads || background.available
@@ -2121,6 +2148,7 @@ function OwnedIntakePanel({
         <div className="intake-actions">
           <button
             type="submit"
+            ref={submitUpload}
             form={uploadFormId}
             className="intake-primary"
             data-guide-upload-submit="true"

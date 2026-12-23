@@ -150,6 +150,11 @@ try {
     assert.ok(unobstructed, "Disclosure and actions fit at " + width);
     await summary.focus();
     await page.keyboard.press("Tab");
+    await page.waitForFunction(
+      () => document.activeElement?.matches("[data-guide-upload-submit]"),
+      null,
+      { timeout: 1500 },
+    );
     assert.ok(await submit.evaluate((el) => el === document.activeElement));
     await submit.click({ trial: true });
     await summary.click();
