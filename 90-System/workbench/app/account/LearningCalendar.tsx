@@ -324,7 +324,10 @@ function OwnedLearningCalendar({
     [setRange],
   );
   useEffect(() => {
-    if (!range || writeBlocked || calendarWriteBlocked(writeScope)) return;
+    // Today stays mounted across routes. Keep its cache but do not start
+    // background reads after a write on a different screen.
+    if (!active || !range || writeBlocked || calendarWriteBlocked(writeScope))
+      return;
     const controller = new AbortController();
     const reads = monthReads.current;
     let sourceReceived = false;
@@ -416,6 +419,19 @@ function OwnedLearningCalendar({
         )
         .then((result) => result.value);
     };
+    // WebKit can reject a cancelled calendar fetch before pagehide. Do not
+    // turn that rejection into a new provenance fetch during navigation.
+    let departure: BeforeUnloadEvent | undefined;
+    const leaving = (event: BeforeUnloadEvent) => {
+      departure = event;
+    };
+    const resumed = () => {
+      if (!departure) return;
+      departure = undefined;
+      setRevision((current) => current + 1);
+    };
+    window.addEventListener("beforeunload", leaving);
+    window.addEventListener("pageshow", resumed);
     let sourceReadStarted = false;
     function reconcileSources() {
       if (
@@ -438,6 +454,7 @@ function OwnedLearningCalendar({
     }
     function startProvenance(reconcile = false) {
       if (
+        (departure && !departure.defaultPrevented) ||
         (sourceReadStarted && !reconcile) ||
         controller.signal.aborted ||
         calendarWriteBlocked(writeScope)
@@ -624,6 +641,8 @@ function OwnedLearningCalendar({
           setDeadlineSnapshot(null);
       });
     return () => {
+      window.removeEventListener("beforeunload", leaving);
+      window.removeEventListener("pageshow", resumed);
       clearTimeout(sourceTimer);
       controller.abort();
       // Do not let a later range or data generation join an earlier read.
@@ -631,7 +650,7 @@ function OwnedLearningCalendar({
       reads.abort();
       if (readController.current === controller) readController.current = null;
     };
-  }, [range, revision, writeBlocked, writeScope, accountId]);
+  }, [active, range, revision, writeBlocked, writeScope, accountId]);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const update = () => {
