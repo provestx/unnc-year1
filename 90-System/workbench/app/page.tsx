@@ -25,7 +25,6 @@ import {
 import { LeavePromptCoordinator } from "@/lib/leave-prompt.mjs";
 import { isRetiredPracticeEntry, taskRouteId } from "@/lib/workbench-state.mjs";
 import { resolvePracticeTheme } from "@/lib/learning/practice-theme";
-import { Badge } from "../components/ui/badge";
 import { ControlIcon } from "../components/control-icon";
 import {
   BookOpen,
@@ -2747,7 +2746,7 @@ function WorkbenchContent() {
                 >
                   <WorkbenchBrand />
                 </button>
-                <div className="studio-nav-links" role="list">
+                <div className="studio-nav-links">
                   {primarySections.map((item) => {
                     const isPracticeLocked =
                       isAccountPreview &&
@@ -3002,41 +3001,16 @@ function WorkbenchContent() {
                             }
                           />
                         ) : view === "practice" ? (
-                          <div
-                            style={{
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: "8px",
-                            }}
-                          >
-                            {(() => {
-                              const pTheme = resolvePracticeTheme({
-                                mode: practiceMode,
-                                pentry: location.pentry,
-                                reviewStartBasis:
-                                  nativeLearningTarget?.scope === stage2ScopeKey
-                                    ? nativeLearningTarget.reviewBasis
-                                    : undefined,
-                              });
-                              return (
-                                <>
-                                  <Badge
-                                    variant={pTheme.badgeVariant}
-                                    className="practice-theme-badge"
-                                  >
-                                    {pTheme.badge}
-                                  </Badge>
-                                  <h1>
-                                    {pTheme.key === "recall"
-                                      ? "回忆练习"
-                                      : pTheme.title === "精细追问"
-                                        ? "回忆练习 · 精细追问"
-                                        : `回忆练习 · ${pTheme.title}`}
-                                  </h1>
-                                </>
-                              );
-                            })()}
-                          </div>
+                          <h1>
+                            {resolvePracticeTheme({
+                              mode: practiceMode,
+                              pentry: location.pentry,
+                              reviewStartBasis:
+                                nativeLearningTarget?.scope === stage2ScopeKey
+                                  ? nativeLearningTarget.reviewBasis
+                                  : undefined,
+                            }).title}
+                          </h1>
                         ) : (
                           <h1>
                             {view === "sync" && isAccountPreview
