@@ -2796,11 +2796,13 @@ function WorkspaceSession({
               <h2>
                 {learningPurpose === "practice" ? "练习准备" : "资料讲解"}
               </h2>
-              {selectedMaterial && (
-                <p>
-                  {selectedMaterial.displayName ?? selectedMaterial.filename}
-                </p>
-              )}
+              {selectedMaterial &&
+                presentation === "practice" &&
+                !compactRecallSource && (
+                  <p>
+                    {selectedMaterial.displayName ?? selectedMaterial.filename}
+                  </p>
+                )}
               <Button
                 variant="ghost"
                 onClick={() =>

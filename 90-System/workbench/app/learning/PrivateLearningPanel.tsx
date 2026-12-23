@@ -63,7 +63,7 @@ import {
 import type { FollowupBasis } from "../../lib/learning/followup-context";
 import { gradableAnswers } from "../../lib/learning/completion";
 import { RecallAnswerPage } from "./RecallAnswerPage";
-import { PracticeThemeBanner } from "./PracticeThemeBanner";
+import "./practice-picker.css";
 import { resolvePracticeTheme } from "../../lib/learning/practice-theme";
 import { LearningProgressStatus } from "./LearningProgressStatus";
 import type { RecallMode } from "../../lib/workbench-types";
@@ -1566,16 +1566,11 @@ function BoundPrivateLearningPanel({
       aria-label="我的私人练习"
       className={`private-learning-panel${historyOnly ? " learning-records" : ""}`}
     >
-      <h3>
-        {historyOnly
-          ? historyMaterialVersionId
-            ? "相关练习记录"
-            : "最近练习记录"
-          : preparationManaged
-            ? `${theme.title} · 选择本轮题目`
-            : theme.title}
-      </h3>
-      {!historyOnly && !openingReview && <PracticeThemeBanner theme={theme} />}
+      {historyOnly ? (
+        <h3>{historyMaterialVersionId ? "相关练习记录" : "最近练习记录"}</h3>
+      ) : !initial && !openingReview ? (
+        <h3>{theme.title}</h3>
+      ) : null}
       {!historyOnly &&
         !openingReview &&
         initial?.provenance === "private_ocr" && (
@@ -1630,6 +1625,7 @@ function BoundPrivateLearningPanel({
         <DisclosureSummary>
           {historyOnly ? "记录说明" : "保存、批改与额度"}
         </DisclosureSummary>
+        {!historyOnly && <p>{theme.description}</p>}
         <p>
           {historyOnly
             ? "回看已保存的原答、补答和反馈；继续作答请前往练习页。"
@@ -1759,7 +1755,7 @@ function BoundPrivateLearningPanel({
           disabled={locked}
           className="learning-question-picker"
         >
-          <legend>{theme.pickerLegend}</legend>
+          <legend>选择本轮题目（最多 20 题）</legend>
           <div className="learning-round-options" aria-label="练习长度">
             {[
               { label: "快速 3 题", count: 3, icon: Zap },
@@ -1796,6 +1792,9 @@ function BoundPrivateLearningPanel({
               自选题目
             </button>
           </div>
+          <p role="status" className="learning-picker-status">
+            {selected.length === 0 ? "请至少选择 1 题再开始。" : null}
+          </p>
           <button
             type="button"
             className="learning-start-practice"
@@ -1823,14 +1822,12 @@ function BoundPrivateLearningPanel({
               {theme.startButton}
             </ActionPendingLabel>
           </button>
-          <details ref={questionList} className="learning-question-list" open>
+          <details ref={questionList} className="learning-question-list">
             <DisclosureSummary>
               已选 {selected.length} 题 · 查看题目
             </DisclosureSummary>
             <p>快捷选择均匀覆盖题集；再次点击可选择另一组。也可手动调整。</p>
-            <p role="status" className="learning-picker-status">
-              本轮 {selected.length} 题 · 可用 {initial.questions.length} 题
-            </p>
+            <p>可用 {initial.questions.length} 题</p>
             <div ref={customQuestions} tabIndex={-1}>
               {initial.questions.map((q, index) => (
                 <label key={q.questionId} style={{ display: "block" }}>
@@ -2329,7 +2326,9 @@ function BoundPrivateLearningPanel({
                     <p style={{ whiteSpace: "pre-wrap" }}>
                       <StudyText>{saved.text}</StudyText>
                     </p>
-                    {saved.grade ? (
+                    {saved.grade?.formatIssues?.length ? (
+                      <p>反馈格式异常，成绩待核对。原答已保留。</p>
+                    ) : saved.grade ? (
                       <>
                         <p className="learning-grade">
                           {
@@ -2403,68 +2402,72 @@ function BoundPrivateLearningPanel({
                 <p style={{ whiteSpace: "pre-wrap" }}>
                   <StudyText>{latestAnswer.text}</StudyText>
                 </p>
-                {latestAnswer.grade && (
-                  <div className="learning-grade-advance" ref={gradeAdvance}>
-                    <p className="learning-grade">
-                      评分：
-                      {
+                {latestAnswer.grade?.formatIssues?.length ? (
+                  <p>反馈格式异常，成绩待核对。原答已保留。</p>
+                ) : (
+                  latestAnswer.grade && (
+                    <div className="learning-grade-advance" ref={gradeAdvance}>
+                      <p className="learning-grade">
+                        评分：
                         {
-                          correct: "正确",
-                          partial: "部分正确",
-                          incorrect: "需要修正",
-                        }[latestAnswer.grade.verdict]
-                      }
-                      。<StudyText>{latestAnswer.grade.feedback}</StudyText>
-                    </p>
-                    {(() => {
-                      const index = session.source.questions.findIndex(
-                        (item) => item.questionId === questionId,
-                      );
-                      const following = session.source.questions[index + 1];
-                      if (following)
+                          {
+                            correct: "正确",
+                            partial: "部分正确",
+                            incorrect: "需要修正",
+                          }[latestAnswer.grade.verdict]
+                        }
+                        。<StudyText>{latestAnswer.grade.feedback}</StudyText>
+                      </p>
+                      {(() => {
+                        const index = session.source.questions.findIndex(
+                          (item) => item.questionId === questionId,
+                        );
+                        const following = session.source.questions[index + 1];
+                        if (following)
+                          return (
+                            <button
+                              type="button"
+                              className="practice-advance"
+                              disabled={locked}
+                              onClick={() => {
+                                if (!allowReplacement()) return;
+                                setQuestionId(following.questionId);
+                                setAnswer("");
+                                setNotice("");
+                              }}
+                            >
+                              <ControlIcon icon={ArrowRight} />
+                              下一题
+                            </button>
+                          );
+                        if (onViewReport)
+                          return (
+                            <button
+                              type="button"
+                              className="practice-advance"
+                              disabled={locked}
+                              onClick={() =>
+                                viewReport(session.sessionId, session)
+                              }
+                            >
+                              <ControlIcon icon={ClipboardCheck} />
+                              查看报告
+                            </button>
+                          );
                         return (
                           <button
                             type="button"
                             className="practice-advance"
                             disabled={locked}
-                            onClick={() => {
-                              if (!allowReplacement()) return;
-                              setQuestionId(following.questionId);
-                              setAnswer("");
-                              setNotice("");
-                            }}
+                            onClick={() => onSessionClose?.()}
                           >
-                            <ControlIcon icon={ArrowRight} />
-                            下一题
+                            <ControlIcon icon={SquareStop} />
+                            结束
                           </button>
                         );
-                      if (onViewReport)
-                        return (
-                          <button
-                            type="button"
-                            className="practice-advance"
-                            disabled={locked}
-                            onClick={() =>
-                              viewReport(session.sessionId, session)
-                            }
-                          >
-                            <ControlIcon icon={ClipboardCheck} />
-                            查看报告
-                          </button>
-                        );
-                      return (
-                        <button
-                          type="button"
-                          className="practice-advance"
-                          disabled={locked}
-                          onClick={() => onSessionClose?.()}
-                        >
-                          <ControlIcon icon={SquareStop} />
-                          结束
-                        </button>
-                      );
-                    })()}
-                  </div>
+                      })()}
+                    </div>
+                  )
                 )}
               </div>
             )

@@ -2214,7 +2214,9 @@ function BoundFollowupPanel({
                     <StudyText>{answer.text}</StudyText>
                   )}
                 </p>
-                {answer.grade ? (
+                {answer.grade?.formatIssues?.length ? (
+                  <p>反馈格式异常，成绩待核对。原答已保留。</p>
+                ) : answer.grade ? (
                   <div>
                     <strong
                       className={`followup-verdict followup-verdict-${answer.grade.verdict}`}
