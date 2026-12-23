@@ -1,0 +1,197 @@
+// Local Worker/D1/R2 with a synthetic account. No API interception.
+import { officeSample } from "./fixtures/stage2-dataset.mjs";
+import assert from "node:assert/strict";
+import { chromium } from "playwright";
+import { startNativeFixture } from "./browser/native-fixture.mjs";
+const user = "course_audit";
+const fixture = await startNativeFixture({
+  usernames: [user],
+  emptyAccounts: [user],
+});
+const browser = await chromium.launch({
+  executablePath: process.env.CHROMIUM_EXECUTABLE || "/usr/bin/chromium",
+});
+const page = await browser.newPage({
+  viewport: { width: 390, height: 844 },
+  reducedMotion: "reduce",
+});
+const goto = (path) => page.goto(fixture.url + path);
+const snap = async (name) => {
+  if (process.env.COURSE_CAPTURE)
+    await page.screenshot({
+      path: process.env.COURSE_CAPTURE + "/" + name + ".png",
+    });
+};
+const zoom = async (factor) =>
+  page.evaluate(
+    (value) => (document.documentElement.style.zoom = String(value)),
+    factor,
+  );
+const failures = [];
+const check = (ok, name) => {
+  if (!ok) failures.push(name);
+  console.log(ok ? "PASS" : "FAIL", name);
+};
+try {
+  const session = await fixture.login(page, user);
+  await page
+    .getByRole("button", { name: "暂停引导", exact: true })
+    .first()
+    .click();
+  await goto("/courses");
+  await page.locator(".course-browser-toolbar").waitFor();
+  for (const factor of [1, 1.5, 2]) {
+    await zoom(factor);
+    await snap("empty-" + factor);
+    const widths = await page
+      .locator(".course-toolbar-row button")
+      .evaluateAll((buttons) =>
+        buttons.map((el) => {
+          const range = new Range();
+          range.selectNodeContents(el);
+          const lines = [...range.getClientRects()].filter(
+            (r) => r.width > 0 && r.height > 0,
+          );
+          return [
+            el.textContent,
+            el.offsetWidth,
+            el.scrollWidth,
+            lines.at(-1)?.bottom - lines[0]?.top,
+            el.offsetHeight,
+          ];
+        }),
+      );
+    console.log(factor, widths);
+    check(
+      widths.length >= 4 &&
+        widths.every(([, w, sw, , h]) => w >= sw - 1 && h <= 48),
+      "course actions " + factor,
+    );
+  }
+  await zoom(1);
+  await page
+    .locator(".course-toolbar-row")
+    .getByRole("button", { name: "处理队列" })
+    .click();
+  const empty = page.getByRole("button", { name: "前往课程页上传资料" });
+  await empty.waitFor();
+  await snap("queue");
+  check(
+    (await page
+      .locator(".processing-summary,.processing-filter-strip")
+      .count()) === 0,
+    "empty queue hides filters",
+  );
+  await empty.click();
+  await page.locator(".course-browser-toolbar").waitFor();
+  const source = await fixture.seedLearning(page.context());
+  const course = source.confirmationInput.classification.courseId;
+  const created = await fixture.api(page.context(), "/api/local/v2/courses", {
+    operationId: crypto.randomUUID(),
+    name: "无空格课程名称" + "InternationalEconomics".repeat(3),
+    code: "HISTORY111",
+    academicYear: "2026-2027",
+    term: "semester_1",
+  });
+  assert.equal(created.status(), 200, await created.text());
+  await goto("/courses");
+  const picker = page
+    .locator(".course-picker-card")
+    .filter({ hasText: "Native synthetic" })
+    .first();
+  await picker.waitFor();
+  await snap("list");
+  await picker.click();
+  const launch = page.locator(".material-direct-practice").first();
+  await launch.waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  for (const [width, height] of [
+    [390, 844],
+    [320, 568],
+    [1440, 900],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await snap("course-" + width);
+    const stats = await launch.evaluate((el) => {
+      const r = el.getBoundingClientRect(),
+        name = el
+          .closest(".material-directory-row-actions")
+          .querySelector("button"),
+        nr = name.getBoundingClientRect();
+      return {
+        top: nr.top,
+        bottom: r.bottom,
+        limit:
+          innerWidth <= 768
+            ? document.querySelector(".studio-topbar").getBoundingClientRect()
+                .top
+            : innerHeight,
+        hit: el.contains(
+          document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2),
+        ),
+        overflow: document.documentElement.scrollWidth - innerWidth,
+      };
+    });
+    console.log(width, stats);
+    check(stats.overflow <= 0, "directory width " + width);
+    if (width !== 320)
+      check(
+        stats.top >= 0 && stats.bottom <= stats.limit && stats.hit,
+        "file and practice visible " + width,
+      );
+  }
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.locator(".course-actions summary").first().click();
+  await page
+    .getByRole("button", { name: "查看本课程掌握情况", exact: true })
+    .click();
+  const tag = page.locator(".mastery-course-tag").first();
+  await tag.waitFor();
+  await tag.scrollIntoViewIfNeeded();
+  await snap("monitor");
+  check(
+    await tag.evaluate(
+      (el) =>
+        el.scrollWidth <= el.clientWidth + 1 &&
+        el.getBoundingClientRect().right <=
+          el.closest("th").getBoundingClientRect().right,
+    ),
+    "320 mastery label",
+  );
+  // seedLearning archives a manual draft. Only automatic uploads populate this queue.
+  const upload = await page
+    .context()
+    .request.post(fixture.url + "/api/local/v2/intake/upload", {
+      headers: { "X-Workbench-CSRF": session.csrfToken, Origin: fixture.url },
+      multipart: {
+        contractVersion: "unnc-stage2-v1",
+        operationId: crypto.randomUUID(),
+        courseId: course,
+        processingMode: "automatic",
+        generateExercises: "false",
+        filename: "course-audit.docx",
+        file: {
+          name: "course-audit.docx",
+          mimeType:
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          buffer: Buffer.from(officeSample("docx")),
+        },
+      },
+    });
+  assert.ok(upload.ok(), await upload.text());
+  await goto("/processing");
+  const search = page.locator(".processing-search-field input");
+  await search.waitFor();
+  await search.fill("not-in-queue");
+  await page.getByText("当前筛选条件下暂时没有资料").waitFor();
+  await page
+    .getByRole("button", { name: "重置全部筛选", exact: true })
+    .last()
+    .click();
+  assert.equal(await search.inputValue(), "");
+  assert.deepEqual(failures, []);
+} finally {
+  await browser.close();
+  await fixture.close();
+}

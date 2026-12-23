@@ -645,3 +645,31 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+/* The mobile viewport may stay at 390px while CSS zoom halves the toolbar. */
+.course-browser:not(.has-selection) .course-browser-toolbar {
+  container-type: inline-size;
+}
+#workbench-main .course-toolbar-row > .course-create-disclosure > button {
+  width: 100%;
+}
+@container (width < 16rem) {
+  #workbench-main
+    .course-browser:not(.has-selection)
+    .course-actions
+    .course-toolbar-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+#workbench-main .course-browser.has-selection .course-browser-toolbar {
+  margin-bottom: 0;
+}
+#workbench-main .course-browser .course-dossier-inner {
+  padding: 0;
+}
+#workbench-main .course-browser.has-selection .files-panel {
+  margin-top: 0;
+}
+#workbench-main .course-browser .course-dossier-top {
+  margin-bottom: 8px;
+}

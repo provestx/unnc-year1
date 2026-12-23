@@ -389,6 +389,25 @@ export function CoursesView({
         )}
         <CourseActions className="course-actions">
           {selected && <DisclosureSummary>更多操作</DisclosureSummary>}
+          {selected && (
+            <div className="course-dossier-top">
+              <div className="course-dossier-badges">
+                {selected.code?.trim().toLowerCase() !==
+                  selected.name.trim().toLowerCase() && (
+                  <span className="course-dossier-code">
+                    {accountPreview ? selected.code || "我的课程" : selected.id}
+                  </span>
+                )}
+                {selected.semester && (
+                  <span className="course-dossier-semester">
+                    {/^\d+$/.test(selected.semester.trim())
+                      ? `第 ${selected.semester.trim()} 学期`
+                      : selected.semester}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
           <div className="course-toolbar-row">
             {selected && (
               <Button
@@ -578,25 +597,6 @@ export function CoursesView({
             data-spine-tone={courseTone(selected.id)}
           >
             <div className="course-dossier-inner">
-              <div className="course-dossier-top">
-                <div className="course-dossier-badges">
-                  {selected.code?.trim().toLowerCase() !==
-                    selected.name.trim().toLowerCase() && (
-                    <span className="course-dossier-code">
-                      {accountPreview
-                        ? selected.code || "我的课程"
-                        : selected.id}
-                    </span>
-                  )}
-                  {selected.semester && (
-                    <span className="course-dossier-semester">
-                      {/^\d+$/.test(selected.semester.trim())
-                        ? `第 ${selected.semester.trim()} 学期`
-                        : selected.semester}
-                    </span>
-                  )}
-                </div>
-              </div>
               <nav className="course-tabs" aria-label="课程分区">
                 {[
                   ["materials", "资料"],
