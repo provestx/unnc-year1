@@ -47,6 +47,7 @@ type Props = {
   active?: boolean;
   externallyLocked?: boolean;
   onBusyChange?: (busy: boolean) => void;
+  onTrashCountChange?: (count: string) => void;
   getWithdrawWarning?: () => string;
   onChange: (change: {
     materialVersionId: string;
@@ -105,6 +106,7 @@ function BoundMaterialLifecyclePanel({
   active = true,
   externallyLocked = false,
   onBusyChange,
+  onTrashCountChange,
   getWithdrawWarning,
   onChange,
   onProtectionChange,
@@ -133,6 +135,23 @@ function BoundMaterialLifecyclePanel({
   const [trashStatus, setTrashStatus] = useState<"loading" | "ready" | "error">(
     "loading",
   );
+  useEffect(() => {
+    if (compact || !active) return;
+    onTrashCountChange?.(
+      trashStatus === "ready"
+        ? String(trash.length) + (trashCursor ? "+" : "")
+        : trashStatus === "error"
+          ? "待核对"
+          : "读取中",
+    );
+  }, [
+    active,
+    compact,
+    onTrashCountChange,
+    trash.length,
+    trashCursor,
+    trashStatus,
+  ]);
   const [previousCompact, setPreviousCompact] = useState(compact);
   if (previousCompact !== compact) {
     setPreviousCompact(compact);

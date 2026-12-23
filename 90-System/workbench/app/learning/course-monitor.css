@@ -234,6 +234,8 @@
 
 .mastery-course-tag {
   display: inline-flex;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   align-items: center;
   margin-top: 5px;
   padding: 2px 7px;
@@ -243,7 +245,7 @@
   background: color-mix(in srgb, var(--muted) 80%, var(--card));
   color: var(--muted-foreground);
   border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
-  white-space: nowrap;
+  white-space: normal;
 }
 
 /* Micro-card interactive cell */
@@ -462,6 +464,13 @@
   .mastery-table td {
     display: block;
     width: 100%;
+  }
+  .mastery-title {
+    max-width: 100%;
+  }
+  .mastery-title-text {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .mastery-table tr {
     padding: 12px;

@@ -1552,3 +1552,15 @@
     animation: none;
   }
 }
+
+.processing-queue .processing-empty {
+  grid-template-columns: minmax(0, 1fr);
+  padding-inline: clamp(6px, 4%, 20px);
+}
+.processing-queue .processing-empty button {
+  max-width: 100%;
+  min-height: 44px;
+  height: auto;
+  white-space: normal;
+  text-wrap: balance;
+}
