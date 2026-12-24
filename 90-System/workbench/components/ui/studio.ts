@@ -50,6 +50,23 @@ export {
 } from "./studio-sheet-modal"
 
 export {
+  StudioActionMenu,
+  type StudioActionMenuItem,
+  type StudioActionMenuProps,
+} from "./studio-action-menu"
+
+export {
+  FileTypeEmblem,
+  QueueSummaryTabs,
+  QueueCardShell,
+  type FileTypeEmblemProps,
+  type QueueSummaryTabItem,
+  type QueueSummaryTabsProps,
+  type QueueCardTone,
+  type QueueCardShellProps,
+} from "./studio-queue"
+
+export {
   CourseFolioItem,
   QuestionSheet,
   RuledTextarea,

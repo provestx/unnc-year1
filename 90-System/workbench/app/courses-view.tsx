@@ -1,8 +1,5 @@
 "use client";
-import {
-  StudioCompanionDrawer,
-  StudioSplitLayout,
-} from "@/components/ui/studio";
+import { StudioCompanionDrawer } from "@/components/ui/studio";
 import { coursePeriod } from "../lib/materials/course-display";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CourseSprig, courseTone } from "../components/course-sprig";
@@ -569,32 +566,28 @@ export function CoursesView({
       {selected ? (
         toolbar
       ) : (
-        <StudioSplitLayout
-          className="studio-flow-catalog"
-          ratio="catalog"
-          primary={toolbar}
-          aside={
-            <div className="course-layout">
-              <CoursePicker
-                courses={data.courses}
-                onSelect={(course) =>
-                  navigate({
-                    course,
-                    week: "all",
-                    file: "",
-                    page: 1,
-                    fpage: 1,
-                    type: "all",
-                    q: "",
-                    ctab: "materials",
-                    tpage: 1,
-                    tdetail: "",
-                  })
-                }
-              />
-            </div>
-          }
-        />
+        <div className="studio-catalog-shell">
+          {toolbar}
+          <div className="course-layout">
+            <CoursePicker
+              courses={data.courses}
+              onSelect={(course) =>
+                navigate({
+                  course,
+                  week: "all",
+                  file: "",
+                  page: 1,
+                  fpage: 1,
+                  type: "all",
+                  q: "",
+                  ctab: "materials",
+                  tpage: 1,
+                  tdetail: "",
+                })
+              }
+            />
+          </div>
+        </div>
       )}
       {leaveError && (
         <p className="error-box" role="alert">

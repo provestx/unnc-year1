@@ -365,9 +365,9 @@
   > .material-direct-practice {
   flex: 0 0 auto;
   width: auto;
-  min-height: 44px;
-  padding: 10px 18px;
-  border-radius: var(--radius-pill);
+  min-height: 40px;
+  padding: 8px 16px;
+  border-radius: var(--radius-md, 8px);
   background: var(--academic-primary);
   color: #fdfdfb;
   font-weight: 600;

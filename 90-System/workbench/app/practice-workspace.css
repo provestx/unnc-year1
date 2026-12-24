@@ -391,9 +391,9 @@
   width: 100%;
   min-height: 38px;
   padding: 8px 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--academic-border-strong, var(--border));
   border-radius: 8px;
-  background: #f7faf8;
+  background: var(--academic-paper, #faf8f1);
   font: inherit;
 }
 .workspace .practice-page .practice-material-picker p {

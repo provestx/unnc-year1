@@ -1,5 +1,6 @@
 "use client";
 import { ChoiceBar, StepRail } from "../components/studio/workspace";
+import { FileTypeEmblem } from "@/components/ui/studio";
 import { matchesWords, searchWords } from "../lib/catalog-search";
 import { DisclosureSummary } from "../components/disclosure-summary";
 import { useFirstPracticeEvidence } from "./account/first-practice-state";
@@ -99,15 +100,12 @@ function MaterialDirectoryLabel({
   item: OwnedMaterial;
   count?: number;
 }) {
-  const extension = item.filename.includes(".")
-    ? item.filename.split(".").pop()!.toUpperCase().slice(0, 5)
-    : "文件";
   return (
     <>
-      <span className="material-file-symbol" aria-hidden="true">
-        <FileText size={18} />
-        <span>{extension}</span>
-      </span>
+      <FileTypeEmblem
+        filename={item.filename}
+        className="material-file-symbol"
+      />
       <span className="material-file-description">
         <strong>{item.displayName ?? item.filename}</strong>
         <small>
@@ -1607,290 +1605,349 @@ function WorkspaceSession({
         )}
       {practiceRoot && !(followupEntryLocked && practiceMode === "drill") && (
         <section
-          className="practice-root-entry"
+          className={`practice-root-entry practice-launchpad${rankedPracticeMaterials.length > 0 ? " has-launchpad-shelf" : ""}`}
           aria-label={
             practiceMode === "drill" ? "精细追问首页" : "回忆练习首页"
           }
         >
-          <ChoiceBar
-            label="选择练习方式"
-            className="studio-flow-mode"
-            value={practiceMode}
-            onChange={(mode) =>
-              onPractice?.(
-                undefined,
-                mode,
-                undefined,
-                false,
-                resolvedPracticeCourse ?? undefined,
-              )
-            }
-            options={[
-              {
-                value: "recall",
-                label: "回忆练习",
-                icon: BookOpen,
-                detail: "选题后独立作答",
-              },
-              {
-                value: "drill",
-                label: "精细追问",
-                icon: MessageCircleQuestion,
-                detail: "围绕一个难点补答",
-              },
-            ]}
-          />
-          <p className="practice-mode-guide">
-            {practiceMode === "drill"
-              ? "选一个问题，按反馈逐步补答。"
-              : pentry === "review" || reviewStartBasis
-                ? "按复习安排重做先前的题目，批改后更新掌握进度。"
-                : pentry === "initial"
-                  ? "首次检测会建立课件的掌握度基线，供后续复习参考。"
-                  : "一次可选多题，作答后统一查看反馈。"}
-          </p>
-          {library.length > 0 && (
-            <StepRail
-              steps={
-                practiceMode === "drill"
-                  ? ["选课件", "选问题", "补答", "看反馈"]
-                  : ["选课件", "选题", "作答", "看反馈"]
+          <div className="practice-launchpad-main">
+            <ChoiceBar
+              label="选择练习方式"
+              className="studio-flow-mode"
+              value={practiceMode}
+              onChange={(mode) =>
+                onPractice?.(
+                  undefined,
+                  mode,
+                  undefined,
+                  false,
+                  resolvedPracticeCourse ?? undefined,
+                )
               }
-              current={0}
+              options={[
+                {
+                  value: "recall",
+                  label: "回忆练习",
+                  icon: BookOpen,
+                  detail: "选题后独立作答",
+                },
+                {
+                  value: "drill",
+                  label: "精细追问",
+                  icon: MessageCircleQuestion,
+                  detail: "围绕一个难点补答",
+                },
+              ]}
             />
-          )}
-          {preferredMaterial && onPractice && !previewVersion && (
-            <div className="practice-preferred-source studio-flow-resume">
-              <p>
-                最近可用资料：
-                {preferredMaterial.displayName ?? preferredMaterial.filename}
-              </p>
-              <Button
-                data-preferred-practice-source={
-                  preferredMaterial.materialVersionId
-                }
-                onClick={() =>
-                  onPractice(
-                    undefined,
-                    practiceMode,
-                    preferredMaterial.materialVersionId,
-                  )
-                }
-              >
-                <ControlIcon icon={BookOpen} />
-                开始练习
-              </Button>
-            </div>
-          )}
-          <div className="studio-flow-source-choice">
-            {practiceCoursePicker}
-            {practiceMode === "drill" &&
-              !libraryReadConfirmed &&
-              !libraryError &&
-              library.length === 0 && (
-                <p role="status">
-                  <InlinePending>正在读取课程资料…</InlinePending>
-                </p>
-              )}
+            <p className="practice-mode-guide">
+              {practiceMode === "drill"
+                ? "选一个问题，按反馈逐步补答。"
+                : pentry === "review" || reviewStartBasis
+                  ? "按复习安排重做先前的题目，批改后更新掌握进度。"
+                  : pentry === "initial"
+                    ? "首次检测会建立课件的掌握度基线，供后续复习参考。"
+                    : "一次可选多题，作答后统一查看反馈。"}
+            </p>
             {library.length > 0 && (
-              <>
-                <label className="practice-root-picker">
-                  <span>练习课件</span>
-                  <select
-                    aria-label="练习课件"
-                    value=""
-                    onChange={(event) => {
-                      if (event.target.value)
-                        onPractice?.(
+              <StepRail
+                steps={
+                  practiceMode === "drill"
+                    ? ["选课件", "选问题", "补答", "看反馈"]
+                    : ["选课件", "选题", "作答", "看反馈"]
+                }
+                current={0}
+              />
+            )}
+            {preferredMaterial && onPractice && !previewVersion && (
+              <div className="practice-preferred-source studio-flow-resume">
+                <div className="practice-resume-copy">
+                  <span className="practice-resume-eyebrow">推荐立即开练</span>
+                  <p>
+                    最近可用资料：
+                    <strong>
+                      {preferredMaterial.displayName ??
+                        preferredMaterial.filename}
+                    </strong>
+                  </p>
+                </div>
+                <Button
+                  data-preferred-practice-source={
+                    preferredMaterial.materialVersionId
+                  }
+                  onClick={() =>
+                    onPractice(
+                      undefined,
+                      practiceMode,
+                      preferredMaterial.materialVersionId,
+                    )
+                  }
+                >
+                  <ControlIcon icon={BookOpen} />
+                  开始练习
+                </Button>
+              </div>
+            )}
+            <div className="studio-flow-source-choice">
+              {practiceCoursePicker}
+              {practiceMode === "drill" &&
+                !libraryReadConfirmed &&
+                !libraryError &&
+                library.length === 0 && (
+                  <p role="status">
+                    <InlinePending>正在读取课程资料…</InlinePending>
+                  </p>
+                )}
+              {library.length > 0 && (
+                <>
+                  <label className="practice-root-picker">
+                    <span>练习课件</span>
+                    <select
+                      aria-label="练习课件"
+                      value=""
+                      onChange={(event) => {
+                        if (event.target.value)
+                          onPractice?.(
+                            undefined,
+                            practiceMode,
+                            event.target.value,
+                          );
+                      }}
+                    >
+                      <option value="" disabled>
+                        {preferredMaterial
+                          ? "选择课件，已按最近可用正文排序"
+                          : "选择已上传的课件"}
+                      </option>
+                      <PracticeMaterialOptions
+                        items={rankedPracticeMaterials}
+                        mode={practiceMode === "drill" ? "drill" : "recall"}
+                        courses={courses}
+                        groupByCourse={practiceCourse === "all"}
+                      />
+                    </select>
+                  </label>
+                  {practiceSearchPicker}
+                  {practiceDraw.length > 1 && onPractice && !previewVersion && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={() => {
+                        const selected = drawMaterial(practiceDraw);
+                        onPractice(
                           undefined,
                           practiceMode,
-                          event.target.value,
+                          selected.materialVersionId,
                         );
-                    }}
-                  >
-                    <option value="" disabled>
-                      {preferredMaterial
-                        ? "选择课件，已按最近可用正文排序"
-                        : "选择已上传的课件"}
-                    </option>
-                    <PracticeMaterialOptions
-                      items={rankedPracticeMaterials}
-                      mode={practiceMode === "drill" ? "drill" : "recall"}
-                      courses={courses}
-                      groupByCourse={practiceCourse === "all"}
-                    />
-                  </select>
-                </label>
-                {practiceSearchPicker}
-                {practiceDraw.length > 1 && onPractice && !previewVersion && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={() => {
-                      const selected = drawMaterial(practiceDraw);
-                      onPractice(
-                        undefined,
-                        practiceMode,
-                        selected.materialVersionId,
-                      );
-                    }}
-                  >
-                    从当前结果随机选一份课件
-                  </Button>
-                )}
-                {practiceNoMatch}
-              </>
-            )}
-            {libraryReadConfirmed &&
-              coursesReady &&
-              !coursesError &&
-              !libraryError &&
-              (practiceCourse === "all" || Boolean(resolvedPracticeCourse)) &&
-              practiceMaterials.length === 0 && (
-                <p className="practice-picker-empty">
-                  未在已读取的资料中找到课件，请前往课程资料查看或上传。
-                </p>
+                      }}
+                    >
+                      从当前结果随机选一份课件
+                    </Button>
+                  )}
+                  {practiceNoMatch}
+                </>
               )}
-          </div>
-          {hasMoreMaterials && library.length > 0 && (
-            <div>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={moreMaterialsBusy}
-                onClick={() => {
-                  const key = libraryReadKey;
-                  const before = library[library.length - 1].materialVersionId;
-                  setMoreMaterialsBusy(true);
-                  setMoreMaterialsError("");
-                  void fetch(
-                    `/api/local/v2/materials/mine?before=${encodeURIComponent(before)}`,
-                    {
-                      signal: AbortSignal.timeout(30000),
-                      credentials: "same-origin",
-                      cache: "no-store",
-                      headers: {
-                        "X-Workbench-Material-Course": "1",
-                        "X-Workbench-Material-Details": "1",
-                      },
-                    },
-                  )
-                    .then(async (response) => {
-                      if (!response.ok) throw Error();
-                      return z
-                        .object({
-                          contractVersion: z.literal("unnc-stage2-v1"),
-                          materials: ownedMaterialSchema.array().max(1000),
-                        })
-                        .strict()
-                        .parse(await response.json()).materials;
-                    })
-                    .then((items) => {
-                      if (libraryReadKeyRef.current !== key) return;
-                      const existing = new Set(
-                        library.map((item) => item.materialVersionId),
-                      );
-                      const fresh = items.filter(
-                        (item) => !existing.has(item.materialVersionId),
-                      );
-                      if (items.length && !fresh.length) {
-                        setMoreMaterialsError(
-                          "较早资料未能继续读取，请稍后重试。",
-                        );
-                        return;
-                      }
-                      setLibrary((current) => {
-                        const seen = new Set(
-                          current.map((item) => item.materialVersionId),
-                        );
-                        return [
-                          ...current,
-                          ...fresh.filter(
-                            (item) => !seen.has(item.materialVersionId),
-                          ),
-                        ];
-                      });
-                      setHasMoreMaterials(items.length === 1000);
-                    })
-                    .catch(() => {
-                      if (libraryReadKeyRef.current === key)
-                        setMoreMaterialsError("较早资料读取未完成，请重试。");
-                    })
-                    .finally(() => {
-                      if (libraryReadKeyRef.current === key)
-                        setMoreMaterialsBusy(false);
-                    });
-                }}
-              >
-                <ControlIcon icon={ChevronDown} />
-                {moreMaterialsBusy ? "正在读取较早资料…" : "加载较早资料"}
-              </Button>
-              {moreMaterialsError && <p role="alert">{moreMaterialsError}</p>}
-            </div>
-          )}
-          <div className="studio-flow-source-actions">
-            <div className="flex flex-wrap gap-2">
-              {practiceMode === "drill" &&
-                libraryReadConfirmed &&
+              {libraryReadConfirmed &&
                 coursesReady &&
                 !coursesError &&
                 !libraryError &&
-                practiceMaterials.length === 0 &&
-                onCourseMaterials && (
-                  <Button
-                    variant="outline"
-                    onClick={() =>
-                      onCourseMaterials(resolvedPracticeCourse ?? undefined)
-                    }
-                  >
-                    <ControlIcon icon={Upload} />
-                    查看或上传课程资料
-                  </Button>
+                (practiceCourse === "all" || Boolean(resolvedPracticeCourse)) &&
+                practiceMaterials.length === 0 && (
+                  <p className="practice-picker-empty">
+                    未在已读取的资料中找到课件，请前往课程资料查看或上传。
+                  </p>
                 )}
-              {practiceMode === "recall" && (
+            </div>
+            {hasMoreMaterials && library.length > 0 && (
+              <div>
                 <Button
-                  variant={
-                    preferredMaterial && onPractice && !previewVersion
-                      ? "outline"
-                      : "default"
-                  }
-                  data-first-practice="choose-course-material"
-                  onClick={() =>
-                    onCourseMaterials?.(resolvedPracticeCourse ?? undefined)
-                  }
-                >
-                  <ControlIcon icon={FolderOpen} />
-                  选择课程资料
-                </Button>
-              )}
-              {(practiceMode === "recall" ? recallTarget : drillTarget) && (
-                <Button
+                  type="button"
                   variant="outline"
+                  disabled={moreMaterialsBusy}
                   onClick={() => {
-                    const target =
-                      practiceMode === "recall"
-                        ? retainedPractice.recall
-                        : retainedPractice.drill;
-                    if (
-                      target?.basis &&
-                      !target.sessionId &&
-                      practiceMode === "drill"
+                    const key = libraryReadKey;
+                    const before = library[library.length - 1].materialVersionId;
+                    setMoreMaterialsBusy(true);
+                    setMoreMaterialsError("");
+                    void fetch(
+                      `/api/local/v2/materials/mine?before=${encodeURIComponent(before)}`,
+                      {
+                        signal: AbortSignal.timeout(30000),
+                        credentials: "same-origin",
+                        cache: "no-store",
+                        headers: {
+                          "X-Workbench-Material-Course": "1",
+                          "X-Workbench-Material-Details": "1",
+                        },
+                      },
                     )
-                      onFollowup?.(target.basis);
-                    else if (target)
-                      onPractice?.(
-                        target.sessionId,
-                        practiceMode,
-                        target.materialId,
-                      );
+                      .then(async (response) => {
+                        if (!response.ok) throw Error();
+                        return z
+                          .object({
+                            contractVersion: z.literal("unnc-stage2-v1"),
+                            materials: ownedMaterialSchema.array().max(1000),
+                          })
+                          .strict()
+                          .parse(await response.json()).materials;
+                      })
+                      .then((items) => {
+                        if (libraryReadKeyRef.current !== key) return;
+                        const existing = new Set(
+                          library.map((item) => item.materialVersionId),
+                        );
+                        const fresh = items.filter(
+                          (item) => !existing.has(item.materialVersionId),
+                        );
+                        if (items.length && !fresh.length) {
+                          setMoreMaterialsError(
+                            "较早资料未能继续读取，请稍后重试。",
+                          );
+                          return;
+                        }
+                        setLibrary((current) => {
+                          const seen = new Set(
+                            current.map((item) => item.materialVersionId),
+                          );
+                          return [
+                            ...current,
+                            ...fresh.filter(
+                              (item) => !seen.has(item.materialVersionId),
+                            ),
+                          ];
+                        });
+                        setHasMoreMaterials(items.length === 1000);
+                      })
+                      .catch(() => {
+                        if (libraryReadKeyRef.current === key)
+                          setMoreMaterialsError("较早资料读取未完成，请重试。");
+                      })
+                      .finally(() => {
+                        if (libraryReadKeyRef.current === key)
+                          setMoreMaterialsBusy(false);
+                      });
                   }}
                 >
-                  <ControlIcon icon={RotateCcw} />
-                  恢复上次{practiceMode === "drill" ? "追问" : "作答"}
+                  <ControlIcon icon={ChevronDown} />
+                  {moreMaterialsBusy ? "正在读取较早资料…" : "加载较早资料"}
                 </Button>
-              )}
+                {moreMaterialsError && <p role="alert">{moreMaterialsError}</p>}
+              </div>
+            )}
+            <div className="studio-flow-source-actions">
+              <div className="flex flex-wrap gap-2">
+                {practiceMode === "drill" &&
+                  libraryReadConfirmed &&
+                  coursesReady &&
+                  !coursesError &&
+                  !libraryError &&
+                  practiceMaterials.length === 0 &&
+                  onCourseMaterials && (
+                    <Button
+                      variant="outline"
+                      onClick={() =>
+                        onCourseMaterials(resolvedPracticeCourse ?? undefined)
+                      }
+                    >
+                      <ControlIcon icon={Upload} />
+                      查看或上传课程资料
+                    </Button>
+                  )}
+                {practiceMode === "recall" && (
+                  <Button
+                    variant={
+                      preferredMaterial && onPractice && !previewVersion
+                        ? "outline"
+                        : "default"
+                    }
+                    data-first-practice="choose-course-material"
+                    onClick={() =>
+                      onCourseMaterials?.(resolvedPracticeCourse ?? undefined)
+                    }
+                  >
+                    <ControlIcon icon={FolderOpen} />
+                    选择课程资料
+                  </Button>
+                )}
+                {(practiceMode === "recall" ? recallTarget : drillTarget) && (
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      const target =
+                        practiceMode === "recall"
+                          ? retainedPractice.recall
+                          : retainedPractice.drill;
+                      if (
+                        target?.basis &&
+                        !target.sessionId &&
+                        practiceMode === "drill"
+                      )
+                        onFollowup?.(target.basis);
+                      else if (target)
+                        onPractice?.(
+                          target.sessionId,
+                          practiceMode,
+                          target.materialId,
+                        );
+                    }}
+                  >
+                    <ControlIcon icon={RotateCcw} />
+                    恢复上次{practiceMode === "drill" ? "追问" : "作答"}
+                  </Button>
+                )}
+              </div>
             </div>
           </div>
+          {rankedPracticeMaterials.length > 0 && onPractice && (
+            <aside
+              className="practice-launchpad-shelf"
+              aria-label="最近可练课件"
+            >
+              <header className="practice-shelf-header">
+                <h3>可练课件速览</h3>
+                <span>{rankedPracticeMaterials.length} 份</span>
+              </header>
+              <ul className="practice-shelf-list">
+                {rankedPracticeMaterials.slice(0, 6).map((item) => {
+                  const courseName = courses.find(
+                    (c) => c.courseId === item.courseId,
+                  )?.name;
+                  const count = questionCounts[item.materialVersionId];
+                  return (
+                    <li key={item.materialVersionId}>
+                      <button
+                        type="button"
+                        className="practice-shelf-item"
+                        onClick={() =>
+                          onPractice(
+                            undefined,
+                            practiceMode,
+                            item.materialVersionId,
+                          )
+                        }
+                      >
+                        <FileTypeEmblem filename={item.filename} size="sm" />
+                        <span className="practice-shelf-copy">
+                          <strong>{item.displayName ?? item.filename}</strong>
+                          <small>
+                            {courseName ? `${courseName} · ` : ""}
+                            {count ? `${count} 题 · ` : ""}
+                            {new Date(item.committedAt).toLocaleDateString(
+                              "zh-CN",
+                              {
+                                timeZone: "Asia/Shanghai",
+                                month: "numeric",
+                                day: "numeric",
+                              },
+                            )}
+                          </small>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </aside>
+          )}
         </section>
       )}
       {presentation === "inline" && (

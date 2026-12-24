@@ -72,9 +72,10 @@ export function StudioMasthead({
 
 export interface StudioSplitLayoutProps extends React.ComponentProps<"div"> {
   /** Desktop 2-column proportion; collapses to 1 column below 981px. */
-  ratio?: "calendar" | "desk" | "catalog" | "equal"
+  ratio?: "calendar" | "desk" | "launchpad" | "catalog" | "equal"
   asideDivider?: boolean
   stickyAside?: boolean
+  mobileFlat?: boolean
   primary: React.ReactNode
   aside: React.ReactNode
 }
@@ -83,6 +84,7 @@ export function StudioSplitLayout({
   ratio = "desk",
   asideDivider = true,
   stickyAside = false,
+  mobileFlat = false,
   primary,
   aside,
   className,
@@ -94,6 +96,7 @@ export function StudioSplitLayout({
       data-ratio={ratio}
       data-aside-divider={asideDivider ? "true" : "false"}
       data-sticky-aside={stickyAside ? "true" : "false"}
+      data-mobile-flat={mobileFlat ? "true" : "false"}
       className={cn("studio-split", className)}
       {...props}
     >

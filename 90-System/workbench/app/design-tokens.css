@@ -1,15 +1,16 @@
 /* ==========================================================================
-   UNNCStudy Design System v5.0 — Warm Academic Blue (偏暖蓝学术工作室)
+   UNNCStudy Design System v6.0 — Warm Academic Blue (偏暖蓝学术工作室)
    Single Source of Truth for :root, authenticated shell, Hub, and Portals.
    ========================================================================== */
 
 :root {
-  /* 1. Paper & Ink Surfaces */
+  /* 1. Paper & Ink Surfaces (Strictly warm paper; zero cold grey-green leaks) */
   --academic-paper: #faf8f1;
   --academic-surface: #fdfdfb;
   --academic-surface-raised: #ffffff;
-  --academic-tint: #f1eee4;
-  --academic-tint-hover: #e8e4d7;
+  --academic-parchment: #f5f2e8;
+  --academic-tint: #f2eee4;
+  --academic-tint-hover: #e9e4d6;
   --academic-topbar: #faf8f1;
 
   /* 2. Ink Hierarchy (>= 4.5:1 on #FAF8F1 and #FDFDFB) */
@@ -18,15 +19,15 @@
   --academic-muted: #536675; /* 5.61:1 on #FAF8F1 */
 
   /* 3. Paper Hairlines & Rules */
-  --academic-border: #d9d6cc;
-  --academic-border-strong: #c4bfb2;
-  --academic-border-subtle: #e7e3d8;
+  --academic-border: #dcd7cb;
+  --academic-border-strong: #c6bfb0;
+  --academic-border-subtle: #e9e4d8;
   --academic-rule-double: #768393;
 
   /* 4. Brand & Companion Accents */
   --academic-primary: #193d5b; /* 10.63:1 on #FAF8F1 */
-  --academic-primary-hover: #1b3c63;
-  --academic-primary-active: #122d44;
+  --academic-primary-hover: #14334d;
+  --academic-primary-active: #0f273c;
   --academic-interactive: #193d5b;
   --academic-ice: #edf3fa;
   --academic-ice-border: #c8d8ec;
@@ -40,27 +41,28 @@
 
   /* 5. Semantic Status Palette (All text >= 4.5:1 on paper & soft surfaces) */
   --status-ddl: #b83b32; /* 5.33:1 */
-  --status-ddl-bg: #fdf2f1;
-  --status-ddl-border: #ebc8c5;
+  --status-ddl-bg: #fdf2f0;
+  --status-ddl-border: #ebc8c4;
 
   --status-review: #2d5c57; /* 7.11:1 */
-  --status-review-bg: #edf5f4;
-  --status-review-border: #c6dedb;
+  --status-review-bg: #eef5f3;
+  --status-review-border: #c8ded9;
 
   --status-practice: #193d5b; /* 10.63:1 */
   --status-practice-bg: #edf3fa;
   --status-practice-border: #c8d8ec;
 
   --status-amber: #85571e; /* 5.85:1 */
-  --status-amber-bg: #fbf4e9;
-  --status-amber-border: #e4cfa9;
+  --status-amber-bg: #fcf6eb;
+  --status-amber-border: #e5cfa8;
 
-  /* 6. Course Specimen Ink Palette */
+  /* 6. Course Specimen Ink Palette (6 distinct botanical inks) */
   --specimen-0: #85571e;
   --specimen-1: #2d5c57;
   --specimen-2: #9b4426;
   --specimen-3: #193d5b;
   --specimen-4: #684b73;
+  --specimen-5: #415c76;
 
   /* 7. Typography Scale & Families */
   --font-study-serif:

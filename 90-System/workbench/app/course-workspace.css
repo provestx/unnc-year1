@@ -112,7 +112,7 @@
 }
 .workspace .learning-page .course-create-disclosure[open] > summary {
   border-bottom: 1px solid var(--border);
-  background: #f7faf8;
+  background: var(--academic-parchment, #f5f2e8);
 }
 .workspace .learning-page .course-create-disclosure[open] > summary > svg {
   transform: rotate(45deg);
@@ -165,7 +165,7 @@
 }
 .workspace .learning-page .course-library .empty-state {
   padding: 22px 16px;
-  background: #fafcfb;
+  background: var(--academic-surface, #fdfdfb);
 }
 .workspace .learning-page .stage2-workspace {
   margin-bottom: 24px;
@@ -281,7 +281,7 @@
   > li
   > button {
   width: 100%;
-  background: #f7faf8;
+  background: var(--academic-paper, #faf8f1);
 }
 .workspace .learning-page .material-preview-toolbar > :is(a, button) {
   display: inline-flex;

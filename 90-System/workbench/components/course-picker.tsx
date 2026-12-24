@@ -142,7 +142,7 @@ export function CoursePicker({
             <CourseFolioItem
               selected={active}
               compact={!!selected}
-              toneIndex={([0, 1, 2, 3, 4] as const)[tone % 5]}
+              toneIndex={([0, 1, 2, 3, 4, 5] as const)[tone % 6]}
               title={
                 <span
                   className="course-picker-card-title"
@@ -166,9 +166,9 @@ export function CoursePicker({
                 )
               }
               actionLabel={
-                <span className="course-picker-action">
-                  {active ? "正在浏览" : "翻开课程资料"}
-                </span>
+                active ? (
+                  <span className="course-picker-action">正在浏览</span>
+                ) : undefined
               }
               sprig={<CourseSprig tone={tone} />}
               key={course.id}

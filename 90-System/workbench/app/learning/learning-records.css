@@ -17,13 +17,13 @@
 .learning-records .learning-answer-history article {
   margin-top: 18px;
   padding: 20px;
-  border: 1px solid #dce5dd;
-  border-radius: 12px;
-  background: #f8faf5;
+  border: 1px solid var(--academic-border, #dcd7cb);
+  border-radius: var(--radius-lg, 12px);
+  background: var(--academic-surface, #fdfdfb);
 }
 .learning-records .learning-answer-history article h4 {
   margin-top: 0;
-  color: #315a45;
+  color: var(--academic-primary, #193d5b);
   font-size: 14px;
 }
 .learning-records .learning-answer-history p {
@@ -35,7 +35,7 @@
 }
 .learning-records .learning-grade {
   padding-top: 12px;
-  border-top: 1px solid #dce5dd;
+  border-top: 1px solid var(--academic-border-subtle, #e9e4d8);
 }
 @media (max-width: 480px) {
   .learning-records .learning-answer-history article {

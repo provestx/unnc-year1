@@ -3539,7 +3539,8 @@ function WorkbenchContent() {
                         workspaceReadFailed ? null : (
                           <ContentLoading
                             label="正在读取课程与资料…"
-                            rows={3}
+                            layout="cards"
+                            rows={4}
                           />
                         )
                       ) : (

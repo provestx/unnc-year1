@@ -12,7 +12,10 @@
   --specimen: #41627b;
 }
 #workbench-main [data-spine-tone="4"] {
-  --specimen: #74547b;
+  --specimen: #684b73;
+}
+#workbench-main [data-spine-tone="5"] {
+  --specimen: #415c76;
 }
 #workbench-main .course-sprig {
   flex: none;

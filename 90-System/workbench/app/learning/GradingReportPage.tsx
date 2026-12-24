@@ -954,278 +954,316 @@ export function GradingReportPage({
             aria-live="polite"
             aria-atomic="true"
           >
-            <h3>{state === "failed" ? "批改状态读取中断" : progress.title}</h3>
-            {progress.active && state !== "failed" && (
-              <span className="report-status-motion" aria-hidden="true" />
-            )}
-            {overview && responseCounts && report && (
-              <StudioMetricBar
-                className="studio-flow-results"
-                columns={3}
-                aria-label="本次作答概览"
-              >
-                <StudioMetricCell
-                  label="已批改"
-                  value={overview.graded}
-                  unit={`/ ${report.questions.length} 题`}
-                  tone="primary"
-                />
-                <StudioMetricCell
-                  label="答对"
-                  value={
-                    overview.rows.filter(
-                      ({ answer }) =>
-                        answer?.grade?.verdict === "correct" &&
-                        !failedFor(answer),
-                    ).length
-                  }
-                  unit="题"
-                  tone="teal"
-                />
-                <StudioMetricCell
-                  label="待核对"
-                  value={responseCounts.failed + responseCounts.pending}
-                  unit="题"
-                  tone={
-                    responseCounts.failed || responseCounts.pending
-                      ? "amber"
-                      : "default"
-                  }
-                />
-              </StudioMetricBar>
-            )}
-            {overview && (
-              <p className="report-summary-count">
-                已批改 {overview.graded} / {report!.questions.length} 题
-                {responseCounts?.failed
-                  ? ` · 批改未完成 ${responseCounts.failed} 题`
-                  : ""}
-                {responseCounts?.dontKnow
-                  ? ` · 不会 ${responseCounts.dontKnow} 题`
-                  : ""}
-                {responseCounts?.unanswered
-                  ? ` · 未作答 ${responseCounts.unanswered} 题`
-                  : ""}
-                {responseCounts?.pending
-                  ? ` · 待批改 ${responseCounts.pending} 题`
-                  : ""}
-                {report!.state === "archived" ? " · 已归档" : ""}
-              </p>
-            )}
-            {(state === "failed" || progress.phase !== "complete") && (
-              <p>
-                {state === "failed"
-                  ? "当前无法确认最新进度，已保存的回答和反馈仍保留。"
-                  : progress.detail}
-              </p>
-            )}
-            {state === "loading" && (
-              <p>
-                {report
-                  ? "已显示缓存报告，正在核对最新版本…"
-                  : "正在读取已保存的报告…"}
-              </p>
-            )}
-            {state === "failed" && (
-              <StudioCallout
-                tone="warning"
-                className="report-read-error"
-                role="alert"
-              >
-                <p>{error}</p>
-                <button
-                  type="button"
-                  data-first-practice="report-read-retry"
-                  onClick={() => {
-                    setState("loading");
-                    setRetry((n) => n + 1);
-                  }}
-                >
-                  <ControlIcon icon={RefreshCw} />
-                  重试读取报告
-                </button>
-              </StudioCallout>
-            )}
-            {report &&
-              ["uncertain", "failed", "cancelled"].includes(progress.phase) && (
-                <div>
-                  <p className="report-session-reference">
-                    练习编号：<code>{sessionId}</code>
+            <div className="report-status-grid">
+              <div className="report-status-main">
+                <div className="report-status-heading">
+                  <h3>
+                    {state === "failed" ? "批改状态读取中断" : progress.title}
+                  </h3>
+                  {progress.active && state !== "failed" && (
+                    <span className="report-status-motion" aria-hidden="true" />
+                  )}
+                </div>
+                {overview && (
+                  <p className="report-summary-count">
+                    已批改 {overview.graded} / {report!.questions.length} 题
+                    {responseCounts?.failed
+                      ? ` · 批改未完成 ${responseCounts.failed} 题`
+                      : ""}
+                    {responseCounts?.dontKnow
+                      ? ` · 不会 ${responseCounts.dontKnow} 题`
+                      : ""}
+                    {responseCounts?.unanswered
+                      ? ` · 未作答 ${responseCounts.unanswered} 题`
+                      : ""}
+                    {responseCounts?.pending
+                      ? ` · 待批改 ${responseCounts.pending} 题`
+                      : ""}
+                    {report!.state === "archived" ? " · 已归档" : ""}
                   </p>
+                )}
+                {(state === "failed" || progress.phase !== "complete") && (
+                  <p className="report-status-detail">
+                    {state === "failed"
+                      ? "当前无法确认最新进度，已保存的回答和反馈仍保留。"
+                      : progress.detail}
+                  </p>
+                )}
+                {state === "loading" && (
+                  <p className="report-status-detail">
+                    {report
+                      ? "已显示缓存报告，正在核对最新版本…"
+                      : "正在读取已保存的报告…"}
+                  </p>
+                )}
+                {state === "failed" && (
+                  <StudioCallout
+                    tone="warning"
+                    className="report-read-error"
+                    role="alert"
+                  >
+                    <p>{error}</p>
+                    <button
+                      type="button"
+                      data-first-practice="report-read-retry"
+                      onClick={() => {
+                        setState("loading");
+                        setRetry((n) => n + 1);
+                      }}
+                    >
+                      <ControlIcon icon={RefreshCw} />
+                      重试读取报告
+                    </button>
+                  </StudioCallout>
+                )}
+                {report &&
+                  ["uncertain", "failed", "cancelled"].includes(
+                    progress.phase,
+                  ) && (
+                    <div>
+                      <p className="report-session-reference">
+                        练习编号：<code>{sessionId}</code>
+                      </p>
+                      <div className="report-summary-actions">
+                        {onResume &&
+                          report.mode === "recall" &&
+                          report.state === "active" &&
+                          !report.readOnly && (
+                            <button
+                              type="button"
+                              className="report-action-primary"
+                              onClick={() => onResume("recall")}
+                            >
+                              <ControlIcon icon={Pencil} />
+                              返回本轮作答
+                            </button>
+                          )}
+                        {report.materialVersionId && onMaterial && (
+                          <button
+                            type="button"
+                            className={
+                              !onResume ||
+                              report.mode !== "recall" ||
+                              report.state !== "active" ||
+                              report.readOnly
+                                ? "report-action-primary"
+                                : undefined
+                            }
+                            onClick={() =>
+                              onMaterial(report.materialVersionId!)
+                            }
+                          >
+                            <ControlIcon icon={FolderOpen} />
+                            返回原资料
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                {(state === "ready" &&
+                  report &&
+                  ["complete", "incomplete", "partial"].includes(
+                    progress.phase,
+                  )) ||
+                (!progress.active &&
+                  state !== "failed" &&
+                  progress.phase !== "complete") ||
+                (progress.canRetry &&
+                  onResume &&
+                  report?.mode === "recall" &&
+                  report.state === "active" &&
+                  !report.readOnly) ? (
                   <div className="report-summary-actions">
-                    {onResume &&
-                      report.mode === "recall" &&
+                    {state === "ready" &&
+                      report &&
+                      ["complete", "incomplete", "partial"].includes(
+                        progress.phase,
+                      ) && (
+                        <>
+                          {canContinueCurrent && (
+                            <button
+                              className="report-action-primary"
+                              type="button"
+                              onClick={() =>
+                                onResume?.(
+                                  report.mode === "drill" ? "drill" : "recall",
+                                )
+                              }
+                            >
+                              {guidedNeedsCorrection ? (
+                                <>
+                                  <ControlIcon icon={MessageCircleQuestion} />
+                                  继续补答当前追问
+                                </>
+                              ) : (
+                                <>
+                                  <ControlIcon icon={Pencil} />
+                                  继续本轮作答
+                                </>
+                              )}
+                            </button>
+                          )}
+                          {!canContinueCurrent && followup && onFollowup && (
+                            <button
+                              className="report-action-primary"
+                              type="button"
+                              onClick={() =>
+                                onFollowup({
+                                  sessionId: report.sessionId,
+                                  answerId: followup.answer!.answerId,
+                                })
+                              }
+                            >
+                              <ControlIcon icon={BookOpen} />
+                              从第 {followup.index + 1} 题开始补练
+                            </button>
+                          )}
+                          {canStartNextRound && (
+                            <button
+                              className={
+                                followup && onFollowup
+                                  ? undefined
+                                  : "report-action-primary"
+                              }
+                              type="button"
+                              disabled={nextRound.pending}
+                              {...actionPendingProps(
+                                nextRound.pendingKey === "next-round",
+                              )}
+                              onClick={() =>
+                                void nextRound.run(async () => {
+                                  onPractice!(report.materialVersionId!);
+                                }, "next-round")
+                              }
+                            >
+                              <ControlIcon icon={Play} />
+                              <ActionPendingLabel
+                                pending={nextRound.pendingKey === "next-round"}
+                                pendingLabel="正在开始新一轮…"
+                              >
+                                开始新一轮练习
+                              </ActionPendingLabel>
+                            </button>
+                          )}
+                          {report.materialVersionId && onMaterial && (
+                            <button
+                              className={
+                                !canContinueCurrent &&
+                                !(followup && onFollowup) &&
+                                !canStartNextRound
+                                  ? "report-action-primary"
+                                  : undefined
+                              }
+                              type="button"
+                              onClick={() =>
+                                onMaterial(report.materialVersionId!)
+                              }
+                            >
+                              <ControlIcon icon={Eye} />
+                              回看本轮资料
+                            </button>
+                          )}
+                        </>
+                      )}
+                    {!progress.active &&
+                      state !== "failed" &&
+                      progress.phase !== "complete" && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setState("loading");
+                            setRetry((n) => n + 1);
+                          }}
+                        >
+                          <ControlIcon icon={ScanSearch} />
+                          重新读取批改状态
+                        </button>
+                      )}
+                    {progress.canRetry &&
+                      onResume &&
+                      report?.mode === "recall" &&
                       report.state === "active" &&
                       !report.readOnly && (
                         <button
                           type="button"
-                          className="report-action-primary"
                           onClick={() => onResume("recall")}
                         >
-                          <ControlIcon icon={Pencil} />
-                          返回本轮作答
+                          <ControlIcon icon={RotateCcw} />
+                          返回作答页核对后重试
                         </button>
                       )}
-                    {report.materialVersionId && onMaterial && (
-                      <button
-                        type="button"
-                        className={
-                          !onResume ||
-                          report.mode !== "recall" ||
-                          report.state !== "active" ||
-                          report.readOnly
-                            ? "report-action-primary"
-                            : undefined
-                        }
-                        onClick={() => onMaterial(report.materialVersionId!)}
-                      >
-                        <ControlIcon icon={FolderOpen} />
-                        返回原资料
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-            {state === "ready" &&
-              report &&
-              ["complete", "incomplete", "partial"].includes(
-                progress.phase,
-              ) && (
-                <div className="report-summary-actions">
-                  {canContinueCurrent && (
-                    <button
-                      className="report-action-primary"
-                      type="button"
-                      onClick={() =>
-                        onResume?.(report.mode === "drill" ? "drill" : "recall")
-                      }
-                    >
-                      {guidedNeedsCorrection ? (
-                        <>
-                          <ControlIcon icon={MessageCircleQuestion} />
-                          继续补答当前追问
-                        </>
-                      ) : (
-                        <>
-                          <ControlIcon icon={Pencil} />
-                          继续本轮作答
-                        </>
-                      )}
-                    </button>
-                  )}
-                  {!canContinueCurrent && followup && onFollowup && (
-                    <button
-                      className="report-action-primary"
-                      type="button"
-                      onClick={() =>
-                        onFollowup({
-                          sessionId: report.sessionId,
-                          answerId: followup.answer!.answerId,
-                        })
-                      }
-                    >
-                      <ControlIcon icon={BookOpen} />
-                      从第 {followup.index + 1} 题开始补练
-                    </button>
-                  )}
-                  {canStartNextRound && (
-                    <button
-                      className={
-                        followup && onFollowup
-                          ? undefined
-                          : "report-action-primary"
-                      }
-                      type="button"
-                      disabled={nextRound.pending}
-                      {...actionPendingProps(
-                        nextRound.pendingKey === "next-round",
-                      )}
-                      onClick={() =>
-                        void nextRound.run(async () => {
-                          onPractice!(report.materialVersionId!);
-                        }, "next-round")
-                      }
-                    >
-                      <ControlIcon icon={Play} />
-                      <ActionPendingLabel
-                        pending={nextRound.pendingKey === "next-round"}
-                        pendingLabel="正在开始新一轮…"
-                      >
-                        开始新一轮练习
-                      </ActionPendingLabel>
-                    </button>
-                  )}
-                  {report.materialVersionId && onMaterial && (
-                    <button
-                      className={
-                        !canContinueCurrent &&
-                        !(followup && onFollowup) &&
-                        !canStartNextRound
-                          ? "report-action-primary"
-                          : undefined
-                      }
-                      type="button"
-                      onClick={() => onMaterial(report.materialVersionId!)}
-                    >
-                      <ControlIcon icon={Eye} />
-                      回看本轮资料
-                    </button>
-                  )}
-                  {followupAvailable && (
-                    <div className="report-followup-status">
-                      {followupAvailable &&
-                        followupRead?.revision !== report.revision && (
-                          <p role="status">
-                            <InlinePending>正在核对可用补练…</InlinePending>
-                          </p>
-                        )}
-                      {followupAvailable &&
-                        followupRead?.revision === report.revision &&
-                        followupRead.state === "failed" && (
-                          <div>
+                    {state === "ready" &&
+                      report &&
+                      ["complete", "incomplete", "partial"].includes(
+                        progress.phase,
+                      ) &&
+                      followupAvailable && (
+                        <div className="report-followup-status">
+                          {followupRead?.revision !== report.revision && (
                             <p role="status">
-                              补练资格尚未确认，报告与其他操作仍可使用。
+                              <InlinePending>正在核对可用补练…</InlinePending>
                             </p>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setFollowupRead(null);
-                                setFollowupRetry((value) => value + 1);
-                              }}
-                            >
-                              <ControlIcon icon={ScanSearch} />
-                              重新核对补练资格
-                            </button>
-                          </div>
-                        )}
-                    </div>
-                  )}
-                </div>
-              )}
-            {!progress.active &&
-              state !== "failed" &&
-              progress.phase !== "complete" && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setState("loading");
-                    setRetry((n) => n + 1);
-                  }}
+                          )}
+                          {followupRead?.revision === report.revision &&
+                            followupRead.state === "failed" && (
+                              <div>
+                                <p role="status">
+                                  补练资格尚未确认，报告与其他操作仍可使用。
+                                </p>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setFollowupRead(null);
+                                    setFollowupRetry((value) => value + 1);
+                                  }}
+                                >
+                                  <ControlIcon icon={ScanSearch} />
+                                  重新核对补练资格
+                                </button>
+                              </div>
+                            )}
+                        </div>
+                      )}
+                  </div>
+                ) : null}
+              </div>
+              {overview && responseCounts && report && (
+                <StudioMetricBar
+                  className="studio-flow-results"
+                  columns={3}
+                  aria-label="本次作答概览"
                 >
-                  <ControlIcon icon={ScanSearch} />
-                  重新读取批改状态
-                </button>
+                  <StudioMetricCell
+                    label="已批改"
+                    value={overview.graded}
+                    unit={`/ ${report.questions.length} 题`}
+                    tone="primary"
+                  />
+                  <StudioMetricCell
+                    label="答对"
+                    value={
+                      overview.rows.filter(
+                        ({ answer }) =>
+                          answer?.grade?.verdict === "correct" &&
+                          !failedFor(answer),
+                      ).length
+                    }
+                    unit="题"
+                    tone="teal"
+                  />
+                  <StudioMetricCell
+                    label="待核对"
+                    value={responseCounts.failed + responseCounts.pending}
+                    unit="题"
+                    tone={
+                      responseCounts.failed || responseCounts.pending
+                        ? "amber"
+                        : "default"
+                    }
+                  />
+                </StudioMetricBar>
               )}
-            {progress.canRetry &&
-              onResume &&
-              report?.mode === "recall" &&
-              report.state === "active" &&
-              !report.readOnly && (
-                <button type="button" onClick={() => onResume("recall")}>
-                  <ControlIcon icon={RotateCcw} />
-                  返回作答页核对后重试
-                </button>
-              )}
+            </div>
           </section>
           {report?.formatUnmatched && (
             <section className="report-question report-raw-format">

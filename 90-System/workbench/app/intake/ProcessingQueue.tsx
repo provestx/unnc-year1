@@ -1,12 +1,15 @@
 "use client";
 import {
-  StudioMetricBar,
-  StudioMetricCell,
   StudioLedger,
   StudioLedgerRow,
   StudioEmptyState,
   StatusPill,
   StudioResponsiveSheet,
+  StudioCallout,
+  StudioActionMenu,
+  FileTypeEmblem,
+  QueueSummaryTabs,
+  QueueCardShell,
 } from "@/components/ui/studio";
 import { matchesWords, searchWords } from "../../lib/catalog-search";
 import { DisclosureSummary } from "../../components/disclosure-summary";
@@ -53,11 +56,9 @@ import {
   ClipboardCheck,
   Clock3,
   Copy,
-  FileImage,
   FileText,
   FileUp,
   FilterX,
-  Presentation,
   RefreshCw,
   RotateCcw,
   Settings2,
@@ -202,14 +203,6 @@ function relativeTimeLabel(value: string): string {
   if (diffSec < 60) return "刚刚";
   if (diffSec < 3600) return `${Math.floor(diffSec / 60)} 分钟前`;
   return `${Math.floor(diffSec / 3600)} 小时前`;
-}
-
-function fileIconForName(filename: string) {
-  const ext = filename.split(".").pop()?.toLowerCase() ?? "";
-  if (["png", "jpg", "jpeg", "webp", "gif", "heic"].includes(ext))
-    return FileImage;
-  if (["ppt", "pptx", "key"].includes(ext)) return Presentation;
-  return FileText;
 }
 
 const privacyAttributes = [
@@ -1675,37 +1668,38 @@ export function ProcessingQueue({
       {!emptyQueue && (
         <div className="processing-header-bar">
           {page && (
-            <StudioMetricBar
+            <QueueSummaryTabs
               className="processing-summary studio-flow-counts"
-              columns={4}
-              role="group"
-              aria-label="已读取的资料状态"
-            >
-              {(
-                [
-                  ["all", "全部", scopedItems.length, "default"],
-                  ["attention", "需处理", summary.attention, "amber"],
-                  ["active", "后台整理", summary.background, "primary"],
-                  ["archived", "已归档", summary.archived, "teal"],
-                ] as const
-              ).map(([id, label, count, tone]) => (
-                <StudioMetricCell
-                  key={id}
-                  tone={tone}
-                  label={
-                    <button
-                      type="button"
-                      aria-label={label + " " + count}
-                      aria-pressed={filter === id}
-                      onClick={() => setFilter(id)}
-                    >
-                      {label}
-                    </button>
-                  }
-                  value={count}
-                />
-              ))}
-            </StudioMetricBar>
+              label="已读取的资料状态"
+              value={filter}
+              onValueChange={setFilter}
+              items={[
+                {
+                  id: "all",
+                  label: "全部",
+                  count: scopedItems.length,
+                  tone: "default",
+                },
+                {
+                  id: "attention",
+                  label: "需处理",
+                  count: summary.attention,
+                  tone: "amber",
+                },
+                {
+                  id: "active",
+                  label: "后台整理",
+                  count: summary.background,
+                  tone: "primary",
+                },
+                {
+                  id: "archived",
+                  label: "已归档",
+                  count: summary.archived,
+                  tone: "teal",
+                },
+              ]}
+            />
           )}
           <div className="processing-toolbar-actions">
             {canConfirm && (batchBusy || batchTargets.length > 1) && (
@@ -1884,7 +1878,7 @@ export function ProcessingQueue({
           busy ? (
             <ContentLoading
               label="正在读取你的处理队列"
-              layout="records"
+              layout="queue"
               rows={4}
               onRetry={() => void refresh()}
             />
@@ -1985,13 +1979,84 @@ export function ProcessingQueue({
                 <p className="processing-group-copy">{group.description}</p>
                 <StudioLedger dense divided={false} className="processing-list">
                   {group.items.map((item) => {
-                    const FileIcon = fileIconForName(item.filename);
                     const isCompactArchived =
                       item.state === "archived" &&
                       !(item.reviewRequired && item.generateExercises);
+                    const cardTone =
+                      item.state === "failed" || item.state === "unknown"
+                        ? "danger"
+                        : item.state === "needs_review" ||
+                            item.state === "paused"
+                          ? "attention"
+                          : active(item)
+                            ? "active"
+                            : queueItemIsArchivedReady(item)
+                              ? "ready"
+                              : "neutral";
+                    const quickMenuItems = [
+                      ...(item.materialVersionId
+                        ? [
+                            {
+                              id: "open-course",
+                              label: "前往课程资料",
+                              icon: <BookOpen size={14} aria-hidden="true" />,
+                              onSelect: () =>
+                                onCourses(
+                                  item.courseId,
+                                  item.materialVersionId ?? undefined,
+                                ),
+                            },
+                          ]
+                        : []),
+                      ...(item.state === "archived" ||
+                      item.state === "needs_review"
+                        ? [
+                            {
+                              id: "open-original",
+                              label: "查看原件",
+                              icon: <FileText size={14} aria-hidden="true" />,
+                              onSelect: () => void openOriginal(item),
+                            },
+                          ]
+                        : []),
+                      ...(item.errorCode
+                        ? [
+                            {
+                              id: "copy-code",
+                              label:
+                                copiedCodeId === item.intakeId
+                                  ? "已复制状态代码"
+                                  : "复制状态代码",
+                              icon:
+                                copiedCodeId === item.intakeId ? (
+                                  <Check size={14} aria-hidden="true" />
+                                ) : (
+                                  <Copy size={14} aria-hidden="true" />
+                                ),
+                              onSelect: () => {
+                                const text = `${item.filename} | ${item.errorCode}${queueFailedParseNote(item) ? ` (${queueFailedParseNote(item)})` : ""}`;
+                                void navigator.clipboard
+                                  ?.writeText(text)
+                                  .then(() => {
+                                    setCopiedCodeId(item.intakeId);
+                                    window.setTimeout(() => {
+                                      setCopiedCodeId((curr) =>
+                                        curr === item.intakeId ? null : curr,
+                                      );
+                                    }, 2000);
+                                  })
+                                  .catch(() => {});
+                              },
+                            },
+                          ]
+                        : []),
+                    ];
                     return (
-                      <li
+                      <QueueCardShell
                         key={item.intakeId}
+                        tone={cardTone}
+                        compact={isCompactArchived}
+                        highlighted={item.intakeId === currentIntakeId}
                         className={
                           isCompactArchived
                             ? "processing-item processing-item-compact"
@@ -2001,32 +2066,44 @@ export function ProcessingQueue({
                         data-guide-intake={item.intakeId}
                         data-state={item.state}
                       >
-                        <div className="processing-file-icon">
-                          <FileIcon size={20} aria-hidden="true" />
-                        </div>
+                        <FileTypeEmblem
+                          filename={item.filename}
+                          size={isCompactArchived ? "sm" : "md"}
+                          className="processing-file-icon"
+                        />
                         <div className="processing-item-body">
                           <div className="processing-item-heading">
                             <h3>{item.filename}</h3>
                             <div className="processing-item-badges">
                               {item.intakeId === currentIntakeId && (
-                                <strong>当前上传</strong>
+                                <strong className="processing-current-tag">
+                                  当前上传
+                                </strong>
                               )}
                               <StatusPill
+                                dot={
+                                  !isPolling(item) &&
+                                  (attention(item) ||
+                                    queueItemIsArchivedReady(item))
+                                }
                                 tone={
-                                  attention(item)
-                                    ? "warning"
-                                    : active(item)
-                                      ? "primary"
-                                      : queueItemIsArchivedReady(item)
-                                        ? "success"
-                                        : "neutral"
+                                  item.state === "failed" ||
+                                  item.state === "unknown"
+                                    ? "danger"
+                                    : attention(item)
+                                      ? "warning"
+                                      : active(item)
+                                        ? "primary"
+                                        : queueItemIsArchivedReady(item)
+                                          ? "success"
+                                          : "neutral"
                                 }
                                 className="processing-state"
                               >
                                 {isPolling(item) && (
                                   <RefreshCw
                                     className="spin"
-                                    size={14}
+                                    size={13}
                                     aria-hidden="true"
                                   />
                                 )}
@@ -2045,6 +2122,13 @@ export function ProcessingQueue({
                                         ? "识别完成"
                                         : labels[item.state]}
                               </StatusPill>
+                              {quickMenuItems.length > 0 && (
+                                <StudioActionMenu
+                                  size="sm"
+                                  triggerLabel={`${item.filename} 更多快捷操作`}
+                                  items={quickMenuItems}
+                                />
+                              )}
                             </div>
                           </div>
                           <p className="processing-course">
@@ -2190,7 +2274,12 @@ export function ProcessingQueue({
                             </p>
                           )}
                           {cancelErrors[item.intakeId] && (
-                            <p role="alert">{cancelErrors[item.intakeId]}</p>
+                            <StudioCallout
+                              tone="danger"
+                              className="processing-item-callout"
+                            >
+                              {cancelErrors[item.intakeId]}
+                            </StudioCallout>
                           )}
                           {!(
                             item.state === "archived" &&
@@ -2815,7 +2904,7 @@ export function ProcessingQueue({
                               )}
                           </QueueItemDetails>
                         </div>
-                      </li>
+                      </QueueCardShell>
                     );
                   })}
                 </StudioLedger>

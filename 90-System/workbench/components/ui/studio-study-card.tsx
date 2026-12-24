@@ -9,7 +9,7 @@ export interface CourseFolioItemProps
   title: React.ReactNode
   code?: React.ReactNode
   semester?: React.ReactNode
-  toneIndex?: 0 | 1 | 2 | 3 | 4
+  toneIndex?: 0 | 1 | 2 | 3 | 4 | 5
   sprig?: React.ReactNode
   selected?: boolean
   compact?: boolean
@@ -24,7 +24,7 @@ export function CourseFolioItem({
   sprig,
   selected = false,
   compact = false,
-  actionLabel = "打开",
+  actionLabel,
   className,
   ...props
 }: CourseFolioItemProps) {
@@ -38,10 +38,10 @@ export function CourseFolioItem({
       className={cn("studio-course-folio", className)}
       {...props}
     >
-      <span className="flex items-center justify-center" aria-hidden="true">
+      <span className="studio-course-folio-sprig" aria-hidden="true">
         {sprig}
       </span>
-      <span className="min-w-0">
+      <span className="studio-course-folio-body min-w-0">
         {code ? <span className="studio-course-folio-code">{code}</span> : null}
         <span className="studio-course-folio-title">{title}</span>
         {semester ? (
@@ -49,8 +49,8 @@ export function CourseFolioItem({
         ) : null}
       </span>
       <span className="studio-course-folio-action">
-        <span>{actionLabel}</span>
-        <ArrowUpRight className="size-3.5" aria-hidden="true" />
+        {actionLabel ? <span>{actionLabel}</span> : null}
+        <ArrowUpRight className="size-4" aria-hidden="true" />
       </span>
     </button>
   )
