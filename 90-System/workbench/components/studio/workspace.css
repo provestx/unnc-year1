@@ -1753,3 +1753,60 @@
     transform: none;
   }
 }
+
+/* Keep the first document reachable above the mobile navigation. */
+@media (max-width: 600px) {
+  #workbench-main .studio-page .course-browser:not(.has-selection) .course-toolbar-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #workbench-main .studio-catalog-shell .course-toolbar-row button {
+    min-height: 44px;
+    overflow-wrap: anywhere;
+  }
+  #workbench-main .studio-page .course-browser.has-selection :is(.course-browser-toolbar, .files-panel, .course-dossier-hero, .course-tabs, .material-directory-filters) {
+    margin-block: 0;
+    padding-block: 0;
+    gap: 4px;
+  }
+  #workbench-main #owned-material-library {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0,1fr));
+    gap: 5px;
+  }
+  #workbench-main #owned-material-library > * {grid-column: 1 / -1; min-width: 0;}
+  #workbench-main #owned-material-library:has(> .material-directory-filters:not([open]) + .material-batch-management:not([open]):not([hidden])) > :is(.material-directory-filters, .material-batch-management) {
+    grid-column: auto;
+    width: 100%;
+    margin: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  #workbench-main #owned-material-library .material-library-list > li {padding: 5px 0;}
+  #workbench-main #owned-material-library .material-library-heading {padding-block: 6px;}
+  #workbench-main #owned-material-library .material-directory-row-actions {gap: 4px;}
+  #workbench-main .studio-flow-queue .processing-item-heading {flex-wrap: wrap;}
+  #workbench-main .studio-flow-queue .processing-toolbar-filters {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto;
+    gap: 6px;
+  }
+  #workbench-main .studio-flow-queue .processing-toolbar-filters > * { min-width: 0; grid-column: 1/-1; }
+  #workbench-main .studio-flow-queue .processing-toolbar-filters :is(.processing-search-field,.queue-filter-toggle) {grid-column:auto;}
+  #workbench-main .studio-flow-queue .processing-search-field input {min-width:0; width:100%;}
+  #workbench-main .studio-flow-queue .processing-toolbar-filters[data-expanded="false"] .processing-select-field {display:none;}
+  #workbench-main .studio-flow-queue .processing-select-field select {width:100%;}
+  #workbench-main .studio-flow-queue .queue-filter-toggle {min-height:44px;display:inline-flex;align-items:center;gap:4px;}
+}
+@media(max-width: 360px) {
+  #workbench-main .studio-page .course-browser.has-selection .selected-course-title {font-size:19px;line-height:1.2;}
+  #workbench-main #owned-material-library .material-file-description small {display:none;}
+  #workbench-main #owned-material-library .material-file-description strong {font-size:14px;line-height:1.25;}
+  #workbench-main #owned-material-library .material-library-heading {padding-block:4px;}
+  #workbench-main #owned-material-library .material-directory-row-actions {gap:2px;}
+}
+@media(min-width: 601px) {
+  #workbench-main .studio-flow-queue .queue-filter-toggle {display:none;}
+}
+@media(max-width:360px){
+ #workbench-main #owned-material-library .material-directory-row-actions > button:first-child{min-height:44px;padding-block:3px;}
+ #workbench-main #owned-material-library .material-library-heading h3 {font-size:16px;}
+}

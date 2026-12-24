@@ -49,8 +49,9 @@ function computeProgress(item: UploadQueueItem) {
   const reading = text && (!scan || text.parsedPages < text.totalPages);
   const current = reading ? text.parsedPages : scan!.preparedPages;
   const total = reading ? text.totalPages : scan!.totalPages;
+  if (current > total) return null;
   const percent =
-    current >= total ? 100 : Math.min(99, Math.round((current / total) * 100));
+    current === total ? 100 : Math.min(99, Math.round((current / total) * 100));
   const detail = reading
     ? `已读取 ${Math.min(current, total)}/${total} 页`
     : `正在处理扫描页 ${Math.min(current, total)}/${total} 页`;
@@ -78,7 +79,13 @@ export function QueueProgressStrip({ item }: { item: UploadQueueItem }) {
     (!item.parseProgress ||
       item.parseProgress.parsedPages >= item.parseProgress.totalPages) &&
     item.stage === "parse";
-  const currentIdx = scanning ? 1 : stageIndex(item.stage, originalOnly);
+  const currentIdx = scanning
+    ? 1
+    : item.stage
+      ? stageIndex(item.stage, originalOnly)
+      : item.parseProgress || item.visualProgress
+        ? 0
+        : -1;
   const progress = computeProgress(item);
 
   return (
@@ -122,7 +129,7 @@ export function QueueProgressStrip({ item }: { item: UploadQueueItem }) {
         ) : (
           <progress
             className="processing-progress-bar processing-progress-indeterminate"
-            aria-label={`${item.filename} 正在处理`}
+            aria-label={`${item.filename} ${item.state === "queued" ? "排队等待中" : "正在处理"}`}
           />
         )}
         <span className="processing-progress-caption">

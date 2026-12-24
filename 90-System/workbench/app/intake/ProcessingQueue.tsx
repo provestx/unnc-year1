@@ -865,6 +865,23 @@ export function ProcessingQueue({
       else delete next[intakeId];
       return next;
     });
+  const copyStateCode = async (item: UploadQueueItem) => {
+    if (!item.errorCode) return;
+    try {
+      await navigator.clipboard.writeText(item.errorCode);
+      setCopiedCodeId(item.intakeId);
+      setNotice("已复制状态代码：" + item.errorCode);
+      window.setTimeout(
+        () =>
+          setCopiedCodeId((current) =>
+            current === item.intakeId ? null : current,
+          ),
+        2000,
+      );
+    } catch {
+      setNotice("无法访问剪贴板，请手动复制状态代码：" + item.errorCode);
+    }
+  };
   const openOriginal = async (item: UploadQueueItem) => {
     const target = window.open("", "_blank");
     try {
@@ -1993,28 +2010,40 @@ export function ProcessingQueue({
                             : queueItemIsArchivedReady(item)
                               ? "ready"
                               : "neutral";
+                    const rowLocked = Boolean(
+                      rowBusy[item.intakeId] ||
+                      cancelling[item.intakeId] ||
+                      batchBusy,
+                    );
+                    const archived = item.state === "archived";
                     const quickMenuItems = [
-                      ...(item.materialVersionId
+                      ...(archived || item.state === "needs_review"
                         ? [
                             {
                               id: "open-course",
-                              label: "前往课程资料",
+                              label:
+                                archived && item.materialVersionId
+                                  ? "前往课程资料"
+                                  : "查看所属课程",
                               icon: <BookOpen size={14} aria-hidden="true" />,
+                              disabled: rowLocked,
                               onSelect: () =>
                                 onCourses(
                                   item.courseId,
-                                  item.materialVersionId ?? undefined,
+                                  archived
+                                    ? (item.materialVersionId ?? undefined)
+                                    : undefined,
                                 ),
                             },
                           ]
                         : []),
-                      ...(item.state === "archived" ||
-                      item.state === "needs_review"
+                      ...(archived
                         ? [
                             {
                               id: "open-original",
                               label: "查看原件",
                               icon: <FileText size={14} aria-hidden="true" />,
+                              disabled: rowLocked,
                               onSelect: () => void openOriginal(item),
                             },
                           ]
@@ -2033,20 +2062,7 @@ export function ProcessingQueue({
                                 ) : (
                                   <Copy size={14} aria-hidden="true" />
                                 ),
-                              onSelect: () => {
-                                const text = `${item.filename} | ${item.errorCode}${queueFailedParseNote(item) ? ` (${queueFailedParseNote(item)})` : ""}`;
-                                void navigator.clipboard
-                                  ?.writeText(text)
-                                  .then(() => {
-                                    setCopiedCodeId(item.intakeId);
-                                    window.setTimeout(() => {
-                                      setCopiedCodeId((curr) =>
-                                        curr === item.intakeId ? null : curr,
-                                      );
-                                    }, 2000);
-                                  })
-                                  .catch(() => {});
-                              },
+                              onSelect: () => void copyStateCode(item),
                             },
                           ]
                         : []),
@@ -2369,6 +2385,7 @@ export function ProcessingQueue({
                                     variant="outline"
                                     aria-haspopup="dialog"
                                     data-guide-review-open={item.intakeId}
+                                    disabled={rowLocked}
                                     aria-expanded={
                                       reviewOpen && review === item.intakeId
                                     }
@@ -2717,22 +2734,7 @@ export function ProcessingQueue({
                                 <button
                                   type="button"
                                   className="processing-copy-code"
-                                  onClick={() => {
-                                    const text = `${item.filename} | ${item.errorCode}${queueFailedParseNote(item) ? ` (${queueFailedParseNote(item)})` : ""}`;
-                                    void navigator.clipboard
-                                      ?.writeText(text)
-                                      .then(() => {
-                                        setCopiedCodeId(item.intakeId);
-                                        window.setTimeout(() => {
-                                          setCopiedCodeId((curr) =>
-                                            curr === item.intakeId
-                                              ? null
-                                              : curr,
-                                          );
-                                        }, 2000);
-                                      })
-                                      .catch(() => {});
-                                  }}
+                                  onClick={() => void copyStateCode(item)}
                                 >
                                   {copiedCodeId === item.intakeId ? (
                                     <>

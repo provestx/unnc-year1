@@ -1,9 +1,10 @@
 "use client";
-import { useId, type RefObject } from "react";
+import { useId, useState, type RefObject } from "react";
 import {
   ChevronsDownUp,
   ChevronsUpDown,
   FilterX,
+  SlidersHorizontal,
   RefreshCw,
   Search,
   X,
@@ -54,6 +55,9 @@ export function QueueControlBar({
   onToggleAllGroups: () => void;
 }) {
   const searchId = useId();
+  const [expanded, setExpanded] = useState(false);
+  const advanced =
+    courseFilter !== "all" || filter === "deleted" || filter === "cancelled";
   const statusId = useId();
   const courseId = useId();
   const sortId = useId();
@@ -64,7 +68,7 @@ export function QueueControlBar({
         已读取 {totalCount} 份，显示 {visibleCount} 份，处理中 {runningCount}{" "}
         份。
       </span>
-      <div className="processing-toolbar-filters">
+      <div className="processing-toolbar-filters" data-expanded={expanded}>
         <div className="processing-search-field">
           <label htmlFor={searchId} className="processing-sr-only">
             搜索文件名或课程
@@ -108,6 +112,21 @@ export function QueueControlBar({
           )}
         </div>
 
+        <button
+          type="button"
+          className="queue-filter-toggle"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((v) => !v)}
+        >
+          <SlidersHorizontal size={14} aria-hidden="true" />
+          {expanded
+            ? "收起"
+            : advanced
+              ? "已筛选"
+              : sortMode !== "uploaded_desc"
+                ? "已排序"
+                : "筛选"}
+        </button>
         <label htmlFor={statusId} className="processing-select-field">
           <span className="processing-sr-only">查看状态</span>
           <select
