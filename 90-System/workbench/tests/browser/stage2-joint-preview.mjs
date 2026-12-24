@@ -74,11 +74,12 @@ test("browser uploads a real PDF, receives queued draft, edits and confirms exac
   await page
     .getByRole("heading", { name: "核对整理草稿" })
     .waitFor({ timeout: 20000 });
+  await page.getByRole("checkbox", { name: "保存待办 1" }).check();
   await page
     .getByLabel("待办标题", { exact: true })
     .fill("Browser edited synthetic task");
   await page
-    .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
+    .getByRole("button", { name: "确认归档并添加 1 项待办", exact: true })
     .click();
   await page
     .getByRole("heading", { name: "入库已确认", exact: true })

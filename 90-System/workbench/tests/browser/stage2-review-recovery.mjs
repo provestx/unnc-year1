@@ -57,6 +57,7 @@ test("P1/P2 browser: lost upload response retains source; authenticated API resu
     ).payload,
   );
   const oldTask = before.status.draft.value.tasks[0].draftTaskId;
+  await page.getByRole("checkbox", { name: "保存待办 1" }).check();
   await page
     .getByLabel("待办标题", { exact: true })
     .fill("Old user edit retained separately");
@@ -128,11 +129,12 @@ test("P1/P2 browser: lost upload response retains source; authenticated API resu
     await page.locator("details pre").innerText(),
     /Old user edit retained separately/,
   );
+  await page.getByRole("checkbox", { name: "保存待办 1" }).check();
   await page
     .getByLabel("待办标题", { exact: true })
     .fill("Freshly reviewed after resume");
   await page
-    .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
+    .getByRole("button", { name: "确认归档并添加 1 项待办", exact: true })
     .click();
   await page
     .getByRole("heading", { name: "入库已确认", exact: true })

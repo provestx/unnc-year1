@@ -1,3 +1,4 @@
+import { browserCmaps } from "./pdf-cmaps.mjs";
 // Focused real React/Chromium usability checks; loopback synthetic responses only.
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -162,10 +163,6 @@ async function matchingReceipt(input) {
     materialVersionId: ID.material,
     uploadReceiptId: ID.receipt,
     taskIds: input.tasks.map((task) => task.draftTaskId),
-    contributor: {
-      accountId: ID.account,
-      displayName: "Synthetic_Contributor",
-    },
     savedAt: "2026-10-13T09:01:00.000Z",
   };
 }
@@ -191,6 +188,7 @@ render();`,
 await build({
   entryPoints: [path.join(temp, "harness.tsx")],
   outfile: path.join(temp, "harness.js"),
+  plugins: [browserCmaps],
   bundle: true,
   platform: "browser",
   format: "iife",
@@ -585,7 +583,7 @@ for (const scenario of [
       assert.equal(draft.expectedRevision, "queued-2");
       await page.getByRole("checkbox", { name: "保存待办 1" }).uncheck();
       await page
-        .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
+        .getByRole("button", { name: "只保存资料", exact: true })
         .click();
       await page.getByText("已确认保存到网站", { exact: true }).waitFor();
       assert.equal(posts(scenario, "confirm").length, 1);
@@ -634,7 +632,7 @@ for (const scenario of ["foreground-unknown", "foreground-mismatch"]) {
       assert.equal(posts(scenario, "confirm").length, 0);
       assert.equal(
         await page
-          .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
+          .getByRole("button", { name: "只保存资料", exact: true })
           .evaluateAll((buttons) => buttons.some((button) => !button.disabled)),
         false,
       );
@@ -652,9 +650,7 @@ test("saved receipt offers keyboard continuation and preserves the host result",
   const { page, context } = opened;
   try {
     await page.getByRole("checkbox", { name: "保存待办 1" }).uncheck();
-    await page
-      .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
-      .click();
+    await page.getByRole("button", { name: "只保存资料", exact: true }).click();
     await page.getByText("已确认保存到网站", { exact: true }).waitFor();
     await record(page, "saved", {
       nextUploadButtons: await nextUpload(page).count(),
@@ -773,9 +769,7 @@ test("lost confirmation remains protected after committed status and retries its
   const { page, context } = opened;
   try {
     await page.getByRole("checkbox", { name: "保存待办 1" }).uncheck();
-    await page
-      .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
-      .click();
+    await page.getByRole("button", { name: "只保存资料", exact: true }).click();
     await page.getByRole("alert").waitFor();
     await page
       .getByRole("button", { name: "读取最新状态", exact: true })
@@ -862,9 +856,7 @@ test("course selection precedes recognition and survives a different AI suggesti
       ID.chosenCourse,
     );
     await page.getByRole("checkbox", { name: "保存待办 1" }).uncheck();
-    await page
-      .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
-      .click();
+    await page.getByRole("button", { name: "只保存资料", exact: true }).click();
     await page.getByText("已确认保存到网站", { exact: true }).waitFor();
     assert.equal(
       JSON.parse(posts("course-before-draft", "confirm")[0].body).classification
@@ -895,7 +887,7 @@ test("unknown results retain course controls without enabling confirmation or mo
     await courses.selectOption(ID.course);
     assert.equal(
       await page
-        .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
+        .getByRole("button", { name: "只保存资料", exact: true })
         .isDisabled(),
       true,
     );
@@ -971,30 +963,29 @@ test("deadline controls on mobile preserve material evidence and show personal-p
   const opened = await open("deadline-source", 360);
   const { page } = opened;
   try {
+    await page.getByRole("checkbox", { name: "保存待办 1" }).check();
     assert.equal(
       await page.getByLabel("截止日期", { exact: true }).inputValue(),
       "2026-10-20",
     );
     assert.equal(
       await page.getByLabel("截止时间", { exact: true }).inputValue(),
-      "18:00:00",
+      "18:00",
     );
     await page.getByLabel("截止日期", { exact: true }).fill("2026-10-21");
     await page
-      .getByText("依据已变更：材料中的截止 → 我的计划。", { exact: false })
+      .getByText("依据已变更：课件默认截止 → 自定义截止。", { exact: false })
       .waitFor();
     await page.getByLabel("截止时间", { exact: true }).fill("09:30");
+    await page.getByText("时间偏移：UTC+08:00。", { exact: false }).waitFor();
     await page
-      .getByLabel("截止时区（UTC 偏移）", { exact: true })
-      .selectOption("-05:00");
-    await page
-      .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
+      .getByRole("button", { name: "确认归档并添加 1 项待办", exact: true })
       .click();
     await page.getByText("已确认保存到网站", { exact: true }).waitFor();
     const input = JSON.parse(posts("deadline-source", "confirm")[0].body);
     assert.deepEqual(input.tasks[0].deadline, {
       basis: "proposed",
-      value: "2026-10-21T09:30:00-05:00",
+      value: "2026-10-21T09:30:00+08:00",
     });
     assert.equal(
       input.tasks[0].evidence[0].excerpt,
@@ -1012,7 +1003,8 @@ test("unfinished dates and pending confirmation cannot create a save operation; 
   const opened = await open("deadline-incomplete", 360);
   const { page } = opened;
   try {
-    await page.getByLabel("截止性质", { exact: true }).selectOption("proposed");
+    await page.getByRole("checkbox", { name: "保存待办 1" }).check();
+    await page.getByLabel("时间类型", { exact: true }).selectOption("proposed");
     const before = await page.evaluate(() =>
       JSON.stringify(window.__protectedContents),
     );
@@ -1031,24 +1023,25 @@ test("unfinished dates and pending confirmation cannot create a save operation; 
     );
     assert.equal(await page.evaluate(() => window.__protected), true);
     await page
-      .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
+      .getByRole("button", { name: "确认归档并添加 1 项待办", exact: true })
       .click();
-    await page.getByRole("alert").waitFor();
+    await page.getByText("待办 1：请选择截止时间", { exact: true }).waitFor();
     assert.equal(posts("deadline-incomplete", "confirm").length, 0);
     await page
-      .getByLabel("截止性质", { exact: true })
+      .getByLabel("时间类型", { exact: true })
       .selectOption("needs_confirmation");
-    await page
-      .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
-      .click();
+    assert.equal(
+      await page.getByLabel("截止日期", { exact: true }).isDisabled(),
+      true,
+    );
     assert.equal(posts("deadline-incomplete", "confirm").length, 0);
-    await page.getByLabel("截止性质", { exact: true }).selectOption("none");
+    await page.getByLabel("时间类型", { exact: true }).selectOption("none");
     assert.equal(
       await page.getByLabel("截止日期", { exact: true }).isDisabled(),
       true,
     );
     await page
-      .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
+      .getByRole("button", { name: "确认归档并添加 1 项待办", exact: true })
       .click();
     await page.getByText("已确认保存到网站", { exact: true }).waitFor();
     assert.deepEqual(

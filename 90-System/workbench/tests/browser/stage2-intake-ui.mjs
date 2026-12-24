@@ -1,4 +1,4 @@
-import { pdfjsCmapsPlugin } from "../../build/pdfjs-cmaps-plugin.mjs";
+import { browserCmaps } from "./pdf-cmaps.mjs";
 // Isolated React browser harness. No Worker, live account, storage or model calls.
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
@@ -181,23 +181,9 @@ render();
 `,
 );
 await build({
-  plugins: [
-    {
-      name: "pdfjs-cmaps",
-      setup(build) {
-        const plugin = pdfjsCmapsPlugin();
-        build.onResolve({ filter: /pdfjs-cmaps$/ }, () => ({
-          path: "pdfjs-cmaps",
-          namespace: "cmaps",
-        }));
-        build.onLoad({ filter: /.*/, namespace: "cmaps" }, () => ({
-          contents: plugin.load(plugin.resolveId("./pdfjs-cmaps")),
-        }));
-      },
-    },
-  ],
   entryPoints: [path.join(temp, "harness.tsx")],
   outfile: path.join(temp, "harness.js"),
+  plugins: [browserCmaps],
   bundle: true,
   platform: "browser",
   format: "iife",
@@ -730,9 +716,12 @@ test(
       );
       await page.reload();
       await page
-        .getByText("交由 OpenAI 识别并生成题目。内容仅本人可见，管理员查看会留记录。", {
-          exact: true,
-        })
+        .getByText(
+          "交由 OpenAI 识别并生成题目。内容仅本人可见，管理员查看会留记录。",
+          {
+            exact: true,
+          },
+        )
         .waitFor();
       await page.getByText("文件限制与隐私", { exact: true }).click();
       await page
@@ -1116,9 +1105,13 @@ test(
       await page
         .getByLabel("资料标题", { exact: true })
         .fill("Edited browser title");
-      await page.getByRole("checkbox", { name: "保存待办 1" }).uncheck();
+      const select = page.getByRole("checkbox", { name: "保存待办 1" });
+      assert.equal(await select.isChecked(), false);
+      await select.check();
+      await page.getByRole("button", { name: "取消全部选择" }).click();
+      assert.equal(await select.isChecked(), false);
       await page
-        .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
+        .getByRole("button", { name: "只保存资料", exact: true })
         .click();
       await page.getByText("已确认保存到网站", { exact: true }).waitFor();
       const posted = requests.filter(
@@ -1171,7 +1164,7 @@ test(
       assert.equal(await page.locator(".intake-draft").count(), 0);
       assert.equal(
         await page
-          .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
+          .getByRole("button", { name: "只保存资料", exact: true })
           .count(),
         0,
       );
@@ -1235,7 +1228,7 @@ test(
         .getByLabel("资料标题", { exact: true })
         .fill("Lost response private edit");
       await page
-        .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
+        .getByRole("button", { name: "只保存资料", exact: true })
         .click();
       await page.getByRole("alert").waitFor();
       assert.ok(
@@ -1297,7 +1290,7 @@ test(
         .getByRole("heading", { name: "新建课程", exact: true })
         .waitFor();
       const save = page.getByRole("button", {
-        name: "确认保存资料与所选待办",
+        name: "只保存资料",
         exact: true,
       });
       assert.equal(await save.isDisabled(), true);
@@ -1367,7 +1360,7 @@ for (const scenario of [
         assert.equal(
           await page
             .getByRole("button", {
-              name: "确认保存资料与所选待办",
+              name: "只保存资料",
               exact: true,
             })
             .isDisabled(),
@@ -1595,7 +1588,9 @@ test("failed intake recovery allows choosing an available replacement course", a
 test("expired diagnostic never claims that the original can definitely be saved", async () => {
   const { context, page, external, errors } = await open("facts-expired");
   try {
-    await page.getByText("会话已超时，请重新选择文件上传。", { exact: true }).waitFor();
+    await page
+      .getByText("会话已超时，请重新选择文件上传。", { exact: true })
+      .waitFor();
     await page
       .getByLabel("资料标题", { exact: true })
       .fill("Synthetic expired source");
@@ -1605,7 +1600,9 @@ test("expired diagnostic never claims that the original can definitely be saved"
         .isDisabled(),
       true,
     );
-    await page.getByText("会话已超时，请重新选择文件上传。", { exact: true }).waitFor();
+    await page
+      .getByText("会话已超时，请重新选择文件上传。", { exact: true })
+      .waitFor();
     assert.equal(
       await page
         .getByText("原件已保留，可填写分类后保存资料", { exact: false })
@@ -1633,9 +1630,7 @@ test("an expired status still permits recovery of the original pending confirmat
     await page
       .getByLabel("资料标题", { exact: true })
       .fill("Synthetic pending recovery");
-    await page
-      .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
-      .click();
+    await page.getByRole("button", { name: "只保存资料", exact: true }).click();
     await page.getByRole("alert").waitFor();
     await page
       .getByRole("button", { name: "读取最新状态", exact: true })
@@ -1667,11 +1662,11 @@ test("first server-confirmed expiry rejects a new operation without trapping a f
     await page
       .getByLabel("资料标题", { exact: true })
       .fill("Synthetic newly expired source");
-    await page
-      .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
-      .click();
+    await page.getByRole("button", { name: "只保存资料", exact: true }).click();
     await page.getByRole("alert").filter({ hasText: "会话已超时" }).waitFor();
-    await page.getByText("会话已超时，请重新选择文件上传。", { exact: true }).waitFor();
+    await page
+      .getByText("会话已超时，请重新选择文件上传。", { exact: true })
+      .waitFor();
     assert.equal(
       await page
         .getByRole("button", { name: "确认上次保存结果", exact: true })
@@ -1680,7 +1675,7 @@ test("first server-confirmed expiry rejects a new operation without trapping a f
     );
     assert.equal(
       await page
-        .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
+        .getByRole("button", { name: "只保存资料", exact: true })
         .isDisabled(),
       true,
     );
@@ -1719,9 +1714,7 @@ for (const scenario of ["facts-expired-draft", "facts-expired-draft-compact"])
         ),
         refresh.click(),
       ]);
-      const label = scenario.endsWith("compact")
-        ? "确认归档"
-        : "确认保存资料与所选待办";
+      const label = scenario.endsWith("compact") ? "确认归档" : "只保存资料";
       assert.equal(
         await page
           .getByRole("button", { name: label, exact: true })
