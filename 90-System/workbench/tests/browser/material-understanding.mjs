@@ -481,6 +481,9 @@ createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMod
       await page.getByRole("button", { name: "生成合成讲解" }).isDisabled(),
       true,
     );
+    await page.getByRole("button", { name: "清除原文搜索" }).click();
+    assert.equal(await locator.inputValue(), "");
+    assert.ok(await locator.evaluate((el) => el === document.activeElement));
     await locator.fill("DOUBLES");
     assert.equal(
       await page.getByLabel("当前资料页或片段").inputValue(),

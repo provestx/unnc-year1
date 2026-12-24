@@ -139,6 +139,19 @@ try {
     );
   }
   await page.setViewportSize({ width: 320, height: 568 });
+  const filters = page.locator(".material-directory-filters");
+  const input = filters.getByLabel("搜索本人资料");
+  if (!(await input.isVisible())) await filters.locator("summary").click();
+  await input.fill("unmatched-material");
+  await filters.locator("summary").click();
+  await page.locator(".stage2-empty-action").getByText("清除搜索").click();
+  check(
+    await filters
+      .locator("summary")
+      .evaluate((el) => el === document.activeElement),
+    "closed directory returns focus",
+  );
+  await launch.waitFor();
   await page.locator(".course-actions summary").first().click();
   await page
     .getByRole("button", { name: "查看本课程掌握情况", exact: true })
@@ -187,6 +200,10 @@ try {
     .last()
     .click();
   assert.equal(await search.inputValue(), "");
+  check(
+    await search.evaluate((el) => el === document.activeElement),
+    "queue reset returns focus",
+  );
   assert.deepEqual(failures, []);
 } finally {
   await browser.close();

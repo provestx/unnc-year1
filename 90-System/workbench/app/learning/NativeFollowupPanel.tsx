@@ -1466,6 +1466,7 @@ function BoundFollowupPanel({
   const latest = session?.answers.at(-1),
     locked = busy || pending || cachedRead;
   const immersive = active && Boolean(session?.guided) && !focusPaused;
+  const answerInput = useRef<HTMLTextAreaElement>(null);
   const questionHeading = useRef<HTMLHeadingElement>(null);
   const preparationHeading = useRef<HTMLHeadingElement>(null);
   const completeAction = useRef<HTMLDivElement>(null);
@@ -2264,6 +2265,7 @@ function BoundFollowupPanel({
               我的{session.answers.length ? "补答" : "作答"}
               <textarea
                 aria-label={`我的${session.answers.length ? "补答" : "作答"}`}
+                ref={answerInput}
                 value={draft}
                 maxLength={8000}
                 rows={6}
@@ -2291,6 +2293,7 @@ function BoundFollowupPanel({
               onClick={() => {
                 setDraft(previousDraft.text);
                 retainDraft(session, previousDraft.text);
+                answerInput.current?.focus();
               }}
             >
               <ControlIcon icon={RotateCcw} />

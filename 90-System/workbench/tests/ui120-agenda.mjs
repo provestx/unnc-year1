@@ -104,6 +104,12 @@ try {
   );
   await page.locator(".task-filter-disclosure").click();
   await button("清除筛选").click();
+  assert.ok(
+    await page
+      .locator(".task-filter-disclosure")
+      .evaluate((el) => el === document.activeElement),
+    "task reset focus",
+  );
   await page.locator(".task-jumps button:enabled").waitFor();
   await button("日历").click();
   const day = page.locator(".task-day-summary select");

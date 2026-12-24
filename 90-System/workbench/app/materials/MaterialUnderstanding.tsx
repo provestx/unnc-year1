@@ -323,6 +323,7 @@ function isModEnter(event: KeyboardEvent<HTMLTextAreaElement>) {
     (event.metaKey || event.ctrlKey) &&
     event.key === "Enter" &&
     !event.nativeEvent.isComposing &&
+    event.nativeEvent.keyCode !== 229 &&
     !event.repeat
   );
 }
@@ -387,6 +388,7 @@ function BoundUnderstanding({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [reboundNote, setReboundNote] = useState<string | null>(null);
+  const sourceInput = useRef<HTMLInputElement>(null);
   const questionInput = useRef<HTMLTextAreaElement>(null);
   const [pollState, setPollState] = useState<"active" | "retrying" | "paused">(
     "active",
@@ -1407,25 +1409,23 @@ function BoundUnderstanding({
         ]),
       );
     });
-  const query = sourceQuery.trim().toLocaleLowerCase();
+  const query =
+    normalizeUnderstandingWhitespace(sourceQuery).toLocaleLowerCase();
   const pageNumber = /^[1-9]\d{0,3}$/.test(query) ? Number(query) : null;
-  const matches = !query
-    ? (initial?.questions.filter((q) => q.sourceText?.length) ?? [])
-    : (initial?.questions.filter((q) =>
-        q.sourceText?.some((source) =>
-          pageNumber
-            ? source.page === pageNumber
-            : normalizeUnderstandingWhitespace(source.text)
-                .toLocaleLowerCase()
-                .includes(query),
-        ),
-      ) ?? []);
+  // Search and navigation must agree even when a question spans multiple pages.
+  const matchesSource = (source: { page: number; text: string }) =>
+    !query ||
+    (pageNumber
+      ? source.page === pageNumber
+      : normalizeUnderstandingWhitespace(source.text)
+          .toLocaleLowerCase()
+          .includes(query));
+  const matches =
+    initial?.questions.filter((q) => q.sourceText?.some(matchesSource)) ?? [];
   const selectSource = (questionId: string) => {
     const match = matches.find((q) => q.questionId === questionId);
     if (!match || locked) return;
-    const source = match.sourceText?.find(
-      (s) => !pageNumber || s.page === pageNumber,
-    );
+    const source = match.sourceText?.find(matchesSource);
     if (source && (!source.unit || source.unit === "page"))
       onLocatePage?.(source.page);
     setReboundNote(null);
@@ -1583,6 +1583,7 @@ function BoundUnderstanding({
                   定位原文
                   <input
                     type="search"
+                    ref={sourceInput}
                     value={sourceQuery}
                     maxLength={120}
                     disabled={locked}
@@ -1636,6 +1637,17 @@ function BoundUnderstanding({
                     {matches.length
                       ? `找到 ${matches.length} 个片段`
                       : "未找到匹配文字，当前片段未改变。"}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      disabled={locked}
+                      onClick={() => {
+                        setSourceQuery("");
+                        sourceInput.current?.focus();
+                      }}
+                    >
+                      清除原文搜索
+                    </Button>
                     {matches.length === 1 && (
                       <Button
                         variant="ghost"

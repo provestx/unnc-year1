@@ -60,6 +60,10 @@ export function QueueControlBar({
 
   return (
     <div className="processing-filter-strip">
+      <span className="processing-sr-only" role="status" aria-atomic="true">
+        已读取 {totalCount} 份，显示 {visibleCount} 份，处理中 {runningCount}{" "}
+        份。
+      </span>
       <div className="processing-toolbar-filters">
         <div className="processing-search-field">
           <label htmlFor={searchId} className="processing-sr-only">
@@ -77,7 +81,11 @@ export function QueueControlBar({
             value={searchQuery}
             onChange={(event) => onSearchChange(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "Escape" && searchQuery) {
+              if (
+                event.key === "Escape" &&
+                !event.nativeEvent.isComposing &&
+                searchQuery
+              ) {
                 event.preventDefault();
                 onSearchChange("");
               }

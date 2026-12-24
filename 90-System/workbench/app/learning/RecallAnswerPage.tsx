@@ -772,7 +772,11 @@ export function RecallAnswerPage(props: Props) {
               <ControlIcon icon={ArrowLeft} />
               上一题
             </button>
-            <span className="recall-focus-index">
+            <span
+              className="recall-focus-index"
+              aria-live="polite"
+              aria-atomic="true"
+            >
               {session.source.questions.findIndex(
                 (q) => q.questionId === focusedQuestion,
               ) + 1}{" "}
@@ -821,6 +825,11 @@ export function RecallAnswerPage(props: Props) {
                   <button
                     type="button"
                     key={question.questionId}
+                    aria-current={
+                      focusedQuestion === question.questionId
+                        ? "step"
+                        : undefined
+                    }
                     data-filled={filled || undefined}
                     aria-label={`第 ${index + 1} 题，${unknown ? "不会" : filled ? "已填写" : "未填写"}`}
                     onClick={() => jumpToQuestion(question.questionId)}

@@ -339,6 +339,7 @@ export function HistoryView({
     accountUser = data.userRole === "user" || data.accountPreview === true,
     canPractice = learningOpen;
   const [expanded, setExpanded] = useState(false);
+  const historySearch = useRef<HTMLInputElement>(null);
   const historyTabs = useRef<HTMLDivElement>(null);
   const pendingHistoryScroll = useRef<{
     top: number;
@@ -384,6 +385,17 @@ export function HistoryView({
     from: location.hfrom,
     to: location.hto,
   };
+  const advancedFilters = [
+    filters.week,
+    filters.mode,
+    filters.status,
+    filters.from,
+    filters.to,
+  ].filter(Boolean).length;
+  function resetHistoryFilters() {
+    change({ ...emptyFilters, course: filters.course });
+    historySearch.current?.focus();
+  }
   const tab = location.htab,
     trash = location.trash,
     page = location.hpage - 1,
@@ -881,6 +893,7 @@ export function HistoryView({
               <Search size={15} />
               <input
                 type="search"
+                ref={historySearch}
                 placeholder="搜索题号、题干、知识点"
                 value={filters.q}
                 maxLength={160}
@@ -936,7 +949,11 @@ export function HistoryView({
             onClick={() => setExpanded((v) => !v)}
           >
             <ControlIcon icon={Filter} />
-            {expanded ? "收起筛选" : "展开筛选 · 周次 / 模式 / 状态 / 日期"}
+            {expanded
+              ? "收起筛选"
+              : advancedFilters
+                ? `展开筛选 · 已选 ${advancedFilters} 项`
+                : "展开筛选 · 周次 / 模式 / 状态 / 日期"}
           </button>
           <div className="history-date-filters">
             <span>保存日期</span>
@@ -955,9 +972,7 @@ export function HistoryView({
             />
             <button
               className="history-text-button"
-              onClick={() =>
-                change({ ...emptyFilters, course: filters.course })
-              }
+              onClick={resetHistoryFilters}
             >
               <ControlIcon icon={FilterX} />
               清除筛选
@@ -1000,7 +1015,7 @@ export function HistoryView({
             </div>
           ) : (
             <>
-              <div className="history-list-meta">
+              <div className="history-list-meta" role="status">
                 <span>
                   找到 {list.data?.total || 0}{" "}
                   {tab === "rounds" ? "轮练习" : "道题"}
@@ -1051,6 +1066,15 @@ export function HistoryView({
                       ? "已归档的记录会显示在这里。若已设置筛选，也可清除筛选重查。"
                       : "试试其他课程、周次，或清除筛选。"}
                   </p>
+                  {(filters.q || advancedFilters > 0) && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={resetHistoryFilters}
+                    >
+                      清除筛选条件
+                    </Button>
+                  )}
                 </div>
               )}
             </>

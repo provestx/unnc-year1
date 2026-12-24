@@ -210,6 +210,8 @@ export function TasksView({
       )
       .map((c) => ({ id: c.courseId, name: c.name, code: c.code })),
   ];
+  const filterToggle = useRef<HTMLButtonElement>(null);
+  const filterSearch = useRef<HTMLInputElement>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [launch] = useState(() => (canWrite ? initialTask : undefined));
   const [reviewId, setReviewId] = useState(
@@ -1035,6 +1037,7 @@ export function TasksView({
   const filterTools = (
     <>
       <button
+        ref={filterToggle}
         className="task-filter-disclosure"
         type="button"
         aria-expanded={filtersOpen}
@@ -1054,6 +1057,7 @@ export function TasksView({
             <span>搜索任务</span>
             <input
               type="search"
+              ref={filterSearch}
               aria-label="任务搜索"
               placeholder="按任务名称筛选…"
               maxLength={100}
@@ -1124,6 +1128,11 @@ export function TasksView({
               ) {
                 setRange("all");
                 setCompletedPage(1);
+                const search = filterSearch.current;
+                (search?.getClientRects().length
+                  ? search
+                  : filterToggle.current
+                )?.focus();
               }
             }}
           >

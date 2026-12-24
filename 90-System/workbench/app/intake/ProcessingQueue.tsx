@@ -949,6 +949,7 @@ export function ProcessingQueue({
       setNotice(`已确认归档：${item.filename}`);
       onArchived();
       void refresh(undefined, true);
+      return true;
     } catch (failure) {
       setCancelErrors((previous) => ({
         ...previous,
@@ -1320,6 +1321,11 @@ export function ProcessingQueue({
     const onKeyDown = (event: KeyboardEvent) => {
       if (
         event.key !== "/" ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        document.querySelector(
+          'dialog[open], [role="dialog"][aria-modal="true"]',
+        ) ||
         event.ctrlKey ||
         event.metaKey ||
         event.altKey ||
@@ -1370,6 +1376,7 @@ export function ProcessingQueue({
   const hasActiveFilters =
     filter !== "all" || courseFilter !== "all" || normalizedSearch.length > 0;
   const resetFilters = () => {
+    searchInputRef.current?.focus();
     setFilter("all");
     setCourseFilter("all");
     setSearchQuery("");
@@ -1458,7 +1465,7 @@ export function ProcessingQueue({
   const runningCount = items.filter((item) =>
     ["queued", "processing"].includes(item.state),
   ).length;
-  const batchTargets = items.filter(
+  const batchTargets = visible.filter(
     (item) => item.state === "needs_review" && !item.generateExercises,
   );
   const [activeGroupOpen, setActiveGroupOpen] = useAutoExpandOnActive(
@@ -1584,7 +1591,7 @@ export function ProcessingQueue({
           </div>
 
           <div className="processing-toolbar-actions">
-            {canConfirm && batchTargets.length > 1 && (
+            {canConfirm && (batchBusy || batchTargets.length > 1) && (
               <Button
                 type="button"
                 {...actionPendingProps(batchBusy)}
@@ -1601,18 +1608,20 @@ export function ProcessingQueue({
                 onClick={() => {
                   if (batchBusy) return;
                   setBatchBusy(true);
-                  const targets = items.filter(
-                    (entry) =>
-                      entry.state === "needs_review" &&
-                      !entry.generateExercises,
-                  );
+                  // Freeze the displayed selection before each receipt updates the queue.
+                  const targets = batchTargets;
                   void (async () => {
+                    let confirmed = 0;
                     for (const [index, entry] of targets.entries()) {
                       setBatchProgress(
                         `正在确认归档 ${index + 1}/${targets.length}…`,
                       );
-                      await confirmOriginal(entry);
+                      if (await confirmOriginal(entry)) confirmed++;
                     }
+                    const remaining = targets.length - confirmed;
+                    setNotice(
+                      `本批已确认归档 ${confirmed} / ${targets.length} 份。${remaining ? `另有 ${remaining} 份未确认，请核对处理状态。` : ""}`,
+                    );
                   })().finally(() => {
                     setBatchBusy(false);
                     setBatchProgress("");
@@ -2068,11 +2077,16 @@ export function ProcessingQueue({
                                     {...actionPendingProps(
                                       rowBusy[item.intakeId] === "archive",
                                     )}
-                                    disabled={Boolean(rowBusy[item.intakeId])}
+                                    disabled={
+                                      batchBusy ||
+                                      Boolean(rowBusy[item.intakeId])
+                                    }
                                     title={
-                                      rowBusy[item.intakeId]
-                                        ? "正在处理这条资料，请稍候"
-                                        : undefined
+                                      batchBusy
+                                        ? "正在批量确认，请稍候"
+                                        : rowBusy[item.intakeId]
+                                          ? "正在处理这条资料，请稍候"
+                                          : undefined
                                     }
                                     onClick={() => void confirmOriginal(item)}
                                   >

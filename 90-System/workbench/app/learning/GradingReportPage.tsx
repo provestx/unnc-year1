@@ -697,6 +697,30 @@ export function GradingReportPage({
             item.questionId === answer.questionId,
         )),
     );
+  const visibleQuestions =
+    report?.questions.flatMap((question, index) => {
+      const selectedId =
+        overviewQuestion === question.questionId ? undefined : answerId;
+      const selectedAnswer = selectedId
+        ? question.answers.find((a) => a.answerId === selectedId)
+        : undefined;
+      const answer = reportAnswer(report, question, operationId, selectedId);
+      const confirmedCorrect =
+        !failedFor(answer) && answer?.grade?.verdict === "correct";
+      const guidedPassed =
+        report.mode === "drill" &&
+        report.jobState === "complete" &&
+        report.jobDelivery === "returned" &&
+        question.answers.at(-1)?.answerId === answer?.answerId;
+      if (
+        needsReviewOnly &&
+        confirmedCorrect &&
+        (guidedPassed || answer.grade?.report?.missingPoints?.length === 0) &&
+        answer.answerId !== answerId
+      )
+        return [];
+      return [{ question, index, answer, selectedAnswer, confirmedCorrect }];
+    }) ?? [];
   const responseCounts = overview && {
     dontKnow: overview.rows.filter(({ answer }) => answer?.kind === "dont_know")
       .length,
@@ -1176,7 +1200,7 @@ export function GradingReportPage({
               {!report.questions.length && (
                 <p role="status">这份记录中没有可展示的题目。</p>
               )}
-              <div className="report-filter" aria-label="筛选题目">
+              <div className="report-filter" role="group" aria-label="筛选题目">
                 <button
                   type="button"
                   aria-pressed={!needsReviewOnly}
@@ -1194,35 +1218,21 @@ export function GradingReportPage({
                   需复习或未完成
                 </button>
               </div>
-              {report.questions.map((question, index) => {
-                const selectedAnswer =
-                  answerId && overviewQuestion !== question.questionId
-                    ? question.answers.find((a) => a.answerId === answerId)
-                    : undefined;
-                const answer = reportAnswer(
-                  report,
+              {needsReviewOnly && report.questions.length > 0 && (
+                <p role="status">
+                  {visibleQuestions.length
+                    ? `当前显示 ${visibleQuestions.length} / ${report.questions.length} 题`
+                    : "本轮没有需复习或未完成的题目。选择“全部题目”可回看原答。"}
+                </p>
+              )}
+              {visibleQuestions.map((row) => {
+                const {
                   question,
-                  operationId,
-                  overviewQuestion === question.questionId
-                    ? undefined
-                    : answerId,
-                );
-                const confirmedCorrect =
-                  !failedFor(answer) && answer?.grade?.verdict === "correct";
-                const guidedPassed =
-                  report.mode === "drill" &&
-                  report.jobState === "complete" &&
-                  report.jobDelivery === "returned" &&
-                  question.answers.at(-1)?.answerId === answer?.answerId &&
-                  confirmedCorrect;
-                if (
-                  needsReviewOnly &&
-                  confirmedCorrect &&
-                  (guidedPassed ||
-                    answer.grade?.report?.missingPoints?.length === 0) &&
-                  answer.answerId !== answerId
-                )
-                  return null;
+                  index,
+                  answer,
+                  selectedAnswer,
+                  confirmedCorrect,
+                } = row;
                 // A newer draft has not been submitted for this report.
                 const attempts = question.answers
                   .filter(
@@ -1323,7 +1333,10 @@ export function GradingReportPage({
                               type="button"
                               className="report-source-link"
                               onClick={() =>
-                                setSourcePage({ sessionId, page: source.page })
+                                setSourcePage({
+                                  sessionId,
+                                  page: source.page,
+                                })
                               }
                             >
                               查看原资料第 {source.page} 页

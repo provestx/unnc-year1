@@ -109,6 +109,13 @@ try {
   await cards.first().waitFor();
   const card = cards.first();
   await card.locator(".learning-history-open").waitFor();
+  const journal = page.locator(".folio-search");
+  await journal.fill("回忆作答");
+  assert.equal(await cards.count(), 1);
+  await journal.fill("missing-search-term");
+  await button("清空搜索").click();
+  assert.equal(await journal.inputValue(), "");
+  assert.ok(await journal.evaluate((el) => el === document.activeElement));
   assert.equal(await button("删除记录").isVisible(), false);
   await card.locator(".history-more summary").click();
   page.once("dialog", (dialog) => dialog.dismiss());
@@ -197,6 +204,10 @@ try {
   const question = page.locator("#report-question-0");
   const summary = question.locator(".report-feedback-details summary").first();
   await summary.waitFor();
+  await button("需复习或未完成").click();
+  await page.getByText(/当前显示 .* 题/).waitFor();
+  assert.ok(await question.isVisible());
+  await button("全部题目").click();
   await question.getByText(/暂不根据本次反馈/).waitFor();
   for (const expanded of [true, false, true]) {
     if (

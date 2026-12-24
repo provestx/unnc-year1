@@ -1382,6 +1382,12 @@ function BoundPrivateLearningPanel({
       .map((entry) => entry.sessionId),
   );
   const [journalSearch, setJournalSearch] = useState("");
+  const journalInput = useRef<HTMLInputElement>(null);
+  const journalTerms = journalSearch
+    .trim()
+    .toLocaleLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
   const visibleHistory =
     presentation === "practice"
       ? scopedHistory.filter(
@@ -1559,15 +1565,28 @@ function BoundPrivateLearningPanel({
       />
     );
   }
+  const historyModeLabel = (entry: LearningHistory[number]) =>
+    entry.mode === "drill"
+      ? "针对性补练"
+      : entry.mode === "recall"
+        ? "回忆作答"
+        : "作答记录";
   const foundHistory =
-    historyOnly && journalSearch.trim()
-      ? visibleHistory.filter(
-          (entry) =>
-            (entry.summary?.materialTitle ?? "已保存的练习")
-              .toLocaleLowerCase()
-              .includes(journalSearch.trim().toLocaleLowerCase()) ||
-            needsArchiveRecovery(entry),
-        )
+    historyOnly && journalTerms.length
+      ? visibleHistory.filter((entry) => {
+          if (needsArchiveRecovery(entry)) return true;
+          const label = [
+            entry.summary?.materialTitle ?? "已保存的练习",
+            historyModeLabel(entry),
+            entry.summary?.status
+              ? learningHistoryStatusLabels[entry.summary.status]
+              : "状态待核对",
+            entry.state === "archived" ? "已删除" : "",
+          ]
+            .join(" ")
+            .toLocaleLowerCase();
+          return journalTerms.every((term) => label.includes(term));
+        })
       : visibleHistory;
   const HistoryContainer = historyOnly ? "section" : "details";
   // The parent preparation card owns source loading/empty/failure states.
@@ -2052,7 +2071,12 @@ function BoundPrivateLearningPanel({
         <div className="learning-history-toolbar">
           <div>
             {visibleHistory.length > 0 && (
-              <p className="learning-history-note">按最近更新排序</p>
+              <p className="learning-history-note" role="status">
+                按最近更新排序
+                {historyOnly &&
+                  journalTerms.length > 0 &&
+                  ` · 显示 ${foundHistory.length} / ${visibleHistory.length} 条`}
+              </p>
             )}
           </div>
           <div className="learning-history-controls">
@@ -2100,14 +2124,27 @@ function BoundPrivateLearningPanel({
           <input
             type="search"
             className="folio-search"
-            placeholder="在已加载的记录中查找课件"
+            ref={journalInput}
+            placeholder="搜索课件、练习模式或状态"
             aria-label="在已加载的记录中查找课件"
             value={journalSearch}
             onChange={(e) => setJournalSearch(e.target.value)}
           />
         )}
         {visibleHistory.length > 0 && !foundHistory.length && (
-          <p role="status">已加载的记录中没有匹配项。</p>
+          <div className="learning-history-empty">
+            <p role="status">已加载的记录中没有匹配项。</p>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setJournalSearch("");
+                journalInput.current?.focus();
+              }}
+            >
+              清空搜索
+            </Button>
+          </div>
         )}
         {visibleHistory.length > 0 && (
           <ul>
@@ -2134,13 +2171,7 @@ function BoundPrivateLearningPanel({
                   </span>
                 </div>
                 <p className="learning-history-meta">
-                  <span>
-                    {entry.mode === "drill"
-                      ? "针对性补练"
-                      : entry.mode === "recall"
-                        ? "回忆作答"
-                        : "作答记录"}
-                  </span>
+                  <span>{historyModeLabel(entry)}</span>
                   <span>
                     {entry.summary
                       ? `已答 ${entry.summary.answeredQuestions}/${entry.summary.totalQuestions} 题`

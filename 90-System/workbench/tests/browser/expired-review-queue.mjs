@@ -1,3 +1,4 @@
+import { pdfjsCmapsPlugin } from "../../build/pdfjs-cmaps-plugin.mjs";
 // Real React ProcessingQueue with explicit synthetic queue/status responses.
 // The matching SQLite/D1 test validates that real expired review records project
 // to this failed/RECLAIMED row; this browser harness never sends mutations.
@@ -91,6 +92,21 @@ let browser, server, origin;
 const requests = [];
 before(async () => {
   await build({
+    plugins: [
+      {
+        name: "pdfjs-cmaps",
+        setup(build) {
+          const plugin = pdfjsCmapsPlugin();
+          build.onResolve({ filter: /pdfjs-cmaps$/ }, () => ({
+            path: "pdfjs-cmaps",
+            namespace: "cmaps",
+          }));
+          build.onLoad({ filter: /.*/, namespace: "cmaps" }, () => ({
+            contents: plugin.load(plugin.resolveId("./pdfjs-cmaps")),
+          }));
+        },
+      },
+    ],
     stdin: {
       contents: `import{createRoot}from'react-dom/client';import{ProcessingQueue}from'./app/intake/ProcessingQueue';const id=${JSON.stringify(id)};const principal={kind:'account',accountId:id.account,dataOwner:id.account,username:'Synthetic',role:'user',capabilities:['own:uploads:write','own:intake:confirm'],grantRevision:'one'};createRoot(document.getElementById('root')).render(<ProcessingQueue principal={principal} csrfToken="synthetic" courses={[{courseId:id.course,name:'Synthetic course',academicYear:'2026-2027',term:'semester_1',code:'SYN',aliases:[]}]} onCourses={()=>{}} onPractice={()=>{}} onArchived={()=>{}} onProtectionChange={()=>{}} onBeforeWithdraw={async()=>true} onMaterialChange={()=>{}}/>);`,
       loader: "tsx",
@@ -225,6 +241,51 @@ test("an unexpired review still opens its existing draft and enables explicit co
     assert.equal(await row.locator(".spin").count(), 0);
     assert.deepEqual(v.errors, []);
     assert.ok(requests.every((r) => r.method === "GET"));
+  } finally {
+    await v.context.close();
+  }
+});
+test("batch archive only checks the filtered rows and reports unconfirmed items", async () => {
+  const v = await fixture();
+  try {
+    const checks = [];
+    const pending = ["Math A", "Math B", "History"].map((filename) => ({
+      ...rows[1],
+      filename: filename + ".pdf",
+      intakeId: crypto.randomUUID(),
+    }));
+    await v.page.route("**/intake/queue?*", (route) =>
+      route.fulfill({
+        json: { contractVersion: version, items: pending, nextCursor: null },
+      }),
+    );
+    // Fail closed before any confirmation write. No synthetic success receipt.
+    await v.page.route("**/intake/status?*", (route) => {
+      checks.push(new URL(route.request().url()).searchParams.get("intakeId"));
+      return route.fulfill({
+        status: 409,
+        json: { code: "REVISION_CONFLICT" },
+      });
+    });
+    await v.page.reload();
+    const search = v.page.getByLabel("搜索文件名或课程");
+    await search.fill("Math");
+    const batch = v.page.getByRole("button", {
+      name: "确认归档 (2)",
+      exact: true,
+    });
+    await batch.click();
+    await v.page
+      .getByText(/本批已确认归档 0 \/ 2 份。另有 2 份未确认/)
+      .waitFor();
+    assert.deepEqual(
+      checks.sort(),
+      pending
+        .slice(0, 2)
+        .map((item) => item.intakeId)
+        .sort(),
+    );
+    assert.deepEqual(v.errors, []);
   } finally {
     await v.context.close();
   }

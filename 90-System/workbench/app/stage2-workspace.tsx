@@ -674,6 +674,14 @@ function WorkspaceSession({
     )
       setActionMaterial(null);
   }
+  const directorySearch = useRef<HTMLInputElement>(null);
+  const practiceSearchInput = useRef<HTMLInputElement>(null);
+  const clearDirectorySearch = () => {
+    setMaterialSearch("");
+    const input = directorySearch.current;
+    const panel = input?.closest("details");
+    (panel && !panel.open ? panel.querySelector("summary") : input)?.focus();
+  };
   const initializeDirectoryFilters = useCallback(
     (panel: HTMLDetailsElement | null) => {
       if (panel) panel.open = window.matchMedia("(min-width: 769px)").matches;
@@ -1547,11 +1555,28 @@ function WorkspaceSession({
       } else selectMaterial(item);
     });
   });
+  const practiceNoMatch = searchTerms.length > 0 &&
+    matchingPracticeMaterials.length === 0 && (
+      <div className="practice-picker-empty">
+        <span role="status">没有匹配的课件，请换个关键词或清空搜索。</span>
+        <Button
+          type="button"
+          variant="ghost"
+          onClick={() => {
+            setPracticeSearch("");
+            practiceSearchInput.current?.focus();
+          }}
+        >
+          清空搜索
+        </Button>
+      </div>
+    );
   const practiceSearchPicker = (
     <label className="practice-root-picker">
       搜索练习课件
       <input
         type="search"
+        ref={practiceSearchInput}
         aria-label="搜索练习课件"
         data-first-practice={
           searchTerms.length > 0 && matchingPracticeMaterials.length === 0
@@ -1652,12 +1677,7 @@ function WorkspaceSession({
                   从当前结果随机选一份课件
                 </Button>
               )}
-              {searchTerms.length > 0 &&
-                matchingPracticeMaterials.length === 0 && (
-                  <p className="practice-picker-empty" role="status">
-                    没有匹配的课件，请换个关键词或清空搜索。
-                  </p>
-                )}
+              {practiceNoMatch}
             </>
           )}
           {libraryReadConfirmed &&
@@ -2120,18 +2140,14 @@ function WorkspaceSession({
                   搜索练习课件
                   <input
                     type="search"
+                    ref={practiceSearchInput}
                     aria-label="搜索练习课件"
                     value={practiceSearch}
                     onChange={(event) => setPracticeSearch(event.target.value)}
                     placeholder="输入课件名称或文件名"
                   />
                 </label>
-                {searchTerms.length > 0 &&
-                  matchingPracticeMaterials.length === 0 && (
-                    <p className="practice-picker-empty" role="status">
-                      没有匹配的课件，请换个关键词或清空搜索。
-                    </p>
-                  )}
+                {practiceNoMatch}
                 {preferredMaterial && onPractice && !previewVersion && (
                   <div className="practice-preferred-source">
                     <p>
@@ -2294,6 +2310,7 @@ function WorkspaceSession({
                     <Search size={17} aria-hidden="true" />
                     <input
                       type="search"
+                      ref={directorySearch}
                       aria-label="搜索本人资料"
                       placeholder="查找文件名或资料名称"
                       maxLength={100}
@@ -2309,7 +2326,7 @@ function WorkspaceSession({
                       variant="ghost"
                       type="button"
                       disabled={batchLocked || trashLocked}
-                      onClick={() => setMaterialSearch("")}
+                      onClick={clearDirectorySearch}
                     >
                       <ControlIcon icon={FilterX} />
                       清除搜索
@@ -2345,7 +2362,7 @@ function WorkspaceSession({
                   <Button
                     variant="outline"
                     disabled={batchLocked || trashLocked}
-                    onClick={() => setMaterialSearch("")}
+                    onClick={clearDirectorySearch}
                   >
                     <ControlIcon icon={FilterX} />
                     清除搜索
