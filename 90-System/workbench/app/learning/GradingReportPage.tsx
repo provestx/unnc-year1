@@ -1,4 +1,9 @@
 "use client";
+import {
+  StudioDisclosure,
+  StudioCallout,
+  StatusPill,
+} from "@/components/ui/studio";
 import { DisclosureSummary } from "../../components/disclosure-summary";
 import {
   ArrowLeft,
@@ -200,8 +205,10 @@ export function GradingAnswerFeedback({
                 : "本次返回的内容无法解析。"}
               结果待确认，原回答已保留。
             </p>
-            <details className="report-tech-details">
-              <DisclosureSummary>查看技术详情</DisclosureSummary>
+            <StudioDisclosure
+              summary="查看技术详情"
+              className="report-tech-details"
+            >
               {failureRaw?.formatRaw && (
                 <>
                   <pre>{formatTechnicalDetail(failureRaw.formatRaw)}</pre>
@@ -215,7 +222,7 @@ export function GradingAnswerFeedback({
                   {issue.truncated && <p>内容过长，已截断显示。</p>}
                 </div>
               ))}
-            </details>
+            </StudioDisclosure>
           </div>
         </section>
       ) : null}
@@ -975,7 +982,11 @@ export function GradingReportPage({
               </p>
             )}
             {state === "failed" && (
-              <div className="report-read-error" role="alert">
+              <StudioCallout
+                tone="warning"
+                className="report-read-error"
+                role="alert"
+              >
                 <p>{error}</p>
                 <button
                   type="button"
@@ -988,7 +999,7 @@ export function GradingReportPage({
                   <ControlIcon icon={RefreshCw} />
                   重试读取报告
                 </button>
-              </div>
+              </StudioCallout>
             )}
             {report &&
               ["uncertain", "failed", "cancelled"].includes(progress.phase) && (
@@ -1178,13 +1189,15 @@ export function GradingReportPage({
                 AI
                 返回的结构未能可靠匹配到具体题目，未计入成绩。你的作答已完整保留，可返回作答页重新批改。
               </p>
-              <details className="report-tech-details">
-                <DisclosureSummary>查看技术详情</DisclosureSummary>
+              <StudioDisclosure
+                summary="查看技术详情"
+                className="report-tech-details"
+              >
                 <pre>{formatTechnicalDetail(report.formatUnmatched.raw)}</pre>
                 {report.formatUnmatched.truncated && (
                   <p>内容过长，已截断显示。</p>
                 )}
-              </details>
+              </StudioDisclosure>
             </section>
           )}
           {report ? (
@@ -1299,7 +1312,26 @@ export function GradingReportPage({
                     data-selected-answer={selectedAnswer?.answerId}
                   >
                     <h3 className="report-question-heading">
-                      第 {index + 1} 题{selectedAnswer ? " · 所选作答" : ""}
+                      第 {index + 1} 题{selectedAnswer ? " · 所选作答" : ""}{" "}
+                      <StatusPill
+                        tone={
+                          confirmedCorrect
+                            ? "success"
+                            : failedFor(answer) || !answer?.grade
+                              ? "warning"
+                              : "rubric"
+                        }
+                      >
+                        {confirmedCorrect
+                          ? "回答正确"
+                          : failedFor(answer)
+                            ? "待核对"
+                            : answer?.grade
+                              ? "已批改"
+                              : answer
+                                ? "未批改"
+                                : "未作答"}
+                      </StatusPill>
                     </h3>
                     {visibleQuestions.length > 1 && (
                       <button

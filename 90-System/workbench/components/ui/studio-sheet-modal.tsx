@@ -54,6 +54,7 @@ export function StudioResponsiveSheet({
       <DialogContent
         data-size={size}
         data-mobile={mobilePresentation}
+        {...(description ? {} : { "aria-describedby": undefined })}
         closeButtonLabel={closeButtonLabel}
         className={cn("studio-responsive-sheet", className)}
       >
@@ -78,6 +79,7 @@ export interface StudioCompanionDrawerProps {
   title: React.ReactNode
   description?: React.ReactNode
   headerActions?: React.ReactNode
+  onCloseAutoFocus?: React.ComponentProps<typeof SheetContent>["onCloseAutoFocus"]
   width?: "standard" | "wide"
   closeButtonLabel?: string
   className?: string
@@ -95,6 +97,7 @@ export function StudioCompanionDrawer({
   description,
   headerActions,
   width = "standard",
+  onCloseAutoFocus,
   closeButtonLabel = "关闭详情面板",
   className,
   children,
@@ -103,7 +106,9 @@ export function StudioCompanionDrawer({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="right"
+        onCloseAutoFocus={onCloseAutoFocus}
         data-width={width}
+        {...(description ? {} : { "aria-describedby": undefined })}
         closeButtonLabel={closeButtonLabel}
         className={cn("studio-companion-drawer", className)}
       >

@@ -1,4 +1,9 @@
 "use client";
+import {
+  StudioMasthead,
+  StudioSection,
+  SegmentedControl,
+} from "@/components/ui/studio";
 import { useId, type ReactNode } from "react";
 import { ArrowDown, type LucideIcon } from "lucide-react";
 
@@ -12,18 +17,19 @@ export function WorkspaceHeader({
   today,
 }: Content & { hidden: boolean; today: boolean }) {
   return (
-    <header className="folio-mast studio-flow-header">
-      <div
-        hidden={hidden}
-        className={`page-heading${today ? " today-heading" : ""}`}
-      >
-        <div className="studio-flow-title">
+    <StudioMasthead
+      hidden={hidden}
+      illustration="tower"
+      className="studio-flow-header"
+      headingAs="div"
+      title={
+        <div className={today ? "page-heading today-heading" : "page-heading"}>
           {context}
           {title}
         </div>
-        {actions}
-      </div>
-    </header>
+      }
+      actions={actions}
+    />
   );
 }
 
@@ -36,16 +42,16 @@ export function StudyPanel({
 }: Content & { children: ReactNode; className?: string }) {
   const id = useId();
   return (
-    <section className={"studio-flow-panel " + className} aria-labelledby={id}>
-      <header className="studio-flow-panel-head">
-        <div>
-          <h2 id={id}>{title}</h2>
-          {context && <p>{context}</p>}
-        </div>
-        {actions}
-      </header>
+    <StudioSection
+      className={"studio-flow-panel " + className}
+      surface="sheet"
+      titleId={id}
+      title={title}
+      meta={context}
+      action={actions}
+    >
       {children}
-    </section>
+    </StudioSection>
   );
 }
 
@@ -72,10 +78,26 @@ export function ChoiceBar<T extends string>({
   disabled?: boolean;
 }) {
   return (
-    <div
-      role="group"
-      aria-label={label}
+    <SegmentedControl
+      label={label}
       className={"studio-flow-choice " + className}
+      variant="pill"
+      value={value}
+      onValueChange={onChange}
+      options={options.map(
+        ({ value: id, label, icon: Icon, count, detail }) => ({
+          id,
+          disabled,
+          label: (
+            <>
+              {label}
+              {detail && <small aria-hidden="true">{detail}</small>}
+            </>
+          ),
+          count,
+          icon: Icon ? <Icon size={17} aria-hidden="true" /> : undefined,
+        }),
+      )}
       onKeyDown={(event) => {
         if (
           event.nativeEvent.isComposing ||
@@ -103,30 +125,7 @@ export function ChoiceBar<T extends string>({
           buttons[(next + buttons.length) % buttons.length] as HTMLButtonElement
         ).focus();
       }}
-    >
-      {options.map(
-        ({ value: id, label: caption, icon: Icon, count, detail }) => (
-          <button
-            key={id}
-            type="button"
-            disabled={disabled}
-            aria-pressed={id === value}
-            data-active={id === value}
-            aria-label={detail ? caption : undefined}
-            onClick={() => {
-              if (value !== id) onChange(id);
-            }}
-          >
-            {Icon && <Icon size={17} aria-hidden="true" />}
-            <span>
-              {caption}
-              {detail && <small>{detail}</small>}
-            </span>
-            {count !== undefined && <b>{count}</b>}
-          </button>
-        ),
-      )}
-    </div>
+    />
   );
 }
 

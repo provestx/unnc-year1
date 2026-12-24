@@ -1,5 +1,13 @@
 "use client";
-import { ChoiceBar } from "../../components/studio/workspace";
+import {
+  StudioMetricBar,
+  StudioMetricCell,
+  StudioLedger,
+  StudioLedgerRow,
+  StudioEmptyState,
+  StatusPill,
+  StudioResponsiveSheet,
+} from "@/components/ui/studio";
 import { matchesWords, searchWords } from "../../lib/catalog-search";
 import { DisclosureSummary } from "../../components/disclosure-summary";
 import {
@@ -529,11 +537,15 @@ export function ProcessingQueue({
   const [batchPreview, setBatchPreview] = useState<UploadQueueItem[] | null>(
     null,
   );
-  const batchDialog = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => {
-    if (batchPreview && !batchDialog.current?.open)
-      batchDialog.current?.showModal();
-  }, [batchPreview]);
+  const batchTrigger = useRef<HTMLButtonElement | null>(null);
+  const closePreview = () => {
+    setBatchPreview(null);
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body)
+        batchTrigger.current?.focus({ preventScroll: true });
+    });
+  };
+
   const changeAttempt = (id: string, attempt: CancelAttempt | null) => {
     const next = { ...attemptsRef.current };
     if (attempt) next[id] = attempt;
@@ -1620,67 +1632,80 @@ export function ProcessingQueue({
       aria-label="资料处理队列"
     >
       {batchPreview && (
-        <dialog
-          className="studio-flow-confirm"
-          ref={batchDialog}
-          aria-labelledby={reviewRegionId + "-batch"}
-          onClose={() => setBatchPreview(null)}
+        <StudioResponsiveSheet
+          open
+          title="核对本批归档"
+          description="仅归档下列原件，不生成练习题。每份资料独立确认。"
+          onOpenChange={(open) => {
+            if (!open) closePreview();
+          }}
+          bodyClassName="studio-flow-confirm"
+          footer={
+            <>
+              <Button variant="outline" onClick={() => closePreview()}>
+                取消
+              </Button>
+              <Button
+                disabled={batchBusy || batchChanged || !canConfirm}
+                onClick={() => {
+                  closePreview();
+                  commitBatch(batchPreview);
+                }}
+              >
+                确认归档 {batchPreview.length} 份
+              </Button>
+            </>
+          }
         >
-          <h2 id={reviewRegionId + "-batch"}>核对本批归档</h2>
-          <p>仅归档下列原件，不生成练习题。每份资料独立确认。</p>
-          <ul>
+          {" "}
+          <StudioLedger>
             {batchPreview.map((item) => (
-              <li key={item.intakeId}>
-                <strong>{item.filename}</strong>
-                <small>{queueCourseCaption(courses, item)}</small>
-              </li>
+              <StudioLedgerRow
+                key={item.intakeId}
+                title={item.filename}
+                meta={queueCourseCaption(courses, item)}
+              />
             ))}
-          </ul>
+          </StudioLedger>
           {batchChanged && (
             <p role="alert">待处理资料有变化，请取消并重新选择。</p>
           )}
-          <footer>
-            <Button
-              variant="outline"
-              onClick={() => batchDialog.current?.close()}
-            >
-              取消
-            </Button>
-            <Button
-              disabled={batchBusy || batchChanged || !canConfirm}
-              onClick={() => {
-                batchDialog.current?.close();
-                commitBatch(batchPreview);
-              }}
-            >
-              确认归档 {batchPreview.length} 份
-            </Button>
-          </footer>
-        </dialog>
+        </StudioResponsiveSheet>
       )}
       {!emptyQueue && (
         <div className="processing-header-bar">
           {page && (
-            <ChoiceBar
-              className="processing-summary"
-              label="已读取的资料状态"
-              value={filter}
-              onChange={setFilter}
-              options={[
-                { value: "all", label: "全部", count: scopedItems.length },
-                {
-                  value: "attention",
-                  label: "需处理",
-                  count: summary.attention,
-                },
-                {
-                  value: "active",
-                  label: "后台整理",
-                  count: summary.background,
-                },
-                { value: "archived", label: "已归档", count: summary.archived },
-              ]}
-            />
+            <StudioMetricBar
+              className="processing-summary studio-flow-counts"
+              columns={4}
+              role="group"
+              aria-label="已读取的资料状态"
+            >
+              {(
+                [
+                  ["all", "全部", scopedItems.length, "default"],
+                  ["attention", "需处理", summary.attention, "amber"],
+                  ["active", "后台整理", summary.background, "primary"],
+                  ["archived", "已归档", summary.archived, "teal"],
+                ] as const
+              ).map(([id, label, count, tone]) => (
+                <StudioMetricCell
+                  key={id}
+                  tone={tone}
+                  label={
+                    <button
+                      type="button"
+                      aria-label={label + " " + count}
+                      aria-pressed={filter === id}
+                      onClick={() => setFilter(id)}
+                    >
+                      {label}
+                    </button>
+                  }
+                  value={count}
+                />
+              ))}
+            </StudioMetricBar>
           )}
           <div className="processing-toolbar-actions">
             {canConfirm && (batchBusy || batchTargets.length > 1) && (
@@ -1697,7 +1722,10 @@ export function ProcessingQueue({
                       ? "有资料正在处理，请稍后再批量确认"
                       : undefined
                 }
-                onClick={() => setBatchPreview(batchTargets)}
+                onClick={(event) => {
+                  batchTrigger.current = event.currentTarget;
+                  setBatchPreview(batchTargets);
+                }}
               >
                 <Archive size={15} aria-hidden="true" />
                 <ActionPendingLabel
@@ -1868,57 +1896,63 @@ export function ProcessingQueue({
             </p>
           )
         ) : !visible.length ? (
-          <div className="processing-empty">
-            <Clock3 size={24} aria-hidden="true" />
-            <h3>
-              {items.length || hasActiveFilters
+          <StudioEmptyState
+            className="processing-empty"
+            icon={<Clock3 size={24} />}
+            kind={hasActiveFilters ? "no-match" : "first-time"}
+            title={
+              items.length || hasActiveFilters
                 ? "当前筛选条件下暂时没有资料"
                 : background.entries.length
                   ? "上传完成后会在这里继续整理"
-                  : "队列里还没有资料"}
-            </h3>
-            <p>
-              {items.length || hasActiveFilters
+                  : "队列里还没有资料"
+            }
+            description={
+              items.length || hasActiveFilters
                 ? "可以重置筛选或清空搜索关键词，查看全部资料的进度。"
-                : "在课程页选择课程并上传，资料会自动进入处理队列。"}
-            </p>
-            {hasActiveFilters ? (
-              <Button variant="outline" type="button" onClick={resetFilters}>
-                <FilterX size={16} aria-hidden="true" />
-                重置全部筛选
-              </Button>
-            ) : !items.length ? (
-              <Button
-                variant="default"
-                type="button"
-                onClick={() => onCourses()}
-              >
-                <BookOpen size={16} aria-hidden="true" />
-                前往课程页上传资料
-              </Button>
-            ) : null}
-            {emptyQueue && (
-              <>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  disabled={busy}
-                  data-first-practice="queue-refresh"
-                  {...actionPendingProps(busy)}
-                  onClick={() => {
-                    setRefreshResult(null);
-                    void refresh();
-                  }}
-                >
-                  <RefreshCw size={15} aria-hidden="true" />
-                  <ActionPendingLabel pending={busy} pendingLabel="正在刷新…">
-                    刷新进度
-                  </ActionPendingLabel>
+                : "在课程页选择课程并上传，资料会自动进入处理队列。"
+            }
+            action={
+              hasActiveFilters ? (
+                <Button variant="outline" type="button" onClick={resetFilters}>
+                  <FilterX size={16} aria-hidden="true" />
+                  重置全部筛选
                 </Button>
-                <ActionLive result={refreshResult} />
-              </>
-            )}
-          </div>
+              ) : !items.length ? (
+                <Button
+                  variant="default"
+                  type="button"
+                  onClick={() => onCourses()}
+                >
+                  <BookOpen size={16} aria-hidden="true" />
+                  前往课程页上传资料
+                </Button>
+              ) : null
+            }
+            secondaryAction={
+              emptyQueue && (
+                <>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={busy}
+                    data-first-practice="queue-refresh"
+                    {...actionPendingProps(busy)}
+                    onClick={() => {
+                      setRefreshResult(null);
+                      void refresh();
+                    }}
+                  >
+                    <RefreshCw size={15} aria-hidden="true" />
+                    <ActionPendingLabel pending={busy} pendingLabel="正在刷新…">
+                      刷新进度
+                    </ActionPendingLabel>
+                  </Button>
+                  <ActionLive result={refreshResult} />
+                </>
+              )
+            }
+          />
         ) : (
           <div className="processing-groups">
             {visibleGroups.map((group) => (
@@ -1949,7 +1983,7 @@ export function ProcessingQueue({
                   </h2>
                 </DisclosureSummary>
                 <p className="processing-group-copy">{group.description}</p>
-                <ul className="processing-list">
+                <StudioLedger dense divided={false} className="processing-list">
                   {group.items.map((item) => {
                     const FileIcon = fileIconForName(item.filename);
                     const isCompactArchived =
@@ -1977,8 +2011,19 @@ export function ProcessingQueue({
                               {item.intakeId === currentIntakeId && (
                                 <strong>当前上传</strong>
                               )}
-                              <span className="processing-state">
-                                {active(item) && (
+                              <StatusPill
+                                tone={
+                                  attention(item)
+                                    ? "warning"
+                                    : active(item)
+                                      ? "primary"
+                                      : queueItemIsArchivedReady(item)
+                                        ? "success"
+                                        : "neutral"
+                                }
+                                className="processing-state"
+                              >
+                                {isPolling(item) && (
                                   <RefreshCw
                                     className="spin"
                                     size={14}
@@ -1999,7 +2044,7 @@ export function ProcessingQueue({
                                           item.reviewReasons?.length
                                         ? "识别完成"
                                         : labels[item.state]}
-                              </span>
+                              </StatusPill>
                             </div>
                           </div>
                           <p className="processing-course">
@@ -2773,7 +2818,7 @@ export function ProcessingQueue({
                       </li>
                     );
                   })}
-                </ul>
+                </StudioLedger>
               </details>
             ))}
           </div>

@@ -1,4 +1,8 @@
 "use client";
+import {
+  StudioCompanionDrawer,
+  StudioSplitLayout,
+} from "@/components/ui/studio";
 import { coursePeriod } from "../lib/materials/course-display";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CourseSprig, courseTone } from "../components/course-sprig";
@@ -24,7 +28,6 @@ import {
   Dialog,
   DialogContent,
   DialogTitle,
-  DialogDescription,
   DialogHeader,
   DialogTrigger,
 } from "@/components/ui/dialog";
@@ -354,238 +357,249 @@ export function CoursesView({
     };
   }, [preview, retry]);
   const CourseActions = selected ? "details" : "div";
+  const toolbar = (
+    <div className="course-browser-toolbar">
+      {selected ? (
+        <>
+          <h1 className="selected-course-title">
+            <CourseSprig tone={courseTone(selected.id)} />
+            <span>{selected.name}</span>
+          </h1>
+          <CoursePicker
+            courses={data.courses}
+            selectedId={selected.id}
+            onSelect={(course) =>
+              navigate({
+                course,
+                file: "",
+                mid: "",
+                ctab: "materials",
+                week: "all",
+                type: "all",
+                tpage: 1,
+                tdetail: "",
+                q: "",
+                page: 1,
+                fpage: 1,
+              })
+            }
+          />
+        </>
+      ) : (
+        <h2>{data.courses.length ? "选择课程" : "建一门课，开始整理资料"}</h2>
+      )}
+      <CourseActions className="course-actions">
+        {selected && <DisclosureSummary>更多操作</DisclosureSummary>}
+        {selected && (
+          <div className="course-dossier-top">
+            <div className="course-dossier-badges">
+              {selected.code?.trim().toLowerCase() !==
+                selected.name.trim().toLowerCase() && (
+                <span className="course-dossier-code">
+                  {accountPreview ? selected.code || "我的课程" : selected.id}
+                </span>
+              )}
+              {selected.semester && (
+                <span className="course-dossier-semester">
+                  {/^\d+$/.test(selected.semester.trim())
+                    ? `第 ${selected.semester.trim()} 学期`
+                    : selected.semester}
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+        <div className="course-toolbar-row">
+          {selected && (
+            <Button
+              variant="ghost"
+              onClick={() =>
+                navigate({ course: "", file: "", ctab: "materials", mid: "" })
+              }
+            >
+              <ArrowLeft size={16} aria-hidden="true" />
+              所有课程
+            </Button>
+          )}
+
+          {selected && onCreateTask && (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => onCreateTask(selected.id)}
+            >
+              <Plus size={16} aria-hidden="true" />
+              新增待办
+            </Button>
+          )}
+          {canUseIntake(principal ?? null, "own:uploads:write") && (
+            <div className="course-create-disclosure">
+              <Dialog
+                open={courseCreateOpen}
+                onOpenChange={(open) => {
+                  if (open) {
+                    setCourseCloseNotice("");
+                    setCourseCreateOpen(true);
+                  } else closeCourseCreator();
+                }}
+              >
+                <DialogTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="default"
+                    data-first-practice="open-course"
+                  >
+                    <Plus size={16} aria-hidden="true" />
+                    新建课程
+                  </Button>
+                </DialogTrigger>
+                <DialogContent
+                  className="paper-workbench short-form-card course-create-dialog"
+                  closeButtonLabel="关闭新建课程"
+                  aria-describedby={undefined}
+                >
+                  <DialogHeader>
+                    <DialogTitle>新建课程</DialogTitle>
+                  </DialogHeader>
+                  <CourseCreator
+                    key={principal?.accountId ?? "no-account"}
+                    accountId={principal?.accountId ?? ""}
+                    csrfToken={csrfToken}
+                    onDraftChange={registerCourseDraft}
+                    onCancel={closeCourseCreator}
+                    onCreated={(course) => {
+                      registerCourseDraft("");
+                      setCourseCloseNotice("");
+                      setCourseCreateOpen(false);
+                      onCourseCreated?.();
+                      onChanged?.();
+                      navigate({
+                        course: course.courseId,
+                        ctab: "materials",
+                        file: "",
+                        page: 1,
+                        fpage: 1,
+                      });
+                    }}
+                  />
+                  {courseCloseNotice && (
+                    <p className="short-form-notice" role="status">
+                      {courseCloseNotice}
+                    </p>
+                  )}
+                </DialogContent>
+              </Dialog>
+            </div>
+          )}
+          {onProcessing && (
+            <Button type="button" variant="outline" onClick={onProcessing}>
+              <ListTodo size={16} aria-hidden="true" />
+              处理队列
+            </Button>
+          )}
+          {onMonitor && (
+            <Button type="button" variant="outline" onClick={onMonitor}>
+              <ChartColumn size={16} aria-hidden="true" />
+              掌握情况
+            </Button>
+          )}
+          {canUseIntake(principal ?? null, "own:uploads:write") &&
+            accountId &&
+            csrfToken && (
+              <CoursePreferencesPanel
+                key={accountId}
+                accountId={accountId}
+                csrfToken={csrfToken}
+                refreshKey={privateCourses
+                  .map((course) => course.courseId)
+                  .sort()
+                  .join(",")}
+                onPreferences={onPreferences}
+                onSaved={onCoursePreferenceSaved}
+              />
+            )}
+        </div>
+        {selected && (
+          <div className="course-history-actions">
+            {learningOpen &&
+              privateCourses.some(
+                (course) => course.courseId === selected.id,
+              ) && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    navigate({
+                      view: "monitor",
+                      course: selected.id,
+                      mid: "",
+                    })
+                  }
+                >
+                  <ControlIcon icon={ChartColumn} />
+                  查看本课程掌握情况
+                </Button>
+              )}
+            {onHistory && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={historyDisabled}
+                title={historyDisabled ? "多用户练习记录暂未开放" : undefined}
+                onClick={() => onHistory(accountPreview ? "" : selected.id)}
+              >
+                {historyDisabled
+                  ? "练习记录 · 未开放"
+                  : accountPreview
+                    ? "全部练习记录"
+                    : "练习记录"}
+                <ArrowLeft size={14} className="rotate-180" />
+              </Button>
+            )}
+          </div>
+        )}
+      </CourseActions>
+    </div>
+  );
   const markdown = !!preview?.name.toLowerCase().endsWith(".md");
   return (
     <div
       className={`course-browser course-selection-browser${selected ? " has-selection" : ""}`}
     >
-      <div className="course-browser-toolbar">
-        {selected ? (
-          <>
-            <h1 className="selected-course-title">
-              <CourseSprig tone={courseTone(selected.id)} />
-              <span>{selected.name}</span>
-            </h1>
-            <CoursePicker
-              courses={data.courses}
-              selectedId={selected.id}
-              onSelect={(course) =>
-                navigate({
-                  course,
-                  file: "",
-                  mid: "",
-                  ctab: "materials",
-                  week: "all",
-                  type: "all",
-                  tpage: 1,
-                  tdetail: "",
-                  q: "",
-                  page: 1,
-                  fpage: 1,
-                })
-              }
-            />
-          </>
-        ) : (
-          <h2>{data.courses.length ? "选择课程" : "建一门课，开始整理资料"}</h2>
-        )}
-        <CourseActions className="course-actions">
-          {selected && <DisclosureSummary>更多操作</DisclosureSummary>}
-          {selected && (
-            <div className="course-dossier-top">
-              <div className="course-dossier-badges">
-                {selected.code?.trim().toLowerCase() !==
-                  selected.name.trim().toLowerCase() && (
-                  <span className="course-dossier-code">
-                    {accountPreview ? selected.code || "我的课程" : selected.id}
-                  </span>
-                )}
-                {selected.semester && (
-                  <span className="course-dossier-semester">
-                    {/^\d+$/.test(selected.semester.trim())
-                      ? `第 ${selected.semester.trim()} 学期`
-                      : selected.semester}
-                  </span>
-                )}
-              </div>
-            </div>
-          )}
-          <div className="course-toolbar-row">
-            {selected && (
-              <Button
-                variant="ghost"
-                onClick={() =>
-                  navigate({ course: "", file: "", ctab: "materials", mid: "" })
+      {selected ? (
+        toolbar
+      ) : (
+        <StudioSplitLayout
+          className="studio-flow-catalog"
+          ratio="catalog"
+          primary={toolbar}
+          aside={
+            <div className="course-layout">
+              <CoursePicker
+                courses={data.courses}
+                onSelect={(course) =>
+                  navigate({
+                    course,
+                    week: "all",
+                    file: "",
+                    page: 1,
+                    fpage: 1,
+                    type: "all",
+                    q: "",
+                    ctab: "materials",
+                    tpage: 1,
+                    tdetail: "",
+                  })
                 }
-              >
-                <ArrowLeft size={16} aria-hidden="true" />
-                所有课程
-              </Button>
-            )}
-
-            {selected && onCreateTask && (
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => onCreateTask(selected.id)}
-              >
-                <Plus size={16} aria-hidden="true" />
-                新增待办
-              </Button>
-            )}
-            {canUseIntake(principal ?? null, "own:uploads:write") && (
-              <div className="course-create-disclosure">
-                <Dialog
-                  open={courseCreateOpen}
-                  onOpenChange={(open) => {
-                    if (open) {
-                      setCourseCloseNotice("");
-                      setCourseCreateOpen(true);
-                    } else closeCourseCreator();
-                  }}
-                >
-                  <DialogTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="default"
-                      data-first-practice="open-course"
-                    >
-                      <Plus size={16} aria-hidden="true" />
-                      新建课程
-                    </Button>
-                  </DialogTrigger>
-                  <DialogContent
-                    className="paper-workbench short-form-card course-create-dialog"
-                    closeButtonLabel="关闭新建课程"
-                    aria-describedby={undefined}
-                  >
-                    <DialogHeader>
-                      <DialogTitle>新建课程</DialogTitle>
-                    </DialogHeader>
-                    <CourseCreator
-                      key={principal?.accountId ?? "no-account"}
-                      accountId={principal?.accountId ?? ""}
-                      csrfToken={csrfToken}
-                      onDraftChange={registerCourseDraft}
-                      onCancel={closeCourseCreator}
-                      onCreated={(course) => {
-                        registerCourseDraft("");
-                        setCourseCloseNotice("");
-                        setCourseCreateOpen(false);
-                        onCourseCreated?.();
-                        onChanged?.();
-                        navigate({
-                          course: course.courseId,
-                          ctab: "materials",
-                          file: "",
-                          page: 1,
-                          fpage: 1,
-                        });
-                      }}
-                    />
-                    {courseCloseNotice && (
-                      <p className="short-form-notice" role="status">
-                        {courseCloseNotice}
-                      </p>
-                    )}
-                  </DialogContent>
-                </Dialog>
-              </div>
-            )}
-            {onProcessing && (
-              <Button type="button" variant="outline" onClick={onProcessing}>
-                <ListTodo size={16} aria-hidden="true" />
-                处理队列
-              </Button>
-            )}
-            {onMonitor && (
-              <Button type="button" variant="outline" onClick={onMonitor}>
-                <ChartColumn size={16} aria-hidden="true" />
-                掌握情况
-              </Button>
-            )}
-            {canUseIntake(principal ?? null, "own:uploads:write") &&
-              accountId &&
-              csrfToken && (
-                <CoursePreferencesPanel
-                  key={accountId}
-                  accountId={accountId}
-                  csrfToken={csrfToken}
-                  refreshKey={privateCourses
-                    .map((course) => course.courseId)
-                    .sort()
-                    .join(",")}
-                  onPreferences={onPreferences}
-                  onSaved={onCoursePreferenceSaved}
-                />
-              )}
-          </div>
-          {selected && (
-            <div className="course-history-actions">
-              {learningOpen &&
-                privateCourses.some(
-                  (course) => course.courseId === selected.id,
-                ) && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() =>
-                      navigate({
-                        view: "monitor",
-                        course: selected.id,
-                        mid: "",
-                      })
-                    }
-                  >
-                    <ControlIcon icon={ChartColumn} />
-                    查看本课程掌握情况
-                  </Button>
-                )}
-              {onHistory && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={historyDisabled}
-                  title={historyDisabled ? "多用户练习记录暂未开放" : undefined}
-                  onClick={() => onHistory(accountPreview ? "" : selected.id)}
-                >
-                  {historyDisabled
-                    ? "练习记录 · 未开放"
-                    : accountPreview
-                      ? "全部练习记录"
-                      : "练习记录"}
-                  <ArrowLeft size={14} className="rotate-180" />
-                </Button>
-              )}
+              />
             </div>
-          )}
-        </CourseActions>
-      </div>
+          }
+        />
+      )}
       {leaveError && (
         <p className="error-box" role="alert">
           {leaveError}
         </p>
-      )}
-      {!selected && (
-        <div className="course-layout">
-          <CoursePicker
-            courses={data.courses}
-            onSelect={(course) =>
-              navigate({
-                course,
-                week: "all",
-                file: "",
-                page: 1,
-                fpage: 1,
-                type: "all",
-                q: "",
-                ctab: "materials",
-                tpage: 1,
-                tdetail: "",
-              })
-            }
-          />
-        </div>
       )}
       {location.file && !preview && (
         <p role="alert" className="danger">
@@ -814,140 +828,130 @@ export function CoursesView({
           </p>
         </div>
       ) : null}
-      <Dialog
+      <StudioCompanionDrawer
+        width="wide"
+        title={preview?.name}
+        description={<>{preview?.week} · 原始资料按原文件展示</>}
         open={!!preview}
         onOpenChange={(open) => {
           if (!open && navigate({ file: "", page: 1 }))
             setContent({ path: "" });
         }}
+        className="reader-dialog"
+        closeButtonLabel="关闭资料"
+        onCloseAutoFocus={(event) => {
+          const trigger = readerTrigger.current;
+          const canFocus = (element: HTMLElement | null | undefined) =>
+            element?.isConnected &&
+            !element.matches(':disabled, [aria-disabled="true"]') &&
+            element.getClientRects().length;
+          const fallback = Array.from(
+            document.querySelectorAll<HTMLElement>("[data-study-file]"),
+          ).find(
+            (element) =>
+              element.dataset.studyFile === readerPath.current &&
+              canFocus(element),
+          );
+          const target =
+            trigger?.isConnected &&
+            (trigger.dataset.studyFile || trigger.dataset.readerFile) ===
+              readerPath.current &&
+            canFocus(trigger)
+              ? trigger
+              : [
+                  fallback,
+                  document.querySelector<HTMLElement>(
+                    '.files-panel input[aria-label="搜索文件名"]',
+                  ),
+                  document.querySelector<HTMLElement>(
+                    '.course-tabs [aria-current="page"]',
+                  ),
+                  ...document.querySelectorAll<HTMLElement>(
+                    ".course-tabs button",
+                  ),
+                ].find(canFocus);
+          if (target?.getClientRects().length) {
+            event.preventDefault();
+            target.focus({ preventScroll: true });
+          }
+        }}
       >
-        <DialogContent
-          className="reader-dialog"
-          closeButtonLabel="关闭资料"
-          onCloseAutoFocus={(event) => {
-            const trigger = readerTrigger.current;
-            const canFocus = (element: HTMLElement | null | undefined) =>
-              element?.isConnected &&
-              !element.matches(':disabled, [aria-disabled="true"]') &&
-              element.getClientRects().length;
-            const fallback = Array.from(
-              document.querySelectorAll<HTMLElement>("[data-study-file]"),
-            ).find(
-              (element) =>
-                element.dataset.studyFile === readerPath.current &&
-                canFocus(element),
-            );
-            const target =
-              trigger?.isConnected &&
-              (trigger.dataset.studyFile || trigger.dataset.readerFile) ===
-                readerPath.current &&
-              canFocus(trigger)
-                ? trigger
-                : [
-                    fallback,
-                    document.querySelector<HTMLElement>(
-                      '.files-panel input[aria-label="搜索文件名"]',
-                    ),
-                    document.querySelector<HTMLElement>(
-                      '.course-tabs [aria-current="page"]',
-                    ),
-                    ...document.querySelectorAll<HTMLElement>(
-                      ".course-tabs button",
-                    ),
-                  ].find(canFocus);
-            if (target?.getClientRects().length) {
-              event.preventDefault();
-              target.focus({ preventScroll: true });
-            }
-          }}
-        >
-          <DialogHeader className="pr-10">
-            <DialogTitle>{preview?.name}</DialogTitle>
-            <DialogDescription>
-              {preview?.week} · 原始资料按原文件展示
-            </DialogDescription>
-          </DialogHeader>
-          {markdown ? (
-            content.path !== preview?.path ? (
-              <p>正在读取…</p>
-            ) : content.error ? (
-              <div>
-                <p role="alert">{content.error}</p>
-                <Button
-                  onClick={() => {
-                    setContent({ path: "" });
-                    setRetry((n) => n + 1);
-                  }}
-                >
-                  <ControlIcon icon={RefreshCw} />
-                  重试读取
-                </Button>
-              </div>
-            ) : (
-              <div className="markdown-reader">
-                <StudyMarkdown
-                  components={{
-                    a: ({ href, children }) => {
-                      let url = href || "";
-                      if (
-                        url &&
-                        !/^https?:/.test(url) &&
-                        !url.startsWith("#")
-                      ) {
-                        const resolved: string[] = [];
-                        for (const part of (
-                          preview!.path.split("/").slice(0, -1).join("/") +
-                          "/" +
-                          url
-                        ).split("/")) {
-                          if (part === "..") resolved.pop();
-                          else if (part !== ".") resolved.push(part);
-                        }
-                        url = fileUrl(resolved.join("/"));
-                      }
-                      return (
-                        <a href={url} target="_blank" rel="noreferrer">
-                          {children}
-                        </a>
-                      );
-                    },
-                  }}
-                >
-                  {content.text || ""}
-                </StudyMarkdown>
-              </div>
-            )
-          ) : preview?.name.toLowerCase().endsWith(".pdf") ? (
-            <PdfReader
-              key={preview.path}
-              url={fileUrl(preview.path)}
-              name={preview.name}
-              expectedOwner={data.account?.id}
-              page={location.page}
-              onPageChange={(page, replace) => navigate({ page }, replace)}
-            />
-          ) : preview && /\.(png|jpe?g)$/i.test(preview.name) ? (
-            <img
-              className="image-reader"
-              src={fileUrl(preview.path)}
-              alt={preview.name}
-            />
+        {markdown ? (
+          content.path !== preview?.path ? (
+            <p>正在读取…</p>
+          ) : content.error ? (
+            <div>
+              <p role="alert">{content.error}</p>
+              <Button
+                onClick={() => {
+                  setContent({ path: "" });
+                  setRetry((n) => n + 1);
+                }}
+              >
+                <ControlIcon icon={RefreshCw} />
+                重试读取
+              </Button>
+            </div>
           ) : (
-            <p>此格式可以下载后用对应应用打开。</p>
-          )}
-          {preview && (
-            <a
-              className="reader-open"
-              href={fileUrl(preview.path)}
-              target="_blank"
-              rel="noreferrer"
-            >
-              在新标签页打开原文件
-              <ExternalLink size={15} />
-            </a>
-          )}
-        </DialogContent>
-      </Dialog>
+            <div className="markdown-reader">
+              <StudyMarkdown
+                components={{
+                  a: ({ href, children }) => {
+                    let url = href || "";
+                    if (url && !/^https?:/.test(url) && !url.startsWith("#")) {
+                      const resolved: string[] = [];
+                      for (const part of (
+                        preview!.path.split("/").slice(0, -1).join("/") +
+                        "/" +
+                        url
+                      ).split("/")) {
+                        if (part === "..") resolved.pop();
+                        else if (part !== ".") resolved.push(part);
+                      }
+                      url = fileUrl(resolved.join("/"));
+                    }
+                    return (
+                      <a href={url} target="_blank" rel="noreferrer">
+                        {children}
+                      </a>
+                    );
+                  },
+                }}
+              >
+                {content.text || ""}
+              </StudyMarkdown>
+            </div>
+          )
+        ) : preview?.name.toLowerCase().endsWith(".pdf") ? (
+          <PdfReader
+            key={preview.path}
+            url={fileUrl(preview.path)}
+            name={preview.name}
+            expectedOwner={data.account?.id}
+            page={location.page}
+            onPageChange={(page, replace) => navigate({ page }, replace)}
+          />
+        ) : preview && /\.(png|jpe?g)$/i.test(preview.name) ? (
+          <img
+            className="image-reader"
+            src={fileUrl(preview.path)}
+            alt={preview.name}
+          />
+        ) : (
+          <p>此格式可以下载后用对应应用打开。</p>
+        )}
+        {preview && (
+          <a
+            className="reader-open"
+            href={fileUrl(preview.path)}
+            target="_blank"
+            rel="noreferrer"
+          >
+            在新标签页打开原文件
+            <ExternalLink size={15} />
+          </a>
+        )}
+      </StudioCompanionDrawer>
     </div>
   );
 }

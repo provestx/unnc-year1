@@ -136,7 +136,11 @@ export function IndexCardDeck({
 }: IndexCardDeckProps) {
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     onKeyDown?.(event)
-    if (event.defaultPrevented || event.nativeEvent.isComposing) return
+    if (
+      event.defaultPrevented || event.nativeEvent.isComposing ||
+      event.target !== event.currentTarget ||
+      event.altKey || event.metaKey || event.ctrlKey || event.shiftKey
+    ) return
     if (event.key === "ArrowLeft" && hasPrev) {
       event.preventDefault()
       onPrev()

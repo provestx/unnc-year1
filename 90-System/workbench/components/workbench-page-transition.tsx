@@ -1,4 +1,5 @@
 "use client";
+import { StudioPage } from "@/components/ui/studio";
 
 import { useCallback, useEffect, useRef, type ReactNode } from "react";
 import { ViewReadCacheProvider } from "@/hooks/use-retained-state";
@@ -119,7 +120,15 @@ export function WorkbenchPageTransition({
   children: ReactNode;
 }) {
   return (
-    <div
+    <StudioPage
+      variant={
+        location.view === "practice"
+          ? "reading"
+          : location.view === "today" || location.view === "courses"
+            ? "wide"
+            : "default"
+      }
+      dockSafe={false}
       className={
         "workbench-page" +
         (location.view === "courses"
@@ -147,7 +156,7 @@ export function WorkbenchPageTransition({
         )}
         {children}
       </ViewReadCacheProvider>
-    </div>
+    </StudioPage>
   );
 }
 

@@ -1,4 +1,5 @@
 "use client";
+import { QuestionSheet, RuledTextarea } from "@/components/ui/studio";
 import { DisclosureSummary } from "../../components/disclosure-summary";
 import { useFirstPracticeEvidence } from "../account/first-practice-state";
 import { StudyText } from "../../components/StudyText";
@@ -865,7 +866,31 @@ export function RecallAnswerPage(props: Props) {
         </p>
       )}
       {session.source.questions.map((question, index) => (
-        <article
+        <QuestionSheet
+          indexLabel={
+            <h3
+              className="recall-question-number"
+              id={questionHeadingId(question.questionId)}
+              tabIndex={-1}
+            >
+              第 {index + 1} 题
+            </h3>
+          }
+          prompt={
+            <label
+              className="recall-question-prompt"
+              htmlFor={`recall-${question.questionId}`}
+            >
+              <span className="recall-question-text">
+                <StudyText>{question.prompt}</StudyText>
+              </span>
+            </label>
+          }
+          sourceBadge={
+            <p className="recall-question-source">
+              来源：{formatQuestionSourceList(question.sources)}
+            </p>
+          }
           className="recall-question"
           key={question.questionId}
           hidden={
@@ -873,24 +898,6 @@ export function RecallAnswerPage(props: Props) {
             (focusMode && focusedQuestion !== question.questionId)
           }
         >
-          <h3
-            className="recall-question-number"
-            id={questionHeadingId(question.questionId)}
-            tabIndex={-1}
-          >
-            第 {index + 1} 题
-          </h3>
-          <label
-            className="recall-question-prompt"
-            htmlFor={`recall-${question.questionId}`}
-          >
-            <span className="recall-question-text">
-              <StudyText>{question.prompt}</StudyText>
-            </span>
-          </label>
-          <p className="recall-question-source">
-            来源：{formatQuestionSourceList(question.sources)}
-          </p>
           {uniqueSourcePages(question.sources).map((page) => (
             <button
               key={page}
@@ -930,7 +937,7 @@ export function RecallAnswerPage(props: Props) {
             <span>你的回答</span>
             <small>先用自己的话回答</small>
           </div>
-          <textarea
+          <RuledTextarea
             data-guide-question={index}
             onCompositionStart={() => {
               composingAnswer.current = question.questionId;
@@ -1159,7 +1166,7 @@ export function RecallAnswerPage(props: Props) {
                     : "未作答"
                 : "尚未作答"}
           </span>
-        </article>
+        </QuestionSheet>
       ))}
       {sourceViewer && !props.withdrawn && !session.readOnly && (
         <QuestionSourceViewer

@@ -1,10 +1,11 @@
 "use client";
+import { CourseFolioItem } from "@/components/ui/studio";
 import { matchesWords, searchWords } from "../lib/catalog-search";
 import { courseTone, CourseSprig } from "@/components/course-sprig";
 import { DisclosureSummary } from "./disclosure-summary";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, BookOpen, Check } from "lucide-react";
+import { BookOpen } from "lucide-react";
 import "./course-picker.css";
 
 type CourseOption = {
@@ -138,8 +139,38 @@ export function CoursePicker({
           const semesterLabel = formatSemesterLabel(course.semester);
           const tone = courseTone(course.id);
           return (
-            <button
-              type="button"
+            <CourseFolioItem
+              selected={active}
+              compact={!!selected}
+              toneIndex={([0, 1, 2, 3, 4] as const)[tone % 5]}
+              title={
+                <span
+                  className="course-picker-card-title"
+                  role="heading"
+                  aria-level={2}
+                >
+                  {course.name}
+                </span>
+              }
+              code={
+                code &&
+                code.toLowerCase() !== course.name.trim().toLowerCase() ? (
+                  <span className="course-picker-code">{code}</span>
+                ) : null
+              }
+              semester={
+                semesterLabel && (
+                  <span className="course-picker-semester">
+                    {semesterLabel}
+                  </span>
+                )
+              }
+              actionLabel={
+                <span className="course-picker-action">
+                  {active ? "正在浏览" : "翻开课程资料"}
+                </span>
+              }
+              sprig={<CourseSprig tone={tone} />}
               key={course.id}
               data-course-id={course.id}
               data-spine-tone={tone}
@@ -152,39 +183,7 @@ export function CoursePicker({
                   setQuery("");
                 }
               }}
-            >
-              <CourseSprig tone={tone} />
-              <span className="course-folio-body">
-                <span className="course-picker-card-top">
-                  {code &&
-                    code.toLowerCase() !== course.name.trim().toLowerCase() && (
-                      <span className="course-picker-code">{code}</span>
-                    )}
-                  {active && (
-                    <span className="course-picker-selected">
-                      <Check size={14} aria-hidden="true" />
-                      当前课程
-                    </span>
-                  )}
-                </span>
-                <span
-                  className="course-picker-card-title"
-                  role="heading"
-                  aria-level={2}
-                >
-                  {course.name}
-                </span>
-                {semesterLabel && (
-                  <span className="course-picker-semester">
-                    {semesterLabel}
-                  </span>
-                )}
-                <span className="course-picker-action">
-                  {active ? "正在浏览" : "翻开课程资料"}
-                  <ArrowUpRight size={16} aria-hidden="true" />
-                </span>
-              </span>
-            </button>
+            />
           );
         })}
       </div>

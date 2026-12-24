@@ -1,4 +1,5 @@
 "use client";
+import { IndexCardDeck } from "@/components/ui/studio";
 import { useState } from "react";
 import {
   useMemoryRead,
@@ -213,6 +214,13 @@ export function ContinueLearning({
   const effectiveChosen = choices.some((entry) => entry.sessionId === chosen)
     ? chosen
     : "";
+  const position = Math.max(
+    0,
+    choices.findIndex((entry) => entry.sessionId === effectiveChosen),
+  );
+  const selectBookmark = (index: number) => {
+    if (choices[index]) setChosen(choices[index].sessionId);
+  };
   return (
     <div
       className="today-continuation"
@@ -220,6 +228,18 @@ export function ContinueLearning({
       aria-label="最近保存的学习"
       aria-busy={read.loading}
     >
+      {choices.length > 1 && (
+        <IndexCardDeck
+          label="切换书签"
+          counter={`${position + 1} / ${choices.length}`}
+          hasPrev={position > 0}
+          hasNext={position < choices.length - 1}
+          onPrev={() => selectBookmark(position - 1)}
+          onNext={() => selectBookmark(position + 1)}
+          onFirst={() => selectBookmark(0)}
+          onLast={() => selectBookmark(choices.length - 1)}
+        />
+      )}
       {state === "ready" && result && continuation ? (
         <>
           {course?.name && <p className="bookmark-course">{course.name}</p>}

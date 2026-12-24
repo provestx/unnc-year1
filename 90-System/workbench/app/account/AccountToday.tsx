@@ -1,4 +1,5 @@
 "use client";
+import { CourseFolioItem } from "@/components/ui/studio";
 import { courseTone, CourseSprig } from "@/components/course-sprig";
 
 import { TaskCompletion } from "./TaskCompletion";
@@ -355,29 +356,19 @@ export function AccountToday({
                 const sem = formatShelfSemester(course.semester);
                 return (
                   <li key={course.id}>
-                    <button
-                      type="button"
+                    <CourseFolioItem
+                      compact
+                      title={<strong>{course.name}</strong>}
+                      code={course.code}
+                      semester={sem}
+                      sprig={<CourseSprig tone={tone} />}
+                      toneIndex={([0, 1, 2, 3, 4] as const)[tone % 5]}
                       className="today-shelf-book"
                       data-spine-tone={tone}
                       onClick={() =>
                         onCourse ? onCourse(course.id) : onCourses?.()
                       }
-                    >
-                      <CourseSprig tone={tone} />
-                      <span className="today-shelf-copy">
-                        <strong>{course.name}</strong>
-                        <span>
-                          {course.code ? `${course.code}` : ""}
-                          {course.code && sem ? " · " : ""}
-                          {sem}
-                        </span>
-                      </span>
-                      <ArrowRight
-                        className="today-row-arrow"
-                        size={15}
-                        aria-hidden="true"
-                      />
-                    </button>
+                    />
                   </li>
                 );
               })}

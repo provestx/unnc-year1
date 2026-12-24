@@ -1,4 +1,9 @@
 "use client";
+import {
+  StudioLedger,
+  StatusPill,
+  StudioFilterBar,
+} from "@/components/ui/studio";
 import { ChoiceBar } from "../../components/studio/workspace";
 import { matchesWords, searchWords } from "../../lib/catalog-search";
 import { DisclosureSummary } from "../../components/disclosure-summary";
@@ -2156,46 +2161,56 @@ function BoundPrivateLearningPanel({
           <p>练习列表尚未读取完整，可刷新查看已保存记录。</p>
         )}
         {historyOnly && visibleHistory.length > 0 && (
-          <div className="studio-flow-record-tools">
-            <ChoiceBar
-              label="按练习进度查看"
-              value={recordScope}
-              onChange={setRecordScope}
-              options={[
-                { value: "all", label: "全部", count: searchedHistory.length },
-                {
-                  value: "unfinished",
-                  label: "待继续",
-                  count: searchedHistory.filter(
-                    (e) => recordGroup(e) === "unfinished",
-                  ).length,
-                },
-                {
-                  value: "feedback",
-                  label: "已批改",
-                  count: searchedHistory.filter(
-                    (e) => recordGroup(e) === "feedback",
-                  ).length,
-                },
-                {
-                  value: "check",
-                  label: "需核对",
-                  count: searchedHistory.filter(
-                    (e) => recordGroup(e) === "check",
-                  ).length,
-                },
-              ]}
-            />
-            <input
-              type="search"
-              className="folio-search"
-              ref={journalInput}
-              placeholder="搜索课件、练习模式或状态"
-              aria-label="在已加载的记录中查找课件"
-              value={journalSearch}
-              onChange={(e) => setJournalSearch(e.target.value)}
-            />
-          </div>
+          <StudioFilterBar
+            collapsibleMobile={false}
+            className="studio-flow-record-tools"
+            filters={
+              <ChoiceBar
+                label="按练习进度查看"
+                value={recordScope}
+                onChange={setRecordScope}
+                options={[
+                  {
+                    value: "all",
+                    label: "全部",
+                    count: searchedHistory.length,
+                  },
+                  {
+                    value: "unfinished",
+                    label: "待继续",
+                    count: searchedHistory.filter(
+                      (e) => recordGroup(e) === "unfinished",
+                    ).length,
+                  },
+                  {
+                    value: "feedback",
+                    label: "已批改",
+                    count: searchedHistory.filter(
+                      (e) => recordGroup(e) === "feedback",
+                    ).length,
+                  },
+                  {
+                    value: "check",
+                    label: "需核对",
+                    count: searchedHistory.filter(
+                      (e) => recordGroup(e) === "check",
+                    ).length,
+                  },
+                ]}
+              />
+            }
+            search={
+              <input
+                type="search"
+                className="folio-search"
+                ref={journalInput}
+                placeholder="搜索课件、练习模式或状态"
+                aria-label="在已加载的记录中查找课件"
+                value={journalSearch}
+                onChange={(e) => setJournalSearch(e.target.value)}
+              />
+            }
+          />
         )}
         {visibleHistory.length > 0 && !foundHistory.length && (
           <div className="learning-history-empty">
@@ -2214,7 +2229,7 @@ function BoundPrivateLearningPanel({
           </div>
         )}
         {visibleHistory.length > 0 && (
-          <ul>
+          <StudioLedger divided={false}>
             {foundHistory.map((entry) => (
               <li
                 key={entry.sessionId}
@@ -2232,14 +2247,21 @@ function BoundPrivateLearningPanel({
                   >
                     {entry.summary?.materialTitle ?? "已保存的练习"}
                   </h5>
-                  <span
+                  <StatusPill
+                    tone={
+                      recordGroup(entry) === "check"
+                        ? "warning"
+                        : recordGroup(entry) === "feedback"
+                          ? "primary"
+                          : "neutral"
+                    }
                     className="learning-history-status"
                     data-status={entry.summary?.status}
                   >
                     {entry.summary?.status
                       ? learningHistoryStatusLabels[entry.summary.status]
                       : "状态待核对"}
-                  </span>
+                  </StatusPill>
                 </div>
                 <p className="learning-history-meta">
                   <span>{historyModeLabel(entry)}</span>
@@ -2388,7 +2410,7 @@ function BoundPrivateLearningPanel({
                 )}
               </li>
             ))}
-          </ul>
+          </StudioLedger>
         )}
         {presentation !== "practice" &&
           history.length === 50 &&

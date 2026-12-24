@@ -33,7 +33,7 @@ export interface StudioMastheadProps
   actions?: React.ReactNode
   /** Displays the Ningbo campus clock-tower architectural line-art watermark. */
   illustration?: "tower" | "none"
-  headingAs?: "h1" | "h2"
+  headingAs?: "h1" | "h2" | "div"
   titleId?: string
 }
 
