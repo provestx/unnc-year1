@@ -120,9 +120,14 @@ try {
         name = el
           .closest(".material-directory-row-actions")
           .querySelector("button"),
-        nr = name.getBoundingClientRect();
+        nr = name.getBoundingClientRect(),
+        title = name
+          .querySelector(".material-file-description strong")
+          .getBoundingClientRect();
       return {
         top: nr.top,
+        titleWidth: title.width,
+        titleHeight: title.height,
         bottom: r.bottom,
         limit:
           innerWidth <= 768
@@ -138,7 +143,11 @@ try {
     console.log(width, stats);
     check(stats.overflow <= 0, "directory width " + width);
     check(
-      stats.top >= 0 && stats.bottom <= stats.limit && stats.hit,
+      stats.top >= 0 &&
+        stats.bottom <= stats.limit &&
+        stats.hit &&
+        stats.titleWidth >= 100 &&
+        stats.titleHeight >= 14,
       "file and practice visible " + width,
     );
   }

@@ -2541,7 +2541,6 @@ function WorkspaceSession({
                             : setActionMaterial(item)
                         }
                       >
-                        <ControlIcon icon={FileText} />
                         <MaterialDirectoryLabel
                           item={item}
                           count={questionCounts[item.materialVersionId]}
