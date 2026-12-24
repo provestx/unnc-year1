@@ -53,7 +53,21 @@ try {
       tab.click();
       await new Promise((r) => setTimeout(r, 25));
     }
-    await new Promise((r) => setTimeout(r, 450));
+    // Wait for actual paints, not just wall time. Under load, a timer can
+    // fire before WebKit has presented even one frame after the last click.
+    const deadline = performance.now() + 5000;
+    while (
+      performance.now() < deadline &&
+      !(
+        samples.length > 1 &&
+        samples.at(-1)?.page?.startsWith("courses:") &&
+        document.querySelector(".course-browser-toolbar")
+      )
+    )
+      await new Promise((r) => setTimeout(r, 25));
+    await new Promise((r) =>
+      requestAnimationFrame(() => requestAnimationFrame(r)),
+    );
     stop = true;
     return samples;
   });
