@@ -25,7 +25,7 @@ import {
 } from "lucide-react";
 import { ControlIcon } from "../../components/control-icon";
 import { useFirstPracticeEvidence } from "../account/first-practice-state";
-import { ReviewSchedule } from "./ReviewSchedule";
+import { ReviewSchedule, ReviewOverview } from "./ReviewSchedule";
 import type { Task } from "../../lib/workbench-types";
 import { StudyText } from "../../components/StudyText";
 import { InlinePending } from "../../components/inline-pending";
@@ -411,6 +411,7 @@ export function GradingReportPage({
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const [overviewQuestion, setOverviewQuestion] = useState<string | null>(null);
+  const [planRevision, refreshPlan] = useState(0);
   const [needsReviewOnly, setNeedsReviewOnly] = useState(false);
   const historicalRequestKey = JSON.stringify([
     historicalKey,
@@ -1257,6 +1258,40 @@ export function GradingReportPage({
               {!report.questions.length && (
                 <p role="status">这份记录中没有可展示的题目。</p>
               )}
+              {report.mode === "recall" &&
+                !report.readOnly &&
+                report.state === "active" &&
+                (!operationId || report.jobOperationId === operationId) && (
+                  <ReviewOverview
+                    key={report.sessionId}
+                    revision={report.revision + ":" + planRevision}
+                    sessionId={report.sessionId}
+                    csrfToken={csrfToken}
+                    tasks={tasks}
+                    onTasks={onTasks}
+                    rows={report.questions.map((question, index) => {
+                      const answer = reportAnswer(
+                        report,
+                        question,
+                        operationId,
+                        overviewQuestion === question.questionId
+                          ? undefined
+                          : answerId,
+                      );
+                      return { index, answer, failed: failedFor(answer) };
+                    })}
+                    onOpen={(index, id) => {
+                      setNeedsReviewOnly(false);
+                      requestAnimationFrame(() => {
+                        const node =
+                          document.getElementById("plan-" + id) ??
+                          document.getElementById("report-question-" + index);
+                        node?.focus({ preventScroll: true });
+                        node?.scrollIntoView({ block: "center" });
+                      });
+                    }}
+                  />
+                )}
               <div className="report-filter" role="group" aria-label="筛选题目">
                 <button
                   type="button"
@@ -1556,7 +1591,10 @@ export function GradingReportPage({
                             csrfToken={csrfToken}
                             accountId={accountId}
                             tasks={tasks}
-                            onScheduled={onScheduled}
+                            onScheduled={() => {
+                              refreshPlan((v) => v + 1);
+                              onScheduled?.();
+                            }}
                             onTasks={onTasks}
                             onTask={onTask}
                             onToday={onToday}

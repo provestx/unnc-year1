@@ -874,8 +874,16 @@ export function TodayCalendar({
 
           <h3>{selected === today ? "今日明细" : selected}</h3>
           <p className="calendar-summary-overview" role="status">
-            截止 {dated.length} 项 · 复习 {reviewTasks.length} 项
-            {reviews.length > 0 && ` · 建议 ${reviews.length} 项`}
+            截止 {dated.length} 项 · 复习{" "}
+            {reviewTasks.length +
+              reviews.filter((item) => item.scheduled).length}{" "}
+            项
+            {reviews.some((item) => !item.scheduled) &&
+              ` · 建议 ${reviews.filter((item) => !item.scheduled).length} 项`}
+            {visibleItems.some(
+              ({ task, due }) => task.completed && due?.date === selected,
+            ) &&
+              ` · 已完成 ${visibleItems.filter(({ task, due }) => task.completed && due?.date === selected).length} 项`}
             {carried.length > 0 && ` · 逾期 ${carried.length} 项`}
           </p>
         </div>
@@ -1048,7 +1056,7 @@ export function TodayCalendar({
             <>
               <ReviewDeck
                 key={selected}
-                label="复习建议"
+                label="复习建议与安排"
                 items={reviews}
                 idFor={(item) => item.id}
                 preferred={preferredReview?.id}
@@ -1101,6 +1109,9 @@ export function TodayCalendar({
                               )?.title ?? "来源待确认"}
                             </span>
                             <span>
+                              {item.scheduled
+                                ? "已安排 · "
+                                : "建议，未添加待办 · "}
                               {item.reason}
                               {item.deferred
                                 ? ` · ${item.scheduledDate ? "原安排" : "原建议"} ${item.scheduledDate ?? item.originalDate}，${item.deferReason === "capacity" ? "因每日安排较多顺延" : "已结转"}`

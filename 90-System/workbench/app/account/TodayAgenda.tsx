@@ -8,9 +8,11 @@ import { taskDuePresentation } from "@/lib/task-due-time.mjs";
 // Legacy and manually named tasks are grouped for display only. A title
 // never grants access to a review session or changes task behavior.
 export function reviewKind(task: Task) {
-  if (task.reviewLink) return "复测";
-  if (task.type === "复习" || task.type === "复测") return task.type;
-  return task.title.match(/^(复习|复测)(?:[\s·:：—-]|$)/)?.[1];
+  if (task.reviewLink) return "已安排复测";
+  if (task.type === "复习" || task.type === "复测")
+    return "普通待办 · " + task.type;
+  const label = task.title.match(/^(复习|复测)(?:[\s·:：—-]|$)/)?.[1];
+  return label ? "普通待办 · " + label : undefined;
 }
 
 type Entry = { task: Task; due: ReturnType<typeof taskDuePresentation> };

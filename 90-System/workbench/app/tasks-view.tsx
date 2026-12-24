@@ -1,4 +1,6 @@
 "use client";
+import "./plan.css";
+import { TaskOrigin } from "./task-origin";
 import { ChoiceBar } from "../components/studio/workspace";
 import { DisclosureSummary } from "../components/disclosure-summary";
 import { useRef, useState, useEffect, useLayoutEffect, useId } from "react";
@@ -358,7 +360,8 @@ export function TasksView({
     noteDraft,
   ]);
   useEffect(() => () => onProtectionChange?.(false, []), [onProtectionChange]);
-  const allMatchingTasks = data.tasks
+  const [scope, setScope] = useState<"all" | "tasks" | "review">("all");
+  const searchedTasks = data.tasks
     .map((task) => {
       const saved = confirmedTasks[taskRouteId(task)];
       return saved?.baseVersions.includes(task.version) ? saved.task : task;
@@ -371,6 +374,9 @@ export function TasksView({
           t.course === (course || filter)) &&
         t.title.toLowerCase().includes(q.toLowerCase()),
     );
+  const allMatchingTasks = searchedTasks.filter(
+    (t) => scope === "all" || (scope === "review") === Boolean(t.reviewLink),
+  );
   const archivedCount = allMatchingTasks.filter(
     (t) =>
       t.archived &&
@@ -444,9 +450,10 @@ export function TasksView({
             (t) => !t.completed && !t.archived,
           )
         : undefined,
-    quickTask = allMatchingTasks.find((t) => taskRouteId(t) === quickTaskId);
+    quickTask = searchedTasks.find((t) => taskRouteId(t) === quickTaskId);
   const dueLabel = (t: Task) => {
     const due = dueViews.get(t);
+    if (t.reviewLink) return due ? "复习日 · " + due.display : "复习日期待核对";
     if (!due) return t.due ? "日期待核对" : "无截止日期";
     const prefix =
       !t.completed && due.date < data.today
@@ -855,34 +862,15 @@ export function TasksView({
     if (!t.version || !taskRouteId(t)) return "任务版本尚未确认，请先刷新任务";
     return undefined;
   };
-  function removeButton(t: Task) {
-    const pending =
-      pendingTask &&
-      pendingTask.id === taskRouteId(t) &&
-      pendingTask.field === "archived";
-    return (
-      <ActionControl
-        className={t.archived ? "task-restore" : "task-remove"}
-        variant="ghost"
-        size="sm"
-        pending={Boolean(pending)}
-        pendingLabel={pendingTask?.value ? "正在归档…" : "正在恢复…"}
-        disabled={!canMove(t) || busy || protectedNotes}
-        title={
-          !canMove(t) || busy || protectedNotes
-            ? blockedReason(t, "remove")
-            : undefined
-        }
-        onClick={() => mutateTask(t, "archived")}
-      >
-        {t.archived ? (
-          <RotateCcw className="size-4" aria-hidden="true" />
-        ) : (
-          <Archive className="size-4" aria-hidden="true" />
-        )}
-        {t.archived ? "恢复" : "归档"}
-      </ActionControl>
-    );
+  function archiveProps(t: Task) {
+    const disabled = !canMove(t) || busy || protectedNotes;
+    return {
+      task: t,
+      pending:
+        pendingTask?.id === taskRouteId(t) && pendingTask?.field === "archived",
+      disabled,
+      title: disabled ? blockedReason(t, "remove") : undefined,
+    };
   }
   const taskTitlePrefix = useId();
   function card(t: Task) {
@@ -1017,7 +1005,10 @@ export function TasksView({
               详情
             </Button>
           )}
-          {removeButton(t)}
+          <ArchiveTask
+            {...archiveProps(t)}
+            onClick={() => mutateTask(t, "archived")}
+          />
         </div>
       </article>
     );
@@ -1117,7 +1108,8 @@ export function TasksView({
           {mode === "calendar" ? monthTasks.length : tasks.length} 项匹配
           {q && ` · “${q}”`}
         </p>
-        {(q ||
+        {(scope !== "all" ||
+          q ||
           (!course && filter) ||
           location.tshow !== "open" ||
           activeRange !== "all") && (
@@ -1128,6 +1120,7 @@ export function TasksView({
                 change({ tq: "", tcourse: course ? filter : "", tshow: "open" })
               ) {
                 setRange("all");
+                setScope("all");
                 setCompletedPage(1);
                 const search = filterSearch.current;
                 (search?.getClientRects().length
@@ -1146,6 +1139,34 @@ export function TasksView({
   return (
     <section className="tasks-view studio-flow-tasks" data-view={mode}>
       <div className="studio-flow-task-tools">
+        <div className="task-origin-tools">
+          <ChoiceBar
+            label="任务来源"
+            value={scope}
+            disabled={busy}
+            onChange={(value) => {
+              if (location.tpage === 1 || change({})) {
+                setRange("all");
+                setCompletedPage(1);
+                setScope(value);
+              }
+            }}
+            options={[
+              { value: "all", label: "全部来源" },
+              { value: "tasks", label: "普通待办" },
+              { value: "review", label: "练习复习" },
+            ]}
+          />
+          <details>
+            <summary>待办从哪里来？</summary>
+            <p>
+              用「新增」记下自己的事。课程和导入任务也在普通待办中，点标题可查资料来源。归档资料时只添加勾选的待办。
+            </p>
+            <p>
+              练习复习只显示关联作答的安排。日期建议可以跳过，选择安排后才加入。点标题进入复习，完成勾选只改变任务状态。已完成可用完成状态筛选，归档后可从归档列表恢复。
+            </p>
+          </details>
+        </div>
         <div className="section-heading">
           <div className="tasks-heading-left">
             {compact && <h2>课程任务</h2>}
@@ -1304,38 +1325,47 @@ export function TasksView({
           <div className="task-next studio-flow-next" aria-label="下一项任务">
             <div>
               <span className="task-next-label">
-                {dueViews.get(nextTask)
-                  ? "接下来 · 最近截止"
-                  : "接下来 · 自主安排"}
+                {nextTask.reviewLink
+                  ? "接下来 · 练习复习"
+                  : dueViews.get(nextTask)
+                    ? "接下来 · 最近截止"
+                    : "接下来 · 自主安排"}
               </span>
               <strong>{nextTask.title}</strong>
               <span className="task-next-meta">{dueLabel(nextTask)}</span>
             </div>
             <div className="task-next-actions">
-              <ActionControl
-                pending={
-                  pendingTask?.id === taskRouteId(nextTask) &&
-                  pendingTask?.field === "completed"
-                }
-                pendingLabel="标记完成中…"
-                disabled={!canEdit(nextTask) || busy}
-                title={
-                  !canEdit(nextTask) || busy
-                    ? blockedReason(nextTask, "edit")
-                    : undefined
-                }
-                onClick={() => mutateTask(nextTask, "completed")}
-              >
-                <CheckCircle2 className="size-4" aria-hidden="true" />
-                完成
-              </ActionControl>
+              {!nextTask.reviewLink && (
+                <ActionControl
+                  pending={
+                    pendingTask?.id === taskRouteId(nextTask) &&
+                    pendingTask?.field === "completed"
+                  }
+                  pendingLabel="标记完成中…"
+                  disabled={!canEdit(nextTask) || busy}
+                  title={
+                    !canEdit(nextTask) || busy
+                      ? blockedReason(nextTask, "edit")
+                      : undefined
+                  }
+                  onClick={() => mutateTask(nextTask, "completed")}
+                >
+                  <CheckCircle2 className="size-4" aria-hidden="true" />
+                  完成
+                </ActionControl>
+              )}
               {canReadDetails && taskRouteId(nextTask) && (
                 <Button variant="ghost" onClick={() => openQuick(nextTask)}>
                   <Eye className="size-4" aria-hidden="true" />
-                  查看任务
+                  {nextTask.reviewLink ? "查看复习安排" : "查看任务"}
                 </Button>
               )}
-              {mode === "calendar" && removeButton(nextTask)}
+              {mode === "calendar" && (
+                <ArchiveTask
+                  {...archiveProps(nextTask)}
+                  onClick={() => mutateTask(nextTask, "archived")}
+                />
+              )}
             </div>
           </div>
         )}
@@ -1830,6 +1860,7 @@ export function TasksView({
                   <p role="status">来源暂时无法读取。</p>
                 ) : (
                   <>
+                    <TaskOrigin task={quickTask} source={quickSource.source} />
                     {quickSource.source && (
                       <TaskPracticeSource
                         title={quickTask.title}
@@ -1924,7 +1955,10 @@ export function TasksView({
                   <ControlIcon icon={Pencil} />
                   编辑任务
                 </Button>
-                {removeButton(quickTask)}
+                <ArchiveTask
+                  {...archiveProps(quickTask)}
+                  onClick={() => mutateTask(quickTask, "archived")}
+                />
               </div>
             </>
           )}
@@ -2122,5 +2156,30 @@ export function TasksView({
         </DialogContent>
       </Dialog>
     </section>
+  );
+}
+
+function ArchiveTask({
+  task,
+  ...props
+}: {
+  task: Task;
+  pending: boolean;
+  disabled: boolean;
+  title?: string;
+  onClick: () => void;
+}) {
+  const Icon = task.archived ? RotateCcw : Archive;
+  return (
+    <ActionControl
+      className={task.archived ? "task-restore" : "task-remove"}
+      variant="ghost"
+      size="sm"
+      pendingLabel={task.archived ? "正在恢复…" : "正在归档…"}
+      {...props}
+    >
+      <Icon className="size-4" aria-hidden="true" />
+      {task.archived ? "恢复" : "归档"}
+    </ActionControl>
   );
 }
