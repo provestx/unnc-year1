@@ -255,9 +255,9 @@
 }
 .report-question .report-prompt {
   padding: 18px 20px;
-  border: 1px solid var(--border, #e2e8f0);
-  border-left: 3px solid var(--primary, #1e3a8a);
-  background: var(--background, #f8fafc);
+  border: 1px solid var(--academic-border, #d9d6cc);
+  border-left: 3px solid var(--academic-primary, #193d5b);
+  background: var(--card, #fdfdfb);
 }
 .report-prompt > p {
   font-size: 16px;
@@ -292,19 +292,19 @@
   line-height: 1.5;
 }
 .report-verdict-correct {
-  border-color: #c8dace;
-  background: #edf4ef;
-  color: #315f47;
+  border-color: var(--status-review-border, #c6dedb);
+  background: var(--status-review-bg, #edf5f4);
+  color: var(--status-review, #2d5c57);
 }
 .report-verdict-partial {
-  border-color: #e2d1b9;
-  background: #f8f0e3;
-  color: #805321;
+  border-color: var(--status-amber-border, #e4cfa9);
+  background: var(--status-amber-bg, #fbf4e9);
+  color: var(--status-amber, #85571e);
 }
 .report-verdict-incorrect {
-  border-color: #e1c7c3;
-  background: #f9efed;
-  color: #90453c;
+  border-color: var(--status-ddl-border, #ebc8c5);
+  background: var(--status-ddl-bg, #fdf2f1);
+  color: var(--status-ddl, #b83b32);
 }
 .grading-report-page .report-question-followup {
   margin-top: 24px;
@@ -461,10 +461,11 @@
 }
 
 .grading-report-page .review-schedule {
-  padding: 18px;
-  border: 1px solid var(--border, #e3e1d9);
-  border-radius: 10px;
-  background: var(--background, #f7f5ef);
+  padding: 20px;
+  border: 1px solid var(--academic-border, #d9d6cc);
+  border-radius: 12px;
+  background: var(--card, #fdfdfb);
+  box-shadow: var(--shadow-paper);
 }
 .grading-report-page .review-schedule > p {
   margin: 8px 0 12px;

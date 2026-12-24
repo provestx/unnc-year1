@@ -7,19 +7,17 @@
   max-height: 92dvh;
   margin: auto;
   overflow: auto;
-  background: var(--background, white);
-  color: var(--foreground, #1f2933);
-  border: 1px solid var(--border, #d7e0e5);
-  border-radius: 12px;
+  overscroll-behavior: contain;
+  background: var(--academic-paper, #faf8f1);
+  color: var(--academic-ink, #152f47);
+  border: 1px solid var(--academic-border, #d9d6cc);
+  border-radius: 14px;
+  padding: 22px;
+  box-shadow: var(--shadow-floating);
 }
 
 .question-source-viewer::backdrop {
-  background: rgb(0 0 0 / 45%);
-}
-
-.question-source-viewer {
-  padding: 20px;
-  box-shadow: 0 18px 60px #0003;
+  background: var(--scrim-warm, rgba(21, 47, 71, 0.42));
 }
 .source-viewer-header {
   display: flex;

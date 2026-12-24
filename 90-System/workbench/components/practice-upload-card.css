@@ -20,17 +20,17 @@
   padding: 24px;
   overflow: auto;
   overscroll-behavior: contain;
-  border: 1px solid var(--border);
-  border-radius: 18px;
-  background: var(--card);
-  color: var(--foreground);
-  box-shadow: 0 24px 80px #102f2440;
+  border: 1px solid var(--academic-border, #d9d6cc);
+  border-radius: 16px;
+  background: var(--academic-paper, #faf8f1);
+  color: var(--academic-ink, #152f47);
+  box-shadow: var(--shadow-floating);
 }
 .practice-upload-card[open] {
-  animation: practice-upload-enter 160ms ease-out;
+  animation: practice-upload-enter 180ms var(--ease-out-expo, ease-out);
 }
 .practice-upload-card::backdrop {
-  background: #0c241d66;
+  background: var(--scrim-warm, rgba(21, 47, 71, 0.42));
 }
 html:has(.practice-upload-card:modal) {
   overflow: hidden;
@@ -46,9 +46,11 @@ html:has(.practice-upload-card:modal) {
   display: none;
 }
 .practice-upload-card-heading h2 {
-  font-size: 20px;
-  font-weight: 600;
+  font-family: var(--font-study-serif);
+  font-size: 21px;
+  font-weight: 700;
   line-height: 1.35;
+  color: var(--academic-ink, #152f47);
 }
 .practice-upload-card-heading p {
   margin-top: 6px;

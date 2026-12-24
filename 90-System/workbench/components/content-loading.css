@@ -15,8 +15,9 @@
   display: grid;
   gap: 12px;
   padding: 16px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--academic-border, var(--border));
   border-radius: var(--ui-card-radius, 12px);
+  background: var(--academic-surface, var(--card));
 }
 .content-loading-slow {
   display: flex;
@@ -33,11 +34,16 @@
 .content-loading-slow button {
   min-height: 44px;
   padding: 8px 16px;
-  border: 1px solid var(--academic-primary, #1e3a8a);
+  border: 1px solid var(--academic-primary, #193d5b);
   border-radius: var(--ui-control-radius, 8px);
-  background: var(--card, #fff);
-  color: var(--academic-primary, #1e3a8a);
+  background: var(--card, #fdfdfb);
+  color: var(--academic-primary, #193d5b);
   font-size: var(--ui-button-size, 13px);
+  font-weight: 550;
+  transition: background-color 140ms ease;
+}
+.content-loading-slow button:hover {
+  background: var(--academic-ice, #edf3fa);
 }
 .content-loading-line {
   display: block;

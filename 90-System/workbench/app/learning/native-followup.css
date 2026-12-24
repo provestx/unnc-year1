@@ -2,17 +2,17 @@
 
 .native-followup {
   /* The immersive portal uses the same paper tokens as the workbench. */
-  --background: var(--academic-paper);
-  --foreground: var(--academic-ink);
-  --card: #fff;
-  --primary: var(--academic-primary);
-  --secondary: #ecebe4;
-  --accent: var(--academic-ice);
-  --muted-foreground: #5b6975;
-  --border: var(--academic-border);
-  --input: #d8d8d2;
-  --ring: var(--academic-ring);
-  --destructive: #bd343f;
+  --background: var(--academic-paper, #faf8f1);
+  --foreground: var(--academic-ink, #152f47);
+  --card: var(--academic-surface, #fdfdfb);
+  --primary: var(--academic-primary, #193d5b);
+  --secondary: var(--academic-tint, #f1eee4);
+  --accent: var(--academic-ice, #edf3fa);
+  --muted-foreground: var(--academic-muted, #536675);
+  --border: var(--academic-border, #d9d6cc);
+  --input: var(--academic-border-strong, #c4bfb2);
+  --ring: var(--academic-ring, #193d5b);
+  --destructive: var(--status-ddl, #b83b32);
   min-width: 0;
   padding: clamp(16px, 3vw, 28px);
   border: 1px solid var(--atelier-rule, var(--border));
@@ -81,7 +81,7 @@
 }
 .native-followup textarea:focus {
   border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(46, 125, 50, 0.12);
+  box-shadow: 0 0 0 3px rgba(25, 61, 91, 0.16);
 }
 .native-followup .followup-actions {
   display: flex;
@@ -334,19 +334,19 @@
   margin-bottom: 8px;
 }
 .native-followup .followup-verdict-correct {
-  background: #e8f5e9;
-  color: #1b5e20;
-  border: 1px solid #a5d6a7;
+  background: var(--status-review-bg, #edf5f4);
+  color: var(--status-review, #2d5c57);
+  border: 1px solid var(--status-review-border, #c6dedb);
 }
 .native-followup .followup-verdict-partial {
-  background: #fff8e1;
-  color: #b78103;
-  border: 1px solid #ffe082;
+  background: var(--status-amber-bg, #fbf4e9);
+  color: var(--status-amber, #85571e);
+  border: 1px solid var(--status-amber-border, #e4cfa9);
 }
 .native-followup .followup-verdict-incorrect {
-  background: #fdecea;
-  color: #9c2b2b;
-  border: 1px solid #f5c6c6;
+  background: var(--status-ddl-bg, #fdf2f1);
+  color: var(--status-ddl, #b83b32);
+  border: 1px solid var(--status-ddl-border, #ebc8c5);
 }
 .native-followup .followup-save-status,
 .native-followup .followup-round .followup-caption {

@@ -4,14 +4,17 @@
   flex-wrap: wrap;
   gap: 12px 16px;
   padding: 16px;
-  border: 1px dashed var(--input);
+  border: 1.5px dashed var(--academic-border-strong, #c4bfb2);
   border-radius: 10px;
-  background: var(--background);
+  background: var(--card, #fdfdfb);
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease;
 }
 
 .upload-file-picker.is-dragover {
-  border-color: color-mix(in srgb, var(--primary) 55%, var(--border));
-  background: color-mix(in srgb, var(--primary) 4%, var(--background));
+  border-color: var(--academic-primary, #193d5b);
+  background: var(--academic-ice, #edf3fa);
 }
 
 .intake-panel .upload-file-button {
@@ -277,7 +280,7 @@
   margin: 14px 0 0;
   padding: 14px 0 0;
   border-top: 1px solid var(--border);
-  background: var(--card);
+  background: transparent;
 }
 
 .practice-upload-card .intake-upload-ready > .intake-actions > .intake-help {

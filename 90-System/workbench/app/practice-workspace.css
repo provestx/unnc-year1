@@ -47,8 +47,11 @@
 }
 .workspace .practice-page .private-learning-panel .learning-question-picker {
   margin-top: 14px;
-  padding-top: 14px;
-  background: #f7faf8;
+  padding: 18px;
+  border: 1px solid var(--academic-border);
+  border-radius: var(--radius-lg);
+  background: var(--academic-surface);
+  box-shadow: var(--shadow-paper);
 }
 .learning-round-options {
   display: flex;
@@ -61,23 +64,26 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 38px;
+  min-height: 42px;
   padding: 8px 16px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--card, #fff);
-  color: var(--foreground);
+  border: 1px solid var(--academic-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--academic-paper);
+  color: var(--academic-ink);
   font: inherit;
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 550;
   white-space: nowrap;
-  transition: all 0.15s ease-in-out;
+  transition:
+    border-color var(--duration-hover) ease,
+    background-color var(--duration-hover) ease,
+    color var(--duration-hover) ease;
   cursor: pointer;
 }
 .learning-round-options > button:hover:not(:disabled) {
-  border-color: var(--primary);
-  background: var(--accent, #f0f4f2);
-  color: var(--primary);
+  border-color: var(--academic-primary);
+  background: var(--academic-ice);
+  color: var(--academic-primary);
 }
 .learning-round-options > button:focus-visible {
   outline: 2px solid var(--ring);
@@ -159,9 +165,9 @@
 .workspace .practice-page .learning-saved-answer {
   margin: 18px 0;
   padding: 16px;
-  border: 1px solid #d7e3dc;
-  border-radius: 10px;
-  background: var(--card);
+  border: 1px solid var(--academic-border);
+  border-radius: var(--radius-lg);
+  background: var(--academic-surface);
 }
 .workspace .practice-page .learning-saved-answer > h4 {
   margin-top: 0;
@@ -197,10 +203,11 @@
 .workspace .practice-page .private-learning-panel .learning-job-state {
   margin-top: 16px;
   padding: 12px 14px;
-  border-left: 3px solid #b19859;
-  border-radius: 8px;
-  background: #faf6ea;
-  color: #705c2d;
+  border: 1px solid var(--status-amber-border);
+  border-left: 3px solid var(--status-amber);
+  border-radius: var(--radius-md);
+  background: var(--status-amber-bg);
+  color: var(--status-amber);
   font-size: 14px;
   line-height: 1.7;
 }
@@ -209,10 +216,11 @@
 .workspace .practice-page .practice-main [role="alert"] {
   margin: 14px 0;
   padding: 12px 14px;
-  border: 1px solid #eed6d4;
-  border-radius: 8px;
-  background: #fff5f4;
-  color: var(--destructive);
+  border: 1px solid var(--status-ddl-border);
+  border-left: 3px solid var(--status-ddl);
+  border-radius: var(--radius-md);
+  background: var(--status-ddl-bg);
+  color: var(--status-ddl);
   overflow-wrap: anywhere;
 }
 .workspace
@@ -298,9 +306,9 @@
   max-width: none;
   margin: 12px 0 4px;
   padding: 20px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: #f7faf8;
+  border: 1px solid var(--academic-border);
+  border-radius: var(--radius-lg);
+  background: var(--academic-surface);
 }
 .workspace .practice-page .practice-details {
   flex-wrap: wrap;
@@ -309,16 +317,18 @@
   font-size: 13px;
 }
 .workspace .practice-page .question-body h2 {
-  padding: 18px;
-  border-radius: 12px;
-  background: #edf4f0;
+  padding: 18px 20px;
+  border: 1px solid var(--academic-border);
+  border-left: 3px solid var(--academic-primary);
+  border-radius: var(--radius-lg);
+  background: var(--academic-surface);
   font-size: 20px;
   line-height: 1.75;
 }
 .workspace .practice-page .save-status {
   padding: 10px 12px;
-  border-radius: 8px;
-  background: #f3f6f4;
+  border-radius: var(--radius-md);
+  background: var(--academic-tint);
   line-height: 1.7;
 }
 .workspace .practice-page :is(.saved-session, .session-title-line) {
