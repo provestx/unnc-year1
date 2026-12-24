@@ -93,13 +93,21 @@ try {
   );
   await page.goto(fixture.url + "/tasks");
   await button("新增任务").click();
-  await page.getByLabel("任务名称", { exact: true }).fill("带教材");
+  await page.getByLabel("任务名称", { exact: true }).fill("复习 · 带教材");
   await page
     .locator(".deadline-shortcuts")
     .getByText("今天", { exact: true })
     .click();
   await button("保存任务").click();
-  await page.getByText("带教材", { exact: true }).first().waitFor();
+  await page.getByText("复习 · 带教材", { exact: true }).first().waitFor();
+  await page.getByText("练习复习", { exact: true }).first().click();
+  assert.equal(
+    await page.getByText("复习 · 带教材", { exact: true }).count(),
+    0,
+  );
+  await page.getByText("普通待办", { exact: true }).first().click();
+  await page.getByText("复习 · 带教材", { exact: true }).first().waitFor();
+  await page.getByText("全部来源", { exact: true }).first().click();
   await button("看板").click();
   await page.locator(".task-jumps button:enabled").first().click();
   assert.equal(
@@ -140,7 +148,7 @@ try {
   await day.selectOption(today);
   await page
     .locator(".task-agenda-day[data-selected=true]")
-    .getByText("带教材", { exact: true })
+    .getByText("复习 · 带教材", { exact: true })
     .waitFor();
   console.log("task save, board focus, no match, clear, calendar date count");
   await page.goto(fixture.url + "/sync");

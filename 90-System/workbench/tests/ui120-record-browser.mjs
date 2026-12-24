@@ -215,6 +215,9 @@ try {
   assert.ok(await question.isVisible());
   await button("全部题目").click();
   await question.getByText(/暂不根据本次反馈/).waitFor();
+  const receipt = page.locator(".plan-rows button").first();
+  await receipt.getByText("暂不根据本次反馈安排", { exact: true }).waitFor();
+  assert.doesNotMatch(await receipt.innerText(), /已排期|建议 ·/);
   for (const expanded of [true, false, true]) {
     if (
       (await question
