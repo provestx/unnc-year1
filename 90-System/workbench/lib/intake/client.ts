@@ -1063,9 +1063,7 @@ export class IntakeSession {
       this.editedDraft &&
       (JSON.stringify(this.editedDraft) !==
         JSON.stringify(this.evidenceBaseline) ||
-        this.editedDraft.tasks.some(
-          (task) => !this.selected.has(task.draftTaskId),
-        )),
+        this.selected.size > 0),
     );
   }
   get hasUnsavedEdits(): boolean {
@@ -1092,9 +1090,7 @@ export class IntakeSession {
     this.evidenceBaseline = copy(this.editedDraft);
     this.draftRevision = status.draft?.revision ?? status.revision;
     this.draftAttempt = status.attempt;
-    this.selected = new Set(
-      this.editedDraft.tasks.map((task) => task.draftTaskId),
-    );
+    this.selected.clear();
   }
   isSelected(taskId: string): boolean {
     return this.selected.has(taskId);

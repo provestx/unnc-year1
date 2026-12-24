@@ -439,10 +439,16 @@ test("facts status with saved page images still lets cancel and continue reads p
       return Response.json({ ...body, state: "cancelled", draft: null });
     },
   });
-  assert.equal((await client.status(ID.intake)).visualProgress?.preparedPages, 18);
+  assert.equal(
+    (await client.status(ID.intake)).visualProgress?.preparedPages,
+    18,
+  );
   await client.cancel(operation());
   body = collecting;
-  assert.equal((await client.status(ID.intake)).visualProgress?.preparedPages, 99);
+  assert.equal(
+    (await client.status(ID.intake)).visualProgress?.preparedPages,
+    99,
+  );
   await client.cancel(operation());
 });
 
@@ -1029,7 +1035,7 @@ test("user selection can confirm zero AI tasks without persisting deselected wor
     sent = JSON.parse(init.body);
     return json(await receipt(sent));
   });
-  controller.selectTask(ID.task, false);
+  assert.equal(controller.isSelected(ID.task), false);
   await controller.confirm();
   assert.deepEqual(sent.tasks, []);
   assert.deepEqual(controller.receipt.taskIds, []);
@@ -1055,6 +1061,7 @@ test("an unresolved selected deadline is preserved as null in the submitted task
     { courses },
   );
   controller.applyStatus(value);
+  controller.selectTask(ID.task, true);
   const saved = await controller.confirm();
   assert.equal(saved.taskIds.length, 1);
   assert.equal(controller.pendingConfirmation, null);
@@ -1174,9 +1181,9 @@ test("stored draft reads are clean while edits, task choices and retained change
   assert.equal(controller.hasUnsavedEdits, false);
   controller.applyStatus(status());
   assert.equal(controller.hasUnsavedEdits, false);
-  controller.selectTask(ID.task, false);
-  assert.equal(controller.hasUnsavedEdits, true);
   controller.selectTask(ID.task, true);
+  assert.equal(controller.hasUnsavedEdits, true);
+  controller.selectTask(ID.task, false);
   assert.equal(controller.hasUnsavedEdits, false);
   const original = structuredClone(controller.editedDraft);
   const changed = structuredClone(original);
@@ -1233,7 +1240,8 @@ test("P2 cancel/resume/new draft rebuilds task IDs, evidence baseline, selection
   );
   assert.deepEqual(controller.editedDraft, next);
   assert.equal(controller.isSelected(ID.task), false);
-  assert.equal(controller.isSelected(ID.otherOperation), true);
+  assert.equal(controller.isSelected(ID.otherOperation), false);
+  controller.selectTask(ID.otherOperation, true);
   const edited = structuredClone(next);
   edited.tasks[0].title = "Freshly reviewed task";
   controller.setEditedDraft(edited);
@@ -1272,6 +1280,7 @@ test("P2 conflict refresh with new task identities cannot carry the previous tas
   assert.deepEqual(controller.retainedEdits, old);
   assert.deepEqual(controller.editedDraft, next);
   assert.equal(controller.isSelected(ID.task), false);
+  controller.selectTask(ID.otherOperation, true);
   await controller.confirm();
   assert.equal(sent[1].tasks[0].draftTaskId, ID.otherOperation);
   assert.equal(sent[1].draftRevision, "new-source");
@@ -1284,6 +1293,7 @@ test("an unfinished deselected deadline does not block zero-task confirmation", 
     return json(await receipt(posted));
   });
   const edit = draft();
+  controller.selectTask(ID.task, true);
   edit.tasks[0].deadline = { basis: "proposed", value: "2026-10" };
   controller.setEditedDraft(edit);
   await assert.rejects(controller.confirm(), rejectsCode("INVALID_INPUT"));

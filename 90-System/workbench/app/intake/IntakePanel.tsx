@@ -436,6 +436,9 @@ function OwnedIntakePanel({
     storedSummary?.generateExercises,
   );
   const draft = session.editedDraft;
+  const selectedCount =
+    draft?.tasks.filter((task) => session.isSelected(task.draftTaskId))
+      .length ?? 0;
   const deadlineIssues = (draft?.tasks ?? []).flatMap((task, index) => {
     if (
       !session.isSelected(task.draftTaskId) ||
@@ -1394,9 +1397,11 @@ function OwnedIntakePanel({
                   ? "正在保存，结果待确认…"
                   : pending
                     ? "确认上次保存结果"
-                    : compactReview
-                      ? "确认归档"
-                      : "确认保存资料与所选待办"}
+                    : selectedCount
+                      ? `确认归档并添加 ${selectedCount} 项待办`
+                      : compactReview
+                        ? "确认归档"
+                        : "只保存资料"}
               </button>
             )}
           {!recoveryOnly &&
@@ -2505,22 +2510,32 @@ function OwnedIntakePanel({
                 ))}
 
               <h3>
-                待办（
-                {
-                  draft.tasks.filter((task) =>
-                    session.isSelected(task.draftTaskId),
-                  ).length
-                }{" "}
-                项已选择）
+                资料中的待办建议 · 已选 {selectedCount} / {draft.tasks.length}
               </h3>
-              {draft.tasks.length === 0 && (
-                <p className="intake-help">本次只保存资料，不新增待办。</p>
+              <p className="intake-help" role="status">
+                {selectedCount
+                  ? `归档时将向任务中心添加 ${selectedCount} 项待办，请核对日期。`
+                  : "本次只保存资料，不新增待办。"}
+                {draft.tasks.length > 0 && "勾选后可修改标题和日期。"}
+              </p>
+              {selectedCount > 0 && (
+                <button
+                  type="button"
+                  disabled={!editable}
+                  onClick={() => {
+                    for (const task of draft.tasks)
+                      session.selectTask(task.draftTaskId, false);
+                    render((v) => v + 1);
+                  }}
+                >
+                  取消全部选择
+                </button>
               )}
               {draft.tasks.map((task, index) => (
                 <fieldset
                   key={task.draftTaskId}
                   className="intake-task"
-                  disabled={!editable}
+                  disabled={!editable || !session.isSelected(task.draftTaskId)}
                 >
                   <legend>
                     <label className="intake-selection">
