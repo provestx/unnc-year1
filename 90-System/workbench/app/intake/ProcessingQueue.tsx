@@ -1,4 +1,5 @@
 "use client";
+import { matchesWords, searchWords } from "../../lib/catalog-search";
 import { DisclosureSummary } from "../../components/disclosure-summary";
 import {
   readCancelJournal,
@@ -1372,7 +1373,7 @@ export function ProcessingQueue({
       }))
       .sort((a, b) => a.name.localeCompare(b.name, "zh-CN"));
   }, [courses, items]);
-  const normalizedSearch = searchQuery.trim().toLowerCase();
+  const normalizedSearch = searchWords(searchQuery);
   const hasActiveFilters =
     filter !== "all" || courseFilter !== "all" || normalizedSearch.length > 0;
   const resetFilters = () => {
@@ -1385,13 +1386,15 @@ export function ProcessingQueue({
     item.intakeId === currentIntakeId ||
     Boolean(archivedVersion && item.materialVersionId === archivedVersion);
   const filtered = items.filter((item) => {
-    const matchesSearch =
-      !normalizedSearch ||
-      item.filename.toLowerCase().includes(normalizedSearch) ||
-      queueCourseCaption(courses, item)
-        .toLowerCase()
-        .includes(normalizedSearch);
-    if (!matchesSearch) return false;
+    if (
+      normalizedSearch.length &&
+      !matchesWords(
+        normalizedSearch,
+        item.filename,
+        queueCourseCaption(courses, item),
+      )
+    )
+      return false;
     const matchesCourse =
       courseFilter === "all" ||
       item.courseId.toLowerCase() === courseFilter.toLowerCase();

@@ -1,4 +1,5 @@
 "use client";
+import { matchesWords, searchWords } from "../lib/catalog-search";
 import { DisclosureSummary } from "../components/disclosure-summary";
 import { useFirstPracticeEvidence } from "./account/first-practice-state";
 import { MaterialNameEditor } from "./materials/MaterialNameEditor";
@@ -532,16 +533,10 @@ function WorkspaceSession({
     practiceCourse === "all"
       ? presentLibrary
       : materialsForCourse(presentLibrary, practiceCourse);
-  const searchTerms = practiceSearch
-    .trim()
-    .toLocaleLowerCase()
-    .split(/\s+/)
-    .filter(Boolean);
-  const matchingPracticeMaterials = practiceMaterials.filter((item) => {
-    const names =
-      `${item.displayName ?? ""} ${item.filename}`.toLocaleLowerCase();
-    return searchTerms.every((term) => names.includes(term));
-  });
+  const searchTerms = searchWords(practiceSearch);
+  const matchingPracticeMaterials = practiceMaterials.filter((item) =>
+    matchesWords(searchTerms, item.displayName, item.filename),
+  );
   const rankedPracticeMaterials = rankPracticeMaterials(
     practiceMode === "drill"
       ? matchingPracticeMaterials.filter((item) => item.sourceReady !== "none")
@@ -631,11 +626,10 @@ function WorkspaceSession({
     directoryPresentation && !showAllCourses
       ? materialsForCourse(presentLibrary, selectedCourseId)
       : presentLibrary;
-  const visibleLibrary = materialQuery
+  const materialTerms = searchWords(materialQuery);
+  const visibleLibrary = materialTerms.length
     ? scopedLibrary.filter((item) =>
-        [item.displayName ?? "", item.filename].some((value) =>
-          value.toLocaleLowerCase().includes(materialQuery),
-        ),
+        matchesWords(materialTerms, item.displayName, item.filename),
       )
     : scopedLibrary;
   const [pagination, setPagination] = useRetainedState("ui:materials:page", {

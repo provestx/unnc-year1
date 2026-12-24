@@ -1,4 +1,5 @@
 "use client";
+import { matchesWords, searchWords } from "../../lib/catalog-search";
 import { DisclosureSummary } from "../../components/disclosure-summary";
 import { ModelProviderName } from "../../components/model-provider-name";
 import { useFirstPracticeEvidence } from "../account/first-practice-state";
@@ -1383,11 +1384,7 @@ function BoundPrivateLearningPanel({
   );
   const [journalSearch, setJournalSearch] = useState("");
   const journalInput = useRef<HTMLInputElement>(null);
-  const journalTerms = journalSearch
-    .trim()
-    .toLocaleLowerCase()
-    .split(/\s+/)
-    .filter(Boolean);
+  const journalTerms = searchWords(journalSearch);
   const visibleHistory =
     presentation === "practice"
       ? scopedHistory.filter(
@@ -1568,24 +1565,22 @@ function BoundPrivateLearningPanel({
   const historyModeLabel = (entry: LearningHistory[number]) =>
     entry.mode === "drill"
       ? "针对性补练"
-      : entry.mode === "recall"
-        ? "回忆作答"
-        : "作答记录";
+      : entry.mode === "understanding"
+        ? "帮我理解"
+        : "回忆作答";
   const foundHistory =
     historyOnly && journalTerms.length
       ? visibleHistory.filter((entry) => {
           if (needsArchiveRecovery(entry)) return true;
-          const label = [
+          return matchesWords(
+            journalTerms,
             entry.summary?.materialTitle ?? "已保存的练习",
             historyModeLabel(entry),
             entry.summary?.status
               ? learningHistoryStatusLabels[entry.summary.status]
               : "状态待核对",
             entry.state === "archived" ? "已删除" : "",
-          ]
-            .join(" ")
-            .toLocaleLowerCase();
-          return journalTerms.every((term) => label.includes(term));
+          );
         })
       : visibleHistory;
   const HistoryContainer = historyOnly ? "section" : "details";

@@ -99,7 +99,11 @@ try {
     .first();
   await picker.waitFor();
   await snap("list");
-  await picker.click();
+  const courseSearch = page.getByLabel("搜索课程、代码或学期");
+  await courseSearch.fill("ＥＣＯＮＯＭＩＣＳ  native");
+  await courseSearch.press("ArrowDown");
+  assert.ok(await picker.evaluate((el) => el === document.activeElement));
+  await picker.press("Enter");
   const launch = page.locator(".material-direct-practice").first();
   await launch.waitFor();
   await page.evaluate(() => document.fonts.ready);
@@ -142,6 +146,8 @@ try {
   const filters = page.locator(".material-directory-filters");
   const input = filters.getByLabel("搜索本人资料");
   if (!(await input.isVisible())) await filters.locator("summary").click();
+  await input.fill("ＤＯＣＸ native");
+  await launch.waitFor();
   await input.fill("unmatched-material");
   await filters.locator("summary").click();
   await page.locator(".stage2-empty-action").getByText("清除搜索").click();

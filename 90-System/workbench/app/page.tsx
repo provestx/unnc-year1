@@ -1883,6 +1883,23 @@ function WorkbenchContent() {
       window.removeEventListener("workbench-result-removed", clear);
     };
   }, []);
+  // WebKit may still run the deferred first read between beforeunload and
+  // pagehide. A cancelled navigation must leave the normal read available.
+  const workspaceDeparture = useRef<BeforeUnloadEvent | null>(null);
+  useLayoutEffect(() => {
+    const leaving = (event: BeforeUnloadEvent) => {
+      workspaceDeparture.current = event;
+    };
+    const resume = () => {
+      workspaceDeparture.current = null;
+    };
+    window.addEventListener("beforeunload", leaving);
+    window.addEventListener("pageshow", resume);
+    return () => {
+      window.removeEventListener("beforeunload", leaving);
+      window.removeEventListener("pageshow", resume);
+    };
+  }, []);
   // Let the authenticated task shell paint before starting the full catalog.
   // Other routes need the full workspace immediately; the fallback also covers
   // older accounts for which a task-only read is unavailable.
@@ -1900,6 +1917,8 @@ function WorkbenchContent() {
     let firstFrame = 0,
       secondFrame = 0;
     const start = () => {
+      const departure = workspaceDeparture.current;
+      if (departure && !departure.defaultPrevented) return;
       if (!initialWorkspaceStarted.current) void refresh(false);
     };
     const fallback = window.setTimeout(start, 2000);

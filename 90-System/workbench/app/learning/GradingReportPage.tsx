@@ -1359,14 +1359,14 @@ export function GradingReportPage({
                       className="report-feedback-details"
                       open={
                         !confirmedCorrect ||
-                        answer.grade?.report?.missingPoints?.length !== 0
+                        answer?.grade?.report?.missingPoints?.length !== 0
                       }
                     >
                       <DisclosureSummary>
                         {failedFor(answer)
                           ? "结果待确认 · 查看原答与详情"
                           : confirmedCorrect &&
-                              answer.grade?.report?.missingPoints?.length === 0
+                              answer?.grade?.report?.missingPoints?.length === 0
                             ? "本次答对 · 展开作答与解析"
                             : "作答与反馈"}
                       </DisclosureSummary>

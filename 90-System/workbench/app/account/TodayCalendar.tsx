@@ -637,6 +637,8 @@ export function TodayCalendar({
           key={day}
           type="button"
           className={`calendar-day${day === selected ? " is-selected" : ""}${day === today ? " is-today" : ""}${day.slice(0, 7) !== month.slice(0, 7) ? " is-outside" : ""}`}
+          tabIndex={day === selected ? 0 : -1}
+          aria-current={day === today ? "date" : undefined}
           aria-pressed={day === selected}
           aria-label={`${day}${day === today ? " 今天" : ""}${count ? `，${count} 项任务` : ""}${dayReviews.length ? `，${dayReviews.length} 项复习` : ""}${dayActivity ? `，已练 ${dayActivity.answered + dayActivity.guidedAnswered} 题` : ""}`}
           onKeyDown={(event) => {
@@ -653,14 +655,24 @@ export function TodayCalendar({
               ArrowUp: -7,
               ArrowDown: 7,
             };
+            if (event.nativeEvent.isComposing) return;
             const offset = offsets[event.key];
-            if (!offset) return;
+            if (!offset && event.key !== "Home" && event.key !== "End") return;
             const days = Array.from(
               event.currentTarget.parentElement!.querySelectorAll<HTMLButtonElement>(
                 ".calendar-day",
               ),
             );
-            const target = days[days.indexOf(event.currentTarget) + offset];
+            const position = days.indexOf(event.currentTarget);
+            const weekStart = position - (position % 7);
+            const target =
+              days[
+                event.key === "Home"
+                  ? weekStart
+                  : event.key === "End"
+                    ? weekStart + 6
+                    : position + offset
+              ];
             if (target) {
               event.preventDefault();
               target.focus();

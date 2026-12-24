@@ -89,6 +89,12 @@ try {
     0,
   );
   const picker = page.getByRole("combobox", { name: "练习课件", exact: true });
+  const materialSearch = page.getByLabel("搜索练习课件", { exact: true });
+  await materialSearch.fill("no-matching-practice");
+  await button("清空搜索").click();
+  assert.ok(
+    await materialSearch.evaluate((el) => el === document.activeElement),
+  );
   await picker.selectOption(source.materialVersionId);
   await button("开始个人练习").click();
   await visibleEditor("scroll");

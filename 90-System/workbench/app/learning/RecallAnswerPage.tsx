@@ -280,6 +280,7 @@ export function RecallAnswerPage(props: Props) {
   const saving = Boolean(savingQuestion);
   const [retry, setRetry] = useState(0);
   const sending = useRef(false);
+  const composingAnswer = useRef<string | null>(null);
   const propsRef = useRef(props);
   useEffect(() => {
     propsRef.current = props;
@@ -422,6 +423,9 @@ export function RecallAnswerPage(props: Props) {
     );
     if (!question || sending.current || saveFailed) return;
     const timer = window.setTimeout(async () => {
+      // A paused IME candidate is not a submitted answer. Composition end
+      // or blur schedules the final text through this same revision queue.
+      if (composingAnswer.current === question.questionId) return;
       sending.current = true;
       setSavingQuestion(question.questionId);
       setLastSaveQuestion(question.questionId);
@@ -928,6 +932,37 @@ export function RecallAnswerPage(props: Props) {
           </div>
           <textarea
             data-guide-question={index}
+            onCompositionStart={() => {
+              composingAnswer.current = question.questionId;
+            }}
+            onCompositionEnd={() => {
+              composingAnswer.current = null;
+              editedAt.current.set(question.questionId, performance.now());
+              setRetry((value) => value + 1);
+            }}
+            aria-keyshortcuts="Control+s Meta+s"
+            onKeyDown={(event) => {
+              if (
+                !(event.ctrlKey || event.metaKey) ||
+                event.altKey ||
+                event.shiftKey ||
+                event.key.toLowerCase() !== "s"
+              )
+                return;
+              event.preventDefault();
+              if (
+                event.repeat ||
+                event.nativeEvent.isComposing ||
+                composingAnswer.current ||
+                saveFailed ||
+                props.pending ||
+                props.conflict
+              )
+                return;
+              for (const item of dirty)
+                editedAt.current.set(item.questionId, -Infinity);
+              setRetry((value) => value + 1);
+            }}
             onFocus={() => setFocusedQuestion(question.questionId)}
             id={`recall-${question.questionId}`}
             aria-label={`第 ${index + 1} 题作答`}
@@ -974,6 +1009,7 @@ export function RecallAnswerPage(props: Props) {
               }));
             }}
             onBlur={() => {
+              composingAnswer.current = null;
               // Leaving a field flushes its debounce. Navigation and grading
               // remain blocked until the existing server confirmation arrives.
               editedAt.current.set(question.questionId, -Infinity);

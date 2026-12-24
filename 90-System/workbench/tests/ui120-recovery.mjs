@@ -79,7 +79,15 @@ try {
   await field.waitFor();
   assert.equal(posts.open.length, 1);
   const draft = "断网后保留的合成作答。";
+  await field.focus();
+  await field.dispatchEvent("compositionstart");
+  await field.fill("duan");
+  // Deliberately pause longer than the 250ms autosave debounce.
+  await page.waitForTimeout(550);
+  assert.equal(posts.answer.length, 0, "IME candidates stay local");
   await field.fill(draft);
+  await field.dispatchEvent("compositionend", { data: draft });
+  await field.press("Control+s");
   await button("保存与恢复").click();
   const retry = button("确认上次保存结果");
   await retry.waitFor();

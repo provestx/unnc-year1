@@ -73,10 +73,11 @@ export function ReviewDeck<T>({
       onPointerDown={(e) => {
         suppress.current = false;
         start.current =
+          items.length > 1 &&
           e.isPrimary &&
           e.button === 0 &&
           !(e.target as HTMLElement).closest(
-            "input,select,textarea,label,.deck-controls",
+            "input,select,textarea,label,[contenteditable],.deck-controls",
           )
             ? { x: e.clientX, y: e.clientY, id }
             : null;
@@ -88,6 +89,13 @@ export function ReviewDeck<T>({
         const origin = start.current;
         start.current = null;
         if (!origin || origin.id !== id) return;
+        const selection = window.getSelection();
+        if (
+          selection &&
+          !selection.isCollapsed &&
+          e.currentTarget.contains(selection.anchorNode)
+        )
+          return;
         const dx = e.clientX - origin.x,
           dy = e.clientY - origin.y;
         if (Math.abs(dx) > 36 && Math.abs(dx) > 1.5 * Math.abs(dy)) {

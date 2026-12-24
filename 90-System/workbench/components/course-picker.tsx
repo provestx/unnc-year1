@@ -1,4 +1,5 @@
 "use client";
+import { matchesWords, searchWords } from "../lib/catalog-search";
 import { courseTone, CourseSprig } from "@/components/course-sprig";
 import { DisclosureSummary } from "./disclosure-summary";
 
@@ -38,7 +39,15 @@ export function CoursePicker({
         element.open = false;
     };
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.isComposing || !element.open || event.key !== "Escape") return;
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.keyCode === 229 ||
+        !element.open ||
+        event.key !== "Escape" ||
+        !element.contains(event.target as Node)
+      )
+        return;
       element.open = false;
       element.querySelector("summary")?.focus();
     };
@@ -51,11 +60,17 @@ export function CoursePicker({
   }, []);
   const selected = courses.find((course) => course.id === selectedId);
   const [query, setQuery] = useState("");
+  const search = useRef<HTMLInputElement>(null);
+  const grid = useRef<HTMLDivElement>(null);
+  const words = searchWords(query);
   const matches = courses.filter((course) =>
-    [course.name, course.code, course.semester]
-      .join(" ")
-      .toLocaleLowerCase()
-      .includes(query.trim().toLocaleLowerCase()),
+    matchesWords(
+      words,
+      course.name,
+      course.code,
+      course.semester,
+      formatSemesterLabel(course.semester),
+    ),
   );
   const cards = (
     <>
@@ -65,14 +80,54 @@ export function CoursePicker({
           type="search"
           placeholder="搜索课程、代码或学期"
           aria-label="搜索课程、代码或学期"
+          ref={search}
           value={query}
+          onKeyDown={(event) => {
+            if (
+              event.nativeEvent.isComposing ||
+              event.nativeEvent.keyCode === 229 ||
+              event.altKey ||
+              event.metaKey ||
+              event.ctrlKey ||
+              event.shiftKey
+            )
+              return;
+            const first = grid.current?.querySelector("button");
+            if (
+              event.key === "Enter" &&
+              !event.repeat &&
+              matches.length === 1
+            ) {
+              event.preventDefault();
+              first?.click();
+            } else if (event.key === "ArrowDown" && first) {
+              event.preventDefault();
+              first.focus();
+            } else if (event.key === "Escape" && query) {
+              event.preventDefault();
+              setQuery("");
+            }
+          }}
           onChange={(event) => setQuery(event.target.value)}
         />
       )}
       {courses.length > 0 && !matches.length && (
-        <p role="status">没有匹配的课程。</p>
+        <div>
+          <p role="status">没有匹配的课程。</p>
+          <button
+            type="button"
+            className="course-picker-action"
+            onClick={() => {
+              setQuery("");
+              search.current?.focus();
+            }}
+          >
+            清除课程搜索
+          </button>
+        </div>
       )}
       <div
+        ref={grid}
         className="course-grid course-picker-grid"
         role="group"
         aria-label="选择课程"

@@ -77,6 +77,20 @@ try {
     await page.locator(".calendar-summary-overview").first().innerText(),
     /截止.*复习/,
   );
+  const days = page.locator(".calendar-days:visible .calendar-day");
+  assert.equal(await days.count(), 7);
+  await days.first().press("End");
+  assert.ok(await days.last().evaluate((el) => el === document.activeElement));
+  await page.keyboard.press("Home");
+  assert.ok(await days.first().evaluate((el) => el === document.activeElement));
+  await page.keyboard.press("Enter");
+  assert.equal(await days.first().getAttribute("aria-pressed"), "true");
+  assert.equal(
+    await page
+      .locator('.calendar-days:visible .calendar-day[tabindex="0"]')
+      .count(),
+    1,
+  );
   await page.goto(fixture.url + "/tasks");
   await button("新增任务").click();
   await page.getByLabel("任务名称", { exact: true }).fill("带教材");

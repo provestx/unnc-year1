@@ -208,7 +208,10 @@ test("expired review keeps history and a reupload explanation without an archive
       .waitFor();
     await row.locator("summary").click();
     await row.getByText("状态代码：RECLAIMED", { exact: true }).waitFor();
-    assert.equal(await row.locator("time").getAttribute("dateTime"), stamp);
+    const times = await row
+      .locator("time")
+      .evaluateAll((nodes) => nodes.map((node) => node.dateTime));
+    assert.ok(times.length && times.every((value) => value === stamp));
     assert.deepEqual(v.errors, []);
     assert.ok(requests.every((r) => r.method === "GET"));
   } finally {
@@ -219,7 +222,7 @@ test("an unexpired review still opens its existing draft and enables explicit co
   const v = await fixture();
   try {
     const row = v.page.locator(`[data-guide-intake="${id.fresh}"]`);
-    await row.getByRole("button", { name: "查看结果", exact: true }).click();
+    await row.getByRole("button", { name: "查看原件", exact: true }).click();
     const dialog = v.page.getByRole("dialog", {
       name: "核对待归档资料",
       exact: true,

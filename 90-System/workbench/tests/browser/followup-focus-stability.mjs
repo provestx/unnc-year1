@@ -386,9 +386,7 @@ test("switching courses isolates pending position recovery", async (t) => {
     () =>
       document.querySelector("textarea")?.value === "Second synthetic draft",
   );
-  await page
-    .getByText("指定原作答或反馈当前不可用，未创建或改开其他题。")
-    .waitFor();
+  await page.getByText("原作答或反馈当前不可用，当前追问仍保留。").waitFor();
   await page.waitForFunction(() => Math.abs(scrollY - 350) < 2);
   assert.equal(
     await page.getByLabel("我的作答").inputValue(),
@@ -410,9 +408,7 @@ test("scroll delivered after switching courses cancels the new position restore"
     () =>
       document.querySelector("textarea")?.value === "Second synthetic draft",
   );
-  await page
-    .getByText("指定原作答或反馈当前不可用，未创建或改开其他题。")
-    .waitFor();
+  await page.getByText("原作答或反馈当前不可用，当前追问仍保留。").waitFor();
   await page.waitForTimeout(200);
   assert.deepEqual(
     await page.evaluate(() => ({
@@ -436,9 +432,7 @@ test("scroll during delayed context read prevents late draft position restore", 
     y: scrollY,
     active: document.activeElement.id,
   }));
-  await page
-    .getByText("指定原作答或反馈当前不可用，未创建或改开其他题。")
-    .waitFor();
+  await page.getByText("原作答或反馈当前不可用，当前追问仍保留。").waitFor();
   await page.waitForTimeout(150);
   assert.deepEqual(
     await page.evaluate(() => ({
@@ -454,9 +448,7 @@ test("scroll during delayed context read prevents late draft position restore", 
 });
 test("without interaction the saved draft position still restores", async (t) => {
   const page = await open(t);
-  await page
-    .getByText("指定原作答或反馈当前不可用，未创建或改开其他题。")
-    .waitFor();
+  await page.getByText("原作答或反馈当前不可用，当前追问仍保留。").waitFor();
   await page.waitForFunction(() => Math.abs(scrollY - 150) < 2);
   assert.equal(
     await page.getByLabel("我的作答").inputValue(),
@@ -477,9 +469,7 @@ for (const action of ["pointer", "keyboard"])
       await page.evaluate(() => document.activeElement.id),
       "outside",
     );
-    await page
-      .getByText("指定原作答或反馈当前不可用，未创建或改开其他题。")
-      .waitFor();
+    await page.getByText("原作答或反馈当前不可用，当前追问仍保留。").waitFor();
     assert.equal(await page.evaluate(() => scrollY), 0);
     assert.equal(
       await page.getByLabel("我的作答").inputValue(),
