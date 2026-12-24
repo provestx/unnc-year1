@@ -1,6 +1,8 @@
 "use client";
 import {
   StudioDisclosure,
+  StudioMetricBar,
+  StudioMetricCell,
   StudioCallout,
   StatusPill,
 } from "@/components/ui/studio";
@@ -821,8 +823,14 @@ export function GradingReportPage({
         <h2 ref={heading} tabIndex={-1}>
           批改报告
         </h2>
-        <p>逐题回看原题、提交时的回答和已保存的批改结果。</p>
-        <p>题目来源由系统按原资料绑定，不代表模型逐句引用了该资料。</p>
+        <StudioDisclosure
+          className="studio-flow-provenance"
+          summary="如何核对批改依据"
+        >
+          <p>
+            每题可回看提交时的回答和已保存的批改结果。题目来源由系统按原资料绑定，不代表模型逐句引用了该资料。
+          </p>
+        </StudioDisclosure>
         {report?.sourceKind === "ocr" && (
           <p>
             本次题目依据 AI
@@ -948,6 +956,42 @@ export function GradingReportPage({
             <h3>{state === "failed" ? "批改状态读取中断" : progress.title}</h3>
             {progress.active && state !== "failed" && (
               <span className="report-status-motion" aria-hidden="true" />
+            )}
+            {overview && responseCounts && report && (
+              <StudioMetricBar
+                className="studio-flow-results"
+                columns={3}
+                aria-label="本次作答概览"
+              >
+                <StudioMetricCell
+                  label="已批改"
+                  value={overview.graded}
+                  unit={`/ ${report.questions.length} 题`}
+                  tone="primary"
+                />
+                <StudioMetricCell
+                  label="答对"
+                  value={
+                    overview.rows.filter(
+                      ({ answer }) =>
+                        answer?.grade?.verdict === "correct" &&
+                        !failedFor(answer),
+                    ).length
+                  }
+                  unit="题"
+                  tone="teal"
+                />
+                <StudioMetricCell
+                  label="待核对"
+                  value={responseCounts.failed + responseCounts.pending}
+                  unit="题"
+                  tone={
+                    responseCounts.failed || responseCounts.pending
+                      ? "amber"
+                      : "default"
+                  }
+                />
+              </StudioMetricBar>
             )}
             {overview && (
               <p className="report-summary-count">
@@ -1311,203 +1355,214 @@ export function GradingReportPage({
                     }}
                     data-selected-answer={selectedAnswer?.answerId}
                   >
-                    <h3 className="report-question-heading">
-                      第 {index + 1} 题{selectedAnswer ? " · 所选作答" : ""}{" "}
-                      <StatusPill
-                        tone={
-                          confirmedCorrect
-                            ? "success"
-                            : failedFor(answer) || !answer?.grade
-                              ? "warning"
-                              : "rubric"
+                    <header className="studio-flow-margin">
+                      <h3 className="report-question-heading">
+                        第 {index + 1} 题{selectedAnswer ? " · 所选作答" : ""}{" "}
+                        <StatusPill
+                          tone={
+                            confirmedCorrect
+                              ? "success"
+                              : failedFor(answer) || !answer?.grade
+                                ? "warning"
+                                : "rubric"
+                          }
+                        >
+                          {confirmedCorrect
+                            ? "回答正确"
+                            : failedFor(answer)
+                              ? "待核对"
+                              : answer?.grade
+                                ? "已批改"
+                                : answer
+                                  ? "未批改"
+                                  : "未作答"}
+                        </StatusPill>
+                      </h3>
+                      {visibleQuestions.length > 1 && (
+                        <button
+                          type="button"
+                          className="studio-flow-return"
+                          onClick={() => {
+                            const map = document.getElementById("report-index");
+                            map?.focus({ preventScroll: true });
+                            map?.scrollIntoView({ block: "center" });
+                          }}
+                        >
+                          返回题号
+                        </button>
+                      )}
+                    </header>
+                    <div className="studio-flow-paper">
+                      {attempts.length > 1 && (
+                        <details className="report-history" open>
+                          <DisclosureSummary>
+                            作答与批改记录（{attempts.length}）
+                          </DisclosureSummary>
+                          {attempts.map((item, i) => (
+                            <div className="report-earlier" key={item.answerId}>
+                              <h4>
+                                {i === 0
+                                  ? "首次作答"
+                                  : item.grade
+                                    ? "再次作答与复批"
+                                    : "再次作答"}{" "}
+                                ·{" "}
+                                {new Date(item.savedAt).toLocaleString(
+                                  "zh-CN",
+                                  {
+                                    timeZone: "Asia/Shanghai",
+                                    hour12: false,
+                                  },
+                                )}
+                              </h4>
+                              {item === answer ? (
+                                <p>下方展示本次详情</p>
+                              ) : (
+                                <GradingAnswerFeedback
+                                  answer={item}
+                                  guided={report.mode === "drill"}
+                                />
+                              )}
+                            </div>
+                          ))}
+                        </details>
+                      )}
+                      {answer && (
+                        <p className="report-meta report-answer-time">
+                          作答时间：
+                          {new Date(answer.savedAt).toLocaleString("zh-CN", {
+                            timeZone: "Asia/Shanghai",
+                            hour12: false,
+                          })}
+                        </p>
+                      )}
+                      <section className="report-section report-prompt">
+                        <h4>
+                          {report.mode === "drill" ? "当前小问题" : "原题"}
+                        </h4>
+                        <p>
+                          <StudyText>{question.prompt}</StudyText>
+                        </p>
+                        <p>
+                          {question.sources?.length
+                            ? `题目来源：${formatQuestionSourceList(question.sources)}`
+                            : "题目来源位置未记录。"}
+                        </p>
+                        {report.materialVersionId &&
+                          uniqueQuestionSources(question.sources ?? [])
+                            .filter(
+                              (source) =>
+                                !source.unit || source.unit === "page",
+                            )
+                            .map((source) => (
+                              <button
+                                key={source.page}
+                                type="button"
+                                className="report-source-link"
+                                onClick={() =>
+                                  setSourcePage({
+                                    sessionId,
+                                    page: source.page,
+                                  })
+                                }
+                              >
+                                查看原资料第 {source.page} 页
+                              </button>
+                            ))}
+                        {answer?.kind === "dont_know" && (
+                          <p>
+                            可以先查看原资料，再返回练习继续作答；本题尚未批改。
+                          </p>
+                        )}
+                      </section>
+                      {newer && (
+                        <p className="report-unavailable">
+                          {question.answers.at(-1)?.kind === "dont_know"
+                            ? "当前最新选择为“不会”；以下保留此前提交的原答及其对应反馈。"
+                            : "本题之后还有保存记录；以下展示所选回答及其对应反馈。"}
+                        </p>
+                      )}
+                      <details
+                        className="report-feedback-details"
+                        open={
+                          !confirmedCorrect ||
+                          answer?.grade?.report?.missingPoints?.length !== 0
                         }
                       >
-                        {confirmedCorrect
-                          ? "回答正确"
-                          : failedFor(answer)
-                            ? "待核对"
-                            : answer?.grade
-                              ? "已批改"
-                              : answer
-                                ? "未批改"
-                                : "未作答"}
-                      </StatusPill>
-                    </h3>
-                    {visibleQuestions.length > 1 && (
-                      <button
-                        type="button"
-                        className="studio-flow-return"
-                        onClick={() => {
-                          const map = document.getElementById("report-index");
-                          map?.focus({ preventScroll: true });
-                          map?.scrollIntoView({ block: "center" });
-                        }}
-                      >
-                        返回题号
-                      </button>
-                    )}
-                    {attempts.length > 1 && (
-                      <details className="report-history" open>
                         <DisclosureSummary>
-                          作答与批改记录（{attempts.length}）
+                          {failedFor(answer)
+                            ? "结果待确认 · 查看原答与详情"
+                            : confirmedCorrect &&
+                                answer?.grade?.report?.missingPoints?.length ===
+                                  0
+                              ? "本次答对 · 展开作答与解析"
+                              : "作答与反馈"}
                         </DisclosureSummary>
-                        {attempts.map((item, i) => (
-                          <div className="report-earlier" key={item.answerId}>
-                            <h4>
-                              {i === 0
-                                ? "首次作答"
-                                : item.grade
-                                  ? "再次作答与复批"
-                                  : "再次作答"}{" "}
-                              ·{" "}
-                              {new Date(item.savedAt).toLocaleString("zh-CN", {
-                                timeZone: "Asia/Shanghai",
-                                hour12: false,
-                              })}
-                            </h4>
-                            {item === answer ? (
-                              <p>下方展示本次详情</p>
-                            ) : (
-                              <GradingAnswerFeedback
-                                answer={item}
-                                guided={report.mode === "drill"}
-                              />
-                            )}
-                          </div>
-                        ))}
+                        <GradingAnswerFeedback
+                          answer={answer}
+                          guided={report.mode === "drill"}
+                          gradingIncomplete={failedFor(answer)}
+                          failureRaw={report.failures?.find(
+                            (item) =>
+                              item.answerId === answer?.answerId &&
+                              item.questionId === answer?.questionId,
+                          )}
+                        />
                       </details>
-                    )}
-                    {answer && (
-                      <p className="report-meta report-answer-time">
-                        作答时间：
-                        {new Date(answer.savedAt).toLocaleString("zh-CN", {
-                          timeZone: "Asia/Shanghai",
-                          hour12: false,
-                        })}
-                      </p>
-                    )}
-                    <section className="report-section report-prompt">
-                      <h4>{report.mode === "drill" ? "当前小问题" : "原题"}</h4>
-                      <p>
-                        <StudyText>{question.prompt}</StudyText>
-                      </p>
-                      <p>
-                        {question.sources?.length
-                          ? `题目来源：${formatQuestionSourceList(question.sources)}`
-                          : "题目来源位置未记录。"}
-                      </p>
-                      {report.materialVersionId &&
-                        uniqueQuestionSources(question.sources ?? [])
-                          .filter(
-                            (source) => !source.unit || source.unit === "page",
-                          )
-                          .map((source) => (
+                      {onFollowup && answer && (
+                        <div className="report-followup-slot">
+                          {canStartFollowup(question, answer) ? (
                             <button
-                              key={source.page}
+                              className="report-action-primary report-question-followup"
                               type="button"
-                              className="report-source-link"
                               onClick={() =>
-                                setSourcePage({
-                                  sessionId,
-                                  page: source.page,
+                                onFollowup({
+                                  sessionId: report.sessionId,
+                                  answerId: answer.answerId,
                                 })
                               }
                             >
-                              查看原资料第 {source.page} 页
+                              <ControlIcon icon={MessageCircleQuestion} />
+                              针对这题精细追问
                             </button>
-                          ))}
-                      {answer?.kind === "dont_know" && (
-                        <p>
-                          可以先查看原资料，再返回练习继续作答；本题尚未批改。
-                        </p>
+                          ) : report.mode === "recall" &&
+                            !failedFor(answer) &&
+                            answer.grade &&
+                            answer.grade.verdict !== "correct" &&
+                            !usableGuidedPrompt(
+                              answer.grade.nextPrompt,
+                              question.prompt,
+                            ) ? (
+                            <span>
+                              这条反馈没有可用的小问题，原作答与反馈仍可回看。
+                            </span>
+                          ) : followupRead?.revision !== report.revision ? (
+                            <span role="status">正在核对追问资格…</span>
+                          ) : null}
+                        </div>
                       )}
-                    </section>
-                    {newer && (
-                      <p className="report-unavailable">
-                        {question.answers.at(-1)?.kind === "dont_know"
-                          ? "当前最新选择为“不会”；以下保留此前提交的原答及其对应反馈。"
-                          : "本题之后还有保存记录；以下展示所选回答及其对应反馈。"}
-                      </p>
-                    )}
-                    <details
-                      className="report-feedback-details"
-                      open={
-                        !confirmedCorrect ||
-                        answer?.grade?.report?.missingPoints?.length !== 0
-                      }
-                    >
-                      <DisclosureSummary>
-                        {failedFor(answer)
-                          ? "结果待确认 · 查看原答与详情"
-                          : confirmedCorrect &&
-                              answer?.grade?.report?.missingPoints?.length === 0
-                            ? "本次答对 · 展开作答与解析"
-                            : "作答与反馈"}
-                      </DisclosureSummary>
-                      <GradingAnswerFeedback
-                        answer={answer}
-                        guided={report.mode === "drill"}
-                        gradingIncomplete={failedFor(answer)}
-                        failureRaw={report.failures?.find(
-                          (item) =>
-                            item.answerId === answer?.answerId &&
-                            item.questionId === answer?.questionId,
+                      {answer &&
+                        report.mode === "recall" &&
+                        !report.readOnly &&
+                        report.state === "active" &&
+                        (!operationId ||
+                          report.jobOperationId === operationId) && (
+                          <ReviewSchedule
+                            key={answer.answerId}
+                            sessionId={report.sessionId}
+                            materialVersionId={report.materialVersionId ?? ""}
+                            answer={answer}
+                            unconfirmed={failedFor(answer)}
+                            csrfToken={csrfToken}
+                            accountId={accountId}
+                            tasks={tasks}
+                            onScheduled={onScheduled}
+                            onTasks={onTasks}
+                            onTask={onTask}
+                            onToday={onToday}
+                          />
                         )}
-                      />
-                    </details>
-                    {onFollowup && answer && (
-                      <div className="report-followup-slot">
-                        {canStartFollowup(question, answer) ? (
-                          <button
-                            className="report-action-primary report-question-followup"
-                            type="button"
-                            onClick={() =>
-                              onFollowup({
-                                sessionId: report.sessionId,
-                                answerId: answer.answerId,
-                              })
-                            }
-                          >
-                            <ControlIcon icon={MessageCircleQuestion} />
-                            针对这题精细追问
-                          </button>
-                        ) : report.mode === "recall" &&
-                          !failedFor(answer) &&
-                          answer.grade &&
-                          answer.grade.verdict !== "correct" &&
-                          !usableGuidedPrompt(
-                            answer.grade.nextPrompt,
-                            question.prompt,
-                          ) ? (
-                          <span>
-                            这条反馈没有可用的小问题，原作答与反馈仍可回看。
-                          </span>
-                        ) : followupRead?.revision !== report.revision ? (
-                          <span role="status">正在核对追问资格…</span>
-                        ) : null}
-                      </div>
-                    )}
-                    {answer &&
-                      report.mode === "recall" &&
-                      !report.readOnly &&
-                      report.state === "active" &&
-                      (!operationId ||
-                        report.jobOperationId === operationId) && (
-                        <ReviewSchedule
-                          key={answer.answerId}
-                          sessionId={report.sessionId}
-                          materialVersionId={report.materialVersionId ?? ""}
-                          answer={answer}
-                          unconfirmed={failedFor(answer)}
-                          csrfToken={csrfToken}
-                          accountId={accountId}
-                          tasks={tasks}
-                          onScheduled={onScheduled}
-                          onTasks={onTasks}
-                          onTask={onTask}
-                          onToday={onToday}
-                        />
-                      )}
+                    </div>
                   </article>
                 );
               })}

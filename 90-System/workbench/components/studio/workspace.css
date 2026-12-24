@@ -585,3 +585,468 @@
 #workbench-main .studio-flow-panel > .studio-section-header {
   flex-wrap: wrap;
 }
+/* One page gutter and one catalog split. The legacy shell also defines a
+   split, which must not shrink the entire studio into its left column. */
+#workbench-main .studio-page.workbench-page {
+  gap: 12px;
+}
+#workbench-main
+  .studio-page
+  .course-browser.course-selection-browser:not(.has-selection) {
+  display: block;
+  width: 100%;
+}
+#workbench-main .course-browser .studio-flow-catalog .course-browser-toolbar {
+  position: static;
+  width: 100%;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+}
+#workbench-main .studio-flow-catalog .course-layout {
+  border: 0;
+  padding: 0;
+}
+#workbench-main .studio-flow-catalog .course-browser-toolbar .course-actions {
+  display: block;
+  width: 100%;
+  margin: 0;
+  max-width: none;
+}
+#workbench-main
+  .studio-flow-catalog
+  .course-browser-toolbar
+  .course-toolbar-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+}
+#workbench-main .studio-flow-catalog .course-toolbar-row > * {
+  min-width: 0;
+  width: 100%;
+}
+#workbench-main .studio-flow-catalog .course-toolbar-row button {
+  justify-content: center;
+  align-items: center;
+  display: flex;
+  gap: 6px;
+  padding: 5px;
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  height: auto;
+  background: var(--academic-surface, #fffefa);
+  border: 1px solid var(--academic-border);
+  border-radius: 12px;
+  font-size: 14px;
+}
+#workbench-main
+  .studio-flow-catalog
+  .course-toolbar-row
+  .course-create-disclosure
+  button {
+  background: var(--academic-primary, #193d5b);
+  color: white;
+}
+#workbench-main .studio-flow-catalog .course-toolbar-row button:hover {
+  box-shadow: 0 2px 4px #152f421a;
+}
+#workbench-main .course-picker .course-picker-grid {
+  gap: 14px;
+  margin-top: 14px;
+}
+#workbench-main .course-picker-grid button.studio-course-folio {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr);
+  grid-template-rows: 1fr auto;
+  gap: 12px 16px;
+  padding: 18px 18px 12px;
+  min-height: 154px;
+  text-align: left;
+  align-items: center;
+  border: 1px solid var(--academic-border);
+  border-inline-start: 5px solid var(--specimen);
+  border-radius: 4px 16px 16px 4px;
+  background:
+    linear-gradient(
+      95deg,
+      color-mix(in srgb, var(--specimen) 9%, transparent),
+      transparent 62%
+    ),
+    var(--academic-surface, #fffefa);
+  box-shadow: 0 3px 0 #172b3910;
+}
+#workbench-main .course-picker-grid .studio-course-folio::before {
+  display: none;
+}
+#workbench-main .course-picker-grid .studio-course-folio:hover {
+  border-color: var(--specimen);
+}
+#workbench-main .course-picker-grid .studio-course-folio-title {
+  overflow-wrap: anywhere;
+}
+#workbench-main
+  .course-picker-grid
+  .studio-course-folio
+  .course-picker-card-title {
+  font: 700 clamp(18px, 1.7vw, 22px)/1.25 var(--font-study-serif);
+  overflow-wrap: anywhere;
+}
+#workbench-main
+  .course-picker-grid
+  .studio-course-folio
+  .studio-course-folio-action {
+  grid-column: 1/-1;
+  display: flex;
+  justify-content: flex-end;
+  border-top: 1px solid var(--academic-border);
+  padding-top: 8px;
+  color: var(--specimen);
+  gap: 6px;
+}
+#workbench-main .course-picker-grid .studio-course-folio .course-picker-action {
+  display: inline;
+  padding: 0;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+}
+#workbench-main .today-shelf-book.studio-course-folio {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  gap: 12px;
+  text-align: left;
+}
+#workbench-main .today-shelf-book.studio-course-folio::before {
+  display: none;
+}
+#workbench-main .today-shelf-book .course-sprig {
+  width: 34px;
+  height: 46px;
+}
+#workbench-main .studio-page .today-workspace.has-big-calendar {
+  row-gap: 12px;
+}
+#workbench-main .studio-page .studio-flow-jump {
+  margin: 0;
+}
+#workbench-main .studio-page .today-calendar .day-agenda {
+  border-radius: 16px 16px 0 0;
+  background: linear-gradient(105deg, #e0ede8, #f1f4e9 72%, #f7eddd);
+  border: 1px solid #cddbd3;
+  padding: 16px 20px 6px;
+}
+#workbench-main .today-calendar .day-agenda .day-byline strong {
+  color: #28584e;
+}
+#workbench-main .today-calendar .day-lead strong {
+  font-size: clamp(20px, 2.2vw, 30px);
+  line-height: 1.4;
+}
+#workbench-main .studio-page .today-calendar .revision-ledger {
+  background: transparent;
+}
+#workbench-main .studio-page .today-calendar .ledger-toggle {
+  min-height: 44px;
+}
+#workbench-main .studio-page .today-calendar .calendar-summary {
+  background: var(--academic-surface, #fffefa);
+  border-color: var(--academic-border);
+}
+#workbench-main .studio-page .today-calendar .calendar-grid-panel {
+  background: var(--academic-surface, #fffefa);
+}
+#workbench-main .studio-page .today-calendar .calendar-module-switch {
+  padding: 4px;
+  background: #193d5b0a;
+  border: none;
+  border-radius: 12px;
+}
+#workbench-main .studio-page .today-calendar .calendar-module-switch button {
+  border: 0;
+  border-radius: 9px;
+  min-height: 42px;
+}
+#workbench-main
+  .studio-page
+  .today-calendar
+  .calendar-module-switch
+  button:is([aria-pressed="true"], [aria-selected="true"]) {
+  background: var(--academic-surface);
+  box-shadow: 0 1px 4px #152f4226;
+}
+#workbench-main .studio-page .practice-root-entry {
+  padding: clamp(14px, 2vw, 24px);
+  background: var(--academic-surface, #fffefa);
+  border: 1px solid var(--academic-border);
+  border-top: 3px solid var(--academic-primary);
+  border-radius: 15px;
+}
+#workbench-main .studio-page .studio-flow-resume {
+  border-inline-start: 4px solid #386f63;
+}
+#workbench-main .studio-page .studio-flow-source-choice select {
+  border-radius: 9px;
+  border: 1px solid var(--academic-border);
+  background-color: var(--academic-paper, #faf8f1);
+  min-height: 44px;
+}
+#workbench-main .studio-page .studio-flow-queue .processing-header-bar {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+}
+#workbench-main .studio-page .studio-flow-queue .studio-flow-counts {
+  padding: 0;
+  background: var(--academic-surface);
+  border: 1px solid var(--academic-border);
+  border-radius: 14px;
+  overflow: hidden;
+}
+#workbench-main .studio-flow-counts .studio-metric-cell {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+}
+#workbench-main .studio-flow-counts .studio-metric-cell .studio-metric-value {
+  font: 700 26px/1.2 var(--font-study-serif);
+}
+#workbench-main .studio-page .processing-item-heading h3 {
+  overflow-wrap: anywhere;
+}
+@media (min-width: 701px) {
+  #workbench-main .today-calendar .calendar-heading-actions .calendar-expand {
+    display: none;
+  }
+}
+@media (max-width: 700px) {
+  #workbench-main
+    .today-calendar
+    .calendar-heading-actions
+    .calendar-desktop-toggle {
+    display: none;
+  }
+  #workbench-main .studio-page .today-calendar .day-agenda {
+    padding: 12px 12px 2px;
+  }
+  #workbench-main .studio-page .today-calendar .calendar-grid-panel {
+    padding: 12px 9px 6px;
+    border-inline: 1px solid var(--academic-border);
+  }
+  #workbench-main .studio-page .today-calendar .calendar-summary {
+    padding: 12px;
+    border: 1px solid var(--academic-border);
+    border-radius: 0 0 14px 14px;
+  }
+  #workbench-main .studio-page .studio-flow-catalog {
+    gap: 14px;
+  }
+  #workbench-main .studio-page .studio-flow-mode > button small {
+    display: none;
+  }
+  #workbench-main .studio-page .studio-flow-counts .studio-metric-cell {
+    padding: 10px;
+  }
+  #workbench-main .studio-page .studio-flow-counts {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  #workbench-main .studio-page .studio-flow-counts .studio-metric-label {
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  #workbench-main .studio-page .studio-flow-counts .studio-metric-value {
+    font-size: 21px;
+  }
+  #workbench-main
+    .studio-page
+    .course-browser.has-selection
+    .course-browser-toolbar {
+    margin-block: 0;
+    padding-block: 0;
+    gap: 4px;
+  }
+  #workbench-main
+    .studio-page
+    .course-browser.has-selection
+    .course-dossier-hero {
+    margin-block: 0;
+    padding-block: 0;
+  }
+  #workbench-main .studio-page .course-browser.has-selection .files-panel {
+    margin-block: 0;
+    padding-block: 0;
+    gap: 4px;
+  }
+  #workbench-main
+    .studio-page
+    .course-browser.has-selection
+    .material-directory-filters {
+    margin-block: 0;
+    padding-block: 0;
+  }
+  #workbench-main
+    .studio-page
+    .course-browser.has-selection
+    .material-batch-row {
+    padding-block: 6px;
+  }
+  #workbench-main
+    .studio-page
+    .course-browser.has-selection
+    .material-library-list {
+    margin-block: 0;
+  }
+}
+@media (max-width: 360px) {
+  #workbench-main .studio-page .studio-flow-counts .studio-metric-cell {
+    padding: 8px 4px;
+  }
+}
+#workbench-main .studio-page .grading-report-page {
+  max-width: 1040px;
+  margin-inline: auto;
+}
+#workbench-main .studio-page .report-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  border-block-end: 3px double var(--academic-border);
+  padding-bottom: 12px;
+}
+#workbench-main .studio-page .report-header h2 {
+  order: -1;
+  font: 700 clamp(24px, 3vw, 34px)/1.3 var(--font-study-serif);
+  margin: 0;
+  margin-inline-end: auto;
+}
+#workbench-main .studio-page .studio-flow-provenance {
+  order: 5;
+  flex-basis: 100%;
+  padding: 0;
+  border: none;
+  background: none;
+}
+#workbench-main .studio-page .studio-flow-provenance summary {
+  font-size: 13px;
+  padding: 6px 0;
+}
+#workbench-main .studio-page .grading-report-page .report-status {
+  padding: clamp(12px, 2vw, 22px);
+  border: 1px solid var(--academic-border);
+  border-radius: 14px;
+  background: var(--academic-surface);
+}
+#workbench-main .studio-page .studio-flow-results {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: none;
+  background: #edf2ef;
+  margin-block: 12px;
+}
+#workbench-main .studio-flow-results .studio-metric-cell {
+  padding: clamp(9px, 1.8vw, 18px);
+  min-width: 0;
+}
+#workbench-main .studio-flow-results .studio-metric-value {
+  font-size: clamp(21px, 2.5vw, 29px);
+  line-height: 1.4;
+}
+#workbench-main .studio-flow-results .studio-metric-unit {
+  font-size: 12px;
+}
+#workbench-main .studio-page .report-question[id] {
+  display: grid;
+  gap: 12px 20px;
+  padding: clamp(12px, 2.3vw, 24px);
+  border: 1px solid var(--academic-border);
+  border-radius: 16px;
+  background: var(--academic-surface);
+  margin-block: 18px;
+}
+#workbench-main :is(.studio-flow-margin, .studio-flow-paper) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#workbench-main .studio-flow-margin h3 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font: 700 22px/1.4 var(--font-study-serif);
+  margin: 0;
+}
+#workbench-main .studio-flow-margin {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+#workbench-main .studio-flow-paper .report-prompt {
+  background: #f4f1e9;
+  padding: 12px 16px;
+  border-radius: 10px;
+}
+#workbench-main .studio-flow-paper .report-section h4 {
+  font-weight: 650;
+  color: #315c56;
+}
+@media (min-width: 860px) {
+  #workbench-main .studio-page .report-question[id] {
+    grid-template-columns: 140px minmax(0, 1fr);
+  }
+  #workbench-main .studio-flow-margin {
+    display: block;
+    border-inline-end: 1px solid var(--academic-border);
+    padding-inline-end: 14px;
+  }
+  #workbench-main .studio-flow-margin h3 {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+@media (max-width: 500px) {
+  #workbench-main .studio-page:has(.course-browser.has-selection) {
+    gap: 0;
+  }
+  #workbench-main
+    .studio-page
+    .course-browser.has-selection
+    .selected-course-title {
+    font-size: 18px;
+    line-height: 1.2;
+    margin-block: 0;
+  }
+  #workbench-main
+    .studio-page
+    .course-browser.has-selection
+    .material-directory-row-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px;
+  }
+  #workbench-main
+    .studio-page
+    .course-browser.has-selection
+    .material-directory-row-actions
+    .material-direct-practice {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  #workbench-main
+    .studio-page
+    .course-browser.has-selection
+    .material-directory-row-actions
+    > button:first-child {
+    grid-column: 1;
+    grid-row: 1/3;
+    width: 100%;
+    min-width: 0;
+  }
+}

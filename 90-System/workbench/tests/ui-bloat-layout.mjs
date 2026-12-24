@@ -15,7 +15,7 @@ const practiceCss = source("../app/practice-workspace.css");
 test("recall question list starts collapsed with start before the list", () => {
   assert.match(recall, /已选 \{selected\.length\} 题 · 查看题目/);
   assert.match(recall, /className="learning-start-practice"/);
-  assert.match(recall, /正在开始练习…/);
+  assert.match(recall, /pendingLabel=\{`正在\$\{theme.startButton\}…`\}/);
   assert.match(recall, /className="learning-question-list"/);
   assert.match(practiceCss, /position:\s*sticky/);
   const startAt = recall.indexOf('data-first-practice="start-practice"');
@@ -34,13 +34,13 @@ test("processing queue groups collapse and compact archived rows", () => {
   assert.match(queue, /<details\s+key=\{group\.id\}/);
   assert.match(queue, /processing-item-compact/);
   assert.match(queue, /已归档 ·/);
-  assert.match(queue, /AI 待核对/);
+  assert.match(queue, /needs_review: "需要核对"/);
   assert.match(queue, /重新处理/);
   assert.match(queue, /item\.failureDiagnostic/);
 });
 
 test("upload notice follows the generate-exercises checkbox", () => {
-  assert.match(intake, /仅保存原件，不调用识别模型/);
+  assert.match(intake, /自动提取已有文字，不调用识别模型/);
   assert.match(intake, /交由 <ModelProviderName \/>/);
   assert.match(intake, /内容仅本人可见，管理员查看会留记录/);
   assert.doesNotMatch(intake, /上传内容会交给/);
