@@ -1642,12 +1642,12 @@ function WorkspaceSession({
           />
           <p className="practice-mode-guide">
             {practiceMode === "drill"
-              ? "精细追问一次练一个难点，可根据反馈补答。想一次练多题，可选回忆练习。"
+              ? "选一个问题，按反馈逐步补答。"
               : pentry === "review" || reviewStartBasis
                 ? "按复习安排重做先前的题目，批改后更新掌握进度。"
                 : pentry === "initial"
                   ? "首次检测会建立课件的掌握度基线，供后续复习参考。"
-                  : "回忆练习可一次选多题，精细追问则围绕一个难点逐步补答。"}
+                  : "一次可选多题，作答后统一查看反馈。"}
           </p>
           {library.length > 0 && (
             <StepRail
@@ -1658,6 +1658,29 @@ function WorkspaceSession({
               }
               current={0}
             />
+          )}
+          {preferredMaterial && onPractice && !previewVersion && (
+            <div className="practice-preferred-source studio-flow-resume">
+              <p>
+                最近可用资料：
+                {preferredMaterial.displayName ?? preferredMaterial.filename}
+              </p>
+              <Button
+                data-preferred-practice-source={
+                  preferredMaterial.materialVersionId
+                }
+                onClick={() =>
+                  onPractice(
+                    undefined,
+                    practiceMode,
+                    preferredMaterial.materialVersionId,
+                  )
+                }
+              >
+                <ControlIcon icon={BookOpen} />
+                开始练习
+              </Button>
+            </div>
           )}
           <div className="studio-flow-source-choice">
             {practiceCoursePicker}
@@ -1867,29 +1890,6 @@ function WorkspaceSession({
                 </Button>
               )}
             </div>
-            {preferredMaterial && onPractice && !previewVersion && (
-              <div className="practice-preferred-source">
-                <p>
-                  最近可用资料：
-                  {preferredMaterial.displayName ?? preferredMaterial.filename}
-                </p>
-                <Button
-                  data-preferred-practice-source={
-                    preferredMaterial.materialVersionId
-                  }
-                  onClick={() =>
-                    onPractice(
-                      undefined,
-                      practiceMode,
-                      preferredMaterial.materialVersionId,
-                    )
-                  }
-                >
-                  <ControlIcon icon={BookOpen} />
-                  开始练习
-                </Button>
-              </div>
-            )}
           </div>
         </section>
       )}
@@ -2083,6 +2083,7 @@ function WorkspaceSession({
       {presentation === "practice" &&
         practiceMode === "recall" &&
         !practiceSessionId &&
+        !practiceRoot &&
         library.length > 0 && (
           <section
             className="practice-material-picker"

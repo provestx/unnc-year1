@@ -346,7 +346,7 @@
 #workbench-main .studio-flow-source-actions > div:empty {
   display: none;
 }
-#workbench-main .studio-flow-source-actions .practice-preferred-source {
+#workbench-main .practice-preferred-source.studio-flow-resume {
   padding: 14px;
   background: #eaf1ee;
   border-radius: 12px;
@@ -551,4 +551,21 @@
   text-decoration: underline;
   text-underline-offset: 4px;
   min-height: 44px;
+}
+
+#workbench-main .practice-preferred-source.studio-flow-resume {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+#workbench-main .studio-flow-resume p {
+  flex: 1 1 170px;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+#workbench-main .studio-flow-empty > svg {
+  margin-inline: auto;
 }

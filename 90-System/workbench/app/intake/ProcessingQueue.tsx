@@ -81,7 +81,10 @@ import type {
   UploadQueueItem,
   UploadQueuePage,
 } from "../../lib/stage2-contracts";
-import { useRetainedState } from "../../hooks/use-retained-state";
+import {
+  useRetainedState,
+  useRetainedOperation,
+} from "../../hooks/use-retained-state";
 import {
   subscribeForegroundPause,
   subscribeForegroundResume,
@@ -515,9 +518,11 @@ export function ProcessingQueue({
   const [batchBusy, setBatchBusy] = useState(false);
   const [batchProgress, setBatchProgress] = useState("");
   const [notice, setNotice] = useState("");
-  const [archiveIds, setArchiveIds] = useRetainedState<Record<string, string>>(
-    "ui:queue:confirmation-ids",
-    {},
+  // Mutation tokens stay in the verified document, never in the device cache.
+  const archiveIds = useRetainedOperation(
+    "intake:confirmation-ids",
+    () => new Map<string, string>(),
+    (ids) => ids.clear(),
   );
   const confirming = useRef(new Set<string>());
   const queueRoot = useRef<HTMLElement>(null);
@@ -663,24 +668,9 @@ export function ProcessingQueue({
                             ...item,
                             parseProgress: prior.parseProgress,
                           };
-                        return prior &&
-                          prior.state === item.state &&
-                          prior.updatedAt === item.updatedAt &&
-                          prior.recognitionProgress?.completed ===
-                            item.recognitionProgress?.completed &&
-                          prior.recognitionProgress?.total ===
-                            item.recognitionProgress?.total &&
-                          prior.visualProgress?.preparedPages ===
-                            item.visualProgress?.preparedPages &&
-                          prior.visualProgress?.totalPages ===
-                            item.visualProgress?.totalPages &&
-                          prior.stage === item.stage &&
-                          prior.parseProgress?.parsedPages ===
-                            item.parseProgress?.parsedPages &&
-                          prior.parseProgress?.totalPages ===
-                            item.parseProgress?.totalPages
-                          ? prior
-                          : item;
+                        // A question job or lifecycle receipt can change without
+                        // changing the parent upload timestamp.
+                        return item;
                       }),
                     }
                   : next;
@@ -764,7 +754,12 @@ export function ProcessingQueue({
       );
     };
   }, [principal, refresh, onArchived, invalidateReads]);
-  const hasRunningItems = page?.items.some(active) ?? false;
+  const isPolling = (item: UploadQueueItem) =>
+    active(item) &&
+    !(
+      item.state === "archived" && item.questionGeneration?.state === "unknown"
+    );
+  const hasRunningItems = page?.items.some(isPolling) ?? false;
   useEffect(() => {
     let timer = 0;
     const pollMs = () => (document.visibilityState === "hidden" ? 30000 : 6000);
@@ -982,8 +977,8 @@ export function ProcessingQueue({
         status.revision,
         status.draft.revision,
       ]);
-      const operationId = archiveIds[key] ?? crypto.randomUUID();
-      setArchiveIds((previous) => ({ ...previous, [key]: operationId }));
+      const operationId = archiveIds.get(key) ?? crypto.randomUUID();
+      archiveIds.set(key, operationId);
       const receipt = await client.confirm(
         {
           contractVersion: status.contractVersion,
@@ -1000,11 +995,7 @@ export function ProcessingQueue({
         status.receipt.receiptId,
       );
       if (!mounted.current || accountRef.current !== journalAccount) return;
-      setArchiveIds((previous) => {
-        const next = { ...previous };
-        delete next[key];
-        return next;
-      });
+      archiveIds.delete(key);
       applyArchive(item.intakeId, receipt.materialVersionId);
       setNotice(`已确认归档：${item.filename}`);
       return true;
@@ -1562,7 +1553,7 @@ export function ProcessingQueue({
   const summary = queueSummaryCounts(scopedItems);
   const activeCount =
     groups.find((group) => group.id === "active")?.items.length ?? 0;
-  const runningCount = items.filter(active).length;
+  const runningCount = items.filter(isPolling).length;
   const batchTargets = visible.filter(
     (item) => item.state === "needs_review" && !item.generateExercises,
   );
@@ -2742,6 +2733,29 @@ export function ProcessingQueue({
                                     onReconciled={() => void refresh()}
                                     onChange={(change) => {
                                       invalidateReads();
+                                      // Only project a confirmed receipt, never a request.
+                                      setPage((current) =>
+                                        current
+                                          ? {
+                                              ...current,
+                                              items: current.items.map(
+                                                (entry) =>
+                                                  entry.materialVersionId ===
+                                                  change.materialVersionId
+                                                    ? {
+                                                        ...entry,
+                                                        state:
+                                                          change.action ===
+                                                          "withdraw"
+                                                            ? ("deleted" as const)
+                                                            : ("archived" as const),
+                                                      }
+                                                    : entry,
+                                              ),
+                                            }
+                                          : current,
+                                      );
+                                      setManaged(null);
                                       onMaterialChange(change);
                                       onArchived();
                                       setNotice(

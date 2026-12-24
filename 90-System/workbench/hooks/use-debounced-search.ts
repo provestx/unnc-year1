@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ChangeEvent,
@@ -23,8 +24,10 @@ export function useDebouncedSearch(
   const onCommitRef = useRef(onCommit);
   const delayRef = useRef(delay);
   const compositionFlush = useRef<number>(0);
-  onCommitRef.current = onCommit;
-  delayRef.current = delay;
+  useLayoutEffect(() => {
+    onCommitRef.current = onCommit;
+    delayRef.current = delay;
+  }, [onCommit, delay]);
 
   const flush = useCallback((next: string) => {
     if (next === lastSent.current) return;
