@@ -4,7 +4,8 @@ import { courseTone, CourseSprig } from "@/components/course-sprig";
 import { TaskCompletion } from "./TaskCompletion";
 import type { TrustedPrincipal } from "@/lib/stage2-contracts";
 import { useId, useMemo } from "react";
-import { ArrowRight } from "lucide-react";
+import { SectionJump } from "../../components/studio/workspace";
+import { ArrowRight, CalendarDays, Bookmark, Library } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { taskDuePresentation } from "@/lib/task-due-time.mjs";
 import { taskRouteId } from "@/lib/workbench-state.mjs";
@@ -136,7 +137,40 @@ export function AccountToday({
           )}
         </div>
       )}
-      {calendar && <div className="today-calendar-stage">{calendar}</div>}
+      {calendar && (
+        <>
+          <SectionJump
+            label="今天的学习入口"
+            items={[
+              {
+                id: id + "-agenda",
+                label: "日程",
+                icon: CalendarDays,
+                detail: data.today,
+              },
+              {
+                id: id + "-resume",
+                label: "自习书签",
+                icon: Bookmark,
+                detail: "继续上次学习",
+              },
+              {
+                id: id + "-shelf",
+                label: "课程书架",
+                icon: Library,
+                detail: `${courseCount} 门课程`,
+              },
+            ]}
+          />
+          <div
+            className="today-calendar-stage studio-flow-anchor"
+            tabIndex={-1}
+            id={id + "-agenda"}
+          >
+            {calendar}
+          </div>
+        </>
+      )}
       <div className="today-primary-col">
         {!calendar && (
           <section
@@ -270,7 +304,9 @@ export function AccountToday({
           </section>
         )}
         <section
-          className="today-surface today-current-learning"
+          id={id + "-resume"}
+          tabIndex={-1}
+          className="today-surface today-current-learning studio-flow-anchor studio-flow-bookmark"
           aria-label="本次学习"
         >
           <div className="today-card-header">
@@ -287,7 +323,11 @@ export function AccountToday({
         </section>
       </div>
       <aside className="today-shelf-col" aria-label="我的课程书架">
-        <section className="today-surface today-bookshelf">
+        <section
+          id={id + "-shelf"}
+          tabIndex={-1}
+          className="today-surface today-bookshelf studio-flow-anchor studio-flow-shelf"
+        >
           <header className="today-section-heading">
             <div>
               <h2>课程书架</h2>

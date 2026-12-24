@@ -1,4 +1,5 @@
 "use client";
+import { ChoiceBar, StepRail } from "../components/studio/workspace";
 import { matchesWords, searchWords } from "../lib/catalog-search";
 import { DisclosureSummary } from "../components/disclosure-summary";
 import { useFirstPracticeEvidence } from "./account/first-practice-state";
@@ -1611,6 +1612,34 @@ function WorkspaceSession({
             practiceMode === "drill" ? "精细追问首页" : "回忆练习首页"
           }
         >
+          <ChoiceBar
+            label="选择练习方式"
+            className="studio-flow-mode"
+            value={practiceMode}
+            onChange={(mode) =>
+              onPractice?.(
+                undefined,
+                mode,
+                undefined,
+                false,
+                resolvedPracticeCourse ?? undefined,
+              )
+            }
+            options={[
+              {
+                value: "recall",
+                label: "回忆练习",
+                icon: BookOpen,
+                detail: "选题后独立作答",
+              },
+              {
+                value: "drill",
+                label: "精细追问",
+                icon: MessageCircleQuestion,
+                detail: "围绕一个难点补答",
+              },
+            ]}
+          />
           <p className="practice-mode-guide">
             {practiceMode === "drill"
               ? "精细追问一次练一个难点，可根据反馈补答。想一次练多题，可选回忆练习。"
@@ -1620,70 +1649,86 @@ function WorkspaceSession({
                   ? "首次检测会建立课件的掌握度基线，供后续复习参考。"
                   : "回忆练习可一次选多题，精细追问则围绕一个难点逐步补答。"}
           </p>
-          {practiceCoursePicker}
-          {practiceMode === "drill" &&
-            !libraryReadConfirmed &&
-            !libraryError &&
-            library.length === 0 && (
-              <p role="status">
-                <InlinePending>正在读取课程资料…</InlinePending>
-              </p>
-            )}
           {library.length > 0 && (
-            <>
-              <label className="practice-root-picker">
-                <span>练习课件</span>
-                <select
-                  aria-label="练习课件"
-                  value=""
-                  onChange={(event) => {
-                    if (event.target.value)
-                      onPractice?.(undefined, practiceMode, event.target.value);
-                  }}
-                >
-                  <option value="" disabled>
-                    {preferredMaterial
-                      ? "选择课件，已按最近可用正文排序"
-                      : "选择已上传的课件"}
-                  </option>
-                  <PracticeMaterialOptions
-                    items={rankedPracticeMaterials}
-                    mode={practiceMode === "drill" ? "drill" : "recall"}
-                    courses={courses}
-                    groupByCourse={practiceCourse === "all"}
-                  />
-                </select>
-              </label>
-              {practiceSearchPicker}
-              {practiceDraw.length > 1 && onPractice && !previewVersion && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  onClick={() => {
-                    const selected = drawMaterial(practiceDraw);
-                    onPractice(
-                      undefined,
-                      practiceMode,
-                      selected.materialVersionId,
-                    );
-                  }}
-                >
-                  从当前结果随机选一份课件
-                </Button>
-              )}
-              {practiceNoMatch}
-            </>
+            <StepRail
+              steps={
+                practiceMode === "drill"
+                  ? ["选课件", "选问题", "补答", "看反馈"]
+                  : ["选课件", "选题", "作答", "看反馈"]
+              }
+              current={0}
+            />
           )}
-          {libraryReadConfirmed &&
-            coursesReady &&
-            !coursesError &&
-            !libraryError &&
-            (practiceCourse === "all" || Boolean(resolvedPracticeCourse)) &&
-            practiceMaterials.length === 0 && (
-              <p className="practice-picker-empty">
-                未在已读取的资料中找到课件，请前往课程资料查看或上传。
-              </p>
+          <div className="studio-flow-source-choice">
+            {practiceCoursePicker}
+            {practiceMode === "drill" &&
+              !libraryReadConfirmed &&
+              !libraryError &&
+              library.length === 0 && (
+                <p role="status">
+                  <InlinePending>正在读取课程资料…</InlinePending>
+                </p>
+              )}
+            {library.length > 0 && (
+              <>
+                <label className="practice-root-picker">
+                  <span>练习课件</span>
+                  <select
+                    aria-label="练习课件"
+                    value=""
+                    onChange={(event) => {
+                      if (event.target.value)
+                        onPractice?.(
+                          undefined,
+                          practiceMode,
+                          event.target.value,
+                        );
+                    }}
+                  >
+                    <option value="" disabled>
+                      {preferredMaterial
+                        ? "选择课件，已按最近可用正文排序"
+                        : "选择已上传的课件"}
+                    </option>
+                    <PracticeMaterialOptions
+                      items={rankedPracticeMaterials}
+                      mode={practiceMode === "drill" ? "drill" : "recall"}
+                      courses={courses}
+                      groupByCourse={practiceCourse === "all"}
+                    />
+                  </select>
+                </label>
+                {practiceSearchPicker}
+                {practiceDraw.length > 1 && onPractice && !previewVersion && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    onClick={() => {
+                      const selected = drawMaterial(practiceDraw);
+                      onPractice(
+                        undefined,
+                        practiceMode,
+                        selected.materialVersionId,
+                      );
+                    }}
+                  >
+                    从当前结果随机选一份课件
+                  </Button>
+                )}
+                {practiceNoMatch}
+              </>
             )}
+            {libraryReadConfirmed &&
+              coursesReady &&
+              !coursesError &&
+              !libraryError &&
+              (practiceCourse === "all" || Boolean(resolvedPracticeCourse)) &&
+              practiceMaterials.length === 0 && (
+                <p className="practice-picker-empty">
+                  未在已读取的资料中找到课件，请前往课程资料查看或上传。
+                </p>
+              )}
+          </div>
           {hasMoreMaterials && library.length > 0 && (
             <div>
               <Button
@@ -1760,90 +1805,92 @@ function WorkspaceSession({
               {moreMaterialsError && <p role="alert">{moreMaterialsError}</p>}
             </div>
           )}
-          <div className="flex flex-wrap gap-2">
-            {practiceMode === "drill" &&
-              libraryReadConfirmed &&
-              coursesReady &&
-              !coursesError &&
-              !libraryError &&
-              practiceMaterials.length === 0 &&
-              onCourseMaterials && (
+          <div className="studio-flow-source-actions">
+            <div className="flex flex-wrap gap-2">
+              {practiceMode === "drill" &&
+                libraryReadConfirmed &&
+                coursesReady &&
+                !coursesError &&
+                !libraryError &&
+                practiceMaterials.length === 0 &&
+                onCourseMaterials && (
+                  <Button
+                    variant="outline"
+                    onClick={() =>
+                      onCourseMaterials(resolvedPracticeCourse ?? undefined)
+                    }
+                  >
+                    <ControlIcon icon={Upload} />
+                    查看或上传课程资料
+                  </Button>
+                )}
+              {practiceMode === "recall" && (
                 <Button
-                  variant="outline"
+                  variant={
+                    preferredMaterial && onPractice && !previewVersion
+                      ? "outline"
+                      : "default"
+                  }
+                  data-first-practice="choose-course-material"
                   onClick={() =>
-                    onCourseMaterials(resolvedPracticeCourse ?? undefined)
+                    onCourseMaterials?.(resolvedPracticeCourse ?? undefined)
                   }
                 >
-                  <ControlIcon icon={Upload} />
-                  查看或上传课程资料
+                  <ControlIcon icon={FolderOpen} />
+                  选择课程资料
                 </Button>
               )}
-            {practiceMode === "recall" && (
-              <Button
-                variant={
-                  preferredMaterial && onPractice && !previewVersion
-                    ? "outline"
-                    : "default"
-                }
-                data-first-practice="choose-course-material"
-                onClick={() =>
-                  onCourseMaterials?.(resolvedPracticeCourse ?? undefined)
-                }
-              >
-                <ControlIcon icon={FolderOpen} />
-                选择课程资料
-              </Button>
-            )}
-            {(practiceMode === "recall" ? recallTarget : drillTarget) && (
-              <Button
-                variant="outline"
-                onClick={() => {
-                  const target =
-                    practiceMode === "recall"
-                      ? retainedPractice.recall
-                      : retainedPractice.drill;
-                  if (
-                    target?.basis &&
-                    !target.sessionId &&
-                    practiceMode === "drill"
-                  )
-                    onFollowup?.(target.basis);
-                  else if (target)
-                    onPractice?.(
-                      target.sessionId,
+              {(practiceMode === "recall" ? recallTarget : drillTarget) && (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    const target =
+                      practiceMode === "recall"
+                        ? retainedPractice.recall
+                        : retainedPractice.drill;
+                    if (
+                      target?.basis &&
+                      !target.sessionId &&
+                      practiceMode === "drill"
+                    )
+                      onFollowup?.(target.basis);
+                    else if (target)
+                      onPractice?.(
+                        target.sessionId,
+                        practiceMode,
+                        target.materialId,
+                      );
+                  }}
+                >
+                  <ControlIcon icon={RotateCcw} />
+                  恢复上次{practiceMode === "drill" ? "追问" : "作答"}
+                </Button>
+              )}
+            </div>
+            {preferredMaterial && onPractice && !previewVersion && (
+              <div className="practice-preferred-source">
+                <p>
+                  最近可用资料：
+                  {preferredMaterial.displayName ?? preferredMaterial.filename}
+                </p>
+                <Button
+                  data-preferred-practice-source={
+                    preferredMaterial.materialVersionId
+                  }
+                  onClick={() =>
+                    onPractice(
+                      undefined,
                       practiceMode,
-                      target.materialId,
-                    );
-                }}
-              >
-                <ControlIcon icon={RotateCcw} />
-                恢复上次{practiceMode === "drill" ? "追问" : "作答"}
-              </Button>
+                      preferredMaterial.materialVersionId,
+                    )
+                  }
+                >
+                  <ControlIcon icon={BookOpen} />
+                  开始练习
+                </Button>
+              </div>
             )}
           </div>
-          {preferredMaterial && onPractice && !previewVersion && (
-            <div className="practice-preferred-source">
-              <p>
-                最近可用资料：
-                {preferredMaterial.displayName ?? preferredMaterial.filename}
-              </p>
-              <Button
-                data-preferred-practice-source={
-                  preferredMaterial.materialVersionId
-                }
-                onClick={() =>
-                  onPractice(
-                    undefined,
-                    practiceMode,
-                    preferredMaterial.materialVersionId,
-                  )
-                }
-              >
-                <ControlIcon icon={BookOpen} />
-                开始练习
-              </Button>
-            </div>
-          )}
         </section>
       )}
       {presentation === "inline" && (

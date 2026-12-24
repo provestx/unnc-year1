@@ -278,6 +278,13 @@ test("batch archive only checks the filtered rows and reports unconfirmed items"
       exact: true,
     });
     await batch.click();
+    const preview = v.page.getByRole("dialog", { name: "核对本批归档" });
+    await preview.waitFor();
+    assert.doesNotMatch(await preview.innerText(), /History.pdf/);
+    await preview.getByRole("button", { name: "取消" }).click();
+    assert.deepEqual(checks, []);
+    await batch.click();
+    await preview.getByRole("button", { name: "确认归档 2 份" }).click();
     await v.page
       .getByText(/本批已确认归档 0 \/ 2 份。另有 2 份未确认/)
       .waitFor();

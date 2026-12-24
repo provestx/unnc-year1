@@ -1,4 +1,5 @@
 "use client";
+import { ChoiceBar } from "../../components/studio/workspace";
 import { matchesWords, searchWords } from "../../lib/catalog-search";
 import { DisclosureSummary } from "../../components/disclosure-summary";
 import {
@@ -469,11 +470,11 @@ export function ProcessingQueue({
     "ui:queue:sort",
     "uploaded_desc",
   );
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useRetainedState("ui:queue:query", "");
   const searchInputRef = useRef<HTMLInputElement | null>(null);
-  const [groupOpenOverrides, setGroupOpenOverrides] = useState<
+  const [groupOpenOverrides, setGroupOpenOverrides] = useRetainedState<
     Record<string, boolean>
-  >({});
+  >("ui:queue:groups", {});
   const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
   const [review, setReview] = useState<string | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -514,6 +515,20 @@ export function ProcessingQueue({
   const [batchBusy, setBatchBusy] = useState(false);
   const [batchProgress, setBatchProgress] = useState("");
   const [notice, setNotice] = useState("");
+  const [archiveIds, setArchiveIds] = useRetainedState<Record<string, string>>(
+    "ui:queue:confirmation-ids",
+    {},
+  );
+  const confirming = useRef(new Set<string>());
+  const queueRoot = useRef<HTMLElement>(null);
+  const [batchPreview, setBatchPreview] = useState<UploadQueueItem[] | null>(
+    null,
+  );
+  const batchDialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    if (batchPreview && !batchDialog.current?.open)
+      batchDialog.current?.showModal();
+  }, [batchPreview]);
   const changeAttempt = (id: string, attempt: CancelAttempt | null) => {
     const next = { ...attemptsRef.current };
     if (attempt) next[id] = attempt;
@@ -727,7 +742,10 @@ export function ProcessingQueue({
         detail?.accountId !== principal.accountId
       )
         return;
-      if (detail.confirmed) onArchived();
+      if (detail.confirmed) {
+        invalidateReads();
+        onArchived();
+      }
       void refresh();
     };
     window.addEventListener("workbench-background-upload-received", changed);
@@ -745,10 +763,8 @@ export function ProcessingQueue({
         changed,
       );
     };
-  }, [principal, refresh, onArchived]);
-  const hasRunningItems =
-    page?.items.some((item) => ["queued", "processing"].includes(item.state)) ??
-    false;
+  }, [principal, refresh, onArchived, invalidateReads]);
+  const hasRunningItems = page?.items.some(active) ?? false;
   useEffect(() => {
     let timer = 0;
     const pollMs = () => (document.visibilityState === "hidden" ? 30000 : 6000);
@@ -901,24 +917,77 @@ export function ProcessingQueue({
       setError("原件暂时无法打开，请稍后重试。");
     }
   };
+  const applyArchive = (intakeId: string, materialVersionId: string) => {
+    // Do not let an older poll put the row back into the actionable group.
+    invalidateReads();
+    setPage((current) =>
+      current
+        ? {
+            ...current,
+            items: current.items.map((entry) =>
+              entry.intakeId === intakeId
+                ? {
+                    ...entry,
+                    state: "archived" as const,
+                    materialVersionId,
+                    stage: null,
+                    errorCode: null,
+                    reviewRequired: false,
+                    reviewReasons: [],
+                  }
+                : entry,
+            ),
+          }
+        : current,
+    );
+    setCancelErrors((previous) => ({ ...previous, [intakeId]: "" }));
+    onArchived();
+    void refresh();
+  };
   const confirmOriginal = async (item: UploadQueueItem) => {
-    if (!canConfirm || rowBusy[item.intakeId] || item.generateExercises) return;
+    if (
+      !canConfirm ||
+      rowBusy[item.intakeId] ||
+      item.generateExercises ||
+      confirming.current.has(item.intakeId) ||
+      !mounted.current ||
+      accountRef.current !== journalAccount
+    )
+      return;
+    confirming.current.add(item.intakeId);
     beginPending(() => {
       setRowAction(item.intakeId, "archive");
       setCancelErrors((previous) => ({ ...previous, [item.intakeId]: "" }));
     });
     try {
       const status = await client.status(item.intakeId);
+      if (!mounted.current || accountRef.current !== journalAccount) return;
+      if (status.state === "committed") {
+        setNotice("资料状态已变为已归档，请查看归档条目。本次未再次提交。");
+        invalidateReads();
+        void refresh();
+        return false;
+      }
       if (
         status.state !== "awaiting_confirmation" ||
         !status.draft ||
         !status.receipt
       )
         throw new IntakeClientError("REVISION_CONFLICT");
-      await client.confirm(
+      // A retry of this exact original-only operation must reuse the ID.
+      const key = JSON.stringify([
+        item.intakeId,
+        status.receipt.receiptId,
+        item.courseId,
+        status.revision,
+        status.draft.revision,
+      ]);
+      const operationId = archiveIds[key] ?? crypto.randomUUID();
+      setArchiveIds((previous) => ({ ...previous, [key]: operationId }));
+      const receipt = await client.confirm(
         {
           contractVersion: status.contractVersion,
-          operationId: crypto.randomUUID(),
+          operationId,
           intakeId: item.intakeId,
           expectedRevision: status.revision,
           draftRevision: status.draft.revision,
@@ -930,26 +999,14 @@ export function ProcessingQueue({
         },
         status.receipt.receiptId,
       );
-      setPage((current) =>
-        current
-          ? {
-              ...current,
-              items: current.items.map((entry) =>
-                entry.intakeId === item.intakeId
-                  ? {
-                      ...entry,
-                      state: "archived",
-                      stage: null,
-                      errorCode: null,
-                    }
-                  : entry,
-              ),
-            }
-          : current,
-      );
+      if (!mounted.current || accountRef.current !== journalAccount) return;
+      setArchiveIds((previous) => {
+        const next = { ...previous };
+        delete next[key];
+        return next;
+      });
+      applyArchive(item.intakeId, receipt.materialVersionId);
       setNotice(`已确认归档：${item.filename}`);
-      onArchived();
-      void refresh(undefined, true);
       return true;
     } catch (failure) {
       setCancelErrors((previous) => ({
@@ -958,9 +1015,10 @@ export function ProcessingQueue({
           failure instanceof IntakeClientError &&
           failure.code === "REVISION_CONFLICT"
             ? "记录已变化，请查看最新状态后再确认归档。"
-            : "确认归档未完成，请查看状态后重试。",
+            : "归档结果未确认。请刷新进度核对，原件仍保留。",
       }));
     } finally {
+      confirming.current.delete(item.intakeId);
       setRowAction(item.intakeId, null);
     }
   };
@@ -1354,6 +1412,47 @@ export function ProcessingQueue({
     items: page?.items ?? [],
   });
   const items = useMemo(() => page?.items ?? [], [page?.items]);
+  // A row changes groups after confirmation. Restore keyboard focus only
+  // when its control disappeared, never after the user moved elsewhere.
+  const lastRow = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const root = queueRoot.current;
+    if (!root) return;
+    const track = (event: FocusEvent) => {
+      const target = event.target;
+      if (!(target instanceof HTMLElement)) return;
+      lastRow.current =
+        target.closest<HTMLElement>("[data-guide-intake]")?.dataset
+          .guideIntake ??
+        target.closest<HTMLElement>("[data-guide-review-intake]")?.dataset
+          .guideReviewIntake ??
+        null;
+    };
+    document.addEventListener("focusin", track);
+    return () => document.removeEventListener("focusin", track);
+  }, []);
+  useLayoutEffect(() => {
+    if (
+      !lastRow.current ||
+      document.activeElement !== document.body ||
+      privacyBlocked() ||
+      reviewOpen ||
+      document.visibilityState !== "visible"
+    )
+      return;
+    const row = Array.from(
+      queueRoot.current?.querySelectorAll<HTMLElement>("[data-guide-intake]") ??
+        [],
+    ).find((node) => node.dataset.guideIntake === lastRow.current);
+    lastRow.current = null;
+    const target = row?.getClientRects().length
+      ? row
+      : queueRoot.current?.querySelector<HTMLElement>(
+          "[data-first-practice=queue-refresh]:enabled, .processing-summary button",
+        );
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "nearest" });
+  }, [items, reviewOpen]);
   const courseOptions = useMemo(() => {
     const map = new Map<string, string>();
     for (const c of courses) {
@@ -1385,7 +1484,7 @@ export function ProcessingQueue({
   const isCurrent = (item: UploadQueueItem) =>
     item.intakeId === currentIntakeId ||
     Boolean(archivedVersion && item.materialVersionId === archivedVersion);
-  const filtered = items.filter((item) => {
+  const scopedItems = items.filter((item) => {
     if (
       normalizedSearch.length &&
       !matchesWords(
@@ -1398,18 +1497,19 @@ export function ProcessingQueue({
     const matchesCourse =
       courseFilter === "all" ||
       item.courseId.toLowerCase() === courseFilter.toLowerCase();
-    if (!matchesCourse) return false;
-    return (
-      item.intakeId === currentIntakeId ||
-      Boolean(archivedVersion && item.materialVersionId === archivedVersion) ||
+    return matchesCourse;
+  });
+  const filtered = scopedItems.filter(
+    (item) =>
       filter === "all" ||
       (filter === "active"
         ? active(item)
         : filter === "attention"
           ? attention(item)
-          : item.state === filter)
-    );
-  });
+          : filter === "archived"
+            ? queueItemIsArchivedReady(item)
+            : item.state === filter),
+  );
   const visible = useMemo(() => {
     if (sortMode === "uploaded_desc") return filtered;
     const copy = [...filtered];
@@ -1459,15 +1559,10 @@ export function ProcessingQueue({
     },
   ];
   const visibleGroups = groups.filter((group) => group.items.length > 0);
-  const summary = queueSummaryCounts(remaining);
-  const allRemaining = items.filter((item) => !isCurrent(item));
-  const fullSummary = queueSummaryCounts(allRemaining);
-  const currentCount = visible.filter(isCurrent).length;
+  const summary = queueSummaryCounts(scopedItems);
   const activeCount =
     groups.find((group) => group.id === "active")?.items.length ?? 0;
-  const runningCount = items.filter((item) =>
-    ["queued", "processing"].includes(item.state),
-  ).length;
+  const runningCount = items.filter(active).length;
   const batchTargets = visible.filter(
     (item) => item.state === "needs_review" && !item.generateExercises,
   );
@@ -1499,100 +1594,103 @@ export function ProcessingQueue({
     !archivedVersion &&
     !error,
   );
-  const summaryCards: Array<{
-    label: string;
-    count: number | string;
-    filterKey: string | null;
-    tone: string;
-    hint: string;
-  }> = [
-    {
-      label: "本次上传",
-      count: page ? currentCount : "—",
-      filterKey: "all",
-      tone: "current",
-      hint: "查看全部资料",
-    },
-    {
-      label: "后台整理",
-      count: page
-        ? hasActiveFilters
-          ? summary.background
-          : fullSummary.background
-        : "—",
-      filterKey: "active",
-      tone: "active",
-      hint: "筛选排队与处理中",
-    },
-    {
-      label: "需处理",
-      count: page
-        ? hasActiveFilters
-          ? summary.attention
-          : fullSummary.attention
-        : "—",
-      filterKey: "attention",
-      tone: "attention",
-      hint: "筛选需要核对或重试的资料",
-    },
-    {
-      label: "已归档",
-      count: page
-        ? hasActiveFilters
-          ? summary.archived
-          : fullSummary.archived
-        : "—",
-      filterKey: "archived",
-      tone: "archived",
-      hint: "筛选已归档资料",
-    },
-  ];
-  // Keep summary tuple checkable for UI regression guards.
-  void [
-    ["本次上传", page ? currentCount : "—"],
-    ["后台整理", page ? summary.background : "—"],
-    ["需处理", page ? summary.attention : "—"],
-    ["已归档", page ? summary.archived : "—"],
-  ];
+  const commitBatch = (targets: UploadQueueItem[]) => {
+    if (batchBusy || !targets.length) return;
+    setBatchBusy(true);
+    void (async () => {
+      let confirmed = 0;
+      for (const [index, entry] of targets.entries()) {
+        if (!mounted.current || accountRef.current !== journalAccount) break;
+        setBatchProgress(`正在确认归档 ${index + 1}/${targets.length}…`);
+        if (await confirmOriginal(entry)) confirmed++;
+      }
+      const remaining = targets.length - confirmed;
+      setNotice(
+        `本批已确认归档 ${confirmed} / ${targets.length} 份。${remaining ? `另有 ${remaining} 份未确认，请核对处理状态。` : ""}`,
+      );
+    })().finally(() => {
+      setBatchBusy(false);
+      setBatchProgress("");
+    });
+  };
+  const batchChanged = batchPreview?.some(
+    (entry) =>
+      !batchTargets.some(
+        (item) =>
+          item.intakeId === entry.intakeId &&
+          item.courseId === entry.courseId &&
+          item.updatedAt === entry.updatedAt,
+      ),
+  );
   return (
-    <section className="processing-queue" aria-label="资料处理队列">
+    <section
+      ref={queueRoot}
+      className="processing-queue studio-flow-queue"
+      aria-label="资料处理队列"
+    >
+      {batchPreview && (
+        <dialog
+          className="studio-flow-confirm"
+          ref={batchDialog}
+          aria-labelledby={reviewRegionId + "-batch"}
+          onClose={() => setBatchPreview(null)}
+        >
+          <h2 id={reviewRegionId + "-batch"}>核对本批归档</h2>
+          <p>仅归档下列原件，不生成练习题。每份资料独立确认。</p>
+          <ul>
+            {batchPreview.map((item) => (
+              <li key={item.intakeId}>
+                <strong>{item.filename}</strong>
+                <small>{queueCourseCaption(courses, item)}</small>
+              </li>
+            ))}
+          </ul>
+          {batchChanged && (
+            <p role="alert">待处理资料有变化，请取消并重新选择。</p>
+          )}
+          <footer>
+            <Button
+              variant="outline"
+              onClick={() => batchDialog.current?.close()}
+            >
+              取消
+            </Button>
+            <Button
+              disabled={batchBusy || batchChanged || !canConfirm}
+              onClick={() => {
+                batchDialog.current?.close();
+                commitBatch(batchPreview);
+              }}
+            >
+              确认归档 {batchPreview.length} 份
+            </Button>
+          </footer>
+        </dialog>
+      )}
       {!emptyQueue && (
         <div className="processing-header-bar">
-          <div
-            className="processing-summary"
-            role="group"
-            aria-label="已读取的资料状态"
-          >
-            {summaryCards.map((card) => {
-              const isSelected =
-                card.filterKey !== null &&
-                ((card.filterKey === "all" && filter === "all") ||
-                  filter === card.filterKey);
-              return (
-                <button
-                  key={card.label}
-                  type="button"
-                  className="processing-summary-pill"
-                  data-tone={card.tone}
-                  data-active={isSelected ? "true" : undefined}
-                  aria-pressed={isSelected}
-                  title={card.hint}
-                  onClick={() => {
-                    if (!card.filterKey) return;
-                    setFilter(
-                      filter === card.filterKey && card.filterKey !== "all"
-                        ? "all"
-                        : card.filterKey,
-                    );
-                  }}
-                >
-                  <span>{card.label}</span>
-                  <strong>{card.count}</strong>
-                </button>
-              );
-            })}
-          </div>
-
+          {page && (
+            <ChoiceBar
+              className="processing-summary"
+              label="已读取的资料状态"
+              value={filter}
+              onChange={setFilter}
+              options={[
+                { value: "all", label: "全部", count: scopedItems.length },
+                {
+                  value: "attention",
+                  label: "需处理",
+                  count: summary.attention,
+                },
+                {
+                  value: "active",
+                  label: "后台整理",
+                  count: summary.background,
+                },
+                { value: "archived", label: "已归档", count: summary.archived },
+              ]}
+            />
+          )}
           <div className="processing-toolbar-actions">
             {canConfirm && (batchBusy || batchTargets.length > 1) && (
               <Button
@@ -1608,28 +1706,7 @@ export function ProcessingQueue({
                       ? "有资料正在处理，请稍后再批量确认"
                       : undefined
                 }
-                onClick={() => {
-                  if (batchBusy) return;
-                  setBatchBusy(true);
-                  // Freeze the displayed selection before each receipt updates the queue.
-                  const targets = batchTargets;
-                  void (async () => {
-                    let confirmed = 0;
-                    for (const [index, entry] of targets.entries()) {
-                      setBatchProgress(
-                        `正在确认归档 ${index + 1}/${targets.length}…`,
-                      );
-                      if (await confirmOriginal(entry)) confirmed++;
-                    }
-                    const remaining = targets.length - confirmed;
-                    setNotice(
-                      `本批已确认归档 ${confirmed} / ${targets.length} 份。${remaining ? `另有 ${remaining} 份未确认，请核对处理状态。` : ""}`,
-                    );
-                  })().finally(() => {
-                    setBatchBusy(false);
-                    setBatchProgress("");
-                  });
-                }}
+                onClick={() => setBatchPreview(batchTargets)}
               >
                 <Archive size={15} aria-hidden="true" />
                 <ActionPendingLabel
@@ -1691,6 +1768,17 @@ export function ProcessingQueue({
           onToggleAllGroups={toggleAllGroups}
         />
       )}
+      {page &&
+        hasActiveFilters &&
+        items.some(isCurrent) &&
+        !visible.some(isCurrent) && (
+          <div className="studio-flow-retained" role="status">
+            当前筛选隐藏了本次资料。
+            <Button type="button" variant="ghost" onClick={resetFilters}>
+              显示本次资料
+            </Button>
+          </div>
+        )}
       <BackgroundUploadList
         serverIntakeIds={page?.items.map((item) => item.intakeId) ?? []}
         onOpen={(id, clickedEntry) => {
@@ -1884,6 +1972,7 @@ export function ProcessingQueue({
                             ? "processing-item processing-item-compact"
                             : "processing-item"
                         }
+                        tabIndex={-1}
                         data-guide-intake={item.intakeId}
                         data-state={item.state}
                       >
@@ -2652,8 +2741,14 @@ export function ProcessingQueue({
                                     onBeforeWithdraw={onBeforeWithdraw}
                                     onReconciled={() => void refresh()}
                                     onChange={(change) => {
+                                      invalidateReads();
                                       onMaterialChange(change);
                                       onArchived();
+                                      setNotice(
+                                        change.action === "withdraw"
+                                          ? "资料已移入回收站。"
+                                          : "资料已恢复。",
+                                      );
                                       void refresh();
                                     }}
                                   />
@@ -2823,8 +2918,8 @@ export function ProcessingQueue({
                 protectReview(false);
                 setReviewOpen(false);
                 setReview(null);
-                onArchived();
-                void refresh();
+                applyArchive(review, receipt.materialVersionId);
+                setNotice("归档已确认，可打开课程资料继续学习。");
               }}
             />
           </div>

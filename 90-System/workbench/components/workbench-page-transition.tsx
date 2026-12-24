@@ -51,10 +51,16 @@ export function useWorkbenchPageTransition(): LocationPresentation {
   }, [stop, dispose]);
   return useCallback(
     (update: () => void, transition: NavigationTransition) => {
+      // A burst of accepted changes should never repeatedly dim or snapshot
+      // a partially rendered destination. Commit its last location directly.
+      const interrupted = Boolean(
+        active.current || fallback.current?.playState === "running",
+      );
       const request = ++revision.current;
       stop();
       const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
       if (
+        interrupted ||
         pageKey(transition.from) === pageKey(transition.to) ||
         reduced.matches ||
         concealed() ||
@@ -85,7 +91,7 @@ export function useWorkbenchPageTransition(): LocationPresentation {
       fallback.current =
         document
           .querySelector(".workbench-page")
-          ?.animate([{ opacity: 0.4 }, { opacity: 1 }], {
+          ?.animate([{ opacity: 0.94 }, { opacity: 1 }], {
             duration: 120,
             easing: "ease-out",
           }) ?? null;

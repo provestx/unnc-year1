@@ -1225,6 +1225,35 @@ export function GradingReportPage({
                     : "本轮没有需复习或未完成的题目。选择“全部题目”可回看原答。"}
                 </p>
               )}
+              {visibleQuestions.length > 1 && (
+                <nav
+                  className="studio-flow-map"
+                  aria-label="按题号跳转"
+                  id="report-index"
+                  tabIndex={-1}
+                >
+                  {visibleQuestions.map(
+                    ({ question, index, confirmedCorrect, answer }) => (
+                      <button
+                        type="button"
+                        key={question.questionId}
+                        data-reviewed={confirmedCorrect}
+                        aria-label={`第 ${index + 1} 题，${confirmedCorrect ? "回答正确" : answer?.grade ? "已批改" : answer ? "未批改" : "未作答"}`}
+                        onClick={() => {
+                          const target = document.getElementById(
+                            `report-question-${index}`,
+                          );
+                          target?.focus({ preventScroll: true });
+                          target?.scrollIntoView({ block: "start" });
+                        }}
+                      >
+                        {index + 1}
+                        {confirmedCorrect && <span aria-hidden="true">✓</span>}
+                      </button>
+                    ),
+                  )}
+                </nav>
+              )}
               {visibleQuestions.map((row) => {
                 const {
                   question,
@@ -1272,6 +1301,19 @@ export function GradingReportPage({
                     <h3 className="report-question-heading">
                       第 {index + 1} 题{selectedAnswer ? " · 所选作答" : ""}
                     </h3>
+                    {visibleQuestions.length > 1 && (
+                      <button
+                        type="button"
+                        className="studio-flow-return"
+                        onClick={() => {
+                          const map = document.getElementById("report-index");
+                          map?.focus({ preventScroll: true });
+                          map?.scrollIntoView({ block: "center" });
+                        }}
+                      >
+                        返回题号
+                      </button>
+                    )}
                     {attempts.length > 1 && (
                       <details className="report-history" open>
                         <DisclosureSummary>

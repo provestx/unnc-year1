@@ -1,4 +1,5 @@
 "use client";
+import { ChoiceBar } from "../../components/studio/workspace";
 import { matchesWords, searchWords } from "../../lib/catalog-search";
 import { DisclosureSummary } from "../../components/disclosure-summary";
 import { ModelProviderName } from "../../components/model-provider-name";
@@ -1382,7 +1383,13 @@ function BoundPrivateLearningPanel({
       .slice(0, 3)
       .map((entry) => entry.sessionId),
   );
-  const [journalSearch, setJournalSearch] = useState("");
+  const [journalSearch, setJournalSearch] = useRetainedState(
+    "ui:records:search",
+    "",
+  );
+  const [recordScope, setRecordScope] = useRetainedState<
+    "all" | "unfinished" | "feedback" | "check"
+  >("ui:records:scope", "all");
   const journalInput = useRef<HTMLInputElement>(null);
   const journalTerms = searchWords(journalSearch);
   const visibleHistory =
@@ -1568,7 +1575,27 @@ function BoundPrivateLearningPanel({
       : entry.mode === "understanding"
         ? "帮我理解"
         : "回忆作答";
-  const foundHistory =
+  const recordGroup = (entry: LearningHistory[number]) => {
+    const status = entry.summary?.status;
+    if (entry.state === "archived") return "archived";
+    if (
+      status === "failed" ||
+      status === "unknown" ||
+      status === "cancelled" ||
+      status === "partial"
+    )
+      return "check";
+    if (status === "graded") return "feedback";
+    if (
+      status === "awaiting_answers" ||
+      status === "awaiting_grade" ||
+      status === "needs_correction" ||
+      status === "not_known"
+    )
+      return "unfinished";
+    return "other";
+  };
+  const searchedHistory =
     historyOnly && journalTerms.length
       ? visibleHistory.filter((entry) => {
           if (needsArchiveRecovery(entry)) return true;
@@ -1583,6 +1610,13 @@ function BoundPrivateLearningPanel({
           );
         })
       : visibleHistory;
+  const foundHistory =
+    historyOnly && recordScope !== "all"
+      ? searchedHistory.filter(
+          (entry) =>
+            recordGroup(entry) === recordScope || needsArchiveRecovery(entry),
+        )
+      : searchedHistory;
   const HistoryContainer = historyOnly ? "section" : "details";
   // The parent preparation card owns source loading/empty/failure states.
   // Keep this component mounted so pending work and remembered answers survive.
@@ -2069,7 +2103,7 @@ function BoundPrivateLearningPanel({
               <p className="learning-history-note" role="status">
                 按最近更新排序
                 {historyOnly &&
-                  journalTerms.length > 0 &&
+                  (journalTerms.length > 0 || recordScope !== "all") &&
                   ` · 显示 ${foundHistory.length} / ${visibleHistory.length} 条`}
               </p>
             )}
@@ -2081,7 +2115,13 @@ function BoundPrivateLearningPanel({
                 <input
                   type="checkbox"
                   checked={showDeleted}
-                  onChange={(event) => setShowDeleted(event.target.checked)}
+                  onChange={(event) => {
+                    setShowDeleted(event.target.checked);
+                    if (event.target.checked) {
+                      setRecordScope("all");
+                      setJournalSearch("");
+                    }
+                  }}
                 />{" "}
                 显示已删除记录
               </label>
@@ -2116,15 +2156,46 @@ function BoundPrivateLearningPanel({
           <p>练习列表尚未读取完整，可刷新查看已保存记录。</p>
         )}
         {historyOnly && visibleHistory.length > 0 && (
-          <input
-            type="search"
-            className="folio-search"
-            ref={journalInput}
-            placeholder="搜索课件、练习模式或状态"
-            aria-label="在已加载的记录中查找课件"
-            value={journalSearch}
-            onChange={(e) => setJournalSearch(e.target.value)}
-          />
+          <div className="studio-flow-record-tools">
+            <ChoiceBar
+              label="按练习进度查看"
+              value={recordScope}
+              onChange={setRecordScope}
+              options={[
+                { value: "all", label: "全部", count: searchedHistory.length },
+                {
+                  value: "unfinished",
+                  label: "待继续",
+                  count: searchedHistory.filter(
+                    (e) => recordGroup(e) === "unfinished",
+                  ).length,
+                },
+                {
+                  value: "feedback",
+                  label: "已批改",
+                  count: searchedHistory.filter(
+                    (e) => recordGroup(e) === "feedback",
+                  ).length,
+                },
+                {
+                  value: "check",
+                  label: "需核对",
+                  count: searchedHistory.filter(
+                    (e) => recordGroup(e) === "check",
+                  ).length,
+                },
+              ]}
+            />
+            <input
+              type="search"
+              className="folio-search"
+              ref={journalInput}
+              placeholder="搜索课件、练习模式或状态"
+              aria-label="在已加载的记录中查找课件"
+              value={journalSearch}
+              onChange={(e) => setJournalSearch(e.target.value)}
+            />
+          </div>
         )}
         {visibleHistory.length > 0 && !foundHistory.length && (
           <div className="learning-history-empty">
@@ -2133,18 +2204,23 @@ function BoundPrivateLearningPanel({
               type="button"
               variant="outline"
               onClick={() => {
+                setRecordScope("all");
                 setJournalSearch("");
                 journalInput.current?.focus();
               }}
             >
-              清空搜索
+              {recordScope === "all" ? "清空搜索" : "清除筛选与搜索"}
             </Button>
           </div>
         )}
         {visibleHistory.length > 0 && (
           <ul>
             {foundHistory.map((entry) => (
-              <li key={entry.sessionId} className="learning-history-card">
+              <li
+                key={entry.sessionId}
+                className="learning-history-card studio-flow-record"
+                data-group={recordGroup(entry)}
+              >
                 <div className="learning-history-card-heading">
                   <h5
                     tabIndex={
@@ -2192,6 +2268,14 @@ function BoundPrivateLearningPanel({
                 )}
                 {entry.summary?.sourceAvailable && entry.summary.readOnly && (
                   <p>资料资格已变化，此练习只读。</p>
+                )}
+                {entry.summary && entry.summary.totalQuestions > 0 && (
+                  <progress
+                    className="studio-flow-progress"
+                    aria-label="已作答题数"
+                    value={entry.summary.answeredQuestions}
+                    max={entry.summary.totalQuestions}
+                  />
                 )}
                 <div className="history-row-actions">
                   <button

@@ -25,10 +25,14 @@ test("queue groups and completed-task lists open by default", () => {
   assert.match(tasks, /className="task-completed" open/);
 });
 
-test("processing summary lists current upload separately and matches remaining groups", () => {
+test("queue status filters count all matching courses and filenames, including the current upload", () => {
   const queue = source("../app/intake/ProcessingQueue.tsx");
-  assert.match(queue, /queueSummaryCounts\(remaining\)/);
-  assert.match(queue, /\["本次上传", page \? currentCount : "—"\]/);
+  assert.match(queue, /queueSummaryCounts\(scopedItems\)/);
+  assert.match(queue, /items: visible.filter\(isCurrent\)/);
+  assert.match(
+    queue,
+    /items.some\(isCurrent\) &&\s*!visible.some\(isCurrent\)/,
+  );
   assert.match(queue, /processing-summary/);
 });
 
