@@ -1,3 +1,4 @@
+import { browserCmaps } from "./pdf-cmaps.mjs";
 // Existing review/confirm/cancel routes, actual React and D1; synthetic seeding.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -202,6 +203,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
       loader: "tsx",
     },
     outfile: temp + "/harness.js",
+    plugins: [browserCmaps],
     bundle: true,
     platform: "browser",
     format: "iife",
@@ -241,11 +243,9 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   assert.match(await draftRow.textContent(), /等待核对并确认归档/);
   await draftRow.getByRole("button", { name: "继续核对并归档" }).click();
   let dialog = page.getByRole("dialog");
-  await dialog
-    .getByRole("button", { name: "确认保存资料与所选待办" })
-    .waitFor();
+  await dialog.getByRole("button", { name: "只保存资料" }).waitFor();
   const primaryStyle = await dialog
-    .getByRole("button", { name: "确认保存资料与所选待办" })
+    .getByRole("button", { name: "只保存资料" })
     .evaluate((element) => {
       const style = getComputedStyle(element),
         rect = element.getBoundingClientRect();
@@ -294,7 +294,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   await dialog
     .getByRole("combobox", { name: "课程", exact: true })
     .selectOption(f.course.courseId);
-  await dialog.getByRole("button", { name: "确认保存资料与所选待办" }).click();
+  await dialog.getByRole("button", { name: "只保存资料" }).click();
   await dialog.getByRole("button", { name: "确认上次保存结果" }).waitFor();
   await page.waitForFunction(() => window.protected === true);
   await dialog.getByRole("button", { name: "关闭核对" }).click();
@@ -321,9 +321,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   );
   await automatic.getByRole("button", { name: "查看结果" }).click();
   dialog = page.getByRole("dialog");
-  await dialog
-    .getByRole("button", { name: "确认保存资料与所选待办" })
-    .waitFor();
+  await dialog.getByRole("button", { name: "只保存资料" }).waitFor();
   assert.equal(
     await dialog.getByRole("button", { name: "结束等待，保留原件" }).count(),
     0,
@@ -360,7 +358,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   await dialog
     .getByRole("combobox", { name: "课程", exact: true })
     .selectOption(f.course.courseId);
-  await dialog.getByRole("button", { name: "确认保存资料与所选待办" }).click();
+  await dialog.getByRole("button", { name: "只保存资料" }).click();
   await automatic.getByRole("button", { name: "查看归档资料" }).waitFor();
   const retained = await f.read(f.automaticDraft.intakeId);
   assert.deepEqual(retained.draft.value.warnings, originalWarnings);
@@ -413,7 +411,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   );
   assert.equal(
     await archivedDialog
-      .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
+      .getByRole("button", { name: "只保存资料", exact: true })
       .count(),
     0,
   );
@@ -458,9 +456,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
     0,
   );
   assert.equal(
-    await dialog
-      .getByRole("button", { name: "确认保存资料与所选待办" })
-      .isDisabled(),
+    await dialog.getByRole("button", { name: "只保存资料" }).isDisabled(),
     true,
   );
   await dialog.getByRole("button", { name: "核对上次识别结果" }).click();
@@ -783,9 +779,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
   assert.equal((await f.status(continuingId)).state, "staged");
   assert.equal(f.counters.models, beforeContinue.models);
   assert.equal(
-    await dialog
-      .getByRole("button", { name: "确认保存资料与所选待办" })
-      .count(),
+    await dialog.getByRole("button", { name: "只保存资料" }).count(),
     0,
   );
   await dialog
@@ -827,7 +821,7 @@ test("mobile legacy/failed draft review and UNKNOWN result recovery never resend
     .getByRole("combobox", { name: "课程", exact: true })
     .selectOption(f.course.courseId);
   const saveButton = dialog.getByRole("button", {
-    name: "确认保存资料与所选待办",
+    name: "只保存资料",
   });
   await saveButton.scrollIntoViewIfNeeded();
   await saveButton.evaluate(() => {

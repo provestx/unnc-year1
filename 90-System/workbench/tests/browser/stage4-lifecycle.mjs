@@ -179,9 +179,10 @@ async function upload(page, title) {
   await page
     .getByRole("heading", { name: "核对整理草稿", exact: true })
     .waitFor({ timeout: 40000 });
+  await page.getByRole("checkbox", { name: "保存待办 1" }).check();
   await page.getByLabel("待办标题", { exact: true }).fill(title);
   await page
-    .getByRole("button", { name: "确认保存资料与所选待办", exact: true })
+    .getByRole("button", { name: "确认归档并添加 1 项待办", exact: true })
     .click();
   await page
     .getByRole("heading", { name: "入库已确认", exact: true })

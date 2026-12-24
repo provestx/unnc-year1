@@ -119,8 +119,8 @@
 .understanding-content textarea:focus-visible,
 .understanding-content select:focus-visible {
   outline: none;
-  border-color: var(--primary, #1e3a8a);
-  box-shadow: 0 0 0 3px var(--ring, rgba(30, 58, 138, 0.15));
+  border-color: var(--primary, #193d5b);
+  box-shadow: 0 0 0 3px rgba(25, 61, 91, 0.16);
 }
 .understanding-content select {
   cursor: pointer;
@@ -300,17 +300,16 @@
   border-radius: var(--atelier-radius, 16px);
 }
 .material-understanding :is(.understanding-read-state, .understanding-result) {
-  border-color: var(--ai-border, rgba(37, 99, 235, 0.22));
-  border-left: 3px solid
-    var(--ai-glow-start, var(--academic-interactive, #2563eb));
-  background: var(--ai-surface, var(--card));
+  border-color: var(--ai-border, #c8d8ec);
+  border-left: 3px solid var(--ai-glow-start, #193d5b);
+  background: var(--ai-surface, #edf3fa);
 }
 .material-understanding .understanding-progress {
   padding: 12px 16px;
   border-radius: 12px;
-  border: 1px solid var(--ai-border, rgba(37, 99, 235, 0.22));
-  background: var(--ai-surface, var(--academic-ice));
-  color: var(--academic-primary, #1e3a8a);
+  border: 1px solid var(--ai-border, #c8d8ec);
+  background: var(--ai-surface, #edf3fa);
+  color: var(--academic-primary, #193d5b);
 }
 .material-understanding .understanding-empty-next {
   background: var(--atelier-inset, var(--card));

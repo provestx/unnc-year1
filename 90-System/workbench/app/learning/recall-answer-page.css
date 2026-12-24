@@ -1,9 +1,9 @@
 .recall-answer-page {
-  width: min(100%, 820px);
+  width: min(100%, var(--studio-reading-w, 780px));
   min-width: 0;
   margin: 0 auto;
   padding: 8px 0 40px;
-  color: var(--foreground, #273138);
+  color: var(--academic-ink);
   overflow-wrap: anywhere;
 }
 
@@ -24,11 +24,12 @@
 }
 
 .recall-answer-page h2 {
-  margin: 16px 0 12px;
-  font-family: var(--font-study-sans, sans-serif);
-  font-size: 24px;
-  font-weight: 600;
-  line-height: 1.4;
+  margin: 16px 0 10px;
+  font-family: var(--font-study-serif);
+  font-size: var(--text-title);
+  font-weight: 700;
+  line-height: 1.38;
+  color: var(--academic-ink);
 }
 
 .recall-answer-page p {
@@ -222,20 +223,21 @@
   position: relative;
   display: block;
   min-width: 0;
-  padding: 22px 24px;
-  border: 1px solid var(--border, #e3e1d9);
-  border-radius: 12px;
-  background: var(--card, #fff);
+  padding: 20px 24px;
+  border: 1px solid var(--academic-border, #d9d6cc);
+  border-radius: 10px;
+  background: var(--card, #fdfdfb);
+  box-shadow: var(--shadow-paper);
 }
 
 .recall-question-prompt::before {
   position: absolute;
-  top: 22px;
+  top: 20px;
   left: -1px;
   width: 3px;
-  height: 26px;
+  height: 28px;
   border-radius: 2px;
-  background: var(--primary, #30529c);
+  background: var(--academic-primary, #193d5b);
   content: "";
 }
 
@@ -309,7 +311,7 @@
 .recall-question-save-state {
   display: block;
   margin-top: 10px;
-  color: #89652e;
+  color: var(--status-amber, #85571e);
   font-size: 12px;
   line-height: 1.7;
 }
@@ -398,9 +400,9 @@
 .recall-answer-page > [role="alert"],
 .recall-answer-page[data-unconfirmed] > [role="status"],
 .recall-answer-page[data-unconfirmed] .recall-answer-next > [role="status"] {
-  border-left: 3px solid #b38b49;
-  background: #faf5e9;
-  color: #795d2f;
+  border-left: 3px solid var(--status-amber, #85571e);
+  background: var(--status-amber-bg, #fbf4e9);
+  color: var(--status-amber, #85571e);
 }
 
 .recall-answer-page[data-read-only] > [role="status"] {
@@ -455,11 +457,12 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px 12px;
-  padding: 8px 12px;
-  background: var(--card, white);
-  border: 1px solid var(--border, #e3e1d9);
-  box-shadow: 0 -4px 16px #0001;
+  gap: 6px 12px;
+  padding: 10px 14px;
+  background: var(--card, #fdfdfb);
+  border: 1px solid var(--academic-border, #d9d6cc);
+  border-radius: 10px 10px 0 0;
+  box-shadow: 0 -4px 16px rgba(21, 47, 71, 0.08);
 }
 .recall-floating-actions span {
   font-size: 13px;

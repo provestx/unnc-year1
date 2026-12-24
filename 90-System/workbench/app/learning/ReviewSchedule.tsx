@@ -23,6 +23,7 @@ import { ActionPendingLabel } from "../../components/action-control";
 import { actionPendingProps } from "../../lib/action-feedback";
 import { boundedLearningJson } from "../../lib/learning/response-capacity";
 import "./review-surface.css";
+import "../plan.css";
 
 const itemSchema = z.discriminatedUnion("state", [
   z.object({
@@ -189,6 +190,8 @@ export function ReviewSchedule({
   return (
     <section
       className="review-schedule"
+      id={"plan-" + answer.answerId}
+      tabIndex={-1}
       aria-label="复习安排"
       aria-busy={state === "loading" || arrangingThis || undefined}
     >
@@ -319,6 +322,7 @@ export function ReviewSchedule({
           )}
           {!result.scheduled && (
             <>
+              <p>选择日期并安排后，任务中心会新增一项复习待办。也可以跳过。</p>
               <button
                 type="button"
                 disabled={
@@ -345,7 +349,7 @@ export function ReviewSchedule({
                   按建议安排复习
                 </ActionPendingLabel>
               </button>
-              <details open>
+              <details>
                 <DisclosureSummary>选择其他日期</DisclosureSummary>
                 <label>
                   复习日期
@@ -416,15 +420,155 @@ export function ReviewSchedule({
         <p>作答已保存，反馈完成后更新复习建议。</p>
       ) : result?.state === "unavailable" ? (
         <p>资料当前不可用，暂无法安排复习。</p>
-      ) : answer.grade?.verdict === "correct" ? (
-        <p>本题已答对，暂无需额外安排复习。</p>
       ) : (
-        <p>当前没有可确认的复习日期，记录可能尚不完整。</p>
+        <p>这次作答暂无可确认的排期。可在任务中心查看已完成和已归档的安排。</p>
       )}
       {onTasks && (
         <button type="button" onClick={onTasks}>
           <ControlIcon icon={ListTodo} />
           查看任务中心
+        </button>
+      )}
+    </section>
+  );
+}
+
+export function ReviewOverview({
+  sessionId,
+  csrfToken,
+  rows,
+  tasks,
+  revision,
+  onOpen,
+  onTasks,
+}: {
+  sessionId: string;
+  csrfToken: string;
+  rows: { answer: Answer | undefined; failed: boolean; index: number }[];
+  tasks?: Task[];
+  revision: string;
+  onOpen: (index: number, answerId: string) => void;
+  onTasks?: () => void;
+}) {
+  const [retry, setRetry] = useState(0);
+  const [snapshot, setSnapshot] = useState<{
+    revision: string;
+    results: ReviewResult[] | null;
+  }>();
+  useEffect(() => {
+    let active = true;
+    void readResults(sessionId, csrfToken).then(
+      (results) => {
+        if (active) setSnapshot({ revision, results });
+      },
+      () => {
+        if (active) setSnapshot({ revision, results: null });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [sessionId, csrfToken, revision, retry]);
+  const results =
+    snapshot?.revision === revision ? snapshot.results : undefined;
+  const items = rows.flatMap(({ answer, failed, index }) => {
+    if (!answer) return [];
+    const result = results?.find((row) => row.answerId === answer.answerId);
+    const linked = tasks?.find(
+      (t) =>
+        t.reviewLink?.sessionId === sessionId &&
+        t.reviewLink.answerId === answer.answerId &&
+        t.reviewLink.questionId === answer.questionId,
+    );
+    const performance = failed
+      ? "反馈待核对"
+      : answer.kind === "dont_know"
+        ? "不会"
+        : answer.grade?.verdict === "correct"
+          ? "答对"
+          : answer.grade?.verdict === "partial"
+            ? "有遗漏"
+            : answer.grade?.verdict === "incorrect"
+              ? "未答对"
+              : "待反馈";
+    const plan = failed
+      ? "暂不根据本次反馈安排"
+      : results === undefined
+        ? "读取中…"
+        : !results
+          ? "暂时无法核对"
+          : result?.state === "ready"
+            ? result.legacyStatus === "uncertain" ||
+              result.legacyStatus === "previous"
+              ? "请核对早期安排"
+              : result.scheduled
+                ? result.scheduledDate
+                  ? "已排期 · " + result.scheduledDate
+                  : "已关联待办 · 日期待核对"
+                : "建议 · " + result.date
+            : linked?.archived
+              ? "已归档"
+              : linked?.completed
+                ? "已完成"
+                : result?.state === "pending"
+                  ? "等待反馈"
+                  : result?.state === "unavailable"
+                    ? "资料不可用"
+                    : "暂无可核实的排期";
+    return [
+      <button
+        type="button"
+        key={answer.answerId}
+        onClick={() => onOpen(index, answer.answerId)}
+      >
+        <strong>
+          第 {index + 1} 题 · {performance}
+        </strong>
+        <span>{plan}</span>
+        {!failed && result?.state === "ready" && (
+          <small>
+            {result.reason}
+            {result.deferReason === "capacity"
+              ? " · 当天已满，建议顺延"
+              : result.deferReason === "overdue"
+                ? " · 已逾期，原日期不变"
+                : ""}
+          </small>
+        )}
+      </button>,
+    ];
+  });
+  if (!items.length) return null;
+  return (
+    <section className="plan-receipt" aria-label="本次复习结果">
+      <h3>接下来何时复习？</h3>
+      <p>建议不会新增待办。点题目查看依据、安排日期或调整已有任务。</p>
+      {results === null && (
+        <button
+          type="button"
+          onClick={() => {
+            setSnapshot(undefined);
+            setRetry((v) => v + 1);
+          }}
+        >
+          重新核对安排
+        </button>
+      )}
+      <div className="plan-rows">{items}</div>
+      <details>
+        <summary>日期怎么算？</summary>
+        <p>
+          不会、答错、有遗漏或用提示后答对，下一次建议间隔为 1
+          天。不同练习日连续独立答对，依次间隔 3、7、14、30 天，之后保持 30
+          天。同一天重复答对不升级。
+        </p>
+        <p>
+          系统会根据当天复习容量顺延建议。已排期的任务以保存日期为准，逾期提醒不会改动原日期。待确认的反馈不更新间隔。
+        </p>
+      </details>
+      {onTasks && (
+        <button type="button" onClick={onTasks}>
+          查看复习待办与完成记录
         </button>
       )}
     </section>

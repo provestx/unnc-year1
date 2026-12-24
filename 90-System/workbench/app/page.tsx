@@ -1,4 +1,10 @@
 "use client";
+import "../components/studio/workspace.css";
+import {
+  WorkspaceHeader,
+  ChoiceBar,
+  StudyPanel,
+} from "../components/studio/workspace";
 import { SessionModelProvider } from "../components/model-provider-name";
 import { lazyView } from "../components/lazy-view";
 import { DisclosureSummary } from "../components/disclosure-summary";
@@ -1883,6 +1889,23 @@ function WorkbenchContent() {
       window.removeEventListener("workbench-result-removed", clear);
     };
   }, []);
+  // WebKit may still run the deferred first read between beforeunload and
+  // pagehide. A cancelled navigation must leave the normal read available.
+  const workspaceDeparture = useRef<BeforeUnloadEvent | null>(null);
+  useLayoutEffect(() => {
+    const leaving = (event: BeforeUnloadEvent) => {
+      workspaceDeparture.current = event;
+    };
+    const resume = () => {
+      workspaceDeparture.current = null;
+    };
+    window.addEventListener("beforeunload", leaving);
+    window.addEventListener("pageshow", resume);
+    return () => {
+      window.removeEventListener("beforeunload", leaving);
+      window.removeEventListener("pageshow", resume);
+    };
+  }, []);
   // Let the authenticated task shell paint before starting the full catalog.
   // Other routes need the full workspace immediately; the fallback also covers
   // older accounts for which a task-only read is unavailable.
@@ -1900,6 +1923,8 @@ function WorkbenchContent() {
     let firstFrame = 0,
       secondFrame = 0;
     const start = () => {
+      const departure = workspaceDeparture.current;
+      if (departure && !departure.defaultPrevented) return;
       if (!initialWorkspaceStarted.current) void refresh(false);
     };
     const fallback = window.setTimeout(start, 2000);
@@ -2958,153 +2983,166 @@ function WorkbenchContent() {
                     onUnderstandingMemoryProtection
                   }
                 >
-                  <div className="folio-mast">
-                    <div
-                      className={`page-heading${view === "today" ? " today-heading" : ""}`}
-                      hidden={
-                        (view === "tasks" && Boolean(location.troute)) ||
-                        view === "report" ||
-                        (view === "courses" && Boolean(location.course)) ||
-                        (view === "monitor" &&
-                          (Boolean(location.course) ||
-                            Boolean(location.mid))) ||
-                        view === "admin"
-                      }
-                    >
-                      <div>
-                        <div
-                          className="eyebrow"
-                          hidden={view === "monitor" || view === "courses"}
-                        >
-                          {headingContext}
-                          {data.importedAt && (
-                            <>
-                              {headingContext && " · "}
-                              <span
-                                className={
-                                  Date.parse(data.readAt) -
-                                    Date.parse(data.importedAt) >
-                                  STALE_AFTER_MS
-                                    ? "stale-tag"
-                                    : undefined
-                                }
-                              >
-                                资料更新于 {time(data.importedAt)}
-                              </span>
-                            </>
-                          )}
-                        </div>
-                        {view === "today" ? (
-                          <TodayGreetingTitle
-                            identity={
-                              accountSession?.account ?? account ?? null
-                            }
-                          />
-                        ) : view === "practice" ? (
-                          <h1>
-                            {
-                              resolvePracticeTheme({
-                                mode: practiceMode,
-                                pentry: location.pentry,
-                                reviewStartBasis:
-                                  nativeLearningTarget?.scope === stage2ScopeKey
-                                    ? nativeLearningTarget.reviewBasis
-                                    : undefined,
-                              }).title
-                            }
-                          </h1>
-                        ) : (
-                          <h1>
-                            {view === "sync" && isAccountPreview
-                              ? settingsLabel
-                              : [...nav, ...secondaryPages, adminPage].find(
-                                  (n) => n.id === view,
-                                )?.label}
-                          </h1>
+                  <WorkspaceHeader
+                    today={view === "today"}
+                    hidden={
+                      (view === "tasks" && Boolean(location.troute)) ||
+                      view === "report" ||
+                      (view === "courses" && Boolean(location.course)) ||
+                      (view === "monitor" &&
+                        (Boolean(location.course) || Boolean(location.mid))) ||
+                      view === "admin"
+                    }
+                    context={
+                      <div
+                        className="eyebrow"
+                        hidden={view === "monitor" || view === "courses"}
+                      >
+                        {headingContext}
+                        {data.importedAt && (
+                          <>
+                            {headingContext && " · "}
+                            <span
+                              className={
+                                Date.parse(data.readAt) -
+                                  Date.parse(data.importedAt) >
+                                STALE_AFTER_MS
+                                  ? "stale-tag"
+                                  : undefined
+                              }
+                            >
+                              资料更新于 {time(data.importedAt)}
+                            </span>
+                          </>
                         )}
                       </div>
-                      {view === "practice" && (
-                        <Button variant="outline" onClick={() => openHistory()}>
-                          <ControlIcon icon={History} />
-                          练习记录
-                        </Button>
-                      )}
-                      {view === "today" && (
-                        <div className="home-upload-actions">
-                          <span
-                            className="calendar-check-indicator"
-                            role="status"
-                            title={
-                              calendarChecking
-                                ? "正在核对上次读取的日历与复习安排"
-                                : undefined
-                            }
-                            aria-label={
-                              calendarChecking
-                                ? "正在核对上次读取的日历与复习安排"
-                                : undefined
-                            }
-                          >
-                            {calendarChecking && (
-                              <svg
-                                viewBox="0 0 32 32"
-                                aria-hidden="true"
-                                focusable="false"
-                              >
-                                <rect
-                                  className="calendar-check-shape"
-                                  x="3"
-                                  y="3"
-                                  width="10"
-                                  height="10"
-                                  rx="2"
-                                />
-                                <circle
-                                  className="calendar-check-shape"
-                                  cx="23"
-                                  cy="8"
-                                  r="5"
-                                />
-                                <path
-                                  className="calendar-check-shape"
-                                  d="M8 18 14 28H2Z"
-                                />
-                                <rect
-                                  className="calendar-check-shape"
-                                  x="18"
-                                  y="18"
-                                  width="10"
-                                  height="10"
-                                  rx="1"
-                                  transform="rotate(45 23 23)"
-                                />
-                              </svg>
-                            )}
-                          </span>
+                    }
+                    title={
+                      view === "today" ? (
+                        <TodayGreetingTitle
+                          identity={accountSession?.account ?? account ?? null}
+                        />
+                      ) : view === "practice" ? (
+                        <h1>
+                          {
+                            resolvePracticeTheme({
+                              mode: practiceMode,
+                              pentry: location.pentry,
+                              reviewStartBasis:
+                                nativeLearningTarget?.scope === stage2ScopeKey
+                                  ? nativeLearningTarget.reviewBasis
+                                  : undefined,
+                            }).title
+                          }
+                        </h1>
+                      ) : (
+                        <h1>
+                          {view === "sync" && isAccountPreview
+                            ? settingsLabel
+                            : [...nav, ...secondaryPages, adminPage].find(
+                                (n) => n.id === view,
+                              )?.label}
+                        </h1>
+                      )
+                    }
+                    actions={
+                      <>
+                        {" "}
+                        {view === "practice" && (
                           <Button
-                            className="home-upload-button"
-                            aria-haspopup="dialog"
-                            aria-label="上传资料"
-                            title="上传资料"
-                            onClick={() =>
-                              setUploadChooserScope(uploadScopeKey)
-                            }
+                            variant="outline"
+                            onClick={() => openHistory()}
                           >
-                            <Upload aria-hidden="true" /> 上传
+                            <ControlIcon icon={History} />
+                            练习记录
                           </Button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
+                        )}
+                        {view === "today" && (
+                          <div className="home-upload-actions">
+                            <span
+                              className="calendar-check-indicator"
+                              role="status"
+                              title={
+                                calendarChecking
+                                  ? "正在核对上次读取的日历与复习安排"
+                                  : undefined
+                              }
+                              aria-label={
+                                calendarChecking
+                                  ? "正在核对上次读取的日历与复习安排"
+                                  : undefined
+                              }
+                            >
+                              {calendarChecking && (
+                                <svg
+                                  viewBox="0 0 32 32"
+                                  aria-hidden="true"
+                                  focusable="false"
+                                >
+                                  <rect
+                                    className="calendar-check-shape"
+                                    x="3"
+                                    y="3"
+                                    width="10"
+                                    height="10"
+                                    rx="2"
+                                  />
+                                  <circle
+                                    className="calendar-check-shape"
+                                    cx="23"
+                                    cy="8"
+                                    r="5"
+                                  />
+                                  <path
+                                    className="calendar-check-shape"
+                                    d="M8 18 14 28H2Z"
+                                  />
+                                  <rect
+                                    className="calendar-check-shape"
+                                    x="18"
+                                    y="18"
+                                    width="10"
+                                    height="10"
+                                    rx="1"
+                                    transform="rotate(45 23 23)"
+                                  />
+                                </svg>
+                              )}
+                            </span>
+                            <Button
+                              className="home-upload-button"
+                              aria-haspopup="dialog"
+                              aria-label="上传资料"
+                              title="上传资料"
+                              onClick={() =>
+                                setUploadChooserScope(uploadScopeKey)
+                              }
+                            >
+                              <Upload aria-hidden="true" /> 上传
+                            </Button>
+                          </div>
+                        )}
+                      </>
+                    }
+                  />
                   <FocusClock
                     key={uploadScopeKey}
                     active={view === "study"}
                     onOpen={() => navigate({ view: "study" })}
                   />
                   {view === "study" && (
-                    <section className="study-room" aria-label="自习书签">
-                      <div>
-                        <h2>自习书签</h2>
+                    <section
+                      className="study-room studio-flow-room"
+                      aria-label="自习书签"
+                    >
+                      <StudyPanel
+                        title="自习书签"
+                        actions={
+                          <Button variant="ghost" onClick={() => openHistory()}>
+                            回看练习记录 <History size={17} />
+                          </Button>
+                        }
+                      >
                         {stage2 && accountSession?.csrfToken && learningOpen ? (
                           <ContinueLearning
                             principal={stage2.principal}
@@ -3119,31 +3157,38 @@ function WorkbenchContent() {
                             查看课程资料
                           </Button>
                         )}
-                      </div>
-                      <aside>
-                        <h2>翻开讲义</h2>
-                        {prepareReview && (
-                          <button type="button" onClick={prepareReview}>
-                            给明天留一道题 <PenLine size={17} />
+                      </StudyPanel>
+                      <StudyPanel
+                        title="安排下一步"
+                        className="studio-flow-room-actions"
+                      >
+                        <div>
+                          {prepareReview && (
+                            <button type="button" onClick={prepareReview}>
+                              给明天留一道题 <PenLine size={17} />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => navigateRoot("courses")}
+                          >
+                            课程与资料 <BookOpen size={17} />
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => navigateRoot("courses")}
-                        >
-                          课程与资料 <BookOpen size={17} />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={isAccountPreview && !learningOpen}
-                          onClick={() => navigateRoot("practice", "recall")}
-                        >
-                          选择练习课件 <Lightbulb size={17} />
-                        </button>
-                        <button type="button" onClick={() => openHistory()}>
-                          回看练习记录 <History size={17} />
-                        </button>
-                      </aside>
+                          <button
+                            type="button"
+                            disabled={isAccountPreview && !learningOpen}
+                            onClick={() => navigateRoot("practice", "recall")}
+                          >
+                            选择练习课件 <Lightbulb size={17} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => navigateRoot("tasks")}
+                          >
+                            查看任务中心 <Layers size={17} />
+                          </button>
+                        </div>
+                      </StudyPanel>
                     </section>
                   )}
                   {view === "today" && (
@@ -3494,7 +3539,8 @@ function WorkbenchContent() {
                         workspaceReadFailed ? null : (
                           <ContentLoading
                             label="正在读取课程与资料…"
-                            rows={3}
+                            layout="cards"
+                            rows={4}
                           />
                         )
                       ) : (
@@ -3825,36 +3871,32 @@ function WorkbenchContent() {
                     stage2 &&
                     accountSession?.csrfToken && (
                       <div>
-                        <div
-                          className="understanding-actions workbench-record-modes"
-                          role="group"
-                          aria-label="学习记录类型"
-                        >
-                          <Button
-                            variant={
-                              location.hmode !== "understanding"
-                                ? "secondary"
-                                : "ghost"
-                            }
-                            aria-pressed={location.hmode !== "understanding"}
-                            onClick={() => openHistory()}
-                          >
-                            <ControlIcon icon={History} />
-                            回忆与追问记录
-                          </Button>
-                          <Button
-                            variant={
-                              location.hmode === "understanding"
-                                ? "secondary"
-                                : "ghost"
-                            }
-                            aria-pressed={location.hmode === "understanding"}
-                            onClick={() => openUnderstandingRecord()}
-                          >
-                            <ControlIcon icon={Brain} />
-                            理解记录
-                          </Button>
-                        </div>
+                        <ChoiceBar
+                          className="workbench-record-modes"
+                          label="学习记录类型"
+                          value={
+                            location.hmode === "understanding"
+                              ? "understanding"
+                              : "practice"
+                          }
+                          options={[
+                            {
+                              value: "practice",
+                              label: "回忆与追问记录",
+                              icon: History,
+                            },
+                            {
+                              value: "understanding",
+                              label: "理解记录",
+                              icon: Brain,
+                            },
+                          ]}
+                          onChange={(mode) =>
+                            mode === "understanding"
+                              ? openUnderstandingRecord()
+                              : openHistory()
+                          }
+                        />
                         {location.hmode === "understanding" ? (
                           <UnderstandingRecords
                             principal={stage2.principal}

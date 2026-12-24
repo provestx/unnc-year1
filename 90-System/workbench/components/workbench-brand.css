@@ -31,11 +31,12 @@
   width: 28px;
   height: 28px;
   border-radius: 7px;
-  background: var(--academic-primary, #254e7e);
+  background: var(--academic-primary, #193d5b);
   color: #fdfdfb;
   font: 700 14px Georgia, serif;
+  box-shadow: inset 0 0 0 1px rgba(253, 253, 251, 0.14);
 }
 .workbench-mobile-title .workbench-monogram {
-  margin-inline-end: 10px;
+  margin-inline-end: 9px;
   vertical-align: middle;
 }

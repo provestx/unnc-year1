@@ -3,11 +3,13 @@
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ChangeEvent,
   type CompositionEvent,
   type FocusEvent,
+  type KeyboardEvent,
 } from "react";
 
 export function useDebouncedSearch(
@@ -22,8 +24,10 @@ export function useDebouncedSearch(
   const onCommitRef = useRef(onCommit);
   const delayRef = useRef(delay);
   const compositionFlush = useRef<number>(0);
-  onCommitRef.current = onCommit;
-  delayRef.current = delay;
+  useLayoutEffect(() => {
+    onCommitRef.current = onCommit;
+    delayRef.current = delay;
+  }, [onCommit, delay]);
 
   const flush = useCallback((next: string) => {
     if (next === lastSent.current) return;
@@ -57,6 +61,21 @@ export function useDebouncedSearch(
     value: local,
     onChange: (event: ChangeEvent<HTMLInputElement>) => {
       setLocal(event.target.value);
+    },
+    onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => {
+      if (
+        composing.current ||
+        event.nativeEvent.isComposing ||
+        event.nativeEvent.keyCode === 229
+      )
+        return;
+      if (event.key === "Enter" || (event.key === "Escape" && local)) {
+        event.preventDefault();
+        window.clearTimeout(compositionFlush.current);
+        const next = event.key === "Escape" ? "" : event.currentTarget.value;
+        setLocal(next);
+        flush(next);
+      }
     },
     onCompositionStart: () => {
       composing.current = true;

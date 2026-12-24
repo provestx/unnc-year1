@@ -76,6 +76,12 @@ try {
     name: "第 2 题作答",
     exact: true,
   });
+  const searchNav = page.locator(".recall-question-links");
+  await second.focus();
+  await searchNav
+    .locator('[aria-current="step"]')
+    .filter({ hasText: "2" })
+    .waitFor();
   const before = await second.evaluate((el) => el.clientHeight);
   const draft = "Synthetic draft with a formula $x^2$.\n".repeat(12);
   await second.fill(draft);

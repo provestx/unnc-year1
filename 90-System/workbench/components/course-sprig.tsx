@@ -25,17 +25,24 @@ const specimens = [
     "M28 66Q33 54 32 42M32 42Q10 45 3 28Q22 28 32 42M32 42Q52 46 61 28Q43 28 32 42M32 42Q12 30 13 15Q27 19 32 42M32 42Q50 31 51 15Q39 18 32 42M24 23Q25 13 32 5Q39 14 40 23M16 53Q32 48 54 53M6 58H22M38 59H51",
     "M32 10V40M17 20L30 38M47 20L34 38M10 31L26 40M54 31L38 40",
   ],
+  // Olive / Laurel sprig
+  [
+    "M14 66Q31 46 47 8M25 51Q13 44 10 31Q23 34 25 51M28 47Q42 46 53 34Q41 34 28 47M34 36Q21 29 20 16Q32 20 34 36M37 32Q50 30 57 18Q46 19 37 32M43 18Q36 11 45 4Q51 11 43 18",
+    "M14 36L24 49M48 37L30 46M24 21L33 34M52 21L38 31",
+  ],
 ];
 
 export function courseTone(id: string) {
-  let hash = 0;
-  for (let i = 0; i < id.length; i++)
-    hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
+  let hash = 2166136261;
+  for (let i = 0; i < id.length; i++) {
+    hash ^= id.charCodeAt(i);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
   return hash % specimens.length;
 }
 
 export function CourseSprig({ tone }: { tone: number }) {
-  const [outline, veins] = specimens[tone];
+  const [outline, veins] = specimens[((tone % specimens.length) + specimens.length) % specimens.length];
   return (
     <svg
       className="course-sprig"

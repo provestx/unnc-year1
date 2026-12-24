@@ -1,4 +1,5 @@
 "use client";
+import { StudioLedger } from "@/components/ui/studio";
 import { DisclosureSummary } from "../../components/disclosure-summary";
 
 import {
@@ -327,9 +328,7 @@ function BoundMaterialBatchList(props: Props) {
             disabled={locked || props.disabled || !selection.selected.length}
             onClick={() => void run()}
           >
-            <ControlIcon
-              icon={action === "withdraw" ? Trash2 : RotateCcw}
-            />
+            <ControlIcon icon={action === "withdraw" ? Trash2 : RotateCcw} />
             {action === "withdraw" ? "批量删除（移入回收站）" : "批量恢复"}
           </button>
           {action === "restore" && (
@@ -372,7 +371,7 @@ function BoundMaterialBatchList(props: Props) {
           </ul>
         )}
       </div>
-      <ul className={props.className}>
+      <StudioLedger className={props.className}>
         {rows.map((row) => (
           <li key={row.materialVersionId} className="material-batch-row">
             {(managing || locked) && (
@@ -388,7 +387,7 @@ function BoundMaterialBatchList(props: Props) {
             </div>
           </li>
         ))}
-      </ul>
+      </StudioLedger>
     </>
   );
 }

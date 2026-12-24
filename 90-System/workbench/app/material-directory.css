@@ -99,14 +99,17 @@
   max-width: 440px;
   min-height: 44px;
   padding: 0 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--card);
-  color: var(--muted-foreground);
+  border: 1px solid var(--academic-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--academic-surface);
+  color: var(--academic-muted);
+  transition:
+    border-color var(--duration-hover) ease,
+    box-shadow var(--duration-hover) ease;
 }
 .material-directory-search:focus-within {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
+  border-color: var(--academic-primary);
+  box-shadow: 0 0 0 3px var(--academic-ring-soft);
 }
 .material-directory-search input {
   width: 100%;
@@ -145,17 +148,19 @@
 }
 .material-file-symbol {
   display: inline-flex;
-  flex: 0 0 38px;
+  flex: 0 0 40px;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 1px;
-  min-height: 48px;
-  border-radius: 5px;
-  background: var(--accent);
-  color: var(--primary);
-  font-size: var(--ui-text-min, 12px);
-  font-weight: 600;
+  min-height: 46px;
+  border: 1px solid var(--academic-ice-border);
+  border-radius: var(--radius-md);
+  background: var(--academic-ice);
+  color: var(--academic-primary);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
 }
 .material-file-description {
   flex: 1;
@@ -360,12 +365,22 @@
   > .material-direct-practice {
   flex: 0 0 auto;
   width: auto;
-  min-height: 44px;
-  padding: 10px 16px;
-  border-radius: var(--ui-control-radius, 8px);
-  background: var(--primary);
-  color: var(--primary-foreground);
+  min-height: 40px;
+  padding: 8px 16px;
+  border-radius: var(--radius-md, 8px);
+  background: var(--academic-primary);
+  color: #fdfdfb;
+  font-weight: 600;
   white-space: normal;
+  transition: background-color var(--duration-hover) ease;
+}
+.workspace
+  .stage2-workspace
+  #owned-material-library
+  .material-library-list
+  .material-directory-row-actions
+  > .material-direct-practice:hover:not(:disabled) {
+  background: var(--academic-primary-hover);
 }
 .material-batch-management {
   margin: 12px 0;

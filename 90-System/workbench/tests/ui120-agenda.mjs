@@ -77,15 +77,37 @@ try {
     await page.locator(".calendar-summary-overview").first().innerText(),
     /截止.*复习/,
   );
+  const days = page.locator(".calendar-days:visible .calendar-day");
+  assert.equal(await days.count(), 7);
+  await days.first().press("End");
+  assert.ok(await days.last().evaluate((el) => el === document.activeElement));
+  await page.keyboard.press("Home");
+  assert.ok(await days.first().evaluate((el) => el === document.activeElement));
+  await page.keyboard.press("Enter");
+  assert.equal(await days.first().getAttribute("aria-pressed"), "true");
+  assert.equal(
+    await page
+      .locator('.calendar-days:visible .calendar-day[tabindex="0"]')
+      .count(),
+    1,
+  );
   await page.goto(fixture.url + "/tasks");
   await button("新增任务").click();
-  await page.getByLabel("任务名称", { exact: true }).fill("带教材");
+  await page.getByLabel("任务名称", { exact: true }).fill("复习 · 带教材");
   await page
     .locator(".deadline-shortcuts")
     .getByText("今天", { exact: true })
     .click();
   await button("保存任务").click();
-  await page.getByText("带教材", { exact: true }).first().waitFor();
+  await page.getByText("复习 · 带教材", { exact: true }).first().waitFor();
+  await page.getByText("练习复习", { exact: true }).first().click();
+  assert.equal(
+    await page.getByText("复习 · 带教材", { exact: true }).count(),
+    0,
+  );
+  await page.getByText("普通待办", { exact: true }).first().click();
+  await page.getByText("复习 · 带教材", { exact: true }).first().waitFor();
+  await page.getByText("全部来源", { exact: true }).first().click();
   await button("看板").click();
   await page.locator(".task-jumps button:enabled").first().click();
   assert.equal(
@@ -104,6 +126,12 @@ try {
   );
   await page.locator(".task-filter-disclosure").click();
   await button("清除筛选").click();
+  assert.ok(
+    await page
+      .locator(".task-filter-disclosure")
+      .evaluate((el) => el === document.activeElement),
+    "task reset focus",
+  );
   await page.locator(".task-jumps button:enabled").waitFor();
   await button("日历").click();
   const day = page.locator(".task-day-summary select");
@@ -120,7 +148,7 @@ try {
   await day.selectOption(today);
   await page
     .locator(".task-agenda-day[data-selected=true]")
-    .getByText("带教材", { exact: true })
+    .getByText("复习 · 带教材", { exact: true })
     .waitFor();
   console.log("task save, board focus, no match, clear, calendar date count");
   await page.goto(fixture.url + "/sync");

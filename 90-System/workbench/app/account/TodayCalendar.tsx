@@ -637,6 +637,8 @@ export function TodayCalendar({
           key={day}
           type="button"
           className={`calendar-day${day === selected ? " is-selected" : ""}${day === today ? " is-today" : ""}${day.slice(0, 7) !== month.slice(0, 7) ? " is-outside" : ""}`}
+          tabIndex={day === selected ? 0 : -1}
+          aria-current={day === today ? "date" : undefined}
           aria-pressed={day === selected}
           aria-label={`${day}${day === today ? " 今天" : ""}${count ? `，${count} 项任务` : ""}${dayReviews.length ? `，${dayReviews.length} 项复习` : ""}${dayActivity ? `，已练 ${dayActivity.answered + dayActivity.guidedAnswered} 题` : ""}`}
           onKeyDown={(event) => {
@@ -653,14 +655,24 @@ export function TodayCalendar({
               ArrowUp: -7,
               ArrowDown: 7,
             };
+            if (event.nativeEvent.isComposing) return;
             const offset = offsets[event.key];
-            if (!offset) return;
+            if (!offset && event.key !== "Home" && event.key !== "End") return;
             const days = Array.from(
               event.currentTarget.parentElement!.querySelectorAll<HTMLButtonElement>(
                 ".calendar-day",
               ),
             );
-            const target = days[days.indexOf(event.currentTarget) + offset];
+            const position = days.indexOf(event.currentTarget);
+            const weekStart = position - (position % 7);
+            const target =
+              days[
+                event.key === "Home"
+                  ? weekStart
+                  : event.key === "End"
+                    ? weekStart + 6
+                    : position + offset
+              ];
             if (target) {
               event.preventDefault();
               target.focus();
@@ -862,8 +874,16 @@ export function TodayCalendar({
 
           <h3>{selected === today ? "今日明细" : selected}</h3>
           <p className="calendar-summary-overview" role="status">
-            截止 {dated.length} 项 · 复习 {reviewTasks.length} 项
-            {reviews.length > 0 && ` · 建议 ${reviews.length} 项`}
+            截止 {dated.length} 项 · 复习{" "}
+            {reviewTasks.length +
+              reviews.filter((item) => item.scheduled).length}{" "}
+            项
+            {reviews.some((item) => !item.scheduled) &&
+              ` · 建议 ${reviews.filter((item) => !item.scheduled).length} 项`}
+            {visibleItems.some(
+              ({ task, due }) => task.completed && due?.date === selected,
+            ) &&
+              ` · 已完成 ${visibleItems.filter(({ task, due }) => task.completed && due?.date === selected).length} 项`}
             {carried.length > 0 && ` · 逾期 ${carried.length} 项`}
           </p>
         </div>
@@ -1036,7 +1056,7 @@ export function TodayCalendar({
             <>
               <ReviewDeck
                 key={selected}
-                label="复习建议"
+                label="复习建议与安排"
                 items={reviews}
                 idFor={(item) => item.id}
                 preferred={preferredReview?.id}
@@ -1089,6 +1109,9 @@ export function TodayCalendar({
                               )?.title ?? "来源待确认"}
                             </span>
                             <span>
+                              {item.scheduled
+                                ? "已安排 · "
+                                : "建议，未添加待办 · "}
                               {item.reason}
                               {item.deferred
                                 ? ` · ${item.scheduledDate ? "原安排" : "原建议"} ${item.scheduledDate ?? item.originalDate}，${item.deferReason === "capacity" ? "因每日安排较多顺延" : "已结转"}`

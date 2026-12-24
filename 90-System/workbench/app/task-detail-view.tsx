@@ -1,4 +1,5 @@
 "use client";
+import { TaskOrigin } from "./task-origin";
 import { z } from "zod";
 import { ownedMaterialSchema } from "@/lib/materials/display";
 import {
@@ -507,6 +508,7 @@ export function TaskDetailView({
                 {task.completed ? "已完成" : "未完成"}
               </span>
             </header>
+            <TaskOrigin task={task} source={detail?.source} />
             {task.reviewLink ? (
               <>
                 <dl className="task-detail-properties review-task-properties">

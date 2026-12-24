@@ -15,7 +15,7 @@ export function ContentLoading({
 }: {
   label: string;
   rows?: number;
-  layout?: "records" | "table";
+  layout?: "records" | "table" | "cards" | "queue";
   onRetry?: () => void;
   slowAfterMs?: number;
 }) {
@@ -30,11 +30,16 @@ export function ContentLoading({
       <div aria-hidden="true" className="content-loading-rows">
         {Array.from({ length: rows }, (_, index) => (
           <div className="content-loading-row" key={index}>
-            <span className="content-loading-line content-loading-title" />
-            <span className="content-loading-line content-loading-meta" />
-            {layout === "records" && (
-              <span className="content-loading-line content-loading-action" />
+            {(layout === "queue" || layout === "cards") && (
+              <span className="content-loading-emblem" />
             )}
+            <div className="content-loading-body">
+              <span className="content-loading-line content-loading-title" />
+              <span className="content-loading-line content-loading-meta" />
+              {(layout === "records" || layout === "queue") && (
+                <span className="content-loading-line content-loading-action" />
+              )}
+            </div>
           </div>
         ))}
       </div>

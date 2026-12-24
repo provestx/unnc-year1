@@ -1,3 +1,4 @@
+import { pdfjsCmapsPlugin } from "../../build/pdfjs-cmaps-plugin.mjs";
 // Actual React/Chromium queue polling; loopback GET fixtures only, no AI/storage.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -96,6 +97,21 @@ test("loaded older active item survives polling, failed tail reads and final com
     grantRevision: "synthetic",
   };
   await build({
+    plugins: [
+      {
+        name: "pdfjs-cmaps",
+        setup(build) {
+          const plugin = pdfjsCmapsPlugin();
+          build.onResolve({ filter: /pdfjs-cmaps$/ }, () => ({
+            path: "pdfjs-cmaps",
+            namespace: "cmaps",
+          }));
+          build.onLoad({ filter: /.*/, namespace: "cmaps" }, () => ({
+            contents: plugin.load(plugin.resolveId("./pdfjs-cmaps")),
+          }));
+        },
+      },
+    ],
     stdin: {
       contents: `import {useState} from 'react';import {ViewReadCacheProvider} from '${app}/hooks/use-retained-state.tsx';import {createRoot} from 'react-dom/client';import {ProcessingQueue} from '${app}/app/intake/ProcessingQueue.tsx';const noop=()=>{};function App(){const[visible,setVisible]=useState(true),[scope,setScope]=useState('account-A');window.queueVisible=setVisible;window.queueScope=setScope;return <ViewReadCacheProvider scope={scope}>{visible&&<ProcessingQueue principal={${JSON.stringify(principal)}} csrfToken="synthetic" courses={[]} onCourses={noop} onPractice={noop} onArchived={noop} onProtectionChange={noop} onBeforeWithdraw={async()=>false} onMaterialChange={noop}/>}</ViewReadCacheProvider>}createRoot(document.getElementById('root')).render(<App/>);`,
       loader: "tsx",
@@ -124,16 +140,16 @@ test("loaded older active item survives polling, failed tail reads and final com
   await page.getByRole("heading", { name: "Older active.png" }).waitFor();
   assert.equal(await page.locator(".processing-item").count(), 21);
   failTail = true;
-  await page.clock.fastForward(5100);
-  await page.getByRole("alert").waitFor();
+  await page.clock.fastForward(6100);
+  await page.locator(".processing-error").waitFor();
   assert.equal(await page.locator(".processing-item").count(), 21);
   failTail = false;
   tailState = "processing";
-  await page.clock.fastForward(5100);
+  await page.clock.fastForward(6100);
   await page.locator('.processing-item[data-state="processing"]').waitFor();
   assert.equal(await page.locator(".processing-item").count(), 21);
   tailState = "archived";
-  await page.clock.fastForward(5100);
+  await page.clock.fastForward(6100);
   await page.waitForFunction(
     () =>
       document.querySelectorAll('.processing-item[data-state="archived"]')
@@ -157,26 +173,26 @@ test("loaded older active item survives polling, failed tail reads and final com
   failAll = true;
   hold = false;
   release();
-  await page.getByRole("alert").waitFor();
+  await page.locator(".processing-error").waitFor();
   assert.equal(await page.locator(".processing-item").count(), 21);
-  // A write invalidates read models but retains the chosen view filter.
+  // Fence superseded reads, retaining the confirmed window in the same identity.
   await page.evaluate(() =>
     window.dispatchEvent(new Event("workbench-private-write")),
   );
   await page.evaluate(() => window.queueVisible(false));
   await page.evaluate(() => window.queueVisible(true));
-  await page.getByRole("alert").waitFor();
-  assert.equal(await page.locator(".processing-item").count(), 0);
+  await page.locator(".processing-error").waitFor();
+  assert.equal(await page.locator(".processing-item").count(), 21);
   assert.equal(await page.getByLabel("查看状态").inputValue(), "archived");
-  assert.match(await page.locator(".processing-empty").innerText(), /读取失败/);
+  assert.match(await page.locator(".processing-error").innerText(), /读取失败/);
   // Neither the account's data nor its view choices cross identity boundaries.
   await page.evaluate(() => window.queueScope("account-B"));
-  await page.getByRole("alert").waitFor();
+  await page.locator(".processing-error").waitFor();
   assert.equal(await page.getByLabel("查看状态").inputValue(), "all");
   assert.equal(await page.locator(".processing-item").count(), 0);
   // Return to A after logout/remount also starts empty.
   await page.evaluate(() => window.queueScope("account-A"));
-  await page.getByRole("alert").waitFor();
+  await page.locator(".processing-error").waitFor();
   assert.equal(await page.locator(".processing-item").count(), 0);
   // An older read completing after a write cannot restore stale rows. A new
   // confirmed read in the same mount can warm the cache again.
@@ -184,28 +200,26 @@ test("loaded older active item survives polling, failed tail reads and final com
   hold = true;
   const beforeSlowRead = reads.length;
   await page.getByRole("button", { name: "刷新进度", exact: true }).click();
-  await page.waitForFunction(() =>
-    document
-      .querySelector(".processing-toolbar button")
-      ?.textContent?.includes("正在读取"),
-  );
+  await page
+    .locator('[data-first-practice="queue-refresh"]:disabled')
+    .waitFor();
   while (reads.length === beforeSlowRead)
     await new Promise((resolve) => setTimeout(resolve, 5));
   await page.evaluate(() =>
     window.dispatchEvent(new Event("workbench-private-write")),
   );
+  // The superseded result must be retried before the cache is warmed.
   hold = false;
   release();
-  await page.getByRole("button", { name: "刷新进度", exact: true }).waitFor();
-  assert.equal(await page.locator(".processing-item").count(), 0);
-  await page.getByRole("button", { name: "刷新进度", exact: true }).click();
+  await page.locator('[data-first-practice="queue-refresh"]:enabled').waitFor();
+  assert.ok(reads.length >= beforeSlowRead + 2);
   await page.waitForFunction(
     () => document.querySelectorAll(".processing-item").length === 20,
   );
   await page.evaluate(() => window.queueVisible(false));
   failAll = true;
   await page.evaluate(() => window.queueVisible(true));
-  await page.getByRole("alert").waitFor();
+  await page.locator(".processing-error").waitFor();
   assert.equal(await page.locator(".processing-item").count(), 20);
   assert.deepEqual(errors, []);
   assert.equal(

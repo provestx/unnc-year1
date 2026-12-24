@@ -1,1645 +1,46 @@
 /* ==========================================================================
-   UNNCStudy — Warm Study Atelier (温润书桌手帐风)
-   Philosophy: Hobonichi Techo × Kinfolk Academic Press × Things 3
-   - Warm cotton paper canvas (#FAF6F0) + Aged linen rail (#F2EBE0)
-   - Cream ivory tactile paper sheets (#FFFDF9) with warm paper hairlines
-   - Literary serif display headings for human warmth & editorial soul
-   - Bookmark Terracotta (#B85032) & Campus Forest (#245241) human accents
-   - Zero AI-template gradients, zero clinical hospital white, zero glass blur
+   Warm Study Atelier — Shared Surface, Form & Control Base (Layer 3)
+   Consolidated from legacy 2100-line stylesheet:
+   - Eliminates redundant card/border rules that academic-folio immediately stripped
+   - Provides clean, !important-free base semantics for inputs, disclosures,
+     AI surfaces, course document rows, and reduced-motion safety
    ========================================================================== */
 
-:root,
-.paper-workbench,
-[data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header) {
-  --atelier-paper: #f7f6f2;
-  --atelier-rail: #edf0f4;
-  --atelier-sheet: #fdfdfb;
-  --atelier-tint: #eff2f6;
-  --atelier-ink: #1a2230;
-  --atelier-ink-soft: #384457;
-  --atelier-muted: #5b687c;
-  --atelier-subtle: #536675;
-  --atelier-rule: #dde2ea;
-  --atelier-rule-strong: #c8d1de;
-  --atelier-terracotta: #254e7e;
-  --atelier-terracotta-hover: #1b3c63;
-  --atelier-terracotta-soft: #edf3fa;
-  --atelier-terracotta-border: #c8d8ec;
-  --atelier-forest: #2d5c57;
-  --atelier-forest-hover: #214642;
-  --atelier-forest-soft: #edf5f4;
-  --atelier-forest-border: #c9dfdc;
-  --atelier-ochre: #9c6b2f;
-  --atelier-ochre-soft: #fbf4e9;
-  --atelier-danger: #b83b32;
-  --atelier-danger-soft: #fdf2f1;
-  --atelier-shadow-paper:
-    0 1px 2px rgba(26, 34, 48, 0.04), 0 4px 12px -4px rgba(26, 34, 48, 0.05);
-  --atelier-shadow-lift:
-    0 2px 4px rgba(26, 34, 48, 0.06), 0 10px 24px -8px rgba(26, 34, 48, 0.11);
-  --atelier-radius-xs: 6px;
-  --atelier-radius-sm: 8px;
-  --atelier-radius-md: 12px;
-  --atelier-radius-lg: 16px;
-  --font-editorial-serif:
-    "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", "Georgia",
-    "Times New Roman", serif;
-  --font-atelier-sans:
-    ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
-    "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", sans-serif;
-
-  /* Map shared design tokens */
-  --background: var(--atelier-paper);
-  --foreground: var(--atelier-ink);
-  --card: var(--atelier-sheet);
-  --card-foreground: var(--atelier-ink);
-  --popover: var(--atelier-sheet);
-  --popover-foreground: var(--atelier-ink);
-  --primary: var(--atelier-terracotta);
-  --primary-foreground: #fdfdfb;
-  --secondary: var(--atelier-tint);
-  --secondary-foreground: var(--atelier-ink);
-  --muted: var(--atelier-tint);
-  --muted-foreground: var(--atelier-muted);
-  --accent: var(--atelier-terracotta-soft);
-  --accent-foreground: var(--atelier-terracotta);
-  --border: var(--atelier-rule);
-  --input: var(--atelier-rule-strong);
-  --ring: var(--atelier-terracotta);
-  --sidebar: var(--atelier-rail);
-  --sidebar-foreground: var(--atelier-ink-soft);
-  --sidebar-primary: var(--atelier-terracotta);
-  --sidebar-primary-foreground: #fdfdfb;
-  --sidebar-accent: var(--atelier-sheet);
-  --sidebar-accent-foreground: var(--atelier-ink);
-  --sidebar-border: var(--atelier-rule);
-  --sidebar-ring: var(--atelier-terracotta);
-  --academic-primary: var(--atelier-terracotta);
-  --academic-primary-hover: var(--atelier-terracotta-hover);
-  --academic-interactive: var(--atelier-terracotta);
-  --academic-paper: var(--atelier-paper);
-  --academic-ink: var(--atelier-ink);
-  --academic-muted: var(--atelier-muted);
-  --academic-border: var(--atelier-rule);
-  --academic-ring: var(--atelier-terracotta);
-  --shadow-paper: var(--atelier-shadow-paper);
-  --shadow-card: var(--atelier-shadow-paper);
-  --shadow-card-hover: var(--atelier-shadow-lift);
-  --ui-card-radius: var(--atelier-radius-md);
-  --ui-control-radius: var(--atelier-radius-sm);
-}
-
-/* ==========================================================================
-   1. Full-Bleed Study Studio Shell (Desktop Top Studio Bar, Mobile Drawer)
-   ========================================================================== */
 html,
 body {
-  background-color: var(--atelier-paper);
-  color: var(--atelier-ink);
-  font-family: var(--font-atelier-sans);
+  background-color: var(--academic-paper);
+  color: var(--academic-ink);
+  font-family: var(--font-study-sans);
   -webkit-font-smoothing: antialiased;
 }
 
-.paper-workbench {
-  background: var(--atelier-paper) !important;
-  color: var(--atelier-ink);
-  min-height: 100svh;
-  --studio-chrome: 0px;
-}
-@media (min-width: 769px) {
-  .paper-workbench {
-    /* Sticky studio bar height, so fixed material details start below it. */
-    --studio-chrome: 64px;
-  }
-}
-
-.paper-workbench .paper-main {
-  background: var(--atelier-paper) !important;
-}
-
-/* On desktop, retire the permanent left admin sidebar in favor of the Top Study Studio Bar */
-@media (min-width: 769px) {
-  .paper-workbench [data-slot="sidebar"],
-  .paper-workbench [data-slot="sidebar-gap"],
-  .paper-workbench [data-slot="sidebar-container"] {
-    display: none !important;
-    width: 0 !important;
-    min-width: 0 !important;
-  }
-}
-
-.paper-workbench .studio-topbar {
-  position: sticky;
-  top: 0;
-  z-index: 40;
-  width: 100%;
-  background: rgba(237, 240, 244, 0.94);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border-bottom: 1px solid var(--atelier-rule);
-}
-
-.paper-workbench .studio-topbar-inner {
-  width: min(1240px, 100%);
-  margin-inline: auto;
-  padding: 8px clamp(18px, 2.4vw, 30px);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.paper-workbench .studio-brand-trigger {
-  background: transparent;
-  border: 0;
-  padding: 2px 4px;
-  cursor: pointer;
-  text-align: left;
-  border-radius: var(--atelier-radius-sm);
-}
-
-.paper-workbench .studio-brand-trigger:hover {
-  opacity: 0.86;
-}
-
-.paper-workbench .studio-nav-links {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px;
-  background: rgba(255, 253, 249, 0.65);
-  border: 1px solid var(--atelier-rule);
-  border-radius: 999px;
-}
-
-.paper-workbench .studio-nav-tab {
-  position: relative;
-  height: 34px;
-  padding: 0 15px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--atelier-ink-soft);
-  font-size: 13.5px;
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-  transition:
-    background-color 140ms ease,
-    color 140ms ease;
-}
-
-.paper-workbench .studio-nav-tab:hover:not(:disabled) {
-  color: var(--atelier-ink);
-  background: rgba(36, 31, 27, 0.05);
-}
-
-.paper-workbench .studio-nav-tab.is-active {
-  background: var(--atelier-sheet);
-  color: var(--atelier-terracotta);
-  font-weight: 650;
-  box-shadow: 0 1px 3px rgba(36, 31, 27, 0.08);
-}
-
-.paper-workbench .studio-nav-tab.is-locked {
-  opacity: 0.45;
-  cursor: default;
-}
-
-.paper-workbench .studio-topbar-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.paper-workbench .studio-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 34px;
-  min-width: 34px;
-  padding: 0 10px;
-  border: 1px solid transparent;
-  border-radius: var(--atelier-radius-sm);
-  background: transparent;
-  color: var(--atelier-muted);
-  font-size: 13px;
-  font-weight: 500;
-  text-decoration: none;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    background-color 140ms ease,
-    color 140ms ease,
-    border-color 140ms ease;
-}
-
-.paper-workbench .studio-icon-btn:hover:not(:disabled),
-.paper-workbench .studio-icon-btn.is-active {
-  background: var(--atelier-sheet);
-  color: var(--atelier-ink);
-  border-color: var(--atelier-rule);
-}
-
-.paper-workbench .studio-avatar-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 34px;
-  padding: 0 12px 0 5px;
-  border: 1px solid var(--atelier-rule);
-  border-radius: 999px;
-  background: var(--atelier-sheet);
-  color: var(--atelier-ink);
-  font-size: 13px;
-  font-weight: 550;
-  cursor: pointer;
-}
-
-.paper-workbench .studio-avatar-dot {
-  display: inline-grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: var(--atelier-terracotta);
-  color: #fffdf9;
-  font-family: var(--font-editorial-serif);
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.paper-workbench .studio-avatar-name {
-  max-width: 110px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-@media (max-width: 768px) {
-  .paper-workbench .studio-topbar {
-    display: none !important;
-  }
-}
-
-.paper-workbench .workspace,
-.paper-workbench .paper-content {
-  width: min(1240px, 100%);
-  max-width: 1240px;
-  margin-inline: auto;
-  padding: 16px clamp(18px, 2.4vw, 30px) 44px;
-}
-
-/* Flush Aged Linen Rail */
-.paper-workbench .study-sidebar,
-.paper-workbench [data-slot="sidebar-inner"],
-[data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header) {
-  background: var(--atelier-rail) !important;
-  border-right: 1px solid var(--atelier-rule) !important;
-  box-shadow: none !important;
-}
-
-.paper-workbench .paper-sidebar-header {
-  padding: 20px 18px 16px;
-  border-bottom: 1px solid var(--atelier-rule);
-}
-
-.workbench-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 11px;
-}
-
-.workbench-brand-icon {
-  display: inline-grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
-  background: var(--atelier-terracotta) !important;
-  color: #fdfdfb !important;
-  box-shadow: 0 2px 6px rgba(37, 78, 126, 0.22) !important;
-  flex-shrink: 0;
-}
-
-.workbench-brand-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  line-height: 1.15;
-}
-
-.workbench-brand-name {
-  font-family: var(--font-editorial-serif);
-  font-size: 16.5px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  color: var(--atelier-ink);
-}
-
-.workbench-brand-sub {
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--atelier-muted);
-  letter-spacing: 0.04em;
-}
-
-.paper-workbench [data-slot="sidebar-content"] {
-  padding: 14px 12px;
-}
-
-/* Rail Navigation with Terracotta Bookmark Indicator */
-:is(
-    .paper-workbench,
-    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
-  )
-  .nav-item {
-  position: relative;
-  height: 38px;
-  min-height: 38px;
-  padding: 0 12px;
-  margin-bottom: 3px;
-  border-radius: var(--atelier-radius-sm);
-  font-size: 13.5px;
-  font-weight: 500;
-  color: var(--atelier-ink-soft);
-  border: 0;
-  box-shadow: none;
-  transition:
-    background-color 140ms ease,
-    color 140ms ease;
-}
-
-:is(
-    .paper-workbench,
-    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
-  )
-  .nav-item:hover {
-  background: rgba(36, 31, 27, 0.055);
-  color: var(--atelier-ink);
-}
-
-:is(
-    .paper-workbench,
-    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
-  )
-  .nav-item[data-active="true"] {
-  background: var(--atelier-sheet) !important;
-  color: var(--atelier-ink) !important;
-  font-weight: 650;
-  box-shadow:
-    inset 3px 0 0 var(--atelier-terracotta),
-    0 1px 2px rgba(36, 31, 27, 0.06) !important;
-}
-
-:is(
-    .paper-workbench,
-    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
-  )
-  .nav-item[data-active="true"]
-  svg {
-  color: var(--atelier-terracotta) !important;
-}
-
-:is(
-    .paper-workbench,
-    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
-  )
-  .account-nav-disabled {
-  justify-content: flex-start;
-  height: auto;
-  padding: 7px 12px;
-  gap: 8px;
-  opacity: 0.72;
-}
-
-:is(
-    .paper-workbench,
-    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
-  )
-  .account-nav-disabled
-  small {
-  margin-left: auto;
-  font-size: 11px;
-  color: var(--atelier-subtle);
-}
-
-:is(
-    .paper-workbench,
-    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
-  )
-  .practice-sub-menu {
-  border-left: 1px solid var(--atelier-rule-strong);
-  margin-left: 19px;
-  padding-left: 10px;
-}
-
-:is(
-    .paper-workbench,
-    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
-  )
-  .practice-sub-item {
-  height: 33px;
-  min-height: 33px;
-  border-radius: var(--atelier-radius-xs);
-  font-size: 13px;
-  color: var(--atelier-muted);
-}
-
-:is(
-    .paper-workbench,
-    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
-  )
-  .practice-sub-item
-  svg {
-  color: var(--atelier-muted) !important;
-}
-
-:is(
-    .paper-workbench,
-    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
-  )
-  .practice-sub-item:hover {
-  background: rgba(36, 31, 27, 0.05);
-  color: var(--atelier-ink);
-}
-
-:is(
-    .paper-workbench,
-    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
-  )
-  .practice-sub-item[data-active="true"] {
-  background: var(--atelier-sheet) !important;
-  color: var(--atelier-ink) !important;
-  font-weight: 600;
-  box-shadow:
-    inset 2.5px 0 0 var(--atelier-terracotta),
-    0 1px 2px rgba(36, 31, 27, 0.05) !important;
-}
-
-:is(
-    .paper-workbench,
-    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
-  )
-  .practice-sub-item[data-active="true"]
-  svg {
-  color: var(--atelier-terracotta) !important;
-}
-
-/* Rail Footer & Identity Bookplate */
-:is(
-    .paper-workbench,
-    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
-  )
-  [data-slot="sidebar-footer"] {
-  padding: 12px 12px 14px;
-  border-top: 1px solid var(--atelier-rule);
-  background: transparent;
-}
-
-:is(
-    .paper-workbench,
-    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
-  )
-  .sidebar-account-profile {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 10px;
-  padding: 10px 8px 2px;
-  border-top: 1px solid var(--atelier-rule);
-}
-
-:is(
-    .paper-workbench,
-    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
-  )
-  .sidebar-account-avatar {
-  display: inline-grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
-  background: var(--atelier-terracotta);
-  color: #fffdf9;
-  font-family: var(--font-editorial-serif);
-  font-size: 13px;
-  font-weight: 700;
-  flex-shrink: 0;
-}
-
-:is(
-    .paper-workbench,
-    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
-  )
-  .sidebar-account-meta {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-:is(
-    .paper-workbench,
-    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
-  )
-  .sidebar-account-meta
-  strong {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--atelier-ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-:is(
-    .paper-workbench,
-    [data-sidebar="sidebar"][data-mobile="true"]:has(.paper-sidebar-header)
-  )
-  .sidebar-account-meta
-  span {
-  font-size: 11px;
-  color: var(--atelier-muted);
-}
-
-/* Mobile-only Topbar */
-.paper-workbench .workbench-mobile-bar {
-  display: none;
-}
-
-@media (max-width: 768px) {
-  .paper-workbench .workbench-mobile-bar {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    position: sticky;
-    top: 0;
-    z-index: 30;
-    height: 54px;
-    padding: 0 16px;
-    background: var(--atelier-rail);
-    border-bottom: 1px solid var(--atelier-rule);
-    backdrop-filter: none;
-  }
-
-  .paper-workbench .workbench-mobile-bar .mobile-title {
-    font-family: var(--font-editorial-serif);
-    font-size: 17px;
-    font-weight: 700;
-    color: var(--atelier-ink);
-  }
-}
-
 /* ==========================================================================
-   2. Editorial Page Masthead & Literary Serif Typography
+   1. Shared Form Controls & Interactive States
    ========================================================================== */
-.paper-workbench .page-heading {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 14px;
-  padding-bottom: 12px;
-  margin-bottom: 16px;
-  border-bottom: 1px solid var(--atelier-rule);
-}
-
-.paper-workbench .page-heading .eyebrow,
-.paper-workbench .atelier-kicker {
-  display: none !important;
-}
-
-.paper-workbench .today-masthead {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.paper-workbench .today-date-stamp {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12.5px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  color: var(--atelier-terracotta);
-}
-
-.paper-workbench .page-heading h1,
-.paper-workbench .tasks-view .section-heading h1,
-.paper-workbench .selected-course-title {
-  margin: 0;
-  font-family: var(--font-editorial-serif);
-  font-size: clamp(25px, 2.7vw, 32px);
-  font-weight: 700;
-  letter-spacing: -0.015em;
-  line-height: 1.24;
-  color: var(--atelier-ink);
-}
-
-.paper-workbench .today-heading h1 {
-  font-size: clamp(27px, 3vw, 34px);
-}
-
-/* ==========================================================================
-   3. Tactile Human Buttons & Controls
-   ========================================================================== */
-.paper-workbench .home-upload-button,
-.paper-workbench button[data-variant="default"] {
-  background: var(--atelier-terracotta) !important;
-  color: #fffdf9 !important;
-  border: 1px solid var(--atelier-terracotta) !important;
-  border-radius: var(--atelier-radius-sm) !important;
-  font-size: 13.5px;
-  font-weight: 600;
-  box-shadow: 0 1px 2px rgba(184, 80, 50, 0.2) !important;
-  transition:
-    background-color 140ms ease,
-    border-color 140ms ease,
-    transform 120ms ease;
-}
-
-.paper-workbench .home-upload-button:hover:not(:disabled),
-.paper-workbench button[data-variant="default"]:hover:not(:disabled) {
-  background: var(--atelier-terracotta-hover) !important;
-  border-color: var(--atelier-terracotta-hover) !important;
-}
-
-.paper-workbench button[data-variant="default"]:disabled,
-.paper-workbench .task-next-actions button:disabled,
-.paper-workbench .task-card-actions button:disabled {
-  background: var(--atelier-tint) !important;
-  color: var(--atelier-subtle) !important;
-  border: 1px solid var(--atelier-rule) !important;
-  box-shadow: none !important;
-  opacity: 0.85 !important;
-  cursor: default;
-}
-
-.paper-workbench button[data-variant="outline"],
-.paper-workbench .settings-text-button {
-  background: var(--atelier-sheet) !important;
-  color: var(--atelier-ink) !important;
-  border: 1px solid var(--atelier-rule-strong) !important;
-  border-radius: var(--atelier-radius-sm) !important;
-  box-shadow: 0 1px 1px rgba(36, 31, 27, 0.03) !important;
-  font-weight: 550;
-}
-
-.paper-workbench button[data-variant="outline"]:hover:not(:disabled),
-.paper-workbench .settings-text-button:hover {
-  background: var(--atelier-tint) !important;
-  border-color: var(--atelier-ink-soft) !important;
-}
-
-.paper-workbench button[data-variant="ghost"] {
-  color: var(--atelier-ink-soft);
-  border-radius: var(--atelier-radius-sm);
-}
-
-.paper-workbench button[data-variant="ghost"]:hover:not(:disabled) {
-  background: rgba(36, 31, 27, 0.055);
-  color: var(--atelier-ink);
-}
-
 .paper-workbench input:not([type="checkbox"]):not([type="radio"]),
 .paper-workbench select,
 .paper-workbench textarea {
-  background: var(--atelier-sheet);
-  border: 1px solid var(--atelier-rule-strong);
-  border-radius: var(--atelier-radius-sm);
-  color: var(--atelier-ink);
+  background: var(--academic-surface);
+  border: 1px solid var(--academic-border-strong);
+  border-radius: var(--radius-md);
+  color: var(--academic-ink);
   box-shadow: none;
   transition:
-    border-color 140ms ease,
-    box-shadow 140ms ease;
+    border-color var(--duration-hover) ease,
+    box-shadow var(--duration-hover) ease,
+    background-color var(--duration-hover) ease;
 }
 
 .paper-workbench input:focus-visible,
 .paper-workbench select:focus-visible,
 .paper-workbench textarea:focus-visible {
   outline: none;
-  border-color: var(--atelier-forest);
-  box-shadow: 0 0 0 2.5px rgba(36, 82, 65, 0.14);
+  border-color: var(--academic-primary);
+  box-shadow: 0 0 0 3px var(--academic-ring-soft);
 }
 
-/* ==========================================================================
-   4. Today Study Folio (Asymmetric 2-Column Desk: Agenda + Quick Bookshelf)
-   ========================================================================== */
-.paper-workbench .today-workspace {
-  display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(280px, 0.85fr);
-  gap: 24px 32px;
-  align-items: start;
-}
-
-.paper-workbench .today-primary-col {
-  display: flex;
-  flex-direction: column;
-  gap: 22px;
-  min-width: 0;
-}
-
-.paper-workbench .today-shelf-col {
-  min-width: 0;
-}
-
-.paper-workbench .today-bookshelf {
-  border-top: 3px solid var(--atelier-ochre);
-}
-
-.paper-workbench .today-shelf-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.paper-workbench .today-shelf-book {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 14px 12px 0;
-  overflow: hidden;
-  text-align: left;
-  background: var(--atelier-paper);
-  border: 1px solid var(--atelier-rule);
-  border-radius: 4px 10px 10px 4px;
-  cursor: pointer;
-  transition:
-    transform 140ms ease,
-    border-color 140ms ease,
-    background-color 140ms ease;
-}
-
-.paper-workbench .today-shelf-book:hover {
-  transform: translateX(2px);
-  background: var(--atelier-sheet);
-  border-color: var(--atelier-rule-strong);
-}
-
-.paper-workbench .today-shelf-spine {
-  width: 8px;
-  align-self: stretch;
-  min-height: 40px;
-  flex-shrink: 0;
-  background: var(--atelier-forest);
-}
-
-.paper-workbench .today-shelf-book[data-spine-tone="0"] .today-shelf-spine {
-  background: #245241;
-}
-.paper-workbench .today-shelf-book[data-spine-tone="1"] .today-shelf-spine {
-  background: #b85032;
-}
-.paper-workbench .today-shelf-book[data-spine-tone="2"] .today-shelf-spine {
-  background: #3a506b;
-}
-.paper-workbench .today-shelf-book[data-spine-tone="3"] .today-shelf-spine {
-  background: #9e6b2b;
-}
-.paper-workbench .today-shelf-book[data-spine-tone="4"] .today-shelf-spine {
-  background: #6e4459;
-}
-
-.paper-workbench .today-shelf-copy {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.paper-workbench .today-shelf-copy strong {
-  font-family: var(--font-editorial-serif);
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--atelier-ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.paper-workbench .today-shelf-copy span {
-  font-size: 12px;
-  color: var(--atelier-muted);
-}
-
-.paper-workbench .today-desk-summary {
-  grid-column: 1 / -1;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding: 11px 16px;
-  background: var(--atelier-sheet);
-  border: 1px solid var(--atelier-rule);
-  border-radius: var(--atelier-radius-sm);
-  font-size: 13.5px;
-  color: var(--atelier-muted);
-  box-shadow: var(--atelier-shadow-paper);
-}
-
-.paper-workbench .today-desk-stat strong {
-  font-family: var(--font-editorial-serif);
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--atelier-ink);
-  font-variant-numeric: tabular-nums;
-  margin-right: 2px;
-}
-
-.paper-workbench .today-desk-stat.is-urgent strong,
-.paper-workbench .today-desk-stat.is-urgent {
-  color: var(--atelier-terracotta);
-}
-
-.paper-workbench .today-desk-stat.is-today strong,
-.paper-workbench .today-desk-stat.is-today {
-  color: var(--atelier-forest);
-}
-
-.paper-workbench .today-desk-divider {
-  color: var(--atelier-rule-strong);
-}
-
-@media (max-width: 960px) {
-  .paper-workbench .today-workspace {
-    grid-template-columns: 1fr;
-    gap: 24px;
-  }
-}
-
-.paper-workbench .today-surface {
-  background: var(--atelier-sheet);
-  border: 1px solid var(--atelier-rule);
-  border-radius: var(--atelier-radius-md);
-  padding: 22px 24px;
-  box-shadow: var(--atelier-shadow-paper);
-}
-
-.paper-workbench .today-current-learning {
-  border-top: 3px solid var(--atelier-forest);
-}
-
-.paper-workbench .today-tasks {
-  border-top: 3px solid var(--atelier-terracotta);
-}
-
-.paper-workbench .today-card-header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 14px;
-}
-
-.paper-workbench .today-card-header h2,
-.paper-workbench .today-section-heading h2 {
-  margin: 0;
-  font-family: var(--font-editorial-serif);
-  font-size: 18px;
-  font-weight: 700;
-  color: var(--atelier-ink);
-}
-
-.paper-workbench .today-card-note {
-  font-size: 12.5px;
-  color: var(--atelier-subtle);
-}
-
-.paper-workbench .today-continuation {
-  background: var(--atelier-paper);
-  border: 1px dashed var(--atelier-rule-strong);
-  border-radius: var(--atelier-radius-sm);
-  padding: 20px 18px;
-  box-shadow: none;
-}
-
-.paper-workbench .today-continuation p[role="status"] {
-  margin: 0 0 6px;
-  font-size: 14px;
-  font-weight: 550;
-  color: var(--atelier-ink-soft);
-}
-
-.paper-workbench .today-continuation-hint {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--atelier-muted);
-}
-
-.paper-workbench .today-section-heading {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  padding-bottom: 12px;
-  margin-bottom: 12px;
-  border-bottom: 1px solid var(--atelier-rule);
-}
-
-.paper-workbench .today-section-heading p {
-  margin: 3px 0 0;
-  font-size: 12.5px;
-  color: var(--atelier-muted);
-}
-
-.paper-workbench .today-all-tasks {
-  color: var(--atelier-forest) !important;
-  font-size: 13px;
-  font-weight: 600;
-  padding-inline: 8px;
-}
-
-.paper-workbench .today-task-group h3 {
-  font-size: 12px;
-  font-weight: 650;
-  letter-spacing: 0.04em;
-  color: var(--atelier-muted);
-  margin: 14px 0 6px;
-}
-
-.paper-workbench .today-task-list li {
-  border-bottom: 1px solid var(--atelier-rule);
-  border-radius: 0;
-  padding: 6px 0;
-  transition: background-color 120ms ease;
-}
-
-.paper-workbench .today-task-list li:last-child {
-  border-bottom: none;
-}
-
-.paper-workbench .today-task-list li:hover {
-  background: var(--atelier-paper);
-}
-
-.paper-workbench .today-task-number {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  min-width: 28px;
-  height: 28px;
-  padding: 0;
-  white-space: nowrap;
-  border-radius: 50%;
-  background: var(--atelier-tint);
-  color: var(--atelier-muted);
-  font-size: 11px;
-  font-weight: 650;
-  font-variant-numeric: tabular-nums;
-  flex-shrink: 0;
-}
-
-.paper-workbench .today-task-open strong {
-  font-size: 14.5px;
-  font-weight: 600;
-  color: var(--atelier-ink);
-}
-
-.paper-workbench .today-task-meta {
-  font-size: 12.5px;
-  color: var(--atelier-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.paper-workbench .today-overdue {
-  color: var(--atelier-terracotta);
-  font-weight: 600;
-}
-
-.paper-workbench .today-due {
-  color: var(--atelier-forest);
-  font-weight: 600;
-}
-
-.paper-workbench .today-row-arrow {
-  color: var(--atelier-subtle);
-}
-
-.paper-workbench .today-task-list li:hover .today-row-arrow {
-  color: var(--atelier-terracotta);
-}
-
-.paper-workbench .today-tasks details summary {
-  margin-top: 10px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--atelier-forest);
-  cursor: pointer;
-}
-
-/* ==========================================================================
-   5. Bound Course Folios (Tactile Cloth-Spined Book Cards)
-   ========================================================================== */
-.paper-workbench .course-browser-toolbar h2 {
-  font-family: var(--font-editorial-serif);
-  font-size: 19px;
-  font-weight: 700;
-  color: var(--atelier-ink);
-}
-
-.paper-workbench .course-grid.course-picker-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(268px, 1fr));
-  gap: 20px;
-  margin-top: 16px;
-}
-
-.paper-workbench .course-card.course-picker-card {
-  position: relative;
-  display: flex;
-  flex-direction: row;
-  align-items: stretch;
-  gap: 0;
-  padding: 0;
-  overflow: hidden;
-  text-align: left;
-  background: var(--atelier-sheet);
-  border: 1px solid var(--atelier-rule);
-  border-radius: 4px 12px 12px 4px;
-  box-shadow: var(--atelier-shadow-paper);
-  transition:
-    transform 160ms ease,
-    border-color 160ms ease,
-    box-shadow 180ms ease;
-}
-
-.paper-workbench .course-card.course-picker-card:hover {
-  transform: translateY(-2px);
-  border-color: var(--atelier-rule-strong);
-  box-shadow: var(--atelier-shadow-lift);
-}
-
-.paper-workbench .course-folio-spine {
-  width: 11px;
-  flex-shrink: 0;
-  background: var(--atelier-forest);
-  box-shadow: inset -2px 0 0 rgba(0, 0, 0, 0.08);
-}
-
-.paper-workbench .course-picker-card[data-spine-tone="0"] .course-folio-spine {
-  background: #245241;
-}
-.paper-workbench .course-picker-card[data-spine-tone="1"] .course-folio-spine {
-  background: #b85032;
-}
-.paper-workbench .course-picker-card[data-spine-tone="2"] .course-folio-spine {
-  background: #3a506b;
-}
-.paper-workbench .course-picker-card[data-spine-tone="3"] .course-folio-spine {
-  background: #9e6b2b;
-}
-.paper-workbench .course-picker-card[data-spine-tone="4"] .course-folio-spine {
-  background: #6e4459;
-}
-
-.paper-workbench .course-folio-body {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 20px 20px 18px 18px;
-}
-
-.paper-workbench .course-picker-card-top {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.paper-workbench .course-picker-icon {
-  display: inline-grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: var(--atelier-radius-sm);
-  background: var(--atelier-tint) !important;
-  color: var(--atelier-forest) !important;
-  flex-shrink: 0;
-}
-
-.paper-workbench .course-picker-code {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px;
-  border-radius: 4px;
-  background: var(--atelier-tint);
-  border: 1px solid var(--atelier-rule);
-  font-size: 11.5px;
-  font-weight: 650;
-  letter-spacing: 0.04em;
-  color: var(--atelier-muted);
-}
-
-.paper-workbench .course-picker-card-title {
-  font-family: var(--font-editorial-serif);
-  font-size: 19px;
-  font-weight: 700;
-  line-height: 1.35;
-  color: var(--atelier-ink);
-  margin-top: 2px;
-}
-
-.paper-workbench .course-picker-semester {
-  font-size: 12.5px;
-  color: var(--atelier-muted);
-}
-
-.paper-workbench .course-picker-action {
-  display: inline-flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: auto;
-  padding-top: 12px;
-  border-top: 1px solid var(--atelier-rule);
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--atelier-forest);
-}
-
-.paper-workbench .course-picker-card:hover .course-picker-action {
-  color: var(--atelier-terracotta);
-}
-
-/* ==========================================================================
-   6. Tasks Planner (Header View Switcher + Slim Inline Filter + Focus Sheet)
-   ========================================================================== */
-.paper-workbench .tasks-view .section-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 14px;
-  padding-bottom: 18px;
-  margin-bottom: 18px;
-  border-bottom: 1px solid var(--atelier-rule);
-}
-
-.paper-workbench .tasks-heading-left {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 18px;
-}
-
-.paper-workbench .tasks-view .task-controls {
-  background: transparent;
-  border: 0;
-  border-bottom: 1px solid var(--atelier-rule);
-  border-radius: 0;
-  padding: 0 0 14px;
-  box-shadow: none;
-}
-
-.paper-workbench .tasks-view .task-toolbar {
-  display: flex;
-  align-items: flex-end;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.paper-workbench .tasks-view .task-filter-search {
-  flex: 1 1 240px;
-}
-
-.paper-workbench .tasks-view .task-trash-toolbar {
-  margin-left: auto;
-  margin-bottom: 0;
-}
-
-.paper-workbench .tasks-view > p {
-  font-size: 13.5px;
-  color: var(--atelier-muted);
-}
-
-.paper-workbench .task-next {
-  background: var(--atelier-sheet);
-  color: var(--atelier-ink);
-  border: 1px solid var(--atelier-rule);
-  border-left: 4px solid var(--atelier-terracotta);
-  border-radius: var(--atelier-radius-md);
-  padding: 20px 22px;
-  box-shadow: var(--atelier-shadow-paper);
-}
-
-.paper-workbench .task-next-label {
-  display: inline-block;
-  font-size: 12px;
-  font-weight: 650;
-  letter-spacing: 0.04em;
-  color: var(--atelier-terracotta) !important;
-  margin-bottom: 4px;
-}
-
-.paper-workbench .task-next strong {
-  display: block;
-  font-family: var(--font-editorial-serif);
-  font-size: 19px;
-  font-weight: 700;
-  color: var(--atelier-ink) !important;
-}
-
-.paper-workbench .task-next-meta {
-  display: block;
-  margin-top: 4px;
-  font-size: 13px;
-  color: var(--atelier-muted) !important;
-  font-variant-numeric: tabular-nums;
-}
-
-.paper-workbench .task-next-actions button[data-variant="ghost"] {
-  color: var(--atelier-ink) !important;
-  background: var(--atelier-paper) !important;
-  border: 1px solid var(--atelier-rule) !important;
-}
-
-.paper-workbench
-  .task-next-actions
-  button[data-variant="ghost"]:hover:not(:disabled) {
-  background: var(--atelier-tint) !important;
-  border-color: var(--atelier-rule-strong) !important;
-}
-
-.paper-workbench .task-controls {
-  background: var(--atelier-sheet);
-  border: 1px solid var(--atelier-rule);
-  border-radius: var(--atelier-radius-md);
-  padding: 14px 18px;
-  box-shadow: var(--atelier-shadow-paper);
-}
-
-.paper-workbench .task-view-switch {
-  background: var(--atelier-tint);
-  border: 1px solid var(--atelier-rule);
-  border-radius: var(--atelier-radius-sm);
-  padding: 3px;
-}
-
-.paper-workbench .task-view-switch button[aria-pressed="true"] {
-  background: var(--atelier-sheet);
-  color: var(--atelier-ink);
-  font-weight: 600;
-  box-shadow: 0 1px 2px rgba(36, 31, 27, 0.08);
-}
-
-.paper-workbench .task-group-heading h2 {
-  font-family: var(--font-editorial-serif);
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--atelier-ink);
-}
-
-.paper-workbench .task-center-card {
-  background: var(--atelier-sheet);
-  border: 1px solid var(--atelier-rule);
-  border-radius: var(--atelier-radius-sm);
-  box-shadow: none;
-  transition:
-    background-color 140ms ease,
-    border-color 140ms ease;
-}
-
-.paper-workbench .task-center-card:hover {
-  background: #fffefc;
-  border-color: var(--atelier-rule-strong);
-}
-
-/* Warm Tactile Monthly Calendar */
-.paper-workbench .task-calendar > strong {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--atelier-muted);
-}
-
-.paper-workbench .calendar-day {
-  background: var(--atelier-sheet);
-  border: 1px solid var(--atelier-rule);
-  border-radius: var(--atelier-radius-sm);
-}
-
-.paper-workbench .calendar-day-today {
-  background: var(--atelier-terracotta-soft) !important;
-  border-color: var(--atelier-terracotta) !important;
-}
-
-.paper-workbench .calendar-today-pill {
-  background: var(--atelier-terracotta) !important;
-  color: #fffdf9 !important;
-  border-radius: 999px;
-  font-style: normal;
-  font-size: 11px;
-  font-weight: 600;
-  padding: 1px 7px;
-}
-
-.paper-workbench .calendar-task.open {
-  background: var(--atelier-forest-soft) !important;
-  border: 1px solid var(--atelier-forest-border) !important;
-  color: var(--atelier-ink) !important;
-  border-radius: var(--atelier-radius-xs);
-}
-
-/* ==========================================================================
-   7. Sync, Settings, Grading Reports & AI Surfaces
-   ========================================================================== */
-.paper-workbench .settings-card,
-.paper-workbench .status-card,
-.paper-workbench .quota-card,
-.paper-workbench .sync-card,
-.paper-workbench .report-card,
-.paper-workbench .grading-report-card,
-.paper-workbench .course-monitor-card,
-.paper-workbench .material-card,
-.paper-workbench .practice-card {
-  background: var(--atelier-sheet);
-  border: 1px solid var(--atelier-rule);
-  border-radius: var(--atelier-radius-md);
-  box-shadow: var(--atelier-shadow-paper);
-}
-
-.paper-workbench .settings-card {
-  margin-bottom: 16px;
-}
-
-.paper-workbench .settings-card h2,
-.paper-workbench .status-card h2,
-.paper-workbench .quota-card h2 {
-  font-family: var(--font-editorial-serif);
-  font-size: 17px;
-  font-weight: 700;
-  color: var(--atelier-ink);
-}
-
-.paper-workbench .material-understanding-result,
-.paper-workbench .grading-feedback-box,
-.paper-workbench .followup-answer {
-  background: var(--atelier-forest-soft);
-  border: 1px solid var(--atelier-forest-border);
-  border-left: 3px solid var(--atelier-forest);
-  border-radius: var(--atelier-radius-sm);
-}
-
-/* ==========================================================================
-   8. Homepage Big Calendar — Open-Book Academic Planner Spread
-   ========================================================================== */
-.paper-workbench .today-workspace.has-big-calendar {
-  grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.85fr);
-  gap: 24px 28px;
-}
-
-.paper-workbench .today-calendar-stage {
-  grid-column: 1 / -1;
-  min-width: 0;
-}
-
-.paper-workbench .today-calendar.today-surface {
-  display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(300px, 0.95fr);
-  gap: 0;
-  padding: 0;
-  overflow: hidden;
-  background: var(--atelier-sheet);
-  border: 1px solid var(--atelier-rule);
-  border-top: 3px solid var(--atelier-terracotta);
-  border-radius: var(--atelier-radius-md);
-  box-shadow: var(--atelier-shadow-paper);
-}
-
-.paper-workbench .today-calendar .calendar-grid-panel {
-  padding: 22px 24px 20px;
-}
-
-.paper-workbench .today-calendar .calendar-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-  padding-bottom: 14px;
-  margin-bottom: 14px;
-  border-bottom: 1px solid var(--atelier-rule);
-}
-
-.paper-workbench .today-calendar .calendar-heading-title {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
-.paper-workbench .today-calendar .calendar-heading h2 {
-  margin: 0;
-  font-family: var(--font-editorial-serif);
-  font-size: 19px;
-  font-weight: 700;
-  color: var(--atelier-ink);
-}
-
-.paper-workbench .today-calendar .calendar-month-heading {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  padding: 3px 6px;
-  background: var(--atelier-tint);
-  border: 1px solid var(--atelier-rule);
-  border-radius: 999px;
-}
-
-.paper-workbench .today-calendar .calendar-month-heading strong {
-  font-size: 13.5px;
-  font-weight: 650;
-  color: var(--atelier-ink);
-  font-variant-numeric: tabular-nums;
-  min-width: 88px;
-  text-align: center;
-}
-
-.paper-workbench .today-calendar .calendar-month-heading button {
-  display: inline-grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  font-size: 18px;
-  line-height: 1;
-  color: var(--atelier-muted);
-}
-
-.paper-workbench .today-calendar .calendar-month-heading button:hover {
-  background: var(--atelier-sheet);
-  color: var(--atelier-terracotta);
-}
-
-.paper-workbench .today-calendar .calendar-heading-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.paper-workbench .today-calendar .calendar-desktop-toggle,
-.paper-workbench .today-calendar .calendar-today-btn {
-  height: 32px;
-  padding: 0 12px;
-  border-radius: var(--atelier-radius-sm);
-  border: 1px solid var(--atelier-rule-strong);
-  background: var(--atelier-sheet);
-  color: var(--atelier-ink-soft);
-  font-size: 12.5px;
-  font-weight: 550;
-  cursor: pointer;
-  margin: 0;
-  transition:
-    background-color 140ms ease,
-    border-color 140ms ease,
-    color 140ms ease;
-}
-
-.paper-workbench .today-calendar .calendar-today-btn {
-  background: var(--atelier-terracotta-soft);
-  border-color: var(--atelier-terracotta-border);
-  color: var(--atelier-terracotta);
-  font-weight: 600;
-}
-
-.paper-workbench .today-calendar .calendar-desktop-toggle:hover,
-.paper-workbench .today-calendar .calendar-today-btn:hover {
-  border-color: var(--atelier-terracotta);
-  color: var(--atelier-terracotta);
-}
-
-.paper-workbench .today-calendar .calendar-weekdays {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--atelier-muted);
-  opacity: 1;
-  margin-bottom: 6px;
-}
-
-.paper-workbench .today-calendar .calendar-day {
-  border-radius: var(--atelier-radius-sm);
-  color: var(--atelier-ink);
-  font-variant-numeric: tabular-nums;
-  transition:
-    background-color 120ms ease,
-    color 120ms ease;
-}
-
-.paper-workbench .today-calendar .calendar-day:hover {
-  background: var(--atelier-terracotta-soft);
-  color: var(--atelier-terracotta);
-}
-
-.paper-workbench .today-calendar .calendar-day.is-today:not(.is-selected) {
-  background: var(--atelier-terracotta-soft);
-  box-shadow: inset 0 0 0 1.5px var(--atelier-terracotta);
-  color: var(--atelier-terracotta);
-  font-weight: 700;
-}
-
-.paper-workbench .today-calendar .calendar-day.is-selected {
-  background: var(--atelier-terracotta);
-  color: #fdfdfb;
-  font-weight: 650;
-  box-shadow: 0 2px 6px rgba(37, 78, 126, 0.24);
-}
-
-/* Right Page: Daily Agenda & Review Fold */
-.paper-workbench .today-calendar .calendar-summary {
-  padding: 22px 24px 20px;
-  background: #faf9f6;
-  border-left: 1px solid var(--atelier-rule);
-}
-
-.paper-workbench .today-calendar .calendar-summary-heading p:first-child {
-  margin: 0 0 2px;
-  font-size: 11.5px;
-  font-weight: 650;
-  letter-spacing: 0.06em;
-  color: var(--atelier-terracotta);
-}
-
-.paper-workbench .today-calendar .calendar-summary-heading h3 {
-  margin: 0;
-  font-family: var(--font-editorial-serif);
-  font-size: 22px;
-  font-weight: 700;
-  color: var(--atelier-ink);
-}
-
-.paper-workbench .today-calendar .calendar-summary-overview {
-  margin: 4px 0 0;
-  font-size: 12.5px;
-  color: var(--atelier-muted);
-}
-
-.paper-workbench .today-calendar .calendar-module-switch {
-  display: inline-flex;
-  gap: 4px;
-  margin: 14px 0 16px;
-  padding: 3px;
-  background: var(--atelier-tint);
-  border: 1px solid var(--atelier-rule);
-  border-radius: var(--atelier-radius-sm);
-}
-
-.paper-workbench .today-calendar .calendar-module-switch button {
-  height: 30px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--atelier-muted);
-  font-size: 13px;
-  font-weight: 550;
-  cursor: pointer;
-}
-
-.paper-workbench
-  .today-calendar
-  .calendar-module-switch
-  button[aria-pressed="true"] {
-  background: var(--atelier-sheet);
-  color: var(--atelier-terracotta);
-  font-weight: 650;
-  box-shadow: 0 1px 2px rgba(26, 34, 48, 0.08);
-}
-
-@media (max-width: 960px) {
-  .paper-workbench .today-workspace.has-big-calendar {
-    grid-template-columns: 1fr;
-  }
-
-  .paper-workbench .today-calendar.today-surface {
-    grid-template-columns: 1fr;
-  }
-
-  .paper-workbench .today-calendar .calendar-summary {
-    border-left: 0;
-    border-top: 1px solid var(--atelier-rule);
-  }
-}
-
-@media (max-width: 480px) {
-  .paper-workbench .today-calendar .calendar-grid-panel,
-  .paper-workbench .today-calendar .calendar-summary {
-    padding: 16px 14px;
-  }
-}
-
-/* ==========================================================================
-   9. Global Typography, Disclosure & Mobile Alignment Fixes
-   ========================================================================== */
 .paper-workbench .disclosure-summary {
-  display: inline-flex !important;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
   list-style: none;
@@ -1656,141 +57,106 @@ body {
 }
 
 .paper-workbench .material-directory-search input {
-  border: 0 !important;
-  background: transparent !important;
-  box-shadow: none !important;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
-.paper-workbench .course-history-actions button {
-  padding-inline: 12px;
-}
-
-@media (max-width: 768px) {
-  .paper-workbench .page-heading {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .paper-workbench .home-upload-actions {
-    width: 100%;
-  }
-
-  .paper-workbench .home-upload-button {
-    width: 100%;
-  }
-}
-
-@media (max-width: 640px) {
-  .paper-workbench .task-center-card .task-card-actions {
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-
-  .paper-workbench .task-center-card .task-card-actions button {
-    padding-inline: 10px;
-  }
+.paper-workbench .material-directory-search input:focus-visible {
+  box-shadow: none;
 }
 
 /* ==========================================================================
-   10. Course Detail Dossier & Tactile Document Gallery (耳目一新课程详情页)
+   2. Editorial Page Masthead & Literary Typography Defaults
    ========================================================================== */
-.paper-workbench .course-browser.has-selection .course-browser-toolbar {
-  margin-bottom: 18px;
+.paper-workbench .page-heading .eyebrow,
+.paper-workbench .atelier-kicker {
+  display: none !important;
 }
 
-.paper-workbench .course-dossier-hero {
-  position: relative;
+.paper-workbench .today-masthead {
   display: flex;
-  overflow: hidden;
-  background: var(--atelier-sheet);
-  border: 1px solid var(--atelier-rule);
-  border-radius: 4px 14px 14px 4px;
-  box-shadow: var(--atelier-shadow-paper);
-  margin-bottom: 22px;
+  flex-direction: column-reverse;
+  gap: 4px;
 }
 
-.paper-workbench .course-dossier-spine {
-  width: 10px;
-  flex-shrink: 0;
-  background: var(--atelier-terracotta);
-  box-shadow: inset -2px 0 0 rgba(0, 0, 0, 0.08);
+.paper-workbench .today-date-stamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-caption);
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  color: var(--academic-muted);
 }
 
-.paper-workbench .course-dossier-inner {
-  flex: 1;
-  min-width: 0;
-  padding: 22px 26px 20px;
+.paper-workbench .page-heading h1,
+.paper-workbench .tasks-view .section-heading h1,
+.paper-workbench .selected-course-title {
+  margin: 0;
+  font-family: var(--font-study-serif);
+  font-size: var(--text-display);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.28;
+  color: var(--academic-ink);
 }
 
-.paper-workbench .course-dossier-top {
+/* ==========================================================================
+   3. Shared AI Feedback & Practice Support Surfaces
+   ========================================================================== */
+.paper-workbench .material-understanding-result,
+.paper-workbench .grading-feedback-box,
+.paper-workbench .followup-answer {
+  background: var(--ai-surface);
+  border: 1px solid var(--ai-border);
+  border-left: 3px solid var(--academic-primary);
+  border-radius: var(--radius-md);
+}
+
+.paper-workbench .practice-theme-banner {
+  padding: 10px 14px;
+  margin: 0 0 10px;
+  gap: 10px;
+}
+
+.paper-workbench .learning-quota {
+  width: 100%;
+  max-width: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 12px;
-  margin-bottom: 10px;
+  gap: 8px 16px;
+  padding: 10px 14px;
+  margin: 0 0 10px;
+  background: var(--academic-surface);
+  border: 1px solid var(--academic-border);
+  border-radius: var(--radius-md);
 }
 
-.paper-workbench .course-dossier-badges {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.paper-workbench .course-dossier-code {
-  display: inline-flex;
-  align-items: center;
-  padding: 3px 9px;
-  border-radius: 5px;
-  background: var(--atelier-terracotta-soft);
-  border: 1px solid var(--atelier-terracotta-border);
-  font-size: 11.5px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  color: var(--atelier-terracotta);
-}
-
-.paper-workbench .course-dossier-semester {
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--atelier-muted);
-}
-
-.paper-workbench .course-dossier-hero .selected-course-title {
-  margin: 0 0 18px;
-  font-family: var(--font-editorial-serif);
-  font-size: clamp(26px, 3vw, 34px);
-  font-weight: 700;
-  line-height: 1.2;
-  color: var(--atelier-ink);
-}
-
-.paper-workbench .course-dossier-hero .course-tabs {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px;
+.paper-workbench .learning-quota p {
   margin: 0;
-  border: 1px solid var(--atelier-rule);
-  border-radius: var(--atelier-radius-sm);
-  background: var(--atelier-tint);
+  font-size: var(--text-caption);
+  line-height: 1.55;
+  flex: 1 1 300px;
 }
 
-.paper-workbench .course-dossier-hero .course-tabs button {
-  height: 34px;
-  padding: 0 16px;
-  border-radius: 6px !important;
-  font-size: 13.5px;
+.paper-workbench .learning-quota button {
+  margin: 0;
+  flex-shrink: 0;
 }
 
-/* Porcelain Course Document Sheet */
+.paper-workbench .learning-secondary-details {
+  margin: 0 0 8px;
+}
+
+/* ==========================================================================
+   4. Course Legacy Document Gallery (File Extension Emblem & Action Pill)
+   ========================================================================== */
 .paper-workbench .course-files-sheet {
-  background: var(--atelier-sheet);
-  border: 1px solid var(--atelier-rule);
-  border-radius: var(--atelier-radius-md);
-  padding: 22px 24px;
-  margin-bottom: 20px;
-  box-shadow: var(--atelier-shadow-paper);
+  padding: 14px 0;
+  margin-bottom: 16px;
 }
 
 .paper-workbench .course-files-sheet-header {
@@ -1798,20 +164,20 @@ body {
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
 }
 
 .paper-workbench .course-files-sheet-header .legacy-files-heading {
   margin: 0;
-  font-family: var(--font-editorial-serif);
-  font-size: 18px;
+  font-family: var(--font-study-serif);
+  font-size: var(--text-section);
   font-weight: 700;
-  color: var(--atelier-ink);
+  color: var(--academic-ink);
 }
 
 .paper-workbench .course-files-count {
-  font-size: 12.5px;
-  color: var(--atelier-muted);
+  font-size: var(--text-micro);
+  color: var(--academic-muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1820,51 +186,26 @@ body {
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
-  padding-bottom: 16px;
-  margin-bottom: 16px;
-  border-bottom: 1px solid var(--atelier-rule);
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--academic-border);
 }
 
 .paper-workbench .course-files-sheet .file-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
-  gap: 14px;
-}
-
-.paper-workbench .course-files-sheet .file-row {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  width: 100%;
-  padding: 15px 16px;
-  text-align: left;
-  background: var(--atelier-paper);
-  border: 1px solid var(--atelier-rule);
-  border-radius: 10px;
-  cursor: pointer;
-  transition:
-    transform 140ms ease,
-    border-color 140ms ease,
-    background-color 140ms ease,
-    box-shadow 160ms ease;
-}
-
-.paper-workbench .course-files-sheet .file-row:hover {
-  transform: translateY(-1px);
-  background: var(--atelier-sheet);
-  border-color: var(--atelier-terracotta-border);
-  box-shadow: var(--atelier-shadow-paper);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr));
+  gap: 10px 24px;
 }
 
 .paper-workbench .file-ext-badge {
   display: inline-grid;
   place-items: center;
-  width: 42px;
-  height: 42px;
-  border-radius: 9px;
-  background: var(--atelier-terracotta-soft);
-  border: 1px solid var(--atelier-terracotta-border);
-  color: var(--atelier-terracotta);
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-md);
+  background: var(--academic-ice);
+  border: 1px solid var(--academic-ice-border);
+  color: var(--academic-primary);
   font-size: 11px;
   font-weight: 750;
   letter-spacing: 0.04em;
@@ -1872,9 +213,9 @@ body {
 }
 
 .paper-workbench .file-row[data-file-ext="MD"] .file-ext-badge {
-  background: var(--atelier-forest-soft);
-  border-color: var(--atelier-forest-border);
-  color: var(--atelier-forest);
+  background: var(--status-review-bg);
+  border-color: var(--status-review-border);
+  color: var(--status-review);
 }
 
 .paper-workbench .file-row-copy {
@@ -1882,220 +223,48 @@ body {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
 }
 
 .paper-workbench .file-row-copy strong {
   font-size: 14.5px;
-  font-weight: 650;
-  color: var(--atelier-ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-weight: 600;
+  color: var(--academic-ink);
+  overflow-wrap: anywhere;
 }
 
 .paper-workbench .file-row-copy span {
-  font-size: 12px;
-  color: var(--atelier-muted);
+  font-size: var(--text-micro);
+  color: var(--academic-muted);
 }
 
 .paper-workbench .course-files-sheet .file-action {
   display: inline-flex;
   align-items: center;
   padding: 5px 11px;
-  border-radius: 999px;
-  background: var(--atelier-sheet);
-  border: 1px solid var(--atelier-rule);
-  font-size: 12px;
+  border-radius: var(--radius-pill);
+  background: var(--academic-surface);
+  border: 1px solid var(--academic-border);
+  font-size: var(--text-micro);
   font-weight: 600;
-  color: var(--atelier-terracotta);
+  color: var(--academic-primary);
   white-space: nowrap;
   flex-shrink: 0;
+  transition:
+    background-color var(--duration-hover) ease,
+    border-color var(--duration-hover) ease,
+    color var(--duration-hover) ease;
 }
 
 .paper-workbench .course-files-sheet .file-row:hover .file-action {
-  background: var(--atelier-terracotta);
-  border-color: var(--atelier-terracotta);
+  background: var(--academic-primary);
+  border-color: var(--academic-primary);
   color: #fdfdfb;
 }
 
-/* Harmonized Personal Materials Directory Card */
-.paper-workbench .stage2-materials,
-.paper-workbench .material-directory-panel {
-  background: var(--atelier-sheet);
-  border: 1px solid var(--atelier-rule);
-  border-radius: var(--atelier-radius-md);
-  padding: 22px 24px;
-  box-shadow: var(--atelier-shadow-paper);
-}
-
-.paper-workbench .stage2-materials h2,
-.paper-workbench .material-directory-panel h2,
-.paper-workbench .stage2-materials h3 {
-  font-family: var(--font-editorial-serif);
-  color: var(--atelier-ink);
-}
-
 /* ==========================================================================
-   11. Site-Wide Density & Whitespace Elimination Pass (消除全站多余留白)
+   5. Reduced Motion Global Guard
    ========================================================================== */
-.paper-workbench .today-workspace {
-  gap: 16px 22px;
-}
-
-.paper-workbench .today-workspace.has-big-calendar {
-  gap: 16px 20px;
-}
-
-.paper-workbench .today-primary-col {
-  gap: 16px;
-}
-
-.paper-workbench .today-desk-summary {
-  padding: 8px 14px;
-}
-
-.paper-workbench .today-surface {
-  padding: 16px 18px;
-}
-
-.paper-workbench .today-calendar .calendar-grid-panel,
-.paper-workbench .today-calendar .calendar-summary {
-  padding: 16px 20px;
-}
-
-.paper-workbench .today-calendar .calendar-heading {
-  padding-bottom: 10px;
-  margin-bottom: 10px;
-}
-
-.paper-workbench .today-calendar .calendar-module-switch {
-  margin: 10px 0 12px;
-}
-
-/* Course Library & Detail Density */
-.paper-workbench .course-grid.course-picker-grid {
-  gap: 14px;
-  margin-top: 12px;
-}
-
-.paper-workbench .course-dossier-hero {
-  margin-bottom: 14px;
-}
-
-.paper-workbench .course-dossier-inner {
-  padding: 16px 20px 14px;
-}
-
-.paper-workbench .course-dossier-hero .selected-course-title {
-  margin: 0 0 12px;
-}
-
-.paper-workbench .course-files-sheet {
-  padding: 16px 18px;
-  margin-bottom: 14px;
-}
-
-.paper-workbench .course-files-sheet .files-toolbar {
-  padding-bottom: 12px;
-  margin-bottom: 12px;
-}
-
-.paper-workbench .course-files-sheet .file-list {
-  gap: 10px;
-}
-
-/* Tasks Center Density */
-.paper-workbench .tasks-view .section-heading {
-  padding-bottom: 12px;
-  margin-bottom: 12px;
-}
-
-.paper-workbench .task-next {
-  padding: 14px 18px !important;
-}
-
-.paper-workbench .tasks-view .task-controls {
-  padding: 0 0 10px;
-}
-
-/* Recall Practice & Setup Page Density (Eliminate Above-the-Fold Void) */
-.paper-workbench .practice-material-picker {
-  padding: 10px 16px !important;
-  margin-bottom: 12px !important;
-  gap: 8px 16px !important;
-  background: var(--atelier-sheet);
-  border: 1px solid var(--atelier-rule);
-  border-radius: var(--atelier-radius-sm);
-}
-
-.paper-workbench .practice-material-picker p {
-  margin: 0;
-  font-size: 13.5px;
-}
-
-.paper-workbench .material-learning-heading {
-  margin: 0 0 10px !important;
-  padding: 0 !important;
-}
-
-.paper-workbench .material-learning-heading h2 {
-  margin: 0;
-  font-family: var(--font-editorial-serif);
-  font-size: 20px;
-}
-
-.paper-workbench .private-learning {
-  padding: 16px 20px !important;
-  gap: 10px !important;
-  background: var(--atelier-sheet);
-  border: 1px solid var(--atelier-rule);
-  border-radius: var(--atelier-radius-md);
-}
-
-.paper-workbench .private-learning > h3 {
-  margin: 0 0 8px !important;
-  font-family: var(--font-editorial-serif);
-  font-size: 17px;
-}
-
-.paper-workbench .practice-theme-banner {
-  padding: 8px 14px !important;
-  margin: 0 0 8px !important;
-  gap: 10px !important;
-}
-
-.paper-workbench .learning-quota {
-  width: 100% !important;
-  max-width: none !important;
-  display: flex !important;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px 16px !important;
-  padding: 10px 14px !important;
-  margin: 0 0 8px !important;
-  background: var(--atelier-paper);
-  border: 1px solid var(--atelier-rule);
-  border-radius: var(--atelier-radius-sm);
-}
-
-.paper-workbench .learning-quota p {
-  margin: 0 !important;
-  font-size: 13px;
-  line-height: 1.5;
-  flex: 1 1 320px;
-}
-
-.paper-workbench .learning-quota button {
-  margin: 0 !important;
-  flex-shrink: 0;
-}
-
-.paper-workbench .learning-secondary-details {
-  margin: 0 0 8px !important;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .paper-workbench *,
   .paper-workbench *::before,

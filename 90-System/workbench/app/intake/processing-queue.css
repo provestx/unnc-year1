@@ -24,16 +24,15 @@
   border-radius: 16px;
   background: var(--card);
 }
-.processing-intro-icon,
-.processing-file-icon {
+.processing-intro-icon {
   display: grid;
   place-items: center;
   flex-shrink: 0;
   width: 48px;
   height: 48px;
   border-radius: 12px;
-  background: #edf4f0;
-  color: var(--primary);
+  background: var(--academic-ice, #edf3fa);
+  color: var(--academic-primary, #193d5b);
 }
 .processing-intro > div:nth-child(2) {
   flex: 1;
@@ -137,17 +136,7 @@
   border-color: var(--input);
 }
 .processing-file-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 42px;
-  height: 42px;
-  border-radius: 10px;
-  background: var(--muted, #f1f5f4);
-  color: var(--primary, #0f332d);
-  border: 1px solid var(--border);
   flex-shrink: 0;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
 }
 .processing-item-body {
   flex: 1;
@@ -180,29 +169,29 @@
   border: 1px solid transparent;
 }
 .processing-item[data-state="archived"] .processing-state {
-  background: #e8f5e9;
-  color: #1e5a3a;
-  border-color: #c8e6c9;
+  background: var(--status-review-bg, #edf5f4);
+  color: var(--status-review, #2d5c57);
+  border-color: var(--status-review-border, #c6dedb);
 }
 .processing-item[data-state="archived"]:not(.processing-item-compact)
   .processing-state {
-  background: #fff8e1;
-  color: #8d6e18;
-  border-color: #ffe082;
+  background: var(--status-amber-bg, #fbf4e9);
+  color: var(--status-amber, #85571e);
+  border-color: var(--status-amber-border, #e4cfa9);
   font-weight: 600;
 }
 .processing-item:is([data-state="needs_review"], [data-state="paused"])
   .processing-state {
-  background: #fff8e1;
-  color: #8d6e18;
-  border-color: #ffe082;
+  background: var(--status-amber-bg, #fbf4e9);
+  color: var(--status-amber, #85571e);
+  border-color: var(--status-amber-border, #e4cfa9);
   font-weight: 600;
 }
 .processing-item:is([data-state="failed"], [data-state="unknown"])
   .processing-state {
-  background: #fbeceb;
-  color: #a0443e;
-  border-color: #f5c6cb;
+  background: var(--status-ddl-bg, #fdf2f1);
+  color: var(--status-ddl, #b83b32);
+  border-color: var(--status-ddl-border, #ebc8c5);
 }
 .processing-course {
   display: flex;
@@ -224,11 +213,11 @@
   gap: 5px;
   padding: 2px 8px;
   border-radius: 6px;
-  background: var(--muted, #f1f5f4);
-  color: var(--primary, #0f332d);
+  background: var(--academic-parchment, #f5f2e8);
+  color: var(--academic-primary, #193d5b);
   font-size: 12px;
   font-weight: 500;
-  border: 1px solid var(--border);
+  border: 1px solid var(--academic-border, #dcd7cb);
   line-height: 1.4;
 }
 .processing-meta {
@@ -400,11 +389,8 @@
     gap: 2px 4px;
   }
   .processing-item {
-    padding: 16px;
+    padding: 14px;
     gap: 10px;
-  }
-  .processing-file-icon {
-    display: none;
   }
   .processing-item-heading {
     flex-wrap: wrap;
@@ -1091,13 +1077,13 @@
   color: var(--academic-ink, var(--foreground));
 }
 .processing-summary-pill[data-tone="attention"] strong {
-  color: #b45309;
+  color: var(--status-amber, #85571e);
 }
 .processing-summary-pill[data-tone="active"] strong {
-  color: var(--primary);
+  color: var(--primary, #193d5b);
 }
 .processing-summary-pill[data-tone="archived"] strong {
-  color: #15803d;
+  color: var(--status-review, #2d5c57);
 }
 
 .processing-header-bar .processing-toolbar-actions {
@@ -1326,15 +1312,15 @@
   color: var(--muted-foreground);
 }
 .processing-step[data-step-status="done"] {
-  color: #15803d;
+  color: var(--status-review, #2d5c57);
   font-weight: 500;
 }
 .processing-step[data-step-status="active"] {
-  color: var(--primary);
+  color: var(--primary, #193d5b);
   font-weight: 600;
 }
 .processing-step[data-step-status="queued"] {
-  color: var(--foreground);
+  color: var(--foreground, #152f47);
   font-weight: 500;
 }
 .processing-progress-bar-row {
@@ -1352,26 +1338,26 @@
   appearance: none;
   background: color-mix(
     in srgb,
-    var(--primary, #1d4ed8) 14%,
-    var(--secondary, #e2e8f0)
+    var(--primary, #193d5b) 14%,
+    var(--secondary, #f1eee4)
   );
-  accent-color: var(--primary, #1d4ed8);
+  accent-color: var(--primary, #193d5b);
 }
 .processing-progress-bar::-webkit-progress-bar {
   background: color-mix(
     in srgb,
-    var(--primary, #1d4ed8) 14%,
-    var(--secondary, #e2e8f0)
+    var(--primary, #193d5b) 14%,
+    var(--secondary, #f1eee4)
   );
   border-radius: 999px;
 }
 .processing-progress-bar::-webkit-progress-value {
-  background: var(--primary, #1d4ed8);
+  background: var(--primary, #193d5b);
   border-radius: 999px;
   transition: width 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .processing-progress-bar::-moz-progress-bar {
-  background: var(--primary, #1d4ed8);
+  background: var(--primary, #193d5b);
   border-radius: 999px;
 }
 .processing-progress-caption {
@@ -1421,33 +1407,28 @@
   border-color: var(--primary);
 }
 
-.processing-file-icon {
-  background: color-mix(in srgb, var(--academic-ice, #eff6ff) 72%, var(--card));
-  color: var(--primary);
-  border-color: color-mix(in srgb, var(--primary) 18%, var(--border));
-}
-.processing-item {
+.processing-item:not(.studio-queue-card) {
   border-color: var(--atelier-rule, var(--border));
   border-radius: 14px;
   border-left-width: 3px;
   animation-duration: 200ms;
 }
-.processing-item:is([data-state="queued"], [data-state="processing"]) {
-  border-left-color: var(--primary);
+.processing-item:not(.studio-queue-card):is([data-state="queued"], [data-state="processing"]) {
+  border-left-color: var(--primary, #193d5b);
 }
-.processing-item:is([data-state="needs_review"], [data-state="paused"]) {
-  border-left-color: #d97706;
+.processing-item:not(.studio-queue-card):is([data-state="needs_review"], [data-state="paused"]) {
+  border-left-color: var(--status-amber, #85571e);
 }
-.processing-item:is([data-state="failed"], [data-state="unknown"]) {
-  border-left-color: #dc2626;
+.processing-item:not(.studio-queue-card):is([data-state="failed"], [data-state="unknown"]) {
+  border-left-color: var(--status-ddl, #b83b32);
 }
-.processing-item[data-state="archived"] {
-  border-left-color: #16a34a;
+.processing-item:not(.studio-queue-card)[data-state="archived"] {
+  border-left-color: var(--status-review, #2d5c57);
 }
-.processing-item:is([data-state="cancelled"], [data-state="deleted"]) {
+.processing-item:not(.studio-queue-card):is([data-state="cancelled"], [data-state="deleted"]) {
   border-left-color: var(--muted-foreground);
 }
-.processing-group[data-group="current"] .processing-item {
+.processing-group[data-group="current"] .processing-item:not(.studio-queue-card) {
   border-color: color-mix(in srgb, var(--primary) 38%, var(--border));
   border-left: var(--atelier-track, 4px solid var(--primary));
 }

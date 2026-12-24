@@ -1,11 +1,43 @@
 .paper-workbench .first-use-guide {
-  margin: 0 0 24px;
-  border: 1px solid var(--border);
+  margin: 0 0 18px;
+  border: 1px solid var(--academic-border, var(--border));
   padding: 16px 20px;
-  border-radius: 8px;
+  border-radius: 12px;
   min-width: 0;
-  background: var(--background);
+  background: var(--academic-surface, var(--background));
   overflow-wrap: anywhere;
+}
+.paper-workbench .first-use-guide.first-practice-guide-idle {
+  margin: 0 0 10px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border-color: var(--academic-border-subtle, var(--border));
+  background: var(--academic-parchment, #f5f2e8);
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  max-width: 100%;
+}
+.paper-workbench .first-use-guide.first-practice-guide-idle .idle-guide-title,
+.paper-workbench .first-use-guide.first-practice-guide-idle > span {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--academic-muted, var(--muted-foreground));
+}
+.paper-workbench .first-use-guide.first-practice-guide-idle button {
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  background: var(--academic-surface, #fdfdfb);
+  border-color: var(--academic-border, var(--border));
+  color: var(--academic-primary, var(--primary));
+}
+.paper-workbench .first-use-guide.first-practice-guide-idle button:hover {
+  background: var(--academic-ice, #edf3fa);
+  border-color: var(--academic-ice-border, #c8d8ec);
 }
 .paper-workbench .first-practice-heading,
 .paper-workbench .first-practice-actions,
@@ -28,8 +60,8 @@
   border: 1px solid color-mix(in srgb, var(--primary) 26%, var(--border));
   border-left: 4px solid var(--primary);
   border-radius: 12px;
-  background: color-mix(in srgb, var(--primary) 4%, white);
-  box-shadow: 0 4px 16px #18231c0d;
+  background: color-mix(in srgb, var(--primary) 4%, var(--card, #fdfdfb));
+  box-shadow: var(--shadow-paper);
 }
 .paper-workbench .first-practice-heading > span {
   color: var(--primary);
@@ -108,9 +140,9 @@
   position: fixed;
   z-index: 9999;
   pointer-events: none;
-  border: 3px solid rgba(255, 252, 239, 0.85);
+  border: 3px solid rgba(250, 248, 241, 0.9);
   border-radius: 8px;
-  box-shadow: 0 0 0 9999px rgba(31, 39, 34, 0.66);
+  box-shadow: 0 0 0 9999px rgba(21, 47, 71, 0.58);
 }
 .first-practice-context {
   position: fixed;
@@ -122,12 +154,12 @@
   gap: 0;
   padding: 4px 10px;
   min-height: 72px;
-  border: 1px solid #bbc9bf;
-  border-left: 4px solid var(--primary, #34559a);
+  border: 1px solid var(--academic-border-strong, #c4bfb2);
+  border-left: 4px solid var(--academic-primary, #193d5b);
   border-radius: 12px;
-  background: var(--background, #faf9f6);
-  color: var(--foreground, #1f2925);
-  box-shadow: 0 8px 24px #18231c33;
+  background: var(--academic-paper, #faf8f1);
+  color: var(--academic-ink, #152f47);
+  box-shadow: var(--shadow-floating);
   font-size: 13px;
   line-height: 1.35;
 }

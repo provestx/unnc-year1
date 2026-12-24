@@ -1,7 +1,8 @@
 "use client";
+import { ChoiceBar, StudyPanel } from "../components/studio/workspace";
 import { useEffect, useState } from "react";
 
-const sessionLength = 25 * 60;
+const durations = ["15", "25", "45"] as const;
 export function FocusClock({
   active,
   onOpen,
@@ -9,6 +10,8 @@ export function FocusClock({
   active: boolean;
   onOpen: () => void;
 }) {
+  const [minutes, setMinutes] = useState<(typeof durations)[number]>("25");
+  const sessionLength = Number(minutes) * 60;
   const [remaining, setRemaining] = useState(sessionLength);
   const [end, setEnd] = useState<number | null>(null);
   useEffect(() => {
@@ -32,80 +35,119 @@ export function FocusClock({
       </button>
     );
   return (
-    <div className="focus-clock">
-      <svg
-        aria-hidden="true"
-        className="focus-dial"
-        viewBox="0 0 88 88"
-        width="80"
-        height="80"
-        fill="none"
-        stroke="currentColor"
-      >
-        <circle cx="44" cy="44" r="40" strokeOpacity=".22" strokeWidth="2" />
-        <circle
-          className="dial-progress"
-          cx="44"
-          cy="44"
-          r="40"
-          strokeWidth="2.5"
-          pathLength="1"
-          strokeDasharray="1"
-          strokeDashoffset={1 - remaining / sessionLength}
-          transform="rotate(-90 44 44)"
-        />
-        {Array.from({ length: 60 }, (_, i) => (
-          <path
-            key={i}
-            d={i % 5 === 0 ? "M44 9v7" : "M44 9v3"}
-            transform={`rotate(${i * 6} 44 44)`}
-            strokeOpacity={i % 5 === 0 ? 1 : 0.45}
-          />
-        ))}
-        <path
-          d="M44 44L44 22"
-          strokeWidth="2.2"
-          transform={`rotate(${((sessionLength - remaining) * 360) / sessionLength} 44 44)`}
-        />
-        <path
-          d="M44 50V14"
-          stroke="#9b4426"
-          transform={`rotate(${(sessionLength - remaining) * 6} 44 44)`}
-        />
-        <circle cx="44" cy="44" r="3" fill="currentColor" />
-      </svg>
-      <div className="focus-reading">
-        <span>专注计时</span>
-        <time role="timer">{time}</time>
-      </div>
-      <button
-        type="button"
-        onClick={() => {
-          if (end) setEnd(null);
-          else {
-            const duration = remaining || sessionLength;
-            setRemaining(duration);
-            setEnd(Date.now() + duration * 1000);
+    <StudyPanel
+      title={
+        end
+          ? "正在专注"
+          : remaining === 0
+            ? "本轮结束"
+            : remaining === sessionLength
+              ? "开始一轮自习"
+              : "本轮已暂停"
+      }
+      className="studio-flow-clock"
+      actions={
+        <ChoiceBar
+          label="专注时长"
+          value={minutes}
+          disabled={
+            Boolean(end) || (remaining > 0 && remaining !== sessionLength)
           }
-        }}
-      >
+          options={durations.map((value) => ({
+            value,
+            label: value + " 分钟",
+          }))}
+          onChange={(value) => {
+            setMinutes(value);
+            setRemaining(Number(value) * 60);
+          }}
+        />
+      }
+    >
+      <div className="focus-clock">
+        <svg
+          aria-hidden="true"
+          className="focus-dial"
+          viewBox="0 0 88 88"
+          width="80"
+          height="80"
+          fill="none"
+          stroke="currentColor"
+        >
+          <circle cx="44" cy="44" r="40" strokeOpacity=".22" strokeWidth="2" />
+          <circle
+            className="dial-progress"
+            cx="44"
+            cy="44"
+            r="40"
+            strokeWidth="2.5"
+            pathLength="1"
+            strokeDasharray="1"
+            strokeDashoffset={1 - remaining / sessionLength}
+            transform="rotate(-90 44 44)"
+          />
+          {Array.from({ length: 60 }, (_, i) => (
+            <path
+              key={i}
+              d={i % 5 === 0 ? "M44 9v7" : "M44 9v3"}
+              transform={`rotate(${i * 6} 44 44)`}
+              strokeOpacity={i % 5 === 0 ? 1 : 0.45}
+            />
+          ))}
+          <path
+            d="M44 44L44 22"
+            strokeWidth="2.2"
+            transform={`rotate(${((sessionLength - remaining) * 360) / sessionLength} 44 44)`}
+          />
+          <path
+            d="M44 50V14"
+            stroke="#9b4426"
+            transform={`rotate(${(sessionLength - remaining) * 6} 44 44)`}
+          />
+          <circle cx="44" cy="44" r="3" fill="currentColor" />
+        </svg>
+        <div className="focus-reading">
+          <span>专注计时</span>
+          <time role="timer">{time}</time>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            if (end) setEnd(null);
+            else {
+              const duration = remaining || sessionLength;
+              setRemaining(duration);
+              setEnd(Date.now() + duration * 1000);
+            }
+          }}
+        >
+          {end
+            ? "暂停"
+            : remaining === sessionLength
+              ? "开始计时"
+              : remaining
+                ? "继续"
+                : "再来一轮"}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setEnd(null);
+            setRemaining(sessionLength);
+          }}
+        >
+          重置
+        </button>
+      </div>
+      <p role="status">
         {end
-          ? "暂停"
-          : remaining === sessionLength
-            ? "开始计时"
-            : remaining
-              ? "继续"
-              : "再来一轮"}
-      </button>
-      <button
-        type="button"
-        onClick={() => {
-          setEnd(null);
-          setRemaining(sessionLength);
-        }}
-      >
-        重置
-      </button>
-    </div>
+          ? "切换到课件或练习后继续计时。"
+          : remaining === 0
+            ? "可以休息片刻，或选择下一轮时长。"
+            : remaining !== sessionLength
+              ? "继续当前计时，或重置后更改时长。"
+              : "选择时长后开始。离开自习页，仍可通过计时入口返回。"}
+      </p>
+    </StudyPanel>
   );
 }

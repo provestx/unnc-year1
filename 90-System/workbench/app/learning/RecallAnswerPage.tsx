@@ -1,4 +1,5 @@
 "use client";
+import { QuestionSheet, RuledTextarea } from "@/components/ui/studio";
 import { DisclosureSummary } from "../../components/disclosure-summary";
 import { useFirstPracticeEvidence } from "../account/first-practice-state";
 import { StudyText } from "../../components/StudyText";
@@ -280,6 +281,7 @@ export function RecallAnswerPage(props: Props) {
   const saving = Boolean(savingQuestion);
   const [retry, setRetry] = useState(0);
   const sending = useRef(false);
+  const composingAnswer = useRef<string | null>(null);
   const propsRef = useRef(props);
   useEffect(() => {
     propsRef.current = props;
@@ -422,6 +424,9 @@ export function RecallAnswerPage(props: Props) {
     );
     if (!question || sending.current || saveFailed) return;
     const timer = window.setTimeout(async () => {
+      // A paused IME candidate is not a submitted answer. Composition end
+      // or blur schedules the final text through this same revision queue.
+      if (composingAnswer.current === question.questionId) return;
       sending.current = true;
       setSavingQuestion(question.questionId);
       setLastSaveQuestion(question.questionId);
@@ -772,7 +777,11 @@ export function RecallAnswerPage(props: Props) {
               <ControlIcon icon={ArrowLeft} />
               上一题
             </button>
-            <span className="recall-focus-index">
+            <span
+              className="recall-focus-index"
+              aria-live="polite"
+              aria-atomic="true"
+            >
               {session.source.questions.findIndex(
                 (q) => q.questionId === focusedQuestion,
               ) + 1}{" "}
@@ -821,6 +830,11 @@ export function RecallAnswerPage(props: Props) {
                   <button
                     type="button"
                     key={question.questionId}
+                    aria-current={
+                      focusedQuestion === question.questionId
+                        ? "step"
+                        : undefined
+                    }
                     data-filled={filled || undefined}
                     aria-label={`第 ${index + 1} 题，${unknown ? "不会" : filled ? "已填写" : "未填写"}`}
                     onClick={() => jumpToQuestion(question.questionId)}
@@ -852,7 +866,31 @@ export function RecallAnswerPage(props: Props) {
         </p>
       )}
       {session.source.questions.map((question, index) => (
-        <article
+        <QuestionSheet
+          indexLabel={
+            <h3
+              className="recall-question-number"
+              id={questionHeadingId(question.questionId)}
+              tabIndex={-1}
+            >
+              第 {index + 1} 题
+            </h3>
+          }
+          prompt={
+            <label
+              className="recall-question-prompt"
+              htmlFor={`recall-${question.questionId}`}
+            >
+              <span className="recall-question-text">
+                <StudyText>{question.prompt}</StudyText>
+              </span>
+            </label>
+          }
+          sourceBadge={
+            <p className="recall-question-source">
+              来源：{formatQuestionSourceList(question.sources)}
+            </p>
+          }
           className="recall-question"
           key={question.questionId}
           hidden={
@@ -860,24 +898,6 @@ export function RecallAnswerPage(props: Props) {
             (focusMode && focusedQuestion !== question.questionId)
           }
         >
-          <h3
-            className="recall-question-number"
-            id={questionHeadingId(question.questionId)}
-            tabIndex={-1}
-          >
-            第 {index + 1} 题
-          </h3>
-          <label
-            className="recall-question-prompt"
-            htmlFor={`recall-${question.questionId}`}
-          >
-            <span className="recall-question-text">
-              <StudyText>{question.prompt}</StudyText>
-            </span>
-          </label>
-          <p className="recall-question-source">
-            来源：{formatQuestionSourceList(question.sources)}
-          </p>
           {uniqueSourcePages(question.sources).map((page) => (
             <button
               key={page}
@@ -917,8 +937,39 @@ export function RecallAnswerPage(props: Props) {
             <span>你的回答</span>
             <small>先用自己的话回答</small>
           </div>
-          <textarea
+          <RuledTextarea
             data-guide-question={index}
+            onCompositionStart={() => {
+              composingAnswer.current = question.questionId;
+            }}
+            onCompositionEnd={() => {
+              composingAnswer.current = null;
+              editedAt.current.set(question.questionId, performance.now());
+              setRetry((value) => value + 1);
+            }}
+            aria-keyshortcuts="Control+s Meta+s"
+            onKeyDown={(event) => {
+              if (
+                !(event.ctrlKey || event.metaKey) ||
+                event.altKey ||
+                event.shiftKey ||
+                event.key.toLowerCase() !== "s"
+              )
+                return;
+              event.preventDefault();
+              if (
+                event.repeat ||
+                event.nativeEvent.isComposing ||
+                composingAnswer.current ||
+                saveFailed ||
+                props.pending ||
+                props.conflict
+              )
+                return;
+              for (const item of dirty)
+                editedAt.current.set(item.questionId, -Infinity);
+              setRetry((value) => value + 1);
+            }}
             onFocus={() => setFocusedQuestion(question.questionId)}
             id={`recall-${question.questionId}`}
             aria-label={`第 ${index + 1} 题作答`}
@@ -965,6 +1016,7 @@ export function RecallAnswerPage(props: Props) {
               }));
             }}
             onBlur={() => {
+              composingAnswer.current = null;
               // Leaving a field flushes its debounce. Navigation and grading
               // remain blocked until the existing server confirmation arrives.
               editedAt.current.set(question.questionId, -Infinity);
@@ -1114,7 +1166,7 @@ export function RecallAnswerPage(props: Props) {
                     : "未作答"
                 : "尚未作答"}
           </span>
-        </article>
+        </QuestionSheet>
       ))}
       {sourceViewer && !props.withdrawn && !session.readOnly && (
         <QuestionSourceViewer

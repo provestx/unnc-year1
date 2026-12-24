@@ -88,6 +88,10 @@ try {
       .click();
     await calendar.getByRole("button", { name: "复习", exact: true }).click();
     await calendar
+      .getByText(/建议，未添加待办 · 上次标记了不会/)
+      .first()
+      .waitFor();
+    await calendar
       .getByText("上次标记了不会", { exact: false })
       .first()
       .waitFor();
@@ -139,21 +143,26 @@ try {
         }),
       );
     }, session.account.id);
-  let firstIntercepted;
-  const firstResponse = page.waitForResponse(
-    (response) => response.request() === firstIntercepted,
-  );
-  await page.route(
-    "**/api/local/v2/learning/review-plan?*",
-    async (route) => {
-      firstIntercepted = route.request();
-      await new Promise((resolve) => setTimeout(resolve, 800));
-      await route.continue();
-    },
-    { times: 1 },
-  );
-  await page.getByRole("button", { name: "返回首页", exact: true }).click();
-  await refreshReview();
+  // Returning to Today may start a read. A private-write event cancels it.
+  // Delay the subsequent refresh, never wait on the superseded request.
+  const delayRefresh = async () => {
+    await page.getByRole("button", { name: "返回首页", exact: true }).click();
+    await calendar.waitFor();
+    let intercepted;
+    await page.route(
+      "**/api/local/v2/learning/review-plan?*",
+      async (route) => {
+        intercepted = route.request();
+        await new Promise((resolve) => setTimeout(resolve, 800));
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    const response = page.waitForResponse((r) => r.request() === intercepted);
+    await refreshReview();
+    return { response };
+  };
+  const { response: firstResponse } = await delayRefresh();
   await calendar.waitFor();
   assert.equal(
     await calendar.locator(".calendar-summary h3").innerText(),
@@ -169,21 +178,7 @@ try {
   );
   assert.ok((await firstResponse).ok());
   await calendar.locator(`[data-task-open="${receipt.task.id}"]`).click();
-  let secondIntercepted;
-  await page.route(
-    "**/api/local/v2/learning/review-plan?*",
-    async (route) => {
-      secondIntercepted = route.request();
-      await new Promise((resolve) => setTimeout(resolve, 800));
-      await route.continue();
-    },
-    { times: 1 },
-  );
-  const delayedReview = page.waitForResponse(
-    (response) => response.request() === secondIntercepted,
-  );
-  await page.getByRole("button", { name: "返回首页", exact: true }).click();
-  await refreshReview();
+  const { response: delayedReview } = await delayRefresh();
   const tasksTab = calendar.locator(".calendar-day.is-selected:visible");
   await tasksTab.click();
   assert.ok((await delayedReview).ok());
@@ -329,7 +324,9 @@ try {
     .waitFor();
   assert.equal(await editor.getByLabel("复习日期").inputValue(), movedDay);
   const afterConflict = await (
-    await context.request.get(fixture.url + "/api/local/data")
+    await context.request.get(fixture.url + "/api/local/data", {
+      maxRetries: 2,
+    })
   ).json();
   assert.equal(
     afterConflict.tasks.find((task) => task.id === receipt.task.id).due,
@@ -379,7 +376,11 @@ try {
   if (terminalState) {
     assert.ok(["completed", "archived"].includes(terminalState));
     const current = (
-      await (await context.request.get(fixture.url + "/api/local/data")).json()
+      await (
+        await context.request.get(fixture.url + "/api/local/data", {
+          maxRetries: 2,
+        })
+      ).json()
     ).tasks.find((task) => task.id === receipt.task.id);
     const later = await otherPage.evaluate(
       async ({ csrf, current, terminalState, tomorrow }) => {
@@ -474,7 +475,11 @@ try {
     page.off("request", captureRetry);
     assert.deepEqual(dispatched[1], dispatched[0]);
     const latest = (
-      await (await context.request.get(fixture.url + "/api/local/data")).json()
+      await (
+        await context.request.get(fixture.url + "/api/local/data", {
+          maxRetries: 2,
+        })
+      ).json()
     ).tasks.find((task) => task.id === receipt.task.id);
     assert.equal(latest[terminalState], true);
     assert.equal(latest.due, tomorrow);
@@ -490,7 +495,9 @@ try {
     assert.equal(
       (
         await (
-          await context.request.get(fixture.url + "/api/local/data")
+          await context.request.get(fixture.url + "/api/local/data", {
+            maxRetries: 2,
+          })
         ).json()
       ).tasks.find((task) => task.id === receipt.task.id).due,
       movedDay,
@@ -515,7 +522,9 @@ try {
     assert.equal(dispatched.length, 2);
     assert.deepEqual(dispatched[1], dispatched[0]);
     const finalSnapshot = await (
-      await context.request.get(fixture.url + "/api/local/data")
+      await context.request.get(fixture.url + "/api/local/data", {
+        maxRetries: 2,
+      })
     ).json();
     assert.equal(
       finalSnapshot.tasks.filter(
@@ -558,6 +567,7 @@ try {
     assert.equal((await autoComplete).status(), 200);
     const snapshotResponse = await context.request.get(
       fixture.url + "/api/local/data",
+      { maxRetries: 2 },
     );
     assert.equal(snapshotResponse.status(), 200);
     const snapshot = await snapshotResponse.json();
@@ -615,6 +625,13 @@ try {
       .getByRole("link", { name: "在今天页查看复习" })
       .first();
     await toReview.waitFor();
+    const planRow = page.locator(".plan-rows button").first();
+    await planRow.getByText(/^建议 · \d{4}-\d{2}-\d{2}$/).waitFor();
+    assert.match(await planRow.innerText(), /不会/);
+    await planRow.click();
+    assert.ok(
+      await page.evaluate(() => document.activeElement.id.startsWith("plan-")),
+    );
     await page.evaluate(() => {
       window.__syntheticNavigationMarker = "same-document";
     });
@@ -655,6 +672,13 @@ try {
     await schedule
       .getByText(`已安排复习：${movedDay}`, { exact: false })
       .waitFor();
+    await planRow.getByText("已排期 · " + movedDay, { exact: true }).waitFor();
+    await page.reload();
+    await planRow.getByText("已排期 · " + movedDay, { exact: true }).waitFor();
+    assert.equal(
+      await schedule.getByRole("button", { name: "按建议安排复习" }).count(),
+      0,
+    );
     const finalPlan = await (
       await fixture.api(context, "/api/local/v2/learning/review-plan?" + query)
     ).json();

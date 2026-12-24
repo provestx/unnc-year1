@@ -10,12 +10,13 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   overflow-wrap: anywhere;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--background);
-  color: var(--foreground);
+  border: 1px solid var(--academic-border, #d9d6cc);
+  border-radius: 14px;
+  background: var(--academic-paper, #faf8f1);
+  color: var(--academic-ink, #152f47);
   padding: 24px;
   font-family: var(--font-study-sans);
+  box-shadow: var(--shadow-floating);
 }
 .course-create-dialog > [data-slot="dialog-header"],
 .course-manage-dialog > [data-slot="dialog-header"] {
@@ -111,9 +112,11 @@
 .course-manage-dialog [data-slot="dialog-title"],
 .material-name-popover > h3 {
   margin: 0;
-  font-size: 20px;
-  font-weight: 600;
-  line-height: 1.5;
+  font-family: var(--font-study-serif);
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--academic-ink, #152f47);
 }
 .course-create-dialog [data-slot="dialog-description"] {
   margin: 4px 0 0;
@@ -153,8 +156,8 @@
   z-index: 60;
   width: min(380px, calc(100vw - 32px));
   max-height: min(var(--radix-popover-content-available-height, 84dvh), 84dvh);
-  background: var(--card);
-  box-shadow: 0 12px 36px #27313826;
+  background: var(--card, #fdfdfb);
+  box-shadow: var(--shadow-floating);
 }
 .material-name-popover > label {
   display: block;

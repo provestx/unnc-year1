@@ -17,13 +17,13 @@
 .learning-records .learning-answer-history article {
   margin-top: 18px;
   padding: 20px;
-  border: 1px solid #dce5dd;
-  border-radius: 12px;
-  background: #f8faf5;
+  border: 1px solid var(--academic-border, #dcd7cb);
+  border-radius: var(--radius-lg, 12px);
+  background: var(--academic-surface, #fdfdfb);
 }
 .learning-records .learning-answer-history article h4 {
   margin-top: 0;
-  color: #315a45;
+  color: var(--academic-primary, #193d5b);
   font-size: 14px;
 }
 .learning-records .learning-answer-history p {
@@ -35,7 +35,7 @@
 }
 .learning-records .learning-grade {
   padding-top: 12px;
-  border-top: 1px solid #dce5dd;
+  border-top: 1px solid var(--academic-border-subtle, #e9e4d8);
 }
 @media (max-width: 480px) {
   .learning-records .learning-answer-history article {
@@ -109,21 +109,25 @@
   line-height: 1.6;
 }
 .private-learning-panel .learning-history-status {
-  padding: 4px 10px;
+  padding: 3px 10px;
   border-radius: 6px;
-  background: #edf1f4;
-  color: #243f43;
-  font-size: 13px;
-  line-height: 1.7;
+  background: var(--academic-tint, #f1eee4);
+  color: var(--academic-ink-soft, #384457);
+  border: 1px solid var(--academic-border, #d9d6cc);
+  font-size: 12.5px;
+  font-weight: 550;
+  line-height: 1.5;
 }
 .private-learning-panel .learning-history-status[data-status="graded"] {
-  background: #e7eeeb;
-  color: #173f38;
+  background: var(--status-review-bg, #edf5f4);
+  color: var(--status-review, #2d5c57);
+  border-color: var(--status-review-border, #c6dedb);
 }
 .private-learning-panel
   .learning-history-status:is([data-status="failed"], [data-status="unknown"]) {
-  background: #fff0e3;
-  color: #7c3c16;
+  background: var(--status-amber-bg, #fbf4e9);
+  color: var(--status-amber, #85571e);
+  border-color: var(--status-amber-border, #e4cfa9);
 }
 .private-learning-panel .learning-history-meta {
   display: flex;
@@ -173,7 +177,7 @@
   position: fixed;
   inset: 0;
   z-index: 50;
-  background: #12221ccc;
+  background: var(--scrim-warm, rgba(21, 47, 71, 0.42));
 }
 .saved-practice-dialog,
 .saved-practice-delete {
@@ -186,20 +190,23 @@
   max-width: calc(100vw - 32px);
   max-height: calc(100dvh - 48px);
   overflow: auto;
-  padding: 28px;
-  border: 1px solid #dce5dd;
-  border-radius: 16px;
-  background: var(--card, white);
-  color: #243e31;
-  box-shadow: 0 16px 64px #12221c40;
+  overscroll-behavior: contain;
+  padding: 26px;
+  border: 1px solid var(--academic-border, #d9d6cc);
+  border-radius: 14px;
+  background: var(--academic-paper, #faf8f1);
+  color: var(--academic-ink, #152f47);
+  box-shadow: var(--shadow-floating);
   overflow-wrap: anywhere;
 }
 .saved-practice-dialog h2,
 .saved-practice-delete h2 {
   margin: 0;
   padding-right: 36px;
+  font-family: var(--font-study-serif);
   font-size: 21px;
-  line-height: 1.5;
+  line-height: 1.45;
+  color: var(--academic-ink, #152f47);
 }
 .saved-practice-dialog p,
 .saved-practice-delete p {
@@ -208,15 +215,19 @@
 .saved-practice-dialog button,
 .saved-practice-delete button {
   min-height: 44px;
-  padding: 8px 12px;
-  border: 1px solid #c8d7cb;
+  padding: 8px 14px;
+  border: 1px solid var(--academic-border-strong, #c4bfb2);
   border-radius: 8px;
+  background: var(--card, #fdfdfb);
+  color: var(--academic-ink, #152f47);
 }
 .saved-practice-dialog [data-slot="dialog-close"] {
   position: absolute;
   right: 8px;
   top: 8px;
   padding: 10px;
+  border: 0;
+  background: transparent;
 }
 .saved-practice-dialog .saved-practice-actions {
   display: flex;
@@ -233,8 +244,9 @@
 .saved-practice-dialog .learning-answer-history article {
   margin-top: 16px;
   padding: 16px;
-  border: 1px solid #dce5dd;
-  border-radius: 12px;
+  border: 1px solid var(--academic-border, #d9d6cc);
+  border-radius: 10px;
+  background: var(--card, #fdfdfb);
 }
 .saved-practice-answer {
   white-space: pre-wrap;
@@ -264,10 +276,17 @@
   .learning-history-card
   .history-row-actions
   .learning-history-open {
-  background: var(--primary);
-  color: var(--primary-foreground);
-  border-radius: 6px;
+  background: var(--academic-primary, #193d5b);
+  color: #fdfdfb;
+  border-radius: 8px;
   padding: 8px 14px;
+  transition: background-color 140ms ease;
+}
+#workbench-main
+  .learning-history-card
+  .history-row-actions
+  .learning-history-open:hover:not(:disabled) {
+  background: var(--academic-primary-hover, #1b3c63);
 }
 .history-more summary {
   min-height: 44px;

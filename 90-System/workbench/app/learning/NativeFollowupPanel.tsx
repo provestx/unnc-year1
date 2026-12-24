@@ -1,4 +1,5 @@
 "use client";
+import { RuledTextarea, StudioActionBar } from "@/components/ui/studio";
 import { DisclosureSummary } from "../../components/disclosure-summary";
 import { ModelProviderName } from "../../components/model-provider-name";
 import {
@@ -1466,6 +1467,7 @@ function BoundFollowupPanel({
   const latest = session?.answers.at(-1),
     locked = busy || pending || cachedRead;
   const immersive = active && Boolean(session?.guided) && !focusPaused;
+  const answerInput = useRef<HTMLTextAreaElement>(null);
   const questionHeading = useRef<HTMLHeadingElement>(null);
   const preparationHeading = useRef<HTMLHeadingElement>(null);
   const completeAction = useRef<HTMLDivElement>(null);
@@ -2262,8 +2264,9 @@ function BoundFollowupPanel({
           {session.guided.state !== "passed" && (
             <label className="followup-input-label">
               我的{session.answers.length ? "补答" : "作答"}
-              <textarea
+              <RuledTextarea
                 aria-label={`我的${session.answers.length ? "补答" : "作答"}`}
+                ref={answerInput}
                 value={draft}
                 maxLength={8000}
                 rows={6}
@@ -2291,6 +2294,7 @@ function BoundFollowupPanel({
               onClick={() => {
                 setDraft(previousDraft.text);
                 retainDraft(session, previousDraft.text);
+                answerInput.current?.focus();
               }}
             >
               <ControlIcon icon={RotateCcw} />
@@ -2313,7 +2317,11 @@ function BoundFollowupPanel({
                   : "当前账号尚未开放 AI 检查权限，可以先保存草稿。"}
               </p>
             )}
-          <div className="followup-actions" aria-label="本轮主要操作">
+          <StudioActionBar
+            align="start"
+            className="followup-actions"
+            aria-label="本轮主要操作"
+          >
             {session.guided.state !== "passed" && (
               <>
                 <button
@@ -2345,7 +2353,7 @@ function BoundFollowupPanel({
                 </button>
               </>
             )}
-          </div>
+          </StudioActionBar>
           {(grading(session) || uncertain(session)) && !pending && (
             <button
               type="button"

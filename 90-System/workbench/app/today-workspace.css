@@ -551,14 +551,19 @@
     margin-top: 10px;
   }
   .today-heading {
-    align-items: flex-start;
-    flex-wrap: wrap;
+    align-items: center;
+    flex-wrap: nowrap;
   }
   .home-upload-actions {
-    width: 100%;
+    width: auto;
+    flex-shrink: 0;
   }
   .home-upload-button {
-    flex: 1;
+    flex: 0 0 auto;
+    min-width: auto;
+    min-height: 40px;
+    padding: 0 14px;
+    font-size: 14px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

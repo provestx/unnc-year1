@@ -99,7 +99,11 @@ try {
     .first();
   await picker.waitFor();
   await snap("list");
-  await picker.click();
+  const courseSearch = page.getByLabel("搜索课程、代码或学期");
+  await courseSearch.fill("ＥＣＯＮＯＭＩＣＳ  native");
+  await courseSearch.press("ArrowDown");
+  assert.ok(await picker.evaluate((el) => el === document.activeElement));
+  await picker.press("Enter");
   const launch = page.locator(".material-direct-practice").first();
   await launch.waitFor();
   await page.evaluate(() => document.fonts.ready);
@@ -116,9 +120,14 @@ try {
         name = el
           .closest(".material-directory-row-actions")
           .querySelector("button"),
-        nr = name.getBoundingClientRect();
+        nr = name.getBoundingClientRect(),
+        title = name
+          .querySelector(".material-file-description strong")
+          .getBoundingClientRect();
       return {
         top: nr.top,
+        titleWidth: title.width,
+        titleHeight: title.height,
         bottom: r.bottom,
         limit:
           innerWidth <= 768
@@ -134,11 +143,30 @@ try {
     console.log(width, stats);
     check(stats.overflow <= 0, "directory width " + width);
     check(
-      stats.top >= 0 && stats.bottom <= stats.limit && stats.hit,
+      stats.top >= 0 &&
+        stats.bottom <= stats.limit &&
+        stats.hit &&
+        stats.titleWidth >= 100 &&
+        stats.titleHeight >= 14,
       "file and practice visible " + width,
     );
   }
   await page.setViewportSize({ width: 320, height: 568 });
+  const filters = page.locator(".material-directory-filters");
+  const input = filters.getByLabel("搜索本人资料");
+  if (!(await input.isVisible())) await filters.locator("summary").click();
+  await input.fill("ＤＯＣＸ native");
+  await launch.waitFor();
+  await input.fill("unmatched-material");
+  await filters.locator("summary").click();
+  await page.locator(".stage2-empty-action").getByText("清除搜索").click();
+  check(
+    await filters
+      .locator("summary")
+      .evaluate((el) => el === document.activeElement),
+    "closed directory returns focus",
+  );
+  await launch.waitFor();
   await page.locator(".course-actions summary").first().click();
   await page
     .getByRole("button", { name: "查看本课程掌握情况", exact: true })
@@ -187,6 +215,61 @@ try {
     .last()
     .click();
   assert.equal(await search.inputValue(), "");
+  check(
+    await search.evaluate((el) => el === document.activeElement),
+    "queue reset returns focus",
+  );
+  // A pending upload has no archive receipt. Its original must still be
+  // accessible through the review dialog, never through the archived-file API.
+  const row = page
+    .locator(".processing-item")
+    .filter({ hasText: "course-audit.docx" })
+    .first();
+  await row.locator("[data-guide-review-open]").waitFor();
+  const trigger = row.getByRole("button", { name: /更多快捷操作/ });
+  for (const [width, height] of [
+    [1280, 844],
+    [390, 844],
+    [320, 568],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await trigger.focus();
+    await page.keyboard.press("Enter");
+    const menu = page.getByRole("menu");
+    await menu.getByRole("menuitem", { name: "查看所属课程" }).waitFor();
+    assert.equal(await menu.getByText("查看原件").count(), 0);
+    await page.keyboard.press("Escape");
+    await menu.waitFor({ state: "hidden" });
+    await page.waitForFunction(() =>
+      document.activeElement?.matches(
+        '[data-slot="studio-action-menu-trigger"]',
+      ),
+    );
+    check(
+      await row.evaluate((el) => {
+        const emblem = el
+          .querySelector(".studio-file-emblem")
+          .getBoundingClientRect();
+        const card = el.getBoundingClientRect();
+        return (
+          emblem.left >= card.left + 5 &&
+          emblem.right <= card.right &&
+          document.documentElement.scrollWidth <= innerWidth
+        );
+      }),
+      "unclipped queue emblem and menu " + width,
+    );
+  }
+  await page.locator(".queue-filter-toggle").click();
+  await page.getByLabel("查看状态", { exact: true }).selectOption("attention");
+  await page.locator(".queue-filter-toggle").click();
+  await page.getByRole("button", { name: /^全部 1/ }).click();
+  await trigger.click();
+  await page.getByRole("menuitem", { name: "查看所属课程" }).click();
+  await launch.waitFor();
+  assert.ok(page.url().includes(course));
+  await page.goBack();
+  await row.getByRole("button", { name: "确认归档", exact: true }).waitFor();
   assert.deepEqual(failures, []);
 } finally {
   await browser.close();

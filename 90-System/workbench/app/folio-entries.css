@@ -12,7 +12,10 @@
   --specimen: #41627b;
 }
 #workbench-main [data-spine-tone="4"] {
-  --specimen: #74547b;
+  --specimen: #684b73;
+}
+#workbench-main [data-spine-tone="5"] {
+  --specimen: #415c76;
 }
 #workbench-main .course-sprig {
   flex: none;
@@ -74,7 +77,7 @@
 }
 #workbench-main .course-picker-card .course-picker-semester {
   font-size: 12px;
-  color: #526573;
+  color: var(--atelier-muted, #536675);
   line-height: 1.5;
 }
 #workbench-main .course-folio-body .course-picker-action {
@@ -92,10 +95,13 @@
 #workbench-main .today-shelf-book:is(:hover, :focus-visible) {
   background: linear-gradient(
     90deg,
-    color-mix(in srgb, var(--specimen) 7%, transparent),
+    color-mix(in srgb, var(--specimen) 8%, transparent),
     transparent 95%
   );
   border-color: var(--specimen);
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
 }
 #workbench-main .today-shelf-list {
   gap: 0;
@@ -119,13 +125,23 @@
   font-size: 12px;
 }
 #workbench-main .today-continuation {
-  padding-block: 12px;
+  padding: 18px 20px;
+  border: 1px solid var(--academic-border);
+  border-radius: var(--radius-lg);
+  background: var(--academic-surface);
+  box-shadow: var(--shadow-paper);
+}
+#workbench-main .today-continuation[data-learning-state="empty"] {
+  background: transparent;
+  border-style: dashed;
+  box-shadow: none;
 }
 #workbench-main .today-continuation-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+  margin-top: 16px;
 }
 #workbench-main .today-continuation-actions button {
   min-height: 44px;
@@ -330,10 +346,10 @@
 /* Study and recall */
 #workbench-main .focus-clock {
   gap: 18px;
-  padding: 18px 0;
+  padding: 18px 22px;
 }
 .focus-dial {
-  color: #1d425c;
+  color: var(--academic-primary);
   flex: none;
 }
 .focus-reading {
@@ -341,24 +357,24 @@
   gap: 2px;
 }
 .focus-reading span {
-  font-size: 13px;
+  font-size: var(--text-caption);
   letter-spacing: 0.08em;
-  color: #516373;
+  color: var(--academic-muted);
 }
 .focus-reading time {
   line-height: 1.12;
   min-width: 5ch;
 }
 #workbench-main .study-room {
-  margin: 24px auto;
+  margin: var(--space-5) auto;
 }
 #workbench-main .study-room aside button {
-  padding: 14px 0;
+  padding: 14px 6px;
   text-align: left;
   gap: 10px;
 }
 #workbench-main .study-room aside button:hover {
-  color: var(--rubric);
+  color: var(--academic-rubric);
 }
 #workbench-main .practice-root-entry {
   padding-block: 20px;
@@ -437,7 +453,7 @@
     .file-row,
     .material-trash-card,
     .material-batch-row,
-    .processing-item,
+    .processing-item:not(:where(.studio-queue-card)),
     .settings-card,
     .processing-next-card
   ),
@@ -490,8 +506,16 @@
   padding: 6px 10px;
   border: 0;
   background: none;
-  color: #8a4025;
+  color: var(--rubric, #9b4426);
   font-size: 14px;
+  font-weight: 550;
+  transition:
+    color 140ms ease,
+    background-color 140ms ease;
+}
+#workbench-main .understanding-records > ul > li > a:hover {
+  background: var(--atelier-tint, #f1eee4);
+  border-radius: 6px;
 }
 #workbench-main
   :is(
@@ -548,7 +572,7 @@
   white-space: normal;
   height: auto;
 }
-#workbench-main .processing-file-icon {
+#workbench-main .processing-file-icon:not(.studio-file-emblem) {
   background: transparent;
   color: var(--rubric);
 }
@@ -558,7 +582,7 @@
 #workbench-main .processing-item-heading h3 {
   flex: 1 1 240px;
 }
-#workbench-main .processing-summary {
+#workbench-main .processing-summary:not(.studio-queue-summary) {
   background: none;
   border: 0;
   border-radius: 0;
@@ -592,7 +616,7 @@
     grid-area: auto;
     padding-inline: 0;
   }
-  #workbench-main .processing-summary {
+  #workbench-main .processing-summary:not(.studio-queue-summary) {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     width: 100%;
@@ -686,35 +710,41 @@
   }
 }
 .practice-upload-card:has(.home-upload-options) {
-  background: #faf8f1;
-  color: #152f47;
-  border-radius: 6px;
+  background: var(--academic-paper, #faf8f1);
+  color: var(--academic-ink, #152f47);
+  border: 1px solid var(--academic-border, #d9d6cc);
+  border-radius: 12px;
+  box-shadow: var(--shadow-floating);
 }
 .practice-upload-card .home-upload-options {
   gap: 0;
 }
 .practice-upload-card .home-upload-options button {
-  padding: 16px 4px;
+  padding: 16px 8px;
   background: none;
   border: 0;
   border-radius: 0;
-  border-top: 1px solid #cbcec6;
+  border-top: 1px solid var(--academic-border, #d9d6cc);
   box-shadow: none;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+.practice-upload-card .home-upload-options button:hover:not(:disabled) {
+  background: var(--academic-tint, #f1eee4);
 }
 .practice-upload-card .home-upload-options button::after {
   content: "↗";
   font: 20px Georgia;
-  color: #9b4426;
+  color: var(--academic-rubric, #9b4426);
   margin-left: auto;
 }
 .practice-upload-card .home-upload-options button strong {
   font:
-    600 18px/1.5 Georgia,
-    "Songti SC",
-    serif;
+    600 18px/1.5 var(--font-study-serif);
 }
 .practice-upload-card .home-upload-options button svg {
-  color: #9b4426;
+  color: var(--academic-rubric, #9b4426);
 }
 @media (prefers-reduced-motion: no-preference) {
   .course-sprig .sprig-detail,
@@ -774,17 +804,26 @@
 
 /* Keep the drawer opaque and preserve its viewport and safe-area sizing. */
 #workbench-main .material-actions-card {
-  background: var(--atelier-sheet);
-  color: var(--atelier-ink);
-  border-top: 2px solid var(--atelier-ink);
+  background: var(--atelier-sheet, #fdfdfb);
+  color: var(--atelier-ink, #152f47);
+  border: 1px solid var(--atelier-rule, #d9d6cc);
+  border-top: 3px solid var(--atelier-terracotta, #193d5b);
+  box-shadow: var(--shadow-floating);
 }
 #workbench-main .material-fixed-actions {
-  gap: 12px 16px;
+  gap: 12px 14px;
   margin-block: 16px;
 }
 #workbench-main .material-fixed-actions button {
-  border-radius: 4px;
+  border-radius: 8px;
   min-height: 44px;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+#workbench-main .material-fixed-actions button:hover:not(:disabled) {
+  border-color: var(--atelier-terracotta, #193d5b);
 }
 #workbench-main .task-tick[aria-busy="true"]::after {
   content: "";

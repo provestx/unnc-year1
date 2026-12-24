@@ -270,28 +270,30 @@
   inset: 0;
   z-index: 80;
   border: 0;
-  background: #10202f66;
+  background: var(--scrim-warm, rgba(21, 47, 71, 0.42));
   cursor: pointer;
 }
 .material-actions-card {
   position: fixed;
-  z-index: 81;
+  z-index: 100;
   box-sizing: border-box;
-  inset: 0;
-  margin: auto;
+  inset: 12px 12px 12px auto;
+  margin: 0;
   width: min(640px, calc(100vw - 24px));
-  max-height: calc(100% - 32px);
+  max-width: 100vw;
+  max-height: calc(100dvh - 24px);
   overflow: auto;
-  border: 1px solid var(--border, #d5dbe2);
-  border-radius: 16px;
+  overscroll-behavior: contain;
+  border: 1px solid var(--atelier-rule, var(--border));
+  border-radius: 14px;
   padding: 24px;
-  background: var(--card, #fff);
-  color: var(--foreground, #17252b);
-  box-shadow: var(--shadow-floating, 0 18px 80px #10202f33);
+  background: var(--card, #fdfdfb);
+  color: var(--foreground, #152f47);
+  box-shadow: var(--shadow-floating);
   overflow-wrap: anywhere;
 }
 .material-actions-card::backdrop {
-  background: #10202f66;
+  background: var(--scrim-warm, rgba(21, 47, 71, 0.42));
 }
 .material-actions-card header {
   display: flex;
@@ -622,9 +624,8 @@
   margin-bottom: 8px;
   padding-top: 14px;
   padding-bottom: 10px;
-  background: rgba(255, 255, 255, 0.94);
-  backdrop-filter: blur(12px);
-  border-bottom: 1px solid var(--border, #e2e8f0);
+  background: var(--card, #fdfdfb);
+  border-bottom: 1px solid var(--border, #d9d6cc);
 }
 .material-actions-card[data-understanding] header p {
   display: none;
@@ -719,27 +720,9 @@
   }
 }
 
-.material-actions-card {
-  inset: 12px 12px 12px auto;
-  width: min(640px, calc(100vw - 24px));
-  max-width: 100vw;
-  margin: 0;
-  max-height: calc(100dvh - 24px);
-  border-radius: 14px;
-  box-shadow: var(--shadow-floating, 0 10px 32px #17233d22);
-}
-@media (max-width: 767px) {
-  .material-actions-card {
-    inset: auto 0 0 0;
-    width: auto;
-    max-width: none;
-    max-height: calc(100dvh - 12px);
-    border-radius: 12px 12px 0 0;
-  }
-}
 @media (prefers-reduced-motion: no-preference) {
   .material-actions-card {
-    animation: companion-enter 160ms ease-out;
+    animation: companion-enter 180ms var(--ease-out-expo, ease-out);
   }
   @keyframes companion-enter {
     from {
@@ -757,17 +740,13 @@
     inset: auto 0 0 0;
     width: auto;
     max-width: none;
+    max-height: calc(100dvh - 12px);
+    border-radius: 14px 14px 0 0;
     animation: none;
     transform: none;
   }
 }
 
-.material-actions-card {
-  z-index: 100;
-  border-color: var(--atelier-rule, var(--border));
-  border-radius: var(--atelier-radius, 16px);
-  background: color-mix(in srgb, var(--card) 92%, var(--academic-ice));
-}
 .material-actions-card header p {
   margin: 0;
   font-size: 11px;

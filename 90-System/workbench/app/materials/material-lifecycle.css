@@ -46,9 +46,19 @@
 }
 .material-lifecycle-panel .material-delete-trigger,
 .material-lifecycle-action .material-delete-trigger {
-  background: #fff5f4;
-  color: #a0443d;
-  border-color: #e8c9c5;
+  background: var(--status-ddl-bg, #fdf2f1);
+  color: var(--status-ddl, #b83b32);
+  border-color: var(--status-ddl-border, #ebc8c5);
+}
+.material-lifecycle-panel .material-delete-trigger:not(:disabled):hover,
+.material-lifecycle-action .material-delete-trigger:not(:disabled):hover {
+  background: color-mix(
+    in srgb,
+    var(--status-ddl, #b83b32) 12%,
+    var(--status-ddl-bg, #fdf2f1)
+  );
+  border-color: var(--status-ddl, #b83b32);
+  color: var(--status-ddl, #b83b32);
 }
 .material-lifecycle-panel > div {
   margin-top: 18px;

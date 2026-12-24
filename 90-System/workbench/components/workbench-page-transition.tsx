@@ -1,4 +1,5 @@
 "use client";
+import { StudioPage } from "@/components/ui/studio";
 
 import { useCallback, useEffect, useRef, type ReactNode } from "react";
 import { ViewReadCacheProvider } from "@/hooks/use-retained-state";
@@ -51,10 +52,16 @@ export function useWorkbenchPageTransition(): LocationPresentation {
   }, [stop, dispose]);
   return useCallback(
     (update: () => void, transition: NavigationTransition) => {
+      // A burst of accepted changes should never repeatedly dim or snapshot
+      // a partially rendered destination. Commit its last location directly.
+      const interrupted = Boolean(
+        active.current || fallback.current?.playState === "running",
+      );
       const request = ++revision.current;
       stop();
       const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
       if (
+        interrupted ||
         pageKey(transition.from) === pageKey(transition.to) ||
         reduced.matches ||
         concealed() ||
@@ -85,7 +92,7 @@ export function useWorkbenchPageTransition(): LocationPresentation {
       fallback.current =
         document
           .querySelector(".workbench-page")
-          ?.animate([{ opacity: 0.4 }, { opacity: 1 }], {
+          ?.animate([{ opacity: 0.94 }, { opacity: 1 }], {
             duration: 120,
             easing: "ease-out",
           }) ?? null;
@@ -113,7 +120,15 @@ export function WorkbenchPageTransition({
   children: ReactNode;
 }) {
   return (
-    <div
+    <StudioPage
+      variant={
+        location.view === "practice"
+          ? "reading"
+          : location.view === "today" || location.view === "courses"
+            ? "wide"
+            : "default"
+      }
+      dockSafe={false}
       className={
         "workbench-page" +
         (location.view === "courses"
@@ -141,7 +156,7 @@ export function WorkbenchPageTransition({
         )}
         {children}
       </ViewReadCacheProvider>
-    </div>
+    </StudioPage>
   );
 }
 
