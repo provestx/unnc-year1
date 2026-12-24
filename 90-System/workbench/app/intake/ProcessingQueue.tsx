@@ -575,6 +575,9 @@ export function ProcessingQueue({
   const detailsOpen = useRef(new Set<string>());
   const detailsClosed = useRef(new Set<string>());
   const pendingVisibleRefresh = useRef(false);
+  // Only an explicit refresh needs a success announcement. A first read or
+  // a background reconciliation should not displace the list or its receipt.
+  const refreshRequested = useRef(false);
   const refresh = useCallback(
     async (cursor?: string, silent = false) => {
       if (reading.current !== null) {
@@ -688,8 +691,14 @@ export function ProcessingQueue({
           }
           queueWindow.current = nextWindow;
           setError("");
-          if (!silent)
-            setRefreshResult({ tone: "status", message: "进度已更新" });
+          if (!silent) {
+            setRefreshResult(
+              refreshRequested.current
+                ? { tone: "status", message: "进度已更新" }
+                : null,
+            );
+            refreshRequested.current = false;
+          }
           return;
         }
       } catch {
@@ -697,11 +706,14 @@ export function ProcessingQueue({
           setError(
             "队列读取失败，请重试。已读取的状态仍保留；刷新只读取进度，不会重新识别或扣额。",
           );
-          if (!silent)
-            setRefreshResult({
-              tone: "alert",
-              message: "刷新失败，请重试",
-            });
+          if (!silent) {
+            setRefreshResult(
+              refreshRequested.current
+                ? { tone: "alert", message: "刷新失败，请重试" }
+                : null,
+            );
+            refreshRequested.current = false;
+          }
         }
       } finally {
         if (reading.current === request) reading.current = null;
@@ -1757,6 +1769,7 @@ export function ProcessingQueue({
               {...actionPendingProps(busy, { spinner: "icon" })}
               title={busy ? "正在读取队列，请稍候" : undefined}
               onClick={() => {
+                refreshRequested.current = true;
                 setRefreshResult(null);
                 void refresh();
               }}
@@ -1950,6 +1963,7 @@ export function ProcessingQueue({
                     data-first-practice="queue-refresh"
                     {...actionPendingProps(busy)}
                     onClick={() => {
+                      refreshRequested.current = true;
                       setRefreshResult(null);
                       void refresh();
                     }}

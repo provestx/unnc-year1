@@ -1810,3 +1810,27 @@
  #workbench-main #owned-material-library .material-directory-row-actions > button:first-child{min-height:44px;padding-block:3px;}
  #workbench-main #owned-material-library .material-library-heading h3 {font-size:16px;}
 }
+
+/* Keep the file emblem clear of the state stripe and align actions to the card. */
+#workbench-main .studio-flow-queue .processing-item.studio-queue-card {
+  padding: 16px 18px 16px 20px;
+  background: var(--academic-surface);
+  border: 1px solid var(--academic-border);
+  box-shadow: var(--shadow-paper);
+}
+#workbench-main .studio-flow-queue .studio-queue-card[data-highlighted="true"] {
+  border-color: var(--academic-ice-border);
+  box-shadow: 0 0 0 1px var(--academic-ice-border), var(--shadow-card);
+}
+#workbench-main .studio-flow-queue .studio-queue-card[data-compact="true"] {
+  padding-block: 10px;
+}
+@media (max-width: 600px) {
+  #workbench-main .studio-flow-queue {gap: 10px;}
+  #workbench-main .studio-flow-queue .processing-header-bar {gap: 6px;padding-top: 0;}
+  #workbench-main .studio-flow-queue .processing-item.studio-queue-card {padding: 12px 10px 12px 14px;gap:10px;}
+  #workbench-main .studio-flow-queue .processing-item-actions > button {white-space: normal;overflow-wrap:anywhere;height:auto;}
+  #workbench-main .studio-flow-queue .processing-item .studio-action-menu-trigger {min-width:44px;min-height:44px;}
+  #workbench-main .studio-flow-queue .processing-group-copy {margin: 0 0 6px;font-size:13px;}
+  #workbench-main .studio-flow-queue .processing-item-heading h3 {flex-basis: 10rem;}
+}

@@ -219,6 +219,57 @@ try {
     await search.evaluate((el) => el === document.activeElement),
     "queue reset returns focus",
   );
+  // A pending upload has no archive receipt. Its original must still be
+  // accessible through the review dialog, never through the archived-file API.
+  const row = page
+    .locator(".processing-item")
+    .filter({ hasText: "course-audit.docx" })
+    .first();
+  await row.locator("[data-guide-review-open]").waitFor();
+  const trigger = row.getByRole("button", { name: /更多快捷操作/ });
+  for (const [width, height] of [
+    [1280, 844],
+    [390, 844],
+    [320, 568],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await trigger.focus();
+    await page.keyboard.press("Enter");
+    const menu = page.getByRole("menu");
+    await menu.getByRole("menuitem", { name: "查看所属课程" }).waitFor();
+    assert.equal(await menu.getByText("查看原件").count(), 0);
+    await page.keyboard.press("Escape");
+    await menu.waitFor({ state: "hidden" });
+    await page.waitForFunction(() =>
+      document.activeElement?.matches(
+        '[data-slot="studio-action-menu-trigger"]',
+      ),
+    );
+    check(
+      await row.evaluate((el) => {
+        const emblem = el
+          .querySelector(".studio-file-emblem")
+          .getBoundingClientRect();
+        const card = el.getBoundingClientRect();
+        return (
+          emblem.left >= card.left + 5 &&
+          emblem.right <= card.right &&
+          document.documentElement.scrollWidth <= innerWidth
+        );
+      }),
+      "unclipped queue emblem and menu " + width,
+    );
+  }
+  await page.locator(".queue-filter-toggle").click();
+  await page.getByLabel("查看状态", { exact: true }).selectOption("attention");
+  await page.locator(".queue-filter-toggle").click();
+  await page.getByRole("button", { name: /^全部 1/ }).click();
+  await trigger.click();
+  await page.getByRole("menuitem", { name: "查看所属课程" }).click();
+  await launch.waitFor();
+  assert.ok(page.url().includes(course));
+  await page.goBack();
+  await row.getByRole("button", { name: "确认归档", exact: true }).waitFor();
   assert.deepEqual(failures, []);
 } finally {
   await browser.close();

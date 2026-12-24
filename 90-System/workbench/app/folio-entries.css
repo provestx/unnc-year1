@@ -453,7 +453,7 @@
     .file-row,
     .material-trash-card,
     .material-batch-row,
-    .processing-item,
+    .processing-item:not(:where(.studio-queue-card)),
     .settings-card,
     .processing-next-card
   ),
@@ -572,7 +572,7 @@
   white-space: normal;
   height: auto;
 }
-#workbench-main .processing-file-icon {
+#workbench-main .processing-file-icon:not(.studio-file-emblem) {
   background: transparent;
   color: var(--rubric);
 }
@@ -582,7 +582,7 @@
 #workbench-main .processing-item-heading h3 {
   flex: 1 1 240px;
 }
-#workbench-main .processing-summary {
+#workbench-main .processing-summary:not(.studio-queue-summary) {
   background: none;
   border: 0;
   border-radius: 0;
@@ -616,7 +616,7 @@
     grid-area: auto;
     padding-inline: 0;
   }
-  #workbench-main .processing-summary {
+  #workbench-main .processing-summary:not(.studio-queue-summary) {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     width: 100%;
