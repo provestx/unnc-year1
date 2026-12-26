@@ -1793,7 +1793,7 @@ export function ProcessingQueue({
                 刷新进度
               </ActionPendingLabel>
             </Button>
-            <ActionLive result={refreshResult} />
+            {!error && <ActionLive result={refreshResult} />}
           </div>
         </div>
       )}

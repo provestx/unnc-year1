@@ -191,8 +191,13 @@ try {
   const error = page.locator(".processing-error");
   for (const state of ["unread", "cached empty"]) {
     await failRead();
-    await page.goto(queue);
+    if (state === "unread") await page.goto(queue);
+    else await button("刷新进度").click();
     await error.waitFor();
+    assert.equal(
+      await page.locator(".processing-queue").getByRole("alert").count(),
+      1,
+    );
     assert.equal(await upload.count(), 0);
     assert.equal(await page.locator(".processing-empty").count(), 0);
     assert.equal(
