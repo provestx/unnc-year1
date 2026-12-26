@@ -168,7 +168,11 @@ try {
     .waitFor();
   await page.getByRole("button", { name: "开始 AI 批改", exact: true }).click();
   await page.locator("[data-report-phase=complete]").waitFor();
+  // The report renders its shell before the review records have been read.
+  await page.waitForLoadState("networkidle");
   await page.reload();
+  await page.locator("[data-report-phase=complete]").waitFor();
+  await page.waitForLoadState("networkidle");
   await page.getByRole("button", { name: "返回原任务", exact: true }).click();
   await page
     .getByRole("heading", {
@@ -179,6 +183,7 @@ try {
   const displayName =
     "Accounting and Finance · 会计实务与财务报表分析 · " +
     "UnbrokenLectureNotesForAdvancedAccountingAndFinance2026InternationalExamplesAndSummariesWithAppendix.docx";
+  await page.getByRole("link", { name: "查看本次复习的原答与报告" }).waitFor();
   await api("materials/name", {
     operationId: randomUUID(),
     materialVersionId: source.materialVersionId,
