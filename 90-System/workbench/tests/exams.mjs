@@ -1502,3 +1502,75 @@ test("bilingual explanations include reasoning and Chinese review, while an Engl
     );
   }
 });
+
+test("a derived equation must agree with the selected model even for narrative measurements", () => {
+  const options = ["$h=2.5t+3$", "$h=3t+2.5$", "$h=6t+3$", "$h=24t+3$"];
+  const steps = [
+    { text: "The rate is $m=(27-3)/8=3$." },
+    { text: "Hence $h=3t+3$. 因此得到直线方程。" },
+  ];
+  for (const stem of [
+    "The height rises linearly from $(0,3)$ to $(8,27)$.",
+    "A tank starts at height 3 and reaches height 27 after eight minutes at a constant rate.",
+  ]) {
+    const verify = (answers, working) =>
+      checkLinearChoice(
+        stem,
+        "Which expression gives the height?",
+        answers,
+        1,
+        working,
+      );
+    assert.equal(verify(options, steps), false);
+    const fixed = ["$h=3(t+1)$", ...options.slice(1)];
+    assert.equal(
+      verify(fixed, [...steps, { text: "Reject $h=2.5t+3$." }]),
+      true,
+    );
+    assert.equal(verify([...fixed.slice(0, 3), "$h(t)=3+3t$"], steps), false);
+  }
+});
+
+test("price controls leave labelled demand and supply equations in force", () => {
+  const area =
+    "Demand $Q_d=24-2P$ and supply $Q_s=3P-6$. After a ceiling at $P=4$, compare demand and supply.";
+  const correct = {
+    x: "Quantity",
+    y: "Price",
+    lines: [
+      {
+        name: "$Q_d$",
+        points: [
+          [0, 12],
+          [12, 6],
+          [16, 4],
+          [24, 0],
+        ],
+      },
+      {
+        name: "$Q_s$",
+        points: [
+          [0, 2],
+          [6, 4],
+          [12, 6],
+        ],
+      },
+    ],
+  };
+  assert.equal(checkLinearChart(area, correct), true);
+  for (const [index, points] of [
+    [
+      [5, 7],
+      [12, 0],
+    ],
+    [
+      [0, -2],
+      [5, 1],
+      [14, 4],
+    ],
+  ].entries()) {
+    const wrong = structuredClone(correct);
+    wrong.lines[index].points = points;
+    assert.equal(checkLinearChart(area, wrong), false);
+  }
+});

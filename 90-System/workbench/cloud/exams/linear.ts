@@ -180,14 +180,44 @@ export function checkLinearChoice(
     /\b(?:slope|gradient|rate of change)\b|斜率|变化率/iu.test(ask);
   if (
     !slope &&
-    !/\b(?:line|linear|formula|function|equation|model|relationship)\b|直线|线性|方程|解析式|函数|关系式/iu.test(
+    !choices.some((c) => c?.x && c.y) &&
+    !/\b(?:line|linear(?:ly)?|formula|function|equation|model|relationship)\b|直线|线性|方程|解析式|函数|关系式/iu.test(
       text,
     )
   )
     return true;
   const chosen = choices[correct - 1];
   if (!slope && !choices.some((c) => c?.x)) return true;
-  const expected = points(text, chosen?.y);
+  const given = points(text, chosen?.y);
+  // Some stems describe the measurements only in prose. Even without
+  // extracting the givens we can test the selected equation against a
+  // single explicit model derived in the marking steps. Do not infer a
+  // model from a distractor discussion or multiple competing equations.
+  const derived: Pair[] = [];
+  for (const step of steps) {
+    if (
+      /\b(?:wrong|incorrect|reject|eliminate|not|distractor)\b|排除|错误|不符|不成立|不正确/iu.test(
+        step.text,
+      )
+    )
+      continue;
+    for (const part of splitStudyMath(step.text)) {
+      const expr = plain(part.expression ?? part.raw)
+        .trim()
+        .replace(/[.。]$/u, "");
+      const m = /^(?:slope|gradient|斜率|m)\s*=\s*(.+)$/u.exec(expr);
+      if (given && m) {
+        const n = scalar(m[1].split("=").pop()!);
+        if (n !== undefined && !close(n, given[0])) return false;
+      }
+      const line = model(expr);
+      if (line?.x && line.y && line.y === chosen?.y && line.x === chosen.x) {
+        if (given && !same(line.line, given)) return false;
+        if (!derived.some((d) => same(d, line.line))) derived.push(line.line);
+      }
+    }
+  }
+  const expected = given ?? (derived.length === 1 ? derived[0] : undefined);
   if (!expected) return true;
   const matches = options.map((o, i) => {
     if (slope) {
@@ -205,30 +235,10 @@ export function checkLinearChoice(
       return;
     return same(option.line, expected);
   });
-  if (matches[correct - 1] === false || matches.filter(Boolean).length > 1)
-    return false;
-  for (const step of steps) {
-    for (const part of splitStudyMath(step.text)) {
-      const expr = plain(part.expression ?? part.raw)
-        .trim()
-        .replace(/[.。]$/u, "");
-      const m = /^(?:slope|gradient|斜率|m)\s*=\s*(.+)$/u.exec(expr);
-      if (m) {
-        const n = scalar(m[1].split("=").pop()!);
-        if (n !== undefined && !close(n, expected[0])) return false;
-      }
-      const derived = model(expr);
-      if (
-        derived?.x &&
-        derived.y &&
-        derived.y === chosen?.y &&
-        derived.x === chosen.x &&
-        !same(derived.line, expected)
-      )
-        return false;
-    }
-  }
-  return true;
+  return (
+    matches[correct - 1] !== false &&
+    !matches.some((match, i) => match && i !== correct - 1)
+  );
 }
 
 function axis(label: string) {
@@ -238,7 +248,7 @@ function axis(label: string) {
   return price === quantity ? undefined : price ? "p" : "q";
 }
 function kind(label: string) {
-  const s = plain(label);
+  const s = plain(label.replace(/q_?\{?([ds])\}?/giu, "q$1"));
   const demand = /\b(?:demand|d|qd)\b|需求/u.test(s);
   const supply = /\b(?:supply|s|qs)\b|供给|供应/u.test(s);
   return demand === supply ? undefined : demand ? "d" : "s";
@@ -253,7 +263,7 @@ export function checkLinearChart(nearbyText: string, chart: Chart): boolean {
     !x ||
     !y ||
     x === y ||
-    /shift|before|after|new curve|平移|移动|变动|变化后/iu.test(nearbyText)
+    /shift|new curve|平移|曲线移动|曲线变动/iu.test(nearbyText)
   )
     return true;
   const labelled = splitStudyMath(nearbyText)
@@ -294,7 +304,7 @@ export function checkLinearChart(nearbyText: string, chart: Chart): boolean {
     equations.set(name, seen);
   }
   for (const series of chart.lines) {
-    const name = kind(series.name.replace(/q_?\{?([ds])\}?/giu, "q$1"));
+    const name = kind(series.name);
     const lines = name && equations.get(name);
     if (
       !lines ||
