@@ -213,6 +213,36 @@
   width: 100%;
   accent-color: var(--academic-primary);
 }
+.exam-space .exam-presets {
+  display: flex;
+  border: 1px solid var(--academic-border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+.exam-space .exam-presets button {
+  flex: 1;
+  outline-offset: -3px;
+}
+.exam-space .exam-presets [aria-pressed="true"] {
+  color: var(--academic-primary);
+  background: var(--academic-ice);
+  font-weight: 650;
+}
+.exam-space .exam-history small {
+  max-width: 22ch;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.exam-space .exam-progress progress {
+  display: block;
+  margin: 6px 0;
+  height: 10px;
+  accent-color: var(--academic-primary);
+}
+.exam-space .exam-document .study-text {
+  overflow-wrap: anywhere;
+}
 .exam-space .exam-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -333,7 +363,10 @@
     padding: 14px;
   }
   .exam-space .exam-actions {
-    bottom: var(--workbench-dock-space, 76px);
+    bottom: max(
+      var(--workbench-dock-space),
+      calc(64px + env(safe-area-inset-bottom))
+    );
     align-items: stretch;
     flex-direction: column;
     gap: 6px;
@@ -386,7 +419,10 @@
     flex-basis: 110px;
   }
   .exam-space .exam-steps span {
-    max-width: 6em;
+    white-space: nowrap;
+  }
+  .exam-space .exam-steps b {
+    display: none;
   }
 }
 @media print {

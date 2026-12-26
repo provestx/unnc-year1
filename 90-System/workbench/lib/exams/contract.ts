@@ -162,12 +162,19 @@ export type Chapter = {
   }[];
   gaps: string;
 };
-export type Reading = { chapter?: Chapter; questions: Question[] };
+export type Reading = {
+  chapter?: Chapter;
+  overview?: {
+    index: Chapter["index"];
+    figures: { chart: Chart; refs: Reference[] }[];
+  }[];
+  questions: Question[];
+};
 export type Part = (typeof printParts)[number];
 export type BatchSummary = Pick<
   Batch,
   "id" | "state" | "created" | "count" | "done"
-> & { mode: Inputs["mode"] };
+> & { mode: Inputs["mode"]; titles: string[] };
 export function schedule(mode: Inputs["mode"], plan: Plan, count: number) {
   if (mode === "notes")
     return plan.topics.map((topic, i) => ({

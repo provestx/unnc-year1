@@ -25,16 +25,16 @@ export const templates: ModelTemplate[] = [
     purpose: "intake_draft",
     text:
       common +
-      `Infer a provisional editable study plan. Use syllabus and mock pages for scope, exclusions, weight and layout, course pages for supporting topics. Do not generalise omissions into exclusions. Put unresolved conflicts and every estimate in unknown. If only course pages, describe scope as provisional. Respond {"plan":{"topics":["short title"],"excluded":"","unknown":"","language":"English questions, bilingual explanations","difficulty":"short description","minutes":0,"sections":[]},"evidence":[{"topic":"exact topic title","ref":{"source":1,"page":1,"excerpt":"literal quote"}}]}. Provide evidence for each topic, 1-24 distinct topics. For notes keep sections empty and minutes 0. For mock infer sections (1-20, <=80 questions total) with exactly {type:string,level:"foundation"|"standard"|"stretch",choice:boolean,count:positive integer,marks:positive integer PER question,instructions:string}. Group equal-value questions of the same type, give separate sections for different marks. Include required length, graph and subquestion constraints in instructions. Only single-answer MCQ uses choice=true. If minutes unclear use 0. Suggest language according to sources. No solutions.`,
+      `Infer a provisional editable study plan. Use syllabus and mock pages for scope, exclusions, weight and layout, course pages for supporting topics. Do not generalise omissions into exclusions. Put unresolved conflicts and every estimate in unknown. If only course pages, describe scope as provisional. Respond {"plan":{"topics":["short title"],"excluded":"","unknown":"","language":"English questions, bilingual explanations","difficulty":"short description","minutes":0,"sections":[]},"evidence":[{"topic":"exact topic title","ref":{"source":1,"page":1,"excerpt":"literal quote"}}]}. Provide evidence for each topic, 1-24 distinct topics. For notes keep sections empty and minutes 0. For mock infer sections (1-20, <=80 questions total) with exactly {type:string,level:"foundation"|"standard"|"stretch",choice:boolean,count:positive integer,marks:positive integer PER question,instructions:string}. Group equal-value questions of the same type, give separate sections for different marks. Include required length, graph and subquestion constraints in instructions. Only single-answer MCQ uses choice=true. If minutes unclear use 0. Default to English questions and bilingual English and Chinese explanations and notes where suitable. No solutions. Keep labels under 140 characters, instructions under 300, unknown and excluded under 800 each. Use a single evidence entry per topic.`,
   },
   {
     id: "exam-unit-v1",
     purpose: "intake_draft",
     text:
       common +
-      `Build only the assigned segment. Follow confirmed plan topics, exclusions, language (including explanation language), difficulty and instructions. Vary objectives and applications across books. Use new data and scenarios, not paraphrases or number swaps. Do not repeat previous prompts. Work and verify solutions before emitting, check arithmetic, option uniqueness and marks. Use a chart when needed to solve or teach. chart is optional, omit when absent, never null. Format {title:string,x:axis label,y:axis label,lines:[{name:string,xs:[x1,x2,...],ys:[y1,y2,...]}]}, 1-4 series, 2-16 points each, finite numbers ordered by strictly increasing x. Use internally consistent coordinates and units. No raw SVG. 
-Return {"questions":[Q]} for mock, {"chapter":C,"questions":[Q]} for notes. Q={stem:string,options:string[],parts:[{ask:string,marks:positive integer,answer:string,steps:[{text:string,marks:positive integer}],review:string}],refs:[...],chart?:chart,correct?:integer}. Every question needs supporting refs. Separate context stem from each distinct subquestion ask. Sum steps to part marks. Give worked solution with intermediate reasoning, specific grading criteria and common-error correction in review. Never hint the answer in stem, ask, options, chart, or mark a correct option there. For choice use exactly one part, 3-6 unique plausible options WITHOUT letter prefixes, correct is ONE-based index, answer MUST be exact option text, reasoning in steps. Otherwise options=[] and omit correct. 
-Mock: return exactly size questions of the assigned section, each totalling its marks, satisfying requested format, length and subparts. 
+      `Build only the assigned segment. Follow confirmed plan topics, exclusions, language (including explanation language), difficulty and instructions. Vary objectives and applications across books. Use new data and scenarios, not paraphrases or number swaps. Do not repeat previous prompts. Use separate lines for bilingual paragraphs. Work and verify solutions before emitting, check arithmetic, option uniqueness and marks. Use a chart when needed to solve or teach. chart is optional, omit when absent, never null. Format {title:string,x:axis label,y:axis label,lines:[{name:string,xs:[x1,x2,...],ys:[y1,y2,...]}]}, 1-4 series, 2-16 points each, finite numbers ordered by strictly increasing x. Use internally consistent coordinates and units. No raw SVG.
+Return {"questions":[Q]} for mock, {"chapter":C,"questions":[Q]} for notes. Q={stem:string,options:string[],parts:[{ask:string,marks:positive integer,answer:string,steps:[{text:string,marks:positive integer}],review:string}],refs:[...],chart?:chart,correct?:integer}. Every question needs supporting refs. Separate context stem from each distinct subquestion ask. Sum steps to part marks. Give worked solution with intermediate reasoning, specific grading criteria and common-error correction in review. Never hint the answer in stem, ask, options, chart, or mark a correct option there. For choice use exactly one part, 3-6 unique plausible options WITHOUT letter prefixes, correct is ONE-based index, answer MUST be exact option text, reasoning in steps. Otherwise options=[] and omit correct.
+Mock: return exactly size questions of the assigned section, each totalling its marks, satisfying requested format, length and subparts.
 Notes: teach ONLY the assigned topic, cite course pages, give 1-4 independent questions with answers and detailed marking. C={concepts:[{heading:string,body:string,example:string,check:string,refs:[...],chart?:chart}],index:[{kind:"term"|"formula"|"tool",name:string,detail:string,refs:[...]}],gaps:string}. Provide 1-6 substantial concepts, worked illustrative examples labelled as hypothetical, quick self-checks with short explanations, and relevant terms, formulae with assumptions, or tool guidance. Record missing evidence and unconfirmed claims as gaps. Never infer a fact from an example. Keep entire result under 6000 tokens.`,
   },
 ];
@@ -143,6 +143,10 @@ const normal = (s: string) =>
     .normalize("NFKC")
     .toLowerCase()
     .replace(/[^\p{L}\p{N}+\-*/=<>.]/gu, "");
+// Reject repeated prompts with only numbers changed, and equivalent decimal options.
+const scenario = (s: string) => normal(s).replace(/\d+(?:\.\d+)?/g, "#");
+const optionKey = (s: string) =>
+  normal(s).replace(/\d+\.\d+/g, (n) => String(Number(n)));
 const leak =
   /\b(?:answer|solution|correct (?:answer|option))\s*(?:is\b|[:=])|(?:正确选项|答案|解析)\s*[是为:：]|[✓✔✅]|\b(?:correct|incorrect)\s*$/iu;
 function validateText(value: unknown) {
@@ -202,8 +206,9 @@ export function generation(batch: Batch, pages: Page[], previous: string[]) {
     return { ...r, unit: page.unit };
   };
   const material = pages.map((p) => normal(p.text));
+  const examples = pages.map((p) => scenario(p.text));
   function validate(raw: unknown) {
-    const seen = new Set(previous.map(normal));
+    const seen = new Set(previous.map(scenario));
     try {
       if (!unit) {
         const result = z
@@ -252,7 +257,7 @@ export function generation(batch: Batch, pages: Page[], previous: string[]) {
             !q.correct ||
             q.options.length < 3 ||
             q.correct > q.options.length ||
-            new Set(q.options.map(normal)).size !== q.options.length ||
+            new Set(q.options.map(optionKey)).size !== q.options.length ||
             q.parts[0].answer !== q.options[q.correct - 1]
           )
             unsafe();
@@ -272,8 +277,11 @@ export function generation(batch: Batch, pages: Page[], previous: string[]) {
         for (const p of q.parts) {
           if (p.steps.reduce((a, s) => a + s.marks, 0) !== p.marks) unsafe();
           const key = normal(q.stem + " " + p.ask);
+          const pattern = scenario(q.stem + " " + p.ask);
           if (
-            seen.has(key) ||
+            seen.has(pattern) ||
+            (pattern.length >= 16 &&
+              examples.some((m) => m.includes(pattern))) ||
             [q.stem, p.ask].some(
               (t) =>
                 normal(t).length >= 16 &&
@@ -288,7 +296,7 @@ export function generation(batch: Batch, pages: Page[], previous: string[]) {
             key.includes(normal(p.answer))
           )
             unsafe();
-          seen.add(key);
+          seen.add(pattern);
         }
         return { ...q, refs: q.refs.map(bind) };
       });
@@ -324,8 +332,17 @@ export function generation(batch: Batch, pages: Page[], previous: string[]) {
 export function project(steps: Reading[], part: string): Reading {
   const questions = steps.flatMap((s) => s.questions);
   if (part === "key") return { questions };
-  if (part === "notes" || part === "index")
-    return { chapter: steps[0].chapter, questions: [] };
+  if (part === "notes") return { chapter: steps[0].chapter, questions: [] };
+  if (part === "index")
+    return {
+      questions: [],
+      overview: steps.map(({ chapter }) => ({
+        index: chapter!.index,
+        figures: chapter!.concepts.flatMap((c) =>
+          c.chart ? [{ chart: c.chart, refs: c.refs }] : [],
+        ),
+      })),
+    };
   return {
     questions: questions.map((q) => ({
       stem: part === "sheet" ? "" : q.stem,

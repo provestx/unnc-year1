@@ -216,7 +216,9 @@ const TaskDetailView = lazyView<
 >(() =>
   import("./task-detail-view").then((m) => ({ default: m.TaskDetailView })),
 );
-const Exams = lazyView<Parameters<typeof import("./exams/Exams").default>[0]>(() => import("./exams/Exams"));
+const Exams = lazyView<Parameters<typeof import("./exams/Exams").default>[0]>(
+  () => import("./exams/Exams"),
+);
 const nav = [
   ...primarySections,
   { id: "sync", label: "我的状态与设置", icon: Link2 },
@@ -2778,7 +2780,12 @@ function WorkbenchContent() {
                       !learningOpen;
                     const active =
                       item.id === "courses"
-                        ? ["courses", "monitor", "processing", "exams"].includes(view)
+                        ? [
+                            "courses",
+                            "monitor",
+                            "processing",
+                            "exams",
+                          ].includes(view)
                         : item.id === "history"
                           ? ["history", "report"].includes(view)
                           : view === item.id;
@@ -3227,7 +3234,7 @@ function WorkbenchContent() {
                   {stage2?.principal.kind === "account" &&
                     accountSession?.csrfToken &&
                     learningOpen &&
-                    !["admin", "monitor", "sync"].includes(view) && (
+                    !["admin", "monitor", "sync", "exams"].includes(view) && (
                       <FirstUseGuide
                         key={"first-practice-guide:" + uploadScopeKey}
                         accountId={stage2.principal.accountId}
@@ -3264,13 +3271,27 @@ function WorkbenchContent() {
                       }
                     />
                   )}
-                  {view === "exams" && (stage2 && accountSession?.csrfToken && learningOpen ? (
-                    <Exams key={stage2ScopeKey} owner={stage2.owner} csrf={accountSession.csrfToken}
-                      provider={String(accountSession.modelProvider ?? "站内 AI")}
-                      initialCourse={location.course}
-                      onCourses={(course) => navigate({view:"courses", course, ctab:"materials"})}
-                    />
-                  ) : <p role="status">请登录并连接个人学习服务后使用考试。</p>)}
+                  {view === "exams" &&
+                    (stage2 && accountSession?.csrfToken && learningOpen ? (
+                      <Exams
+                        key={stage2ScopeKey}
+                        owner={stage2.owner}
+                        csrf={accountSession.csrfToken}
+                        provider={String(
+                          accountSession.modelProvider ?? "站内 AI",
+                        )}
+                        initialCourse={location.course}
+                        onCourses={(course) =>
+                          navigate({
+                            view: "courses",
+                            course,
+                            ctab: "materials",
+                          })
+                        }
+                      />
+                    ) : (
+                      <p role="status">请登录并连接个人学习服务后使用考试。</p>
+                    ))}
                   {view === "monitor" &&
                     stage2 &&
                     accountSession?.csrfToken && (
@@ -3563,7 +3584,15 @@ function WorkbenchContent() {
                           key={sidebarRootRevision}
                           onMaterialSlot={setCourseMaterialSlot}
                           onProcessing={() => navigate({ view: "processing" })}
-                          onExams={learningOpen ? () => navigate({ view: "exams", course: location.course }) : undefined}
+                          onExams={
+                            learningOpen
+                              ? () =>
+                                  navigate({
+                                    view: "exams",
+                                    course: location.course,
+                                  })
+                              : undefined
+                          }
                           onMonitor={() => navigate({ view: "monitor" })}
                           data={data}
                           principal={stage2?.principal ?? null}

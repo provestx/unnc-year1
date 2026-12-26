@@ -38,7 +38,19 @@ async function mobile(name) {
   for (const width of [390, 320]) {
     await page.setViewportSize({ width, height: 810 });
     await page.waitForTimeout(220);
-    await snap(name + "-" + width);
+    if (name === "selection" || name === "blueprint") {
+      const target = page.locator(".exam-actions button");
+      await target.scrollIntoViewIfNeeded();
+      await target.click({ trial: true, timeout: 3000 });
+      const box = await target.boundingBox();
+      assert.ok(
+        box.y + box.height <= 810 - 55,
+        "Primary action clear of dock " + name,
+      );
+    }
+    await page.screenshot({
+      path: path.join(out, name + "-" + width + ".png"),
+    });
     assert.equal(
       await page.evaluate(
         () => document.documentElement.scrollWidth <= innerWidth,
@@ -87,6 +99,14 @@ try {
   await page.keyboard.press("Escape");
   await snap("selection");
   await mobile("selection");
+  await page.getByLabel("末页").fill("8");
+  await button("分析范围与蓝图").click();
+  await button("调整页码").waitFor();
+  assert.ok(
+    (await page.locator(".exam-warning").innerText()).includes(seed.filename),
+  );
+  await button("调整页码").click();
+  await page.getByLabel("末页").fill("");
   await button("分析范围与蓝图").click();
   await button("确认生成 1 套").waitFor();
   await page.getByLabel("套数", { exact: true }).fill("2");
@@ -95,7 +115,11 @@ try {
   await button("确认生成 2 套").click();
   await view.waitFor();
   await button("重试").waitFor();
+  await view.getByText(/opportunity cost of one lamp/).waitFor();
   await snap("failure");
+  await page.reload();
+  await page.locator(".exam-history").first().click();
+  await view.getByText(/opportunity cost of one lamp/).waitFor();
   await button("重试").click();
   await page.getByText("已完成", { exact: true }).first().waitFor();
   const id = trace.find((t) => t.state === "confirm").id;
@@ -115,7 +139,7 @@ try {
   await mobile("paper");
   await pdf("paper");
   await button("答题卡").click();
-  await page.locator(".exam-lines").waitFor();
+  await page.locator(".exam-lines").first().waitFor();
   await pdf("sheet");
   await button("答案与复盘").click();
   await view
@@ -138,7 +162,11 @@ try {
   await mobile("notes");
   await pdf("notes");
   await button("公式与图表").click();
-  await view.getByText("本章速查").waitFor();
+  await view
+    .getByText(/第 2 章/)
+    .first()
+    .waitFor();
+  assert.equal(await view.locator(".exam-index").count(), 2);
   await pdf("index");
   await button("独立练习").click();
   await view.getByText(/opportunity cost of one lamp/).waitFor();
@@ -151,6 +179,32 @@ try {
     .click();
   await view.getByText(/opportunity cost of one lamp/).waitFor();
   assert.equal(await view.getByText(/错因复盘/).count(), 0);
+  const sends = () =>
+    fs
+      .readFileSync(path.join(f.temp, "worker.log"), "utf8")
+      .split("SYNTHETIC_MODEL_SEND unnc-exams-v1").length - 1;
+  const beforeFault = sends();
+  await button("返回选材").click();
+  await page.setViewportSize({ width: 320, height: 810 });
+  await button("分析范围与蓝图").click();
+  await page.getByLabel("难度", { exact: true }).first().fill("模拟服务中断");
+  await button("确认生成 1 套").click();
+  await button("查看进度").waitFor();
+  assert.equal(await button("重试").count(), 0);
+  const check = page.waitForResponse(
+    (r) =>
+      r.url().endsWith("/v2/exams") &&
+      r.request().postDataJSON()?.action === "recover",
+  );
+  await button("查看进度").click();
+  assert.equal((await (await check).json()).batch.state, "uncertain");
+  await button("停止生成").click();
+  await page
+    .locator(".exam-progress")
+    .getByText("已停止", { exact: true })
+    .waitFor();
+  assert.equal(sends(), beforeFault + 2);
+  await page.setViewportSize({ width: 1280, height: 900 });
   const bob = await browser.newPage();
   await f.login(bob, "native_bob");
   for (const q of [
@@ -185,10 +239,6 @@ try {
     same.map(async (r) => (await r.json()).batch),
   );
   assert.equal(a.revision, b.revision);
-  const sends = () =>
-    fs
-      .readFileSync(path.join(f.temp, "worker.log"), "utf8")
-      .split("SYNTHETIC_MODEL_SEND unnc-exams-v1").length - 1;
   const before = sends();
   const cmd = { id: a.id, revision: a.revision, action: "advance" };
   await Promise.all([exam("", cmd), exam("", cmd)]);
@@ -237,6 +287,39 @@ try {
     (await exam("?id=" + a.id + "&book=2&part=paper")).status(),
     404,
   );
+  const lifecycle = async (action) => {
+    const materialVersionId = seed.materialVersionId;
+    const { lifecycle } = await (
+      await f.api(
+        page.context(),
+        "/api/local/v2/materials/lifecycle?materialVersionId=" +
+          materialVersionId,
+      )
+    ).json();
+    const r = await f.api(page.context(), "/api/local/v2/materials/" + action, {
+      materialVersionId,
+      expectedRevision: lifecycle.revision,
+      operationId: crypto.randomUUID(),
+    });
+    assert.equal(r.status(), 200, await r.text());
+  };
+  const original = "?id=" + id + "&book=1&part=paper";
+  const saved = await (await exam(original)).text();
+  await lifecycle("withdraw");
+  assert.equal((await exam(original)).status(), 403);
+  await page.reload();
+  await page
+    .locator(".exam-history")
+    .filter({ hasText: "2/2" })
+    .filter({ hasText: "模拟试卷" })
+    .first()
+    .click();
+  await button("查看课程资料").waitFor();
+  assert.ok(
+    (await page.locator(".exam-warning").innerText()).includes(seed.filename),
+  );
+  await lifecycle("restore");
+  assert.deepEqual(await (await exam(original)).json(), JSON.parse(saved));
   console.log(
     "Exam native UI + worker passed",
     sends(),

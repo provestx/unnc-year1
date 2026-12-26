@@ -1,6 +1,7 @@
 import { readPrivateOriginalSnapshot } from "../learning/private-source";
 import { readCompletedOcrSource } from "../learning/ocr-source";
 import { requestHash } from "../../lib/intake/primitives";
+import { LearningError } from "../../lib/learning/domain";
 import { IntakeError } from "../../lib/intake/errors";
 import type { Batch, Inputs } from "../../lib/exams/contract";
 import type { Page } from "./generate";
@@ -62,12 +63,29 @@ export async function collect(
   // user sees omissions before confirmation and can narrow ranges explicitly.
   const limit = Math.floor(30000 / input.sources.length);
   for (const [index, source] of input.sources.entries()) {
-    const s = await read(db, owner, input.courseId, source.versionId);
-    if (pinned && pinned[index].digest !== s.digest) denied();
-    if ((source.to ?? 1) > s.pages.length) denied();
+    // The reason only identifies the position within the user's own request.
+    // Never echo or look up a filename belonging to another owner.
+    function unavailable(issue: "missing" | "range" | "empty"): never {
+      throw new LearningError(
+        "SOURCE_UNAVAILABLE",
+        issue === "missing" ? 403 : 409,
+        false,
+        false,
+        { reason: "file-" + issue + "-" + index },
+      );
+    }
+    const s = await read(db, owner, input.courseId, source.versionId).catch(
+      (err) => {
+        if (err instanceof IntakeError && err.code === "SOURCE_UNAVAILABLE")
+          unavailable("missing");
+        throw err;
+      },
+    );
+    if (pinned && pinned[index].digest !== s.digest) unavailable("missing");
+    if ((source.to ?? source.from ?? 1) > s.pages.length) unavailable("range");
     const range = s.pages.slice((source.from ?? 1) - 1, source.to);
     const present = range.filter((p) => p.text.trim());
-    if (!present.length) throw new IntakeError("NO_PAGE_TEXT", 409);
+    if (!present.length) unavailable("empty");
     const count = Math.min(present.length, Math.floor(limit / 250));
     const size = Math.floor(limit / count);
     let partial = count < present.length;

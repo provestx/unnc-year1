@@ -68,9 +68,11 @@ export async function examResponse({ pages, mode, unit, plan }) {
   };
   const choice = {
     stem:
-      "A workshop can exchange one lamp for " +
-      rate +
-      " kites at a constant rate.",
+      unit.book === 2
+        ? "A craft fair offers a switch from producing 9 kites to producing 3 lamps."
+        : "A workshop can exchange one lamp for " +
+          rate +
+          " kites at a constant rate.",
     options: ["1 kite", rate + " kites", rate * 2 + " kites"],
     correct: 2,
     parts: [
@@ -92,9 +94,11 @@ export async function examResponse({ pages, mode, unit, plan }) {
   };
   const written = {
     stem:
-      "A studio uses all its resources on the frontier shown in Figure " +
-      unit.book +
-      ".",
+      unit.book === 2
+        ? "A school plans its festival output using the daily capacity limits below."
+        : "A studio uses all its resources on the frontier shown in Figure " +
+          unit.book +
+          ".",
     options: [],
     chart,
     refs: [slope],

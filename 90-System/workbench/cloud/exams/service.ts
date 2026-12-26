@@ -98,7 +98,7 @@ export function examService(
       if (result[0].meta.changes !== 1) return load(b.id);
       return next;
     }
-    async function advance(b: Batch, recover: boolean) {
+    async function advance(b: Batch, recover: boolean): Promise<Batch> {
       if (!recover) {
         const attempt = {
           id: revision(),
@@ -148,6 +148,10 @@ export function examService(
           active,
           recover,
         );
+        // A stopped request may still need to finish accounting. Its capture
+        // can never create a new document or re-open the stopped batch.
+        if (b.state === "cancelled")
+          return await change(b, { attempt: undefined });
         await active();
         if (!work.unit && output.plan)
           return await change(b, {
@@ -171,7 +175,15 @@ export function examService(
         );
       } catch (err) {
         const latest = await load(b.id);
-        if (latest.revision !== b.revision) return latest;
+        if (latest.revision !== b.revision) {
+          if (
+            b.state !== "cancelled" &&
+            latest.state === "cancelled" &&
+            latest.attempt?.id === b.attempt?.id
+          )
+            return advance(latest, true);
+          return latest;
+        }
         const code = err instanceof Error && "code" in err ? err.code : null;
         const failure =
           code === "UNSAFE_OUTPUT"
@@ -182,6 +194,8 @@ export function examService(
                 ? "quota"
                 : "service";
         const safe = await mayRetry(db, owner, b, err);
+        if (b.state === "cancelled")
+          return safe ? change(b, { attempt: undefined }) : b;
         return change(b, { state: safe ? "failed" : "uncertain", failure });
       }
     }
@@ -231,7 +245,11 @@ export function examService(
         let current = b;
         for (let i = 0; i < 4; i++) {
           if (["complete", "cancelled"].includes(current.state)) return current;
-          current = await change(current, { state: "cancelled" });
+          current = await change(current, {
+            state: "cancelled",
+            failure: undefined,
+            attempt: current.state === "failed" ? undefined : current.attempt,
+          });
         }
         if (["complete", "cancelled"].includes(current.state)) return current;
         return conflict();
@@ -256,6 +274,7 @@ export function examService(
       if (
         cmd.action === "recover" &&
         (b.state === "uncertain" ||
+          (b.state === "cancelled" && b.attempt) ||
           (b.state === "running" &&
             b.attempt &&
             Date.now() - b.attempt.since > 150000))
@@ -272,12 +291,18 @@ export function examService(
         const result = await db
           .prepare(
             `SELECT batch_id AS id,created_at AS created,json_extract(payload,'$.input.mode') AS mode,
+         (SELECT json_group_array(json_extract(value,'$.title')) FROM json_each(payload,'$.sources')) AS titles,
          json_extract(payload,'$.state') AS state,json_extract(payload,'$.count') AS count,json_extract(payload,'$.done') AS done
          FROM exam_batches WHERE owner_id=? AND course_id=? ORDER BY created_at DESC LIMIT 100`,
           )
           .bind(owner, q.courseId)
-          .all<BatchSummary>();
-        return { list: result.results };
+          .all<Omit<BatchSummary, "titles"> & { titles: string }>();
+        return {
+          list: result.results.map((b) => ({
+            ...b,
+            titles: JSON.parse(b.titles),
+          })),
+        };
       }
       const batch = await load(q.id!);
       await collect(db, owner, batch.input, batch.sources);
@@ -289,9 +314,11 @@ export function examService(
         return missing();
       const rows = await db
         .prepare(
-          "SELECT output FROM exam_steps WHERE owner_id=? AND batch_id=? AND book=? ORDER BY ordinal",
+          q.part === "index"
+            ? "SELECT output FROM exam_steps WHERE owner_id=? AND batch_id=? AND book<=? ORDER BY ordinal"
+            : "SELECT output FROM exam_steps WHERE owner_id=? AND batch_id=? AND book=? ORDER BY ordinal",
         )
-        .bind(owner, batch.id, q.book)
+        .bind(owner, batch.id, q.part === "index" ? batch.done : q.book)
         .all<{ output: string }>();
       if (!rows.results.length) return missing();
       return {

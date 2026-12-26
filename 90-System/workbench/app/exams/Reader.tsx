@@ -80,7 +80,8 @@ function Figure({ chart }: { chart: Chart }) {
           <b>
             {["━━", "┅┅", "···", "┅·"][i]} <Text>{l.name}</Text>
           </b>
-          　{l.points.map(([a, b]) => "(" + a + ", " + b + ")").join(" · ")}
+          {" · "}
+          {l.points.map(([a, b]) => "(" + a + ", " + b + ")").join(" · ")}
         </p>
       ))}
     </figure>
@@ -106,7 +107,7 @@ function DocumentPage({
   reading: Reading;
   course: string;
 }) {
-  const { questions, chapter } = reading;
+  const { questions, chapter, overview } = reading;
   const plan = batch.plan!,
     mock = batch.input.mode === "mock";
   const sections = plan.sections.flatMap((s) =>
@@ -131,11 +132,23 @@ function DocumentPage({
       <header>
         <small>
           UNNCStudy　/　{mock ? "MOCK" : "STUDY"}{" "}
-          {String(book).padStart(2, "0")}　·　自主练习，非官方
+          {overview ? "INDEX" : String(book).padStart(2, "0")}
+          　·　自主练习，非官方
         </small>
-        <h2>{mock ? course : plan.topics[book - 1]}</h2>
+        <h2>
+          {overview
+            ? "术语、公式与图表"
+            : mock
+              ? course
+              : plan.topics[book - 1]}
+        </h2>
         <p>
-          {!mock && part === "paper" ? "独立练习" : names[part]}　
+          {overview
+            ? "已完成 " + overview.length + " 章"
+            : !mock && part === "paper"
+              ? "独立练习"
+              : names[part]}
+          {" · "}
           {mock ? plan.minutes + " min　/　" + score(plan) + " marks" : course}
         </p>
       </header>
@@ -176,13 +189,16 @@ function DocumentPage({
           )}
         </>
       )}
-      {chapter && part === "index" && (
-        <>
-          <h3>本章速查</h3>
-          {chapter.index.map((t, i) => (
+      {overview?.map((entry, n) => (
+        <div className="exam-index" key={n}>
+          <h3>
+            第 {n + 1} 章 · <Text>{plan.topics[n]}</Text>
+          </h3>
+          {entry.index.map((t, i) => (
             <section key={i}>
               <h4>
-                {{ term: "术语", formula: "公式", tool: "工具" }[t.kind]}　
+                {{ term: "术语", formula: "公式", tool: "工具" }[t.kind]}
+                {" · "}
                 <Text>{t.name}</Text>
               </h4>
               <p>
@@ -191,19 +207,17 @@ function DocumentPage({
               {refs(t.refs)}
             </section>
           ))}
-          {chapter.concepts.map((c, i) =>
-            c.chart ? (
-              <section key={i}>
-                <Figure chart={c.chart} />
-                {refs(c.refs)}
-              </section>
-            ) : null,
-          )}
-          {!chapter.index.length && !chapter.concepts.some((c) => c.chart) && (
+          {entry.figures.map((c, i) => (
+            <section key={i}>
+              <Figure chart={c.chart} />
+              {refs(c.refs)}
+            </section>
+          ))}
+          {!entry.index.length && !entry.figures.length && (
             <p>本章没有可单列的公式、术语或图表。</p>
           )}
-        </>
-      )}
+        </div>
+      ))}
       {questions.map((q, i) => (
         <section key={i}>
           {sections[i] && sections[i] !== sections[i - 1] && (
@@ -298,7 +312,13 @@ export function Reader({
   const [refresh, retry] = useState(0);
   const [busy, wait] = useState(false);
   const doc = useRef<HTMLElement>(null);
-  const id = batch.id + "." + book + "." + part;
+  const id =
+    batch.id +
+    "." +
+    book +
+    "." +
+    part +
+    (part === "index" ? "." + batch.done : "");
   const reading = loaded?.id === id ? loaded.reading : null;
   useEffect(() => {
     let open = true;
@@ -357,7 +377,11 @@ export function Reader({
               try {
                 await downloadPdf(
                   doc.current!,
-                  course + "-" + book + "-" + names[part],
+                  course +
+                    "-" +
+                    (part === "index" ? "总览" : book) +
+                    "-" +
+                    (!mock && part === "paper" ? "独立练习" : names[part]),
                 );
               } catch {
                 fail("当前浏览器无法直接下载，请使用打印中的“另存为 PDF”。");

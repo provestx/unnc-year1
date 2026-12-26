@@ -23,6 +23,7 @@ import {
 } from "../../lib/exams/contract";
 import {
   examClient,
+  ExamError,
   errorText,
   unitName,
   type Client,
@@ -154,8 +155,14 @@ export default function Exams({
   const [history, list] = useState<BatchSummary[]>();
   const [batch, setBatch] = useState<Batch>();
   const [busy, setBusy] = useState(false);
+  const [paused, pause] = useState(false);
   const [error, fail] = useState("");
   const [reload, refresh] = useState(0);
+  const [issue, setIssue] = useState<ExamError>();
+  const [retryStop, setRetryStop] = useState(false);
+  const [historyError, setHistoryError] = useState(false);
+  const [historyRefresh, refreshHistory] = useState(0);
+  const [readingId, setReadingId] = useState("");
   const op = useRef({ key: "", id: "" });
   const active = useRef(0);
   const readTarget = useRef("");
@@ -190,19 +197,24 @@ export default function Exams({
     client
       .get({ courseId: course })
       .then((r) => {
-        if (open) list(r.list);
+        if (open) {
+          list(r.list);
+          setHistoryError(false);
+        }
       })
-      .catch((e) => {
-        if (open) fail(errorText(e));
+      .catch(() => {
+        if (open) setHistoryError(true);
       });
     return () => {
       open = false;
     };
-  }, [client, course, library, batch?.state, reload]);
+  }, [client, course, library, batch?.state, reload, historyRefresh]);
   const run = useCallback(
     async (work: () => Promise<Batch>, background = false) => {
       const seq = ++active.current;
       fail("");
+      setIssue(undefined);
+      setRetryStop(false);
       setBusy(!background);
       try {
         const b = await work();
@@ -213,6 +225,8 @@ export default function Exams({
       } catch (e) {
         if (active.current === seq) {
           showLibrary(false);
+          if (e instanceof ExamError) setIssue(e);
+          setRetryStop(!!stopTarget.current);
           fail(stopTarget.current ? "尚未确认停止，请重试。" : errorText(e));
         }
       } finally {
@@ -231,8 +245,10 @@ export default function Exams({
     [run, client],
   );
   const read = useCallback(
-    (id: string) => {
+    (id: string, inspectOnly = true) => {
+      pause(inspectOnly);
       readTarget.current = id;
+      setReadingId(id);
       stopTarget.current = null;
       return run(async () => (await client.get({ id })).batch);
     },
@@ -240,7 +256,7 @@ export default function Exams({
   );
   useEffect(() => {
     if (!batch || busy || error || library) return;
-    if (batch.state === "queued") {
+    if (batch.state === "queued" && !paused) {
       const timer = setTimeout(() => action(batch, "advance", {}, true), 200);
       return () => clearTimeout(timer);
     }
@@ -249,12 +265,12 @@ export default function Exams({
         () =>
           Date.now() - batch.attempt!.since > 150000
             ? action(batch, "recover")
-            : read(batch.id),
+            : read(batch.id, paused),
         2500,
       );
       return () => clearTimeout(timer);
     }
-  }, [action, batch, busy, error, library, read]);
+  }, [action, batch, busy, error, library, read, paused]);
   const step = !batch ? 1 : batch.count ? 3 : 2;
   useEffect(() => {
     if (step > 1) {
@@ -278,6 +294,10 @@ export default function Exams({
   function reset() {
     stopTarget.current = null;
     readTarget.current = "";
+    setReadingId("");
+    pause(false);
+    setIssue(undefined);
+    setRetryStop(false);
     active.current++;
     setBatch(undefined);
     setBusy(false);
@@ -289,10 +309,12 @@ export default function Exams({
     }
   }
   function create() {
+    pause(false);
     const data = { ...input, courseId: course };
     const key = JSON.stringify(data);
     if (op.current.key !== key) op.current = { key, id: crypto.randomUUID() };
     readTarget.current = op.current.id;
+    setReadingId(op.current.id);
     void run(() =>
       client.post({ action: "create", input: data, id: op.current.id }),
     );
@@ -313,7 +335,44 @@ export default function Exams({
       ),
     });
   const title = catalog?.courses.find((c) => c.courseId === course)?.name ?? "";
+  const waiting = paused && batch?.state === "queued";
   const working = batch && ["running", "queued"].includes(batch.state);
+  const problem = issue?.reason.match(/^file-(range|empty|missing)-(\d+)$/);
+  const fileIndex = Number(problem?.[2]);
+  const file = selected[fileIndex]?.versionId;
+  const fileTitle =
+    batch?.id === readingId
+      ? batch.sources[fileIndex]?.title
+      : (history?.find((b) => b.id === readingId)?.titles[fileIndex] ??
+        files.find((m) => m.materialVersionId === file)?.filename);
+  const canAdjust = !!problem && problem[1] !== "missing" && !batch;
+  const edit = issue && ["INVALID_INPUT", "UNSAFE_OUTPUT"].includes(issue.code);
+  const missing = !!problem && !canAdjust;
+  const message = problem
+    ? (fileTitle
+        ? "《" + fileTitle + "》"
+        : "第 " + (fileIndex + 1) + " 份资料") +
+      (problem[1] === "range"
+        ? "超出了原文范围，请调整起始页或末页。"
+        : problem[1] === "empty"
+          ? "所选页没有可读文字，请换一页或在课程中完成识别。"
+          : "暂时无法读取。请在课程中查看或恢复原文件。")
+    : error;
+  const historyContent = (limit?: number) =>
+    historyError ? (
+      <p role="alert">
+        考试库暂时无法读取。{" "}
+        <Button
+          variant="outline"
+          type="button"
+          onClick={() => refreshHistory((n) => n + 1)}
+        >
+          重试
+        </Button>
+      </p>
+    ) : (
+      <History history={history?.slice(0, limit)} read={read} />
+    );
   return (
     <StudioPage className="exam-space">
       <StudioMasthead
@@ -334,31 +393,52 @@ export default function Exams({
       <div className="exam-steps" ref={heading} tabIndex={-1}>
         {["选择资料", "核对蓝图", "阅读与导出"].map((s, i) => (
           <span key={s} aria-current={i + 1 === step ? "step" : undefined}>
-            0{i + 1}　{s}
+            <b aria-hidden>0{i + 1}</b> {s}
           </span>
         ))}
       </div>
       {error && (
         <div className="exam-warning" role="alert">
-          {error}{" "}
+          {message}{" "}
           <Button
             type="button"
             variant="outline"
             onClick={() => {
               fail("");
-              if (stopTarget.current) stop(stopTarget.current);
+              if (missing) return onCourses(course);
+              if (canAdjust || edit) {
+                filter("");
+                requestAnimationFrame(() =>
+                  document
+                    .getElementById(
+                      canAdjust ? "exam-range-" + file : "exam-form",
+                    )
+                    ?.focus(),
+                );
+              } else if (stopTarget.current) stop(stopTarget.current);
+              else if (issue?.code === "NOT_FOUND") reset();
               else if (readTarget.current) void read(readTarget.current);
               else refresh((n) => n + 1);
             }}
           >
-            {stopTarget.current ? "重试" : "查看进度"}
+            {missing
+              ? "查看课程资料"
+              : canAdjust
+                ? "调整页码"
+                : edit
+                  ? "检查设置"
+                  : retryStop || !readingId
+                    ? "重试"
+                    : issue?.code === "NOT_FOUND"
+                      ? "返回选材"
+                      : "查看进度"}
           </Button>
         </div>
       )}
       {!catalog && !error ? (
         <ContentLoading label="正在读取课程…" rows={3} />
       ) : !batch && catalog ? (
-        <div className="exam-sheet">
+        <div className="exam-sheet" id="exam-form" tabIndex={-1}>
           <div className="exam-row">
             <SegmentedControl
               label="生成内容"
@@ -375,14 +455,16 @@ export default function Exams({
                   icon: <BookOpenCheck size={18} />,
                 },
               ]}
-              onValueChange={(mode: Inputs["mode"]) =>
-                select({ ...input, mode, sources: [] })
-              }
+              onValueChange={(mode: Inputs["mode"]) => {
+                reset();
+                select({ ...input, mode, sources: [] });
+              }}
             />
             <select
               aria-label="考试课程"
               value={course}
               onChange={(e) => {
+                reset();
                 choose(e.target.value);
                 select({ ...input, sources: [] });
                 filter("");
@@ -471,6 +553,7 @@ export default function Exams({
                           </select>
                           <input
                             type="number"
+                            id={"exam-range-" + id}
                             aria-label="起始页"
                             placeholder="首页"
                             min={1}
@@ -514,7 +597,7 @@ export default function Exams({
             </section>
             <aside>
               <h2>最近的考试包</h2>
-              <History history={history?.slice(0, 4)} read={read} />
+              {historyContent(4)}
               <p>
                 所选页的文本将交给 {provider}
                 。长资料可能只读取节选，请在下一步核对。仅供自主练习，非官方试卷。
@@ -542,7 +625,7 @@ export default function Exams({
           </div>
         </div>
       ) : batch ? (
-        <div className="exam-sheet">
+        <div className="exam-sheet" id="exam-form" tabIndex={-1}>
           <div className="exam-row">
             <Button type="button" variant="ghost" onClick={reset}>
               <ArrowLeft />
@@ -557,9 +640,10 @@ export default function Exams({
               key={batch.id}
               batch={batch}
               busy={busy}
-              confirm={(plan, count) =>
-                action(batch, "confirm", { plan, count })
-              }
+              confirm={(plan, count) => {
+                pause(false);
+                return action(batch, "confirm", { plan, count });
+              }}
             />
           ) : (
             <>
@@ -567,31 +651,50 @@ export default function Exams({
                 <div className="exam-row">
                   <div role="status">
                     <strong>
-                      {working
-                        ? batch.plan
-                          ? "正在生成第 " +
-                            (batch.done + 1) +
-                            (batch.input.mode === "mock" ? " 套" : " 章")
-                          : "正在分析范围与蓝图"
-                        : states[batch.state]}
+                      {waiting
+                        ? "已保存进度"
+                        : working
+                          ? batch.plan
+                            ? "正在生成第 " +
+                              (batch.done + 1) +
+                              (batch.input.mode === "mock" ? " 套" : " 章")
+                            : "正在分析范围与蓝图"
+                          : states[batch.state]}
                     </strong>
                     {batch.total > 0 && (
                       <span>
-                        　完成 {batch.done} / {batch.count} · {batch.progress} /{" "}
-                        {batch.total} 步
+                        {" · "}
+                        {batch.done} / {batch.count}{" "}
+                        {batch.input.mode === "mock" ? "套" : "章"}
+                        {working
+                          ? " · " + batch.progress + " / " + batch.total + " 步"
+                          : ""}
                       </span>
                     )}
                   </div>
+                  {waiting && (
+                    <Button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => pause(false)}
+                    >
+                      继续生成
+                    </Button>
+                  )}
                   {batch.state === "failed" && batch.failure !== "source" && (
                     <Button
                       type="button"
                       disabled={busy}
-                      onClick={() => action(batch, "retry")}
+                      onClick={() => {
+                        pause(false);
+                        void action(batch, "retry");
+                      }}
                     >
                       重试
                     </Button>
                   )}
-                  {batch.state === "uncertain" && (
+                  {(batch.state === "uncertain" ||
+                    (batch.state === "cancelled" && batch.attempt)) && (
                     <Button
                       type="button"
                       disabled={busy}
@@ -613,23 +716,28 @@ export default function Exams({
                     </Button>
                   )}
                 </div>
-                {!!batch.total && (
+                {!!batch.total && batch.state !== "complete" && (
                   <progress
                     value={batch.progress}
                     max={batch.total}
                     aria-label="已完成生成步骤"
                   />
                 )}
-                {working && (
+                {working && !waiting && (
                   <small>
-                    保持本页打开可连续生成。离开后可从考试库继续。停止后保留已完成的内容，已发出的请求可能仍会执行。
+                    请保持本页打开，离开后可从考试库继续。停止会保留已完成的内容，已发出的请求可能仍会执行。
                   </small>
                 )}
-                {batch.state === "uncertain" ? (
+                {batch.state === "cancelled" && batch.attempt ? (
+                  <p>
+                    已停止后续生成。已发出的请求仍可能执行，查看进度不会重新发送。
+                  </p>
+                ) : batch.state === "uncertain" ? (
                   <p>暂时无法确认生成结果。查看进度不会重新发送资料。</p>
                 ) : batch.failure && batch.state === "failed" ? (
                   <p role="alert">
-                    {failure[batch.failure]} 已完成的内容会保留。
+                    {failure[batch.failure]}
+                    {batch.done ? " 已完成的内容已保留。" : ""}
                   </p>
                 ) : null}
               </div>
@@ -668,7 +776,7 @@ export default function Exams({
         description={title}
         bodyClassName="exam-space"
       >
-        <History history={history} read={read} />
+        {historyContent()}
       </StudioResponsiveSheet>
     </StudioPage>
   );
@@ -683,7 +791,7 @@ function History({
 }) {
   if (!history) return <p role="status">读取中…</p>;
   if (!history.length)
-    return <p>生成后可在这里找到试卷和讲义，也可继续未完成的批次。</p>;
+    return <p>生成的试卷和讲义会保存在这里。离开后可以继续。</p>;
   return (
     <div>
       {history.map((b) => (
@@ -702,6 +810,10 @@ function History({
                 hour: "2-digit",
                 minute: "2-digit",
               })}
+            </small>
+            <small>
+              {b.titles[0]}
+              {b.titles.length > 1 ? " 等 " + b.titles.length + " 份" : ""}
             </small>
           </span>
           <span>

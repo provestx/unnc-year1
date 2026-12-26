@@ -58,7 +58,7 @@ export function Distribution({ plan }: { plan: Plan }) {
   return (
     <div className="exam-distribution">
       <strong>
-        {plan.sections.reduce((a, s) => a + s.count, 0)} 题　{total} 分　
+        {plan.sections.reduce((a, s) => a + s.count, 0)} 题 · {total} 分 ·{" "}
         {plan.minutes || "待定"} 分钟
       </strong>
       <div className="exam-bar" aria-hidden>
@@ -240,6 +240,22 @@ export function Blueprint({
                       onChange={(e) => setCount(+e.target.value)}
                     />
                   </label>
+                  <div
+                    className="exam-presets"
+                    role="group"
+                    aria-label="套数预设"
+                  >
+                    {[1, 3, 5, 10].map((n) => (
+                      <button
+                        type="button"
+                        key={n}
+                        aria-pressed={n === count}
+                        onClick={() => setCount(n)}
+                      >
+                        {n}
+                      </button>
+                    ))}
+                  </div>
                 </Field>
                 <Field>
                   <label>
@@ -414,7 +430,7 @@ export function Blueprint({
         <small>
           {!valid
             ? "请核对范围与蓝图，单卷最多 80 题"
-            : "仅用于自主练习，不会创建待办或复习排期。"}
+            : "自主练习，不会添加待办或排期。"}
         </small>
         <Button type="submit" disabled={!valid || busy}>
           确认生成 {mock ? count + " 套" : plan.topics.length + " 章"}

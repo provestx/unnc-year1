@@ -122,7 +122,7 @@ export async function downloadPdf(source: HTMLElement, name: string) {
     }
     const blocks = [
       ...clone.querySelectorAll<HTMLElement>(
-        "header,section>h3,section>h4,section>p,section>div>p,section>figure,section>div>.exam-lines,article>p,article>h3,footer",
+        "header,section>h3,section>h4,section>p,section>div>p,section>figure,section>div>.exam-lines,article>p,article>h3,.exam-index>h3,.exam-index>p,footer",
       ),
     ];
     const bounds = clone.getBoundingClientRect();
@@ -131,7 +131,19 @@ export async function downloadPdf(source: HTMLElement, name: string) {
       const rect = block.getBoundingClientRect();
       const top = rect.top - bounds.top;
       const max = height - margin * 2;
-      const keep = block.matches("h3,h4") ? 80 : 0;
+      // Keep titles with the first illustration or lines of the question.
+      let next = block.nextElementSibling;
+      let keep = 0;
+      if (block.matches("h3,h4,.exam-ask")) {
+        while (next?.matches("h4")) {
+          keep += next.getBoundingClientRect().height;
+          next = next.nextElementSibling;
+        }
+        keep += next?.matches("figure,.exam-lines")
+          ? next.getBoundingClientRect().height
+          : 45;
+        if (keep + rect.height > max) keep = 0;
+      }
       if (
         top + rect.height + keep > pages.at(-1)! + max &&
         top > pages.at(-1)! + 1

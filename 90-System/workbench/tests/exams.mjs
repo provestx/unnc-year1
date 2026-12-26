@@ -382,6 +382,7 @@ test("rejects mismatched question types, choice index, duplicate options and mar
   const part = select.parts[0];
   for (const override of [
     { options: ["1 L/s", "2 L/s", "１ l/S"] },
+    { options: ["1 L/s", "2 L/s", "1.00 L/s"] },
     { options: ["1 L/s", "2 L/s"] },
     { correct: 1 },
     { correct: 4 },
@@ -503,7 +504,10 @@ test("notes require course evidence and separate chapter, exercise and answer vi
   assert.deepEqual(lecture.questions, []);
   assert.equal(lecture.chapter.gaps, chapter.gaps);
   assert.equal(lecture.chapter.concepts[0].refs[0].unit, "slide");
-  assert.equal(project([reading], "index").chapter.index[0].refs[0].page, 4);
+  assert.equal(
+    project([reading], "index").overview[0].index[0].refs[0].page,
+    4,
+  );
   assert.equal(project([reading], "paper").chapter, undefined);
   assert.deepEqual(
     project([reading], "key").questions[0].parts,

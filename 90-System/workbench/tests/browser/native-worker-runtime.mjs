@@ -59,21 +59,35 @@ const runtime = new Miniflare({
           if (delay > 0 && delay <= 10000)
             await new Promise((resolve) => setTimeout(resolve, delay));
         }
+        const exam = input.domain === "unnc-exams-v1";
+        if (exam && input.plan?.difficulty === "模拟服务中断")
+          return new Response("Offline", { status: 503 });
         const output =
-          input.domain === "unnc-exams-v1"
-            ? await (await import("./exam-fixture.mjs")).examResponse(input)
-            : input.domain === "unnc-intake-model-v1"
-              ? {
-                  schemaVersion: "unnc-stage2-v1",
-                  classification: {
-                    courseId: input.courses[0].courseId,
-                    academicYear: input.courses[0].academicYear,
-                    term: input.courses[0].term,
-                    officialWeek: 1,
-                    materialType: "lecture",
-                    title: "Synthetic native learning source",
-                    confidence: "high",
-                    evidence: [
+          input.domain === "unnc-intake-model-v1"
+            ? {
+                schemaVersion: "unnc-stage2-v1",
+                classification: {
+                  courseId: input.courses[0].courseId,
+                  academicYear: input.courses[0].academicYear,
+                  term: input.courses[0].term,
+                  officialWeek: 1,
+                  materialType: "lecture",
+                  title: "Synthetic native learning source",
+                  confidence: "high",
+                  evidence: [
+                    {
+                      page: 1,
+                      unit: input.document?.sourceUnit ?? "page",
+                      excerpt: input.extractedPages[0].text,
+                    },
+                  ],
+                },
+                tasks: [],
+                warnings: [],
+                recallQuestions: [
+                  {
+                    prompt: "Explain opportunity cost using this source.",
+                    sources: [
                       {
                         page: 1,
                         unit: input.document?.sourceUnit ?? "page",
@@ -81,31 +95,20 @@ const runtime = new Miniflare({
                       },
                     ],
                   },
-                  tasks: [],
-                  warnings: [],
-                  recallQuestions: [
-                    {
-                      prompt: "Explain opportunity cost using this source.",
-                      sources: [
-                        {
-                          page: 1,
-                          unit: input.document?.sourceUnit ?? "page",
-                          excerpt: input.extractedPages[0].text,
-                        },
-                      ],
-                    },
-                    {
-                      prompt: "How does scarcity require choices?",
-                      sources: [
-                        {
-                          page: 1,
-                          unit: input.document?.sourceUnit ?? "page",
-                          excerpt: input.extractedPages[0].text,
-                        },
-                      ],
-                    },
-                  ],
-                }
+                  {
+                    prompt: "How does scarcity require choices?",
+                    sources: [
+                      {
+                        page: 1,
+                        unit: input.document?.sourceUnit ?? "page",
+                        excerpt: input.extractedPages[0].text,
+                      },
+                    ],
+                  },
+                ],
+              }
+            : exam
+              ? await (await import("./exam-fixture.mjs")).examResponse(input)
               : {
                   schemaVersion: "unnc-private-grade-v1",
                   items: input.answers.map((answer) => ({
