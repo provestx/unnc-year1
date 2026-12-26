@@ -334,7 +334,11 @@ function conclusion(text: string, complex: boolean) {
     .trim();
   const prefix =
     /^(?:(?:the\s+)?(?:final\s+)?(?:answer|result|solution)(?:\s+is\b|\s*[:=：])|(?:答案|结果)(?:是|为|[:：])|(?:therefore|thus|hence|finally|so)\b[,\s]*|(?:所以|因此|故)[，,]?)\s*/iu;
-  const { text: plain, unit } = quantity(sentence.replace(prefix, ""));
+  const { text: plain, unit } = quantity(
+    sentence
+      .replace(prefix, "")
+      .replace(/^(?:(?:the )?value of\s+)?([a-z])\s+(?:is|equals)\s+/iu, "$1="),
+  );
   const approx = /^(?:≈|approximately\b|about\b|约为?)\s*/iu;
   const chain = plain.replace(approx, "").split(/([=≈])/u);
   const name = chain.length > 1 ? subject(chain[0]) : "";
@@ -564,12 +568,55 @@ function rootBounds(text: string, symbol: string) {
             : delta <= zero;
     });
 }
+// Evaluate a complete requested expression only. A lone number somewhere
+// in a prompt is not a target. Arithmetic and function evaluation use the
+// same bounded grammar and precision rules as substitution.
+function evaluateRequest(task: string, given: Equation[], complex: boolean) {
+  const expression = task
+    .trim()
+    .replace(/[.?!。？]$/u, "")
+    .replace(
+      /^(?:evaluate|compute|calculate|find|determine|what is|求|计算)\s*(?:the (?:value|result) of\s+)?/iu,
+      "",
+    )
+    .replace(/\s+(?:to|rounded to)\s+\w+\s+(?:decimal places?|d\.?p\.?)$/iu, "")
+    .trim();
+  if (!expression || !/[-+*/^\\()]|[a-z]/iu.test(expression)) return;
+  const result = numeric(expression, undefined, complex);
+  if (result) return result;
+  if (given.length !== 1) return;
+  const { left, right } = given[0];
+  const constant = numeric(right, undefined, complex);
+  if (!constant || !/^[a-z]$/iu.test(left) || !expression.includes(left))
+    return;
+  return numeric(expression, { symbol: left, value: constant }, complex);
+}
+
+// Only the answer key receives the review indicator. An unparsed numeric
+// claim must not be mistaken for an independently established result.
+export function quantitativeAnswer(answer: string, options: string[]) {
+  const quantitative = (text: string) => {
+    if (conclusion(text, false)) return true;
+    const plain = unwrap(text);
+    return (
+      /(?:^|\s)[+−-]?\d+(?:[.,/]\d+)*\s*%?(?:\s|[.。]|$)/u.test(plain) ||
+      /(?:[=<≥≤≈>]|\\(?:frac|sqrt))[^。;]{0,60}\d|\d\s*[,，]\s*[+−-]?\d/u.test(
+        plain,
+      )
+    );
+  };
+  return options.length
+    ? options.filter(quantitative).length >= 2
+    : quantitative(answer);
+}
+
 export function checkWorkedAnswer(
   answer: string,
   steps: { text: string }[],
   ask = "",
   stem = "",
   options: string[] = [],
+  onVerified?: () => void,
 ): boolean {
   const task = arithmetic(unwrap(ask));
   const scope = unwrap(ask) + "\n" + unwrap(stem);
@@ -680,6 +727,42 @@ export function checkWorkedAnswer(
     if (value && (!value.name || value.name === name) && !agrees(value, target))
       return false;
   }
+  // Test each answer against the same fact. Unrecognised alternatives
+  // cannot certify uniqueness. A known contradiction is a hard failure.
+  function verify(test: (a: Assignment) => boolean | undefined) {
+    const selected = test(target!);
+    if (selected === false) return false;
+    let viable = 0,
+      known = selected === true;
+    for (const option of options) {
+      const alt = option === answer ? target : conclusion(option, complex);
+      const valid = alt && test(alt);
+      if (valid === undefined) known = false;
+      if (alt && valid && (++viable > 1 || !sameQuantity(alt, target!)))
+        return false;
+    }
+    if (known && options.length && viable !== 1) return false;
+    if (known) onVerified?.();
+    return true;
+  }
+  const against = (v: Value) =>
+    verify((a) => {
+      if (
+        (name && a.name && a.name !== name) ||
+        (a.unit && target!.unit && a.unit !== target!.unit)
+      )
+        return;
+      if (exact) return exactSame(v, a.value);
+      if (
+        places !== undefined &&
+        !exactSame(v, a.value) &&
+        (a.value.places === undefined || a.value.places < places)
+      )
+        return false;
+      return consistent(v, a.value, a.approximate || places !== undefined);
+    });
+  const computed = evaluateRequest(task, given, complex);
+  if (computed) return against(computed);
   if (!goal) return true;
 
   // A matching answer/step pair can still be wrong. Substitute into the
@@ -699,8 +782,7 @@ export function checkWorkedAnswer(
         { symbol, value: argument },
         complex,
       );
-      if (value && !agrees({ value, name, approximate: false }, target))
-        return false;
+      if (value) return against(value);
     }
   }
   if (!/^[a-z]$/iu.test(goal)) return true;
@@ -733,21 +815,7 @@ export function checkWorkedAnswer(
       if (fits && ordered && !axis) return;
       return fits;
     };
-    if (test(target) === false) return false;
-    // One named result does not prove uniqueness (e.g. x² = 25).
-    // Unknown prose options cannot be counted as another proven solution.
-    let viable = 0,
-      unknownOption = false;
-    for (const option of options) {
-      const alt = option === answer ? target : conclusion(option, complex);
-      const valid = alt && test(alt);
-      if (valid === undefined) unknownOption = true;
-      if (alt && valid) {
-        viable++;
-        if (viable > 1 || !sameQuantity(alt, target)) return false;
-      }
-    }
-    if (options.length && !unknownOption && !viable) return false;
+    return verify(test);
   }
   return true;
 }

@@ -15,7 +15,10 @@ const recipe = z
     model: z
       .object({
         type: z.enum(["lines", "market", "line", "quadratic"]),
-        values: z.tuple([integer, integer, integer, integer]),
+        values: z.union([
+          z.tuple([integer, integer, integer, integer]),
+          z.tuple([integer, integer, integer]),
+        ]),
         targets: z
           .array(
             z.enum([
@@ -78,11 +81,47 @@ export function compileQuestion(
       : "";
   const {
     type,
-    targets,
-    values: [a, b, c, d],
+    targets: requested,
+    values: [a, b, c, radius],
     cap,
   } = model;
   const choice = section?.choice;
+  // A vertex is fixed by a, b and c. The fourth parameter only specifies
+  // the plotted range, which is not shown or asked for in a vertex choice.
+  const d =
+    radius ??
+    (choice &&
+    type === "quadratic" &&
+    requested.length === 1 &&
+    requested[0] === "vertex"
+      ? 1
+      : invalid());
+  let targets = requested;
+  // In a single-choice market task the pair already contains its price
+  // and quantity. Equilibrium can also be a prerequisite for testing a cap,
+  // but the latter needs explicit support from the confirmed topic.
+  if (
+    choice &&
+    type === "market" &&
+    requested.includes("equilibrium") &&
+    new Set(requested).size === requested.length &&
+    requested.length > 1
+  ) {
+    if (
+      requested.every(
+        (t) => t === "price" || t === "quantity" || t === "equilibrium",
+      )
+    ) {
+      targets = ["equilibrium"];
+    } else if (
+      requested.length === 2 &&
+      requested.includes("shortage") &&
+      cap !== undefined &&
+      /ceiling|shortage|excess demand|价格上限|短缺|超额需求/iu.test(topic)
+    ) {
+      targets = ["shortage"];
+    }
+  }
   if (
     new Set(targets).size !== targets.length ||
     (choice && targets.length !== 1)

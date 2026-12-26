@@ -313,7 +313,13 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
   if (key) {
     const choices = reading.questions.flatMap((q, i) =>
       q.correct
-        ? [["Q" + (i + 1), letter(q.correct - 1), String(total(q))]]
+        ? [
+            [
+              "Q" + (i + 1),
+              q.unverifiedParts?.includes(0) ? "待核对" : letter(q.correct - 1),
+              String(total(q)),
+            ],
+          ]
         : [],
     );
     if (choices.length)
@@ -352,7 +358,12 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
     const options = sheet
       ? []
       : q.options.map((opt, n) => {
-          const text = letter(n) + ".    " + opt;
+          // Plain numbers and coordinates need no rasterized TeX.
+          const value = opt.replace(
+            /^\$([+−-]?\d+(?:[./]\d+)?|\(\s*[+−-]?\d+(?:[./]\d+)?\s*,\s*[+−-]?\d+(?:[./]\d+)?\s*\))\$$/u,
+            "$1",
+          );
+          const text = letter(n) + ".    " + value;
           return { text, height: p.height(text, optionStyle) };
         });
     // Keep short sets intact. On longer questions reserve enough for
@@ -450,7 +461,8 @@ export async function makePdf({ batch, book, part, course, reading }: Edition) {
       }
       if (key) {
         p.para(
-          (q.correct ? letter(q.correct - 1) + ".   " : "Answer    ") +
+          (q.unverifiedParts?.includes(j) ? "计算结果待核对    " : "") +
+            (q.correct ? letter(q.correct - 1) + ".   " : "Answer    ") +
             withChinese(r.answer, r.answerZh),
           { indent: 16, bold: true },
         );

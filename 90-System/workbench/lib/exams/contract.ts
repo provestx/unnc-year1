@@ -149,6 +149,9 @@ export type Reference = {
   excerpt: string;
 };
 export type Question = {
+  // Zero-based part indices. This is computed locally, never accepted from
+  // the model and never included in a paper or response sheet.
+  unverifiedParts?: number[];
   topic?: string;
   strategy?: string;
   eliminations?: string[];

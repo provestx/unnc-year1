@@ -289,6 +289,15 @@ export class Paper {
     for (const w of row.words) {
       if (w.img) {
         this.doc.markContent("Span", { actual: w.text });
+        // PDF readers may ignore ActualText when an image is the only
+        // operator in a span. Anchor the original formula on its baseline.
+        this.doc
+          .font("SC")
+          .fontSize(size)
+          .text(" ", cursor, y + row.h / 2 + size * 0.33, {
+            baseline: "alphabetic",
+            lineBreak: false,
+          });
         this.doc.image(w.img.bytes, cursor, y + 1.5, {
           width: w.w,
           height: w.h - 3,

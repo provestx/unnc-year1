@@ -165,91 +165,168 @@ function points(text: string, output?: string, input?: string) {
   return [m, y - m * x] as Pair;
 }
 
+// Prefer complete TeX spans. A sentence can describe a substitution as
+// well as the final model, so a scalar assignment is not itself a line.
+function statedLines(text: string) {
+  const result: NonNullable<ReturnType<typeof model>>[] = [];
+  for (const part of splitStudyMath(text)) {
+    const s = plain(part.expression ?? part.raw).trim();
+    for (const fragment of s.split(/[,;；。]|\.(?!\d)|\n/u)) {
+      const source = fragment.match(
+        /(?:^|[^a-z])([a-z](?:\([a-z]\))?(?:\s*[+-]\s*\d+(?:\.\d+)?)?\s*=\s*.+)$/u,
+      )?.[1];
+      if (!source) continue;
+      const [lhs, ...terms] = source.split("=");
+      for (const term of terms) {
+        const m = model(lhs + "=" + term);
+        if (m?.x && m.y) result.push(m);
+      }
+    }
+  }
+  return result;
+}
+
+function labelled(text: string, intercept: boolean) {
+  const pattern = intercept
+    ? /(?:\b(?:[bc]|y[ -]?intercept)|纵截距|(?<!横)截距)\s*(?:=|is\b|为|是|:|：)\s*([-+*/\d.()= \t]+)/gu
+    : /(?:\b(?:slope|gradient|m)|斜率)\s*(?:=|is\b|为|是|:|：)\s*([-+*/\d.()= \t]+)/gu;
+  const nums: number[] = [];
+  for (const entry of plain(text).matchAll(pattern)) {
+    if (/^[a-z^]/u.test(entry.input.slice(entry.index + entry[0].length)))
+      continue;
+    const n = scalar(entry[1].trim().replace(/\.$/u, "").split("=").pop()!);
+    if (n !== undefined) nums.push(n);
+  }
+  return nums;
+}
+export function checkLinearAnswer(
+  stem: string,
+  p: AnswerPart,
+  onVerified?: () => void,
+): boolean {
+  return checkLinearChoice(stem, p.ask, [p.answer], 1, p.steps, onVerified);
+}
 export function checkLinearChoice(
   stem: string,
   ask: string,
   options: string[],
   correct: number,
   steps: { text: string }[],
+  onVerified?: () => void,
 ): boolean {
   const text = plain(stem + " " + ask);
   if (
-    /non[ -]?linear|perpendicular|parallel|tangent|normal line|intersect|shift|approximat|\bround(?:ed)?\b|\bnot\b|垂直|平行|切线|平移|非线性|近似|不正确/iu.test(
+    /non[ -]?linear|perpendicular|parallel|tangent|normal line|intersect|shift|approximat|\bround(?:ed)?\b|\b(?:not|except|incorrect|false|roots?|quadratic|derivative|inverse)\b|垂直|平行|切线|平移|非线性|近似|不正确|二次|导数|反函数|求根/iu.test(
       text,
     )
   )
     return true;
-  const choices = options.map((o) => model(o));
+  if (correct < 1 || correct > options.length) return false;
+  const choices = options.map((o) => {
+    const lines = statedLines(o);
+    return (
+      model(o) ??
+      (lines.length &&
+      lines.every(
+        (l) =>
+          l.y === lines[0].y &&
+          l.x === lines[0].x &&
+          same(l.line, lines[0].line),
+      )
+        ? lines[0]
+        : undefined)
+    );
+  });
+  const chosen = choices[correct - 1];
   const slope =
     !choices.some((c) => c?.x) &&
     /\b(?:slope|gradient|rate of change)\b|斜率|变化率/iu.test(ask);
+  const intercept =
+    !choices.some((c) => c?.x) && /y[ -]?intercept|纵截距/iu.test(ask);
+  if (slope && intercept) return true;
+  const component = slope ? 0 : intercept ? 1 : undefined;
   if (
-    !slope &&
-    !choices.some((c) => c?.x && c.y) &&
-    !/\b(?:line|linear(?:ly)?|formula|function|equation|model|relationship)\b|直线|线性|方程|解析式|函数|关系式/iu.test(
-      text,
-    )
+    component === undefined &&
+    (!choices.some((c) => c?.x) ||
+      (!choices.some((c) => c?.x && c.y) &&
+        !/\b(?:line|linear(?:ly)?|formula|function|equation|model|relationship)\b|直线|线性|方程|解析式|函数|关系式/iu.test(
+          text,
+        )))
   )
     return true;
-  const chosen = choices[correct - 1];
-  if (!slope && !choices.some((c) => c?.x)) return true;
-  const given = points(text, chosen?.y, chosen?.x);
-  // Some stems describe the measurements only in prose. Even without
-  // extracting the givens we can test the selected equation against a
-  // single explicit model derived in the marking steps. Do not infer a
-  // model from a distractor discussion or multiple competing equations.
+  const givenLines = statedLines(stem + " " + ask);
+  if (givenLines.length > 1) return true;
+  const comparable = (c: typeof chosen) =>
+    c &&
+    (!c.y || !chosen?.y || c.y === chosen.y) &&
+    (!c.x || !chosen?.x || c.x === chosen.x);
+  const direct = givenLines[0];
+  const equivalent =
+    /equivalent|same (?:line|model|function)|rewrite|等价|同一条直线|改写/iu.test(
+      ask,
+    );
+  const given =
+    points(text, chosen?.y, chosen?.x) ??
+    (component !== undefined || (equivalent && comparable(direct))
+      ? direct?.line
+      : undefined);
   const derived: Pair[] = [];
-  for (const step of steps) {
+  const slopes: number[] = [],
+    intercepts: number[] = [];
+  for (const { text: step } of steps) {
     if (
-      /\b(?:wrong|incorrect|reject|eliminate|not|distractor)\b|排除|错误|不符|不成立|不正确/iu.test(
-        step.text,
+      /\b(?:wrong|incorrect|reject|eliminate|not|distractor|try|suppose|if)\b|排除|错误|不符|不成立|不正确|假设|若/iu.test(
+        step,
       )
     )
       continue;
-    for (const part of splitStudyMath(step.text)) {
-      const expr = plain(part.expression ?? part.raw)
-        .trim()
-        .replace(/[.。]$/u, "");
-      const m = /^(?:slope|gradient|斜率|m)\s*=\s*(.+)$/u.exec(expr);
-      if (given && m) {
-        const n = scalar(m[1].split("=").pop()!);
-        if (n !== undefined && !close(n, given[0])) return false;
-      }
-      const line =
-        model(expr) ??
-        model(
-          expr.match(
-            /(?:^|[^a-z])([a-z](?:\([a-z]\))?\s*=\s*[-+\d.*/()a-z ]+?)(?=[.,;，。；]|$)/u,
-          )?.[1] ?? "",
-        );
-      if (line?.x && line.y && line.y === chosen?.y && line.x === chosen.x) {
-        if (given && !same(line.line, given)) return false;
-        if (!derived.some((d) => same(d, line.line))) derived.push(line.line);
-      }
+    for (const line of statedLines(step)) {
+      if (!comparable(line)) continue;
+      if (!derived.some((d) => same(d, line.line))) derived.push(line.line);
     }
+    slopes.push(...labelled(step, false));
+    intercepts.push(...labelled(step, true));
   }
   const expected = given ?? (derived.length === 1 ? derived[0] : undefined);
-  if (!expected) return true;
+  if (given && derived.some((line) => !same(given, line))) return false;
   const matches = options.map((o, i) => {
-    if (slope) {
-      const n = scalar(
-        plain(o).replace(/^\s*(?:m|slope|gradient|斜率)\s*=\s*/u, ""),
-      );
-      return n === undefined ? undefined : close(n, expected[0]);
+    if (component !== undefined) {
+      const value =
+        scalar(
+          plain(o)
+            .trim()
+            .replace(/[.。]$/u, ""),
+        ) ?? labelled(o, intercept)[0];
+      const values = intercept ? intercepts : slopes;
+      const target =
+        expected?.[component] ??
+        (values.every((n) => close(n, values[0])) ? values[0] : undefined);
+      if (value === undefined || target === undefined) return;
+      return close(value, target);
     }
-    const option = choices[i];
-    if (
-      !option ||
-      (option.y && chosen?.y && option.y !== chosen.y) ||
-      (option.x && chosen?.x && option.x !== chosen.x)
-    )
+    const c = choices[i];
+    if (!c || !comparable(c)) return;
+    if (!expected) {
+      if (chosen?.x && i !== correct - 1 && same(chosen.line, c.line))
+        return true;
       return;
-    return same(option.line, expected);
+    }
+    return same(c.line, expected);
   });
-  return (
-    matches[correct - 1] !== false &&
-    !matches.some((match, i) => match && i !== correct - 1)
-  );
+  if (
+    matches[correct - 1] === false ||
+    matches.some((match, i) => match && i !== correct - 1)
+  )
+    return false;
+  const reference = expected ?? (chosen?.x ? chosen.line : undefined);
+  if (
+    reference &&
+    (slopes.some((n) => !close(n, reference[0])) ||
+      intercepts.some((n) => !close(n, reference[1])))
+  )
+    return false;
+  if (given && matches.every((m) => m !== undefined)) onVerified?.();
+  return true;
 }
 
 function axis(label: string) {
@@ -368,7 +445,11 @@ function controlledPrice(text: string) {
   return m ? scalar(m[1]) : undefined;
 }
 function report(text: string) {
-  return plain(text.replace(/\\[td]?frac\s*\{(-?\d+)\}\s*\{(\d+)\}/gu, "$1/$2"))
+  return plain(
+    text
+      .replace(/\\(?:ast|star)\b|∗/gu, "*")
+      .replace(/\\[td]?frac\s*\{(-?\d+)\}\s*\{(\d+)\}/gu, "$1/$2"),
+  )
     .replace(/\\(?:approx|simeq)(?![a-z])/gu, "≈")
     .replace(/\s*\/\s*/gu, "/")
     .replace(/\.(?=\s|$)/gu, " ");
@@ -477,6 +558,12 @@ function agrees(raw: string, expected: number, context: string) {
 
 // Read only complete numeric claims. In particular, y=8x+4 does not state y=8.
 function claims(text: string) {
+  // Read the first complete value in an equality chain. The arithmetic
+  // validator independently checks every subsequent '=' or approximation.
+  text = text.replace(
+    /(\b[xyqp](?:\^\(?\*\)?|\*)?\s*=\s*[+-]?\d+(?:\.\d+)?(?:\/\d+)?)\s*(?=[=≈])/gu,
+    "$1;",
+  );
   const result = new Map<string, string>();
   for (const m of text.matchAll(
     /(?:\b([xyqp])(?:\^\(?\*\)?|\*)?\s*(?:[=:≈]|is\b)|\b(price|quantity|common cost|shortage|surplus|excess supply|excess demand)\b|(共同费用|共同成本|价格|数量|短缺量?|过剩量?))\s*(?:(?:is|of|equals?|为|是|[:=≈])\s*)?(?:(?:approximately|about|约为?|≈)\s*)?[£€¥]?\s*([+-]?\d+(?:\.\d+)?(?:\/\d+)?)(?![\da-z.]|\s*[+*/=-])/gu,
@@ -495,7 +582,89 @@ function claims(text: string) {
   return result;
 }
 
-export function checkRelations(stem: string, p: AnswerPart, options: string[]) {
+// Distinguish how much buyers want, how much sellers offer, and actual
+// transactions. Keep the labels on intermediate results as well as answers.
+function quantityText(raw: string) {
+  return report(raw)
+    .replace(
+      /q\s*_\s*(?:\((?:\\(?:text|mathrm)\()?([dst]|traded)\)?\)?|([dst])\b)/gu,
+      "q$1$2",
+    )
+    .replace(
+      /\b(?:quantity (?:that (?:is|will be) )?(?:actually )?(?:traded|sold|exchanged|transacted)|(?:actual |traded )?(?:sales volume|trade volume)|traded quantity|volume of trade|actual sales|qtraded)\b|(?:实际)?(?:成交量|交易量|销售量|成交数量|交易数量)/gu,
+      " qt ",
+    )
+    .replace(/\b(?:quantity demanded|demanded quantity)\b|需求量/gu, " qd ")
+    .replace(/\b(?:quantity supplied|supplied quantity)\b|供[给应]量/gu, " qs ")
+    .replace(/\s+/gu, " ")
+    .trim();
+}
+type Quantities = { qd: number; qs: number; qt: number };
+function readings(text: string) {
+  const values: [keyof Quantities, string][] = [];
+  for (const m of text.matchAll(
+    /(?<![+*/-]\s?)\b(q[dst])\b\s*(?:(?:is|of|equals?|will be|are|为|是|只有|[:=≈：])\s*)?(?:(?:approximately|about|约为?)\s*)?([+-]?\d+(?:\.\d+)?(?:\/\d+)?)(?![\da-z.]|\s*[+*/=-])/gu,
+  ))
+    values.push([m[1] as keyof Quantities, m[2]]);
+  for (const m of text.matchAll(
+    /\b(\d+(?:\.\d+)?(?:\/\d+)?) units? (?:(?:are|can be|will be|are actually) )?(?:traded|sold|exchanged)\b/gu,
+  ))
+    values.push(["qt", m[1]]);
+  return values;
+}
+function quantities(
+  input: string,
+  d?: Pair,
+  s?: Pair,
+  point?: Pair,
+): Quantities | undefined {
+  const text = quantityText(input);
+  if (
+    /\b(?:tax|subsidy|quota|shift|government purchases|black market|unless|different prices)\b|税|补贴|配额|黑市|政府收购/u.test(
+      text,
+    )
+  )
+    return;
+  const limit = controlledPrice(input);
+  const prices = [
+    ...text.matchAll(
+      /(?:\bat (?:a )?(?:market )?price (?:of |= *)?|\bat p\s*=|价格为)\s*[£€¥]?\s*(\d+(?:\.\d+)?(?:\/\d+)?)/gu,
+    ),
+  ].map((m) => scalar(m[1]));
+  if (new Set([...prices, limit].filter((n) => n !== undefined)).size > 1)
+    return;
+  let price = limit ?? prices[0];
+  let qd: number | undefined, qs: number | undefined;
+  if (d && s && point && price !== undefined && d[0] < 0 && s[0] > 0) {
+    // A non-binding price control leaves the clearing price in effect.
+    if (limit !== undefined && !prices.length) {
+      if (/ceiling|maximum price|price cap|价格上限|最高限价/u.test(text))
+        price = Math.min(price, point[1]);
+      if (/floor|minimum price|价格下限|最低限价/u.test(text))
+        price = Math.max(price, point[1]);
+    }
+    qd = (price - d[1]) / d[0];
+    qs = (price - s[1]) / s[0];
+  } else {
+    const given = readings(text);
+    const fixed = (key: keyof Quantities) => {
+      const values = new Set(
+        given.filter(([k]) => k === key).map(([, v]) => scalar(v)),
+      );
+      if (values.size === 1) return [...values][0];
+    };
+    qd = fixed("qd");
+    qs = fixed("qs");
+  }
+  if (qd !== undefined && qs !== undefined && qd >= 0 && qs >= 0)
+    return { qd, qs, qt: Math.min(qd, qs) };
+}
+export function checkRelations(
+  stem: string,
+  p: AnswerPart,
+  options: string[],
+  onVerified?: () => void,
+) {
   if (
     /\b(?:except|false|not|shift|tax|revision|revised|changed)\b|不是|调整后|修订后|变化后/iu.test(
       p.ask,
@@ -525,46 +694,55 @@ export function checkRelations(stem: string, p: AnswerPart, options: string[]) {
   const surplus =
     !/consumer|producer|total|消费者|生产者/u.test(focus) &&
     /surplus|excess supply|过剩|供过于求/u.test(focus);
-  if (!equilibrium && !crosses && !shortage && !surplus) return true;
+  const asked = quantityText(p.ask).replace(
+    /\bq[ds]\s*(?:=|is|为|是)\s*(?=[\d+-])/gu,
+    " ",
+  );
+  const keys = new Set(asked.match(/\bq[dst]\b/gu) ?? []);
+  if (
+    /how many units (?:will be|are|can be) (?:actually )?(?:traded|sold)|how many units (?:will )?(?:trade|change hands)|成交多少/u.test(
+      asked,
+    )
+  )
+    keys.add("qt");
+  const quantityTarget =
+    keys.size === 1 ? ([...keys][0] as keyof Quantities) : undefined;
+  if (!equilibrium && !crosses && !shortage && !surplus && !keys.size)
+    return true;
   const lines = market(input, "p");
   const d = lines.get("d"),
     s = lines.get("s");
   const known = d?.length === 1 && s?.length === 1;
   // In a narrative problem the worked equality can be the only explicit
   // statement of both models. Never infer them from a collection of trials.
-  const expected = known
+  const original = known
     ? meeting(d[0], s[0])
     : crosses
-      ? (intersection(input) ?? intersection(worked, true))
+      ? intersection(input)
       : undefined;
+  const expected =
+    original ?? (crosses ? intersection(worked, true) : undefined);
+  const measures =
+    keys.size || shortage || surplus
+      ? quantities(
+          input,
+          known ? d[0] : undefined,
+          known ? s[0] : undefined,
+          original,
+        )
+      : undefined;
+  // Under a nonbinding ceiling or floor students may first evaluate both
+  // curves at the posted limit before finding the actual clearing quantity.
+  const hypothetical =
+    controlledPrice(input) !== undefined &&
+    original &&
+    measures &&
+    close(measures.qd, measures.qs);
   const gap = shortage || surplus;
   let value: number | undefined, target: string | undefined;
   let difference: number | undefined;
   if (gap) {
-    const limit =
-      controlledPrice(input) ??
-      scalar(
-        /(?:\bat (?:a )?(?:market )?price (?:of |= *)?|\bat p\s*=|价格为)\s*[£€¥]?\s*(\d+(?:\.\d+)?)/u.exec(
-          plain(input),
-        )?.[1] ?? "",
-      );
-    if (known && limit !== undefined && expected) {
-      const wanted = (limit - d[0][1]) / d[0][0],
-        offered = (limit - s[0][1]) / s[0][0];
-      if (wanted >= 0 && offered >= 0) difference = wanted - offered;
-    } else {
-      const fixed = plain(input)
-        .replace(/q_?\(?([ds])\)?/gu, "q$1")
-        .replace(/quantity demanded (?:is|=)|需求量(?:为|是)/gu, "qd=")
-        .replace(/quantity supplied (?:is|=)|供[给应]量(?:为|是)/gu, "qs=");
-      const a = /\bqd\s*=\s*(\d+(?:\.\d+)?)(?![\d.]*\d|\s*[+\-*/p])/u.exec(
-        fixed,
-      );
-      const b = /\bqs\s*=\s*(\d+(?:\.\d+)?)(?![\d.]*\d|\s*[+\-*/p])/u.exec(
-        fixed,
-      );
-      if (a && b) difference = Number(a[1]) - Number(b[1]);
-    }
+    if (measures) difference = measures.qd - measures.qs;
     if (difference !== undefined) {
       target = "gap";
       value =
@@ -579,9 +757,18 @@ export function checkRelations(stem: string, p: AnswerPart, options: string[]) {
       )
         return false;
     }
-  } else if (expected) {
+  } else if (
+    measures &&
+    quantityTarget &&
+    !equilibrium &&
+    (!hypothetical || quantityTarget === "qt")
+  ) {
+    target = quantityTarget;
+    value = measures[quantityTarget];
+  } else if (expected && (equilibrium || crosses)) {
     const first = known
-      ? /quantity|volume|数量|均衡量|\bq\b/u.test(focus)
+      ? quantityTarget === "qt" ||
+        /quantity|volume|数量|均衡量|\bq\b/u.test(focus)
       : /\bx\b|横坐标/u.test(focus);
     const second = known
       ? /price|价格|均衡价|\bp\b/u.test(focus)
@@ -602,6 +789,21 @@ export function checkRelations(stem: string, p: AnswerPart, options: string[]) {
       const exact = scalar(m[1]);
       if (exact !== undefined && agrees(m[2], exact, context) === false)
         return false;
+    }
+    if (measures) {
+      const labelled = readings(quantityText(raw)).filter(
+        ([key]) => !hypothetical || key === "qt",
+      );
+      if (
+        labelled.some(([key, v]) => agrees(v, measures[key], context) === false)
+      )
+        return false;
+      if (
+        quantityTarget &&
+        target === quantityTarget &&
+        labelled.some(([key]) => key === quantityTarget)
+      )
+        return true;
     }
     const named = claims(text);
     if (expected && (equilibrium || crosses)) {
@@ -649,7 +851,8 @@ export function checkRelations(stem: string, p: AnswerPart, options: string[]) {
           return size > 0;
       }
     }
-    const name = named.get(target);
+    const name =
+      named.get(target) ?? (target === "qt" ? named.get("q") : undefined);
     if (name) return agrees(name, value, context);
     const scalarText = text
       .trim()
@@ -667,9 +870,14 @@ export function checkRelations(stem: string, p: AnswerPart, options: string[]) {
   }
   const verified = match(p.answer);
   if (verified === false) return false;
+  let confirmed =
+    verified === true &&
+    Boolean(original || measures) &&
+    !(gap && (equilibrium || keys.size > 0));
   if (options.length) {
     const results = options.map(match);
     const count = results.filter(Boolean).length;
+    confirmed &&= count === 1 && results.every((v) => v !== undefined);
     if (count > 1 || (!count && results.every((v) => v === false)))
       return false;
     if (verified === true && count !== 1) return false;
@@ -699,5 +907,45 @@ export function checkRelations(stem: string, p: AnswerPart, options: string[]) {
         return false;
     }
   }
+  if (measures) {
+    for (const step of p.steps) {
+      const text = quantityText(step.text);
+      if (
+        /\b(?:trial|reject|wrong|instead|incorrect|not|initially|before|alternative|if)\b|原先|错误|假如|不是|尝试/u.test(
+          text,
+        )
+      )
+        continue;
+      for (const [key, v] of readings(text)) {
+        if (hypothetical && key !== "qt") continue;
+        if (agrees(v, measures[key], text + " " + focus) === false)
+          return false;
+      }
+    }
+  }
+  if (known && original && equilibrium && !gap && !controlledPrice(input)) {
+    // Each named result must satisfy both curves. Keep the two languages
+    // separate so a later contradictory price cannot hide behind the first.
+    for (const text of [p.answer, ...p.steps.map((s) => s.text)]) {
+      if (
+        /\b(?:trial|reject|wrong|instead|incorrect|initially|before|alternative|if)\b|原先|错误|假如|不是|尝试/iu.test(
+          text,
+        )
+      )
+        continue;
+      for (const line of report(text).split(/[\n;；]/u)) {
+        const values = claims(line);
+        for (const [key, want] of [
+          ["q", original[0]],
+          ["p", original[1]],
+        ] as const) {
+          const stated = values.get(key);
+          if (stated && agrees(stated, want, line + " " + focus) === false)
+            return false;
+        }
+      }
+    }
+  }
+  if (confirmed) onVerified?.();
   return true;
 }
