@@ -270,6 +270,9 @@ export function Blueprint({
   const [topic, changeTopic] = useState("");
   const [topics, allTopics] = useState(plan.topics);
   const mock = batch.input.mode === "mock";
+  const selected = batch.sources.reduce((n, s) => n + s.total, 0);
+  const used = batch.sources.reduce((n, s) => n + s.used, 0);
+  const missing = batch.sources.reduce((n, s) => n + s.missing, 0);
   const draft = topic.trim();
   const full = plan.topics.length >= 24;
   const duplicate = plan.topics.includes(draft);
@@ -305,6 +308,13 @@ export function Blueprint({
   }
   return (
     <form onSubmit={(e) => e.preventDefault()}>
+      <p role="status" className={missing ? "exam-warning" : undefined}>
+        <strong>
+          蓝图取用 {used} / {selected} 页
+        </strong>
+        {missing > 0 && ` · ${missing} 页没有可用文字，已跳过`}
+        {batch.sources.some((s) => s.partial) && " · 含原文节选"}
+      </p>
       <div className="exam-grid">
         <aside>
           <h2 aria-live="polite">确认范围 · {plan.topics.length} 个主题</h2>

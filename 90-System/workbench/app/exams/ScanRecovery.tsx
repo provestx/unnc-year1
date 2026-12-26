@@ -232,8 +232,16 @@ export function ScanRecovery({
               )
             )}
             {allPages && !!progress?.readable && !complete && (
-              <Button type="button" variant="outline" onClick={useReadable}>
-                仅用已有文字
+              <Button
+                type="button"
+                variant="outline"
+                className="h-auto"
+                onClick={useReadable}
+              >
+                <span className="text-balance">
+                  仅用当前 {progress.readable} 页文字分析，将跳过其余{" "}
+                  {progress.total - progress.readable} 页
+                </span>
               </Button>
             )}
             <Button type="button" variant="outline" onClick={adjust}>
