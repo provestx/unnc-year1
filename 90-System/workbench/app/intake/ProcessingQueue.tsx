@@ -1919,7 +1919,7 @@ export function ProcessingQueue({
                 : "暂未读取到队列。请刷新进度重试。"}
             </p>
           )
-        ) : !visible.length ? (
+        ) : error && !items.length ? null : !visible.length ? (
           <StudioEmptyState
             className="processing-empty"
             icon={<Clock3 size={24} />}

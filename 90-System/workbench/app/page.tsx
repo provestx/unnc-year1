@@ -1,5 +1,4 @@
 "use client";
-import "../components/studio/workspace.css";
 import {
   WorkspaceHeader,
   ChoiceBar,
@@ -138,6 +137,7 @@ import "./paper-workbench.css";
 import "./warm-study-atelier.css";
 import "./academic-folio.css";
 import "./folio-entries.css";
+import "../components/studio/workspace.css";
 import { FocusClock } from "./focus-clock";
 import { PenLine, Lightbulb } from "lucide-react";
 const privateGetLimiter = createPrivateGetLimiter(PRIVATE_TODAY_GET_LIMIT);

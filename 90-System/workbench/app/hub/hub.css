@@ -75,7 +75,7 @@
   color: var(--muted);
   text-decoration: none;
   padding: 7px 14px;
-  border-radius: 999px;
+  border-radius: var(--radius-md);
   border: 1px solid transparent;
   transition:
     background-color 140ms ease,
@@ -110,8 +110,19 @@
 }
 
 .hub-hero {
-  padding-bottom: 18px;
-  border-bottom: 3px double #768393;
+  padding-block: 12px 24px;
+  border-bottom: 3px double var(--academic-rule-double);
+}
+
+@media (min-width: 840px) {
+  .hub-hero {
+    padding-right: 36%;
+    background: url("../ningbo-tower.svg?inline") right bottom / 34% auto
+      no-repeat;
+  }
+  .hub-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .hub-hero h1 {
@@ -141,7 +152,6 @@
   scroll-margin-top: 2rem;
 }
 
-.hub-grid,
 .hub-links-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
@@ -160,7 +170,17 @@
   overflow-wrap: anywhere;
 }
 
+.hub-grid {
+  display: grid;
+  gap: var(--space-3);
+  counter-reset: entry;
+}
+
 .hub-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: var(--studio-panel-pad);
   display: grid;
   grid-template-columns: 32px minmax(0, 1fr);
   align-content: start;
@@ -168,9 +188,15 @@
   counter-increment: entry;
 }
 
+.hub-card:has(.hub-jump) {
+  background: var(--academic-ice);
+  border-color: var(--academic-ice-border);
+}
 .hub-card::before {
   content: counter(entry, decimal-leading-zero);
-  font: italic 20px Georgia, serif;
+  font:
+    italic 20px Georgia,
+    serif;
   color: var(--rubric);
   grid-row: 1 / 3;
 }

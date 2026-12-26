@@ -6,14 +6,13 @@
   display: block;
   margin: 0 0 12px;
   font-weight: 500;
-  animation: content-loading-breathe 1.6s ease-in-out infinite;
 }
 .content-loading-rows {
   display: grid;
-  gap: 10px;
+  gap: var(--space-3);
 }
 .content-loading[data-layout="cards"] .content-loading-rows {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
   gap: 14px;
 }
 .content-loading-row {
@@ -53,7 +52,7 @@
   margin: 0;
 }
 .content-loading-slow button {
-  min-height: 40px;
+  min-height: 44px;
   padding: 8px 14px;
   border: 1px solid var(--academic-primary, #193d5b);
   border-radius: var(--radius-md, 8px);
@@ -88,11 +87,11 @@
   padding: 18px 20px;
 }
 .content-loading[data-layout="queue"] .content-loading-row {
-  min-height: 112px;
+  min-height: 172px;
   padding: 16px 18px;
 }
 .content-loading[data-layout="cards"] .content-loading-row {
-  min-height: 104px;
+  min-height: 144px;
   align-items: center;
 }
 .content-loading-action {
@@ -113,8 +112,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .content-loading-line,
-  .content-loading-emblem,
-  .content-loading-label {
+  .content-loading-emblem {
     animation: none;
   }
 }

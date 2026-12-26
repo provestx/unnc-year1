@@ -135,7 +135,6 @@
   border-radius: var(--ui-card-radius, 10px);
   background: var(--muted-bg, rgba(0, 0, 0, 0.015));
   border: 1px solid var(--border, #dce6df);
-  border-left: 3px solid var(--academic-primary, var(--primary));
 }
 .material-understanding [aria-label="资料原文"] {
   max-height: 18rem;
@@ -218,7 +217,7 @@
   margin-block: 8px 16px;
   padding: 20px;
   border: 1px solid var(--border);
-  border-left: 3px solid var(--primary);
+
   border-radius: var(--ui-card-radius, 12px);
   background: var(--card);
   box-shadow: var(--shadow-paper);
@@ -297,11 +296,11 @@
     .understanding-read-state
   ) {
   border-color: var(--atelier-rule, var(--border));
-  border-radius: var(--atelier-radius, 16px);
+  border-radius: var(--radius-lg);
 }
 .material-understanding :is(.understanding-read-state, .understanding-result) {
   border-color: var(--ai-border, #c8d8ec);
-  border-left: 3px solid var(--ai-glow-start, #193d5b);
+
   background: var(--ai-surface, #edf3fa);
 }
 .material-understanding .understanding-progress {
@@ -320,11 +319,74 @@
 }
 .material-understanding .understanding-content textarea,
 .material-understanding .understanding-content select {
-  border-color: var(--atelier-rule, var(--border));
-  border-radius: 10px;
+  border-color: var(--academic-field);
+  border-radius: var(--radius-md);
+  font-size: 16px;
   background: var(--card);
 }
 .material-understanding .understanding-source,
 .material-understanding .understanding-used-source blockquote {
   border-left-color: var(--academic-primary);
+}
+
+/* Keep the request and the explanation together as a single reading surface. */
+.material-understanding .understanding-content {
+  max-width: var(--studio-reading-w);
+  margin-inline: auto;
+  line-height: 1.75;
+}
+.material-understanding .understanding-question {
+  margin-bottom: 0;
+  padding: 14px var(--studio-panel-pad);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  background: var(--academic-parchment);
+  box-shadow: none;
+  font-weight: 550;
+}
+.material-understanding
+  .understanding-question:not(:has(+ .understanding-result)) {
+  border-radius: var(--radius-lg);
+  margin-bottom: var(--space-4);
+}
+.material-understanding .understanding-question > p {
+  margin: 0;
+}
+.material-understanding .understanding-question + .understanding-result {
+  margin-top: 0;
+  border-top: 0;
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+  border-color: var(--academic-border);
+  background: var(--academic-surface);
+  padding: var(--studio-panel-pad);
+  box-shadow: var(--shadow-paper);
+}
+.material-understanding .understanding-result h4 {
+  color: var(--academic-primary);
+  font: 700 var(--text-section)/1.45 var(--font-study-serif);
+}
+.material-understanding .understanding-example {
+  border: 0;
+  background: var(--academic-ice);
+  padding: 12px var(--studio-panel-pad);
+  box-shadow: none;
+}
+.material-understanding .understanding-example h4 {
+  font-size: var(--text-ui);
+  margin-bottom: 0;
+}
+.material-understanding .understanding-limitation {
+  padding: 0;
+  border: 0;
+  font-size: var(--text-ui);
+  color: var(--academic-muted);
+}
+.material-understanding .understanding-read-state[role="alert"] {
+  background: var(--status-ddl-bg);
+  border-color: var(--status-ddl-border);
+  color: var(--status-ddl);
+}
+.material-understanding .understanding-record-link,
+.material-understanding .understanding-original-link {
+  text-decoration: underline;
+  text-underline-offset: 4px;
 }
