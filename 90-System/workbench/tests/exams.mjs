@@ -3478,6 +3478,7 @@ test("translation permits moving anchored intervals and locations, preserving ne
     "在$x=2$处的高度为$12$米。从$5$到$9$米的净空至少为$4$米。",
   );
   for (const wrong of [
+    moved.replace("至少", "至多"),
     moved.replace("[[5]]", "[[4]]"),
     moved.replace("[[4]]到[[5]]", "[[5]]到[[4]]"),
     moved.replace("[[4]]", "[[6]]"),
@@ -3487,6 +3488,25 @@ test("translation permits moving anchored intervals and locations, preserving ne
     assert.throws(() => apply(source, wrong), unsafe);
   assert.throws(
     () => apply("Price is $5$, sales are $7$.", "价格为[[2]]，销量为[[1]]。"),
+    unsafe,
+  );
+  assert.equal(apply("at least 4 metres", "至少 [[1]] 米"), "至少 4 米");
+  assert.throws(() => apply("at least 4 metres", "至多 [[1]] 米"), unsafe);
+  const range = "At least 4 metres and at most 7 metres.";
+  assert.equal(apply(range, "至少[[1]]米，至多[[2]]米。"), "至少4米,至多7米。");
+  assert.throws(() => apply(range, "至多[[1]]米，至少[[2]]米。"), unsafe);
+  const reminder = "不要忘记反转不等号。";
+  assert.equal(
+    apply("Do not forget to reverse the inequality.", reminder),
+    reminder,
+  );
+  assert.equal(apply("Reverse the inequality.", reminder), reminder);
+  assert.throws(
+    () => apply("Do not reverse the inequality.", reminder),
+    unsafe,
+  );
+  assert.throws(
+    () => apply("Do not forget to reverse the inequality.", "不要反转不等号。"),
     unsafe,
   );
   const warning =
