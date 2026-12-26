@@ -167,6 +167,53 @@ try {
     "two complete courses and working targets at 320px",
   );
   await snap("compact-list");
+  await page
+    .locator(".course-picker-card")
+    .filter({ hasText: "无空格课程名称" })
+    .tap();
+  const firstUpload = page
+    .locator(".material-directory-empty")
+    .getByRole("button", { name: "上传资料" });
+  await firstUpload.waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  assert.equal(
+    await page.getByText("这个课程还没有资料", { exact: true }).count(),
+    1,
+  );
+  const target = await firstUpload.evaluate((button) => {
+    const rect = button.getBoundingClientRect();
+    const dock = document
+      .querySelector(".studio-topbar")
+      .getBoundingClientRect();
+    const x = rect.left + rect.width / 2;
+    return {
+      x,
+      y: rect.top + rect.height / 2,
+      visible:
+        scrollY === 0 &&
+        rect.height >= 44 &&
+        rect.bottom <= dock.top &&
+        [rect.top + 2, rect.bottom - 2].every((y) =>
+          button.contains(document.elementFromPoint(x, y)),
+        ),
+    };
+  });
+  await snap("empty-course");
+  assert.ok(
+    target.visible,
+    "empty course upload clears the dock without scrolling",
+  );
+  await page.touchscreen.tap(target.x, target.y);
+  const dialog = page.getByRole("dialog", { name: "上传资料", exact: true });
+  const [chooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    dialog.locator(".upload-file-button").tap(),
+  ]);
+  await chooser.setFiles([]);
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  await goto("/courses");
+  await picker.waitFor();
   const courseSearch = page.getByLabel("搜索课程、代码或学期");
   const searchButton = page.getByRole("button", {
     name: "搜索课程",

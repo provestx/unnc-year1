@@ -2497,15 +2497,10 @@ function WorkspaceSession({
               currentCourseId &&
               scopedLibrary.length === 0 && (
                 <div className="stage2-empty-action material-directory-empty">
-                  <div>
-                    <strong>这个课程还没有资料</strong>
-                    <p className="intake-help">
-                      上传课件或笔记，归档后即可开始练习。
-                    </p>
-                  </div>
                   {onUploadOpenChange &&
                     canUseIntake(principal, "own:uploads:write") && (
                       <Button
+                        type="button"
                         data-first-practice="upload"
                         onClick={() => onUploadOpenChange(true)}
                       >
@@ -2513,6 +2508,9 @@ function WorkspaceSession({
                         上传资料
                       </Button>
                     )}
+                  <p className="intake-help">
+                    上传课件或笔记，归档后即可开始练习。
+                  </p>
                 </div>
               )}
             {directoryPresentation &&

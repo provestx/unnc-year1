@@ -405,17 +405,14 @@
 #owned-material-library .material-directory-empty {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   flex-wrap: wrap;
-  gap: 14px;
-  margin: 12px 0 18px;
-  padding: 18px 20px;
-  border: 1px dashed var(--border);
-  border-radius: 12px;
-  background: var(--card);
+  gap: 8px 14px;
+  margin: 4px 0 16px;
+  padding: 8px 0 12px;
 }
 #owned-material-library .material-directory-empty p {
-  margin: 4px 0 0;
+  margin: 0;
+  line-height: 1.5;
 }
 #owned-material-library .material-legacy-entry {
   margin-top: 8px;
