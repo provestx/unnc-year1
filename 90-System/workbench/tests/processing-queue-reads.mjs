@@ -1,6 +1,7 @@
 // Execute the component's actual read/poll callbacks with gated read-only ports.
 // This is a local component-function check, not a browser or production test.
 import test from "node:test";
+import { queueItemIsBackgroundWork } from "../lib/intake/queue-presentation.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -32,7 +33,7 @@ for (const node of body.statements) {
   if (ts.isVariableStatement(node)) {
     for (const declaration of node.declarationList.declarations)
       if (
-        ["invalidateReads", "refresh", "hasRunningItems"].includes(
+        ["invalidateReads", "refresh", "isPolling", "hasRunningItems"].includes(
           declaration.name.getText(tree),
         )
       )
@@ -77,6 +78,8 @@ function fixture(states = []) {
     mounted: { current: true },
     reading: { current: null },
     pendingVisibleRefresh: { current: false },
+    refreshRequested: { current: false },
+    active: queueItemIsBackgroundWork,
     revision: { current: 0 },
     queueWindow: { current: { pages: 1, oldestId: null } },
     useCallback: (fn) => fn,
@@ -197,6 +200,12 @@ test("terminal queues refresh on mount, visibility, and explicit user refresh", 
   assert.equal(f.requests.length, 2);
   f.requests[1].resolve(f.context.page);
   await tick();
+  assert.equal(
+    f.context.refreshResult,
+    null,
+    "silent reads do not announce success",
+  );
+  f.context.refreshRequested.current = true;
   const manual = f.operations.refresh();
   assert.equal(f.requests.length, 3);
   f.requests[2].resolve(f.context.page);
