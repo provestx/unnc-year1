@@ -63,6 +63,15 @@ function compatible(source: string, target: string) {
   const keepDirection =
     /(?:不(?:要|应|能|可|得)?|未|没有|忘记|忘了|勿)(?:反转|改变|翻转|调转|颠倒)不等(?:号|式)(?:的?方向)?/u;
   if (inequality.test(source)) {
+    // A negative reminder negates forgetting, not the operation itself.
+    source = source.replace(
+      /\b(?:do not|don['’]t|never) forget to (?=(?:reverse|flip) (?:the )?inequality\b)/giu,
+      "",
+    );
+    target = target.replace(
+      /(?:不要|别|勿|切勿)忘(?:记|了)?(?=(?:反转|改变|翻转|调转|颠倒)不等(?:号|式))/gu,
+      "",
+    );
     const preserve =
       /\b(?:without|not|never|avoid)\s+(?:revers(?:e|ing)|flip(?:ping)?) (?:the )?inequality\b/iu.test(
         source,
@@ -214,6 +223,24 @@ export function translationTask(input: Reading) {
           !compatible(snippet, prose)
         )
           invalid();
+        // Match a stated bound to its own value, even when Chinese moves
+        // the interval before the measurement or both limits occur together.
+        const bounds = new Map<string, boolean>();
+        for (const m of snippet.matchAll(
+          /(?<!\bnot )\bat (least|most)\s*\[\[(\d+)\]\]/giu,
+        ))
+          bounds.set(m[2], m[1].toLowerCase() === "least");
+        if (bounds.size)
+          for (const m of clean.matchAll(
+            /(至少|最少|不低于|不少于|至多|最多|不超过|不高于)\s*(?:为|是|有)?\s*\[\[(\d+)\]\]/gu,
+          )) {
+            const lower = bounds.get(m[2]);
+            if (
+              lower !== undefined &&
+              lower !== /^(?:至少|最少|不低于|不少于)$/u.test(m[1])
+            )
+              invalid();
+          }
         const seen = new Set<number>();
         const restored = clean.replace(/\[\[(\d+)\]\]/gu, (_, id, offset) => {
           const n = Number(id);
