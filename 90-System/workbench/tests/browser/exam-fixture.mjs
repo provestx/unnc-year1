@@ -201,14 +201,30 @@ export async function examResponse({ pages: inputs, mode, unit, plan }) {
   if (mode === "mock") {
     choice.topic = topics[0];
     written.topic = topics[1];
-    if (plan.sections[0].count === 2 && plan.sections[1]?.marks === 10) {
-      // The first transaction settles with a valid item and an invalid item.
-      // A repair must ask for precisely the bad position. Next, try to replace
-      // the agreed 4 + 6 split with a single 10-mark answer.
+    if (plan.sections[0].count === 3 && plan.sections[1]?.marks === 10) {
+      // Keep position 0, contradict the key at 1 and omit position 2.
+      // Then try to replace the agreed 4 + 6 split with a single 10-mark answer.
       if (unit.section === 0) {
-        if (!unit.indices)
-          return { questions: [choice, { ...choice, correct: 3 }] };
-        if (unit.size !== 1 || JSON.stringify(unit.indices) !== "[1]")
+        if (!unit.indices && unit.size === 3) {
+          const contradictory = {
+            ...choice,
+            stem: "Two identical stalls share ten trays equally.",
+            options: ["4", "5", "6"],
+            correct: 1,
+            eliminations: ["Too low.", "Half of ten.", "Too high."],
+            parts: [
+              {
+                ask: "Find the number of trays $x$ per stall.",
+                answer: "4",
+                marks: 2,
+                steps: [{ text: "$x=10/2=5$", marks: 2 }],
+                review: "核对两个摊位的总数。",
+              },
+            ],
+          };
+          return { questions: [choice, contradictory] };
+        }
+        if (unit.size !== 2 || JSON.stringify(unit.indices) !== "[1,2]")
           throw Error("Unexpected repair scope");
         const extra = {
           ...choice,
@@ -232,7 +248,38 @@ export async function examResponse({ pages: inputs, mode, unit, plan }) {
             },
           ],
         };
-        return { questions: [extra] };
+        const gradient = {
+          topic: topics[1],
+          stem: "A bakery can produce either $(2,19)$ or $(6,7)$ batches of bread and pastries on its linear frontier.",
+          options: ["$m=3$", "$m=-12$", "$m=-3$"],
+          correct: 3,
+          refs: [slope],
+          strategy: "用两个产量组合检验斜率的方向和大小。",
+          eliminations: [
+            "This loses the negative sign. 忽略了产量下降。",
+            "This is the vertical change alone. 未除以横向变化量。",
+            "Pastry output falls by three per extra bread batch. 每多一批面包少三批糕点。",
+          ],
+          parts: [
+            {
+              ask: "With bread on the horizontal axis, what is the signed slope $m$?",
+              marks: 2,
+              answer: "$m=-3$",
+              steps: [
+                {
+                  text: "Find the changes. 计算变化量。$6-2=4$, $7-19=-12$.",
+                  marks: 1,
+                },
+                {
+                  text: "Divide vertical by horizontal change. 纵向变化量除以横向变化量。$m=\\frac{-12}{4}=-3$.",
+                  marks: 1,
+                },
+              ],
+              review: "斜率保留负号，绝对值才是每批面包的机会成本。",
+            },
+          ],
+        };
+        return { questions: [extra, gradient] };
       }
       if (!mergedOnce) {
         mergedOnce = true;

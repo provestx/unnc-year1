@@ -2,6 +2,7 @@
 /// <reference types="vite/client" />
 import { unzlibSync } from "fflate";
 import PDFDocument from "pdfkit/js/pdfkit.standalone";
+import symbols from "@fontsource/noto-sans-math/files/noto-sans-math-math-400-normal.woff?url";
 import regular from "@fontsource/noto-serif-sc/files/noto-serif-sc-chinese-simplified-400-normal.woff?url";
 import bold from "@fontsource/noto-serif-sc/files/noto-serif-sc-chinese-simplified-700-normal.woff?url";
 import { splitStudyMath } from "../../lib/study-math";
@@ -27,6 +28,8 @@ type Word = {
   font: string;
   w: number;
   img?: Equation;
+  actual?: string;
+  shift?: number;
   h: number;
 };
 type Row = { words: Word[]; w: number; h: number; center: boolean };
@@ -76,9 +79,10 @@ export async function createPaper(
   title: string,
   header: string,
 ) {
-  const [roman, heavy, equations] = await Promise.all([
+  const [roman, heavy, math, equations] = await Promise.all([
     localFont(regular),
     localFont(bold),
+    localFont(symbols),
     typesetMath(input),
   ]);
   const doc = new PDFDocument({
@@ -94,6 +98,7 @@ export async function createPaper(
   });
   doc.registerFont("SC", roman);
   doc.registerFont("SC-Bold", heavy);
+  doc.registerFont("Symbols", math);
   const chunks: BlobPart[] = [];
   const content = new Promise<Blob>((resolve, reject) => {
     doc.on("data", (chunk: Uint8Array) => chunks.push(new Uint8Array(chunk)));
@@ -132,6 +137,14 @@ export class Paper {
       .stroke(color)
       .restore();
   }
+  // PDFKit does not choose a fallback face. Inspect each local font's cmap
+  // before measuring a run, then draw with the same face and advance.
+  private supports(font: string, value: string) {
+    const loaded = this.doc.font(font) as PageDoc & {
+      _font: { font: { hasGlyphForCodePoint(code: number): boolean } };
+    };
+    return loaded._font.font.hasGlyphForCodePoint(value.codePointAt(0)!);
+  }
   private words(value: string, size: number, isBold: boolean, max: number) {
     const parts = splitStudyMath(value);
     const rows: Row[] = [];
@@ -152,13 +165,37 @@ export class Paper {
         next();
         return;
       }
-      const font = isBold ? "SC-Bold" : "SC";
-      const w = this.doc.font(font).fontSize(size).widthOfString(t);
+      let font = isBold ? "SC-Bold" : "SC";
+      let actual: string | undefined, shift: number | undefined;
+      if (/[^ -~]/u.test(t)) {
+        if (/^\s$/u.test(t)) t = " ";
+        else if (/\p{Cf}|[\ufe0e\ufe0f]/u.test(t)) return;
+        else if (!this.supports(font, t)) {
+          if (this.supports("Symbols", t)) font = "Symbols";
+          else {
+            actual = t;
+            if (/[₀-₉₊₋₌₍₎⁰⁴-⁹⁺⁻⁼⁽⁾]/u.test(t)) {
+              shift = /[₀-₎]/u.test(t) ? 0.23 : -0.35;
+              t = t.normalize("NFKC");
+            } else {
+              // Preserve a rare unsupported scalar explicitly instead of
+              // silently emitting glyph zero (or a misleading blank).
+              t =
+                "U+" +
+                t.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0");
+            }
+          }
+        }
+      }
+      const w = this.doc
+        .font(font)
+        .fontSize(shift ? size * 0.72 : size)
+        .widthOfString(t);
       if (w > max && t.length > 1) {
         for (const c of Array.from(t)) text(c);
         return;
       }
-      add({ font, text: t, w, h: size * 1.5 });
+      add({ font, text: t, w, h: size * 1.5, actual, shift });
     };
     for (const p of parts) {
       const img = this.equations.get(p.raw);
@@ -204,14 +241,21 @@ export class Paper {
         });
         this.doc.endMarkedContent();
       } else if (w.text !== " ") {
+        if (w.actual) this.doc.markContent("Span", { actual: w.actual });
         this.doc
           .font(w.font)
-          .fontSize(size)
+          .fontSize(w.shift ? size * 0.72 : size)
           .fillColor(color)
-          .text(w.text, cursor, y + row.h / 2 + size * 0.33, {
-            lineBreak: false,
-            baseline: "alphabetic",
-          });
+          .text(
+            w.text,
+            cursor,
+            y + row.h / 2 + size * (0.33 + (w.shift ?? 0)),
+            {
+              lineBreak: false,
+              baseline: "alphabetic",
+            },
+          );
+        if (w.actual) this.doc.endMarkedContent();
       }
       cursor += w.w;
     }

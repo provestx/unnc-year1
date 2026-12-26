@@ -88,6 +88,7 @@ function PreviewSheet({
       }}
       title="原文预览"
       description={data?.title}
+      className="exam-overlay"
       bodyClassName="exam-space"
     >
       {error ? (
@@ -150,6 +151,7 @@ export default function Exams({
   });
   const [search, filter] = useState("");
   const [preview, inspect] = useState("");
+  const previewTrigger = useRef<HTMLButtonElement>(null);
   const [library, showLibrary] = useState(false);
   const [history, list] = useState<BatchSummary[]>();
   const [batch, setBatch] = useState<Batch>();
@@ -478,7 +480,7 @@ export default function Exams({
               ))}
             </select>
           </div>
-          <div className="exam-grid">
+          <div className="exam-grid exam-selection">
             <section>
               <h2>
                 {input.mode === "mock" ? "选择参考模考题" : "选择课程资料"}
@@ -529,7 +531,10 @@ export default function Exams({
                         <Button
                           type="button"
                           variant="ghost"
-                          onClick={() => inspect(id)}
+                          onClick={(event) => {
+                            previewTrigger.current = event.currentTarget;
+                            inspect(id);
+                          }}
                         >
                           预览
                         </Button>
@@ -595,31 +600,31 @@ export default function Exams({
                 前往课程与资料
               </Button>
             </section>
+            <div className="exam-actions">
+              <small>
+                已选 {selected.length} / 12 份 ·{" "}
+                {selected.some((s) => s.role === required)
+                  ? "留空表示全部页"
+                  : "至少选一份" + roles[required]}
+              </small>
+              <Button
+                type="button"
+                disabled={
+                  busy ||
+                  !!error ||
+                  !selected.some((s) => s.role === required) ||
+                  selected.some((s) => (s.from ?? 1) > (s.to ?? 2000))
+                }
+                onClick={create}
+              >
+                分析范围与蓝图
+              </Button>
+            </div>
             <aside>
               <h2>最近的文件包</h2>
               {historyContent(4)}
               <p>请在生成前核对资料和范围。仅供自主练习，非官方试卷。</p>
             </aside>
-          </div>
-          <div className="exam-actions">
-            <small>
-              已选 {selected.length} / 12 份 ·{" "}
-              {selected.some((s) => s.role === required)
-                ? "留空表示全部页"
-                : "至少选一份" + roles[required]}
-            </small>
-            <Button
-              type="button"
-              disabled={
-                busy ||
-                !!error ||
-                !selected.some((s) => s.role === required) ||
-                selected.some((s) => (s.from ?? 1) > (s.to ?? 2000))
-              }
-              onClick={create}
-            >
-              分析范围与蓝图
-            </Button>
           </div>
         </div>
       ) : batch ? (
@@ -645,7 +650,10 @@ export default function Exams({
             />
           ) : (
             <>
-              <div className="exam-progress">
+              <div
+                className="exam-progress"
+                data-complete={batch.state === "complete" || undefined}
+              >
                 <div className="exam-row">
                   <div role="status">
                     <strong>
@@ -767,7 +775,12 @@ export default function Exams({
           client={client}
           id={preview}
           course={course}
-          close={() => inspect("")}
+          close={() => {
+            inspect("");
+            requestAnimationFrame(() => {
+              previewTrigger.current?.focus({ preventScroll: true });
+            });
+          }}
         />
       )}
       <StudioResponsiveSheet
@@ -775,6 +788,7 @@ export default function Exams({
         onOpenChange={showLibrary}
         title="考试库"
         description={title}
+        className="exam-overlay"
         bodyClassName="exam-space"
       >
         {historyContent()}

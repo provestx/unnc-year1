@@ -147,6 +147,7 @@ function stress() {
       {
         heading: "Clearing price · 均衡价格",
         body: [
+          "x ≤ 5，x ≥ −3，x ≠ 0。符号表 ≤≥≠≈√∞∑∏∂∫↔⇒⇔∇∀∈∅ αβπΔ ℃",
           formula,
           ...Array.from(
             { length: 16 },
@@ -252,6 +253,18 @@ async function check(file, part) {
       }
       const ops = await page.getOperatorList();
       for (const [i, op] of ops.fnArray.entries()) {
+        if (op === OPS.showText) {
+          assert.ok(
+            ops.argsArray[i][0].every(
+              (g) =>
+                typeof g === "number" ||
+                (g.originalCharCode !== 0 &&
+                  g.unicode !== "\0" &&
+                  g.unicode !== "�"),
+            ),
+            "Missing PDF glyph on page " + n,
+          );
+        }
         if (op !== OPS.paintImageXObject) continue;
         const [id] = ops.argsArray[i];
         const objs = id.startsWith("g_") ? page.commonObjs : page.objs;
@@ -297,8 +310,10 @@ async function check(file, part) {
     if (!replay) {
       assert.ok(doc.numPages > 1 && equations >= 17);
       assert.ok(joined.includes("Figure1") && joined.includes("市场均衡"));
-      if (part === "notes")
+      if (part === "notes") {
         assert.ok(joined.includes("Case16.") && joined.includes("即时自测"));
+        assert.ok(joined.includes("≤≥≠≈√∞∑∏∂∫↔⇒⇔∇∀∈∅αβπΔ"));
+      }
       if (part === "index")
         assert.ok(tablePages >= 2 && joined.includes("Model20"));
     }

@@ -1059,3 +1059,222 @@ test("reject verifiably wrong solved arithmetic in notes, solutions and worked s
   document.questions[0].parts[0].answer = "$m=\\frac{14}{3}$";
   validateNotes(document);
 });
+
+test("a short provider response persists each valid position through repeated partial repairs", () => {
+  const selected = { ...plan, sections: [{ ...choice, count: 10 }] };
+  const job = { input, plan: selected, progress: 1, count: 1 };
+  const start = (pending) => generation(job, pages, [], pending);
+  const second = { ...select, stem: "River levels rise after rainfall." };
+  const third = { ...select, stem: "A faucet slowly fills a metal basin." };
+  const fourth = { ...select, stem: "A well supplies a greenhouse." };
+  const work = start();
+  assert.equal(work.unit.start, 6);
+  assert.throws(() => work.validate(one(select)), unsafe);
+  const partial = work.validate(one(select), true);
+  assert.deepEqual(partial.questions, []);
+  assert.deepEqual(partial.pending.slots.map(Boolean), [
+    true,
+    false,
+    false,
+    false,
+  ]);
+  const repair = start(structuredClone(partial.pending));
+  assert.deepEqual(repair.unit.indices, [7, 8, 9]);
+  assert.throws(() => repair.validate(one(select), true), unsafe);
+  const partialAgain = repair.validate({ questions: [null, third] }, true);
+  assert.deepEqual(partialAgain.pending.slots.map(Boolean), [
+    true,
+    false,
+    true,
+    false,
+  ]);
+  const last = start(structuredClone(partialAgain.pending));
+  assert.deepEqual(last.unit.indices, [7, 9]);
+  assert.equal(last.unit.size, 2);
+  assert.equal(last.source.includes(select.parts[0].review), false);
+  const output = last.validate({ questions: [second, fourth] }, true);
+  assert.equal(output.pending, undefined);
+  assert.deepEqual(
+    output.questions.map((q) => q.stem),
+    [select, second, third, fourth].map((q) => q.stem),
+  );
+  assert.throws(
+    () => last.validate({ questions: [second, third, fourth] }, true),
+    unsafe,
+  );
+  assert.throws(
+    () => start().validate({ questions: [{ ...select, correct: 1 }] }, true),
+    unsafe,
+  );
+});
+
+test("final scalar answers agree with the worked result across answer and choice documents", () => {
+  const solved = (answer, text = "$x=10/2=5$", ask = "Solve for $x$.") => ({
+    stem: "An unknown value doubles to ten.",
+    options: [],
+    refs: [ref],
+    parts: [
+      {
+        ask,
+        answer,
+        marks: 5,
+        steps: [{ text, marks: 5 }],
+        review: "Check by substitution.",
+      },
+    ],
+  });
+  for (const answer of ["4", "$4$", "The answer is 4.", "$x=4$", "x=4"]) {
+    assert.throws(
+      () => request(1).validate(one(solved(answer))),
+      unsafe,
+      answer,
+    );
+    assert.throws(
+      () => validateNotes({ ...handout, ...one(solved(answer)) }),
+      unsafe,
+      answer,
+    );
+  }
+  for (const value of ["$x=5$", "$x=10/2=5$. Therefore $x=5$."]) {
+    assert.throws(() => request(1).validate(one(solved("x=4", value))), unsafe);
+    request(1).validate(one(solved("5", value)));
+  }
+  request(1).validate(one(solved("5")));
+  request(1).validate(one(solved("4.67", "$x=14/3$")));
+  request(1).validate(one(solved("$y=4$", "$x=10/2=5$", "Find $y$.")));
+  const q = solved("4");
+  const options = ["4", "5", "6"];
+  const mc = {
+    ...q,
+    options,
+    correct: 1,
+    parts: [
+      {
+        ...q.parts[0],
+        marks: 2,
+        steps: [{ ...q.parts[0].steps[0], marks: 2 }],
+      },
+    ],
+  };
+  assert.throws(() => request().validate(one(mc)), unsafe);
+  const corrected = {
+    ...mc,
+    correct: 2,
+    parts: [{ ...mc.parts[0], answer: "5" }],
+  };
+  request().validate(one(corrected));
+  for (const repeated of ["$10/2$", "2+3", "$\\frac{15}{3}$"]) {
+    assert.throws(
+      () =>
+        request().validate(
+          one({ ...corrected, options: [repeated, "5", "6"] }),
+        ),
+      unsafe,
+    );
+  }
+});
+
+test("short concrete formula tasks cannot be copied or re-numbered across mock pages or papers", () => {
+  const solve = (stem, ask) =>
+    one({
+      stem,
+      options: [],
+      refs: [ref],
+      parts: [
+        {
+          ...analysis.parts[0],
+          ask,
+          marks: 5,
+          answer: "4",
+          steps: [{ marks: 5, text: "Isolate the unknown." }],
+        },
+      ],
+    });
+  const check = (sample, response, copied) => {
+    const sources = [{ ...pages[0], text: sample }, pages[1]];
+    for (const work of [
+      generation({ input, plan, count: 1, progress: 1 }, sources, []),
+      request(1, [sample]),
+    ]) {
+      if (copied) assert.throws(() => work.validate(response), unsafe, sample);
+      else work.validate(response);
+    }
+  };
+  const result = solve("Given $2x+3=11$.", "Find $x$.");
+  check("Solve 2x + 3 = 11.", result, true);
+  check("Q3. Solve $5x+7=27$ for x. [2 marks]", result, true);
+  check("求解方程 $3x+1=13$。", result, true);
+  check("Find x: $2x=8$.", solve("$3x=12$", "Solve."), true);
+  check("Evaluate $2+2$.", solve("Calculate $3+1$.", "Give the value."), true);
+  check(
+    "Differentiate $x^2+2x$.",
+    solve("Consider $x^{2}+2x$.", "Find its derivative."),
+    true,
+  );
+  check(
+    "Differentiate $x^2+2x$.",
+    solve("Consider $x^{2}+2x$.", "Integrate."),
+    false,
+  );
+  check("Solve $2x^2+3=11$.", result, false);
+  check(
+    "Use $y=mx+c$ to represent parcel fees.",
+    solve("Use $y=mx+c$ to represent a ticket price.", "Find the intercept."),
+    false,
+  );
+  check(
+    "A factory outputs $q=2t+3$ units. Find the demand slope.",
+    solve(
+      "A water meter displays $q=3t+4$ after a reset.",
+      "Find the maximum flow.",
+    ),
+    false,
+  );
+});
+
+test("citations preserve signs and token boundaries in captured quotes and numbered lines", () => {
+  const example = (text) =>
+    generation({ input, count: 0, progress: 0 }, [{ ...pages[0], text }], []);
+  const cite = (w, r) =>
+    w.validate({
+      plan,
+      evidence: [{ topic: 1, ref: { source: 1, page: 3, ...r } }],
+    }).evidence[0].ref.excerpt;
+  const data = example(
+    "A rise is not expected. A non-binding cap. The slope is −12.50% per day. 损失为- 43.5个百分点。",
+  );
+  for (const excerpt of [
+    "12.50% per day",
+    "2.50% per day",
+    "−12.50",
+    "binding cap",
+    "expec",
+    "43.5个百分点",
+  ]) {
+    assert.throws(() => cite(data, { excerpt }), unsafe, excerpt);
+  }
+  for (const excerpt of [
+    "−12.50% per day",
+    "non-binding cap",
+    "- 43.5个百分点",
+  ]) {
+    assert.equal(cite(data, { excerpt }), excerpt);
+  }
+  const repeated = example("Rate = −8.25% previously. Now 8.25% annually.");
+  assert.equal(cite(repeated, { excerpt: "8.25%" }), "8.25%");
+  for (const mark of ["-", "−", "− ", "负"]) {
+    for (let pad = 88; pad <= 104; pad++) {
+      const token = mark + "123.45%";
+      const text =
+        "例".repeat(pad) +
+        token +
+        "为本节课给出的相对变化率，每年进行一次调整。";
+      const work = example(text);
+      const fragments = Object.values(JSON.parse(work.source).pages[0].lines);
+      assert.equal(fragments.join(""), text);
+      const index = fragments.findIndex((line) => line.includes(token));
+      assert.ok(index >= 0, token + " split after " + pad);
+      assert.ok(cite(work, { line: index + 1 }).includes(token));
+    }
+  }
+});

@@ -431,6 +431,62 @@
 .exam-space .exam-downloads button {
   scroll-margin-block: 76px calc(92px + env(safe-area-inset-bottom));
 }
+@media screen and (min-width: 851px) {
+  .exam-space .exam-selection aside {
+    grid-row: 1;
+    grid-column: 2;
+  }
+  .exam-space .exam-selection .exam-actions {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+}
+@media screen and (max-width: 767px) {
+  /* Tailwind's standalone translate survives a reset of transform in the
+     compiled sheet. Clear both axes only for these two portal dialogs. */
+  .studio-responsive-sheet.exam-overlay[data-mobile="bottom-sheet"] {
+    --tw-translate-x: 0px;
+    --tw-translate-y: 0px;
+    translate: none;
+    transform: none;
+    overflow-wrap: anywhere;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .exam-space .exam-progress[data-complete] {
+    padding: 4px 8px;
+    margin-block: 6px 0;
+    font-size: 14px;
+  }
+  .exam-space .exam-progress[data-complete] + details > summary {
+    padding-block: 10px;
+    font-size: 14px;
+  }
+  .exam-space .exam-sheet:has(.exam-progress[data-complete]) > .exam-row {
+    gap: 0 8px;
+  }
+  .exam-space
+    .exam-sheet:has(.exam-progress[data-complete])
+    > .exam-row
+    strong {
+    flex: 1 1 110px;
+    font-size: 14px;
+  }
+  .exam-space .exam-downloads {
+    margin-top: 0;
+  }
+  .exam-space .exam-pack > div:first-child {
+    display: flex;
+    align-items: baseline;
+    gap: 3px 8px;
+    flex-wrap: wrap;
+  }
+  .exam-space .exam-pack h2 {
+    font-size: 16px;
+  }
+  .exam-space .exam-pack small {
+    font-size: 12px;
+  }
+}
 @media screen and (max-width: 850px) {
   .exam-space .exam-file-grid {
     display: block;
@@ -589,9 +645,10 @@
   /* The form can grow as topics are added. Keep the action in flow so
      fields are never trapped behind a second bar above the mobile dock. */
   .exam-space form .exam-actions,
-  .exam-space .exam-sheet:has(.exam-range :focus) .exam-actions {
+  .exam-space .exam-selection .exam-actions {
     position: static;
-    margin-bottom: max(var(--workbench-dock-space), 70px);
+    margin: 0;
+    padding-block: 10px;
   }
   .exam-space :is(input, select, textarea, .exam-actions button) {
     scroll-margin-block: 72px calc(88px + env(safe-area-inset-bottom));

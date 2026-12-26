@@ -38,6 +38,71 @@ function substantial(words: string[], minimum: number) {
   );
 }
 
+// Catch short exercises that have too little vocabulary for the passage
+// check. A concrete expression and the operation must travel together:
+// e.g. differentiation and integration of the same function are distinct.
+const tasks = [
+  [
+    "differentiate",
+    /\b(?:differentiate|derivatives?|differentiation)\b|求导|导数/u,
+  ],
+  ["integrate", /\b(?:integrate|integral|antiderivative)\b|积分/u],
+  ["slope", /\b(?:slope|gradient)\b|斜率/u],
+  ["intercept", /\bintercepts?\b|截距/u],
+  ["maximum", /\b(?:maximum|maximi[sz]e)\b|最大/u],
+  ["minimum", /\b(?:minimum|minimi[sz]e)\b|最小/u],
+  ["graph", /\b(?:sketch|plot|draw|graph)\b|作图|绘制/u],
+  ["factor", /\bfactor(?:ise|ize)?\b|因式分解/u],
+  ["expand", /\bexpand\b|展开/u],
+  ["simplify", /\bsimplify\b|化简/u],
+  ["solve", /\b(?:solve|roots?|solution)\b|解方程|求解/u],
+] as const;
+function exercises(text: string) {
+  const keys = new Set<string>();
+  const plain = text
+    .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+/gu, (s) => "^" + s)
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[−－]/gu, "-")
+    .replace(/\\(?:left|right)\b|\\[,;! ]|\$+/gu, " ")
+    .replace(/\\(?:times|cdot)\b|[×·]/gu, "*")
+    .replace(/\\div\b|÷/gu, "/")
+    .replace(/\\(?:d|t)?frac\s*\{(\d+)\}\s*\{(\d+)\}/gu, "$1/$2")
+    .replace(/\^\s*\{(\d+)\}/gu, "^$1");
+  for (const segment of plain.split(
+    /[?？;；\n]|(?:\bq(?:uestion)?\s*|(?:^|[.?!]\s+))\d{1,2}\.\s+(?=[a-z]{2,})/gu,
+  )) {
+    const task = tasks.find(([, pattern]) => pattern.test(segment))?.[0];
+    const evaluation =
+      /\b(?:calculate|compute|evaluate|find|determine|what|value)\b|求|算/u.test(
+        segment,
+      );
+    // Keep variable names, signs, powers and grouping. Do not treat page
+    // numbers, isolated givens, units or a generic identity as a problem.
+    const pieces = segment
+      .replace(/[a-z]{2,}/gu, "|")
+      .replace(/\.(?!\d)/gu, "|")
+      .split(/[^a-z0-9.+*/=^()\s-]+/gu);
+    for (const piece of pieces) {
+      const expression = piece.replace(/\s/gu, "");
+      if (
+        expression.length > 80 ||
+        !/\d/u.test(expression) ||
+        !/[a-z\d)][+\-*/^][a-z\d(]|(?:\d[a-z]|[a-z]\d).*=/u.test(expression)
+      )
+        continue;
+      const operation =
+        task ?? (expression.includes("=") ? "solve" : "evaluate");
+      if (!task && !evaluation && !expression.includes("=")) continue;
+      const shape = expression.replace(/\d+(?:\.\d+)?/gu, (s, i) =>
+        expression[i - 1] === "^" ? s : "#",
+      );
+      keys.add(operation + ":" + shape);
+    }
+  }
+  return keys;
+}
+
 // Compare within local passages, never a union of words from an entire paper.
 // Overlapping passages also cover questions spanning a window boundary.
 const span = 48;
@@ -59,9 +124,13 @@ export function originality(
       if (start + span >= words.length) break;
     }
   }
-  for (const page of pages)
-    if (page.role === "mock") remember(terms(page.text));
-  for (const last of previous) remember(terms(last));
+  const knownExercises = new Set<string>();
+  function indexQuestion(text: string) {
+    remember(terms(text));
+    for (const key of exercises(text)) knownExercises.add(key);
+  }
+  for (const page of pages) if (page.role === "mock") indexQuestion(page.text);
+  for (const last of previous) indexQuestion(last);
 
   function similar(words: string[], context?: string[]) {
     const keys = [...new Set(words)];
@@ -102,6 +171,7 @@ export function originality(
     const stem = terms(question.stem);
     const context = [...new Set(stem)];
     const parts = question.parts.map(({ ask }) => terms(ask));
+    const keys = new Set<string>();
     if (substantial(context, 10)) {
       for (let i = 0; i < stem.length; i += span / 2) {
         const chunk = stem.slice(i, i + span / 2);
@@ -114,8 +184,16 @@ export function originality(
         )
       )
         return false;
+    } else {
+      for (const { ask } of question.parts) {
+        for (const key of exercises(question.stem + " " + ask)) {
+          if (knownExercises.has(key)) return false;
+          keys.add(key);
+        }
+      }
     }
     // Commit only after every part has passed, including for retries.
+    for (const key of keys) knownExercises.add(key);
     for (const part of parts) remember([...stem, ...part]);
     return true;
   };

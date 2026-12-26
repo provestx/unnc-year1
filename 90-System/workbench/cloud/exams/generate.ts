@@ -9,7 +9,7 @@ import {
   type Plan,
 } from "../../lib/exams/contract";
 import { matchesLayout, validLayout } from "../../lib/exams/parts";
-import { checkCalculations, checkWorkedAnswer } from "./calculation";
+import { checkCalculations, checkWorkedAnswer, scalarKey } from "./calculation";
 import { citations, ref } from "./citations";
 import { originality } from "./originality";
 import { renderStudyMath, splitStudyMath } from "../../lib/study-math";
@@ -161,6 +161,10 @@ const scenario = (s: string) => normal(s).replace(/\d+(?:\.\d+)?/g, "#");
 // Catch common equivalent scalar options (e.g. 1/2, 0.50 and 50%).
 // Never evaluate an arbitrary expression or assume unlike units are equal.
 function optionKey(s: string) {
+  const exact = scalarKey(
+    s.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+/gu, (n) => "^" + n).normalize("NFKC"),
+  );
+  if (exact !== undefined) return "scalar:" + exact;
   const plain = s
     .normalize("NFKC")
     .replace(/−/g, "-")
@@ -176,6 +180,10 @@ function optionKey(s: string) {
     const value =
       Number(number[1]) / Number(number[2] ?? 1) / (number[3] ? 100 : 1);
     if (!Number.isFinite(value)) unsafe();
+    if (!number[4]) {
+      const numeric = scalarKey(plain);
+      if (numeric) return "scalar:" + numeric;
+    }
     return JSON.stringify([value, number[4]?.toLowerCase()]);
   }
   return normal(s).replace(/\d+\.\d+/g, (n) => String(Number(n)));
@@ -390,9 +398,12 @@ export function generation(
         .strict()
         .parse(raw);
       const section = batch.plan!.sections[unit.section];
+      const partial = keepValid && section?.choice && (target?.size ?? 0) > 1;
       if (
         section
-          ? data.chapter || data.questions.length !== unit.size
+          ? data.chapter ||
+            data.questions.length > unit.size ||
+            (!partial && data.questions.length !== unit.size)
           : !data.chapter || data.formulae || data.questions.length > 4
       )
         unsafe();
@@ -461,7 +472,7 @@ export function generation(
         exposed.forEach(checkVisible);
         const current = new Set<string>();
         for (const p of q.parts) {
-          if (!checkWorkedAnswer(p.answer, p.steps)) unsafe();
+          if (!checkWorkedAnswer(p.answer, p.steps, p.ask)) unsafe();
           if (p.steps.reduce((a, s) => a + s.marks, 0) !== p.marks) unsafe();
           const key = normal(q.stem + " " + p.ask);
           const pattern = scenario(q.stem + " " + p.ask);
@@ -491,14 +502,18 @@ export function generation(
         for (const pattern of current) seen.add(pattern);
         return checked;
       };
-      const slots: (Question | null)[] = pending ? [...pending.slots] : [];
+      // Model arrays are positional. A short result is a prefix of the
+      // requested slots. Preserve validated entries, including on a retry
+      // of non-contiguous indices, and leave every omitted position empty.
+      const slots: (Question | null)[] = pending
+        ? [...pending.slots]
+        : Array<Question | null>(section ? unit.size : 0).fill(null);
       for (const [i, item] of data.questions.entries()) {
         const index = holes?.[i] ?? i;
         try {
           slots[index] = validateQuestion(item);
         } catch (e) {
-          if (!keepValid || !section?.choice || data.questions.length < 2)
-            throw e;
+          if (!partial) throw e;
           slots[index] = null;
         }
       }
