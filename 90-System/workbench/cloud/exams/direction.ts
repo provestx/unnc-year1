@@ -54,6 +54,18 @@ function conclusion(text: string) {
   return claims;
 }
 
+// A translation is another assertion of the *same* facts, unlike a
+// sequence of worked steps which may consider contrary hypotheses.
+export function sameClaims(original: string, translation: string) {
+  const claims = conclusion(original.toLowerCase());
+  for (const [key, value] of conclusion(translation)) {
+    const expected = claims.get(key);
+    if (value !== undefined && expected !== undefined && value !== expected)
+      return false;
+  }
+  return true;
+}
+
 export function consistentDirection(
   answer: string,
   steps: { text: string }[],

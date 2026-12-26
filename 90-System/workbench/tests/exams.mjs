@@ -5,6 +5,8 @@ import test, { after } from "node:test";
 import { stage2Api } from "./fixtures/stage2-api.mjs";
 
 const {
+  examLanguage,
+  translationTask,
   blueprint,
   schedule,
   score,
@@ -27,6 +29,8 @@ const {
   {
     additionalExports: `
     export * from "./lib/exams/contract.ts";
+    export { examLanguage } from "./lib/exams/language.ts";
+    export { translationTask } from "./cloud/exams/language.ts";
     export { quoteExamFractions } from "./cloud/exams/fractions.ts";
     export { checkLinearChoice, checkLinearChart } from "./cloud/exams/linear.ts";
     export { parseIntakeModelJson } from "./cloud/model-response.ts";
@@ -2430,7 +2434,7 @@ test("numeric parameters supply the only givens, even if a scenario repeats or c
   );
 });
 
-test("a missing localised answer for a completely determined market is recomputed bilingually", () => {
+test("a completely determined market receives separate notes without losing a single award", () => {
   const data = structuredClone(handout);
   data.chapter.concepts[0].body += " 先求产量变化。";
   data.chapter.concepts[0].example += " 示例。";
@@ -2443,7 +2447,7 @@ test("a missing localised answer for a completely determined market is recompute
     answer,
     marks,
     steps: Array.from({ length: marks }, () => ({
-      text: "Trial value? No. Recheck the curve.",
+      text: "Use the original schedule.",
       marks: 1,
     })),
     review: "核对单位。",
@@ -2460,6 +2464,17 @@ test("a missing localised answer for a completely determined market is recompute
       3,
     ),
   ];
+  q.parts[0].steps = [
+    "Equate the prices.",
+    "Collect terms to obtain $Q=6.6$.",
+    "Check inverse demand.",
+    "Verify with supply.",
+  ].map((text) => ({ text, marks: 1 }));
+  q.parts[1].steps = [
+    "Demand at the given price.",
+    "Solve the supply equation.",
+    "Find the gap.",
+  ].map((text) => ({ text, marks: 1 }));
   const v = request(
     0,
     [],
@@ -2468,15 +2483,48 @@ test("a missing localised answer for a completely determined market is recompute
   ).validate(data, true);
   assert.equal(v.pending, undefined);
   const [a, b] = v.questions[0].parts;
-  assert.match(a.answer, /33\/5.*124\/5/);
-  assert.match(b.answer, /Q_d=12.*Q_s=3.*超额需求.*9/su);
-  for (const p of [a, b]) {
-    assert.equal(p.steps.length, p.marks);
-    for (const step of p.steps) {
-      assert.match(step.text, /\p{Script=Han}/u);
-      assert.doesNotMatch(step.text, /Trial/u);
-    }
+  assert.match(a.answerZh, /33\/5.*124\/5/);
+  assert.match(b.answerZh, /Q_d=12.*Q_s=3.*超额需求.*9/su);
+  for (const [i, p] of [a, b].entries()) {
+    assert.equal(p.answer, q.parts[i].answer);
+    assert.deepEqual(
+      p.steps.map(({ text, marks }) => ({ text, marks })),
+      q.parts[i].steps,
+    );
+    for (const step of p.steps) assert.match(step.textZh, /\p{Script=Han}/u);
   }
+  // The same curves can be part of an unrelated task. Never infer that
+  // equilibrium is the whole answer.
+  q.stem = "Inverse demand $P=100-2Q$ and inverse supply $P=10+Q$.";
+  q.parts = [
+    part(
+      "Find total revenue at the equilibrium price and quantity.",
+      "Total revenue is 1200 credits.",
+      1,
+    ),
+  ];
+  q.parts[0].steps[0].text = "Multiply price by quantity: $40\\times30=1200$.";
+  const draft = request(
+    0,
+    [],
+    { ...notes, language: "English and Chinese" },
+    "notes",
+  ).validate(data, true).pending.language;
+  const raw = draft.questions[0].parts[0];
+  assert.deepEqual(raw, q.parts[0]);
+  const translated = translationTask(draft).apply(
+    { translations: ["总收入为 [[1]] 信用点。", "价格乘以数量，[[1]]。"] },
+    () => {},
+  );
+  const partZh = translated.questions[0].parts[0];
+  assert.equal(partZh.answer, raw.answer);
+  assert.equal(partZh.answerZh, "总收入为 1200 信用点。");
+  assert.equal(partZh.steps[0].text, raw.steps[0].text);
+  assert.equal(partZh.steps[0].textZh, "价格乘以数量,$40\\times30=1200$。");
+  assert.equal(
+    JSON.stringify(project([translated], "paper")).includes("1200"),
+    false,
+  );
 });
 
 test("translation sends only missing prose and retains original English, math, awards and citations", () => {
@@ -2517,11 +2565,176 @@ test("translation sends only missing prose and retains original English, math, a
     final.questions[0].refs,
     initial.pending.language.questions[0].refs,
   );
-  assert.equal(
-    final.questions[0].parts[0].steps[0].text,
-    p.steps[0].text + "\n中文译文 $t=0$ 3",
-  );
+  assert.equal(final.questions[0].parts[0].steps[0].text, p.steps[0].text);
+  assert.equal(final.questions[0].parts[0].steps[0].textZh, "中文译文 $t=0$ 3");
   assert.equal(final.questions[0].parts[0].marks, p.marks);
   assert.equal(JSON.stringify(initial.pending), checkpoint);
   assert.deepEqual(task.validate({ translations }), final);
+});
+
+test("restrict ordinary equation choices to the requested root and interval", async (t) => {
+  const { checkWorkedAnswer: check } = await stage2Api(t, {
+    additionalExports:
+      'export {checkWorkedAnswer} from "./cloud/exams/calculation.ts";',
+  });
+  const eq = "$x^2-7x+10=0$";
+  for (const [stem, ask, yes, no] of [
+    [eq, "Which is the larger root?", "5", "2"],
+    [eq, "Find the smaller of the two roots.", "2", "5"],
+    ["$-2x^{2}+14x-20=0$", "求较大根。", "5", "2"],
+    ["$(x-2)(x-5)=0$", "Choose the smaller solution.", "2", "5"],
+    ["x²=25", "Which is the larger root?", "5", "-5"],
+    [eq, "Find the root in [3,6].", "5", "2"],
+    [eq, "Which root is in $(2,5]$?", "5", "2"],
+    [eq, "求区间 $[2,5)$ 内的根。", "2", "5"],
+    [eq + " with $2 < x \\leq 5$.", "Find x.", "5", "2"],
+    [eq + ", $x\\in[2,4]$.", "Find x.", "2", "5"],
+    [eq + ", x>=3.", "Find x.", "5", "2"],
+    [eq + ", 5 > x >= 2.", "Find x.", "2", "5"],
+    [eq, "Find the root in $(-\\infty,5)$.", "2", "5"],
+    [eq, "Find the root in $[3,+\\infty)$.", "5", "2"],
+    ["", "Find the larger root of $x^2-7x+10=0$.", "5", "2"],
+    ["", "Find the larger root of x^2-7x+10=0.", "5", "2"],
+    ["x^2=2", "Find the smaller root to two decimal places.", "-1.41", "1.41"],
+  ]) {
+    assert.equal(
+      check(yes, [], ask, stem, [no, yes, "3"]),
+      true,
+      ask + " keeps the correct root",
+    );
+    assert.equal(
+      check(no, [], ask, stem, [no, "3", "4"]),
+      false,
+      ask + " rejects the wrong branch even if the correct root is absent",
+    );
+    assert.equal(
+      check(no, [], ask, stem, []),
+      false,
+      ask + " checks written answers",
+    );
+  }
+  for (const ask of [
+    "Which is a root?",
+    "Find the root in [2,5].",
+    "Find the root in (2,5).",
+  ])
+    assert.equal(check("5", [], ask, eq, ["5", "2", "9"]), false, ask);
+  assert.equal(
+    check("2", [], "Which is the smaller root?", eq, ["2", "x=4/2", "5"]),
+    false,
+  );
+});
+
+test("language choice takes precedence over incidental mentions of bilingual", () => {
+  const raw = structuredClone(handout);
+  raw.questions[0].parts[0].steps[0].text = "Find the 3 missing litres.";
+  for (const language of [
+    "只用英文，不要双语",
+    "全英文",
+    "English only, not bilingual",
+    "只用英语，无需中英对照",
+    "No bilingual translation. English only.",
+    "不要双语",
+    "不要中英双语，只用中文",
+    "全中文",
+  ]) {
+    assert.notEqual(examLanguage(language), "bilingual", language);
+    const answer = request(0, [], { ...notes, language }, "notes").validate(
+      raw,
+      true,
+    );
+    assert.equal(answer.pending, undefined, language);
+  }
+  for (const language of [
+    "英文题目，中英双语解析与讲义",
+    "English questions, bilingual explanations",
+    "English and Chinese",
+    "双语",
+  ]) {
+    assert.equal(examLanguage(language), "bilingual", language);
+    assert.ok(
+      request(0, [], { ...notes, language }, "notes").validate(raw, true)
+        .pending.language,
+    );
+  }
+  const q = {
+    topic: "Rates",
+    refs: [ref],
+    model: { type: "market", values: [42, 3, 6, 3], targets: ["equilibrium"] },
+  };
+  const en = request(0, [], {
+    ...plan,
+    language: "只用英文，不要双语",
+  }).validate(one(q), true);
+  assert.doesNotMatch(JSON.stringify(en.questions[0].parts), /\p{Script=Han}/u);
+});
+
+test("translations preserve signed measures, original reviews, formulas and direction", () => {
+  for (const [source, good, bad, number] of [
+    [
+      "Use −100 kPa as the pressure.",
+      "压力取 [[1]]。",
+      "压力取 [[1]] MPa。",
+      "−100 kPa",
+    ],
+    ["Use −100kPa.", "采用 [[1]]。", "采用正 [[1]]。", "−100kPa"],
+    ["Price falls by 3%.", "价格下降 [[1]]。", "价格上升 [[1]]。", "3%"],
+    [
+      "Measure the 2 kites forgone.",
+      "计算放弃的 [[1]] 只风筝。",
+      "计算获得的 [[1]] 只风筝。",
+      "2",
+    ],
+    [
+      "The gauge reads $-100$ kPa.",
+      "仪表示数为 [[1]]。",
+      "仪表示数为 [[1]] MPa。",
+      "$-100$ kPa",
+    ],
+    ["The slope is negative.", "斜率为负。", "斜率为正。"],
+    ["The market has a shortage.", "市场短缺。", "市场过剩。"],
+    [
+      "Demand rises while supply falls.",
+      "需求上升，供给下降。",
+      "需求下降，供给上升。",
+    ],
+    ["Do not round the price.", "不要对价格取整。", "对价格取整。"],
+    [
+      "Use $x<5$ to determine the range.",
+      "根据 [[1]] 求范围。",
+      "根据 [[1]] ≥９ 求范围。",
+      "$x<5$",
+    ],
+    ["Compare 2 and 3.", "比较 [[1]] 和 [[2]]。", "[[1]] ≥ [[2]]。", "3"],
+    [
+      "Determine the result from 10.",
+      "根据 [[1]] 确定结果。",
+      "根据 −[[1]] 确定结果。",
+      "10",
+    ],
+  ]) {
+    const src = {
+      questions: [
+        { options: [], parts: [{ answer: "$x=5$", review: source }] },
+      ],
+    };
+    const task = translationTask(src);
+    assert.ok(task, source);
+    if (number) assert.ok(!task.snippets[0].includes(number), source);
+    const apply = (s) =>
+      translationTask(src).apply({ translations: [s] }, () => {}).questions[0]
+        .parts[0];
+    for (const t of [
+      bad,
+      good + "９９９",
+      good + "٩٩٩",
+      good + "＋ ⑨",
+      good + "①",
+    ])
+      assert.throws(() => apply(t), unsafe, source + " " + t);
+    const out = apply(good);
+    assert.equal(out.review, source);
+    if (number) assert.ok(out.reviewZh.includes(number));
+    assert.equal(src.questions[0].parts[0].reviewZh, undefined);
+  }
 });

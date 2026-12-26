@@ -160,8 +160,10 @@ export type Question = {
     drawing?: boolean;
     marks: number;
     answer?: string;
-    steps?: { text: string; marks: number }[];
+    answerZh?: string;
+    steps?: { text: string; textZh?: string; marks: number }[];
     review?: string;
+    reviewZh?: string;
   }[];
   refs?: Reference[];
   correct?: number;
@@ -170,8 +172,11 @@ export type Chapter = {
   concepts: {
     heading: string;
     body: string;
+    bodyZh?: string;
     example: string;
+    exampleZh?: string;
     check: string;
+    checkZh?: string;
     refs: Reference[];
     chart?: Chart;
   }[];
