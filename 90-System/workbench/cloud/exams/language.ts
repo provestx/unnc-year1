@@ -29,7 +29,14 @@ export function translationTask(input: Reading) {
           : p.raw.replace(/\[\[\d+\]\]|[+-]?\d+(?:[.,/]\d+)*%?/gu, hold),
       )
       .join("");
-    if (!/[a-z]{2,}/iu.test(snippet)) return;
+    // A formula followed by a unit or a single counted noun is already
+    // readable beside the bilingual working. Do not buy a translation of
+    // the unit alone; a complete instruction still counts as prose.
+    if (
+      !/[a-z]{2,}/iu.test(snippet) ||
+      /^\s*\[\[\d+\]\]\s*[\p{L}]+(?:\/[\p{L}]+)?[.。]?\s*$/u.test(snippet)
+    )
+      return;
     entries.push({
       snippet,
       add(zh) {

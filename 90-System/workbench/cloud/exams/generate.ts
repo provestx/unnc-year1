@@ -354,9 +354,7 @@ export function generation(
         mode,
         snippets: task.snippets,
       }),
-      validate(
-        raw: unknown,
-      ): Reading & {
+      validate(raw: unknown): Reading & {
         pending?: undefined;
         plan?: undefined;
         evidence?: undefined;
